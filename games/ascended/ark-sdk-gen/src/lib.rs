@@ -151,7 +151,8 @@ impl GenConfig {
             client_pak_path: client_pak.exists().then_some(client_pak),
             server_pak_path: server_pak.exists().then_some(server_pak),
             out_dir: repo_root
-                .join("crates")
+                .join("games")
+                .join("ascended")
                 .join(target.crate_name())
                 .join("src")
                 .join("generated"),
@@ -360,6 +361,26 @@ mod tests {
     use crate::asaindex::ResolvedCvar;
     use crate::codegen::{generate_sdk, to_screaming_snake, to_snake_case};
 
+    /// Repo root = nearest ancestor of this crate containing `.git`
+    /// (games/ascended/<crate> -> repo root); falls back to `../../..`.
+    fn repo_root() -> PathBuf {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        manifest_dir
+            .ancestors()
+            .find(|p| p.join(".git").exists())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                manifest_dir
+                    .parent()
+                    .unwrap()
+                    .parent()
+                    .unwrap()
+                    .parent()
+                    .unwrap()
+                    .to_path_buf()
+            })
+    }
+
     const SAMPLE_SDK_JSON: &str = r#"{
   "schema": 1,
   "target": "server",
@@ -507,9 +528,8 @@ mod tests {
 
     #[test]
     fn falsification_zero_blacklist_rejects_all_historical_bad_cvars_from_real_binary_and_pak() {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let repo_root = manifest_dir.parent().unwrap().parent().unwrap();
-        let cfg = GenConfig::discover_defaults(repo_root);
+        let repo_root = repo_root();
+        let cfg = GenConfig::discover_defaults(&repo_root);
         let (Some(idx_path), Some(exe_path), Some(pak_path)) = (
             cfg.client_index_path.as_deref(),
             cfg.client_exe_path.as_deref(),
@@ -725,9 +745,8 @@ mod tests {
 
     #[test]
     fn real_index_regeneration_is_deterministic_when_present() {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let repo_root = manifest_dir.parent().unwrap().parent().unwrap();
-        let cfg = GenConfig::discover_defaults(repo_root);
+        let repo_root = repo_root();
+        let cfg = GenConfig::discover_defaults(&repo_root);
         if !cfg.sdk_path.exists() {
             return;
         }
@@ -889,9 +908,8 @@ mod tests {
 
     #[test]
     fn real_server_sdk_covers_all_default_renderer_classes_and_all_classes_mode() {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let repo_root = manifest_dir.parent().unwrap().parent().unwrap();
-        let cfg = GenConfig::discover_defaults(repo_root);
+        let repo_root = repo_root();
+        let cfg = GenConfig::discover_defaults(&repo_root);
         if !cfg.sdk_path.exists() {
             return;
         }

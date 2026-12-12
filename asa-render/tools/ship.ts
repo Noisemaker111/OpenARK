@@ -234,7 +234,7 @@ export function detectChangedTargets(
       if (scope.server) {
         if (
           p.startsWith("crates/asa-payload/") ||
-          p.startsWith("crates/asa-abi/") ||
+          p.startsWith("../games/ascended/asa-abi/") ||
           p === "Cargo.toml" ||
           p === "Cargo.lock"
         ) {
@@ -242,7 +242,7 @@ export function detectChangedTargets(
         }
         if (
           p.startsWith("crates/asa-loader/") ||
-          p.startsWith("crates/asa-abi/") ||
+          p.startsWith("../games/ascended/asa-abi/") ||
           p === "Cargo.toml" ||
           p === "Cargo.lock"
         ) {

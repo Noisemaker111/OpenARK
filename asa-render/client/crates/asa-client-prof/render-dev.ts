@@ -858,7 +858,7 @@ async function cmdCheck(args: string[]) {
   const touched = (prefix: string) => runAll || dirty.some((p) => p.startsWith(prefix));
   const touchedHost =
     runAll ||
-    touched("crates/ark-simd/") ||
+    touched("../helpers/ark-simd/") ||
     touched("crates/ark-ue-bridge/") ||
     touched("crates/ark-vk-renderer/") ||
     touched("crates/ark-renderer-host/");
@@ -870,7 +870,7 @@ async function cmdCheck(args: string[]) {
   const runHostChain = async () => {
     const t0 = performance.now();
     const crates: string[] = [];
-    if (touched("crates/ark-simd/")) crates.push("crates/ark-simd/Cargo.toml");
+    if (touched("../helpers/ark-simd/")) crates.push("../helpers/ark-simd/Cargo.toml");
     if (touched("crates/ark-ue-bridge/")) crates.push("crates/ark-ue-bridge/Cargo.toml");
     if (touched("crates/ark-vk-renderer/")) crates.push("crates/ark-vk-renderer/Cargo.toml");
     if (touchedHost) crates.push("crates/ark-renderer-host/Cargo.toml");

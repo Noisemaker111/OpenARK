@@ -39,13 +39,13 @@ function summarizeDir(dir: string) {
 
 main("recon", async (args) => {
   const cfg = parseArgs(args);
-  const asatool = path.resolve("target/release/asatool.exe");
+  const asatool = path.resolve("../target/release/asatool.exe");
 
   await need("ArkAscendedServer.exe exists", () => existsSync(cfg.exe) || `missing ${cfg.exe}`);
 
-  if (fresh(asatool, "crates/asatool/src", "crates/asatool/Cargo.toml") !== true) {
+  if (fresh(asatool, "../games/ascended/asatool/src", "../games/ascended/asatool/Cargo.toml") !== true) {
     await step("build-asatool", async () => {
-      await exec(["cargo", "build", "--release"]);
+      await exec(["cargo", "build", "--release", "-p", "asatool", "--manifest-path", "../Cargo.toml"]);
     });
   }
 

@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = [
+    "games/ascended/asa-sdk",
+    "games/ascended/asa-client-sdk",
+    "games/ascended/ark-sdk-gen",
+    "games/ascended/asa-sdk-dump",
+    "games/ascended/asa-abi",
+    "games/ascended/asatool",
+    "games/evolved/arkpdb",
+    "games/evolved/ark-server-abi",
+    "helpers/ark-simd",
+    "helpers/ark-metrics",
+    "helpers/ark-contracts",
+]
+exclude = [
+    "asa-render",
+    "ark-render",
+]
+
+[workspace.lints.rust]
+warnings = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true

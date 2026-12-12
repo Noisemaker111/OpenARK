@@ -96,7 +96,7 @@ export const DEFAULT_LEDGER_PATH = path.join(REPO_ROOT, "history", "grind-ledger
 export const DEFAULT_BENCH_HISTORY_PATH = path.join(REPO_ROOT, "bench-history.jsonl");
 export const DEFAULT_BENCH_RUNS_DIR = path.join(REPO_ROOT, ".runs", "bench");
 export const DEFAULT_REMOTE_PROOF_PATH = path.join(REPO_ROOT, ".runs", "remote-proof-result.json");
-export const DEFAULT_ASATOOL_EXE = path.join(REPO_ROOT, "target", "release", "asatool.exe");
+export const DEFAULT_ASATOOL_EXE = path.join(REPO_ROOT, "..", "target", "release", "asatool.exe");
 export const DEFAULT_WORLD_ATLAS_PATH = path.join(REPO_ROOT, "target", "asatool-index", "world-atlas.json");
 export const DEFAULT_WORLD_ATLAS_SERVER_PATH = path.join(
   REPO_ROOT,
@@ -3884,10 +3884,10 @@ async function executeServerGrind(opts: {
   });
 
   if (
-    fresh(DEFAULT_ASATOOL_EXE, "crates/asatool/src", "crates/asa-abi/src") !== true ||
+    fresh(DEFAULT_ASATOOL_EXE, "../games/ascended/asatool/src", "../games/ascended/asa-abi/src") !== true ||
     (opts.useLoader &&
-      (fresh(DEFAULT_SERVER_LOADER_DLL, "crates/asa-loader/src", "crates/asa-abi/src") !== true ||
-        fresh(DEFAULT_SERVER_PAYLOAD_DLL, "crates/asa-payload/src", "crates/asa-abi/src") !== true))
+      (fresh(DEFAULT_SERVER_LOADER_DLL, "crates/asa-loader/src", "../games/ascended/asa-abi/src") !== true ||
+        fresh(DEFAULT_SERVER_PAYLOAD_DLL, "crates/asa-payload/src", "../games/ascended/asa-abi/src") !== true))
   ) {
     await step("build-server-workspace", async () => {
       await exec(["cargo", "build", "--release", "--workspace"]);

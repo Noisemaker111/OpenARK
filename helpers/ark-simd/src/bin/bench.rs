@@ -1,7 +1,7 @@
 //! Standalone `$speed` release benchmark binary for `ark-simd`.
 //!
 //! Run with:
-//! `cargo run --manifest-path crates/ark-simd/Cargo.toml --release --bin ark-simd-bench`
+//! `cargo run --manifest-path helpers/ark-simd/Cargo.toml --release --bin ark-simd-bench`
 //!
 //! Measures host L3/DRAM streaming bandwidth first, then benchmarks all 4 kernels
 //! (Scalar vs Explicit AVX2+FMA) and prints both a Markdown `$speed` table and JSONL records.

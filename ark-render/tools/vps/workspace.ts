@@ -1,6 +1,6 @@
 // Auto-derives Cargo workspace members, transitive local path deps, target triples, and build artifacts from Cargo.toml.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join, posix } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { REPO } from "../lib/ssh.ts";
 
 export interface CrateMeta {
@@ -96,6 +96,13 @@ export function parseWorkspaceMembers(toml: string): string[] {
   return collecting ? parseTomlStringArray(buf) : [];
 }
 
+/** Canonical repoDir-relative POSIX dir for a path dep (handles `../` escapes to sibling roots like `helpers/`). */
+function canonicalDepDir(repoDir: string, fromDirRel: string, depRel: string): string {
+  return relative(repoDir, resolve(repoDir, fromDirRel, depRel))
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "");
+}
+
 /** Parses a single crate's `Cargo.toml` into `CrateMeta` (<0.2 ms per crate). */
 export function parseCrateToml(toml: string, relDir: string, repoDir: string): CrateMeta {
   const normDir = relDir.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -145,7 +152,7 @@ export function parseCrateToml(toml: string, relDir: string, repoDir: string): C
       const pathMatch = line.match(/\bpath\s*=\s*(?:"([^"]+)"|'([^']+)')/);
       if (pathMatch) {
         const depRel = pathMatch[1] ?? pathMatch[2];
-        const resolved = posix.normalize(posix.join(normDir, depRel.replace(/\\/g, "/")));
+        const resolved = canonicalDepDir(repoDir, normDir, depRel.replace(/\\/g, "/"));
         localDeps.add(resolved);
       }
     } else if (section.startsWith("dependencies.") || section.startsWith("dev-dependencies.") || section.startsWith("build-dependencies.")) {
@@ -154,7 +161,7 @@ export function parseCrateToml(toml: string, relDir: string, repoDir: string): C
       const pathMatch = line.match(/^path\s*=\s*(?:"([^"]+)"|'([^']+)')/);
       if (pathMatch) {
         const depRel = pathMatch[1] ?? pathMatch[2];
-        const resolved = posix.normalize(posix.join(normDir, depRel.replace(/\\/g, "/")));
+        const resolved = canonicalDepDir(repoDir, normDir, depRel.replace(/\\/g, "/"));
         localDeps.add(resolved);
       }
     }
@@ -245,6 +252,29 @@ export function discoverWorkspace(repoDir = REPO): WorkspaceGraph {
       if (!byName.has(meta.pkg)) byName.set(meta.pkg, meta);
       if (!byName.has(meta.dirName)) byName.set(meta.dirName, meta);
     }
+  }
+
+  // External sibling-root crates (e.g. `../helpers/ark-metrics`, `../games/evolved/arkpdb`)
+  // reached via `path = "../../../..."` deps escaping this workspace root: register them
+  // (BFS over localDeps) so transitive closures and by-name target specs still find them.
+  const externalQueue: string[] = [];
+  const enqueueExternal = (deps: string[]) => {
+    for (const dep of deps) {
+      if (dep.startsWith("../") && !byDir.has(dep) && !externalQueue.includes(dep)) externalQueue.push(dep);
+    }
+  };
+  for (const m of members) enqueueExternal(m.localDeps);
+  while (externalQueue.length > 0) {
+    const dep = externalQueue.shift()!;
+    if (byDir.has(dep)) continue;
+    const tomlPath = join(repoDir, dep, "Cargo.toml");
+    if (!existsSync(tomlPath)) continue;
+    const meta = parseCrateToml(readFileSync(tomlPath, "utf8"), dep, repoDir);
+    members.push(meta);
+    byDir.set(meta.dir, meta);
+    if (!byName.has(meta.pkg)) byName.set(meta.pkg, meta);
+    if (!byName.has(meta.dirName)) byName.set(meta.dirName, meta);
+    enqueueExternal(meta.localDeps);
   }
 
   return { members, standalone, byDir, byName };

@@ -258,7 +258,7 @@ export const DEFAULT_LIVE_LOG =
   process.env.ASA_CLIENT_PROF_LOG ??
   "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended\\ShooterGame\\Saved\\Logs\\asa_client_prof.jsonl";
 export const DEFAULT_STATS_URL = process.env.ASA_STREAM_STATS_URL ?? "http://127.0.0.1:8088/stats";
-export const DEFAULT_ASATOOL_EXE = path.join(DEFAULT_REPO_ROOT, "target", "release", "asatool.exe");
+export const DEFAULT_ASATOOL_EXE = path.join(DEFAULT_REPO_ROOT, "..", "target", "release", "asatool.exe");
 
 /** Binary-verified function labels in ArkAscended.exe (ARK 98.15, UE 5.8.3) to augment asatool bounds/strings. */
 export const KNOWN_CLIENT_RVAS: Record<string, string> = {

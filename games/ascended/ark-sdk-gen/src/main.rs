@@ -9,11 +9,24 @@ use ark_sdk_gen::{run_generation, ClassPreset, GenConfig, GenTarget};
 
 fn find_repo_root() -> PathBuf {
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    if cwd.join("Cargo.toml").exists() && cwd.join("crates").is_dir() {
+    if cwd.join("Cargo.toml").exists() && cwd.join("games").is_dir() {
         return cwd;
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    // Nearest ancestor containing `.git` (works from a worktree too, where
+    // `.git` is a file); fallback is the fixed `games/ascended/<crate>` depth.
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for start in [&cwd, &manifest_dir] {
+        if let Some(root) = start
+            .ancestors()
+            .find(|p| p.join(".git").exists())
+            .map(PathBuf::from)
+        {
+            return root;
+        }
+    }
+    manifest_dir
         .parent()
+        .and_then(|p| p.parent())
         .and_then(|p| p.parent())
         .map(PathBuf::from)
         .unwrap_or(cwd)
@@ -32,7 +45,7 @@ fn usage() {
          \x20 --server-exe <path>       Optional ArkAscendedServer.exe for PE ctor type verification\n\
          \x20 --client-pak <path>       Optional pakchunk0-Windows.pak for shipped INI provenance\n\
          \x20 --server-pak <path>       Optional pakchunk0-WindowsServer.pak for shipped INI provenance\n\
-         \x20 --out <dir>               Output directory (default: crates/{{asa-sdk,asa-client-sdk}}/src/generated)\n\
+         \x20 --out <dir>               Output directory (default: games/ascended/{{asa-sdk,asa-client-sdk}}/src/generated)\n\
          \x20 --classes <A,B,C>         Comma-separated UClass names to emit (accepts U/A prefixes)\n\
          \x20 --bootstrap-stub          Allow generating verified CVars + empty class stub when sdk-client.json is not yet dumped\n\
          \x20 --check                   Verify generated files on disk match byte-for-byte (no writes)\n"

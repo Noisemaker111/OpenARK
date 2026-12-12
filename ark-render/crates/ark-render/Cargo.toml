@@ -10,10 +10,10 @@ name = "ark_payload"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ark-contracts = { path = "../ark-contracts" }
+ark-contracts = { path = "../../../helpers/ark-contracts" }
 ark-loader-abi = { path = "../ark-loader-abi" }
 ark-stream = { path = "../ark-stream" }
-arkpdb = { path = "../arkpdb" }
+arkpdb = { path = "../../../games/evolved/arkpdb" }
 arkrcon = { path = "../arkrcon" }
 dxbc = { path = "../dxbc" }
 flate2 = "1"
@@ -41,5 +41,5 @@ msvc-demangler = "0.10"
 object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
 
 [build-dependencies]
-arkpdb = { path = "../arkpdb" }
+arkpdb = { path = "../../../games/evolved/arkpdb" }
 pdb = "0.8"

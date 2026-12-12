@@ -76,7 +76,7 @@ function repoCheckArgv(): string[] | null {
 
 main("check", async (args) => {
   const cfg = parseArgs(args);
-  const asatool = path.resolve("target/release/asatool.exe");
+  const asatool = path.resolve("../target/release/asatool.exe");
   const serverExe =
     process.env.ASA_SERVER_EXE ??
     "C:\\Users\\Jk101\\asa-server\\server\\ShooterGame\\Binaries\\Win64\\ArkAscendedServer.exe";
@@ -104,8 +104,8 @@ main("check", async (args) => {
     },
 
     asatool: async () => {
-      if (fresh(asatool, "crates/asatool/src", "crates/asatool/Cargo.toml", "crates/asa-abi/src") !== true) {
-        await step("build-asatool-release", () => exec(["cargo", "build", "--release", "-p", "asatool"], { quiet: true }));
+      if (fresh(asatool, "../games/ascended/asatool/src", "../games/ascended/asatool/Cargo.toml", "../games/ascended/asa-abi/src") !== true) {
+        await step("build-asatool-release", () => exec(["cargo", "build", "--release", "-p", "asatool", "--manifest-path", "../Cargo.toml"], { quiet: true }));
       }
       await step("asatool-verify-server", async () => {
         if (!existsSync(serverExe)) return console.log(`  skip: ArkAscendedServer.exe not found at ${serverExe}`);

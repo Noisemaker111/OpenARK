@@ -621,7 +621,7 @@ export function PerformanceView({ status }: { status: StatusResp }) {
           description={
             catalog
               ? `${catalog.counts.live_server} live server · ${catalog.counts.live_client} client collector · ${catalog.counts.benchmark} benchmark baseline · ${catalog.counts.planned} queued in Waves 2–4${catalog.live_now_count > 0 ? ` · ${catalog.live_now_count} streaming live right now` : ""}`
-              : "Compiler-checked registry from crates/ark-metrics covering all 7 pillars and 6 outcomes."
+              : "Compiler-checked registry from helpers/ark-metrics covering all 7 pillars and 6 outcomes."
           }
           actions={
             <Button

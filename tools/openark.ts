@@ -430,7 +430,7 @@ export const REGISTRY: Delegation[] = [
   { name: "maps", group: "data", blurb: "rectified map PNG art generation/upload", script: { ark: "tools/gen-map-art.ts" } },
   { name: "panel-data", group: "data", blurb: "panel settings audit (game exe vs settings.json)", script: { ark: "tools/gen-panel-data.ts" } },
   { name: "pdb", group: "data", blurb: "pdbscan: symbol/class/vtable/xref queries", bin: { repo: "ark", path: "target/release/pdbscan" } },
-  { name: "tool", group: "data", blurb: "asatool: index/lint/verify ASA binaries", bin: { repo: "asa", path: "target/release/asatool" } },
+  { name: "tool", group: "data", blurb: "asatool: index/lint/verify ASA binaries", bin: { repo: "asa", path: "../target/release/asatool" } },
   // meta & setup
   { name: "setup-worktree", group: "meta", blurb: "worktree bootstrap (links, junctions, cache)", script: { ark: "tools/worktree-setup.ts" } },
   { name: "timeacct", group: "meta", blurb: "agent wall-time accounting from transcripts", script: { ark: "tools/timeacct.ts" } },

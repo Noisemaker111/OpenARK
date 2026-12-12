@@ -1,5 +1,5 @@
 // sdk_client_dump.rs — Opt-in (`ASA_DUMP_SDK=1`) ArkAscended.exe UE 5.8.3 reflection SDK dumper hook.
-// Delegates to shared `crates/asa-sdk-dump` (`CLIENT_98_15_CONFIG`) with zero overhead when unset.
+// Delegates to shared `games/ascended/asa-sdk-dump` (`CLIENT_98_15_CONFIG`) with zero overhead when unset.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

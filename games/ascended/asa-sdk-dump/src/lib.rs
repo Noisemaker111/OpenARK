@@ -748,7 +748,7 @@ pub fn write_sdk_json<W: Write>(sdk: &DumpedSdk, w: &mut W) -> std::io::Result<(
 
 /// Resolve the output JSON path for a target config.
 /// Priority: explicit override -> `ASA_DUMP_SDK_OUT` env var -> `ASATOOL_INDEX_DIR` ->
-/// `asa-render/target/asatool-index/<default_output_filename>` in the checkout this crate was built from
+/// `<repo-root>/target/asatool-index/<default_output_filename>` in the checkout this crate was built from
 /// (or `target/asatool-index/` under the cwd when that checkout is absent).
 pub fn resolve_output_path(cfg: &TargetDumpConfig, override_path: Option<&Path>) -> PathBuf {
     if let Some(p) = override_path {
@@ -766,7 +766,7 @@ pub fn resolve_output_path(cfg: &TargetDumpConfig, override_path: Option<&Path>)
     }
     // A payload built on another machine (e.g. a compute worker) runs in the game process
     // where the build checkout does not exist; fall back to `target/` under the cwd.
-    let build_target = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    let build_target = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../target");
     let target = if build_target.is_dir() {
         build_target
     } else {

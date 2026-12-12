@@ -8,7 +8,7 @@ import path from "node:path";
 import { resolveGcpServerIp } from "./rcon";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
-export const DEFAULT_ASATOOL_EXE = path.join(REPO_ROOT, "target", "release", "asatool.exe");
+export const DEFAULT_ASATOOL_EXE = path.join(REPO_ROOT, "..", "target", "release", "asatool.exe");
 export const DEFAULT_INDEX_DIR = path.join(REPO_ROOT, "target", "asatool-index");
 export const DEFAULT_MANIFEST_OUT = path.join(DEFAULT_INDEX_DIR, "manifest.json");
 export const DEFAULT_SDK_SERVER_JSON = path.join(DEFAULT_INDEX_DIR, "sdk-server.json");

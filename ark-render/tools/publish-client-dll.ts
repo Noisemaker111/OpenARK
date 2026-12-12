@@ -25,7 +25,7 @@ const pubKeyFile = join(REPO, "crates", "ark-loader", "signing-pubkey.txt");
 export const LOADER_VERSION = 1;
 export const LOADER_ABI = 1;
 
-/** Matches `crates/ark-contracts/src/release.rs::SigningChallenge` 1:1. */
+/** Matches `../helpers/ark-contracts/src/release.rs::SigningChallenge` 1:1. */
 export interface SigningChallenge {
   version: number;
   sha256: string;

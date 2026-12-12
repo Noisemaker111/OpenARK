@@ -289,7 +289,7 @@ function parseLog(logText: string) {
 main("bench", async (args) => {
   const opts = parseArgs(args);
   const exe = path.join(opts.serverDir, "ShooterGame", "Binaries", "Win64", "ArkAscendedServer.exe");
-  const asatool = path.resolve("target/release/asatool.exe");
+  const asatool = path.resolve("../target/release/asatool.exe");
   const savedDir = path.join(opts.serverDir, "ShooterGame", "Saved");
   const saveDir = path.join(savedDir, opts.saveDirName);
   const altSavedArksDir = path.join(savedDir, "SavedArks", opts.saveDirName);
@@ -327,10 +327,10 @@ main("bench", async (args) => {
   const phaseFilePath = path.join(outDir, "phase.txt");
 
   if (
-    fresh(asatool, "crates/asatool/src", "crates/asatool/Cargo.toml", "crates/asa-abi/src") !== true ||
+    fresh(asatool, "../games/ascended/asatool/src", "../games/ascended/asatool/Cargo.toml", "../games/ascended/asa-abi/src") !== true ||
     (opts.useLoader &&
-      (fresh(loaderDllSrc, "crates/asa-loader/src", "crates/asa-loader/Cargo.toml", "crates/asa-abi/src") !== true ||
-        fresh(payloadDllSrc, "crates/asa-payload/src", "crates/asa-payload/Cargo.toml", "crates/asa-abi/src") !== true))
+      (fresh(loaderDllSrc, "crates/asa-loader/src", "crates/asa-loader/Cargo.toml", "../games/ascended/asa-abi/src") !== true ||
+        fresh(payloadDllSrc, "crates/asa-payload/src", "crates/asa-payload/Cargo.toml", "../games/ascended/asa-abi/src") !== true))
   ) {
     await step("build-workspace", async () => {
       await exec(["cargo", "build", "--release", "--workspace"]);

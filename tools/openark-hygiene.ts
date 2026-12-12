@@ -51,7 +51,7 @@ export const HYGIENE_ENFORCED_FILES = [
 ] as const;
 
 export const HYGIENE_BASELINE_FILE = "tools/hygiene-oversize-baseline.json";
-const RATCHET_ROOTS = ["asa-render", "ark-render", "tools"] as const;
+const RATCHET_ROOTS = ["asa-render", "ark-render", "tools", "games", "helpers"] as const;
 const RATCHET_EXT = /\.(rs|ts|tsx)$/;
 
 const SKIP_WALK_DIRS = new Set([".git", "target", "node_modules", ".runs", ".cache", ".tear-failures"]);
