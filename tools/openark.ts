@@ -768,7 +768,7 @@ const internalFlags: Record<string, string[]> = {
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   release: ["--bump", "--rehearsal", "--dry-run"],
   "build-live-dlls": ["--dry-run", "--seed-from", "--cutover", "--real-shader"],
-  "north-star-check": [], "hygiene-check": [],
+  "north-star-check": [], "hygiene-check": ["--tighten"],
 };
 
 export async function main(argv: string[]): Promise<number> {
