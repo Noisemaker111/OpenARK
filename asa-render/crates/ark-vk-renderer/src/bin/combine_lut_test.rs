@@ -69,7 +69,7 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") || args.len() < 2 {
         eprintln!(
-            "usage: combine_lut_test --hdr-raw <raw> --hdr-meta <json> [--lut-raw <raw> --lut-meta <json>] [--lut-from-pp <pp.json>] [--lut-encoding ue5-log|srgb|linear] [--lut-output linear|srgb] [--exposure-mult 1.0] [--ref-ldr <png>] --out <png> [--json-out <json>] [--cpu-only]"
+            "usage: combine_lut_test --hdr-raw <raw> --hdr-meta <json> [--lut-raw <raw> --lut-meta <json>] [--lut-from-pp <pp.json>] [--lut-encoding ue5-log|srgb|linear] [--lut-output linear|srgb] [--exposure-mult 1.0] [--ref-ldr <png>] [--ref-raw <bin> --ref-meta <json>] --out <png> [--json-out <json>] [--cpu-only]"
         );
         return if args.len() < 2 {
             fail("missing required --hdr-raw/--hdr-meta/--out".into())
@@ -133,25 +133,79 @@ fn run() -> Result<(), String> {
     };
     write_png_rgba(&out_path, meta.width, meta.height, &rgba)?;
 
-    if let Some(ref_path) = arg_val(&args, "--ref-ldr") {
-        let (rw, rh, ref_rgba) = read_png_rgba(&PathBuf::from(&ref_path))?;
+    // Reference: raw 10-bit capture (--ref-raw/--ref-meta) preferred over PNG
+    // (no 8-bit PNG quantization or alpha artifacts); either is exclusive.
+    let ref_rgba: Option<Vec<u8>> = if let Some(raw) = arg_val(&args, "--ref-raw") {
+        let mp = arg_val(&args, "--ref-meta").ok_or("--ref-meta required with --ref-raw")?;
+        let (rmeta, texels) = load_raw(&raw, &mp)?;
+        if rmeta.width != meta.width || rmeta.height != meta.height || rmeta.depth != 1 {
+            return Err(format!(
+                "ref size {}x{}x{} != hdr {}x{}",
+                rmeta.width, rmeta.height, rmeta.depth, meta.width, meta.height
+            ));
+        }
+        // d3d12-capture's R10G10B10A2 readback stores BGR (staging artifact;
+        // its PNG + frame are screen-true RGB, p460 HDR raw is RGB). Swap back
+        // so --ref-raw compares against true RGB like --ref-ldr does.
+        Some(
+            texels
+                .iter()
+                .flat_map(|p| {
+                    [
+                        (p[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (p[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (p[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+                        255,
+                    ]
+                })
+                .collect(),
+        )
+    } else if let Some(ref_path) = arg_val(&args, "--ref-ldr") {
+        let (rw, rh, v) = read_png_rgba(&PathBuf::from(&ref_path))?;
         if rw != meta.width || rh != meta.height {
             return Err(format!("ref size {rw}x{rh} != hdr {}x{}", meta.width, meta.height));
         }
-        let s = score_images(&rgba, &ref_rgba, rw, rh)?;
+        Some(v)
+    } else {
+        None
+    };
+    if let Some(ref_rgba) = ref_rgba {
+        let rep = residual_report(&rgba, &ref_rgba, meta.width, meta.height)?;
+        let s = rep.score;
         let gate = if s.gate_pass() { "PASS" } else { "FAIL" };
         let score_line = format!(
             "mean_de={:.4} p95_de={:.4} max_de={:.4} ssim={:.6} gate={gate} (need mean_de<1.0 && ssim>=0.995)",
             s.mean_de, s.p95_de, s.max_de, s.ssim
         );
+        let bias_line = format!(
+            "bias_rgb=[{:.5},{:.5},{:.5}] bucket_bias(dark/mid/bright)=[{:.5},{:.5},{:.5}] bucket_n=[{},{},{}]",
+            rep.bias_rgb[0],
+            rep.bias_rgb[1],
+            rep.bias_rgb[2],
+            rep.bucket_bias[0],
+            rep.bucket_bias[1],
+            rep.bucket_bias[2],
+            rep.bucket_counts[0],
+            rep.bucket_counts[1],
+            rep.bucket_counts[2]
+        );
         if let Some(json_path) = arg_val(&args, "--json-out") {
             let json = format!(
-                "{{\"mean_de\":{:.6},\"p95_de\":{:.6},\"max_de\":{:.6},\"ssim\":{:.6},\"gate_pass\":{},\"encoding\":\"{}\",\"exposure_mult\":{},\"width\":{},\"height\":{},\"device\":\"{}\"}}\n",
+                "{{\"mean_de\":{:.6},\"p95_de\":{:.6},\"max_de\":{:.6},\"ssim\":{:.6},\"gate_pass\":{},\"bias_rgb\":[{:.6},{:.6},{:.6}],\"bucket_bias\":[{:.6},{:.6},{:.6}],\"bucket_counts\":[{},{} ,{}],\"encoding\":\"{}\",\"exposure_mult\":{},\"width\":{},\"height\":{},\"device\":\"{}\"}}\n",
                 s.mean_de,
                 s.p95_de,
                 s.max_de,
                 s.ssim,
                 s.gate_pass(),
+                rep.bias_rgb[0],
+                rep.bias_rgb[1],
+                rep.bias_rgb[2],
+                rep.bucket_bias[0],
+                rep.bucket_bias[1],
+                rep.bucket_bias[2],
+                rep.bucket_counts[0],
+                rep.bucket_counts[1],
+                rep.bucket_counts[2],
                 enc.name(),
                 exposure,
                 meta.width,
@@ -161,6 +215,7 @@ fn run() -> Result<(), String> {
             std::fs::write(&json_path, json).map_err(|e| format!("write {json_path}: {e}"))?;
         }
         println!("combine_lut_test: {score_line}");
+        println!("combine_lut_test: {bias_line}");
     } else {
         println!(
             "combine_lut_test: wrote {} ({}x{}, encoding={})",

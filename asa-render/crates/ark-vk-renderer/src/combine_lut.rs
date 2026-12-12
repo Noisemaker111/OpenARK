@@ -1,7 +1,11 @@
 //! Stage V1 Test 2: standalone UE5 `CombineLUTs` verifier. Decodes captured
 //! `.raw.bin`/`.meta.json`, builds/samples the 32^3 log-space LUT on CPU and
 //! wgpu/Vulkan, scores LDR vs UE5. Mode A (captured LUT) is authoritative;
-//! Mode B (generated filmic LUT) approximates UE5's ACES spline (Hill fit).
+//! Mode B (generated filmic LUT) uses the exact UE5.8 ACES pipeline in
+//! [`aces`] (transcribed from the captured pass-461 shader).
+
+pub mod aces;
+pub use aces::{film_tonemap, parse_film_settings_json, FilmSettings};
 
 use std::sync::mpsc;
 
@@ -34,7 +38,7 @@ fn json_num(text: &str, key: &str) -> Option<f64> {
     rest[..end].parse().ok()
 }
 
-fn json_num_any(text: &str, keys: &[&str]) -> Option<f64> {
+pub(crate) fn json_num_any(text: &str, keys: &[&str]) -> Option<f64> {
     keys.iter().find_map(|k| json_num(text, k))
 }
 
@@ -276,115 +280,14 @@ pub fn decode_rgb(uvw: [f32; 3], enc: LutEncoding) -> [f32; 3] {
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FilmSettings {
-    pub film_slope: f32,
-    pub film_toe: f32,
-    pub film_shoulder: f32,
-    pub film_black_clip: f32,
-    pub film_white_clip: f32,
-    pub white_temp: f32,
-    pub white_tint: f32,
-}
-
-impl Default for FilmSettings {
-    fn default() -> Self {
-        let (film_slope, film_toe, film_shoulder) = (0.88, 0.55, 0.26);
-        let (film_black_clip, film_white_clip, white_temp, white_tint) = (0.0, 0.04, 6500.0, 0.0);
-        Self {
-            film_slope,
-            film_toe,
-            film_shoulder,
-            film_black_clip,
-            film_white_clip,
-            white_temp,
-            white_tint,
-        }
-    }
-}
-
-/// Parses snake_case or PascalCase post-process JSON (manual scan).
-pub fn parse_film_settings_json(text: &str) -> FilmSettings {
-    let d = FilmSettings::default();
-    let f = |keys: &[&str], def: f32| {
-        json_num_any(text, keys)
-            .map(|v| v as f32)
-            .filter(|v: &f32| v.is_finite())
-            .unwrap_or(def)
-    };
-    FilmSettings {
-        film_slope: f(&["film_slope", "FilmSlope"], d.film_slope),
-        film_toe: f(&["film_toe", "FilmToe"], d.film_toe),
-        film_shoulder: f(&["film_shoulder", "FilmShoulder"], d.film_shoulder),
-        film_black_clip: f(&["film_black_clip", "FilmBlackClip"], d.film_black_clip),
-        film_white_clip: f(&["film_white_clip", "FilmWhiteClip"], d.film_white_clip),
-        white_temp: f(&["white_temp", "WhiteTemp"], d.white_temp),
-        white_tint: f(&["white_tint", "WhiteTint"], d.white_tint),
-    }
-}
-
-fn kelvin_rgb(kelvin: f32) -> [f32; 3] {
-    let c = |v: f32| v.clamp(0.0, 1.0).powf(2.2);
-    match kelvin.clamp(1000.0, 20000.0) / 100.0 {
-        t if t <= 19.0 => [c(1.0), c((99.47 * t.ln() - 161.12) / 255.0), c(0.0)],
-        t if t <= 66.0 => [
-            c(1.0),
-            c((99.47 * t.ln() - 161.12) / 255.0),
-            c((138.52 * t.ln() - 305.04) / 255.0),
-        ],
-        t => [
-            c(329.7 * (t - 60.0).powf(-0.1332) / 255.0),
-            c(288.12 * (t - 60.0).powf(-0.07551) / 255.0),
-            c(1.0),
-        ],
-    }
-}
-
-// Linear sRGB <-> ACEScg (AP1), white-preserving (ACES spec primaries).
-const SRGB_TO_AP1: [[f32; 3]; 3] = [
-    [0.6138, 0.3394, 0.0469],
-    [0.0702, 0.9169, 0.0129],
-    [0.0204, 0.1096, 0.8699],
-];
-const AP1_TO_SRGB: [[f32; 3]; 3] = [
-    [1.7029, -0.6205, -0.0826],
-    [-0.1300, 1.1400, -0.0099],
-    [-0.0236, -0.1291, 1.1527],
-];
 const SRGB_TO_XYZ: [[f32; 3]; 3] = [
     [0.4124, 0.3576, 0.1805],
     [0.2126, 0.7152, 0.0722],
     [0.0193, 0.1192, 0.9505],
 ];
 
-fn mul3(m: [[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
+pub(crate) fn mul3(m: [[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
     m.map(|row| row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
-}
-
-fn hill_fit(v: f32) -> f32 {
-    let a = v * (v + 0.0245786) - 0.000090537;
-    (a / (v * (0.983729 * v + 0.432951) + 0.238081)).clamp(0.0, 1.0)
-}
-
-/// UE5-style filmic tonemap (Mode B): white-balance, sRGB->AP1, Hill RRT/ODT
-/// spline shaped by slope/toe/shoulder/black/white clip, AP1->sRGB (linear out).
-#[must_use]
-pub fn film_tonemap(rgb: [f32; 3], pp: &FilmSettings) -> [f32; 3] {
-    let (tint, ref_tint) = (kelvin_rgb(pp.white_temp), kelvin_rgb(6500.0));
-    let mut x = [0f32; 3];
-    for i in 0..3 {
-        x[i] = (rgb[i].max(0.0) - pp.film_black_clip).max(0.0) * (tint[i] / ref_tint[i].max(1e-4));
-    }
-    x[1] *= 1.0 + pp.white_tint;
-    let slope_scale = (pp.film_slope / 0.88).clamp(0.05, 20.0);
-    let toe_exp = (1.0 - (pp.film_toe - 0.55) * 0.6).clamp(0.5, 1.5);
-    let shoulder_exp = (1.0 + (pp.film_shoulder - 0.26) * 2.0).clamp(0.5, 2.0);
-    let wc = pp.film_white_clip.clamp(0.0, 0.9);
-    let y = mul3(SRGB_TO_AP1, x).map(|v| {
-        let t = hill_fit(v.max(0.0) * slope_scale / (1.0 + wc)).powf(toe_exp);
-        (1.0 - (1.0 - t).powf(shoulder_exp)).clamp(0.0, 1.0)
-    });
-    mul3(AP1_TO_SRGB, y).map(|v| v.clamp(0.0, 1.0))
 }
 
 /// Builds 32^3 LUT texels (x=R, y=G, z=B) storing linear tonemapped color.
@@ -792,112 +695,53 @@ pub fn score_images(a: &[u8], b: &[u8], width: u32, height: u32) -> Result<Image
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn approx(a: f32, b: f32, eps: f32) {
-        assert!((a - b).abs() <= eps, "{a} vs {b}");
-    }
-
-    #[test]
-    fn exact_bit_decoders() {
-        approx(f16_to_f32(0x3c00), 1.0, 0.0);
-        approx(f16_to_f32(0xc000), -2.0, 0.0);
-        approx(f16_to_f32(0x0001), 5.960_464_5e-8, 1e-12);
-        assert!(f16_to_f32(0x7c00).is_infinite() && f16_to_f32(0x7e00).is_nan());
-        assert_eq!((f32_to_f16(1.0), f32_to_f16(0.5)), (0x3c00, 0x3800));
-        let c = r11g11b10_to_rgb((0x3c0u32 << 21) | (0x3c0u32 << 10) | 0x1c0);
-        assert_eq!(c, [1.0, 1.0, 0.5]);
-        approx(r11g11b10_to_rgb(1 << 21)[0], 2f32.powi(-20), 1e-12);
-        assert_eq!(r10g10b10a2_to_rgba(0xffff_ffff), [1.0, 1.0, 1.0, 1.0]);
-        let c = r10g10b10a2_to_rgba((3u32 << 30) | (512 << 20) | (256 << 10) | 128);
-        approx(c[0], 512.0 / 1023.0, 1e-7);
-        approx(c[2], 128.0 / 1023.0, 1e-7);
-    }
-
-    #[test]
-    fn log_meta_decode_and_film() {
-        for x in [0.01f32, 0.18, 1.0, 16.0, 40.0] {
-            assert!((log_to_lin(lin_to_log(x)) - x).abs() / x < 1e-5, "x={x}");
-        }
-        let m = parse_meta_json(r#"{"dxgi_format":10,"width":1920,"height":1080,"row_pitch":15360}"#).unwrap();
-        assert_eq!((m.width, m.row_pitch, m.bytes_per_pixel), (1920, 15360, 8));
-        let mut raw = vec![0u8; 20];
-        raw[0..2].copy_from_slice(&f32_to_f16(1.0).to_le_bytes());
-        raw[8..10].copy_from_slice(&f32_to_f16(2.0).to_le_bytes());
-        let meta = RawMeta {
-            dxgi_format: 10,
-            width: 2,
-            height: 1,
-            depth: 1,
-            row_pitch: 20,
-            slice_pitch: 20,
-            bytes_per_pixel: 8,
-        };
-        let px = decode_raw(&raw, &meta).unwrap();
-        approx(px[1][0], 2.0, 0.0);
-        let pp = parse_film_settings_json(r#"{"FilmSlope":0.9}"#);
-        approx(pp.film_slope, 0.9, 0.0);
-        let a = film_tonemap([0.01, 0.02, 0.03], &pp);
-        let b = film_tonemap([10.0, 10.0, 10.0], &pp);
-        assert!(a[0] < b[0] && b[0] <= 1.0 && film_tonemap([0.0; 3], &pp) == [0.0; 3]);
-    }
-
-    #[test]
-    fn scorer_self_test() {
-        let img = vec![128u8; 16 * 16 * 4];
-        let s = score_images(&img, &img.clone(), 16, 16).unwrap();
-        assert_eq!(s.mean_de, 0.0);
-        approx(s.ssim, 1.0, 1e-6);
-        let s = score_images(&vec![0u8; 16 * 16 * 4], &vec![255u8; 16 * 16 * 4], 16, 16).unwrap();
-        approx(s.mean_de, 100.0, 0.5);
-        assert!(!s.gate_pass());
-    }
-
-    #[test]
-    fn gpu_matches_cpu_reference() {
-        let (w, h) = (64u32, 48u32);
-        let mut hdr = Vec::with_capacity((w * h) as usize);
-        for y in 0..h {
-            for x in 0..w {
-                let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
-                // Smooth gradient + checker detail (real SceneColor is textured, not flat).
-                let det = if (x + y) % 2 == 0 { 1.35 } else { 0.65 };
-                hdr.push([u * 8.0 * det, v * 4.0 * det, (u + v) * 2.0 * det, 1.0]);
-            }
-        }
-        let lut = build_lut(&FilmSettings::default(), LutEncoding::Ue5Log);
-        // GPU uploads Rgba16Float textures: compare against the same f16-quantized inputs.
-        let q = |v: f32| f16_to_f32(f32_to_f16(v));
-        let hdr_q: Vec<[f32; 4]> = hdr.iter().map(|p| p.map(|c| q(c))).collect();
-        let lut_q: Vec<f32> = lut.iter().map(|v| q(*v)).collect();
-        let cpu = apply_lut_cpu(&hdr_q, &lut_q, LutEncoding::Ue5Log, 1.0, false);
-        match run_lut_gpu(&hdr, w, h, &lut, LutEncoding::Ue5Log, 1.0, false) {
-            Ok(gpu) => {
-                let (mut ndiff, mut maxd) = (0u32, 0i32);
-                for (a, b) in cpu.iter().zip(&gpu) {
-                    let d = (*a as i32 - *b as i32).abs();
-                    if d > 0 {
-                        ndiff += 1;
-                    }
-                    maxd = maxd.max(d);
-                }
-                eprintln!(
-                    "gpu-vs-cpu byte diffs: {} / {} channels differ, max={}",
-                    ndiff,
-                    cpu.len(),
-                    maxd
-                );
-                let s = score_images(&cpu, &gpu, w, h).unwrap();
-                assert!(
-                    s.mean_de < 0.10 && s.ssim > 0.9999,
-                    "mean_de={} ssim={}",
-                    s.mean_de,
-                    s.ssim
-                );
-            }
-            Err(e) => eprintln!("SKIP gpu test (no Vulkan adapter): {e}"),
-        }
-    }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResidualReport {
+    pub score: ImageScore,
+    /// Mean signed error (a - b) per RGB channel, sRGB units (0..1).
+    pub bias_rgb: [f32; 3],
+    /// Mean signed luma error per reference-luminance bucket [dark, mid, bright].
+    pub bucket_bias: [f32; 3],
+    pub bucket_counts: [u32; 3],
 }
+
+/// Scores RGBA8 pair plus per-channel / per-brightness signed residual bias,
+/// so spline-math error is separable from ASA post-process overrides.
+pub fn residual_report(a: &[u8], b: &[u8], width: u32, height: u32) -> Result<ResidualReport, String> {
+    let score = score_images(a, b, width, height)?;
+    let (w, h) = (width as usize, height as usize);
+    let mut bias = [0f64; 3];
+    let mut bucket = [0f64; 3];
+    let mut counts = [0u32; 3];
+    for i in 0..w * h {
+        for c in 0..3 {
+            bias[c] += (a[i * 4 + c] as f64 - b[i * 4 + c] as f64) / 255.0;
+        }
+        let lb = lum(b, i);
+        let bk = if lb < 0.25 {
+            0
+        } else if lb < 0.75 {
+            1
+        } else {
+            2
+        };
+        bucket[bk] += (lum(a, i) - lb) as f64;
+        counts[bk] += 1;
+    }
+    let n = (w * h).max(1) as f64;
+    Ok(ResidualReport {
+        score,
+        bias_rgb: bias.map(|v| (v / n) as f32),
+        bucket_bias: [0, 1, 2].map(|k| {
+            if counts[k] > 0 {
+                (bucket[k] / counts[k] as f64) as f32
+            } else {
+                0.0
+            }
+        }),
+        bucket_counts: counts,
+    })
+}
+
+#[cfg(test)]
+mod tests;
