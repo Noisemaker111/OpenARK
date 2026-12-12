@@ -68,14 +68,14 @@ server/
 games/
   ascended/                generated SDK, offsets, ABI, binary scanner <- asa-sdk + asa-client-sdk (merged), ark-sdk-gen, asa-sdk-dump, asa-abi, asatool
   evolved/                 symbols, server ABI                <- arkpdb, ark-server-abi
-helpers/                   small generic helpers only         <- one windows-hooks helper (8 copies today), ark-simd, ark-metrics, ark-contracts
+helpers/                   small generic helpers only         <- one function-hook helper (VirtualProtect/vtable/thunk code copied in 8 asa-client-prof files), ark-simd, ark-metrics, ark-contracts
 proof/                     parity and load checks             <- ark-render-lint, difftest, vkcheck, arkswarm, ark-render/src/{vis_oracle,bench,invariants}
 tools/                     one bun CLI                        <- tools/, asa-render/tools, ark-render/tools (+vps, bench, mod), asa-render/lib
 ```
 Not moving: `ark-render/crates/panel` (Jon's private panel, not released; private-repo question open).
 
-- [ ] **5.1 Move map + workspace plan (Ember, read-only):** per-crate dependency graph, Windows-only vs Linux-only crates (one root workspace must still `cargo check` on Windows), lockfile version conflicts between the ASA and ASE workspaces, `#[path]`/`include_bytes!`/TS relative paths that break on move, CI + `openark.ts` path references. Output: exact move order and a scripted `git mv` list.
-- [ ] **5.2 Pure moves, slice by slice (no logic changes):** `games/` + `helpers/` -> `client/` -> `server/` -> `proof/` + `tools/`. Each slice: `git mv`, path fixes, hygiene baseline keys renamed (numbers unchanged), proof = `cargo check` + `cargo test --lib` on moved crates, `bun run check`, `render-dev.ts once` unchanged, `build-live-dlls --cutover` builds.
+- [x] **5.1 Move map (Ember, read-only):** one root workspace (resolver 3) for client, installer, games, helpers, proof, and cross-platform streaming; a separate `server/` Linux workspace for `arkfix`, `arkhook`, `livemods`, `modharness`, `offpc`, `ark-net-fast` (Linux-only crates + unconditional-Windows crates can't share one `--workspace` check). Kept standalone for now: installer (`panic=abort`/`opt-level=z` profile), `ark-dxil-vk` (cmake `build.rs`), panel. Lockfiles: no forced version unification; real risk is resolver 2->3 feature unification. Slice order: games+helpers -> client+installer -> server -> proof+tools.
+- [ ] **5.2 Pure moves, slice by slice (no logic changes):** slice 1 `games/` + `helpers/` running (Ember worktree). Each slice: `git mv`, path fixes, hygiene baseline keys renamed (numbers unchanged), proof = `cargo check` + `cargo test --lib` on moved crates, `bun run check`, `render-dev.ts once` unchanged, `build-live-dlls --cutover` builds.
 - [ ] **5.3 Plain crate names:** rename packages to match folders (e.g. `openark-renderer`, `openark-client-fixes`); rename `ascended`/`evolved` DLL artifacts only where the installer is updated in the same commit.
 - [ ] **5.4 One core per job (the real cut):** one SDK (`-270k`, per-field allowlist in the generator, client fixes read client 98.15 tables, hand-typed CVar/RVA mirrors in `hooks.rs:577-990` deleted); one renderer coordinator for both games (38% exact overlap today); one streaming protocol with a client and server half; one fix registry; one windows-hooks helper.
 - [ ] **5.5 Types and helpers pass:** tests out of production files, mocks behind `cfg(test)`, `serde` instead of hand JSON/HTTP/binary parsers, typed tables instead of repeated match blocks; ratchet shrinks every merge.
