@@ -392,13 +392,15 @@ export interface Delegation {
   prefix?: string[];
   /** built binary relative path in its repo (pdb/tool) */
   bin?: { repo: RepoId; path: string };
+  /** The script handles --dry-run/--help itself; the launcher passes them through. */
+  ownsFlags?: boolean;
 }
 
 export const REGISTRY: Delegation[] = [
   // build & check
   { name: "check", group: "build", blurb: "full offline gate (tests + tsc + repo-check)", script: { ark: "tools/check.ts" } },
-  { name: "land", group: "build", blurb: "land local main commits through a squash PR (push, check, merge, resync)", script: { ark: "../tools/land.ts" } },
-  { name: "app-release", group: "package", blurb: "one-shot OpenARK.exe release: payload bundle, CI release, verify, site deploy", script: { ark: "../tools/app-release.ts" } },
+  { name: "land", group: "build", blurb: "land local main commits through a squash PR (push, check, merge, resync)", script: { ark: "../tools/land.ts" }, ownsFlags: true },
+  { name: "app-release", group: "package", blurb: "one-shot OpenARK.exe release: payload bundle, CI release, verify, site deploy", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   // run & prove
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
@@ -481,7 +483,7 @@ export function pickRepo(
   return available[0] ?? null;
 }
 
-function readDispatchFlags(args: string[]) {
+function readDispatchFlags(args: string[], ownsFlags = false) {
   const rest: string[] = [];
   let repo: RepoId | null = null;
   let dryRun = false;
@@ -500,8 +502,8 @@ function readDispatchFlags(args: string[]) {
       if (!selected) throw new Error(`expected ${selector[1]}=${alternate}`);
       if (repo && repo !== selected) throw new Error("conflicting engine flags");
       repo = selected;
-    } else if (arg === "--dry-run") dryRun = true;
-    else if (arg === "--help" || arg === "-h") help = true;
+    } else if (!ownsFlags && arg === "--dry-run") dryRun = true;
+    else if (!ownsFlags && (arg === "--help" || arg === "-h")) help = true;
     else rest.push(arg);
   }
   return { repo, dryRun, help, json, rest };
@@ -763,7 +765,7 @@ export async function main(argv: string[]): Promise<number> {
   const cmd = command === "sym" ? "symbols" : command === "art" ? "artifacts" : command;
   let flags: ReturnType<typeof readDispatchFlags>;
   try {
-    flags = readDispatchFlags(args);
+    flags = readDispatchFlags(args, REGISTRY.some((e) => e.name === cmd && e.ownsFlags));
   } catch (error) {
     return commandError((error as Error).message, wantsJson(args));
   }
