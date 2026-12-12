@@ -521,3 +521,113 @@ fn render_interop_audit_cadence_dedups_repeated_f10_and_saves_arkvksp2_snapshot(
     assert_eq!(&bytes[..8], b"ARKVKSP2", "cutover snapshot must emit ARKVKSP2 magic");
     let _ = std::fs::remove_file(&tmp);
 }
+
+/// Stage V3.1 integration (lives here to keep `cull_static.rs` under the hygiene
+/// line cap): camera looks +X; palms BEHIND at -10 m and -70 m are outside the
+/// camera frustum but inside the sun frustum. The 10 m caster must land in
+/// `shadow_only_near`, the 70 m in far.
+#[test]
+fn behind_camera_palm_at_10m_uses_near_shadow_only_and_70m_far() {
+    use super::cull_static::{cull_static_scene, StaticIndexEntry, StaticSceneIndex};
+    use ark_simd::aligned::AlignedBuf;
+    use ark_simd::frustum::AabbSoa;
+    use ark_vk_renderer::live::build_sun_ortho_zup;
+    use ark_vk_renderer::math::Mat4;
+
+    let distances_cm = [-1_000.0f32, -7_000.0];
+    let n = distances_cm.len();
+    let mut aabbs = AabbSoa::zeroed(n);
+    let mut rad_sq = AlignedBuf::zeroed(n);
+    let mut pool = FlatBucketPool::default();
+    let mk = |pool: &mut FlatBucketPool, near_shadow: bool, shadow_only: bool, mesh_key: u64| {
+        pool.intern(DrawBucketKey {
+            alpha_masked: false,
+            cast_shadow: true,
+            near_shadow,
+            shadow_only,
+            mesh_key,
+            section_first_index: 0,
+            section_index_count: 12,
+            texture_key: 0,
+            two_sided: false,
+        })
+    };
+    let near_idx = mk(&mut pool, true, true, 0x4000);
+    let far_idx = mk(&mut pool, false, true, 0x4001);
+    let vis_idx = mk(&mut pool, true, false, 0x4002);
+    let bref = |bucket_idx| PrecomputedBucketRef {
+        bucket_idx,
+        tint: [1.0; 4],
+        mat_params: [0.0; 4],
+    };
+    let mut entries = Vec::with_capacity(n);
+    for (i, &x) in distances_cm.iter().enumerate() {
+        aabbs.cx[i] = x;
+        aabbs.ex[i] = 300.0;
+        aabbs.ey[i] = 300.0;
+        aabbs.ez[i] = 700.0;
+        rad_sq[i] = 900.0 * 900.0;
+        entries.push(StaticIndexEntry {
+            source_idx: i,
+            local_center: [0.0; 3],
+            local_extent: [300.0; 3],
+            rel_rows: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
+            is_underwater_prop: false,
+            is_hlod: false,
+            is_giant_dome: false,
+            has_mid_lod: false,
+            near_tri_count: 0,
+            close_shadow_buckets: vec![bref(vis_idx)],
+            near_shadow_buckets: vec![bref(vis_idx)],
+            near_noshadow_buckets: vec![bref(vis_idx)],
+            mid_shadow_buckets: Vec::new(),
+            mid_noshadow_buckets: Vec::new(),
+            far_shadow_buckets: Vec::new(),
+            far_noshadow_buckets: vec![bref(vis_idx)],
+            shadow_only_near_buckets: vec![bref(near_idx)],
+            shadow_only_mid_buckets: Vec::new(),
+            shadow_only_far_buckets: vec![bref(far_idx)],
+        });
+    }
+    let static_index = StaticSceneIndex {
+        source_keys: Vec::new(),
+        table_origin: [0.0; 3],
+        aabbs,
+        rad_sq,
+        entries,
+        water_plane_z: None,
+        visible_input_count: n as u32,
+    };
+    let vp: Mat4 = [
+        [0.0, 0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.777, 0.0, 0.0],
+        [0.0, 0.0, 10.0, 0.0],
+    ];
+    let cam_frustum = frustum_from_col_major(&vp);
+    let sun_vp = build_sun_ortho_zup([0.4, -0.3, 0.85], SHADOW_HALF_EXTENT_CM, 22_000.0);
+    let sun_frustum = frustum_from_col_major(&sun_vp);
+    let cam = CameraSnapshot {
+        origin: [0.0; 3],
+        projection: [0.0; 16],
+        view: [0.0; 16],
+    };
+    let mut cmask = Vec::new();
+    let mut smask = Vec::new();
+    let (drawn, behind, _) = cull_static_scene(
+        &static_index,
+        cam,
+        &cam_frustum,
+        &sun_frustum,
+        None,
+        &mut cmask,
+        &mut smask,
+        &mut pool,
+    );
+    assert_eq!(drawn, 0, "both palms sit behind the camera frustum");
+    assert_eq!(behind, 2, "both palms are sun-frustum shadow-only casters");
+    let near_xs: Vec<f32> = pool.vecs[near_idx as usize].iter().map(|i| i.rows[0][3]).collect();
+    let far_xs: Vec<f32> = pool.vecs[far_idx as usize].iter().map(|i| i.rows[0][3]).collect();
+    assert_eq!(near_xs, vec![-1_000.0], "10 m behind-camera palm -> shadow_only_near");
+    assert_eq!(far_xs, vec![-7_000.0], "70 m behind-camera palm -> shadow_only_far");
+}

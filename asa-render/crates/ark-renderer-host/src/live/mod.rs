@@ -84,7 +84,7 @@ pub(crate) use clutter::{
     build_clutter_rules_from_varieties, build_fallback_clutter_rules, clutter_weight_mask_for_variety,
     compute_clutter_batch_bounds, fallback_clutter_kind_for_mesh_name, CachedClutterGroup, CachedLandscapeClutter,
     ClutterGenSkipCounts, ClutterRejectCounts, ClutterRetryState, CLUTTER_GEN_MAX_ATTEMPTS,
-    CLUTTER_GEN_RETRY_BASE_FRAMES, MAX_CLUTTER_PER_TILE,
+    CLUTTER_GEN_RETRY_BASE_FRAMES, HOST_CLUTTER_END_CULL_FLOOR_CM, MAX_CLUTTER_PER_TILE,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -106,10 +106,10 @@ const MAX_TEXTURE_DIM: u32 = 512;
 /// Distance threshold (`95 m`) where instances transition from full near 3D LOD0 to section-safe far LOD.
 /// Keeps ALL foreground cliffs, beach boulders, and opposite-shore palms 100% full 3D while holding `gpu_ms <= 6.0 ms`.
 const NEAR_LOD_DIST_SQ: f32 = 9_500.0 * 9_500.0;
-/// Far shadow cascade half-extent (`80 m`, matches `LiveBackend::render` far cascade `8_000.0`).
-const SHADOW_HALF_EXTENT_CM: f32 = 8_000.0;
-/// Distance threshold (`85 m`) for sun-facing shadow casters reaching the ±80 m far cascade.
-const SHADOW_CASCADE_DIST_SQ: f32 = 8_500.0 * 8_500.0;
+/// Far shadow cascade half-extent (`100 m`, matches `LiveBackend::render` far cascade `10_000.0`).
+const SHADOW_HALF_EXTENT_CM: f32 = 10_000.0;
+/// Distance threshold (`105 m`) for sun-facing shadow casters reaching the ±100 m far cascade.
+const SHADOW_CASCADE_DIST_SQ: f32 = 10_500.0 * 10_500.0;
 /// Distance threshold (`38 m`) for crisp near shadow cascade (Pass 1A ±28 m -> 2.7 cm/texel!).
 const NEAR_SHADOW_DIST_SQ: f32 = 3_800.0 * 3_800.0;
 /// Distance threshold (`120 m`) beyond which distant skeletal dinos skip per-frame bone palette uploads.

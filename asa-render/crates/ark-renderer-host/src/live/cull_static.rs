@@ -31,6 +31,21 @@ fn shadow_only_coarse_buckets<'a>(entry: &'a StaticIndexEntry) -> &'a [Precomput
     }
 }
 
+/// Distance-tiered `shadow_only` buckets (Stage V3.1, mirrors ISM): inside the
+/// near cascade the caster MUST emit `shadow_only_near` (`near_shadow = true`)
+/// or Pass 1A never sees it; beyond it the coarsest tier applies.
+#[inline]
+fn shadow_only_buckets_for_dist_sq<'a>(
+    entry: &'a StaticIndexEntry,
+    dist_sq: f32,
+) -> &'a [PrecomputedBucketRef] {
+    if dist_sq <= NEAR_SHADOW_DIST_SQ && !entry.shadow_only_near_buckets.is_empty() {
+        &entry.shadow_only_near_buckets
+    } else {
+        shadow_only_coarse_buckets(entry)
+    }
+}
+
 /// Folds one water-plane surface elevation (cm) into `current`, keeping the LOWEST finite
 /// elevation. The ocean surface (`-14460.2 cm` on TheIsland_WP) must win over any higher
 /// inland/zone water plane (`-5000.0 cm` `AWaterZone` reference) regardless of statics
@@ -516,10 +531,16 @@ pub(super) fn cull_static_scene(
                     );
                     let buckets = match tier {
                         LodTier::Far => {
+                            // Empty far buckets (all far materials skipped) fall back
+                            // down-tier instead of culling the instance outright.
                             if dist_sq <= SHADOW_CASCADE_DIST_SQ && !entry.far_shadow_buckets.is_empty() {
                                 &entry.far_shadow_buckets
-                            } else {
+                            } else if !entry.far_noshadow_buckets.is_empty() {
                                 &entry.far_noshadow_buckets
+                            } else if !entry.mid_noshadow_buckets.is_empty() {
+                                &entry.mid_noshadow_buckets
+                            } else {
+                                &entry.near_noshadow_buckets
                             }
                         }
                         LodTier::Mid => {
@@ -560,7 +581,7 @@ pub(super) fn cull_static_scene(
                     }
                 }
 
-                // Behind-camera static shadow-only casters within <= 85 m!
+                // Behind-camera static shadow-only casters within the far cascade!
                 let mut shadow_only_bits = sun_cull_masks[w] & !cam_word;
                 while shadow_only_bits != 0 {
                     let b = shadow_only_bits.trailing_zeros() as usize;
@@ -570,13 +591,17 @@ pub(super) fn cull_static_scene(
                     if entry.is_underwater_prop || entry.is_giant_dome || entry.is_hlod {
                         continue;
                     }
+                    let wcx = static_index.aabbs.cx[idx] + sx;
+                    let wcy = static_index.aabbs.cy[idx] + sy;
+                    let wcz = static_index.aabbs.cz[idx] + sz;
+                    let dist_sq = wcx * wcx + wcy * wcy + wcz * wcz;
                     let mut rows = entry.rel_rows;
                     rows[0][3] += sx;
                     rows[1][3] += sy;
                     rows[2][3] += sz;
-                    // Stage U4.1: shadow-only casters always use the coarsest tier
-                    // (far > mid > near), regardless of distance.
-                    let buckets = shadow_only_coarse_buckets(entry);
+                    // Stage V3.1: near-cascade casters emit `shadow_only_near`;
+                    // coarsest tier beyond `NEAR_SHADOW_DIST_SQ`.
+                    let buckets = shadow_only_buckets_for_dist_sq(entry, dist_sq);
                     if !buckets.is_empty() {
                         for &bref in buckets {
                             bucket_pool.push_indexed(
@@ -811,7 +836,8 @@ mod tests {
 
     #[test]
     fn shadow_only_selects_far_else_mid_else_near() {
-        // Stage U4.1: shadow-only draws use the coarsest present tier.
+        // Stage U4.1/V3.1: beyond the near cascade shadow-only draws use the
+        // coarsest present tier; inside it the near tier always wins.
         let mk_entry = |near: u32, mid: Vec<u32>, far: Vec<u32>| {
             let bref = |bucket_idx| PrecomputedBucketRef {
                 bucket_idx,
@@ -850,7 +876,18 @@ mod tests {
         assert_eq!(idxs(&mk_entry(1, vec![2], vec![3])), vec![3], "far wins");
         assert_eq!(idxs(&mk_entry(1, vec![2], vec![])), vec![2], "mid when no far");
         assert_eq!(idxs(&mk_entry(1, vec![], vec![])), vec![1], "near when neither");
+        // V3.1 tiering: 10 m inside the near cascade -> near tier even with far
+        // present; 70 m -> coarse (far) tier.
+        let tier = |e: &StaticIndexEntry, dist_cm: f32| {
+            shadow_only_buckets_for_dist_sq(e, dist_cm * dist_cm)
+                .iter()
+                .map(|b| b.bucket_idx)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tier(&mk_entry(1, vec![2], vec![3]), 1_000.0), vec![1], "10 m -> near");
+        assert_eq!(tier(&mk_entry(1, vec![2], vec![3]), 7_000.0), vec![3], "70 m -> far");
     }
+
 
     #[test]
     fn water_plane_z_keeps_lowest_ocean_surface_regardless_of_order() {

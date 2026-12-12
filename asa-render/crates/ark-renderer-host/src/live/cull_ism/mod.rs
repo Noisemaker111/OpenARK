@@ -54,6 +54,27 @@ pub(super) fn shadow_only_coarse_buckets<'a>(
     }
 }
 
+/// Distance-tiered `shadow_only` buckets (Stage V3.1): casters inside the near
+/// shadow cascade (`<= NEAR_SHADOW_DIST_SQ`, `live.wgsl` samples near-only for
+/// `edge_n < 0.78`) MUST emit `shadow_only_near` (`near_shadow = true`) buckets or
+/// they never reach Pass 1A and cast no shadow on the foreground beach / 1P hands.
+/// Beyond that radius the coarsest tier (`far > mid > near`) stays correct.
+#[inline]
+pub(super) fn shadow_only_buckets_for_dist_sq<'a>(
+    dist_sq: f32,
+    near: &'a [PrecomputedBucketRef],
+    mid: &'a [PrecomputedBucketRef],
+    far: &'a [PrecomputedBucketRef],
+    has_mid: bool,
+    has_far: bool,
+) -> &'a [PrecomputedBucketRef] {
+    if dist_sq <= NEAR_SHADOW_DIST_SQ && !near.is_empty() {
+        near
+    } else {
+        shadow_only_coarse_buckets(near, mid, far, has_mid, has_far)
+    }
+}
+
 /// Near-field protection radius (`45 m`) inside which small ground clutter (beach pebbles,
 /// twigs, driftwood, grass tufts, shoreline stones) is NEVER dropped by projected-radius culling.
 pub(super) const CLUTTER_NEAR_PROTECT_DIST_CM: f32 = 4_500.0;
@@ -64,6 +85,13 @@ const CLUTTER_DEFAULT_END_CULL_CM: f32 = 4_800.0;
 const CLUTTER_SMALL_RADIUS_CM: f32 = 45.0;
 /// Maximum radius (`120 cm`) for named beach/ground clutter props (driftwood, small rocks, tufts).
 const CLUTTER_NAMED_MAX_RADIUS_CM: f32 = 120.0;
+/// Tree-sized ISM floor (`500 cm` bounding radius: palms / canopy trees): a cooked
+/// UE `InstanceEndCullDistance` of ~100-200 m culled far-shore `BigPalm_SM` /
+/// `Palm01_SM` at `120-400 m` in `island-zmQmnh` while larger deciduous canopies
+/// (no/short end-cull) drew behind them. Floor tree end-cull at `450 m`; the
+/// projected-radius gate still bounds draws (`radius / 0.011`).
+pub(super) const TREE_ISM_MIN_RADIUS_CM: f32 = 500.0;
+pub(super) const TREE_ISM_MIN_END_CULL_CM: f32 = 45_000.0;
 
 /// Computes per-batch `(effective_cull_dist_cm, proj_min_dist_sq, min_proj_ratio_sq)` using
 /// Track 3's `recommended_clutter_proj_ratio_sq` while guaranteeing `< 45 m` near-field ground
@@ -94,7 +122,11 @@ pub(super) fn compute_ism_batch_cull_policy(
             CLUTTER_DEFAULT_END_CULL_CM
         }
     } else if end_cull_distance_cm > 100.0 {
-        end_cull_distance_cm
+        if meta_radius_cm >= TREE_ISM_MIN_RADIUS_CM {
+            end_cull_distance_cm.max(TREE_ISM_MIN_END_CULL_CM)
+        } else {
+            end_cull_distance_cm
+        }
     } else if meta_radius_cm < 220.0 {
         SMALL_ISM_DEFAULT_CULL_CM
     } else {

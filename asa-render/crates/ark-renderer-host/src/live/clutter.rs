@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Host-side landscape-clutter visibility floor (`150 m`, Stage V3.1): the bridge
+/// `MIN_CLUTTER_END_CULL_CM` 60 m floor still drew `0 / 61,570` in `island-zmQmnh`
+/// — the one surviving tile rejected all `488` forward instances on `inst_dist`
+/// (nearest forward scatter sat `> 60 m` away across the cove; within-60 m
+/// instances were all behind the `174.8°` camera). Flooring every instance and
+/// the tile-level gate at `150 m` draws the real foreground shoreline band;
+/// per-instance projected-ratio culling still bounds tiny pebbles (~66 m).
+pub(crate) const HOST_CLUTTER_END_CULL_FLOOR_CM: f32 = 15_000.0;
+
 /// Pre-grouped deterministic landscape clutter mesh batch (from `ULandscapeGrassType` + weightmaps).
 pub(crate) struct CachedClutterGroup {
     pub(super) mesh_radius_cm: f32,
@@ -374,12 +383,11 @@ impl LiveState {
                         tile_origin: batch.tile_origin,
                         local_center,
                         local_extent,
-                        // Stage 3H.2: tile-level gate must use the same 60 m
-                        // floor as the per-instance cull, otherwise tiles whose
-                        // AABB edge is 35-60 m from the camera are rejected at
-                        // `tile_dist` even though their instances are legally
-                        // visible (`tile_dist=38` of 83 tiles in live proof).
-                        max_end_cull_cm: max_end_cull_cm.max(MIN_CLUTTER_END_CULL_CM),
+                        // Stage V3.1: tile-level gate must use the same host
+                        // floor as the per-instance cull (raised 60 m -> 150 m:
+                        // `island-zmQmnh` rejected 41 tiles on `tile_dist` and
+                        // all 488 forward instances on the survivor).
+                        max_end_cull_cm: max_end_cull_cm.max(HOST_CLUTTER_END_CULL_FLOOR_CM),
                         groups,
                     },
                 );
@@ -715,15 +723,15 @@ pub(crate) fn submit_single_clutter_batch_into_pool_diag(
                 }
             }
             let d2 = tx * tx + ty * ty + tz * tz;
-            // Stage 3H.2: floor per-instance cull at 60 m (and cap runaways):
-            // a tiny/absent UE `EndCullDistance` previously rejected every
-            // instance beyond ~15-42 m (`inst_dist=786`, drawn=0) on the one
-            // tile that passed the tile gates. Non-finite values fail closed
-            // to the 60 m floor rather than drawing unbounded.
+            // Stage V3.1: floor per-instance cull at the host 150 m floor (and
+            // cap runaways): the old 60 m floor drew `0 / 61,570` in
+            // `island-zmQmnh` (`inst_dist=488` on the sole surviving tile —
+            // every forward beach instance sat beyond 60 m). Non-finite
+            // values fail closed to the floor rather than drawing unbounded.
             let end_cull = if inst.end_cull_cm.is_finite() {
-                inst.end_cull_cm.clamp(MIN_CLUTTER_END_CULL_CM, 8_000.0)
+                inst.end_cull_cm.clamp(HOST_CLUTTER_END_CULL_FLOOR_CM, 15_000.0)
             } else {
-                MIN_CLUTTER_END_CULL_CM
+                HOST_CLUTTER_END_CULL_FLOOR_CM
             };
             if d2 > end_cull * end_cull {
                 reject_counts.inst_dist = reject_counts.inst_dist.saturating_add(1);

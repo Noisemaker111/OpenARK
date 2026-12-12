@@ -132,3 +132,131 @@ fn shadow_only_coarse_selector_prefers_far_then_mid_then_near() {
         "near-derived fallbacks ignored"
     );
 }
+
+#[test]
+fn shadow_only_tiering_uses_near_inside_cascade_and_coarse_beyond() {
+    // Stage V3.1: a behind-camera palm at 10 m MUST emit `shadow_only_near`
+    // (Pass 1A only draws `near_shadow` casters); at 70 m the coarsest (far)
+    // tier is correct for the far cascade.
+    let bref = |bucket_idx| PrecomputedBucketRef {
+        bucket_idx,
+        tint: [1.0; 4],
+        mat_params: [0.0; 4],
+    };
+    let near = vec![bref(1)];
+    let mid = vec![bref(2)];
+    let far = vec![bref(3)];
+    let pick = |dist_cm: f32, has_mid: bool, has_far: bool| {
+        shadow_only_buckets_for_dist_sq(dist_cm * dist_cm, &near, &mid, &far, has_mid, has_far)
+            .iter()
+            .map(|b| b.bucket_idx)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(pick(1_000.0, true, true), vec![1], "10 m behind camera -> near tier");
+    assert_eq!(pick(7_000.0, true, true), vec![3], "70 m -> far tier");
+    assert_eq!(pick(7_000.0, true, false), vec![2], "70 m without far LOD -> mid tier");
+    assert_eq!(pick(7_000.0, false, false), vec![1], "70 m near-only mesh -> near tier");
+}
+
+/// Stage V3.1: `BigPalm_SM`-sized ISM (900 cm bounding radius) stamped with a
+/// cooked 120 m UE end-cull must survive culling at 200 m and 350 m (far-shore
+/// palms across the bay) and emit far-LOD geometry.
+#[test]
+fn bigpalm_sized_ism_at_200m_and_350m_survives_and_emits_far_geometry() {
+    let (eff_cull, proj_min_d2, min_proj_r2) = compute_ism_batch_cull_policy(900.0, 900.0, 12_000.0, false, false);
+    assert_eq!(eff_cull, TREE_ISM_MIN_END_CULL_CM, "tree end-cull floored at 450 m");
+    assert!(eff_cull >= 35_000.0);
+    for dist_cm in [20_000.0f32, 35_000.0] {
+        assert!(dist_cm * dist_cm <= eff_cull * eff_cull, "{dist_cm} cm within floored cull");
+        assert!(
+            900.0 * 900.0 >= dist_cm * dist_cm * min_proj_r2,
+            "900 cm palm passes projected-radius gate at {dist_cm} cm"
+        );
+    }
+    assert_eq!(proj_min_d2, ISM_PROJ_MIN_DIST_SQ);
+    assert_eq!(min_proj_r2, ISM_MIN_PROJ_RATIO_SQ);
+
+    let distances_cm = [20_000.0f32, 35_000.0];
+    let n = distances_cm.len();
+    let mut all_aabbs = AabbSoa::zeroed(n);
+    let mut all_rad_sq = AlignedBuf::zeroed(n);
+    let mut all_rel_rows = Vec::with_capacity(n);
+    for (i, &x) in distances_cm.iter().enumerate() {
+        all_aabbs.cx[i] = x;
+        all_aabbs.ex[i] = 500.0;
+        all_aabbs.ey[i] = 500.0;
+        all_aabbs.ez[i] = 700.0;
+        all_rad_sq[i] = 900.0 * 900.0;
+        all_rel_rows.push([[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]);
+    }
+    let mut batch_aabbs = AabbSoa::zeroed(1);
+    batch_aabbs.cx[0] = 27_500.0;
+    batch_aabbs.ex[0] = 8_000.0;
+    batch_aabbs.ey[0] = 600.0;
+    batch_aabbs.ez[0] = 800.0;
+
+    let near_bref = PrecomputedBucketRef {
+        bucket_idx: 0,
+        tint: [1.0; 4],
+        mat_params: [0.0; 4],
+    };
+    let far_bref = PrecomputedBucketRef {
+        bucket_idx: 1,
+        tint: [1.0; 4],
+        mat_params: [0.0; 4],
+    };
+    let index = IsmSceneIndex {
+        source_keys: Vec::new(),
+        table_origin: [0.0; 3],
+        shard_ranges: vec![(0, 1)],
+        batch_aabbs,
+        batch_eff_cull_sq: vec![eff_cull * eff_cull],
+        batch_max_rad_sq: vec![900.0 * 900.0],
+        batch_proj_min_dist_sq: vec![proj_min_d2],
+        batch_min_proj_ratio_sq: vec![min_proj_r2],
+        batch_flags: vec![0],
+        all_aabbs,
+        all_rad_sq,
+        all_rel_rows,
+        chunk_aabbs: AabbSoa::zeroed(0),
+        chunk_max_rad_sq: Vec::new(),
+        entries: vec![IsmIndexEntry {
+            inst_start: 0,
+            inst_end: n,
+            chunk_start: 0,
+            chunk_end: 0,
+            has_far_lod: true,
+            has_mid_lod: false,
+            near_tri_count: 15_468, // BigPalm_SM decoded tris (`island-zmQmnh`)
+            close_shadow_buckets: vec![near_bref],
+            near_shadow_buckets: vec![near_bref],
+            mid_shadow_buckets: Vec::new(),
+            mid_noshadow_buckets: Vec::new(),
+            far_shadow_buckets: vec![far_bref],
+            far_noshadow_buckets: vec![far_bref],
+            shadow_only_near_buckets: Vec::new(),
+            shadow_only_mid_buckets: Vec::new(),
+            shadow_only_far_buckets: Vec::new(),
+        }],
+    };
+
+    let vp: Mat4 = [
+        [0.0, 0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.777, 0.0, 0.0],
+        [0.0, 0.0, 10.0, 0.0],
+    ];
+    let cam_frustum = frustum_from_col_major(&vp);
+    let sun_vp = build_sun_ortho_zup([0.4, -0.3, 0.85], SHADOW_HALF_EXTENT_CM, 22_000.0);
+    let sun_frustum = frustum_from_col_major(&sun_vp);
+    let cam = CameraSnapshot {
+        origin: [0.0; 3],
+        projection: [0.0; 16],
+        view: [0.0; 16],
+    };
+    let mut shards = vec![IsmShardScratch::default()];
+    let (drawn, _, _) = cull_ism_scene(&index, &mut shards, 2, cam, &cam_frustum, &sun_frustum, None);
+    assert_eq!(drawn, 2, "palms at 200 m and 350 m must survive culling");
+    assert_eq!(shards[0].bucket_vecs[1].len(), 2, "both palms emit far-LOD geometry");
+    assert_eq!(shards[0].bucket_vecs[0].len(), 0, "no near-LOD geometry at far-shore range");
+}

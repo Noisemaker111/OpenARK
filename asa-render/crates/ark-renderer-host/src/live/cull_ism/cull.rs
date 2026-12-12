@@ -192,10 +192,25 @@ pub(in crate::live) fn cull_ism_scene(
                         let target_for = |dist_sq: f32| -> &[PrecomputedBucketRef] {
                             match lod_tier_for_dist_sq(dist_sq, near_tris, has_mid, has_far) {
                                 LodTier::Far => {
-                                    if dist_sq <= SHADOW_CASCADE_DIST_SQ && !fs_b.is_empty() {
-                                        fs_b
-                                    } else {
+                                    // Fall back down the tier chain when far buckets are
+                                    // empty (e.g. far sections whose materials all skip):
+                                    // drawing near/mid geometry beats culling the instance.
+                                    if dist_sq <= SHADOW_CASCADE_DIST_SQ {
+                                        if !fs_b.is_empty() {
+                                            fs_b
+                                        } else if !ms_b.is_empty() {
+                                            ms_b
+                                        } else if !ns_b.is_empty() {
+                                            ns_b
+                                        } else {
+                                            fn_b
+                                        }
+                                    } else if !fn_b.is_empty() {
                                         fn_b
+                                    } else if !mn_b.is_empty() {
+                                        mn_b
+                                    } else {
+                                        ns_b
                                     }
                                 }
                                 LodTier::Mid => {
@@ -321,11 +336,21 @@ pub(in crate::live) fn cull_ism_scene(
                         let sn_b = &entry.shadow_only_near_buckets;
                         let sm_b = &entry.shadow_only_mid_buckets;
                         let sf_b = &entry.shadow_only_far_buckets;
-                        // Stage U4.1: shadow-only casters always use the coarsest tier
-                        // (far > mid > near), regardless of distance — one uniform target
-                        // for the whole batch in the common case.
+                        // Stage V3.1: shadow-only casters inside the near cascade MUST
+                        // use `shadow_only_near` (`near_shadow = true`) or Pass 1A never
+                        // sees them — behind-camera palms cast no beach/hand shadows with
+                        // the old always-coarsest tier. Uniform fast path when the whole
+                        // batch sits on one side of `NEAR_SHADOW_DIST_SQ`; per-instance
+                        // tiering otherwise.
                         let coarse = shadow_only_coarse_buckets(sn_b, sm_b, sf_b, has_mid, has_far);
-                        let uniform_target = Some(coarse).filter(|s| !s.is_empty());
+                        let uniform_target = if max_dist_sq <= NEAR_SHADOW_DIST_SQ && !sn_b.is_empty() {
+                            Some(sn_b.as_slice())
+                        } else if min_dist_sq > NEAR_SHADOW_DIST_SQ {
+                            Some(coarse)
+                        } else {
+                            None
+                        }
+                        .filter(|s| !s.is_empty());
                         if let Some(target) = uniform_target {
                             let mut emitted = 0u32;
                             for (ti, &bref) in target.iter().enumerate() {
@@ -363,11 +388,16 @@ pub(in crate::live) fn cull_ism_scene(
                                     let b = bits.trailing_zeros() as usize;
                                     bits &= bits - 1;
                                     let idx = s + w * 64 + b;
+                                    let cx = ism_index.all_aabbs.cx[idx] + tx;
+                                    let cy = ism_index.all_aabbs.cy[idx] + ty;
+                                    let cz = ism_index.all_aabbs.cz[idx] + tz;
+                                    let dist_sq = cx * cx + cy * cy + cz * cz;
                                     let mut rows = ism_index.all_rel_rows[idx];
                                     rows[0][3] += tx;
                                     rows[1][3] += ty;
                                     rows[2][3] += tz;
-                                    let target = coarse;
+                                    let target =
+                                        shadow_only_buckets_for_dist_sq(dist_sq, sn_b, sm_b, sf_b, has_mid, has_far);
                                     for &bref in target {
                                         shard.push_indexed(
                                             bref.bucket_idx,

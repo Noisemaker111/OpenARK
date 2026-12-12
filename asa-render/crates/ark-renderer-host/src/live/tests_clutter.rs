@@ -416,8 +416,9 @@ fn scaled_shoreline_clutter_survives_proj_cull_and_reject_counts_classify() {
     // 0.011^2 clamp for radius >= 120), but instances are scaled 0.4x so their
     // tested radius is 60 cm. At 55 m the old test culled every instance
     // (60/0.011 = 54.5 m < 55 m < 65 m end-cull). Per-instance recalibration
-    // from the scaled radius must draw it, while a 70 m instance is inst_dist
-    // rejected and a below-water instance is underwater rejected.
+    // from the scaled radius must draw it, while a 200 m instance is inst_dist
+    // rejected (beyond the 150 m host floor) and a below-water instance is
+    // underwater rejected.
     use ark_ue_bridge::live_mesh::landscape::{ClutterInstance, ClutterKind};
 
     let vp: Mat4 = [
@@ -460,9 +461,9 @@ fn scaled_shoreline_clutter_survives_proj_cull_and_reject_counts_classify() {
             tint: [1.0; 4],
             mat_params: [0.8, 0.0, 0.0, 0.0],
         }],
-        // 55 m in-band (draw), 70 m beyond end-cull (inst_dist),
+        // 55 m in-band (draw), 200 m beyond the host floor (inst_dist),
         // 55 m but deep below the underwater gate (underwater).
-        instances: vec![mk_inst(5_500.0, 0.0), mk_inst(7_000.0, 0.0), mk_inst(5_500.0, -5_000.0)],
+        instances: vec![mk_inst(5_500.0, 0.0), mk_inst(20_000.0, 0.0), mk_inst(5_500.0, -5_000.0)],
     }];
     let (local_center, local_extent) = compute_clutter_batch_bounds(&groups);
     let batch = CachedLandscapeClutter {
@@ -605,8 +606,8 @@ fn cached_landscape_clutter_emits_instances_into_draw_buckets() {
 /// Stage 3H.2 regression with the exact live spawn numbers (`island-1k9O8L`):
 /// camera `(-105183, 225079, -14294)`, ocean `-14460.235`. Pebbles stamped
 /// with a tiny cooked 15 m `EndCullDistance` at 5-59 m ahead must DRAW
-/// (60 m floor), a shoreline pebble at -15 cm above the waterline must NOT
-/// be underwater-culled, and one at 70 m must be the only `inst_dist`.
+/// (host floor), a shoreline pebble at -15 cm above the waterline must NOT
+/// be underwater-culled, and one at 200 m must be the only `inst_dist`.
 #[test]
 fn real_island_spawn_beach_clutter_draws_with_floored_end_cull() {
     use ark_ue_bridge::live_mesh::landscape::{ClutterInstance, ClutterKind, MIN_CLUTTER_END_CULL_CM as MIN_END};
@@ -641,7 +642,7 @@ fn real_island_spawn_beach_clutter_draws_with_floored_end_cull() {
             surface_normal: [0.0, 0.0, 1.0],
             layer_weight: 0.8,
             start_cull_cm: 900.0,
-            end_cull_cm: 1_500.0, // tiny cooked UE value — must floor to 60 m
+            end_cull_cm: 1_500.0, // tiny cooked UE value — must floor to the host floor
             tile_relative_rows: [
                 [1.0, 0.0, 0.0, rel[0]],
                 [0.0, 1.0, 0.0, rel[1]],
@@ -653,7 +654,7 @@ fn real_island_spawn_beach_clutter_draws_with_floored_end_cull() {
         push_inst(800.0 + (i as f32) * 220.0, ((i % 3) as f32 - 1.0) * 300.0, 150.0);
     }
     push_inst(500.0, 0.0, -15.0); // shoreline pebble at the waterline band
-    push_inst(7_000.0, 0.0, 150.0); // beyond the 60 m floor — sole inst_dist reject
+    push_inst(20_000.0, 0.0, 150.0); // beyond the host floor — sole inst_dist reject
 
     let mut pool = FlatBucketPool::default();
     let bidx = pool.intern(DrawBucketKey {
@@ -682,7 +683,7 @@ fn real_island_spawn_beach_clutter_draws_with_floored_end_cull() {
         tile_origin,
         local_center,
         local_extent,
-        max_end_cull_cm: MIN_END, // what sync stamps after the 3H.2 floor
+        max_end_cull_cm: HOST_CLUTTER_END_CULL_FLOOR_CM, // what sync stamps after the V3.1 floor
         groups,
     };
 
@@ -706,7 +707,7 @@ fn real_island_spawn_beach_clutter_draws_with_floored_end_cull() {
     );
     assert_eq!(
         rejects.inst_dist, 1,
-        "only the 70 m instance exceeds the floored 60 m cull"
+        "only the 200 m instance exceeds the host-floored cull"
     );
     assert_eq!(rejects.tile_dist, 0);
     assert_eq!(rejects.tile_frustum, 0);
@@ -782,4 +783,102 @@ fn high_density_grass_varieties_never_starve_beach_pebble_and_shoreline_rules() 
         rules.iter().any(|r| r.mesh_ptr == 0x9102),
         "wet-sand shoreline rock variety must survive 16-rule cap alongside 20 denser grass varieties"
     );
+}
+
+/// Stage V3.1 regression (`island-zmQmnh`, `clutter_drawn=0 / 61,570`): exact
+/// live camera `(-105183, 225079, -14294)` looking `-X` (yaw 174.8°). The sole
+/// tile passing the gates rejected all 488 forward instances on `inst_dist`
+/// (nearest forward scatter `> 60 m` across the cove) and 41 tiles on
+/// `tile_dist`. Shoreline rocks stamped with a tiny cooked 15 m end-cull at
+/// 80 m and 120 m ahead must now DRAW under the 150 m host floor.
+#[test]
+fn zmqmnh_camera_beach_clutter_beyond_60m_draws() {
+    use ark_ue_bridge::live_mesh::landscape::{ClutterInstance, ClutterKind};
+
+    let camera_origin = [-105_183.0f64, 225_079.0, -14_294.0];
+    let water_level_z = -14_460.235f64;
+    // Looking -X: clip_w = -x_world, clip_x = y_world, clip_y = z_world.
+    let vp = [
+        [0.0f32, 0.0, 0.0, -1.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 10.0, 0.0],
+    ];
+    let frustum = frustum_from_col_major(&vp);
+
+    let tile_origin = [camera_origin[0], camera_origin[1], water_level_z];
+    let mk_inst = |ahead_cm: f32| {
+        // Ahead = -X from the camera; tile-relative z sits on the beach surface.
+        let rel = [-ahead_cm, 0.0f32, 180.0];
+        ClutterInstance {
+            variety_id: 0,
+            mesh_ptr: 0x5EED,
+            clutter_kind: ClutterKind::ShorelineRock,
+            world_position: [
+                tile_origin[0] + f64::from(rel[0]),
+                tile_origin[1] + f64::from(rel[1]),
+                tile_origin[2] + f64::from(rel[2]),
+            ],
+            rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+            scale_xyz: [1.0, 1.0, 1.0],
+            surface_normal: [0.0, 0.0, 1.0],
+            layer_weight: 0.9,
+            start_cull_cm: 900.0,
+            end_cull_cm: 1_500.0, // tiny cooked UE value — host floor must rescue it
+            tile_relative_rows: [
+                [1.0, 0.0, 0.0, rel[0]],
+                [0.0, 1.0, 0.0, rel[1]],
+                [0.0, 0.0, 1.0, rel[2]],
+            ],
+        }
+    };
+    let groups = vec![CachedClutterGroup {
+        mesh_radius_cm: 150.0,
+        proj_ratio_sq: recommended_clutter_proj_ratio_sq(150.0, HOST_CLUTTER_END_CULL_FLOOR_CM),
+        buckets: Vec::new(),
+        instances: vec![mk_inst(8_000.0), mk_inst(12_000.0), mk_inst(20_000.0)],
+    }];
+    // Buckets are interned after groups move into the batch below via a pool id.
+    let mut pool = FlatBucketPool::default();
+    let bidx = pool.intern(DrawBucketKey {
+        alpha_masked: false,
+        cast_shadow: false,
+        near_shadow: false,
+        shadow_only: false,
+        mesh_key: 0x5EED,
+        section_first_index: 0,
+        section_index_count: 36,
+        texture_key: 0,
+        two_sided: false,
+    });
+    let (local_center, local_extent) = compute_clutter_batch_bounds(&groups);
+    let mut groups = groups;
+    groups[0].buckets = vec![PrecomputedBucketRef {
+        bucket_idx: bidx,
+        tint: [1.0; 4],
+        mat_params: [0.8, 0.0, 0.0, 0.0],
+    }];
+    let batch = CachedLandscapeClutter {
+        tile_origin,
+        local_center,
+        local_extent,
+        max_end_cull_cm: HOST_CLUTTER_END_CULL_FLOOR_CM,
+        groups,
+    };
+
+    let cull_underwater_rel_z = Some((water_level_z - camera_origin[2]) as f32 - 220.0);
+    let mut rejects = ClutterRejectCounts::default();
+    let (drawn, _proj) = submit_single_clutter_batch_into_pool_diag(
+        &batch,
+        camera_origin,
+        &frustum,
+        cull_underwater_rel_z,
+        &mut pool,
+        &mut rejects,
+    );
+    assert_eq!(drawn, 2, "80 m and 120 m shoreline rocks ahead must draw");
+    assert_eq!(rejects.inst_dist, 1, "only the 200 m rock exceeds the host floor");
+    assert_eq!(rejects.tile_frustum, 0);
+    assert_eq!(rejects.tile_dist, 0);
+    assert_eq!(pool.vecs[bidx as usize].len(), 2);
 }
