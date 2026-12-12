@@ -131,6 +131,7 @@ impl FlightRegistry {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn is_closed(&self) -> bool {
         lock(&self.inner).closed
     }
@@ -225,10 +226,14 @@ impl FlightClaim {
     }
 
     fn take(&mut self, keys: &[u64]) -> Vec<(u64, Arc<FlightSlot>)> {
+        if self.owned.iter().map(|(key, _)| key).eq(keys.iter()) {
+            return std::mem::take(&mut self.owned);
+        }
+        let completed: std::collections::HashSet<_> = keys.iter().copied().collect();
         let mut finishing = Vec::new();
         let mut rest = Vec::with_capacity(self.owned.len());
         for (key, slot) in self.owned.drain(..) {
-            if keys.contains(&key) {
+            if completed.contains(&key) {
                 finishing.push((key, slot));
             } else {
                 rest.push((key, slot));
