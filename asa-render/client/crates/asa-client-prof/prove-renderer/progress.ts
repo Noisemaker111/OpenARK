@@ -200,6 +200,21 @@ const cutoverOf = (w: Record<string, unknown>): Record<string, unknown> | null =
   return r && isObj(r.cutover) ? r.cutover : null;
 };
 
+/**
+ * Steady Vulkan cutover window (Stage P1.6): `stage === "cutover_active"`
+ * with real cutover work (`cutover.cutover_frames > 0` or
+ * `drawn_instances > 0`). The trailing `hot_toggle_off` rollback window
+ * carries zeros for GPU/pass/scene fields, so ledger telemetry must be
+ * read from these windows, never from the last window overall.
+ */
+export function isActiveCutoverWindow(w: Record<string, unknown>): boolean {
+  const r = rustOf(w);
+  if (!r || r.stage !== "cutover_active") return false;
+  const cut = cutoverOf(w);
+  return (num(cut?.cutover_frames) ?? 0) > 0
+    || (num(r.drawn_instances) ?? num(cut?.drawn_instances) ?? 0) > 0;
+}
+
 export interface ParsedClientLog {
   /** generic key=value / key:value numeric pairs (last wins), incl. canonical cold keys */
   kv: Record<string, number>;
@@ -391,6 +406,13 @@ export function buildProgressRecord(opts: BuildProgressRecordOpts): ProgressReco
   const winObjs = windows.filter(isObj) as Record<string, unknown>[];
   const latestRust = latestWith(winObjs, rustOf);
   const latestCut = latestWith(winObjs, cutoverOf);
+  // P1.6: GPU/pass/scene/VRAM telemetry comes from the steady
+  // `cutover_active` windows when any exist (the trailing `hot_toggle_off`
+  // window is all zeros); non-cutover modes fall back to every window.
+  const activeWinObjs = winObjs.filter(isActiveCutoverWindow);
+  const telemetryWinObjs = activeWinObjs.length ? activeWinObjs : winObjs;
+  const latestActiveRust = latestWith(telemetryWinObjs, rustOf);
+  const latestActiveCut = latestWith(telemetryWinObjs, cutoverOf);
   const nowMs = opts.nowMs ?? Date.now();
 
   // Identity & provenance
@@ -428,13 +450,16 @@ export function buildProgressRecord(opts: BuildProgressRecordOpts): ProgressReco
   rec.discovery_max_ms = num(latestRust?.discovery_max_ms);
   rec.discovery_cpu_ms = num(latestRust?.discovery_cpu_ms);
 
-  // GPU & frames
-  const gpuVals = vals(winObjs, (w) => num(w.gpu_ms) ?? num(cutoverOf(w)?.gpu_ms));
+  // GPU & frames (active cutover windows; prefer Vulkan cutover timing
+  // over the raw D3D12 window `gpu_ms`, which measures the stock presents)
+  const gpuVals = vals(telemetryWinObjs, (w) => num(cutoverOf(w)?.gpu_ms) ?? num(w.gpu_ms));
   rec.gpu_ms_mean = mean(gpuVals);
   rec.gpu_ms_best = minPos(gpuVals);
   rec.gpu_ms_max = maxOf(gpuVals);
   rec.fps_implied = rec.gpu_ms_best && rec.gpu_ms_best > 0 ? 1000 / rec.gpu_ms_best : null;
-  const passSrc = (isObj(latestRust?.pass_gpu_ms) ? latestRust!.pass_gpu_ms : null)
+  const passSrc = (isObj(latestActiveCut?.pass_gpu_ms) ? latestActiveCut!.pass_gpu_ms : null)
+    ?? (isObj(latestActiveRust?.pass_gpu_ms) ? latestActiveRust!.pass_gpu_ms : null)
+    ?? (isObj(latestRust?.pass_gpu_ms) ? latestRust!.pass_gpu_ms : null)
     ?? (isObj(latestCut?.pass_gpu_ms) ? latestCut!.pass_gpu_ms : null);
   rec.pass_shadow_ms = num(passSrc?.shadow_ms);
   rec.pass_opaque_ms = num(passSrc?.opaque_ms);
@@ -442,22 +467,26 @@ export function buildProgressRecord(opts: BuildProgressRecordOpts): ProgressReco
   rec.pass_water_ms = num(passSrc?.water_ms);
   rec.pass_lighting_ms = num(passSrc?.lighting_ms);
   rec.pass_post_slate_ms = num(passSrc?.post_slate_ms);
-  rec.cull_ms = lastOf(vals(winObjs, (w) => num(rustOf(w)?.cull_ms) ?? num(cutoverOf(w)?.cull_ms)));
-  rec.submit_ms = lastOf(vals(winObjs, (w) => num(rustOf(w)?.submit_ms) ?? num(cutoverOf(w)?.submit_ms)));
-  rec.extract_ms = lastOf(vals(winObjs, (w) => num(rustOf(w)?.extract_ms)));
-  rec.steady_frames = num(latestRust?.steady_frames);
-  rec.cutover_frames = num(latestCut?.cutover_frames);
-  rec.fallback_events = num(latestCut?.fallback_events);
-  rec.slate_redirect_hits = num(latestCut?.slate_redirect_hits);
-  rec.total_presents = num(latestCut?.total_presents);
-  rec.stock_bypasses = num(latestCut?.stock_bypasses);
+  rec.cull_ms = lastOf(vals(telemetryWinObjs, (w) => num(cutoverOf(w)?.cull_ms) ?? num(rustOf(w)?.cull_ms)));
+  rec.submit_ms = lastOf(vals(telemetryWinObjs, (w) => num(cutoverOf(w)?.submit_ms) ?? num(rustOf(w)?.submit_ms)));
+  rec.extract_ms = lastOf(vals(telemetryWinObjs, (w) => num(rustOf(w)?.extract_ms)));
+  rec.steady_frames = num(latestActiveRust?.steady_frames) ?? num(latestRust?.steady_frames);
+  rec.cutover_frames = num(latestActiveCut?.cutover_frames) ?? num(latestCut?.cutover_frames);
+  rec.fallback_events = num(latestActiveCut?.fallback_events) ?? num(latestCut?.fallback_events);
+  rec.slate_redirect_hits = num(latestActiveCut?.slate_redirect_hits) ?? num(latestCut?.slate_redirect_hits);
+  rec.total_presents = num(latestActiveCut?.total_presents) ?? num(latestCut?.total_presents);
+  rec.stock_bypasses = num(latestActiveCut?.stock_bypasses) ?? num(latestCut?.stock_bypasses);
   rec.fps_off_mean = mean(vals(winObjs.filter((w) => rustOf(w)?.stage === "hot_toggle_off"), (w) => num(w.mean_fps)));
   rec.fps_on_mean = mean(vals(winObjs.filter((w) => ["cutover_active", "world_submitted"].includes(String(rustOf(w)?.stage))), (w) => num(w.mean_fps)));
 
-  // Memory, VRAM & IO (peaks where a peak is the honest aggregate, else latest)
-  rec.vram_local_mb = maxOf(vals(winObjs, (w) => num(w.vram_local_mb)));
-  rec.vram_budget_mb = lastOf(vals(winObjs, (w) => num(w.vram_budget_mb)));
-  rec.vram_spill_mb = maxOf(vals(winObjs, (w) => num(w.vram_spill_mb)));
+  // Memory, VRAM & IO (peaks where a peak is the honest aggregate, else latest;
+  // VRAM fields read from the active cutover windows, falling back to all)
+  rec.vram_local_mb = maxOf(vals(telemetryWinObjs, (w) => num(w.vram_local_mb)))
+    ?? maxOf(vals(winObjs, (w) => num(w.vram_local_mb)));
+  rec.vram_budget_mb = lastOf(vals(telemetryWinObjs, (w) => num(w.vram_budget_mb)))
+    ?? lastOf(vals(winObjs, (w) => num(w.vram_budget_mb)));
+  rec.vram_spill_mb = maxOf(vals(telemetryWinObjs, (w) => num(w.vram_spill_mb)))
+    ?? maxOf(vals(winObjs, (w) => num(w.vram_spill_mb)));
   rec.priv_mb = lastOf(vals(winObjs, (w) => num(w.priv_mb)));
   rec.ws_mb = lastOf(vals(winObjs, (w) => num(w.ws_mb)));
   rec.peak_ws_mb = maxOf(vals(winObjs, (w) => num(w.peak_ws_mb)));
@@ -469,11 +498,15 @@ export function buildProgressRecord(opts: BuildProgressRecordOpts): ProgressReco
   rec.vucas_p95_us = lastOf(vals(winObjs, (w) => num(w.vucas_p95_us)));
   rec.vucas_errors = lastOf(vals(winObjs, (w) => num(w.vucas_errors)));
 
-  // Scene & 8-pillar: rust telemetry first, then 8-pillar log line, then parity audit
+  // Scene & 8-pillar: active cutover rust telemetry first (never the zeroed
+  // trailing rollback window), then any-window rust, 8-pillar log, audit
   for (const [field, keys] of Object.entries(SCENE_FROM_RUST)) {
-    rec[field] = num(latestRust?.[keys[0]!]) ?? findNum(latestRust, keys);
+    rec[field] = num(latestActiveRust?.[keys[0]!]) ?? findNum(latestActiveRust, keys)
+      ?? num(latestRust?.[keys[0]!]) ?? findNum(latestRust, keys);
   }
-  rec.draws = num(latestRust?.draws) ?? lastOf(vals(winObjs, (w) => num(w.draws)));
+  rec.draws = num(latestActiveRust?.draws)
+    ?? lastOf(vals(telemetryWinObjs, (w) => num(rustOf(w)?.draws)))
+    ?? num(latestRust?.draws) ?? lastOf(vals(winObjs, (w) => num(w.draws)));
   Object.assign(rec, parsedLog.eightPillar);
   for (const [field, keys] of Object.entries(SCENE_FROM_AUDIT)) {
     if (typeof rec[field] === "number") continue;
