@@ -3,202 +3,11 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
+use crate::allowlist::Allowlist;
 use crate::asaindex::{CvarRustType, ResolvedCvar};
 use crate::sdk_json::{SdkDb, SdkField, SdkFunc, SdkType};
 
-/// Default curated set of core gameplay/perf/server/client UE 5.8.3 classes (`--preset core`, default for `--target server`).
-/// Any subset (or additional classes from the 12,345 UClasses) can be selected via `--classes`, `--preset`, or `--all-classes`.
-pub const DEFAULT_CORE_CLASSES: &[&str] = &[
-    "PrimalDinoCharacter",
-    "PrimalActor",
-    "ShooterGameUserSettings",
-    "ShooterCharacter",
-    "ShooterPlayerController",
-    "ShooterGameMode",
-    "ShooterGameState",
-    "PrimalWorldSettings",
-    "WorldSettings",
-    "HibernationManager",
-    "NPCZoneManager",
-    "WorldPartition",
-    "CharacterMovementComponent",
-    "PrimitiveComponent",
-    "SkeletalMeshComponent",
-    "RecastNavMesh",
-    "PrimalStructure",
-];
-
-/// Full client rendering/world/streaming/animation/networking UE 5.8.3 preset (`--preset renderer`, default for `--target client`).
-/// Covers every reflected UObject class needed by the Vulkan renderer, scene extractor, animation/physics/net bridges, and settings UI.
-pub const DEFAULT_RENDERER_CLASSES: &[&str] = &[
-    // Engine, World, Level, Actor
-    "Engine",
-    "GameEngine",
-    "World",
-    "Level",
-    "Actor",
-    "WorldSettings",
-    "PrimalWorldSettings",
-    "WorldPartition",
-    // Scene & Primitive Components
-    "ActorComponent",
-    "SceneComponent",
-    "PrimitiveComponent",
-    "MeshComponent",
-    // Static & Instanced Meshes
-    "StaticMeshComponent",
-    "InstancedStaticMeshComponent",
-    "HierarchicalInstancedStaticMeshComponent",
-    "StaticMesh",
-    // Skeletal & Skinned Meshes + Animation
-    "SkinnedMeshComponent",
-    "SkeletalMeshComponent",
-    "SkeletalMesh",
-    "AnimInstance",
-    // Landscape & Water
-    "LandscapeProxy",
-    "LandscapeComponent",
-    "LandscapeHeightfieldCollisionComponent",
-    "WaterMeshComponent",
-    // Lighting
-    "LightComponentBase",
-    "LightComponent",
-    "LocalLightComponent",
-    "DirectionalLightComponent",
-    "PointLightComponent",
-    "SpotLightComponent",
-    "SkyLightComponent",
-    // Materials & Textures
-    "MaterialInterface",
-    "Material",
-    "MaterialInstance",
-    "Texture",
-    "Texture2D",
-    // Settings, Character, Movement, Networking
-    "GameUserSettings",
-    "ShooterGameUserSettings",
-    "CharacterMovementComponent",
-    "NetDriver",
-    "ActorChannel",
-    "PrimalActor",
-    "PrimalDinoCharacter",
-    "ShooterCharacter",
-    "ShooterPlayerController",
-];
-
-/// Default core client CVars extracted directly from `ArkAscended-*.asaindex` (zero manual wrapper RVAs).
-/// Includes active Tier 0/1/2 CVars plus historical regression CVars so their non-`SchedulingOrCache`
-/// compile-time phantom types are statically verified in `asa-sdk`.
-pub const DEFAULT_CLIENT_CVARS: &[(&str, CvarRustType)] = &[
-    // Data / Texture & Mesh Streaming / VRAM stability
-    ("r.Streaming.PoolSize", CvarRustType::I32),
-    ("r.Streaming.UseFixedPoolSize", CvarRustType::I32),
-    ("r.Streaming.LimitPoolSizeToVRAM", CvarRustType::I32),
-    ("r.Streaming.HiddenPrimitiveScale", CvarRustType::F32),
-    ("r.Streaming.FramesForFullUpdate", CvarRustType::I32),
-    ("r.Streaming.DropMips", CvarRustType::I32),
-    ("r.Streaming.MaxTempMemoryAllowed", CvarRustType::I32),
-    ("r.Streaming.PoolSizeForMeshes", CvarRustType::I32),
-    ("D3D12.AdjustTexturePoolSizeBasedOnBudget", CvarRustType::I32),
-    ("r.VT.PoolSizeScale", CvarRustType::F32),
-    ("r.Nanite.Streaming.StreamingPoolSize", CvarRustType::I32),
-    ("r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", CvarRustType::I32),
-    ("r.RenderTargetPoolMin", CvarRustType::I32),
-    ("s.IoDispatcherCacheSizeMB", CvarRustType::I32),
-    ("wp.Runtime.ForceRuntimeSpatialHashZCulling", CvarRustType::I32),
-    // Tensor DLSS / Upscaling / AA / FSR Frame Gen / Reflex
-    ("r.ScreenPercentage", CvarRustType::F32),
-    ("r.NGX.Enable", CvarRustType::I32),
-    ("r.NGX.DLSS.Enable", CvarRustType::I32),
-    ("r.NGX.DLSS.Preset", CvarRustType::I32),
-    ("r.FidelityFX.FI.Enabled", CvarRustType::I32),
-    ("r.FidelityFX.FI.OverrideSwapChainDX12", CvarRustType::I32),
-    ("r.FidelityFX.FI.UpdateGlobalFrameTime", CvarRustType::I32),
-    ("r.FidelityFX.FI.AllowAsyncWorkloads", CvarRustType::I32),
-    ("t.Streamline.Reflex.Enable", CvarRustType::I32),
-    ("t.Streamline.Reflex.Mode", CvarRustType::I32),
-    ("r.AntiAliasingMethod", CvarRustType::I32),
-    ("r.TemporalAA.Upscaler", CvarRustType::I32),
-    ("r.TemporalAA.Upsampling", CvarRustType::I32),
-    // GPU Visibility / HZB / Clouds / Bloom / Lumen / VSM
-    ("r.HZBOcclusion", CvarRustType::I32),
-    ("r.SceneDepthHZBAsyncCompute", CvarRustType::I32),
-    ("r.Bloom.AsyncCompute", CvarRustType::I32),
-    ("r.VolumetricRenderTarget.PreferAsyncCompute", CvarRustType::I32),
-    ("r.VolumetricRenderTarget.Mode", CvarRustType::I32),
-    ("r.VolumetricCloud.ApplyFogLate", CvarRustType::I32),
-    ("r.VolumetricCloud.EmptySpaceSkipping", CvarRustType::I32),
-    ("r.VolumetricCloud.ViewRaySampleMaxCount", CvarRustType::F32),
-    ("r.VolumetricCloud.StepSizeOnZeroConservativeDensity", CvarRustType::I32),
-    ("r.VolumetricFog.ConservativeDepth", CvarRustType::I32),
-    ("r.Lumen.WaveOps", CvarRustType::I32),
-    ("r.Lumen.AsyncCompute", CvarRustType::I32),
-    ("r.Lumen.DiffuseIndirect.AsyncCompute", CvarRustType::I32),
-    ("r.Lumen.Reflections.AsyncCompute", CvarRustType::I32),
-    ("r.LumenScene.Lighting.AsyncCompute", CvarRustType::I32),
-    ("r.LumenScene.SurfaceCache.CullUndergroundTexels", CvarRustType::I32),
-    ("r.LumenScene.SurfaceCache.MeshCardsCullFaces", CvarRustType::I32),
-    ("r.LumenScene.SurfaceCache.Feedback", CvarRustType::I32),
-    ("r.LumenScene.SurfaceCache.AtlasSize", CvarRustType::I32),
-    (
-        "r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages",
-        CvarRustType::I32,
-    ),
-    ("r.LumenScene.GlobalSDF.Resolution", CvarRustType::I32),
-    ("r.AOGlobalDistanceField.NumClipmaps", CvarRustType::I32),
-    ("r.Lumen.TranslucencyReflections.HZBOcclusionTest", CvarRustType::I32),
-    (
-        "r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch",
-        CvarRustType::I32,
-    ),
-    ("r.Lumen.RadianceCache.SortTraceTiles", CvarRustType::I32),
-    ("r.Shadow.Virtual.Cache.InvalidateUseHZB", CvarRustType::I32),
-    (
-        "r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius",
-        CvarRustType::I32,
-    ),
-    ("r.Shadow.Virtual.Cache.ForceInvalidateDirectional", CvarRustType::I32),
-    ("r.Shadow.Virtual.UseReceiverMaskLocal", CvarRustType::I32),
-    ("r.Shadow.Virtual.NonNanite.UseHZB", CvarRustType::I32),
-    ("r.Shadow.Virtual.DynamicHZB", CvarRustType::I32),
-    ("r.Shadow.Virtual.SMRT.RayCountDirectional", CvarRustType::I32),
-    ("r.Shadow.Virtual.SMRT.RayCountLocal", CvarRustType::I32),
-    ("r.Shadow.Virtual.Clipmap.WPODisableDistance", CvarRustType::I32),
-    ("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias", CvarRustType::I32),
-    ("r.Shadow.Virtual.Cache.FramesStaticThreshold", CvarRustType::I32),
-    // Niagara simulation culling (historically regressed foliage/fluid sims -> non-SchedulingOrCache)
-    ("fx.Niagara.Scalability.VisibilityCulling", CvarRustType::I32),
-    ("fx.Niagara.AllowVisibilityCullingForDynamicBounds", CvarRustType::I32),
-    // Animations / URO / Budget Allocator
-    ("a.URO.Enable", CvarRustType::I32),
-    ("a.Budget.Enabled", CvarRustType::I32),
-    ("a.Budget.ComponentsWithZeroSigAreNonRendered", CvarRustType::I32),
-    ("a.Budget.MaintainReduceWorkWhenOffScreen", CvarRustType::I32),
-    ("a.Budget.ForceTickWhenComponentExitsOffScreen", CvarRustType::I32),
-];
-
-/// Default core dedicated-server CVars extracted directly from `ArkAscendedServer-*.asaindex`.
-pub const DEFAULT_SERVER_CVARS: &[(&str, CvarRustType)] = &[
-    ("s.IoDispatcherCacheSizeMB", CvarRustType::I32),
-    ("s.IoDispatcherBufferMemoryMB", CvarRustType::I32),
-    ("s.IoDispatcherBufferSizeKB", CvarRustType::I32),
-    ("s.IoDispatcherDecompressOnIdle", CvarRustType::I32),
-    ("TaskGraph.OversubscriptionRatio", CvarRustType::F32),
-    ("TaskGraph.NumForegroundWorkers", CvarRustType::I32),
-    ("ark.OnLoadResyncHibernation", CvarRustType::I32),
-    ("structurehibernation.AwakenMaxFrameMs", CvarRustType::F32),
-    ("structurehibernation.AwakenNearRadius", CvarRustType::F32),
-    ("structurehibernation.AwakenBudgetScale", CvarRustType::F32),
-    ("wp.Runtime.ForceRuntimeSpatialHashZCulling", CvarRustType::I32),
-    ("gc.TimeBetweenPurgingPendingKillObjects", CvarRustType::F32),
-    (
-        "gc.TimeBetweenPurgingPendingKillObjectsOnIdleServerMultiplier",
-        CvarRustType::F32,
-    ),
-    ("p.Chaos.Solver.UseCCD", CvarRustType::Bool),
-    ("p.Chaos.Solver.UseMACD", CvarRustType::Bool),
-    ("a.URO.Enable", CvarRustType::I32),
-];
+pub use crate::defaults::{DEFAULT_CLIENT_CVARS, DEFAULT_CORE_CLASSES, DEFAULT_RENDERER_CLASSES, DEFAULT_SERVER_CVARS};
 
 #[derive(Debug, Clone)]
 pub struct BuildFingerprint {
@@ -331,6 +140,25 @@ fn fmt_hex_u32(v: u32) -> String {
     format!("0x{hi:04X}_{lo:04X}")
 }
 
+/// Emit an accessor body call the way `rustfmt` (max_width=120) would: one line
+/// when it fits, otherwise one argument per line. Keeps generator output
+/// byte-identical to the formatted files on disk so `--check` agrees.
+/// Observed rustfmt fn-call wrap boundary in generated SDKs: 102-char lines
+/// stay single-line, 104-char lines wrap.
+fn accessor_call(callee: &str, args: &[String]) -> String {
+    let single = format!("{callee}({})", args.join(", "));
+    if 8 + single.len() <= 102 {
+        format!("        {single}")
+    } else {
+        let mut out = format!("        {callee}(\n");
+        for a in args {
+            out.push_str(&format!("            {a},\n"));
+        }
+        out.push_str("        )");
+        out
+    }
+}
+
 fn fmt_hex_usize(v: usize) -> String {
     if v <= 0xFFFF {
         format!("0x{v:04X}")
@@ -458,6 +286,55 @@ pub fn generate_sdk_for_target(
     fp: &BuildFingerprint,
     target_name: &str,
 ) -> Result<GeneratedFiles, String> {
+    generate_sdk_inner(
+        db,
+        selected_classes,
+        all_classes,
+        None,
+        client_cvars,
+        server_cvars,
+        fp,
+        target_name,
+    )
+}
+
+/// Generate SDK files filtered by a per-field `allowlist`: only allowlisted classes,
+/// fields, and UFunctions are emitted. Classes with no allowlisted UFunctions
+/// contribute no `ufuncs` entries; when nothing is allowlisted `ufuncs.rs` is an
+/// empty stub module. Emission format matches `cargo fmt` output exactly, so
+/// `--check` agrees with the formatted files on disk.
+pub fn generate_sdk_allowlist(
+    db: &SdkDb,
+    allowlist: &Allowlist,
+    client_cvars: &[ResolvedCvar],
+    server_cvars: &[ResolvedCvar],
+    fp: &BuildFingerprint,
+    target_name: &str,
+) -> Result<GeneratedFiles, String> {
+    let selected = allowlist.class_names();
+    generate_sdk_inner(
+        db,
+        &selected,
+        false,
+        Some(allowlist),
+        client_cvars,
+        server_cvars,
+        fp,
+        target_name,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn generate_sdk_inner(
+    db: &SdkDb,
+    selected_classes: &[String],
+    all_classes: bool,
+    allowlist: Option<&Allowlist>,
+    client_cvars: &[ResolvedCvar],
+    server_cvars: &[ResolvedCvar],
+    fp: &BuildFingerprint,
+    target_name: &str,
+) -> Result<GeneratedFiles, String> {
     // Resolve requested classes in exact deterministic order (deduplicating case-insensitively).
     let mut classes: Vec<&SdkType> = Vec::new();
     let mut seen_cls = HashSet::new();
@@ -479,17 +356,26 @@ pub fn generate_sdk_for_target(
         }
     }
 
+    let kept_client_cvars: Vec<&ResolvedCvar> = match allowlist {
+        Some(allow) => client_cvars.iter().filter(|c| allow.allows_cvar(&c.name)).collect(),
+        None => client_cvars.iter().collect(),
+    };
+    let kept_server_cvars: Vec<&ResolvedCvar> = match allowlist {
+        Some(allow) => server_cvars.iter().filter(|c| allow.allows_cvar(&c.name)).collect(),
+        None => server_cvars.iter().collect(),
+    };
+
     let mut stats = GenStats {
         classes: classes.len(),
-        client_cvars: client_cvars.len(),
-        server_cvars: server_cvars.len(),
+        client_cvars: kept_client_cvars.len(),
+        server_cvars: kept_server_cvars.len(),
         ..Default::default()
     };
 
-    let classes_rs = emit_classes_rs(db, &classes, &mut stats);
-    let ufuncs_rs = emit_ufuncs_rs(&classes, &mut stats);
-    let cvars_rs = emit_cvars_rs(client_cvars, server_cvars);
-    let mod_rs = emit_mod_rs(fp, &stats, target_name);
+    let classes_rs = emit_classes_rs(db, &classes, &mut stats, allowlist);
+    let ufuncs_rs = emit_ufuncs_rs(&classes, &mut stats, allowlist);
+    let cvars_rs = emit_cvars_rs(&kept_client_cvars, &kept_server_cvars);
+    let mod_rs = emit_mod_rs(fp, &stats, target_name, allowlist.is_some());
 
     Ok(GeneratedFiles {
         mod_rs,
@@ -500,7 +386,7 @@ pub fn generate_sdk_for_target(
     })
 }
 
-fn emit_mod_rs(fp: &BuildFingerprint, stats: &GenStats, target_name: &str) -> String {
+fn emit_mod_rs(fp: &BuildFingerprint, stats: &GenStats, target_name: &str, allowlist_mode: bool) -> String {
     let mut s = String::with_capacity(2048);
     let (regen_cmd, sdk_file) = if target_name == "client" {
         (
@@ -509,6 +395,11 @@ fn emit_mod_rs(fp: &BuildFingerprint, stats: &GenStats, target_name: &str) -> St
         )
     } else {
         ("cargo run --release -p ark-sdk-gen", "sdk-server.json")
+    };
+    let regen_cmd = if allowlist_mode {
+        format!("{regen_cmd} --allowlist")
+    } else {
+        regen_cmd.to_owned()
     };
     writeln!(
         s,
@@ -565,7 +456,7 @@ fn emit_mod_rs(fp: &BuildFingerprint, stats: &GenStats, target_name: &str) -> St
     s
 }
 
-fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> String {
+fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats, allowlist: Option<&Allowlist>) -> String {
     let mut s = String::with_capacity(512 * 1024);
     s.push_str(
         "// @generated by ark-sdk-gen — DO NOT EDIT BY HAND.\n\
@@ -584,7 +475,10 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
             struct_ident = format!("{struct_ident}_{n}");
         }
         let chain: Vec<&str> = db.super_chain(ty).into_iter().map(|c| c.name.as_str()).collect();
-        let fields = collect_class_fields(db, ty);
+        let mut fields = collect_class_fields(db, ty);
+        if let Some(allow) = allowlist {
+            fields.retain(|(_, f)| allow.allows_field(&ty.name, &f.name));
+        }
         stats.fields += fields.len();
 
         writeln!(
@@ -600,7 +494,11 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
              \x20   pub const ALIGN: usize = {};\n\n\
              \x20   #[inline]\n\
              \x20   pub fn from_ptr(ptr: *mut u8) -> Option<Self> {{\n\
-             \x20       if ptr.is_null() {{ None }} else {{ Some(Self(ptr)) }}\n\
+             \x20       if ptr.is_null() {{\n\
+             \x20           None\n\
+             \x20       }} else {{\n\
+             \x20           Some(Self(ptr))\n\
+             \x20       }}\n\
              \x20   }}\n\n\
              \x20   #[inline]\n\
              \x20   pub const fn as_ptr(self) -> *mut u8 {{\n\
@@ -663,6 +561,14 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
                     used_methods.insert(method_name.clone());
                     let setter = format!("set_{method_name}");
                     used_methods.insert(setter.clone());
+                    let getter_body = accessor_call(
+                        &format!("crate::read_field::<{rust_ty}>"),
+                        &["ptr".to_owned(), format!("Self::{const_name}")],
+                    );
+                    let setter_body = accessor_call(
+                        &format!("crate::write_field::<{rust_ty}>"),
+                        &["ptr".to_owned(), format!("Self::{const_name}"), "value".to_owned()],
+                    );
 
                     writeln!(
                         s,
@@ -670,11 +576,11 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
                          \x20   pub const {const_name}: usize = {};\n\
                          \x20   #[inline]\n\
                          \x20   pub unsafe fn {method_name}(ptr: *const u8) -> Option<{rust_ty}> {{\n\
-                         \x20       crate::read_field::<{rust_ty}>(ptr, Self::{const_name})\n\
+{getter_body}\n\
                          \x20   }}\n\
                          \x20   #[inline]\n\
                          \x20   pub unsafe fn {setter}(ptr: *mut u8, value: {rust_ty}) -> bool {{\n\
-                         \x20       crate::write_field::<{rust_ty}>(ptr, Self::{const_name}, value)\n\
+{setter_body}\n\
                          \x20   }}",
                         ty.name,
                         f.name,
@@ -694,6 +600,23 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
                     used_methods.insert(method_name.clone());
                     let setter = format!("set_{method_name}");
                     used_methods.insert(setter.clone());
+                    let getter_body = accessor_call(
+                        "crate::read_bool_bit",
+                        &[
+                            "ptr".to_owned(),
+                            format!("Self::{const_name}"),
+                            format!("Self::{mask_const}"),
+                        ],
+                    );
+                    let setter_body = accessor_call(
+                        "crate::write_bool_bit",
+                        &[
+                            "ptr".to_owned(),
+                            format!("Self::{const_name}"),
+                            format!("Self::{mask_const}"),
+                            "value".to_owned(),
+                        ],
+                    );
 
                     writeln!(
                         s,
@@ -702,11 +625,11 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
                          \x20   pub const {mask_const}: u8 = 0x{mask:02X};\n\
                          \x20   #[inline]\n\
                          \x20   pub unsafe fn {method_name}(ptr: *const u8) -> Option<bool> {{\n\
-                         \x20       crate::read_bool_bit(ptr, Self::{const_name}, Self::{mask_const})\n\
+{getter_body}\n\
                          \x20   }}\n\
                          \x20   #[inline]\n\
                          \x20   pub unsafe fn {setter}(ptr: *mut u8, value: bool) -> bool {{\n\
-                         \x20       crate::write_bool_bit(ptr, Self::{const_name}, Self::{mask_const}, value)\n\
+{setter_body}\n\
                          \x20   }}",
                         ty.name,
                         f.name,
@@ -717,13 +640,15 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
                 MappedFieldKind::Opaque => {
                     let ptr_fn = format!("{method_name}_ptr");
                     used_methods.insert(ptr_fn.clone());
+                    let getter_body =
+                        accessor_call("crate::field_ptr", &["ptr".to_owned(), format!("Self::{const_name}")]);
                     writeln!(
                         s,
                         "    /// `{}::{}` (`{}`, sz={}, dim={}){owner_note}\n\
                          \x20   pub const {const_name}: usize = {};\n\
                          \x20   #[inline]\n\
                          \x20   pub unsafe fn {ptr_fn}(ptr: *const u8) -> Option<*const u8> {{\n\
-                         \x20       crate::field_ptr(ptr, Self::{const_name})\n\
+{getter_body}\n\
                          \x20   }}",
                         ty.name,
                         f.name,
@@ -740,23 +665,40 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
         s.push_str("}\n\n");
     }
 
+    // rustfmt strips trailing blank lines at EOF.
+    while s.ends_with("\n\n") {
+        s.pop();
+    }
     s
 }
 
-fn emit_ufuncs_rs(classes: &[&SdkType], stats: &mut GenStats) -> String {
+fn emit_ufuncs_rs(classes: &[&SdkType], stats: &mut GenStats, allowlist: Option<&Allowlist>) -> String {
     let mut s = String::with_capacity(256 * 1024);
     s.push_str(
         "// @generated by ark-sdk-gen — DO NOT EDIT BY HAND.\n\
          // Verified UE 5.8.3 native UFunction RVAs & signatures.\n\n\
          #![allow(dead_code, non_snake_case, non_upper_case_globals, clippy::all)]\n\n",
     );
-    if !classes.is_empty() {
+    // In allowlist mode classes without allowlisted UFunctions emit nothing,
+    // leaving an empty stub module when no UFunctions are allowlisted at all.
+    let mut per_class: Vec<(&SdkType, Vec<&SdkFunc>)> = Vec::with_capacity(classes.len());
+    for &ty in classes {
+        let mut ufuncs = collect_class_ufuncs(ty);
+        if let Some(allow) = allowlist {
+            ufuncs.retain(|u| allow.allows_ufunc(&ty.name, &u.name));
+            if ufuncs.is_empty() {
+                continue;
+            }
+        }
+        per_class.push((ty, ufuncs));
+    }
+    if !per_class.is_empty() {
         s.push_str("use crate::UFuncSpec;\n\n");
     }
 
     let mut used_structs: HashSet<String> = HashSet::with_capacity(classes.len());
-    for &ty in classes {
-        let ufuncs = collect_class_ufuncs(ty);
+    for (ty, ufuncs) in &per_class {
+        let ty = *ty;
         let mut struct_ident = sanitize_type_ident(&ty.name);
         if !used_structs.insert(struct_ident.clone()) {
             let mut n = 2usize;
@@ -780,7 +722,7 @@ fn emit_ufuncs_rs(classes: &[&SdkType], stats: &mut GenStats) -> String {
         let mut used: HashSet<String> = HashSet::from(["ALL".into()]);
         let mut spec_names: Vec<String> = Vec::with_capacity(ufuncs.len());
 
-        for u in &ufuncs {
+        for u in ufuncs.iter() {
             let mut cname = to_screaming_snake(&u.name);
             if !used.insert(cname.clone()) {
                 cname = format!("{cname}_{:08X}", u.rva);
@@ -822,28 +764,83 @@ fn emit_ufuncs_rs(classes: &[&SdkType], stats: &mut GenStats) -> String {
             spec_names.push(spec_const);
         }
 
-        s.push_str("    pub const ALL: &'static [UFuncSpec] = &[\n");
-        for sp in &spec_names {
-            writeln!(s, "        Self::{sp},").unwrap();
+        // rustfmt collapses short `ALL` arrays onto one line.
+        let one_line = format!(
+            "    pub const ALL: &'static [UFuncSpec] = &[{}];",
+            spec_names
+                .iter()
+                .map(|sp| format!("Self::{sp}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        if one_line.len() <= 120 {
+            writeln!(s, "{one_line}").unwrap();
+        } else {
+            s.push_str("    pub const ALL: &'static [UFuncSpec] = &[\n");
+            for sp in &spec_names {
+                writeln!(s, "        Self::{sp},").unwrap();
+            }
+            s.push_str("    ];\n");
         }
-        s.push_str("    ];\n}\n\n");
+        s.push_str("}\n\n");
     }
 
+    while s.ends_with("\n\n") {
+        s.pop();
+    }
     s
 }
 
-fn emit_cvars_rs(client_cvars: &[ResolvedCvar], server_cvars: &[ResolvedCvar]) -> String {
+fn emit_cvars_rs(client_cvars: &[&ResolvedCvar], server_cvars: &[&ResolvedCvar]) -> String {
     let mut s = String::with_capacity(96 * 1024);
+    // Import only the provenance markers actually referenced by the kept CVars
+    // (allowlist-filtered tables may use a single marker).
+    const ALL_MARKERS: &[&str] = &[
+        "Experimental",
+        "PoolBudget",
+        "QualityOrScalability",
+        "SchedulingOrCache",
+        "WildcardControlled",
+        "WorldTopology",
+    ];
+    let used_markers: HashSet<&str> = client_cvars
+        .iter()
+        .chain(server_cvars.iter())
+        .map(|c| c.provenance.class.rust_marker())
+        .collect();
+    let mut imports = vec!["AnyCvarSpec", "CvarKind", "CvarSpec", "CvarTarget"];
+    imports.extend(ALL_MARKERS.iter().copied().filter(|m| used_markers.contains(m)));
     s.push_str(
         "// @generated by ark-sdk-gen — DO NOT EDIT BY HAND.\n\
          // Provenance-typed UE 5.8.3 CVar descriptors (`CvarSpec<T, Class>`) extracted from\n\
          // `.asaindex`, PE64 static constructors, `.text` controller xrefs, and shipped Pak INIs.\n\n\
-         #![allow(dead_code, non_snake_case, non_upper_case_globals, clippy::all)]\n\n\
-         use crate::{\n\
-         \x20   AnyCvarSpec, CvarKind, CvarSpec, CvarTarget, Experimental, PoolBudget,\n\
-         \x20   QualityOrScalability, SchedulingOrCache, WildcardControlled, WorldTopology,\n\
-         };\n\n",
+         #![allow(dead_code, non_snake_case, non_upper_case_globals, clippy::all)]\n\n",
     );
+    // Emit the import exactly as rustfmt (max_width=120) would: single line when
+    // it fits, otherwise a braced group greedily packed to <=120 chars per line.
+    let single_line = format!("use crate::{{{}}};", imports.join(", "));
+    if single_line.len() <= 120 {
+        writeln!(s, "{single_line}\n").unwrap();
+    } else {
+        writeln!(s, "use crate::{{").unwrap();
+        let mut line = String::from("    ");
+        for name in &imports {
+            let piece = format!("{name},");
+            if line.len() + piece.len() + 1 > 120 && line.trim() != "" {
+                writeln!(s, "{line}").unwrap();
+                line = format!("    {piece}");
+            } else {
+                if line.len() > 4 {
+                    line.push(' ');
+                }
+                line.push_str(&piece);
+            }
+        }
+        if line.trim() != "" {
+            writeln!(s, "{line}").unwrap();
+        }
+        writeln!(s, "}};\n").unwrap();
+    }
 
     emit_cvar_module(&mut s, "client", "CvarTarget::Client", client_cvars);
     emit_cvar_module(&mut s, "server", "CvarTarget::Server", server_cvars);
@@ -854,11 +851,11 @@ fn emit_cvars_rs(client_cvars: &[ResolvedCvar], server_cvars: &[ResolvedCvar]) -
     s
 }
 
-fn emit_cvar_module(out: &mut String, mod_name: &str, target_expr: &str, cvars: &[ResolvedCvar]) {
+fn emit_cvar_module(out: &mut String, mod_name: &str, target_expr: &str, cvars: &[&ResolvedCvar]) {
     // Sort deterministically by CVar name
     let mut sorted: BTreeMap<String, &ResolvedCvar> = BTreeMap::new();
     for c in cvars {
-        sorted.insert(c.name.clone(), c);
+        sorted.insert(c.name.clone(), *c);
     }
 
     writeln!(out, "pub mod {mod_name} {{").unwrap();
@@ -887,23 +884,37 @@ fn emit_cvar_module(out: &mut String, mod_name: &str, target_expr: &str, cvars: 
             CvarRustType::Bool => "CvarKind::Bool",
         };
 
+        // Break exactly like rustfmt when the const header exceeds 120 chars:
+        // after `=` if that fits, otherwise inside the `CvarSpec<...>` generics.
+        let const_head = format!("    pub const {cname}: CvarSpec<{rust_ty}, {prov_ty}> = CvarSpec::new(");
+        let lhs_eq = format!("    pub const {cname}: CvarSpec<{rust_ty}, {prov_ty}> =");
+        let (head, arg_indent, close_indent) = if const_head.len() <= 120 {
+            (const_head, "        ", "    ")
+        } else if lhs_eq.len() <= 120 {
+            (format!("{lhs_eq}\n        CvarSpec::new("), "            ", "        ")
+        } else {
+            (
+                format!(
+                    "    pub const {cname}: CvarSpec<\n        {rust_ty},\n        {prov_ty},\n    > = CvarSpec::new("
+                ),
+                "        ",
+                "    ",
+            )
+        };
+        let fn_head = format!("    pub const fn {fname}() -> CvarSpec<{rust_ty}, {prov_ty}>");
+        // rustfmt tiers for over-long signatures: break before `{` for slightly
+        // over (observed 121 chars), break the parameter list when far over
+        // (observed 126 chars).
+        let fn_head = if fn_head.len() + 2 <= 120 {
+            format!("{fn_head} {{")
+        } else if fn_head.len() <= 124 {
+            format!("{fn_head}\n    {{")
+        } else {
+            format!("    pub const fn {fname}(\n    ) -> CvarSpec<{rust_ty}, {prov_ty}> {{")
+        };
         writeln!(
             out,
-            "    /// `{}` (`wrapper_rva={}`, `ctor_rva={}`, `ecvf=0x{:X}`, class=`{prov_ty}`: {})\n\
-             \x20   pub const {cname}: CvarSpec<{rust_ty}, {prov_ty}> = CvarSpec::new(\n\
-             \x20       {:?},\n\
-             \x20       {target_expr},\n\
-             \x20       {},\n\
-             \x20       {},\n\
-             \x20       {},\n\
-             \x20       {},\n\
-             \x20       0x{:X},\n\
-             \x20       {:?},\n\
-             \x20   );\n\
-             \x20   #[inline]\n\
-             \x20   pub const fn {fname}() -> CvarSpec<{rust_ty}, {prov_ty}> {{\n\
-             \x20       {cname}\n\
-             \x20   }}",
+            "    /// `{}` (`wrapper_rva={}`, `ctor_rva={}`, `ecvf=0x{:X}`, class=`{prov_ty}`: {})\n{head}\n{arg_indent}{:?},\n{arg_indent}{target_expr},\n{arg_indent}{},\n{arg_indent}{},\n{arg_indent}{},\n{arg_indent}{},\n{arg_indent}0x{:X},\n{arg_indent}{:?},\n{close_indent});\n    #[inline]\n{fn_head}\n        {cname}\n    }}",
             c.name,
             fmt_hex_u32(c.wrapper_rva),
             fmt_hex_u32(c.ctor_rva),
@@ -921,9 +932,26 @@ fn emit_cvar_module(out: &mut String, mod_name: &str, target_expr: &str, cvars: 
         all_entries.push((cname, kind_expr));
     }
 
-    out.push_str("\n    pub const ALL: &'static [AnyCvarSpec] = &[\n");
-    for (cname, kind_expr) in &all_entries {
-        writeln!(out, "        {cname}.erased({kind_expr}),").unwrap();
+    // rustfmt collapses short `ALL` arrays onto one line (incl. the empty one).
+    let one_line = format!(
+        "    pub const ALL: &'static [AnyCvarSpec] = &[{}];",
+        all_entries
+            .iter()
+            .map(|(cname, kind_expr)| format!("{cname}.erased({kind_expr})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    if !all_entries.is_empty() {
+        out.push('\n');
     }
-    out.push_str("    ];\n}\n\n");
+    if one_line.len() <= 120 {
+        writeln!(out, "{one_line}").unwrap();
+    } else {
+        out.push_str("    pub const ALL: &'static [AnyCvarSpec] = &[\n");
+        for (cname, kind_expr) in &all_entries {
+            writeln!(out, "        {cname}.erased({kind_expr}),").unwrap();
+        }
+        out.push_str("    ];\n");
+    }
+    out.push_str("}\n\n");
 }

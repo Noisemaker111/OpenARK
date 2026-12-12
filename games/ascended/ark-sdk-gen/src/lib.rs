@@ -1,7 +1,10 @@
 // lib.rs — Public library entry point for ark-sdk-gen (deterministic UE 5.8.3 Rust SDK generator).
 
+pub mod allowlist;
 pub mod asaindex;
 pub mod codegen;
+pub mod defaults;
+pub mod generate;
 pub mod pak;
 pub mod provenance;
 pub mod sdk_json;
@@ -9,13 +12,7 @@ pub mod sdk_json;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::asaindex::AsaIndexReader;
-use crate::codegen::{
-    generate_sdk_for_target, BuildFingerprint, GeneratedFiles, DEFAULT_CLIENT_CVARS, DEFAULT_CORE_CLASSES,
-    DEFAULT_RENDERER_CLASSES, DEFAULT_SERVER_CVARS,
-};
-use crate::pak::ShippedIniGroundTruth;
-use crate::sdk_json::SdkDb;
+use crate::codegen::{DEFAULT_CORE_CLASSES, DEFAULT_RENDERER_CLASSES};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenTarget {
@@ -95,6 +92,9 @@ pub struct GenConfig {
     pub out_dir: PathBuf,
     pub classes: Vec<String>,
     pub all_classes: bool,
+    /// Per-field allowlist mode (default ON): emit only `allowlist::Allowlist::for_target`
+    /// symbols. Cleared by `--preset` / `--classes` / `--full` / `--all-classes`.
+    pub allowlist: bool,
     pub bootstrap_stub: bool,
     pub check_only: bool,
 }
@@ -158,12 +158,15 @@ impl GenConfig {
                 .join("generated"),
             classes: default_classes.iter().map(|s| (*s).to_owned()).collect(),
             all_classes: false,
+            allowlist: true,
             bootstrap_stub: false,
             check_only: false,
         }
     }
 
     pub fn apply_preset(&mut self, preset: ClassPreset) {
+        // An explicit preset is a request for full-field emission of those classes.
+        self.allowlist = false;
         match preset {
             ClassPreset::Core => {
                 self.all_classes = false;
@@ -177,6 +180,12 @@ impl GenConfig {
                 self.all_classes = true;
             }
         }
+    }
+
+    /// Switch to the default per-field allowlist for this config's target.
+    pub fn apply_allowlist(&mut self) {
+        self.allowlist = true;
+        self.all_classes = false;
     }
 }
 
@@ -196,170 +205,16 @@ pub fn find_index_by_prefix(dir: &Path, prefix: &str) -> Option<PathBuf> {
     matches.pop()
 }
 
-pub fn run_generation(cfg: &GenConfig) -> Result<GeneratedFiles, String> {
-    let db = if cfg.bootstrap_stub && !cfg.sdk_path.exists() {
-        SdkDb::empty(cfg.target.as_str(), "5.8.3")
-    } else {
-        SdkDb::load(&cfg.sdk_path).map_err(|e| {
-            if cfg.target == GenTarget::Client && !cfg.sdk_path.exists() {
-                format!(
-                    "{e}\n  Hint: dump client reflection once with `ASA_DUMP_SDK=1` (via `asa_sdk_dump::dump_if_requested(CLIENT_98_15_CONFIG)`), then re-run `ark-sdk-gen --target client` (or pass `--bootstrap-stub` for CVars-only bootstrap)."
-                )
-            } else {
-                e
-            }
-        })?
-    };
-
-    let client_ini = cfg
-        .client_pak_path
-        .as_deref()
-        .or(cfg.server_pak_path.as_deref())
-        .and_then(|p| ShippedIniGroundTruth::load_from_pak(p).ok())
-        .unwrap_or_default();
-
-    let server_ini = cfg
-        .server_pak_path
-        .as_deref()
-        .or(cfg.client_pak_path.as_deref())
-        .and_then(|p| ShippedIniGroundTruth::load_from_pak(p).ok())
-        .unwrap_or_default();
-
-    let (client_cvars, client_ts, client_size) = match &cfg.client_index_path {
-        Some(path) if path.exists() => {
-            let idx = AsaIndexReader::open(path)?;
-            let cvars = idx.resolve_cvars(DEFAULT_CLIENT_CVARS, cfg.client_exe_path.as_deref(), &client_ini);
-            (cvars, idx.header.timestamp, idx.header.size_of_image)
-        }
-        _ => (
-            Vec::new(),
-            if cfg.target == GenTarget::Client {
-                db.exe_timestamp
-            } else {
-                0
-            },
-            if cfg.target == GenTarget::Client {
-                db.exe_size
-            } else {
-                0
-            },
-        ),
-    };
-
-    let (server_cvars, server_ts, server_size) = match &cfg.server_index_path {
-        Some(path) if path.exists() => {
-            let idx = AsaIndexReader::open(path)?;
-            let cvars = idx.resolve_cvars(DEFAULT_SERVER_CVARS, cfg.server_exe_path.as_deref(), &server_ini);
-            (cvars, idx.header.timestamp, idx.header.size_of_image)
-        }
-        _ => (
-            Vec::new(),
-            if cfg.target == GenTarget::Server {
-                db.exe_timestamp
-            } else {
-                0
-            },
-            if cfg.target == GenTarget::Server {
-                db.exe_size
-            } else {
-                0
-            },
-        ),
-    };
-
-    let fp = BuildFingerprint {
-        ue_version: db.ue_version.clone(),
-        server_exe_timestamp: if server_ts != 0 {
-            server_ts
-        } else if cfg.target == GenTarget::Server {
-            db.exe_timestamp
-        } else {
-            0
-        },
-        server_exe_size: if server_size != 0 {
-            server_size
-        } else if cfg.target == GenTarget::Server {
-            db.exe_size
-        } else {
-            0
-        },
-        client_exe_timestamp: if client_ts != 0 {
-            client_ts
-        } else if cfg.target == GenTarget::Client {
-            db.exe_timestamp
-        } else {
-            0
-        },
-        client_exe_size: if client_size != 0 {
-            client_size
-        } else if cfg.target == GenTarget::Client {
-            db.exe_size
-        } else {
-            0
-        },
-        sdk_class_count: db.stats.classes,
-        sdk_struct_count: db.stats.structs,
-        sdk_prop_count: db.stats.fields,
-        sdk_ufunc_count: db.stats.ufuncs,
-    };
-
-    let files = generate_sdk_for_target(
-        &db,
-        &cfg.classes,
-        cfg.all_classes,
-        &client_cvars,
-        &server_cvars,
-        &fp,
-        cfg.target.as_str(),
-    )?;
-
-    if cfg.check_only {
-        verify_generated_dir(&cfg.out_dir, &files)?;
-    } else {
-        write_generated_dir(&cfg.out_dir, &files)?;
-    }
-    Ok(files)
-}
-
-pub fn write_generated_dir(out_dir: &Path, files: &GeneratedFiles) -> Result<(), String> {
-    fs::create_dir_all(out_dir).map_err(|e| format!("create_dir_all {}: {e}", out_dir.display()))?;
-    for (name, content) in [
-        ("mod.rs", &files.mod_rs),
-        ("classes.rs", &files.classes_rs),
-        ("ufuncs.rs", &files.ufuncs_rs),
-        ("cvars.rs", &files.cvars_rs),
-    ] {
-        let p = out_dir.join(name);
-        fs::write(&p, content.as_bytes()).map_err(|e| format!("write {}: {e}", p.display()))?;
-    }
-    Ok(())
-}
-
-pub fn verify_generated_dir(out_dir: &Path, files: &GeneratedFiles) -> Result<(), String> {
-    for (name, expected) in [
-        ("mod.rs", &files.mod_rs),
-        ("classes.rs", &files.classes_rs),
-        ("ufuncs.rs", &files.ufuncs_rs),
-        ("cvars.rs", &files.cvars_rs),
-    ] {
-        let p = out_dir.join(name);
-        let actual =
-            fs::read_to_string(&p).map_err(|e| format!("missing/unreadable generated file {}: {e}", p.display()))?;
-        if actual != *expected {
-            return Err(format!(
-                "generated SDK drift detected in {} (run `cargo run --release -p ark-sdk-gen`)",
-                p.display()
-            ));
-        }
-    }
-    Ok(())
-}
+pub use generate::{run_generation, verify_generated_dir, write_generated_dir};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::asaindex::AsaIndexReader;
     use crate::asaindex::ResolvedCvar;
-    use crate::codegen::{generate_sdk, to_screaming_snake, to_snake_case};
+    use crate::codegen::{generate_sdk, generate_sdk_for_target, to_screaming_snake, to_snake_case, BuildFingerprint};
+    use crate::pak::ShippedIniGroundTruth;
+    use crate::sdk_json::SdkDb;
 
     /// Repo root = nearest ancestor of this crate containing `.git`
     /// (games/ascended/<crate> -> repo root); falls back to `../../..`.
@@ -755,9 +610,89 @@ mod tests {
         let run1 = run_generation(&check_cfg).expect("generated files must match current sdk-server.json + .asaindex");
         let run2 = run_generation(&check_cfg).expect("second deterministic pass");
         assert_eq!(run1, run2, "real SDK generation must be byte-identical across runs");
-        assert!(run1.stats.classes >= 16);
-        assert!(run1.stats.fields >= 1000);
-        assert!(run1.stats.ufuncs >= 500);
+        // Default mode is the per-field allowlist (see `allowlist.rs`): only the
+        // referenced server symbols are emitted, not the full reflection dump.
+        assert!(check_cfg.allowlist);
+        assert_eq!(
+            run1.stats.classes,
+            crate::allowlist::DEFAULT_SERVER_ALLOWLIST.classes.len()
+        );
+        assert!(
+            run1.stats.fields >= 40,
+            "allowlisted fields missing: {}",
+            run1.stats.fields
+        );
+        assert_eq!(run1.stats.ufuncs, 2);
+    }
+
+    #[test]
+    fn allowlist_mode_emits_only_allowlisted_fields_and_ufuncs() {
+        use crate::allowlist::Allowlist;
+        use crate::codegen::generate_sdk_allowlist;
+
+        let db = SdkDb::parse_json(SAMPLE_SDK_JSON.as_bytes()).expect("parse sample sdk");
+        let fp = BuildFingerprint {
+            ue_version: db.ue_version.clone(),
+            server_exe_timestamp: db.exe_timestamp,
+            server_exe_size: db.exe_size,
+            client_exe_timestamp: 0x8B49_AECB,
+            client_exe_size: 0x0EE8_1000,
+            sdk_class_count: db.stats.classes,
+            sdk_struct_count: db.stats.structs,
+            sdk_prop_count: db.stats.fields,
+            sdk_ufunc_count: db.stats.ufuncs,
+        };
+        let server = Allowlist::for_target("server");
+        let filtered = generate_sdk_allowlist(&db, server, &[], &[], &fp, "server").unwrap();
+        // Allowlisted: inherited TargetingTeam on PrimalDinoCharacter, EnableDLSS, both ufuncs.
+        assert!(filtered
+            .classes_rs
+            .contains("pub const TARGETING_TEAM: usize = 0x01A8;"));
+        assert!(filtered.classes_rs.contains("pub const ENABLE_DLSS: usize = 0x0834;"));
+        assert!(filtered
+            .ufuncs_rs
+            .contains("pub const ABORT_CURRENT_MOVE_TO: u32 = 0x04F3_E450;"));
+        assert!(filtered
+            .ufuncs_rs
+            .contains("pub const SET_ENABLE_DLSS: u32 = 0x050D_F470;"));
+        // Not allowlisted: sample-only fields must be filtered out.
+        assert!(!filtered.classes_rs.contains("WILD_RANDOM_SCALE"));
+        assert!(filtered
+            .classes_rs
+            .contains("pub unsafe fn super_resolution_quality_level"));
+        assert_eq!(filtered.stats.ufuncs, 2);
+
+        // Full mode still emits everything (legacy behaviour for --full/--all-classes).
+        let full = generate_sdk(&db, &["PrimalDinoCharacter".to_owned()], &[], &[], &fp).unwrap();
+        assert!(full.classes_rs.contains("WILD_RANDOM_SCALE"));
+        assert!(full.ufuncs_rs.contains("ABORT_CURRENT_MOVE_TO"));
+
+        // Client allowlist is empty: no classes, no ufuncs, and only the one
+        // referenced CVar survives filtering.
+        let mk_cvar = |name: &str| ResolvedCvar {
+            name: name.to_owned(),
+            str_rva: 0x1000,
+            wrapper_rva: 0x2000,
+            ctor_rva: 0x3000,
+            ref_global_rva: 0,
+            value_type: crate::asaindex::CvarRustType::I32,
+            ecvf_flags: 0,
+            help_text: String::new(),
+            write_controller_rvas: vec![],
+            provenance: crate::provenance::ProvenanceDecision {
+                class: crate::provenance::ProvenanceClass::SchedulingOrCache,
+                reason: "test".to_owned(),
+            },
+        };
+        let client_cvars = vec![mk_cvar("r.HZBOcclusion"), mk_cvar("r.Streaming.PoolSize")];
+        let client =
+            generate_sdk_allowlist(&db, Allowlist::for_target("client"), &client_cvars, &[], &fp, "client").unwrap();
+        assert_eq!(client.stats.classes, 0);
+        assert_eq!(client.stats.ufuncs, 0);
+        assert_eq!(client.stats.client_cvars, 1);
+        assert!(client.cvars_rs.contains("R_HZB_OCCLUSION"));
+        assert!(!client.cvars_rs.contains("R_STREAMING_POOL_SIZE"));
+        assert!(!client.classes_rs.contains("pub struct"));
     }
 
     #[test]

@@ -16,11 +16,7 @@ fn find_repo_root() -> PathBuf {
     // `.git` is a file); fallback is the fixed `games/ascended/<crate>` depth.
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     for start in [&cwd, &manifest_dir] {
-        if let Some(root) = start
-            .ancestors()
-            .find(|p| p.join(".git").exists())
-            .map(PathBuf::from)
-        {
+        if let Some(root) = start.ancestors().find(|p| p.join(".git").exists()).map(PathBuf::from) {
             return root;
         }
     }
@@ -36,7 +32,9 @@ fn usage() {
     eprintln!(
         "Usage: ark-sdk-gen [options]\n\
          \x20 --target <server|client>  Target binary & crate (default: server -> asa-sdk; client -> asa-client-sdk)\n\
-         \x20 --preset <core|renderer|all> Class preset (default: core for server, renderer for client)\n\
+         \x20 --allowlist               Per-field allowlist mode (default): only referenced classes/fields/ufuncs\n\
+         \x20 --preset <core|renderer|all> Class preset, full-field emission (default: core for server, renderer for client)\n\
+         \x20 --full                    Full dump: every field/ufunc of the selected classes (all classes if none selected)\n\
          \x20 --all-classes             Emit every reflected UClass in the SDK JSON (shorthand for --preset all)\n\
          \x20 --sdk <path>              Path to sdk-{{server,client}}.json\n\
          \x20 --client-index <path>     Path to ArkAscended-*.asaindex\n\
@@ -108,7 +106,15 @@ fn main() -> ExitCode {
                     }
                 }
             }
+            "--allowlist" => {
+                cfg.apply_allowlist();
+            }
+            "--full" => {
+                cfg.allowlist = false;
+                cfg.all_classes = true;
+            }
             "--all-classes" => {
+                cfg.allowlist = false;
                 cfg.all_classes = true;
             }
             "--bootstrap-stub" => {
@@ -168,6 +174,7 @@ fn main() -> ExitCode {
             "--classes" => {
                 i += 1;
                 if let Some(v) = args.get(i) {
+                    cfg.allowlist = false;
                     cfg.all_classes = false;
                     cfg.classes = v
                         .split(',')
