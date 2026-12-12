@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { parseProveRendererReceipt } from "../../../tools/bench-real-shader";
 import os from "node:os";
 import path from "node:path";
@@ -74,6 +74,12 @@ import {
   type ParityLintSummary,
   type RealShaderPassReceiptsFile,
 } from "./prove-renderer";
+import {
+  backfillHistoricalRuns, buildProgressRecord, countDataPoints, detectRegressions,
+  emptyProgressRecord, formatTestImageName, nextRunNumber, parseClientLog,
+  readProgressHistory, recordProgressSnapshot, resolveProgressDir,
+  type ProgressRecord,
+} from "./prove-renderer/progress";
 
 function mkPose(overrides: Partial<CameraPose> = {}): CameraPose {
   return {
@@ -1968,5 +1974,269 @@ describe("prove-renderer Stage P1.3 harness speed (500ms cadence, cached seed, s
     expect(src.match(/Bun\.spawnSync/g)).toHaveLength(1);
     expect(src).toContain("formatParityLintHuman(parsed)");
     expect(src).toContain("json: true");
+  });
+});
+
+// ---------- Stage P1.5 progress ledger ----------
+
+const SYNTH_EIGHT_PILLAR = "ark_renderer_host 8-pillar[2E[steady]]: nanite(meshes=42 clusters=1000 tris=3191018 fallback=7 root_pages=55 streamable_pages=900) pbr(universal_mats=31 albedo=28 normal=27 orm=26 emissive=3 vt_decoded=44) landscape(weightmap_real=60 weightmap_synth=4 clutter_batches=80 clutter_cached=90000 clutter_drawn=12345) clutter_rej(tile_frustum=11 tile_dist=22 underwater=33 inst_dist=44 proj=55 frustum=66) clutter_gen_skip(no_var=1 no_rules=2 no_mesh=3 zero_inst=4 no_groups=5) clouds(pass3b_active=true)";
+
+function syntheticRunDir(parent: string, name: string, pngBytes: string): string {
+  const dir = path.join(parent, name);
+  mkdirSync(dir, { recursive: true });
+  const win = (over: Record<string, unknown>) => ({
+    event: "window", win: 1, frames: 300, mean_fps: 60, gpu_ms: 4.2, draws: 500,
+    priv_mb: 4000, ws_mb: 3800, peak_ws_mb: 4200, cpu_pct: 55, cpu_cores: 12.5,
+    vram_local_mb: 3000, vram_budget_mb: 8192, vram_spill_mb: 10,
+    vucas_reads: 1000, vucas_bytes: 5_000_000, vucas_p50_us: 20, vucas_p95_us: 80, vucas_errors: 0,
+    rust_renderer: {
+      stage: "cutover_active", enabled: true, static: 100, ism: 50, ism_instances: 2000,
+      skeletal: 10, lights: 3, landscapes: 2, drawn_landscapes: 2, extract_ms: 1.5, cull_ms: 0.5,
+      steady_frames: 300, discovery_frames: 5, discovery_max_ms: 12, warmup_ms: 30, discovery_cpu_ms: 9,
+      submit_ms: 2.5, skinned_skeletal_draws: 4, total_instances: 5000, drawn_instances: 4000,
+      cached_meshes: 300, cached_textures: 900, vt_textures_decoded: 12, draws: 500,
+      pass_gpu_ms: { shadow_ms: 0.5, opaque_ms: 2, sky_clouds_ms: 0.3, water_ms: 0.1, lighting_ms: 0.8, post_slate_ms: 0.2 },
+      cutover: { cutover_frames: 120, fallback_events: 1, slate_redirect_hits: 900, gpu_ms: 3.8, cull_ms: 0.5, submit_ms: 2.5, total_presents: 1000, stock_bypasses: 2 },
+    },
+    ...over,
+  });
+  const offWin = win({ gpu_ms: 8, mean_fps: 45 });
+  (offWin.rust_renderer as Record<string, unknown>).stage = "hot_toggle_off";
+  writeFileSync(path.join(dir, "asa_client_prof.jsonl"), `${JSON.stringify(win({}))}\n${JSON.stringify(offWin)}\n`, "utf8");
+  writeFileSync(path.join(dir, "renderer-cutover-on.png"), pngBytes);
+  writeFileSync(path.join(dir, "renderer-off.png"), `${pngBytes}-vanilla`);
+  writeFileSync(path.join(dir, "result.json"), JSON.stringify({
+    mode: "cutover",
+    watcherLatencyMs: [1, 2, 3, 4, 100],
+    cameraDrift: { translationCm: 12.5, rotationDeg: 0.4 },
+    cameraSettlement: { stableWindows: 2, unsettledSkipped: 3, settledAtWindow: 9 },
+    parityLint: {
+      errorCount: 1, warningCount: 2,
+      pixelDiff: { failing_tile_count: 3, whole_frame: { delta_e_mean: 5.5, delta_e_p95: 11, delta_e_max: 40, ssim: 0.91 } },
+      pillarSummary: Array.from({ length: 8 }, (_, i) => ({ pillar: `P${i + 1}`, errors: i, warnings: i + 10, status: "PASS" })),
+    },
+  }), "utf8");
+  writeFileSync(path.join(dir, "client.log"), [
+    "ark_renderer_host 2E cutover[cold]: gpu=9.500ms upload=1234.5ms cull=1.0ms submit=2.0ms drawn=10/20 meshes=3 tex=4 vt=5",
+    SYNTH_EIGHT_PILLAR,
+    "first-sync meshes_extract_ms=111 mats_extract_ms=222 meshes_upload_ms=333 skel_ms=44 landscape_extract_ms=555 landscape_upload_ms=666 snapshot_save_ms=77 sync_threads=8",
+  ].join("\n"), "utf8");
+  return dir;
+}
+
+function progressRecord(over: Partial<ProgressRecord>): ProgressRecord {
+  return { ...emptyProgressRecord(), ...over };
+}
+
+describe("prove-renderer progress ledger (Stage P1.5)", () => {
+  test("buildProgressRecord captures >=100 data points from a full synthetic run dir", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-progress-"));
+    try {
+      const runDir = syntheticRunDir(tmp, "island-full", "PNG");
+      const rec = buildProgressRecord({
+        runDir, runNumber: 1, git: { sha: "abc123", branch: "main", dirty: false }, seededSave: true,
+        telemetryWindowMs: 500,
+        phases: { runStartMs: 0, cloneDoneMs: 1000, streamDoneMs: 2000, firstWindowMs: 5000, spawnedMs: 9000, settledMs: 11000, offCaptureMs: 12000, cutoverToggleMs: 12500, onCaptureMs: 14000, rollbackMs: 16000, lintDoneMs: 16500 },
+        nowMs: 20_000,
+      });
+      expect(countDataPoints(rec)).toBeGreaterThanOrEqual(100);
+      expect(rec.total_wall_ms).toBe(20_000);
+      expect(rec.clone_install_ms).toBe(1000);
+      expect(rec.cold_upload_ms).toBe(1234.5);
+      expect(rec.meshes_extract_ms).toBe(111);
+      expect(rec.sync_threads).toBe(8);
+      expect(rec.gpu_ms_best).toBe(4.2);
+      expect(rec.gpu_ms_mean).toBeCloseTo(6.1, 5);
+      expect(rec.pass_shadow_ms).toBe(0.5);
+      expect(rec.fps_on_mean).toBe(60);
+      expect(rec.fps_off_mean).toBe(45);
+      expect(rec.vram_local_mb).toBe(3000);
+      expect(rec.static_count).toBe(100);
+      expect(rec.nanite_tris).toBe(3_191_018);
+      expect(rec.nanite_fallbacks).toBe(7);
+      expect(rec.pbr_universal_mats).toBe(31);
+      expect(rec.weightmap_real).toBe(60);
+      expect(rec.clutter_drawn).toBe(12345);
+      expect(rec.clutter_rej_tile_frustum).toBe(11);
+      expect(rec.clutter_skip_zero_inst).toBe(4);
+      expect(rec.clouds_pass3b_active).toBe(1);
+      expect(rec.ssim).toBe(0.91);
+      expect(rec.delta_e_mean).toBe(5.5);
+      expect(rec.failing_tile_count).toBe(3);
+      expect(rec.lint_errors).toBe(1);
+      expect(rec.pillar_1_errors).toBe(0);
+      expect(rec.pillar_3_warnings).toBe(12);
+      expect(rec.pillar_8_errors).toBe(7);
+      expect(rec.camera_pos_drift_cm).toBe(12.5);
+      expect(rec.camera_unsettled_skipped).toBe(3);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("parseClientLog extracts 2E[cold] upload and the last 8-pillar line", () => {
+    const parsed = parseClientLog(`ark_renderer_host 8-pillar[2E[cold]]: nanite(meshes=1 clusters=2 tris=3 fallback=0 root_pages=0 streamable_pages=0)\n${SYNTH_EIGHT_PILLAR}`);
+    expect(parsed.coldUploadMs).toBeNull();
+    expect(parsed.eightPillar.nanite_tris).toBe(3_191_018);
+    expect(parsed.eightPillar.clutter_drawn).toBe(12345);
+  });
+
+  test("recordProgressSnapshot auto-increments test-image-001 -> 002 with zero overwrite", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-progress-"));
+    try {
+      const progressDir = path.join(tmp, "progress");
+      const runA = syntheticRunDir(tmp, "island-a", "PNG-A");
+      const runB = syntheticRunDir(tmp, "island-b", "PNG-B");
+      const base = { progressDir, git: null, backfillRunsRoot: null, phases: { runStartMs: 0, cloneDoneMs: 10 } };
+      const first = recordProgressSnapshot({ ...base, runDir: runA });
+      expect(first).not.toBeNull();
+      expect(first!.record.run_number).toBe(1);
+      expect(path.basename(first!.imagePath)).toBe("test-image-001.png");
+      expect(path.basename(first!.vanillaImagePath!)).toBe("test-image-001-vanilla.png");
+      expect(readFileSync(first!.imagePath, "utf8")).toBe("PNG-A");
+      expect(existsSync(path.join(progressDir, "test-image-001.json"))).toBe(true);
+
+      const second = recordProgressSnapshot({ ...base, runDir: runB });
+      expect(second!.record.run_number).toBe(2);
+      expect(path.basename(second!.imagePath)).toBe("test-image-002.png");
+      expect(readFileSync(second!.imagePath, "utf8")).toBe("PNG-B");
+      // First archive untouched by the second run.
+      expect(readFileSync(path.join(progressDir, "test-image-001.png"), "utf8")).toBe("PNG-A");
+      expect(nextRunNumber(progressDir)).toBe(3);
+      expect(formatTestImageName(100)).toBe("test-image-100.png");
+      const history = readProgressHistory(progressDir);
+      expect(history.map((r) => r.run_number)).toEqual([1, 2]);
+      expect(history[0]!.image_path).toContain("test-image-001.png");
+      expect(second!.report).toContain("test-image-002.png");
+      expect(second!.report).toContain("progress-history.jsonl");
+      expect(second!.report).toContain("REGRESSION CHECK:");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("recordProgressSnapshot returns null without a cutover/on screenshot", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-progress-"));
+    try {
+      const empty = path.join(tmp, "island-empty");
+      mkdirSync(empty, { recursive: true });
+      expect(recordProgressSnapshot({ progressDir: path.join(tmp, "p"), runDir: empty, git: null, backfillRunsRoot: null })).toBeNull();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("detectRegressions flags wall/GPU/VRAM/SSIM/dE/Nanite/clutter regressions vs prev", () => {
+    const prev = progressRecord({
+      run_number: 1, total_wall_ms: 10_000, cold_upload_ms: 1000, gpu_ms_best: 4, vram_local_mb: 3000,
+      ssim: 0.9, delta_e_mean: 5, nanite_fallbacks: 2, clutter_drawn: 1000,
+    });
+    const current = progressRecord({
+      run_number: 2, total_wall_ms: 20_000, cold_upload_ms: 2100, gpu_ms_best: 6, vram_local_mb: 3300,
+      ssim: 0.8, delta_e_mean: 8, nanite_fallbacks: 5, clutter_drawn: 100,
+    });
+    const det = detectRegressions(current, [prev]);
+    expect(det.passed).toBe(false);
+    expect(det.regressions.map((r) => r.metric).sort()).toEqual(
+      ["clutter_drawn", "cold_upload_ms", "delta_e_mean", "gpu_ms_best", "nanite_fallbacks", "ssim", "total_wall_ms", "vram_local_mb"].sort(),
+    );
+    const wall = det.regressions.find((r) => r.metric === "total_wall_ms")!;
+    expect(wall.prev_value).toBe(10_000);
+    expect(wall.current_value).toBe(20_000);
+    expect(wall.delta).toBe(10_000);
+  });
+
+  test("detectRegressions ignores sub-margin noise and passes when metrics improve", () => {
+    const prev = progressRecord({
+      run_number: 1, total_wall_ms: 10_000, cold_upload_ms: 1000, gpu_ms_best: 4, vram_local_mb: 3000,
+      ssim: 0.9, delta_e_mean: 5, nanite_fallbacks: 2, clutter_drawn: 1000,
+    });
+    const noisy = progressRecord({
+      run_number: 2, total_wall_ms: 11_000, cold_upload_ms: 1200, gpu_ms_best: 4.5, vram_local_mb: 3100,
+      ssim: 0.895, delta_e_mean: 6, nanite_fallbacks: 2, clutter_drawn: 900,
+    });
+    expect(detectRegressions(noisy, [prev]).passed).toBe(true);
+    const better = progressRecord({
+      run_number: 2, total_wall_ms: 9000, cold_upload_ms: 900, gpu_ms_best: 3.5, vram_local_mb: 2900,
+      ssim: 0.95, delta_e_mean: 4, nanite_fallbacks: 0, clutter_drawn: 2000,
+    });
+    const det = detectRegressions(better, [prev]);
+    expect(det.passed).toBe(true);
+    expect(det.regressions).toEqual([]);
+    expect(det.prev?.run_number).toBe(1);
+  });
+
+  test("detectRegressions alarms vs best-ever even when improving on prev", () => {
+    const best = progressRecord({ run_number: 1, gpu_ms_best: 3, total_wall_ms: 8000 });
+    const prev = progressRecord({ run_number: 2, gpu_ms_best: 10, total_wall_ms: 9000 });
+    const current = progressRecord({ run_number: 3, gpu_ms_best: 4, total_wall_ms: 8500 });
+    const det = detectRegressions(current, [best, prev]);
+    expect(det.best?.run_number).toBe(1);
+    expect(det.passed).toBe(false);
+    const gpu = det.regressions.find((r) => r.metric === "gpu_ms_best")!;
+    expect(gpu.baseline).toBe("best");
+    expect(gpu.best_value).toBe(3);
+  });
+
+  test("backfillHistoricalRuns archives synthetic .runs oldest-first and snapshot continues at K+1", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-progress-"));
+    try {
+      const runsRoot = path.join(tmp, ".runs", "renderer");
+      mkdirSync(runsRoot, { recursive: true });
+      const older = syntheticRunDir(runsRoot, "island-older", "PNG-OLD");
+      const newer = syntheticRunDir(runsRoot, "island-newer", "PNG-NEW");
+      const current = syntheticRunDir(runsRoot, "island-current", "PNG-CUR");
+      utimesSync(older, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+      utimesSync(newer, new Date("2026-01-02T00:00:00Z"), new Date("2026-01-02T00:00:00Z"));
+      utimesSync(current, new Date("2026-01-03T00:00:00Z"), new Date("2026-01-03T00:00:00Z"));
+      const progressDir = path.join(tmp, "progress");
+
+      const archived = backfillHistoricalRuns({ progressDir, runsRoot, excludeRunDir: current });
+      expect(archived.map((a) => a.record.run_number)).toEqual([1, 2]);
+      expect(readFileSync(path.join(progressDir, "test-image-001.png"), "utf8")).toBe("PNG-OLD");
+      expect(readFileSync(path.join(progressDir, "test-image-002.png"), "utf8")).toBe("PNG-NEW");
+      // Idempotent: already-ledgered run dirs are not re-archived.
+      expect(backfillHistoricalRuns({ progressDir, runsRoot, excludeRunDir: current })).toEqual([]);
+
+      const snap = recordProgressSnapshot({
+        progressDir, runDir: current, git: null, backfillRunsRoot: runsRoot,
+      });
+      expect(snap!.record.run_number).toBe(3);
+      expect(readFileSync(path.join(progressDir, "test-image-003.png"), "utf8")).toBe("PNG-CUR");
+      expect(readProgressHistory(progressDir).map((r) => r.run_number)).toEqual([1, 2, 3]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("recordProgressSnapshot triggers backfill automatically when the ledger is empty", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-progress-"));
+    try {
+      const runsRoot = path.join(tmp, ".runs", "renderer");
+      mkdirSync(runsRoot, { recursive: true });
+      const historical = syntheticRunDir(runsRoot, "island-hist", "PNG-HIST");
+      utimesSync(historical, new Date("2026-02-01T00:00:00Z"), new Date("2026-02-01T00:00:00Z"));
+      const current = syntheticRunDir(runsRoot, "island-cur", "PNG-CUR2");
+      const progressDir = path.join(tmp, "progress");
+      const snap = recordProgressSnapshot({ progressDir, runDir: current, git: null, backfillRunsRoot: runsRoot });
+      expect(snap!.record.run_number).toBe(2);
+      expect(readFileSync(path.join(progressDir, "test-image-001.png"), "utf8")).toBe("PNG-HIST");
+      expect(readProgressHistory(progressDir)).toHaveLength(2);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("resolveProgressDir honours explicit path, env override, then the durable default; CLI parses --progress-dir", () => {
+    expect(resolveProgressDir("C:/custom/progress", {})).toBe(path.resolve("C:/custom/progress"));
+    expect(resolveProgressDir(undefined, { OPENARK_PROGRESS_DIR: "C:/env/progress" })).toBe(path.resolve("C:/env/progress"));
+    expect(resolveProgressDir(undefined, {})).toContain(path.join(".cache", "openark", "progress"));
+    const cli = parseCliArgs(["--cutover", "--progress-dir", "C:/cli/progress"], {});
+    expect(cli.progressDir).toBe(path.resolve("C:/cli/progress"));
+    const cliEq = parseCliArgs(["--cutover", "--progress-dir=C:/cli/eq"], {});
+    expect(cliEq.progressDir).toBe(path.resolve("C:/cli/eq"));
+    const cliEnv = parseCliArgs(["--cutover"], { OPENARK_PROGRESS_DIR: "C:/env/progress" });
+    expect(cliEnv.progressDir).toBe(path.resolve("C:/env/progress"));
+    expect(PROVE_RENDERER_USAGE).toContain("--progress-dir");
   });
 });

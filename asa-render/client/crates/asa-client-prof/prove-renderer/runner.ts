@@ -37,6 +37,9 @@ import {
   parseRealShaderReceiptsFile, runRealShaderPixelLint, writeBenchReceiptAtomic,
 } from "./receipt";
 import {
+  recordProgressSnapshot, type PhaseMarks,
+} from "./progress";
+import {
   SNAPSHOT_DUMP_ENV, copyRendererOffToSnapshotRef,
   type CameraDriftLimits, type CameraPose, type TelemetryRecord, type Window,
 } from "./types";
@@ -58,6 +61,9 @@ export async function runProveRendererMain(): Promise<void> {
     maxTranslationCm: maxCameraDriftCm,
     maxRotationDeg: maxCameraRotDeg,
   };
+  // Stage P1.5 progress ledger: phase marks feed the durable
+  // test-image-(N).png archive + progress-history.jsonl record at exit.
+  const marks: PhaseMarks = { runStartMs: Date.now() };
   const offWindows = smoke ? 1 : 3;
   const onWindows = smoke ? (realShaderCutover ? 2 : 1) : (cutoverMode ? 4 : 3);
   // Legacy host proofs run telemetry at PROVE_TELEMETRY_WINDOW_MS (500 ms vs
@@ -142,6 +148,7 @@ export async function runProveRendererMain(): Promise<void> {
   mkdirSync(parent, { recursive: true });
   const output = mkdtempSync(path.join(parent, "island-"));
   const win64 = await step("prepare isolated game tree", () => cloneInstall(output));
+  marks.cloneDoneMs = Date.now();
   console.log(output);
 
   const artifact = path.join(win64, "VERSION.dll");
@@ -190,6 +197,7 @@ export async function runProveRendererMain(): Promise<void> {
   let client: HiddenProcess | undefined;
   let forcedExit = false;
   let completed = false;
+  let proofPassed = false;
   let parityLintRan = false;
   // Cached beach seed save (Stage P1.3): seeded before launch unless
   // `--fresh-save`; harvested after a successful spawned run when the cache
@@ -263,6 +271,7 @@ export async function runProveRendererMain(): Promise<void> {
           originUrl, "--cache-dir", DEFAULT_CACHE_DIR, "--cache-mb", "3072", "--ram-mb", "128",
           "--bind", `127.0.0.1:${proxyPort}`, "--force-origin"], "proxy.log", { consoleApp: true });
         await waitFor({ http: `${proxyUrl}/health`, pid: proxy.pid, stall: 30 });
+        marks.streamDoneMs = Date.now();
         Object.assign(env, {
           ASA_VIRTUAL_UCAS_URL: `${proxyUrl}/ucas/pakchunk99-Windows`,
           ASA_VIRTUAL_UCAS_FILE: "pakchunk99-Windows.ucas",
@@ -410,6 +419,7 @@ export async function runProveRendererMain(): Promise<void> {
           }
           if (parsedRec.event !== "window") continue;
           const rec = parsedRec as Window;
+          marks.firstWindowMs ??= Date.now();
           const published = rec.rust_renderer?.published_unix_us;
           if (published !== undefined) {
             const latency = signaledUnixMs - published / 1000;
@@ -418,7 +428,7 @@ export async function runProveRendererMain(): Promise<void> {
           const hwnd = hiddenClientWindow(active.pid);
           windowChecks++;
           const camera = sampleCamera(rec);
-          if (camera?.spawned) spawnedRun = true;
+          if (camera?.spawned) { spawnedRun = true; marks.spawnedMs ??= Date.now(); }
           const cutoverTransition = cutoverMode && isCutoverTransitionWindow(rec);
           const cutoverActive = cutoverMode && isSteadyCutoverWindow(rec);
           const inWorld = isInWorldWindow(rec) || (off >= offWindows && cutoverTransition);
@@ -460,6 +470,7 @@ export async function runProveRendererMain(): Promise<void> {
               settledAtWindow: rec.win,
             };
             shadowPairBypassed = true;
+            marks.settledMs ??= Date.now();
             console.log(`[prove-renderer] shadow-pair settlement bypass at window ${rec.win} (same-frame pair present)`);
           }
 
@@ -474,6 +485,7 @@ export async function runProveRendererMain(): Promise<void> {
               },
             );
             settlement = stepped.state;
+            if (settlement.settled) marks.settledMs ??= Date.now();
             if (!settlement.settled) {
               // No `frames >= 10` gate: at the 500 ms prove cadence that means
               // ≥20 FPS sustained, and the main-menu island vista renders at
@@ -582,7 +594,7 @@ export async function runProveRendererMain(): Promise<void> {
                 vulkanPngPath: lintPngs.vulkanPngPath,
                 baselinePngPath: lintPngs.shadowPair ? undefined : baselinePngPath,
               });
-              parityLintRan = true;
+              parityLintRan = true; marks.lintDoneMs = Date.now();
               writeFileSync(
                 path.join(output, "result.json"),
                 JSON.stringify(
@@ -640,6 +652,7 @@ export async function runProveRendererMain(): Promise<void> {
               }
               assertRealShaderCutoverPassed(realShaderSummary, allowLintFail, { shadowVerify });
               assertParityLintPassed(parityLint, allowLintFail);
+              proofPassed = true;
               return;
             }
             continue;
@@ -700,10 +713,12 @@ export async function runProveRendererMain(): Promise<void> {
               initialOffCamera = offCamera;
               if (!hwnd) throw new Failure("no hidden ASA window for renderer-off.png");
               screenshot(hwnd, path.join(output, "renderer-off.png"));
+              marks.offCaptureMs = Date.now();
               writeFileSync(
                 sidecar,
                 cutoverMode ? "ASA_RUST_RENDERER=1\nASA_RUST_RENDERER_CUTOVER=1\n" : "ASA_RUST_RENDERER=1\n",
               );
+              marks.cutoverToggleMs = Date.now();
             }
           }
           if (cutoverTransition && !cutoverActive) {
@@ -717,6 +732,7 @@ export async function runProveRendererMain(): Promise<void> {
               onCamera = sampleCamera(rec);
               if (!hwnd) throw new Failure("no hidden ASA window for renderer-on.png");
               screenshot(hwnd, path.join(output, cutoverMode ? "renderer-cutover-on.png" : "renderer-on.png"));
+              marks.onCaptureMs = Date.now();
               writeFileSync(
                 sidecar,
                 cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n",
@@ -729,6 +745,7 @@ export async function runProveRendererMain(): Promise<void> {
             throw new Failure(`playable windows without a host submission/cutover: ${JSON.stringify(rec.rust_renderer)}`);
           }
           if (rec.rust_renderer?.stage === "hot_toggle_off" && on >= onWindows) {
+            marks.rollbackMs ??= Date.now();
             const nativePngPath = path.join(output, "renderer-off.png");
             if (shouldRecaptureOffAfterRollback(offCamera, onCamera, driftLimits)) {
               if (rec.frames < 10 && rollbackAttempts < 2) {
@@ -766,7 +783,7 @@ export async function runProveRendererMain(): Promise<void> {
               vulkanPngPath,
               baselinePngPath,
             });
-            parityLintRan = true;
+            parityLintRan = true; marks.lintDoneMs = Date.now();
             writeFileSync(
               path.join(output, "result.json"),
               JSON.stringify(
@@ -807,6 +824,7 @@ export async function runProveRendererMain(): Promise<void> {
               const refPath = copyRendererOffToSnapshotRef(output, cliSaveSnapshot);
               console.log(JSON.stringify({ snapshot: cliSaveSnapshot, snapshotRef: refPath ?? null }));
             }
+            proofPassed = true;
             return;
           }
         }
@@ -853,6 +871,25 @@ export async function runProveRendererMain(): Promise<void> {
     rmSync(deployedVkPipelineDll, { force: true });
     for (const file of readdirSync(win64)) {
       if (/^asa_client_payload\.active\.\d+\.\d+\.dll$/.test(file)) rmSync(path.join(win64, file));
+    }
+    if (proofPassed) {
+      // Stage P1.5: archive the durable numbered screenshot + 100+ field
+      // ledger record and print the regression gate. Best-effort: a ledger
+      // write failure warns but never flips a passed proof.
+      try {
+        const snapshot = recordProgressSnapshot({
+          progressDir: cli.progressDir,
+          runDir: output,
+          mode: realShaderCutover ? "real-shader-cutover" : cutoverMode ? "cutover" : "phase-2",
+          phases: marks,
+          telemetryWindowMs: PROVE_TELEMETRY_WINDOW_MS,
+          seededSave: saveAlreadyCached,
+          snapshotPath: cliSaveSnapshot ?? null,
+        });
+        if (snapshot) console.log(snapshot.report);
+      } catch (err) {
+        console.warn(`[progress] WARNING: failed to archive progress snapshot: ${String(err)}`);
+      }
     }
     if (!completed) {
       // Non-zero exit / timeout / any incomplete run: surface the flight recorder
