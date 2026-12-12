@@ -706,6 +706,18 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         unsafe {
             fill_rect(g, s(24), s(576), s(512), s(1), 0xff223b46);
         }
+        if let Some(cand) = state.available_update.clone() {
+            button(
+                ControlId::AppUpdate,
+                24,
+                582,
+                168,
+                38,
+                &format!("Update {}", cand.tag),
+                true,
+                !state.lib.updating,
+            );
+        }
         let version = crate::releases::VERSION;
         let version = if version == "v0.0.0-preview" { "Preview" } else { version };
         unsafe {

@@ -30,6 +30,7 @@ pub(super) struct Library {
     pub jobs: Vec<JoinHandle<Event>>,
     pub enabled: Arc<AtomicBool>,
     pub checking: bool,
+    pub updating: bool,
 }
 impl Default for Library {
     fn default() -> Self {
@@ -55,12 +56,14 @@ impl Default for Library {
             jobs: Vec::new(),
             enabled: Arc::new(AtomicBool::new(false)),
             checking: false,
+            updating: false,
         }
     }
 }
 pub(super) enum Event {
     Server(u64, String, Option<Info>),
-    Update(Result<String, String>),
+    UpdateAvailable(Result<Option<crate::releases::ReleaseCandidate>, String>, bool),
+    AppUpdated(Result<String, String>),
     Mods(u64, Result<(Vec<Mod>, bool), String>),
     Prepared(Option<Server>, Result<String, String>),
 }
@@ -180,15 +183,26 @@ impl AppState {
             }));
         }
     }
-    pub(super) fn update_check(&mut self) {
+    pub(super) fn check_updates(&mut self, user_initiated: bool) {
         self.lib.enabled.store(self.prefs.auto_update, Ordering::Release);
-        if self.prefs.auto_update && !self.lib.checking {
+        if !self.lib.checking && !self.lib.updating {
             self.lib.checking = true;
-            let flag = self.lib.enabled.clone();
-            self.lib
-                .jobs
-                .push(std::thread::spawn(move || Event::Update(crate::releases::check(&flag))));
+            self.lib.jobs.push(std::thread::spawn(move || {
+                Event::UpdateAvailable(crate::releases::check_available(), user_initiated)
+            }));
         }
+    }
+    pub(super) fn start_app_update(&mut self, candidate: crate::releases::ReleaseCandidate) {
+        if self.lib.updating {
+            return;
+        }
+        self.lib.updating = true;
+        self.busy_message = Some(format!("Updating to {}…", candidate.tag));
+        self.error_message = None;
+        self.notice = None;
+        self.lib
+            .jobs
+            .push(std::thread::spawn(move || Event::AppUpdated(crate::releases::install_update(&candidate))));
     }
     pub(super) fn poll(&mut self) -> bool {
         let mut changed = false;
@@ -214,10 +228,46 @@ impl AppState {
                         Err(e) => self.error_message = Some(e),
                     }
                 }
-                Ok(Event::Update(r)) => {
+                Ok(Event::UpdateAvailable(res, user_initiated)) => {
                     self.lib.checking = false;
-                    if self.prefs.auto_update {
-                        self.notice = Some(r.unwrap_or_else(|e| e))
+                    match res {
+                        Ok(Some(cand)) => {
+                            self.available_update = Some(cand.clone());
+                            if self.prefs.auto_update && self.busy_message.is_none() {
+                                self.start_app_update(cand);
+                            } else if self.prompted_update_tag.as_deref() != Some(cand.tag.as_str())
+                                || user_initiated
+                            {
+                                self.prompted_update_tag = Some(cand.tag.clone());
+                                self.pending_update_prompt = Some(cand.clone());
+                                self.notice = Some(format!("OpenARK {} is available.", cand.tag));
+                            }
+                        }
+                        Ok(None) => {
+                            self.available_update = None;
+                            if user_initiated {
+                                self.notice = Some("OpenARK is up to date.".into());
+                            }
+                        }
+                        Err(e) => {
+                            if user_initiated {
+                                self.notice = Some(e);
+                            }
+                        }
+                    }
+                }
+                Ok(Event::AppUpdated(res)) => {
+                    self.lib.updating = false;
+                    self.busy_message = None;
+                    match res {
+                        Ok(tag) => {
+                            self.available_update = None;
+                            self.notice = Some(format!("Updated to {tag}. Restarting…"));
+                            self.pending_relaunch = true;
+                        }
+                        Err(e) => {
+                            self.error_message = Some(e);
+                        }
                     }
                 }
                 Ok(Event::Prepared(server, result)) => {

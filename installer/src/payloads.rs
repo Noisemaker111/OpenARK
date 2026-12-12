@@ -446,6 +446,11 @@ pub fn find_signed_ase_payload_bundle(roots: &[PathBuf]) -> Result<Option<Signed
     Ok(None)
 }
 
+pub fn bundled_payload_version(override_dir: Option<&Path>) -> Option<u64> {
+    let roots = payload_search_roots(override_dir);
+    find_signed_ase_payload_bundle(&roots).ok().flatten().map(|b| b.version)
+}
+
 /// Resolve all required binary artifacts for a single module (`Perf` or `Stream`).
 /// Fails closed if any required binary is missing or fails checksum/manifest verification.
 pub fn resolve_module_payloads(

@@ -103,6 +103,59 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             }) {
                 InvalidateRect(hwnd, std::ptr::null(), 0);
             }
+            let pending_prompt = STATE.with(|c| {
+                c.try_borrow_mut()
+                    .ok()
+                    .and_then(|mut b| b.as_mut().and_then(|s| s.pending_update_prompt.take()))
+            });
+            if let Some(cand) = pending_prompt {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_YESNO};
+                let text = format!(
+                    "OpenARK {} is available (you have {}).\n\nDownload and install the update now?",
+                    cand.tag,
+                    crate::releases::VERSION
+                );
+                if MessageBoxW(
+                    hwnd,
+                    wide(&text).as_ptr(),
+                    wide("OpenARK Update").as_ptr(),
+                    MB_YESNO | MB_ICONINFORMATION,
+                ) == IDYES
+                {
+                    STATE.with(|c| {
+                        if let Ok(mut b) = c.try_borrow_mut() {
+                            if let Some(st) = b.as_mut() {
+                                st.start_app_update(cand);
+                            }
+                        }
+                    });
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
+            }
+            let relaunch = STATE.with(|c| {
+                c.try_borrow_mut().ok().is_some_and(|mut b| {
+                    b.as_mut().is_some_and(|s| {
+                        let pending = s.pending_relaunch;
+                        s.pending_relaunch = false;
+                        pending
+                    })
+                })
+            });
+            if relaunch {
+                if let Ok(exe) = std::env::current_exe() {
+                    let mut filtered = Vec::new();
+                    let mut args = std::env::args_os().skip(1);
+                    while let Some(arg) = args.next() {
+                        if arg == "--screenshot" || arg == "--screenshot-tab" {
+                            let _ = args.next();
+                        } else {
+                            filtered.push(arg);
+                        }
+                    }
+                    let _ = std::process::Command::new(exe).args(filtered).spawn();
+                }
+                DestroyWindow(hwnd);
+            }
             0
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE
@@ -335,6 +388,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::PasswordInput
                     | ControlId::TogglePassword
                     | ControlId::Join
+                    | ControlId::AppUpdate
                     | ControlId::Cancel => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             match id {
@@ -366,7 +420,22 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 ControlId::Auto => {
                                     s.prefs.auto_update = !s.prefs.auto_update;
                                     s.save_preferences();
-                                    s.update_check()
+                                    s.lib.enabled.store(
+                                        s.prefs.auto_update,
+                                        std::sync::atomic::Ordering::Release,
+                                    );
+                                    if s.prefs.auto_update {
+                                        if let Some(cand) = s.available_update.clone() {
+                                            s.start_app_update(cand);
+                                        } else {
+                                            s.check_updates(true);
+                                        }
+                                    }
+                                }
+                                ControlId::AppUpdate => {
+                                    if let Some(cand) = s.available_update.clone() {
+                                        s.start_app_update(cand);
+                                    }
                                 }
                                 ControlId::Details(i) => s.lib.detail = Some(i),
                                 ControlId::Back => s.lib.detail = None,

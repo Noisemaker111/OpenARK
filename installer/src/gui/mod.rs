@@ -84,6 +84,7 @@ enum ControlId {
     BrowseFolder,
     PerfAction,
     StreamAction,
+    AppUpdate,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -130,6 +131,10 @@ struct AppState {
     hit_rects: Vec<HitRect>,
     screenshot_path: Option<PathBuf>,
     screenshot_saved: bool,
+    available_update: Option<crate::releases::ReleaseCandidate>,
+    pending_update_prompt: Option<crate::releases::ReleaseCandidate>,
+    prompted_update_tag: Option<String>,
+    pending_relaunch: bool,
 }
 
 impl AppState {
@@ -162,6 +167,10 @@ impl AppState {
             hit_rects: Vec::new(),
             screenshot_path: args.screenshot_path,
             screenshot_saved: false,
+            available_update: None,
+            pending_update_prompt: None,
+            prompted_update_tag: None,
+            pending_relaunch: false,
         };
         state.refresh();
         state.prefs = state.read_preferences();
@@ -178,10 +187,30 @@ impl AppState {
                 state.password_selected = false;
             }
         }
-        if state.prefs.auto_update && state.screenshot_path.is_none() {
-            state.update_check();
+        if state.screenshot_path.is_none() {
+            state.sync_installed_payload();
+            state.check_updates(false);
         }
         state
+    }
+
+    fn sync_installed_payload(&mut self) {
+        if self.status.perf_installed
+            && self.status.game_dir_valid
+            && self.status.payloads.perf_ready
+            && !crate::steam::process_running("ShooterGame.exe")
+        {
+            let bundled = crate::payloads::bundled_payload_version(self.payload_dir_override.as_deref());
+            let installed = self.status.game_dir.as_ref().and_then(|d| {
+                crate::payloads::validate_installed_loader_state(&self.game.win64_dir(d).join("ark-payload")).ok()
+            });
+            if let (Some(bundled), Some(installed)) = (bundled, installed) {
+                if bundled > installed {
+                    let _ = install_modules(&self.current_config(), self.game, &[PatchModule::Perf]);
+                    self.refresh();
+                }
+            }
+        }
     }
 
     fn current_config(&self) -> PatcherConfig {
@@ -457,6 +486,10 @@ mod tests {
             hit_rects: Vec::new(),
             screenshot_path: None,
             screenshot_saved: false,
+            available_update: None,
+            pending_update_prompt: None,
+            prompted_update_tag: None,
+            pending_relaunch: false,
         };
         state
     }
