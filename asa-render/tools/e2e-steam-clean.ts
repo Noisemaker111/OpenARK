@@ -325,9 +325,9 @@ export function binaryCandidates(repoRoot: string = REPO_ROOT, aseRepoRoot: stri
     {
       label: "ark-patcher",
       destRel: "",
-      candidates: [path.join(repoRoot, "crates", "ark-patcher", "target", "release", `ark-patcher${exe}`)],
+      candidates: [path.join(repoRoot, "..", "installer", "target", "release", `ark-patcher${exe}`)],
       requiredExports: [],
-      buildHint: "cargo build --release --manifest-path asa-render/crates/ark-patcher/Cargo.toml",
+      buildHint: "cargo build --release --manifest-path installer/Cargo.toml",
     },
     {
       label: "ASA VERSION.dll loader (asa_client_loader.dll)",

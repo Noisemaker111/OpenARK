@@ -363,7 +363,7 @@ export const FAST_CHECK_MANIFESTS = [
   "asa-render/client/Cargo.toml",
   "asa-render/crates/ark-dxil-vk/Cargo.toml",
   "asa-render/crates/ark-swapchain-interop/Cargo.toml",
-  "asa-render/crates/ark-patcher/Cargo.toml",
+  "installer/Cargo.toml",
 ] as const;
 
 /**

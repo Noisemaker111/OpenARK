@@ -17,7 +17,7 @@ One small Win32 app (`OpenARK.exe`, `432×312` px) covering **ARK: Survival Asce
 | `asa-render/crates/ark-swapchain-interop` | Zero-copy D3D12 <-> Vulkan shared swapchain & `DedicatedRgba8Redirect` Slate HUD bridge |
 | `asa-render/client/crates/asa-client-prof` | Live `VERSION.dll` client hooks (`cutover.rs`, `renderer.rs`), `prove-renderer.ts` live proof, `render-dev.ts` `~2 s` offline shader loop |
 | `asa-render/crates/ark-render-lint` | Strict 8-pillar + 8×8 worst-tile pixel parity gate (`E001–E010`) |
-| `asa-render/crates/ark-patcher` | Standalone Win32 companion app (`OpenARK.exe`, `432×312` px, reversible patcher + Tiny Streaming) |
+| `installer` | Standalone Win32 companion app (`OpenARK.exe`, `432×312` px, reversible patcher + Tiny Streaming) |
 | `asa-render/client-stream` | `<0.65 GiB` separate-folder HTTP range streaming daemon (`asa-client-stream.exe`) |
 | `asa-render/crates/ark-vk-pipeline`, `ark-dxil-vk` | Offline research/reference only (never on the live `200+ FPS` path) |
 | `ark-render/` | ASE (UE `4.5`) thin adapter, `ark_payload.dll` server/client optimizations, and streaming origin |

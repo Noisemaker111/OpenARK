@@ -68,8 +68,8 @@ jobs:
       - name: Build ark-patcher release binary
         shell: bash
         env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/asa-render/crates/ark-patcher/target
-        run: cargo build --release --manifest-path asa-render/crates/ark-patcher/Cargo.toml
+          CARGO_TARGET_DIR: ${{ github.workspace }}/installer/target
+        run: cargo build --release --manifest-path installer/Cargo.toml
       - name: Package and prove against a mock Steam tree (0 game files, byte-for-byte restore)
         working-directory: asa-render
         shell: bash
@@ -78,7 +78,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist-release
-          cp asa-render/crates/ark-patcher/target/release/ark-patcher.exe dist-release/OpenARK.exe
+          cp installer/target/release/ark-patcher.exe dist-release/OpenARK.exe
           HASH=$(sha256sum dist-release/OpenARK.exe | cut -d' ' -f1)
           printf '%s  OpenARK.exe\n' "$HASH" > dist-release/OpenARK.exe.sha256
           cat dist-release/OpenARK.exe.sha256

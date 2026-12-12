@@ -23,8 +23,8 @@ import { exec, Failure, main, step, verify } from "../lib/run";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
 export const ASE_REPO_ROOT = path.resolve(REPO_ROOT, "..", "ark-render");
-export const PATCHER_MANIFEST = path.join(REPO_ROOT, "crates", "ark-patcher", "Cargo.toml");
-export const PATCHER_TARGET_DIR = path.join(REPO_ROOT, "crates", "ark-patcher", "target");
+export const PATCHER_MANIFEST = path.join(REPO_ROOT, "..", "installer", "Cargo.toml");
+export const PATCHER_TARGET_DIR = path.join(REPO_ROOT, "..", "installer", "target");
 export const DEFAULT_OUT_DIR = path.join(REPO_ROOT, "dist", "ark-patcher");
 export const DEFAULT_ZIP_PATH = path.join(REPO_ROOT, "dist", "ark-patcher-win64.zip");
 export const MAX_BINARY_BYTES = 5 * 1024 * 1024;
@@ -216,7 +216,7 @@ export function defaultBundleEntries(
   const entries: BundleEntry[] = [
     {
       label: "ARK Patcher companion binary",
-      srcPath: path.join(repoRoot, "crates", "ark-patcher", "target", "release", exeName),
+      srcPath: path.join(repoRoot, "..", "installer", "target", "release", exeName),
       destRel: exeName,
       required: true,
     },

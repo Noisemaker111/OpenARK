@@ -396,7 +396,7 @@ describe("fast-check", () => {
       "asa-render/client/Cargo.toml",
       "asa-render/crates/ark-dxil-vk/Cargo.toml",
       "asa-render/crates/ark-swapchain-interop/Cargo.toml",
-      "asa-render/crates/ark-patcher/Cargo.toml",
+      "installer/Cargo.toml",
     ]);
     const local = fastCheckCommands("/repo");
     expect(local).toHaveLength(4);
