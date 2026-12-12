@@ -45,7 +45,7 @@ const stories = [
     photo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/346110/ss_b6e12f80b762779d72429b81f09cc1bff3a04502.1920x1080.jpg",
     title: "Spend less time reloading mods",
     tip: "The patch also changes how ARK schedules work each frame. Results depend on your hardware, map and mods.",
-    text: "OpenARK reads files ahead of time and reuses work when the mod list hasn’t changed. It also spreads memory cleanup across frames to reduce pauses. We haven’t measured the speedup for v14.",
+    text: "OpenARK reads files ahead of time and reuses work when the mod list hasn’t changed. It also spreads memory cleanup across frames to reduce pauses. We don’t claim a measured speedup.",
   },
 ];
 const photo = document.querySelector("#photo");
