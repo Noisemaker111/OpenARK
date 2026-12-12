@@ -42,6 +42,15 @@ h1 span{background-image:linear-gradient(174deg,#bbffff 20%,#56ecff 43%,#21cadd 
 .benefits b{color:#ffd395}
 .benefits h3{font-size:clamp(26px,2.2vw,34px);text-wrap:balance}
 #streaming:target{border-color:var(--ice)}
+.tinygrid{display:grid;grid-template-columns:1fr 1fr;gap:36px 7%}
+.tinygrid article{border-top:1px solid var(--edge);padding-top:22px}
+.tinygrid h3{font-size:clamp(26px,2.2vw,34px);text-wrap:balance}
+.tinygrid p,.tinygrid li{color:var(--muted);margin-top:12px;text-wrap:pretty}
+.tinygrid ul{padding-left:1.15em;margin-top:4px}
+.tinygrid b,.tinygrid article p b{color:#ffd395}
+.tinygrid code{color:#aff9ff;background:#0d262e;border:1px solid #29515b;padding:.05em .35em;border-radius:4px}
+#tiny:target .tinygrid article:first-child{border-color:var(--ice)}
+@media(max-width:800px){.tinygrid{grid-template-columns:1fr;gap:26px}}
 @media(max-width:800px){.benefits{grid-template-columns:1fr;gap:26px}.tiny{font-size:15px}.tiny a{font-size:17px}}
 .button{background:linear-gradient(115deg,#8bffff,#36deec);color:#052329;gap:15px;justify-content:center;padding:20px 26px;font-size:24px;letter-spacing:.02em;clip-path:polygon(13px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 13px);border-block:1px solid #cfffff}
 .button:hover{color:#001014;background:#baffff}
