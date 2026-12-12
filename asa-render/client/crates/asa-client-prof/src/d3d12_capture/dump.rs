@@ -1121,12 +1121,33 @@ pub(crate) mod win_readback {
                 skip(frame, "no_resource", view_fmt, 1, 0, 0);
                 continue;
             }
+            // Fail-closed lifetime gate BEFORE any COM touch of resource_ptr: a stale
+            // view (destroyed resource, or ABA-reused address with a newer generation)
+            // must never reach from_raw/cast, which dereferences the dangling pointer.
+            // Unstamped views (resource_gen == 0) require any live registration.
+            let resource_gen = view.map(|v| v.resource_gen).unwrap_or(0);
+            let resource_alive = if resource_gen != 0 {
+                super::super::lifetime::is_resource_alive_gen(resource_ptr, resource_gen)
+            } else {
+                super::super::lifetime::is_resource_alive(resource_ptr)
+            };
+            if !resource_alive {
+                frame.skipped_stale_bindings += 1;
+                skip(frame, "stale_resource", view_fmt, 1, 0, 0);
+                continue;
+            }
+            // Borrow only: ManuallyDrop wraps from_raw so dropping never Releases UE5's
+            // refcount; cast::<ID3D12Resource> AddRefs its own ref, released at loop end.
             let rb_holder = ManuallyDrop::new(unsafe { IUnknown::from_raw(resource_ptr as *mut c_void) });
             let Ok(res) = rb_holder.cast::<ID3D12Resource>() else {
                 skip(frame, "no_resource", view_fmt, 1, 0, 0);
                 continue;
             };
             let desc = unsafe { res.GetDesc() };
+            if desc.Width == 0 || desc.Height == 0 {
+                skip(frame, "invalid_desc", view_fmt, 1, 0, 0);
+                continue;
+            }
             let fmt = if view_fmt != 0 { view_fmt } else { desc.Format.0 as u32 };
             let (dimension, depth) = if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D {
                 ("Texture2D", 1u32)
@@ -1606,6 +1627,7 @@ mod tests {
             kind: DescriptorViewKind::Rtv,
             cpu_handle: 0xD001,
             resource_ptr: 0xEE00,
+            resource_gen: 0,
             resource_id: Some(rt_id),
             dxgi_format: 28,
             view_dimension: 4,

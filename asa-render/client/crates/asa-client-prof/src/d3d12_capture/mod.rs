@@ -18,6 +18,7 @@ pub mod container;
 pub mod dump;
 #[cfg(windows)]
 pub mod hooks;
+pub(crate) mod lifetime;
 pub mod pso_stream;
 pub mod readback_aov;
 pub mod resources;
@@ -1253,6 +1254,8 @@ pub struct CapturedFrame {
     pub unresolved_pso_binds: u64,
     pub total_events_recorded: usize,
     pub events_truncated: bool,
+    /// Bindings skipped fail-closed because `(resource_ptr, resource_gen)` was not live.
+    pub skipped_stale_bindings: u64,
     pub pass_filter: PassFilter,
     pub rt_readbacks: Vec<RtReadbackCapture>,
     pub rt_readbacks_skipped: Vec<RtReadbackMetadata>,
@@ -1278,11 +1281,16 @@ impl CapturedFrame {
         self.unresolved_pso_binds = 0;
         self.total_events_recorded = 0;
         self.events_truncated = false;
+        self.skipped_stale_bindings = 0;
         self.rt_readbacks.clear();
         self.rt_readbacks_skipped.clear();
         self.cmd_lists.clear();
     }
 
+    /// Drops all per-command-list tracked state on `Reset`: bound RTVs/DSV/UAVs, root +
+    /// descriptor-table bindings, IA buffers, pass stack, and the active pass index.
+    /// Removing the whole entry is a superset of clearing each field, so no stale
+    /// binding can survive command-list reuse.
     pub fn on_reset_cmdlist(&mut self, cmd_list_id: usize) {
         self.cmd_lists.remove(&cmd_list_id);
     }
@@ -2036,6 +2044,7 @@ mod tests {
             kind: DescriptorViewKind::Rtv,
             cpu_handle: 0xD001,
             resource_ptr: 0xAA01_0000,
+            resource_gen: 0,
             resource_id: Some(rt1_id),
             dxgi_format: 10,
             view_dimension: 4,
@@ -2048,6 +2057,7 @@ mod tests {
             kind: DescriptorViewKind::Rtv,
             cpu_handle: 0xD002,
             resource_ptr: 0xAA02_0000,
+            resource_gen: 0,
             resource_id: Some(rt2_id),
             dxgi_format: 87,
             view_dimension: 4,

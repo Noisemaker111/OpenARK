@@ -481,6 +481,7 @@ mod tests {
             kind,
             cpu_handle: handle,
             resource_ptr: ptr,
+            resource_gen: 0,
             resource_id: None,
             dxgi_format: fmt,
             view_dimension: 0,
@@ -522,7 +523,7 @@ mod tests {
         reg.register_resource(tex_rec(0x1000_3000, ResourceDimension::Texture2D, 1, 40));
         reg.register_resource(tex_rec(0x1000_4000, ResourceDimension::Texture2D, 1, 10));
         reg.register_resource(tex_rec(0x1000_5000, ResourceDimension::Texture3D, 32, 10));
-        reg.register_descriptor_heap(0xA000, 0x5000_0000, 32, false);
+        reg.register_descriptor_heap(0xA000, 0x5000_0000, 32, 64, false);
         reg.register_view(view(DescriptorViewKind::Rtv, 0xD001, 0x1000_0000, 10));
         reg.register_view(view(DescriptorViewKind::Rtv, 0xD002, 0x1000_1000, 10));
         reg.register_view(view(DescriptorViewKind::Rtv, 0xD003, 0x1000_2000, 28));

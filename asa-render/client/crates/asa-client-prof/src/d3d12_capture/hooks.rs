@@ -799,6 +799,7 @@ pub fn detach() {
         }
     }
     SEEN_CL_VTABLES.reset();
+    super::lifetime::clear_live_resources();
     reset_all_orig_statics();
 }
 
@@ -897,6 +898,9 @@ fn install_device_vtable_hooks(rt: &mut CaptureRuntime, device: &ID3D12Device) -
             &ORIG_CREATE_DESCRIPTOR_HEAP,
         ),
     ];
+    // CopyDescriptorsSimple is deliberately NOT hooked: copies mint no new
+    // resource->view mapping (the destination handle simply aliases an existing
+    // Create*View record, still gated by heap bounds + lifetime generation at dump).
     let dev_kind = vtable_memory_kind(dev_vt);
     for (slot, detour, orig) in dev_hooks {
         if install_slot_once(&mut rt.patched_slots, dev_vt, slot, detour, orig, dev_kind) {
@@ -1525,6 +1529,7 @@ unsafe extern "system" fn detour_create_descriptor_heap(
                                 cpu_start,
                                 gpu_start as u64,
                                 increment,
+                                desc.NumDescriptors,
                                 is_sampler,
                             );
                         });
@@ -1629,6 +1634,7 @@ unsafe extern "system" fn detour_create_committed_resource(
                     effective_hf.0 as u32,
                     gpu_va,
                 );
+                let _ = unsafe { super::lifetime::mark_resource_live(res_ptr) };
                 with_rt_trylock(|rt| {
                     if let Some(id) = rt.store.resources.register_resource(rec.clone()) {
                         rec.resource_id = id;
@@ -1665,6 +1671,7 @@ unsafe extern "system" fn detour_create_placed_resource(
                 let gpu_va = unsafe { query_buffer_gpu_va(res_ptr, desc) };
                 let mut rec =
                     resource_record_from_desc(res_ptr as usize, ResourceOrigin::Placed, desc, None, heap_flags, gpu_va);
+                let _ = unsafe { super::lifetime::mark_resource_live(res_ptr) };
                 with_rt_trylock(|rt| {
                     if let Some(id) = rt.store.resources.register_resource(rec.clone()) {
                         rec.resource_id = id;
@@ -1691,13 +1698,20 @@ unsafe extern "system" fn detour_create_rtv(
             let mut view_fmt: u32 = 0;
             let mut res_rec_fwd = None;
             with_rt_trylock(|rt| {
+                if p_res.is_null() {
+                    rt.store.resources.remove_view(dest.ptr);
+                    rt.store.rtv_handle_to_format.remove(&dest.ptr);
+                    return;
+                }
+                let resource_gen = unsafe { super::lifetime::mark_resource_live(p_res) }.unwrap_or(0);
                 let res_id = unsafe { ensure_resource_tracked(&mut rt.store.resources, p_res) };
                 let tracked_rec = res_id.and_then(|id| rt.store.resources.resources.get(&id));
                 let fb = tracked_rec.map(|r| r.dxgi_format).unwrap_or(0);
                 if crate::real_shader_cutover::is_active() {
                     res_rec_fwd = tracked_rec.cloned();
                 }
-                let view = unsafe { rtv_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc, fb) };
+                let mut view = unsafe { rtv_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc, fb) };
+                view.resource_gen = resource_gen;
                 view_res_id = res_id;
                 view_fmt = view.dxgi_format;
                 if view.dxgi_format != 0 {
@@ -1737,13 +1751,20 @@ unsafe extern "system" fn detour_create_dsv(
             let mut view_fmt: u32 = 0;
             let mut res_rec_fwd = None;
             with_rt_trylock(|rt| {
+                if p_res.is_null() {
+                    rt.store.resources.remove_view(dest.ptr);
+                    rt.store.dsv_handle_to_format.remove(&dest.ptr);
+                    return;
+                }
+                let resource_gen = unsafe { super::lifetime::mark_resource_live(p_res) }.unwrap_or(0);
                 let res_id = unsafe { ensure_resource_tracked(&mut rt.store.resources, p_res) };
                 let tracked_rec = res_id.and_then(|id| rt.store.resources.resources.get(&id));
                 let fb = tracked_rec.map(|r| r.dxgi_format).unwrap_or(0);
                 if crate::real_shader_cutover::is_active() {
                     res_rec_fwd = tracked_rec.cloned();
                 }
-                let view = unsafe { dsv_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc, fb) };
+                let mut view = unsafe { dsv_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc, fb) };
+                view.resource_gen = resource_gen;
                 view_res_id = res_id;
                 view_fmt = view.dxgi_format;
                 if view.dxgi_format != 0 {
@@ -1809,8 +1830,14 @@ unsafe extern "system" fn detour_create_srv(
             let mut res_id_fwd: Option<u64> = None;
             let mut res_rec_fwd = None;
             with_rt_trylock(|rt| {
+                if p_res.is_null() {
+                    rt.store.resources.remove_view(dest.ptr);
+                    return;
+                }
+                let resource_gen = unsafe { super::lifetime::mark_resource_live(p_res) }.unwrap_or(0);
                 let res_id = unsafe { ensure_resource_tracked(&mut rt.store.resources, p_res) };
-                let view = unsafe { srv_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc) };
+                let mut view = unsafe { srv_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc) };
+                view.resource_gen = resource_gen;
                 res_id_fwd = res_id;
                 if crate::real_shader_cutover::is_active() {
                     res_rec_fwd = res_id.and_then(|id| rt.store.resources.resources.get(&id).cloned());
@@ -1848,8 +1875,14 @@ unsafe extern "system" fn detour_create_uav(
             let mut res_id_fwd: Option<u64> = None;
             let mut res_rec_fwd = None;
             with_rt_trylock(|rt| {
+                if p_res.is_null() {
+                    rt.store.resources.remove_view(dest.ptr);
+                    return;
+                }
+                let resource_gen = unsafe { super::lifetime::mark_resource_live(p_res) }.unwrap_or(0);
                 let res_id = unsafe { ensure_resource_tracked(&mut rt.store.resources, p_res) };
-                let view = unsafe { uav_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc) };
+                let mut view = unsafe { uav_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc) };
+                view.resource_gen = resource_gen;
                 res_id_fwd = res_id;
                 if crate::real_shader_cutover::is_active() {
                     res_rec_fwd = res_id.and_then(|id| rt.store.resources.resources.get(&id).cloned());

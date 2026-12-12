@@ -301,6 +301,9 @@ pub struct DescriptorViewRecord {
     pub kind: DescriptorViewKind,
     pub cpu_handle: usize,
     pub resource_ptr: usize,
+    /// Lifetime generation stamped at view registration (0 = unstamped/untracked);
+    /// stale `(resource_ptr, resource_gen)` pairs fail closed after destruction or ABA reuse.
+    pub resource_gen: u64,
     pub resource_id: Option<u64>,
     pub dxgi_format: u32,
     pub view_dimension: u32,
@@ -598,6 +601,7 @@ pub struct DescriptorHeapRecord {
     pub cpu_start: usize,
     pub gpu_start: u64,
     pub increment: u32,
+    pub num_descriptors: u32,
     pub is_sampler: bool,
 }
 
@@ -716,6 +720,9 @@ impl ResourceRegistry {
         if view.cpu_handle == 0 {
             return;
         }
+        if view.resource_ptr != 0 && view.resource_gen == 0 {
+            view.resource_gen = super::lifetime::live_resource_generation(view.resource_ptr).unwrap_or(0);
+        }
         if view.resource_id.is_none() && view.resource_ptr != 0 {
             view.resource_id = self.lookup_id_by_ptr(view.resource_ptr);
         }
@@ -735,6 +742,32 @@ impl ResourceRegistry {
                 self.cbv_srv_uav_views.insert(view.cpu_handle, view);
             }
         }
+    }
+
+    /// Removes any view record for `cpu_handle` across all view maps (null-resource
+    /// `Create*View` overwrites clear the stale mapping instead of resurrecting it).
+    pub fn remove_view(&mut self, cpu_handle: usize) {
+        self.rtv_views.remove(&cpu_handle);
+        self.dsv_views.remove(&cpu_handle);
+        self.cbv_srv_uav_views.remove(&cpu_handle);
+    }
+
+    /// Drops every view bound to `(resource_ptr, resource_gen)`; `resource_gen == 0`
+    /// matches any generation for that pointer. Returns the number removed. (The dump
+    /// path also fail-closed-skips stale views lazily via the generation gate.)
+    pub fn invalidate_resource_views(&mut self, resource_ptr: usize, resource_gen: u64) -> usize {
+        let matches = |v: &DescriptorViewRecord| {
+            v.resource_ptr == resource_ptr && (resource_gen == 0 || v.resource_gen == resource_gen)
+        };
+        let rtv_before = self.rtv_views.len();
+        self.rtv_views.retain(|_, v| !matches(v));
+        let dsv_before = self.dsv_views.len();
+        self.dsv_views.retain(|_, v| !matches(v));
+        let cbv_before = self.cbv_srv_uav_views.len();
+        self.cbv_srv_uav_views.retain(|_, v| !matches(v));
+        (rtv_before - self.rtv_views.len())
+            + (dsv_before - self.dsv_views.len())
+            + (cbv_before - self.cbv_srv_uav_views.len())
     }
 
     pub fn lookup_rtv(&self, cpu_handle: usize) -> Option<&DescriptorViewRecord> {
@@ -758,14 +791,23 @@ impl ResourceRegistry {
             .min_by_key(|v| v.cpu_handle)
     }
 
-    /// Records a descriptor heap's CPU/GPU starts + per-type increment (deduped by CPU start).
-    pub fn register_descriptor_heap(&mut self, cpu_start: usize, gpu_start: u64, increment: u32, is_sampler: bool) {
+    /// Records a descriptor heap's CPU/GPU starts + per-type increment + descriptor
+    /// count (deduped by CPU start). `num_descriptors` bounds GPU-handle resolution.
+    pub fn register_descriptor_heap(
+        &mut self,
+        cpu_start: usize,
+        gpu_start: u64,
+        increment: u32,
+        num_descriptors: u32,
+        is_sampler: bool,
+    ) {
         if cpu_start == 0 || increment == 0 {
             return;
         }
         if let Some(existing) = self.descriptor_heaps.iter_mut().find(|h| h.cpu_start == cpu_start) {
             existing.gpu_start = gpu_start;
             existing.increment = increment;
+            existing.num_descriptors = num_descriptors;
             existing.is_sampler = is_sampler;
             return;
         }
@@ -773,19 +815,24 @@ impl ResourceRegistry {
             cpu_start,
             gpu_start,
             increment,
+            num_descriptors,
             is_sampler,
         });
     }
 
     /// Resolves a GPU descriptor handle inside a tracked heap to `(cpu_handle, increment)`.
+    /// Fail-closed upper bound: `offset < num_descriptors * increment` and aligned, so a
+    /// handle past one heap can never match the next heap (or fall into a stale UAV scan).
     pub fn resolve_gpu_descriptor(&self, gpu_handle: u64) -> Option<(usize, u32)> {
         for heap in &self.descriptor_heaps {
-            if gpu_handle >= heap.gpu_start {
-                let offset = gpu_handle - heap.gpu_start;
-                let inc = u64::from(heap.increment);
-                if offset % inc == 0 {
-                    return Some((heap.cpu_start.checked_add(offset as usize)?, heap.increment));
-                }
+            if heap.increment == 0 || heap.num_descriptors == 0 || gpu_handle < heap.gpu_start {
+                continue;
+            }
+            let offset = gpu_handle - heap.gpu_start;
+            let inc = u64::from(heap.increment);
+            let max_span = u64::from(heap.num_descriptors).saturating_mul(inc);
+            if offset < max_span && offset % inc == 0 {
+                return Some((heap.cpu_start.checked_add(offset as usize)?, heap.increment));
             }
         }
         None
@@ -885,6 +932,7 @@ pub(crate) mod win_res {
         if ptr_addr < 0x1_0000 {
             return None;
         }
+        let _ = unsafe { super::super::lifetime::mark_resource_live(res_ptr) };
         if let Some(id) = registry.lookup_id_by_ptr(ptr_addr) {
             return Some(id);
         }
@@ -957,6 +1005,7 @@ pub(crate) mod win_res {
             kind: DescriptorViewKind::Rtv,
             cpu_handle,
             resource_ptr,
+            resource_gen: 0,
             resource_id,
             dxgi_format,
             view_dimension,
@@ -997,6 +1046,7 @@ pub(crate) mod win_res {
             kind: DescriptorViewKind::Dsv,
             cpu_handle,
             resource_ptr,
+            resource_gen: 0,
             resource_id,
             dxgi_format,
             view_dimension,
@@ -1023,6 +1073,7 @@ pub(crate) mod win_res {
             kind: DescriptorViewKind::Srv,
             cpu_handle,
             resource_ptr,
+            resource_gen: 0,
             resource_id,
             dxgi_format,
             view_dimension,
@@ -1060,6 +1111,7 @@ pub(crate) mod win_res {
             kind: DescriptorViewKind::Uav,
             cpu_handle,
             resource_ptr,
+            resource_gen: 0,
             resource_id,
             dxgi_format,
             view_dimension,
@@ -1078,6 +1130,7 @@ pub(crate) mod win_res {
             kind: DescriptorViewKind::Cbv,
             cpu_handle,
             resource_ptr: 0,
+            resource_gen: 0,
             resource_id: None,
             dxgi_format: 0,
             view_dimension: 1,
@@ -1199,6 +1252,7 @@ mod tests {
             kind: DescriptorViewKind::Rtv,
             cpu_handle: 0x4000_0100,
             resource_ptr: 0x1000_0000,
+            resource_gen: 0,
             resource_id: None,
             dxgi_format: 10,
             view_dimension: 4,
@@ -1216,6 +1270,7 @@ mod tests {
             kind: DescriptorViewKind::Cbv,
             cpu_handle: 0x5000_0200,
             resource_ptr: 0,
+            resource_gen: 0,
             resource_id: None,
             dxgi_format: 0,
             view_dimension: 1,
@@ -1501,5 +1556,57 @@ mod tests {
         let (res, used_fb) = try_promoted_then_fallback(|| Err::<u32, i32>(-1), || Err(-2));
         assert_eq!(res, Err(-2));
         assert!(used_fb);
+    }
+
+    #[test]
+    fn resolve_gpu_descriptor_enforces_heap_upper_bound() {
+        let mut reg = ResourceRegistry::new();
+        reg.register_descriptor_heap(0x1000, 0x1_0000, 32, 4, false);
+        assert_eq!(reg.resolve_gpu_descriptor(0x1_0000), Some((0x1000, 32)));
+        assert_eq!(reg.resolve_gpu_descriptor(0x1_0060), Some((0x1060, 32)));
+        // First handle past the heap must not match this (or any adjacent) heap.
+        assert_eq!(reg.resolve_gpu_descriptor(0x1_0080), None);
+        assert_eq!(reg.resolve_gpu_descriptor(0x1_0008), None, "unaligned offset rejected");
+        assert_eq!(reg.resolve_gpu_descriptor(0xFFFF), None);
+    }
+
+    #[test]
+    fn null_resource_overwrite_and_invalidation_remove_stale_views() {
+        let mut reg = ResourceRegistry::new();
+        reg.register_view(DescriptorViewRecord {
+            kind: DescriptorViewKind::Rtv,
+            cpu_handle: 0x4000,
+            resource_ptr: 0x1000_0000,
+            resource_gen: 7,
+            resource_id: None,
+            dxgi_format: 87,
+            view_dimension: 0,
+            mip_slice: 0,
+            first_array_slice: 0,
+            buffer_gpu_va: None,
+            buffer_size: None,
+        });
+        assert!(reg.lookup_rtv(0x4000).is_some());
+        // Null-resource Create*View path (hooks): remove_view clears the stale entry.
+        reg.remove_view(0x4000);
+        assert!(reg.lookup_rtv(0x4000).is_none());
+        // Generation-scoped invalidation drops only matching views.
+        reg.register_view(DescriptorViewRecord {
+            kind: DescriptorViewKind::Rtv,
+            cpu_handle: 0x4000,
+            resource_ptr: 0x1000_0000,
+            resource_gen: 7,
+            resource_id: None,
+            dxgi_format: 87,
+            view_dimension: 0,
+            mip_slice: 0,
+            first_array_slice: 0,
+            buffer_gpu_va: None,
+            buffer_size: None,
+        });
+        assert_eq!(reg.invalidate_resource_views(0x1000_0000, 8), 0);
+        assert!(reg.lookup_rtv(0x4000).is_some());
+        assert_eq!(reg.invalidate_resource_views(0x1000_0000, 7), 1);
+        assert!(reg.lookup_rtv(0x4000).is_none());
     }
 }
