@@ -397,11 +397,12 @@ export async function cmdFastCheck(args: string[]): Promise<number> {
     const { code, out } = await runCapture(argv, root);
     const ok = code === 0;
     allOk = allOk && ok;
-    runs.push({ argv, code, ok, warnings: 0, errors: ok ? [] : out.split(/\r?\n/).filter((l) => /^error(\[|:)/.test(l)).slice(0, 20) });
+    const entry = { argv, code, ok, warnings: 0, errors: ok ? [] : out.split(/\r?\n/).filter((l) => /^error(\[|:)/.test(l)).slice(0, 20) };
+    runs.push(entry);
     if (!json) {
-      console.log(`== ${ok ? "PASS" : "FAIL"} warnings=${s.warnings} (${argv[argv.length - 1]})`);
-      for (const e of s.errors) console.log(`   ${e}`);
-      if (!ok && !s.errors.length && code !== 0) {
+      console.log(`== ${ok ? "PASS" : "FAIL"} warnings=${entry.warnings} (${argv[argv.length - 1]})`);
+      for (const e of entry.errors) console.log(`   ${e}`);
+      if (!ok && !entry.errors.length && code !== 0) {
         for (const l of out.split(/\r?\n/).filter(Boolean).slice(-15)) console.log(`   ${l}`);
       }
     }

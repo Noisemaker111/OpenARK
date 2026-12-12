@@ -71,9 +71,9 @@ export interface HygieneReport {
 
 function walkFiles(dir: string): string[] {
   const out: string[] = [];
-  let entries: ReturnType<typeof readdirSync>;
+  let entries;
   try {
-    entries = readdirSync(dir, { withFileTypes: true });
+    entries = readdirSync(dir, { withFileTypes: true, encoding: "utf8" });
   } catch {
     return out;
   }
