@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import sample from "../site/ase-sample.json";
 import { buildReport } from "./stream-simulation";
 import { renderSimulationHtml } from "./stream-simulation-html";
-import { metrics, milestones, milestoneHtml } from "./tiny-bench";
+import { metrics, milestones, milestoneHtml, routeReport } from "./tiny-bench";
 import { ASSUMPTIONS } from "./tiny-assumptions";
 import { replay } from "./tiny-stages";
 
@@ -61,4 +61,15 @@ test("catalog counted once, session reset, disk gauge may fall, private fields d
   expect(milestoneHtml(rows)).not.toMatch(/private|<script>/);
   expect(()=>milestones(lines(connect,world,menu))).toThrow();
   expect(()=>milestones(lines(menu))).toThrow();
+});
+
+test("return trip separates asset transfers from connection overhead", () => {
+  const lines = ["First visit","Reuse at base","Explore","Return after restart"].map((stage,i)=>
+    JSON.stringify({stage, bytes_in:i===0 ? 200000 : 0, diskBytes:200000, misses:i===0 ? 4 : 0, catalogBytesPerConnection:110}));
+  const report = routeReport(lines.join("\r\n"));
+  expect(report.html).toContain("0 MB downloaded");
+  expect(report.html).toContain("110 bytes");
+  expect(report.rows[3].bytes_in).toBe(0);
+  expect(()=>routeReport(lines.slice(0,3).join("\n"))).toThrow();
+  expect(()=>routeReport(lines.reverse().join("\n"))).toThrow();
 });

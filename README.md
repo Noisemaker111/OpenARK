@@ -15,6 +15,8 @@ New Tiny installs in this checkout start with a measured 324 MB starter. Streame
 
 Run `bun run bench` for a read-only Steam scan and all 13 maps in `target/tiny-bench/simulation.html` and JSON. Use `--sample` without Steam, `--list` for tab-separated metric names and values, or `--cache-mb 8192 --out target/large-cache` for a separate run. Each cold scenario models menu, spawn, nearby play, flight and one pass through the attributed files. The replay estimates assume a restart with the same assets and show how read order affects reuse. The [download simulator](https://openark.noisemakerjon.com/simulation) uses a bundled inventory. Starter network bytes, shared assets beyond startup, mods, saves and logs are outside the model.
 
+Run `bun run bench --route PATH` with a local map file such as `A1_Near.umap` (at least 8 MiB, Rust required) for a scripted local return trip. It reads a sample into temporary storage, fills a small cache, restarts the streaming client and checks every returned byte. See `target/tiny-bench/return-trip.html` and its JSON for actual asset transfers in this test. Gameplay and internet speeds are outside this test.
+
 For recorded runs use `bun run bench --diag PATH` with the client's `ark-render-diag.jsonl` for compressed payload and catalog deltas through menu, spawn and exit. For a separate per-second graph use `--trace PATH` with one JSON object per line such as `{"map":"TheIsland","stage":"flight","second":0,"downloadBytes":500000,"diskBytes":458356240}`. Include idle seconds, consecutive from zero, with incremental download bytes and current folder size. The client milestone log alone cannot supply these samples.
 
 One small Win32 app (`OpenARK.exe`, `installer/`) for **ARK: Survival Evolved (ASE, UE 4.5)** only:

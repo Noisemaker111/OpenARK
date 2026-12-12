@@ -61,6 +61,26 @@ ${rows.map(r => `<article>Run ${r.session} · ${r.map} / ${r.stage} · ${r.secon
 <small>Session so far · ${r.restoredBlocks ?? "—"} blocks restored · ${r.diskHits ?? "—"} disk hits · ${r.evictions ?? "—"} evictions · ${r.recoveries ?? "—"} index recoveries</small></article>`).join("")}`;
 }
 
+export function routeReport(text: string) {
+  const stages = ["First visit","Reuse at base","Explore","Return after restart"];
+  const rows = text.trim().split(/\r?\n/).map((line,i) => {
+    const row = JSON.parse(line);
+    if (row.stage !== stages[i] || ![row.bytes_in,row.diskBytes,row.misses,row.catalogBytesPerConnection]
+      .every(n=>Number.isSafeInteger(n) && n>=0)) throw Error("Invalid return trip");
+    return row;
+  });
+  if (rows.length !== stages.length) throw Error("Incomplete return trip");
+  const max = Math.max(1,...rows.map(r=>r.bytes_in));
+  const html = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<style>body{font:16px system-ui;max-width:680px;margin:auto;padding:16px}article{margin:24px 0}div{background:#d9480f;height:10px;margin:8px 0}</style>
+<h1>ASE · Return to base</h1>
+<p>Scripted local transfer using a map sample. Four base blocks, five repeat visits, 124 other blocks, then a client restart. The small cache forces older data out.</p>
+${rows.map(r=>`<article><b>${r.stage}</b> · ${fmtSize(r.bytes_in)} downloaded
+<div style="width:${100*r.bytes_in/max}%"></div>${r.misses} blocks fetched · ${fmtSize(r.diskBytes)} on disk</article>`).join("")}
+<p>Bars count asset downloads only. Each connection also fetched a catalog of ${rows[0].catalogBytesPerConnection} bytes. Disk counts the cache data file alone.</p>`;
+  return {rows,html};
+}
+
 // Stable, filterable metric paths for comparing two runs without parsing HTML.
 export function metrics(report: SimulationReport) {
   const result: Record<string, number> = {};
@@ -84,14 +104,14 @@ export function metrics(report: SimulationReport) {
 if (import.meta.main) {
   const { values: v } = parseArgs({options:{
     sample:{type:"boolean"}, list:{type:"boolean"}, help:{type:"boolean"},
-    out:{type:"string"}, trace:{type:"string"}, diag:{type:"string"},
+    out:{type:"string"}, route:{type:"string"}, trace:{type:"string"}, diag:{type:"string"},
     "steam-root":{type:"string"}, "cache-mb":{type:"string"}, "ram-mb":{type:"string"},
   }});
   if (v.help) {
-    console.log("bun run bench [--sample | --steam-root PATH | --trace seconds.jsonl | --diag ark-render-diag.jsonl] [--list] [--out DIR] [--cache-mb N] [--ram-mb N]");
+    console.log("bun run bench [--sample | --steam-root PATH | --route MAP_FILE | --trace seconds.jsonl | --diag ark-render-diag.jsonl] [--list] [--out DIR] [--cache-mb N] [--ram-mb N]");
     process.exit(0);
   }
-  if ([v.sample,v.trace,v.diag,v["steam-root"]].filter(x=>x!==undefined).length>1) throw Error("Choose one data source");
+  if ([v.sample,v.route,v.trace,v.diag,v["steam-root"]].filter(x=>x!==undefined).length>1) throw Error("Choose one data source");
   const out = resolve(v.out ?? resolve(import.meta.dir,"../target/tiny-bench"));
   function save(name:string, html:string, data:unknown) {
     mkdirSync(out,{recursive:true});
@@ -99,9 +119,15 @@ if (import.meta.main) {
     writeFileSync(resolve(out,name+".html"),html);
     console.log(resolve(out,name+".html"));
   }
-  if (v.trace || v.diag) {
+  if (v.route !== undefined || v.trace || v.diag) {
     if (v.list || v["cache-mb"] || v["ram-mb"]) throw Error("Simulation options cannot modify recorded data");
-    if (v.trace) {
+    if (v.route !== undefined) {
+      const result = Bun.spawnSync(["cargo","run","--profile","fast","-p","ark-stream","--example","return_trip","--",resolve(v.route)],
+        {cwd:resolve(import.meta.dir,"../ark-render"),stderr:"inherit"});
+      if (!result.success) throw Error("Return trip failed. Use a local map file with at least 8 MiB of data.");
+      const t = routeReport(result.stdout.toString());
+      save("return-trip",t.html,t.rows);
+    } else if (v.trace) {
       const t = traceReport(readFileSync(v.trace,"utf8"));
       save("seconds",t.html,t.rows);
     } else {
