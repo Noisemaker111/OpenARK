@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|ship|info|client|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|stream-service|ship|info|client|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -84,6 +84,26 @@ import {
   STREAM_ORIGIN_UNIT,
   statusVerdict,
 } from "./vps/stream-origin.ts";
+import {
+  buildBenchRemoteCommand as buildStreamServiceBenchCommand,
+  buildFixtureRemoteScript,
+  buildInstallRemoteScript,
+  buildServiceStatusRemoteScript,
+  buildStreamServiceUnit,
+  buildUninstallRemoteScript,
+  cmdStreamService,
+  isLoopbackOnly,
+  parseSsListenerAddrs,
+  parseStreamServiceArgs,
+  planStreamService,
+  serviceVerdict,
+  STREAM_SERVICE_BIN,
+  STREAM_SERVICE_DIR,
+  STREAM_SERVICE_PACK,
+  STREAM_SERVICE_PORT,
+  STREAM_SERVICE_ROOT,
+  STREAM_SERVICE_UNIT,
+} from "./vps/stream-service.ts";
 import { cmdWarm, cmdProve } from "./vps/warm.ts";
 import { cmdContext, cmdWeb, ensureWebNodeModules, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
@@ -142,17 +162,34 @@ export {
   targetSpec,
   VPS_PREFLIGHT_SCRIPT,
   withCargoPath,
+  buildFixtureRemoteScript,
+  buildInstallRemoteScript,
+  buildServiceStatusRemoteScript,
   buildSmokeRemoteCommand,
   buildStatusRemoteScript,
   buildStreamOriginUnit,
+  buildStreamServiceBenchCommand,
+  buildStreamServiceUnit,
+  buildUninstallRemoteScript,
   extractMarkedJson,
   formatBench,
   formatStatus,
+  isLoopbackOnly,
+  parseSsListenerAddrs,
   parseStreamOriginArgs,
+  parseStreamServiceArgs,
   planStreamOrigin,
+  planStreamService,
   portCollisions,
+  serviceVerdict,
   STREAM_ORIGIN_PORT,
   STREAM_ORIGIN_UNIT,
+  STREAM_SERVICE_BIN,
+  STREAM_SERVICE_DIR,
+  STREAM_SERVICE_PACK,
+  STREAM_SERVICE_PORT,
+  STREAM_SERVICE_ROOT,
+  STREAM_SERVICE_UNIT,
   statusVerdict,
 };
 
@@ -180,7 +217,8 @@ function usage(): never {
   bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
   bun tools/vps.ts bench-testmap --map <name> [--testmap <alias>] [--cpu] [--ram] [--perf] [--dwell <sec>] [--json] [--dry-run]
   bun tools/vps.ts testmap-udp <alias> [--inspect | <off|mmsg|uring-gso> <VPS-libarkfix.so>]
-  bun tools/vps.ts stream-origin <plan|status|smoke> [--port 8792] [--json] [--dry-run]   (ASE thin-client HTTP origin; --help for all)
+  bun tools/vps.ts stream-origin <plan|status|smoke|advertise> [--port 8792] [--json] [--dry-run]   (ASE thin-client HTTP origin; advertise --url <https> | --off is dry-run unless --apply; --help for all)
+  bun tools/vps.ts stream-service <plan|install|status|uninstall|prove> [--port 18792] [--json] [--dry-run]   (reversible loopback-only staging origin, synthetic fixture; install/uninstall need --apply; --help for all)
   bun tools/vps.ts mux <start|status|stop>
   bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
   bun tools/vps.ts client-sync
@@ -300,6 +338,9 @@ if (import.meta.main) {
     }
     case "stream-origin":
       await cmdStreamOrigin(rest);
+      break;
+    case "stream-service":
+      await cmdStreamService(rest);
       break;
     case "client":
       await cmdClient(rest);
