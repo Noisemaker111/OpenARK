@@ -761,6 +761,27 @@ describe("hygiene-check", () => {
     });
   });
 
+  test("repo-wide ratchet: new oversize file fails, baselined file may shrink but not grow", () => {
+    const lines = (n: number) => Array.from({ length: n }, () => "// x").join("\n");
+    const f = "ark-render/crates/x/src/big.rs";
+    const baseline = (ceiling: number) => JSON.stringify({ [f]: ceiling });
+    withHygieneFixture((root) => writeRel(root, f, lines(HYGIENE_MAX_LINES + 5)), (root) => {
+      expect(checkHygiene(root).violations.join("\n")).toContain("new oversize file");
+    });
+    withHygieneFixture((root) => { writeRel(root, f, lines(1200)); writeRel(root, "tools/hygiene-oversize-baseline.json", baseline(1300)); }, (root) => {
+      expect(checkHygiene(root).ok).toBe(true);
+    });
+    withHygieneFixture((root) => { writeRel(root, f, lines(1400)); writeRel(root, "tools/hygiene-oversize-baseline.json", baseline(1300)); }, (root) => {
+      expect(checkHygiene(root).violations.join("\n")).toContain("grew past its baseline ceiling 1300");
+    });
+    withHygieneFixture((root) => { writeRel(root, f, lines(900)); writeRel(root, "tools/hygiene-oversize-baseline.json", baseline(1300)); }, (root) => {
+      expect(checkHygiene(root).violations.join("\n")).toContain("drop it from tools/hygiene-oversize-baseline.json");
+    });
+    withHygieneFixture((root) => writeRel(root, "tools/hygiene-oversize-baseline.json", baseline(1300)), (root) => {
+      expect(checkHygiene(root).violations.join("\n")).toContain("baseline lists missing file(s)");
+    });
+  });
+
   test("stray docs/ or nested AGENTS.md fails closed on root-docs-only", () => {
     withHygieneFixture((root) => writeRel(root, "docs/EXTRA.md", "# stray\n"), (root) => {
       const report = checkHygiene(root);

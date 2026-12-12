@@ -3,7 +3,9 @@
 //   (a) Exactly 3 markdown files in the entire repo: README.md, AGENTS.md, STATE.md (no docs/, no NORTH_STAR.md, no nested .md).
 //   (b) Zero stale detour contradictions in README.md, AGENTS.md, STATE.md.
 //   (c) Every .rs/.ts file inside enforced domain module dirs & tools stays <= HYGIENE_MAX_LINES (1,000).
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+//   (d) Repo-wide ratchet: every other .rs/.ts/.tsx file is <= 1,000 lines unless listed in
+//       tools/hygiene-oversize-baseline.json, whose per-file ceilings may only shrink (`--tighten`).
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandError, wantsJson } from "./openark-shared";
@@ -47,6 +49,10 @@ export const HYGIENE_ENFORCED_FILES = [
   "tools/openark-hygiene.ts",
   "tools/openark-handoff.ts",
 ] as const;
+
+export const HYGIENE_BASELINE_FILE = "tools/hygiene-oversize-baseline.json";
+const RATCHET_ROOTS = ["asa-render", "ark-render", "tools"] as const;
+const RATCHET_EXT = /\.(rs|ts|tsx)$/;
 
 const SKIP_WALK_DIRS = new Set([".git", "target", "node_modules", ".runs", ".cache", ".tear-failures"]);
 
@@ -168,8 +174,63 @@ export function checkHygiene(root: string, opts: {
     for (const f of files) checkFile(f, `line-limit:${rel(f)}`);
   }
 
+  // 4. Repo-wide ratchet: oversize files outside the enforced set may only shrink.
+  const baseline = readBaseline(root, exists, readFile);
+  const enforced = (r: string) =>
+    (HYGIENE_ENFORCED_FILES as readonly string[]).includes(r) || HYGIENE_ENFORCED_DIRS.some((d) => r.startsWith(`${d}/`));
+  const seen = new Set<string>();
+  for (const top of RATCHET_ROOTS) {
+    const abs = path.join(root, top);
+    if (!exists(abs)) continue;
+    for (const f of walk(abs)) {
+      const r = rel(f);
+      if (!RATCHET_EXT.test(r) || r.includes("/generated/") || enforced(r)) continue;
+      let n = 0;
+      try { n = countLines(readFile(f)); } catch { continue; }
+      const ceiling = baseline[r];
+      if (ceiling !== undefined) seen.add(r);
+      if (n <= HYGIENE_MAX_LINES) {
+        if (ceiling !== undefined) add(`ratchet:${r}`, false, `${r}: ${n} lines is now <= ${HYGIENE_MAX_LINES}; drop it from ${HYGIENE_BASELINE_FILE} (openark hygiene-check --tighten)`);
+        continue;
+      }
+      if (ceiling === undefined) add(`line-limit:${r}`, false, `${r}: ${n} lines exceeds ${HYGIENE_MAX_LINES}-line limit (new oversize file)`);
+      else if (n > ceiling) add(`line-limit:${r}`, false, `${r}: ${n} lines exceeds ${HYGIENE_MAX_LINES}-line limit and grew past its baseline ceiling ${ceiling}`);
+    }
+  }
+  const stale = Object.keys(baseline).filter((r) => !seen.has(r));
+  if (stale.length) add("ratchet:stale-baseline", false, `baseline lists missing file(s): ${stale.join(", ")} (openark hygiene-check --tighten)`);
+  add("ratchet:oversize-count", true, `${Object.keys(baseline).length} legacy oversize files in ${HYGIENE_BASELINE_FILE} (ceilings only shrink)`);
+
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };
+}
+
+function readBaseline(root: string, exists: (p: string) => boolean, readFile: (p: string) => string): Record<string, number> {
+  const p = path.join(root, HYGIENE_BASELINE_FILE);
+  if (!exists(p)) return {};
+  try {
+    return JSON.parse(readFile(p)) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Rewrite the baseline with min(current, ceiling) per file, dropping files that are gone or now
+ * <= HYGIENE_MAX_LINES. Never raises a ceiling and never adds a file: growth must be split instead.
+ */
+export function tightenBaseline(root: string): { before: number; after: number; removed: string[] } {
+  const baseline = readBaseline(root, existsSync, (p) => readFileSync(p, "utf8"));
+  const next: Record<string, number> = {};
+  const removed: string[] = [];
+  for (const [r, ceiling] of Object.entries(baseline).sort(([a], [b]) => a.localeCompare(b))) {
+    const p = path.join(root, r);
+    const n = existsSync(p) ? countLines(readFileSync(p, "utf8")) : 0;
+    if (n <= HYGIENE_MAX_LINES) removed.push(r);
+    else next[r] = Math.min(n, ceiling);
+  }
+  writeFileSync(path.join(root, HYGIENE_BASELINE_FILE), `${JSON.stringify(next, null, 1)}\n`);
+  return { before: Object.keys(baseline).length, after: Object.keys(next).length, removed };
 }
 
 /** One ranked `Fix these:` symptom plus its concrete `How to do that:` step. */
@@ -242,10 +303,15 @@ export function formatHygieneActionPlan(report: HygieneReport, maxItems = 5): st
 
 export async function cmdHygieneCheck(args: string[]): Promise<number> {
   const json = wantsJson(args);
+  const tighten = args.includes("--tighten");
   for (const arg of args) {
-    if (arg !== "--json") return commandError(`hygiene-check: unexpected argument "${arg}"`, json);
+    if (arg !== "--json" && arg !== "--tighten") return commandError(`hygiene-check: unexpected argument "${arg}"`, json);
   }
   const root = fileURLToPath(new URL("../", import.meta.url));
+  if (tighten) {
+    const t = tightenBaseline(root);
+    console.log(`tightened ${HYGIENE_BASELINE_FILE}: ${t.before} -> ${t.after} oversize files${t.removed.length ? ` (dropped ${t.removed.join(", ")})` : ""}`);
+  }
   const report = checkHygiene(root);
   if (json) {
     console.log(JSON.stringify(report, null, 1));
