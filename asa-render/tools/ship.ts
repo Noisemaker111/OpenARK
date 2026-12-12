@@ -68,7 +68,7 @@ export interface ServerUploadPlan {
 }
 
 export function targetArtifacts(repoRoot: string = REPO_ROOT): Record<ShipTarget, TargetArtifact> {
-  const clientRoot = path.join(repoRoot, "client");
+  const clientRoot = path.join(repoRoot, "..", "client");
   return {
     "asa-client-prof": {
       target: "asa-client-prof",

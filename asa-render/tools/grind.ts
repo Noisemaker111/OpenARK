@@ -4012,7 +4012,7 @@ async function stopClientAndCleanLoader(proc: HiddenProcess, win64Dir: string): 
 }
 
 /** Number of `ProbeStep`s in the payload's `PROBE_STEPS` table (one `gpu_probe` line each). */
-function gpuProbeExpectedSteps(hooksRs = path.join(REPO_ROOT, "client", "crates", "asa-client-prof", "src", "hooks.rs")): number {
+function gpuProbeExpectedSteps(hooksRs = path.join(REPO_ROOT, "..", "client", "crates", "asa-client-prof", "src", "hooks.rs")): number {
   const src = readFileSync(hooksRs, "utf8");
   const start = src.indexOf("const PROBE_STEPS: &[ProbeStep] = &[");
   const end = src.indexOf("];", start);

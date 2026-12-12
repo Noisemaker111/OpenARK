@@ -170,9 +170,11 @@ pub fn payload_search_roots(override_dir: Option<&Path>) -> Vec<PathBuf> {
         if let Some(exe_dir) = exe.parent() {
             push(exe_dir.join("payloads"));
             push(exe_dir.to_path_buf());
-            // Dev workspace fallback: walk up to find repo root containing `client/` or `crates/`
+            // Dev workspace fallback: walk up to find repo root containing `client/` (plus legacy `crates/` or `client/Cargo.toml`)
             for anc in exe_dir.ancestors().take(6) {
-                if anc.join("client").is_dir() && anc.join("crates").is_dir() {
+                if anc.join("client").is_dir()
+                    && (anc.join("crates").is_dir() || anc.join("client").join("Cargo.toml").is_file())
+                {
                     push(anc.to_path_buf());
                     break;
                 }
@@ -183,7 +185,9 @@ pub fn payload_search_roots(override_dir: Option<&Path>) -> Vec<PathBuf> {
     if let Ok(cwd) = std::env::current_dir() {
         push(cwd.join("payloads"));
         for anc in cwd.ancestors().take(5) {
-            if anc.join("client").is_dir() && anc.join("crates").is_dir() {
+            if anc.join("client").is_dir()
+                && (anc.join("crates").is_dir() || anc.join("client").join("Cargo.toml").is_file())
+            {
                 push(anc.to_path_buf());
                 break;
             }

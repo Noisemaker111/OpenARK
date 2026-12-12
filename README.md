@@ -15,7 +15,7 @@ One small Win32 app (`OpenARK.exe`, `432×312` px) covering **ARK: Survival Asce
 | `asa-render/crates/ark-ue-bridge` | Read-only UE `5.8.3` memory extraction (`nanite/`, `landscape/`, `iostore_bulk`, `material_vt`, `live_scene`) |
 | `asa-render/crates/ark-material-bridge` | Universal PBR material descriptor & WGSL surface assembly (`universal_pbr.wgsl`) |
 | `asa-render/crates/ark-swapchain-interop` | Zero-copy D3D12 <-> Vulkan shared swapchain & `DedicatedRgba8Redirect` Slate HUD bridge |
-| `asa-render/client/crates/asa-client-prof` | Live `VERSION.dll` client hooks (`cutover.rs`, `renderer.rs`), `prove-renderer.ts` live proof, `render-dev.ts` `~2 s` offline shader loop |
+| `client/crates/asa-client-prof` | Live `VERSION.dll` client hooks (`cutover.rs`, `renderer.rs`), `prove-renderer.ts` live proof, `render-dev.ts` `~2 s` offline shader loop |
 | `asa-render/crates/ark-render-lint` | Strict 8-pillar + 8×8 worst-tile pixel parity gate (`E001–E010`) |
 | `installer` | Standalone Win32 companion app (`OpenARK.exe`, `432×312` px, reversible patcher + Tiny Streaming) |
 | `asa-render/client-stream` | `<0.65 GiB` separate-folder HTTP range streaming daemon (`asa-client-stream.exe`) |
@@ -31,7 +31,7 @@ bun tools/openark.ts north-star-check       # Verify 200+ FPS (<= 5.0 ms) render
 bun tools/openark.ts hygiene-check          # Verify 3-file root docs & clean module structure
 bun tools/openark.ts build-live-dlls --cutover
 bun tools/check.ts                          # Fast offline CLI + hygiene + repo-check gate
-bun asa-render/client/crates/asa-client-prof/render-dev.ts once   # ~2 s offline shader replay
+bun client/crates/asa-client-prof/render-dev.ts once   # ~2 s offline shader replay
 ```
 
 See [STATE.md](STATE.md) for current roadmap progress and [AGENTS.md](AGENTS.md) for contributor/agent rules.

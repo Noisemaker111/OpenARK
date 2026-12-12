@@ -10,7 +10,7 @@ import { resolveLaunchVisibility, spawnHidden, type HiddenProcess } from "../lib
 
 const VISIBILITY = resolveLaunchVisibility(process.argv.slice(2), process.env);
 
-const REPO = "C:\\Users\\Jk101\\Projects\\asa-render";
+const REPO = path.resolve(import.meta.dir, "..");
 const SERVER_DIR = "C:\\Users\\Jk101\\asa-server\\server";
 const SERVER_WIN64 = path.join(SERVER_DIR, "ShooterGame", "Binaries", "Win64");
 const SERVER_EXE = path.join(SERVER_WIN64, "ArkAscendedServer.exe");
@@ -25,7 +25,7 @@ const CLIENT_LOGS_DIR = path.join(CLIENT_DIR, "ShooterGame", "Saved", "Logs");
 
 const LOADER_SRC = path.join(REPO, "target", "release", "asa_loader.dll");
 const PAYLOAD_SRC = path.join(REPO, "target", "release", "asa_payload.dll");
-const PROF_SRC = path.join(REPO, "client", "target", "release", "asa_client_prof.dll");
+const PROF_SRC = path.join(REPO, "..", "client", "target", "release", "asa_client_prof.dll");
 const ASATOOL = path.join(REPO, "target", "release", "asatool.exe");
 
 const RUNS_DIR = path.join(REPO, ".runs", "client-proof");

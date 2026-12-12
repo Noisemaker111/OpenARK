@@ -18,7 +18,7 @@ const BUN_TEST_CANDIDATES = [
   "tools/usage.test.ts",
   "gcp-node/deploy.test.ts",
   "gcp-node/asa-server.test.ts",
-  "client/tools/depot-filter.test.ts",
+  "../client/tools/depot-filter.test.ts",
   "client-seed/seed.test.ts",
   "client-seed/launch-mp-thin.test.ts",
 ];
@@ -112,7 +112,7 @@ main("check", async (args) => {
         await exec([asatool, "verify", "server"], { quiet: true });
       });
       await step("asatool-lint-cvar", async () => {
-        const tablePath = path.resolve("client/crates/asa-client-prof/src/hooks.rs");
+        const tablePath = path.resolve("../client/crates/asa-client-prof/src/hooks.rs");
         if (!existsSync(clientExe) || !existsSync(tablePath)) {
           return console.log(`  skip: client exe or hooks.rs not found (${clientExe})`);
         }
