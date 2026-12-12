@@ -136,7 +136,7 @@ describe("simulateSession", () => {
 
   test("disk occupancy never exceeds core + L2 cap; RAM never exceeds L1 cap", () => {
     const sim = simulateSession(fixtureFootprints(), ASSUMPTIONS.defaultCacheMiB);
-    const cap = Math.round(ASSUMPTIONS.tinyCoreGiB * GIB) + ASSUMPTIONS.defaultCacheMiB * 1024 * 1024;
+    const cap = ASSUMPTIONS.tinyCoreBytes + ASSUMPTIONS.defaultCacheMiB * 1024 * 1024;
     const ramCap = ASSUMPTIONS.ramCacheMiB * 1024 * 1024;
     for (const p of sim.phases) {
       expect(p.diskOccupancyBytes).toBeLessThanOrEqual(cap);
@@ -200,6 +200,13 @@ describe("bandwidth + report", () => {
       report.tiny.coreInstallBytes + ASSUMPTIONS.defaultCacheMiB * 1024 * 1024,
     );
     expect(report.tiny.ramCacheMiB).toBe(512);
+    expect(ASSUMPTIONS.tinyCoreBytes).toBe(324138512);
+    expect(report.tiny.coreInstallBytes).toBe(324138512);
+    expect(report.measuredBenchmarks.vpsBenchHttpLoopback.dynamic.reqPerSec).toBe(8063);
+    expect(report.measuredBenchmarks.vpsBenchHttpLoopback.prepacked.reqPerSec).toBe(40146);
+    expect(report.measuredBenchmarks.vpsBenchHttpLoopback.prepacked.packMs).toBe(694);
+    expect(report.measuredBenchmarks.localSteamHydration.bytes).toBe(316274414);
+    expect(report.measuredBenchmarks.localSteamHydration.freshCopySeconds.before).toEqual([6.22, 6.22]);
     expect(report.presets).toHaveLength(6);
     expect(report.presets[0]?.stockInstallSeconds).toBeGreaterThan(report.presets[5]?.stockInstallSeconds ?? 0);
     expect(report.sensitivity.map((s) => s.cacheMiB)).toEqual([128, 512, 3072]);
@@ -224,6 +231,15 @@ describe("html report", () => {
     expect(html).toContain("512 MiB");
     expect(html).toContain("L1 hits (raw)");
     expect(html).toContain("Downloaded (wire)");
+    // measured footprint + honest labels
+    expect(html).toContain("324,138,512");
+    expect(html).toContain("not a measurement of actual Steam");
+    expect(html).toContain("not a guarantee");
+    expect(html).toContain("Measured before/after");
+    expect(html).toContain("40,146");
+    expect(html).toContain("loopback");
+    expect(html).toContain("local disk");
+    expect(html).not.toContain("first map playable after");
     expect(html).not.toMatch(/https?:\/\//);
     expect(html).not.toMatch(/[A-Za-z]:\\/);
     expect(html).not.toContain("Users\\\\");

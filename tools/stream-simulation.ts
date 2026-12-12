@@ -49,8 +49,10 @@ export const ASSUMPTIONS = {
   accountingBlockMiB: 1,
   /** Useful-throughput factor applied to nominal bandwidth presets. */
   efficiency: 0.85,
-  /** Tiny core install size (matches ASE_THIN_CORE_GIB in install-ase-thin.ts). */
-  tinyCoreGiB: 0.54,
+  /** Measured Tiny starter footprint on disk, bytes. This replaces the old
+   *  0.54 GiB estimate. It is installed bytes on disk, NOT a measurement of
+   *  actual Steam/origin wire-transfer bytes (which may differ). */
+  tinyCoreBytes: 324138512,
   /** Default persistent L2 disk (ring) cache: new launcher default, MiB wire. */
   defaultCacheMiB: 128,
   /** L1 RAM cache: new launcher default, MiB raw decompressed (not on disk). */
@@ -67,6 +69,33 @@ export const ASSUMPTIONS = {
 } as const;
 
 export const BANDWIDTH_PRESETS_MBPS = [10, 25, 50, 100, 300, 1000] as const;
+
+/**
+ * Real measured before/after benchmarks (NOT simulator output). Kept here so
+ * the standalone report and JSON carry the same numbers in one place.
+ * VPS: synthetic bench-http loopback on a 62 MiB corpus, same 181 files for
+ * both variants, output parity 223/223. Local PC: real Steam hydration over
+ * the same 1,753 files / 316,274,414 bytes on local disk (not network).
+ * "Before" is the first value/range in each pair; "after" is the second.
+ */
+export const MEASURED_BENCHMARKS = {
+  vpsBenchHttpLoopback: {
+    label: "VPS synthetic bench-http loopback (measured, loopback only — not WAN, not gameplay)",
+    corpusMiB: 62,
+    files: 181,
+    parity: "223/223",
+    dynamic: { label: "Dynamic (before)", reqPerSec: 8063, p95Ms: 4.79, rssMiB: 57.2 },
+    prepacked: { label: "Prepacked (after)", reqPerSec: 40146, p95Ms: 0.38, rssMiB: 9.9, packMs: 694 },
+  },
+  localSteamHydration: {
+    label: "Local Windows PC real Steam hydration (measured local disk copy/plan — not network download)",
+    files: 1753,
+    bytes: 316274414,
+    planSeconds: { before: [1.47, 2.61] as const, after: [0.31, 0.37] as const },
+    freshCopySeconds: { before: [6.22, 6.22] as const, after: [1.35, 1.71] as const },
+    repeatSeconds: { before: [1.71, 1.71] as const, after: [0.54, 0.57] as const },
+  },
+} as const;
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -500,7 +529,7 @@ function blocksFor(rawBytes: number): number {
 export function simulateSession(footprints: MapFootprint[], cacheMiB: number, ramMiB: number = ASSUMPTIONS.ramCacheMiB): SessionResult {
   const ram = new RamLru(Math.floor(ramMiB / ASSUMPTIONS.accountingBlockMiB));
   const disk = new RingL2(Math.floor(cacheMiB * MIB));
-  const coreBytes = Math.round(ASSUMPTIONS.tinyCoreGiB * GIB);
+  const coreBytes: number = ASSUMPTIONS.tinyCoreBytes;
   const phases: PhaseResult[] = [];
   let cumulative = 0;
   let l2EvictionsTotal = 0;
@@ -619,7 +648,7 @@ export interface PresetRow {
 }
 
 export function presetRows(inv: SteamInventory, sim: SessionResult): PresetRow[] {
-  const coreBytes = Math.round(ASSUMPTIONS.tinyCoreGiB * GIB);
+  const coreBytes: number = ASSUMPTIONS.tinyCoreBytes;
   return BANDWIDTH_PRESETS_MBPS.map((mbps) => ({
     mbps,
     stockInstallSeconds: secondsForBytes(inv.sizeOnDiskBytes, mbps),
@@ -674,11 +703,12 @@ export function buildReport(inv: SteamInventory, cacheMiB: number, ramMiB: numbe
       note: "Steam downloads the full install up front; every later session downloads 0 because all maps already occupy disk.",
     },
     tiny: {
-      coreInstallBytes: Math.round(ASSUMPTIONS.tinyCoreGiB * GIB),
+      coreInstallBytes: ASSUMPTIONS.tinyCoreBytes,
       ...sim,
     },
     sensitivity,
     presets: presetRows(inv, sim),
+    measuredBenchmarks: MEASURED_BENCHMARKS,
     digest: inventoryDigest(inv, footprints),
   };
 }

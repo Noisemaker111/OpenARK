@@ -39,6 +39,35 @@ function lineChart(opts: {
   </svg>`;
 }
 
+/** Compact before (red) vs after (green) paired bars for MEASURED benchmarks.
+ *  Rows with lo/hi draw a range bar; rows with value draw a fixed bar. */
+function pairBars(title: string, rows: Array<{ label: string; before: number; after: number; beforeHi?: number; afterHi?: number; fmt: (v: number) => string }>): string {
+  const W = 920, rowH = 44, H = 52 + rows.length * rowH;
+  const max = Math.max(1e-9, ...rows.flatMap((r) => [r.before, r.beforeHi ?? r.before, r.after, r.afterHi ?? r.after]));
+  const x0 = 210, x1 = W - 180;
+  const X = (v: number) => x0 + (v / max) * (x1 - x0);
+  const body = rows.map((r, i) => {
+    const y = 44 + i * rowH;
+    const bHi = r.beforeHi ?? r.before, aHi = r.afterHi ?? r.after;
+    const isRangeB = r.beforeHi !== undefined && r.beforeHi !== r.before;
+    const isRangeA = r.afterHi !== undefined && r.afterHi !== r.after;
+    const bw0 = isRangeB ? X(r.before) : x0, bW = Math.max(2, X(bHi) - bw0);
+    const aw0 = isRangeA ? X(r.after) : x0, aW = Math.max(2, X(aHi) - aw0);
+    const bTxt = r.beforeHi && r.beforeHi !== r.before ? `${r.fmt(r.before)}–${r.fmt(bHi)}` : r.fmt(r.before);
+    const aTxt = r.afterHi && r.afterHi !== r.after ? `${r.fmt(r.after)}–${r.fmt(aHi)}` : r.fmt(r.after);
+    return `<text x="202" y="${y + 13}" fill="#dbe6fb" font-size="12" text-anchor="end">${esc(r.label)}</text>
+      <rect x="${bw0.toFixed(1)}" y="${y}" width="${bW.toFixed(1)}" height="11" rx="3" fill="#e0655f"><title>Before: ${esc(bTxt)}</title></rect>
+      <text x="${(bw0 + bW + 6).toFixed(1)}" y="${y + 10}" fill="#f0a49e" font-size="11">${esc(bTxt)}</text>
+      <rect x="${aw0.toFixed(1)}" y="${y + 15}" width="${aW.toFixed(1)}" height="11" rx="3" fill="#5fd68a"><title>After: ${esc(aTxt)}</title></rect>
+      <text x="${(aw0 + aW + 6).toFixed(1)}" y="${y + 25}" fill="#9fe8bb" font-size="11">${esc(aTxt)}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" style="width:100%;height:auto;display:block;margin:10px 0">
+    <rect x="0" y="0" width="${W}" height="${H}" fill="#0d1424" rx="10"/>
+    <text x="16" y="22" fill="#dbe6fb" font-size="14" font-weight="600">${esc(title)}</text>
+    <text x="16" y="38" fill="#f0a49e" font-size="11">■ before</text><text x="92" y="38" fill="#9fe8bb" font-size="11">■ after</text>
+    ${body}</svg>`;
+}
+
 function niceTicks(max: number, count = 4): number[] {
   if (!(max > 0)) return [0];
   const raw = max / count;
@@ -138,7 +167,7 @@ export function renderSimulationHtml(r: SimulationReport): string {
     ["Origin block size (ark-stream ORIGIN_BLOCK_SIZE, raw)", `${a.originBlockKiB} KiB`],
     ["Simulation accounting block (raw; 16 origin blocks, bounds memory)", `${a.accountingBlockMiB} MiB`],
     ["Useful throughput factor on nominal bandwidth", `${a.efficiency * 100}%`],
-    ["Tiny core install (disk bytes)", `${a.tinyCoreGiB} GiB`],
+    ["Tiny starter footprint — MEASURED installed bytes on disk (not a measurement of actual Steam/origin wire-transfer bytes; old 0.54 GiB estimate replaced)", `${a.tinyCoreBytes.toLocaleString("en-US")} bytes (${f2(a.tinyCoreBytes)})`],
     ["L1 RAM cache (this run; raw decompressed, cleared each session, not disk)", `${r.tiny.ramCacheMiB} MiB`],
     ["L2 disk ring cache (this run; wire bytes in ark-stream-l2.bin)", `${r.tiny.cacheMiB} MiB`],
     ["L2 optional larger disks (new launcher)", `${a.optionalCacheMiB.join(" / ")} MiB`],
@@ -146,6 +175,20 @@ export function renderSimulationHtml(r: SimulationReport): string {
     ["Shared-pool threshold (measured < this × median ⇒ median estimate)", `${a.sharedPoolThresholdShare * 100}%`],
     ["Deterministic seed", String(a.seed)],
   ].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+
+  const mb = r.measuredBenchmarks;
+  const sec1 = (v: number) => `${v.toFixed(2)}s`;
+  const vpsChart = pairBars(`Measured VPS bench-http loopback — ${mb.vpsBenchHttpLoopback.label} (${mb.vpsBenchHttpLoopback.corpusMiB} MiB corpus, same ${mb.vpsBenchHttpLoopback.files} files, parity ${mb.vpsBenchHttpLoopback.parity}; prepacked pack ${mb.vpsBenchHttpLoopback.prepacked.packMs} ms one-time)`, [
+    { label: "Throughput (req/s, higher=better)", before: mb.vpsBenchHttpLoopback.dynamic.reqPerSec, after: mb.vpsBenchHttpLoopback.prepacked.reqPerSec, fmt: (v) => `${v.toLocaleString("en-US")}` },
+    { label: "p95 latency (ms, lower=better)", before: mb.vpsBenchHttpLoopback.dynamic.p95Ms, after: mb.vpsBenchHttpLoopback.prepacked.p95Ms, fmt: (v) => `${v.toFixed(2)} ms` },
+    { label: "RSS (MiB, lower=better)", before: mb.vpsBenchHttpLoopback.dynamic.rssMiB, after: mb.vpsBenchHttpLoopback.prepacked.rssMiB, fmt: (v) => `${v.toFixed(1)} MiB` },
+  ]);
+  const hyd = mb.localSteamHydration;
+  const hydChart = pairBars(`Measured local Steam hydration — ${hyd.label} (same ${hyd.files.toLocaleString("en-US")} files, ${hyd.bytes.toLocaleString("en-US")} bytes, local disk)`, [
+    { label: "Plan (s, lower=better)", before: hyd.planSeconds.before[0] as number, beforeHi: hyd.planSeconds.before[1] as number, after: hyd.planSeconds.after[0] as number, afterHi: hyd.planSeconds.after[1] as number, fmt: sec1 },
+    { label: "Fresh copy (s, lower=better)", before: hyd.freshCopySeconds.before[0] as number, beforeHi: hyd.freshCopySeconds.before[1] as number, after: hyd.freshCopySeconds.after[0] as number, afterHi: hyd.freshCopySeconds.after[1] as number, fmt: sec1 },
+    { label: "Repeat copy (s, lower=better)", before: hyd.repeatSeconds.before[0] as number, beforeHi: hyd.repeatSeconds.before[1] as number, after: hyd.repeatSeconds.after[0] as number, afterHi: hyd.repeatSeconds.after[1] as number, fmt: sec1 },
+  ]);
 
   const presetJson = JSON.stringify(r.presets);
   return `<!doctype html>
@@ -166,19 +209,30 @@ export function renderSimulationHtml(r: SimulationReport): string {
 <h1>ASE session download &amp; disk timeline simulator</h1>
 <p class="sub">Stock Steam install (“before”) vs ASE Tiny Streaming (“after”), all ${inv.maps.length} maps, one scripted
 tour: startup → travel → base → every map → return to the first three → a second session. Inventory digest
-<code>${esc(r.digest)}</code>; build ${esc(inv.buildId)}. Times assume ${a.efficiency * 100}% useful throughput.</p>
+<code>${esc(r.digest)}</code>; build ${esc(inv.buildId)}. Bandwidth times below are <b>model estimates</b> (simulator),
+not measurements and not a guarantee that anything is playable at that time. The “Measured before/after” section is separate and uses real benchmark numbers. Times assume ${a.efficiency * 100}% useful throughput.</p>
 <div class="cards">
  <div class="card bad"><span>Stock install on disk (before)</span><b>${f2(r.stock.installBytes)}</b><small>Steam SizeOnDisk, app ${inv.steamAppId}</small></div>
- <div class="card good"><span>Tiny peak disk (after)</span><b>${f2(r.tiny.peakDiskBytes)}</b><small>core ${f2(r.tiny.coreInstallBytes)} + L2 ring file ≤ ${r.tiny.cacheMiB} MiB wire; L1 RAM ${r.tiny.ramCacheMiB} MiB not on disk</small></div>
+ <div class="card good"><span>Tiny peak disk (after)</span><b>${f2(r.tiny.peakDiskBytes)}</b><small>measured starter ${f2(r.tiny.coreInstallBytes)} installed bytes (not measured wire transfer) + L2 ring file ≤ ${r.tiny.cacheMiB} MiB wire; L1 RAM ${r.tiny.ramCacheMiB} MiB not on disk</small></div>
  <div class="card good"><span>Tiny first-session wire download</span><b>${f2(r.tiny.firstSessionDownloadBytes)}</b><small>full ${inv.maps.length}-map tour, Zstd wire bytes</small></div>
  <div class="card"><span>L2 ring evictions (tour + returns)</span><b>${r.tiny.evictions}</b><small>${f2(r.tiny.evictedBytes)} wire churn; L1 evictions ${r.tiny.l1Evictions}</small></div>
 </div>
 
-<h2>Bandwidth presets</h2>
+<h2>Measured before/after (real benchmarks — not simulator estimates)</h2>
+ <p><small>These numbers were measured on real runs (see labels); everything after this section labelled “simulator/model” is an estimate. VPS chart: synthetic bench-http over <b>loopback</b> on a ${mb.vpsBenchHttpLoopback.corpusMiB} MiB corpus — not WAN/internet speed and not gameplay. Hydration chart: real Steam file hydration on a local Windows PC — <b>local disk</b> copy/plan time, not network download.</small></p>
+ ${vpsChart}${hydChart}
+ <div class="scroll"><table><thead><tr><th>What you do</th><th>Before (stock path)</th><th>After (Tiny path)</th></tr></thead><tbody>
+ <tr><td>Install</td><td>Install the full Steam ASE install (${f2(r.stock.installBytes)} installed on disk); wait the preset time below; keep that much disk free forever.</td><td>Install the measured starter (${f2(r.tiny.coreInstallBytes)} installed bytes — not measured wire-transfer bytes); keep core + L2 ring (≤ ${r.tiny.cacheMiB} MiB wire) free.</td></tr>
+ <tr><td>First launch / travel</td><td>Launch any of the ${inv.maps.length} maps immediately — everything is already on disk; no session downloads.</td><td>Launch, then the working set for the map you actually visit streams in (model estimate below; arrival of a working set is <b>not</b> a guarantee the game is playable). Travelling to more maps fetches more.</td></tr>
+ <tr><td>Disk over time</td><td>Fixed at the full install size.</td><td>Bounded by starter + L2 ring file; ring evictions mean an old map may need re-download on revisit.</td></tr>
+ </tbody></table></div>
+
+ <h2>Bandwidth presets (model estimates — installed/disk bytes at a nominal rate)</h2>
+ <p><small>Honest-label note: “Stock install” and “Tiny core install” times are arithmetic estimates obtained by sending <b>installed/disk bytes</b> at the chosen nominal rate — they are <b>not</b> measurements of actual Steam or origin wire-transfer bytes (Steam compression/dedup and Tiny’s Zstd wire ratio mean real transferred bytes differ). Tiny session times use modelled Zstd wire bytes. None of these times claims the game is playable when they elapse.</small></p>
 <div class="pick"><label for="bw">Connection: </label>
 <select id="bw">${r.presets.map((p) => `<option value="${p.mbps}"${p.mbps === 100 ? " selected" : ""}>${p.mbps} Mbps</option>`).join("")}</select>
 <div id="bwout" style="margin-top:10px"></div></div>
-<div class="scroll"><table><thead><tr><th>Mbps</th><th>Stock install</th><th>Tiny core install</th><th>Tiny → first map</th><th>Tiny full tour</th><th>Tiny both sessions</th></tr></thead>
+<div class="scroll"><table><thead><tr><th>Mbps</th><th>Stock install bytes (est.)</th><th>Tiny starter bytes (est.)</th><th>Tiny → first-map working set (est.)</th><th>Tiny full tour (est.)</th><th>Tiny both sessions (est.)</th></tr></thead>
 <tbody>${presetRows}</tbody></table></div>
 
 <h2>Disk timeline</h2>
@@ -216,9 +270,9 @@ only the working set in play (wire bytes), bounds disk with the L2 FIFO ring, an
 const presets=${presetJson};
 const fmt=s=>s<60?s.toFixed(1)+" s":s<3600?(s/60).toFixed(1)+" min":(s/3600).toFixed(2)+" h";
 function show(){const p=presets.find(x=>x.mbps==document.getElementById("bw").value)||presets[0];
- document.getElementById("bwout").innerHTML="At <b>"+p.mbps+" Mbps</b>: stock install "+fmt(p.stockInstallSeconds)+
- " before play; Tiny core "+fmt(p.tinyCoreInstallSeconds)+", first map playable after "+fmt(p.tinyToFirstMapSeconds)+
- ", full tour "+fmt(p.tinyFullTourSeconds)+", both sessions "+fmt(p.tinyTwoSessionsSeconds)+".";}
+ document.getElementById("bwout").innerHTML="At <b>"+p.mbps+" Mbps</b> (model estimate): stock install bytes "+fmt(p.stockInstallSeconds)+
+ "; Tiny starter bytes "+fmt(p.tinyCoreInstallSeconds)+", first-map working set arrives after ~"+fmt(p.tinyToFirstMapSeconds)+
+ " (estimate only — not a playable-game guarantee), full tour "+fmt(p.tinyFullTourSeconds)+", both sessions "+fmt(p.tinyTwoSessionsSeconds)+".";}
 document.getElementById("bw").addEventListener("change",show);show();
 </script>
 </main></body></html>`;
