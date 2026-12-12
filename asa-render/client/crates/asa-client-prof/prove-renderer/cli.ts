@@ -26,10 +26,11 @@ Options:
   --pass-allowlist <spec>   ASA_REAL_SHADER_PASS_ALLOWLIST spec
   --uncapped                Omit the -FPS=60 clarity cap
   --seed-save               Seed AsaBenchRenderer from the cached bench save
-                            (opt-in; off by default — deserializing the saved
-                            actors slowed UE5 boot ~60s live)
-  --fresh-save              Alias for no seed save (default): ignore the cached
-                            seed, recreate the survivor, then re-harvest
+                            (default: seeded — unseeded fresh-save boot
+                            deterministically crashes ~27s in UE 5.8.3
+                            CoreUObject GC; explicit alias for the default)
+  --fresh-save              Opt out of seeding: ignore the cached seed,
+                            recreate the survivor, then re-harvest
   --out <path>              Receipt/ladder JSON output path
   --save-snapshot [path]    Also persist the ARKVKSP2 scene snapshot to <path>
                             (default: ${DEFAULT_SNAPSHOT_PATH}) and copy
@@ -157,8 +158,10 @@ export const MIN_STEADY_CUTOVER_FRAMES = 20;
 
 /**
  * CLI options plus Stage P1.3 `--fresh-save`, Stage P1.6 `--seed-save`
- * (kept out of the shared types module). Seeding is opt-in: `seedSave`
- * defaults to `false`; `--fresh-save` is the explicit alias for `false`
+ * (kept out of the shared types module). Seeding is the default: `seedSave`
+ * defaults to `true` because unseeded fresh-save boot deterministically
+ * crashes ~27s in UE 5.8.3 CoreUObject GC; `--seed-save` is the accepted
+ * explicit alias for the default and `--fresh-save` opts out cleanly
  * (last of the two flags wins) and sets `freshSave` for back-compat.
  */
 export type ProveRendererCliOptionsWithFreshSave = ProveRendererCliOptions & { freshSave: boolean; seedSave: boolean; progressDir?: string };
@@ -190,7 +193,7 @@ export function parseCliArgs(
   let nativeBaseline = false;
   let uncapped = false;
   let freshSave = false;
-  let seedSave = false;
+  let seedSave = true;
   let progressDir: string | undefined = env.OPENARK_PROGRESS_DIR?.trim() || undefined;
 
   const takeValue = (flag: string, idx: number): string => {
@@ -601,7 +604,7 @@ export function buildLaunchPlan(
     captureD3d12: cli.captureD3d12,
     uncapped: cli.uncapped,
     freshSave: (cli as ProveRendererCliOptionsWithFreshSave).freshSave ?? false,
-    seedSave: (cli as ProveRendererCliOptionsWithFreshSave).seedSave ?? false,
+    seedSave: (cli as ProveRendererCliOptionsWithFreshSave).seedSave ?? true,
     progressDir: (cli as ProveRendererCliOptionsWithFreshSave).progressDir ?? null,
     fpsCapArgs: resolveFpsCapArgs(cli),
     passLadder: cli.passLadder?.map((r) => r.label) ?? null,

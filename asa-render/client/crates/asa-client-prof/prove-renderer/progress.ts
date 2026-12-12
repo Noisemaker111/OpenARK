@@ -201,15 +201,24 @@ const cutoverOf = (w: Record<string, unknown>): Record<string, unknown> | null =
 };
 
 /**
- * Steady Vulkan cutover window (Stage P1.6): `stage === "cutover_active"`
- * with real cutover work (`cutover.cutover_frames > 0` or
- * `drawn_instances > 0`). The trailing `hot_toggle_off` rollback window
- * carries zeros for GPU/pass/scene fields, so ledger telemetry must be
- * read from these windows, never from the last window overall.
+ * Active Vulkan cutover window: the renderer is enabled with stock
+ * presents suppressed (`enabled === true && stock_present === false`).
+ * The transitional `cutover_active` window right after toggle-off
+ * (`island-zmQmnh` win 70) has `stock_present === true`, zeroed scene
+ * fields, yet the cumulative `cutover.cutover_frames > 0` — a
+ * stage/frame-count check alone misclassifies it as active and zeroes
+ * the ledger scene metrics. Ledger telemetry must be read from the last
+ * window satisfying the enabled/stock-suppressed predicate, never from
+ * the final post-toggle-off window. Windows predating `stock_present`
+ * (older telemetry / synthetic fixtures) fall back to the legacy
+ * `cutover_active` stage + real-work check.
  */
 export function isActiveCutoverWindow(w: Record<string, unknown>): boolean {
   const r = rustOf(w);
-  if (!r || r.stage !== "cutover_active") return false;
+  if (!r) return false;
+  if (r.enabled === true && r.stock_present === false) return true;
+  if (r.stock_present === true || r.enabled === false) return false;
+  if (r.stage !== "cutover_active") return false;
   const cut = cutoverOf(w);
   return (num(cut?.cutover_frames) ?? 0) > 0
     || (num(r.drawn_instances) ?? num(cut?.drawn_instances) ?? 0) > 0;
@@ -406,9 +415,10 @@ export function buildProgressRecord(opts: BuildProgressRecordOpts): ProgressReco
   const winObjs = windows.filter(isObj) as Record<string, unknown>[];
   const latestRust = latestWith(winObjs, rustOf);
   const latestCut = latestWith(winObjs, cutoverOf);
-  // P1.6: GPU/pass/scene/VRAM telemetry comes from the steady
-  // `cutover_active` windows when any exist (the trailing `hot_toggle_off`
-  // window is all zeros); non-cutover modes fall back to every window.
+  // P1.6: GPU/pass/scene/VRAM telemetry comes from the active cutover
+  // windows (`enabled && !stock_present`) when any exist — the trailing
+  // post-toggle-off windows are all zeros; non-cutover modes fall back
+  // to every window.
   const activeWinObjs = winObjs.filter(isActiveCutoverWindow);
   const telemetryWinObjs = activeWinObjs.length ? activeWinObjs : winObjs;
   const latestActiveRust = latestWith(telemetryWinObjs, rustOf);

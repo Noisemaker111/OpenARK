@@ -76,7 +76,7 @@ import {
 } from "./prove-renderer";
 import {
   backfillHistoricalRuns, buildProgressRecord, countDataPoints, detectRegressions,
-  emptyProgressRecord, formatTestImageName, nextRunNumber, parseClientLog,
+  emptyProgressRecord, formatTestImageName, isActiveCutoverWindow, nextRunNumber, parseClientLog,
   readProgressHistory, recordProgressSnapshot, resolveProgressDir,
   type ProgressRecord,
 } from "./prove-renderer/progress";
@@ -1878,9 +1878,13 @@ describe("prove-renderer Stage P1.3 harness speed (500ms cadence, cached seed, s
     expect(realShader.ASA_PROF_WINDOW_MS).toBeUndefined();
   });
 
-  test("parses --seed-save opt-in (default false) with --fresh-save as alias for false, and resolveBenchSaveCacheDir honours OPENARK_BENCH_SAVE_DIR", () => {
-    expect(parseCliArgs(["--cutover"], {}).seedSave).toBe(false);
+  test("seeds by default (seedSave true) with --fresh-save opting out and --seed-save as explicit alias, and resolveBenchSaveCacheDir honours OPENARK_BENCH_SAVE_DIR", () => {
+    // Default (no seed flags): seeded. Bare [] args fail closed for lack of
+    // a run mode, so the default is observed via mode/plan forms.
+    expect(parseCliArgs(["--cutover"], {}).seedSave).toBe(true);
     expect(parseCliArgs(["--cutover"], {}).freshSave).toBe(false);
+    expect(parseCliArgs(["--plan"], {}).seedSave).toBe(true);
+    expect(parseCliArgs(["--plan"], {}).freshSave).toBe(false);
     expect(parseCliArgs(["--cutover", "--seed-save"], {}).seedSave).toBe(true);
     expect(parseCliArgs(["--cutover", "--seed-save"], {}).freshSave).toBe(false);
     expect(parseCliArgs(["--cutover", "--fresh-save"], {}).seedSave).toBe(false);
@@ -1888,13 +1892,15 @@ describe("prove-renderer Stage P1.3 harness speed (500ms cadence, cached seed, s
     // Last of the two flags wins.
     expect(parseCliArgs(["--cutover", "--seed-save", "--fresh-save"], {}).seedSave).toBe(false);
     expect(parseCliArgs(["--cutover", "--fresh-save", "--seed-save"], {}).seedSave).toBe(true);
+    expect(parseCliArgs(["--cutover", "--fresh-save", "--seed-save"], {}).freshSave).toBe(false);
     expect(PROVE_RENDERER_USAGE).toContain("--seed-save");
     expect(PROVE_RENDERER_USAGE).toContain("--fresh-save");
     const plan = buildLaunchPlan(parseCliArgs(["--cutover", "--fresh-save"], {}));
     expect(plan.freshSave).toBe(true);
     expect(plan.seedSave).toBe(false);
     expect(buildLaunchPlan(parseCliArgs(["--cutover", "--seed-save"], {})).seedSave).toBe(true);
-    expect(buildLaunchPlan(parseCliArgs(["--cutover"], {})).seedSave).toBe(false);
+    expect(buildLaunchPlan(parseCliArgs(["--cutover"], {})).seedSave).toBe(true);
+    expect(buildLaunchPlan(parseCliArgs(["--cutover"], {})).freshSave).toBe(false);
     expect(resolveBenchSaveCacheDir({ OPENARK_BENCH_SAVE_DIR: "C:/cache/bench" })).toBe(path.resolve("C:/cache/bench"));
     expect(resolveBenchSaveCacheDir({})).toContain(path.join(".cache", "openark", "bench-save-AsaBenchRenderer"));
   });
@@ -2139,6 +2145,71 @@ describe("prove-renderer progress ledger (Stage P1.5)", () => {
       expect(rec.cached_textures).toBe(563);
       expect(rec.draws).toBe(777);
       expect(rec.cutover_frames).toBe(120);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("buildProgressRecord extracts scene counts from the last active cutover window (enabled && !stock_present), not the zeroed post-toggle-off windows (island-zmQmnh)", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-progress-"));
+    try {
+      const zeroRust = {
+        static: 0, ism: 0, ism_instances: 0, skeletal: 0, lights: 0, landscapes: 0,
+        drawn_landscapes: 0, total_instances: 0, drawn_instances: 0,
+        cached_meshes: 0, cached_textures: 0, vt_textures_decoded: 0, draws: 0,
+      };
+      // Win 69 shape: last genuinely active cutover window.
+      const active69 = {
+        event: "window", win: 69, frames: 300, mean_fps: 60, gpu_ms: 7.6, draws: 392,
+        vram_local_mb: 3600, vram_budget_mb: 8192, vram_spill_mb: 3,
+        rust_renderer: {
+          stage: "cutover_active", enabled: true, stock_present: false,
+          static: 2152, ism: 400, ism_instances: 611101, skeletal: 113, lights: 6,
+          landscapes: 108, drawn_landscapes: 52, drawn_instances: 10448, total_instances: 607222,
+          cached_meshes: 1112, cached_textures: 563, vt_textures_decoded: 174, draws: 392,
+          steady_frames: 300, cull_ms: 0.42, submit_ms: 0.31, extract_ms: 1.1,
+          cutover: { cutover_frames: 131, fallback_events: 0, gpu_ms: 7.603, cull_ms: 0.42, submit_ms: 0.31 },
+        },
+      };
+      // Win 70 shape: transitional cutover_active with stock presents back,
+      // scene zeroed, but cumulative cutover_frames still > 0 (the trap).
+      const transitional70 = {
+        event: "window", win: 70, frames: 300, mean_fps: 60, gpu_ms: 7.598, draws: 0,
+        vram_local_mb: 3600, vram_budget_mb: 8192, vram_spill_mb: 3,
+        rust_renderer: {
+          stage: "cutover_active", enabled: true, stock_present: true, ...zeroRust,
+          steady_frames: 300,
+          cutover: { cutover_frames: 175, fallback_events: 0, gpu_ms: 7.598, cull_ms: 0, submit_ms: 0 },
+        },
+      };
+      const rolledBack71 = {
+        event: "window", win: 71, frames: 300, mean_fps: 60, gpu_ms: 7.807, draws: 0,
+        rust_renderer: {
+          stage: "hot_toggle_off", enabled: false, stock_present: true, ...zeroRust,
+          cutover: { cutover_frames: 175, fallback_events: 0, gpu_ms: 7.807, cull_ms: 0, submit_ms: 0 },
+        },
+      };
+      expect(isActiveCutoverWindow(active69)).toBe(true);
+      expect(isActiveCutoverWindow(transitional70)).toBe(false);
+      expect(isActiveCutoverWindow(rolledBack71)).toBe(false);
+
+      const rec = buildProgressRecord({
+        runDir: tmp, runNumber: 8, git: null, windows: [active69, transitional70, rolledBack71], result: null,
+        parityAudit: null, parityLint: null, clientLogText: "",
+      });
+      expect(rec.static_count).toBe(2152);
+      expect(rec.ism_count).toBe(400);
+      expect(rec.ism_instances).toBe(611101);
+      expect(rec.skeletal_count).toBe(113);
+      expect(rec.lights_count).toBe(6);
+      expect(rec.landscapes_count).toBe(108);
+      expect(rec.drawn_landscapes).toBe(52);
+      expect(rec.draws).toBe(392);
+      expect(rec.cached_meshes).toBe(1112);
+      expect(rec.cached_textures).toBe(563);
+      expect(rec.vt_textures_decoded).toBe(174);
+      expect(rec.cutover_frames).toBe(131);
+      expect(rec.gpu_ms_best).toBeCloseTo(7.603, 5);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
