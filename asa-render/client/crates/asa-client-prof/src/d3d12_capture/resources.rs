@@ -841,6 +841,77 @@ impl ResourceRegistry {
     pub fn lookup_cpu_handle(&self, gpu_handle: u64) -> Option<usize> {
         self.resolve_gpu_descriptor(gpu_handle).map(|(cpu, _)| cpu)
     }
+
+    /// Per-descriptor increment of the tracked heap containing `cpu_handle`
+    /// (aligned, strictly inside `[cpu_start, cpu_start + num*increment)`).
+    pub fn descriptor_increment_for_cpu(&self, cpu_handle: usize) -> Option<u32> {
+        for heap in &self.descriptor_heaps {
+            if heap.increment == 0 || cpu_handle < heap.cpu_start {
+                continue;
+            }
+            let offset = cpu_handle - heap.cpu_start;
+            let span = (heap.num_descriptors as usize).saturating_mul(heap.increment as usize);
+            if offset < span && offset % heap.increment as usize == 0 {
+                return Some(heap.increment);
+            }
+        }
+        None
+    }
+
+    /// Clones the view record at `src_handle` onto `dst_handle` (preserving
+    /// `resource_gen`/format/resource), for `CopyDescriptors{,Simple}` mirrors:
+    /// UE RDG copies RTV descriptors into a contiguous OM range, and those
+    /// destination handles have no `Create*View` record of their own.
+    /// Returns `false` when no source view exists (fail closed, invent nothing).
+    pub fn mirror_view_at(&mut self, src_handle: usize, dst_handle: usize) -> bool {
+        if src_handle == 0 || dst_handle == 0 || src_handle == dst_handle {
+            return false;
+        }
+        let src = self
+            .rtv_views
+            .get(&src_handle)
+            .cloned()
+            .or_else(|| self.dsv_views.get(&src_handle).cloned())
+            .or_else(|| self.cbv_srv_uav_views.get(&src_handle).cloned());
+        let Some(mut view) = src else { return false };
+        view.cpu_handle = dst_handle;
+        match view.kind {
+            DescriptorViewKind::Rtv => {
+                self.rtv_views.insert(dst_handle, view);
+            }
+            DescriptorViewKind::Dsv => {
+                self.dsv_views.insert(dst_handle, view);
+            }
+            DescriptorViewKind::Srv | DescriptorViewKind::Uav | DescriptorViewKind::Cbv => {
+                self.cbv_srv_uav_views.insert(dst_handle, view);
+            }
+        }
+        true
+    }
+
+    /// Mirrors `count` contiguous descriptors from `src_base` to `dst_base`
+    /// spaced by `increment`; returns how many destinations gained a record.
+    pub fn mirror_descriptor_range(
+        &mut self,
+        src_base: usize,
+        dst_base: usize,
+        count: usize,
+        increment: usize,
+    ) -> usize {
+        if increment == 0 || count == 0 {
+            return 0;
+        }
+        let mut mirrored = 0;
+        for i in 0..count {
+            if self.mirror_view_at(
+                src_base.saturating_add(i * increment),
+                dst_base.saturating_add(i * increment),
+            ) {
+                mirrored += 1;
+            }
+        }
+        mirrored
+    }
 }
 
 // =============================================================================

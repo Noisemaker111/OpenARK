@@ -37,7 +37,10 @@ use windows_core::{GUID, HRESULT, IUnknown, Interface};
 use super::dump::win_readback::{ReadbackQueueState, finish_rt_readbacks_with_fence, record_rt_readback};
 use super::dump::{dxgi_format_bpp, unpack_rt_to_rgba8};
 use super::pso_stream::win_abi::{blend_from_win32, depth_stencil_from_win32, rasterizer_from_win32};
-use super::readback_aov::resolve_aov_bindings;
+use super::readback_aov::{
+    AovBinding, AovKind, claim_lut_readback, expand_single_handle_range, is_lut_capture_transition, lut_slot_label,
+    resolve_aov_bindings,
+};
 use super::resources::win_res::{
     cbv_view_from_win32, dsv_view_from_win32, ensure_resource_tracked, query_buffer_gpu_va, query_heap_flags,
     resource_record_from_desc, rtv_view_from_win32, sampler_from_win32, srv_view_from_win32, uav_view_from_win32,
@@ -202,6 +205,23 @@ type CreateCommandList1Fn = unsafe extern "system" fn(
 type CreateDescriptorHeapFn =
     unsafe extern "system" fn(*mut c_void, *const D3D12_DESCRIPTOR_HEAP_DESC, *const GUID, *mut *mut c_void) -> HRESULT;
 type QueueExecuteCommandListsFn = unsafe extern "system" fn(*mut c_void, u32, *const *mut c_void);
+type CopyDescriptorsFn = unsafe extern "system" fn(
+    *mut c_void,
+    u32,
+    *const D3D12_CPU_DESCRIPTOR_HANDLE,
+    *const u32,
+    u32,
+    *const D3D12_CPU_DESCRIPTOR_HANDLE,
+    *const u32,
+    windows::Win32::Graphics::Direct3D12::D3D12_DESCRIPTOR_HEAP_TYPE,
+);
+type CopyDescriptorsSimpleFn = unsafe extern "system" fn(
+    *mut c_void,
+    u32,
+    D3D12_CPU_DESCRIPTOR_HANDLE,
+    D3D12_CPU_DESCRIPTOR_HANDLE,
+    windows::Win32::Graphics::Direct3D12::D3D12_DESCRIPTOR_HEAP_TYPE,
+);
 
 type ClCloseFn = unsafe extern "system" fn(*mut c_void) -> i32;
 type ClResetFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
@@ -225,6 +245,7 @@ type ClOmSetRtsFn = unsafe extern "system" fn(
 type ClExecuteIndirectFn = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut c_void, u64, *mut c_void, u64);
 type ClBeginEventFn = unsafe extern "system" fn(*mut c_void, u32, *const c_void, u32);
 type ClEndEventFn = unsafe extern "system" fn(*mut c_void);
+type ClResourceBarrierFn = unsafe extern "system" fn(*mut c_void, u32, *const D3D12_RESOURCE_BARRIER);
 
 thread_local! {
     static IN_CAPTURE_HOOK: Cell<u32> = const { Cell::new(0) };
@@ -275,7 +296,7 @@ decl_orig_statics!(
         ORIG_CREATE_ROOT_SIG, ORIG_CREATE_GRAPHICS_PSO, ORIG_CREATE_COMPUTE_PSO, ORIG_CREATE_PIPELINE_STATE,
         ORIG_CREATE_RTV, ORIG_CREATE_DSV, ORIG_CREATE_CBV, ORIG_CREATE_SRV, ORIG_CREATE_UAV,
         ORIG_CREATE_SAMPLER, ORIG_CREATE_COMMITTED_RES, ORIG_CREATE_PLACED_RES, ORIG_CREATE_HEAP,
-        ORIG_CREATE_DESCRIPTOR_HEAP, ORIG_CREATE_DEVICE,
+        ORIG_CREATE_DESCRIPTOR_HEAP, ORIG_CREATE_DEVICE, ORIG_COPY_DESCRIPTORS, ORIG_COPY_DESCRIPTORS_SIMPLE,
         ORIG_CREATE_COMMAND_LIST, ORIG_CREATE_COMMAND_LIST1,
     ],
     tables: [
@@ -285,7 +306,7 @@ decl_orig_statics!(
         ORIG_CL_SET_COMP_CONST, ORIG_CL_SET_GFX_CONST, ORIG_CL_SET_COMP_CONSTS, ORIG_CL_SET_GFX_CONSTS,
         ORIG_CL_SET_COMP_CBV, ORIG_CL_SET_GFX_CBV, ORIG_CL_SET_COMP_SRV, ORIG_CL_SET_GFX_SRV,
         ORIG_CL_SET_COMP_UAV, ORIG_CL_SET_GFX_UAV, ORIG_CL_IA_SET_IB, ORIG_CL_IA_SET_VB,
-        ORIG_CL_OM_SET_RTS, ORIG_CL_EXECUTE_INDIRECT, ORIG_CL_BEGIN_EVENT, ORIG_CL_END_EVENT,
+        ORIG_CL_OM_SET_RTS, ORIG_CL_EXECUTE_INDIRECT, ORIG_CL_BEGIN_EVENT, ORIG_CL_END_EVENT, ORIG_CL_RESOURCE_BARRIER,
     ],
 );
 
@@ -451,7 +472,7 @@ fn install_vtable_slot_once(
     }
 }
 
-fn cl_vtable_hooks() -> [(usize, usize, &'static VtableOrigTable); 26] {
+fn cl_vtable_hooks() -> [(usize, usize, &'static VtableOrigTable); 27] {
     [
         (
             vslot!(ID3D12GraphicsCommandList_Vtbl, Close),
@@ -583,6 +604,11 @@ fn cl_vtable_hooks() -> [(usize, usize, &'static VtableOrigTable); 26] {
             detour_cl_end_event as *const () as usize,
             &ORIG_CL_END_EVENT,
         ),
+        (
+            vslot!(ID3D12GraphicsCommandList_Vtbl, ResourceBarrier),
+            detour_cl_resource_barrier as *const () as usize,
+            &ORIG_CL_RESOURCE_BARRIER,
+        ),
     ]
 }
 
@@ -593,8 +619,8 @@ fn cl_vtable_fully_hooked(vt: usize) -> bool {
     if vt <= 1 {
         return false;
     }
-    let mut slots = [0usize; 26];
-    let mut detours = [0usize; 26];
+    let mut slots = [0usize; 27];
+    let mut detours = [0usize; 27];
     for (i, (slot, detour, _)) in cl_vtable_hooks().iter().enumerate() {
         slots[i] = unsafe { *(vt as *const usize).add(*slot) };
         detours[i] = *detour;
@@ -826,7 +852,7 @@ fn is_world_active() -> bool {
 fn install_device_vtable_hooks(rt: &mut CaptureRuntime, device: &ID3D12Device) -> (usize, usize) {
     let dev_vt = unsafe { *(device.as_raw() as *const *mut usize) };
     let mut dev_slots = 0usize;
-    let dev_hooks: [(usize, usize, &AtomicUsize); 14] = [
+    let dev_hooks: [(usize, usize, &AtomicUsize); 16] = [
         (
             vslot!(ID3D12Device_Vtbl, CreateRootSignature),
             detour_create_root_signature as *const () as usize,
@@ -897,10 +923,20 @@ fn install_device_vtable_hooks(rt: &mut CaptureRuntime, device: &ID3D12Device) -
             detour_create_descriptor_heap as *const () as usize,
             &ORIG_CREATE_DESCRIPTOR_HEAP,
         ),
+        (
+            vslot!(ID3D12Device_Vtbl, CopyDescriptors),
+            detour_copy_descriptors as *const () as usize,
+            &ORIG_COPY_DESCRIPTORS,
+        ),
+        (
+            vslot!(ID3D12Device_Vtbl, CopyDescriptorsSimple),
+            detour_copy_descriptors_simple as *const () as usize,
+            &ORIG_COPY_DESCRIPTORS_SIMPLE,
+        ),
     ];
-    // CopyDescriptorsSimple is deliberately NOT hooked: copies mint no new
-    // resource->view mapping (the destination handle simply aliases an existing
-    // Create*View record, still gated by heap bounds + lifetime generation at dump).
+    // CopyDescriptors{,Simple} ARE hooked solely to mirror `DescriptorViewRecord`s
+    // onto destination CPU handles (UE RDG builds contiguous OM RTV ranges by
+    // copying scattered RTVs; those destinations never see a `Create*View` call).
     let dev_kind = vtable_memory_kind(dev_vt);
     for (slot, detour, orig) in dev_hooks {
         if install_slot_once(&mut rt.patched_slots, dev_vt, slot, detour, orig, dev_kind) {
@@ -1495,6 +1531,132 @@ fn try_install_create_device_hook(host_api: &ClientHostApi) -> bool {
         fn_ptr as usize, prefix.len
     );
     true
+}
+
+/// Resolves the descriptor increment for `heap_type` at `cpu_base`: tracked-heap
+/// record first, device query as fallback (0 = unknown, fail closed).
+fn copy_descriptor_increment(
+    dev: *mut c_void,
+    heap_type: windows::Win32::Graphics::Direct3D12::D3D12_DESCRIPTOR_HEAP_TYPE,
+    cpu_base: usize,
+) -> usize {
+    let mut increment = 0usize;
+    with_rt_trylock(|rt| {
+        increment = rt
+            .store
+            .resources
+            .descriptor_increment_for_cpu(cpu_base)
+            .map(|v| v as usize)
+            .unwrap_or(0);
+    });
+    if increment == 0 && !dev.is_null() {
+        let dev_iface = ManuallyDrop::new(unsafe { ID3D12Device::from_raw(dev) });
+        increment = unsafe { dev_iface.GetDescriptorHandleIncrementSize(heap_type) } as usize;
+    }
+    increment
+}
+
+unsafe extern "system" fn detour_copy_descriptors_simple(
+    dev: *mut c_void,
+    num_descriptors: u32,
+    dest: D3D12_CPU_DESCRIPTOR_HANDLE,
+    src: D3D12_CPU_DESCRIPTOR_HANDLE,
+    heap_type: windows::Win32::Graphics::Direct3D12::D3D12_DESCRIPTOR_HEAP_TYPE,
+) {
+    let orig: CopyDescriptorsSimpleFn =
+        unsafe { std::mem::transmute(ORIG_COPY_DESCRIPTORS_SIMPLE.load(Ordering::Acquire)) };
+    unsafe { orig(dev, num_descriptors, dest, src, heap_type) };
+    if !ATTACHED.load(Ordering::Acquire) || num_descriptors == 0 || dest.ptr == 0 || src.ptr == 0 {
+        return;
+    }
+    let increment = copy_descriptor_increment(dev, heap_type, src.ptr);
+    if increment == 0 {
+        return;
+    }
+    if let Some(_g) = ReentrancyGuard::try_enter() {
+        with_rt_trylock(|rt| {
+            rt.store
+                .resources
+                .mirror_descriptor_range(src.ptr, dest.ptr, num_descriptors as usize, increment);
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "system" fn detour_copy_descriptors(
+    dev: *mut c_void,
+    num_dest_ranges: u32,
+    dest_starts: *const D3D12_CPU_DESCRIPTOR_HANDLE,
+    dest_sizes: *const u32,
+    num_src_ranges: u32,
+    src_starts: *const D3D12_CPU_DESCRIPTOR_HANDLE,
+    src_sizes: *const u32,
+    heap_type: windows::Win32::Graphics::Direct3D12::D3D12_DESCRIPTOR_HEAP_TYPE,
+) {
+    let orig: CopyDescriptorsFn = unsafe { std::mem::transmute(ORIG_COPY_DESCRIPTORS.load(Ordering::Acquire)) };
+    unsafe {
+        orig(
+            dev,
+            num_dest_ranges,
+            dest_starts,
+            dest_sizes,
+            num_src_ranges,
+            src_starts,
+            src_sizes,
+            heap_type,
+        )
+    };
+    if !ATTACHED.load(Ordering::Acquire)
+        || dest_starts.is_null()
+        || src_starts.is_null()
+        || num_dest_ranges == 0
+        || num_src_ranges == 0
+    {
+        return;
+    }
+    let first_src = unsafe { (*src_starts).ptr };
+    let increment = copy_descriptor_increment(dev, heap_type, first_src);
+    if increment == 0 {
+        return;
+    }
+    if let Some(_g) = ReentrancyGuard::try_enter() {
+        with_rt_trylock(|rt| {
+            // Sequential walk: dest elements consume src elements in range order.
+            let (mut src_range, mut src_off) = (0u32, 0u32);
+            let src_len = |r: u32| -> usize {
+                if src_sizes.is_null() {
+                    // Null sizes = one contiguous src range (single-range form).
+                    usize::MAX
+                } else {
+                    (unsafe { *src_sizes.add(r as usize) }) as usize
+                }
+            };
+            for r in 0..num_dest_ranges {
+                let dst_base = unsafe { (*dest_starts.add(r as usize)).ptr };
+                let dst_count = if dest_sizes.is_null() {
+                    0
+                } else {
+                    (unsafe { *dest_sizes.add(r as usize) }) as usize
+                };
+                for k in 0..dst_count {
+                    while src_range < num_src_ranges && (src_off as usize) >= src_len(src_range) {
+                        src_range += 1;
+                        src_off = 0;
+                    }
+                    if src_range >= num_src_ranges {
+                        return;
+                    }
+                    let src_base = unsafe { (*src_starts.add(src_range as usize)).ptr };
+                    let s = src_base.saturating_add(src_off as usize * increment);
+                    let _ = rt
+                        .store
+                        .resources
+                        .mirror_view_at(s, dst_base.saturating_add(k * increment));
+                    src_off += 1;
+                }
+            }
+        });
+    }
 }
 
 unsafe extern "system" fn detour_create_descriptor_heap(
@@ -2952,8 +3114,34 @@ unsafe extern "system" fn detour_cl_om_set_render_targets(
         let count = if !p_rtvs.is_null() {
             let n = (num_rtvs as usize).min(8);
             if single != 0 && n > 0 {
-                rtvs[0] = unsafe { (*p_rtvs).ptr };
-                1
+                // `RTsSingleHandleToDescriptorRange=TRUE`: `p_rtvs` is ONE base
+                // handle; slots 1..n live at `base + i*increment`. Reading only
+                // the base silently dropped every MRT slot past 0 (UE RDG binds
+                // GBuffer MRTs exactly this way). Unknown increment fails closed
+                // to the base handle only.
+                let base = unsafe { (*p_rtvs).ptr };
+                let mut increment = 0usize;
+                with_rt_trylock(|rt| {
+                    increment = rt
+                        .store
+                        .resources
+                        .descriptor_increment_for_cpu(base)
+                        .map(|v| v as usize)
+                        .unwrap_or(0);
+                    if increment == 0 {
+                        if let Some(dev) = rt.device.as_ref() {
+                            increment = unsafe {
+                                dev.GetDescriptorHandleIncrementSize(
+                                    windows::Win32::Graphics::Direct3D12::D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                                )
+                            } as usize;
+                        }
+                    }
+                });
+                let expanded = expand_single_handle_range(base, n, increment);
+                let got = expanded.len();
+                rtvs[..got].copy_from_slice(&expanded);
+                got
             } else {
                 for (i, slot) in rtvs.iter_mut().enumerate().take(n) {
                     *slot = unsafe { (*p_rtvs.add(i)).ptr };
@@ -2982,6 +3170,100 @@ unsafe extern "system" fn detour_cl_om_set_render_targets(
         let orig: ClOmSetRtsFn = unsafe { std::mem::transmute(orig_addr) };
         unsafe { orig(cl, num_rtvs, p_rtvs, single, p_dsv) };
     }
+}
+
+/// Post-barrier bindless-LUT capture: after the original `ResourceBarrier`, any
+/// transition that completes a known atmosphere LUT write (`UAV`/`RT` ->
+/// shader-read) is copied out inline (`StateAfter -> COPY_SOURCE -> StateAfter`)
+/// via the same bounded `record_rt_readback` path as pass-boundary AOVs. SM 6.6
+/// bindless LUTs are invisible to root-descriptor-table UAV scans, so this is
+/// the only hook that sees them. Fail-closed: capture active + rt_readback on,
+/// direct/compute list, live tracked resource, per-frame dedup + cap of 16.
+unsafe extern "system" fn detour_cl_resource_barrier(
+    cl: *mut c_void,
+    num_barriers: u32,
+    barriers: *const D3D12_RESOURCE_BARRIER,
+) {
+    let vt = unsafe { read_com_vtable(cl) };
+    let orig_addr = ORIG_CL_RESOURCE_BARRIER.lookup(vt);
+    if orig_addr != 0 {
+        let orig: ClResourceBarrierFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl, num_barriers, barriers) };
+    }
+    if !CAPTURING_ACTIVE.load(Ordering::Acquire) || barriers.is_null() || num_barriers == 0 {
+        return;
+    }
+    let Some(_g) = ReentrancyGuard::try_enter() else {
+        return;
+    };
+    // Snapshot barrier fields up front (caller-owned array; pResource refs are
+    // borrowed via `as_raw` only — never dropped/released here).
+    let mut snaps: Vec<(usize, u32, u32, u32)> = Vec::new();
+    for i in 0..num_barriers as usize {
+        let b = unsafe { &*barriers.add(i) };
+        if b.Type != D3D12_RESOURCE_BARRIER_TYPE_TRANSITION {
+            continue;
+        }
+        let tr = unsafe { &b.Anonymous.Transition };
+        let res_ptr = tr.pResource.as_ref().map(|r| r.as_raw() as usize).unwrap_or(0);
+        snaps.push((res_ptr, tr.StateBefore.0 as u32, tr.StateAfter.0 as u32, tr.Subresource));
+    }
+    with_rt_lock(|rt| {
+        if !rt.config.rt_readback || rt.device.is_none() {
+            return;
+        }
+        for (res_ptr, before, after, subresource) in snaps {
+            if res_ptr < 0x1_0000 || !is_lut_capture_transition(true, before, after, subresource) {
+                continue;
+            }
+            if !super::lifetime::is_resource_alive(res_ptr) {
+                continue;
+            }
+            let Some(rec) = rt.store.resources.lookup_by_ptr(res_ptr).cloned() else {
+                continue;
+            };
+            let Some(label) = lut_slot_label(
+                rec.dimension,
+                rec.width as u32,
+                rec.height,
+                u32::from(rec.depth_or_array_size),
+                rec.sample_count,
+            ) else {
+                continue;
+            };
+            let Some(slot) = claim_lut_readback(&rt.frame.lut_readbacks_claimed, res_ptr, &label) else {
+                continue;
+            };
+            rt.frame.lut_readbacks_claimed.push((res_ptr, slot.clone()));
+            let binding = AovBinding {
+                binding_slot: slot,
+                kind: AovKind::Uav,
+                cpu_handle: 0,
+                resource_ptr: res_ptr,
+                resource_id: Some(rec.resource_id),
+                view_format: rec.dxgi_format,
+                mip_slice: 0,
+                first_array_slice: 0,
+                restore_state: Some(after),
+            };
+            let pass_index = rt.frame.passes.len();
+            let caps = rt.config.aov_caps;
+            unsafe {
+                record_rt_readback(
+                    rt.device.as_ref().expect("checked above"),
+                    cl,
+                    &rt.store,
+                    &mut rt.frame,
+                    &mut rt.readback_queue,
+                    &caps,
+                    pass_index,
+                    "LutCapture".to_owned(),
+                    "LutCapture".to_owned(),
+                    std::slice::from_ref(&binding),
+                );
+            }
+        }
+    });
 }
 
 // =============================================================================

@@ -46,8 +46,9 @@ pub use pso_stream::{
 pub use readback_aov::{
     AovBinding, AovDimension, AovKind, AovPassContext, DEFAULT_MAX_AOV_COUNT, DEFAULT_MAX_AOV_FRAME_BYTES,
     DEFAULT_MAX_AOV_PER_RT_BYTES, ENV_CAPTURE_RT_MAX_BYTES, ENV_CAPTURE_RT_MAX_COUNT, ENV_CAPTURE_RT_MAX_PER_RT_BYTES,
-    ReadbackCaps, depth_to_rgba8, footprint_plane_bpp, is_depth_format, pack_tightly_packed, raw_format_bpp,
-    resolve_aov_bindings, tight_layout,
+    MAX_LUT_READBACKS_PER_FRAME, ReadbackCaps, claim_lut_readback, depth_to_rgba8, expand_single_handle_range,
+    footprint_plane_bpp, is_depth_format, is_lut_capture_transition, lut_slot_label, pack_tightly_packed,
+    raw_format_bpp, resolve_aov_bindings, tight_layout,
 };
 pub use resources::{
     CmdListBindings, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT, D3D12_HEAP_FLAG_DENY_BUFFERS_BIT,
@@ -1259,6 +1260,8 @@ pub struct CapturedFrame {
     pub pass_filter: PassFilter,
     pub rt_readbacks: Vec<RtReadbackCapture>,
     pub rt_readbacks_skipped: Vec<RtReadbackMetadata>,
+    /// Bindless LUT readbacks already claimed this frame: `(resource_ptr, slot)`.
+    pub lut_readbacks_claimed: Vec<(usize, String)>,
     cmd_lists: HashMap<usize, CmdListTrackState>,
 }
 
@@ -1284,6 +1287,7 @@ impl CapturedFrame {
         self.skipped_stale_bindings = 0;
         self.rt_readbacks.clear();
         self.rt_readbacks_skipped.clear();
+        self.lut_readbacks_claimed.clear();
         self.cmd_lists.clear();
     }
 

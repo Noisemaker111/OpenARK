@@ -265,6 +265,101 @@ pub struct AovBinding {
     pub view_format: u32,
     pub mip_slice: u32,
     pub first_array_slice: u32,
+    /// Explicit resource state to transition `COPY_SOURCE -> restore` after the copy
+    /// (bindless LUT barrier capture). `None` = derive from `kind` (pass-boundary MRT/UAV).
+    pub restore_state: Option<u32>,
+}
+
+/// Expands an `OMSetRenderTargets(RTsSingleHandleToDescriptorRange=TRUE)` base handle
+/// into `count` contiguous CPU handles spaced by the descriptor `increment`.
+/// `increment == 0` (unknown) fails closed to just the base handle.
+pub fn expand_single_handle_range(base: usize, count: usize, increment: usize) -> Vec<usize> {
+    if base == 0 || count == 0 || increment == 0 {
+        return if base != 0 && count > 0 { vec![base] } else { Vec::new() };
+    }
+    (0..count).map(|i| base + i * increment).collect()
+}
+
+// =============================================================================
+// Bindless atmosphere LUT capture (`ResourceBarrier` transition hook, SM 6.6)
+// =============================================================================
+
+/// `D3D12_RESOURCE_STATE_RENDER_TARGET` bit.
+pub const STATE_RENDER_TARGET: u32 = 0x4;
+/// `D3D12_RESOURCE_STATE_UNORDERED_ACCESS` bit.
+pub const STATE_UNORDERED_ACCESS: u32 = 0x8;
+/// `D3D12_RESOURCE_STATE_COPY_SOURCE` bit.
+pub const STATE_COPY_SOURCE: u32 = 0x2;
+/// `D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | NON_PIXEL_SHADER_RESOURCE` bits.
+pub const STATE_SHADER_RESOURCE_BITS: u32 = 0xC0;
+/// `D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES`.
+pub const BARRIER_ALL_SUBRESOURCES: u32 = 0xFFFF_FFFF;
+/// Max bindless LUT readbacks staged per captured frame.
+pub const MAX_LUT_READBACKS_PER_FRAME: usize = 16;
+
+/// Slot label for a Stage V1 atmosphere LUT resource, or `None` when it is not one.
+/// Pure dimension/format gate over the registry record (SM 6.6 bindless LUTs never
+/// appear in legacy root-descriptor-table UAV scans, so the barrier hook matches on
+/// tracked-resource metadata instead).
+pub fn lut_slot_label(
+    dimension: ResourceDimension,
+    width: u32,
+    height: u32,
+    depth_or_array: u32,
+    sample_count: u32,
+) -> Option<String> {
+    if sample_count != 1 {
+        return None;
+    }
+    match dimension {
+        ResourceDimension::Texture3D if width == 32 && height == 32 && depth_or_array == 32 => {
+            Some("lut3d_32x32x32".to_owned())
+        }
+        ResourceDimension::Texture2D => match (width, height) {
+            (192, 104) => Some("lut2d_192x104".to_owned()),
+            (200, 100) => Some("lut2d_200x100".to_owned()),
+            (256, 64) => Some("lut2d_256x64".to_owned()),
+            (32, 32) => Some("lut2d_32x32".to_owned()),
+            (1024, 32) => Some("lut2d_1024x32".to_owned()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `true` when a `D3D12_RESOURCE_BARRIER_TYPE_TRANSITION` barrier is a completed
+/// compute/graphics write (`UAV`/`RT`) transitioning into a shader-read state on
+/// subresource 0 (or all subresources) — the moment a bindless LUT becomes readable.
+pub fn is_lut_capture_transition(
+    is_transition_barrier: bool,
+    state_before: u32,
+    state_after: u32,
+    subresource: u32,
+) -> bool {
+    if !is_transition_barrier || !(subresource == 0 || subresource == BARRIER_ALL_SUBRESOURCES) {
+        return false;
+    }
+    let writes = state_before & (STATE_UNORDERED_ACCESS | STATE_RENDER_TARGET) != 0;
+    let reads = state_after & STATE_SHADER_RESOURCE_BITS != 0;
+    writes && reads
+}
+
+/// Claims one LUT readback slot for `resource_ptr` in a frame: `Some(slot_suffix)`
+/// on first claim (deduped by pointer), `None` when already captured or at cap.
+/// `seen` holds `(resource_ptr, slot)` pairs already claimed this frame.
+pub fn claim_lut_readback(seen: &[(usize, String)], resource_ptr: usize, label: &str) -> Option<String> {
+    if resource_ptr == 0 || seen.len() >= MAX_LUT_READBACKS_PER_FRAME {
+        return None;
+    }
+    if seen.iter().any(|(p, _)| *p == resource_ptr) {
+        return None;
+    }
+    let same_label = seen.iter().filter(|(_, s)| s == label).count();
+    Some(if same_label == 0 {
+        label.to_owned()
+    } else {
+        format!("{label}_{same_label}")
+    })
 }
 
 /// Handle-level snapshot taken at a pass boundary (before bindings are overwritten).
@@ -309,6 +404,7 @@ pub fn resolve_aov_bindings(store: &CaptureStore, ctx: &AovPassContext) -> Vec<A
             view_format: v.dxgi_format,
             mip_slice: v.mip_slice,
             first_array_slice: v.first_array_slice,
+            restore_state: None,
         }
     }
     let push = |b: AovBinding, seen: &mut Vec<usize>, out: &mut Vec<AovBinding>| {
@@ -379,6 +475,7 @@ pub fn resolve_aov_bindings(store: &CaptureStore, ctx: &AovPassContext) -> Vec<A
             view_format: fmt,
             mip_slice: 0,
             first_array_slice: 0,
+            restore_state: None,
         });
     }
     out
@@ -645,5 +742,144 @@ mod tests {
             .collect();
         let rgba24 = depth_to_rgba8(&t24, 3, 1, 45, 4).unwrap();
         assert_eq!((rgba24[4], rgba24[8]), (128, 255));
+    }
+
+    #[test]
+    fn single_handle_range_expands_all_mrt_slots() {
+        // GBuffer MRT: 6 handles, single-handle=TRUE, RTV increment 32.
+        let got = expand_single_handle_range(0x5000, 6, 32);
+        assert_eq!(got, vec![0x5000, 0x5020, 0x5040, 0x5060, 0x5080, 0x50A0]);
+        // Unknown increment fails closed to the base handle only.
+        assert_eq!(expand_single_handle_range(0x5000, 6, 0), vec![0x5000]);
+        assert!(expand_single_handle_range(0, 6, 32).is_empty());
+        assert!(expand_single_handle_range(0x5000, 0, 32).is_empty());
+    }
+
+    #[test]
+    fn copied_rtv_descriptors_mirror_onto_destination_handles() {
+        // UE RDG copies scattered RTVs into a contiguous OM range via
+        // CopyDescriptorsSimple: destination handles 2/3 had no Create*View
+        // record, so `lookup_rtv` failed and GBufferB/C were dropped. The
+        // mirror clones the source record (incl. resource_gen) onto the dest.
+        let mut store = CaptureStore::new();
+        {
+            let reg = &mut store.resources;
+            reg.register_descriptor_heap(0xA000, 0x6000_0000, 32, 64, false);
+            reg.register_descriptor_heap(0xB000, 0x7000_0000, 32, 64, false);
+            let mut src_views = Vec::new();
+            for (h, p, fmt) in [
+                (0xA000usize, 0x1000_0000usize, 26u32),
+                (0xA020, 0x1000_1000, 24),
+                (0xA040, 0x1000_2000, 87),
+                (0xA060, 0x1000_3000, 91),
+            ] {
+                let mut v = view(DescriptorViewKind::Rtv, h, p, fmt);
+                v.resource_gen = 7;
+                reg.register_view(v);
+                src_views.push(h);
+            }
+            assert_eq!(reg.descriptor_increment_for_cpu(0xA040), Some(32));
+            assert_eq!(reg.descriptor_increment_for_cpu(0xA041), None);
+            // Copy the scattered 4 RTVs into the contiguous OM heap range at 0xB000.
+            assert_eq!(reg.mirror_descriptor_range(0xA000, 0xB000, 4, 32), 4);
+            for (i, &src) in src_views.iter().enumerate() {
+                let dst = reg.lookup_rtv(0xB000 + i * 32).expect("mirrored rtv");
+                let src_rec = reg.lookup_rtv(src).unwrap();
+                assert_eq!(dst.resource_ptr, src_rec.resource_ptr);
+                assert_eq!(dst.dxgi_format, src_rec.dxgi_format);
+                assert_eq!(dst.resource_gen, 7, "generation preserved across copy");
+            }
+        }
+        // End-to-end: an OM snapshot over the copied range resolves all 4 slots,
+        // including slots 2/3 (B8G8R8A8 + _SRGB) that were missing live.
+        let ctx = AovPassContext {
+            pass_index: 414,
+            pass_name: "BasePass".into(),
+            pass_path: "Scene/BasePass".into(),
+            rtv_handles: (0..4).map(|i| 0xB000 + i * 32).collect(),
+            dsv_handle: None,
+            uav_resource_ptrs: vec![],
+            descriptor_table_gpus: vec![],
+        };
+        let bindings = resolve_aov_bindings(&store, &ctx);
+        let slots: Vec<&str> = bindings.iter().map(|b| b.binding_slot.as_str()).collect();
+        assert_eq!(slots, vec!["rtv0", "rtv1", "rtv2", "rtv3"]);
+        assert_eq!(bindings[2].view_format, 87);
+        assert_eq!(bindings[3].view_format, 91);
+        // Missing source invents nothing.
+        assert!(!store.resources.mirror_view_at(0xDEAD, 0xB200));
+    }
+
+    #[test]
+    fn lut_label_matches_stage_v1_dimensions_only() {
+        use ResourceDimension::{Texture2D, Texture3D};
+        assert_eq!(
+            lut_slot_label(Texture3D, 32, 32, 32, 1).as_deref(),
+            Some("lut3d_32x32x32")
+        );
+        assert_eq!(
+            lut_slot_label(Texture2D, 192, 104, 1, 1).as_deref(),
+            Some("lut2d_192x104")
+        );
+        assert_eq!(
+            lut_slot_label(Texture2D, 200, 100, 1, 1).as_deref(),
+            Some("lut2d_200x100")
+        );
+        assert_eq!(
+            lut_slot_label(Texture2D, 256, 64, 1, 1).as_deref(),
+            Some("lut2d_256x64")
+        );
+        assert_eq!(lut_slot_label(Texture2D, 32, 32, 1, 1).as_deref(), Some("lut2d_32x32"));
+        assert_eq!(
+            lut_slot_label(Texture2D, 1024, 32, 1, 1).as_deref(),
+            Some("lut2d_1024x32")
+        );
+        // Rejects unrelated textures, wrong kind, and MSAA.
+        assert_eq!(lut_slot_label(Texture2D, 1920, 1080, 1, 1), None);
+        assert_eq!(lut_slot_label(Texture3D, 192, 104, 1, 1), None);
+        assert_eq!(
+            lut_slot_label(ResourceDimension::Texture2D, 32, 32, 32, 1).as_deref(),
+            Some("lut2d_32x32")
+        );
+        assert_eq!(lut_slot_label(Texture2D, 192, 104, 1, 4), None);
+        assert_eq!(lut_slot_label(Texture3D, 32, 32, 16, 1), None);
+    }
+
+    #[test]
+    fn lut_transition_matcher_requires_write_to_shader_read() {
+        // UAV (0x8) -> PIXEL_SHADER_RESOURCE (0x80): capture.
+        assert!(is_lut_capture_transition(true, 0x8, 0x80, BARRIER_ALL_SUBRESOURCES));
+        // RT (0x4) -> NON_PIXEL|PIXEL (0xC0) on subresource 0: capture.
+        assert!(is_lut_capture_transition(true, 0x4, 0xC0, 0));
+        // Non-transition (UAV barrier) type: never.
+        assert!(!is_lut_capture_transition(false, 0x8, 0x80, 0));
+        // Write -> COPY_SOURCE (0x2) or COMMON (0x1): not a shader-read completion.
+        assert!(!is_lut_capture_transition(true, 0x8, 0x2, 0));
+        assert!(!is_lut_capture_transition(true, 0x8, 0x1, 0));
+        // Shader-read -> shader-read (no completed write): never.
+        assert!(!is_lut_capture_transition(true, 0x80, 0x40, 0));
+        // Deep subresource (mip 3): never (LUT copies take subresource 0).
+        assert!(!is_lut_capture_transition(true, 0x8, 0x80, 3));
+    }
+
+    #[test]
+    fn lut_claim_dedups_by_pointer_and_caps_at_16() {
+        let mut seen: Vec<(usize, String)> = Vec::new();
+        let a = claim_lut_readback(&seen, 0x1000, "lut3d_32x32x32").unwrap();
+        assert_eq!(a, "lut3d_32x32x32");
+        seen.push((0x1000, a));
+        // Same resource again (second transition in a frame): deduped.
+        assert_eq!(claim_lut_readback(&seen, 0x1000, "lut3d_32x32x32"), None);
+        // Different resource, same label: suffixed slot.
+        let b = claim_lut_readback(&seen, 0x2000, "lut3d_32x32x32").unwrap();
+        assert_eq!(b, "lut3d_32x32x32_1");
+        seen.push((0x2000, b));
+        for i in 0..14 {
+            let s = claim_lut_readback(&seen, 0x3000 + i * 0x1000, "lut2d_192x104").unwrap();
+            seen.push((0x3000 + i * 0x1000, s));
+        }
+        assert_eq!(seen.len(), MAX_LUT_READBACKS_PER_FRAME);
+        assert_eq!(claim_lut_readback(&seen, 0x9999_0000, "lut2d_32x32"), None);
+        assert_eq!(claim_lut_readback(&seen, 0, "lut2d_32x32"), None);
     }
 }

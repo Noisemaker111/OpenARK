@@ -225,10 +225,17 @@ pub fn unpack_rt_to_rgba8(
         let src_row = &raw[y * row_pitch..y * row_pitch + tight_row];
         let dst_row = &mut rgba[y * w * 4..(y + 1) * w * 4];
         match dxgi_format {
-            27 | 28 | 29 => dst_row.copy_from_slice(src_row),
+            // PNG previews are forced opaque (`a=255`, color RTs carry no meaningful
+            // alpha — `R10G10B10A2` alpha is 0 for HDR scene color and renders black
+            // in viewers). `.raw.bin` stays bit-exact lossless.
+            27 | 28 | 29 => {
+                for (s, d) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
+                    d.copy_from_slice(&[s[0], s[1], s[2], 255]);
+                }
+            }
             87 | 90 | 91 => {
                 for (s, d) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
-                    d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
+                    d.copy_from_slice(&[s[2], s[1], s[0], 255]);
                 }
             }
             23 | 24 => {
@@ -237,7 +244,7 @@ pub fn unpack_rt_to_rgba8(
                     d[0] = (((v & 0x3FF) * 255 + 511) / 1023) as u8;
                     d[1] = ((((v >> 10) & 0x3FF) * 255 + 511) / 1023) as u8;
                     d[2] = ((((v >> 20) & 0x3FF) * 255 + 511) / 1023) as u8;
-                    d[3] = (((v >> 30) & 0x3) * 85) as u8;
+                    d[3] = 255;
                 }
             }
             26 => {
@@ -251,22 +258,24 @@ pub fn unpack_rt_to_rgba8(
             }
             9 | 10 => {
                 for (s, d) in src_row.chunks_exact(8).zip(dst_row.chunks_exact_mut(4)) {
-                    for ch in 0..4 {
+                    for ch in 0..3 {
                         d[ch] = norm_f32_to_u8(f16_to_f32(u16::from_le_bytes([s[ch * 2], s[ch * 2 + 1]])));
                     }
+                    d[3] = 255;
                 }
             }
             11 => {
                 for (s, d) in src_row.chunks_exact(8).zip(dst_row.chunks_exact_mut(4)) {
-                    d.copy_from_slice(&[s[1], s[3], s[5], s[7]]);
+                    d.copy_from_slice(&[s[1], s[3], s[5], 255]);
                 }
             }
             2 => {
                 for (s, d) in src_row.chunks_exact(16).zip(dst_row.chunks_exact_mut(4)) {
-                    for ch in 0..4 {
+                    for ch in 0..3 {
                         let o = ch * 4;
                         d[ch] = norm_f32_to_u8(f32::from_le_bytes([s[o], s[o + 1], s[o + 2], s[o + 3]]));
                     }
+                    d[3] = 255;
                 }
             }
             61 => {
@@ -1278,16 +1287,23 @@ pub(crate) mod win_readback {
                 );
                 continue;
             };
-            let (before_state, after_state) = match binding.kind {
-                AovKind::Rtv => (D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET),
-                AovKind::Dsv => (D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_DEPTH_WRITE),
-                AovKind::Uav => (
-                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                ),
+            // Bindless LUT captures carry the barrier's `StateAfter` (shader-read):
+            // transition `StateAfter -> COPY_SOURCE -> StateAfter`, no UAV barrier.
+            let lut_restore = binding.restore_state.map(|s| D3D12_RESOURCE_STATES(s as i32));
+            let (before_state, after_state) = match lut_restore {
+                Some(s) => (s, s),
+                None => match binding.kind {
+                    AovKind::Rtv => (D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET),
+                    AovKind::Dsv => (D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_DEPTH_WRITE),
+                    AovKind::Uav => (
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    ),
+                },
             };
+            let use_uav_barrier = binding.kind == AovKind::Uav && lut_restore.is_none();
             unsafe {
-                if binding.kind == AovKind::Uav {
+                if use_uav_barrier {
                     emit_uav_barrier(&cl, &res);
                 }
                 emit_transition(&cl, &res, subresource, before_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -1309,7 +1325,7 @@ pub(crate) mod win_readback {
                 let _ = ManuallyDrop::take(&mut dst_loc.pResource);
                 let _ = ManuallyDrop::take(&mut src_loc.pResource);
                 emit_transition(&cl, &res, subresource, D3D12_RESOURCE_STATE_COPY_SOURCE, after_state);
-                if binding.kind == AovKind::Uav {
+                if use_uav_barrier {
                     emit_uav_barrier(&cl, &res);
                 }
             }
@@ -1524,7 +1540,12 @@ mod tests {
         bgra_padded[0..8].copy_from_slice(&[10, 20, 30, 255, 40, 50, 60, 128]);
         bgra_padded[256..264].copy_from_slice(&[70, 80, 90, 64, 1, 2, 3, 4]);
         let rgba = unpack_rt_to_rgba8(&bgra_padded, 2, 2, 256, 87, 1).expect("bgra8");
-        assert_eq!(rgba, vec![30, 20, 10, 255, 60, 50, 40, 128, 90, 80, 70, 64, 3, 2, 1, 4]);
+        // PNG preview alpha is forced opaque (255) for every color format; `.raw.bin`
+        // remains the bit-exact source of truth.
+        assert_eq!(
+            rgba,
+            vec![30, 20, 10, 255, 60, 50, 40, 255, 90, 80, 70, 255, 3, 2, 1, 255]
+        );
 
         let mut f16_buf = Vec::new();
         for bits in [0x3C00u16, 0x3800, 0x0000, 0x4000] {
@@ -1538,6 +1559,26 @@ mod tests {
         let packed = 1023u32 | (512u32 << 10) | (3u32 << 30);
         assert_eq!(
             unpack_rt_to_rgba8(&packed.to_le_bytes(), 1, 1, 4, 24, 1).unwrap(),
+            vec![255, 128, 0, 255]
+        );
+
+        // Alpha=0 sources (live `461_rt_...png` black-preview bug): preview alpha is
+        // forced to 255 while the raw input bytes stay bit-exact/untouched.
+        let zero_alpha10 = (1023u32) | (512u32 << 10); // A2 bits = 0
+        let raw10 = zero_alpha10.to_le_bytes();
+        assert_eq!(
+            unpack_rt_to_rgba8(&raw10, 1, 1, 4, 24, 1).unwrap(),
+            vec![255, 128, 0, 255]
+        );
+        assert_eq!(raw10, zero_alpha10.to_le_bytes(), "raw preview input untouched");
+        let tight_rgba8 = [200u8, 100, 50, 0];
+        assert_eq!(
+            unpack_rt_to_rgba8(&tight_rgba8, 1, 1, 4, 28, 1).unwrap(),
+            vec![200, 100, 50, 255]
+        );
+        let f16_zero_a: Vec<u8> = [0x3C00u16, 0x3800, 0, 0].iter().flat_map(|b| b.to_le_bytes()).collect();
+        assert_eq!(
+            unpack_rt_to_rgba8(&f16_zero_a, 1, 1, 8, 10, 1).unwrap(),
             vec![255, 128, 0, 255]
         );
 
