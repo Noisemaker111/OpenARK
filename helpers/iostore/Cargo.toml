@@ -1,0 +1,24 @@
+[package]
+name = "iostore"
+version = "0.1.0"
+edition = "2024"
+description = "Canonical UE5 IoStore (.utoc) TOC parser + perfect-hash chunk lookup (sourced from asa-iostore)"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "iostore"
+path = "src/lib.rs"
+
+[features]
+default = []
+codec = ["dep:blake3", "dep:flate2", "dep:lz4_flex", "dep:ruzstd", "dep:oozextract"]
+
+[dependencies]
+blake3 = { version = "1.5", optional = true }
+flate2 = { version = "1.0", optional = true }
+lz4_flex = { version = "0.11", optional = true }
+oozextract = { version = "0.5", optional = true }
+ruzstd = { version = "0.9", optional = true }
