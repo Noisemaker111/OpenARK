@@ -196,7 +196,7 @@ impl AppState {
         }
         state.lib.options = ark_contracts::client_options::Options::load();
         if state.screenshot_path.is_some() && args.screenshot_tab != 0 {
-            state.select_tab(args.screenshot_tab.min(2));
+            state.select_tab(if args.screenshot_tab == 4 { 1 } else { args.screenshot_tab.min(2) });
             if args.screenshot_tab == 3 {
                 state.lib.detail = Some(0);
             }
