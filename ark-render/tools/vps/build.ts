@@ -83,42 +83,9 @@ export const DLL_RELEASE_CARGO_ARGS = [
 const XWIN = "/srv/ark/xwin";
 const BASE_SYNC_PATHS = ["Cargo.lock", ".cargo/config.toml"];
 
-/**
- * Shared `'ARKV'` ABI single source of truth, included by ASE `real_shader.rs`
- * via `#[path = "../../../../../asa-render/crates/ark-vk-pipeline/src/abi.rs"]`.
- * Relative to BOTH the local ASE repo root (`ark-render/`) and every remote VPS
- * workspace (`/srv/ark/dev-build[-dll]` / `dev-build-wt-*`), so one `../` hop
- * lands in the sibling `asa-render/` tree on both sides: packing this rel path
- * in the delta stream unpacks it at `/srv/ark/asa-render/crates/ark-vk-pipeline/src/abi.rs`
- * (parent dirs created by the unpacker's atomic write), never a stale copy.
- */
-export const SHARED_ABI_REL_PATH = "../asa-render/crates/ark-vk-pipeline/src/abi.rs";
-
-/** True when a sync payload includes ASE `ark-render` sources (the only consumer of the shared ABI). */
-export function needsSharedAbi(files: string[]): boolean {
-  return files.some((f) => f === "crates/ark-render" || f.startsWith("crates/ark-render/"));
-}
-
-/**
- * Appends the shared `abi.rs` to a workspace sync payload whenever `ark-render`
- * sources are being synced (fail-closed when the sibling file is missing, so a
- * VPS build can never silently compile against a stale `_pad0`-era ABI copy).
- */
-export function withSharedAbi(files: string[], repoDir: string = REPO): string[] {
-  if (!needsSharedAbi(files) || files.includes(SHARED_ABI_REL_PATH)) return [...files];
-  const local = resolve(repoDir, SHARED_ABI_REL_PATH);
-  if (!existsSync(local)) {
-    throw new Error(
-      `shared ARKV abi.rs missing at ${local}: crates/ark-render/src/host_bridge/real_shader.rs includes it via #[path]; refusing to sync a stale/partial workspace to the VPS`,
-    );
-  }
-  return [...files, SHARED_ABI_REL_PATH];
-}
-
-/** Delta-packs a VPS workspace payload, always carrying the current shared `abi.rs` alongside `ark-render`. */
+/** Delta-packs a VPS workspace payload from exactly the given files. */
 export function packWorkspaceFiles(files: string[], repoDir: string = REPO): { buf: Buffer; rawBytes: number; wireBytes: number; files: string[] } {
-  const withAbi = withSharedAbi(files, repoDir);
-  return { ...packDeltaFiles(repoDir, withAbi), files: withAbi };
+  return { ...packDeltaFiles(repoDir, files), files };
 }
 
 function buildWindowsRustflags(workspace: string): string {

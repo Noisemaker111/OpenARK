@@ -35,7 +35,6 @@ mod headless;
 mod hitreg;
 mod hooks;
 pub(crate) mod host;
-pub mod host_bridge;
 mod hud;
 mod hud_toast;
 pub mod invariants;
@@ -50,10 +49,6 @@ pub mod opt_registry;
 mod pings;
 mod quietwindow;
 pub(crate) use diag::report;
-#[allow(dead_code, non_snake_case)]
-pub(crate) mod renderer_bridge {
-    include!(concat!(env!("OUT_DIR"), "/renderer_bridge.rs"));
-}
 #[allow(dead_code, non_snake_case, clippy::all)]
 mod rhi {
     include!(concat!(env!("OUT_DIR"), "/rhi.rs"));
@@ -196,9 +191,6 @@ static SELF_CHECK_NEEDS_HOOKS: AtomicBool = AtomicBool::new(true);
 unsafe extern "C" fn on_device() {
     static SWAPPED: OnceLock<()> = OnceLock::new();
     static DEVICE_LOCK: Mutex<()> = Mutex::new(());
-    if host_bridge::is_installed() && in_shootergame() {
-        host_bridge::on_d3d11_device_created();
-    }
     if SWAPPED.get().is_some() || VULKAN.get().is_some() || !in_shootergame() || !rhi_hooks_requested() {
         return;
     }
@@ -303,15 +295,13 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
                 } else if vulkan::requested() && in_shootergame() {
                     VULKAN.set(()).ok();
                     vulkan::install();
-                } else if host_bridge::requested() && in_shootergame() {
-                    host_bridge::install();
                 }
                 if in_shootergame() && quietwindow::requested() {
                     quietwindow::install();
                 }
             }
         } else if plan.install_boot_perf_hooks
-            && (headless::requested() || vulkan::requested() || host_bridge::requested() || quietwindow::requested() || risky)
+            && (headless::requested() || vulkan::requested() || quietwindow::requested() || risky)
         {
             startup_skipped += 1;
             log("payload: hot-swap skipped process-start-only renderer/allocator init (applies on next launch)");
@@ -415,7 +405,6 @@ pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -
 pub unsafe extern "C" fn ark_payload_deactivate_v1() {
     let _ = std::panic::catch_unwind(|| {
         host::mark_deactivated();
-        host_bridge::on_deactivate();
         join_overlay::on_deactivate();
         loadfix::on_deactivate();
         browserfix::on_deactivate();

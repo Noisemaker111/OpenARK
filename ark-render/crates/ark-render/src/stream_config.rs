@@ -71,7 +71,7 @@ impl PayloadMode {
     }
 }
 
-/// Raw JSON schema written by `ark-patcher` (`../asa-render/crates/ark-patcher/src/patcher.rs`).
+/// Raw JSON schema written by `ark-patcher`.
 /// Accepts both `stream_enabled` (emitted by `ark-patcher`) and `streaming_enabled` (alias).
 #[derive(Debug, Deserialize)]
 struct RawStreamConfig {
@@ -542,7 +542,7 @@ mod tests {
         }
     }
 
-    /// Exact JSON format emitted by `ark-patcher` (`../asa-render/crates/ark-patcher/src/patcher.rs`).
+    /// Exact JSON format emitted by `ark-patcher`.
     fn patcher_ase_stream_json(origin_url: &str, perf_installed: bool) -> String {
         format!(
             r#"{{

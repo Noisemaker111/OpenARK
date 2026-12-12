@@ -67,7 +67,6 @@ import {
   isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
-  needsSharedAbi,
   packWorkspaceFiles,
   parseBenchTestmapArgs,
   parseBenchTestmapOutput,
@@ -83,7 +82,6 @@ import {
   remoteArtifactPath,
   resolveBuildCargoArgs,
   selectShipMode,
-  SHARED_ABI_REL_PATH,
   SHIP_DLL_BUILD_ARGS,
   shouldRetryClientLaunch,
   stagingNeeds,
@@ -103,7 +101,7 @@ import {
   signReleaseChallenges,
   verifySignedManifest,
 } from "./publish-client-dll.ts";
-import { DLL_RELEASE_CARGO_ARGS, STANDALONE_TARGET_DIR, standaloneTestCommand, withSharedAbi, WORKSPACE_TOML } from "./vps/build.ts";
+import { DLL_RELEASE_CARGO_ARGS, STANDALONE_TARGET_DIR, standaloneTestCommand, WORKSPACE_TOML } from "./vps/build.ts";
 import {
   BENCH_JSON_MARKER,
   buildSmokeRemoteCommand,
@@ -231,35 +229,18 @@ describe("remote workspaces & shared crates", () => {
     expect(linux).toContain('NEW_TOML="${NEW_TOML/@EXCLUDE@/$EXCLUDE}"');
   });
 
-  test("workspace sync always carries the shared ARKV abi.rs (sibling of both local repo and remote WS)", () => {
-    expect(SHARED_ABI_REL_PATH).toBe("../asa-render/crates/ark-vk-pipeline/src/abi.rs");
-    expect(needsSharedAbi(["crates/ark-render/src/host_bridge/real_shader.rs"])).toBe(true);
-    expect(needsSharedAbi(["crates/arkfix/src/lib.rs"])).toBe(false);
-    expect(withSharedAbi(["crates/arkfix/src/lib.rs"])).toEqual(["crates/arkfix/src/lib.rs"]);
-    const dllFiles = withSharedAbi(["crates/ark-render/src/lib.rs"]);
-    expect(dllFiles).toEqual(["crates/ark-render/src/lib.rs", SHARED_ABI_REL_PATH]);
-    // Idempotent: never packed twice.
-    expect(withSharedAbi(dllFiles)).toEqual(dllFiles);
-
-    // Offline proof of the remote layout: pack from a temp ASE repo whose sibling
-    // asa-render tree carries a marker abi.rs, unpack into a temp VPS workspace,
-    // and the file must land at <ws>/../asa-render/... (i.e. /srv/ark/asa-render/...).
-    const root = mkdtempSync(join(tmpdir(), "ark-shared-abi-"));
+  test("workspace sync packs exactly the given files (offline proof: pack from a temp repo, unpack into a temp VPS workspace)", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-workspace-sync-"));
     try {
       const src = join(root, "ark-render");
       const ws = join(root, "dev-build-wt-test");
       mkdirSync(join(src, "crates", "ark-render", "src"), { recursive: true });
       writeFileSync(join(src, "crates", "ark-render", "src", "lib.rs"), "// ase");
-      const abiDir = join(root, "asa-render", "crates", "ark-vk-pipeline", "src");
-      mkdirSync(abiDir, { recursive: true });
-      writeFileSync(join(abiDir, "abi.rs"), "// marker flags ABI\npub const MARKER: u32 = 1;\n");
-      expect(() => withSharedAbi(["crates/ark-render/src/lib.rs"], join(root, "isolated", "repo"))).toThrow(/abi\.rs/);
 
       const { buf, files } = packWorkspaceFiles(["crates/ark-render/src/lib.rs"], src);
-      expect(files).toContain(SHARED_ABI_REL_PATH);
+      expect(files).toEqual(["crates/ark-render/src/lib.rs"]);
       const r = spawnSync(process.execPath, ["-e", BUN_DELTA_UNPACK, "--", "workspace", ws, "vps"], { input: buf, encoding: "utf8" });
       expect(r.status).toBe(0);
-      expect(readFileSync(join(ws, "..", "asa-render", "crates", "ark-vk-pipeline", "src", "abi.rs"), "utf8")).toContain("MARKER");
       expect(readFileSync(join(ws, "crates", "ark-render", "src", "lib.rs"), "utf8")).toBe("// ase");
     } finally {
       rmSync(root, { recursive: true, force: true });
