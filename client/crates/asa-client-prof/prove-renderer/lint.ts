@@ -57,7 +57,16 @@ export function isSteadyCutoverWindow(rec: Window): boolean {
 }
 
 export function resolveRenderLintCommand(): string[] {
+  // REPO_ROOT here is `asa-render/` (anchored in asa-render/client-seed/launch-mp-thin),
+  // so the `proof/` workspace (Slice 2e) is one level up from it.
+  const proofRoot = path.join(REPO_ROOT, "..", "proof");
   const candidates = [
+    path.join(proofRoot, "target", "release", "ark-render-lint.exe"),
+    path.join(proofRoot, "target", "fast", "ark-render-lint.exe"),
+    path.join(proofRoot, "target", "debug", "ark-render-lint.exe"),
+    path.join(proofRoot, "target", "release", "ark-render-lint"),
+    path.join(proofRoot, "target", "fast", "ark-render-lint"),
+    path.join(proofRoot, "target", "debug", "ark-render-lint"),
     path.join(REPO_ROOT, "target", "release", "ark-render-lint.exe"),
     path.join(REPO_ROOT, "target", "debug", "ark-render-lint.exe"),
     path.join(REPO_ROOT, "target", "release", "ark-render-lint"),
@@ -66,7 +75,7 @@ export function resolveRenderLintCommand(): string[] {
   for (const bin of candidates) {
     if (existsSync(bin)) return [bin];
   }
-  return ["cargo", "run", "--quiet", "-p", "ark-render-lint", "--"];
+  return ["cargo", "run", "--quiet", "--manifest-path", path.join(proofRoot, "Cargo.toml"), "-p", "ark-render-lint", "--"];
 }
 
 export function buildParityLintArgs(

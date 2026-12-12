@@ -33,35 +33,35 @@ export interface CodeOwnership {
 }
 
 const NANITE_FILES = [
-  "asa-render/crates/ark-ue-bridge/src/live_mesh/nanite.rs",
-  "asa-render/crates/ark-renderer-host/src/live/cache_mesh.rs",
+  "client/renderer/crates/ark-ue-bridge/src/live_mesh/nanite/mod.rs",
+  "client/renderer/crates/ark-renderer-host/src/live/cache_mesh/mod.rs",
 ];
 const MATERIAL_FILES = [
-  "asa-render/crates/ark-renderer-host/src/live/cache_tex.rs",
-  "asa-render/crates/ark-material-bridge/src/lib.rs",
+  "client/renderer/crates/ark-renderer-host/src/live/cache_tex/mod.rs",
+  "client/renderer/crates/ark-material-bridge/src/lib.rs",
 ];
 const TEXTURE_FILES = [
-  "asa-render/crates/ark-renderer-host/src/live/cache_tex.rs",
-  "asa-render/crates/ark-material-bridge/src/lib.rs",
+  "client/renderer/crates/ark-renderer-host/src/live/cache_tex/mod.rs",
+  "client/renderer/crates/ark-material-bridge/src/lib.rs",
 ];
 const LANDSCAPE_FILES = [
-  "asa-render/crates/ark-ue-bridge/src/live_mesh/landscape.rs",
-  "asa-render/crates/ark-renderer-host/src/live/mod.rs",
+  "client/renderer/crates/ark-ue-bridge/src/live_mesh/landscape/mod.rs",
+  "client/renderer/crates/ark-renderer-host/src/live/mod.rs",
 ];
 const CLUTTER_FILES = [
-  "asa-render/crates/ark-ue-bridge/src/live_mesh/landscape.rs",
-  "asa-render/crates/ark-renderer-host/src/live/mod.rs",
-  "asa-render/crates/ark-renderer-host/src/live/cull_ism.rs",
+  "client/renderer/crates/ark-ue-bridge/src/live_mesh/landscape/mod.rs",
+  "client/renderer/crates/ark-renderer-host/src/live/mod.rs",
+  "client/renderer/crates/ark-renderer-host/src/live/cull_ism/mod.rs",
 ];
 const VK_FILES = [
-  "asa-render/crates/ark-vk-renderer/src/live.wgsl",
-  "asa-render/crates/ark-vk-renderer/src/live/volumetric_clouds.wgsl",
-  "asa-render/crates/ark-vk-renderer/src/live/clouds.rs",
+  "client/renderer/crates/ark-vk-renderer/src/live.wgsl",
+  "client/renderer/crates/ark-vk-renderer/src/live/volumetric_clouds.wgsl",
+  "client/renderer/crates/ark-vk-renderer/src/live/clouds/mod.rs",
 ];
 const SLATE_FILES = ["client/crates/asa-client-prof/src/cutover.rs"];
 const LINT_FILES = [
-  "asa-render/crates/ark-render-lint/src/rules.rs",
-  "asa-render/crates/ark-render-lint/src/audit.rs",
+  "proof/ark-render-lint/src/rules/mod.rs",
+  "proof/ark-render-lint/src/audit/mod.rs",
 ];
 
 export const DIAGNOSTIC_OWNERSHIP: Record<string, CodeOwnership> = {
@@ -177,19 +177,19 @@ export const DIAGNOSTIC_OWNERSHIP: Record<string, CodeOwnership> = {
 
 /** Region name -> extra owned files (unioned with the diagnosis mapping). */
 export const REGION_NAME_OWNERSHIP: Record<string, string[]> = {
-  all: ["asa-render/crates/ark-vk-renderer/src/live.wgsl"],
+  all: ["client/renderer/crates/ark-vk-renderer/src/live.wgsl"],
   sky_clouds: [
-    "asa-render/crates/ark-vk-renderer/src/live/volumetric_clouds.wgsl",
-    "asa-render/crates/ark-vk-renderer/src/live/clouds.rs",
+    "client/renderer/crates/ark-vk-renderer/src/live/volumetric_clouds.wgsl",
+    "client/renderer/crates/ark-vk-renderer/src/live/clouds/mod.rs",
   ],
   obelisk: [...NANITE_FILES],
   rocks_L: [...NANITE_FILES],
   trees_R: [...CLUTTER_FILES],
-  water: ["asa-render/crates/ark-vk-renderer/src/live.wgsl"],
-  beach_shadow: [...LANDSCAPE_FILES, "asa-render/crates/ark-renderer-host/src/live/cull_ism.rs"],
+  water: ["client/renderer/crates/ark-vk-renderer/src/live.wgsl"],
+  beach_shadow: [...LANDSCAPE_FILES, "client/renderer/crates/ark-renderer-host/src/live/cull_ism/mod.rs"],
   hands_1p: [
     "client/crates/asa-client-prof/src/cutover.rs",
-    "asa-render/crates/ark-vk-renderer/src/live.wgsl",
+    "client/renderer/crates/ark-vk-renderer/src/live.wgsl",
   ],
 };
 
@@ -200,7 +200,7 @@ export const DIAGNOSIS_OWNERSHIP: Record<string, string[]> = {
   UNDEREXPOSED_OR_CRUSHED: [...VK_FILES],
   COLOR_OR_LIGHTING_MISMATCH: [...VK_FILES],
   CONTRAST_RANGE_MISMATCH: [...VK_FILES],
-  NO_DIAGNOSIS: ["asa-render/crates/ark-vk-renderer/src/live.wgsl"],
+  NO_DIAGNOSIS: ["client/renderer/crates/ark-vk-renderer/src/live.wgsl"],
 };
 
 export function regionOwnedFiles(name: string, diagnosis: string): string[] {

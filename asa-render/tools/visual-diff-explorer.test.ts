@@ -139,26 +139,26 @@ describe("real-schema parsing (Stage 2.1 live shapes)", () => {
 });
 
 describe("diagnostic ownership map (spec-exact, every code)", () => {
-  test("E001 Nanite -> nanite.rs + cache_mesh.rs", () => {
+  test("E001 Nanite -> nanite/mod.rs + cache_mesh/mod.rs", () => {
     expect(DIAGNOSTIC_OWNERSHIP.E001!.owned_files).toEqual([
-      "asa-render/crates/ark-ue-bridge/src/live_mesh/nanite.rs",
-      "asa-render/crates/ark-renderer-host/src/live/cache_mesh.rs",
+      "client/renderer/crates/ark-ue-bridge/src/live_mesh/nanite/mod.rs",
+      "client/renderer/crates/ark-renderer-host/src/live/cache_mesh/mod.rs",
     ]);
   });
-  test("E002/E003 Materials/Textures -> cache_tex.rs + ark-material-bridge", () => {
+  test("E002/E003 Materials/Textures -> cache_tex/mod.rs + ark-material-bridge", () => {
     for (const c of ["E002", "E003"] as const) {
-      expect(DIAGNOSTIC_OWNERSHIP[c]!.owned_files).toContain("asa-render/crates/ark-renderer-host/src/live/cache_tex.rs");
+      expect(DIAGNOSTIC_OWNERSHIP[c]!.owned_files).toContain("client/renderer/crates/ark-renderer-host/src/live/cache_tex/mod.rs");
       expect(DIAGNOSTIC_OWNERSHIP[c]!.owned_files.some((f) => f.includes("ark-material-bridge"))).toBe(true);
     }
   });
-  test("E004/E005 Landscape/Clutter -> landscape.rs + host mod.rs (+ cull_ism.rs for E005)", () => {
-    expect(DIAGNOSTIC_OWNERSHIP.E004!.owned_files).toContain("asa-render/crates/ark-ue-bridge/src/live_mesh/landscape.rs");
-    expect(DIAGNOSTIC_OWNERSHIP.E005!.owned_files).toContain("asa-render/crates/ark-renderer-host/src/live/cull_ism.rs");
+  test("E004/E005 Landscape/Clutter -> landscape/mod.rs + host mod.rs (+ cull_ism/mod.rs for E005)", () => {
+    expect(DIAGNOSTIC_OWNERSHIP.E004!.owned_files).toContain("client/renderer/crates/ark-ue-bridge/src/live_mesh/landscape/mod.rs");
+    expect(DIAGNOSTIC_OWNERSHIP.E005!.owned_files).toContain("client/renderer/crates/ark-renderer-host/src/live/cull_ism/mod.rs");
   });
-  test("E006/E008/E010 Lighting/Shaders/Pixels -> vk live.wgsl + volumetric clouds + clouds.rs", () => {
+  test("E006/E008/E010 Lighting/Shaders/Pixels -> vk live.wgsl + volumetric clouds + clouds/mod.rs", () => {
     for (const c of ["E006", "E008", "E010"] as const) {
-      expect(DIAGNOSTIC_OWNERSHIP[c]!.owned_files).toContain("asa-render/crates/ark-vk-renderer/src/live.wgsl");
-      expect(DIAGNOSTIC_OWNERSHIP[c]!.owned_files).toContain("asa-render/crates/ark-vk-renderer/src/live/clouds.rs");
+      expect(DIAGNOSTIC_OWNERSHIP[c]!.owned_files).toContain("client/renderer/crates/ark-vk-renderer/src/live.wgsl");
+      expect(DIAGNOSTIC_OWNERSHIP[c]!.owned_files).toContain("client/renderer/crates/ark-vk-renderer/src/live/clouds/mod.rs");
     }
   });
   test("E007 Slate -> asa-client-prof cutover.rs", () => {
@@ -203,7 +203,7 @@ describe("action map construction", () => {
     const map = buildActionMap({ lint: lint(), regions: parseRegionsJson(REGIONS_JSON_FIXTURE) });
     const rocks = map.regions.find((r) => r.name === "rocks_L")!;
     expect(rocks.related_codes).toContain("E001");
-    expect(rocks.owned_files).toContain("asa-render/crates/ark-ue-bridge/src/live_mesh/nanite.rs");
+    expect(rocks.owned_files).toContain("client/renderer/crates/ark-ue-bridge/src/live_mesh/nanite/mod.rs");
     const water = map.regions.find((r) => r.name === "water")!;
     expect(water.related_codes).toContain("E001"); // MISALIGNED_OR_MISSING_GEO -> nanite/cache_mesh
   });

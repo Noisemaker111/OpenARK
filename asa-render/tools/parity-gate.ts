@@ -733,8 +733,8 @@ function exeCandidates(names: { env: string; exe: string }): string[] {
   if (envExe) out.push(envExe);
   for (const root of [
     path.join(REPO_ROOT, "target"),
-    path.join(REPO_ROOT, "crates", "ark-vk-renderer", "target"),
-    path.join(REPO_ROOT, "crates", "ark-render-lint", "target"),
+    path.join(REPO_ROOT, "..", "client", "renderer", "target"),
+    path.join(REPO_ROOT, "..", "proof", "target"),
   ]) {
     for (const profile of ["release", "fast", "debug"]) {
       out.push(path.join(root, profile, `${names.exe}.exe`));
