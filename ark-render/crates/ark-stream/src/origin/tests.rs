@@ -785,3 +785,105 @@ fn repeated_spatial_hint_does_not_redownload_cached_blocks() {
     srv.stop();
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn l2_grown_cap_reopen_preserves_blocks_shrink_and_bad_catalog_fail_closed() {
+    // Real-disk BlockLruCache reopen with NO server/network: growth must keep indexed
+    // blocks written under the old (exactly filled) ring cap; shrink, wrong catalog
+    // fingerprint, and a corrupt index must all fail closed (restore 0, recover 1).
+    let base = std::env::temp_dir().join(format!("ark-l2-grow-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let dir = base.join("L2Cache");
+    let fp = 0x1122_3344_5566_7788u64;
+    let blk = 32 * 1024usize;
+    let old_cap = 8 * blk; // ring exactly full after seeding: bin_len == ring_write_pos == old_cap
+    let grown_cap = 32 * blk;
+    let raw_block = |i: u32| -> Vec<u8> {
+        (0..blk).map(|j| ((i.wrapping_mul(131) + (j as u32).wrapping_mul(17) + ((j >> 5) as u32)) & 0xff) as u8).collect()
+    };
+    let put = |c: &mut BlockLruCache, i: u32| {
+        let raw = raw_block(i);
+        c.put_decompressed(block_key(7, i), Arc::new(raw.clone()), &raw, WireCodec::Raw, false).unwrap();
+    };
+    let get = |c: &mut BlockLruCache, i: u32| c.get(block_key(7, i)).unwrap().map(|v| (*v).clone());
+
+    // Seed under the old cap and checkpoint.
+    {
+        let mut c = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, old_cap, fp).unwrap();
+        for i in 0..8 { put(&mut c, i); }
+        c.flush_index().unwrap();
+        assert_eq!(c.measure_disk_bytes_on_fs(), old_cap as u64);
+    }
+    // Growth reopen: every block restored from disk, bit-exact, served as L2 hits.
+    {
+        let mut c = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, grown_cap, fp).unwrap();
+        assert_eq!(c.l2_restored_blocks, 8);
+        assert_eq!(c.l2_corrupt_recoveries, 0);
+        for i in 0..8 { assert_eq!(get(&mut c, i), Some(raw_block(i)), "grown reopen lost block {i}"); }
+        assert_eq!(c.l2_disk_hits, 8);
+        // Writes now extend past the old cap instead of wrapping/evicting.
+        for i in 8..10 { put(&mut c, i); }
+        c.flush_index().unwrap();
+        assert_eq!(c.measure_disk_bytes_on_fs(), (10 * blk) as u64);
+    }
+    {
+        let mut c = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, grown_cap, fp).unwrap();
+        assert_eq!(c.l2_restored_blocks, 10);
+        assert_eq!(c.l2_corrupt_recoveries, 0);
+        for i in 0..10 { assert_eq!(get(&mut c, i), Some(raw_block(i)), "post-growth block {i}"); }
+    }
+    // Shrink below the on-disk ring length: fail closed, reseed for the next phases.
+    {
+        let mut c = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, 2 * blk, fp).unwrap();
+        assert_eq!(c.l2_restored_blocks, 0);
+        assert_eq!(c.l2_corrupt_recoveries, 1);
+        assert_eq!(get(&mut c, 0), None);
+        put(&mut c, 0);
+        c.flush_index().unwrap();
+    }
+    // Wrong catalog fingerprint at the grown cap: fail closed.
+    {
+        let mut c = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, grown_cap, fp ^ 1).unwrap();
+        assert_eq!(c.l2_restored_blocks, 0);
+        assert_eq!(c.l2_corrupt_recoveries, 1);
+        assert_eq!(get(&mut c, 0), None);
+        put(&mut c, 0);
+        c.flush_index().unwrap();
+    }
+    // Corrupt index (SHA mismatch) at the grown cap: fail closed.
+    {
+        let idx_path = dir.join(L2_INDEX_FILE_NAME);
+        let mut raw = fs::read(&idx_path).unwrap();
+        let last = raw.len() - 1;
+        raw[last] ^= 0x04;
+        fs::write(&idx_path, &raw).unwrap();
+        let mut c = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, grown_cap, fp).unwrap();
+        assert_eq!(c.l2_restored_blocks, 0);
+        assert_eq!(c.l2_corrupt_recoveries, 1);
+        assert_eq!(get(&mut c, 0), None);
+    }
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+#[ignore = "checkpoint cost probe: cargo test -p ark-stream --lib l2_checkpoint_cost -- --ignored --nocapture"]
+fn l2_checkpoint_cost_grows_with_entry_count() {
+    let base = std::env::temp_dir().join(format!("ark-l2-ckpt-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let dir = base.join("L2Cache");
+    let raw = vec![0xA5u8; 1024];
+    let mut c = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, 64 * 1024 * 1024, 1).unwrap();
+    let mut inserted = 0u32;
+    for target in [1_024u32, 4_096, 16_384, 32_768] {
+        while inserted < target {
+            c.put_decompressed(block_key(9, inserted), Arc::new(raw.clone()), &raw, WireCodec::Raw, false).unwrap();
+            inserted += 1;
+        }
+        let t0 = Instant::now();
+        c.flush_index().unwrap();
+        let idx_bytes = fs::metadata(dir.join(L2_INDEX_FILE_NAME)).unwrap().len();
+        eprintln!("checkpoint entries={target} disk_bytes={} idx_bytes={idx_bytes} ms={:.3}", c.disk_bytes, t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    drop(c);
+    let _ = fs::remove_dir_all(&base);
+}
