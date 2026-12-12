@@ -109,7 +109,7 @@ pub fn format_compact_size(bytes: u64) -> String {
 }
 
 mod classify;
-use classify::{has_dir_prefix, is_patcher_owned_source_file, normalize_rel};
+use classify::{walk_zone, Zone};
 
 fn validate_safe_rel(rel_path: &str) -> Result<PathBuf, String> {
     let mut clean = PathBuf::new();
@@ -128,12 +128,21 @@ fn validate_safe_rel(rel_path: &str) -> Result<PathBuf, String> {
     Ok(clean)
 }
 
+/// Merge a parallel accounting fragment's skipped counters into the main plan.
+fn merge_skipped(plan: &mut HydrationPlan, part: &HydrationPlan) {
+    plan.skipped_streamable_files += part.skipped_streamable_files;
+    plan.skipped_streamable_bytes = plan
+        .skipped_streamable_bytes
+        .saturating_add(part.skipped_streamable_bytes);
+    plan.skipped_excluded_files += part.skipped_excluded_files;
+    plan.skipped_excluded_bytes = plan.skipped_excluded_bytes.saturating_add(part.skipped_excluded_bytes);
+}
+
 /// Streaming read-only copy from `src` to `dest` via sibling `.arktmp` + atomic rename,
 /// computing lowercase hex SHA-256 and exact byte length in one pass without buffering the file in RAM.
+/// The caller must have created `dest`'s parent directory (hydration pre-creates them all once,
+/// instead of paying `create_dir_all` per file).
 fn copy_file_atomic_with_sha256(src: &Path, dest: &Path) -> Result<(String, u64), String> {
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
-    }
     let tmp = dest.with_extension(format!(
         "{}.arktmp",
         dest.extension().and_then(|e| e.to_str()).unwrap_or("tmp")
@@ -143,7 +152,7 @@ fn copy_file_atomic_with_sha256(src: &Path, dest: &Path) -> Result<(String, u64)
     let mut writer = File::create(&tmp).map_err(|e| format!("Failed creating temp {}: {e}", tmp.display()))?;
 
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = vec![0u8; 256 * 1024];
     let mut total = 0u64;
     let copy_res = (|| -> Result<(), String> {
         loop {
@@ -194,7 +203,19 @@ pub struct StreamBootstrap;
 impl StreamBootstrap {
     /// Read-only walk of `source_steam_dir` producing a deterministic hydration plan.
     /// Never writes to `source_steam_dir` and never follows symlinks/junctions.
-    pub fn plan_hydration(game: Game, source_steam_dir: &Path) -> Result<HydrationPlan, String> {
+    ///
+    /// Uses the zone walker (`classify::walk_zone`), which enumerates core roots
+    /// directly and counts heavy streamed/excluded subtrees without building
+    /// rel-path strings or sorting directories. It yields the same plan as a
+    /// brute-force `classify_file` walk (core set is sorted once at the end).
+    /// Streamed subtrees (`Content/*`, `SeekFreeContent/`, `Plugins/`) are
+    /// deferred during the core walk and accounted in parallel afterwards, so
+    /// the audit counters (`skipped_streamable_*`/`skipped_excluded_*`) stay
+    /// exact while their enumeration overlaps across cores.
+    pub fn plan_hydration(_game: Game, source_steam_dir: &Path) -> Result<HydrationPlan, String> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::mpsc;
+
         if !source_steam_dir.is_dir() {
             return Err(format!(
                 "Source Steam folder does not exist: {}",
@@ -207,114 +228,204 @@ impl StreamBootstrap {
             ..HydrationPlan::default()
         };
 
-        fn walk(game: Game, base: &Path, dir: &Path, plan: &mut HydrationPlan) -> Result<(), String> {
-            let rd = fs::read_dir(dir).map_err(|e| format!("Failed scanning {}: {e}", dir.display()))?;
-            let mut entries: Vec<_> = rd.flatten().collect();
-            entries.sort_by_key(|e| e.file_name());
+        // Phase 1: core walk (streamed subtrees deferred as accounting tasks).
+        let mut deferred: Vec<(Zone, PathBuf)> = Vec::new();
+        walk_zone(
+            Zone::Root,
+            source_steam_dir,
+            &mut String::new(),
+            &mut plan,
+            Some(&mut deferred),
+        )?;
 
-            for ent in entries {
-                let ft = match ent.file_type() {
-                    Ok(t) => t,
-                    Err(_) => continue,
-                };
-                // Never follow symlinks/junctions out of the source tree.
-                if ft.is_symlink() {
-                    continue;
+        // Phase 2: parallel lean accounting of the deferred streamed subtrees.
+        if !deferred.is_empty() {
+            let workers = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+                .clamp(1, 8);
+            if workers == 1 || deferred.len() < 2 {
+                for (zone, path) in &deferred {
+                    let mut part = HydrationPlan::default();
+                    walk_zone(*zone, path, &mut String::new(), &mut part, None)?;
+                    debug_assert!(
+                        part.core_files.is_empty(),
+                        "stream accounting must not yield core files"
+                    );
+                    merge_skipped(&mut plan, &part);
                 }
-                let full = ent.path();
-                let rel = match full.strip_prefix(base) {
-                    Ok(r) => normalize_rel(&r.to_string_lossy()),
-                    Err(_) => continue,
-                };
-                if ft.is_dir() {
-                    let lower_dir = rel.to_ascii_lowercase();
-                    if has_dir_prefix(&lower_dir, ".depotdownloader") {
-                        continue;
-                    }
-                    walk(game, base, &full, plan)?;
-                } else if ft.is_file() {
-                    let bytes = ent.metadata().map(|m| m.len()).unwrap_or(0);
-                    match StreamBootstrap::classify_file(game, &rel) {
-                        StreamCoreDecision::CopyCore => {
-                            plan.core_bytes = plan.core_bytes.saturating_add(bytes);
-                            plan.core_files.push(PlannedCoreFile {
-                                rel_path: rel,
-                                source_path: full,
-                                bytes,
-                            });
-                        }
-                        StreamCoreDecision::StreamOnDemand => {
-                            plan.skipped_streamable_files += 1;
-                            plan.skipped_streamable_bytes = plan.skipped_streamable_bytes.saturating_add(bytes);
-                        }
-                        StreamCoreDecision::SkipExcluded => {
-                            let lower = rel.to_ascii_lowercase();
-                            if !is_patcher_owned_source_file(game, &lower) {
-                                plan.skipped_excluded_files += 1;
-                                plan.skipped_excluded_bytes = plan.skipped_excluded_bytes.saturating_add(bytes);
+            } else {
+                let next = AtomicUsize::new(0);
+                let tasks = &deferred;
+                let (tx, rx) = mpsc::channel::<Result<HydrationPlan, String>>();
+                std::thread::scope(|scope| {
+                    for _ in 0..workers.min(tasks.len()) {
+                        let tx = tx.clone();
+                        let next = &next;
+                        scope.spawn(move || loop {
+                            let i = next.fetch_add(1, Ordering::Relaxed);
+                            if i >= tasks.len() {
+                                break;
                             }
+                            let (zone, path) = &tasks[i];
+                            let mut part = HydrationPlan::default();
+                            let res = walk_zone(*zone, path, &mut String::new(), &mut part, None).map(|()| part);
+                            if tx.send(res).is_err() {
+                                break;
+                            }
+                        });
+                    }
+                    drop(tx);
+                    for res in rx {
+                        match res {
+                            Ok(part) => merge_skipped(&mut plan, &part),
+                            Err(e) => return Err(e),
                         }
                     }
-                }
+                    Ok::<(), String>(())
+                })?;
             }
-            Ok(())
         }
 
-        walk(game, source_steam_dir, source_steam_dir, &mut plan)?;
         plan.core_files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-
         Ok(plan)
     }
 
     /// Execute safe read-only hydration from `plan` into the separate `stream_root` folder,
     /// recording every copied file in `receipt.files` with `StreamFileOrigin::HydratedCore`.
+    ///
+    /// Destination directories are created once up front, then files are copied in
+    /// parallel (scoped worker threads over the plan-ordered file list; small plans
+    /// stay sequential). The idempotency check keeps the historical semantics exactly:
+    /// a tracked file is skipped only when length matches and BOTH source and
+    /// destination SHA-256 equal the receipt hash. Results are applied to the
+    /// receipt in plan order afterwards, so on error every successful copy is still
+    /// tracked (the caller's rollback relies on that) and the first error in plan
+    /// order is returned.
     pub fn hydrate_from_plan(
         plan: &HydrationPlan,
         stream_root: &Path,
         receipt: &mut StreamInstallReceipt,
     ) -> Result<HydrationOutcome, String> {
-        let mut files_written = Vec::new();
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::mpsc;
 
+        fn hydrate_one(
+            existing: Option<&StreamManagedFile>,
+            item: &PlannedCoreFile,
+            dest: &Path,
+        ) -> Result<Option<(String, u64)>, String> {
+            // Idempotency check: tracked length + both hashes must match the receipt.
+            if let Some(existing) = existing {
+                if existing.bytes == item.bytes && dest.is_file() {
+                    let dest_len = fs::metadata(dest).map(|m| m.len()).unwrap_or(u64::MAX);
+                    if dest_len == item.bytes {
+                        let both = (sha256_file(&item.source_path), sha256_file(dest));
+                        if let (Ok((src_sha, _)), Ok((dst_sha, _))) = both {
+                            if src_sha == dst_sha && dst_sha == existing.sha256 {
+                                return Ok(None);
+                            }
+                        }
+                    }
+                }
+            }
+            let (sha, written_bytes) = copy_file_atomic_with_sha256(&item.source_path, dest)?;
+            Ok(Some((sha, written_bytes)))
+        }
+
+        // Resolve + validate destinations once, and create every parent directory
+        // exactly once instead of per file.
+        let mut dests: Vec<PathBuf> = Vec::with_capacity(plan.core_files.len());
+        let mut parents: Vec<PathBuf> = Vec::new();
         for item in &plan.core_files {
             let safe_rel = validate_safe_rel(&item.rel_path)?;
-            let key = StreamInstallReceipt::file_key(&item.rel_path);
             let dest = stream_root.join(&safe_rel);
-
-            // Fast idempotency check: if already tracked in receipt with matching length and the
-            // destination file + source file hashes match, avoid redundant disk writes.
-            let already_up_to_date = if let Some(existing) = receipt.files.get(&key) {
-                if existing.bytes == item.bytes && dest.is_file() {
-                    let dest_len = fs::metadata(&dest).map(|m| m.len()).unwrap_or(u64::MAX);
-                    if dest_len == item.bytes {
-                        match (sha256_file(&item.source_path), sha256_file(&dest)) {
-                            (Ok((src_sha, _)), Ok((dst_sha, _))) => src_sha == dst_sha && dst_sha == existing.sha256,
-                            _ => false,
-                        }
-                    } else {
-                        false
-                    }
-                } else {
-                    false
+            if let Some(parent) = dest.parent() {
+                let parent = parent.to_path_buf();
+                if !parents.contains(&parent) {
+                    parents.push(parent);
                 }
-            } else {
-                false
-            };
-
-            if already_up_to_date {
-                continue;
             }
+            dests.push(dest);
+        }
+        for parent in &parents {
+            fs::create_dir_all(parent).map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+        }
 
-            let (sha, written_bytes) = copy_file_atomic_with_sha256(&item.source_path, &dest)?;
-            receipt.files.insert(
-                key,
-                StreamManagedFile {
-                    rel_path: item.rel_path.clone(),
-                    sha256: sha,
-                    bytes: written_bytes,
-                    origin: StreamFileOrigin::HydratedCore,
-                },
-            );
-            files_written.push(item.rel_path.clone());
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(1, 8);
+        let mut results: Vec<Option<Result<Option<(String, u64)>, String>>> = vec![None; plan.core_files.len()];
+
+        if workers == 1 || plan.core_files.len() < 32 {
+            for (i, item) in plan.core_files.iter().enumerate() {
+                let key = StreamInstallReceipt::file_key(&item.rel_path);
+                results[i] = Some(hydrate_one(receipt.files.get(&key), item, &dests[i]));
+            }
+        } else {
+            let next = AtomicUsize::new(0);
+            let receipt_files = &receipt.files;
+            let items = &plan.core_files;
+            let dests_ref = &dests;
+            std::thread::scope(|scope| {
+                let (tx, rx) = mpsc::channel::<(usize, Result<Option<(String, u64)>, String>)>();
+                let n_workers = workers.min(items.len());
+                for _ in 0..n_workers {
+                    let tx = tx.clone();
+                    let next = &next;
+                    scope.spawn(move || loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= items.len() {
+                            break;
+                        }
+                        let key = StreamInstallReceipt::file_key(&items[i].rel_path);
+                        let res = hydrate_one(receipt_files.get(&key), &items[i], &dests_ref[i]);
+                        if tx.send((i, res)).is_err() {
+                            break;
+                        }
+                    });
+                }
+                drop(tx);
+                for (i, res) in rx {
+                    results[i] = Some(res);
+                }
+            });
+        }
+
+        // Apply in plan order: track successes, keep the first error for the caller.
+        let mut files_written = Vec::new();
+        let mut first_err: Option<String> = None;
+        for (i, item) in plan.core_files.iter().enumerate() {
+            match results[i].take() {
+                Some(Ok(Some((sha, written_bytes)))) => {
+                    let key = StreamInstallReceipt::file_key(&item.rel_path);
+                    receipt.files.insert(
+                        key,
+                        StreamManagedFile {
+                            rel_path: item.rel_path.clone(),
+                            sha256: sha,
+                            bytes: written_bytes,
+                            origin: StreamFileOrigin::HydratedCore,
+                        },
+                    );
+                    files_written.push(item.rel_path.clone());
+                }
+                Some(Ok(None)) => {}
+                Some(Err(e)) => {
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+                None => {
+                    if first_err.is_none() {
+                        first_err = Some(format!("Hydration worker produced no result for {}", item.rel_path));
+                    }
+                }
+            }
+        }
+        if let Some(err) = first_err {
+            return Err(err);
         }
 
         let skipped_total = plan
