@@ -135,6 +135,7 @@ struct AppState {
     pending_update_prompt: Option<crate::releases::ReleaseCandidate>,
     prompted_update_tag: Option<String>,
     pending_relaunch: bool,
+    relaunch_exe: Option<PathBuf>,
 }
 
 impl AppState {
@@ -171,6 +172,7 @@ impl AppState {
             pending_update_prompt: None,
             prompted_update_tag: None,
             pending_relaunch: false,
+            relaunch_exe: std::env::current_exe().ok(),
         };
         state.refresh();
         state.prefs = state.read_preferences();
@@ -490,6 +492,7 @@ mod tests {
             pending_update_prompt: None,
             prompted_update_tag: None,
             pending_relaunch: false,
+            relaunch_exe: None,
         };
         state
     }

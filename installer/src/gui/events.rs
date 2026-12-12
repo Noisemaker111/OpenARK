@@ -132,28 +132,29 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     InvalidateRect(hwnd, std::ptr::null(), 0);
                 }
             }
-            let relaunch = STATE.with(|c| {
-                c.try_borrow_mut().ok().is_some_and(|mut b| {
-                    b.as_mut().is_some_and(|s| {
-                        let pending = s.pending_relaunch;
-                        s.pending_relaunch = false;
-                        pending
+            let relaunch_exe = STATE.with(|c| {
+                c.try_borrow_mut().ok().and_then(|mut b| {
+                    b.as_mut().and_then(|s| {
+                        if s.pending_relaunch {
+                            s.pending_relaunch = false;
+                            s.relaunch_exe.clone().or_else(|| std::env::current_exe().ok())
+                        } else {
+                            None
+                        }
                     })
                 })
             });
-            if relaunch {
-                if let Ok(exe) = std::env::current_exe() {
-                    let mut filtered = Vec::new();
-                    let mut args = std::env::args_os().skip(1);
-                    while let Some(arg) = args.next() {
-                        if arg == "--screenshot" || arg == "--screenshot-tab" {
-                            let _ = args.next();
-                        } else {
-                            filtered.push(arg);
-                        }
+            if let Some(exe) = relaunch_exe {
+                let mut filtered = Vec::new();
+                let mut args = std::env::args_os().skip(1);
+                while let Some(arg) = args.next() {
+                    if arg == "--screenshot" || arg == "--screenshot-tab" {
+                        let _ = args.next();
+                    } else {
+                        filtered.push(arg);
                     }
-                    let _ = std::process::Command::new(exe).args(filtered).spawn();
                 }
+                let _ = std::process::Command::new(exe).args(filtered).spawn();
                 DestroyWindow(hwnd);
             }
             0

@@ -5,6 +5,8 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 
 ## Shipped / Kept Components
 
+- Stage 22 → 22.1 selectable server rows, highlighted Join buttons, real password input box (paste, Ctrl+A/Backspace, show/hide, blank allowed, preserved on launch failure, Steam favorites), and un-trimmed/cleared in-game password handoff (`autojoin.rs`, `bench/mod.rs`) → 22.2 versioned downloads (`OpenARK-vX.Y.Z.exe` + `version.json` in `site/build.ts` and `release.yml`), startup update prompt across GitHub Releases + `version.json`, `Auto-update app` self-replace + relaunch, and installed payload sync → 22.3 pending live Windows screenshot + release/relaunch verification once `ShooterGame.exe` exits.
+
 - Stage 21 → 21.1 Home launch and slider controls → 21.2 server and Workshop tables with live data → 21.3 Windows screenshots via `--screenshot PATH --screenshot-tab home|servers|mods`. Workshop search and paging tested against Steam. Steam manages subscriptions. No release.
 
 - Stage 20 → 20.1 Home settings and Tiny opt-in → 20.2 automatic server discovery, verification, installation and join → 20.3 pending live owner sign-in and game join. Server must advertise a usable HTTPS source via ARKSTREAM_s. No bundled public origin.
@@ -39,6 +41,5 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 - [ ] **GitHub release (needs Jon's Go):** reconcile `main` first, then run `bun tools/openark.ts release --bump minor` after CI passes.
 - [ ] **Live promotions (needs Jon's Go):** ship staged ASE payload/server updates to `147.135.6.166` and open the public stream port when called.
 - [ ] **Steam installs untouched without Go:** never stage test `d3d11.dll`/`ark_payload.dll` in Jon's playable ASE install without explicit approval; bench/test servers keep isolated saves (`AltSaveDirectoryName=ArkBench` etc.).
-- [ ] **Hygiene baselines cleanup (outside docs scope):** post-removal stale entries in `tools/hygiene-oversize-baseline.json` / `tools/hygiene-rails-baseline.json` still fail `hygiene-check` (`ratchet:stale-baseline`, `ratchet:stale-rails-baseline`); doc checks (`root-docs-only`, `doc-drift:*`) pass. Fix via `bun tools/openark.ts hygiene-check --tighten` in its own track.
 
 See [README.md](README.md) for architecture/commands and [AGENTS.md](AGENTS.md) for contributor/agent rules.
