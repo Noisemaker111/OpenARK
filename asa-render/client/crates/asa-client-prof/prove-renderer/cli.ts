@@ -33,6 +33,10 @@ Options:
                             renderer-off.png beside it as island-ref.png;
                             sets ASA_RENDERER_DUMP_SCENE for the Rust host.
                             Legacy host mode only (--cutover / phase-2).
+  --progress-dir <path>     Durable progress-ledger dir for test-image-(N).png
+                            archive + progress-history.jsonl (default:
+                            %USERPROFILE%\\.cache\\openark\\progress, or
+                            OPENARK_PROGRESS_DIR env)
   --dry-run                 Print the resolved launch plan and exit 0 (no DLL pre-checks)
   --plan                    Alias for --dry-run
   --help, -h                Print this usage and exit 0
@@ -148,8 +152,8 @@ export function deriveMaxShadowPassesFromAllowlist(spec: string): number | undef
 }
 export const MIN_STEADY_CUTOVER_FRAMES = 20;
 
-/** CLI options plus the Stage P1.3 `--fresh-save` opt-out (kept out of the shared types module). */
-export type ProveRendererCliOptionsWithFreshSave = ProveRendererCliOptions & { freshSave: boolean };
+/** CLI options plus Stage P1.3 `--fresh-save` and Stage P1.5 `--progress-dir` (kept out of the shared types module). */
+export type ProveRendererCliOptionsWithFreshSave = ProveRendererCliOptions & { freshSave: boolean; progressDir?: string };
 
 export function parseCliArgs(
   argv: string[],
@@ -177,6 +181,7 @@ export function parseCliArgs(
   let nativeBaseline = false;
   let uncapped = false;
   let freshSave = false;
+  let progressDir: string | undefined = env.OPENARK_PROGRESS_DIR?.trim() || undefined;
 
   const takeValue = (flag: string, idx: number): string => {
     const val = argv[idx + 1];
@@ -245,6 +250,11 @@ export function parseCliArgs(
       if (!v.trim()) throw new Failure("invalid --pass-ladder: (empty spec)");
       passLadderRequested = true;
       passLadderRaw = v;
+    } else if (arg === "--progress-dir") { progressDir = takeValue("--progress-dir", i); i++; }
+    else if (arg.startsWith("--progress-dir=")) {
+      const v = arg.slice("--progress-dir=".length);
+      if (!v.trim()) throw new Failure("--progress-dir requires a non-empty path");
+      progressDir = v;
     } else if (arg === "--native-baseline") nativeBaseline = true;
     else if (arg === "--uncapped") uncapped = true;
     else if (arg === "--fresh-save") freshSave = true;
@@ -354,6 +364,7 @@ export function parseCliArgs(
     outPath,
     saveSnapshot,
     freshSave,
+    progressDir: progressDir ? path.resolve(progressDir) : undefined,
   };
 }
 
@@ -578,6 +589,7 @@ export function buildLaunchPlan(
     captureD3d12: cli.captureD3d12,
     uncapped: cli.uncapped,
     freshSave: (cli as ProveRendererCliOptionsWithFreshSave).freshSave ?? false,
+    progressDir: (cli as ProveRendererCliOptionsWithFreshSave).progressDir ?? null,
     fpsCapArgs: resolveFpsCapArgs(cli),
     passLadder: cli.passLadder?.map((r) => r.label) ?? null,
     passAllowlist: cli.passAllowlist ?? null,
