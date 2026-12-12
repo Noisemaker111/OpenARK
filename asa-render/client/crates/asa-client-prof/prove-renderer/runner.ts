@@ -55,7 +55,7 @@ export async function runProveRendererMain(): Promise<void> {
     nativeBaseline, uncapped,
     vkPipelineDllPath, captureD3d12, passFilter, rtReadback, maxCameraDriftCm, maxCameraRotDeg,
     passAllowlist, minVramMb, crashBreadcrumbPath: cliCrashBreadcrumbPath,
-    passLadder, outPath: cliOutPath, saveSnapshot: cliSaveSnapshot, freshSave,
+    passLadder, outPath: cliOutPath, saveSnapshot: cliSaveSnapshot, freshSave, seedSave,
   } = cli;
   const driftLimits: CameraDriftLimits = {
     maxTranslationCm: maxCameraDriftCm,
@@ -199,9 +199,11 @@ export async function runProveRendererMain(): Promise<void> {
   let completed = false;
   let proofPassed = false;
   let parityLintRan = false;
-  // Cached beach seed save (Stage P1.3): seeded before launch unless
-  // `--fresh-save`; harvested after a successful spawned run when the cache
-  // had no seed yet (or `--fresh-save` forced a recreate).
+  // Cached beach seed save (Stage P1.3, opt-in since P1.6): seeded before
+  // launch only with `--seed-save` (default off — seeding slowed UE5 boot
+  // ~60s live); still harvested after a successful spawned run when the
+  // cache had no seed yet (or `--fresh-save` forced a recreate) so a later
+  // `--seed-save` run has a seed ready.
   const benchSaveCacheDir = resolveBenchSaveCacheDir(process.env);
   let saveAlreadyCached = false;
   let spawnedRun = false;
@@ -221,14 +223,21 @@ export async function runProveRendererMain(): Promise<void> {
       Bun.spawnSync(["taskkill", "/PID", String(client!.pid)]);
       await client!.waitExit(waitMs).catch(() => {});
     };
-    if (completed && saveAlreadyCached && !freshSave) {
-      // Snappy post-rollback shutdown: screenshots, parity audit, snapshot and
-      // rollback are ALL already verified and no first-time seed harvest is
-      // pending, so the save flush is not load-bearing. WM_CLOSE + 2.5 s,
-      // then taskkill + 2.5 s (still clean; saves 15-25 s vs 4*6s + 12s).
+    if (completed && saveAlreadyCached && seedSave) {
+      // Post-rollback shutdown with a pristine cached seed: screenshots,
+      // parity audit, snapshot and rollback are ALL already verified and no
+      // first-time seed harvest is pending, so the save flush is not
+      // load-bearing — but the old snappy 2.5 s WM_CLOSE + taskkill killed
+      // ArkAscended.exe mid-quit (forcedExit, exit 3) live. Give graceful
+      // WM_CLOSE up to 12 s (3 x 4_000 ms polling waitExit, re-posting
+      // WM_CLOSE between polls) before falling back to taskkill, so clean
+      // runs exit 0 with forcedExit=false (typically ~3-5 s).
       await postClose();
-      await client.waitExit(2_500).catch(() => {});
-      if (client.isAlive()) await taskkillAndWait(2_500);
+      for (let attempt = 0; attempt < 3 && client.isAlive(); attempt++) {
+        await client.waitExit(4_000).catch(() => {});
+        if (client.isAlive()) await postClose();
+      }
+      if (client.isAlive()) await taskkillAndWait(4_000);
       forcedExit = client.isAlive();
       return;
     }
@@ -288,9 +297,9 @@ export async function runProveRendererMain(): Promise<void> {
     }
     writeFileSync(sidecar, cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n");
     writeFileSync(telemetry, "");
-    if (!freshSave) {
-      // Cached beach seed: ASA boots directly into the spawned survivor,
-      // skipping character creation + wake-up animation.
+    if (seedSave) {
+      // Cached beach seed (opt-in only): ASA boots directly into the spawned
+      // survivor, skipping character creation + wake-up animation.
       saveAlreadyCached = seedBenchSave(path.join(output, "game"), benchSaveCacheDir);
       if (saveAlreadyCached) console.log(`[prove-renderer] seeded AsaBenchRenderer from ${benchSaveCacheDir}`);
     }

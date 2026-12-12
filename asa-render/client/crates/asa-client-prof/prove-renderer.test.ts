@@ -1878,12 +1878,23 @@ describe("prove-renderer Stage P1.3 harness speed (500ms cadence, cached seed, s
     expect(realShader.ASA_PROF_WINDOW_MS).toBeUndefined();
   });
 
-  test("parses --fresh-save (default false) and resolveBenchSaveCacheDir honours OPENARK_BENCH_SAVE_DIR", () => {
+  test("parses --seed-save opt-in (default false) with --fresh-save as alias for false, and resolveBenchSaveCacheDir honours OPENARK_BENCH_SAVE_DIR", () => {
+    expect(parseCliArgs(["--cutover"], {}).seedSave).toBe(false);
     expect(parseCliArgs(["--cutover"], {}).freshSave).toBe(false);
+    expect(parseCliArgs(["--cutover", "--seed-save"], {}).seedSave).toBe(true);
+    expect(parseCliArgs(["--cutover", "--seed-save"], {}).freshSave).toBe(false);
+    expect(parseCliArgs(["--cutover", "--fresh-save"], {}).seedSave).toBe(false);
     expect(parseCliArgs(["--cutover", "--fresh-save"], {}).freshSave).toBe(true);
+    // Last of the two flags wins.
+    expect(parseCliArgs(["--cutover", "--seed-save", "--fresh-save"], {}).seedSave).toBe(false);
+    expect(parseCliArgs(["--cutover", "--fresh-save", "--seed-save"], {}).seedSave).toBe(true);
+    expect(PROVE_RENDERER_USAGE).toContain("--seed-save");
     expect(PROVE_RENDERER_USAGE).toContain("--fresh-save");
     const plan = buildLaunchPlan(parseCliArgs(["--cutover", "--fresh-save"], {}));
     expect(plan.freshSave).toBe(true);
+    expect(plan.seedSave).toBe(false);
+    expect(buildLaunchPlan(parseCliArgs(["--cutover", "--seed-save"], {})).seedSave).toBe(true);
+    expect(buildLaunchPlan(parseCliArgs(["--cutover"], {})).seedSave).toBe(false);
     expect(resolveBenchSaveCacheDir({ OPENARK_BENCH_SAVE_DIR: "C:/cache/bench" })).toBe(path.resolve("C:/cache/bench"));
     expect(resolveBenchSaveCacheDir({})).toContain(path.join(".cache", "openark", "bench-save-AsaBenchRenderer"));
   });
@@ -1924,6 +1935,15 @@ describe("prove-renderer Stage P1.3 harness speed (500ms cadence, cached seed, s
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  test("runner seeds only opt-in and gives WM_CLOSE 3x4s graceful shutdown before taskkill (no snappy 2.5s kill)", () => {
+    const src = readFileSync(path.join(import.meta.dir, "prove-renderer", "runner.ts"), "utf8");
+    expect(src).toContain("if (seedSave)");
+    expect(src).not.toContain("2_500");
+    expect(src).toContain("attempt < 3");
+    expect(src).toContain("waitExit(4_000)");
+    expect(src).toContain("taskkillAndWait(4_000)");
   });
 
   test("formatParityLintHuman renders Fix these / How to do that from JSON action items, pixel_diff and pillars", () => {
@@ -2041,8 +2061,11 @@ describe("prove-renderer progress ledger (Stage P1.5)", () => {
       expect(rec.cold_upload_ms).toBe(1234.5);
       expect(rec.meshes_extract_ms).toBe(111);
       expect(rec.sync_threads).toBe(8);
-      expect(rec.gpu_ms_best).toBe(4.2);
-      expect(rec.gpu_ms_mean).toBeCloseTo(6.1, 5);
+      // P1.6: only the active cutover window counts, preferring its Vulkan
+      // cutover.gpu_ms (3.8) over the raw D3D12 window gpu_ms (4.2) and the
+      // trailing hot_toggle_off window (8).
+      expect(rec.gpu_ms_best).toBe(3.8);
+      expect(rec.gpu_ms_mean).toBeCloseTo(3.8, 5);
       expect(rec.pass_shadow_ms).toBe(0.5);
       expect(rec.fps_on_mean).toBe(60);
       expect(rec.fps_off_mean).toBe(45);
@@ -2065,6 +2088,57 @@ describe("prove-renderer progress ledger (Stage P1.5)", () => {
       expect(rec.pillar_8_errors).toBe(7);
       expect(rec.camera_pos_drift_cm).toBe(12.5);
       expect(rec.camera_unsettled_skipped).toBe(3);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("buildProgressRecord reads GPU/pass/scene/VRAM from active cutover_active windows, not the zeroed trailing rollback window (P1.6)", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-progress-"));
+    try {
+      const active = {
+        event: "window", win: 40, frames: 300, mean_fps: 120, gpu_ms: 16.4, draws: 999,
+        vram_local_mb: 3600, vram_budget_mb: 8192, vram_spill_mb: 3,
+        rust_renderer: {
+          stage: "cutover_active", enabled: true, static: 2152, ism: 400, ism_instances: 17268,
+          skeletal: 12, lights: 7, landscapes: 2, drawn_landscapes: 2, drawn_instances: 17268,
+          cached_meshes: 1113, cached_textures: 563, draws: 777, steady_frames: 300,
+          cull_ms: 9.9, submit_ms: 8.8, extract_ms: 1.1,
+          cutover: {
+            cutover_frames: 120, fallback_events: 0, slate_redirect_hits: 10, total_presents: 500, stock_bypasses: 0,
+            gpu_ms: 8.1, cull_ms: 0.42, submit_ms: 0.31,
+            pass_gpu_ms: { shadow_ms: 0.57, opaque_ms: 5.46, sky_clouds_ms: 0.35, water_ms: 0.01, lighting_ms: 1.2, post_slate_ms: 0.24 },
+          },
+        },
+      };
+      const rollback = {
+        event: "window", win: 41, frames: 10, mean_fps: 45, gpu_ms: 0, draws: 0,
+        vram_local_mb: 9999, vram_budget_mb: 8192, vram_spill_mb: 99,
+        rust_renderer: {
+          stage: "hot_toggle_off", enabled: true, static: 0, ism: 0, ism_instances: 0,
+          skeletal: 0, lights: 0, landscapes: 0, drawn_instances: 0, cached_meshes: 0, cached_textures: 0,
+          draws: 0, cull_ms: 0, submit_ms: 0, pass_gpu_ms: { shadow_ms: 0, opaque_ms: 0 },
+          cutover: { cutover_frames: 0, gpu_ms: 0, cull_ms: 0, submit_ms: 0, pass_gpu_ms: { shadow_ms: 0, opaque_ms: 0 } },
+        },
+      };
+      const rec = buildProgressRecord({
+        runDir: tmp, runNumber: 7, git: null, windows: [active, rollback], result: null,
+        parityAudit: null, parityLint: null, clientLogText: "",
+      });
+      expect(rec.gpu_ms_mean).toBeCloseTo(8.1, 5);
+      expect(rec.gpu_ms_best).toBeCloseTo(8.1, 5);
+      expect(rec.pass_shadow_ms).toBeCloseTo(0.57, 5);
+      expect(rec.pass_opaque_ms).toBeCloseTo(5.46, 5);
+      expect(rec.cull_ms).toBeCloseTo(0.42, 5);
+      expect(rec.submit_ms).toBeCloseTo(0.31, 5);
+      expect(rec.vram_local_mb).toBe(3600);
+      expect(rec.static_count).toBe(2152);
+      expect(rec.ism_instances).toBe(17268);
+      expect(rec.drawn_instances).toBe(17268);
+      expect(rec.cached_meshes).toBe(1113);
+      expect(rec.cached_textures).toBe(563);
+      expect(rec.draws).toBe(777);
+      expect(rec.cutover_frames).toBe(120);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
