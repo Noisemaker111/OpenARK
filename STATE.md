@@ -5,6 +5,8 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 
 ## Shipped / Kept Components
 
+- Stage 21 → 21.1 Home launch and slider controls → 21.2 server and Workshop tables with live data → 21.3 Windows screenshots via `--screenshot PATH --screenshot-tab home|servers|mods`. Workshop search and paging tested against Steam. Steam manages subscriptions. No release.
+
 - Stage 20 → 20.1 Home settings and Tiny opt-in → 20.2 automatic server discovery, verification, installation and join → 20.3 pending live owner sign-in and game join. Server must advertise a usable HTTPS source via ARKSTREAM_s. No bundled public origin.
 
 - Stage 19 → 19.1 share simultaneous reads → 19.2 keep every downloaded block, ignore historical limits and remove storage controls → 19.3 pending live Tiny verification and release. A scripted Island replay via `bun run bench --route PATH` restored 128/128 blocks and fetched zero asset bytes after restart. Storage grows on demand until about 1 GiB free. Catalog changes and invalid indexes still invalidate saved data. This supersedes the Stage 18 cache choices. Published v15 is unchanged.

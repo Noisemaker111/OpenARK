@@ -31,6 +31,9 @@ pub struct Mod {
     pub download_bytes: u64,
     /// Subscriber count from Steam (0 when unknown).
     pub subscribers: u64,
+    pub summary: String,
+    pub categories: String,
+    pub favorites: u64,
 }
 impl Mod {
     pub fn status(&self) -> &'static str {
@@ -175,9 +178,9 @@ fn percent_encode(s: &str) -> String {
 
 /// Real public browse endpoint: most-popular/trending sort for ASE (346110).
 fn browse_url(query: &str, page: u32) -> String {
-    let page = page.max(1);
+    let page = page.max(1).div_ceil(6);
     let mut url = format!(
-        "https://steamcommunity.com/app/{APP_ID}/workshop/browse/?browsesort=trend&section=readytouseitems&p={page}&numperpage={PAGE_SIZE}"
+        "https://steamcommunity.com/workshop/browse/?appid={APP_ID}&browsesort=trend&section=readytouseitems&p={page}&numperpage=30"
     );
     let query = query.trim();
     if !query.is_empty() {
@@ -217,19 +220,22 @@ fn local_page(local: &[Mod], query: &str, page: u32) -> Vec<Mod> {
 pub fn browse(local: Vec<Mod>, query: &str, page: u32) -> Result<Vec<Mod>, String> {
     #[cfg(windows)]
     {
-        match fetch_text(&browse_url(query, page), MAX_HTML) {
+        match catalog::page(&browse_url(query, page)) {
             Ok(html) => {
-                let mut items = parse_browse_html(&html, &local);
-                // Server was asked for one page of 5; never return more.
-                items.truncate(PAGE_SIZE);
+                let all = parse_browse_html(&html, &local);
+                let mut items = paginate(&all, (page.max(1)-1)%6+1);
+
                 if items.is_empty() {
                     // Empty result for this page/query is a real answer, not an error.
                     return Ok(items);
                 }
                 let agent = agent();
-                for item in &mut items {
-                    download_thumbnail(&agent, item);
-                }
+                std::thread::scope(|scope| {
+                    for item in &mut items {
+                        let client = &agent;
+                        scope.spawn(move || download_thumbnail(client, item));
+                    }
+                });
                 return Ok(items);
             }
             Err(e) => {
@@ -445,7 +451,11 @@ fn preview_url_in(chunk: &str) -> Option<String> {
 
 /// Parse one browse page. Local state (installed/downloaded/bytes/updated/
 /// outdated) is merged by id; remote-only fields never overwrite local bytes.
+mod catalog;
+use catalog::steam_results;
+
 fn parse_browse_html(html: &str, local: &[Mod]) -> Vec<Mod> {
+    if html.contains("valve-ssr-data") { return steam_results(html,local).unwrap_or_default(); }
     let mut marks: Vec<(usize, u64)> = Vec::new();
     for needle in ["data-publishedfileid=\"", "data-publishedfileid='"] {
         let mut from = 0;
@@ -511,11 +521,10 @@ fn parse_browse_html(html: &str, local: &[Mod]) -> Vec<Mod> {
 
 /// Value paired with a detailsStatLeft label, e.g. Posted / File Size.
 fn stat_right(html: &str, label: &str) -> Option<String> {
-    let at = html.find(label)?;
-    let tail = &html[at..];
-    let marker = "detailsStatRight";
-    let start = tail.find(marker)? + marker.len();
-    let seg = &tail[start..];
+    let index = html.split("detailsStatLeft").skip(1).position(|part| {
+        part.split_once('>').and_then(|(_,t)|t.split_once('<')).is_some_and(|(v,_)|v.trim()==label)
+    })?;
+    let seg = html.split("detailsStatRight").nth(index+1)?;
     let gt = seg.find('>')? + 1;
     let rest = &seg[gt..];
     let end = rest.find('<')?;
@@ -529,6 +538,11 @@ fn parse_detail_html(html: &str) -> Detail {
     d.updated = stat_right(html, "Updated").and_then(|s| parse_steam_date(&s)).unwrap_or(0);
     d.download_bytes = stat_right(html, "File Size").and_then(|s| parse_size(&s)).unwrap_or(0);
     d.subscribers = stat_right(html, "Subscribers").and_then(|s| first_number(&s)).unwrap_or(0);
+    if d.subscribers==0 {
+        d.subscribers=html.split_once("Current Subscribers").and_then(|(before,_)|
+            before.rsplit_once("</td>").and_then(|(t,_)|t.rsplit_once('>')).and_then(|(_,n)|first_number(n))
+        ).unwrap_or_default();
+    }
     d.preview_url = attr_after(html, "og:image", "content").or_else(|| preview_url_in(html));
     if let Some(t) = attr_after(html, "og:title", "content") {
         let t = t.strip_prefix("Steam Workshop::").map(|x| x.trim().to_string()).unwrap_or(t);
@@ -576,7 +590,7 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 /// Steam date like "12 Jan, 2020 @ 3:04pm" -> Unix seconds (UTC). 0 on failure.
 fn parse_steam_date(s: &str) -> Option<u64> {
     fn month(name: &str) -> Option<u32> {
-        Some(match &name[..3.min(name.len())].to_lowercase()[..] {
+        Some(match &name.get(..3)?.to_lowercase()[..] {
             "jan" => 1, "feb" => 2, "mar" => 3, "apr" => 4, "may" => 5, "jun" => 6,
             "jul" => 7, "aug" => 8, "sep" => 9, "oct" => 10, "nov" => 11, "dec" => 12,
             _ => return None,
@@ -588,9 +602,14 @@ fn parse_steam_date(s: &str) -> Option<u64> {
         return None;
     }
     // toks: [day, Mon, year, time(am|pm)]
-    let day: u32 = toks[0].parse().ok()?;
-    let mon = month(toks[1])?;
-    let year: i64 = toks[2].parse().ok()?;
+    let (day,mon):(u32,u32) = if let Some(mon)=month(toks[0]) {
+        (toks[1].parse().ok()?,mon)
+    } else { (toks[0].parse().ok()?,month(toks[1])?) };
+    let year: i64 = if toks[2].contains(':') {
+        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()/86400;
+        (1970..=2200).rev().find(|&y|days_from_civil(y,1,1)<=now as i64)?
+    } else {toks[2].parse().ok()?};
+    if !(1970..=2200).contains(&year) || !(1..=31).contains(&day){return None;}
     let (mut hh, mut mm) = (0i64, 0i64);
     if let Some(t) = toks.get(3) {
         let lower = t.to_lowercase();
@@ -712,6 +731,7 @@ fn download_thumbnail(agent: &ureq::Agent, item: &mut Mod) {
     if !thumbnail_url_allowed(&url) {
         return;
     }
+    let url = format!("{}?imw=160&imh=160&ima=fit&impolicy=Letterbox",url.split('?').next().unwrap_or(&url));
     let Ok(bytes) = fetch_bytes_with(agent, &url, MAX_THUMB) else { return };
     let Some(ext) = image_ext(&bytes) else { return };
     let dir = preview_cache_dir();
@@ -812,11 +832,11 @@ mod tests {
 
     #[test]
     fn browse_url_is_real_public_endpoint_with_paging_and_search() {
-        let u = browse_url("", 2);
-        assert!(u.starts_with("https://steamcommunity.com/app/346110/workshop/browse/?"));
+        let u = browse_url("", 7);
+        assert!(u.starts_with("https://steamcommunity.com/workshop/browse/?appid=346110&"));
         assert!(u.contains("browsesort=trend"));
         assert!(u.contains("p=2"));
-        assert!(u.contains("numperpage=5"));
+        assert!(u.contains("numperpage=30"));
         let s = browse_url("s p+", 0);
         assert!(s.contains("p=1"));
         assert!(s.contains("searchtext=s%20p%2B"));

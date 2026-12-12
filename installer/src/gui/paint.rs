@@ -1,6 +1,7 @@
 // paint.rs — GDI/GDI+ painting: fonts, text/shape helpers, button rendering, and full-window paint.
 
 use super::*;
+mod browser;
 use std::os::windows::ffi::OsStrExt;
 
 fn create_font_px(dpi: u32, logical_px: i32, semibold: bool) -> HFONT {
@@ -82,7 +83,7 @@ unsafe fn draw_text_wrapped(hdc: HDC, font: HFONT, color_argb: u32, text: &str, 
         wtext.as_ptr(),
         (wtext.len() - 1) as i32,
         &mut r,
-        DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
+        DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS,
     );
     SelectObject(hdc, old);
 }
@@ -208,7 +209,7 @@ pub(super) fn render_window_into_dib(
         let old_bmp = SelectObject(mem_dc, dib as HGDIOBJ);
 
         // Reuse the composited background between frames.
-        let top = sc(140, dpi).min(height);
+        let top = sc(BANNER, dpi).min(height);
         let header_len = (width * top * 4) as usize;
         if state.lib.header_size != (width, dpi) {
             state.lib.header.clear();
@@ -218,7 +219,7 @@ pub(super) fn render_window_into_dib(
         paint_ui(mem_dc, width, height, dpi, state, cached, bits.cast::<u8>(), header_len);
         BitBlt(hdc_target, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);
 
-        let captured = if state.screenshot_path.is_some() && !state.screenshot_saved {
+        let captured = if state.screenshot_path.is_some() && !state.screenshot_saved && state.lib.jobs.is_empty() {
             let total_pixels = (width as usize) * (height as usize);
             let bgra = std::slice::from_raw_parts(bits as *const u8, total_pixels * 4);
             let mut rgba = vec![0u8; total_pixels * 4];
@@ -293,6 +294,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     };
     let tiny = state.prefs.tiny_install;
     let rows = state.choices();
+    let tab = state.lib.tab;
     let busy = state.busy_message.is_some();
     let mut button = |id, x, y, width, height, text: &str, primary, enabled| {
         let enabled = enabled && !busy;
@@ -305,6 +307,71 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             h: s(height),
             enabled,
         };
+        if matches!(id, ControlId::Tiny | ControlId::Auto | ControlId::Option(_)) {
+            let compact = id == ControlId::Auto;
+            let (tw, th) = if compact { (32, 18) } else { (40, 22) };
+            let left = x + width - tw;
+            let top = y + (height - th) / 2;
+            let track = match (primary, hot) {
+                (true, true) => 0xffa0ffff,
+                (true, false) => CYAN,
+                (false, true) => 0xff50737c,
+                _ => 0xff334d58,
+            };
+            unsafe {
+                fill_round_rect(g, s(left), s(top), s(tw), s(th), s(th / 2) as f32, track);
+                let knob = left + if primary { tw - th + 3 } else { 3 };
+                fill_round_rect(
+                    g,
+                    s(knob),
+                    s(top + 3),
+                    s(th - 6),
+                    s(th - 6),
+                    s(th) as f32,
+                    if primary { BG } else { INK },
+                );
+            }
+            state.hit_rects.push(rect);
+            return;
+        }
+        if let ControlId::Tab(index) = id {
+            let selected = tab == index;
+            unsafe {
+                draw_text_line(
+                    hdc,
+                    bold,
+                    if selected || hot { CYAN } else { MUTED },
+                    text,
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    true,
+                );
+                if selected {
+                    fill_round_rect(
+                        g,
+                        rect.x + s(39),
+                        rect.y + rect.h - s(3),
+                        rect.w - s(78),
+                        s(3),
+                        s(2) as f32,
+                        CYAN,
+                    );
+                }
+            }
+            state.hit_rects.push(rect);
+            return;
+        }
+        if matches!(id, ControlId::Details(_)) {
+            if hot {
+                unsafe {
+                    fill_round_rect(g, rect.x, rect.y, rect.w, rect.h, s(8) as f32, 0xff173640);
+                }
+            }
+            state.hit_rects.push(rect);
+            return;
+        }
         let (bg, fg) = match (enabled, primary, hot) {
             (false, _, _) => (0xff16262c, 0xff81949b),
             (true, true, true) => (0xffaeffff, BG),
@@ -315,7 +382,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         draw_button(
             g,
             hdc,
-            if primary { section } else { bold },
+            if primary && height > 40 { section } else { bold },
             rect,
             text,
             bg,
@@ -329,10 +396,9 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     let st = &state.status;
     let installed = st.perf_installed && st.game_dir_valid;
     let verified = installed && st.integrity_warnings.is_empty();
-    let tab = state.lib.tab;
 
     if !cached {
-        label(large, INK, 22, 44, 112, 48, "OPEN");
+        label(large, INK, 22, 25, 112, 48, "OPEN");
         unsafe {
             let mut img = std::ptr::null_mut();
             if let Some(p) = state
@@ -343,14 +409,12 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                 .filter(|p| GdipLoadImageFromFile(wide(&p.to_string_lossy()).as_ptr(), &mut img) == 0)
             {
                 let _ = p;
-                GdipDrawImageRectI(g, img, s(125), s(15), s(137), s(106));
+                GdipDrawImageRectI(g, img, s(125), s(4), s(118), s(92));
                 GdipDisposeImage(img);
             } else {
-                label(large, CYAN, 130, 44, 120, 48, "ARK")
+                label(large, CYAN, 130, 25, 120, 48, "ARK")
             }
-            fill_round_rect(g, s(337), s(26), s(205), s(91), s(10) as f32, 0xe009171e);
         }
-        label(bold, 0xffff8086, 393, 31, 137, 26, "BattlEye off");
     }
     // Cache the static art only. Draw controls after restoring it.
     unsafe {
@@ -364,36 +428,25 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         }
     }
     let lib = &state.lib;
-    let (action, title, ok) = if tiny {
-        (ControlId::Tab(1), "Find a server", true)
-    } else if !st.game_dir_valid {
-        (ControlId::BrowseFolder, "Locate ARK", true)
-    } else if !installed {
-        (ControlId::PerfAction, "Install OpenARK", st.payloads.perf_ready)
-    } else if !verified {
-        (ControlId::Upgrade, "Repair", true)
-    } else {
-        (ControlId::Play, "Launch ARK", true)
-    };
-    button(action, 347, 59, 185, 48, title, true, ok && state.prompt.is_none());
     for (i, t) in ["Home", "Servers", "Mods"].iter().enumerate() {
-        let x = 20 + i as i32 * 175;
-        button(ControlId::Tab(i as u8), x, 140, 169, 34, t, false, true);
-        if tab == i as u8 {
-            unsafe { fill_rect(g, s(x + 9), s(172), s(151), s(3), CYAN) }
-        }
+        button(
+            ControlId::Tab(i as u8),
+            16 + i as i32 * 176,
+            108,
+            176,
+            39,
+            t,
+            false,
+            true,
+        );
+    }
+    unsafe {
+        fill_rect(g, 0, s(147), w, s(1), 0xff1d3943);
     }
 
     if let Some(server) = &state.prompt {
-        label(
-            section,
-            INK,
-            24,
-            207,
-            510,
-            36,
-            &format!("{}   /   {}", server.name, server.map),
-        );
+        label(section, INK, 24, 198, 315, 36, &server.name);
+        label(body, CYAN, 354, 198, 182, 36, &server.map);
         label(body, MUTED, 24, 260, 510, 26, "Server password");
         label(section, CYAN, 24, 296, 510, 40, &"•".repeat(state.password.len()));
         button(
@@ -407,118 +460,83 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             !state.password.is_empty(),
         );
         button(ControlId::Cancel, 183, 350, 124, 42, "Cancel", false, true);
-    } else {
-        let mods = tab == 2;
-        let count = if mods { lib.mods.len() } else { rows.len() };
-        let start = lib.page * 5;
-        label(
-            section,
-            INK,
-            24,
-            190,
-            306,
-            30,
-            &match tab {
-                0 => "Recently played".into(),
-                1 => "Server browser".into(),
-                _ => format!("Steam Workshop   /   {count} mods"),
-            },
-        );
-        if tab != 0 {
-            button(ControlId::Refresh, 341, 190, 88, 30, "Refresh", false, true);
-            button(ControlId::Page(false), 436, 190, 46, 30, "‹", false, start > 0);
-            button(ControlId::Page(true), 489, 190, 46, 30, "›", false, start + 5 < count);
-        }
-        if mods {
-            for (i, m) in lib.mods.iter().enumerate().skip(start).take(5) {
-                let y = 231 + (i - start) as i32 * 51;
-                label(bold, INK, 24, y, 395, 22, &m.name);
-                label(
-                    small,
-                    MUTED,
-                    24,
-                    y + 20,
-                    403,
-                    21,
-                    &format!(
-                        "{}   ·   {}   ·   {}",
-                        m.status(),
-                        crate::game::format_stream_bytes(m.bytes),
-                        crate::server_info::age(m.updated)
-                    ),
-                );
-                button(ControlId::Workshop(m.id), 433, y + 4, 102, 32, "Workshop", false, true);
-            }
-            button(ControlId::Workshop(0), 24, 489, 165, 35, "Browse Workshop", false, true);
+    } else if tab == 0 {
+        let action = ControlId::Play;
+        let secondary = if tiny && st.stream_installed {
+            Some((ControlId::StreamAction, "Uninstall Tiny", true))
+        } else if !st.game_dir_valid && !tiny {
+            Some((ControlId::BrowseFolder, "Locate ARK", true))
+        } else if installed && !tiny {
+            Some((ControlId::PerfAction, "Uninstall", true))
+        } else if !tiny {
+            Some((ControlId::PerfAction, "Install OpenARK", st.payloads.perf_ready))
         } else {
-            let home = tab == 0;
-            if home && state.recent.is_empty() {
-                label(body, MUTED, 24, 226, 510, 45, "No recent servers")
-            }
-            for (i, r) in rows
-                .iter()
-                .enumerate()
-                .skip(start)
-                .take(if home { state.recent.len().min(1) } else { 5 })
-            {
-                let y = 226 + (i - start) as i32 * 59;
-                let info = lib.info.get(&r.key());
-                let map = info.map(|v| v.map.as_str()).filter(|v| !v.is_empty()).unwrap_or(&r.map);
-                label(bold, INK, 24, y, 167, 24, &r.name);
-                label(bold, CYAN, 196, y, 178, 24, map);
-                let live = info
-                    .map(|v| {
-                        format!(
-                            "{}/{} players    {} ms   {}",
-                            v.players,
-                            v.max,
-                            v.ping,
-                            if v.locked { "Locked" } else { "" }
-                        )
-                    })
-                    .unwrap_or_default();
-                label(small, MUTED, 24, y + 22, 411, 21, &live);
-                button(
-                    ControlId::Recent(i),
-                    449,
-                    y + 3,
-                    86,
-                    36,
-                    "Join",
-                    false,
-                    verified || tiny,
-                );
-            }
-            if home {
-                label(section, INK, 24, 283, 510, 28, "Settings");
-                let settings = [
-                    (ControlId::Tiny, "Tiny Install", tiny),
-                    (ControlId::Auto, "Auto updates", state.prefs.auto_update),
-                ];
-                for (i, (id, name, on)) in settings
-                    .into_iter()
-                    .chain(
-                        ark_contracts::client_options::OPTIONS
-                            .iter()
-                            .enumerate()
-                            .map(|(i, (name, _))| (ControlId::Option(i), *name, lib.options.0[i])),
-                    )
-                    .enumerate()
-                {
-                    let x = 24 + (i % 2) as i32 * 264;
-                    let y = 319 + (i / 2) as i32 * 41;
-                    label(body, INK, x, y, 186, 32, name);
-                    button(id, x + 188, y, 59, 31, if on { "On" } else { "Off" }, on, true);
-                }
-                if installed {
-                    button(ControlId::Upgrade, 24, 575, 120, 34, "Repair", false, true);
-                    button(ControlId::PerfAction, 154, 575, 176, 34, "Remove patch", false, true);
-                }
-                if st.stream_installed {
-                    button(ControlId::StreamAction, 342, 575, 193, 34, "Remove Tiny", false, true);
-                }
-            }
+            None
+        };
+        button(
+            action,
+            24,
+            167,
+            if secondary.is_some() { 332 } else { 512 },
+            51,
+            if tiny && !st.stream_installed {
+                "Choose server"
+            } else {
+                "Launch ARK"
+            },
+            true,
+            tiny || verified,
+        );
+        if let Some((id, name, enable)) = secondary {
+            button(id, 368, 167, 168, 51, name, false, enable);
         }
+        label(section, INK, 24, 238, 370, 28, "Game settings");
+        unsafe {
+            fill_round_rect(g, s(24), s(277), s(512), s(48), s(9) as f32, 0xff112b35);
+        }
+        label(bold, INK, 38, 277, 260, 48, "Tiny Install");
+        button(ControlId::Tiny, 24, 277, 498, 48, "", tiny, true);
+        for (i, (name, _)) in ark_contracts::client_options::OPTIONS.iter().enumerate() {
+            let x = 26 + (i % 2) as i32 * 268;
+            let y = 339 + (i / 2) as i32 * 47;
+            label(body, INK, x, y, 189, 38, name);
+            button(ControlId::Option(i), x, y, 239, 38, "", lib.options.0[i], true);
+        }
+        unsafe {
+            fill_rect(g, s(24), s(576), s(512), s(1), 0xff223b46);
+        }
+        let version = crate::releases::VERSION;
+        label(
+            small,
+            MUTED,
+            24,
+            582,
+            250,
+            38,
+            &format!(
+                "OpenARK  {}",
+                if version == "v0.0.0-preview" {
+                    "Preview"
+                } else {
+                    version
+                }
+            ),
+        );
+        label(small, MUTED, 367, 582, 132, 38, "Auto-update app");
+        button(ControlId::Auto, 360, 582, 175, 38, "", state.prefs.auto_update, true);
+    } else {
+        browser::paint(
+            g,
+            hdc,
+            dpi,
+            lib,
+            &rows,
+            verified || tiny,
+            bold,
+            body,
+            small,
+            &mut button,
+        );
     }
     let msg = state
         .busy_message
@@ -537,7 +555,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             if state.error_message.is_some() { GOLD } else { CYAN },
             msg,
             s(24),
-            s(530),
+            s(if tab == 0 { 529 } else { 585 }),
             s(517),
             s(39),
         );

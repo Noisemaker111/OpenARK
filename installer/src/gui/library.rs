@@ -13,6 +13,16 @@ pub(super) struct Library {
     pub header: Vec<u8>,
     pub header_size: (i32, u32),
     pub page: usize,
+    pub detail: Option<usize>,
+    pub search: String,
+    pub typing: bool,
+    pub local_only: bool,
+    pub server_sort: u8,
+    pub tiny_only: bool,
+    pub loading: bool,
+    pub more: bool,
+    pub pending: usize,
+    pub generation: u64,
     pub options: ark_contracts::client_options::Options,
     pub mods: Vec<Mod>,
     pub info: HashMap<String, Info>,
@@ -27,6 +37,16 @@ impl Default for Library {
             header: Vec::new(),
             header_size: (0, 0),
             page: 0,
+            detail: None,
+            search: String::new(),
+            typing: false,
+            local_only: false,
+            server_sort: 0,
+            tiny_only: false,
+            loading: false,
+            more: false,
+            pending: 0,
+            generation: 0,
             options: Default::default(),
             mods: Vec::new(),
             info: HashMap::new(),
@@ -37,10 +57,10 @@ impl Default for Library {
     }
 }
 pub(super) enum Event {
-    Server(String, Option<Info>),
+    Server(u64, String, Option<Info>),
     Update(Result<String, String>),
-    Mods(Vec<Mod>),
-    Prepared(Server, Result<String, String>),
+    Mods(u64, Result<(Vec<Mod>, bool), String>),
+    Prepared(Option<Server>, Result<String, String>),
 }
 fn prepare_source(
     origin: Option<ark_contracts::stream_origin::StreamOriginAdvertisement>,
@@ -110,15 +130,52 @@ fn check_origin(url: &str, expected: &str) -> Result<(), String> {
     Ok(())
 }
 impl AppState {
-    pub(super) fn live_stats(&mut self) {
-        for s in self.choices().into_iter().take(if self.lib.tab == 1 {
-            24
-        } else {
-            self.recent.len().min(1)
-        }) {
+    pub(super) fn load_browser(&mut self) {
+        self.lib.detail = None;
+        self.lib.typing = false;
+        self.lib.generation += 1;
+        let generation = self.lib.generation;
+        self.error_message = None;
+        self.notice = None;
+        if self.lib.tab == 1 {
+            self.lib.info.clear();
+            self.lib.pending = 0;
+            for server in self.choices().into_iter().take(24) {
+                self.lib.pending += 1;
+                self.lib.jobs.push(std::thread::spawn(move || {
+                    Event::Server(generation, server.key(), crate::server_info::query(&server))
+                }));
+            }
+        } else if self.lib.tab == 2 {
+            let game = self.status.game_dir.clone();
+            let steam = self.status.steam_root.clone();
+            let page = self.lib.page;
+            let local_only = self.lib.local_only;
+            let query = self.lib.search.trim().to_owned();
+            self.lib.mods.clear();
+            self.lib.loading = true;
+            self.lib.more = false;
             self.lib.jobs.push(std::thread::spawn(move || {
-                Event::Server(s.key(), crate::server_info::query(&s))
-            }))
+                let mut local = crate::workshop::inventory(game.as_deref(), steam.as_deref());
+                let result = if local_only {
+                    let q = query.to_lowercase();
+                    local.retain(|m| m.name.to_lowercase().contains(&q) || m.id.to_string().contains(&q));
+                    let more = local.len() > (page + 1) * 5;
+                    let mut visible: Vec<_> = local.into_iter().skip(page * 5).take(5).collect();
+                    std::thread::scope(|scope| {
+                        for item in &mut visible {
+                            scope.spawn(move || crate::workshop::enrich(std::slice::from_mut(item)));
+                        }
+                    });
+                    Ok((visible, more))
+                } else {
+                    crate::workshop::browse(local, &query, page as u32 + 1).map(|items| {
+                        let more = items.len() == 5;
+                        (items, more)
+                    })
+                };
+                Event::Mods(generation, result)
+            }));
         }
     }
     pub(super) fn update_check(&mut self) {
@@ -139,10 +196,22 @@ impl AppState {
             }
             changed = true;
             match self.lib.jobs.swap_remove(i).join() {
-                Ok(Event::Server(k, Some(v))) => {
-                    self.lib.info.insert(k, v);
+                Ok(Event::Server(g, k, v)) if g == self.lib.generation => {
+                    self.lib.pending = self.lib.pending.saturating_sub(1);
+                    if let Some(v) = v {
+                        self.lib.info.insert(k, v);
+                    }
                 }
-                Ok(Event::Mods(v)) => self.lib.mods = v,
+                Ok(Event::Mods(g, result)) if g == self.lib.generation => {
+                    self.lib.loading = false;
+                    match result {
+                        Ok((mods, more)) => {
+                            self.lib.mods = mods;
+                            self.lib.more = more;
+                        }
+                        Err(e) => self.error_message = Some(e),
+                    }
+                }
                 Ok(Event::Update(r)) => {
                     self.lib.checking = false;
                     if self.prefs.auto_update {
@@ -155,13 +224,14 @@ impl AppState {
                     let password = std::mem::take(&mut self.password);
                     match result.and_then(|url| {
                         self.remember_tiny_folder();
-                        self.launch(Some(&server), &password, Some(&url))
+                        self.launch(server.as_ref(), &password, Some(&url))
                     }) {
                         Ok(m) => self.notice = Some(m),
                         Err(e) => self.error_message = Some(e),
                     }
                 }
                 Err(_) => {
+                    self.lib.loading = false;
                     self.password.clear();
                     self.busy_message = None;
                     self.error_message = Some("Background task failed.".into())
@@ -177,17 +247,26 @@ impl AppState {
         self.prompt = None;
         self.password.clear();
         self.lib.options = ark_contracts::client_options::Options::load();
-        if tab == 1 && self.lib.jobs.len() < 3 {
-            self.lib.info.clear();
-            self.live_stats();
-        }
-        if tab == 2 && self.lib.jobs.len() < 28 {
-            let a = self.status.game_dir.clone();
-            let b = self.status.steam_root.clone();
-            self.lib.jobs.push(std::thread::spawn(move || {
-                Event::Mods(crate::workshop::inventory(a.as_deref(), b.as_deref()))
-            }));
-        }
+        self.lib.search.clear();
+        self.load_browser();
+    }
+    pub(super) fn prepare_menu(&mut self) {
+        let Some(root) = self.status.stream_dir.clone().filter(|_| self.status.stream_dir_valid) else {
+            self.error_message = Some("Tiny installation unavailable.".into());
+            return;
+        };
+        let game = self.game;
+        self.busy_message = Some("Opening Tiny…".into());
+        self.lib.jobs.push(std::thread::spawn(move || {
+            let result = crate::manifest::StreamInstallReceipt::load(game, &root).and_then(|r| {
+                let url = r.ok_or("Tiny installation unavailable.")?.stream_origin_url;
+                if !url.starts_with("https://") {
+                    return Err("Choose a server with Tiny support.".into());
+                }
+                Ok(url)
+            });
+            Event::Prepared(None, result)
+        }));
     }
     pub(super) fn prepare_join(&mut self, server: Server) {
         let mut cfg = self.current_config();
@@ -232,7 +311,7 @@ impl AppState {
                     Ok(())
                 })
             })();
-            Event::Prepared(server, result)
+            Event::Prepared(Some(server), result)
         }));
     }
 }

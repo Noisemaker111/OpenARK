@@ -69,6 +69,8 @@ impl AppState {
         if self.prefs.tiny_install {
             if let Some(server) = server {
                 self.prepare_join(server);
+            } else if self.status.stream_installed {
+                self.prepare_menu();
             } else {
                 self.select_tab(1);
             }

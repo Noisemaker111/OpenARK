@@ -6,7 +6,7 @@ Visit [openark.noisemakerjon.com](https://openark.noisemakerjon.com/) and choose
 
 In the current checkout, choose **Home → Tiny Install → On**, then **Servers → Join**. The launcher finds the selected server’s advertised HTTPS source, checks its catalog and prepares a separate folder automatically. Without local startup files, Steam QR sign-in is required. Servers without a compatible source cannot use Tiny. Turning Tiny off keeps saved files. The published v15 launcher still uses its older setup screens.
 
-For the regular Steam install, close ARK and Steam, then choose **Install OpenARK**. Use **Home** to repair or remove a patch and manage updates. **Mods** opens Steam Workshop. Launches require BattlEye off.
+For the regular Steam install, close ARK and Steam, then choose **Install OpenARK**. Use **Home** to install or uninstall OpenARK and manage automatic app updates. **Servers** searches your recent servers and the configured cluster by map or name. **Mods** searches the Steam Workshop. Select a mod for details or use its Steam button to manage subscriptions. Launches require BattlEye off.
 
 Tiny starts with a measured 324 MB starter. The new client keeps downloaded assets across restarts and ignores old cache limits. Saving pauses near 1 GiB free. A changed catalog or damaged index can require downloading assets again. Published v15 still has a limited cache.
 

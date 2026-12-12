@@ -3,14 +3,9 @@
 #![cfg(windows)]
 
 use crate::cli::GuiLaunchArgs;
-use crate::game::{
-    Game, PatchModule,
-};
+use crate::game::{Game, PatchModule};
 use crate::launcher::{self, Preferences, Server};
-use crate::patcher::{
-    inspect_status, install_modules, uninstall_modules, GameStatus,
-    PatcherConfig,
-};
+use crate::patcher::{inspect_status, install_modules, uninstall_modules, GameStatus, PatcherConfig};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fs::File;
@@ -59,7 +54,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 
 pub const BASE_W: i32 = 560;
 pub const BASE_H: i32 = 630;
-const BANNER: i32 = 144;
+const BANNER: i32 = 108;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlId {
@@ -69,8 +64,13 @@ enum ControlId {
     Refresh,
     Page(bool),
     Workshop(u64),
+    Details(usize),
+    Back,
     Tiny,
-    Upgrade,
+    Search,
+    Submit,
+    Filter,
+    Sort,
     Play,
 
     Recent(usize),
@@ -156,8 +156,11 @@ impl AppState {
         state.refresh();
         state.prefs = state.read_preferences();
         state.lib.options = ark_contracts::client_options::Options::load();
-        if state.screenshot_path.is_none() {
-            state.live_stats();
+        if state.screenshot_path.is_some() && args.screenshot_tab != 0 {
+            state.select_tab(args.screenshot_tab.min(2));
+            if args.screenshot_tab == 3 {
+                state.lib.detail = Some(0);
+            }
         }
         if state.prefs.auto_update && state.screenshot_path.is_none() {
             state.update_check();

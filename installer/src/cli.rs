@@ -22,6 +22,7 @@ pub struct GuiLaunchArgs {
     pub payload_dir: Option<PathBuf>,
     pub stream_origin_url: Option<String>,
     pub screenshot_path: Option<PathBuf>,
+    pub screenshot_tab: u8,
     pub steam_running_override: Option<bool>,
 }
 
@@ -49,7 +50,7 @@ pub const USAGE: &str = "\
 ark-patcher — Single-binary patcher for ARK: Survival Evolved (ASE)
 
 GUI MODE (default when launched with no subcommand):
-  ark-patcher.exe [--game ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--screenshot <png>]
+  ark-patcher.exe [--game ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--screenshot <png>] [--screenshot-tab home|servers|mods|mod-details]
 
 CLI MODE:
   ark-patcher.exe [--cli] status    [--game ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--json]
@@ -70,6 +71,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
     let mut stream_dir: Option<PathBuf> = None;
     let mut payload_dir: Option<PathBuf> = None;
     let mut stream_origin_url: Option<String> = None;
+    let mut screenshot_tab = 0;
     let mut screenshot_path: Option<PathBuf> = None;
     let mut steam_running_override: Option<bool> = None;
 
@@ -107,6 +109,15 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             "--stream-dir" => stream_dir = Some(PathBuf::from(next_val(&mut i, "--stream-dir")?)),
             "--payload-dir" => payload_dir = Some(PathBuf::from(next_val(&mut i, "--payload-dir")?)),
             "--stream-url" => stream_origin_url = Some(next_val(&mut i, "--stream-url")?),
+            "--screenshot-tab" => {
+                screenshot_tab = match next_val(&mut i, "--screenshot-tab")?.as_str() {
+                    "home" => 0,
+                    "servers" => 1,
+                    "mods" => 2,
+                    "mod-details" => 3,
+                    _ => return Err("Expected home, servers, mods or mod-details".into()),
+                }
+            }
             "--screenshot" => screenshot_path = Some(PathBuf::from(next_val(&mut i, "--screenshot")?)),
             "--simulate-steam-running" => steam_running_override = Some(true),
             "--simulate-steam-stopped" => steam_running_override = Some(false),
@@ -124,6 +135,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             payload_dir,
             stream_origin_url,
             screenshot_path,
+            screenshot_tab,
             steam_running_override,
         }));
     }

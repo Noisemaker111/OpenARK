@@ -201,6 +201,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let clicked = STATE.with(|cell| {
                 let mut b = cell.borrow_mut();
                 let Some(st) = b.as_mut() else { return None };
+                st.lib.typing = false;
                 if st.busy_message.is_some() {
                     return None;
                 }
@@ -236,7 +237,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         };
                         if MessageBoxW(
                             hwnd,
-                            wide("Remove the selected patch and restore its backed-up files?").as_ptr(),
+                            wide("Uninstall OpenARK from this installation and restore the original files?").as_ptr(),
                             wide("OpenARK").as_ptr(),
                             MB_YESNO | MB_DEFBUTTON2,
                         ) != IDYES
@@ -256,11 +257,16 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::Tab(_)
                     | ControlId::Refresh
                     | ControlId::Page(_)
+                    | ControlId::Details(_)
+                    | ControlId::Back
                     | ControlId::Workshop(_)
                     | ControlId::Auto
                     | ControlId::Option(_)
                     | ControlId::Tiny
-                    | ControlId::Upgrade
+                    | ControlId::Search
+                    | ControlId::Submit
+                    | ControlId::Filter
+                    | ControlId::Sort
                     | ControlId::Recent(_)
                     | ControlId::Join
                     | ControlId::Cancel => STATE.with(|c| {
@@ -274,13 +280,16 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 }
                                 ControlId::Refresh => {
                                     s.refresh();
-                                    s.select_tab(s.lib.tab)
+                                    s.load_browser()
                                 }
                                 ControlId::Page(next) => {
                                     if next {
                                         s.lib.page += 1
                                     } else {
                                         s.lib.page = s.lib.page.saturating_sub(1)
+                                    }
+                                    if s.lib.tab == 2 {
+                                        s.load_browser();
                                     }
                                 }
                                 ControlId::Option(i) => {
@@ -293,6 +302,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                     s.save_preferences();
                                     s.update_check()
                                 }
+                                ControlId::Details(i) => s.lib.detail = Some(i),
+                                ControlId::Back => s.lib.detail = None,
                                 ControlId::Workshop(n) => {
                                     let url = if n == 0 {
                                         "https://steamcommunity.com/app/346110/workshop/".into()
@@ -308,19 +319,26 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                         SW_SHOW,
                                     );
                                 }
-                                ControlId::Upgrade => {
-                                    if crate::steam::process_running("ShooterGame.exe") {
-                                        s.error_message = Some("Close ARK before updating.".into())
-                                    } else {
-                                        match install_modules(&s.current_config(), s.game, &[PatchModule::Perf]) {
-                                            Ok(r) => {
-                                                s.needs_steam_restart = r.steam_running_warning;
-                                                s.notice = Some("Patch refreshed.".into());
-                                                s.refresh()
-                                            }
-                                            Err(e) => s.error_message = Some(humanize_error(&e)),
-                                        }
+                                ControlId::Search => s.lib.typing = true,
+                                ControlId::Submit => {
+                                    s.lib.page = 0;
+                                    s.lib.typing = false;
+                                    if s.lib.tab == 2 {
+                                        s.load_browser();
                                     }
+                                }
+                                ControlId::Filter => {
+                                    s.lib.page = 0;
+                                    if s.lib.tab == 2 {
+                                        s.lib.local_only = !s.lib.local_only;
+                                        s.load_browser();
+                                    } else {
+                                        s.lib.tiny_only = !s.lib.tiny_only;
+                                    }
+                                }
+                                ControlId::Sort => {
+                                    s.lib.server_sort = (s.lib.server_sort + 1) % 3;
+                                    s.lib.page = 0;
                                 }
                                 ControlId::Recent(i) => {
                                     if let Some(server) = s.choices().get(i).cloned() {
@@ -389,7 +407,37 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CHAR => {
             STATE.with(|c| {
                 let mut c = c.borrow_mut();
-                if let Some(st) = c.as_mut().filter(|s| s.prompt.is_some()) {
+                if let Some(st) = c
+                    .as_mut()
+                    .filter(|s| s.lib.typing && s.prompt.is_none() && s.busy_message.is_none())
+                {
+                    st.lib.page = 0;
+                    match wparam {
+                        8 => {
+                            st.lib.search.pop();
+                        }
+                        13 => {
+                            st.lib.typing = false;
+                            if st.lib.tab == 2 {
+                                st.load_browser();
+                            }
+                        }
+                        27 => {
+                            st.lib.search.clear();
+                            st.lib.typing = false;
+                            if st.lib.tab == 2 {
+                                st.load_browser();
+                            }
+                        }
+                        n if n >= 32 && st.lib.search.len() < 100 => {
+                            if let Some(ch) = char::from_u32(n as u32).filter(|ch| !ch.is_control()) {
+                                st.lib.search.push(ch);
+                            }
+                        }
+                        _ => {}
+                    }
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                } else if let Some(st) = c.as_mut().filter(|s| s.prompt.is_some()) {
                     match wparam {
                         8 => {
                             st.password.pop();
@@ -405,6 +453,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         32..=126 if st.password.len() < 80 => st.password.push(wparam as u8 as char),
                         _ => {}
                     }
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                } else if let Some(st) = c.as_mut().filter(|s| s.lib.tab == 2 && wparam == 27) {
+                    st.lib.detail = None;
                     InvalidateRect(hwnd, std::ptr::null(), 0);
                 }
             });
