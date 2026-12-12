@@ -18,4 +18,5 @@ pub mod parity;
 pub mod render_graph;
 pub mod scene_abi;
 pub mod shaders;
+pub mod sky_atmosphere;
 pub mod snapshot;
