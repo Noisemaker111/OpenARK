@@ -52,6 +52,94 @@ fn default_min_loader() -> u32 {
     1
 }
 
+/// Loader-persisted mutable state (`ark-payload/state.json`).
+///
+/// `ark_patcher`'s installer receipts record the hash of this file at install time, but the
+/// `ark-loader` proxy legitimately rewrites it (`LoaderState::save` in `ark-loader`) whenever it
+/// fetches a newer signed payload over HTTPS, confirms a probe, or rolls back a failed version.
+/// Its receipt hash therefore must never be treated as an immutable integrity check; installed
+/// copies are validated semantically by [`validate_installed_loader_state`] instead.
+#[derive(Debug, Deserialize)]
+struct LoaderStateJson {
+    highest_version: u64,
+    active_version: u64,
+    #[serde(default)]
+    #[allow(dead_code)]
+    prev_version: u64,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pending_probe: u64,
+    #[serde(default)]
+    failed_versions: Vec<u64>,
+}
+
+/// Parse and invariant-check loader `state.json` content (fail-closed).
+fn parse_loader_state_json(raw: &str, path: &Path) -> Result<LoaderStateJson, String> {
+    let state: LoaderStateJson = serde_json::from_str(raw)
+        .map_err(|e| format!("Invalid loader state JSON {}: {e}", path.display()))?;
+    if state.active_version == 0 {
+        return Err(format!(
+            "Invalid loader state {}: active_version must be >= 1",
+            path.display()
+        ));
+    }
+    if state.highest_version < state.active_version {
+        return Err(format!(
+            "Invalid loader state {}: highest_version {} < active_version {}",
+            path.display(),
+            state.highest_version,
+            state.active_version
+        ));
+    }
+    if state.failed_versions.contains(&state.active_version) {
+        return Err(format!(
+            "Invalid loader state {}: active_version {} is also listed in failed_versions",
+            path.display(),
+            state.active_version
+        ));
+    }
+    Ok(state)
+}
+
+/// True for the mutable loader state receipt path (`ark-payload/state.json` in a Perf install, or
+/// `ShooterGame/Binaries/Win64/ark-payload/state.json` in a Tiny Install), in either slash style/case.
+pub fn is_loader_state_rel_path(rel_path: &str) -> bool {
+    let norm = rel_path.replace('\\', "/").to_ascii_lowercase();
+    norm == "ark-payload/state.json" || norm.ends_with("/ark-payload/state.json")
+}
+
+/// Validate an installed `ark-payload/` directory whose `state.json` the loader may have rewritten
+/// since install (e.g. after an HTTPS payload update installed `payload-v<N>+1.{dll,manifest.json}`).
+///
+/// Requires: parseable loader state with `active_version >= 1`, plus the active signed bundle on
+/// disk passing [`verify_signed_ase_pair`] (manifest version, Ed25519 signature field, DLL size
+/// and SHA-256 against the manifest, and the expected loader ABI). Returns the active version.
+pub fn validate_installed_loader_state(payload_dir: &Path) -> Result<u64, String> {
+    let state_path = payload_dir.join("state.json");
+    let raw = fs::read_to_string(&state_path)
+        .map_err(|e| format!("Failed reading loader state {}: {e}", state_path.display()))?;
+    let state = parse_loader_state_json(&raw, &state_path)?;
+    let active = state.active_version;
+    let dll_path = payload_dir.join(format!("payload-v{active}.dll"));
+    let manifest_path = payload_dir.join(format!("payload-v{active}.manifest.json"));
+    if !dll_path.is_file() {
+        return Err(format!(
+            "Loader state {} references active payload v{active} but {} is missing",
+            state_path.display(),
+            dll_path.display()
+        ));
+    }
+    if !manifest_path.is_file() {
+        return Err(format!(
+            "Loader state {} references active payload v{active} but {} is missing",
+            state_path.display(),
+            manifest_path.display()
+        ));
+    }
+    verify_signed_ase_pair(active, &dll_path, &manifest_path)?;
+    Ok(active)
+}
+
 /// Candidate relative directories containing Ed25519-signed ASE `payload-v<N>.{dll,manifest.json}` pairs.
 const ASE_SIGNED_PAYLOAD_DIRS: &[&str] = &[
     "ase/ark-payload",
@@ -240,7 +328,15 @@ fn verify_signed_ase_pair(version: u64, dll_path: &Path, manifest_path: &Path) -
             m.version
         ));
     }
-    if m.abi == 0 || m.min_loader == 0 {
+    if m.abi != ark_contracts::release::PAYLOAD_LOADER_ABI {
+        return Err(format!(
+            "ASE manifest ABI {} != expected {} in {}",
+            m.abi,
+            ark_contracts::release::PAYLOAD_LOADER_ABI,
+            manifest_path.display()
+        ));
+    }
+    if m.min_loader == 0 {
         return Err(format!(
             "Invalid ASE manifest ABI/min_loader in {}",
             manifest_path.display()
@@ -322,8 +418,7 @@ pub fn find_signed_ase_payload_bundle(roots: &[PathBuf]) -> Result<Option<Signed
                         verify_against_bundle_checksums(root, &state_candidate)?;
                         let raw_state = fs::read_to_string(&state_candidate)
                             .map_err(|e| format!("Failed reading {}: {e}", state_candidate.display()))?;
-                        let _: serde_json::Value = serde_json::from_str(&raw_state)
-                            .map_err(|e| format!("Invalid JSON in {}: {e}", state_candidate.display()))?;
+                        parse_loader_state_json(&raw_state, &state_candidate)?;
                         Some(state_candidate)
                     } else {
                         None

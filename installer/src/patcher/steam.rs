@@ -2,6 +2,7 @@
 
 use super::install::write_atomic;
 use super::*;
+use crate::payloads::{is_loader_state_rel_path, validate_installed_loader_state};
 
 /// Inspect complete live installation status for `game` (read-only, never mutates disk).
 pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
@@ -53,6 +54,15 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                         let full = win64.join(&rec.rel_path);
                         if !full.exists() {
                             integrity_warnings.push(format!("Missing managed file: {}", rec.rel_path));
+                        } else if is_loader_state_rel_path(&rec.rel_path) {
+                            // `ark-loader` legitimately rewrites state.json on payload update/rollback,
+                            // so its install-time receipt hash is not immutable. Require instead valid
+                            // loader state whose active signed bundle verifies (size/hash/ABI).
+                            if let Some(parent) = full.parent() {
+                                if let Err(e) = validate_installed_loader_state(parent) {
+                                    integrity_warnings.push(format!("Invalid loader state {}: {e}", rec.rel_path));
+                                }
+                            }
                         } else if let Ok((actual, _)) = sha256_file(&full) {
                             if actual != rec.sha256 {
                                 integrity_warnings.push(format!("Modified on disk since install: {}", rec.rel_path));
@@ -79,6 +89,14 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                     let full = sdir.join(&rec.rel_path);
                     if !full.exists() {
                         integrity_warnings.push(format!("Missing stream file: {}", rec.rel_path));
+                    } else if is_loader_state_rel_path(&rec.rel_path) {
+                        // Mutable loader state (see Perf branch above): validate semantically
+                        // against its active signed bundle instead of the install-time hash.
+                        if let Some(parent) = full.parent() {
+                            if let Err(e) = validate_installed_loader_state(parent) {
+                                integrity_warnings.push(format!("Invalid loader state {}: {e}", rec.rel_path));
+                            }
+                        }
                     } else if rec.origin == StreamFileOrigin::HydratedCore {
                         // Fast metadata check for hydrated core files (up to ~370 MiB) so UI status stays <5 ms.
                         if let Ok(meta) = fs::metadata(&full) {
