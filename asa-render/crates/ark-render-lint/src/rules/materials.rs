@@ -113,9 +113,9 @@ pub(super) fn check_e002_materials(audit: &StrictParityAudit, enforce_provenance
             .map(|r| format!(", fallback_reason=\"{r}\""))
             .unwrap_or_default();
 
-        offenders.push(OffenderItem {
-            name: mat.material_name.clone(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            mat.material_name.clone(),
+            format!(
                 "parent={parent}, model={}/{}, degraded=[{}], instances={}{}{}{}",
                 mat.shading_model,
                 mat.blend_mode,
@@ -125,41 +125,20 @@ pub(super) fn check_e002_materials(audit: &StrictParityAudit, enforce_provenance
                 unmapped,
                 reason
             ),
-            impact_weight: weight,
-        });
+            weight,
+        ));
     }
 
     if offenders.is_empty() {
         return None;
     }
 
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_offenders(&mut offenders);
 
     let count = offenders.len();
     let impact_score = (total_impact.ln_1p() * 16.0).min(96.0);
 
-    Some(Diagnostic {
-        code: "E002".to_string(),
-        slug: "material-fallback".to_string(),
-        severity: Severity::Error,
-        pillar: Pillar::Materials,
-        impact_score,
-        title: format!(
-            "{count} material(s) fell back, dropped PBR channels, or lacked verified draw provenance ({spoofed_count} neutral/exemption spoofs, {unverified_count} unverified; {total_instances} instances)"
-        ),
-        offenders,
-        notes: vec![
-            "Reporting `Mapped` via scalar tint/obelisk exemption, neutral 1x1 view substitution, or without VerifiedDrawBindings provenance fails E002.".to_string(),
-        ],
-        help: vec![
-            "Bind real shader/SRV resources at draw time without substituting 1x1 neutral views and record binding_provenance=VerifiedDrawBindings.".to_string(),
-        ],
-    })
+    Some(Diagnostic::new("E002", "material-fallback", Severity::Error, Pillar::Materials, impact_score, format!( "{count} material(s) fell back, dropped PBR channels, or lacked verified draw provenance ({spoofed_count} neutral/exemption spoofs, {unverified_count} unverified; {total_instances} instances)" ), offenders, vec![ "Reporting `Mapped` via scalar tint/obelisk exemption, neutral 1x1 view substitution, or without VerifiedDrawBindings provenance fails E002.".to_string(), ], vec![ "Bind real shader/SRV resources at draw time without substituting 1x1 neutral views and record binding_provenance=VerifiedDrawBindings.".to_string(), ]))
 }
 
 // =============================================================================
@@ -244,9 +223,9 @@ pub(super) fn check_e003_textures(audit: &StrictParityAudit, enforce_provenance:
         let weight = uses * severity_mult;
         total_impact += weight;
 
-        offenders.push(OffenderItem {
-            name: tex.texture_name.clone(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            tex.texture_name.clone(),
+            format!(
                 "fmt={}, vt={}, status={:?}, issues=[{}], usages={}",
                 tex.pixel_format,
                 tex.is_virtual_texture,
@@ -254,41 +233,20 @@ pub(super) fn check_e003_textures(audit: &StrictParityAudit, enforce_provenance:
                 tags.join(", "),
                 tex.usage_count
             ),
-            impact_weight: weight,
-        });
+            weight,
+        ));
     }
 
     if offenders.is_empty() {
         return None;
     }
 
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_offenders(&mut offenders);
 
     let count = offenders.len();
     let impact_score = (total_impact.ln_1p() * 15.0).min(94.0);
 
-    Some(Diagnostic {
-        code: "E003".to_string(),
-        slug: "texture-degradation".to_string(),
-        severity: Severity::Error,
-        pillar: Pillar::Textures,
-        impact_score,
-        title: format!(
-            "{count} texture(s) degraded or unverified ({mip_degraded_count} severe mip loss, {vt_unreadable_count} GPU-only/VT miss, {neutral_fallback_count} 1x1/neutral fallback, {normal_srgb_bug_count} normal/BC5 sRGB bug, {provenance_fail_count} dim-provenance failure)"
-        ),
-        offenders,
-        notes: vec![
-            "E003 enforces mip ratios unconditionally regardless of producer-declared TextureAuditStatus, and rejects normal/ORM dims inferred from albedo or non-VT source dims copied from decoded dims.".to_string(),
-        ],
-        help: vec![
-            "Read authored source dimensions directly from UTexture2D/VT headers, verify GPU VkImageView dimensions/formats, and set dims_provenance=VerifiedSourceAndGpuView.".to_string(),
-        ],
-    })
+    Some(Diagnostic::new("E003", "texture-degradation", Severity::Error, Pillar::Textures, impact_score, format!( "{count} texture(s) degraded or unverified ({mip_degraded_count} severe mip loss, {vt_unreadable_count} GPU-only/VT miss, {neutral_fallback_count} 1x1/neutral fallback, {normal_srgb_bug_count} normal/BC5 sRGB bug, {provenance_fail_count} dim-provenance failure)" ), offenders, vec![ "E003 enforces mip ratios unconditionally regardless of producer-declared TextureAuditStatus, and rejects normal/ORM dims inferred from albedo or non-VT source dims copied from decoded dims.".to_string(), ], vec![ "Read authored source dimensions directly from UTexture2D/VT headers, verify GPU VkImageView dimensions/formats, and set dims_provenance=VerifiedSourceAndGpuView.".to_string(), ]))
 }
 
 pub(super) fn check_w002_material_unmapped_params(audit: &StrictParityAudit) -> Option<Diagnostic> {
@@ -302,44 +260,22 @@ pub(super) fn check_w002_material_unmapped_params(audit: &StrictParityAudit) -> 
             && !mat.subsurface_status.is_degraded()
             && !mat.opacity_status.is_degraded();
         if primary_ok && !mat.unmapped_params.is_empty() {
-            offenders.push(OffenderItem {
-                name: mat.material_name.clone(),
-                detail: format!(
+            offenders.push(OffenderItem::new(
+                mat.material_name.clone(),
+                format!(
                     "unmapped_params=[{}] (instances={})",
                     mat.unmapped_params.join(", "),
                     mat.instance_count
                 ),
-                impact_weight: (mat.unmapped_params.len() as f64) * f64::from(mat.instance_count.max(1)),
-            });
+                (mat.unmapped_params.len() as f64) * f64::from(mat.instance_count.max(1)),
+            ));
         }
     }
     if offenders.is_empty() {
         return None;
     }
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Some(Diagnostic {
-        code: "W002".to_string(),
-        slug: "material-unmapped-params".to_string(),
-        severity: Severity::Warning,
-        pillar: Pillar::Materials,
-        impact_score: 28.0,
-        title: format!(
-            "{} mapped material(s) still have unmapped secondary parameters",
-            offenders.len()
-        ),
-        offenders,
-        notes: vec![
-            "Primary PBR channels are bound, but secondary UE5 parameters (detail normal scale, wetness, wind WPO) are ignored.".to_string(),
-        ],
-        help: vec![
-            "Extend crates/ark-material-bridge parameter classifier to forward secondary scalar/vector overrides.".to_string(),
-        ],
-    })
+    sort_offenders(&mut offenders);
+    Some(Diagnostic::new("W002", "material-unmapped-params", Severity::Warning, Pillar::Materials, 28.0, format!( "{} mapped material(s) still have unmapped secondary parameters", offenders.len() ), offenders, vec![ "Primary PBR channels are bound, but secondary UE5 parameters (detail normal scale, wetness, wind WPO) are ignored.".to_string(), ], vec![ "Extend crates/ark-material-bridge parameter classifier to forward secondary scalar/vector overrides.".to_string(), ]))
 }
 
 pub(super) fn check_w003_texture_mild_mip_cap(audit: &StrictParityAudit) -> Option<Diagnostic> {
@@ -351,9 +287,9 @@ pub(super) fn check_w003_texture_mild_mip_cap(audit: &StrictParityAudit) -> Opti
         let severe =
             (src_max >= 512 && dec_max < 256) || (src_max >= 2048 && dec_max < 512) || (src_max > 1 && dec_max <= 1);
         if !severe && dec_max >= 256 && dec_max < src_max {
-            offenders.push(OffenderItem {
-                name: tex.texture_name.clone(),
-                detail: format!(
+            offenders.push(OffenderItem::new(
+                tex.texture_name.clone(),
+                format!(
                     "decoded {}x{} < source {}x{} (fmt={}, vt={}, status={:?})",
                     tex.decoded_dim[0],
                     tex.decoded_dim[1],
@@ -363,35 +299,13 @@ pub(super) fn check_w003_texture_mild_mip_cap(audit: &StrictParityAudit) -> Opti
                     tex.is_virtual_texture,
                     tex.status
                 ),
-                impact_weight: f64::from(tex.usage_count.max(1)),
-            });
+                f64::from(tex.usage_count.max(1)),
+            ));
         }
     }
     if offenders.is_empty() {
         return None;
     }
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Some(Diagnostic {
-        code: "W003".to_string(),
-        slug: "texture-mild-mip-cap".to_string(),
-        severity: Severity::Warning,
-        pillar: Pillar::Textures,
-        impact_score: 24.0,
-        title: format!(
-            "{} texture(s) decoded below native source resolution (>=256px cap)",
-            offenders.len()
-        ),
-        offenders,
-        notes: vec![
-            "Textures are >=256px (not critical E003 blur), but streaming higher mips will sharpen close-up bark/rock surfaces.".to_string(),
-        ],
-        help: vec![
-            "Raise VT/non-VT decode cap toward 1024-2048px when VRAM budget allows.".to_string(),
-        ],
-    })
+    sort_offenders(&mut offenders);
+    Some(Diagnostic::new("W003", "texture-mild-mip-cap", Severity::Warning, Pillar::Textures, 24.0, format!( "{} texture(s) decoded below native source resolution (>=256px cap)", offenders.len() ), offenders, vec![ "Textures are >=256px (not critical E003 blur), but streaming higher mips will sharpen close-up bark/rock surfaces.".to_string(), ], vec![ "Raise VT/non-VT decode cap toward 1024-2048px when VRAM budget allows.".to_string(), ]))
 }

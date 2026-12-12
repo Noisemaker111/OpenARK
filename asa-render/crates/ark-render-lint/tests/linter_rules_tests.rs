@@ -39,6 +39,58 @@ fn strict_codes_with_severity(audit: &StrictParityAudit, sev: Severity) -> Vec<S
         .collect()
 }
 
+// Table-driven case helpers: clone the healthy fixture, mutate one field, assert the exact code(s).
+fn strict_err(mutate: impl FnOnce(&mut StrictParityAudit), code: &str) {
+    let mut audit = clean_strict_1to1_scene_fixture();
+    mutate(&mut audit);
+    assert_eq!(
+        strict_codes_with_severity(&audit, Severity::Error),
+        vec![code.to_string()]
+    );
+}
+
+fn strict_err_any(mutate: impl FnOnce(&mut StrictParityAudit), code: &str) {
+    let mut audit = clean_strict_1to1_scene_fixture();
+    mutate(&mut audit);
+    let codes = strict_codes_with_severity(&audit, Severity::Error);
+    assert!(codes.contains(&code.to_string()), "expected {code} in {codes:?}");
+}
+
+fn strict_warn(mutate: impl FnOnce(&mut StrictParityAudit), code: &str) {
+    let mut audit = clean_strict_1to1_scene_fixture();
+    mutate(&mut audit);
+    assert_eq!(
+        strict_codes_with_severity(&audit, Severity::Error),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        strict_codes_with_severity(&audit, Severity::Warning),
+        vec![code.to_string()]
+    );
+}
+
+fn legacy_err(mutate: impl FnOnce(&mut RenderParityAudit), code: &str) {
+    let mut audit = clean_1to1_scene_fixture();
+    mutate(&mut audit);
+    assert_eq!(
+        legacy_codes_with_severity(&audit, Severity::Error),
+        vec![code.to_string()]
+    );
+}
+
+fn legacy_warn(mutate: impl FnOnce(&mut RenderParityAudit), code: &str) {
+    let mut audit = clean_1to1_scene_fixture();
+    mutate(&mut audit);
+    assert_eq!(
+        legacy_codes_with_severity(&audit, Severity::Error),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        legacy_codes_with_severity(&audit, Severity::Warning),
+        vec![code.to_string()]
+    );
+}
+
 fn make_textured_image(w: u32, h: u32) -> RgbImage {
     let mut rgb = vec![0u8; (w as usize) * (h as usize) * 3];
     for y in 0..h {
@@ -244,169 +296,168 @@ fn e009_allows_proven_absent_with_reason_and_rejects_blank_or_empty_array() {
 
 #[test]
 fn e001_rejects_single_page_nanite_and_static_triangle_cap() {
-    // 1. Single-page NaniteLeafPages (1/12 pages) must fail E001.
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.meshes[0].nanite_streamable_pages_decoded = Some(1);
-    a1.meshes[0].nanite_total_streamable_pages = Some(12);
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Error), vec!["E001"]);
-
-    // 2. Explicit static triangle cap must fail E001.
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.meshes[0].static_triangle_cap_applied = Some(true);
-    a2.meshes[0].triangle_cap_limit = Some(16_000);
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E001"]);
-
-    // 3. Static ~15k cap on 500k input tris (UltimateRock_06 regression) fails BOTH strict & legacy E001.
-    let mut a3 = clean_1to1_scene_fixture();
-    a3.meshes[0].nanite_input_tris = 500_000;
-    a3.meshes[0].decoded_tris = 15_374;
-    a3.meshes[0].source = MeshGeometrySource::NaniteLeafPages;
-    assert_eq!(legacy_codes_with_severity(&a3, Severity::Error), vec!["E001"]);
-
-    // 4. Omitted Nanite page provenance fails strict E001.
-    let mut a4 = clean_strict_1to1_scene_fixture();
-    a4.meshes[0].nanite_streamable_pages_decoded = None;
-    assert_eq!(strict_codes_with_severity(&a4, Severity::Error), vec!["E001"]);
+    // Single-page NaniteLeafPages (1/12 pages) must fail E001.
+    strict_err(
+        |a| {
+            a.meshes[0].nanite_streamable_pages_decoded = Some(1);
+            a.meshes[0].nanite_total_streamable_pages = Some(12);
+        },
+        "E001",
+    );
+    // Explicit static triangle cap must fail E001.
+    strict_err(
+        |a| {
+            a.meshes[0].static_triangle_cap_applied = Some(true);
+            a.meshes[0].triangle_cap_limit = Some(16_000);
+        },
+        "E001",
+    );
+    // Static ~15k cap on 500k input tris (UltimateRock_06 regression) fails legacy E001.
+    legacy_err(
+        |a| {
+            a.meshes[0].nanite_input_tris = 500_000;
+            a.meshes[0].decoded_tris = 15_374;
+            a.meshes[0].source = MeshGeometrySource::NaniteLeafPages;
+        },
+        "E001",
+    );
+    // Omitted Nanite page provenance fails strict E001.
+    strict_err(|a| a.meshes[0].nanite_streamable_pages_decoded = None, "E001");
 }
 
 #[test]
 fn e002_rejects_neutral_view_substitution_obelisk_exemption_and_unverified_bindings() {
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.materials[0].neutral_view_substituted = Some(true);
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Error), vec!["E002"]);
-
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.materials[0].obelisk_or_name_exemption = Some(true);
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E002"]);
-
-    let mut a3 = clean_strict_1to1_scene_fixture();
-    a3.materials[0].binding_provenance = Some(MaterialBindingProvenance::HeuristicOrTintExemption);
-    assert_eq!(strict_codes_with_severity(&a3, Severity::Error), vec!["E002"]);
-
-    let mut a4 = clean_strict_1to1_scene_fixture();
-    a4.materials[0].binding_provenance = None;
-    assert_eq!(strict_codes_with_severity(&a4, Severity::Error), vec!["E002"]);
-
-    let mut a5 = clean_strict_1to1_scene_fixture();
-    a5.materials[0].blend_mode = "Translucent".to_string();
-    a5.materials[0].opacity_status = ChannelStatus::NotUsed;
-    assert_eq!(strict_codes_with_severity(&a5, Severity::Error), vec!["E002"]);
+    strict_err(|a| a.materials[0].neutral_view_substituted = Some(true), "E002");
+    strict_err(|a| a.materials[0].obelisk_or_name_exemption = Some(true), "E002");
+    strict_err(
+        |a| a.materials[0].binding_provenance = Some(MaterialBindingProvenance::HeuristicOrTintExemption),
+        "E002",
+    );
+    strict_err(|a| a.materials[0].binding_provenance = None, "E002");
+    strict_err(
+        |a| {
+            a.materials[0].blend_mode = "Translucent".to_string();
+            a.materials[0].opacity_status = ChannelStatus::NotUsed;
+        },
+        "E002",
+    );
 }
 
 #[test]
 fn e003_runs_mip_ratio_unconditionally_and_rejects_inferred_or_copied_dims() {
     // Exact MI_Shared_Rocks loophole: status claims FullRes, but decoded_dim is 128x128 for 2048x2048!
-    let mut a1 = clean_1to1_scene_fixture();
-    a1.textures[0].status = TextureAuditStatus::FullRes;
-    a1.textures[0].source_dim = [2048, 2048];
-    a1.textures[0].decoded_dim = [128, 128];
-    assert_eq!(legacy_codes_with_severity(&a1, Severity::Error), vec!["E003"]);
-
+    legacy_err(
+        |a| {
+            a.textures[0].status = TextureAuditStatus::FullRes;
+            a.textures[0].source_dim = [2048, 2048];
+            a.textures[0].decoded_dim = [128, 128];
+        },
+        "E003",
+    );
     // Strict provenance checks: inferred from albedo or copied from decoded must fail E003.
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.textures[1].dims_provenance = Some(TextureDimsProvenance::InferredFromAlbedoOrFloor);
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E003"]);
-
-    let mut a3 = clean_strict_1to1_scene_fixture();
-    a3.textures[0].dims_provenance = Some(TextureDimsProvenance::SourceCopiedFromDecoded);
-    assert_eq!(strict_codes_with_severity(&a3, Severity::Error), vec!["E003"]);
-
-    let mut a4 = clean_strict_1to1_scene_fixture();
-    a4.textures[0].neutral_view_bound = Some(true);
-    assert_eq!(strict_codes_with_severity(&a4, Severity::Error), vec!["E003"]);
+    strict_err(
+        |a| a.textures[1].dims_provenance = Some(TextureDimsProvenance::InferredFromAlbedoOrFloor),
+        "E003",
+    );
+    strict_err(
+        |a| a.textures[0].dims_provenance = Some(TextureDimsProvenance::SourceCopiedFromDecoded),
+        "E003",
+    );
+    strict_err(|a| a.textures[0].neutral_view_bound = Some(true), "E003");
 }
 
 #[test]
 fn e004_and_e005_reject_fallback_weights_and_synthetic_host_scatter() {
     // E004: RealUeWeightmap + used_fallback_weights=true -> FAIL!
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.landscape[0].weightmap_source = WeightmapSource::RealUeWeightmap;
-    a1.landscape[0].used_fallback_weights = Some(true);
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Error), vec!["E004"]);
-
+    strict_err(
+        |a| {
+            a.landscape[0].weightmap_source = WeightmapSource::RealUeWeightmap;
+            a.landscape[0].used_fallback_weights = Some(true);
+        },
+        "E004",
+    );
     // E004: RealUeWeightmap + omitted used_fallback_weights -> FAIL!
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.landscape[0].used_fallback_weights = None;
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E004"]);
-
+    strict_err(|a| a.landscape[0].used_fallback_weights = None, "E004");
     // E005: circular host synthetic scatter reference -> FAIL!
-    let mut a3 = clean_strict_1to1_scene_fixture();
-    a3.landscape[0].clutter_reference_source = Some(ClutterReferenceSource::HostSyntheticScatter);
-    assert_eq!(strict_codes_with_severity(&a3, Severity::Error), vec!["E005"]);
-
+    strict_err(
+        |a| a.landscape[0].clutter_reference_source = Some(ClutterReferenceSource::HostSyntheticScatter),
+        "E005",
+    );
     // E005: host_scatter_capped=true -> FAIL!
-    let mut a4 = clean_strict_1to1_scene_fixture();
-    a4.landscape[0].host_scatter_capped = Some(true);
-    assert_eq!(strict_codes_with_severity(&a4, Severity::Error), vec!["E005"]);
+    strict_err(|a| a.landscape[0].host_scatter_capped = Some(true), "E005");
 }
 
 #[test]
 fn e006_requires_presence_flags_and_rejects_post_shader_clamps_and_fallback_overwrite() {
     // Missing presence flags -> FAIL!
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.scene_lighting.as_mut().unwrap().ue_present_flags = None;
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Error), vec!["E006"]);
-
+    strict_err(|a| a.scene_lighting.as_mut().unwrap().ue_present_flags = None, "E006");
     // Partial presence flags (only SUN set) -> FAIL!
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.scene_lighting.as_mut().unwrap().ue_present_flags = Some(SCENE_LIGHTING_HAS_SUN);
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E006"]);
-
+    strict_err(
+        |a| a.scene_lighting.as_mut().unwrap().ue_present_flags = Some(SCENE_LIGHTING_HAS_SUN),
+        "E006",
+    );
     // Post-shader lighting clamp -> FAIL!
-    let mut a3 = clean_strict_1to1_scene_fixture();
-    a3.scene_lighting
-        .as_mut()
-        .unwrap()
-        .post_shader_clamps
-        .push("effective_sun_intensity_compress(>4.0->4.91)".to_string());
-    assert_eq!(strict_codes_with_severity(&a3, Severity::Error), vec!["E006"]);
-
+    strict_err(
+        |a| {
+            a.scene_lighting
+                .as_mut()
+                .unwrap()
+                .post_shader_clamps
+                .push("effective_sun_intensity_compress(>4.0->4.91)".to_string());
+        },
+        "E006",
+    );
     // Unverified post-shader clamps -> FAIL!
-    let mut a4 = clean_strict_1to1_scene_fixture();
-    a4.scene_lighting.as_mut().unwrap().post_shader_clamps_verified_none = None;
-    assert_eq!(strict_codes_with_severity(&a4, Severity::Error), vec!["E006"]);
-
+    strict_err(
+        |a| a.scene_lighting.as_mut().unwrap().post_shader_clamps_verified_none = None,
+        "E006",
+    );
     // Overwritten UE truth from Vulkan fallback -> FAIL!
-    let mut a5 = clean_strict_1to1_scene_fixture();
-    a5.scene_lighting.as_mut().unwrap().ue_truth_overwritten_from_fallback = Some(true);
-    assert_eq!(strict_codes_with_severity(&a5, Severity::Error), vec!["E006"]);
+    strict_err(
+        |a| a.scene_lighting.as_mut().unwrap().ue_truth_overwritten_from_fallback = Some(true),
+        "E006",
+    );
 }
 
 #[test]
 fn e007_requires_same_frame_composition_receipt_not_historical_counter() {
     // Missing receipt (only cumulative counter) -> FAIL!
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.cutover.as_mut().unwrap().composition_receipt = None;
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Error), vec!["E007"]);
-
+    strict_err(|a| a.cutover.as_mut().unwrap().composition_receipt = None, "E007");
     // Stale frame_index in receipt -> FAIL!
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.cutover
-        .as_mut()
-        .unwrap()
-        .composition_receipt
-        .as_mut()
-        .unwrap()
-        .frame_index = 999;
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E007"]);
-
+    strict_err(
+        |a| {
+            a.cutover
+                .as_mut()
+                .unwrap()
+                .composition_receipt
+                .as_mut()
+                .unwrap()
+                .frame_index = 999;
+        },
+        "E007",
+    );
     // Host-invented without client telemetry -> FAIL!
-    let mut a3 = clean_strict_1to1_scene_fixture();
-    a3.cutover
-        .as_mut()
-        .unwrap()
-        .composition_receipt
-        .as_mut()
-        .unwrap()
-        .from_client_telemetry = false;
-    assert_eq!(strict_codes_with_severity(&a3, Severity::Error), vec!["E007"]);
-
+    strict_err(
+        |a| {
+            a.cutover
+                .as_mut()
+                .unwrap()
+                .composition_receipt
+                .as_mut()
+                .unwrap()
+                .from_client_telemetry = false;
+        },
+        "E007",
+    );
     // R10G10B10A2 typed format or NativeFallback present outcome -> FAIL!
-    let mut a4 = clean_strict_1to1_scene_fixture();
-    let r = a4.cutover.as_mut().unwrap().composition_receipt.as_mut().unwrap();
-    r.typed_slate_format = TypedSlateFormat::R10G10B10A2Unorm;
-    r.present_outcome = PresentOutcome::NativeFallback;
-    assert_eq!(strict_codes_with_severity(&a4, Severity::Error), vec!["E007"]);
+    strict_err(
+        |a| {
+            let r = a.cutover.as_mut().unwrap().composition_receipt.as_mut().unwrap();
+            r.typed_slate_format = TypedSlateFormat::R10G10B10A2Unorm;
+            r.present_outcome = PresentOutcome::NativeFallback;
+        },
+        "E007",
+    );
 }
 
 #[test]
@@ -428,15 +479,19 @@ fn e008_rejects_comment_based_wgsl_normal_check_and_hardcoded_srgb_and_struct_si
     assert_eq!(verify_wgsl_normal_y_code(real_flip), NormalYConvention::DirectXMinusY);
 
     // Comment-spoofed WGSL excerpt fails strict E008!
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.shader_invariants.as_mut().unwrap().wgsl_source_excerpt = Some(comment_spoof.to_string());
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Error), vec!["E008"]);
+    strict_err(
+        |a| a.shader_invariants.as_mut().unwrap().wgsl_source_excerpt = Some(comment_spoof.to_string()),
+        "E008",
+    );
 
     // Comment/substring provenance fails strict E008!
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.shader_invariants.as_mut().unwrap().normal_y_provenance =
-        Some(ShaderCheckProvenance::CommentOrSubstringHeuristic);
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E008"]);
+    strict_err(
+        |a| {
+            a.shader_invariants.as_mut().unwrap().normal_y_provenance =
+                Some(ShaderCheckProvenance::CommentOrSubstringHeuristic);
+        },
+        "E008",
+    );
 
     // Hardcoded `true` sRGB flags fail strict E008!
     let mut a3 = clean_strict_1to1_scene_fixture();
@@ -448,9 +503,10 @@ fn e008_rejects_comment_based_wgsl_normal_check_and_hardcoded_srgb_and_struct_si
     assert_eq!(res3.diagnostics[0].offenders.len(), 2);
 
     // Tangents inferred from size_of::<LiveVertex>() fail strict E008!
-    let mut a4 = clean_strict_1to1_scene_fixture();
-    a4.meshes[0].tangent_provenance = Some(TangentProvenance::InferredFromStructSize);
-    assert_eq!(strict_codes_with_severity(&a4, Severity::Error), vec!["E008"]);
+    strict_err(
+        |a| a.meshes[0].tangent_provenance = Some(TangentProvenance::InferredFromStructSize),
+        "E008",
+    );
 }
 
 // =============================================================================
@@ -459,38 +515,28 @@ fn e008_rejects_comment_based_wgsl_normal_check_and_hardcoded_srgb_and_struct_si
 
 #[test]
 fn w001_through_w006_fire_independently_without_errors() {
-    let mut a1 = clean_1to1_scene_fixture();
-    a1.meshes[0].decoded_tris = 40_000; // 16.1% of 248,000 -> W001 (not <10% E001)
-    assert_eq!(legacy_codes_with_severity(&a1, Severity::Error), Vec::<String>::new());
-    assert_eq!(legacy_codes_with_severity(&a1, Severity::Warning), vec!["W001"]);
-
-    let mut a2 = clean_1to1_scene_fixture();
-    a2.materials[0].unmapped_params.push("MossBlendPower".to_string());
-    assert_eq!(legacy_codes_with_severity(&a2, Severity::Error), Vec::<String>::new());
-    assert_eq!(legacy_codes_with_severity(&a2, Severity::Warning), vec!["W002"]);
-
-    let mut a3 = clean_1to1_scene_fixture();
-    a3.textures[0].status = TextureAuditStatus::FullRes; // Even if producer lies FullRes, W003 fires!
-    a3.textures[0].decoded_dim = [512, 512];
-    assert_eq!(legacy_codes_with_severity(&a3, Severity::Error), Vec::<String>::new());
-    assert_eq!(legacy_codes_with_severity(&a3, Severity::Warning), vec!["W003"]);
-
-    let mut a4 = clean_1to1_scene_fixture();
-    a4.landscape[0].culled_by_proj_ratio = 0.42;
-    assert_eq!(legacy_codes_with_severity(&a4, Severity::Error), Vec::<String>::new());
-    assert_eq!(legacy_codes_with_severity(&a4, Severity::Warning), vec!["W004"]);
-
-    let mut a5 = clean_1to1_scene_fixture();
-    a5.scene_lighting.vulkan_uniforms.exposure_ev100 = 0.65;
-    assert_eq!(legacy_codes_with_severity(&a5, Severity::Error), Vec::<String>::new());
-    assert_eq!(legacy_codes_with_severity(&a5, Severity::Warning), vec!["W005"]);
-
-    let mut a6 = clean_1to1_scene_fixture();
-    a6.resolution = [0, 0];
-    a6.meshes[0].uses_normal_map = false;
-    a6.meshes[0].has_tangents = false;
-    assert_eq!(legacy_codes_with_severity(&a6, Severity::Error), Vec::<String>::new());
-    assert_eq!(legacy_codes_with_severity(&a6, Severity::Warning), vec!["W006"]);
+    legacy_warn(|a| a.meshes[0].decoded_tris = 40_000, "W001"); // 16.1% of 248,000 -> W001 (not <10% E001)
+    legacy_warn(
+        |a| a.materials[0].unmapped_params.push("MossBlendPower".to_string()),
+        "W002",
+    );
+    legacy_warn(
+        |a| {
+            a.textures[0].status = TextureAuditStatus::FullRes; // Even if producer lies FullRes, W003 fires!
+            a.textures[0].decoded_dim = [512, 512];
+        },
+        "W003",
+    );
+    legacy_warn(|a| a.landscape[0].culled_by_proj_ratio = 0.42, "W004");
+    legacy_warn(|a| a.scene_lighting.vulkan_uniforms.exposure_ev100 = 0.65, "W005");
+    legacy_warn(
+        |a| {
+            a.resolution = [0, 0];
+            a.meshes[0].uses_normal_map = false;
+            a.meshes[0].has_tangents = false;
+        },
+        "W006",
+    );
 }
 
 #[test]
@@ -764,34 +810,24 @@ fn cli_check_strict_pixel_diff_and_missing_audit_exit_codes() {
 #[test]
 fn e006_nan_sun_dir_sun_color_cloud_and_exposure_fail_closed() {
     // NaN sun_dir: angle was NaN and the drift entry was silently skipped.
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.scene_lighting.as_mut().unwrap().ue_truth.sun_dir[0] = f32::NAN;
-    assert!(
-        strict_codes_with_severity(&a1, Severity::Error).contains(&"E006".to_string()),
-        "NaN sun_dir must fail E006"
+    strict_err_any(
+        |a| a.scene_lighting.as_mut().unwrap().ue_truth.sun_dir[0] = f32::NAN,
+        "E006",
     );
-
     // NaN sun_color channel: f64::max(NaN, x) == x masked it when others matched.
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.scene_lighting.as_mut().unwrap().vulkan_uniforms.sun_color = [f32::NAN, 0.94, 0.84];
-    assert!(
-        strict_codes_with_severity(&a2, Severity::Error).contains(&"E006".to_string()),
-        "NaN sun_color must fail E006"
+    strict_err_any(
+        |a| a.scene_lighting.as_mut().unwrap().vulkan_uniforms.sun_color = [f32::NAN, 0.94, 0.84],
+        "E006",
     );
-
-    // NaN cloud extent / exposure: (NaN - x).abs() ratio NaN > 1.0 is false.
-    let mut a3 = clean_strict_1to1_scene_fixture();
-    a3.scene_lighting.as_mut().unwrap().vulkan_uniforms.cloud_bottom_km = f32::NAN;
-    assert!(
-        strict_codes_with_severity(&a3, Severity::Error).contains(&"E006".to_string()),
-        "NaN cloud_bottom_km must fail E006"
+    // NaN cloud extent: (NaN - x).abs() ratio NaN > 1.0 is false.
+    strict_err_any(
+        |a| a.scene_lighting.as_mut().unwrap().vulkan_uniforms.cloud_bottom_km = f32::NAN,
+        "E006",
     );
-
-    let mut a4 = clean_strict_1to1_scene_fixture();
-    a4.scene_lighting.as_mut().unwrap().vulkan_uniforms.exposure_ev100 = f32::INFINITY;
-    assert!(
-        strict_codes_with_severity(&a4, Severity::Error).contains(&"E006".to_string()),
-        "Inf exposure_ev100 must fail E006"
+    // Inf exposure must fail E006 too.
+    strict_err_any(
+        |a| a.scene_lighting.as_mut().unwrap().vulkan_uniforms.exposure_ev100 = f32::INFINITY,
+        "E006",
     );
 }
 
@@ -799,29 +835,26 @@ fn e006_nan_sun_dir_sun_color_cloud_and_exposure_fail_closed() {
 fn e005_drawn_overshoot_above_ue_ground_truth_fails_closed() {
     // drawn > UE pool is impossible evidence; saturating_sub masked it as
     // "0 dropped" and E005 passed. Must now fail.
-    let mut a = clean_strict_1to1_scene_fixture();
-    a.landscape[0].drawn_clutter_instances = a.landscape[0].ue_foliage_instances + 1_000;
-    assert_eq!(strict_codes_with_severity(&a, Severity::Error), vec!["E005"]);
+    strict_err(
+        |a| a.landscape[0].drawn_clutter_instances = a.landscape[0].ue_foliage_instances + 1_000,
+        "E005",
+    );
 }
 
 #[test]
 fn e001_impossible_page_and_triangle_counts_fail_closed() {
     // More streamable pages decoded than exist in the Nanite resource.
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.meshes[0].nanite_streamable_pages_decoded = Some(99);
-    a1.meshes[0].nanite_total_streamable_pages = Some(12);
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Error), vec!["E001"]);
-
+    strict_err(
+        |a| {
+            a.meshes[0].nanite_streamable_pages_decoded = Some(99);
+            a.meshes[0].nanite_total_streamable_pages = Some(12);
+        },
+        "E001",
+    );
     // More triangles decoded than the Nanite input contains.
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.meshes[0].decoded_tris = a2.meshes[0].nanite_input_tris + 1;
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E001"]);
-
-    // Hostile u64::MAX counts: no debug overflow panic in W001's *2 or
-    // E005-style multiplications; decoded > input fails E001 cleanly.
-    let mut a3 = clean_strict_1to1_scene_fixture();
-    a3.meshes[0].decoded_tris = u64::MAX;
-    assert_eq!(strict_codes_with_severity(&a3, Severity::Error), vec!["E001"]);
+    strict_err(|a| a.meshes[0].decoded_tris = a.meshes[0].nanite_input_tris + 1, "E001");
+    // Hostile u64::MAX counts: no debug overflow panic; decoded > input fails E001 cleanly.
+    strict_err(|a| a.meshes[0].decoded_tris = u64::MAX, "E001");
 }
 
 #[test]
@@ -873,15 +906,9 @@ fn e009_real_receipts_nan_total_gpu_ms_fails_closed() {
 #[test]
 fn w004_nan_or_negative_cull_ratio_warns_instead_of_passing() {
     // NaN > 0.35 is false: previously a silent PASS with no warning at all.
-    let mut a1 = clean_strict_1to1_scene_fixture();
-    a1.landscape[0].culled_by_proj_ratio = f32::NAN;
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Error), Vec::<String>::new());
-    assert_eq!(strict_codes_with_severity(&a1, Severity::Warning), vec!["W004"]);
-
+    strict_warn(|a| a.landscape[0].culled_by_proj_ratio = f32::NAN, "W004");
     // Negative ratio is outside the producer's [0,1] contract: warn, don't pass.
-    let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.landscape[1].culled_by_proj_ratio = -0.5;
-    assert_eq!(strict_codes_with_severity(&a2, Severity::Warning), vec!["W004"]);
+    strict_warn(|a| a.landscape[1].culled_by_proj_ratio = -0.5, "W004");
 }
 
 #[test]

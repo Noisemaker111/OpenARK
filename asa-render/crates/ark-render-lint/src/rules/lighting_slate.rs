@@ -166,11 +166,11 @@ pub(super) fn check_e006_lighting_drift(audit: &StrictParityAudit, enforce_prove
             if d.ratio_to_limit > max_ratio {
                 max_ratio = d.ratio_to_limit;
             }
-            offenders.push(OffenderItem {
-                name: d.param.to_string(),
-                detail: format!("ue5={} vs vulkan={}, delta={}", d.ue_str, d.vk_str, d.delta_str),
-                impact_weight: d.ratio_to_limit.min(100.0) * 10.0,
-            });
+            offenders.push(OffenderItem::new(
+                d.param.to_string(),
+                format!("ue5={} vs vulkan={}, delta={}", d.ue_str, d.vk_str, d.delta_str),
+                d.ratio_to_limit.min(100.0) * 10.0,
+            ));
             help_lines.push(format!("Wire `{}` from {}.", d.param, d.offset_hint));
         }
     }
@@ -180,14 +180,14 @@ pub(super) fn check_e006_lighting_drift(audit: &StrictParityAudit, enforce_prove
         match sl.ue_present_flags {
             None => {
                 max_ratio = max_ratio.max(3.0);
-                offenders.push(OffenderItem {
-                    name: "ue_present_flags".to_string(),
-                    detail: format!(
+                offenders.push(OffenderItem::new(
+                    "ue_present_flags",
+                    format!(
                         "missing UE5 lighting subsystem presence bitmask (required mask={:#04x})",
                         REQUIRED_LIGHTING_PRESENT_FLAGS
                     ),
-                    impact_weight: 32.0,
-                });
+                    32.0,
+                ));
                 help_lines.push(
                     "Export LiveSceneLightingPod::present_flags into scene_lighting.ue_present_flags.".to_string(),
                 );
@@ -196,14 +196,14 @@ pub(super) fn check_e006_lighting_drift(audit: &StrictParityAudit, enforce_prove
                 let missing = missing_lighting_flag_names(mask);
                 if !missing.is_empty() {
                     max_ratio = max_ratio.max(3.0);
-                    offenders.push(OffenderItem {
-                        name: "ue_present_flags".to_string(),
-                        detail: format!(
+                    offenders.push(OffenderItem::new(
+                        "ue_present_flags",
+                        format!(
                             "missing required UE5 lighting components: [{}] (mask={mask:#04x})",
                             missing.join(", ")
                         ),
-                        impact_weight: 28.0 + (missing.len() as f64) * 4.0,
-                    });
+                        28.0 + (missing.len() as f64) * 4.0,
+                    ));
                     help_lines.push(
                         "Extract live UE5 Sun, SkyLight, VolumetricCloud, HeightFog, PostProcess, and WaterLevel before cutover.".to_string(),
                     );
@@ -214,34 +214,30 @@ pub(super) fn check_e006_lighting_drift(audit: &StrictParityAudit, enforce_prove
 
     if sl.ue_truth_overwritten_from_fallback == Some(true) {
         max_ratio = max_ratio.max(3.5);
-        offenders.push(OffenderItem {
-            name: "ue_truth_overwritten_from_fallback".to_string(),
-            detail: "UE5 ground truth was overwritten with Vulkan fallback constant (e.g. cloud_bottom_km)".to_string(),
-            impact_weight: 35.0,
-        });
+        offenders.push(OffenderItem::new(
+            "ue_truth_overwritten_from_fallback",
+            "UE5 ground truth was overwritten with Vulkan fallback constant (e.g. cloud_bottom_km)",
+            35.0,
+        ));
         help_lines.push("Never overwrite ue_truth fields with Vulkan defaults before parity comparison.".to_string());
     }
 
     if !sl.post_shader_clamps.is_empty() {
         max_ratio = max_ratio.max(4.0);
-        offenders.push(OffenderItem {
-            name: "post_shader_clamps".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "post_shader_clamps",
+            format!(
                 "shader mutates lighting after E006 comparison: [{}]",
                 sl.post_shader_clamps.join(", ")
             ),
-            impact_weight: 40.0,
-        });
+            40.0,
+        ));
         help_lines.push(
             "Remove post-uniform lighting compression/clamps (e.g. effective_sun_intensity, fog density caps) in the post shader.".to_string(),
         );
     } else if enforce_provenance && sl.post_shader_clamps_verified_none != Some(true) {
         max_ratio = max_ratio.max(2.5);
-        offenders.push(OffenderItem {
-            name: "post_shader_clamps_verified_none".to_string(),
-            detail: "post_shader_clamps_verified_none is not true (unverified whether WGSL compresses sun/fog after uniform upload)".to_string(),
-            impact_weight: 28.0,
-        });
+        offenders.push(OffenderItem::new("post_shader_clamps_verified_none", "post_shader_clamps_verified_none is not true (unverified whether WGSL compresses sun/fog after uniform upload)", 28.0));
         help_lines.push(
             "Verify zero post-uniform lighting clamps in the post shader and emit post_shader_clamps_verified_none=true.".to_string(),
         );
@@ -249,11 +245,11 @@ pub(super) fn check_e006_lighting_drift(audit: &StrictParityAudit, enforce_prove
 
     if sl.scene_epoch_matched == Some(false) {
         max_ratio = max_ratio.max(3.0);
-        offenders.push(OffenderItem {
-            name: "scene_epoch_matched".to_string(),
-            detail: "audit lighting snapshot came from a different scene epoch than the rendered frame".to_string(),
-            impact_weight: 30.0,
-        });
+        offenders.push(OffenderItem::new(
+            "scene_epoch_matched",
+            "audit lighting snapshot came from a different scene epoch than the rendered frame",
+            30.0,
+        ));
         help_lines.push("Tie lighting audit export to the exact rendered frame's immutable scene epoch.".to_string());
     }
 
@@ -261,31 +257,12 @@ pub(super) fn check_e006_lighting_drift(audit: &StrictParityAudit, enforce_prove
         return None;
     }
 
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_offenders(&mut offenders);
 
     let count = offenders.len();
     let impact_score = (50.0 + (count as f64) * 5.0 + max_ratio.min(10.0) * 2.0).min(95.0);
 
-    Some(Diagnostic {
-        code: "E006".to_string(),
-        slug: "lighting-atmosphere-drift".to_string(),
-        severity: Severity::Error,
-        pillar: Pillar::LightingAtmosphere,
-        impact_score,
-        title: format!(
-            "{count} lighting/atmosphere drift, missing presence-flag, or post-shader clamp violation(s)"
-        ),
-        offenders,
-        notes: vec![
-            "Matching 10 scalars without UE5 presence flags, or compressing sun/fog inside WGSL after E006 compares uniforms, fails E006.".to_string(),
-        ],
-        help: help_lines,
-    })
+    Some(Diagnostic::new("E006", "lighting-atmosphere-drift", Severity::Error, Pillar::LightingAtmosphere, impact_score, format!( "{count} lighting/atmosphere drift, missing presence-flag, or post-shader clamp violation(s)" ), offenders, vec![ "Matching 10 scalars without UE5 presence flags, or compressing sun/fog inside WGSL after E006 compares uniforms, fails E006.".to_string(), ], help_lines))
 }
 
 // =============================================================================
@@ -307,41 +284,41 @@ pub(super) fn check_e007_slate_cutover(audit: &StrictParityAudit, enforce_proven
     if bad_mode {
         score += 18.0;
         let reason = c.fallback_reason.as_deref().unwrap_or("no fallback reason recorded");
-        offenders.push(OffenderItem {
-            name: "slate_rt_mode".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "slate_rt_mode",
+            format!(
                 "mode={:?} (expected DedicatedRgba8Redirect), reason=\"{reason}\"",
                 c.slate_rt_mode
             ),
-            impact_weight: 30.0,
-        });
+            30.0,
+        ));
     }
     if bad_format {
         score += 15.0;
-        offenders.push(OffenderItem {
-            name: "slate_format".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "slate_format",
+            format!(
                 "format={} (expected R8G8B8A8_UNORM/B8G8R8A8_UNORM; 2-bit alpha destroys translucent UI)",
                 c.slate_format
             ),
-            impact_weight: 28.0,
-        });
+            28.0,
+        ));
     }
     if zero_draws {
         score += 12.0;
-        offenders.push(OffenderItem {
-            name: "slate_draws_redirected".to_string(),
-            detail: "0 Slate draw calls redirected to dedicated RGBA8 RT".to_string(),
-            impact_weight: 24.0,
-        });
+        offenders.push(OffenderItem::new(
+            "slate_draws_redirected",
+            "0 Slate draw calls redirected to dedicated RGBA8 RT",
+            24.0,
+        ));
     }
     if has_interop_errs {
         score += 10.0;
-        offenders.push(OffenderItem {
-            name: "interop_errors".to_string(),
-            detail: format!("{} D3D12/D3D11 <-> Vulkan swapchain interop error(s)", c.interop_errors),
-            impact_weight: 22.0,
-        });
+        offenders.push(OffenderItem::new(
+            "interop_errors",
+            format!("{} D3D12/D3D11 <-> Vulkan swapchain interop error(s)", c.interop_errors),
+            22.0,
+        ));
     }
 
     // Close P2 #7: require a same-frame composition receipt with typed format & present outcome!
@@ -349,62 +326,54 @@ pub(super) fn check_e007_slate_cutover(audit: &StrictParityAudit, enforce_proven
         match &c.composition_receipt {
             None => {
                 score += 22.0;
-                offenders.push(OffenderItem {
-                    name: "composition_receipt".to_string(),
-                    detail: format!(
-                        "missing same-frame FrameCompositionReceipt (historical cumulative slate_draws_redirected={} is insufficient)",
-                        c.slate_draws_redirected
-                    ),
-                    impact_weight: 34.0,
-                });
+                offenders.push(OffenderItem::new("composition_receipt", format!( "missing same-frame FrameCompositionReceipt (historical cumulative slate_draws_redirected={} is insufficient)", c.slate_draws_redirected ), 34.0));
             }
             Some(receipt) => {
                 if receipt.frame_index != audit.frame_index {
                     score += 20.0;
-                    offenders.push(OffenderItem {
-                        name: "composition_receipt.frame_index".to_string(),
-                        detail: format!(
+                    offenders.push(OffenderItem::new(
+                        "composition_receipt.frame_index",
+                        format!(
                             "stale receipt frame_index={} != audit frame_index={}",
                             receipt.frame_index, audit.frame_index
                         ),
-                        impact_weight: 32.0,
-                    });
+                        32.0,
+                    ));
                 }
                 if !receipt.from_client_telemetry {
                     score += 20.0;
-                    offenders.push(OffenderItem {
-                        name: "composition_receipt.from_client_telemetry".to_string(),
-                        detail: "cutover receipt was host-invented without live client telemetry".to_string(),
-                        impact_weight: 32.0,
-                    });
+                    offenders.push(OffenderItem::new(
+                        "composition_receipt.from_client_telemetry",
+                        "cutover receipt was host-invented without live client telemetry",
+                        32.0,
+                    ));
                 }
                 if !receipt.typed_slate_format.has_full_8bit_alpha() {
                     score += 18.0;
-                    offenders.push(OffenderItem {
-                        name: "composition_receipt.typed_slate_format".to_string(),
-                        detail: format!("typed format={:?} lacks 8-bit alpha", receipt.typed_slate_format),
-                        impact_weight: 30.0,
-                    });
+                    offenders.push(OffenderItem::new(
+                        "composition_receipt.typed_slate_format",
+                        format!("typed format={:?} lacks 8-bit alpha", receipt.typed_slate_format),
+                        30.0,
+                    ));
                 }
                 if receipt.present_outcome != PresentOutcome::CompositedPresented {
                     score += 22.0;
-                    offenders.push(OffenderItem {
-                        name: "composition_receipt.present_outcome".to_string(),
-                        detail: format!(
+                    offenders.push(OffenderItem::new(
+                        "composition_receipt.present_outcome",
+                        format!(
                             "present_outcome={:?} (expected CompositedPresented)",
                             receipt.present_outcome
                         ),
-                        impact_weight: 34.0,
-                    });
+                        34.0,
+                    ));
                 }
                 if receipt.frame_slate_draws == 0 {
                     score += 14.0;
-                    offenders.push(OffenderItem {
-                        name: "composition_receipt.frame_slate_draws".to_string(),
-                        detail: "0 Slate draws redirected on this frame (cannot rely on historical counter)"
-                            .to_string(),
-                        impact_weight: 26.0,
-                    });
+                    offenders.push(OffenderItem::new(
+                        "composition_receipt.frame_slate_draws",
+                        "0 Slate draws redirected on this frame (cannot rely on historical counter)".to_string(),
+                        26.0,
+                    ));
                 }
             }
         }
@@ -414,31 +383,9 @@ pub(super) fn check_e007_slate_cutover(audit: &StrictParityAudit, enforce_proven
         return None;
     }
 
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_offenders(&mut offenders);
 
-    Some(Diagnostic {
-        code: "E007".to_string(),
-        slug: "slate-cutover-fallback".to_string(),
-        severity: Severity::Error,
-        pillar: Pillar::SlateCutover,
-        impact_score: (60.0 + score).min(97.0),
-        title: format!(
-            "Slate HUD cutover failed strict receipt/format checks: mode={:?}, format={}, draws={}, interop_errors={}",
-            c.slate_rt_mode, c.slate_format, c.slate_draws_redirected, c.interop_errors
-        ),
-        offenders,
-        notes: vec![
-            "A cumulative historical redirect counter or host-invented DedicatedRgba8Redirect cannot certify the captured frame; E007 requires a same-frame FrameCompositionReceipt from client telemetry.".to_string(),
-        ],
-        help: vec![
-            "Emit a same-frame composition_receipt matching audit.frame_index with typed_slate_format=R8G8B8A8Unorm, frame_slate_draws>0, present_outcome=CompositedPresented, and from_client_telemetry=true.".to_string(),
-        ],
-    })
+    Some(Diagnostic::new("E007", "slate-cutover-fallback", Severity::Error, Pillar::SlateCutover, (60.0 + score).min(97.0), format!( "Slate HUD cutover failed strict receipt/format checks: mode={:?}, format={}, draws={}, interop_errors={}", c.slate_rt_mode, c.slate_format, c.slate_draws_redirected, c.interop_errors ), offenders, vec![ "A cumulative historical redirect counter or host-invented DedicatedRgba8Redirect cannot certify the captured frame; E007 requires a same-frame FrameCompositionReceipt from client telemetry.".to_string(), ], vec![ "Emit a same-frame composition_receipt matching audit.frame_index with typed_slate_format=R8G8B8A8Unorm, frame_slate_draws>0, present_outcome=CompositedPresented, and from_client_telemetry=true.".to_string(), ]))
 }
 
 // =============================================================================
@@ -452,80 +399,75 @@ pub(super) fn check_e008_shader_invariants(audit: &StrictParityAudit, enforce_pr
 
     if inv.normal_y_convention != NormalYConvention::DirectXMinusY {
         score += 38.0;
-        offenders.push(OffenderItem {
-            name: "normal_y_convention".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "normal_y_convention",
+            format!(
                 "{:?} (UE5 tangent-space normals require DirectXMinusY green-channel flip)",
                 inv.normal_y_convention
             ),
-            impact_weight: 40.0,
-        });
+            40.0,
+        ));
     }
 
     // Close P2 #5: reject comment-based WGSL normal checks!
     if let Some(excerpt) = &inv.wgsl_source_excerpt {
         if verify_wgsl_normal_y_code(excerpt) != NormalYConvention::DirectXMinusY {
             score += 36.0;
-            offenders.push(OffenderItem {
-                name: "wgsl_normal_y_executable_check".to_string(),
-                detail: "comment-stripped WGSL excerpt contains no executable DirectX -Y normal flip (comment-only mention rejected)".to_string(),
-                impact_weight: 38.0,
-            });
+            offenders.push(OffenderItem::new("wgsl_normal_y_executable_check", "comment-stripped WGSL excerpt contains no executable DirectX -Y normal flip (comment-only mention rejected)", 38.0));
         }
     }
     if enforce_provenance && inv.normal_y_provenance != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState) {
         score += 24.0;
-        offenders.push(OffenderItem {
-            name: "normal_y_provenance".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "normal_y_provenance",
+            format!(
                 "provenance={:?} (rejecting comment/substring heuristic or omitted provenance)",
                 inv.normal_y_provenance
             ),
-            impact_weight: 30.0,
-        });
+            30.0,
+        ));
     }
 
     if !inv.srgb_albedo_decoded_linear {
         score += 30.0;
-        offenders.push(OffenderItem {
-            name: "srgb_albedo_decoded_linear".to_string(),
-            detail: "false (albedo textures sampled without sRGB -> linear decode wash out shadows/saturation)"
-                .to_string(),
-            impact_weight: 35.0,
-        });
+        offenders.push(OffenderItem::new(
+            "srgb_albedo_decoded_linear",
+            "false (albedo textures sampled without sRGB -> linear decode wash out shadows/saturation)".to_string(),
+            35.0,
+        ));
     } else if enforce_provenance
         && inv.srgb_albedo_provenance != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState)
     {
         score += 22.0;
-        offenders.push(OffenderItem {
-            name: "srgb_albedo_provenance".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "srgb_albedo_provenance",
+            format!(
                 "provenance={:?} (rejecting hardcoded `true` sRGB albedo flag)",
                 inv.srgb_albedo_provenance
             ),
-            impact_weight: 28.0,
-        });
+            28.0,
+        ));
     }
 
     if !inv.linear_orm_no_srgb {
         score += 26.0;
-        offenders.push(OffenderItem {
-            name: "linear_orm_no_srgb".to_string(),
-            detail: "false (ORM roughness/metallic/AO maps decoded as sRGB distort PBR specular lobes)".to_string(),
-            impact_weight: 30.0,
-        });
+        offenders.push(OffenderItem::new(
+            "linear_orm_no_srgb",
+            "false (ORM roughness/metallic/AO maps decoded as sRGB distort PBR specular lobes)",
+            30.0,
+        ));
     } else if enforce_provenance
         && inv.linear_orm_provenance != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState)
     {
         score += 22.0;
-        offenders.push(OffenderItem {
-            name: "linear_orm_provenance".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "linear_orm_provenance",
+            format!(
                 "provenance={:?} (rejecting hardcoded `true` linear ORM flag)",
                 inv.linear_orm_provenance
             ),
-            impact_weight: 28.0,
-        });
+            28.0,
+        ));
     }
 
     let non_finite_lighting = audit
@@ -535,27 +477,27 @@ pub(super) fn check_e008_shader_invariants(audit: &StrictParityAudit, enforce_pr
         .unwrap_or(0);
     if inv.nan_uniform_count > 0 || inv.inf_uniform_count > 0 || non_finite_lighting > 0 {
         score += 45.0;
-        offenders.push(OffenderItem {
-            name: "non_finite_scalars".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "non_finite_scalars",
+            format!(
                 "nan_uniforms={}, inf_uniforms={}, non_finite_lighting_fields={non_finite_lighting}",
                 inv.nan_uniform_count, inv.inf_uniform_count
             ),
-            impact_weight: 50.0,
-        });
+            50.0,
+        ));
     }
 
     if inv.unskinned_skeletal_draws > 0 {
         score += 32.0;
-        offenders.push(OffenderItem {
-            name: "unskinned_skeletal_draws".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "unskinned_skeletal_draws",
+            format!(
                 "{}/{} skeletal mesh draw(s) rendered unskinned in static bind pose",
                 inv.unskinned_skeletal_draws,
                 inv.total_skeletal_draws.max(inv.unskinned_skeletal_draws)
             ),
-            impact_weight: 34.0,
-        });
+            34.0,
+        ));
     }
 
     let mut missing_tangent_meshes: Vec<(&str, u32)> = audit
@@ -574,15 +516,15 @@ pub(super) fn check_e008_shader_invariants(audit: &StrictParityAudit, enforce_pr
             .take(5)
             .map(|(n, c)| format!("{n} ({c} inst)"))
             .collect();
-        offenders.push(OffenderItem {
-            name: "missing_vertex_tangents".to_string(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            "missing_vertex_tangents",
+            format!(
                 "{} normal-mapped mesh(es) ({total_inst} instances) lack vertex tangents: {}",
                 missing_tangent_meshes.len(),
                 sample.join(", ")
             ),
-            impact_weight: 32.0,
-        });
+            32.0,
+        ));
     }
 
     // Close P2 #5: reject tangents inferred from size_of::<LiveVertex>()!
@@ -607,15 +549,7 @@ pub(super) fn check_e008_shader_invariants(audit: &StrictParityAudit, enforce_pr
                 .take(5)
                 .map(|(n, c)| format!("{n} ({c} inst)"))
                 .collect();
-            offenders.push(OffenderItem {
-                name: "unverified_vertex_tangents".to_string(),
-                detail: format!(
-                    "{} normal-mapped mesh(es) ({total_inst} instances) lacked VerifiedPerVertexStream tangent provenance (rejecting size_of::<LiveVertex>() inference): {}",
-                    unverified_tan.len(),
-                    sample.join(", ")
-                ),
-                impact_weight: 29.0,
-            });
+            offenders.push(OffenderItem::new("unverified_vertex_tangents", format!( "{} normal-mapped mesh(es) ({total_inst} instances) lacked VerifiedPerVertexStream tangent provenance (rejecting size_of::<LiveVertex>() inference): {}", unverified_tan.len(), sample.join(", ") ), 29.0));
         }
     }
 
@@ -623,29 +557,10 @@ pub(super) fn check_e008_shader_invariants(audit: &StrictParityAudit, enforce_pr
         return None;
     }
 
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_offenders(&mut offenders);
 
     let count = offenders.len();
-    Some(Diagnostic {
-        code: "E008".to_string(),
-        slug: "shader-geometry-invariants".to_string(),
-        severity: Severity::Error,
-        pillar: Pillar::ShaderInvariants,
-        impact_score: score.min(98.0),
-        title: format!("{count} shader/geometry shading invariant or provenance violation(s) detected"),
-        offenders,
-        notes: vec![
-            "Comment-based WGSL normal checks, hardcoded `true` sRGB/ORM flags, and size_of::<LiveVertex>() tangent inference are rejected under strict E008.".to_string(),
-        ],
-        help: vec![
-            "Verify DirectX -Y normal flip on comment-stripped executable WGSL, verify sRGB/UNORM from actual VkImageView formats, and record tangent_provenance=VerifiedPerVertexStream per mesh.".to_string(),
-        ],
-    })
+    Some(Diagnostic::new("E008", "shader-geometry-invariants", Severity::Error, Pillar::ShaderInvariants, score.min(98.0), format!("{count} shader/geometry shading invariant or provenance violation(s) detected"), offenders, vec![ "Comment-based WGSL normal checks, hardcoded `true` sRGB/ORM flags, and size_of::<LiveVertex>() tangent inference are rejected under strict E008.".to_string(), ], vec![ "Verify DirectX -Y normal flip on comment-stripped executable WGSL, verify sRGB/UNORM from actual VkImageView formats, and record tangent_provenance=VerifiedPerVertexStream per mesh.".to_string(), ]))
 }
 
 pub(super) fn check_w005_lighting_minor_drift(audit: &StrictParityAudit) -> Option<Diagnostic> {
@@ -654,48 +569,43 @@ pub(super) fn check_w005_lighting_minor_drift(audit: &StrictParityAudit) -> Opti
     let mut offenders = Vec::new();
     for d in drifts {
         if d.ratio_to_limit > 0.5 && d.ratio_to_limit <= 1.0 {
-            offenders.push(OffenderItem {
-                name: d.param.to_string(),
-                detail: format!(
+            offenders.push(OffenderItem::new(
+                d.param.to_string(),
+                format!(
                     "ue5={} vs vulkan={}, delta={} ({:.0}% of E006 limit)",
                     d.ue_str,
                     d.vk_str,
                     d.delta_str,
                     d.ratio_to_limit * 100.0
                 ),
-                impact_weight: d.ratio_to_limit * 10.0,
-            });
+                d.ratio_to_limit * 10.0,
+            ));
         }
     }
     if offenders.is_empty() {
         return None;
     }
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Some(Diagnostic {
-        code: "W005".to_string(),
-        slug: "lighting-minor-drift".to_string(),
-        severity: Severity::Warning,
-        pillar: Pillar::LightingAtmosphere,
-        impact_score: 20.0,
-        title: format!(
+    sort_offenders(&mut offenders);
+    Some(Diagnostic::new(
+        "W005",
+        "lighting-minor-drift",
+        Severity::Warning,
+        Pillar::LightingAtmosphere,
+        20.0,
+        format!(
             "{} lighting/atmosphere parameter(s) approaching E006 drift threshold (>50% of limit)",
             offenders.len()
         ),
         offenders,
-        notes: vec![
+        vec![
             "Parameters are within hard parity bounds but show measurable divergence from UE5 UWorld truth."
                 .to_string(),
         ],
-        help: vec![
+        vec![
             "Verify per-frame extraction cadence and unit conversions (cm vs km, EV100, Kelvin->linear RGB)."
                 .to_string(),
         ],
-    })
+    ))
 }
 
 // =============================================================================

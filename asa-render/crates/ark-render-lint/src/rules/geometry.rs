@@ -142,9 +142,9 @@ pub(super) fn check_e001_nanite(audit: &StrictParityAudit, enforce_provenance: b
         total_impact += weight;
 
         let reason = mesh.fallback_reason.as_deref().unwrap_or("unspecified fallback");
-        offenders.push(OffenderItem {
-            name: mesh.asset_name.clone(),
-            detail: format!(
+        offenders.push(OffenderItem::new(
+            mesh.asset_name.clone(),
+            format!(
                 "source={:?}, issues=[{}], tris={}/{} (-{}%), instances={}, reason=\"{}\"",
                 mesh.source,
                 issues.join(", "),
@@ -154,42 +154,20 @@ pub(super) fn check_e001_nanite(audit: &StrictParityAudit, enforce_provenance: b
                 mesh.instance_count,
                 reason
             ),
-            impact_weight: weight,
-        });
+            weight,
+        ));
     }
 
     if offenders.is_empty() {
         return None;
     }
 
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_offenders(&mut offenders);
 
     let count = offenders.len();
     let impact_score = (total_impact.ln_1p() * 18.0).min(100.0);
 
-    Some(Diagnostic {
-        code: "E001".to_string(),
-        slug: "nanite-fallback".to_string(),
-        severity: Severity::Error,
-        pillar: Pillar::NaniteGeometry,
-        impact_score,
-        title: format!(
-            "{count} Nanite mesh asset(s) degraded ({root_only_count} RootData-only, {lod0_fallback_count} LOD0 fallback, {capped_or_single_page_count} static-cap/single-page leaf, {unverified_leaf_count} unverified provenance, {missing_count} missing; {total_instances} instances, {total_missing_tris} missing instance-tris)"
-        ),
-        offenders,
-        notes: vec![
-            "NaniteLeafPages is no longer unconditionally accepted: decoding 1 streamable page, applying a static triangle cap (e.g. ~15k/500k tris), or omitting page-decode provenance fails E001.".to_string(),
-            format!("Total instanced triangles lost across frame: {total_missing_tris}."),
-        ],
-        help: vec![
-            "Consume native per-view Nanite cluster visibility/pages without static triangle caps, and emit nanite_streamable_pages_decoded, nanite_total_streamable_pages, and static_triangle_cap_applied=false.".to_string(),
-        ],
-    })
+    Some(Diagnostic::new("E001", "nanite-fallback", Severity::Error, Pillar::NaniteGeometry, impact_score, format!( "{count} Nanite mesh asset(s) degraded ({root_only_count} RootData-only, {lod0_fallback_count} LOD0 fallback, {capped_or_single_page_count} static-cap/single-page leaf, {unverified_leaf_count} unverified provenance, {missing_count} missing; {total_instances} instances, {total_missing_tris} missing instance-tris)" ), offenders, vec![ "NaniteLeafPages is no longer unconditionally accepted: decoding 1 streamable page, applying a static triangle cap (e.g. ~15k/500k tris), or omitting page-decode provenance fails E001.".to_string(), format!("Total instanced triangles lost across frame: {total_missing_tris}."), ], vec![ "Consume native per-view Nanite cluster visibility/pages without static triangle caps, and emit nanite_streamable_pages_decoded, nanite_total_streamable_pages, and static_triangle_cap_applied=false.".to_string(), ]))
 }
 
 // =============================================================================
@@ -210,44 +188,22 @@ pub(super) fn check_w001_nanite_budget(audit: &StrictParityAudit) -> Option<Diag
             && !is_e001_cap
         {
             let ratio = (mesh.decoded_tris as f64) / (mesh.nanite_input_tris as f64);
-            offenders.push(OffenderItem {
-                name: mesh.asset_name.clone(),
-                detail: format!(
+            offenders.push(OffenderItem::new(
+                mesh.asset_name.clone(),
+                format!(
                     "NaniteLeafPages decoded only {:.1}% of input tris ({}/{}, instances={})",
                     ratio * 100.0,
                     mesh.decoded_tris,
                     mesh.nanite_input_tris,
                     mesh.instance_count
                 ),
-                impact_weight: (1.0 - ratio) * f64::from(mesh.instance_count.max(1)),
-            });
+                (1.0 - ratio) * f64::from(mesh.instance_count.max(1)),
+            ));
         }
     }
     if offenders.is_empty() {
         return None;
     }
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Some(Diagnostic {
-        code: "W001".to_string(),
-        slug: "nanite-triangle-budget".to_string(),
-        severity: Severity::Warning,
-        pillar: Pillar::NaniteGeometry,
-        impact_score: 35.0,
-        title: format!(
-            "{} Nanite leaf-page mesh(es) decoded 10%-50% of input triangle detail",
-            offenders.len()
-        ),
-        offenders,
-        notes: vec![
-            "Leaf pages are active, but cluster error threshold or streaming cap may still simplify foreground silhouettes.".to_string(),
-        ],
-        help: vec![
-            "Inspect Nanite cluster LOD error metric (`max_pixels_per_edge`) for close-range hero meshes.".to_string(),
-        ],
-    })
+    sort_offenders(&mut offenders);
+    Some(Diagnostic::new("W001", "nanite-triangle-budget", Severity::Warning, Pillar::NaniteGeometry, 35.0, format!( "{} Nanite leaf-page mesh(es) decoded 10%-50% of input triangle detail", offenders.len() ), offenders, vec![ "Leaf pages are active, but cluster error threshold or streaming cap may still simplify foreground silhouettes.".to_string(), ], vec![ "Inspect Nanite cluster LOD error metric (`max_pixels_per_edge`) for close-range hero meshes.".to_string(), ]))
 }

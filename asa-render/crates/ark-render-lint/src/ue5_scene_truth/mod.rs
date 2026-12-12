@@ -364,147 +364,40 @@ pub mod camera {
 }
 
 /// Complete table of UE 5.8.3 client classes and structs verified by `verify-offsets`.
+macro_rules! class_spec {
+    ($name:expr, $kind:expr, $super:expr, $size:expr, $align:expr) => {
+        ClassLayoutSpec {
+            name: $name,
+            kind: $kind,
+            super_name: $super,
+            size: $size,
+            align: $align,
+        }
+    };
+}
+
+#[rustfmt::skip]
 pub const ALL_CLASS_LAYOUTS: &[ClassLayoutSpec] = &[
-    ClassLayoutSpec {
-        name: "SceneComponent",
-        kind: "class",
-        super_name: Some("ActorComponent"),
-        size: scene_component::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "LightComponentBase",
-        kind: "class",
-        super_name: Some("SceneComponent"),
-        size: light_component_base::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "LightComponent",
-        kind: "class",
-        super_name: Some("LightComponentBase"),
-        size: light_component::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "DirectionalLightComponent",
-        kind: "class",
-        super_name: Some("LightComponent"),
-        size: directional_light::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "SkyLightComponent",
-        kind: "class",
-        super_name: Some("LightComponentBase"),
-        size: sky_light::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "SkyAtmosphereComponent",
-        kind: "class",
-        super_name: Some("SceneComponent"),
-        size: sky_atmosphere::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "VolumetricCloudComponent",
-        kind: "class",
-        super_name: Some("SceneComponent"),
-        size: volumetric_cloud::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "ExponentialHeightFogComponent",
-        kind: "class",
-        super_name: Some("SceneComponent"),
-        size: exponential_height_fog::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "ExponentialHeightFogData",
-        kind: "struct",
-        super_name: None,
-        size: exponential_height_fog_data::STRUCT_SIZE,
-        align: 4,
-    },
-    ClassLayoutSpec {
-        name: "PostProcessVolume",
-        kind: "class",
-        super_name: Some("Volume"),
-        size: post_process_volume::CLASS_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "PostProcessSettings",
-        kind: "struct",
-        super_name: None,
-        size: post_process_settings::STRUCT_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "WaterBody",
-        kind: "class",
-        super_name: Some("Actor"),
-        size: water::WATER_BODY_SIZE,
-        align: 8,
-    },
-    ClassLayoutSpec {
-        name: "WaterBodyComponent",
-        kind: "class",
-        super_name: Some("PrimitiveComponent"),
-        size: water::WATER_BODY_COMPONENT_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "WaterBodyOceanComponent",
-        kind: "class",
-        super_name: Some("WaterBodyComponent"),
-        size: water::WATER_BODY_OCEAN_COMPONENT_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "WaterMeshComponent",
-        kind: "class",
-        super_name: Some("MeshComponent"),
-        size: water::WATER_MESH_COMPONENT_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "WaterZone",
-        kind: "class",
-        super_name: Some("Actor"),
-        size: water::WATER_ZONE_SIZE,
-        align: 8,
-    },
-    ClassLayoutSpec {
-        name: "UnderwaterPostProcessSettings",
-        kind: "struct",
-        super_name: None,
-        size: water::UNDERWATER_PP_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "CameraComponent",
-        kind: "class",
-        super_name: Some("SceneComponent"),
-        size: camera::CAMERA_COMPONENT_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "CameraCacheEntry",
-        kind: "struct",
-        super_name: None,
-        size: camera::CAMERA_CACHE_ENTRY_SIZE,
-        align: 16,
-    },
-    ClassLayoutSpec {
-        name: "MinimalViewInfo",
-        kind: "struct",
-        super_name: None,
-        size: camera::MINIMAL_VIEW_INFO_SIZE,
-        align: 16,
-    },
+    class_spec!("SceneComponent", "class", Some("ActorComponent"), scene_component::CLASS_SIZE, 16),
+    class_spec!("LightComponentBase", "class", Some("SceneComponent"), light_component_base::CLASS_SIZE, 16),
+    class_spec!("LightComponent", "class", Some("LightComponentBase"), light_component::CLASS_SIZE, 16),
+    class_spec!("DirectionalLightComponent", "class", Some("LightComponent"), directional_light::CLASS_SIZE, 16),
+    class_spec!("SkyLightComponent", "class", Some("LightComponentBase"), sky_light::CLASS_SIZE, 16),
+    class_spec!("SkyAtmosphereComponent", "class", Some("SceneComponent"), sky_atmosphere::CLASS_SIZE, 16),
+    class_spec!("VolumetricCloudComponent", "class", Some("SceneComponent"), volumetric_cloud::CLASS_SIZE, 16),
+    class_spec!("ExponentialHeightFogComponent", "class", Some("SceneComponent"), exponential_height_fog::CLASS_SIZE, 16),
+    class_spec!("ExponentialHeightFogData", "struct", None, exponential_height_fog_data::STRUCT_SIZE, 4),
+    class_spec!("PostProcessVolume", "class", Some("Volume"), post_process_volume::CLASS_SIZE, 16),
+    class_spec!("PostProcessSettings", "struct", None, post_process_settings::STRUCT_SIZE, 16),
+    class_spec!("WaterBody", "class", Some("Actor"), water::WATER_BODY_SIZE, 8),
+    class_spec!("WaterBodyComponent", "class", Some("PrimitiveComponent"), water::WATER_BODY_COMPONENT_SIZE, 16),
+    class_spec!("WaterBodyOceanComponent", "class", Some("WaterBodyComponent"), water::WATER_BODY_OCEAN_COMPONENT_SIZE, 16),
+    class_spec!("WaterMeshComponent", "class", Some("MeshComponent"), water::WATER_MESH_COMPONENT_SIZE, 16),
+    class_spec!("WaterZone", "class", Some("Actor"), water::WATER_ZONE_SIZE, 8),
+    class_spec!("UnderwaterPostProcessSettings", "struct", None, water::UNDERWATER_PP_SIZE, 16),
+    class_spec!("CameraComponent", "class", Some("SceneComponent"), camera::CAMERA_COMPONENT_SIZE, 16),
+    class_spec!("CameraCacheEntry", "struct", None, camera::CAMERA_CACHE_ENTRY_SIZE, 16),
+    class_spec!("MinimalViewInfo", "struct", None, camera::MINIMAL_VIEW_INFO_SIZE, 16),
 ];
 
 /// Non-reflected C++ fields verified from `ArkAscended.exe` disassembly (`asatool`).
@@ -532,29 +425,11 @@ macro_rules! field_spec {
     };
 }
 
-/// Complete table of reflected UE 5.8.3 scene ground-truth offsets verified against `sdk-client.json`.
-mod reflected_a;
-mod reflected_b;
-
-const fn concat_reflected(a: [FieldOffsetSpec; 76], b: [FieldOffsetSpec; 78]) -> [FieldOffsetSpec; 154] {
-    let mut out = [a[0]; 154];
-    let mut i = 0;
-    while i < 76 {
-        out[i] = a[i];
-        i += 1;
-    }
-    let mut j = 0;
-    while j < 78 {
-        out[76 + j] = b[j];
-        j += 1;
-    }
-    out
-}
+mod reflected;
 
 /// Complete table of reflected UE 5.8.3 scene ground-truth offsets verified against `sdk-client.json`
-/// (first half `reflected_a::REFLECTED_A` + second half `reflected_b::REFLECTED_B`, const-concatenated).
-pub const ALL_REFLECTED_FIELDS: &[FieldOffsetSpec] =
-    &concat_reflected(reflected_a::REFLECTED_A, reflected_b::REFLECTED_B);
+/// (one line per entry in `reflected::REFLECTED`).
+pub const ALL_REFLECTED_FIELDS: &[FieldOffsetSpec] = &reflected::REFLECTED;
 
 mod extract;
 

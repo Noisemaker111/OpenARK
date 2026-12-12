@@ -70,11 +70,11 @@ pub(super) fn check_e004_landscape_weightmaps(
         }
 
         if !issues.is_empty() {
-            offenders.push(OffenderItem {
-                name: tile.tile_key.clone(),
-                detail: format!("layers=[{}], {}", tile.layer_names.join(", "), issues.join("; ")),
-                impact_weight: weight,
-            });
+            offenders.push(OffenderItem::new(
+                tile.tile_key.clone(),
+                format!("layers=[{}], {}", tile.layer_names.join(", "), issues.join("; ")),
+                weight,
+            ));
         }
     }
 
@@ -82,34 +82,13 @@ pub(super) fn check_e004_landscape_weightmaps(
         return None;
     }
 
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_offenders(&mut offenders);
 
     let affected = offenders.len();
     let ratio = (affected as f64) / (total_tiles.max(1) as f64);
     let impact_score = (55.0 + ratio * 38.0).min(95.0);
 
-    Some(Diagnostic {
-        code: "E004".to_string(),
-        slug: "landscape-weightmap".to_string(),
-        severity: Severity::Error,
-        pillar: Pillar::Landscape,
-        impact_score,
-        title: format!(
-            "{affected}/{total_tiles} landscape tile(s) failed weightmap/layer parity ({synthetic_count} synthetic slope, {fallback_flag_count} fallback-weight flag/unverified, {missing_weightmap_count} missing weightmap, {missing_layer_tex_tiles} missing layer textures)"
-        ),
-        offenders,
-        notes: vec![
-            "Declaring RealUeWeightmap while used_fallback_weights=true (or omitting used_fallback_weights) fails E004.".to_string(),
-        ],
-        help: vec![
-            "Bind real UE5 landscape weightmap allocations without fallback weights or 8-layer truncation, and emit used_fallback_weights=false with verified layer textures.".to_string(),
-        ],
-    })
+    Some(Diagnostic::new("E004", "landscape-weightmap", Severity::Error, Pillar::Landscape, impact_score, format!( "{affected}/{total_tiles} landscape tile(s) failed weightmap/layer parity ({synthetic_count} synthetic slope, {fallback_flag_count} fallback-weight flag/unverified, {missing_weightmap_count} missing weightmap, {missing_layer_tex_tiles} missing layer textures)" ), offenders, vec![ "Declaring RealUeWeightmap while used_fallback_weights=true (or omitting used_fallback_weights) fails E004.".to_string(), ], vec![ "Bind real UE5 landscape weightmap allocations without fallback weights or 8-layer truncation, and emit used_fallback_weights=false with verified layer textures.".to_string(), ]))
 }
 
 // =============================================================================
@@ -191,9 +170,9 @@ pub(super) fn check_e005_clutter_dropped(audit: &StrictParityAudit, enforce_prov
             } else {
                 format!(", provenance=[{}]", ref_issues.join(", "))
             };
-            offenders.push(OffenderItem {
-                name: tile.tile_key.clone(),
-                detail: format!(
+            offenders.push(OffenderItem::new(
+                tile.tile_key.clone(),
+                format!(
                     "drawn={}/{} (-{:.1}%), ue_grass_varieties={}, culled_by_proj={:.1}%{}",
                     tile.drawn_clutter_instances,
                     tile.ue_foliage_instances,
@@ -202,8 +181,8 @@ pub(super) fn check_e005_clutter_dropped(audit: &StrictParityAudit, enforce_prov
                     tile.culled_by_proj_ratio * 100.0,
                     ref_str
                 ),
-                impact_weight: weight,
-            });
+                weight,
+            ));
         }
     }
 
@@ -221,33 +200,11 @@ pub(super) fn check_e005_clutter_dropped(audit: &StrictParityAudit, enforce_prov
         return None;
     }
 
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_offenders(&mut offenders);
 
     let impact_score = (52.0 + overall_drop_ratio * 35.0 + if synthetic_ref_tiles > 0 { 12.0 } else { 0.0 }).min(94.0);
 
-    Some(Diagnostic {
-        code: "E005".to_string(),
-        slug: "clutter-dropped".to_string(),
-        severity: Severity::Error,
-        pillar: Pillar::FoliageClutter,
-        impact_score,
-        title: format!(
-            "Foliage & beach clutter failed parity: drew {total_drawn}/{total_ue} instances (-{:.1}%; {zero_clutter_with_grass} tile(s) drew 0 clutter, {synthetic_ref_tiles} tile(s) used synthetic/host-capped or unverified scatter reference, {overshoot_tiles} tile(s) with drawn > UE ground truth)",
-            overall_drop_ratio * 100.0
-        ),
-        offenders,
-        notes: vec![
-            "Comparing drawn clutter against the host's own capped synthetic scatter (<=16 rules / 1536 instances) is a circular false-PASS.".to_string(),
-        ],
-        help: vec![
-            "Ingest published UE5 Landscape Grass / HISM PerInstanceSMData buffers and record clutter_reference_source=UePublishedInstanceBuffers with host_scatter_capped=false.".to_string(),
-        ],
-    })
+    Some(Diagnostic::new("E005", "clutter-dropped", Severity::Error, Pillar::FoliageClutter, impact_score, format!( "Foliage & beach clutter failed parity: drew {total_drawn}/{total_ue} instances (-{:.1}%; {zero_clutter_with_grass} tile(s) drew 0 clutter, {synthetic_ref_tiles} tile(s) used synthetic/host-capped or unverified scatter reference, {overshoot_tiles} tile(s) with drawn > UE ground truth)", overall_drop_ratio * 100.0 ), offenders, vec![ "Comparing drawn clutter against the host's own capped synthetic scatter (<=16 rules / 1536 instances) is a circular false-PASS.".to_string(), ], vec![ "Ingest published UE5 Landscape Grass / HISM PerInstanceSMData buffers and record clutter_reference_source=UePublishedInstanceBuffers with host_scatter_capped=false.".to_string(), ]))
 }
 
 pub(super) fn check_w004_landscape_proj_cull(audit: &StrictParityAudit) -> Option<Diagnostic> {
@@ -257,90 +214,63 @@ pub(super) fn check_w004_landscape_proj_cull(audit: &StrictParityAudit) -> Optio
         // the producer's [0,1] range is malformed evidence, not a PASS.
         let r = tile.culled_by_proj_ratio;
         if !r.is_finite() || r > 0.35 || r < 0.0 {
-            offenders.push(OffenderItem {
-                name: tile.tile_key.clone(),
-                detail: format!(
+            offenders.push(OffenderItem::new(
+                tile.tile_key.clone(),
+                format!(
                     "culled_by_proj_ratio={:.1}% (>35.0% threshold or invalid), drawn={}/{}",
                     r * 100.0,
                     tile.drawn_clutter_instances,
                     tile.ue_foliage_instances
                 ),
-                impact_weight: if r.is_finite() {
+                if r.is_finite() {
                     f64::from(r.max(0.0)) * 100.0
                 } else {
                     100.0
                 },
-            });
+            ));
         }
     }
     if offenders.is_empty() {
         return None;
     }
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Some(Diagnostic {
-        code: "W004".to_string(),
-        slug: "landscape-high-proj-cull".to_string(),
-        severity: Severity::Warning,
-        pillar: Pillar::FoliageClutter,
-        impact_score: 22.0,
-        title: format!(
-            "{} landscape tile(s) culled >35% of clutter via screen-projection ratio",
-            offenders.len()
-        ),
-        offenders,
-        notes: vec![
-            "Aggressive screen-space projection culling pops grass and pebbles out too close to the camera.".to_string(),
-        ],
-        help: vec![
-            "Match UE5 InstanceStartCullDistance (+0x08B4) / InstanceEndCullDistance (+0x08B8) instead of a steep projection floor.".to_string(),
-        ],
-    })
+    sort_offenders(&mut offenders);
+    Some(Diagnostic::new("W004", "landscape-high-proj-cull", Severity::Warning, Pillar::FoliageClutter, 22.0, format!( "{} landscape tile(s) culled >35% of clutter via screen-projection ratio", offenders.len() ), offenders, vec![ "Aggressive screen-space projection culling pops grass and pebbles out too close to the camera.".to_string(), ], vec![ "Match UE5 InstanceStartCullDistance (+0x08B4) / InstanceEndCullDistance (+0x08B8) instead of a steep projection floor.".to_string(), ]))
 }
 
 pub(super) fn check_w006_minor_scene_invariants(audit: &StrictParityAudit) -> Option<Diagnostic> {
     let mut offenders = Vec::new();
     if audit.resolution[0] == 0 || audit.resolution[1] == 0 {
-        offenders.push(OffenderItem {
-            name: "resolution".to_string(),
-            detail: format!("resolution={}x{} is unset", audit.resolution[0], audit.resolution[1]),
-            impact_weight: 12.0,
-        });
+        offenders.push(OffenderItem::new(
+            "resolution",
+            format!("resolution={}x{} is unset", audit.resolution[0], audit.resolution[1]),
+            12.0,
+        ));
     }
     for mesh in &audit.meshes {
         if !mesh.uses_normal_map && !mesh.has_tangents && mesh.instance_count > 0 {
-            offenders.push(OffenderItem {
-                name: mesh.asset_name.clone(),
-                detail: format!(
+            offenders.push(OffenderItem::new(
+                mesh.asset_name.clone(),
+                format!(
                     "non-normal-mapped mesh missing tangents (instances={})",
                     mesh.instance_count
                 ),
-                impact_weight: f64::from(mesh.instance_count) * 0.1,
-            });
+                f64::from(mesh.instance_count) * 0.1,
+            ));
         }
     }
     if offenders.is_empty() {
         return None;
     }
-    offenders.sort_by(|a, b| {
-        b.impact_weight
-            .partial_cmp(&a.impact_weight)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Some(Diagnostic {
-        code: "W006".to_string(),
-        slug: "minor-scene-invariants".to_string(),
-        severity: Severity::Warning,
-        pillar: Pillar::ShaderInvariants,
-        impact_score: 14.0,
-        title: format!("{} minor scene/geometry metadata warning(s)", offenders.len()),
+    sort_offenders(&mut offenders);
+    Some(Diagnostic::new(
+        "W006",
+        "minor-scene-invariants",
+        Severity::Warning,
+        Pillar::ShaderInvariants,
+        14.0,
+        format!("{} minor scene/geometry metadata warning(s)", offenders.len()),
         offenders,
-        notes: vec!["Capture metadata or non-normal-mapped tangent streams are incomplete.".to_string()],
-        help: vec!["Populate capture resolution and retain tangent buffers for shader flexibility.".to_string()],
-    })
+        vec!["Capture metadata or non-normal-mapped tangent streams are incomplete.".to_string()],
+        vec!["Populate capture resolution and retain tangent buffers for shader flexibility.".to_string()],
+    ))
 }
