@@ -18,6 +18,8 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 
 ## Open Items
 
+- Local standalone v14 passed a clean-folder install/remove check. Build with `OPENARK_BUNDLE` pointing to the absolute folder containing d3d11.dll, ark_symbols.bin and one signed payload-vN.dll / payload-vN.manifest.json pair, and `OPENARK_VERSION=N`. Run `cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml` then `bun tools/prove-standalone.ts`. The release workflow requires a ZIP of those four files at its root, pinned via repository variables OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256. Never include signing keys or game files.
+
 - [ ] **Public release (needs Jon's Go):** push `main` (fast CI green), then `bun tools/openark.ts release --bump minor` to publish `OpenARK.exe` + `OpenARK.exe.sha256` via `.github/workflows/release.yml`.
 - [ ] **Live promotions (needs Jon's Go):** ship staged ASE payload/server updates to `147.135.6.166` and open the public stream port when called.
 - [ ] **Steam installs untouched without Go:** never stage test `d3d11.dll`/`ark_payload.dll` in Jon's playable ASE install without explicit approval; bench/test servers keep isolated saves (`AltSaveDirectoryName=ArkBench` etc.).

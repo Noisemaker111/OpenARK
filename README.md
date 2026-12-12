@@ -1,5 +1,15 @@
 # OpenARK
 
+## Play ARK: Survival Evolved on Windows
+
+Check [GitHub Releases](https://github.com/Noisemaker111/OpenARK/releases) for **OpenARK.exe**. If no release is listed, there is no public installer yet. GitHub's source ZIP does not contain the app.
+
+1. Install ARK: Survival Evolved in Steam. Exit ARK and Steam before patching.
+2. Open **OpenARK.exe**. Check the detected ARK folder, then choose **Install** under **Performance & Bug Fixes**. Skip Tiny Install if you already have the game.
+3. Reopen Steam and launch ARK without BattlEye. Protected servers are unavailable with this patch.
+
+To undo the installation, exit ARK and Steam, reopen OpenARK and choose **Remove**. If you installed an older loader manually, back it up outside ARK and move it out of Win64 first. Otherwise Remove can restore that loader.
+
 One small Win32 app (`OpenARK.exe`, `installer/`) for **ARK: Survival Evolved (ASE, UE 4.5)** only:
 
 - **Client performance, menu/browser/join fixes:** signed `d3d11.dll` proxy loader + hot-swappable `ark_payload.dll` (`ark-render/crates/ark-render`), installed reversibly into `ShooterGame/Binaries/Win64/`.

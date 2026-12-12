@@ -63,14 +63,31 @@ jobs:
         run: |
           bun run check
           (cd ark-render && bunx tsc --noEmit -p .)
-      - name: Build ark-patcher release binary
+      - name: Verify the pre-signed ASE bundle from the build PC
+        shell: pwsh
+        env:
+          BUNDLE_URL: ${{ vars.OPENARK_BUNDLE_URL }}
+          BUNDLE_HASH: ${{ vars.OPENARK_BUNDLE_SHA256 }}
+        run: |
+          if ($env:BUNDLE_URL -notmatch '^https://' -or $env:BUNDLE_HASH -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Configure OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256 before release'
+          }
+          Invoke-WebRequest -Uri $env:BUNDLE_URL -OutFile bundle.zip
+          if ((Get-FileHash bundle.zip).Hash -ne $env:BUNDLE_HASH) { throw 'Bundle checksum mismatch' }
+          Expand-Archive bundle.zip -DestinationPath bundle
+          $pairs = @(Get-ChildItem bundle -Filter 'payload-v*.manifest.json')
+          if ($pairs.Count -ne 1) { throw 'Expected one signed payload' }
+          $version = [uint64]((Get-Content $pairs[0].FullName -Raw | ConvertFrom-Json).version)
+          "OPENARK_VERSION=$version" >> $env:GITHUB_ENV
+          "OPENARK_BUNDLE=$PWD\bundle" >> $env:GITHUB_ENV
+      - name: Build standalone installer
         shell: bash
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/installer/target
-        run: cargo build --release --manifest-path installer/Cargo.toml
-      - name: Package and prove against a mock Steam tree (0 game files, byte-for-byte restore)
+        run: cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml
+      - name: Prove the single executable installs and removes the patch
         shell: bash
-        run: bun tools/pack-patcher.ts --skip-build
+        run: bun tools/prove-standalone.ts
       - name: Stage OpenARK.exe and its SHA-256 manifest
         shell: bash
         run: |

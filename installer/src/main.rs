@@ -17,7 +17,20 @@ fn attach_parent_console_if_needed() {
     }
 }
 
+#[cfg(feature = "standalone")]
+mod standalone;
+
 fn main() -> ExitCode {
+    #[cfg(feature = "standalone")]
+    let bundle = match standalone::extract() {
+        Ok(dir) => dir,
+        Err(err) => {
+            eprintln!("Could not unpack OpenARK in the temporary folder: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    #[cfg(feature = "standalone")]
+    std::env::set_var("ARK_PATCHER_PAYLOAD_DIR", bundle.path());
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&raw_args) {
         Ok(LaunchMode::Help) => {
