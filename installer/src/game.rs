@@ -58,7 +58,10 @@ pub fn stream_cache_is_max(current: u32) -> bool {
 /// Decimal (MB/GB) label for a cache size in MiB, e.g. 3072 MiB -> "3.22 GB".
 /// This is display-only; the persisted value stays in MiB (`cache_mb`).
 pub fn format_stream_cache_mb(cache_mb: u32) -> String {
-    let bytes = cache_mb as u64 * 1024 * 1024;
+    format_stream_bytes(cache_mb as u64 * 1024 * 1024)
+}
+
+pub fn format_stream_bytes(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
         format!("{:.2} GB", bytes as f64 / 1_000_000_000.0)
     } else {

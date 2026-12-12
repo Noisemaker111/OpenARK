@@ -667,9 +667,9 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                         .as_ref()
                         .map(|r| {
                             format!(
-                                "{:.1} MiB installed   /   {} startup files",
-                                r.total_bytes as f64 / 1048576.0,
-                                r.hydrated_core_files
+                                "{} installed   /   {} cache limit",
+                                crate::game::format_stream_bytes(r.total_bytes),
+                                format_stream_cache_mb(lib.cache)
                             )
                         })
                         .unwrap_or_else(|| "Disk cache   /   Older data is replaced as it fills.".into()),
@@ -703,7 +703,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                     510,
                     28,
                     if st.stream_installed && stream_cache_is_max(lib.cache) {
-                        "Largest cache. Downloaded maps and textures stay on disk."
+                        "Largest cache. Older data is replaced when it fills."
                     } else if st.stream_installed {
                         "Close ARK, then Grow for a larger cache. Downloaded data stays."
                     } else {

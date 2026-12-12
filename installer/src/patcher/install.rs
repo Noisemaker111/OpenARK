@@ -204,6 +204,13 @@ fn generate_stream_launcher_cmd(_game: Game, origin_url: &str) -> Vec<u8> {
 }
 
 fn ensure_not_symlink(path: &Path, label: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if fs::symlink_metadata(path).is_ok_and(|m| m.file_attributes() & 0x400 != 0) {
+            return Err(format!("Refusing redirected {label}: {}", path.display()));
+        }
+    }
     match fs::symlink_metadata(path) {
         Ok(md) if md.file_type().is_symlink() => {
             Err(format!("Refusing to follow symlinked {label}: {}", path.display()))
@@ -211,6 +218,20 @@ fn ensure_not_symlink(path: &Path, label: &str) -> Result<(), String> {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Cannot inspect {label} {}: {e}", path.display())),
     }
+}
+
+// Never truncate a pre-existing temporary file or unlink the working config
+// before replacement. A failed rename leaves the destination intact.
+fn replace_cache_setting(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let tmp = path.with_extension("json.tmp");
+    let mut file = fs::File::create_new(&tmp).map_err(|e| format!("Cannot stage {}: {e}", path.display()))?;
+    let written = file.write_all(bytes).and_then(|_| file.sync_all());
+    drop(file);
+    written.and_then(|_| fs::rename(&tmp, path)).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Cannot replace {}: {e}", path.display())
+    })
 }
 
 /// Grow an existing managed Tiny Install's disk cache in place to the next
@@ -236,6 +257,8 @@ pub fn grow_stream_cache_in_place(
         .ok_or_else(|| "No separate Tiny Install folder available. Pick a folder first.".to_string())?;
     validate_stream_dir(game, &sdir, steam_root.as_deref(), game_dir_opt.as_deref())?;
     ensure_not_symlink(&sdir, "Tiny Install folder")?;
+    ensure_not_symlink(&sdir.join("ShooterGame"), "Tiny game folder")?;
+    ensure_not_symlink(&sdir.join("ShooterGame/Binaries"), "Tiny binaries folder")?;
 
     let mut receipt = StreamInstallReceipt::load(game, &sdir)?
         .ok_or_else(|| "No managed Tiny Install found in that folder.".to_string())?;
@@ -292,28 +315,30 @@ pub fn grow_stream_cache_in_place(
 
     // Commit config first, then the receipt; roll the config back if the
     // receipt commit (or post-write verification) fails.
-    let rollback = |err: String| -> String {
-        let _ = write_atomic(&cfg_path, &original_cfg_bytes);
-        let _ = write_atomic(&receipt_path, &original_receipt_bytes);
+    let rollback = |mut err: String| -> String {
+        for (path, bytes) in [(&cfg_path, &original_cfg_bytes), (&receipt_path, &original_receipt_bytes)] {
+            if fs::read(path).ok().as_ref() != Some(bytes) {
+                if let Err(reason) = replace_cache_setting(path, bytes) {
+                    err.push_str(&format!(" Rollback failed: {reason}"));
+                }
+            }
+        }
         err
     };
-    write_atomic(&cfg_path, &new_cfg_bytes)?;
     receipt.stream_cache_mb = target_mb;
     if let Some(entry) = receipt.files.get_mut(&cfg_key) {
         entry.sha256 = sha256_bytes(&new_cfg_bytes);
         entry.bytes = new_cfg_bytes.len() as u64;
     }
-    if let Err(e) = receipt.save(&sdir) {
+    let receipt_bytes = format!("{}\n", serde_json::to_string_pretty(&receipt).map_err(|e| e.to_string())?).into_bytes();
+    replace_cache_setting(&cfg_path, &new_cfg_bytes)?;
+    if let Err(e) = replace_cache_setting(&receipt_path, &receipt_bytes) {
         return Err(rollback(format!("Failed saving updated Tiny receipt: {e}")));
     }
-    let verified = sha256_file(&cfg_path).map(|(h, _)| h) == Ok(sha256_bytes(&new_cfg_bytes))
-        && fs::read_to_string(&cfg_path)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-            .and_then(|v| v.get("cache_mb").and_then(|c| c.as_u64()))
-            == Some(target_mb as u64);
+    let verified = fs::read(&cfg_path).ok() == Some(new_cfg_bytes)
+        && fs::read(&receipt_path).ok() == Some(receipt_bytes);
     if !verified {
-        return Err(rollback("Tiny cache grew but the new config could not be verified; restored the previous size.".into()));
+        return Err(rollback("Could not verify the new Tiny cache setting.".into()));
     }
     Ok(target_mb)
 }

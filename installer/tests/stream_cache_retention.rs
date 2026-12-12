@@ -241,6 +241,11 @@ fn grow_failures_write_nothing() {
     assert!(grow_stream_cache_in_place(&steam_cfg, Game::Ase, false).is_err());
     assert!(!fx.ase_dir.join("ShooterGame/Binaries/Win64").join(STREAM_CONFIG_FILENAME).exists());
     assert_eq!(persisted_cache_mb(&fx), 512);
+    let staged = stream_cfg_path(&fx).with_extension("json.tmp");
+    fs::write(&staged, b"other install in progress").unwrap();
+    assert!(grow_stream_cache_in_place(&grow_cfg(&fx), Game::Ase, false).is_err());
+    assert_eq!(fs::read(&staged).unwrap(), b"other install in progress");
+    assert_eq!(persisted_cache_mb(&fx), 512);
 
     // Tampered config (hash no longer matches receipt): refuse, no writes.
     let fx = TempFixture::new("cache-grow-tampered", None);
