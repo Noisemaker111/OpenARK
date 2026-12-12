@@ -35,6 +35,8 @@ pub fn cluster() -> Vec<Server> {
 #[derive(Serialize, Deserialize, Clone, Copy)]
 pub struct Preferences {
     #[serde(default)]
+    pub tiny_install: bool,
+    #[serde(default)]
     pub auto_update: bool,
     pub skip_intro: bool,
 }
@@ -42,6 +44,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            tiny_install: false,
             auto_update: false,
             skip_intro: true,
         }
@@ -167,6 +170,14 @@ pub fn recent(game: Option<&Path>, steam: Option<&Path>) -> Vec<Server> {
 mod tests {
     use super::*;
     #[test]
+    fn tiny_is_opt_in_and_persists_without_changing_other_preferences() {
+        let mut prefs: Preferences = serde_json::from_str(r#"{"auto_update":true,"skip_intro":false}"#).unwrap();
+        assert!(!prefs.tiny_install);
+        prefs.tiny_install = true;
+        let saved: Preferences = serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+        assert!(saved.tiny_install && saved.auto_update && !saved.skip_intro);
+    }
+    #[test]
     fn launch_and_rejoin() {
         let servers = cluster();
         assert_eq!(servers.len(), 6);
@@ -182,6 +193,7 @@ mod tests {
         assert_eq!(
             launch_args(
                 Preferences {
+                    tiny_install: false,
                     auto_update: false,
                     skip_intro: false
                 },

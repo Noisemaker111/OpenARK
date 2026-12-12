@@ -64,16 +64,12 @@ const BANNER: i32 = 144;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlId {
     Tab(u8),
-    Discover(usize),
     Option(usize),
     Auto,
     Refresh,
     Page(bool),
     Workshop(u64),
-    Source,
-    Test,
     Tiny,
-    Open,
     Upgrade,
     Play,
 
@@ -82,10 +78,8 @@ enum ControlId {
     Cancel,
 
     BrowseFolder,
-    BrowseStreamFolder,
     PerfAction,
     StreamAction,
-    RemoveAll,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -162,7 +156,6 @@ impl AppState {
         state.refresh();
         state.prefs = state.read_preferences();
         state.lib.options = ark_contracts::client_options::Options::load();
-        state.restore_stream();
         if state.screenshot_path.is_none() {
             state.live_stats();
         }
@@ -189,11 +182,6 @@ impl AppState {
         let cfg = self.current_config();
         self.status = inspect_status(&cfg, self.game);
         self.recent = launcher::recent(self.status.game_dir.as_deref(), self.status.steam_root.as_deref());
-        self.lib.receipt = self
-            .status
-            .stream_dir
-            .as_deref()
-            .and_then(|p| crate::manifest::StreamInstallReceipt::load(self.game, p).ok().flatten());
         self.artwork = self.status.steam_root.as_deref().and_then(artwork_path);
     }
 
@@ -209,21 +197,6 @@ impl AppState {
             install_modules(&cfg, self.game, &[module])
         };
         match res {
-            Ok(rep) => {
-                self.error_message = None;
-                self.needs_steam_restart = rep.steam_running_warning;
-                self.refresh();
-            }
-            Err(e) => {
-                self.error_message = Some(humanize_error(&e));
-                self.refresh();
-            }
-        }
-    }
-
-    fn remove_all(&mut self) {
-        let cfg = self.current_config();
-        match uninstall_modules(&cfg, self.game, &[PatchModule::Perf, PatchModule::Stream]) {
             Ok(rep) => {
                 self.error_message = None;
                 self.needs_steam_restart = rep.steam_running_warning;

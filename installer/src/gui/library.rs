@@ -1,5 +1,5 @@
 use super::*;
-use crate::{manifest::StreamInstallReceipt, server_info::Info, workshop::Mod};
+use crate::{server_info::Info, workshop::Mod};
 use std::{
     collections::HashMap,
     sync::{
@@ -16,11 +16,6 @@ pub(super) struct Library {
     pub options: ark_contracts::client_options::Options,
     pub mods: Vec<Mod>,
     pub info: HashMap<String, Info>,
-    pub receipt: Option<StreamInstallReceipt>,
-    pub editing: bool,
-    pub verified: Option<String>,
-    pub fingerprint: Option<String>,
-    pub probing: bool,
     pub jobs: Vec<JoinHandle<Event>>,
     pub enabled: Arc<AtomicBool>,
     pub checking: bool,
@@ -35,11 +30,6 @@ impl Default for Library {
             options: Default::default(),
             mods: Vec::new(),
             info: HashMap::new(),
-            receipt: None,
-            editing: false,
-            verified: None,
-            fingerprint: None,
-            probing: false,
             jobs: Vec::new(),
             enabled: Arc::new(AtomicBool::new(false)),
             checking: false,
@@ -48,21 +38,31 @@ impl Default for Library {
 }
 pub(super) enum Event {
     Server(String, Option<Info>),
-    Origin(String, Result<String, String>),
     Update(Result<String, String>),
     Mods(Vec<Mod>),
-    Installed(Result<String, String>),
+    Prepared(Server, Result<String, String>),
 }
-fn check_origin(url: &str, expected: Option<&str>) -> Result<String, String> {
-    let uri = url
-        .parse::<ureq::http::Uri>()
-        .map_err(|_| "Enter an HTTPS server URL.")?;
-    if !(url.starts_with("https://") || (url.starts_with("http://") && uri.host() == Some("127.0.0.1")))
-        || uri.host().is_none()
-        || uri.query().is_some()
-        || url.contains(['@', '#', '\\'])
-    {
-        return Err("Use HTTPS or a local 127.0.0.1 server.".into());
+fn prepare_source(
+    origin: Option<ark_contracts::stream_origin::StreamOriginAdvertisement>,
+    ready: bool,
+    verify: impl FnOnce(&str, &str) -> Result<(), String>,
+    install: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<String, String> {
+    let origin = origin.ok_or("This server doesn't offer Tiny Install.")?;
+    if !origin.url.starts_with("https://") {
+        return Err("This server has no secure Tiny source.".into());
+    }
+    verify(&origin.url, &origin.fingerprint_hex())?;
+    if !ready {
+        install(&origin.url)?;
+    }
+    Ok(origin.url)
+}
+
+fn check_origin(url: &str, expected: &str) -> Result<(), String> {
+    let uri = url.parse::<ureq::http::Uri>().map_err(|_| "Invalid Tiny server.")?;
+    if !url.starts_with("https://") || uri.host().is_none() || uri.query().is_some() || url.contains(['@', '#', '\\']) {
+        return Err("This server has no secure Tiny source.".into());
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(
@@ -78,7 +78,7 @@ fn check_origin(url: &str, expected: Option<&str>) -> Result<String, String> {
     let bytes = agent
         .get(format!("{url}/healthz"))
         .call()
-        .map_err(|_| "Streaming server unreachable. Check the address.")?
+        .map_err(|_| "Tiny is unavailable on this server.")?
         .body_mut()
         .with_config()
         .limit(65536)
@@ -89,7 +89,7 @@ fn check_origin(url: &str, expected: Option<&str>) -> Result<String, String> {
     if j["ok"] != true || n == 0 || j["catalog_fingerprint"].as_str().is_none_or(|s| s.len() != 16) {
         return Err("Server has no usable catalog.".into());
     }
-    if expected.is_some_and(|fp| Some(fp) != j["catalog_fingerprint"].as_str()) {
+    if Some(expected) != j["catalog_fingerprint"].as_str() {
         return Err("Server catalog changed. Refresh the server list.".into());
     }
     // Verify the actual catalog, not just an HTTP health endpoint.
@@ -107,17 +107,9 @@ fn check_origin(url: &str, expected: Option<&str>) -> Result<String, String> {
     if catalog.is_empty() || format!("{:x}", Sha256::digest(&catalog)) != digest {
         return Err("Catalog checksum mismatch. Try another host.".into());
     }
-    Ok(format!("Server online   /   {n} files available"))
+    Ok(())
 }
 impl AppState {
-    pub(super) fn tiny_ready(&self) -> bool {
-        self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready)
-            && self
-                .lib
-                .receipt
-                .as_ref()
-                .is_some_and(|r| self.lib.verified.as_ref() == Some(&r.stream_origin_url))
-    }
     pub(super) fn live_stats(&mut self) {
         for s in self.choices().into_iter().take(if self.lib.tab == 1 {
             24
@@ -127,11 +119,6 @@ impl AppState {
             self.lib.jobs.push(std::thread::spawn(move || {
                 Event::Server(s.key(), crate::server_info::query(&s))
             }))
-        }
-    }
-    pub(super) fn restore_stream(&mut self) {
-        if let Some(r) = &self.lib.receipt {
-            self.stream_origin_url = Some(r.stream_origin_url.clone());
         }
     }
     pub(super) fn update_check(&mut self) {
@@ -156,38 +143,26 @@ impl AppState {
                     self.lib.info.insert(k, v);
                 }
                 Ok(Event::Mods(v)) => self.lib.mods = v,
-                Ok(Event::Origin(url, r)) => {
-                    self.lib.probing = false;
-                    if Some(&url) != self.stream_origin_url.as_ref() {
-                        continue;
-                    }
-                    match r {
-                        Ok(msg) => {
-                            self.lib.verified = Some(url);
-                            self.notice = Some(msg)
-                        }
-                        Err(e) => self.error_message = Some(e),
-                    }
-                }
                 Ok(Event::Update(r)) => {
                     self.lib.checking = false;
                     if self.prefs.auto_update {
                         self.notice = Some(r.unwrap_or_else(|e| e))
                     }
                 }
-                Ok(Event::Installed(result)) => {
+                Ok(Event::Prepared(server, result)) => {
                     self.busy_message = None;
                     self.refresh();
-                    self.restore_stream();
-                    if self.status.stream_installed {
+                    let password = std::mem::take(&mut self.password);
+                    match result.and_then(|url| {
                         self.remember_tiny_folder();
-                    }
-                    match result {
+                        self.launch(Some(&server), &password, Some(&url))
+                    }) {
                         Ok(m) => self.notice = Some(m),
                         Err(e) => self.error_message = Some(e),
                     }
                 }
                 Err(_) => {
+                    self.password.clear();
                     self.busy_message = None;
                     self.error_message = Some("Background task failed.".into())
                 }
@@ -201,7 +176,6 @@ impl AppState {
         self.lib.page = 0;
         self.prompt = None;
         self.password.clear();
-        self.lib.editing = false;
         self.lib.options = ark_contracts::client_options::Options::load();
         if tab == 1 && self.lib.jobs.len() < 3 {
             self.lib.info.clear();
@@ -215,66 +189,95 @@ impl AppState {
             }));
         }
     }
-    pub(super) fn test_origin(&mut self) {
-        if self.lib.probing {
-            return;
-        }
-        self.lib.probing = true;
-        let fp = self.lib.fingerprint.clone();
-        self.lib.editing = false;
-        self.lib.verified = None;
-        let url = self
-            .stream_origin_url
-            .clone()
-            .unwrap_or_default()
-            .trim_end_matches('/')
-            .to_string();
-        self.stream_origin_url = Some(url.clone());
-        self.notice = Some("Checking catalog…".into());
-        self.lib.jobs.push(std::thread::spawn(move || {
-            let result = check_origin(&url, fp.as_deref());
-            Event::Origin(url, result)
-        }));
-    }
-    pub(super) fn install_tiny(&mut self) {
+    pub(super) fn prepare_join(&mut self, server: Server) {
         let mut cfg = self.current_config();
         let game = self.game;
         cfg.stream_dir_override = self.status.stream_dir.clone();
-        if cfg.stream_dir_override.is_none() {
-            self.error_message = Some("Choose a separate folder.".into());
+        if !self.status.stream_dir_valid {
+            self.error_message = Some("Can't create a separate Tiny folder. Check your Steam library.".into());
+            self.password.clear();
             return;
         }
-        if self.lib.verified.is_none() || self.lib.verified != cfg.stream_origin_url {
-            return;
-        }
-        let download = !self.status.game_dir_valid;
+        let ready = self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);
+        let download = !ready && !self.status.game_dir_valid;
         self.busy_message = Some(
             if download {
-                "Getting DepotDownloader. Scan the Steam QR code when it appears."
+                "Preparing Tiny. Scan the Steam QR code when prompted."
             } else {
-                "Copying startup files to your Tiny folder…"
+                "Preparing Tiny…"
             }
             .into(),
         );
         self.lib.jobs.push(std::thread::spawn(move || {
-            Event::Installed((|| {
-                let _temp = if download {
-                    let dir = tempfile::tempdir().map_err(|_| "Cannot create Steam staging folder.")?;
-                    let root = dir.path().join("ARK");
-                    super::depot::download(&root)?;
-                    cfg.game_dir_override = Some(root);
-                    Some(dir)
-                } else {
-                    None
-                };
-                let report = install_modules(&cfg, game, &[PatchModule::Stream])?;
-                Ok(if report.stream_readiness.is_some_and(|r| r.runnable_ready) {
-                    "Tiny installed. Choose Launch Tiny or join from Servers."
-                } else {
-                    "Installation incomplete."
+            let result = (|| {
+                if crate::steam::process_running("ShooterGame.exe") {
+                    return Err("Close ARK before joining.".into());
                 }
-                .into())
-            })())
+                let info = crate::server_info::query(&server).ok_or("Server unreachable. Try again.")?;
+                prepare_source(info.origin, ready, check_origin, |url| {
+                    cfg.stream_origin_url = Some(url.to_owned());
+                    let _temp = if download {
+                        let dir = tempfile::tempdir().map_err(|_| "Cannot create Steam staging folder.")?;
+                        let root = dir.path().join("ARK");
+                        super::depot::download(&root)?;
+                        cfg.game_dir_override = Some(root);
+                        Some(dir)
+                    } else {
+                        None
+                    };
+                    let report = install_modules(&cfg, game, &[PatchModule::Stream])?;
+                    if !report.stream_readiness.is_some_and(|r| r.runnable_ready) {
+                        return Err("Tiny installation incomplete.".into());
+                    }
+                    Ok(())
+                })
+            })();
+            Event::Prepared(server, result)
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_contracts::stream_origin::StreamOriginAdvertisement;
+
+    fn advertised() -> Option<StreamOriginAdvertisement> {
+        StreamOriginAdvertisement::new("https://assets.example.test", 42, &["zstd"], true)
+    }
+
+    #[test]
+    fn tiny_first_join_installs_once_and_rejoins_use_the_selected_server() {
+        let mut installs = 0;
+        for ready in [false, true] {
+            let url = prepare_source(
+                advertised(),
+                ready,
+                |url, fp| {
+                    assert_eq!(url, "https://assets.example.test");
+                    assert_eq!(fp, "000000000000002a");
+                    Ok(())
+                },
+                |url| {
+                    assert_eq!(url, "https://assets.example.test");
+                    installs += 1;
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(url, "https://assets.example.test");
+        }
+        assert_eq!(installs, 1);
+    }
+
+    #[test]
+    fn unavailable_tiny_never_installs_or_falls_back_to_a_previous_host() {
+        for ready in [false, true] {
+            assert!(prepare_source(None, ready, |_, _| panic!(), |_| panic!()).is_err());
+            assert!(prepare_source(advertised(), ready, |_, _| Err("wrong catalog".into()), |_| panic!()).is_err());
+        }
+        let insecure = StreamOriginAdvertisement::new("http://example.test", 42, &["zstd"], true);
+        assert!(prepare_source(insecure, false, |_, _| panic!(), |_| panic!()).is_err());
+        assert!(prepare_source(advertised(), false, |_, _| Ok(()), |_| Err("disk full".into())).is_err());
     }
 }

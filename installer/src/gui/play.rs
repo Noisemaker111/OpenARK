@@ -65,21 +65,34 @@ impl AppState {
         self.prefs.skip_intro = ark_contracts::client_options::Options::load().0[ark_contracts::client_options::SPLASH];
         self.notice = None;
         self.error_message = None;
-        let pw = std::mem::take(&mut self.password);
         self.prompt = None;
-        match self.launch(server.as_ref(), &pw) {
+        if self.prefs.tiny_install {
+            if let Some(server) = server {
+                self.prepare_join(server);
+            } else {
+                self.select_tab(1);
+            }
+            return;
+        }
+        let pw = std::mem::take(&mut self.password);
+        match self.launch(server.as_ref(), &pw, None) {
             Ok(note) => self.notice = Some(note),
             Err(e) => self.error_message = Some(e),
         }
     }
 
-    fn launch(&self, server: Option<&Server>, password: &str) -> Result<String, String> {
-        let tiny = self.lib.tab == 3 || (server.is_some() && self.tiny_ready());
+    pub(super) fn launch(
+        &self,
+        server: Option<&Server>,
+        password: &str,
+        origin: Option<&str>,
+    ) -> Result<String, String> {
+        let tiny = origin.is_some();
         if !tiny && (!self.status.perf_installed || !self.status.game_dir_valid) {
             return Err("Install OpenARK before joining.".into());
         }
-        if tiny && !self.tiny_ready() {
-            return Err("Verify your Tiny installation and server first.".into());
+        if tiny && !self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready) {
+            return Err("Tiny installation incomplete.".into());
         }
         if !self.status.integrity_warnings.is_empty() {
             return Err("Patch files changed. Check the installation before playing.".into());
@@ -117,14 +130,8 @@ impl AppState {
         } else {
             "-arkoffline"
         });
-        if tiny {
-            let r = self
-                .lib
-                .receipt
-                .as_ref()
-                .filter(|r| r.runnable_ready && self.lib.verified.as_ref() == Some(&r.stream_origin_url))
-                .ok_or("Check your streaming server first.")?;
-            cmd.arg(format!("-arkstream={}", r.stream_origin_url));
+        if let Some(url) = origin {
+            cmd.arg(format!("-arkstream={url}"));
         }
         let mut ticket = None;
         if let Some(s) = server.filter(|_| !password.is_empty()) {
@@ -154,9 +161,9 @@ impl AppState {
             let _ = child.wait();
         });
         Ok(if server.is_some() {
-            "Joining server. Keep OpenARK open while ARK starts."
+            "Joining…"
         } else {
-            "Launching ARK without BattlEye."
+            "Launching ARK…"
         }
         .into())
     }

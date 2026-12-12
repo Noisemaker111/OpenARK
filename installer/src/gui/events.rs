@@ -63,34 +63,6 @@ fn lparam_xy(lp: LPARAM) -> (i32, i32) {
     (x, y)
 }
 
-// Read the clipboard only on explicit Ctrl+V in the server address field.
-unsafe fn pasted_address(hwnd: HWND) -> Option<String> {
-    use windows_sys::Win32::System::{
-        DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard},
-        Memory::{GlobalLock, GlobalSize, GlobalUnlock},
-    };
-    if OpenClipboard(hwnd) == 0 {
-        return None;
-    }
-    let h = GetClipboardData(13);
-    let mut result = None;
-    if !h.is_null() {
-        let len = (GlobalSize(h) / 2).min(241);
-        let p = GlobalLock(h).cast::<u16>();
-        if !p.is_null() {
-            let buf = std::slice::from_raw_parts(p, len);
-            if let Some(n) = buf.iter().position(|&x| x == 0) {
-                result = String::from_utf16(&buf[..n])
-                    .ok()
-                    .map(|s| s.trim().to_owned())
-                    .filter(|s| !s.chars().any(char::is_control));
-            }
-            GlobalUnlock(h);
-        }
-    }
-    CloseClipboard();
-    result
-}
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER => {
@@ -229,6 +201,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let clicked = STATE.with(|cell| {
                 let mut b = cell.borrow_mut();
                 let Some(st) = b.as_mut() else { return None };
+                if st.busy_message.is_some() {
+                    return None;
+                }
                 let up_hit = hit_test(st, x, y);
                 let down = st.pressed.take();
                 if down.is_some() && down == up_hit {
@@ -238,10 +213,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 }
             });
             if let Some(id) = clicked {
-                if matches!(
-                    id,
-                    ControlId::PerfAction | ControlId::StreamAction | ControlId::RemoveAll
-                ) {
+                if matches!(id, ControlId::PerfAction | ControlId::StreamAction) {
                     if crate::steam::process_running("ShooterGame.exe") {
                         STATE.with(|c| {
                             if let Some(s) = c.borrow_mut().as_mut() {
@@ -282,45 +254,23 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 match id {
                     ControlId::Play
                     | ControlId::Tab(_)
-                    | ControlId::Discover(_)
                     | ControlId::Refresh
                     | ControlId::Page(_)
                     | ControlId::Workshop(_)
                     | ControlId::Auto
                     | ControlId::Option(_)
-                    | ControlId::Source
-                    | ControlId::Test
                     | ControlId::Tiny
-                    | ControlId::Open
                     | ControlId::Upgrade
                     | ControlId::Recent(_)
                     | ControlId::Join
                     | ControlId::Cancel => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             match id {
-                                ControlId::Play | ControlId::Tiny => s.start(None),
+                                ControlId::Play => s.start(None),
                                 ControlId::Tab(i) => s.select_tab(i),
-                                ControlId::Discover(i) => {
-                                    if let Some(origin) = s
-                                        .choices()
-                                        .get(i)
-                                        .and_then(|r| s.lib.info.get(&r.key()))
-                                        .and_then(|v| v.origin.clone())
-                                    {
-                                        s.select_tab(3);
-                                        if s.status.stream_installed
-                                            && s.stream_origin_url.as_ref() != Some(&origin.url)
-                                        {
-                                            s.error_message = Some(
-                                                "Another host is installed. Remove Tiny before changing hosts.".into(),
-                                            )
-                                        } else {
-                                            s.lib.fingerprint = Some(origin.fingerprint_hex());
-                                            s.stream_origin_url = Some(origin.url);
-                                            s.lib.verified = None;
-                                            s.notice = Some("Review this server address, then choose Check.".into())
-                                        }
-                                    }
+                                ControlId::Tiny => {
+                                    s.prefs.tiny_install = !s.prefs.tiny_install;
+                                    s.save_preferences();
                                 }
                                 ControlId::Refresh => {
                                     s.refresh();
@@ -357,17 +307,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                         std::ptr::null(),
                                         SW_SHOW,
                                     );
-                                }
-                                ControlId::Source => {
-                                    s.lib.fingerprint = None;
-                                    s.lib.editing = true;
-                                    s.lib.verified = None;
-                                }
-                                ControlId::Test => s.test_origin(),
-                                ControlId::Open => {
-                                    if let Some(p) = &s.status.stream_dir {
-                                        let _ = std::process::Command::new("explorer.exe").arg(p).spawn();
-                                    }
                                 }
                                 ControlId::Upgrade => {
                                     if crate::steam::process_running("ShooterGame.exe") {
@@ -432,46 +371,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                             });
                         }
                     }
-                    ControlId::BrowseStreamFolder => {
-                        let title = STATE.with(|c| {
-                            c.borrow()
-                                .as_ref()
-                                .map(|s| format!("Pick separate folder for {} (Stream)", s.game.display_name()))
-                                .unwrap_or_else(|| "Pick separate folder for ARK (Stream)".into())
-                        });
-                        if let Some(chosen) = pick_folder_dialog(hwnd, &title) {
-                            STATE.with(|c| {
-                                if let Some(s) = c.borrow_mut().as_mut() {
-                                    s.stream_dir_override = Some(chosen);
-                                    s.refresh();
-                                    s.restore_stream();
-                                    if s.status.stream_dir_valid {
-                                        s.error_message = None;
-                                    } else if let Some(err) = s.status.stream_dir_error.clone() {
-                                        s.error_message = Some(humanize_error(&err));
-                                    }
-                                }
-                            });
-                        }
-                    }
                     ControlId::PerfAction => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             s.toggle_module(PatchModule::Perf);
                         }
                     }),
                     ControlId::StreamAction => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut() {
-                            if s.status.stream_installed {
-                                s.toggle_module(PatchModule::Stream);
-                                s.lib.verified = None;
-                            } else {
-                                s.install_tiny()
-                            }
-                        }
-                    }),
-                    ControlId::RemoveAll => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut() {
-                            s.remove_all();
+                        if let Some(s) = c.borrow_mut().as_mut().filter(|s| s.status.stream_installed) {
+                            s.toggle_module(PatchModule::Stream);
                         }
                     }),
                 }
@@ -482,24 +389,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CHAR => {
             STATE.with(|c| {
                 let mut c = c.borrow_mut();
-                if let Some(st) = c.as_mut().filter(|s| s.lib.editing) {
-                    let url = st.stream_origin_url.get_or_insert_default();
-                    match wparam {
-                        8 => {
-                            url.pop();
-                        }
-                        22 => {
-                            if let Some(s) = pasted_address(hwnd) {
-                                *url = s
-                            }
-                        }
-                        13 => st.test_origin(),
-                        27 => st.lib.editing = false,
-                        33..=126 if url.len() < 240 => url.push(wparam as u8 as char),
-                        _ => {}
-                    }
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                } else if let Some(st) = c.as_mut().filter(|s| s.prompt.is_some()) {
+                if let Some(st) = c.as_mut().filter(|s| s.prompt.is_some()) {
                     match wparam {
                         8 => {
                             st.password.pop();
