@@ -70,30 +70,24 @@ describe("worktree-setup bootstrapper", () => {
     }
   });
 
-  test("an OpenARK worktree borrows both engines' node_modules and the ASA SDK index", () => {
+  test("an OpenARK worktree borrows the engine's node_modules", () => {
     const root = mkdtempSync(join(tmpdir(), "openark-wt-shared-"));
     try {
       const mainAse = join(root, "OpenARK", "ark-render");
       const wtAse = join(root, "wt", "ark-render");
       mkdirSync(join(mainAse, "node_modules", "typescript"), { recursive: true });
-      mkdirSync(join(root, "OpenARK", "asa-render", "node_modules", "typescript"), { recursive: true });
-      mkdirSync(join(root, "OpenARK", "asa-render", "target", "asatool-index"), { recursive: true });
-      writeFileSync(join(root, "OpenARK", "asa-render", "target", "asatool-index", "sdk-client.json"), "{\"sdk\":1}");
       mkdirSync(wtAse, { recursive: true });
 
       const dry = SHARED_ENGINE_DIRS.map((rel) => linkSharedDir(wtAse, mainAse, rel, { check: true }));
-      expect(dry.map((d) => d.action)).toEqual(["would-link", "would-link", "would-link"]);
-      expect(existsSync(join(root, "wt", "asa-render"))).toBe(false);
+      expect(dry.map((d) => d.action)).toEqual(["would-link"]);
+      expect(existsSync(join(wtAse, "node_modules"))).toBe(false);
 
       const linked = SHARED_ENGINE_DIRS.map((rel) => linkSharedDir(wtAse, mainAse, rel));
-      expect(linked.map((d) => d.action)).toEqual(["junction", "junction", "junction"]);
-      expect(readFileSync(join(root, "wt", "asa-render", "target", "asatool-index", "sdk-client.json"), "utf8")).toBe(
-        "{\"sdk\":1}",
-      );
-      expect(existsSync(join(root, "wt", "asa-render", "node_modules", "typescript"))).toBe(true);
+      expect(linked.map((d) => d.action)).toEqual(["junction"]);
+      expect(existsSync(join(wtAse, "node_modules", "typescript"))).toBe(true);
 
       const again = SHARED_ENGINE_DIRS.map((rel) => linkSharedDir(wtAse, mainAse, rel));
-      expect(again.map((d) => d.action)).toEqual(["present", "present", "present"]);
+      expect(again.map((d) => d.action)).toEqual(["present"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

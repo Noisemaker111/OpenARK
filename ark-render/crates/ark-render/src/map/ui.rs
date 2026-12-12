@@ -31,14 +31,19 @@ use crate::map::protocol::{
 };
 use crate::map::regions;
 use crate::map::settings::{
-    self, FPS_CAP_PRESETS, FPS_SLIDER_CAP_MAX_FRAC, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE,
+    self, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE,
     MapImageryMode, MapSettings, MinimapAnchor, MinimapShape, clamp_minimap_pos_to_fracs,
-    fps_cap_label, fps_cap_to_slider_frac, minimap_bounds_for_viewport, next_accent_hex,
-    next_ping_vk, sanitize_fps_cap, slider_frac_to_fps_cap, vk_label,
+    minimap_bounds_for_viewport, next_accent_hex,
+    next_ping_vk, sanitize_fps_cap, slider_frac_to_fps_cap,
 };
 use crate::map::tiles::{self, TileMeta};
 use crate::pings::ActivePing;
 use std::collections::HashSet;
+
+mod settings_drawer;
+use settings_drawer::layout_settings_drawer;
+#[cfg(test)]
+use crate::map::settings::{FPS_CAP_PRESETS,fps_cap_to_slider_frac};
 
 #[derive(Clone, Copy, Debug)]
 pub struct MinimapRect {
@@ -200,6 +205,7 @@ pub enum SettingsTab {
     Layers,
     Pings,
     Hud,
+    Performance,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,6 +302,7 @@ enum HitId {
     SpawnScrollUp,
     SpawnScrollDown,
     SetTab(SettingsTab),
+    PerformanceToggle(usize),
     SetMinimapToggle,
     SetMinimapUnlock,
     SetMinimapReset,
@@ -381,6 +388,8 @@ pub struct MapUiState {
     pub pin_spawns_to_minimap: bool,
     pub settings_open: bool,
     pub settings_tab: SettingsTab,
+    /// Performance-tab choices cached in memory (loaded from disk at most once).
+    pub(in crate::map::ui) perf_cache: Option<settings_drawer::PerformanceCache>,
     pub selected_wp_id: Option<String>,
     pub quick_wp_id: Option<String>,
     pub quick_wp_default: String,
@@ -453,6 +462,7 @@ impl Default for MapUiState {
             pin_spawns_to_minimap: false,
             settings_open: false,
             settings_tab: SettingsTab::Map,
+            perf_cache: None,
             selected_wp_id: None,
             quick_wp_id: None,
             quick_wp_default: String::new(),
@@ -1947,6 +1957,7 @@ impl MapUiState {
             HitId::SpawnScrollUp => self.spawn_scroll = self.spawn_scroll.saturating_sub(4),
             HitId::SpawnScrollDown => self.spawn_scroll = self.spawn_scroll.saturating_add(4),
             HitId::SetTab(t) => self.settings_tab = t,
+            HitId::PerformanceToggle(index) => self.toggle_performance(index),
             HitId::SetMinimapToggle => {
                 cfg.minimap.enabled = !cfg.minimap.enabled;
                 if !cfg.minimap.enabled && self.minimap_unlocked {
@@ -3057,9 +3068,7 @@ impl MapUiState {
         let map_y = py + top_bar_h;
 
         let left_avail = (map_x - 8.0).max(0.0);
-        let right_avail = (ctx.clip_x - (map_x + map_w) - 8.0).max(0.0);
         let left_w = if self.spawns_open { 236.0f32.min(left_avail) } else { 0.0 };
-        let right_w = if self.settings_open { 244.0f32.min(right_avail) } else { 0.0 };
 
         let px = map_x;
         let total_w = map_w;
@@ -3476,10 +3485,31 @@ impl MapUiState {
             draw_ark_panel(ctx, sx, py, left_w, total_h, alpha.max(0.86), false);
             self.draw_spawns_drawer(ctx, sx, map_y, left_w, map_h, atlas, cfg.minimap_layers.spawns);
         }
-        if self.settings_open && right_w >= 120.0 {
-            let rx = map_x + map_w + 4.0;
-            draw_ark_panel(ctx, rx, py, right_w, total_h, alpha.max(0.86), false);
-            self.draw_settings_drawer(ctx, rx, map_y, right_w, map_h, cfg);
+        // Settings drawer is clamped inside the viewport (side slot when it fits,
+        // right-edge overlay otherwise) so its toggles stay visible/clickable at
+        // any resolution or DPI-scaled logical size.
+        let settings_rect = if self.settings_open {
+            layout_settings_drawer(
+                ctx.clip_x,
+                ctx.clip_y,
+                map_x,
+                map_w,
+                map_y,
+                map_h,
+                settings_drawer::settings_content_min_height(self.settings_tab),
+            )
+        } else {
+            None
+        };
+        if let Some(rect) = settings_rect {
+            let panel_y = if rect.overlay { rect.y } else { py };
+            let panel_h = if rect.overlay {
+                rect.h
+            } else {
+                (rect.y + rect.h - panel_y).max(total_h)
+            };
+            draw_ark_panel(ctx, rect.x, panel_y, rect.w, panel_h, alpha.max(0.86), false);
+            self.draw_settings_drawer(ctx, rect.x, rect.y, rect.w, rect.h, cfg);
         } else {
             self.last_fps_slider_rect = [0.0; 4];
         }
@@ -3799,180 +3829,6 @@ impl MapUiState {
         self.draw_btn(ctx, x + pad + tw + 4.0, sby, tw, 18.0, "Down", false, HitId::SpawnScrollDown);
     }
 
-    fn draw_settings_drawer(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, cfg: &MapSettings) {
-        draw_ark_box(ctx, x + 2.0, y, w - 4.0, h, false);
-
-        let pad = 8.0;
-        let iw = w - pad * 2.0;
-        let mut cy = y + 8.0;
-
-        self.draw_fps_cap_section(ctx, x + pad, &mut cy, iw, cfg);
-
-        let tabs = [
-            ("Map", SettingsTab::Map),
-            ("Layers", SettingsTab::Layers),
-            ("Pings", SettingsTab::Pings),
-            ("HUD", SettingsTab::Hud),
-        ];
-        let tw = (iw - 9.0) / 4.0;
-        for (i, (lbl, tab)) in tabs.iter().enumerate() {
-            self.draw_btn(ctx, x + pad + i as f32 * (tw + 3.0), cy, tw, 20.0, lbl, self.settings_tab == *tab, HitId::SetTab(*tab));
-        }
-        cy += 28.0;
-
-        match self.settings_tab {
-            SettingsTab::Map => {
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Minimap", cfg.minimap.enabled, HitId::SetMinimapToggle);
-                let shape_val = if cfg.minimap.shape == MinimapShape::Circle { "Circle" } else { "Square" };
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Shape", shape_val, HitId::SetMinimapShape);
-                let half_btn = (iw - 4.0) * 0.5;
-                let unlock_lbl = if self.minimap_unlocked { "Lock Minimap" } else { "Unlock Minimap" };
-                self.draw_btn(ctx, x + pad, cy, half_btn, 18.0, unlock_lbl, self.minimap_unlocked, HitId::SetMinimapUnlock);
-                self.draw_btn(ctx, x + pad + half_btn + 4.0, cy, half_btn, 18.0, "Reset Minimap", false, HitId::SetMinimapReset);
-                cy += 21.0;
-                self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Mini Size", &format!("{:.0}px", cfg.minimap.size_px), HitId::SetMinimapSizeMinus, HitId::SetMinimapSizePlus);
-                self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Mini Zoom", &format!("{:.1}x", cfg.minimap.zoom), HitId::SetMinimapZoomMinus, HitId::SetMinimapZoomPlus);
-                self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Mini Opacity", &format!("{:.0}%", cfg.minimap.opacity * 100.0), HitId::SetMinimapOpacityMinus, HitId::SetMinimapOpacityPlus);
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Mini Names", cfg.minimap.show_player_names, HitId::SetMinimapNamesToggle);
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Mini Edge Pins", cfg.minimap.show_edge_pins, HitId::SetMinimapEdgePinsToggle);
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Rotation", if cfg.minimap.heading_up { "Heading" } else { "North-Up" }, HitId::SetMinimapRotation);
-                let anchor_lbl = match cfg.minimap.anchor {
-                    MinimapAnchor::TopRight => "Top-R",
-                    MinimapAnchor::TopLeft => "Top-L",
-                    MinimapAnchor::BottomRight => "Bot-R",
-                    MinimapAnchor::BottomLeft => "Bot-L",
-                };
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Corner", anchor_lbl, HitId::SetMinimapAnchor);
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Mini View", if cfg.minimap.imagery == MapImageryMode::Terrain { "Terrain" } else { "Stylized" }, HitId::SetMinimapImagery);
-                self.draw_btn(ctx, x + pad, cy, iw, 19.0, "Customize Minimap Layers ->", false, HitId::SetOpenLayersTab);
-                cy += 24.0;
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Custom M Map", cfg.fullmap.enabled, HitId::SetFullmapToggle);
-                self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Map Opacity", &format!("{:.0}%", cfg.fullmap.opacity * 100.0), HitId::SetFullmapOpacityMinus, HitId::SetFullmapOpacityPlus);
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Open Cursor", cfg.fullmap.open_interactive, HitId::SetFullmapInteractiveDefault);
-                self.draw_toggle_row(
-                    ctx,
-                    x + pad,
-                    &mut cy,
-                    iw,
-                    "3D Friend Tags",
-                    cfg.player_overlay_mode.esp_enabled(),
-                    HitId::SetPlayerOverlayMode,
-                );
-            }
-            SettingsTab::Layers => {
-                ctx.draw_text(x + pad, cy, "Layer", FontKind::Small, 0.74, palette::TEXT_MUTED);
-                ctx.draw_text(x + pad + iw - 92.0, cy, "Mini", FontKind::Small, 0.74, palette::TEXT_MUTED);
-                ctx.draw_text(x + pad + iw - 42.0, cy, "Full", FontKind::Small, 0.74, palette::TEXT_MUTED);
-                cy += 16.0;
-                for (i, name) in LayerFilter::layer_names().iter().enumerate() {
-                    ctx.draw_text(x + pad, cy + 2.0, name, FontKind::Small, 0.74, palette::TEXT_PRIMARY);
-                    let m_on = cfg.minimap_layers.get(i);
-                    let f_on = cfg.fullmap_layers.get(i);
-                    self.draw_btn(ctx, x + pad + iw - 96.0, cy, 42.0, 17.0, if m_on { "On" } else { "Off" }, m_on, HitId::SetLayerMini(i));
-                    self.draw_btn(ctx, x + pad + iw - 48.0, cy, 44.0, 17.0, if f_on { "On" } else { "Off" }, f_on, HitId::SetLayerFull(i));
-                    cy += 20.0;
-                }
-            }
-            SettingsTab::Pings => {
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "World Pings", cfg.ping.enabled, HitId::SetPingEnabled);
-                let pkey = vk_label(cfg.ping.key_vk);
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Ping Key", &pkey, HitId::SetPingKeyCycle);
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Ping Color", &cfg.ping.color_hex, HitId::SetPingColorCycle);
-                self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Duration", &format!("{}s", cfg.ping.duration_s), HitId::SetPingDurMinus, HitId::SetPingDurPlus);
-                self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Scale", &format!("{:.1}x", cfg.ping.scale), HitId::SetPingScaleMinus, HitId::SetPingScalePlus);
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Edge Arrows", cfg.ping.show_offscreen_edge, HitId::SetPingEdgeToggle);
-            }
-            SettingsTab::Hud => {
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Coordinates", cfg.widgets.show_coords, HitId::SetHudCoords);
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Day / Clock", cfg.widgets.show_clock, HitId::SetHudClock);
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Biome Name", cfg.widgets.show_biome, HitId::SetHudBiome);
-                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Temperature", cfg.widgets.show_temp, HitId::SetHudTemp);
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Temp Unit", if cfg.widgets.use_fahrenheit { "F" } else { "C" }, HitId::SetHudFahrenheit);
-            }
-        }
-    }
-
-    fn draw_fps_cap_section(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, cfg: &MapSettings) {
-        let val_text = fps_cap_label(cfg.fps_cap);
-        let val_col = if cfg.fps_cap.is_some() {
-            palette::ARK_HEADER_TEXT
-        } else {
-            palette::ARK_MUTED_TEXT
-        };
-        ctx.draw_styled_text(
-            x,
-            *cy + 7.0,
-            "Frame Rate Cap",
-            TextStyle::UiSemiBold,
-            FontKind::Small,
-            0.76,
-            palette::ARK_UI_TEXT,
-            TextAlign::Left,
-            true,
-        );
-        ctx.draw_styled_text(
-            x + w,
-            *cy + 7.0,
-            &val_text,
-            TextStyle::StatValue,
-            FontKind::Small,
-            0.76,
-            val_col,
-            TextAlign::Right,
-            true,
-        );
-        *cy += 16.0;
-
-        // Smooth ARK-native draggable slider (`30..=360` FPS + `Unlimited` at the right edge).
-        let track_x = x + 4.0;
-        let track_w = (w - 8.0).max(20.0);
-        let track_h = 6.0;
-        let hit_y = *cy;
-        let hit_h = 18.0;
-        let track_y = hit_y + (hit_h - track_h) * 0.5;
-        self.last_fps_slider_rect = [track_x, hit_y, track_w, hit_h];
-
-        let frac = fps_cap_to_slider_frac(cfg.fps_cap);
-        ctx.fill_rect(track_x, track_y, track_w, track_h, palette::ARK_DURA_BG);
-        if frac > 0.0 {
-            let fill_w = ((track_w - 2.0) * frac).clamp(0.0, track_w - 2.0);
-            if fill_w > 0.5 {
-                ctx.fill_rect(track_x + 1.0, track_y + 1.0, fill_w, track_h - 2.0, palette::ARK_HUD_FILL);
-            }
-        }
-        ctx.stroke_rect(track_x, track_y, track_w, track_h, 1.0, palette::ARK_RIM);
-
-        // Subtle vertical tick at `360 FPS` marking the boundary to `Unlimited`.
-        let cap_tick_x = track_x + track_w * FPS_SLIDER_CAP_MAX_FRAC;
-        ctx.fill_rect(cap_tick_x, track_y - 1.0, 1.0, track_h + 2.0, palette::ARK_BEVEL);
-
-        let hover = self.dragging_fps_slider
-            || (self.is_cursor_active() && point_in_rect(self.cursor[0], self.cursor[1], x, hit_y, w, hit_h));
-        let thumb_w = 8.0;
-        let thumb_h = 14.0;
-        let thumb_cx = (track_x + track_w * frac).clamp(track_x, track_x + track_w);
-        let thumb_x = thumb_cx - thumb_w * 0.5;
-        let thumb_y = hit_y + (hit_h - thumb_h) * 0.5;
-        let thumb_col = if hover { palette::ARK_HIGHLIGHT } else { palette::ARK_UI_TEXT };
-        ctx.fill_rect(thumb_x, thumb_y, thumb_w, thumb_h, thumb_col);
-        ctx.stroke_rect(thumb_x, thumb_y, thumb_w, thumb_h, 1.0, palette::OUTLINE_DARK);
-        self.hit_boxes.push(HitBox { x, y: hit_y, w, h: hit_h, id: HitId::SetFpsSlider });
-        *cy += 20.0;
-
-        // Compact one-click ARK preset buttons: `60 / 120 / 144 / 165 / 240 / Unl`.
-        let gap = 2.0;
-        let n = FPS_CAP_PRESETS.len() as f32;
-        let bw = ((w - gap * (n - 1.0)) / n).max(16.0);
-        for (i, &(cap, lbl)) in FPS_CAP_PRESETS.iter().enumerate() {
-            let active = cfg.fps_cap == Some(cap);
-            self.draw_btn(ctx, x + i as f32 * (bw + gap), *cy, bw, 18.0, lbl, active, HitId::SetFpsPreset(cap));
-        }
-        *cy += 22.0;
-
-        draw_ark_divider(ctx, x, *cy, w);
-        *cy += 6.0;
-    }
-
     fn draw_spawn_overlays_fullmap(
         &self,
         ctx: &mut DrawList,
@@ -4133,7 +3989,14 @@ impl MapUiState {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_toggle_row(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, label: &str, on: bool, id: HitId) {
-        ctx.draw_text(x, *cy + 2.0, label, FontKind::Small, 0.76, palette::TEXT_PRIMARY);
+        // Truncate the label to the space left of the toggle so narrow drawers
+        // (small logical viewports) never paint text over the button.
+        let label_avail = (w - 60.0).max(0.0);
+        let mut shown = label.to_string();
+        while shown.chars().count() > 3 && ctx.measure_text(&shown, FontKind::Small, 0.76).0 > label_avail {
+            shown = truncate_chars(&shown, shown.chars().count() - 1);
+        }
+        ctx.draw_text(x, *cy + 2.0, &shown, FontKind::Small, 0.76, palette::TEXT_PRIMARY);
         self.draw_btn(ctx, x + w - 54.0, *cy, 54.0, 18.0, if on { "On" } else { "Off" }, on, id);
         *cy += 21.0;
     }

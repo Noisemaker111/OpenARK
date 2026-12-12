@@ -1,36 +1,79 @@
 //! UUI_ListSessions incremental OnFoundSession, RefreshSlotButtons, row widget pool, and O(N) clear.
 use super::*;
+use game_toolkit::call::transmute_addr;
+use game_toolkit::ptr::GamePtr;
+use std::ptr::null_mut;
+
+type FnVoid = unsafe extern "system" fn(*mut c_void);
+type FnVoidBool = unsafe extern "system" fn(*mut c_void, bool);
+type FnVoidPtr = unsafe extern "system" fn(*mut c_void, *mut c_void);
+type FnText3 = unsafe extern "system" fn(*mut c_void, *const c_void, i32);
+type FnVoidF32 = unsafe extern "system" fn(*mut c_void, f32);
+type FnVoidI32 = unsafe extern "system" fn(*mut c_void, i32);
+type FnVoidFStr = unsafe extern "system" fn(*mut c_void, *const FString);
+type FnRetPtr = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
+type FnRetI32 = unsafe extern "system" fn(*mut c_void) -> i32;
+type FnRetBool = unsafe extern "system" fn(*mut c_void) -> bool;
+type FnRetF32 = unsafe extern "system" fn(*mut c_void) -> f32;
+type FnPtrRet = unsafe extern "system" fn(*mut c_void, *mut c_void) -> *mut c_void;
+type FnCopyRet = unsafe extern "system" fn(*mut c_void, *const c_void) -> *mut c_void;
+type FnRet3Ptr = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void;
+type FnDtorArr = unsafe extern "system" fn(*mut RawTArray);
+type FnEmplace = unsafe extern "system" fn(*mut c_void, *mut i32, *const FString, *mut bool) -> *mut i32;
+type FnContent = unsafe extern "system" fn(*mut c_void, *mut [f32; 2]) -> *mut [f32; 2];
+type FnGetText = unsafe extern "system" fn(*mut c_void, *mut RawFText) -> *mut RawFText;
+type FnFTextStr = unsafe extern "system" fn(*const RawFText) -> *const FString;
+type FnFTextDtor = unsafe extern "system" fn(*mut RawFText);
+type FnAddDyn = unsafe extern "system" fn(*mut c_void, *mut c_void, usize, *const FString);
+type FnIsChild = unsafe extern "system" fn(*mut c_void, *mut c_void) -> bool;
+type FnOssGet = unsafe extern "system" fn(*const RawFName) -> *mut c_void;
+type FnResArr = unsafe extern "system" fn(*mut c_void) -> *const RawTArray;
+type FnStaticCls = unsafe extern "system" fn() -> *mut c_void;
+type FnBuildId = unsafe extern "system" fn() -> u32;
 
 // ---------------------------------------------------------------------------
 // Engine call wrappers
 // ---------------------------------------------------------------------------
-pub(super) unsafe fn ui_get_game_session(ui: *mut c_void) -> *mut c_void {
-    let vt = unsafe { *(ui as *const *const usize) };
-    let f: unsafe extern "system" fn(*mut c_void) -> *mut c_void =
-        unsafe { std::mem::transmute(*(vt.byte_add(UI_VT_GET_GAME_SESSION))) };
-    unsafe { f(ui) }
+// `vmethod!` cores return `Option`; wrappers keep pre-toolkit signatures and map
+// `None` (invalid object/slot) to `null` / `0` / no-op instead of dereferencing it.
+game_toolkit::vmethod! { fn get_gs_opt(obj: *mut c_void) -> *mut c_void = UI_VT_GET_GAME_SESSION; }
+game_toolkit::vmethod! { fn get_world_opt(obj: *mut c_void) -> *mut c_void = UI_VT_GET_WORLD; }
+game_toolkit::vmethod! { fn get_dlc_opt(obj: *mut c_void) -> i32 = UI_VT_GET_DLC_SEARCH_TYPE; }
+game_toolkit::vmethod! { fn set_ctrl_opt(obj: *mut c_void, enabled: bool) = UI_VT_SET_CONTROLS_ENABLED; }
+game_toolkit::vmethod! { fn clicked_btn_opt(obj: *mut c_void, btn: *mut c_void) = UI_VT_CLICKED_BUTTON; }
+game_toolkit::vmethod! { fn set_selected_opt(obj: *mut c_void, selected: bool) = ROW_VT_SET_SELECTED; }
+game_toolkit::vmethod! { fn is_selected_opt(obj: *mut c_void) -> bool = ROW_VT_IS_SELECTED; }
+game_toolkit::vmethod! { fn get_button_opt(obj: *mut c_void) -> *mut c_void = ROW_VT_GET_BUTTON; }
+
+/// Reads the vtable slot at byte offset `off` from `obj` as `F` via [`GamePtr::vcall`].
+#[inline]
+fn vt_slot<F: Copy>(obj: *mut c_void, off: usize) -> Option<F> {
+    GamePtr::<c_void>::from_ptr(obj.cast_const())?.vcall(off)
 }
 
-pub(super) unsafe fn ui_get_world(ui: *mut c_void) -> *mut c_void {
-    let vt = unsafe { *(ui as *const *const usize) };
-    let f: unsafe extern "system" fn(*mut c_void) -> *mut c_void =
-        unsafe { std::mem::transmute(*(vt.byte_add(UI_VT_GET_WORLD))) };
-    unsafe { f(ui) }
+/// Calls a stored `(*mut c_void) -> ()` original when `addr != 0`; `Acquire` load stays at call sites.
+#[inline]
+unsafe fn call_orig1(addr: usize, ui: *mut c_void) -> bool {
+    if addr == 0 {
+        return false;
+    }
+    unsafe { transmute_addr::<FnVoid>(addr)(ui) };
+    true
 }
 
-pub(super) unsafe fn ui_get_dlc_search_type(ui: *mut c_void) -> i32 {
-    let vt = unsafe { *(ui as *const *const usize) };
-    let f: unsafe extern "system" fn(*mut c_void) -> i32 =
-        unsafe { std::mem::transmute(*(vt.byte_add(UI_VT_GET_DLC_SEARCH_TYPE))) };
-    unsafe { f(ui) }
+#[inline]
+unsafe fn call_orig2<B>(addr: usize, ui: *mut c_void, b: B) -> bool {
+    if addr == 0 {
+        return false;
+    }
+    unsafe { transmute_addr::<unsafe extern "system" fn(*mut c_void, B)>(addr)(ui, b) };
+    true
 }
 
-pub(super) unsafe fn ui_set_controls_enabled(ui: *mut c_void, enabled: bool) {
-    let vt = unsafe { *(ui as *const *const usize) };
-    let f: unsafe extern "system" fn(*mut c_void, bool) =
-        unsafe { std::mem::transmute(*(vt.byte_add(UI_VT_SET_CONTROLS_ENABLED))) };
-    unsafe { f(ui, enabled) }
-}
+pub(super) unsafe fn ui_get_game_session(ui: *mut c_void) -> *mut c_void { get_gs_opt(ui).unwrap_or(null_mut()) }
+pub(super) unsafe fn ui_get_world(ui: *mut c_void) -> *mut c_void { get_world_opt(ui).unwrap_or(null_mut()) }
+pub(super) unsafe fn ui_get_dlc_search_type(ui: *mut c_void) -> i32 { get_dlc_opt(ui).unwrap_or(0) }
+pub(super) unsafe fn ui_set_controls_enabled(ui: *mut c_void, enabled: bool) { let _ = set_ctrl_opt(ui, enabled); }
 
 pub(super) unsafe fn ui_set_button_string(btn: *mut c_void, text: &str) {
     if btn.is_null() {
@@ -41,12 +84,7 @@ pub(super) unsafe fn ui_set_button_string(btn: *mut c_void, text: &str) {
     if slots.data.is_null() || slots.num <= 0 {
         return;
     }
-    let vt = unsafe { *(btn as *const *const usize) };
-    if vt.is_null() {
-        return;
-    }
-    let set_str: unsafe extern "system" fn(*mut c_void, *const FString) =
-        unsafe { std::mem::transmute(*(vt.byte_add(BUTTON_VT_SET_STRING))) };
+    let Some(set_str) = vt_slot::<FnVoidFStr>(btn, BUTTON_VT_SET_STRING) else { return; };
     let fs = unsafe { OwnedUeFString::from_str(text) };
     unsafe { set_str(btn, fs.as_ptr()) };
 }
@@ -75,11 +113,7 @@ pub(crate) struct ControlStates {
 }
 
 pub(crate) fn compute_control_states(
-    row_count: usize,
-    has_selection: bool,
-    waiting_on_selected: bool,
-    last_played_idx: i32,
-    search_paused_or_idle: bool,
+    row_count: usize, has_selection: bool, waiting_on_selected: bool, last_played_idx: i32, search_paused_or_idle: bool,
 ) -> ControlStates {
     let has_row = row_count > 0 && has_selection;
     ControlStates {
@@ -98,24 +132,16 @@ pub(crate) fn compute_control_states(
 /// - Preserves plain selection up to `target + 2 * screen`, avoiding a multi-second freeze
 ///   if re-sorting moves the selected row to index 995 off-screen.
 pub(crate) fn compute_build_limit(
-    filtered_len: usize,
-    target: usize,
-    screen: usize,
-    selected_pos: Option<usize>,
-    pinned_dialog_pos: Option<usize>,
+    filtered_len: usize, target: usize, screen: usize, selected_pos: Option<usize>, pinned_dialog_pos: Option<usize>,
 ) -> usize {
     if filtered_len == 0 {
         return 0;
     }
     let mut want = target.max(screen);
-    if let Some(pos) = pinned_dialog_pos {
-        want = want.max(pos + 1);
-    }
+    if let Some(pos) = pinned_dialog_pos { want = want.max(pos + 1); }
     if let Some(pos) = selected_pos {
         let sel_cap = target.saturating_add(2 * screen.max(1));
-        if pos + 1 <= sel_cap {
-            want = want.max(pos + 1);
-        }
+        if pos + 1 <= sel_cap { want = want.max(pos + 1); }
     }
     want.min(filtered_len)
 }
@@ -129,10 +155,7 @@ pub(crate) fn should_requery_on_search_change(query_name_filter: &str, new_searc
 /// Resolves which built row should be selected after filtering/sorting/recycling.
 /// Preserves the previously selected server by `unique_id` when it remains within
 /// `0..built_len`; otherwise selects row 0 (or `None` when the list is empty).
-pub(crate) fn resolve_selection_after_refresh(
-    built_specs: &[RowSpec],
-    selected_uid: Option<&str>,
-) -> Option<usize> {
+pub(crate) fn resolve_selection_after_refresh(built_specs: &[RowSpec], selected_uid: Option<&str>) -> Option<usize> {
     if built_specs.is_empty() {
         return None;
     }
@@ -151,8 +174,6 @@ pub(super) unsafe fn enable_navigation_controls(h: &Helpers, ui: *mut c_void, se
     if ui.is_null() {
         return;
     }
-    let set_en: unsafe extern "system" fn(*mut c_void, bool) =
-        unsafe { std::mem::transmute(h.widget_set_enabled) };
     for off in [
         UI_REFRESH_BUTTON,
         UI_CANCEL_BUTTON,
@@ -162,7 +183,7 @@ pub(super) unsafe fn enable_navigation_controls(h: &Helpers, ui: *mut c_void, se
     ] {
         let w = unsafe { *(ui.byte_add(off) as *const *mut c_void) };
         if !w.is_null() {
-            unsafe { set_en(w, true) };
+            unsafe { transmute_addr::<FnVoidBool>(h.widget_set_enabled)(w, true) };
         }
     }
     if set_refresh_ready {
@@ -180,8 +201,6 @@ pub(super) unsafe fn apply_control_states(h: &Helpers, ui: *mut c_void, ctrl: Co
     if ctrl.navigation_enabled {
         unsafe { enable_navigation_controls(h, ui, ctrl.refresh_ready) };
     }
-    let set_en: unsafe extern "system" fn(*mut c_void, bool) =
-        unsafe { std::mem::transmute(h.widget_set_enabled) };
     for (off, en) in [
         (UI_JOIN_BUTTON, ctrl.join_enabled),
         (UI_FAVORITES_BUTTON, ctrl.favorites_enabled),
@@ -189,72 +208,40 @@ pub(super) unsafe fn apply_control_states(h: &Helpers, ui: *mut c_void, ctrl: Co
     ] {
         let w = unsafe { *(ui.byte_add(off) as *const *mut c_void) };
         if !w.is_null() {
-            unsafe { set_en(w, en) };
+            unsafe { transmute_addr::<FnVoidBool>(h.widget_set_enabled)(w, en) };
         }
     }
 }
 
-pub(super) unsafe fn ui_clicked_button(ui: *mut c_void, btn: *mut c_void) {
-    let vt = unsafe { *(ui as *const *const usize) };
-    let f: unsafe extern "system" fn(*mut c_void, *mut c_void) =
-        unsafe { std::mem::transmute(*(vt.byte_add(UI_VT_CLICKED_BUTTON))) };
-    unsafe { f(ui, btn) }
-}
-
-pub(super) unsafe fn row_set_selected(row: *mut c_void, selected: bool) {
-    let vt = unsafe { *(row as *const *const usize) };
-    let f: unsafe extern "system" fn(*mut c_void, bool) =
-        unsafe { std::mem::transmute(*(vt.byte_add(ROW_VT_SET_SELECTED))) };
-    unsafe { f(row, selected) }
-}
-
-pub(super) unsafe fn row_is_selected(row: *mut c_void) -> bool {
-    let vt = unsafe { *(row as *const *const usize) };
-    let f: unsafe extern "system" fn(*mut c_void) -> bool =
-        unsafe { std::mem::transmute(*(vt.byte_add(ROW_VT_IS_SELECTED))) };
-    unsafe { f(row) }
-}
-
-pub(super) unsafe fn row_get_button(row: *mut c_void) -> *mut c_void {
-    let vt = unsafe { *(row as *const *const usize) };
-    let f: unsafe extern "system" fn(*mut c_void) -> *mut c_void =
-        unsafe { std::mem::transmute(*(vt.byte_add(ROW_VT_GET_BUTTON))) };
-    unsafe { f(row) }
-}
+pub(super) unsafe fn ui_clicked_button(ui: *mut c_void, btn: *mut c_void) { let _ = clicked_btn_opt(ui, btn); }
+pub(super) unsafe fn row_set_selected(row: *mut c_void, selected: bool) { let _ = set_selected_opt(row, selected); }
+pub(super) unsafe fn row_is_selected(row: *mut c_void) -> bool { is_selected_opt(row).unwrap_or(false) }
+pub(super) unsafe fn row_get_button(row: *mut c_void) -> *mut c_void { get_button_opt(row).unwrap_or(null_mut()) }
 
 pub(super) unsafe fn read_editbox_text(h: &Helpers, editbox: *mut c_void) -> String {
     if editbox.is_null() {
         return String::new();
     }
-    let get_text: unsafe extern "system" fn(*mut c_void, *mut RawFText) -> *mut RawFText =
-        unsafe { std::mem::transmute(h.edittext_get_text) };
-    let to_string: unsafe extern "system" fn(*const RawFText) -> *const FString =
-        unsafe { std::mem::transmute(h.ftext_to_string) };
-    let dtor: unsafe extern "system" fn(*mut RawFText) = unsafe { std::mem::transmute(h.ftext_dtor) };
     let mut ft = std::mem::MaybeUninit::<RawFText>::zeroed();
-    let ptr = unsafe { get_text(editbox, ft.as_mut_ptr()) };
-    let s = read_fstring(unsafe { to_string(ptr) });
-    unsafe { dtor(ft.as_mut_ptr()) };
+    let ptr = unsafe { transmute_addr::<FnGetText>(h.edittext_get_text)(editbox, ft.as_mut_ptr()) };
+    let s = read_fstring(unsafe { transmute_addr::<FnFTextStr>(h.ftext_to_string)(ptr) });
+    unsafe { transmute_addr::<FnFTextDtor>(h.ftext_dtor)(ft.as_mut_ptr()) };
     s
 }
 
 pub(super) unsafe fn read_official_ips(h: &Helpers) -> HashSet<String> {
     let mut set = HashSet::new();
-    let oss_get: unsafe extern "system" fn(*const RawFName) -> *mut c_void =
-        unsafe { std::mem::transmute(h.oss_get) };
     let name_none = RawFName { index: 0, number: 0 };
-    let oss = unsafe { oss_get(&name_none) };
+    let oss = unsafe { transmute_addr::<FnOssGet>(h.oss_get)(&name_none) };
     if oss.is_null() {
         return set;
     }
-    let vt = unsafe { *(oss as *const *const usize) };
-    if vt.is_null() {
+    let Some(get_ips) = vt_slot::<unsafe extern "system" fn(*mut c_void, *mut RawTArray) -> *mut RawTArray>(
+        oss,
+        OSS_VT_GET_OFFICIAL_IPS,
+    ) else {
         return set;
-    }
-    let get_ips: unsafe extern "system" fn(*mut c_void, *mut RawTArray) -> *mut RawTArray =
-        unsafe { std::mem::transmute(*(vt.byte_add(OSS_VT_GET_OFFICIAL_IPS))) };
-    let dtor: unsafe extern "system" fn(*mut RawTArray) =
-        unsafe { std::mem::transmute(h.tarray_fstring_dtor) };
+    };
     let mut arr = RawTArray {
         data: std::ptr::null_mut(),
         num: 0,
@@ -268,7 +255,7 @@ pub(super) unsafe fn read_official_ips(h: &Helpers) -> HashSet<String> {
             set.insert(read_fstring(unsafe { base.add(i) }));
         }
     }
-    unsafe { dtor(&mut arr) };
+    unsafe { transmute_addr::<FnDtorArr>(h.tarray_fstring_dtor)(&mut arr) };
     set
 }
 
@@ -280,9 +267,7 @@ pub(super) unsafe fn read_last_joined_name(h: &Helpers, search_type: i32) -> Opt
     if gengine.is_null() {
         return None;
     }
-    let get_gus: unsafe extern "system" fn(*mut c_void) -> *mut c_void =
-        unsafe { std::mem::transmute(h.get_game_user_settings) };
-    let gus = unsafe { get_gus(gengine) };
+    let gus = unsafe { transmute_addr::<FnRetPtr>(h.get_game_user_settings)(gengine) };
     if gus.is_null() {
         return None;
     }
@@ -349,9 +334,7 @@ pub(super) unsafe fn trim_scrollbox_tail(h: &Helpers, ui: *mut c_void, want: usi
                         num: trim_n,
                         max: trim_n,
                     };
-                    let destruct_free: unsafe extern "system" fn(*mut RawTArray) =
-                        unsafe { std::mem::transmute(h.scrollslot_destruct_free) };
-                    unsafe { destruct_free(&mut tail_slice) };
+                    unsafe { transmute_addr::<FnDtorArr>(h.scrollslot_destruct_free)(&mut tail_slice) };
                     children.num = want as i32;
                 }
                 // Keep Slate virtualization bounds strictly within [0..want]
@@ -374,29 +357,21 @@ pub(super) unsafe fn trim_scrollbox_tail(h: &Helpers, ui: *mut c_void, want: usi
                 // Whenever the list shrinks (search/filter/clear), reset scroll to top so
                 // matching rows are immediately visible and never stranded above the viewport.
                 unsafe { *(sscroll.byte_add(SSCROLLBOX_DESIRED_OFFSET_OFF) as *mut f32) = 0.0 };
-                let set_off: unsafe extern "system" fn(*mut c_void, f32) =
-                    unsafe { std::mem::transmute(h.scrollbox_set_offset) };
-                unsafe { set_off(scrollbox, 0.0) };
+                unsafe { transmute_addr::<FnVoidF32>(h.scrollbox_set_offset)(scrollbox, 0.0) };
             }
         } else {
             // Fallback when UPanelWidget::Slots / SScrollPanel::Children diverged from
             // EntryWidgets: clear the ScrollBox and re-attach [0..want] so no orphan/ghost
             // rows remain visible and unclickable.
-            let clear_children: unsafe extern "system" fn(*mut c_void) =
-                unsafe { std::mem::transmute(h.panel_clear_children) };
-            unsafe { clear_children(scrollbox) };
+            unsafe { transmute_addr::<FnVoid>(h.panel_clear_children)(scrollbox) };
             if want > 0 && !entries.data.is_null() {
-                let add_child: unsafe extern "system" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    unsafe { std::mem::transmute(h.panel_add_child) };
-                let set_parent: unsafe extern "system" fn(*mut c_void, *mut c_void) =
-                    unsafe { std::mem::transmute(h.row_set_parent_scrollbox) };
                 let ptrs = entries.data as *const *mut c_void;
                 for i in 0..want {
                     let row = unsafe { *ptrs.add(i) };
                     if !row.is_null() {
                         unsafe {
-                            add_child(scrollbox, row);
-                            set_parent(row, scrollbox);
+                            transmute_addr::<FnPtrRet>(h.panel_add_child)(scrollbox, row);
+                            transmute_addr::<FnVoidPtr>(h.row_set_parent_scrollbox)(row, scrollbox);
                         }
                     }
                 }
@@ -404,9 +379,7 @@ pub(super) unsafe fn trim_scrollbox_tail(h: &Helpers, ui: *mut c_void, want: usi
             if !sscroll.is_null() {
                 unsafe { *(sscroll.byte_add(SSCROLLBOX_DESIRED_OFFSET_OFF) as *mut f32) = 0.0 };
             }
-            let set_off: unsafe extern "system" fn(*mut c_void, f32) =
-                unsafe { std::mem::transmute(h.scrollbox_set_offset) };
-            unsafe { set_off(scrollbox, 0.0) };
+            unsafe { transmute_addr::<FnVoidF32>(h.scrollbox_set_offset)(scrollbox, 0.0) };
         }
     }
     entries.num = want as i32;
@@ -497,21 +470,21 @@ pub(super) unsafe fn populate_row_widget(
         *(row.byte_add(ROW_BATTLEYE) as *mut u8) = *(raw_sd.byte_add(SD_BATTLEYE) as *const u8);
         *(row.byte_add(ROW_IS_FAV) as *mut u8) = spec.is_fav as u8;
 
-        let assign: unsafe extern "system" fn(*mut c_void, *const c_void) -> *mut c_void =
-            std::mem::transmute(h.session_data_assign);
+        let assign: FnCopyRet =
+            transmute_addr(h.session_data_assign);
         assign(row.byte_add(ROW_CACHED_SESSION), raw_sd);
         *(row.byte_add(ROW_CACHED_SESSION + SD_LAST_PLAYED) as *mut u8) = spec.is_last_played as u8;
 
-        let set_last: unsafe extern "system" fn(*mut c_void, bool) =
-            std::mem::transmute(h.row_set_last_joined);
+        let set_last: FnVoidBool =
+            transmute_addr(h.row_set_last_joined);
         set_last(row, spec.is_last_played);
 
-        let set_show_build: unsafe extern "system" fn(*mut c_void, bool) =
-            std::mem::transmute(h.row_set_show_build);
+        let set_show_build: FnVoidBool =
+            transmute_addr(h.row_set_show_build);
         set_show_build(row, show_build_col);
 
-        let update_btn: unsafe extern "system" fn(*mut c_void) =
-            std::mem::transmute(h.row_update_button);
+        let update_btn: FnVoid =
+            transmute_addr(h.row_update_button);
         update_btn(row);
     }
     true
@@ -527,20 +500,14 @@ pub(super) unsafe fn create_and_append_row_widget(
     let tpl_cls = unsafe { *(ui.byte_add(UI_SLOT_TEMPLATE) as *const *mut c_void) };
     let mut use_cls = std::ptr::null_mut();
     if !tpl_cls.is_null() {
-        let static_cls: unsafe extern "system" fn() -> *mut c_void =
-            unsafe { std::mem::transmute(h.row_static_class) };
-        let is_child_of: unsafe extern "system" fn(*mut c_void, *mut c_void) -> bool =
-            unsafe { std::mem::transmute(h.ustr_is_child_of) };
-        let base_cls = unsafe { static_cls() };
-        if !base_cls.is_null() && unsafe { is_child_of(tpl_cls, base_cls) } {
+        let base_cls = unsafe { transmute_addr::<FnStaticCls>(h.row_static_class)() };
+        if !base_cls.is_null() && unsafe { transmute_addr::<FnIsChild>(h.ustr_is_child_of)(tpl_cls, base_cls) } {
             use_cls = tpl_cls;
         }
     }
     let world = unsafe { ui_get_world(ui) };
-    let create_widget: unsafe extern "system" fn(*mut c_void, *mut c_void) -> *mut c_void =
-        unsafe { std::mem::transmute(h.create_row_widget) };
     let t_create = Instant::now();
-    let row = unsafe { create_widget(world, use_cls) };
+    let row = unsafe { transmute_addr::<FnPtrRet>(h.create_row_widget)(world, use_cls) };
     if row.is_null() {
         return std::ptr::null_mut();
     }
@@ -548,12 +515,8 @@ pub(super) unsafe fn create_and_append_row_widget(
 
     let scrollbox = unsafe { *(ui.byte_add(UI_MY_SCROLLBOX) as *const *mut c_void) };
     if !scrollbox.is_null() {
-        let add_child: unsafe extern "system" fn(*mut c_void, *mut c_void) -> *mut c_void =
-            unsafe { std::mem::transmute(h.panel_add_child) };
-        unsafe { add_child(scrollbox, row) };
-        let set_parent: unsafe extern "system" fn(*mut c_void, *mut c_void) =
-            unsafe { std::mem::transmute(h.row_set_parent_scrollbox) };
-        unsafe { set_parent(row, scrollbox) };
+        unsafe { transmute_addr::<FnPtrRet>(h.panel_add_child)(scrollbox, row) };
+        unsafe { transmute_addr::<FnVoidPtr>(h.row_set_parent_scrollbox)(row, scrollbox) };
     }
 
     // Push onto EntryWidgets TArray
@@ -566,8 +529,7 @@ pub(super) unsafe fn create_and_append_row_widget(
     }
 
     let t_init = Instant::now();
-    let init_me: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(h.row_init_me) };
-    unsafe { init_me(row) };
+    unsafe { transmute_addr::<FnVoid>(h.row_init_me)(row) };
 
     let t_fill = Instant::now();
     unsafe { populate_row_widget(h, row, raw_sd, spec, show_build_col, true) };
@@ -578,11 +540,9 @@ pub(super) unsafe fn create_and_append_row_widget(
     if !btn.is_null() {
         let delegate_ptr = unsafe { btn.byte_add(CUSTOM_BTN_ON_CLICKED_OFF) };
         let fn_name = unsafe { OwnedUeFString::from_str("&UUI_ListSessions::SlotButtonSelected") };
-        let add_dyn: unsafe extern "system" fn(*mut c_void, *mut c_void, usize, *const FString) =
-            unsafe { std::mem::transmute(h.add_dynamic) };
         // Non-null dummy method ptr satisfies __Internal_AddDynamic's assert; binding uses fn_name.
         let method_hint = UI_SLOT_SELECTED_ORIG.load(Ordering::Relaxed).max(1);
-        unsafe { add_dyn(delegate_ptr, ui, method_hint, fn_name.as_ptr()) };
+        unsafe { transmute_addr::<FnAddDyn>(h.add_dynamic)(delegate_ptr, ui, method_hint, fn_name.as_ptr()) };
     }
     if let Ok(mut s) = STREAM_STATS.try_lock() {
         let end = Instant::now();
@@ -601,23 +561,14 @@ pub(super) unsafe fn gather_filter_context(
     h: &Helpers,
     ui: *mut c_void,
 ) -> (i32, i32, i32, bool, String, i32, Option<HashSet<String>>, Option<String>) {
-    let get_search: unsafe extern "system" fn(*mut c_void) -> i32 =
-        unsafe { std::mem::transmute(h.get_search_type) };
-    let get_gm: unsafe extern "system" fn(*mut c_void) -> i32 =
-        unsafe { std::mem::transmute(h.get_gamemode_type) };
-    let get_build: unsafe extern "system" fn() -> u32 =
-        unsafe { std::mem::transmute(h.get_build_unique_id) };
-    let is_checked: unsafe extern "system" fn(*mut c_void) -> bool =
-        unsafe { std::mem::transmute(h.checkbox_is_checked) };
-
-    let search_type = unsafe { get_search(ui) };
+    let search_type = unsafe { transmute_addr::<FnRetI32>(h.get_search_type)(ui) };
     let dlc_type = unsafe { ui_get_dlc_search_type(ui) };
-    let gamemode_type = unsafe { get_gm(ui) };
+    let gamemode_type = unsafe { transmute_addr::<FnRetI32>(h.get_gamemode_type)(ui) };
     let cb = unsafe { *(ui.byte_add(UI_SHOW_PROTECTED_CB) as *const *mut c_void) };
-    let show_protected = if cb.is_null() { false } else { unsafe { is_checked(cb) } };
+    let show_protected = !cb.is_null() && unsafe { transmute_addr::<FnRetBool>(h.checkbox_is_checked)(cb) };
     let editbox = unsafe { *(ui.byte_add(UI_FIND_TEXT_FIELD) as *const *mut c_void) };
     let search_text = unsafe { read_editbox_text(h, editbox) };
-    let client_build_id = unsafe { get_build() } as i32;
+    let client_build_id = unsafe { transmute_addr::<FnBuildId>(h.get_build_unique_id)() } as i32;
     let official_ips = if search_type == 0 {
         Some(unsafe { read_official_ips(h) })
     } else {
@@ -707,7 +658,7 @@ pub(super) unsafe extern "system" fn hook_gs_on_found(gs: *mut c_void) {
     if orig_addr == 0 {
         return;
     }
-    let orig: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig_addr) };
+    let orig: FnVoid = unsafe { transmute_addr(orig_addr) };
     let t0 = Instant::now();
 
     if !ENABLED.load(Ordering::Relaxed) || gs.is_null() {
@@ -844,30 +795,20 @@ pub(super) unsafe extern "system" fn hook_gs_on_found(gs: *mut c_void) {
 // ---------------------------------------------------------------------------
 pub(super) unsafe extern "system" fn hook_ui_remove_all(ui: *mut c_void) {
     let t0 = Instant::now();
-    let had = if !ui.is_null() {
-        unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) }
-    } else {
-        0
-    };
+    let had = if ui.is_null() { 0 } else { unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) } };
 
     if !ENABLED.load(Ordering::Relaxed) || ui.is_null() {
-        let orig = UI_REMOVE_ALL_ORIG.load(Ordering::Acquire);
-        if orig != 0 {
-            let f: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig) };
-            unsafe { f(ui) };
-        }
+        unsafe { call_orig1(UI_REMOVE_ALL_ORIG.load(Ordering::Acquire), ui) };
         log_step("remove_all", t0.elapsed().as_micros() as u64, &format!("rows={had}"));
         return;
     }
 
-    let Some(h) = HELPERS.get() else {
-        return;
-    };
+    let Some(h) = HELPERS.get() else { return; };
     unsafe {
         trim_scrollbox_tail(h, ui, 0);
         let ips = ui.byte_add(UI_ENTRY_WIDGET_IPS);
-        let empty_set: unsafe extern "system" fn(*mut c_void, i32) =
-            std::mem::transmute(h.tset_fstring_empty);
+        let empty_set: FnVoidI32 =
+            transmute_addr(h.tset_fstring_empty);
         empty_set(ips, 0);
 
         *(ui.byte_add(UI_LAST_PLAYED_IDX) as *mut i32) = -1;
@@ -876,8 +817,8 @@ pub(super) unsafe extern "system" fn hook_ui_remove_all(ui: *mut c_void) {
 
         let last_btn = *(ui.byte_add(UI_JOIN_LAST_PLAYED_BTN) as *const *mut c_void);
         if !last_btn.is_null() {
-            let set_en: unsafe extern "system" fn(*mut c_void, bool) =
-                std::mem::transmute(h.widget_set_enabled);
+            let set_en: FnVoidBool =
+                transmute_addr(h.widget_set_enabled);
             set_en(last_btn, false);
         }
     }
@@ -910,7 +851,6 @@ pub(super) unsafe extern "system" fn hook_ui_on_found(ui: *mut c_void) {
 
 /// Builds row widgets at the end of the list, in order.
 pub(super) unsafe fn build_rows(h: &Helpers, ui: *mut c_void, rows: &[(RowSpec, OwnedSession)], show_build_col: bool) {
-    let set_en: unsafe extern "system" fn(*mut c_void, bool) = unsafe { std::mem::transmute(h.widget_set_enabled) };
     for (spec, sd) in rows {
         let row = unsafe { create_and_append_row_widget(h, ui, sd.as_ptr(), spec, show_build_col) };
         if !row.is_null() && spec.is_last_played {
@@ -918,7 +858,7 @@ pub(super) unsafe fn build_rows(h: &Helpers, ui: *mut c_void, rows: &[(RowSpec, 
             unsafe { *(ui.byte_add(UI_LAST_PLAYED_IDX) as *mut i32) = cur_n - 1 };
             let last_btn = unsafe { *(ui.byte_add(UI_JOIN_LAST_PLAYED_BTN) as *const *mut c_void) };
             if !last_btn.is_null() {
-                unsafe { set_en(last_btn, true) };
+                unsafe { transmute_addr::<FnVoidBool>(h.widget_set_enabled)(last_btn, true) };
             }
         }
     }
@@ -949,22 +889,18 @@ pub(super) unsafe fn grow_rows(h: &Helpers, ui: *mut c_void) {
     if sb.is_null() {
         return;
     }
-    let get_off: unsafe extern "system" fn(*mut c_void) -> f32 = unsafe { std::mem::transmute(h.scrollbox_get_offset) };
-    let get_max: unsafe extern "system" fn(*mut c_void) -> f32 = unsafe { std::mem::transmute(h.scrollbox_get_max) };
-    let content: unsafe extern "system" fn(*mut c_void, *mut [f32; 2]) -> *mut [f32; 2] =
-        unsafe { std::mem::transmute(h.scrollbox_content_size) };
     let built = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) } as usize;
     let to_build: Vec<_> = {
         let mut g = UI_STATES.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(st) = g.as_mut().and_then(|m| m.get_mut(&(ui as usize))) else {
-            return;
-        };
+        let Some(st) = g.as_mut().and_then(|m| m.get_mut(&(ui as usize))) else { return; };
         if st.unbuilt.is_empty() {
             return;
         }
         let mut size = [0f32; 2];
-        unsafe { content(sb, &mut size) };
-        let (content_h, max, off) = (size[1], unsafe { get_max(sb) }, unsafe { get_off(sb) });
+        unsafe { transmute_addr::<FnContent>(h.scrollbox_content_size)(sb, &mut size) };
+        let content_h = size[1];
+        let max = unsafe { transmute_addr::<FnRetF32>(h.scrollbox_get_max)(sb) };
+        let off = unsafe { transmute_addr::<FnRetF32>(h.scrollbox_get_offset)(sb) };
         if st.grown_at == Some(content_h) {
             return;
         }
@@ -991,32 +927,22 @@ pub(super) unsafe fn grow_rows(h: &Helpers, ui: *mut c_void) {
 /// Bench `scroll-list`: scrolls the list to its end as a player dragging the scrollbar
 /// would, and returns the rows built and the servers listed.
 pub(crate) unsafe fn scroll_list_to_end(ui: *mut c_void) -> (usize, usize) {
-    let Some(h) = HELPERS.get() else {
-        return (0, 0);
-    };
+    let Some(h) = HELPERS.get() else { return (0, 0); };
     let sb = unsafe { *(ui.byte_add(UI_MY_SCROLLBOX) as *const *mut c_void) };
     if !sb.is_null() {
-        let get_max: unsafe extern "system" fn(*mut c_void) -> f32 = unsafe { std::mem::transmute(h.scrollbox_get_max) };
-        let set_off: unsafe extern "system" fn(*mut c_void, f32) = unsafe { std::mem::transmute(h.scrollbox_set_offset) };
-        unsafe { set_off(sb, get_max(sb)) };
+        let max = unsafe { transmute_addr::<FnRetF32>(h.scrollbox_get_max)(sb) };
+        unsafe { transmute_addr::<FnVoidF32>(h.scrollbox_set_offset)(sb, max) };
     }
     let built = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) } as usize;
-    let listed = UI_STATES
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().and_then(|m| m.get(&(ui as usize)).map(|st| st.seen_keys.len())))
-        .unwrap_or(0);
+    let listed = UI_STATES.lock().ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(&(ui as usize)).map(|st| st.seen_keys.len()))).unwrap_or(0);
     (built, listed)
 }
 
 pub(super) unsafe fn ui_on_found_impl(ui: *mut c_void) {
     let t0 = Instant::now();
     if !ENABLED.load(Ordering::Relaxed) || ui.is_null() {
-        let orig = UI_ON_FOUND_ORIG.load(Ordering::Acquire);
-        if orig != 0 {
-            let f: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig) };
-            unsafe { f(ui) };
-        }
+        unsafe { call_orig1(UI_ON_FOUND_ORIG.load(Ordering::Acquire), ui) };
         let us = t0.elapsed().as_micros() as u64;
         if let Ok(mut s) = STREAM_STATS.try_lock() {
             s.ui_calls += 1;
@@ -1026,15 +952,11 @@ pub(super) unsafe fn ui_on_found_impl(ui: *mut c_void) {
         return;
     }
 
-    let Some(h) = HELPERS.get() else {
-        return;
-    };
+    let Some(h) = HELPERS.get() else { return; };
     // If an off-frame website Join / reconnect arrived, immediately cancel the server search
     // so the game thread returns straight to UGameEngine::Tick and executes `open`.
     if crate::bench::has_pending_ipc_join() {
-        let cancel: unsafe extern "system" fn(*mut c_void) =
-            unsafe { std::mem::transmute(h.ui_cancel_find) };
-        unsafe { cancel(ui) };
+        unsafe { transmute_addr::<FnVoid>(h.ui_cancel_find)(ui) };
         log_step("ui_on_found_yield", t0.elapsed().as_micros() as u64, "pending_ipc_join");
         return;
     }
@@ -1122,8 +1044,8 @@ pub(super) unsafe fn ui_on_found_impl(ui: *mut c_void) {
     if !to_add.is_empty() {
         // Every listed server counts ("%d Servers"), built or not.
         let ips_set = unsafe { ui.byte_add(UI_ENTRY_WIDGET_IPS) };
-        let emplace_ip: unsafe extern "system" fn(*mut c_void, *mut i32, *const FString, *mut bool) -> *mut i32 =
-            unsafe { std::mem::transmute(h.tset_fstring_emplace) };
+        let emplace_ip: FnEmplace =
+            unsafe { transmute_addr(h.tset_fstring_emplace) };
         for (spec, _) in &to_add {
             let key_fs = unsafe { OwnedUeFString::from_str(&spec.unique_id) };
             let mut elem_id = 0i32;
@@ -1161,9 +1083,7 @@ pub(super) unsafe fn ui_on_found_impl(ui: *mut c_void) {
         }
     }
 
-    let refresh_text: unsafe extern "system" fn(*mut c_void) =
-        unsafe { std::mem::transmute(h.refresh_searching_text) };
-    unsafe { refresh_text(ui) };
+    unsafe { transmute_addr::<FnVoid>(h.refresh_searching_text)(ui) };
 
     if let Ok(mut s) = STREAM_STATS.try_lock() {
         s.ui_calls += 1;
@@ -1179,28 +1099,16 @@ pub(super) unsafe fn ui_on_found_impl(ui: *mut c_void) {
 pub(super) unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
     let t0 = Instant::now();
     if !ENABLED.load(Ordering::Relaxed) || ui.is_null() {
-        let orig = UI_REFRESH_SLOTS_ORIG.load(Ordering::Acquire);
-        if orig != 0 {
-            let f: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig) };
-            unsafe { f(ui) };
-        }
-        let rows = if !ui.is_null() {
-            unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num }
-        } else {
-            0
-        };
+        unsafe { call_orig1(UI_REFRESH_SLOTS_ORIG.load(Ordering::Acquire), ui) };
+        let rows = if ui.is_null() { 0 } else { unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num } };
         flush_stream_stats("before_refresh");
         log_step("refresh", t0.elapsed().as_micros() as u64, &format!("rows={rows}"));
         return;
     }
 
-    let Some(h) = HELPERS.get() else {
-        return;
-    };
+    let Some(h) = HELPERS.get() else { return; };
     if crate::bench::has_pending_ipc_join() {
-        let cancel: unsafe extern "system" fn(*mut c_void) =
-            unsafe { std::mem::transmute(h.ui_cancel_find) };
-        unsafe { cancel(ui) };
+        unsafe { transmute_addr::<FnVoid>(h.ui_cancel_find)(ui) };
         log_step("refresh_yield", t0.elapsed().as_micros() as u64, "pending_ipc_join");
         return;
     }
@@ -1246,9 +1154,7 @@ pub(super) unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
     let (search_type, dlc_type, gamemode_type, show_protected, search_text, client_build_id, official_ips, last_joined) =
         unsafe { gather_filter_context(h, ui) };
     SEARCH_HAS_TEXT.store(!search_text.trim().is_empty(), Ordering::Relaxed);
-    let get_sort: unsafe extern "system" fn(*mut c_void) -> i32 =
-        unsafe { std::mem::transmute(h.get_sort_type) };
-    let sort_type = unsafe { get_sort(ui) };
+    let sort_type = unsafe { transmute_addr::<FnRetI32>(h.get_sort_type)(ui) };
     let sort_asc = unsafe { *(ui.byte_add(UI_SORT_ASC) as *const u8) } != 0;
     let show_build_col = unsafe { *(ui.byte_add(UI_SHOW_BUILD_COL) as *const u8) } != 0;
     let show_hidden = SHOW_HIDDEN_SERVERS.load(Ordering::Relaxed);
@@ -1291,11 +1197,9 @@ pub(super) unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
 
     // 4. Sync EntryWidgetIPs (used by Tick_Implementation for "%d Servers").
     let ips_set = unsafe { ui.byte_add(UI_ENTRY_WIDGET_IPS) };
-    let empty_set: unsafe extern "system" fn(*mut c_void, i32) =
-        unsafe { std::mem::transmute(h.tset_fstring_empty) };
-    let emplace_ip: unsafe extern "system" fn(*mut c_void, *mut i32, *const FString, *mut bool) -> *mut i32 =
-        unsafe { std::mem::transmute(h.tset_fstring_emplace) };
-    unsafe { empty_set(ips_set, filtered.len() as i32) };
+    let emplace_ip: FnEmplace =
+        unsafe { transmute_addr(h.tset_fstring_emplace) };
+    unsafe { transmute_addr::<FnVoidI32>(h.tset_fstring_empty)(ips_set, filtered.len() as i32) };
     for (spec, _) in &filtered {
         let key_fs = unsafe { OwnedUeFString::from_str(&spec.unique_id) };
         let mut elem_id = 0i32;
@@ -1304,11 +1208,9 @@ pub(super) unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
 
     // 5. Reset LastPlayedSessionIndex & JoinLastPlayedButton before populating.
     unsafe { *(ui.byte_add(UI_LAST_PLAYED_IDX) as *mut i32) = -1 };
-    let set_en: unsafe extern "system" fn(*mut c_void, bool) =
-        unsafe { std::mem::transmute(h.widget_set_enabled) };
     let last_btn = unsafe { *(ui.byte_add(UI_JOIN_LAST_PLAYED_BTN) as *const *mut c_void) };
     if !last_btn.is_null() {
-        unsafe { set_en(last_btn, false) };
+        unsafe { transmute_addr::<FnVoidBool>(h.widget_set_enabled)(last_btn, false) };
     }
 
     // 6. Build rows down to the target (and any password/waiting row, plus selected row if
@@ -1365,7 +1267,7 @@ pub(super) unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
             if spec.is_last_played {
                 unsafe { *(ui.byte_add(UI_LAST_PLAYED_IDX) as *mut i32) = i as i32 };
                 if !last_btn.is_null() {
-                    unsafe { set_en(last_btn, true) };
+                    unsafe { transmute_addr::<FnVoidBool>(h.widget_set_enabled)(last_btn, true) };
                 }
             }
             if password_guid.is_some_and(|g| g == spec.identifier) {
@@ -1440,9 +1342,7 @@ pub(super) unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
     }
     unsafe { publish_list_need(ui, gs) };
 
-    let refresh_text: unsafe extern "system" fn(*mut c_void) =
-        unsafe { std::mem::transmute(h.refresh_searching_text) };
-    unsafe { refresh_text(ui) };
+    unsafe { transmute_addr::<FnVoid>(h.refresh_searching_text)(ui) };
 
     flush_stream_stats("refresh");
     log_step(
@@ -1461,12 +1361,7 @@ pub(super) unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
 pub(super) unsafe extern "system" fn hook_ui_on_text_changed(ui: *mut c_void, text: *const c_void) {
     let t0 = Instant::now();
     if !ENABLED.load(Ordering::Relaxed) || ui.is_null() {
-        let orig = UI_ON_TEXT_CHANGED_ORIG.load(Ordering::Acquire);
-        if orig != 0 {
-            let f: unsafe extern "system" fn(*mut c_void, *const c_void) =
-                unsafe { std::mem::transmute(orig) };
-            unsafe { f(ui, text) };
-        }
+        unsafe { call_orig2(UI_ON_TEXT_CHANGED_ORIG.load(Ordering::Acquire), ui, text) };
         log_step("search_changed", t0.elapsed().as_micros() as u64, "stock_1s_timer");
         return;
     }
@@ -1478,17 +1373,10 @@ pub(super) unsafe extern "system" fn hook_ui_on_text_changed(ui: *mut c_void, te
         if field.is_null() {
             return false;
         }
-        let has_focus: unsafe extern "system" fn(*mut c_void) -> bool =
-            unsafe { std::mem::transmute(h.widget_has_kb_focus) };
-        unsafe { has_focus(field) }
+        unsafe { transmute_addr::<FnRetBool>(h.widget_has_kb_focus)(field) }
     });
     if !search_focused {
-        let orig = UI_ON_TEXT_CHANGED_ORIG.load(Ordering::Acquire);
-        if orig != 0 {
-            let f: unsafe extern "system" fn(*mut c_void, *const c_void) =
-                unsafe { std::mem::transmute(orig) };
-            unsafe { f(ui, text) };
-        }
+        unsafe { call_orig2(UI_ON_TEXT_CHANGED_ORIG.load(Ordering::Acquire), ui, text) };
         return;
     }
     if let Some(h) = HELPERS.get() {
@@ -1512,11 +1400,7 @@ pub(super) unsafe extern "system" fn hook_ui_on_text_committed(ui: *mut c_void, 
     let t0 = Instant::now();
     if !ENABLED.load(Ordering::Relaxed) || ui.is_null() {
         let orig = UI_ON_TEXT_COMMITTED_ORIG.load(Ordering::Acquire);
-        if orig != 0 {
-            let f: unsafe extern "system" fn(*mut c_void, *const c_void, i32) =
-                unsafe { std::mem::transmute(orig) };
-            unsafe { f(ui, text, commit_method) };
-        }
+        if orig != 0 { unsafe { transmute_addr::<FnText3>(orig)(ui, text, commit_method) }; }
         log_step("text_committed", t0.elapsed().as_micros() as u64, &format!("method={commit_method}"));
         return;
     }
@@ -1527,9 +1411,7 @@ pub(super) unsafe extern "system" fn hook_ui_on_text_committed(ui: *mut c_void, 
             let pw_panel = unsafe { *(ui.byte_add(UI_PASSWORD_PANEL) as *const *mut c_void) };
             let pw_btn = unsafe { *(ui.byte_add(UI_PASSWORD_ACCEPT_BTN) as *const *mut c_void) };
             if !pw_panel.is_null() && !pw_btn.is_null() {
-                let is_vis: unsafe extern "system" fn(*mut c_void) -> bool =
-                    unsafe { std::mem::transmute(h.widget_is_visible) };
-                if unsafe { is_vis(pw_panel) } {
+                if unsafe { transmute_addr::<FnRetBool>(h.widget_is_visible)(pw_panel) } {
                     unsafe { ui_clicked_button(ui, pw_btn) };
                     log_step("password_enter", t0.elapsed().as_micros() as u64, "submitted");
                     return;
@@ -1549,10 +1431,9 @@ pub(super) unsafe extern "system" fn hook_ui_on_text_committed(ui: *mut c_void, 
 // Fix 7: O(1) `UUI_ListSessions::SlotButtonSelected`
 // ---------------------------------------------------------------------------
 pub(super) unsafe fn sync_selection_buttons(h: &Helpers, ui: *mut c_void, row: *mut c_void, idx: i32) {
-    let set_str: unsafe extern "system" fn(*mut c_void, *const FString) =
-        unsafe { std::mem::transmute(h.textblock_set_string) };
-    let set_en: unsafe extern "system" fn(*mut c_void, bool) =
-        unsafe { std::mem::transmute(h.widget_set_enabled) };
+    let set_str: FnVoidFStr =
+        unsafe { transmute_addr(h.textblock_set_string) };
+    let set_en: FnVoidBool = unsafe { transmute_addr(h.widget_set_enabled) };
 
     let fav_label = unsafe { *(ui.byte_add(UI_FAV_BTN_LABEL) as *const *mut c_void) };
     if !fav_label.is_null() {
@@ -1590,24 +1471,13 @@ pub(super) unsafe fn sync_selection_buttons(h: &Helpers, ui: *mut c_void, row: *
 pub(super) unsafe extern "system" fn hook_ui_slot_selected(ui: *mut c_void, clicked_btn: *mut c_void) {
     let t0 = Instant::now();
     if !ENABLED.load(Ordering::Relaxed) || ui.is_null() {
-        let orig = UI_SLOT_SELECTED_ORIG.load(Ordering::Acquire);
-        if orig != 0 {
-            let f: unsafe extern "system" fn(*mut c_void, *mut c_void) =
-                unsafe { std::mem::transmute(orig) };
-            unsafe { f(ui, clicked_btn) };
-        }
-        let rows = if !ui.is_null() {
-            unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num }
-        } else {
-            0
-        };
+        unsafe { call_orig2(UI_SLOT_SELECTED_ORIG.load(Ordering::Acquire), ui, clicked_btn) };
+        let rows = if ui.is_null() { 0 } else { unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num } };
         log_step("select_row", t0.elapsed().as_micros() as u64, &format!("rows={rows}"));
         return;
     }
 
-    let Some(h) = HELPERS.get() else {
-        return;
-    };
+    let Some(h) = HELPERS.get() else { return; };
     let entries = unsafe { *(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray) };
     let len = entries.num.max(0) as usize;
     let mut toggled = 0usize;
@@ -1629,11 +1499,7 @@ pub(super) unsafe extern "system" fn hook_ui_slot_selected(ui: *mut c_void, clic
             }
         }
     }
-    log_step(
-        "select_row",
-        t0.elapsed().as_micros() as u64,
-        &format!("rows={len} toggled={toggled}"),
-    );
+    log_step("select_row", t0.elapsed().as_micros() as u64, &format!("rows={len} toggled={toggled}"));
 }
 
 // ---------------------------------------------------------------------------
@@ -1655,9 +1521,7 @@ pub(super) unsafe extern "system" fn hook_ui_get_session_result(
         if let Some(h) = HELPERS.get() {
             let gs = unsafe { ui_get_game_session(ui) };
             if !gs.is_null() {
-                let get_res: unsafe extern "system" fn(*mut c_void) -> *const RawTArray =
-                    unsafe { std::mem::transmute(h.gs_get_results) };
-                let results = unsafe { get_res(gs) };
+                let results = unsafe { transmute_addr::<FnResArr>(h.gs_get_results)(gs) };
                 if !results.is_null() {
                     let arr = unsafe { *results };
                     let idx = unsafe { *(data.byte_add(SD_ENTRY_INDEX) as *const i32) };
@@ -1668,9 +1532,7 @@ pub(super) unsafe extern "system" fn hook_ui_get_session_result(
                         let owner_a = unsafe { fstring_u16_slice(elem.byte_add(SEARCH_RESULT_OWNER_NAME_OFF) as *const FString) };
                         let owner_b = unsafe { fstring_u16_slice(data.byte_add(SD_OWNER_NAME) as *const FString) };
                         if has_info && owner_a == owner_b {
-                            let copy_ctor: unsafe extern "system" fn(*mut c_void, *const c_void) -> *mut c_void =
-                                unsafe { std::mem::transmute(h.search_result_copy_ctor) };
-                            unsafe { copy_ctor(out_sret, elem) };
+                            unsafe { transmute_addr::<FnCopyRet>(h.search_result_copy_ctor)(out_sret, elem) };
                             log_step(
                                 "join_lookup",
                                 t0.elapsed().as_micros() as u64,
@@ -1684,13 +1546,7 @@ pub(super) unsafe extern "system" fn hook_ui_get_session_result(
         }
     }
     let orig = UI_GET_SESSION_RESULT_ORIG.load(Ordering::Acquire);
-    let res = if orig != 0 {
-        let f: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void =
-            unsafe { std::mem::transmute(orig) };
-        unsafe { f(ui, out_sret, data) }
-    } else {
-        out_sret
-    };
+    let res = if orig != 0 { unsafe { transmute_addr::<FnRet3Ptr>(orig)(ui, out_sret, data) } } else { out_sret };
     log_step("join_lookup", t0.elapsed().as_micros() as u64, "stock_scan");
     res
 }
@@ -1699,9 +1555,7 @@ pub(super) unsafe extern "system" fn hook_ui_get_session_result(
 // Sync favorite stars on existing rows once background Steam favorites load
 // ---------------------------------------------------------------------------
 pub(super) unsafe fn sync_existing_row_fav_stars(h: &Helpers, ui: *mut c_void) {
-    let get_search: unsafe extern "system" fn(*mut c_void) -> i32 =
-        unsafe { std::mem::transmute(h.get_search_type) };
-    if unsafe { get_search(ui) } == 3 {
+    if unsafe { transmute_addr::<FnRetI32>(h.get_search_type)(ui) } == 3 {
         return;
     }
     let entries = unsafe { *(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray) };
@@ -1709,8 +1563,6 @@ pub(super) unsafe fn sync_existing_row_fav_stars(h: &Helpers, ui: *mut c_void) {
     if entries.data.is_null() || len == 0 {
         return;
     }
-    let update_btn: unsafe extern "system" fn(*mut c_void) =
-        unsafe { std::mem::transmute(h.row_update_button) };
     let rows = unsafe { std::slice::from_raw_parts(entries.data as *const *mut c_void, len) };
     for &row in rows {
         if row.is_null() {
@@ -1723,7 +1575,7 @@ pub(super) unsafe fn sync_existing_row_fav_stars(h: &Helpers, ui: *mut c_void) {
         if cur_fav != want_fav {
             unsafe {
                 *(row.byte_add(ROW_IS_FAV) as *mut u8) = want_fav as u8;
-                update_btn(row);
+                transmute_addr::<FnVoid>(h.row_update_button)(row);
             }
         }
     }
@@ -1741,11 +1593,7 @@ pub(super) unsafe extern "system" fn hook_ui_add_to_viewport(ui: *mut c_void) {
         g.get_or_insert_with(HashMap::new).remove(&(ui as usize));
     }
     LIVE_UI.store(ui as usize, Ordering::Release);
-    let orig = UI_ADD_TO_VIEWPORT_ORIG.load(Ordering::Acquire);
-    if orig != 0 {
-        let f: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig) };
-        unsafe { f(ui) };
-    }
+    unsafe { call_orig1(UI_ADD_TO_VIEWPORT_ORIG.load(Ordering::Acquire), ui) };
     log_step("open_browser", t0.elapsed().as_micros() as u64, "");
 }
 
@@ -1758,9 +1606,7 @@ pub(super) unsafe extern "system" fn hook_ui_remove_from_viewport(ui: *mut c_voi
             let refresh_btn = unsafe { *(ui.byte_add(UI_REFRESH_BUTTON) as *const *mut c_void) };
             let searching_txt = unsafe { *(ui.byte_add(UI_SEARCHING_TEXT_BLOCK) as *const *mut c_void) };
             if !gs.is_null() && !refresh_btn.is_null() && !searching_txt.is_null() {
-                let cancel: unsafe extern "system" fn(*mut c_void) =
-                    unsafe { std::mem::transmute(h.ui_cancel_find) };
-                unsafe { cancel(ui) };
+                unsafe { transmute_addr::<FnVoid>(h.ui_cancel_find)(ui) };
             }
         }
     }
@@ -1772,11 +1618,7 @@ pub(super) unsafe extern "system" fn hook_ui_remove_from_viewport(ui: *mut c_voi
             m.remove(&(ui as usize));
         }
     }
-    let orig = UI_REMOVE_FROM_VIEWPORT_ORIG.load(Ordering::Acquire);
-    if orig != 0 {
-        let f: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig) };
-        unsafe { f(ui) };
-    }
+    unsafe { call_orig1(UI_REMOVE_FROM_VIEWPORT_ORIG.load(Ordering::Acquire), ui) };
 }
 
 pub(super) unsafe extern "system" fn hook_ui_find_sessions(ui: *mut c_void) {
@@ -1811,10 +1653,7 @@ pub(super) unsafe extern "system" fn hook_ui_find_sessions(ui: *mut c_void) {
             g.get_or_insert_with(HashMap::new).insert(ui as usize, UiWidgetState::default());
         }
     }
-    let orig = UI_FIND_SESSIONS_ORIG.load(Ordering::Acquire);
-    if orig != 0 {
-        let f: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig) };
-        unsafe { f(ui) };
+    if unsafe { call_orig1(UI_FIND_SESSIONS_ORIG.load(Ordering::Acquire), ui) } {
         SEARCHING.store(true, Ordering::Release);
         // Stock `FindSessions_Internal` calls `SetControlsEnabled(false)` (disabling Cancel,
         // Session Filter, Password Protected, Hide Full Servers, and Refresh). Immediately

@@ -4,9 +4,9 @@
 //! payload activation so Product 1 (`client-perf`) and Product 2 (`live-stream`) stay 100%
 //! independent:
 //! - Absent `ark-stream.json` + no `-arkstream`/`ARK_STREAM_URL` -> `PerfOnly` (zero streaming overhead).
-//! - `ark-stream.json` with `stream_enabled: true, perf_hooks_enabled: false` -> `StreamOnly`
+//! - `ark-stream.json` with `origin_url, perf_hooks_enabled: false` -> `StreamOnly`
 //!   (streaming VFS active, all perf/bug-fix/overlay hooks OFF).
-//! - `ark-stream.json` with `stream_enabled: true, perf_hooks_enabled: true` -> `Both`
+//! - `ark-stream.json` with `origin_url, perf_hooks_enabled: true` -> `Both`
 //!   (normal Steam Play click activates both with zero CLI scripts or env vars).
 //! - Malformed/unreadable `ark-stream.json` -> 100% fail-closed `Stock` (`perf=off, stream=off`).
 
@@ -15,7 +15,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ark_loader_abi::shared::{has_switch_in, switch_value_in};
-use ark_stream::origin::DEFAULT_L2_DISK_MB;
 use serde::Deserialize;
 
 /// Sibling config file written by `ark-patcher` next to `ShooterGame.exe`.
@@ -71,8 +70,8 @@ impl PayloadMode {
     }
 }
 
-/// Raw JSON schema written by `ark-patcher` (`../asa-render/crates/ark-patcher/src/patcher.rs`).
-/// Accepts both `stream_enabled` (emitted by `ark-patcher`) and `streaming_enabled` (alias).
+/// Raw JSON schema written by `ark-patcher`.
+/// Accepts legacy enable fields for compatibility.
 #[derive(Debug, Deserialize)]
 struct RawStreamConfig {
     schema_version: Option<u32>,
@@ -85,7 +84,6 @@ struct RawStreamConfig {
     streaming_enabled: Option<bool>,
     perf_hooks_enabled: Option<bool>,
     origin_url: Option<String>,
-    cache_mb: Option<usize>,
     ram_mb: Option<usize>,
     cache_dir: Option<String>,
 }
@@ -102,7 +100,6 @@ pub struct StreamFileConfig {
     pub streaming_enabled: bool,
     pub perf_hooks_enabled: bool,
     pub origin_url: Option<String>,
-    pub cache_mb: Option<usize>,
     pub ram_mb: Option<usize>,
     pub cache_dir: Option<PathBuf>,
 }
@@ -131,7 +128,6 @@ pub enum ConfigSource {
 pub struct ResolvedStreamSettings {
     pub origin_url: String,
     pub cache_dir: PathBuf,
-    pub max_disk_mb: usize,
     pub max_ram_mb: usize,
 }
 
@@ -155,12 +151,11 @@ impl ResolvedRuntimeConfig {
         };
         match &self.stream {
             Some(s) => format!(
-                "mode: {} (src={src}, perf_hooks={}, stream=on, origin={}, l1={} MiB, l2={} MiB, cache={})",
+                "mode: {} (src={src}, perf_hooks={}, stream=on, origin={}, l1={} MiB, storage=keep all, cache={})",
                 self.mode.as_str(),
                 self.perf_hooks_enabled,
                 s.origin_url,
                 s.max_ram_mb,
-                s.max_disk_mb,
                 s.cache_dir.display(),
             ),
             None => format!(
@@ -307,16 +302,14 @@ pub fn parse_stream_config_json(raw: &str) -> Result<StreamFileConfig, String> {
         );
     }
 
-    let streaming_enabled = match (parsed.stream_enabled, parsed.streaming_enabled) {
-        (Some(a), Some(b)) if a != b => {
-            return Err(format!(
-                "conflicting stream_enabled ({a}) and streaming_enabled ({b}) in ark-stream.json"
-            ));
+    // Old launchers emitted two aliases. Reject conflicting documents but
+    // the presence of a valid origin determines whether this is Tiny.
+    if let (Some(a), Some(b)) = (parsed.stream_enabled, parsed.streaming_enabled) {
+        if a != b {
+            return Err("conflicting stream_enabled and streaming_enabled in ark-stream.json".into());
         }
-        (Some(a), _) => a,
-        (None, Some(b)) => b,
-        (None, None) => parsed.origin_url.is_some(),
-    };
+    }
+    let streaming_enabled = parsed.origin_url.is_some();
 
     let origin_url = match parsed.origin_url {
         Some(u) => {
@@ -355,7 +348,6 @@ pub fn parse_stream_config_json(raw: &str) -> Result<StreamFileConfig, String> {
         streaming_enabled,
         perf_hooks_enabled: parsed.perf_hooks_enabled.unwrap_or(true),
         origin_url,
-        cache_mb: parsed.cache_mb,
         ram_mb: parsed.ram_mb,
         cache_dir,
     })
@@ -433,15 +425,6 @@ pub fn resolve_runtime_config<F: Fn(&str) -> Option<String>>(
             .or_else(|| file_cfg.and_then(|f| f.cache_dir.clone()))
             .unwrap_or_else(|| exe_dir.join(DEFAULT_STREAM_CACHE_DIR_NAME));
 
-        let cli_disk = switch_value_in(cmd_line, "-arkstreamcachemb=");
-        let env_l2 = env("ARK_STREAM_L2_MB");
-        let env_legacy = env("ARK_STREAM_CACHE_MB");
-        let max_disk_mb = parse_usize_opt(cli_disk.as_deref())
-            .or_else(|| parse_usize_opt(env_l2.as_deref()))
-            .or_else(|| parse_usize_opt(env_legacy.as_deref()))
-            .or_else(|| file_cfg.and_then(|f| f.cache_mb))
-            .unwrap_or(DEFAULT_L2_DISK_MB);
-
         let cli_ram = switch_value_in(cmd_line, "-arkstreamrammb=");
         let env_ram = env("ARK_STREAM_RAM_MB");
         let max_ram_mb = parse_usize_opt(cli_ram.as_deref())
@@ -452,7 +435,6 @@ pub fn resolve_runtime_config<F: Fn(&str) -> Option<String>>(
         ResolvedStreamSettings {
             origin_url: url,
             cache_dir,
-            max_disk_mb,
             max_ram_mb,
         }
     });
@@ -475,45 +457,14 @@ fn resolve_effective_stream_url<F: Fn(&str) -> Option<String>>(
     cmd_line: &str,
     env: &F,
 ) -> Option<String> {
-    if has_switch_in(cmd_line, "-noarkstream") {
-        return None;
-    }
-
-    // Explicit `-arkstream=<url>` (or `-arkstream=off`) on CLI always wins.
-    if let Some(cli_val) = switch_value_in(cmd_line, "-arkstream=") {
-        return (!is_off_token(&cli_val)).then(|| cli_val.trim().to_string());
-    }
-
-    let cli_bare_flag = has_switch_in(cmd_line, "-arkstream");
-    let env_enabled = env("ARK_STREAM_ENABLED")
-        .as_deref()
-        .and_then(parse_bool_str);
-
-    // `ARK_STREAM_ENABLED=0` disables streaming unless overridden by CLI `-arkstream`.
-    if !cli_bare_flag && env_enabled == Some(false) {
-        return None;
-    }
-
-    // `ARK_STREAM_URL` env override (beats `ark-stream.json`; `"off"` disables unless bare `-arkstream` asks for file fallback).
-    if let Some(env_url) = env("ARK_STREAM_URL") {
-        let trimmed = env_url.trim();
-        if !trimmed.is_empty() {
-            if is_off_token(trimmed) {
-                if !cli_bare_flag {
-                    return None;
-                }
-            } else {
-                return Some(trimmed.to_string());
-            }
+    // A Tiny install requires its origin. Legacy off switches cannot
+    // disable it, and a normal Steam install without an origin stays local.
+    for value in [switch_value_in(cmd_line, "-arkstream="), env("ARK_STREAM_URL")].into_iter().flatten() {
+        if !value.trim().is_empty() && !is_off_token(&value) {
+            return Some(value.trim().to_owned());
         }
     }
-
-    // Sibling `ark-stream.json` auto-discovery.
     let f = file_cfg?;
-    let enabled = cli_bare_flag || env_enabled.unwrap_or(f.streaming_enabled);
-    if !enabled {
-        return None;
-    }
     let url = f.origin_url.as_deref()?;
     (!is_off_token(url)).then(|| url.to_string())
 }
@@ -542,7 +493,7 @@ mod tests {
         }
     }
 
-    /// Exact JSON format emitted by `ark-patcher` (`../asa-render/crates/ark-patcher/src/patcher.rs`).
+    /// Exact JSON format emitted by `ark-patcher`.
     fn patcher_ase_stream_json(origin_url: &str, perf_installed: bool) -> String {
         format!(
             r#"{{
@@ -551,10 +502,8 @@ mod tests {
   "game": "ase",
   "managed_by": "ark-patcher",
   "version": "0.1.0",
-  "stream_enabled": true,
   "perf_hooks_enabled": {perf_installed},
   "origin_url": "{origin_url}",
-  "cache_mb": 3072,
   "ram_mb": 512,
   "virtual_container": "vfs-stream"
 }}"#
@@ -599,7 +548,6 @@ mod tests {
         assert!(parsed.streaming_enabled);
         assert!(!parsed.perf_hooks_enabled);
         assert_eq!(parsed.origin_url.as_deref(), Some("http://127.0.0.1:8088"));
-        assert_eq!(parsed.cache_mb, Some(3072));
         assert_eq!(parsed.ram_mb, Some(512));
 
         // Works on normal Steam Play click with ZERO CLI flags or env vars, AND with `-NoBattlEye -arkstream`!
@@ -620,7 +568,6 @@ mod tests {
             assert!(cfg.streaming_enabled);
             let s = cfg.stream.as_ref().expect("stream settings present");
             assert_eq!(s.origin_url, "http://127.0.0.1:8088");
-            assert_eq!(s.max_disk_mb, 3072);
             assert_eq!(s.max_ram_mb, 512);
             assert_eq!(s.cache_dir, exe_dir.join("ark-stream-cache"));
 
@@ -654,7 +601,6 @@ mod tests {
         assert!(cfg.streaming_enabled);
         let s = cfg.stream.as_ref().unwrap();
         assert_eq!(s.origin_url, "https://cdn.ark.example.com");
-        assert_eq!(s.max_disk_mb, 3072);
         assert_eq!(s.max_ram_mb, 512);
 
         let plan = ActivationPlan::compute(&cfg, true, true, false, true, true);
@@ -733,7 +679,6 @@ mod tests {
             r#"{"unrelated": true}"#,
             r#"{"stream_enabled": "yes", "origin_url": "http://127.0.0.1:8088"}"#,
             r#"{"stream_enabled": true, "perf_hooks_enabled": 1}"#,
-            r#"{"stream_enabled": true, "cache_mb": -1}"#,
             r#"{"schema_version": 2, "stream_enabled": true, "origin_url": "http://127.0.0.1:8088"}"#,
             r#"{"schema_version": 0, "stream_enabled": true, "origin_url": "http://127.0.0.1:8088"}"#,
             r#"{"schema_version": 1, "game": "asa", "stream_enabled": true, "origin_url": "http://127.0.0.1:8088"}"#,
@@ -783,7 +728,6 @@ mod tests {
         let sf = from_file.stream.as_ref().unwrap();
         assert_eq!(sf.origin_url, "http://file-origin:8088");
         assert_eq!(sf.cache_dir, PathBuf::from(r"C:\FileCache"));
-        assert_eq!(sf.max_disk_mb, 2048);
         assert_eq!(sf.max_ram_mb, 512);
 
         // 2. Env vars override ark-stream.json.
@@ -800,18 +744,17 @@ mod tests {
         let se = from_env.stream.as_ref().unwrap();
         assert_eq!(se.origin_url, "https://env-origin.r2.dev");
         assert_eq!(se.cache_dir, PathBuf::from(r"D:\EnvCache"));
-        assert_eq!(se.max_disk_mb, 4096);
         assert_eq!(se.max_ram_mb, 1024);
 
-        // 3. Env can disable streaming even when ark-stream.json enables it.
+        // 3. Legacy off flags cannot disable a Tiny install.
         let env_off = resolve_runtime_config(
             &file,
             "ShooterGame.exe",
             exe_dir,
             env_from(&[("ARK_STREAM_URL", "off"), ("ARK_PERF_HOOKS", "1")]),
         );
-        assert_eq!(env_off.mode, PayloadMode::PerfOnly);
-        assert!(env_off.stream.is_none());
+        assert_eq!(env_off.mode, PayloadMode::Both);
+        assert!(env_off.stream.is_some());
 
         let env_flag_off = resolve_runtime_config(
             &file,
@@ -819,7 +762,7 @@ mod tests {
             exe_dir,
             env_from(&[("ARK_STREAM_ENABLED", "0")]),
         );
-        assert_eq!(env_flag_off.mode, PayloadMode::Stock);
+        assert_eq!(env_flag_off.mode, PayloadMode::StreamOnly);
 
         // 4. CLI switches beat BOTH Env and ark-stream.json.
         let from_cli = resolve_runtime_config(
@@ -839,21 +782,20 @@ mod tests {
         let sc = from_cli.stream.as_ref().unwrap();
         assert_eq!(sc.origin_url, "http://cli-origin:9000");
         assert_eq!(sc.cache_dir, PathBuf::from(r"E:\CliCache"));
-        assert_eq!(sc.max_disk_mb, 8192);
         assert_eq!(sc.max_ram_mb, 768);
 
-        // 5. `-noarkstream` disables streaming even when env & file enable it; `-arkperf` beats `ARK_PERF_HOOKS=0`.
+        // 5. Tiny ignores the old disable switch; `-arkperf` beats `ARK_PERF_HOOKS=0`.
         let cli_flip = resolve_runtime_config(
             &file,
             "ShooterGame.exe -arkperf -noarkstream",
             exe_dir,
             env_from(&[("ARK_PERF_HOOKS", "0"), ("ARK_STREAM_URL", "http://env:8088")]),
         );
-        assert_eq!(cli_flip.mode, PayloadMode::PerfOnly);
+        assert_eq!(cli_flip.mode, PayloadMode::Both);
         assert!(cli_flip.perf_hooks_enabled);
-        assert!(cli_flip.stream.is_none());
+        assert!(cli_flip.stream.is_some());
 
-        // 6. Bare `-arkstream` re-enables streaming using file origin even if `stream_enabled: false` in JSON.
+        // 6. Tiny uses its file origin even if `stream_enabled: false` in JSON.
         let file_disabled = ConfigLoadOutcome::Loaded(
             parse_stream_config_json(
                 r#"{"stream_enabled": false, "perf_hooks_enabled": false, "origin_url": "http://file:8088"}"#,
@@ -862,7 +804,7 @@ mod tests {
         );
         let bare_cli = resolve_runtime_config(
             &file_disabled,
-            "ShooterGame.exe -arkstream",
+            "ShooterGame.exe",
             exe_dir,
             no_env,
         );

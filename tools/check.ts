@@ -2,10 +2,14 @@
 import { fileURLToPath } from "node:url";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
-const commands = [[
-  process.execPath, "test", "tools/openark.test.ts", "asa-render/tools/usage.test.ts",
-  "ark-render/tools/worktree-setup.test.ts",
-]];
+const commands = [
+  [process.execPath, "tools/openark.ts", "hygiene-check"],
+  [
+    process.execPath, "test", "tools/openark.test.ts", "tools/kit/kit.test.ts", "tools/usage.test.ts", "tools/pack-patcher.test.ts",
+    "tools/stream-simulation.test.ts", "tools/tiny-stages.test.ts", "tools/tiny-bench.test.ts", "tools/tiny-trace.test.ts",
+    "ark-render/tools/worktree-setup.test.ts",
+  ],
+];
 const repoCheck = Bun.which("repo-check");
 if (repoCheck) commands.push([repoCheck, "--no-lost-work", "."]);
 else console.log("repo-check unavailable in this environment");

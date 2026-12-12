@@ -8,9 +8,10 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{sync_channel, SyncSender};
+#[cfg(not(unix))]
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -132,29 +133,37 @@ struct CompressedBlockJob {
 }
 
 struct FilePackWork {
+    first: bool,
+    last: bool,
     file_id: u32,
     blocks: Vec<CompressedBlockJob>,
     texwire_env: Option<(String, Vec<u8>, u64)>,
 }
 
-fn compress_one_file(
+const RUN_BYTES: u64 = 8 * ORIGIN_BLOCK_SIZE as u64;
+
+fn needs_envelope(meta: &OriginFileMeta, mode: TexWirePackMode) -> bool {
+    mode != TexWirePackMode::Off && meta.lower_path.ends_with(".uasset")
+        && (4096..=64 * 1024 * 1024).contains(&meta.size)
+}
+
+fn compress_run(
     ark_root: &Path,
     meta: &OriginFileMeta,
     codec: WireCodec,
     texwire_mode: TexWirePackMode,
-) -> io::Result<FilePackWork> {
+    start: u64,
+    tx: &SyncSender<io::Result<FilePackWork>>,
+) -> io::Result<()> {
     let disk_path = ark_root.join(&meta.rel_path);
     let mut f = File::open(&disk_path)?;
-    let n_blocks = meta.size.div_ceil(ORIGIN_BLOCK_SIZE as u64) as usize;
-    let mut blocks = Vec::with_capacity(n_blocks);
+    if start != 0 {
+        f.seek(SeekFrom::Start(start))?;
+    }
 
     // For potential UTexture2D .uasset files when texwire is active, read whole file once (capped at 64 MiB).
     let mut texwire_env = None;
-    let whole_buf: Option<Vec<u8>> = if texwire_mode != TexWirePackMode::Off
-        && meta.lower_path.ends_with(".uasset")
-        && meta.size >= 4096
-        && meta.size <= 64 * 1024 * 1024
-    {
+    let whole_buf: Option<Vec<u8>> = if needs_envelope(meta, texwire_mode) {
         let mut buf = vec![0u8; meta.size as usize];
         f.read_exact(&mut buf)?;
         if let Ok(Some(env)) = try_encode_uasset_envelope(&buf, &meta.rel_path, texwire_mode) {
@@ -166,41 +175,39 @@ fn compress_one_file(
         None
     };
 
-    if let Some(buf) = whole_buf {
-        for chunk in buf.chunks(ORIGIN_BLOCK_SIZE) {
-            let sha256: [u8; 32] = Sha256::digest(chunk).into();
-            let (wire_bytes, used_codec) = compress_block_with(chunk, codec)?;
-            blocks.push(CompressedBlockJob {
-                raw_len: chunk.len() as u32,
-                codec: used_codec,
-                sha256,
-                wire_bytes,
-            });
-        }
-    } else {
-        let mut raw = vec![0u8; ORIGIN_BLOCK_SIZE];
-        let mut left = meta.size;
-        while left > 0 {
-            let want = (left as usize).min(ORIGIN_BLOCK_SIZE);
-            f.read_exact(&mut raw[..want])?;
-            let slice = &raw[..want];
-            let sha256: [u8; 32] = Sha256::digest(slice).into();
+    // Hand off runs, never an entire file or archive. The writer consumes them
+    // in catalog order, preserving offsets and the first occurrence of duplicates.
+    let mut raw = vec![0u8; ORIGIN_BLOCK_SIZE.min(meta.size as usize)];
+    let mut offset = start;
+    loop {
+        let first = offset == 0;
+        let mut blocks = Vec::with_capacity(8);
+        while offset < meta.size && blocks.len() < 8 {
+            let want = (meta.size - offset).min(ORIGIN_BLOCK_SIZE as u64) as usize;
+            let slice = if let Some(ref buf) = whole_buf {
+                &buf[offset as usize..offset as usize + want]
+            } else {
+                f.read_exact(&mut raw[..want])?;
+                &raw[..want]
+            };
             let (wire_bytes, used_codec) = compress_block_with(slice, codec)?;
             blocks.push(CompressedBlockJob {
                 raw_len: want as u32,
                 codec: used_codec,
-                sha256,
+                sha256: Sha256::digest(slice).into(),
                 wire_bytes,
             });
-            left -= want as u64;
+            offset += want as u64;
+        }
+        let last = whole_buf.is_none() || offset == meta.size;
+        let work = FilePackWork {
+            first, last, file_id: meta.file_id, blocks, texwire_env: texwire_env.take(),
+        };
+        tx.send(Ok(work)).map_err(|_| io::Error::other("pack writer stopped"))?;
+        if last {
+            return Ok(());
         }
     }
-
-    Ok(FilePackWork {
-        file_id: meta.file_id,
-        blocks,
-        texwire_env,
-    })
 }
 
 /// Offline pre-compressed origin pack builder.
@@ -227,47 +234,16 @@ pub fn pack_origin(cfg: &PackConfig) -> io::Result<PackReport> {
         fs::create_dir_all(&env_root)?;
     }
 
-    // Parallel per-file compression across worker threads; collect results deterministically by file_id.
-    let t_comp = Instant::now();
     let n_files = index.files.len();
-    let next_idx = AtomicUsize::new(0);
-    let results: Vec<Mutex<Option<FilePackWork>>> = (0..n_files).map(|_| Mutex::new(None)).collect();
-    let first_err: Mutex<Option<io::Error>> = Mutex::new(None);
-    let workers = cfg.threads.max(1).min(n_files.max(1));
-
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| loop {
-                if first_err.lock().unwrap().is_some() {
-                    return;
-                }
-                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-                if idx >= n_files {
-                    return;
-                }
-                let meta = &index.files[idx];
-                match compress_one_file(&cfg.ark_root, meta, cfg.codec, cfg.texwire_mode) {
-                    Ok(work) => {
-                        *results[idx].lock().unwrap() = Some(work);
-                    }
-                    Err(e) => {
-                        let mut g = first_err.lock().unwrap();
-                        if g.is_none() {
-                            *g = Some(e);
-                        }
-                        return;
-                    }
-                }
-            });
-        }
-    });
-    if let Some(e) = first_err.into_inner().unwrap() {
-        return Err(e);
+    let t_comp = Instant::now();
+    // Stripe consecutive runs across producers, so even one huge map can use all workers.
+    // Textures need the whole asset for envelope generation; schedule each only once.
+    let mut jobs = Vec::new();
+    for meta in &index.files {
+        let runs = if needs_envelope(meta, cfg.texwire_mode) { 1 } else { meta.size.div_ceil(RUN_BYTES).max(1) };
+        jobs.extend((0..runs).map(|n| (meta, n * RUN_BYTES)));
     }
-    let comp_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
-
-    // Sequentially write shards, deduplicate identical blocks, emit envelopes, and build O(1) index.
-    let t_write = Instant::now();
+    let workers = cfg.threads.max(1).min(jobs.len().max(1));
     let mut shard_id: u16 = 0;
     let mut shard_off: u64 = 0;
     let open_shard = |dir: &Path, id: u16| -> io::Result<BufWriter<File>> {
@@ -285,10 +261,11 @@ pub fn pack_origin(cfg: &PackConfig) -> io::Result<PackReport> {
     let mut texwire_raw_bytes = 0u64;
     let mut texwire_wire_bytes = 0u64;
 
-    for slot in results {
-        let work = slot.into_inner().unwrap().expect("all files processed");
-        debug_assert_eq!(work.file_id as usize, file_block_offsets.len());
-        file_block_offsets.push(entries.len() as u64);
+    let mut consume = |work: FilePackWork| -> io::Result<()> {
+        if work.first {
+            debug_assert_eq!(work.file_id as usize, file_block_offsets.len());
+            file_block_offsets.push(entries.len() as u64);
+        }
 
         if let Some((rel_path, env_bytes, raw_sz)) = work.texwire_env {
             let env_path = env_root.join(format!("{rel_path}.arkc"));
@@ -335,7 +312,39 @@ pub fn pack_origin(cfg: &PackConfig) -> io::Result<PackReport> {
             }
             entries.push(entry);
         }
-    }
+        Ok(())
+    };
+    std::thread::scope(|scope| -> io::Result<()> {
+        let mut streams = Vec::with_capacity(workers);
+        for worker in 0..workers {
+            let (tx, rx) = sync_channel(0);
+            streams.push(rx);
+            let runs = &jobs;
+            scope.spawn(move || {
+                for &(meta, start) in runs.iter().skip(worker).step_by(workers) {
+                    if let Err(e) = compress_run(&cfg.ark_root, meta, cfg.codec, cfg.texwire_mode, start, &tx) {
+                        let _ = tx.send(Err(e));
+                        return;
+                    }
+                }
+            });
+        }
+        // Dropping all receivers on any error releases every waiting producer.
+        for i in 0..jobs.len() {
+            loop {
+                let work = streams[i % workers].recv()
+                    .map_err(|_| io::Error::other("pack worker disconnected"))??;
+                let last = work.last;
+                consume(work)?;
+                if last {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    })?;
+    let comp_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
+    let t_write = Instant::now();
     file_block_offsets.push(entries.len() as u64);
     shard_writer.flush()?;
     let shard_count = (shard_id as usize) + 1;
@@ -396,7 +405,7 @@ pub fn pack_origin(cfg: &PackConfig) -> io::Result<PackReport> {
         },
         StageMetric {
             run: run_id.clone(),
-            stage: "pack_compress_parallel".into(),
+            stage: "pack_compress_and_write_shards".into(),
             ms: comp_ms,
             bytes_in: index.total_raw_bytes,
             bytes_out: wire_bytes_written,
@@ -404,10 +413,10 @@ pub fn pack_origin(cfg: &PackConfig) -> io::Result<PackReport> {
         },
         StageMetric {
             run: run_id,
-            stage: "pack_write_shards_and_index".into(),
+            stage: "pack_finalize_index".into(),
             ms: write_ms,
-            bytes_in: wire_bytes_written,
-            bytes_out: wire_bytes_written + index_bytes,
+            bytes_in: total_blocks * PACK_ENTRY_LEN as u64,
+            bytes_out: index_bytes,
             items: shard_count as u64,
         },
     ];
@@ -693,6 +702,62 @@ mod tests {
     use super::*;
     use crate::texwire_codec::tests::make_synthetic_uasset_dxt1;
     use crate::texwire_meta::decompress_block_with;
+
+    #[test]
+    fn ordered_runs_keep_offsets_and_partial_tails_across_workers() {
+        let base = std::env::temp_dir().join(format!("ark-pack-order-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        let root = base.join("root");
+        let dir = root.join("ShooterGame/Content/PrimalEarth");
+        fs::create_dir_all(&dir).unwrap();
+        let mut expected = Vec::new();
+        for i in 0..3 {
+            let file: Vec<u8> = (0..RUN_BYTES as usize * 2 + i + 1)
+                .map(|j| (j / ORIGIN_BLOCK_SIZE + i * 32) as u8).collect();
+            fs::write(dir.join(format!("level{i}.umap")), &file).unwrap();
+            expected.extend(file);
+        }
+        for threads in [1, 4] {
+            let out = base.join(threads.to_string());
+            pack_origin(&PackConfig {
+                ark_root: root.clone(), out_dir: out.clone(), threads, codec: WireCodec::Raw,
+                dedup_blocks: false, ..Default::default()
+            }).unwrap();
+            assert!(fs::read(out.join("pack-0000.bin")).unwrap() == expected);
+        }
+        assert_eq!(fs::read(base.join("1").join(PACK_INDEX_FILE)).unwrap(),
+                   fs::read(base.join("4").join(PACK_INDEX_FILE)).unwrap());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    // Run in its own process so VmHWM belongs to this workload alone.
+    #[test]
+    #[ignore = "1 GiB offline pack resource benchmark"]
+    fn pack_memory_bench() {
+        let base = std::env::temp_dir().join(format!("ark-pack-memory-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        let root = base.join("root");
+        let dir = root.join("ShooterGame/Content/PrimalEarth");
+        fs::create_dir_all(&dir).unwrap();
+        for i in 0..8 {
+            let file = File::create(dir.join(format!("level{i}.umap"))).unwrap();
+            file.set_len(128 * 1024 * 1024).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
+        }
+        // Raw isolates staging overhead from codec cost. All blocks deduplicate to one.
+        let out = base.join("out");
+        let report = pack_origin(&PackConfig {
+            ark_root: root, out_dir: out.clone(), threads: 4, codec: WireCodec::Raw,
+            ..Default::default()
+        }).unwrap();
+        let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+        println!("peak {:?} stages {:?} index {:x}", status.lines().find(|s| s.starts_with("VmHWM")),
+            report.stages, Sha256::digest(fs::read(out.join(PACK_INDEX_FILE)).unwrap()));
+        assert_eq!(report.total_blocks, 16384);
+        assert_eq!(report.unique_blocks, 1);
+        assert_eq!(fs::read(out.join("pack-0000.bin")).unwrap(), vec![0; ORIGIN_BLOCK_SIZE]);
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn pack_origin_roundtrips_blocks_dedup_and_texwire_envelopes() {

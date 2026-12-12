@@ -83,6 +83,11 @@ export const DLL_RELEASE_CARGO_ARGS = [
 const XWIN = "/srv/ark/xwin";
 const BASE_SYNC_PATHS = ["Cargo.lock", ".cargo/config.toml"];
 
+/** Delta-packs a VPS workspace payload from exactly the given files. */
+export function packWorkspaceFiles(files: string[], repoDir: string = REPO): { buf: Buffer; rawBytes: number; wireBytes: number; files: string[] } {
+  return { ...packDeltaFiles(repoDir, files), files };
+}
+
 function buildWindowsRustflags(workspace: string): string {
   return `-Lnative=${XWIN}/crt/lib/x86_64 -Lnative=${XWIN}/sdk/lib/um/x86_64 -Lnative=${XWIN}/sdk/lib/ucrt/x86_64 --remap-path-prefix=${workspace}=/arkws`;
 }
@@ -427,7 +432,7 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
   workspace ||= defaultWorkspace(spec.triple ? "dll" : "");
   const files: string[] = [];
   for (const p of new Set(spec.paths)) collectFiles(p, files);
-  const { buf, rawBytes, wireBytes } = packDeltaFiles(REPO, files);
+  const { buf, rawBytes, wireBytes } = packWorkspaceFiles(files);
   const tPack = performance.now();
 
   const wsMembers = spec.triple ? [...new Set([...dllMembers(), ...spec.members])] : [...new Set([...linuxMembers(), ...spec.members])];
@@ -629,7 +634,7 @@ async function runTestGroup(
   const packages = [...new Set(specs.flatMap((s) => s.packages))];
   const files: string[] = [];
   for (const p of new Set(specs.flatMap((s) => s.paths))) collectFiles(p, files);
-  const { buf, wireBytes } = packDeltaFiles(REPO, files);
+  const { buf, wireBytes } = packWorkspaceFiles(files);
 
   const wsMembers = opts.isWin
     ? [...new Set([...dllMembers(), ...specs.flatMap((s) => s.members)])]
@@ -694,7 +699,7 @@ async function runStandaloneTest(
   const ws = opts.workspace || defaultWorkspace("");
   const files: string[] = [];
   for (const p of spec.paths) collectFiles(p, files);
-  const { buf, wireBytes } = packDeltaFiles(REPO, files);
+  const { buf, wireBytes } = packWorkspaceFiles(files);
   const pkg = spec.packages[0];
   const remoteScript = `${syncPrelude(ws, linuxMembers(), "vps")}echo "[vps] ${ws}: sync ${(wireBytes / 1024).toFixed(0)} KB in $t_sync ms"
 t0=$(date +%s%3N)
@@ -836,7 +841,7 @@ export async function cmdCheck(args: string[]) {
     const packages = [...new Set(g.specs.flatMap((s) => s.packages))];
     const files: string[] = [];
     for (const p of new Set(g.specs.flatMap((s) => s.paths))) collectFiles(p, files);
-    const { buf, wireBytes } = packDeltaFiles(REPO, files);
+    const { buf, wireBytes } = packWorkspaceFiles(files);
     const wsMembers = g.isWin
       ? [...new Set([...dllMembers(), ...g.specs.flatMap((s) => s.members)])]
       : [...new Set([...linuxMembers(), ...g.specs.flatMap((s) => s.members)])];
@@ -897,7 +902,7 @@ export async function cmdSync(args: string[]) {
     const ws = workspace || defaultWorkspace(g.isWin ? "dll" : "");
     const files: string[] = [];
     for (const p of new Set(g.specs.flatMap((s) => s.paths))) collectFiles(p, files);
-    const { buf, rawBytes, wireBytes } = packDeltaFiles(REPO, files);
+    const { buf, rawBytes, wireBytes } = packWorkspaceFiles(files);
     const wsMembers = g.isWin
       ? [...new Set([...dllMembers(), ...g.specs.flatMap((s) => s.members)])]
       : [...new Set([...linuxMembers(), ...g.specs.flatMap((s) => s.members)])];

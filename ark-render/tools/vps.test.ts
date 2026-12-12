@@ -67,6 +67,7 @@ import {
   isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
+  packWorkspaceFiles,
   parseBenchTestmapArgs,
   parseBenchTestmapOutput,
   parsePerfStatCsv,
@@ -137,7 +138,7 @@ describe("ship plan", () => {
     expect(both.buildClient).toBe(true);
 
     expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["crates\\dxbc\\src\\spirv.rs"], skipClient: false }).buildClient).toBe(true);
-    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["crates/ark-contracts/src/lib.rs"], skipClient: false }).buildClient).toBe(true);
+    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["../helpers/ark-contracts/src/lib.rs"], skipClient: false }).buildClient).toBe(true);
     expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["crates/arkpdb-tools/x.rs"], skipClient: false }).buildClient).toBe(false);
   });
 
@@ -228,29 +229,47 @@ describe("remote workspaces & shared crates", () => {
     expect(linux).toContain('NEW_TOML="${NEW_TOML/@EXCLUDE@/$EXCLUDE}"');
   });
 
+  test("workspace sync packs exactly the given files (offline proof: pack from a temp repo, unpack into a temp VPS workspace)", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-workspace-sync-"));
+    try {
+      const src = join(root, "ark-render");
+      const ws = join(root, "dev-build-wt-test");
+      mkdirSync(join(src, "crates", "ark-render", "src"), { recursive: true });
+      writeFileSync(join(src, "crates", "ark-render", "src", "lib.rs"), "// ase");
+
+      const { buf, files } = packWorkspaceFiles(["crates/ark-render/src/lib.rs"], src);
+      expect(files).toEqual(["crates/ark-render/src/lib.rs"]);
+      const r = spawnSync(process.execPath, ["-e", BUN_DELTA_UNPACK, "--", "workspace", ws, "vps"], { input: buf, encoding: "utf8" });
+      expect(r.status).toBe(0);
+      expect(readFileSync(join(ws, "crates", "ark-render", "src", "lib.rs"), "utf8")).toBe("// ase");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("auto-derives Cargo.toml workspace & transitive path deps for ark-metrics, arkswarm, arkpdb, dll, panel, and future crates", () => {
     // Real repo checks: zero hardcoded whitelist needed for arkswarm, ark-metrics, arkpdb, panel, dll.
     const swarm = targetSpec("arkswarm");
     expect(swarm.packages).toEqual(["arkswarm"]);
     expect(swarm.members).toContain("crates/arkswarm");
-    expect(swarm.members).toContain("crates/ark-metrics");
+    expect(swarm.members).toContain("../helpers/ark-metrics");
     expect(swarm.triple).toBeUndefined();
     expect(swarm.artifacts).toContainEqual({ pkg: "arkswarm", file: "arkswarm" });
 
     const metrics = targetSpec("ark-metrics");
     expect(metrics.packages).toEqual(["ark-metrics"]);
-    expect(metrics.members).toEqual(["crates/ark-metrics"]);
+    expect(metrics.members).toEqual(["../helpers/ark-metrics"]);
     expect(metrics.triple).toBeUndefined();
 
     const pdb = targetSpec("arkpdb");
     expect(pdb.packages).toEqual(["arkpdb"]);
-    expect(pdb.members).toEqual(["crates/arkpdb"]);
+    expect(pdb.members).toEqual(["../games/evolved/arkpdb"]);
     expect(pdb.triple).toBeUndefined();
 
     const panel = targetSpec("panel");
     expect(panel.packages).toEqual(["ark-panel"]);
-    expect(panel.members).toContain("crates/ark-metrics");
-    expect(panel.members).toContain("crates/ark-contracts");
+    expect(panel.members).toContain("../helpers/ark-metrics");
+    expect(panel.members).toContain("../helpers/ark-contracts");
     expect(panel.members).toContain("crates/arkrcon");
     expect(panel.paths).toContain("crates/panel/static");
     expect(panel.artifacts).toContainEqual({ pkg: "ark-panel", file: "ark" });
@@ -259,7 +278,7 @@ describe("remote workspaces & shared crates", () => {
     expect(dll.packages).toEqual(["ark-loader", "ark-render"]);
     expect(dll.triple).toBe("x86_64-pc-windows-msvc");
     expect(dll.members).toContain("crates/ark-loader-abi");
-    expect(dll.members).toContain("crates/arkpdb");
+    expect(dll.members).toContain("../games/evolved/arkpdb");
     expect(dll.members).toContain("crates/dxbc");
     expect(dll.paths).toContain("crates/ark-loader/signing-pubkey.txt");
     expect(dll.artifacts).toEqual([
@@ -272,8 +291,8 @@ describe("remote workspaces & shared crates", () => {
     expect(dllMembers()).toContain("crates/ark-render");
 
     expect(linuxMembers()).toContain("crates/arkswarm");
-    expect(linuxMembers()).toContain("crates/ark-metrics");
-    expect(linuxMembers()).toContain("crates/arkpdb");
+    expect(linuxMembers()).toContain("../helpers/ark-metrics");
+    expect(linuxMembers()).toContain("../games/evolved/arkpdb");
     expect(linuxMembers()).not.toContain("crates/ark-render");
     expect(linuxMembers()).not.toContain("crates/ark-loader");
 
@@ -1036,7 +1055,7 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
       built_at: 1_796_670_000,
       note: "ship 6608b05\nline2",
     });
-    // Exact byte-for-byte match with crates/ark-contracts/src/release.rs::SigningChallenge::new.
+    // Exact byte-for-byte match with ../helpers/ark-contracts/src/release.rs::SigningChallenge::new.
     expect(chV9.canonical).toBe(
       `ark-render-payload-v1\nversion=9\nsha256=${v9Sha}\nsize=2172928\nabi=1\nmin_loader=1\nbuilt_at=1796670000\nnote=ship 6608b05 line2\n`,
     );

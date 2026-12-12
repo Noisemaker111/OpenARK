@@ -23,11 +23,11 @@ export const SHIP_DLL_BUILD_ARGS = ["ark-payload", "--release"] as const;
 
 /** Source whose change means a new client payload (ark_payload.dll). */
 export const CLIENT_PATHS = [
-  "crates/ark-contracts/",
+  "../helpers/ark-contracts/",
   "crates/ark-render/",
   "crates/ark-loader/",
   "crates/ark-loader-abi/",
-  "crates/arkpdb/",
+  "../games/evolved/arkpdb/",
   "crates/dxbc/",
 ];
 

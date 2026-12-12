@@ -23,8 +23,7 @@ use crate::hook::Prologue;
 use crate::hotswap::attach_hook;
 use crate::ram::cas;
 use crate::ram::foliage::{
-    FClusterNode, Transform3, aabb_overlaps, inverse_transform_aabb, is_instance_visible_bits, quat_rotate,
-    transform_aabb,
+    FClusterNode, Transform3, aabb_overlaps, inverse_transform_aabb, is_instance_visible_bits, transform_aabb,
 };
 use crate::{BIT_RAM_OPT, active};
 use ark_server_abi::offsets::{
@@ -34,20 +33,23 @@ use ark_server_abi::offsets::{
     HISM_HIDE_INSTANCE_PROLOGUE, HISM_REMOVE_INSTANCE, HISM_REMOVE_INSTANCE_PROLOGUE, HISM_SHOW_INSTANCE,
     HISM_SHOW_INSTANCE_PROLOGUE, INVALID_OBJ_FLAGS, ISM_ADD_INSTANCE, ISM_ADD_INSTANCE_PROLOGUE,
     ISM_CLEAR_ALL_INSTANCE_BODIES, ISM_CLEAR_ALL_INSTANCE_BODIES_PROLOGUE, ISM_CREATE_ALL_INSTANCE_BODIES,
-    ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE, ISM_INIT_INSTANCE_BODY, ISM_TICK_COMPONENT,
-    ISM_TICK_COMPONENT_PROLOGUE, ISM_UPDATE_INSTANCE_TRANSFORM, ISM_UPDATE_INSTANCE_TRANSFORM_PROLOGUE, OBJ_CLASS,
-    OBJ_FLAGS, OBJ_NAME, OPERATOR_DELETE, OPERATOR_NEW, PHYSX_GEOM_QUERY_OVERLAP, PHYSX_GEOM_QUERY_RAYCAST,
-    PHYSX_GEOM_QUERY_SWEEP, PHYSX_GEOM_QUERY_WORLD_BOUNDS, PHYSX_MULTIQUERY_OVERLAP,
-    PHYSX_MULTIQUERY_OVERLAP_PROLOGUE, PHYSX_MULTIQUERY_RAYCAST, PHYSX_MULTIQUERY_RAYCAST_PROLOGUE,
-    PHYSX_MULTIQUERY_SWEEP, PHYSX_MULTIQUERY_SWEEP_PROLOGUE, PHYSX_NPSCENE_ADD_ACTOR,
-    PHYSX_NPSCENE_ADD_ACTOR_PROLOGUE, PHYSX_NPSCENE_GET_NB_ACTORS, PHYSX_RIGID_STATIC_GET_NB_SHAPES,
-    PHYSX_RIGID_STATIC_GET_SHAPES, PHYSX_RIGID_STATIC_SET_GLOBAL_POSE, PHYSX_SHAPE_GET_BOX_GEOM,
-    PHYSX_SHAPE_GET_CAPSULE_GEOM, PHYSX_SHAPE_GET_CONVEX_GEOM, PHYSX_SHAPE_GET_FLAGS, PHYSX_SHAPE_GET_GEOM_TYPE,
-    PHYSX_SHAPE_GET_LOCAL_POSE, PHYSX_SHAPE_GET_QUERY_FILTER_DATA, PHYSX_SHAPE_GET_SPHERE_GEOM,
-    PHYSX_SHAPE_GET_TRIMESH_GEOM, PRIM_COMP_BODY_INSTANCE, SCENE_COMP_LOC, SCENE_COMP_QUAT, STRUCT_SUPER,
-    WORLD_PHYS_SCENE,
+    ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE, ISM_INIT_INSTANCE_BODY, ISM_TICK_COMPONENT, ISM_TICK_COMPONENT_PROLOGUE,
+    ISM_UPDATE_INSTANCE_TRANSFORM, ISM_UPDATE_INSTANCE_TRANSFORM_PROLOGUE, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME,
+    OPERATOR_DELETE, OPERATOR_NEW, PHYSX_GEOM_QUERY_OVERLAP, PHYSX_GEOM_QUERY_RAYCAST, PHYSX_GEOM_QUERY_SWEEP,
+    PHYSX_GEOM_QUERY_WORLD_BOUNDS, PHYSX_MULTIQUERY_OVERLAP, PHYSX_MULTIQUERY_OVERLAP_PROLOGUE,
+    PHYSX_MULTIQUERY_RAYCAST, PHYSX_MULTIQUERY_RAYCAST_PROLOGUE, PHYSX_MULTIQUERY_SWEEP,
+    PHYSX_MULTIQUERY_SWEEP_PROLOGUE, PHYSX_NPSCENE_ADD_ACTOR, PHYSX_NPSCENE_ADD_ACTOR_PROLOGUE,
+    PHYSX_NPSCENE_GET_NB_ACTORS, PHYSX_RIGID_STATIC_GET_NB_SHAPES, PHYSX_RIGID_STATIC_GET_SHAPES,
+    PHYSX_RIGID_STATIC_SET_GLOBAL_POSE, PHYSX_SHAPE_GET_BOX_GEOM, PHYSX_SHAPE_GET_CAPSULE_GEOM,
+    PHYSX_SHAPE_GET_CONVEX_GEOM, PHYSX_SHAPE_GET_FLAGS, PHYSX_SHAPE_GET_GEOM_TYPE, PHYSX_SHAPE_GET_LOCAL_POSE,
+    PHYSX_SHAPE_GET_QUERY_FILTER_DATA, PHYSX_SHAPE_GET_SPHERE_GEOM, PHYSX_SHAPE_GET_TRIMESH_GEOM,
+    PRIM_COMP_BODY_INSTANCE, SCENE_COMP_LOC, SCENE_COMP_QUAT, STRUCT_SUPER, WORLD_PHYS_SCENE,
 };
 use ark_server_abi::reflect::fname_eq_ascii;
+use game_toolkit::call::{OrigSlot, fn_addr, transmute_addr};
+use game_toolkit::hook::HookSpec;
+use game_toolkit::ptr::GamePtr;
+use game_toolkit::{Quat, Vec3};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -113,243 +115,201 @@ pub static arkfix_lazy_ism_physx_state: AtomicUsize = AtomicUsize::new(0);
 
 static LOCAL_STATE_PTR: AtomicUsize = AtomicUsize::new(0);
 
-static ISM_CREATE_BODIES_ORIG: AtomicUsize = AtomicUsize::new(0);
-static ISM_CLEAR_BODIES_ORIG: AtomicUsize = AtomicUsize::new(0);
-static ISM_ADD_INSTANCE_ORIG: AtomicUsize = AtomicUsize::new(0);
-static ISM_UPDATE_TRANSFORM_ORIG: AtomicUsize = AtomicUsize::new(0);
-static ISM_TICK_COMPONENT_ORIG: AtomicUsize = AtomicUsize::new(0);
-static HISM_SHOW_ORIG: AtomicUsize = AtomicUsize::new(0);
-static HISM_HIDE_ORIG: AtomicUsize = AtomicUsize::new(0);
-static HISM_REMOVE_ORIG: AtomicUsize = AtomicUsize::new(0);
-static NPSCENE_ADD_ACTOR_ORIG: AtomicUsize = AtomicUsize::new(0);
-static MULTIQUERY_RAYCAST_ORIG: AtomicUsize = AtomicUsize::new(0);
-static MULTIQUERY_OVERLAP_ORIG: AtomicUsize = AtomicUsize::new(0);
-static MULTIQUERY_SWEEP_ORIG: AtomicUsize = AtomicUsize::new(0);
+type OrigOne = extern "C" fn(usize);
+type OrigAdd = extern "C" fn(usize, usize) -> i32;
+type OrigUpdate = extern "C" fn(usize, i32, usize, u8) -> u8;
+type OrigTick = extern "C" fn(usize, f32, i32, usize);
+type OrigShow = extern "C" fn(usize, i32);
+type OrigRemove = extern "C" fn(usize, i32, usize) -> u8;
+type OrigAddActor = extern "C" fn(usize, usize, usize);
+type OrigMultiQuery<C> = extern "C" fn(
+    usize,
+    *const MultiQueryInput,
+    *mut C,
+    *const u16,
+    usize,
+    *const PxQueryFilterData,
+    usize,
+    usize,
+) -> u8;
+
+static ISM_CREATE_BODIES_ORIG: OrigSlot<OrigOne> = OrigSlot::new();
+static ISM_CLEAR_BODIES_ORIG: OrigSlot<OrigOne> = OrigSlot::new();
+static ISM_ADD_INSTANCE_ORIG: OrigSlot<OrigAdd> = OrigSlot::new();
+static ISM_UPDATE_TRANSFORM_ORIG: OrigSlot<OrigUpdate> = OrigSlot::new();
+static ISM_TICK_COMPONENT_ORIG: OrigSlot<OrigTick> = OrigSlot::new();
+static HISM_SHOW_ORIG: OrigSlot<OrigShow> = OrigSlot::new();
+static HISM_HIDE_ORIG: OrigSlot<OrigShow> = OrigSlot::new();
+static HISM_REMOVE_ORIG: OrigSlot<OrigRemove> = OrigSlot::new();
+static NPSCENE_ADD_ACTOR_ORIG: OrigSlot<OrigAddActor> = OrigSlot::new();
+static MULTIQUERY_RAYCAST_ORIG: OrigSlot<OrigMultiQuery<PxRaycastCallback>> = OrigSlot::new();
+static MULTIQUERY_OVERLAP_ORIG: OrigSlot<OrigMultiQuery<PxOverlapCallback>> = OrigSlot::new();
+static MULTIQUERY_SWEEP_ORIG: OrigSlot<OrigMultiQuery<PxSweepCallback>> = OrigSlot::new();
 
 thread_local! {
     static SUPPRESS_SCENE_ADD_ACTOR: Cell<bool> = const { Cell::new(false) };
     static IN_BRIDGE_QUERY: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Resolves a game function address to F (same contract as 	ransmute_addr:
+/// the caller guarantees ddr holds a valid F, as with the game's own ABIs).
+#[inline]
+fn xfn<F: Copy>(addr: usize) -> F {
+    unsafe { transmute_addr(addr) }
+}
+
+#[inline]
+fn load_orig<F: Copy>(slot: &OrigSlot<F>) -> F {
+    slot.load().expect("ism_physx: original hook not installed")
+}
+
+/// Unaligned fail-closed read at `addr` via `GamePtr` (invalid -> `Default`).
+#[inline]
+unsafe fn rd<T: Copy + Default>(addr: usize) -> T {
+    GamePtr::<u8>::new(addr).and_then(|g| g.read_at(0)).unwrap_or_default()
+}
+
+/// Unaligned fail-closed write at `addr` via `GamePtr`.
+#[inline]
+unsafe fn wr<T: Copy>(addr: usize, v: T) {
+    if let Some(g) = GamePtr::<u8>::new(addr) {
+        let _ = g.write_at(0, v);
+    }
+}
+
+/// UE `TArray` header `(data, num)` at `base + off`.
+#[inline]
+unsafe fn tarray_at(base: usize, off: usize) -> (usize, i32) {
+    (unsafe { rd(base + off) }, unsafe { rd(base + off + 8) })
+}
+
+#[inline]
+unsafe fn set_tarray(base: usize, off: usize, data: usize, num: i32) {
+    unsafe {
+        wr(base + off, data);
+        wr(base + off + 8, num);
+        wr(base + off + 12, num);
+    }
+}
+
+/// Borrowed live slice at `base + off` when its header validates against `cap`.
+#[inline]
+unsafe fn slice_at<T>(base: usize, off: usize, cap: usize) -> Option<&'static [T]> {
+    let (data, num) = unsafe { tarray_at(base, off) };
+    if data >= 0x10000 && num > 0 && (num as usize) <= cap {
+        Some(unsafe { std::slice::from_raw_parts(data as *const T, num as usize) })
+    } else {
+        None
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Disassembly-verified PhysX 3.4 & UE4 C-ABI structs
 // ---------------------------------------------------------------------------
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PxTransform {
-    pub q: [f32; 4], // x, y, z, w
-    pub p: [f32; 3], // x, y, z
-}
+pub struct PxTransform { pub q: [f32; 4], pub p: [f32; 3] } // q = x,y,z,w; p = x,y,z
 
 impl PxTransform {
-    pub const IDENTITY: Self = Self { q: [0.0, 0.0, 0.0, 1.0], p: [0.0, 0.0, 0.0] };
+    pub const IDENTITY: Self = Self {
+        q: [0.0, 0.0, 0.0, 1.0],
+        p: [0.0, 0.0, 0.0],
+    };
 }
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PxBounds3 {
-    pub min: [f32; 3],
-    pub max: [f32; 3],
-}
+pub struct PxBounds3 { pub min: [f32; 3], pub max: [f32; 3] }
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PxFilterData {
-    pub word0: u32,
-    pub word1: u32,
-    pub word2: u32,
-    pub word3: u32,
-}
+pub struct PxFilterData { pub word0: u32, pub word1: u32, pub word2: u32, pub word3: u32 }
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PxQueryFilterData {
-    pub data: PxFilterData,
-    pub flags: u16,
-    pub client_id: u8,
-    pub pad: u8,
-}
+pub struct PxQueryFilterData { pub data: PxFilterData, pub flags: u16, pub client_id: u8, pub pad: u8 }
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct MultiQueryInput {
-    pub ray_origin: *const [f32; 3],
-    pub unit_dir: *const [f32; 3],
-    pub max_dist: f32,
-    pub _pad0: u32,
-    pub geometry: *const u8,
-    pub pose: *const PxTransform,
-    pub inflation: f32,
-    pub _pad1: u32,
-}
+pub struct MultiQueryInput { pub ray_origin: *const [f32; 3], pub unit_dir: *const [f32; 3], pub max_dist: f32, pub _pad0: u32, pub geometry: *const u8, pub pose: *const PxTransform, pub inflation: f32, pub _pad1: u32 }
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct PxOverlapHit {
-    pub actor: usize,
-    pub shape: usize,
-    pub face_index: u32,
-    pub _pad: u32,
-}
+pub struct PxOverlapHit { pub actor: usize, pub shape: usize, pub face_index: u32, pub _pad: u32 }
 
+#[rustfmt::skip]
 impl Default for PxOverlapHit {
-    fn default() -> Self {
-        Self { actor: 0, shape: 0, face_index: u32::MAX, _pad: 0 }
-    }
+    fn default() -> Self { Self { actor: 0, shape: 0, face_index: u32::MAX, _pad: 0 } }
 }
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct PxSweepHit {
-    pub actor: usize,
-    pub shape: usize,
-    pub face_index: u32,
-    pub flags: u16,
-    pub _pad0: u16,
-    pub position: [f32; 3],
-    pub normal: [f32; 3],
-    pub distance: f32,
-    pub _pad1: u32,
-}
+pub struct PxSweepHit { pub actor: usize, pub shape: usize, pub face_index: u32, pub flags: u16, pub _pad0: u16, pub position: [f32; 3], pub normal: [f32; 3], pub distance: f32, pub _pad1: u32 }
 
+#[rustfmt::skip]
 impl Default for PxSweepHit {
-    fn default() -> Self {
-        Self {
-            actor: 0,
-            shape: 0,
-            face_index: u32::MAX,
-            flags: 0,
-            _pad0: 0,
-            position: [0.0; 3],
-            normal: [0.0; 3],
-            distance: f32::MAX,
-            _pad1: 0,
-        }
-    }
+    fn default() -> Self { Self { actor: 0, shape: 0, face_index: u32::MAX, flags: 0, _pad0: 0, position: [0.0; 3], normal: [0.0; 3], distance: f32::MAX, _pad1: 0 } }
 }
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct PxRaycastHit {
-    pub actor: usize,
-    pub shape: usize,
-    pub face_index: u32,
-    pub flags: u16,
-    pub _pad0: u16,
-    pub position: [f32; 3],
-    pub normal: [f32; 3],
-    pub distance: f32,
-    pub u: f32,
-    pub v: f32,
-    pub _pad1: u32,
-}
+pub struct PxRaycastHit { pub actor: usize, pub shape: usize, pub face_index: u32, pub flags: u16, pub _pad0: u16, pub position: [f32; 3], pub normal: [f32; 3], pub distance: f32, pub u: f32, pub v: f32, pub _pad1: u32 }
 
+#[rustfmt::skip]
 impl Default for PxRaycastHit {
-    fn default() -> Self {
-        Self {
-            actor: 0,
-            shape: 0,
-            face_index: u32::MAX,
-            flags: 0,
-            _pad0: 0,
-            position: [0.0; 3],
-            normal: [0.0; 3],
-            distance: f32::MAX,
-            u: 0.0,
-            v: 0.0,
-            _pad1: 0,
-        }
-    }
+    fn default() -> Self { Self { actor: 0, shape: 0, face_index: u32::MAX, flags: 0, _pad0: 0, position: [0.0; 3], normal: [0.0; 3], distance: f32::MAX, u: 0.0, v: 0.0, _pad1: 0 } }
 }
 
+#[rustfmt::skip]
 #[repr(C)]
-pub struct PxRaycastCallback {
-    pub vtable: usize,
-    pub block: PxRaycastHit,
-    pub has_block: u8,
-    pub _pad: [u8; 7],
-    pub touches: *mut PxRaycastHit,
-    pub max_nb_touches: u32,
-    pub nb_touches: u32,
-}
+pub struct PxRaycastCallback { pub vtable: usize, pub block: PxRaycastHit, pub has_block: u8, pub _pad: [u8; 7], pub touches: *mut PxRaycastHit, pub max_nb_touches: u32, pub nb_touches: u32 }
 
+#[rustfmt::skip]
 #[repr(C)]
-pub struct PxOverlapCallback {
-    pub vtable: usize,
-    pub block: PxOverlapHit,
-    pub has_block: u8,
-    pub _pad: [u8; 7],
-    pub touches: *mut PxOverlapHit,
-    pub max_nb_touches: u32,
-    pub nb_touches: u32,
-}
+pub struct PxOverlapCallback { pub vtable: usize, pub block: PxOverlapHit, pub has_block: u8, pub _pad: [u8; 7], pub touches: *mut PxOverlapHit, pub max_nb_touches: u32, pub nb_touches: u32 }
 
+#[rustfmt::skip]
 #[repr(C)]
-pub struct PxSweepCallback {
-    pub vtable: usize,
-    pub block: PxSweepHit,
-    pub has_block: u8,
-    pub _pad: [u8; 7],
-    pub touches: *mut PxSweepHit,
-    pub max_nb_touches: u32,
-    pub nb_touches: u32,
-}
+pub struct PxSweepCallback { pub vtable: usize, pub block: PxSweepHit, pub has_block: u8, pub _pad: [u8; 7], pub touches: *mut PxSweepHit, pub max_nb_touches: u32, pub nb_touches: u32 }
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct PxSphereGeom {
-    pub geom_type: i32, // 0
-    pub radius: f32,
-}
+pub struct PxSphereGeom { pub geom_type: i32, pub radius: f32 } // geom_type 0
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct PxCapsuleGeom {
-    pub geom_type: i32, // 2
-    pub radius: f32,
-    pub half_height: f32,
-}
+pub struct PxCapsuleGeom { pub geom_type: i32, pub radius: f32, pub half_height: f32 } // geom_type 2
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct PxBoxGeom {
-    pub geom_type: i32, // 3
-    pub half_extents: [f32; 3],
-}
+pub struct PxBoxGeom { pub geom_type: i32, pub half_extents: [f32; 3] } // geom_type 3
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct PxConvexMeshGeom {
-    pub geom_type: i32, // 4
-    pub scale: [f32; 3],
-    pub rotation: [f32; 4],
-    pub convex_mesh: usize,
-    pub mesh_flags: u8,
-    pub _pad: [u8; 7],
-}
+pub struct PxConvexMeshGeom { pub geom_type: i32, pub scale: [f32; 3], pub rotation: [f32; 4], pub convex_mesh: usize, pub mesh_flags: u8, pub _pad: [u8; 7] } // geom_type 4
 
+#[rustfmt::skip]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct PxTriangleMeshGeom {
-    pub geom_type: i32, // 5
-    pub scale: [f32; 3],
-    pub rotation: [f32; 4],
-    pub mesh_flags: u8,
-    pub _pad: [u8; 7],
-    pub triangle_mesh: usize,
-}
+pub struct PxTriangleMeshGeom { pub geom_type: i32, pub scale: [f32; 3], pub rotation: [f32; 4], pub mesh_flags: u8, pub _pad: [u8; 7], pub triangle_mesh: usize } // geom_type 5
 
+#[rustfmt::skip]
 #[repr(C, align(8))]
 #[derive(Clone, Copy)]
-pub union ScaledPxGeom {
-    pub sphere: PxSphereGeom,
-    pub capsule: PxCapsuleGeom,
-    pub bx: PxBoxGeom,
-    pub convex: PxConvexMeshGeom,
-    pub trimesh: PxTriangleMeshGeom,
-    pub raw: [u8; 48],
-}
+pub union ScaledPxGeom { pub sphere: PxSphereGeom, pub capsule: PxCapsuleGeom, pub bx: PxBoxGeom, pub convex: PxConvexMeshGeom, pub trimesh: PxTriangleMeshGeom, pub raw: [u8; 48] }
 
 impl ScaledPxGeom {
     #[inline]
@@ -368,7 +328,11 @@ struct UeTransform {
 
 impl UeTransform {
     fn identity_with_scale(scale: [f32; 3]) -> Self {
-        Self { rot: [0.0, 0.0, 0.0, 1.0], trans: [0.0, 0.0, 0.0, 0.0], scale: [scale[0], scale[1], scale[2], 0.0] }
+        Self {
+            rot: [0.0, 0.0, 0.0, 1.0],
+            trans: [0.0, 0.0, 0.0, 0.0],
+            scale: [scale[0], scale[1], scale[2], 0.0],
+        }
     }
 
     #[inline]
@@ -391,438 +355,150 @@ struct AlignedFMatrix([f32; 16]);
 
 #[derive(Clone, Copy, Debug)]
 pub enum ProtoGeom {
-    Sphere { radius: f32 },
-    Capsule { radius: f32, half_height: f32, is_player_ragdoll: bool },
-    Box { half_extents: [f32; 3] },
-    Convex { mesh: usize, mesh_flags: u8, base_scale: [f32; 3] },
-    TriMesh { mesh: usize, mesh_flags: u8 },
+    Sphere {
+        radius: f32,
+    },
+    Capsule {
+        radius: f32,
+        half_height: f32,
+        is_player_ragdoll: bool,
+    },
+    Box {
+        half_extents: [f32; 3],
+    },
+    Convex {
+        mesh: usize,
+        mesh_flags: u8,
+        base_scale: [f32; 3],
+    },
+    TriMesh {
+        mesh: usize,
+        mesh_flags: u8,
+    },
 }
 
+#[rustfmt::skip]
 #[derive(Clone, Debug)]
-pub struct ProtoShape {
-    pub geom: ProtoGeom,
-    pub local_pose: PxTransform,
-    pub filter_data: PxFilterData,
-    pub shape_flags: u8,
-    pub proto_shape_ptr: usize,
-    pub local_aabb: ([f32; 3], [f32; 3]),
+pub struct ProtoShape { pub geom: ProtoGeom, pub local_pose: PxTransform, pub filter_data: PxFilterData, pub shape_flags: u8, pub proto_shape_ptr: usize, pub local_aabb: ([f32; 3], [f32; 3]) }
+
+#[inline]
+fn v3(a: [f32; 3]) -> Vec3 {
+    Vec3::from_array(a)
+}
+
+#[inline]
+fn q4(a: [f32; 4]) -> Quat {
+    Quat::from_array(a)
 }
 
 /// Exact `UInstancedStaticMeshComponent::InitInstanceBody` (`0x2698874..0x26988bc`) +
 /// `FBodyInstance::SetCollisionEnabled` (`0x2c51cc0`) classification.
 #[inline]
-pub fn is_query_only_instance(
-    comp_coll: u8,
-    is_falling_tree: bool,
-    mesh_unscaled_bounds: f32,
-    world_scale: [f32; 3],
-) -> bool {
-    if is_falling_tree {
-        return true;
-    }
-    let max_s = world_scale[0].abs().max(world_scale[1].abs()).max(world_scale[2].abs());
-    if max_s * mesh_unscaled_bounds < FALLING_QUERY_ONLY_THRESHOLD {
-        return true;
-    }
-    comp_coll == 1
-}
+#[rustfmt::skip]
+pub fn is_query_only_instance(comp_coll: u8, is_falling_tree: bool, mesh_unscaled_bounds: f32, world_scale: [f32; 3]) -> bool { let max_s = world_scale[0].abs().max(world_scale[1].abs()).max(world_scale[2].abs()); is_falling_tree || max_s * mesh_unscaled_bounds < FALLING_QUERY_ONLY_THRESHOLD || comp_coll == 1 }
 
 /// Exact `FBodyInstance::InitBody` (`0x2c53fa3..0x2c54015`) scale validity gate.
+#[rustfmt::skip]
 #[inline]
-pub fn is_valid_body_scale(scale: [f32; 3], body_setup_flags_79: u8) -> bool {
-    if scale[0].abs() < 1e-4 && scale[1].abs() < 1e-4 && scale[2].abs() < 1e-4 {
-        return false;
-    }
-    if !scale[0].is_finite() || !scale[1].is_finite() || !scale[2].is_finite() {
-        return false;
-    }
-    let det = scale[0] * scale[1] * scale[2];
-    if det < 0.0 && (body_setup_flags_79 & 0x40) == 0 {
-        return false;
-    }
-    if det > 0.0 && (body_setup_flags_79 & 0x20) == 0 {
-        return false;
-    }
-    true
-}
+pub fn is_valid_body_scale(scale: [f32; 3], body_setup_flags_79: u8) -> bool { let s = v3(scale); if s.abs().max_element() < 1e-4 || !s.is_finite() { return false; } let det = s.x * s.y * s.z; (det >= 0.0 || (body_setup_flags_79 & 0x40) != 0) && (det <= 0.0 || (body_setup_flags_79 & 0x20) != 0) }
 
 /// Exact `UBodySetup::AddShapesToRigidActor` (`0x2c5676b..0x2c567a9`, `0x4548a10..0x4548a30`)
 /// mirror quaternion for negative Y/Z scale components on convex & triangle meshes.
+#[rustfmt::skip]
 #[inline]
-pub fn mirror_quat_for_scale(sy: f32, sz: f32) -> [f32; 4] {
-    if sy > 0.0 && sz > 0.0 {
-        [0.0, 0.0, 0.0, 1.0]
-    } else if sy <= 0.0 && sz <= 0.0 {
-        [1.0, 0.0, 0.0, -4.371139e-8]
-    } else if sy <= 0.0 {
-        [0.0, 0.0, 1.0, -4.371139e-8]
-    } else {
-        [0.0, 1.0, 0.0, -4.371139e-8]
-    }
-}
+pub fn mirror_quat_for_scale(sy: f32, sz: f32) -> [f32; 4] { match (sy > 0.0, sz > 0.0) { (true, true) => [0.0, 0.0, 0.0, 1.0], (false, false) => [1.0, 0.0, 0.0, -4.371139e-8], (false, true) => [0.0, 0.0, 1.0, -4.371139e-8], (true, false) => [0.0, 1.0, 0.0, -4.371139e-8] } }
 
+#[rustfmt::skip]
 #[inline]
-pub fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [
-        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-    ]
-}
+pub fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] { (q4(a) * q4(b)).to_array() }
 
+#[rustfmt::skip]
 #[inline]
-pub fn quat_normalize(q: [f32; 4]) -> [f32; 4] {
-    let n2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-    if n2 > 1e-12 {
-        let inv = n2.sqrt().recip();
-        [q[0] * inv, q[1] * inv, q[2] * inv, q[3] * inv]
-    } else {
-        [0.0, 0.0, 0.0, 1.0]
-    }
-}
+pub fn quat_normalize(q: [f32; 4]) -> [f32; 4] { if q4(q).length_squared() > 1e-12 { q4(q).normalize().to_array() } else { [0.0, 0.0, 0.0, 1.0] } }
 
+#[rustfmt::skip]
 #[inline]
-pub fn compose_transform(comp: &Transform3, inst: &Transform3) -> Transform3 {
-    let rot = quat_mul(comp.rot, inst.rot);
-    let scaled_t = [inst.trans[0] * comp.scale[0], inst.trans[1] * comp.scale[1], inst.trans[2] * comp.scale[2]];
-    let r = quat_rotate(comp.rot, scaled_t);
-    Transform3 {
-        rot,
-        trans: [r[0] + comp.trans[0], r[1] + comp.trans[1], r[2] + comp.trans[2]],
-        scale: [inst.scale[0] * comp.scale[0], inst.scale[1] * comp.scale[1], inst.scale[2] * comp.scale[2]],
-    }
-}
+pub fn compose_transform(comp: &Transform3, inst: &Transform3) -> Transform3 { let r = q4(comp.rot) * (v3(inst.trans) * v3(comp.scale)); Transform3 { rot: quat_mul(comp.rot, inst.rot), trans: (r + v3(comp.trans)).to_array(), scale: (v3(inst.scale) * v3(comp.scale)).to_array() } }
 
+#[rustfmt::skip]
 #[inline]
-pub fn px_transform_mul(parent: &PxTransform, local: &PxTransform) -> PxTransform {
-    let q = quat_normalize(quat_mul(parent.q, local.q));
-    let rp = quat_rotate(parent.q, local.p);
-    PxTransform { q, p: [parent.p[0] + rp[0], parent.p[1] + rp[1], parent.p[2] + rp[2]] }
-}
+pub fn px_transform_mul(parent: &PxTransform, local: &PxTransform) -> PxTransform { PxTransform { q: quat_normalize(quat_mul(parent.q, local.q)), p: (v3(parent.p) + q4(parent.q) * v3(local.p)).to_array() } }
 
 /// Scales an unscaled prototype shape to an instance's exact `world_scale` and computes its
 /// world `PxTransform`, matching `UBodySetup::AddShapesToRigidActor` (`0x2c55160..0x2c56956`).
-pub fn scale_proto_shape(
-    proto: &ProtoShape,
-    world_tf: &Transform3,
-    neg_mesh_override: Option<usize>,
-) -> Option<(ScaledPxGeom, PxTransform)> {
-    let mut sx = world_tf.scale[0];
-    let mut sy = world_tf.scale[1];
-    let mut sz = world_tf.scale[2];
-    if sx.abs() < 1e-4 && sy.abs() < 1e-4 && sz.abs() < 1e-4 {
-        sx = 0.1;
-        sy = 0.1;
-        sz = 0.1;
-    }
-    let ax = sx.abs();
-    let ay = sy.abs();
-    let az = sz.abs();
+#[rustfmt::skip]
+pub fn scale_proto_shape(proto: &ProtoShape, world_tf: &Transform3, neg_mesh_override: Option<usize>) -> Option<(ScaledPxGeom, PxTransform)> {
+    let mut s = v3(world_tf.scale); if s.abs().max_element() < 1e-4 { s = Vec3::splat(0.1); }
+    let (sx, sy, sz) = (s.x, s.y, s.z); let abs = s.abs(); let det = sx * sy * sz;
     let actor_pose = PxTransform { q: quat_normalize(world_tf.rot), p: world_tf.trans };
-
+    let scaled_lp = |q: [f32; 4]| PxTransform { q, p: (v3(proto.local_pose.p) * s).to_array() };
     let (geom, local_pose) = match proto.geom {
-        ProtoGeom::Sphere { radius } => {
-            let min_abs = ax.min(ay).min(az);
-            let s = if min_abs < 1e-8 { 0.1 } else { min_abs };
-            let r = radius * s;
-            if !r.is_finite() || r <= 0.0 {
-                return None;
-            }
-            let lp = PxTransform {
-                q: proto.local_pose.q,
-                p: [proto.local_pose.p[0] * sx, proto.local_pose.p[1] * sy, proto.local_pose.p[2] * sz],
-            };
-            (ScaledPxGeom { sphere: PxSphereGeom { geom_type: 0, radius: r } }, lp)
-        }
-        ProtoGeom::Capsule { radius, half_height, is_player_ragdoll } => {
-            let rad_scale = ax.max(ay);
-            let mut r = (radius * rad_scale).max(0.1);
-            let hh = if is_player_ragdoll {
-                (half_height * az).max(0.1)
-            } else {
-                let total_half = (half_height + radius) * az;
-                if r > total_half {
-                    r = total_half.max(0.1);
-                }
-                (total_half - r).max(0.1)
-            };
-            if !r.is_finite() || !hh.is_finite() {
-                return None;
-            }
-            let lp = PxTransform {
-                q: proto.local_pose.q,
-                p: [proto.local_pose.p[0] * sx, proto.local_pose.p[1] * sy, proto.local_pose.p[2] * sz],
-            };
-            (ScaledPxGeom { capsule: PxCapsuleGeom { geom_type: 2, radius: r, half_height: hh } }, lp)
-        }
-        ProtoGeom::Box { half_extents } => {
-            let hx = half_extents[0] * ax;
-            let hy = half_extents[1] * ay;
-            let hz = half_extents[2] * az;
-            if !hx.is_finite() || !hy.is_finite() || !hz.is_finite() || hx <= 0.0 || hy <= 0.0 || hz <= 0.0 {
-                return None;
-            }
-            let lp = PxTransform {
-                q: proto.local_pose.q,
-                p: [proto.local_pose.p[0] * sx, proto.local_pose.p[1] * sy, proto.local_pose.p[2] * sz],
-            };
-            (ScaledPxGeom { bx: PxBoxGeom { geom_type: 3, half_extents: [hx, hy, hz] } }, lp)
-        }
-        ProtoGeom::Convex { mesh, mesh_flags, base_scale } => {
-            let det = sx * sy * sz;
-            let use_mesh = if det < 0.0 { neg_mesh_override? } else { mesh };
-            if use_mesh < 0x10000 || ax <= 0.0 || ay <= 0.0 || az <= 0.0 {
-                return None;
-            }
-            // Exact `UBodySetup::AddShapesToRigidActor` (`0x2c55225..0x2c55433`, `0x2c5612e..0x2c5646c`):
-            // - Convex geometry scale multiplies element's `base_scale` by `(|sx|, |sy|, |sz|)`.
-            // - Local pose quaternion composes `mq * proto.local_pose.q`.
-            // - Local pose translation multiplies `proto.local_pose.p` by the signed min-abs uniform scale.
-            let min_abs = ax.min(ay).min(az);
-            let min_signed = sx.min(sy).min(sz);
-            let signed_min_abs = if min_signed < 0.0 { -min_abs } else { min_abs };
-            let uniform_scale = if signed_min_abs.abs() < 1e-8 { 0.1 } else { signed_min_abs };
-            let mq = mirror_quat_for_scale(sy, sz);
-            let lp = PxTransform {
-                q: quat_normalize(quat_mul(mq, proto.local_pose.q)),
-                p: [
-                    proto.local_pose.p[0] * uniform_scale,
-                    proto.local_pose.p[1] * uniform_scale,
-                    proto.local_pose.p[2] * uniform_scale,
-                ],
-            };
-            (
-                ScaledPxGeom {
-                    convex: PxConvexMeshGeom {
-                        geom_type: 4,
-                        scale: [base_scale[0] * ax, base_scale[1] * ay, base_scale[2] * az],
-                        rotation: [0.0, 0.0, 0.0, 1.0],
-                        convex_mesh: use_mesh,
-                        mesh_flags,
-                        _pad: [0; 7],
-                    },
-                },
-                lp,
-            )
-        }
-        ProtoGeom::TriMesh { mesh, mesh_flags } => {
-            let det = sx * sy * sz;
-            let use_mesh = if det < 0.0 { neg_mesh_override? } else { mesh };
-            if use_mesh < 0x10000 || ax <= 0.0 || ay <= 0.0 || az <= 0.0 {
-                return None;
-            }
-            let mq = mirror_quat_for_scale(sy, sz);
-            let lp = PxTransform { q: mq, p: [0.0, 0.0, 0.0] };
-            (
-                ScaledPxGeom {
-                    trimesh: PxTriangleMeshGeom {
-                        geom_type: 5,
-                        scale: [ax, ay, az],
-                        rotation: [0.0, 0.0, 0.0, 1.0],
-                        mesh_flags,
-                        _pad: [0; 7],
-                        triangle_mesh: use_mesh,
-                    },
-                },
-                lp,
-            )
-        }
+        ProtoGeom::Sphere { radius } => { let min_abs = abs.min_element(); let r = radius * if min_abs < 1e-8 { 0.1 } else { min_abs }; if !r.is_finite() || r <= 0.0 { return None; } (ScaledPxGeom { sphere: PxSphereGeom { geom_type: 0, radius: r } }, scaled_lp(proto.local_pose.q)) }
+        ProtoGeom::Capsule { radius, half_height, is_player_ragdoll } => { let rad_scale = abs.x.max(abs.y); let mut r = (radius * rad_scale).max(0.1); let hh = if is_player_ragdoll { (half_height * sz.abs()).max(0.1) } else { let total_half = (half_height + radius) * sz.abs(); if r > total_half { r = total_half.max(0.1); } (total_half - r).max(0.1) }; if !r.is_finite() || !hh.is_finite() { return None; } (ScaledPxGeom { capsule: PxCapsuleGeom { geom_type: 2, radius: r, half_height: hh } }, scaled_lp(proto.local_pose.q)) }
+        ProtoGeom::Box { half_extents } => { let he = v3(half_extents) * abs; if !he.is_finite() || he.x <= 0.0 || he.y <= 0.0 || he.z <= 0.0 { return None; } (ScaledPxGeom { bx: PxBoxGeom { geom_type: 3, half_extents: he.to_array() } }, scaled_lp(proto.local_pose.q)) }
+        ProtoGeom::Convex { mesh, mesh_flags, base_scale } => { let use_mesh = if det < 0.0 { neg_mesh_override? } else { mesh }; if use_mesh < 0x10000 || abs.x <= 0.0 || abs.y <= 0.0 || abs.z <= 0.0 { return None; }
+            // Exact `UBodySetup::AddShapesToRigidActor` (`0x2c55225..0x2c55433`, `0x2c5612e..0x2c5646c`): geom scale = base_scale * |world_scale|; pose quat = mq * proto q; pose p = proto p * signed min-abs uniform scale.
+            let min_abs = abs.min_element(); let min_signed = sx.min(sy).min(sz); let signed_min_abs = if min_signed < 0.0 { -min_abs } else { min_abs }; let uniform_scale = if signed_min_abs.abs() < 1e-8 { 0.1 } else { signed_min_abs }; let mq = mirror_quat_for_scale(sy, sz);
+            let lp = PxTransform { q: quat_normalize(quat_mul(mq, proto.local_pose.q)), p: (v3(proto.local_pose.p) * uniform_scale).to_array() }; (ScaledPxGeom { convex: PxConvexMeshGeom { geom_type: 4, scale: (v3(base_scale) * abs).to_array(), rotation: [0.0, 0.0, 0.0, 1.0], convex_mesh: use_mesh, mesh_flags, _pad: [0; 7] } }, lp) }
+        ProtoGeom::TriMesh { mesh, mesh_flags } => { let use_mesh = if det < 0.0 { neg_mesh_override? } else { mesh }; if use_mesh < 0x10000 || abs.x <= 0.0 || abs.y <= 0.0 || abs.z <= 0.0 { return None; } let mq = mirror_quat_for_scale(sy, sz); let lp = PxTransform { q: mq, p: [0.0, 0.0, 0.0] }; (ScaledPxGeom { trimesh: PxTriangleMeshGeom { geom_type: 5, scale: abs.to_array(), rotation: [0.0, 0.0, 0.0, 1.0], mesh_flags, _pad: [0; 7], triangle_mesh: use_mesh } }, lp) }
     };
     Some((geom, px_transform_mul(&actor_pose, &local_pose)))
 }
 
 /// Exact PhysX `0x3aed00f..0x3aed03a` `PxFilterData` word-mask test.
+#[rustfmt::skip]
 #[inline]
-pub fn px_filter_data_match(query: PxFilterData, shape: PxFilterData) -> bool {
-    if (query.word0 | query.word1 | query.word2 | query.word3) == 0 {
-        return true;
-    }
-    ((query.word0 & shape.word0)
-        | (query.word1 & shape.word1)
-        | (query.word2 & shape.word2)
-        | (query.word3 & shape.word3))
-        != 0
-}
+pub fn px_filter_data_match(query: PxFilterData, shape: PxFilterData) -> bool { (query.word0 | query.word1 | query.word2 | query.word3) == 0 || ((query.word0 & shape.word0) | (query.word1 & shape.word1) | (query.word2 & shape.word2) | (query.word3 & shape.word3)) != 0 }
 
 /// Exact slab ray-AABB intersection returning `Some(t_enter)` in `[0.0, max_t]` on hit.
+#[rustfmt::skip]
 #[inline]
-pub fn ray_aabb_intersect(
-    origin: [f32; 3],
-    dir: [f32; 3],
-    max_t: f32,
-    bmin: [f32; 3],
-    bmax: [f32; 3],
-) -> Option<f32> {
-    let mut tmin = 0.0f32;
-    let mut tmax = max_t;
-    for a in 0..3 {
-        let d = dir[a];
-        if d.abs() < 1e-12 {
-            if origin[a] < bmin[a] || origin[a] > bmax[a] {
-                return None;
-            }
-        } else {
-            let inv = 1.0 / d;
-            let mut t0 = (bmin[a] - origin[a]) * inv;
-            let mut t1 = (bmax[a] - origin[a]) * inv;
-            if t0 > t1 {
-                std::mem::swap(&mut t0, &mut t1);
-            }
-            if t0 > tmin {
-                tmin = t0;
-            }
-            if t1 < tmax {
-                tmax = t1;
-            }
-            if tmin > tmax {
-                return None;
-            }
-        }
-    }
+pub fn ray_aabb_intersect(origin: [f32; 3], dir: [f32; 3], max_t: f32, bmin: [f32; 3], bmax: [f32; 3]) -> Option<f32> {
+    let (o, d, lo, hi) = (v3(origin), v3(dir), v3(bmin), v3(bmax)); let (mut tmin, mut tmax) = (0.0f32, max_t);
+    for a in 0..3 { let (oa, da, loa, hia) = (o[a], d[a], lo[a], hi[a]); if da.abs() < 1e-12 { if oa < loa || oa > hia { return None; } } else { let inv = 1.0 / da; let mut t0 = (loa - oa) * inv; let mut t1 = (hia - oa) * inv; if t0 > t1 { std::mem::swap(&mut t0, &mut t1); } tmin = tmin.max(t0); tmax = tmax.min(t1); if tmin > tmax { return None; } } }
     Some(tmin)
 }
 
 /// Exact swept-AABB vs static-AABB intersection (Minkowski sum ray-vs-expanded-box) returning
 /// `Some(t_enter)` in `[0.0, max_t]` on hit. Handles initial overlap (`t_enter == 0.0`).
+#[rustfmt::skip]
 #[inline]
-pub fn swept_aabb_intersect(
-    qmin: [f32; 3],
-    qmax: [f32; 3],
-    dir: [f32; 3],
-    max_t: f32,
-    bmin: [f32; 3],
-    bmax: [f32; 3],
-) -> Option<f32> {
-    let q_center = [(qmin[0] + qmax[0]) * 0.5, (qmin[1] + qmax[1]) * 0.5, (qmin[2] + qmax[2]) * 0.5];
-    let q_half = [(qmax[0] - qmin[0]) * 0.5, (qmax[1] - qmin[1]) * 0.5, (qmax[2] - qmin[2]) * 0.5];
-    let emin = [bmin[0] - q_half[0], bmin[1] - q_half[1], bmin[2] - q_half[2]];
-    let emax = [bmax[0] + q_half[0], bmax[1] + q_half[1], bmax[2] + q_half[2]];
-    ray_aabb_intersect(q_center, dir, max_t, emin, emax)
-}
+pub fn swept_aabb_intersect(qmin: [f32; 3], qmax: [f32; 3], dir: [f32; 3], max_t: f32, bmin: [f32; 3], bmax: [f32; 3]) -> Option<f32> { let half = (v3(qmax) - v3(qmin)) * 0.5; ray_aabb_intersect(((v3(qmin) + v3(qmax)) * 0.5).to_array(), dir, max_t, (v3(bmin) - half).to_array(), (v3(bmax) + half).to_array()) }
 
 /// Transforms a world ray `(origin, dir, max_t)` into component-local space.
 /// Returns `(local_origin, local_dir, local_max_t)` where `local_dir` is NOT normalized so that
 /// parameter `t` stays in world distance units `[0.0, max_t]`!
+#[rustfmt::skip]
 #[inline]
-pub fn inverse_transform_ray(tf: &Transform3, origin: [f32; 3], dir: [f32; 3]) -> ([f32; 3], [f32; 3]) {
-    let conj = [-tf.rot[0], -tf.rot[1], -tf.rot[2], tf.rot[3]];
-    let inv_s = |s: f32| if s.abs() > 1e-8 { 1.0 / s } else { 0.0 };
-    let isx = inv_s(tf.scale[0]);
-    let isy = inv_s(tf.scale[1]);
-    let isz = inv_s(tf.scale[2]);
-    let ro = quat_rotate(conj, [origin[0] - tf.trans[0], origin[1] - tf.trans[1], origin[2] - tf.trans[2]]);
-    let rd = quat_rotate(conj, dir);
-    ([ro[0] * isx, ro[1] * isy, ro[2] * isz], [rd[0] * isx, rd[1] * isy, rd[2] * isz])
-}
+pub fn inverse_transform_ray(tf: &Transform3, origin: [f32; 3], dir: [f32; 3]) -> ([f32; 3], [f32; 3]) { let conj = q4(tf.rot).conjugate(); let inv_s = |x: f32| if x.abs() > 1e-8 { 1.0 / x } else { 0.0 }; let sc = v3(tf.scale); let inv = v3([inv_s(sc.x), inv_s(sc.y), inv_s(sc.z)]); (((conj * (v3(origin) - v3(tf.trans))) * inv).to_array(), ((conj * v3(dir)) * inv).to_array()) }
 
+#[rustfmt::skip]
 #[inline]
-pub fn grid_bounds_2d(wmin: [f32; 3], wmax: [f32; 3]) -> (i32, i32, i32, i32) {
-    let cx0 = (wmin[0] * INV_PHYSX_GRID_CELL_SIZE).floor() as i32;
-    let cx1 = (wmax[0] * INV_PHYSX_GRID_CELL_SIZE).floor() as i32;
-    let cy0 = (wmin[1] * INV_PHYSX_GRID_CELL_SIZE).floor() as i32;
-    let cy1 = (wmax[1] * INV_PHYSX_GRID_CELL_SIZE).floor() as i32;
-    (
-        cx0.clamp(-MAX_CELL_COORD, MAX_CELL_COORD),
-        cx1.clamp(-MAX_CELL_COORD, MAX_CELL_COORD),
-        cy0.clamp(-MAX_CELL_COORD, MAX_CELL_COORD),
-        cy1.clamp(-MAX_CELL_COORD, MAX_CELL_COORD),
-    )
-}
+pub fn grid_bounds_2d(wmin: [f32; 3], wmax: [f32; 3]) -> (i32, i32, i32, i32) { let lo = (v3(wmin) * INV_PHYSX_GRID_CELL_SIZE).floor(); let hi = (v3(wmax) * INV_PHYSX_GRID_CELL_SIZE).floor(); let c = |v: i32| v.clamp(-MAX_CELL_COORD, MAX_CELL_COORD); (c(lo.x as i32), c(hi.x as i32), c(lo.y as i32), c(hi.y as i32)) }
 
 /// 2D Amanatides-Woo DDA grid traversal along `(origin.xy, dir.xy)` up to `max_t`.
 /// Calls `visit(cx, cy, t_enter)` in front-to-back order; stops early if `visit` returns `false`.
-pub fn dda_2d_ray(
-    origin: [f32; 3],
-    dir: [f32; 3],
-    max_t: f32,
-    mut visit: impl FnMut(i32, i32, f32) -> bool,
-) {
-    let cs = PHYSX_GRID_CELL_SIZE;
-    let inv_cs = INV_PHYSX_GRID_CELL_SIZE;
-    let mut cx = (origin[0] * inv_cs).floor() as i32;
-    let mut cy = (origin[1] * inv_cs).floor() as i32;
-    let end_x = origin[0] + dir[0] * max_t;
-    let end_y = origin[1] + dir[1] * max_t;
-    let end_cx = (end_x * inv_cs).floor() as i32;
-    let end_cy = (end_y * inv_cs).floor() as i32;
-
-    if cx == end_cx && cy == end_cy {
-        let _ = visit(cx.clamp(-MAX_CELL_COORD, MAX_CELL_COORD), cy.clamp(-MAX_CELL_COORD, MAX_CELL_COORD), 0.0);
-        return;
-    }
-
-    let step_x = if dir[0] > 0.0 { 1 } else if dir[0] < 0.0 { -1 } else { 0 };
-    let step_y = if dir[1] > 0.0 { 1 } else if dir[1] < 0.0 { -1 } else { 0 };
-
-    let (mut t_max_x, t_delta_x) = if step_x != 0 {
-        let next_bx = if step_x > 0 { (cx + 1) as f32 * cs } else { cx as f32 * cs };
-        (((next_bx - origin[0]) / dir[0]).max(0.0), (cs / dir[0]).abs())
-    } else {
-        (f32::INFINITY, f32::INFINITY)
-    };
-    let (mut t_max_y, t_delta_y) = if step_y != 0 {
-        let next_by = if step_y > 0 { (cy + 1) as f32 * cs } else { cy as f32 * cs };
-        (((next_by - origin[1]) / dir[1]).max(0.0), (cs / dir[1]).abs())
-    } else {
-        (f32::INFINITY, f32::INFINITY)
-    };
-
+#[rustfmt::skip]
+pub fn dda_2d_ray(origin: [f32; 3], dir: [f32; 3], max_t: f32, mut visit: impl FnMut(i32, i32, f32) -> bool) {
+    let (o, d) = (v3(origin), v3(dir)); let (cs, inv_cs) = (PHYSX_GRID_CELL_SIZE, INV_PHYSX_GRID_CELL_SIZE);
+    let (mut cx, mut cy) = ((o.x * inv_cs).floor() as i32, (o.y * inv_cs).floor() as i32);
+    let (end_cx, end_cy) = (((o.x + d.x * max_t) * inv_cs).floor() as i32, ((o.y + d.y * max_t) * inv_cs).floor() as i32);
+    let clamp_cell = |cx: i32, cy: i32| (cx.clamp(-MAX_CELL_COORD, MAX_CELL_COORD), cy.clamp(-MAX_CELL_COORD, MAX_CELL_COORD));
+    if cx == end_cx && cy == end_cy { let (ccx, ccy) = clamp_cell(cx, cy); let _ = visit(ccx, ccy, 0.0); return; }
+    let (step_x, step_y) = ((d.x > 0.0) as i32 - (d.x < 0.0) as i32, (d.y > 0.0) as i32 - (d.y < 0.0) as i32);
+    let axis = |oc: f32, dc: f32, c: i32, step: i32| if step != 0 { let next = if step > 0 { (c + 1) as f32 * cs } else { c as f32 * cs }; (((next - oc) / dc).max(0.0), (cs / dc).abs()) } else { (f32::INFINITY, f32::INFINITY) };
+    let (mut t_max_x, t_delta_x) = axis(o.x, d.x, cx, step_x); let (mut t_max_y, t_delta_y) = axis(o.y, d.y, cy, step_y);
     let mut t_cur = 0.0f32;
-    for _ in 0..2048 {
-        if t_cur > max_t {
-            break;
-        }
-        let ccx = cx.clamp(-MAX_CELL_COORD, MAX_CELL_COORD);
-        let ccy = cy.clamp(-MAX_CELL_COORD, MAX_CELL_COORD);
-        if !visit(ccx, ccy, t_cur) {
-            break;
-        }
-        if cx == end_cx && cy == end_cy {
-            break;
-        }
-        if t_max_x < t_max_y {
-            t_cur = t_max_x;
-            t_max_x += t_delta_x;
-            cx += step_x;
-        } else {
-            t_cur = t_max_y;
-            t_max_y += t_delta_y;
-            cy += step_y;
-        }
-    }
+    for _ in 0..2048 { if t_cur > max_t { break; } let (ccx, ccy) = clamp_cell(cx, cy); if !visit(ccx, ccy, t_cur) { break; } if cx == end_cx && cy == end_cy { break; } if t_max_x < t_max_y { t_cur = t_max_x; t_max_x += t_delta_x; cx += step_x; } else { t_cur = t_max_y; t_max_y += t_delta_y; cy += step_y; } }
 }
 
 /// Exact PhysX `0x3aeb280` / `0x3aebb60` swap-remove of touches with `distance > block_dist`.
-pub fn prune_touches_beyond_block<T: Copy>(
-    touches: &mut [T],
-    nb_touches: &mut u32,
-    block_dist: f32,
-    dist_of: impl Fn(&T) -> f32,
-) {
-    let mut n = (*nb_touches as usize).min(touches.len());
-    let mut i = 0usize;
-    while i < n {
-        if dist_of(&touches[i]) > block_dist {
-            n -= 1;
-            touches[i] = touches[n];
-        } else {
-            i += 1;
-        }
-    }
-    *nb_touches = n as u32;
-}
+#[rustfmt::skip]
+pub fn prune_touches_beyond_block<T: Copy>(touches: &mut [T], nb_touches: &mut u32, block_dist: f32, dist_of: impl Fn(&T) -> f32) { let mut n = (*nb_touches as usize).min(touches.len()); let mut i = 0usize; while i < n { if dist_of(&touches[i]) > block_dist { n -= 1; touches[i] = touches[n]; } else { i += 1; } } *nb_touches = n as u32; }
 
-/// Compact 32-byte flat BVH node for non-HISM `QueryOnly` ISMs (or HISMs without matching `ClusterTree`).
+#[rustfmt::skip]
 #[derive(Clone, Copy, Debug)]
-pub struct BvhNode {
-    pub min: [f32; 3],
-    /// If `count > 0`, leaf starting index in `indices`; else left child node index.
-    pub first_or_left: u32,
-    pub max: [f32; 3],
-    /// If `> 0`, leaf instance count; if `0`, internal node (`right = first_or_left + 1` or stored via `right_child`).
-    pub count: u32,
-}
+pub struct BvhNode { pub min: [f32; 3], pub first_or_left: u32, pub max: [f32; 3], pub count: u32 }
 
 #[derive(Clone, Debug, Default)]
 pub struct CompactBvh {
@@ -832,438 +508,78 @@ pub struct CompactBvh {
 }
 
 impl CompactBvh {
-    pub fn build(items: &[(i32, [f32; 3], [f32; 3])]) -> Self {
-        if items.is_empty() {
-            return Self::default();
-        }
-        let mut work: Vec<(i32, [f32; 3], [f32; 3], [f32; 3])> = items
-            .iter()
-            .map(|&(idx, bmin, bmax)| {
-                let c = [(bmin[0] + bmax[0]) * 0.5, (bmin[1] + bmax[1]) * 0.5, (bmin[2] + bmax[2]) * 0.5];
-                (idx, bmin, bmax, c)
-            })
-            .collect();
-        let mut nodes = Vec::with_capacity((items.len() / 4).max(1));
-        let mut right_child = Vec::with_capacity((items.len() / 4).max(1));
-        let mut indices = Vec::with_capacity(items.len());
-        Self::build_rec(&mut work, &mut nodes, &mut right_child, &mut indices, 0);
-        Self { nodes, right_child, indices }
+    #[rustfmt::skip]
+    pub fn build(items: &[(i32, [f32; 3], [f32; 3])]) -> Self { if items.is_empty() { return Self::default(); } let mut work: Vec<(i32, [f32; 3], [f32; 3], [f32; 3])> = items.iter().map(|&(idx, bmin, bmax)| (idx, bmin, bmax, ((v3(bmin) + v3(bmax)) * 0.5).to_array())).collect(); let mut nodes = Vec::with_capacity((items.len() / 4).max(1)); let mut right_child = Vec::with_capacity((items.len() / 4).max(1)); let mut indices = Vec::with_capacity(items.len()); Self::build_rec(&mut work, &mut nodes, &mut right_child, &mut indices, 0); Self { nodes, right_child, indices } }
+
+    #[rustfmt::skip]
+    fn push_leaf(nodes: &mut Vec<BvhNode>, right_child: &mut Vec<u32>, indices: &mut Vec<i32>, slice: &[(i32, [f32; 3], [f32; 3], [f32; 3])], bmin: Vec3, bmax: Vec3) -> u32 { let node_idx = nodes.len() as u32; let first = indices.len() as u32; indices.extend(slice.iter().map(|t| t.0)); nodes.push(BvhNode { min: bmin.to_array(), first_or_left: first, max: bmax.to_array(), count: slice.len() as u32 }); right_child.push(0); node_idx }
+
+    #[rustfmt::skip]
+    fn build_rec(slice: &mut [(i32, [f32; 3], [f32; 3], [f32; 3])], nodes: &mut Vec<BvhNode>, right_child: &mut Vec<u32>, indices: &mut Vec<i32>, depth: u32) -> u32 {
+        let (mut bmin, mut bmax, mut cmin, mut cmax) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for &(_, imin, imax, c) in slice.iter() { bmin = bmin.min(v3(imin)); bmax = bmax.max(v3(imax)); cmin = cmin.min(v3(c)); cmax = cmax.max(v3(c)); }
+        let ext = cmax - cmin; let axis = if ext.x >= ext.y && ext.x >= ext.z { 0 } else if ext.y >= ext.z { 1 } else { 2 };
+        if slice.len() <= 8 || depth >= 28 || ext[axis] < 1e-4 { return Self::push_leaf(nodes, right_child, indices, slice, bmin, bmax); }
+        let mid_val = (cmin[axis] + cmax[axis]) * 0.5; let mut mid = 0usize;
+        for i in 0..slice.len() { if slice[i].3[axis] < mid_val { slice.swap(i, mid); mid += 1; } }
+        if mid == 0 || mid == slice.len() { mid = slice.len() / 2; }
+        let node_idx = nodes.len() as u32; nodes.push(BvhNode { min: bmin.to_array(), first_or_left: 0, max: bmax.to_array(), count: 0 }); right_child.push(0);
+        let (left_s, right_s) = slice.split_at_mut(mid); let left_idx = Self::build_rec(left_s, nodes, right_child, indices, depth + 1); let right_idx = Self::build_rec(right_s, nodes, right_child, indices, depth + 1);
+        nodes[node_idx as usize].first_or_left = left_idx; right_child[node_idx as usize] = right_idx; node_idx
     }
 
-    fn build_rec(
-        slice: &mut [(i32, [f32; 3], [f32; 3], [f32; 3])],
-        nodes: &mut Vec<BvhNode>,
-        right_child: &mut Vec<u32>,
-        indices: &mut Vec<i32>,
-        depth: u32,
-    ) -> u32 {
-        let mut bmin = [f32::INFINITY; 3];
-        let mut bmax = [f32::NEG_INFINITY; 3];
-        let mut cmin = [f32::INFINITY; 3];
-        let mut cmax = [f32::NEG_INFINITY; 3];
-        for &(_, imin, imax, c) in slice.iter() {
-            for a in 0..3 {
-                if imin[a] < bmin[a] {
-                    bmin[a] = imin[a];
-                }
-                if imax[a] > bmax[a] {
-                    bmax[a] = imax[a];
-                }
-                if c[a] < cmin[a] {
-                    cmin[a] = c[a];
-                }
-                if c[a] > cmax[a] {
-                    cmax[a] = c[a];
-                }
-            }
-        }
-        let node_idx = nodes.len() as u32;
-        if slice.len() <= 8 || depth >= 28 {
-            let first = indices.len() as u32;
-            for &(idx, _, _, _) in slice.iter() {
-                indices.push(idx);
-            }
-            nodes.push(BvhNode { min: bmin, first_or_left: first, max: bmax, count: slice.len() as u32 });
-            right_child.push(0);
-            return node_idx;
-        }
-        let ext = [cmax[0] - cmin[0], cmax[1] - cmin[1], cmax[2] - cmin[2]];
-        let axis = if ext[0] >= ext[1] && ext[0] >= ext[2] {
-            0
-        } else if ext[1] >= ext[2] {
-            1
-        } else {
-            2
-        };
-        if ext[axis] < 1e-4 {
-            let first = indices.len() as u32;
-            for &(idx, _, _, _) in slice.iter() {
-                indices.push(idx);
-            }
-            nodes.push(BvhNode { min: bmin, first_or_left: first, max: bmax, count: slice.len() as u32 });
-            right_child.push(0);
-            return node_idx;
-        }
-        let mid_val = (cmin[axis] + cmax[axis]) * 0.5;
-        let mut mid = 0usize;
-        for i in 0..slice.len() {
-            if slice[i].3[axis] < mid_val {
-                slice.swap(i, mid);
-                mid += 1;
-            }
-        }
-        if mid == 0 || mid == slice.len() {
-            mid = slice.len() / 2;
-        }
-        nodes.push(BvhNode { min: bmin, first_or_left: 0, max: bmax, count: 0 });
-        right_child.push(0);
-        let (left_s, right_s) = slice.split_at_mut(mid);
-        let left_idx = Self::build_rec(left_s, nodes, right_child, indices, depth + 1);
-        let right_idx = Self::build_rec(right_s, nodes, right_child, indices, depth + 1);
-        nodes[node_idx as usize].first_or_left = left_idx;
-        right_child[node_idx as usize] = right_idx;
-        node_idx
+    #[rustfmt::skip]
+    pub fn traverse_aabb(&self, qmin: [f32; 3], qmax: [f32; 3], mut on_inst: impl FnMut(i32) -> bool) { if self.nodes.is_empty() { return; } let mut stack = [0u32; 64]; let mut sp = 1usize; stack[0] = 0; while sp > 0 { sp -= 1; let ni = stack[sp] as usize; let n = &self.nodes[ni]; if !aabb_overlaps(n.min, n.max, qmin, qmax) { continue; } if n.count > 0 { let s = n.first_or_left as usize; for &idx in &self.indices[s..s + n.count as usize] { if !on_inst(idx) { return; } } } else if sp + 2 <= stack.len() { stack[sp] = self.right_child[ni]; stack[sp + 1] = n.first_or_left; sp += 2; } } }
+
+    /// Shared front-to-back traversal for ray and sweep queries: `hit` returns the node's
+    /// `t_enter` under the (possibly shrinking) `max_t`; nearer children pop first.
+    #[rustfmt::skip]
+    #[inline(always)]
+    fn traverse_t(&self, hit: impl Fn(&BvhNode, f32) -> Option<f32>, max_t: &mut f32, mut on_inst: impl FnMut(i32, &mut f32) -> bool) {
+        if self.nodes.is_empty() { return; } let Some(t0) = hit(&self.nodes[0], *max_t) else { return };
+        let mut stack = [(0u32, 0.0f32); 64]; let mut sp = 1usize; stack[0] = (0, t0);
+        while sp > 0 { sp -= 1; let (ni_u, nt) = stack[sp]; if nt > *max_t { continue; } let (ni, n) = (ni_u as usize, &self.nodes[ni_u as usize]);
+            if n.count > 0 { let s = n.first_or_left as usize; for &idx in &self.indices[s..s + n.count as usize] { if !on_inst(idx, max_t) { return; } } } else { let li = n.first_or_left as usize; let ri = self.right_child[ni] as usize; let tl = hit(&self.nodes[li], *max_t); let tr = hit(&self.nodes[ri], *max_t);
+                match (tl, tr) { (Some(a), Some(b)) => { if sp + 2 <= stack.len() { if a <= b { stack[sp] = (ri as u32, b); stack[sp + 1] = (li as u32, a); } else { stack[sp] = (li as u32, a); stack[sp + 1] = (ri as u32, b); } sp += 2; } } (Some(a), None) => { if sp < stack.len() { stack[sp] = (li as u32, a); sp += 1; } } (None, Some(b)) => { if sp < stack.len() { stack[sp] = (ri as u32, b); sp += 1; } } (None, None) => {} } } }
     }
 
-    pub fn traverse_aabb(&self, qmin: [f32; 3], qmax: [f32; 3], mut on_inst: impl FnMut(i32) -> bool) {
-        if self.nodes.is_empty() {
-            return;
-        }
-        let mut stack = [0u32; 64];
-        let mut sp = 1usize;
-        stack[0] = 0;
-        while sp > 0 {
-            sp -= 1;
-            let ni = stack[sp] as usize;
-            let n = &self.nodes[ni];
-            if !aabb_overlaps(n.min, n.max, qmin, qmax) {
-                continue;
-            }
-            if n.count > 0 {
-                let s = n.first_or_left as usize;
-                let e = s + n.count as usize;
-                for &idx in &self.indices[s..e] {
-                    if !on_inst(idx) {
-                        return;
-                    }
-                }
-            } else if sp + 2 <= stack.len() {
-                stack[sp] = self.right_child[ni];
-                stack[sp + 1] = n.first_or_left;
-                sp += 2;
-            }
-        }
-    }
+    #[rustfmt::skip]
+    pub fn traverse_ray(&self, origin: [f32; 3], dir: [f32; 3], max_t: &mut f32, on_inst: impl FnMut(i32, &mut f32) -> bool) { self.traverse_t(|n, mt| ray_aabb_intersect(origin, dir, mt, n.min, n.max), max_t, on_inst) }
 
-    pub fn traverse_ray(
-        &self,
-        origin: [f32; 3],
-        dir: [f32; 3],
-        max_t: &mut f32,
-        mut on_inst: impl FnMut(i32, &mut f32) -> bool,
-    ) {
-        if self.nodes.is_empty() {
-            return;
-        }
-        let mut stack = [(0u32, 0.0f32); 64];
-        let Some(t0) = ray_aabb_intersect(origin, dir, *max_t, self.nodes[0].min, self.nodes[0].max) else {
-            return;
-        };
-        let mut sp = 1usize;
-        stack[0] = (0, t0);
-        while sp > 0 {
-            sp -= 1;
-            let (ni_u, nt) = stack[sp];
-            if nt > *max_t {
-                continue;
-            }
-            let ni = ni_u as usize;
-            let n = &self.nodes[ni];
-            if n.count > 0 {
-                let s = n.first_or_left as usize;
-                let e = s + n.count as usize;
-                for &idx in &self.indices[s..e] {
-                    if !on_inst(idx, max_t) {
-                        return;
-                    }
-                }
-            } else {
-                let li = n.first_or_left as usize;
-                let ri = self.right_child[ni] as usize;
-                let tl = ray_aabb_intersect(origin, dir, *max_t, self.nodes[li].min, self.nodes[li].max);
-                let tr = ray_aabb_intersect(origin, dir, *max_t, self.nodes[ri].min, self.nodes[ri].max);
-                match (tl, tr) {
-                    (Some(a), Some(b)) => {
-                        if sp + 2 <= stack.len() {
-                            if a <= b {
-                                stack[sp] = (ri as u32, b);
-                                stack[sp + 1] = (li as u32, a);
-                            } else {
-                                stack[sp] = (li as u32, a);
-                                stack[sp + 1] = (ri as u32, b);
-                            }
-                            sp += 2;
-                        }
-                    }
-                    (Some(a), None) => {
-                        if sp < stack.len() {
-                            stack[sp] = (li as u32, a);
-                            sp += 1;
-                        }
-                    }
-                    (None, Some(b)) => {
-                        if sp < stack.len() {
-                            stack[sp] = (ri as u32, b);
-                            sp += 1;
-                        }
-                    }
-                    (None, None) => {}
-                }
-            }
-        }
-    }
+    #[rustfmt::skip]
+    pub fn traverse_sweep(&self, qmin: [f32; 3], qmax: [f32; 3], dir: [f32; 3], max_t: &mut f32, on_inst: impl FnMut(i32, &mut f32) -> bool) { self.traverse_t(|n, mt| swept_aabb_intersect(qmin, qmax, dir, mt, n.min, n.max), max_t, on_inst) }
+}
 
-    pub fn traverse_sweep(
-        &self,
-        qmin: [f32; 3],
-        qmax: [f32; 3],
-        dir: [f32; 3],
-        max_t: &mut f32,
-        mut on_inst: impl FnMut(i32, &mut f32) -> bool,
-    ) {
-        if self.nodes.is_empty() {
-            return;
-        }
-        let mut stack = [(0u32, 0.0f32); 64];
-        let Some(t0) = swept_aabb_intersect(qmin, qmax, dir, *max_t, self.nodes[0].min, self.nodes[0].max) else {
-            return;
-        };
-        let mut sp = 1usize;
-        stack[0] = (0, t0);
-        while sp > 0 {
-            sp -= 1;
-            let (ni_u, nt) = stack[sp];
-            if nt > *max_t {
-                continue;
-            }
-            let ni = ni_u as usize;
-            let n = &self.nodes[ni];
-            if n.count > 0 {
-                let s = n.first_or_left as usize;
-                let e = s + n.count as usize;
-                for &idx in &self.indices[s..e] {
-                    if !on_inst(idx, max_t) {
-                        return;
-                    }
-                }
-            } else {
-                let li = n.first_or_left as usize;
-                let ri = self.right_child[ni] as usize;
-                let tl = swept_aabb_intersect(qmin, qmax, dir, *max_t, self.nodes[li].min, self.nodes[li].max);
-                let tr = swept_aabb_intersect(qmin, qmax, dir, *max_t, self.nodes[ri].min, self.nodes[ri].max);
-                match (tl, tr) {
-                    (Some(a), Some(b)) => {
-                        if sp + 2 <= stack.len() {
-                            if a <= b {
-                                stack[sp] = (ri as u32, b);
-                                stack[sp + 1] = (li as u32, a);
-                            } else {
-                                stack[sp] = (li as u32, a);
-                                stack[sp + 1] = (ri as u32, b);
-                            }
-                            sp += 2;
-                        }
-                    }
-                    (Some(a), None) => {
-                        if sp < stack.len() {
-                            stack[sp] = (li as u32, a);
-                            sp += 1;
-                        }
-                    }
-                    (None, Some(b)) => {
-                        if sp < stack.len() {
-                            stack[sp] = (ri as u32, b);
-                            sp += 1;
-                        }
-                    }
-                    (None, None) => {}
-                }
-            }
-        }
-    }
+#[rustfmt::skip]
+#[inline]
+fn pad_lo(n: &FClusterNode, pad: f32) -> [f32; 3] { (v3(n.bound_min) - Vec3::splat(pad)).to_array() }
+
+#[rustfmt::skip]
+#[inline]
+fn pad_hi(n: &FClusterNode, pad: f32) -> [f32; 3] { (v3(n.bound_max) + Vec3::splat(pad)).to_array() }
+
+/// Shared `FClusterNode` tree walk: `hit(node, *max_t)` gates entry (at `Some(t)`),
+/// leaves call `on_leaf(first, last, max_t)`; with `sort`, newly pushed children are
+/// ordered so the nearest `t` pops first (ray/sweep), otherwise plain LIFO (AABB).
+#[rustfmt::skip]
+#[inline(always)]
+fn traverse_cluster_gen<F: Fn(&FClusterNode, f32) -> Option<f32>, L: FnMut(i32, i32, &mut f32) -> bool>(nodes: &[FClusterNode], sort: bool, max_t: &mut f32, hit: F, mut on_leaf: L) {
+    if nodes.is_empty() { return; } let mut stack = [(0usize, 0.0f32); 128]; let Some(t0) = hit(&nodes[0], *max_t) else { return }; let mut sp = 1usize; stack[0] = (0, t0);
+    while sp > 0 { sp -= 1; let (ni, nt) = stack[sp]; if nt > *max_t || ni >= nodes.len() { continue; } let n = &nodes[ni];
+        if n.first_child < 0 { if !on_leaf(n.first_instance, n.last_instance, max_t) { return; } } else { let fc = n.first_child as usize; let lc = (n.last_child as usize).min(nodes.len().saturating_sub(1)); let base_sp = sp; for c in fc..=lc { if let Some(tc) = hit(&nodes[c], *max_t) && sp < stack.len() { stack[sp] = (c, tc); sp += 1; } } if sort && sp > base_sp + 1 { stack[base_sp..sp].sort_unstable_by(|a, b| b.1.total_cmp(&a.1)); } } }
 }
 
 /// Traverses an HISM `FClusterNode` tree against a component-local ray `(origin, dir, max_t)`.
-pub fn traverse_cluster_tree_ray(
-    nodes: &[FClusterNode],
-    origin: [f32; 3],
-    dir: [f32; 3],
-    pad: f32,
-    max_t: &mut f32,
-    mut on_leaf: impl FnMut(i32, i32, &mut f32) -> bool,
-) {
-    if nodes.is_empty() {
-        return;
-    }
-    let mut stack = [(0usize, 0.0f32); 128];
-    let r = &nodes[0];
-    let Some(t0) = ray_aabb_intersect(
-        origin,
-        dir,
-        *max_t,
-        [r.bound_min[0] - pad, r.bound_min[1] - pad, r.bound_min[2] - pad],
-        [r.bound_max[0] + pad, r.bound_max[1] + pad, r.bound_max[2] + pad],
-    ) else {
-        return;
-    };
-    let mut sp = 1usize;
-    stack[0] = (0, t0);
-    while sp > 0 {
-        sp -= 1;
-        let (ni, nt) = stack[sp];
-        if nt > *max_t || ni >= nodes.len() {
-            continue;
-        }
-        let n = &nodes[ni];
-        if n.first_child < 0 {
-            if !on_leaf(n.first_instance, n.last_instance, max_t) {
-                return;
-            }
-        } else {
-            let fc = n.first_child as usize;
-            let lc = (n.last_child as usize).min(nodes.len().saturating_sub(1));
-            let base_sp = sp;
-            for c in fc..=lc {
-                let cn = &nodes[c];
-                if let Some(tc) = ray_aabb_intersect(
-                    origin,
-                    dir,
-                    *max_t,
-                    [cn.bound_min[0] - pad, cn.bound_min[1] - pad, cn.bound_min[2] - pad],
-                    [cn.bound_max[0] + pad, cn.bound_max[1] + pad, cn.bound_max[2] + pad],
-                ) && sp < stack.len()
-                {
-                    stack[sp] = (c, tc);
-                    sp += 1;
-                }
-            }
-            // Sort newly pushed children descending by t so nearest pops first.
-            if sp > base_sp + 1 {
-                stack[base_sp..sp].sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
-            }
-        }
-    }
-}
+#[rustfmt::skip]
+pub fn traverse_cluster_tree_ray(nodes: &[FClusterNode], origin: [f32; 3], dir: [f32; 3], pad: f32, max_t: &mut f32, on_leaf: impl FnMut(i32, i32, &mut f32) -> bool) { traverse_cluster_gen(nodes, true, max_t, |n, mt| ray_aabb_intersect(origin, dir, mt, pad_lo(n, pad), pad_hi(n, pad)), on_leaf) }
 
 /// Traverses an HISM `FClusterNode` tree against a component-local swept AABB `(qmin, qmax, dir, max_t)`.
-pub fn traverse_cluster_tree_sweep(
-    nodes: &[FClusterNode],
-    qmin: [f32; 3],
-    qmax: [f32; 3],
-    dir: [f32; 3],
-    pad: f32,
-    max_t: &mut f32,
-    mut on_leaf: impl FnMut(i32, i32, &mut f32) -> bool,
-) {
-    if nodes.is_empty() {
-        return;
-    }
-    let mut stack = [(0usize, 0.0f32); 128];
-    let r = &nodes[0];
-    let Some(t0) = swept_aabb_intersect(
-        qmin,
-        qmax,
-        dir,
-        *max_t,
-        [r.bound_min[0] - pad, r.bound_min[1] - pad, r.bound_min[2] - pad],
-        [r.bound_max[0] + pad, r.bound_max[1] + pad, r.bound_max[2] + pad],
-    ) else {
-        return;
-    };
-    let mut sp = 1usize;
-    stack[0] = (0, t0);
-    while sp > 0 {
-        sp -= 1;
-        let (ni, nt) = stack[sp];
-        if nt > *max_t || ni >= nodes.len() {
-            continue;
-        }
-        let n = &nodes[ni];
-        if n.first_child < 0 {
-            if !on_leaf(n.first_instance, n.last_instance, max_t) {
-                return;
-            }
-        } else {
-            let fc = n.first_child as usize;
-            let lc = (n.last_child as usize).min(nodes.len().saturating_sub(1));
-            let base_sp = sp;
-            for c in fc..=lc {
-                let cn = &nodes[c];
-                if let Some(tc) = swept_aabb_intersect(
-                    qmin,
-                    qmax,
-                    dir,
-                    *max_t,
-                    [cn.bound_min[0] - pad, cn.bound_min[1] - pad, cn.bound_min[2] - pad],
-                    [cn.bound_max[0] + pad, cn.bound_max[1] + pad, cn.bound_max[2] + pad],
-                ) && sp < stack.len()
-                {
-                    stack[sp] = (c, tc);
-                    sp += 1;
-                }
-            }
-            if sp > base_sp + 1 {
-                stack[base_sp..sp].sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
-            }
-        }
-    }
-}
+#[rustfmt::skip]
+pub fn traverse_cluster_tree_sweep(nodes: &[FClusterNode], qmin: [f32; 3], qmax: [f32; 3], dir: [f32; 3], pad: f32, max_t: &mut f32, on_leaf: impl FnMut(i32, i32, &mut f32) -> bool) { traverse_cluster_gen(nodes, true, max_t, |n, mt| swept_aabb_intersect(qmin, qmax, dir, mt, pad_lo(n, pad), pad_hi(n, pad)), on_leaf) }
 
 /// Traverses an HISM `FClusterNode` tree against a component-local query AABB `[lmin, lmax]`.
-pub fn traverse_cluster_tree_aabb(
-    nodes: &[FClusterNode],
-    lmin: [f32; 3],
-    lmax: [f32; 3],
-    pad: f32,
-    mut on_leaf: impl FnMut(i32, i32) -> bool,
-) {
-    if nodes.is_empty() {
-        return;
-    }
-    let mut stack = [0usize; 128];
-    let mut sp = 1usize;
-    stack[0] = 0;
-    while sp > 0 {
-        sp -= 1;
-        let ni = stack[sp];
-        if ni >= nodes.len() {
-            continue;
-        }
-        let n = &nodes[ni];
-        if !aabb_overlaps(
-            [n.bound_min[0] - pad, n.bound_min[1] - pad, n.bound_min[2] - pad],
-            [n.bound_max[0] + pad, n.bound_max[1] + pad, n.bound_max[2] + pad],
-            lmin,
-            lmax,
-        ) {
-            continue;
-        }
-        if n.first_child < 0 {
-            if !on_leaf(n.first_instance, n.last_instance) {
-                return;
-            }
-        } else {
-            let fc = n.first_child as usize;
-            let lc = (n.last_child as usize).min(nodes.len().saturating_sub(1));
-            for c in fc..=lc {
-                if sp < stack.len() {
-                    stack[sp] = c;
-                    sp += 1;
-                }
-            }
-        }
-    }
-}
+#[rustfmt::skip]
+pub fn traverse_cluster_tree_aabb(nodes: &[FClusterNode], lmin: [f32; 3], lmax: [f32; 3], pad: f32, mut on_leaf: impl FnMut(i32, i32) -> bool) { let mut dummy = 0.0f32; traverse_cluster_gen(nodes, false, &mut dummy, |n, _| aabb_overlaps(pad_lo(n, pad), pad_hi(n, pad), lmin, lmax).then_some(0.0), |f, l, _| on_leaf(f, l)) }
 
 // ---------------------------------------------------------------------------
 // Shared Gen-1 State
@@ -1287,31 +603,13 @@ enum AccelMode {
     SmallList(Vec<i32>),
 }
 
+#[rustfmt::skip]
 struct IsmPhysxEntry {
-    ism: usize,
-    px_scene: usize,
-    phys_scene: usize,
-    body_setup: usize,
-    body_setup_flags_79: u8,
-    num_instances: i32,
-    all_query_only: bool,
-    /// Compact 1-bit-per-instance bitmap for mixed ISMs (`bit i == 1` iff instance `i` is QueryOnly).
-    query_only_bits: Vec<u64>,
-    world_min: [f32; 3],
-    world_max: [f32; 3],
-    grid_bounds: (i32, i32, i32, i32),
-    proto_body: usize,
-    proto_actor: usize,
-    proto_shapes: Vec<ProtoShape>,
-    neg_proto_body: usize,
-    /// Parallel to `proto_shapes`: mirrored `PxConvexMesh*` / `PxTriangleMesh*` when `det(scale) < 0`.
-    neg_mesh_ptrs: Vec<Option<usize>>,
-    /// Union of all `proto_shapes` local AABBs (unscaled mesh space).
-    mesh_local_min: [f32; 3],
-    mesh_local_max: [f32; 3],
-    /// Extra pad over `StaticMesh` render bounds if collision extends slightly past cluster bounds.
-    cluster_pad: f32,
-    accel: AccelMode,
+    ism: usize, px_scene: usize, phys_scene: usize, body_setup: usize, body_setup_flags_79: u8, num_instances: i32,
+    all_query_only: bool, query_only_bits: Vec<u64>, world_min: [f32; 3], world_max: [f32; 3],
+    grid_bounds: (i32, i32, i32, i32), proto_body: usize, proto_actor: usize, proto_shapes: Vec<ProtoShape>,
+    neg_proto_body: usize, neg_mesh_ptrs: Vec<Option<usize>>, mesh_local_min: [f32; 3], mesh_local_max: [f32; 3],
+    cluster_pad: f32, accel: AccelMode,
 }
 
 impl IsmPhysxEntry {
@@ -1329,70 +627,52 @@ impl IsmPhysxEntry {
     }
 }
 
+#[rustfmt::skip]
 struct LazyIsmPhysxInner {
-    entries: Vec<Option<Arc<IsmPhysxEntry>>>,
-    free_ids: Vec<u32>,
-    ism_to_id: HashMap<usize, u32>,
-    /// `(px_scene, cell_x, cell_y) -> list of entry IDs`.
-    grid: HashMap<(usize, i32, i32), Vec<u32>>,
-    /// Number of registered ISMs per `PxScene*` (O(1) fast-skip for scenes with 0 lazy ISMs).
-    scene_counts: HashMap<usize, u32>,
-    is_hism_cls_cache: HashMap<usize, bool>,
+    entries: Vec<Option<Arc<IsmPhysxEntry>>>, free_ids: Vec<u32>, ism_to_id: HashMap<usize, u32>,
+    grid: HashMap<(usize, i32, i32), Vec<u32>>, scene_counts: HashMap<usize, u32>, is_hism_cls_cache: HashMap<usize, bool>,
 }
 
+#[rustfmt::skip]
 struct DetachedCacheInner {
-    bodies: HashMap<(usize, i32), DetachedHitBody>,
-    by_ism: HashMap<usize, Vec<i32>>,
-    silenced_overrides: HashSet<(usize, i32)>,
+    bodies: HashMap<(usize, i32), DetachedHitBody>, by_ism: HashMap<usize, Vec<i32>>, silenced_overrides: HashSet<(usize, i32)>,
 }
+
+game_toolkit::counters!(
+    StatCounters,
+    StatCountersSnapshot,
+    stat_isms_registered,
+    stat_isms_pure,
+    stat_isms_mixed,
+    stat_isms_empty,
+    stat_deferred_bodies,
+    stat_empty_bodies_skipped,
+    stat_solid_bodies,
+    stat_detached_materialized,
+    stat_raycast_queries,
+    stat_overlap_queries,
+    stat_sweep_queries,
+    stat_raycast_hits,
+    stat_overlap_hits,
+    stat_sweep_hits,
+    stat_prefilter_skips,
+    stat_bvh_nodes,
+    stat_resp_freed_bytes
+);
 
 #[repr(C)]
 struct SharedIsmPhysxState {
     magic: u64,
     version: u32,
     struct_size: u32,
-    stat_isms_registered: AtomicU64,
-    stat_isms_pure: AtomicU64,
-    stat_isms_mixed: AtomicU64,
-    stat_isms_empty: AtomicU64,
-    stat_deferred_bodies: AtomicU64,
-    stat_empty_bodies_skipped: AtomicU64,
-    stat_solid_bodies: AtomicU64,
-    stat_detached_materialized: AtomicU64,
-    stat_raycast_queries: AtomicU64,
-    stat_overlap_queries: AtomicU64,
-    stat_sweep_queries: AtomicU64,
-    stat_raycast_hits: AtomicU64,
-    stat_overlap_hits: AtomicU64,
-    stat_sweep_hits: AtomicU64,
-    stat_prefilter_skips: AtomicU64,
-    stat_bvh_nodes: AtomicU64,
-    stat_resp_freed_bytes: AtomicU64,
+    counters: StatCounters,
     inner: RwLock<LazyIsmPhysxInner>,
     detached: Mutex<DetachedCacheInner>,
 }
 
+#[rustfmt::skip]
 #[derive(Default, Debug, Clone, Copy)]
-pub struct IsmPhysxStats {
-    pub isms_registered: u64,
-    pub isms_pure: u64,
-    pub isms_mixed: u64,
-    pub isms_empty: u64,
-    pub deferred_bodies: u64,
-    pub empty_bodies_skipped: u64,
-    pub solid_bodies: u64,
-    pub detached_materialized: u64,
-    pub raycast_queries: u64,
-    pub overlap_queries: u64,
-    pub sweep_queries: u64,
-    pub raycast_hits: u64,
-    pub overlap_hits: u64,
-    pub sweep_hits: u64,
-    pub prefilter_skips: u64,
-    pub bvh_nodes: u64,
-    pub grid_cells: u64,
-    pub resp_freed_bytes: u64,
-}
+pub struct IsmPhysxStats { pub isms_registered: u64, pub isms_pure: u64, pub isms_mixed: u64, pub isms_empty: u64, pub deferred_bodies: u64, pub empty_bodies_skipped: u64, pub solid_bodies: u64, pub detached_materialized: u64, pub raycast_queries: u64, pub overlap_queries: u64, pub sweep_queries: u64, pub raycast_hits: u64, pub overlap_hits: u64, pub sweep_hits: u64, pub prefilter_skips: u64, pub bvh_nodes: u64, pub grid_cells: u64, pub resp_freed_bytes: u64 }
 
 fn shared_state() -> &'static SharedIsmPhysxState {
     let p = LOCAL_STATE_PTR.load(Ordering::Acquire);
@@ -1420,23 +700,7 @@ fn shared_state() -> &'static SharedIsmPhysxState {
         magic: STATE_MAGIC,
         version: STATE_VERSION,
         struct_size: std::mem::size_of::<SharedIsmPhysxState>() as u32,
-        stat_isms_registered: AtomicU64::new(0),
-        stat_isms_pure: AtomicU64::new(0),
-        stat_isms_mixed: AtomicU64::new(0),
-        stat_isms_empty: AtomicU64::new(0),
-        stat_deferred_bodies: AtomicU64::new(0),
-        stat_empty_bodies_skipped: AtomicU64::new(0),
-        stat_solid_bodies: AtomicU64::new(0),
-        stat_detached_materialized: AtomicU64::new(0),
-        stat_raycast_queries: AtomicU64::new(0),
-        stat_overlap_queries: AtomicU64::new(0),
-        stat_sweep_queries: AtomicU64::new(0),
-        stat_raycast_hits: AtomicU64::new(0),
-        stat_overlap_hits: AtomicU64::new(0),
-        stat_sweep_hits: AtomicU64::new(0),
-        stat_prefilter_skips: AtomicU64::new(0),
-        stat_bvh_nodes: AtomicU64::new(0),
-        stat_resp_freed_bytes: AtomicU64::new(0),
+        counters: StatCounters::new(),
         inner: RwLock::new(LazyIsmPhysxInner {
             entries: Vec::with_capacity(8192),
             free_ids: Vec::new(),
@@ -1467,26 +731,27 @@ fn shared_state() -> &'static SharedIsmPhysxState {
 
 pub fn stats() -> IsmPhysxStats {
     let st = shared_state();
+    let s = st.counters.snapshot();
     let grid_cells = st.inner.read().map(|g| g.grid.len() as u64).unwrap_or(0);
     IsmPhysxStats {
-        isms_registered: st.stat_isms_registered.load(Ordering::Relaxed),
-        isms_pure: st.stat_isms_pure.load(Ordering::Relaxed),
-        isms_mixed: st.stat_isms_mixed.load(Ordering::Relaxed),
-        isms_empty: st.stat_isms_empty.load(Ordering::Relaxed),
-        deferred_bodies: st.stat_deferred_bodies.load(Ordering::Relaxed),
-        empty_bodies_skipped: st.stat_empty_bodies_skipped.load(Ordering::Relaxed),
-        solid_bodies: st.stat_solid_bodies.load(Ordering::Relaxed),
-        detached_materialized: st.stat_detached_materialized.load(Ordering::Relaxed),
-        raycast_queries: st.stat_raycast_queries.load(Ordering::Relaxed),
-        overlap_queries: st.stat_overlap_queries.load(Ordering::Relaxed),
-        sweep_queries: st.stat_sweep_queries.load(Ordering::Relaxed),
-        raycast_hits: st.stat_raycast_hits.load(Ordering::Relaxed),
-        overlap_hits: st.stat_overlap_hits.load(Ordering::Relaxed),
-        sweep_hits: st.stat_sweep_hits.load(Ordering::Relaxed),
-        prefilter_skips: st.stat_prefilter_skips.load(Ordering::Relaxed),
-        bvh_nodes: st.stat_bvh_nodes.load(Ordering::Relaxed),
+        isms_registered: s.stat_isms_registered,
+        isms_pure: s.stat_isms_pure,
+        isms_mixed: s.stat_isms_mixed,
+        isms_empty: s.stat_isms_empty,
+        deferred_bodies: s.stat_deferred_bodies,
+        empty_bodies_skipped: s.stat_empty_bodies_skipped,
+        solid_bodies: s.stat_solid_bodies,
+        detached_materialized: s.stat_detached_materialized,
+        raycast_queries: s.stat_raycast_queries,
+        overlap_queries: s.stat_overlap_queries,
+        sweep_queries: s.stat_sweep_queries,
+        raycast_hits: s.stat_raycast_hits,
+        overlap_hits: s.stat_overlap_hits,
+        sweep_hits: s.stat_sweep_hits,
+        prefilter_skips: s.stat_prefilter_skips,
+        bvh_nodes: s.stat_bvh_nodes,
         grid_cells,
-        resp_freed_bytes: st.stat_resp_freed_bytes.load(Ordering::Relaxed),
+        resp_freed_bytes: s.stat_resp_freed_bytes,
     }
 }
 
@@ -1501,295 +766,113 @@ fn lazy_ism_physx_enabled() -> bool {
 // Live UE4 & PhysX C-ABI wrappers
 // ---------------------------------------------------------------------------
 
+#[rustfmt::skip]
 #[inline]
-unsafe fn ue_free(ptr: usize) {
-    let f: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
-    f(ptr);
-}
-
+unsafe fn ue_free(ptr: usize) { xfn::<extern "C" fn(usize)>(FMEMORY_FREE)(ptr) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn ue_realloc(ptr: usize, bytes: usize, align: u32) -> usize {
-    let f: extern "C" fn(usize, usize, u32) -> usize = unsafe { std::mem::transmute(FMEMORY_REALLOC) };
-    f(ptr, bytes, align)
-}
-
+unsafe fn ue_realloc(ptr: usize, bytes: usize, align: u32) -> usize { xfn::<extern "C" fn(usize, usize, u32) -> usize>(FMEMORY_REALLOC)(ptr, bytes, align) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn cpp_new(size: usize) -> usize {
-    let f: extern "C" fn(usize) -> usize = unsafe { std::mem::transmute(OPERATOR_NEW) };
-    f(size)
-}
-
+unsafe fn cpp_new(size: usize) -> usize { xfn::<extern "C" fn(usize) -> usize>(OPERATOR_NEW)(size) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn cpp_delete(ptr: usize) {
-    let f: extern "C" fn(usize) = unsafe { std::mem::transmute(OPERATOR_DELETE) };
-    f(ptr);
-}
-
+unsafe fn cpp_delete(ptr: usize) { xfn::<extern "C" fn(usize)>(OPERATOR_DELETE)(ptr) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn ism_get_world(ism: usize) -> usize {
-    if ism < 0x10000 {
-        return 0;
-    }
-    let vt = unsafe { *(ism as *const usize) };
-    if vt < 0x10000 {
-        return 0;
-    }
-    let f: extern "C" fn(usize) -> usize = unsafe { std::mem::transmute(*((vt + VOFF_GET_WORLD) as *const usize)) };
-    f(ism)
-}
-
+unsafe fn ism_get_world(ism: usize) -> usize { let Some(gp) = GamePtr::<u8>::new(ism) else { return 0 }; let Some(f) = gp.vcall::<extern "C" fn(usize) -> usize>(VOFF_GET_WORLD) else { return 0 }; f(ism) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn ism_get_body_setup(ism: usize) -> usize {
-    if ism < 0x10000 {
-        return 0;
-    }
-    let vt = unsafe { *(ism as *const usize) };
-    if vt < 0x10000 {
-        return 0;
-    }
-    let f: extern "C" fn(usize) -> usize = unsafe { std::mem::transmute(*((vt + VOFF_GET_BODY_SETUP) as *const usize)) };
-    f(ism)
-}
-
+unsafe fn ism_get_body_setup(ism: usize) -> usize { let Some(gp) = GamePtr::<u8>::new(ism) else { return 0 }; let Some(f) = gp.vcall::<extern "C" fn(usize) -> usize>(VOFF_GET_BODY_SETUP) else { return 0 }; f(ism) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn phys_scene_get_px_scene(phys_scene: usize, scene_type: u32) -> usize {
-    if phys_scene < 0x10000 {
-        return 0;
-    }
-    let f: extern "C" fn(usize, u32) -> usize = unsafe { std::mem::transmute(FPHYS_SCENE_GET_PX_SCENE) };
-    f(phys_scene, scene_type)
-}
+unsafe fn phys_scene_get_px_scene(phys_scene: usize, scene_type: u32) -> usize { if phys_scene < 0x10000 { return 0; } xfn::<extern "C" fn(usize, u32) -> usize>(FPHYS_SCENE_GET_PX_SCENE)(phys_scene, scene_type) }
 
 /// Returns `(static_actors, dynamic_actors)` in the live game world's `PST_Sync` PhysX scene.
-pub unsafe fn game_world_px_actor_counts() -> (u32, u32) {
-    let world = ark_server_abi::world::game_world();
-    if world < 0x10000 {
-        return (0, 0);
-    }
-    let phys_scene = unsafe { *((world + WORLD_PHYS_SCENE) as *const usize) };
-    let px_scene = unsafe { phys_scene_get_px_scene(phys_scene, 0) };
-    if px_scene < 0x10000 {
-        return (0, 0);
-    }
-    let get_nb: extern "C" fn(usize, *const u16) -> u32 = unsafe { std::mem::transmute(PHYSX_NPSCENE_GET_NB_ACTORS) };
-    let flag_static: u16 = 1; // PxActorTypeSelectionFlag::eRIGID_STATIC = 1
-    let flag_dynamic: u16 = 2; // eRIGID_DYNAMIC = 2
-    let statics = get_nb(px_scene, &flag_static);
-    let dynamics = get_nb(px_scene, &flag_dynamic);
-    (statics, dynamics)
-}
+#[rustfmt::skip]
+pub unsafe fn game_world_px_actor_counts() -> (u32, u32) { let world = ark_server_abi::world::game_world(); if world < 0x10000 { return (0, 0); } let phys_scene: usize = unsafe { rd(world + WORLD_PHYS_SCENE) }; let px_scene = unsafe { phys_scene_get_px_scene(phys_scene, 0) }; if px_scene < 0x10000 { return (0, 0); } let get_nb = xfn::<extern "C" fn(usize, *const u16) -> u32>(PHYSX_NPSCENE_GET_NB_ACTORS); let flag_static: u16 = 1; let flag_dynamic: u16 = 2; (get_nb(px_scene, &flag_static), get_nb(px_scene, &flag_dynamic)) }
 
+#[rustfmt::skip]
 #[inline]
-unsafe fn read_comp_transform(comp: usize) -> Transform3 {
-    unsafe {
-        let q = *((comp + SCENE_COMP_QUAT) as *const [f32; 4]);
-        let t = *((comp + SCENE_COMP_LOC) as *const [f32; 3]);
-        let s = *((comp + COMP_SCALE3D_OFF) as *const [f32; 3]);
-        Transform3 { rot: q, trans: t, scale: s }
-    }
-}
+unsafe fn read_comp_transform(comp: usize) -> Transform3 { Transform3 { rot: unsafe { rd(comp + SCENE_COMP_QUAT) }, trans: unsafe { rd(comp + SCENE_COMP_LOC) }, scale: unsafe { rd(comp + COMP_SCALE3D_OFF) } } }
 
+#[rustfmt::skip]
 #[inline]
-unsafe fn read_instance_local_tf(inst_data: usize, idx: i32) -> Transform3 {
-    let src = (inst_data + (idx as usize) * ISM_INSTANCE_ELEM_SIZE) as *const f32;
-    let mut mat = AlignedFMatrix([0.0; 16]);
-    unsafe { std::ptr::copy_nonoverlapping(src, mat.0.as_mut_ptr(), 16) };
-    let mut out = UeTransform { rot: [0.0; 4], trans: [0.0; 4], scale: [1.0; 4] };
-    let f: extern "C" fn(*mut UeTransform, *const AlignedFMatrix) =
-        unsafe { std::mem::transmute(FTRANSFORM_FROM_MATRIX) };
-    f(&mut out, &mat);
-    out.to_tf3()
-}
+unsafe fn read_instance_local_tf(inst_data: usize, idx: i32) -> Transform3 { let src = (inst_data + (idx as usize) * ISM_INSTANCE_ELEM_SIZE) as *const f32; let mut mat = AlignedFMatrix([0.0; 16]); unsafe { std::ptr::copy_nonoverlapping(src, mat.0.as_mut_ptr(), 16) }; let mut out = UeTransform { rot: [0.0; 4], trans: [0.0; 4], scale: [1.0; 4] }; xfn::<extern "C" fn(*mut UeTransform, *const AlignedFMatrix)>(FTRANSFORM_FROM_MATRIX)(&mut out, &mat); out.to_tf3() }
 
+#[rustfmt::skip]
 #[inline]
-unsafe fn ism_is_visible(ism: usize, idx: i32) -> bool {
-    let ignore_vis = (unsafe { *((ism + ISM_FLAGS_760) as *const u8) } & 0x04) != 0;
-    if ignore_vis {
-        return true;
-    }
-    let vis_data = unsafe { *((ism + ISM_INSTANCES_VISIBILITY) as *const usize) };
-    let vis_num = unsafe { *((ism + ISM_INSTANCES_VISIBILITY + 8) as *const i32) };
-    if vis_data < 0x10000 || vis_num <= 0 || vis_num > 4_000_000 {
-        return true;
-    }
-    let words = unsafe { std::slice::from_raw_parts(vis_data as *const u32, vis_num as usize) };
-    is_instance_visible_bits(false, words, idx)
-}
+unsafe fn ism_is_visible(ism: usize, idx: i32) -> bool { if (unsafe { rd::<u8>(ism + ISM_FLAGS_760) } & 0x04) != 0 { return true; } match unsafe { slice_at::<u32>(ism, ISM_INSTANCES_VISIBILITY, 4_000_000) } { Some(words) => is_instance_visible_bits(false, words, idx), None => true } }
 
+#[rustfmt::skip]
 #[inline]
-unsafe fn free_body_response_array(body: usize) -> u64 {
-    if body < 0x10000 {
-        return 0;
-    }
-    let r_data = unsafe { *((body + BODY_INST_RESPONSE_ARRAY) as *const usize) };
-    let r_num = unsafe { *((body + BODY_INST_RESPONSE_ARRAY + 8) as *const i32) };
-    let r_max = unsafe { *((body + BODY_INST_RESPONSE_ARRAY + 12) as *const i32) };
-    if r_data >= 0x10000 && !cas::is_cas_ptr(r_data) && r_num >= 0 && r_max >= r_num && r_max <= 64 {
-        unsafe {
-            ue_free(r_data);
-            *((body + BODY_INST_RESPONSE_ARRAY) as *mut usize) = 0;
-            *((body + BODY_INST_RESPONSE_ARRAY + 8) as *mut i32) = 0;
-            *((body + BODY_INST_RESPONSE_ARRAY + 12) as *mut i32) = 0;
-        }
-        return (r_max as u64) * (FRESPONSE_CHANNEL_SIZE as u64);
-    }
-    0
-}
+unsafe fn free_body_response_array(body: usize) -> u64 { if body < 0x10000 { return 0; } let (r_data, r_num) = unsafe { tarray_at(body, BODY_INST_RESPONSE_ARRAY) }; let r_max: i32 = unsafe { rd(body + BODY_INST_RESPONSE_ARRAY + 12) }; if r_data >= 0x10000 && !cas::is_cas_ptr(r_data) && r_num >= 0 && r_max >= r_num && r_max <= 64 { unsafe { ue_free(r_data); set_tarray(body, BODY_INST_RESPONSE_ARRAY, 0, 0); } return (r_max as u64) * (FRESPONSE_CHANNEL_SIZE as u64); } 0 }
 
 /// Exact destruction of a heap-allocated `FBodyInstance` matching `ClearAllInstanceBodies` (`0x2698aa0..0x2698af5`).
+#[rustfmt::skip]
 unsafe fn destroy_body_instance(body: usize) {
-    if body < 0x10000 {
-        return;
-    }
-    let term: extern "C" fn(usize) = unsafe { std::mem::transmute(FBODY_INSTANCE_TERM_BODY) };
-    term(body);
-    let ref_cnt = unsafe { *((body + BODY_INST_CHAR_DEBUG_REF) as *const usize) };
-    if ref_cnt >= 0x10000 {
-        let strong = unsafe { *(ref_cnt as *mut i32) } - 1;
-        unsafe { *(ref_cnt as *mut i32) = strong };
-        if strong == 0 {
-            let obj = unsafe { *((ref_cnt + 8) as *const usize) };
-            let dtor_addr = unsafe { *((ref_cnt + 16) as *const usize) };
-            if dtor_addr >= 0x10000 {
-                let dtor: extern "C" fn(usize) = unsafe { std::mem::transmute(dtor_addr) };
-                dtor(obj);
-            }
-            let weak = unsafe { *((ref_cnt + 4) as *mut i32) } - 1;
-            unsafe { *((ref_cnt + 4) as *mut i32) = weak };
-            if weak == 0 {
-                unsafe { cpp_delete(ref_cnt) };
-            }
-        }
-    }
-    let r_data = unsafe { *((body + BODY_INST_RESPONSE_ARRAY) as *const usize) };
-    if r_data >= 0x10000 && !cas::is_cas_ptr(r_data) {
-        unsafe { ue_free(r_data) };
-    }
-    unsafe { cpp_delete(body) };
+    if body < 0x10000 { return; } xfn::<extern "C" fn(usize)>(FBODY_INSTANCE_TERM_BODY)(body);
+    let ref_cnt: usize = unsafe { rd(body + BODY_INST_CHAR_DEBUG_REF) };
+    if ref_cnt >= 0x10000 { let strong = unsafe { rd::<i32>(ref_cnt) } - 1; unsafe { wr(ref_cnt, strong) }; if strong == 0 { let obj: usize = unsafe { rd(ref_cnt + 8) }; let dtor_addr: usize = unsafe { rd(ref_cnt + 16) }; if dtor_addr >= 0x10000 { xfn::<extern "C" fn(usize)>(dtor_addr)(obj); } let weak = unsafe { rd::<i32>(ref_cnt + 4) } - 1; unsafe { wr(ref_cnt + 4, weak) }; if weak == 0 { unsafe { cpp_delete(ref_cnt) }; } } }
+    let r_data: usize = unsafe { rd(body + BODY_INST_RESPONSE_ARRAY) }; if r_data >= 0x10000 && !cas::is_cas_ptr(r_data) { unsafe { ue_free(r_data) }; } unsafe { cpp_delete(body) };
 }
 
+#[rustfmt::skip]
 #[inline]
-unsafe fn px_shape_get_local_pose(shape: usize) -> PxTransform {
-    let mut out = PxTransform::IDENTITY;
-    let f: extern "C" fn(*mut PxTransform, usize) -> *mut PxTransform =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_LOCAL_POSE) };
-    f(&mut out, shape);
-    out
-}
+unsafe fn px_shape_get_local_pose(shape: usize) -> PxTransform { let mut out = PxTransform::IDENTITY; xfn::<extern "C" fn(*mut PxTransform, usize) -> *mut PxTransform>(PHYSX_SHAPE_GET_LOCAL_POSE)(&mut out, shape); out }
+#[rustfmt::skip]
+#[inline]
+unsafe fn px_shape_get_flags(shape: usize) -> u8 { let mut out = 0u8; xfn::<extern "C" fn(*mut u8, usize) -> *mut u8>(PHYSX_SHAPE_GET_FLAGS)(&mut out, shape); out }
+#[rustfmt::skip]
+#[inline]
+unsafe fn px_shape_get_query_filter_data(shape: usize) -> PxFilterData { xfn::<extern "C" fn(usize) -> PxFilterData>(PHYSX_SHAPE_GET_QUERY_FILTER_DATA)(shape) } // Verified `0x3aee9e0`: reads `[shape + 0x50]` / `[shape + 0x58]`.
+#[rustfmt::skip]
+#[inline]
+unsafe fn px_shape_get_geom_type(shape: usize) -> i32 { xfn::<extern "C" fn(usize) -> i32>(PHYSX_SHAPE_GET_GEOM_TYPE)(shape) }
+#[rustfmt::skip]
+#[inline]
+unsafe fn px_shape_get_geom<T>(addr: usize, shape: usize, out: *mut T) -> bool { xfn::<extern "C" fn(usize, *mut T) -> bool>(addr)(shape, out) }
+#[rustfmt::skip]
+#[inline]
+unsafe fn px_geom_world_bounds(geom_ptr: *const u8, pose: &PxTransform, inflation: f32) -> PxBounds3 { let mut out = PxBounds3::default(); xfn::<extern "C" fn(*mut PxBounds3, *const u8, *const PxTransform, f32) -> *mut PxBounds3>(PHYSX_GEOM_QUERY_WORLD_BOUNDS)(&mut out, geom_ptr, pose as *const PxTransform, inflation); out }
 
-#[inline]
-unsafe fn px_shape_get_flags(shape: usize) -> u8 {
-    let mut out = 0u8;
-    let f: extern "C" fn(*mut u8, usize) -> *mut u8 = unsafe { std::mem::transmute(PHYSX_SHAPE_GET_FLAGS) };
-    f(&mut out, shape);
-    out
-}
+type GeomRaycastFn = extern "C" fn(
+    *const [f32; 3],
+    *const [f32; 3],
+    *const u8,
+    *const PxTransform,
+    f32,
+    *const u16,
+    u32,
+    *mut PxRaycastHit,
+) -> u32;
+type GeomSweepFn = extern "C" fn(
+    *const [f32; 3],
+    f32,
+    *const u8,
+    *const PxTransform,
+    *const u8,
+    *const PxTransform,
+    *mut PxSweepHit,
+    *const u16,
+    f32,
+) -> bool;
 
+#[rustfmt::skip]
 #[inline]
-unsafe fn px_shape_get_query_filter_data(shape: usize) -> PxFilterData {
-    // Verified `0x3aee9e0`: reads `[shape + 0x50]` (word0/word1) and `[shape + 0x58]` (word2/word3).
-    let f: extern "C" fn(usize) -> PxFilterData = unsafe { std::mem::transmute(PHYSX_SHAPE_GET_QUERY_FILTER_DATA) };
-    f(shape)
-}
-
+unsafe fn px_geom_raycast(origin: &[f32; 3], unit_dir: &[f32; 3], geom: *const u8, pose: &PxTransform, max_dist: f32, hit_flags: &u16, max_hits: u32, out_hits: *mut PxRaycastHit) -> u32 { xfn::<GeomRaycastFn>(PHYSX_GEOM_QUERY_RAYCAST)(origin, unit_dir, geom, pose, max_dist, hit_flags, max_hits, out_hits) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn px_geom_world_bounds(geom_ptr: *const u8, pose: &PxTransform, inflation: f32) -> PxBounds3 {
-    let mut out = PxBounds3::default();
-    let f: extern "C" fn(*mut PxBounds3, *const u8, *const PxTransform, f32) -> *mut PxBounds3 =
-        unsafe { std::mem::transmute(PHYSX_GEOM_QUERY_WORLD_BOUNDS) };
-    f(&mut out, geom_ptr, pose as *const PxTransform, inflation);
-    out
-}
-
+unsafe fn px_geom_overlap(geom0: *const u8, pose0: &PxTransform, geom1: *const u8, pose1: &PxTransform) -> bool { xfn::<extern "C" fn(*const u8, *const PxTransform, *const u8, *const PxTransform) -> bool>(PHYSX_GEOM_QUERY_OVERLAP)(geom0, pose0, geom1, pose1) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn px_geom_raycast(
-    origin: &[f32; 3],
-    unit_dir: &[f32; 3],
-    geom: *const u8,
-    pose: &PxTransform,
-    max_dist: f32,
-    hit_flags: &u16,
-    max_hits: u32,
-    out_hits: *mut PxRaycastHit,
-) -> u32 {
-    let f: extern "C" fn(
-        *const [f32; 3],
-        *const [f32; 3],
-        *const u8,
-        *const PxTransform,
-        f32,
-        *const u16,
-        u32,
-        *mut PxRaycastHit,
-    ) -> u32 = unsafe { std::mem::transmute(PHYSX_GEOM_QUERY_RAYCAST) };
-    f(origin, unit_dir, geom, pose, max_dist, hit_flags, max_hits, out_hits)
-}
-
+unsafe fn px_geom_sweep(unit_dir: &[f32; 3], distance: f32, geom0: *const u8, pose0: &PxTransform, geom1: *const u8, pose1: &PxTransform, out_hit: *mut PxSweepHit, hit_flags: &u16, inflation: f32) -> bool { xfn::<GeomSweepFn>(PHYSX_GEOM_QUERY_SWEEP)(unit_dir, distance, geom0, pose0, geom1, pose1, out_hit, hit_flags, inflation) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn px_geom_overlap(
-    geom0: *const u8,
-    pose0: &PxTransform,
-    geom1: *const u8,
-    pose1: &PxTransform,
-) -> bool {
-    let f: extern "C" fn(*const u8, *const PxTransform, *const u8, *const PxTransform) -> bool =
-        unsafe { std::mem::transmute(PHYSX_GEOM_QUERY_OVERLAP) };
-    f(geom0, pose0, geom1, pose1)
-}
-
+unsafe fn px_prefilter(filter_call: usize, query_data: &PxFilterData, shape: usize, actor: usize, hit_flags: &mut u16) -> u32 { type PrefilterFn = extern "C" fn(usize, *const PxFilterData, usize, usize, *mut u16) -> u32; let Some(f) = GamePtr::<u8>::new(filter_call).and_then(|g| g.vcall::<PrefilterFn>(0)) else { return PX_HIT_BLOCK; }; f(filter_call, query_data, shape, actor, hit_flags) }
+#[rustfmt::skip]
 #[inline]
-unsafe fn px_geom_sweep(
-    unit_dir: &[f32; 3],
-    distance: f32,
-    geom0: *const u8,
-    pose0: &PxTransform,
-    geom1: *const u8,
-    pose1: &PxTransform,
-    out_hit: *mut PxSweepHit,
-    hit_flags: &u16,
-    inflation: f32,
-) -> bool {
-    let f: extern "C" fn(
-        *const [f32; 3],
-        f32,
-        *const u8,
-        *const PxTransform,
-        *const u8,
-        *const PxTransform,
-        *mut PxSweepHit,
-        *const u16,
-        f32,
-    ) -> bool = unsafe { std::mem::transmute(PHYSX_GEOM_QUERY_SWEEP) };
-    f(unit_dir, distance, geom0, pose0, geom1, pose1, out_hit, hit_flags, inflation)
-}
-
-#[inline]
-unsafe fn px_prefilter(
-    filter_call: usize,
-    query_data: &PxFilterData,
-    shape: usize,
-    actor: usize,
-    hit_flags: &mut u16,
-) -> u32 {
-    let vt = unsafe { *(filter_call as *const usize) };
-    if vt < 0x10000 {
-        return PX_HIT_BLOCK;
-    }
-    let f: extern "C" fn(usize, *const PxFilterData, usize, usize, *mut u16) -> u32 =
-        unsafe { std::mem::transmute(*(vt as *const usize)) };
-    f(filter_call, query_data, shape, actor, hit_flags)
-}
-
-#[inline]
-unsafe fn px_postfilter(filter_call: usize, query_data: &PxFilterData, hit_ptr: *const u8) -> u32 {
-    let vt = unsafe { *(filter_call as *const usize) };
-    if vt < 0x10000 {
-        return PX_HIT_BLOCK;
-    }
-    let f: extern "C" fn(usize, *const PxFilterData, *const u8) -> u32 =
-        unsafe { std::mem::transmute(*((vt + 8) as *const usize)) };
-    f(filter_call, query_data, hit_ptr)
-}
+unsafe fn px_postfilter(filter_call: usize, query_data: &PxFilterData, hit_ptr: *const u8) -> u32 { type PostfilterFn = extern "C" fn(usize, *const PxFilterData, *const u8) -> u32; let Some(f) = GamePtr::<u8>::new(filter_call).and_then(|g| g.vcall::<PostfilterFn>(8)) else { return PX_HIT_BLOCK; }; f(filter_call, query_data, hit_ptr) }
 
 enum ProtoBuildResult {
     Ok(usize, usize, Vec<usize>),
@@ -1801,972 +884,213 @@ enum ProtoBuildResult {
 
 /// Builds a detached `FBodyInstance` + `NpRigidStatic` + `NpShape`s (NOT inserted into `PxScene`)
 /// at the given `UeTransform` and `QueryOnly` collision enabled.
-unsafe fn build_detached_proto_body_detailed(
-    ism: usize,
-    body_setup: usize,
-    phys_scene: usize,
-    tf: &UeTransform,
-    instance_idx: i32,
-) -> ProtoBuildResult {
-    let body = unsafe { cpp_new(FBODY_INSTANCE_SIZE) };
-    if body < 0x10000 {
-        return ProtoBuildResult::Unsupported;
-    }
-    let ctor: extern "C" fn(usize) = unsafe { std::mem::transmute(FBODY_INSTANCE_CTOR) };
-    let copy_props: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(FBODY_INSTANCE_COPY_PROPS) };
-    let set_coll: extern "C" fn(usize, i32, u8) = unsafe { std::mem::transmute(FBODY_INSTANCE_SET_COLL_ENABLED) };
-    let init_body: extern "C" fn(usize, usize, *const UeTransform, usize, usize, usize) =
-        unsafe { std::mem::transmute(FBODY_INSTANCE_INIT_BODY) };
-
-    ctor(body);
-    copy_props(body, ism + PRIM_COMP_BODY_INSTANCE);
-    unsafe {
-        *(body as *mut i32) = instance_idx;
-        let f98 = *((body + BODY_INST_FLAGS_98) as *const u8);
-        *((body + BODY_INST_FLAGS_98) as *mut u8) = f98 & !0x0c; // !bSimulatePhysics & !bAutoWeld
-    }
-    set_coll(body, 1, 0); // QueryOnly
-
-    SUPPRESS_SCENE_ADD_ACTOR.with(|c| c.set(true));
-    init_body(body, body_setup, tf as *const UeTransform, ism, phys_scene, 0);
-    SUPPRESS_SCENE_ADD_ACTOR.with(|c| c.set(false));
-
+#[rustfmt::skip]
+unsafe fn build_detached_proto_body_detailed(ism: usize, body_setup: usize, phys_scene: usize, tf: &UeTransform, instance_idx: i32) -> ProtoBuildResult {
+    let body = unsafe { cpp_new(FBODY_INSTANCE_SIZE) }; if body < 0x10000 { return ProtoBuildResult::Unsupported; }
+    xfn::<extern "C" fn(usize)>(FBODY_INSTANCE_CTOR)(body); xfn::<extern "C" fn(usize, usize)>(FBODY_INSTANCE_COPY_PROPS)(body, ism + PRIM_COMP_BODY_INSTANCE); xfn::<extern "C" fn(usize, i32, u8)>(FBODY_INSTANCE_SET_COLL_ENABLED)(body, 1, 0); // QueryOnly
+    let init_body = xfn::<extern "C" fn(usize, usize, *const UeTransform, usize, usize, usize)>(FBODY_INSTANCE_INIT_BODY);
+    unsafe { wr::<i32>(body, instance_idx); let f98: u8 = rd(body + BODY_INST_FLAGS_98); wr(body + BODY_INST_FLAGS_98, f98 & !0x0c); } // !bSimulatePhysics & !bAutoWeld
+    SUPPRESS_SCENE_ADD_ACTOR.with(|c| c.set(true)); init_body(body, body_setup, tf as *const UeTransform, ism, phys_scene, 0); SUPPRESS_SCENE_ADD_ACTOR.with(|c| c.set(false));
     let _ = unsafe { free_body_response_array(body) };
-
-    let actor = unsafe { *((body + FBODY_INSTANCE_RIGID_ACTOR_SYNC) as *const usize) };
-    if actor < 0x10000 {
-        unsafe { destroy_body_instance(body) };
-        return ProtoBuildResult::NoShapes;
-    }
-    let get_nb: extern "C" fn(usize) -> u32 = unsafe { std::mem::transmute(PHYSX_RIGID_STATIC_GET_NB_SHAPES) };
-    let get_shapes: extern "C" fn(usize, *mut usize, u32, u32) -> u32 =
-        unsafe { std::mem::transmute(PHYSX_RIGID_STATIC_GET_SHAPES) };
-    let nb = get_nb(actor) as usize;
-    if nb == 0 {
-        unsafe { destroy_body_instance(body) };
-        return ProtoBuildResult::NoShapes;
-    }
-    if nb > 64 {
-        unsafe { destroy_body_instance(body) };
-        return ProtoBuildResult::Unsupported;
-    }
-    let mut shapes = vec![0usize; nb];
-    let got = get_shapes(actor, shapes.as_mut_ptr(), nb as u32, 0) as usize;
-    shapes.truncate(got);
-    if shapes.is_empty() {
-        unsafe { destroy_body_instance(body) };
-        return ProtoBuildResult::NoShapes;
-    }
+    let actor: usize = unsafe { rd(body + FBODY_INSTANCE_RIGID_ACTOR_SYNC) }; if actor < 0x10000 { unsafe { destroy_body_instance(body) }; return ProtoBuildResult::NoShapes; }
+    let get_nb = xfn::<extern "C" fn(usize) -> u32>(PHYSX_RIGID_STATIC_GET_NB_SHAPES); let get_shapes = xfn::<extern "C" fn(usize, *mut usize, u32, u32) -> u32>(PHYSX_RIGID_STATIC_GET_SHAPES);
+    let nb = get_nb(actor) as usize; if nb == 0 { unsafe { destroy_body_instance(body) }; return ProtoBuildResult::NoShapes; } if nb > 64 { unsafe { destroy_body_instance(body) }; return ProtoBuildResult::Unsupported; }
+    let mut shapes = vec![0usize; nb]; let got = get_shapes(actor, shapes.as_mut_ptr(), nb as u32, 0) as usize; shapes.truncate(got);
+    if shapes.is_empty() { unsafe { destroy_body_instance(body) }; return ProtoBuildResult::NoShapes; }
     ProtoBuildResult::Ok(body, actor, shapes)
 }
 
-unsafe fn build_detached_proto_body(
-    ism: usize,
-    body_setup: usize,
-    phys_scene: usize,
-    tf: &UeTransform,
-    instance_idx: i32,
-) -> Option<(usize, usize, Vec<usize>)> {
-    match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, tf, instance_idx) } {
-        ProtoBuildResult::Ok(b, a, s) => Some((b, a, s)),
-        _ => None,
-    }
-}
+#[rustfmt::skip]
+unsafe fn build_detached_proto_body(ism: usize, body_setup: usize, phys_scene: usize, tf: &UeTransform, instance_idx: i32) -> Option<(usize, usize, Vec<usize>)> { match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, tf, instance_idx) } { ProtoBuildResult::Ok(b, a, s) => Some((b, a, s)), _ => None } }
 
+#[rustfmt::skip]
 unsafe fn extract_proto_shapes(shapes: &[usize], body_setup_flags_79: u8) -> Option<Vec<ProtoShape>> {
-    let get_type: extern "C" fn(usize) -> i32 = unsafe { std::mem::transmute(PHYSX_SHAPE_GET_GEOM_TYPE) };
-    let get_sphere: extern "C" fn(usize, *mut PxSphereGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_SPHERE_GEOM) };
-    let get_capsule: extern "C" fn(usize, *mut PxCapsuleGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_CAPSULE_GEOM) };
-    let get_box: extern "C" fn(usize, *mut PxBoxGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_BOX_GEOM) };
-    let get_convex: extern "C" fn(usize, *mut PxConvexMeshGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_CONVEX_GEOM) };
-    let get_trimesh: extern "C" fn(usize, *mut PxTriangleMeshGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_TRIMESH_GEOM) };
-    let is_ragdoll = (body_setup_flags_79 & 0x08) != 0;
-
-    let mut out = Vec::with_capacity(shapes.len());
-    for &s in shapes {
-        if s < 0x10000 {
-            return None;
-        }
-        let gtype = get_type(s);
-        let local_pose = unsafe { px_shape_get_local_pose(s) };
-        let filter_data = unsafe { px_shape_get_query_filter_data(s) };
-        let shape_flags = unsafe { px_shape_get_flags(s) };
-        let (geom, bounds) = match gtype {
-            0 => {
-                let mut g = PxSphereGeom { geom_type: 0, radius: 0.0 };
-                if !get_sphere(s, &mut g) {
-                    return None;
-                }
-                let b = unsafe { px_geom_world_bounds(&g as *const _ as *const u8, &local_pose, 1.0) };
-                (ProtoGeom::Sphere { radius: g.radius }, b)
-            }
-            2 => {
-                let mut g = PxCapsuleGeom { geom_type: 2, radius: 0.0, half_height: 0.0 };
-                if !get_capsule(s, &mut g) {
-                    return None;
-                }
-                let b = unsafe { px_geom_world_bounds(&g as *const _ as *const u8, &local_pose, 1.0) };
-                (ProtoGeom::Capsule { radius: g.radius, half_height: g.half_height, is_player_ragdoll: is_ragdoll }, b)
-            }
-            3 => {
-                let mut g = PxBoxGeom { geom_type: 3, half_extents: [0.0; 3] };
-                if !get_box(s, &mut g) {
-                    return None;
-                }
-                let b = unsafe { px_geom_world_bounds(&g as *const _ as *const u8, &local_pose, 1.0) };
-                (ProtoGeom::Box { half_extents: g.half_extents }, b)
-            }
-            4 => {
-                let mut g = PxConvexMeshGeom {
-                    geom_type: 4,
-                    scale: [1.0; 3],
-                    rotation: [0.0, 0.0, 0.0, 1.0],
-                    convex_mesh: 0,
-                    mesh_flags: 0,
-                    _pad: [0; 7],
-                };
-                if !get_convex(s, &mut g) || g.convex_mesh < 0x10000 {
-                    return None;
-                }
-                let b = unsafe { px_geom_world_bounds(&g as *const _ as *const u8, &local_pose, 1.0) };
-                (ProtoGeom::Convex { mesh: g.convex_mesh, mesh_flags: g.mesh_flags, base_scale: g.scale }, b)
-            }
-            5 => {
-                let mut g = PxTriangleMeshGeom {
-                    geom_type: 5,
-                    scale: [1.0; 3],
-                    rotation: [0.0, 0.0, 0.0, 1.0],
-                    mesh_flags: 0,
-                    _pad: [0; 7],
-                    triangle_mesh: 0,
-                };
-                if !get_trimesh(s, &mut g) || g.triangle_mesh < 0x10000 {
-                    return None;
-                }
-                let b = unsafe { px_geom_world_bounds(&g as *const _ as *const u8, &local_pose, 1.0) };
-                (ProtoGeom::TriMesh { mesh: g.triangle_mesh, mesh_flags: g.mesh_flags }, b)
-            }
+    let is_ragdoll = (body_setup_flags_79 & 0x08) != 0; let mut out = Vec::with_capacity(shapes.len());
+    for &s in shapes { if s < 0x10000 { return None; } let local_pose = unsafe { px_shape_get_local_pose(s) }; let filter_data = unsafe { px_shape_get_query_filter_data(s) }; let shape_flags = unsafe { px_shape_get_flags(s) }; let mut g = ScaledPxGeom { raw: [0u8; 48] };
+        let geom = match unsafe { px_shape_get_geom_type(s) } {
+            0 => { if !unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_SPHERE_GEOM, s, &mut g.sphere) } { return None; } ProtoGeom::Sphere { radius: unsafe { g.sphere.radius } } }
+            2 => { if !unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_CAPSULE_GEOM, s, &mut g.capsule) } { return None; } ProtoGeom::Capsule { radius: unsafe { g.capsule.radius }, half_height: unsafe { g.capsule.half_height }, is_player_ragdoll: is_ragdoll } }
+            3 => { if !unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_BOX_GEOM, s, &mut g.bx) } { return None; } ProtoGeom::Box { half_extents: unsafe { g.bx.half_extents } } }
+            4 => { if !unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_CONVEX_GEOM, s, &mut g.convex) } || unsafe { g.convex.convex_mesh } < 0x10000 { return None; } ProtoGeom::Convex { mesh: unsafe { g.convex.convex_mesh }, mesh_flags: unsafe { g.convex.mesh_flags }, base_scale: unsafe { g.convex.scale } } }
+            5 => { if !unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_TRIMESH_GEOM, s, &mut g.trimesh) } || unsafe { g.trimesh.triangle_mesh } < 0x10000 { return None; } ProtoGeom::TriMesh { mesh: unsafe { g.trimesh.triangle_mesh }, mesh_flags: unsafe { g.trimesh.mesh_flags } } }
             _ => return None,
         };
-        out.push(ProtoShape {
-            geom,
-            local_pose,
-            filter_data,
-            shape_flags,
-            proto_shape_ptr: s,
-            local_aabb: (bounds.min, bounds.max),
-        });
-    }
+        let b = unsafe { px_geom_world_bounds(g.as_ptr(), &local_pose, 1.0) }; out.push(ProtoShape { geom, local_pose, filter_data, shape_flags, proto_shape_ptr: s, local_aabb: (b.min, b.max) }); }
     Some(out)
 }
 
 /// Lazily materializes a real detached `(FBodyInstance, NpRigidStatic, NpShape*)` for `(ism, idx)`
 /// on an actual scene-query hit, and caches it for future hits & `FHitResult::BodyInstance` lifetime.
+#[rustfmt::skip]
 unsafe fn get_or_materialize_detached_body(entry: &IsmPhysxEntry, idx: i32) -> Option<DetachedHitBody> {
-    let st = shared_state();
-    if let Ok(g) = st.detached.lock()
-        && let Some(&cached) = g.bodies.get(&(entry.ism, idx))
-    {
-        return Some(cached);
-    }
-    let inst_data = unsafe { *((entry.ism + ISM_PER_INSTANCE_DATA) as *const usize) };
-    let inst_num = unsafe { *((entry.ism + ISM_PER_INSTANCE_DATA + 8) as *const i32) };
-    if inst_data < 0x10000 || idx < 0 || idx >= inst_num {
-        return None;
-    }
-    let comp_tf = unsafe { read_comp_transform(entry.ism) };
-    let inst_tf = unsafe { read_instance_local_tf(inst_data, idx) };
-    let world_tf = compose_transform(&comp_tf, &inst_tf);
-    let ue_tf = UeTransform {
-        rot: world_tf.rot,
-        trans: [world_tf.trans[0], world_tf.trans[1], world_tf.trans[2], 0.0],
-        scale: [world_tf.scale[0], world_tf.scale[1], world_tf.scale[2], 0.0],
-    };
-    let (body, actor, shape_vec) =
-        unsafe { build_detached_proto_body(entry.ism, entry.body_setup, entry.phys_scene, &ue_tf, idx)? };
-    let mut shapes = [0usize; 8];
-    let nb = shape_vec.len().min(8);
-    for (i, &s) in shape_vec.iter().take(nb).enumerate() {
-        shapes[i] = s;
-    }
+    let st = shared_state(); if let Ok(g) = st.detached.lock() && let Some(&cached) = g.bodies.get(&(entry.ism, idx)) { return Some(cached); }
+    let (inst_data, inst_num) = unsafe { tarray_at(entry.ism, ISM_PER_INSTANCE_DATA) }; if inst_data < 0x10000 || idx < 0 || idx >= inst_num { return None; }
+    let comp_tf = unsafe { read_comp_transform(entry.ism) }; let inst_tf = unsafe { read_instance_local_tf(inst_data, idx) }; let world_tf = compose_transform(&comp_tf, &inst_tf);
+    let ue_tf = UeTransform { rot: world_tf.rot, trans: [world_tf.trans[0], world_tf.trans[1], world_tf.trans[2], 0.0], scale: [world_tf.scale[0], world_tf.scale[1], world_tf.scale[2], 0.0] };
+    let (body, actor, shape_vec) = unsafe { build_detached_proto_body(entry.ism, entry.body_setup, entry.phys_scene, &ue_tf, idx)? };
+    let mut shapes = [0usize; 8]; let nb = shape_vec.len().min(8); shapes[..nb].copy_from_slice(&shape_vec[..nb]);
     let rec = DetachedHitBody { body_inst: body, actor, shapes, nb_shapes: nb as u8 };
-
-    let Ok(mut g) = st.detached.lock() else {
-        unsafe { destroy_body_instance(body) };
-        return None;
-    };
-    if let Some(&race) = g.bodies.get(&(entry.ism, idx)) {
-        drop(g);
-        unsafe { destroy_body_instance(body) };
-        return Some(race);
-    }
-    g.bodies.insert((entry.ism, idx), rec);
-    g.by_ism.entry(entry.ism).or_default().push(idx);
-    st.stat_detached_materialized.fetch_add(1, Ordering::Relaxed);
-    Some(rec)
+    let Ok(mut g) = st.detached.lock() else { unsafe { destroy_body_instance(body) }; return None };
+    if let Some(&race) = g.bodies.get(&(entry.ism, idx)) { drop(g); unsafe { destroy_body_instance(body) }; return Some(race); }
+    g.bodies.insert((entry.ism, idx), rec); g.by_ism.entry(entry.ism).or_default().push(idx); st.counters.stat_detached_materialized.fetch_add(1, Ordering::Relaxed); Some(rec)
 }
 
-fn class_is_hism_cached(cls: usize, cache: &mut HashMap<usize, bool>) -> bool {
-    if cls < 0x10000 {
-        return false;
-    }
-    if let Some(&v) = cache.get(&cls) {
-        return v;
-    }
-    let mut cur = cls;
-    let mut found = false;
-    for _ in 0..32 {
-        if cur < 0x10000 {
-            break;
-        }
-        let name_idx = unsafe { *((cur + OBJ_NAME) as *const i32) };
-        if fname_eq_ascii(name_idx, b"HierarchicalInstancedStaticMeshComponent") {
-            found = true;
-            break;
-        }
-        cur = unsafe { *((cur + STRUCT_SUPER) as *const usize) };
-    }
-    cache.insert(cls, found);
-    found
-}
+#[rustfmt::skip]
+fn class_is_hism_cached(cls: usize, cache: &mut HashMap<usize, bool>) -> bool { if cls < 0x10000 { return false; } if let Some(&v) = cache.get(&cls) { return v; } let mut cur = cls; let mut found = false; for _ in 0..32 { if cur < 0x10000 { break; } let name_idx: i32 = unsafe { rd(cur + OBJ_NAME) }; if fname_eq_ascii(name_idx, b"HierarchicalInstancedStaticMeshComponent") { found = true; break; } cur = unsafe { rd(cur + STRUCT_SUPER) }; } cache.insert(cls, found); found }
 
-fn grid_insert_entry(
-    grid: &mut HashMap<(usize, i32, i32), Vec<u32>>,
-    px_scene: usize,
-    id: u32,
-    gb: (i32, i32, i32, i32),
-) {
-    let (cx0, cx1, cy0, cy1) = gb;
-    for cx in cx0..=cx1 {
-        for cy in cy0..=cy1 {
-            let v = grid.entry((px_scene, cx, cy)).or_default();
-            if !v.contains(&id) {
-                v.push(id);
-            }
-        }
-    }
-}
+#[rustfmt::skip]
+#[inline]
+fn for_each_cell(gb: (i32, i32, i32, i32), mut f: impl FnMut(i32, i32)) { let (cx0, cx1, cy0, cy1) = gb; for cx in cx0..=cx1 { for cy in cy0..=cy1 { f(cx, cy); } } }
 
-fn grid_remove_entry(
-    grid: &mut HashMap<(usize, i32, i32), Vec<u32>>,
-    px_scene: usize,
-    id: u32,
-    gb: (i32, i32, i32, i32),
-) {
-    let (cx0, cx1, cy0, cy1) = gb;
-    for cx in cx0..=cx1 {
-        for cy in cy0..=cy1 {
-            if let Some(v) = grid.get_mut(&(px_scene, cx, cy)) {
-                if let Some(pos) = v.iter().position(|&x| x == id) {
-                    v.swap_remove(pos);
-                }
-                if v.is_empty() {
-                    grid.remove(&(px_scene, cx, cy));
-                }
-            }
-        }
-    }
-}
+#[rustfmt::skip]
+fn grid_insert_entry(grid: &mut HashMap<(usize, i32, i32), Vec<u32>>, px_scene: usize, id: u32, gb: (i32, i32, i32, i32)) { for_each_cell(gb, |cx, cy| { let v = grid.entry((px_scene, cx, cy)).or_default(); if !v.contains(&id) { v.push(id); } }); }
 
+#[rustfmt::skip]
+fn grid_remove_entry(grid: &mut HashMap<(usize, i32, i32), Vec<u32>>, px_scene: usize, id: u32, gb: (i32, i32, i32, i32)) { for_each_cell(gb, |cx, cy| { if let Some(v) = grid.get_mut(&(px_scene, cx, cy)) { if let Some(pos) = v.iter().position(|&x| x == id) { v.swap_remove(pos); } if v.is_empty() { grid.remove(&(px_scene, cx, cy)); } } }); }
+
+#[rustfmt::skip]
 unsafe fn unregister_ism(ism: usize) {
-    let st = shared_state();
-    if st.stat_isms_registered.load(Ordering::Relaxed) == 0 {
-        return;
-    }
-    let removed_entry: Option<Arc<IsmPhysxEntry>> = {
-        let Ok(mut g) = st.inner.write() else { return };
-        let Some(id) = g.ism_to_id.remove(&ism) else { return };
-        let entry = g.entries[id as usize].take();
-        g.free_ids.push(id);
-        if let Some(ref e) = entry {
-            if !e.proto_shapes.is_empty() {
-                grid_remove_entry(&mut g.grid, e.px_scene, id, e.grid_bounds);
-                if let Some(cnt) = g.scene_counts.get_mut(&e.px_scene) {
-                    *cnt = cnt.saturating_sub(1);
-                    if *cnt == 0 {
-                        g.scene_counts.remove(&e.px_scene);
-                    }
-                }
-            }
-        }
-        entry
-    };
-    let detached_to_free: Vec<usize> = {
-        let Ok(mut d) = st.detached.lock() else {
-            return;
-        };
-        let mut out = Vec::new();
-        if let Some(idxs) = d.by_ism.remove(&ism) {
-            for idx in idxs {
-                d.silenced_overrides.remove(&(ism, idx));
-                if let Some(rec) = d.bodies.remove(&(ism, idx)) {
-                    out.push(rec.body_inst);
-                }
-            }
-        }
-        out
-    };
-    for body in detached_to_free {
-        unsafe { destroy_body_instance(body) };
-    }
-    if let Some(e) = removed_entry {
-        unsafe {
-            if e.proto_body >= 0x10000 {
-                destroy_body_instance(e.proto_body);
-            }
-            if e.neg_proto_body >= 0x10000 {
-                destroy_body_instance(e.neg_proto_body);
-            }
-        }
-    }
+    let st = shared_state(); if st.counters.stat_isms_registered.load(Ordering::Relaxed) == 0 { return; }
+    let removed_entry: Option<Arc<IsmPhysxEntry>> = { let Ok(mut g) = st.inner.write() else { return }; let Some(id) = g.ism_to_id.remove(&ism) else { return }; let entry = g.entries[id as usize].take(); g.free_ids.push(id); if let Some(ref e) = entry && !e.proto_shapes.is_empty() { grid_remove_entry(&mut g.grid, e.px_scene, id, e.grid_bounds); if let Some(cnt) = g.scene_counts.get_mut(&e.px_scene) { *cnt = cnt.saturating_sub(1); if *cnt == 0 { g.scene_counts.remove(&e.px_scene); } } } entry };
+    let detached_to_free: Vec<usize> = { let Ok(mut d) = st.detached.lock() else { return }; let mut out = Vec::new(); if let Some(idxs) = d.by_ism.remove(&ism) { for idx in idxs { d.silenced_overrides.remove(&(ism, idx)); if let Some(rec) = d.bodies.remove(&(ism, idx)) { out.push(rec.body_inst); } } } out };
+    for body in detached_to_free { unsafe { destroy_body_instance(body) }; }
+    if let Some(e) = removed_entry { unsafe { if e.proto_body >= 0x10000 { destroy_body_instance(e.proto_body); } if e.neg_proto_body >= 0x10000 { destroy_body_instance(e.neg_proto_body); } } }
 }
 
 /// Checks whether `ism` currently has a valid HISM `ClusterTree` + `SortedInstances`/`SortedInstancesBulk`.
-unsafe fn read_hism_cluster_tree(ism: usize, inst_num: i32) -> Option<(&'static [FClusterNode], &'static [i32])> {
-    let cluster_arr = unsafe { *((ism + HISM_CLUSTER_TREE_PTR) as *const usize) };
-    if cluster_arr < 0x10000 {
-        return None;
-    }
-    let c_data = unsafe { *(cluster_arr as *const usize) };
-    let c_num = unsafe { *((cluster_arr + 8) as *const i32) };
-    if c_data < 0x10000 || c_num <= 0 || c_num > 2_000_000 {
-        return None;
-    }
-    let d1 = unsafe { *((ism + HISM_SORTED_INSTANCES) as *const usize) };
-    let n1 = unsafe { *((ism + HISM_SORTED_INSTANCES + 8) as *const i32) };
-    let sorted = if d1 >= 0x10000 && n1 == inst_num {
-        unsafe { std::slice::from_raw_parts(d1 as *const i32, n1 as usize) }
-    } else {
-        let d2 = unsafe { *((ism + HISM_SORTED_INSTANCES_BULK) as *const usize) };
-        let n2 = unsafe { *((ism + HISM_SORTED_INSTANCES_BULK + 8) as *const i32) };
-        if d2 >= 0x10000 && n2 == inst_num {
-            unsafe { std::slice::from_raw_parts(d2 as *const i32, n2 as usize) }
-        } else {
-            return None;
-        }
-    };
-    let nodes = unsafe { std::slice::from_raw_parts(c_data as *const FClusterNode, c_num as usize) };
-    Some((nodes, sorted))
-}
+#[rustfmt::skip]
+unsafe fn read_hism_cluster_tree(ism: usize, inst_num: i32) -> Option<(&'static [FClusterNode], &'static [i32])> { let cluster_arr: usize = unsafe { rd(ism + HISM_CLUSTER_TREE_PTR) }; if cluster_arr < 0x10000 { return None; } let nodes = unsafe { slice_at::<FClusterNode>(cluster_arr, 0, 2_000_000) }?; let sorted = unsafe { slice_at::<i32>(ism, HISM_SORTED_INSTANCES, 2_000_000) }.filter(|s| s.len() as i32 == inst_num).or_else(|| unsafe { slice_at::<i32>(ism, HISM_SORTED_INSTANCES_BULK, 2_000_000) }.filter(|s| s.len() as i32 == inst_num))?; Some((nodes, sorted)) }
 
 // ---------------------------------------------------------------------------
 // Core ISM Lifecycle Hooks
 // ---------------------------------------------------------------------------
 
-extern "C" fn hook_npscene_add_actor(scene: usize, actor: usize, bvh: usize) {
-    if SUPPRESS_SCENE_ADD_ACTOR.with(|c| c.get()) {
-        return;
-    }
-    let orig: extern "C" fn(usize, usize, usize) =
-        unsafe { std::mem::transmute(NPSCENE_ADD_ACTOR_ORIG.load(Ordering::Relaxed)) };
-    orig(scene, actor, bvh);
-}
+#[rustfmt::skip]
+extern "C" fn hook_npscene_add_actor(scene: usize, actor: usize, bvh: usize) { if SUPPRESS_SCENE_ADD_ACTOR.with(|c| c.get()) { return; } load_orig(&NPSCENE_ADD_ACTOR_ORIG)(scene, actor, bvh); }
+
+#[rustfmt::skip]
+#[inline]
+unsafe fn set_instance_bodies_empty(ism: usize) { let (old_data, _) = unsafe { tarray_at(ism, ISM_INSTANCE_BODIES) }; if old_data >= 0x10000 { let _ = unsafe { ue_realloc(old_data, 0, 0) }; } unsafe { set_tarray(ism, ISM_INSTANCE_BODIES, 0, 0) }; }
+
+#[rustfmt::skip]
+fn insert_entry(st: &SharedIsmPhysxState, entry: Arc<IsmPhysxEntry>, to_grid: bool) { let (ism, px_scene, gb) = (entry.ism, entry.px_scene, entry.grid_bounds); if let Ok(mut g) = st.inner.write() { let id = if let Some(fid) = g.free_ids.pop() { g.entries[fid as usize] = Some(entry); fid } else { let id = g.entries.len() as u32; g.entries.push(Some(entry)); id }; g.ism_to_id.insert(ism, id); if to_grid { grid_insert_entry(&mut g.grid, px_scene, id, gb); *g.scene_counts.entry(px_scene).or_insert(0) += 1; } } }
 
 /// Registers an ISM whose `BodySetup` produces zero PhysX actors/shapes across all `num` instances
 /// (e.g., `(bs_flags_79 & 0x20) == 0` with all positive scales, or `InitBody` producing 0 shapes).
 /// Leaves `InstanceBodies` empty (0 B) instead of allocating `num * 344 B` dead `FBodyInstance`
 /// shells with `RigidActorSync == NULL`. Not inserted into the 2D query grid (0 query overhead),
 /// yet registered in `ism_to_id` so `with_empty_bodies_guard` protects all ISM/HISM lifecycle hooks.
-unsafe fn register_zero_shape_ism(
-    ism: usize,
-    px_scene: usize,
-    phys_scene: usize,
-    body_setup: usize,
-    bs_flags_79: u8,
-    num: i32,
-) {
-    unsafe {
-        let old_data = *((ism + ISM_INSTANCE_BODIES) as *const usize);
-        if old_data >= 0x10000 {
-            let _ = ue_realloc(old_data, 0, 0);
-        }
-        *((ism + ISM_INSTANCE_BODIES) as *mut usize) = 0;
-        *((ism + ISM_INSTANCE_BODIES + 8) as *mut i32) = 0;
-        *((ism + ISM_INSTANCE_BODIES + 12) as *mut i32) = 0;
-    }
-    let entry = Arc::new(IsmPhysxEntry {
-        ism,
-        px_scene,
-        phys_scene,
-        body_setup,
-        body_setup_flags_79: bs_flags_79,
-        num_instances: num,
-        all_query_only: false,
-        query_only_bits: Vec::new(),
-        world_min: [0.0; 3],
-        world_max: [0.0; 3],
-        grid_bounds: (0, -1, 0, -1),
-        proto_body: 0,
-        proto_actor: 0,
-        proto_shapes: Vec::new(),
-        neg_proto_body: 0,
-        neg_mesh_ptrs: Vec::new(),
-        mesh_local_min: [0.0; 3],
-        mesh_local_max: [0.0; 3],
-        cluster_pad: 0.0,
-        accel: AccelMode::SmallList(Vec::new()),
-    });
-    let st = shared_state();
-    if let Ok(mut g) = st.inner.write() {
-        let id = if let Some(fid) = g.free_ids.pop() {
-            g.entries[fid as usize] = Some(entry);
-            fid
-        } else {
-            let id = g.entries.len() as u32;
-            g.entries.push(Some(entry));
-            id
-        };
-        g.ism_to_id.insert(ism, id);
-    }
-    st.stat_isms_registered.fetch_add(1, Ordering::Relaxed);
-    st.stat_isms_empty.fetch_add(1, Ordering::Relaxed);
-    st.stat_empty_bodies_skipped.fetch_add(num.max(0) as u64, Ordering::Relaxed);
+#[rustfmt::skip]
+unsafe fn register_zero_shape_ism(ism: usize, px_scene: usize, phys_scene: usize, body_setup: usize, bs_flags_79: u8, num: i32) {
+    unsafe { set_instance_bodies_empty(ism) };
+    #[rustfmt::skip]
+    let entry = Arc::new(IsmPhysxEntry { ism, px_scene, phys_scene, body_setup, body_setup_flags_79: bs_flags_79, num_instances: num, all_query_only: false, query_only_bits: Vec::new(), world_min: [0.0; 3], world_max: [0.0; 3], grid_bounds: (0, -1, 0, -1), proto_body: 0, proto_actor: 0, proto_shapes: Vec::new(), neg_proto_body: 0, neg_mesh_ptrs: Vec::new(), mesh_local_min: [0.0; 3], mesh_local_max: [0.0; 3], cluster_pad: 0.0, accel: AccelMode::SmallList(Vec::new()) });
+    let st = shared_state(); insert_entry(st, entry, false);
+    st.counters.stat_isms_registered.fetch_add(1, Ordering::Relaxed); st.counters.stat_isms_empty.fetch_add(1, Ordering::Relaxed); st.counters.stat_empty_bodies_skipped.fetch_add(num.max(0) as u64, Ordering::Relaxed);
 }
 
 /// Replaces `UInstancedStaticMeshComponent::CreateAllInstanceBodies` (`0x2698930`):
 /// - Keeps 100% of solid `QueryAndPhysics` / `PhysicsOnly` instances as native PhysX bodies (and frees
 ///   their dead `ResponseArray` copies).
 /// - Defers all `QueryOnly` instances to our spatial query bridge with 0 per-instance PhysX allocation.
+#[rustfmt::skip]
 extern "C" fn hook_ism_create_all_instance_bodies(ism: usize) {
-    let orig: extern "C" fn(usize) =
-        unsafe { std::mem::transmute(ISM_CREATE_BODIES_ORIG.load(Ordering::Relaxed)) };
-    if !lazy_ism_physx_enabled() || ism < 0x10000 {
-        orig(ism);
-        if active(BIT_RAM_OPT) && ism >= 0x10000 {
-            unsafe { free_all_ism_response_arrays(ism) };
-        }
-        return;
-    }
-    // Always unregister any prior registration on rebuild.
-    unsafe { unregister_ism(ism) };
-
-    let static_mesh = unsafe { *((ism + STATIC_MESH_PTR_OFF) as *const usize) };
-    let inst_data = unsafe { *((ism + ISM_PER_INSTANCE_DATA) as *const usize) };
-    let num = unsafe { *((ism + ISM_PER_INSTANCE_DATA + 8) as *const i32) };
-    let mobility = unsafe { *((ism + COMP_MOBILITY_OFF) as *const u8) };
-    let tick_reg = (unsafe { *((ism + COMP_TICK_FLAGS_39) as *const u8) } & 0x80) != 0;
-    let cur_attached = unsafe { *((ism + ISM_CURRENT_ATTACHED_IDX) as *const i32) };
-
-    if static_mesh < 0x10000
-        || inst_data < 0x10000
-        || num <= 0
-        || num > 5_000_000
-        || mobility == 2 // Movable uses PxAggregate; keep native
-        || (tick_reg && cur_attached == 0)
-    {
-        orig(ism);
-        unsafe { free_all_ism_response_arrays(ism) };
-        return;
-    }
-
-    let body_setup = unsafe { ism_get_body_setup(ism) };
-    let world = unsafe { ism_get_world(ism) };
-    if body_setup < 0x10000 || world < 0x10000 {
-        orig(ism);
-        unsafe { free_all_ism_response_arrays(ism) };
-        return;
-    }
-    let phys_scene = unsafe { *((world + WORLD_PHYS_SCENE) as *const usize) };
-    let px_scene = unsafe { phys_scene_get_px_scene(phys_scene, 0) };
-    if phys_scene < 0x10000 || px_scene < 0x10000 {
-        orig(ism);
-        unsafe { free_all_ism_response_arrays(ism) };
-        return;
-    }
-
-    let comp_coll = unsafe { *((ism + PRIM_COMP_BODY_INSTANCE + BODY_INST_COLLISION_ENABLED) as *const u8) };
-    let is_falling_tree = (unsafe { *((ism + ISM_FLAGS_760) as *const u8) } & 0x02) != 0;
-    let mesh_unscaled_bounds = unsafe { *((ism + ISM_MESH_UNSCALED_BOUNDS) as *const f32) };
-    let bs_flags_79 = unsafe { *((body_setup + BODY_SETUP_FLAGS_79) as *const u8) };
-    let comp_tf = unsafe { read_comp_transform(ism) };
-
-    // Fast pre-pass: classify each instance into QueryOnly vs Solid (QueryAndPhysics/PhysicsOnly) vs Invalid.
-    let n = num as usize;
-    let mut query_only_indices: Vec<i32> = Vec::new();
-    let mut solid_indices: Vec<i32> = Vec::new();
-    let mut any_neg_det = false;
-    let mut all_valid_are_qo = true;
-
-    // Fast path: if `is_falling_tree || comp_coll == 1`, EVERY valid instance is QueryOnly — we can
-    // skip checking `solid_indices` unless scale fails `InitBody` validity.
-    for i in 0..num {
-        let inst_tf = unsafe { read_instance_local_tf(inst_data, i) };
-        let world_tf = compose_transform(&comp_tf, &inst_tf);
-        if !is_valid_body_scale(world_tf.scale, bs_flags_79) {
-            continue;
-        }
-        if is_query_only_instance(comp_coll, is_falling_tree, mesh_unscaled_bounds, world_tf.scale) {
-            query_only_indices.push(i);
-            if world_tf.scale[0] * world_tf.scale[1] * world_tf.scale[2] < 0.0 {
-                any_neg_det = true;
-            }
-        } else {
-            all_valid_are_qo = false;
-            solid_indices.push(i);
-        }
-    }
-
-    if query_only_indices.is_empty() && solid_indices.is_empty() {
-        // Every instance failed `is_valid_body_scale` (e.g. BodySetup has no cooked collision for its
-        // scale sign) -> native InitBody exits early with RigidActorSync==NULL for all `num` instances.
-        // Skip allocating `num * 344 B` dead FBodyInstance shells!
-        unsafe { register_zero_shape_ism(ism, px_scene, phys_scene, body_setup, bs_flags_79, num) };
-        return;
-    }
-
-    if query_only_indices.is_empty() {
-        // 100% solid ISM -> run native CreateAllInstanceBodies untouched!
-        orig(ism);
-        unsafe { free_all_ism_response_arrays(ism) };
-        shared_state().stat_solid_bodies.fetch_add(solid_indices.len() as u64, Ordering::Relaxed);
-        return;
-    }
-
+    let orig: OrigOne = load_orig(&ISM_CREATE_BODIES_ORIG);
+    macro_rules! bail { () => {{ orig(ism); unsafe { free_all_ism_response_arrays(ism) }; return; }}; }
+    if !lazy_ism_physx_enabled() || ism < 0x10000 { orig(ism); if active(BIT_RAM_OPT) && ism >= 0x10000 { unsafe { free_all_ism_response_arrays(ism) }; } return; }
+    unsafe { unregister_ism(ism) }; // Always unregister any prior registration on rebuild.
+    let static_mesh: usize = unsafe { rd(ism + STATIC_MESH_PTR_OFF) }; let (inst_data, num) = unsafe { tarray_at(ism, ISM_PER_INSTANCE_DATA) };
+    let mobility: u8 = unsafe { rd(ism + COMP_MOBILITY_OFF) }; let tick_reg = (unsafe { rd::<u8>(ism + COMP_TICK_FLAGS_39) } & 0x80) != 0; let cur_attached: i32 = unsafe { rd(ism + ISM_CURRENT_ATTACHED_IDX) };
+    if static_mesh < 0x10000 || inst_data < 0x10000 || num <= 0 || num > 5_000_000 || mobility == 2 || (tick_reg && cur_attached == 0) { bail!(); } // Movable uses PxAggregate; keep native
+    let body_setup = unsafe { ism_get_body_setup(ism) }; let world = unsafe { ism_get_world(ism) }; if body_setup < 0x10000 || world < 0x10000 { bail!(); }
+    let phys_scene: usize = unsafe { rd(world + WORLD_PHYS_SCENE) }; let px_scene = unsafe { phys_scene_get_px_scene(phys_scene, 0) }; if phys_scene < 0x10000 || px_scene < 0x10000 { bail!(); }
+    let comp_coll: u8 = unsafe { rd(ism + PRIM_COMP_BODY_INSTANCE + BODY_INST_COLLISION_ENABLED) }; let is_falling_tree = (unsafe { rd::<u8>(ism + ISM_FLAGS_760) } & 0x02) != 0;
+    let mesh_unscaled_bounds: f32 = unsafe { rd(ism + ISM_MESH_UNSCALED_BOUNDS) }; let bs_flags_79: u8 = unsafe { rd(body_setup + BODY_SETUP_FLAGS_79) }; let comp_tf = unsafe { read_comp_transform(ism) };
+    // Fast pre-pass: classify each instance into QueryOnly vs Solid vs Invalid.
+    let n = num as usize; let mut query_only_indices: Vec<i32> = Vec::new(); let mut solid_indices: Vec<i32> = Vec::new(); let (mut any_neg_det, mut all_valid_are_qo) = (false, true);
+    for i in 0..num { let inst_tf = unsafe { read_instance_local_tf(inst_data, i) }; let world_tf = compose_transform(&comp_tf, &inst_tf); if !is_valid_body_scale(world_tf.scale, bs_flags_79) { continue; } if is_query_only_instance(comp_coll, is_falling_tree, mesh_unscaled_bounds, world_tf.scale) { query_only_indices.push(i); if world_tf.scale[0] * world_tf.scale[1] * world_tf.scale[2] < 0.0 { any_neg_det = true; } } else { all_valid_are_qo = false; solid_indices.push(i); } }
+    if query_only_indices.is_empty() && solid_indices.is_empty() { unsafe { register_zero_shape_ism(ism, px_scene, phys_scene, body_setup, bs_flags_79, num) }; return; } // All failed scale validity: skip dead FBodyInstance shells.
+    if query_only_indices.is_empty() { orig(ism); unsafe { free_all_ism_response_arrays(ism) }; shared_state().counters.stat_solid_bodies.fetch_add(solid_indices.len() as u64, Ordering::Relaxed); return; } // 100% solid: native untouched.
     // Build ONE detached prototype FBodyInstance + PxShape(s) at Scale3D = (1, 1, 1).
     let pos_tf = UeTransform::identity_with_scale([1.0, 1.0, 1.0]);
-    let (proto_body, proto_actor, proto_shape_ptrs) =
-        match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, &pos_tf, 0) } {
-            ProtoBuildResult::Ok(b, a, s) => (b, a, s),
-            ProtoBuildResult::NoShapes => {
-                // Confirm mirrored scale also has no shapes if any negative-determinant instance exists.
-                let neg_also_empty = if any_neg_det {
-                    let neg_tf = UeTransform::identity_with_scale([-1.0, 1.0, 1.0]);
-                    match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, &neg_tf, 0) } {
-                        ProtoBuildResult::NoShapes => true,
-                        ProtoBuildResult::Ok(nb, _, _) => {
-                            unsafe { destroy_body_instance(nb) };
-                            false
-                        }
-                        ProtoBuildResult::Unsupported => false,
-                    }
-                } else {
-                    true
-                };
-                if neg_also_empty {
-                    unsafe { register_zero_shape_ism(ism, px_scene, phys_scene, body_setup, bs_flags_79, num) };
-                    return;
-                }
-                orig(ism);
-                unsafe { free_all_ism_response_arrays(ism) };
-                return;
-            }
-            ProtoBuildResult::Unsupported => {
-                // >64 shapes or alloc failure -> fall back to native cleanly.
-                orig(ism);
-                unsafe { free_all_ism_response_arrays(ism) };
-                return;
-            }
-        };
-    let Some(proto_shapes) = (unsafe { extract_proto_shapes(&proto_shape_ptrs, bs_flags_79) }) else {
-        unsafe { destroy_body_instance(proto_body) };
-        orig(ism);
-        unsafe { free_all_ism_response_arrays(ism) };
-        return;
+    let (proto_body, proto_actor, proto_shape_ptrs) = match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, &pos_tf, 0) } {
+        ProtoBuildResult::Ok(b, a, s) => (b, a, s),
+        ProtoBuildResult::NoShapes => { let neg_also_empty = if any_neg_det { match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, &UeTransform::identity_with_scale([-1.0, 1.0, 1.0]), 0) } { ProtoBuildResult::NoShapes => true, ProtoBuildResult::Ok(nb, _, _) => { unsafe { destroy_body_instance(nb) }; false } ProtoBuildResult::Unsupported => false } } else { true }; if neg_also_empty { unsafe { register_zero_shape_ism(ism, px_scene, phys_scene, body_setup, bs_flags_79, num) }; return; } orig(ism); unsafe { free_all_ism_response_arrays(ism) }; return; }
+        ProtoBuildResult::Unsupported => { orig(ism); unsafe { free_all_ism_response_arrays(ism) }; return; } // >64 shapes / alloc failure: native fallback.
     };
-
+    let Some(proto_shapes) = (unsafe { extract_proto_shapes(&proto_shape_ptrs, bs_flags_79) }) else { unsafe { destroy_body_instance(proto_body) }; bail!(); };
     // If any QueryOnly instance has negative determinant scale, also extract mirrored meshes once.
-    let mut neg_proto_body = 0usize;
-    let mut neg_mesh_ptrs: Vec<Option<usize>> = vec![None; proto_shapes.len()];
-    if any_neg_det {
-        let neg_tf = UeTransform::identity_with_scale([-1.0, 1.0, 1.0]);
-        if let Some((nb, _na, nshapes)) = unsafe { build_detached_proto_body(ism, body_setup, phys_scene, &neg_tf, 0) }
-        {
-            if let Some(np) = unsafe { extract_proto_shapes(&nshapes, bs_flags_79) }
-                && np.len() == proto_shapes.len()
-            {
-                neg_proto_body = nb;
-                for (i, s) in np.iter().enumerate() {
-                    neg_mesh_ptrs[i] = match s.geom {
-                        ProtoGeom::Convex { mesh, .. } => Some(mesh),
-                        ProtoGeom::TriMesh { mesh, .. } => Some(mesh),
-                        _ => None,
-                    };
-                }
-            } else {
-                unsafe { destroy_body_instance(nb) };
-            }
-        }
-    }
-
+    let mut neg_proto_body = 0usize; let mut neg_mesh_ptrs: Vec<Option<usize>> = vec![None; proto_shapes.len()];
+    if any_neg_det { let neg_tf = UeTransform::identity_with_scale([-1.0, 1.0, 1.0]); if let Some((nb, _na, nshapes)) = unsafe { build_detached_proto_body(ism, body_setup, phys_scene, &neg_tf, 0) } { if let Some(np) = unsafe { extract_proto_shapes(&nshapes, bs_flags_79) } && np.len() == proto_shapes.len() { neg_proto_body = nb; for (i, s) in np.iter().enumerate() { neg_mesh_ptrs[i] = match s.geom { ProtoGeom::Convex { mesh, .. } => Some(mesh), ProtoGeom::TriMesh { mesh, .. } => Some(mesh), _ => None }; } } else { unsafe { destroy_body_instance(nb) }; } } }
     // Union of unscaled prototype shapes' local AABBs.
-    let mut mesh_local_min = [f32::INFINITY; 3];
-    let mut mesh_local_max = [f32::NEG_INFINITY; 3];
-    for ps in &proto_shapes {
-        for a in 0..3 {
-            if ps.local_aabb.0[a] < mesh_local_min[a] {
-                mesh_local_min[a] = ps.local_aabb.0[a];
-            }
-            if ps.local_aabb.1[a] > mesh_local_max[a] {
-                mesh_local_max[a] = ps.local_aabb.1[a];
-            }
-        }
-    }
-    if !mesh_local_min[0].is_finite() {
-        mesh_local_min = [-100.0; 3];
-        mesh_local_max = [100.0; 3];
-    }
-
-    let st = shared_state();
-    let is_hism = {
-        let ism_cls = unsafe { *((ism + OBJ_CLASS) as *const usize) };
-        st.inner
-            .write()
-            .map(|mut g| class_is_hism_cached(ism_cls, &mut g.is_hism_cls_cache))
-            .unwrap_or(false)
-    };
-
+    let (mut mesh_local_min, mut mesh_local_max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+    for ps in &proto_shapes { mesh_local_min = mesh_local_min.min(v3(ps.local_aabb.0)); mesh_local_max = mesh_local_max.max(v3(ps.local_aabb.1)); }
+    if !mesh_local_min.x.is_finite() { mesh_local_min = Vec3::splat(-100.0); mesh_local_max = Vec3::splat(100.0); }
+    let (mesh_local_min, mesh_local_max) = (mesh_local_min.to_array(), mesh_local_max.to_array());
+    let st = shared_state(); let ism_cls: usize = unsafe { rd(ism + OBJ_CLASS) }; let is_hism = st.inner.write().map(|mut g| class_is_hism_cached(ism_cls, &mut g.is_hism_cls_cache)).unwrap_or(false);
     // Determine acceleration structure & component world AABB.
-    let has_cluster_tree = is_hism && unsafe { read_hism_cluster_tree(ism, num) }.is_some();
-    let mut cluster_pad = CLUSTER_LOCAL_PAD;
-    let (accel, world_min, world_max) = if has_cluster_tree {
-        let (nodes, _) = unsafe { read_hism_cluster_tree(ism, num) }.unwrap();
-        let root = &nodes[0];
-        // Compute exact worst-case collision overhang beyond cluster bounds?
-        // For HISM, ClusterTree bounds already encompass StaticMesh bounds * instance transforms;
-        // add a small safety pad for collision shapes that protrude slightly beyond visual bounds.
-        let shape_extent = (mesh_local_max[0] - mesh_local_min[0])
-            .max(mesh_local_max[1] - mesh_local_min[1])
-            .max(mesh_local_max[2] - mesh_local_min[2]);
-        cluster_pad = (shape_extent * 0.05).clamp(CLUSTER_LOCAL_PAD, 128.0);
-        let (wmin, wmax) = transform_aabb(&comp_tf, root.bound_min, root.bound_max, cluster_pad);
-        (AccelMode::HismClusterTree, wmin, wmax)
-    } else if query_only_indices.len() <= 16 {
-        let mut wmin = [f32::INFINITY; 3];
-        let mut wmax = [f32::NEG_INFINITY; 3];
-        for &i in &query_only_indices {
-            let inst_tf = unsafe { read_instance_local_tf(inst_data, i) };
-            let world_tf = compose_transform(&comp_tf, &inst_tf);
-            let (imin, imax) = transform_aabb(&world_tf, mesh_local_min, mesh_local_max, 1.0);
-            for a in 0..3 {
-                if imin[a] < wmin[a] {
-                    wmin[a] = imin[a];
-                }
-                if imax[a] > wmax[a] {
-                    wmax[a] = imax[a];
-                }
-            }
-        }
-        (AccelMode::SmallList(query_only_indices.clone()), wmin, wmax)
-    } else {
-        let mut items = Vec::with_capacity(query_only_indices.len());
-        let mut wmin = [f32::INFINITY; 3];
-        let mut wmax = [f32::NEG_INFINITY; 3];
-        for &i in &query_only_indices {
-            let inst_tf = unsafe { read_instance_local_tf(inst_data, i) };
-            let (lmin, lmax) = transform_aabb(&inst_tf, mesh_local_min, mesh_local_max, 1.0);
-            items.push((i, lmin, lmax));
-            let world_tf = compose_transform(&comp_tf, &inst_tf);
-            let (imin, imax) = transform_aabb(&world_tf, mesh_local_min, mesh_local_max, 1.0);
-            for a in 0..3 {
-                if imin[a] < wmin[a] {
-                    wmin[a] = imin[a];
-                }
-                if imax[a] > wmax[a] {
-                    wmax[a] = imax[a];
-                }
-            }
-        }
-        let bvh = CompactBvh::build(&items);
-        st.stat_bvh_nodes.fetch_add(bvh.nodes.len() as u64, Ordering::Relaxed);
-        (AccelMode::CompactBvh(bvh), wmin, wmax)
-    };
-
-    if !world_min[0].is_finite() || !world_max[0].is_finite() {
-        unsafe {
-            destroy_body_instance(proto_body);
-            if neg_proto_body >= 0x10000 {
-                destroy_body_instance(neg_proto_body);
-            }
-        }
-        orig(ism);
-        unsafe { free_all_ism_response_arrays(ism) };
-        return;
-    }
-
-    // Set up `ism->InstanceBodies`:
-    // - Pure QueryOnly (`solid_indices.is_empty()`): leave `InstanceBodies` 0-byte empty!
-    // - Mixed: allocate `n` slots, zero-filled, and natively construct ONLY the solid `QueryAndPhysics` bodies!
+    let has_cluster_tree = is_hism && unsafe { read_hism_cluster_tree(ism, num) }.is_some(); let mut cluster_pad = CLUSTER_LOCAL_PAD;
+    let (accel, world_min, world_max) = if has_cluster_tree { let (nodes, _) = unsafe { read_hism_cluster_tree(ism, num) }.unwrap(); let root = &nodes[0]; let shape_extent = (v3(mesh_local_max) - v3(mesh_local_min)).max_element(); cluster_pad = (shape_extent * 0.05).clamp(CLUSTER_LOCAL_PAD, 128.0); let (wmin, wmax) = transform_aabb(&comp_tf, root.bound_min, root.bound_max, cluster_pad); (AccelMode::HismClusterTree, wmin, wmax) } else { let (mut wmin, mut wmax) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)); let mut items = Vec::with_capacity(query_only_indices.len()); for &i in &query_only_indices { let inst_tf = unsafe { read_instance_local_tf(inst_data, i) }; let (lmin, lmax) = transform_aabb(&inst_tf, mesh_local_min, mesh_local_max, 1.0); items.push((i, lmin, lmax)); let world_tf = compose_transform(&comp_tf, &inst_tf); let (imin, imax) = transform_aabb(&world_tf, mesh_local_min, mesh_local_max, 1.0); wmin = wmin.min(v3(imin)); wmax = wmax.max(v3(imax)); } let accel = if query_only_indices.len() <= 16 { AccelMode::SmallList(query_only_indices.clone()) } else { let bvh = CompactBvh::build(&items); st.counters.stat_bvh_nodes.fetch_add(bvh.nodes.len() as u64, Ordering::Relaxed); AccelMode::CompactBvh(bvh) }; (accel, wmin.to_array(), wmax.to_array()) };
+    if !world_min[0].is_finite() || !world_max[0].is_finite() { unsafe { destroy_body_instance(proto_body); if neg_proto_body >= 0x10000 { destroy_body_instance(neg_proto_body); } } bail!(); }
+    // InstanceBodies: pure QueryOnly -> 0-byte empty; mixed -> native solid bodies only.
     let mut resp_freed = 0u64;
-    if solid_indices.is_empty() {
-        unsafe {
-            let old_data = *((ism + ISM_INSTANCE_BODIES) as *const usize);
-            if old_data >= 0x10000 {
-                let _ = ue_realloc(old_data, 0, 0);
-            }
-            *((ism + ISM_INSTANCE_BODIES) as *mut usize) = 0;
-            *((ism + ISM_INSTANCE_BODIES + 8) as *mut i32) = 0;
-            *((ism + ISM_INSTANCE_BODIES + 12) as *mut i32) = 0;
-        }
-    } else {
-        let bytes = n * 8;
-        let old_data = unsafe { *((ism + ISM_INSTANCE_BODIES) as *const usize) };
-        let new_data = unsafe { ue_realloc(old_data, bytes, 0) };
-        if new_data < 0x10000 {
-            unsafe {
-                destroy_body_instance(proto_body);
-                if neg_proto_body >= 0x10000 {
-                    destroy_body_instance(neg_proto_body);
-                }
-            }
-            orig(ism);
-            unsafe { free_all_ism_response_arrays(ism) };
-            return;
-        }
-        unsafe {
-            std::ptr::write_bytes(new_data as *mut u8, 0, bytes);
-            *((ism + ISM_INSTANCE_BODIES) as *mut usize) = new_data;
-            *((ism + ISM_INSTANCE_BODIES + 8) as *mut i32) = num;
-            *((ism + ISM_INSTANCE_BODIES + 12) as *mut i32) = num;
-        }
-        let ctor: extern "C" fn(usize) = unsafe { std::mem::transmute(FBODY_INSTANCE_CTOR) };
-        let init_inst: extern "C" fn(usize, i32, usize) = unsafe { std::mem::transmute(ISM_INIT_INSTANCE_BODY) };
-        for &si in &solid_indices {
-            let body = unsafe { cpp_new(FBODY_INSTANCE_SIZE) };
-            if body < 0x10000 {
-                continue;
-            }
-            ctor(body);
-            unsafe { *((new_data + (si as usize) * 8) as *mut usize) = body };
-            init_inst(ism, si, body);
-            resp_freed += unsafe { free_body_response_array(body) };
-        }
-    }
-    if resp_freed > 0 {
-        st.stat_resp_freed_bytes.fetch_add(resp_freed, Ordering::Relaxed);
-    }
-
-    let query_only_bits = if all_valid_are_qo && query_only_indices.len() == n {
-        Vec::new()
-    } else {
-        let mut bits = vec![0u64; (n + 63) / 64];
-        for &qi in &query_only_indices {
-            let u = qi as usize;
-            bits[u >> 6] |= 1u64 << (u & 63);
-        }
-        bits
-    };
-    let all_query_only = query_only_bits.is_empty();
-    let grid_bounds = grid_bounds_2d(world_min, world_max);
-
-    let entry = Arc::new(IsmPhysxEntry {
-        ism,
-        px_scene,
-        phys_scene,
-        body_setup,
-        body_setup_flags_79: bs_flags_79,
-        num_instances: num,
-        all_query_only,
-        query_only_bits,
-        world_min,
-        world_max,
-        grid_bounds,
-        proto_body,
-        proto_actor,
-        proto_shapes,
-        neg_proto_body,
-        neg_mesh_ptrs,
-        mesh_local_min,
-        mesh_local_max,
-        cluster_pad,
-        accel,
-    });
-
-    if let Ok(mut g) = st.inner.write() {
-        let id = if let Some(fid) = g.free_ids.pop() {
-            g.entries[fid as usize] = Some(entry);
-            fid
-        } else {
-            let id = g.entries.len() as u32;
-            g.entries.push(Some(entry));
-            id
-        };
-        g.ism_to_id.insert(ism, id);
-        grid_insert_entry(&mut g.grid, px_scene, id, grid_bounds);
-        *g.scene_counts.entry(px_scene).or_insert(0) += 1;
-    }
-
-    st.stat_isms_registered.fetch_add(1, Ordering::Relaxed);
-    if solid_indices.is_empty() {
-        st.stat_isms_pure.fetch_add(1, Ordering::Relaxed);
-    } else {
-        st.stat_isms_mixed.fetch_add(1, Ordering::Relaxed);
-    }
-    st.stat_deferred_bodies.fetch_add(query_only_indices.len() as u64, Ordering::Relaxed);
-    st.stat_solid_bodies.fetch_add(solid_indices.len() as u64, Ordering::Relaxed);
+    if solid_indices.is_empty() { unsafe { set_instance_bodies_empty(ism) }; } else { let bytes = n * 8; let (old_data, _) = unsafe { tarray_at(ism, ISM_INSTANCE_BODIES) }; let new_data = unsafe { ue_realloc(old_data, bytes, 0) }; if new_data < 0x10000 { unsafe { destroy_body_instance(proto_body); if neg_proto_body >= 0x10000 { destroy_body_instance(neg_proto_body); } } bail!(); } unsafe { std::ptr::write_bytes(new_data as *mut u8, 0, bytes); set_tarray(ism, ISM_INSTANCE_BODIES, new_data, num); } let ctor = xfn::<extern "C" fn(usize)>(FBODY_INSTANCE_CTOR); let init_inst = xfn::<extern "C" fn(usize, i32, usize)>(ISM_INIT_INSTANCE_BODY); for &si in &solid_indices { let body = unsafe { cpp_new(FBODY_INSTANCE_SIZE) }; if body < 0x10000 { continue; } ctor(body); unsafe { wr(new_data + (si as usize) * 8, body) }; init_inst(ism, si, body); resp_freed += unsafe { free_body_response_array(body) }; } }
+    if resp_freed > 0 { st.counters.stat_resp_freed_bytes.fetch_add(resp_freed, Ordering::Relaxed); }
+    let query_only_bits = if all_valid_are_qo && query_only_indices.len() == n { Vec::new() } else { let mut bits = vec![0u64; (n + 63) / 64]; for &qi in &query_only_indices { let u = qi as usize; bits[u >> 6] |= 1u64 << (u & 63); } bits };
+    let all_query_only = query_only_bits.is_empty(); let grid_bounds = grid_bounds_2d(world_min, world_max);
+    #[rustfmt::skip]
+    let entry = Arc::new(IsmPhysxEntry { ism, px_scene, phys_scene, body_setup, body_setup_flags_79: bs_flags_79, num_instances: num, all_query_only, query_only_bits, world_min, world_max, grid_bounds, proto_body, proto_actor, proto_shapes, neg_proto_body, neg_mesh_ptrs, mesh_local_min, mesh_local_max, cluster_pad, accel });
+    insert_entry(st, entry, true);
+    st.counters.stat_isms_registered.fetch_add(1, Ordering::Relaxed);
+    if solid_indices.is_empty() { st.counters.stat_isms_pure.fetch_add(1, Ordering::Relaxed); } else { st.counters.stat_isms_mixed.fetch_add(1, Ordering::Relaxed); }
+    st.counters.stat_deferred_bodies.fetch_add(query_only_indices.len() as u64, Ordering::Relaxed); st.counters.stat_solid_bodies.fetch_add(solid_indices.len() as u64, Ordering::Relaxed);
 }
 
-unsafe fn free_all_ism_response_arrays(ism: usize) {
-    let bodies_data = unsafe { *((ism + ISM_INSTANCE_BODIES) as *const usize) };
-    let bodies_num = unsafe { *((ism + ISM_INSTANCE_BODIES + 8) as *const i32) };
-    if bodies_data < 0x10000 || bodies_num <= 0 || bodies_num > 10_000_000 {
-        return;
-    }
-    let mut freed = 0u64;
-    for i in 0..(bodies_num as usize) {
-        let body = unsafe { *((bodies_data + i * 8) as *const usize) };
-        freed += unsafe { free_body_response_array(body) };
-    }
-    if freed > 0 {
-        shared_state().stat_resp_freed_bytes.fetch_add(freed, Ordering::Relaxed);
-    }
-}
+#[rustfmt::skip]
+unsafe fn free_all_ism_response_arrays(ism: usize) { let (bodies_data, bodies_num) = unsafe { tarray_at(ism, ISM_INSTANCE_BODIES) }; if bodies_data < 0x10000 || bodies_num <= 0 || bodies_num > 10_000_000 { return; } let mut freed = 0u64; for i in 0..(bodies_num as usize) { let body: usize = unsafe { rd(bodies_data + i * 8) }; freed += unsafe { free_body_response_array(body) }; } if freed > 0 { shared_state().counters.stat_resp_freed_bytes.fetch_add(freed, Ordering::Relaxed); } }
 
-extern "C" fn hook_ism_clear_all_instance_bodies(ism: usize) {
-    if ism >= 0x10000 {
-        unsafe { unregister_ism(ism) };
-    }
-    let orig: extern "C" fn(usize) = unsafe { std::mem::transmute(ISM_CLEAR_BODIES_ORIG.load(Ordering::Relaxed)) };
-    orig(ism);
-}
+#[rustfmt::skip]
+extern "C" fn hook_ism_clear_all_instance_bodies(ism: usize) { if ism >= 0x10000 { unsafe { unregister_ism(ism) }; } load_orig(&ISM_CLEAR_BODIES_ORIG)(ism); }
 
+#[rustfmt::skip]
 #[inline]
-fn is_registered_ism(ism: usize) -> bool {
-    if ism < 0x10000 {
-        return false;
-    }
-    let st = shared_state();
-    if st.stat_isms_registered.load(Ordering::Relaxed) == 0 {
-        return false;
-    }
-    st.inner.read().map(|g| g.ism_to_id.contains_key(&ism)).unwrap_or(false)
-}
+fn is_registered_ism(ism: usize) -> bool { if ism < 0x10000 { return false; } let st = shared_state(); if st.counters.stat_isms_registered.load(Ordering::Relaxed) == 0 { return false; } st.inner.read().map(|g| g.ism_to_id.contains_key(&ism)).unwrap_or(false) }
 
 /// Temporarily clears `bPhysicsStateCreated` (`[ism+0xc0] & 2`) around `f` when `ism` is a pure
 /// `QueryOnly` ISM with 0-byte `InstanceBodies` so HISM `ShowInstance`/`HideInstance`/`RemoveInstance`
 /// and `ISM::TickComponent` never dereference NULL `InstanceBodies.Data`.
+#[rustfmt::skip]
 #[inline]
-unsafe fn with_empty_bodies_guard<R>(ism: usize, f: impl FnOnce() -> R) -> R {
-    let bodies_num = unsafe { *((ism + ISM_INSTANCE_BODIES + 8) as *const i32) };
-    let phys_byte = unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *const u8) };
-    if bodies_num == 0 && (phys_byte & 0x02) != 0 && is_registered_ism(ism) {
-        unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *mut u8) = phys_byte & !0x02 };
-        let r = f();
-        let cur = unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *const u8) };
-        unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *mut u8) = cur | 0x02 };
-        r
-    } else {
-        f()
-    }
-}
+unsafe fn with_empty_bodies_guard<R>(ism: usize, f: impl FnOnce() -> R) -> R { let bodies_num: i32 = unsafe { rd(ism + ISM_INSTANCE_BODIES + 8) }; let phys_byte: u8 = unsafe { rd(ism + COMP_PHYS_CREATED_OFF) }; if bodies_num == 0 && (phys_byte & 0x02) != 0 && is_registered_ism(ism) { unsafe { wr(ism + COMP_PHYS_CREATED_OFF, phys_byte & !0x02) }; let r = f(); let cur: u8 = unsafe { rd(ism + COMP_PHYS_CREATED_OFF) }; unsafe { wr(ism + COMP_PHYS_CREATED_OFF, cur | 0x02) }; r } else { f() } }
 
-extern "C" fn hook_hism_show_instance(ism: usize, idx: i32) {
-    let orig: extern "C" fn(usize, i32) = unsafe { std::mem::transmute(HISM_SHOW_ORIG.load(Ordering::Relaxed)) };
-    unsafe { with_empty_bodies_guard(ism, || orig(ism, idx)) };
-    if ism >= 0x10000 && idx >= 0 && is_registered_ism(ism) {
-        if let Ok(mut d) = shared_state().detached.lock() {
-            d.silenced_overrides.remove(&(ism, idx));
-            if let Some(&rec) = d.bodies.get(&(ism, idx)) {
-                unsafe { *((rec.body_inst + FBODY_INSTANCE_IS_SILENCED) as *mut u8) = 0 };
-            }
-        }
-    }
-}
+#[rustfmt::skip]
+fn set_silenced(ism: usize, idx: i32, silenced: bool) { if ism >= 0x10000 && idx >= 0 && is_registered_ism(ism) { if let Ok(mut d) = shared_state().detached.lock() { if silenced { d.silenced_overrides.insert((ism, idx)); } else { d.silenced_overrides.remove(&(ism, idx)); } if let Some(&rec) = d.bodies.get(&(ism, idx)) { unsafe { wr(rec.body_inst + FBODY_INSTANCE_IS_SILENCED, silenced as u8) }; } } } }
 
-extern "C" fn hook_hism_hide_instance(ism: usize, idx: i32) {
-    let orig: extern "C" fn(usize, i32) = unsafe { std::mem::transmute(HISM_HIDE_ORIG.load(Ordering::Relaxed)) };
-    unsafe { with_empty_bodies_guard(ism, || orig(ism, idx)) };
-    if ism >= 0x10000 && idx >= 0 && is_registered_ism(ism) {
-        if let Ok(mut d) = shared_state().detached.lock() {
-            d.silenced_overrides.insert((ism, idx));
-            if let Some(&rec) = d.bodies.get(&(ism, idx)) {
-                unsafe { *((rec.body_inst + FBODY_INSTANCE_IS_SILENCED) as *mut u8) = 1 };
-            }
-        }
-    }
-}
+#[rustfmt::skip]
+extern "C" fn hook_hism_show_instance(ism: usize, idx: i32) { let orig: OrigShow = load_orig(&HISM_SHOW_ORIG); unsafe { with_empty_bodies_guard(ism, || orig(ism, idx)) }; set_silenced(ism, idx, false); }
+#[rustfmt::skip]
+extern "C" fn hook_hism_hide_instance(ism: usize, idx: i32) { let orig: OrigShow = load_orig(&HISM_HIDE_ORIG); unsafe { with_empty_bodies_guard(ism, || orig(ism, idx)) }; set_silenced(ism, idx, true); }
+#[rustfmt::skip]
+extern "C" fn hook_hism_remove_instance(ism: usize, idx: i32, force: usize) -> u8 { let orig: OrigRemove = load_orig(&HISM_REMOVE_ORIG); let r = unsafe { with_empty_bodies_guard(ism, || orig(ism, idx, force)) }; set_silenced(ism, idx, true); r }
+#[rustfmt::skip]
+extern "C" fn hook_ism_tick_component(ism: usize, dt: f32, tick_type: i32, tick_fn: usize) { let orig: OrigTick = load_orig(&ISM_TICK_COMPONENT_ORIG); unsafe { with_empty_bodies_guard(ism, || orig(ism, dt, tick_type, tick_fn)) }; }
 
-extern "C" fn hook_hism_remove_instance(ism: usize, idx: i32, force: usize) -> u8 {
-    let orig: extern "C" fn(usize, i32, usize) -> u8 =
-        unsafe { std::mem::transmute(HISM_REMOVE_ORIG.load(Ordering::Relaxed)) };
-    let r = unsafe { with_empty_bodies_guard(ism, || orig(ism, idx, force)) };
-    if ism >= 0x10000 && idx >= 0 && is_registered_ism(ism) {
-        if let Ok(mut d) = shared_state().detached.lock() {
-            d.silenced_overrides.insert((ism, idx));
-            if let Some(&rec) = d.bodies.get(&(ism, idx)) {
-                unsafe { *((rec.body_inst + FBODY_INSTANCE_IS_SILENCED) as *mut u8) = 1 };
-            }
-        }
-    }
-    r
-}
-
-extern "C" fn hook_ism_tick_component(ism: usize, dt: f32, tick_type: i32, tick_fn: usize) {
-    let orig: extern "C" fn(usize, f32, i32, usize) =
-        unsafe { std::mem::transmute(ISM_TICK_COMPONENT_ORIG.load(Ordering::Relaxed)) };
-    unsafe { with_empty_bodies_guard(ism, || orig(ism, dt, tick_type, tick_fn)) };
-}
-
+#[rustfmt::skip]
 extern "C" fn hook_ism_add_instance(ism: usize, tf: usize) -> i32 {
-    let orig: extern "C" fn(usize, usize) -> i32 =
-        unsafe { std::mem::transmute(ISM_ADD_INSTANCE_ORIG.load(Ordering::Relaxed)) };
-    if ism >= 0x10000 && is_registered_ism(ism) {
-        // Rare runtime AddInstance on a lazy ISM: ensure InstanceBodies has room or rebuild cleanly.
-        let bodies_num = unsafe { *((ism + ISM_INSTANCE_BODIES + 8) as *const i32) };
-        let inst_num = unsafe { *((ism + ISM_PER_INSTANCE_DATA + 8) as *const i32) };
-        if bodies_num < inst_num {
-            // Let AddInstance append to PerInstanceSMData with bPhysicsStateCreated cleared, then rebuild!
-            let idx = unsafe { with_empty_bodies_guard(ism, || orig(ism, tf)) };
-            if (unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *const u8) } & 0x02) != 0 {
-                hook_ism_create_all_instance_bodies(ism);
-            }
-            return idx;
-        }
-        let idx = orig(ism, tf);
-        // Refresh registration so new instance is indexed.
-        if (unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *const u8) } & 0x02) != 0 {
-            hook_ism_create_all_instance_bodies(ism);
-        }
-        return idx;
-    }
+    let orig: OrigAdd = load_orig(&ISM_ADD_INSTANCE_ORIG);
+    if ism >= 0x10000 && is_registered_ism(ism) { let bodies_num: i32 = unsafe { rd(ism + ISM_INSTANCE_BODIES + 8) }; let inst_num: i32 = unsafe { rd(ism + ISM_PER_INSTANCE_DATA + 8) };
+        if bodies_num < inst_num { let idx = unsafe { with_empty_bodies_guard(ism, || orig(ism, tf)) }; if (unsafe { rd::<u8>(ism + COMP_PHYS_CREATED_OFF) } & 0x02) != 0 { hook_ism_create_all_instance_bodies(ism); } return idx; } // Append with phys-created cleared, then rebuild.
+        let idx = orig(ism, tf); if (unsafe { rd::<u8>(ism + COMP_PHYS_CREATED_OFF) } & 0x02) != 0 { hook_ism_create_all_instance_bodies(ism); } return idx; }
     orig(ism, tf)
 }
 
+#[rustfmt::skip]
 extern "C" fn hook_ism_update_instance_transform(ism: usize, idx: i32, new_tf: usize, world_space: u8) -> u8 {
-    let orig: extern "C" fn(usize, i32, usize, u8) -> u8 =
-        unsafe { std::mem::transmute(ISM_UPDATE_TRANSFORM_ORIG.load(Ordering::Relaxed)) };
-    if ism >= 0x10000 && idx >= 0 && is_registered_ism(ism) {
-        // Check whether `InstanceBodies[idx]` is NULL or empty (QueryOnly instance!).
-        let bodies_num = unsafe { *((ism + ISM_INSTANCE_BODIES + 8) as *const i32) };
-        let has_native_body = if idx < bodies_num {
-            let data = unsafe { *((ism + ISM_INSTANCE_BODIES) as *const usize) };
-            data >= 0x10000 && unsafe { *((data + (idx as usize) * 8) as *const usize) } >= 0x10000
-        } else {
-            false
-        };
-        if !has_native_body {
-            // Temporarily clear bPhysicsStateCreated so UpdateInstanceTransform updates PerInstanceSMData
-            // and bounds without calling SetBodyTransform(NULL)!
-            let phys_byte = unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *const u8) };
-            unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *mut u8) = phys_byte & !0x02 };
-            let r = orig(ism, idx, new_tf, world_space);
-            let cur = unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *const u8) };
-            unsafe { *((ism + COMP_PHYS_CREATED_OFF) as *mut u8) = cur | (phys_byte & 0x02) };
-            // Update detached actor pose if already materialized, and refresh entry bounds.
-            if r != 0 {
-                let inst_data = unsafe { *((ism + ISM_PER_INSTANCE_DATA) as *const usize) };
-                let inst_num = unsafe { *((ism + ISM_PER_INSTANCE_DATA + 8) as *const i32) };
-                if inst_data >= 0x10000 && idx < inst_num {
-                    let comp_tf = unsafe { read_comp_transform(ism) };
-                    let inst_tf = unsafe { read_instance_local_tf(inst_data, idx) };
-                    let wtf = compose_transform(&comp_tf, &inst_tf);
-                    if let Ok(d) = shared_state().detached.lock()
-                        && let Some(&rec) = d.bodies.get(&(ism, idx))
-                    {
-                        let pose = PxTransform { q: quat_normalize(wtf.rot), p: wtf.trans };
-                        let set_pose: extern "C" fn(usize, *const PxTransform, u8) =
-                            unsafe { std::mem::transmute(PHYSX_RIGID_STATIC_SET_GLOBAL_POSE) };
-                        set_pose(rec.actor, &pose, 1);
-                    }
-                }
-            }
-            return r;
-        }
-    }
+    let orig: OrigUpdate = load_orig(&ISM_UPDATE_TRANSFORM_ORIG);
+    if ism >= 0x10000 && idx >= 0 && is_registered_ism(ism) { let (bodies_data, bodies_num) = unsafe { tarray_at(ism, ISM_INSTANCE_BODIES) }; let has_native_body = idx < bodies_num && bodies_data >= 0x10000 && unsafe { rd::<usize>(bodies_data + (idx as usize) * 8) } >= 0x10000;
+        if !has_native_body { let phys_byte: u8 = unsafe { rd(ism + COMP_PHYS_CREATED_OFF) }; unsafe { wr(ism + COMP_PHYS_CREATED_OFF, phys_byte & !0x02) }; let r = orig(ism, idx, new_tf, world_space); let cur: u8 = unsafe { rd(ism + COMP_PHYS_CREATED_OFF) }; unsafe { wr(ism + COMP_PHYS_CREATED_OFF, cur | (phys_byte & 0x02)) };
+            if r != 0 { let (inst_data, inst_num) = unsafe { tarray_at(ism, ISM_PER_INSTANCE_DATA) }; if inst_data >= 0x10000 && idx < inst_num { let comp_tf = unsafe { read_comp_transform(ism) }; let inst_tf = unsafe { read_instance_local_tf(inst_data, idx) }; let wtf = compose_transform(&comp_tf, &inst_tf); if let Ok(d) = shared_state().detached.lock() && let Some(&rec) = d.bodies.get(&(ism, idx)) { let pose = PxTransform { q: quat_normalize(wtf.rot), p: wtf.trans }; xfn::<extern "C" fn(usize, *const PxTransform, u8)>(PHYSX_RIGID_STATIC_SET_GLOBAL_POSE)(rec.actor, &pose, 1); } } }
+            return r; } }
     orig(ism, idx, new_tf, world_space)
 }
 
@@ -2775,1063 +1099,254 @@ extern "C" fn hook_ism_update_instance_transform(ism: usize, idx: i32, new_tf: u
 // ---------------------------------------------------------------------------
 
 #[inline]
-fn is_instance_silenced_override(ism: usize, idx: i32) -> bool {
-    shared_state()
-        .detached
-        .lock()
-        .map(|d| !d.silenced_overrides.is_empty() && d.silenced_overrides.contains(&(ism, idx)))
-        .unwrap_or(false)
-}
+#[rustfmt::skip]
+fn is_instance_silenced_override(ism: usize, idx: i32) -> bool { shared_state().detached.lock().map(|d| !d.silenced_overrides.is_empty() && d.silenced_overrides.contains(&(ism, idx))).unwrap_or(false) }
 
 /// Evaluates component-level `PxFilterData` + `PxQueryFilterCallback::preFilter` ONCE per shape
 /// on an ISM component. Returns `false` if ALL shapes are rejected (`eNONE`), allowing us to skip
 /// an entire 10,000-instance HISM in ~10 ns without touching `ClusterTree` or `PerInstanceSMData`!
-unsafe fn eval_component_prefilter(
-    entry: &IsmPhysxEntry,
-    filter_data: &PxQueryFilterData,
-    filter_call: usize,
-    base_hit_flags: u16,
-    max_nb_touches: u32,
-    out_hit_types: &mut [u32; 16],
-    out_hit_flags: &mut [u16; 16],
-) -> bool {
-    let n = entry.proto_shapes.len().min(16);
-    let do_prefilter = (filter_data.flags & PX_QUERY_FLAG_PREFILTER) != 0 && filter_call >= 0x10000;
-    let default_type = if (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0 || max_nb_touches > 0 {
-        PX_HIT_TOUCH
-    } else {
-        PX_HIT_BLOCK
-    };
-    let mut any_pass = false;
-    for i in 0..n {
-        let ps = &entry.proto_shapes[i];
-        if (ps.shape_flags & PX_SHAPE_FLAG_SCENE_QUERY) == 0 {
-            out_hit_types[i] = PX_HIT_NONE;
-            continue;
-        }
-        if !px_filter_data_match(filter_data.data, ps.filter_data) {
-            out_hit_types[i] = PX_HIT_NONE;
-            continue;
-        }
-        let mut hf = base_hit_flags;
-        let ht = if do_prefilter {
-            unsafe { px_prefilter(filter_call, &filter_data.data, ps.proto_shape_ptr, entry.proto_actor, &mut hf) }
-        } else {
-            default_type
-        };
-        let ht = if ht == PX_HIT_BLOCK && (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0 {
-            PX_HIT_TOUCH
-        } else {
-            ht
-        };
-        out_hit_types[i] = ht;
-        out_hit_flags[i] = hf;
-        if ht != PX_HIT_NONE {
-            any_pass = true;
-        }
-    }
+#[rustfmt::skip]
+unsafe fn eval_component_prefilter(entry: &IsmPhysxEntry, filter_data: &PxQueryFilterData, filter_call: usize, base_hit_flags: u16, max_nb_touches: u32, out_hit_types: &mut [u32; 16], out_hit_flags: &mut [u16; 16]) -> bool {
+    let n = entry.proto_shapes.len().min(16); let do_prefilter = (filter_data.flags & PX_QUERY_FLAG_PREFILTER) != 0 && filter_call >= 0x10000;
+    let default_type = if (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0 || max_nb_touches > 0 { PX_HIT_TOUCH } else { PX_HIT_BLOCK }; let mut any_pass = false;
+    for i in 0..n { let ps = &entry.proto_shapes[i]; if (ps.shape_flags & PX_SHAPE_FLAG_SCENE_QUERY) == 0 { out_hit_types[i] = PX_HIT_NONE; continue; } if !px_filter_data_match(filter_data.data, ps.filter_data) { out_hit_types[i] = PX_HIT_NONE; continue; }
+        let mut hf = base_hit_flags; let ht = if do_prefilter { unsafe { px_prefilter(filter_call, &filter_data.data, ps.proto_shape_ptr, entry.proto_actor, &mut hf) } } else { default_type };
+        let ht = if ht == PX_HIT_BLOCK && (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0 { PX_HIT_TOUCH } else { ht }; out_hit_types[i] = ht; out_hit_flags[i] = hf; if ht != PX_HIT_NONE { any_pass = true; } }
     any_pass
 }
 
 /// Calls `hit_call->processTouches(slice, count)` through its virtual table slot 0.
+#[rustfmt::skip]
 #[inline]
-unsafe fn call_process_touches<H>(vtable: usize, hit_call: usize, ptr: *const H, count: u32) -> bool {
-    if vtable < 0x10000 || count == 0 {
-        return false;
-    }
-    let f: extern "C" fn(usize, *const H, u32) -> bool = unsafe { std::mem::transmute(*(vtable as *const usize)) };
-    f(hit_call, ptr, count)
+unsafe fn call_process_touches<H>(vtable: usize, hit_call: usize, ptr: *const H, count: u32) -> bool { if vtable < 0x10000 || count == 0 { return false; } let f = xfn::<extern "C" fn(usize, *const H, u32) -> bool>(unsafe { rd(vtable) }); f(hit_call, ptr, count) }
+
+#[rustfmt::skip]
+struct Prep { ism: usize, inst_data: usize, inst_num: i32, shape_ht: [u32; 16], shape_hf: [u16; 16] }
+
+/// Per-entry preamble shared by all three query hooks: invalid-object / instance-array
+/// guards plus the component-level prefilter. `None` skips the entry (counting prefilter
+/// skips exactly as the original inline code did).
+#[rustfmt::skip]
+unsafe fn prep_entry(entry: &IsmPhysxEntry, filter_data: &PxQueryFilterData, filter_call: usize, base_hit_flags: u16, max_nb_touches: u32, st: &SharedIsmPhysxState) -> Option<Prep> {
+    let ism = entry.ism; if (unsafe { rd::<u32>(ism + OBJ_FLAGS) } & INVALID_OBJ_FLAGS) != 0 { return None; }
+    let (inst_data, inst_num) = unsafe { tarray_at(ism, ISM_PER_INSTANCE_DATA) }; if inst_data < 0x10000 || inst_num <= 0 || inst_num > 5_000_000 { return None; }
+    let mut prep = Prep { ism, inst_data, inst_num, shape_ht: [0; 16], shape_hf: [0; 16] };
+    if !unsafe { eval_component_prefilter(entry, filter_data, filter_call, base_hit_flags, max_nb_touches, &mut prep.shape_ht, &mut prep.shape_hf) } { st.counters.stat_prefilter_skips.fetch_add(1, Ordering::Relaxed); return None; }
+    Some(prep)
 }
 
-fn collect_scene_entries_for_aabb(
-    px_scene: usize,
-    qmin: [f32; 3],
-    qmax: [f32; 3],
-    out: &mut Vec<Arc<IsmPhysxEntry>>,
-) {
-    let st = shared_state();
-    let Ok(g) = st.inner.read() else { return };
-    if g.scene_counts.get(&px_scene).copied().unwrap_or(0) == 0 {
-        return;
-    }
-    let (cx0, cx1, cy0, cy1) = grid_bounds_2d(qmin, qmax);
-    let mut seen: HashSet<u32> = HashSet::new();
-    for cx in cx0..=cx1 {
-        for cy in cy0..=cy1 {
-            let Some(bucket) = g.grid.get(&(px_scene, cx, cy)) else { continue };
-            for &id in bucket {
-                if !seen.insert(id) {
-                    continue;
-                }
-                if let Some(Some(e)) = g.entries.get(id as usize)
-                    && aabb_overlaps(e.world_min, e.world_max, qmin, qmax)
-                {
-                    out.push(Arc::clone(e));
-                }
-            }
-        }
-    }
+/// Instance prologue shared by all query test closures: query-only + visibility +
+/// silenced-override gates, then the instance world transform.
+#[rustfmt::skip]
+unsafe fn instance_world_tf(entry: &IsmPhysxEntry, prep: &Prep, comp_tf: &Transform3, idx: i32) -> Option<Transform3> { if !entry.is_query_only(idx) || idx >= prep.inst_num { return None; } if !unsafe { ism_is_visible(prep.ism, idx) } || is_instance_silenced_override(prep.ism, idx) { return None; } let inst_tf = unsafe { read_instance_local_tf(prep.inst_data, idx) }; Some(compose_transform(comp_tf, &inst_tf)) }
+
+/// Lazily materializes the detached body for `(entry, idx)` (retrying while uncached,
+/// exactly like the original per-shape `detached_opt` pattern) and selects its shape.
+#[rustfmt::skip]
+#[inline]
+fn det_actor_shape(entry: &IsmPhysxEntry, idx: i32, cache: &mut Option<DetachedHitBody>, si: usize) -> Option<(usize, usize)> { if cache.is_none() { *cache = unsafe { get_or_materialize_detached_body(entry, idx) }; } let det = cache.as_ref()?; Some((det.actor, if si < det.nb_shapes as usize { det.shapes[si] } else { det.shapes[0] })) }
+
+/// Postfilter + `NO_BLOCK` downgrade shared by all three hooks; `PX_HIT_NONE` rejects.
+#[rustfmt::skip]
+#[inline]
+unsafe fn resolve_ht(do_postfilter: bool, filter_call: usize, fd: &PxFilterData, hit_ptr: *const u8, ht_pre: u32, no_block: bool) -> u32 { let ht = if do_postfilter { unsafe { px_postfilter(filter_call, fd, hit_ptr) } } else { ht_pre }; if ht == PX_HIT_BLOCK && no_block { PX_HIT_TOUCH } else { ht } }
+
+/// Serves one resolved hit into a PhysX callback (block or touch, with touch flushing).
+/// Returns `false` when traversal must stop (`anyHit`, or an overlap block).
+/// `max_t` is nullable: raycast/sweep pass their live distance cap, overlap passes null.
+#[rustfmt::skip]
+#[allow(clippy::too_many_arguments)]
+unsafe fn serve_hit<H: Copy>(cb_ptr: usize, vtable: usize, touches: *mut H, max_nb: u32, nb: &mut u32, block: &mut H, has_block: &mut u8, hit: H, ht: u32, dist: f32, max_t: *mut f32, block_ok: bool, touch_ok: bool, any_hit: bool, block_stops: bool, stat: &AtomicU64, added: &mut bool, flushed: &mut bool, updated_block: &mut bool, stop: &mut bool) -> bool {
+    if ht == PX_HIT_BLOCK { if block_ok { *block = hit; *has_block = 1; if !max_t.is_null() { unsafe { *max_t = dist }; } *updated_block = true; *added = true; stat.fetch_add(1, Ordering::Relaxed); if any_hit || block_stops { *stop = true; return false; } } true }
+    else if ht == PX_HIT_TOUCH { if max_nb > 0 && !touches.is_null() && touch_ok { if *nb >= max_nb { if unsafe { call_process_touches(vtable, cb_ptr, touches, *nb) } { *nb = 0; *flushed = true; } else { return true; } } unsafe { *touches.add(*nb as usize) = hit }; *nb += 1; *added = true; stat.fetch_add(1, Ordering::Relaxed); if any_hit { *stop = true; return false; } } else if any_hit { *added = true; *stop = true; return false; } true }
+    else { true }
 }
 
-fn collect_scene_entries_for_ray(
-    px_scene: usize,
-    origin: [f32; 3],
-    dir: [f32; 3],
-    max_t: f32,
-    out: &mut Vec<(Arc<IsmPhysxEntry>, f32)>,
-) {
-    let st = shared_state();
-    let Ok(g) = st.inner.read() else { return };
-    if g.scene_counts.get(&px_scene).copied().unwrap_or(0) == 0 {
-        return;
-    }
-    let mut seen: HashSet<u32> = HashSet::new();
-    dda_2d_ray(origin, dir, max_t, |cx, cy, _t_enter| {
-        if let Some(bucket) = g.grid.get(&(px_scene, cx, cy)) {
-            for &id in bucket {
-                if !seen.insert(id) {
-                    continue;
-                }
-                if let Some(Some(e)) = g.entries.get(id as usize)
-                    && let Some(te) = ray_aabb_intersect(origin, dir, max_t, e.world_min, e.world_max)
-                {
-                    out.push((Arc::clone(e), te));
-                }
-            }
-        }
-        true
-    });
-    if out.len() > 1 {
-        out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
-    }
+/// End-of-query touch handling shared by all three hooks: prune touches beyond the
+/// block (raycast/sweep only, `prune_dist = Some(..)`), then flush newly added touches.
+#[rustfmt::skip]
+unsafe fn finalize_touches<H: Copy>(cb_ptr: usize, vtable: usize, touches: *mut H, max_nb: u32, nb: &mut u32, initial: u32, flushed: bool, prune_dist: Option<f32>, dist_of: impl Fn(&H) -> f32) {
+    if let Some(bd) = prune_dist && *nb > 0 && !touches.is_null() { let slice = unsafe { std::slice::from_raw_parts_mut(touches, max_nb as usize) }; prune_touches_beyond_block(slice, nb, bd, dist_of); }
+    let start_i = if flushed { 0 } else { initial.min(*nb) }; if *nb > start_i && !touches.is_null() { let ptr = unsafe { touches.add(start_i as usize) }; if unsafe { call_process_touches(vtable, cb_ptr, ptr, *nb - start_i) } { *nb = start_i; } }
 }
 
-fn collect_scene_entries_for_sweep(
-    px_scene: usize,
-    qmin: [f32; 3],
-    qmax: [f32; 3],
-    dir: [f32; 3],
-    max_t: f32,
-    out: &mut Vec<(Arc<IsmPhysxEntry>, f32)>,
-) {
-    let st = shared_state();
-    let Ok(g) = st.inner.read() else { return };
-    if g.scene_counts.get(&px_scene).copied().unwrap_or(0) == 0 {
-        return;
-    }
-    let end_min = [qmin[0] + dir[0] * max_t, qmin[1] + dir[1] * max_t, qmin[2] + dir[2] * max_t];
-    let end_max = [qmax[0] + dir[0] * max_t, qmax[1] + dir[1] * max_t, qmax[2] + dir[2] * max_t];
-    let smin = [qmin[0].min(end_min[0]), qmin[1].min(end_min[1]), qmin[2].min(end_min[2])];
-    let smax = [qmax[0].max(end_max[0]), qmax[1].max(end_max[1]), qmax[2].max(end_max[2])];
-    let (cx0, cx1, cy0, cy1) = grid_bounds_2d(smin, smax);
-    let cell_count = ((cx1 - cx0 + 1) as i64) * ((cy1 - cy0 + 1) as i64);
-    let mut seen: HashSet<u32> = HashSet::new();
-    if cell_count <= 25 {
-        for cx in cx0..=cx1 {
-            for cy in cy0..=cy1 {
-                let Some(bucket) = g.grid.get(&(px_scene, cx, cy)) else { continue };
-                for &id in bucket {
-                    if !seen.insert(id) {
-                        continue;
-                    }
-                    if let Some(Some(e)) = g.entries.get(id as usize)
-                        && let Some(te) = swept_aabb_intersect(qmin, qmax, dir, max_t, e.world_min, e.world_max)
-                    {
-                        out.push((Arc::clone(e), te));
-                    }
-                }
-            }
-        }
-    } else {
-        // Long sweep: inflate DDA cells by query half-extent in cells (usually <= 1).
-        let q_center = [(qmin[0] + qmax[0]) * 0.5, (qmin[1] + qmax[1]) * 0.5, (qmin[2] + qmax[2]) * 0.5];
-        let hx = ((qmax[0] - qmin[0]) * 0.5 * INV_PHYSX_GRID_CELL_SIZE).ceil() as i32;
-        let hy = ((qmax[1] - qmin[1]) * 0.5 * INV_PHYSX_GRID_CELL_SIZE).ceil() as i32;
-        let pad_c = hx.max(hy).clamp(0, 4);
-        dda_2d_ray(q_center, dir, max_t, |cx, cy, _t_enter| {
-            for dx in -pad_c..=pad_c {
-                for dy in -pad_c..=pad_c {
-                    if let Some(bucket) = g.grid.get(&(px_scene, cx + dx, cy + dy)) {
-                        for &id in bucket {
-                            if !seen.insert(id) {
-                                continue;
-                            }
-                            if let Some(Some(e)) = g.entries.get(id as usize)
-                                && let Some(te) =
-                                    swept_aabb_intersect(qmin, qmax, dir, max_t, e.world_min, e.world_max)
-                            {
-                                out.push((Arc::clone(e), te));
-                            }
-                        }
-                    }
-                }
-            }
-            true
-        });
-    }
-    if out.len() > 1 {
-        out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
-    }
+/// Visits `sorted[f..=l]` (clamped) instance ids; stops early when `visit` returns `false`.
+#[rustfmt::skip]
+#[inline]
+fn for_sorted_range(sorted: &[i32], f: i32, l: i32, visit: &mut impl FnMut(i32) -> bool) -> bool { let s0 = f.max(0) as usize; if f > l || s0 >= sorted.len() { return true; } let s1 = (l.max(-1) as usize).min(sorted.len() - 1); for &idx in &sorted[s0..=s1] { if !visit(idx) { return false; } } true }
+
+/// Collects scene entries whose world AABB passes `pred`, walking grid cells via `visit`
+/// (rect loop, DDA ray, or DDA-with-pad sweep). Results carry the `pred` entry distance.
+#[rustfmt::skip]
+fn collect_entries<F: FnMut(&mut dyn FnMut(i32, i32) -> bool)>(px_scene: usize, mut visit: F, pred: impl Fn(&IsmPhysxEntry) -> Option<f32>, out: &mut Vec<(Arc<IsmPhysxEntry>, f32)>) {
+    let st = shared_state(); let Ok(g) = st.inner.read() else { return }; if g.scene_counts.get(&px_scene).copied().unwrap_or(0) == 0 { return; }
+    let mut seen: HashSet<u32> = HashSet::new(); let mut visit_cell = |cx: i32, cy: i32| -> bool { if let Some(bucket) = g.grid.get(&(px_scene, cx, cy)) { for &id in bucket { if seen.insert(id) && let Some(Some(e)) = g.entries.get(id as usize) && let Some(te) = pred(e) { out.push((Arc::clone(e), te)); } } } true };
+    visit(&mut visit_cell);
+}
+
+#[derive(Clone, Copy)]
+enum LocalQuery {
+    Ray {
+        origin: [f32; 3],
+        dir: [f32; 3],
+    },
+    Sweep {
+        qmin: [f32; 3],
+        qmax: [f32; 3],
+        dir: [f32; 3],
+    },
+}
+
+/// Timed (raycast/sweep) acceleration dispatch for one entry.
+#[rustfmt::skip]
+unsafe fn dispatch_timed(entry: &IsmPhysxEntry, ism: usize, inst_num: i32, q: &LocalQuery, max_t: &mut f32, test: &mut impl FnMut(i32, &mut f32) -> bool) {
+    match &entry.accel { AccelMode::HismClusterTree => { if let Some((nodes, sorted)) = unsafe { read_hism_cluster_tree(ism, inst_num) } { match q { LocalQuery::Ray { origin, dir } => traverse_cluster_tree_ray(nodes, *origin, *dir, entry.cluster_pad, max_t, |f, l, mt| for_sorted_range(sorted, f, l, &mut |idx| test(idx, &mut *mt))), LocalQuery::Sweep { qmin, qmax, dir } => traverse_cluster_tree_sweep(nodes, *qmin, *qmax, *dir, entry.cluster_pad, max_t, |f, l, mt| for_sorted_range(sorted, f, l, &mut |idx| test(idx, &mut *mt))) } } else { for idx in 0..inst_num { if !test(idx, max_t) { break; } } } }
+        AccelMode::CompactBvh(bvh) => match q { LocalQuery::Ray { origin, dir } => bvh.traverse_ray(*origin, *dir, max_t, |idx, mt| test(idx, mt)), LocalQuery::Sweep { qmin, qmax, dir } => bvh.traverse_sweep(*qmin, *qmax, *dir, max_t, |idx, mt| test(idx, mt)) },
+        AccelMode::SmallList(list) => { for &idx in list { if !test(idx, max_t) { break; } } } }
+}
+
+/// Narrowphase inputs shared by the raycast/sweep `TimedHit::narrowcast` impls.
+#[rustfmt::skip]
+struct NarrowCtx { origin: [f32; 3], dir: [f32; 3], q_geom: *const u8, q_pose: PxTransform, inflation: f32 }
+
+#[rustfmt::skip]
+trait TimedHit: Copy + Default { fn dist(self) -> f32; fn set_actor_shape(&mut self, actor: usize, shape: usize); fn as_bytes(&self) -> *const u8 { std::ptr::from_ref(self).cast::<u8>() } unsafe fn narrowcast(ctx: &NarrowCtx, geom: *const u8, pose: &PxTransform, hf: &u16, max_t: f32, max_hits: u32) -> ([Self; 16], u32); }
+
+#[rustfmt::skip]
+impl TimedHit for PxRaycastHit { fn dist(self) -> f32 { self.distance } fn set_actor_shape(&mut self, actor: usize, shape: usize) { self.actor = actor; self.shape = shape; } unsafe fn narrowcast(ctx: &NarrowCtx, geom: *const u8, pose: &PxTransform, hf: &u16, max_t: f32, max_hits: u32) -> ([Self; 16], u32) { let mut hits = [Self::default(); 16]; let n = unsafe { px_geom_raycast(&ctx.origin, &ctx.dir, geom, pose, max_t, hf, max_hits, hits.as_mut_ptr()) }; (hits, n.min(16)) } }
+
+#[rustfmt::skip]
+impl TimedHit for PxSweepHit { fn dist(self) -> f32 { self.distance } fn set_actor_shape(&mut self, actor: usize, shape: usize) { self.actor = actor; self.shape = shape; } unsafe fn narrowcast(ctx: &NarrowCtx, geom: *const u8, pose: &PxTransform, hf: &u16, max_t: f32, _max_hits: u32) -> ([Self; 16], u32) { let mut h = Self::default(); let ok = unsafe { px_geom_sweep(&ctx.dir, max_t, ctx.q_geom, &ctx.q_pose, geom, pose, &mut h, hf, ctx.inflation) }; ([h; 16], if ok { 1 } else { 0 }) } }
+
+#[rustfmt::skip]
+trait TimedCallback<H: TimedHit> { fn parts(&mut self) -> (usize, *mut H, u32, &mut u32, &mut H, &mut u8); fn has_block(&self) -> bool; fn block_dist(&self) -> f32; }
+#[rustfmt::skip]
+impl TimedCallback<PxRaycastHit> for PxRaycastCallback { fn parts(&mut self) -> (usize, *mut PxRaycastHit, u32, &mut u32, &mut PxRaycastHit, &mut u8) { (self.vtable, self.touches, self.max_nb_touches, &mut self.nb_touches, &mut self.block, &mut self.has_block) } fn has_block(&self) -> bool { self.has_block != 0 } fn block_dist(&self) -> f32 { self.block.distance } }
+#[rustfmt::skip]
+impl TimedCallback<PxSweepHit> for PxSweepCallback { fn parts(&mut self) -> (usize, *mut PxSweepHit, u32, &mut u32, &mut PxSweepHit, &mut u8) { (self.vtable, self.touches, self.max_nb_touches, &mut self.nb_touches, &mut self.block, &mut self.has_block) } fn has_block(&self) -> bool { self.has_block != 0 } fn block_dist(&self) -> f32 { self.block.distance } }
+
+#[derive(Clone, Copy)]
+enum TimedMode {
+    Ray {
+        origin: [f32; 3],
+        dir: [f32; 3],
+    },
+    Sweep {
+        dir: [f32; 3],
+        geometry: *const u8,
+        pose: PxTransform,
+        inflation: f32,
+        qmin: [f32; 3],
+        qmax: [f32; 3],
+    },
+}
+
+/// Shared body of the raycast and sweep `multiQuery` hooks (the two were ~89% identical):
+/// candidate collection, per-entry prefilter, component-local traversal, narrowphase via
+/// `H::narrowcast`, detached-body materialization, and block/touch serving.
+#[rustfmt::skip]
+#[allow(clippy::too_many_arguments)]
+unsafe fn run_timed_query<H: TimedHit, C: TimedCallback<H>>(scene: usize, orig_ret: u8, cb_ptr: *mut C, filter_data: PxQueryFilterData, filter_call: usize, base_hit_flags: u16, any_hit: bool, no_block: bool, mode_max: f32, mode: &TimedMode, query_stat: &'static AtomicU64, hit_stat: &'static AtomicU64, st: &'static SharedIsmPhysxState) -> u8 {
+    let cb: &mut C = unsafe { &mut *cb_ptr }; let cb_addr = cb_ptr as usize;
+    let mut cur_max_dist = if cb.has_block() && !no_block { cb.block_dist().min(mode_max) } else { mode_max };
+    if matches!(mode, TimedMode::Ray { .. }) && cur_max_dist <= 0.0 { return orig_ret; }
+    let mut candidates: Vec<(Arc<IsmPhysxEntry>, f32)> = Vec::new();
+    match mode { TimedMode::Ray { origin, dir } => { let (origin, dir) = (*origin, *dir); collect_entries(scene, |v| dda_2d_ray(origin, dir, cur_max_dist, |cx, cy, _t| v(cx, cy)), |e| ray_aabb_intersect(origin, dir, cur_max_dist, e.world_min, e.world_max), &mut candidates); }
+        TimedMode::Sweep { dir, qmin, qmax, .. } => { let (dir, qmin, qmax) = (*dir, *qmin, *qmax); let end_min = v3(qmin) + v3(dir) * cur_max_dist; let end_max = v3(qmax) + v3(dir) * cur_max_dist; let smin = v3(qmin).min(end_min); let smax = v3(qmax).max(end_max); let (cx0, cx1, cy0, cy1) = grid_bounds_2d(smin.to_array(), smax.to_array()); let cell_count = ((cx1 - cx0 + 1) as i64) * ((cy1 - cy0 + 1) as i64);
+            collect_entries(scene, |v| { if cell_count <= 25 { for cx in cx0..=cx1 { for cy in cy0..=cy1 { v(cx, cy); } } } else { let center = (v3(qmin) + v3(qmax)) * 0.5; let half_cells = v3(qmax) - v3(qmin); let hx = (half_cells.x * 0.5 * INV_PHYSX_GRID_CELL_SIZE).ceil() as i32; let hy = (half_cells.y * 0.5 * INV_PHYSX_GRID_CELL_SIZE).ceil() as i32; let pad_c = hx.max(hy).clamp(0, 4); dda_2d_ray(center.to_array(), dir, cur_max_dist, |cx, cy, _t| { for dx in -pad_c..=pad_c { for dy in -pad_c..=pad_c { v(cx + dx, cy + dy); } } true }); } }, |e| swept_aabb_intersect(qmin, qmax, dir, cur_max_dist, e.world_min, e.world_max), &mut candidates); } }
+    if candidates.is_empty() { return orig_ret; } if candidates.len() > 1 { candidates.sort_unstable_by(|a, b| a.1.total_cmp(&b.1)); }
+    query_stat.fetch_add(1, Ordering::Relaxed); IN_BRIDGE_QUERY.with(|c| c.set(true));
+    let do_postfilter = (filter_data.flags & PX_QUERY_FLAG_POSTFILTER) != 0 && filter_call >= 0x10000;
+    let extra_flags: u16 = if (base_hit_flags & PX_HIT_FLAG_MESH_ANY) != 0 || any_hit { PX_HIT_FLAG_MESH_ANY } else { PX_HIT_FLAG_DISTANCE };
+    let initial_nb_touches = *cb.parts().3; let (mut added_any, mut updated_block, mut flushed_touches, mut stop_all) = (false, false, false, false);
+    for (entry, comp_t) in candidates { if stop_all || comp_t > cur_max_dist { break; }
+        let max_nb_touches = cb.parts().2; let Some(prep) = (unsafe { prep_entry(&entry, &filter_data, filter_call, base_hit_flags, max_nb_touches, st) }) else { continue; };
+        let (ism, inst_num) = (prep.ism, prep.inst_num); let comp_tf = unsafe { read_comp_transform(ism) };
+        let narrow_ctx = match mode { TimedMode::Ray { origin, dir } => NarrowCtx { origin: *origin, dir: *dir, q_geom: std::ptr::null(), q_pose: PxTransform::IDENTITY, inflation: 0.0 }, TimedMode::Sweep { dir, geometry, pose, inflation, .. } => NarrowCtx { origin: [0.0; 3], dir: *dir, q_geom: *geometry, q_pose: *pose, inflation: *inflation } };
+        let local_query = match mode { TimedMode::Ray { origin, dir } => { let (l_orig, l_dir) = inverse_transform_ray(&comp_tf, *origin, *dir); LocalQuery::Ray { origin: l_orig, dir: l_dir } } TimedMode::Sweep { dir, qmin, qmax, .. } => { let (lqmin, lqmax) = inverse_transform_aabb(&comp_tf, *qmin, *qmax); let (_, l_dir) = inverse_transform_ray(&comp_tf, [0.0; 3], *dir); LocalQuery::Sweep { qmin: lqmin, qmax: lqmax, dir: l_dir } } };
+        let nb_shapes = entry.proto_shapes.len().min(16);
+        let mut test_instance = |idx: i32, max_t: &mut f32| -> bool { let Some(world_tf) = (unsafe { instance_world_tf(&entry, &prep, &comp_tf, idx) }) else { return true; }; let (imin, imax) = transform_aabb(&world_tf, entry.mesh_local_min, entry.mesh_local_max, 1.0);
+            let culled = match mode { TimedMode::Ray { origin, dir } => ray_aabb_intersect(*origin, *dir, *max_t, imin, imax).is_none(), TimedMode::Sweep { dir, qmin, qmax, .. } => swept_aabb_intersect(*qmin, *qmax, *dir, *max_t, imin, imax).is_none() }; if culled { return true; }
+            let mut detached_opt: Option<DetachedHitBody> = None;
+            for si in 0..nb_shapes { let ht_pre = prep.shape_ht[si]; if ht_pre == PX_HIT_NONE { continue; } let ps = &entry.proto_shapes[si]; let Some((scaled_geom, world_pose)) = scale_proto_shape(ps, &world_tf, entry.neg_mesh_ptrs.get(si).copied().flatten()) else { continue; }; let hf = prep.shape_hf[si] | extra_flags;
+                let max_hits = if matches!(mode, TimedMode::Ray { .. }) && ht_pre == PX_HIT_TOUCH && (hf & PX_HIT_FLAG_MESH_MULTIPLE) != 0 && matches!(ps.geom, ProtoGeom::TriMesh { .. }) && cb.parts().2 > 0 { 16 } else { 1 };
+                let (tmp_hits, n_hits) = unsafe { H::narrowcast(&narrow_ctx, scaled_geom.as_ptr(), &world_pose, &hf, *max_t, max_hits) };
+                for h_i in 0..(n_hits as usize).min(16) { let mut h = tmp_hits[h_i]; let Some((det_actor, det_shape)) = det_actor_shape(&entry, idx, &mut detached_opt, si) else { continue; }; h.set_actor_shape(det_actor, det_shape);
+                    let ht = unsafe { resolve_ht(do_postfilter, filter_call, &filter_data.data, h.as_bytes(), ht_pre, no_block) }; if ht == PX_HIT_NONE { continue; } let dist = h.dist();
+                    let block_ok = dist <= *max_t && (!cb.has_block() || dist < cb.block_dist()); let touch_ok = dist <= *max_t; let (vtable, touches, max_nb, nb, block, has_block) = cb.parts();
+                    if !unsafe { serve_hit(cb_addr, vtable, touches, max_nb, nb, block, has_block, h, ht, dist, max_t as *mut f32, block_ok, touch_ok, any_hit, false, hit_stat, &mut added_any, &mut flushed_touches, &mut updated_block, &mut stop_all) } { return false; } } }
+            true };
+        unsafe { dispatch_timed(&entry, ism, inst_num, &local_query, &mut cur_max_dist, &mut test_instance) }; }
+    let prune_dist = if updated_block && cb.has_block() { Some(cb.block_dist()) } else { None }; let (vtable, touches, max_nb, nb, _, _) = cb.parts();
+    unsafe { finalize_touches(cb_addr, vtable, touches, max_nb, nb, initial_nb_touches, flushed_touches, prune_dist, |h: &H| h.dist()) };
+    IN_BRIDGE_QUERY.with(|c| c.set(false)); if orig_ret != 0 || added_any { 1 } else { 0 }
 }
 
 // ---------------------------------------------------------------------------
 // 3 PhysX Scene Query Hooks (`NpSceneQueries::multiQuery<Raycast/Overlap/Sweep>`)
 // ---------------------------------------------------------------------------
 
-extern "C" fn hook_multi_query_raycast(
-    scene: usize,
-    input_ptr: *const MultiQueryInput,
-    hit_call_ptr: *mut PxRaycastCallback,
-    hit_flags_ptr: *const u16,
-    cache: usize,
-    filter_data_ptr: *const PxQueryFilterData,
-    filter_call: usize,
-    batch_data: usize,
-) -> u8 {
-    let orig: extern "C" fn(
-        usize,
-        *const MultiQueryInput,
-        *mut PxRaycastCallback,
-        *const u16,
-        usize,
-        *const PxQueryFilterData,
-        usize,
-        usize,
-    ) -> u8 = unsafe { std::mem::transmute(MULTIQUERY_RAYCAST_ORIG.load(Ordering::Relaxed)) };
-    let orig_ret = orig(scene, input_ptr, hit_call_ptr, hit_flags_ptr, cache, filter_data_ptr, filter_call, batch_data);
-
-    if IN_BRIDGE_QUERY.with(|c| c.get())
-        || input_ptr.is_null()
-        || hit_call_ptr.is_null()
-        || hit_flags_ptr.is_null()
-        || filter_data_ptr.is_null()
-        || batch_data != 0
-    {
-        return orig_ret;
-    }
-    let st = shared_state();
-    if st.stat_isms_registered.load(Ordering::Relaxed) == 0 {
-        return orig_ret;
-    }
-    let filter_data = unsafe { *filter_data_ptr };
-    if (filter_data.flags & PX_QUERY_FLAG_STATIC) == 0 {
-        return orig_ret;
-    }
-    let any_hit = (filter_data.flags & PX_QUERY_FLAG_ANY_HIT) != 0;
-    if any_hit && orig_ret != 0 {
-        return orig_ret;
-    }
-    let input = unsafe { *input_ptr };
-    if input.ray_origin.is_null() || input.unit_dir.is_null() || input.max_dist <= 0.0 {
-        return orig_ret;
-    }
-    let origin = unsafe { *input.ray_origin };
-    let dir = unsafe { *input.unit_dir };
-    let base_hit_flags = unsafe { *hit_flags_ptr };
-    let hit_call = unsafe { &mut *hit_call_ptr };
-    let no_block = (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0;
-    let mut cur_max_dist = if hit_call.has_block != 0 && !no_block {
-        hit_call.block.distance.min(input.max_dist)
-    } else {
-        input.max_dist
-    };
-    if cur_max_dist <= 0.0 {
-        return orig_ret;
-    }
-
-    let mut candidates: Vec<(Arc<IsmPhysxEntry>, f32)> = Vec::new();
-    collect_scene_entries_for_ray(scene, origin, dir, cur_max_dist, &mut candidates);
-    if candidates.is_empty() {
-        return orig_ret;
-    }
-
-    st.stat_raycast_queries.fetch_add(1, Ordering::Relaxed);
-    IN_BRIDGE_QUERY.with(|c| c.set(true));
-
-    let do_postfilter = (filter_data.flags & PX_QUERY_FLAG_POSTFILTER) != 0 && filter_call >= 0x10000;
-    let extra_flags: u16 = if (base_hit_flags & PX_HIT_FLAG_MESH_ANY) != 0 || any_hit {
-        PX_HIT_FLAG_MESH_ANY
-    } else {
-        PX_HIT_FLAG_DISTANCE
-    };
-    let initial_nb_touches = hit_call.nb_touches;
-    let mut added_any = false;
-    let mut updated_block = false;
-    let mut flushed_touches = false;
-    let mut stop_all = false;
-
-    for (entry, comp_t) in candidates {
-        if stop_all || comp_t > cur_max_dist {
-            break;
-        }
-        let ism = entry.ism;
-        let flags = unsafe { *((ism + OBJ_FLAGS) as *const u32) };
-        if (flags & INVALID_OBJ_FLAGS) != 0 {
-            continue;
-        }
-        let inst_data = unsafe { *((ism + ISM_PER_INSTANCE_DATA) as *const usize) };
-        let inst_num = unsafe { *((ism + ISM_PER_INSTANCE_DATA + 8) as *const i32) };
-        if inst_data < 0x10000 || inst_num <= 0 || inst_num > 5_000_000 {
-            continue;
-        }
-
-        let mut shape_ht = [0u32; 16];
-        let mut shape_hf = [0u16; 16];
-        if !unsafe {
-            eval_component_prefilter(
-                &entry,
-                &filter_data,
-                filter_call,
-                base_hit_flags,
-                hit_call.max_nb_touches,
-                &mut shape_ht,
-                &mut shape_hf,
-            )
-        } {
-            st.stat_prefilter_skips.fetch_add(1, Ordering::Relaxed);
-            continue;
-        }
-
-        let comp_tf = unsafe { read_comp_transform(ism) };
-        let (l_orig, l_dir) = inverse_transform_ray(&comp_tf, origin, dir);
-        let nb_shapes = entry.proto_shapes.len().min(16);
-
-        let mut test_instance = |idx: i32, max_t: &mut f32| -> bool {
-            if !entry.is_query_only(idx) || idx >= inst_num {
-                return true;
-            }
-            if !unsafe { ism_is_visible(ism, idx) } || is_instance_silenced_override(ism, idx) {
-                return true;
-            }
-            let inst_tf = unsafe { read_instance_local_tf(inst_data, idx) };
-            let world_tf = compose_transform(&comp_tf, &inst_tf);
-            let (imin, imax) = transform_aabb(&world_tf, entry.mesh_local_min, entry.mesh_local_max, 1.0);
-            if ray_aabb_intersect(origin, dir, *max_t, imin, imax).is_none() {
-                return true;
-            }
-            let mut detached_opt: Option<DetachedHitBody> = None;
-            for si in 0..nb_shapes {
-                let ht_pre = shape_ht[si];
-                if ht_pre == PX_HIT_NONE {
-                    continue;
-                }
-                let ps = &entry.proto_shapes[si];
-                let Some((scaled_geom, world_pose)) =
-                    scale_proto_shape(ps, &world_tf, entry.neg_mesh_ptrs.get(si).copied().flatten())
-                else {
-                    continue;
-                };
-                let hf = shape_hf[si] | extra_flags;
-                let max_hits = if ht_pre == PX_HIT_TOUCH
-                    && (hf & PX_HIT_FLAG_MESH_MULTIPLE) != 0
-                    && matches!(ps.geom, ProtoGeom::TriMesh { .. })
-                    && hit_call.max_nb_touches > 0
-                {
-                    16u32
-                } else {
-                    1u32
-                };
-                let mut tmp_hits = [PxRaycastHit::default(); 16];
-                let n_hits = unsafe {
-                    px_geom_raycast(
-                        &origin,
-                        &dir,
-                        scaled_geom.as_ptr(),
-                        &world_pose,
-                        *max_t,
-                        &hf,
-                        max_hits,
-                        tmp_hits.as_mut_ptr(),
-                    )
-                };
-                if n_hits == 0 {
-                    continue;
-                }
-                if detached_opt.is_none() {
-                    detached_opt = unsafe { get_or_materialize_detached_body(&entry, idx) };
-                }
-                let Some(det) = detached_opt else { continue };
-                let det_shape = if si < det.nb_shapes as usize { det.shapes[si] } else { det.shapes[0] };
-                for h_i in 0..(n_hits as usize).min(16) {
-                    let mut h = tmp_hits[h_i];
-                    h.actor = det.actor;
-                    h.shape = det_shape;
-                    let mut ht = if do_postfilter {
-                        unsafe { px_postfilter(filter_call, &filter_data.data, &h as *const _ as *const u8) }
-                    } else {
-                        ht_pre
-                    };
-                    if ht == PX_HIT_NONE {
-                        continue;
-                    }
-                    if ht == PX_HIT_BLOCK && no_block {
-                        ht = PX_HIT_TOUCH;
-                    }
-                    if ht == PX_HIT_BLOCK {
-                        if h.distance <= *max_t && (hit_call.has_block == 0 || h.distance < hit_call.block.distance) {
-                            hit_call.block = h;
-                            hit_call.has_block = 1;
-                            *max_t = h.distance;
-                            updated_block = true;
-                            added_any = true;
-                            st.stat_raycast_hits.fetch_add(1, Ordering::Relaxed);
-                            if any_hit {
-                                stop_all = true;
-                                return false;
-                            }
-                        }
-                    } else if ht == PX_HIT_TOUCH {
-                        if hit_call.max_nb_touches > 0 && !hit_call.touches.is_null() && h.distance <= *max_t {
-                            if hit_call.nb_touches >= hit_call.max_nb_touches {
-                                let flushed = unsafe {
-                                    call_process_touches(
-                                        hit_call.vtable,
-                                        hit_call_ptr as usize,
-                                        hit_call.touches,
-                                        hit_call.nb_touches,
-                                    )
-                                };
-                                if flushed {
-                                    hit_call.nb_touches = 0;
-                                    flushed_touches = true;
-                                } else {
-                                    continue;
-                                }
-                            }
-                            let slot_i = hit_call.nb_touches as usize;
-                            unsafe { *hit_call.touches.add(slot_i) = h };
-                            hit_call.nb_touches += 1;
-                            added_any = true;
-                            st.stat_raycast_hits.fetch_add(1, Ordering::Relaxed);
-                            if any_hit {
-                                stop_all = true;
-                                return false;
-                            }
-                        } else if any_hit {
-                            added_any = true;
-                            stop_all = true;
-                            return false;
-                        }
-                    }
-                }
-            }
-            true
-        };
-
-        match &entry.accel {
-            AccelMode::HismClusterTree => {
-                if let Some((nodes, sorted)) = unsafe { read_hism_cluster_tree(ism, inst_num) } {
-                    traverse_cluster_tree_ray(nodes, l_orig, l_dir, entry.cluster_pad, &mut cur_max_dist, |f, l, mt| {
-                        let s0 = f.max(0) as usize;
-                        let s1 = (l.max(-1) as usize).min(sorted.len().saturating_sub(1));
-                        if f <= l && s0 < sorted.len() {
-                            for &idx in &sorted[s0..=s1] {
-                                if !test_instance(idx, mt) {
-                                    return false;
-                                }
-                            }
-                        }
-                        true
-                    });
-                } else {
-                    for idx in 0..inst_num {
-                        if !test_instance(idx, &mut cur_max_dist) {
-                            break;
-                        }
-                    }
-                }
-            }
-            AccelMode::CompactBvh(bvh) => {
-                bvh.traverse_ray(l_orig, l_dir, &mut cur_max_dist, |idx, mt| test_instance(idx, mt));
-            }
-            AccelMode::SmallList(list) => {
-                for &idx in list {
-                    if !test_instance(idx, &mut cur_max_dist) {
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    if updated_block && hit_call.has_block != 0 && hit_call.nb_touches > 0 && !hit_call.touches.is_null() {
-        let slice = unsafe { std::slice::from_raw_parts_mut(hit_call.touches, hit_call.max_nb_touches as usize) };
-        prune_touches_beyond_block(slice, &mut hit_call.nb_touches, hit_call.block.distance, |h| h.distance);
-    }
-    let start_i = if flushed_touches { 0 } else { initial_nb_touches.min(hit_call.nb_touches) };
-    if hit_call.nb_touches > start_i && !hit_call.touches.is_null() {
-        let new_cnt = hit_call.nb_touches - start_i;
-        let ptr = unsafe { hit_call.touches.add(start_i as usize) };
-        let consumed = unsafe { call_process_touches(hit_call.vtable, hit_call_ptr as usize, ptr, new_cnt) };
-        if consumed {
-            hit_call.nb_touches = start_i;
-        }
-    }
-
-    IN_BRIDGE_QUERY.with(|c| c.set(false));
-    if orig_ret != 0 || added_any { 1 } else { 0 }
+#[rustfmt::skip]
+extern "C" fn hook_multi_query_raycast(scene: usize, input_ptr: *const MultiQueryInput, hit_call_ptr: *mut PxRaycastCallback, hit_flags_ptr: *const u16, cache: usize, filter_data_ptr: *const PxQueryFilterData, filter_call: usize, batch_data: usize) -> u8 {
+    let orig: OrigMultiQuery<PxRaycastCallback> = load_orig(&MULTIQUERY_RAYCAST_ORIG); let orig_ret = orig(scene, input_ptr, hit_call_ptr, hit_flags_ptr, cache, filter_data_ptr, filter_call, batch_data);
+    if IN_BRIDGE_QUERY.with(|c| c.get()) || input_ptr.is_null() || hit_call_ptr.is_null() || hit_flags_ptr.is_null() || filter_data_ptr.is_null() || batch_data != 0 { return orig_ret; }
+    let st = shared_state(); if st.counters.stat_isms_registered.load(Ordering::Relaxed) == 0 { return orig_ret; }
+    let filter_data = unsafe { *filter_data_ptr }; if (filter_data.flags & PX_QUERY_FLAG_STATIC) == 0 { return orig_ret; }
+    let any_hit = (filter_data.flags & PX_QUERY_FLAG_ANY_HIT) != 0; if any_hit && orig_ret != 0 { return orig_ret; }
+    let input = unsafe { *input_ptr }; if input.ray_origin.is_null() || input.unit_dir.is_null() || input.max_dist <= 0.0 { return orig_ret; }
+    let mode = TimedMode::Ray { origin: unsafe { *input.ray_origin }, dir: unsafe { *input.unit_dir } }; let base_hit_flags = unsafe { *hit_flags_ptr }; let no_block = (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0;
+    unsafe { run_timed_query::<PxRaycastHit, PxRaycastCallback>(scene, orig_ret, hit_call_ptr, filter_data, filter_call, base_hit_flags, any_hit, no_block, input.max_dist, &mode, &st.counters.stat_raycast_queries, &st.counters.stat_raycast_hits, st) }
 }
 
-extern "C" fn hook_multi_query_overlap(
-    scene: usize,
-    input_ptr: *const MultiQueryInput,
-    hit_call_ptr: *mut PxOverlapCallback,
-    hit_flags_ptr: *const u16,
-    cache: usize,
-    filter_data_ptr: *const PxQueryFilterData,
-    filter_call: usize,
-    batch_data: usize,
-) -> u8 {
-    let orig: extern "C" fn(
-        usize,
-        *const MultiQueryInput,
-        *mut PxOverlapCallback,
-        *const u16,
-        usize,
-        *const PxQueryFilterData,
-        usize,
-        usize,
-    ) -> u8 = unsafe { std::mem::transmute(MULTIQUERY_OVERLAP_ORIG.load(Ordering::Relaxed)) };
-    let orig_ret = orig(scene, input_ptr, hit_call_ptr, hit_flags_ptr, cache, filter_data_ptr, filter_call, batch_data);
-
-    if IN_BRIDGE_QUERY.with(|c| c.get())
-        || input_ptr.is_null()
-        || hit_call_ptr.is_null()
-        || hit_flags_ptr.is_null()
-        || filter_data_ptr.is_null()
-        || batch_data != 0
-    {
-        return orig_ret;
-    }
-    let st = shared_state();
-    if st.stat_isms_registered.load(Ordering::Relaxed) == 0 {
-        return orig_ret;
-    }
-    let filter_data = unsafe { *filter_data_ptr };
-    if (filter_data.flags & PX_QUERY_FLAG_STATIC) == 0 {
-        return orig_ret;
-    }
-    let any_hit = (filter_data.flags & PX_QUERY_FLAG_ANY_HIT) != 0;
-    let no_block = (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0;
-    let hit_call = unsafe { &mut *hit_call_ptr };
-    if (any_hit && orig_ret != 0) || (hit_call.has_block != 0 && !no_block) {
-        return orig_ret;
-    }
-    let input = unsafe { *input_ptr };
-    if input.geometry.is_null() || input.pose.is_null() {
-        return orig_ret;
-    }
-    let q_pose = unsafe { *input.pose };
-    let q_bounds = unsafe { px_geom_world_bounds(input.geometry, &q_pose, 1.0) };
-
-    let mut candidates: Vec<Arc<IsmPhysxEntry>> = Vec::new();
-    collect_scene_entries_for_aabb(scene, q_bounds.min, q_bounds.max, &mut candidates);
-    if candidates.is_empty() {
-        return orig_ret;
-    }
-
-    st.stat_overlap_queries.fetch_add(1, Ordering::Relaxed);
-    IN_BRIDGE_QUERY.with(|c| c.set(true));
-
-    let base_hit_flags = unsafe { *hit_flags_ptr };
-    let do_postfilter = (filter_data.flags & PX_QUERY_FLAG_POSTFILTER) != 0 && filter_call >= 0x10000;
-    let initial_nb_touches = hit_call.nb_touches;
-    let mut added_any = false;
-    let mut flushed_touches = false;
-    let mut stop_all = false;
-
-    for entry in candidates {
-        if stop_all {
-            break;
-        }
-        let ism = entry.ism;
-        let flags = unsafe { *((ism + OBJ_FLAGS) as *const u32) };
-        if (flags & INVALID_OBJ_FLAGS) != 0 {
-            continue;
-        }
-        let inst_data = unsafe { *((ism + ISM_PER_INSTANCE_DATA) as *const usize) };
-        let inst_num = unsafe { *((ism + ISM_PER_INSTANCE_DATA + 8) as *const i32) };
-        if inst_data < 0x10000 || inst_num <= 0 || inst_num > 5_000_000 {
-            continue;
-        }
-
-        let mut shape_ht = [0u32; 16];
-        let mut shape_hf = [0u16; 16];
-        if !unsafe {
-            eval_component_prefilter(
-                &entry,
-                &filter_data,
-                filter_call,
-                base_hit_flags,
-                hit_call.max_nb_touches,
-                &mut shape_ht,
-                &mut shape_hf,
-            )
-        } {
-            st.stat_prefilter_skips.fetch_add(1, Ordering::Relaxed);
-            continue;
-        }
-
-        let comp_tf = unsafe { read_comp_transform(ism) };
-        let (lmin, lmax) = inverse_transform_aabb(&comp_tf, q_bounds.min, q_bounds.max);
-        let nb_shapes = entry.proto_shapes.len().min(16);
-
-        let mut test_instance = |idx: i32| -> bool {
-            if !entry.is_query_only(idx) || idx >= inst_num {
-                return true;
-            }
-            if !unsafe { ism_is_visible(ism, idx) } || is_instance_silenced_override(ism, idx) {
-                return true;
-            }
-            let inst_tf = unsafe { read_instance_local_tf(inst_data, idx) };
-            let world_tf = compose_transform(&comp_tf, &inst_tf);
-            let (imin, imax) = transform_aabb(&world_tf, entry.mesh_local_min, entry.mesh_local_max, 1.0);
-            if !aabb_overlaps(imin, imax, q_bounds.min, q_bounds.max) {
-                return true;
-            }
-            let mut detached_opt: Option<DetachedHitBody> = None;
-            for si in 0..nb_shapes {
-                let ht_pre = shape_ht[si];
-                if ht_pre == PX_HIT_NONE {
-                    continue;
-                }
-                let ps = &entry.proto_shapes[si];
-                let Some((scaled_geom, world_pose)) =
-                    scale_proto_shape(ps, &world_tf, entry.neg_mesh_ptrs.get(si).copied().flatten())
-                else {
-                    continue;
-                };
-                if !unsafe { px_geom_overlap(input.geometry, &q_pose, scaled_geom.as_ptr(), &world_pose) } {
-                    continue;
-                }
-                if detached_opt.is_none() {
-                    detached_opt = unsafe { get_or_materialize_detached_body(&entry, idx) };
-                }
-                let Some(det) = detached_opt else { continue };
-                let det_shape = if si < det.nb_shapes as usize { det.shapes[si] } else { det.shapes[0] };
-                let h = PxOverlapHit { actor: det.actor, shape: det_shape, face_index: u32::MAX, _pad: 0 };
-                let mut ht = if do_postfilter {
-                    unsafe { px_postfilter(filter_call, &filter_data.data, &h as *const _ as *const u8) }
-                } else {
-                    ht_pre
-                };
-                if ht == PX_HIT_NONE {
-                    continue;
-                }
-                if ht == PX_HIT_BLOCK && no_block {
-                    ht = PX_HIT_TOUCH;
-                }
-                if ht == PX_HIT_BLOCK {
-                    hit_call.block = h;
-                    hit_call.has_block = 1;
-                    added_any = true;
-                    st.stat_overlap_hits.fetch_add(1, Ordering::Relaxed);
-                    stop_all = true;
-                    return false;
-                } else if ht == PX_HIT_TOUCH {
-                    if hit_call.max_nb_touches > 0 && !hit_call.touches.is_null() {
-                        if hit_call.nb_touches >= hit_call.max_nb_touches {
-                            let flushed = unsafe {
-                                call_process_touches(
-                                    hit_call.vtable,
-                                    hit_call_ptr as usize,
-                                    hit_call.touches,
-                                    hit_call.nb_touches,
-                                )
-                            };
-                            if flushed {
-                                hit_call.nb_touches = 0;
-                                flushed_touches = true;
-                            } else {
-                                continue;
-                            }
-                        }
-                        let slot_i = hit_call.nb_touches as usize;
-                        unsafe { *hit_call.touches.add(slot_i) = h };
-                        hit_call.nb_touches += 1;
-                        added_any = true;
-                        st.stat_overlap_hits.fetch_add(1, Ordering::Relaxed);
-                        if any_hit {
-                            stop_all = true;
-                            return false;
-                        }
-                    } else if any_hit {
-                        added_any = true;
-                        stop_all = true;
-                        return false;
-                    }
-                }
-            }
-            true
-        };
-
-        match &entry.accel {
-            AccelMode::HismClusterTree => {
-                if let Some((nodes, sorted)) = unsafe { read_hism_cluster_tree(ism, inst_num) } {
-                    traverse_cluster_tree_aabb(nodes, lmin, lmax, entry.cluster_pad, |f, l| {
-                        let s0 = f.max(0) as usize;
-                        let s1 = (l.max(-1) as usize).min(sorted.len().saturating_sub(1));
-                        if f <= l && s0 < sorted.len() {
-                            for &idx in &sorted[s0..=s1] {
-                                if !test_instance(idx) {
-                                    return false;
-                                }
-                            }
-                        }
-                        true
-                    });
-                } else {
-                    for idx in 0..inst_num {
-                        if !test_instance(idx) {
-                            break;
-                        }
-                    }
-                }
-            }
-            AccelMode::CompactBvh(bvh) => {
-                bvh.traverse_aabb(lmin, lmax, |idx| test_instance(idx));
-            }
-            AccelMode::SmallList(list) => {
-                for &idx in list {
-                    if !test_instance(idx) {
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    let start_i = if flushed_touches { 0 } else { initial_nb_touches.min(hit_call.nb_touches) };
-    if hit_call.nb_touches > start_i && !hit_call.touches.is_null() {
-        let new_cnt = hit_call.nb_touches - start_i;
-        let ptr = unsafe { hit_call.touches.add(start_i as usize) };
-        let consumed = unsafe { call_process_touches(hit_call.vtable, hit_call_ptr as usize, ptr, new_cnt) };
-        if consumed {
-            hit_call.nb_touches = start_i;
-        }
-    }
-
-    IN_BRIDGE_QUERY.with(|c| c.set(false));
-    if orig_ret != 0 || added_any { 1 } else { 0 }
+#[rustfmt::skip]
+extern "C" fn hook_multi_query_overlap(scene: usize, input_ptr: *const MultiQueryInput, hit_call_ptr: *mut PxOverlapCallback, hit_flags_ptr: *const u16, cache: usize, filter_data_ptr: *const PxQueryFilterData, filter_call: usize, batch_data: usize) -> u8 {
+    let orig: OrigMultiQuery<PxOverlapCallback> = load_orig(&MULTIQUERY_OVERLAP_ORIG); let orig_ret = orig(scene, input_ptr, hit_call_ptr, hit_flags_ptr, cache, filter_data_ptr, filter_call, batch_data);
+    if IN_BRIDGE_QUERY.with(|c| c.get()) || input_ptr.is_null() || hit_call_ptr.is_null() || hit_flags_ptr.is_null() || filter_data_ptr.is_null() || batch_data != 0 { return orig_ret; }
+    let st = shared_state(); if st.counters.stat_isms_registered.load(Ordering::Relaxed) == 0 { return orig_ret; }
+    let filter_data = unsafe { *filter_data_ptr }; if (filter_data.flags & PX_QUERY_FLAG_STATIC) == 0 { return orig_ret; }
+    let any_hit = (filter_data.flags & PX_QUERY_FLAG_ANY_HIT) != 0; let no_block = (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0; let hit_call = unsafe { &mut *hit_call_ptr };
+    if (any_hit && orig_ret != 0) || (hit_call.has_block != 0 && !no_block) { return orig_ret; }
+    let input = unsafe { *input_ptr }; if input.geometry.is_null() || input.pose.is_null() { return orig_ret; }
+    let q_pose = unsafe { *input.pose }; let q_bounds = unsafe { px_geom_world_bounds(input.geometry, &q_pose, 1.0) };
+    let mut candidates: Vec<(Arc<IsmPhysxEntry>, f32)> = Vec::new();
+    collect_entries(scene, |v| { let (cx0, cx1, cy0, cy1) = grid_bounds_2d(q_bounds.min, q_bounds.max); for cx in cx0..=cx1 { for cy in cy0..=cy1 { v(cx, cy); } } }, |e| aabb_overlaps(e.world_min, e.world_max, q_bounds.min, q_bounds.max).then_some(0.0), &mut candidates);
+    if candidates.is_empty() { return orig_ret; } st.counters.stat_overlap_queries.fetch_add(1, Ordering::Relaxed); IN_BRIDGE_QUERY.with(|c| c.set(true));
+    let base_hit_flags = unsafe { *hit_flags_ptr }; let do_postfilter = (filter_data.flags & PX_QUERY_FLAG_POSTFILTER) != 0 && filter_call >= 0x10000; let initial_nb_touches = hit_call.nb_touches;
+    let (mut added_any, mut flushed_touches, mut stop_all, mut updated_block) = (false, false, false, false);
+    for (entry, _t) in candidates { if stop_all { break; } let ism = entry.ism; let Some(prep) = (unsafe { prep_entry(&entry, &filter_data, filter_call, base_hit_flags, hit_call.max_nb_touches, st) }) else { continue; }; let inst_num = prep.inst_num;
+        let comp_tf = unsafe { read_comp_transform(ism) }; let (lmin, lmax) = inverse_transform_aabb(&comp_tf, q_bounds.min, q_bounds.max); let nb_shapes = entry.proto_shapes.len().min(16);
+        let mut test_instance = |idx: i32| -> bool { let Some(world_tf) = (unsafe { instance_world_tf(&entry, &prep, &comp_tf, idx) }) else { return true; }; let (imin, imax) = transform_aabb(&world_tf, entry.mesh_local_min, entry.mesh_local_max, 1.0); if !aabb_overlaps(imin, imax, q_bounds.min, q_bounds.max) { return true; } let mut detached_opt: Option<DetachedHitBody> = None;
+            for si in 0..nb_shapes { let ht_pre = prep.shape_ht[si]; if ht_pre == PX_HIT_NONE { continue; } let ps = &entry.proto_shapes[si]; let Some((scaled_geom, world_pose)) = scale_proto_shape(ps, &world_tf, entry.neg_mesh_ptrs.get(si).copied().flatten()) else { continue; }; if !unsafe { px_geom_overlap(input.geometry, &q_pose, scaled_geom.as_ptr(), &world_pose) } { continue; } let Some((det_actor, det_shape)) = det_actor_shape(&entry, idx, &mut detached_opt, si) else { continue; }; let h = PxOverlapHit { actor: det_actor, shape: det_shape, face_index: u32::MAX, _pad: 0 };
+                let ht = unsafe { resolve_ht(do_postfilter, filter_call, &filter_data.data, &h as *const _ as *const u8, ht_pre, no_block) }; if ht == PX_HIT_NONE { continue; }
+                if !unsafe { serve_hit(hit_call_ptr as usize, hit_call.vtable, hit_call.touches, hit_call.max_nb_touches, &mut hit_call.nb_touches, &mut hit_call.block, &mut hit_call.has_block, h, ht, 0.0, std::ptr::null_mut(), true, true, any_hit, true, &st.counters.stat_overlap_hits, &mut added_any, &mut flushed_touches, &mut updated_block, &mut stop_all) } { return false; } }
+            true };
+        match &entry.accel { AccelMode::HismClusterTree => { if let Some((nodes, sorted)) = unsafe { read_hism_cluster_tree(ism, inst_num) } { traverse_cluster_tree_aabb(nodes, lmin, lmax, entry.cluster_pad, |f, l| for_sorted_range(sorted, f, l, &mut |idx| test_instance(idx))); } else { for idx in 0..inst_num { if !test_instance(idx) { break; } } } } AccelMode::CompactBvh(bvh) => { bvh.traverse_aabb(lmin, lmax, |idx| test_instance(idx)); } AccelMode::SmallList(list) => { for &idx in list { if !test_instance(idx) { break; } } } } }
+    unsafe { finalize_touches(hit_call_ptr as usize, hit_call.vtable, hit_call.touches, hit_call.max_nb_touches, &mut hit_call.nb_touches, initial_nb_touches, flushed_touches, None, |_h: &PxOverlapHit| 0.0) };
+    IN_BRIDGE_QUERY.with(|c| c.set(false)); if orig_ret != 0 || added_any { 1 } else { 0 }
 }
 
-extern "C" fn hook_multi_query_sweep(
-    scene: usize,
-    input_ptr: *const MultiQueryInput,
-    hit_call_ptr: *mut PxSweepCallback,
-    hit_flags_ptr: *const u16,
-    cache: usize,
-    filter_data_ptr: *const PxQueryFilterData,
-    filter_call: usize,
-    batch_data: usize,
-) -> u8 {
-    let orig: extern "C" fn(
-        usize,
-        *const MultiQueryInput,
-        *mut PxSweepCallback,
-        *const u16,
-        usize,
-        *const PxQueryFilterData,
-        usize,
-        usize,
-    ) -> u8 = unsafe { std::mem::transmute(MULTIQUERY_SWEEP_ORIG.load(Ordering::Relaxed)) };
-    let orig_ret = orig(scene, input_ptr, hit_call_ptr, hit_flags_ptr, cache, filter_data_ptr, filter_call, batch_data);
-
-    if IN_BRIDGE_QUERY.with(|c| c.get())
-        || input_ptr.is_null()
-        || hit_call_ptr.is_null()
-        || hit_flags_ptr.is_null()
-        || filter_data_ptr.is_null()
-        || batch_data != 0
-    {
-        return orig_ret;
-    }
-    let st = shared_state();
-    if st.stat_isms_registered.load(Ordering::Relaxed) == 0 {
-        return orig_ret;
-    }
-    let filter_data = unsafe { *filter_data_ptr };
-    if (filter_data.flags & PX_QUERY_FLAG_STATIC) == 0 {
-        return orig_ret;
-    }
-    let any_hit = (filter_data.flags & PX_QUERY_FLAG_ANY_HIT) != 0;
-    if any_hit && orig_ret != 0 {
-        return orig_ret;
-    }
-    let input = unsafe { *input_ptr };
-    if input.unit_dir.is_null() || input.geometry.is_null() || input.pose.is_null() || input.max_dist < 0.0 {
-        return orig_ret;
-    }
-    let dir = unsafe { *input.unit_dir };
-    let q_pose = unsafe { *input.pose };
-    let clamped_max = input.max_dist.min(SWEEP_MAX_DIST);
-    let hit_call = unsafe { &mut *hit_call_ptr };
-    let no_block = (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0;
-    let mut cur_max_dist = if hit_call.has_block != 0 && !no_block {
-        hit_call.block.distance.min(clamped_max)
-    } else {
-        clamped_max
-    };
-    let infl = input.inflation.max(0.0);
-    let qb = unsafe { px_geom_world_bounds(input.geometry, &q_pose, 1.0) };
-    let qmin = [qb.min[0] - infl, qb.min[1] - infl, qb.min[2] - infl];
-    let qmax = [qb.max[0] + infl, qb.max[1] + infl, qb.max[2] + infl];
-
-    let mut candidates: Vec<(Arc<IsmPhysxEntry>, f32)> = Vec::new();
-    collect_scene_entries_for_sweep(scene, qmin, qmax, dir, cur_max_dist, &mut candidates);
-    if candidates.is_empty() {
-        return orig_ret;
-    }
-
-    st.stat_sweep_queries.fetch_add(1, Ordering::Relaxed);
-    IN_BRIDGE_QUERY.with(|c| c.set(true));
-
-    let base_hit_flags = unsafe { *hit_flags_ptr };
-    let do_postfilter = (filter_data.flags & PX_QUERY_FLAG_POSTFILTER) != 0 && filter_call >= 0x10000;
-    let extra_flags: u16 = if (base_hit_flags & PX_HIT_FLAG_MESH_ANY) != 0 || any_hit {
-        PX_HIT_FLAG_MESH_ANY
-    } else {
-        PX_HIT_FLAG_DISTANCE
-    };
-    let initial_nb_touches = hit_call.nb_touches;
-    let mut added_any = false;
-    let mut updated_block = false;
-    let mut flushed_touches = false;
-    let mut stop_all = false;
-
-    for (entry, comp_t) in candidates {
-        if stop_all || comp_t > cur_max_dist {
-            break;
-        }
-        let ism = entry.ism;
-        let flags = unsafe { *((ism + OBJ_FLAGS) as *const u32) };
-        if (flags & INVALID_OBJ_FLAGS) != 0 {
-            continue;
-        }
-        let inst_data = unsafe { *((ism + ISM_PER_INSTANCE_DATA) as *const usize) };
-        let inst_num = unsafe { *((ism + ISM_PER_INSTANCE_DATA + 8) as *const i32) };
-        if inst_data < 0x10000 || inst_num <= 0 || inst_num > 5_000_000 {
-            continue;
-        }
-
-        let mut shape_ht = [0u32; 16];
-        let mut shape_hf = [0u16; 16];
-        if !unsafe {
-            eval_component_prefilter(
-                &entry,
-                &filter_data,
-                filter_call,
-                base_hit_flags,
-                hit_call.max_nb_touches,
-                &mut shape_ht,
-                &mut shape_hf,
-            )
-        } {
-            st.stat_prefilter_skips.fetch_add(1, Ordering::Relaxed);
-            continue;
-        }
-
-        let comp_tf = unsafe { read_comp_transform(ism) };
-        let (lqmin, lqmax) = inverse_transform_aabb(&comp_tf, qmin, qmax);
-        let (_, l_dir) = inverse_transform_ray(&comp_tf, [0.0; 3], dir);
-        let nb_shapes = entry.proto_shapes.len().min(16);
-
-        let mut test_instance = |idx: i32, max_t: &mut f32| -> bool {
-            if !entry.is_query_only(idx) || idx >= inst_num {
-                return true;
-            }
-            if !unsafe { ism_is_visible(ism, idx) } || is_instance_silenced_override(ism, idx) {
-                return true;
-            }
-            let inst_tf = unsafe { read_instance_local_tf(inst_data, idx) };
-            let world_tf = compose_transform(&comp_tf, &inst_tf);
-            let (imin, imax) = transform_aabb(&world_tf, entry.mesh_local_min, entry.mesh_local_max, 1.0);
-            if swept_aabb_intersect(qmin, qmax, dir, *max_t, imin, imax).is_none() {
-                return true;
-            }
-            let mut detached_opt: Option<DetachedHitBody> = None;
-            for si in 0..nb_shapes {
-                let ht_pre = shape_ht[si];
-                if ht_pre == PX_HIT_NONE {
-                    continue;
-                }
-                let ps = &entry.proto_shapes[si];
-                let Some((scaled_geom, world_pose)) =
-                    scale_proto_shape(ps, &world_tf, entry.neg_mesh_ptrs.get(si).copied().flatten())
-                else {
-                    continue;
-                };
-                let hf = shape_hf[si] | extra_flags;
-                let mut h = PxSweepHit::default();
-                let hit_ok = unsafe {
-                    px_geom_sweep(
-                        &dir,
-                        *max_t,
-                        input.geometry,
-                        &q_pose,
-                        scaled_geom.as_ptr(),
-                        &world_pose,
-                        &mut h,
-                        &hf,
-                        input.inflation,
-                    )
-                };
-                if !hit_ok {
-                    continue;
-                }
-                if detached_opt.is_none() {
-                    detached_opt = unsafe { get_or_materialize_detached_body(&entry, idx) };
-                }
-                let Some(det) = detached_opt else { continue };
-                let det_shape = if si < det.nb_shapes as usize { det.shapes[si] } else { det.shapes[0] };
-                h.actor = det.actor;
-                h.shape = det_shape;
-                let mut ht = if do_postfilter {
-                    unsafe { px_postfilter(filter_call, &filter_data.data, &h as *const _ as *const u8) }
-                } else {
-                    ht_pre
-                };
-                if ht == PX_HIT_NONE {
-                    continue;
-                }
-                if ht == PX_HIT_BLOCK && no_block {
-                    ht = PX_HIT_TOUCH;
-                }
-                if ht == PX_HIT_BLOCK {
-                    if h.distance <= *max_t && (hit_call.has_block == 0 || h.distance < hit_call.block.distance) {
-                        hit_call.block = h;
-                        hit_call.has_block = 1;
-                        *max_t = h.distance;
-                        updated_block = true;
-                        added_any = true;
-                        st.stat_sweep_hits.fetch_add(1, Ordering::Relaxed);
-                        if any_hit {
-                            stop_all = true;
-                            return false;
-                        }
-                    }
-                } else if ht == PX_HIT_TOUCH {
-                    if hit_call.max_nb_touches > 0 && !hit_call.touches.is_null() && h.distance <= *max_t {
-                        if hit_call.nb_touches >= hit_call.max_nb_touches {
-                            let flushed = unsafe {
-                                call_process_touches(
-                                    hit_call.vtable,
-                                    hit_call_ptr as usize,
-                                    hit_call.touches,
-                                    hit_call.nb_touches,
-                                )
-                            };
-                            if flushed {
-                                hit_call.nb_touches = 0;
-                                flushed_touches = true;
-                            } else {
-                                continue;
-                            }
-                        }
-                        let slot_i = hit_call.nb_touches as usize;
-                        unsafe { *hit_call.touches.add(slot_i) = h };
-                        hit_call.nb_touches += 1;
-                        added_any = true;
-                        st.stat_sweep_hits.fetch_add(1, Ordering::Relaxed);
-                        if any_hit {
-                            stop_all = true;
-                            return false;
-                        }
-                    } else if any_hit {
-                        added_any = true;
-                        stop_all = true;
-                        return false;
-                    }
-                }
-            }
-            true
-        };
-
-        match &entry.accel {
-            AccelMode::HismClusterTree => {
-                if let Some((nodes, sorted)) = unsafe { read_hism_cluster_tree(ism, inst_num) } {
-                    traverse_cluster_tree_sweep(
-                        nodes,
-                        lqmin,
-                        lqmax,
-                        l_dir,
-                        entry.cluster_pad,
-                        &mut cur_max_dist,
-                        |f, l, mt| {
-                            let s0 = f.max(0) as usize;
-                            let s1 = (l.max(-1) as usize).min(sorted.len().saturating_sub(1));
-                            if f <= l && s0 < sorted.len() {
-                                for &idx in &sorted[s0..=s1] {
-                                    if !test_instance(idx, mt) {
-                                        return false;
-                                    }
-                                }
-                            }
-                            true
-                        },
-                    );
-                } else {
-                    for idx in 0..inst_num {
-                        if !test_instance(idx, &mut cur_max_dist) {
-                            break;
-                        }
-                    }
-                }
-            }
-            AccelMode::CompactBvh(bvh) => {
-                bvh.traverse_sweep(lqmin, lqmax, l_dir, &mut cur_max_dist, |idx, mt| test_instance(idx, mt));
-            }
-            AccelMode::SmallList(list) => {
-                for &idx in list {
-                    if !test_instance(idx, &mut cur_max_dist) {
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    if updated_block && hit_call.has_block != 0 && hit_call.nb_touches > 0 && !hit_call.touches.is_null() {
-        let slice = unsafe { std::slice::from_raw_parts_mut(hit_call.touches, hit_call.max_nb_touches as usize) };
-        prune_touches_beyond_block(slice, &mut hit_call.nb_touches, hit_call.block.distance, |h| h.distance);
-    }
-    let start_i = if flushed_touches { 0 } else { initial_nb_touches.min(hit_call.nb_touches) };
-    if hit_call.nb_touches > start_i && !hit_call.touches.is_null() {
-        let new_cnt = hit_call.nb_touches - start_i;
-        let ptr = unsafe { hit_call.touches.add(start_i as usize) };
-        let consumed = unsafe { call_process_touches(hit_call.vtable, hit_call_ptr as usize, ptr, new_cnt) };
-        if consumed {
-            hit_call.nb_touches = start_i;
-        }
-    }
-
-    IN_BRIDGE_QUERY.with(|c| c.set(false));
-    if orig_ret != 0 || added_any { 1 } else { 0 }
+#[rustfmt::skip]
+extern "C" fn hook_multi_query_sweep(scene: usize, input_ptr: *const MultiQueryInput, hit_call_ptr: *mut PxSweepCallback, hit_flags_ptr: *const u16, cache: usize, filter_data_ptr: *const PxQueryFilterData, filter_call: usize, batch_data: usize) -> u8 {
+    let orig: OrigMultiQuery<PxSweepCallback> = load_orig(&MULTIQUERY_SWEEP_ORIG); let orig_ret = orig(scene, input_ptr, hit_call_ptr, hit_flags_ptr, cache, filter_data_ptr, filter_call, batch_data);
+    if IN_BRIDGE_QUERY.with(|c| c.get()) || input_ptr.is_null() || hit_call_ptr.is_null() || hit_flags_ptr.is_null() || filter_data_ptr.is_null() || batch_data != 0 { return orig_ret; }
+    let st = shared_state(); if st.counters.stat_isms_registered.load(Ordering::Relaxed) == 0 { return orig_ret; }
+    let filter_data = unsafe { *filter_data_ptr }; if (filter_data.flags & PX_QUERY_FLAG_STATIC) == 0 { return orig_ret; }
+    let any_hit = (filter_data.flags & PX_QUERY_FLAG_ANY_HIT) != 0; if any_hit && orig_ret != 0 { return orig_ret; }
+    let input = unsafe { *input_ptr }; if input.unit_dir.is_null() || input.geometry.is_null() || input.pose.is_null() || input.max_dist < 0.0 { return orig_ret; }
+    let dir = unsafe { *input.unit_dir }; let q_pose = unsafe { *input.pose }; let clamped_max = input.max_dist.min(SWEEP_MAX_DIST); let infl = input.inflation.max(0.0);
+    let qb = unsafe { px_geom_world_bounds(input.geometry, &q_pose, 1.0) }; let qmin = (v3(qb.min) - Vec3::splat(infl)).to_array(); let qmax = (v3(qb.max) + Vec3::splat(infl)).to_array();
+    let base_hit_flags = unsafe { *hit_flags_ptr }; let no_block = (filter_data.flags & PX_QUERY_FLAG_NO_BLOCK) != 0;
+    let mode = TimedMode::Sweep { dir, geometry: input.geometry, pose: q_pose, inflation: input.inflation, qmin, qmax };
+    unsafe { run_timed_query::<PxSweepHit, PxSweepCallback>(scene, orig_ret, hit_call_ptr, filter_data, filter_call, base_hit_flags, any_hit, no_block, clamped_max, &mode, &st.counters.stat_sweep_queries, &st.counters.stat_sweep_hits, st) }
 }
 
 // ---------------------------------------------------------------------------
 // Live Ground-Truth Query Parity Self-Check (`ism_physx_check`)
 // ---------------------------------------------------------------------------
 
+#[rustfmt::skip]
 #[derive(Default, Debug, Clone)]
-pub struct ParityCheckReport {
-    pub samples: u64,
-    pub raycast_checks: u64,
-    pub raycast_hits: u64,
-    pub raycast_mismatches: u64,
-    pub overlap_checks: u64,
-    pub overlap_hits: u64,
-    pub overlap_mismatches: u64,
-    pub sweep_checks: u64,
-    pub sweep_hits: u64,
-    pub sweep_mismatches: u64,
-    pub e2e_scene_checks: u64,
-    pub e2e_scene_mismatches: u64,
-    pub grid_mismatches: u64,
-    pub accel_mismatches: u64,
-    pub total_mismatches: u64,
-    pub first_error: String,
-}
+pub struct ParityCheckReport { pub samples: u64, pub raycast_checks: u64, pub raycast_hits: u64, pub raycast_mismatches: u64, pub overlap_checks: u64, pub overlap_hits: u64, pub overlap_mismatches: u64, pub sweep_checks: u64, pub sweep_hits: u64, pub sweep_mismatches: u64, pub e2e_scene_checks: u64, pub e2e_scene_mismatches: u64, pub grid_mismatches: u64, pub accel_mismatches: u64, pub total_mismatches: u64, pub first_error: String }
 
 extern "C" fn noop_process_touches(_this: usize, _buf: usize, _nb: u32) -> bool {
     false
@@ -3849,32 +1364,109 @@ static TEST_HIT_CALLBACK_VTABLE: TestHitCallbackVtable = TestHitCallbackVtable {
     finalize_query: noop_finalize_query,
 };
 
+impl MultiQueryInput {
+    fn ray(origin: &[f32; 3], dir: &[f32; 3], max_dist: f32) -> Self {
+        Self {
+            ray_origin: origin,
+            unit_dir: dir,
+            max_dist,
+            _pad0: 0,
+            geometry: std::ptr::null(),
+            pose: std::ptr::null(),
+            inflation: 0.0,
+            _pad1: 0,
+        }
+    }
+    fn geom(geometry: *const u8, pose: *const PxTransform) -> Self {
+        Self {
+            ray_origin: std::ptr::null(),
+            unit_dir: std::ptr::null(),
+            max_dist: 0.0,
+            _pad0: 0,
+            geometry,
+            pose,
+            inflation: 0.0,
+            _pad1: 0,
+        }
+    }
+    fn sweep(dir: &[f32; 3], geometry: *const u8, pose: *const PxTransform, max_dist: f32) -> Self {
+        Self {
+            ray_origin: std::ptr::null(),
+            unit_dir: dir,
+            max_dist,
+            _pad0: 0,
+            geometry,
+            pose,
+            inflation: 0.0,
+            _pad1: 0,
+        }
+    }
+}
+
+impl PxRaycastCallback {
+    fn new(vtable: usize, touches: *mut PxRaycastHit) -> Self {
+        Self {
+            vtable,
+            block: PxRaycastHit::default(),
+            has_block: 0,
+            _pad: [0; 7],
+            touches,
+            max_nb_touches: 64,
+            nb_touches: 0,
+        }
+    }
+}
+
+impl PxOverlapCallback {
+    fn new(vtable: usize, touches: *mut PxOverlapHit) -> Self {
+        Self {
+            vtable,
+            block: PxOverlapHit::default(),
+            has_block: 0,
+            _pad: [0; 7],
+            touches,
+            max_nb_touches: 64,
+            nb_touches: 0,
+        }
+    }
+}
+
+impl PxSweepCallback {
+    fn new(vtable: usize, touches: *mut PxSweepHit) -> Self {
+        Self {
+            vtable,
+            block: PxSweepHit::default(),
+            has_block: 0,
+            _pad: [0; 7],
+            touches,
+            max_nb_touches: 64,
+            nb_touches: 0,
+        }
+    }
+}
+
 #[inline]
 unsafe fn actor_matches_ism_idx(actor: usize, expected_ism: usize, expected_idx: i32) -> bool {
     if actor < 0x10000 {
         return false;
     }
-    let ud = unsafe { *((actor + 0x10) as *const usize) };
+    let ud: usize = unsafe { rd(actor + 0x10) };
     if ud < 0x10000 {
         return false;
     }
-    let ud_type = unsafe { *(ud as *const i32) };
-    if ud_type != 1 {
+    if unsafe { rd::<i32>(ud) } != 1 {
         return false;
     }
-    let body = unsafe { *((ud + 8) as *const usize) };
+    let body: usize = unsafe { rd(ud + 8) };
     if body < 0x10000 {
         return false;
     }
-    let body_idx = unsafe { *(body as *const i32) };
-    if body_idx != expected_idx {
+    if unsafe { rd::<i32>(body) } != expected_idx {
         return false;
     }
     // Check OwnerComponent (TWeakObjectPtr at +0x130) matches expected_ism via FWeakObjectPtr::Get.
-    let get_weak: extern "C" fn(usize) -> usize =
-        unsafe { std::mem::transmute(ark_server_abi::offsets::WEAK_PTR_GET) };
-    let owner = get_weak(body + 0x130);
-    owner == expected_ism
+    let get_weak = xfn::<extern "C" fn(usize) -> usize>(ark_server_abi::offsets::WEAK_PTR_GET);
+    get_weak(body + 0x130) == expected_ism
 }
 
 /// Runs `sample_count` (>=256) randomized raycast + overlap + sweep parity checks across registered
@@ -3895,19 +1487,6 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
     if entries.is_empty() {
         return rep;
     }
-
-    let get_type: extern "C" fn(usize) -> i32 = unsafe { std::mem::transmute(PHYSX_SHAPE_GET_GEOM_TYPE) };
-    let get_sphere: extern "C" fn(usize, *mut PxSphereGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_SPHERE_GEOM) };
-    let get_capsule: extern "C" fn(usize, *mut PxCapsuleGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_CAPSULE_GEOM) };
-    let get_box: extern "C" fn(usize, *mut PxBoxGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_BOX_GEOM) };
-    let get_convex: extern "C" fn(usize, *mut PxConvexMeshGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_CONVEX_GEOM) };
-    let get_trimesh: extern "C" fn(usize, *mut PxTriangleMeshGeom) -> bool =
-        unsafe { std::mem::transmute(PHYSX_SHAPE_GET_TRIMESH_GEOM) };
-
     // Deterministic xorshift64 PRNG so every run is reproducible yet covers the whole map.
     let mut seed: u64 = 0x5eed_cafe_beef_8801;
     let mut next_u64 = || -> u64 {
@@ -3916,7 +1495,6 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
         seed ^= seed << 17;
         seed
     };
-
     let target = sample_count.max(256);
     let mut attempts = 0usize;
     while (rep.samples as usize) < target && attempts < target * 12 {
@@ -3924,12 +1502,10 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
         let ei = (next_u64() as usize) % entries.len();
         let entry = &entries[ei];
         let ism = entry.ism;
-        let flags = unsafe { *((ism + OBJ_FLAGS) as *const u32) };
-        if (flags & INVALID_OBJ_FLAGS) != 0 || entry.num_instances <= 0 {
+        if (unsafe { rd::<u32>(ism + OBJ_FLAGS) } & INVALID_OBJ_FLAGS) != 0 || entry.num_instances <= 0 {
             continue;
         }
-        let inst_data = unsafe { *((ism + ISM_PER_INSTANCE_DATA) as *const usize) };
-        let inst_num = unsafe { *((ism + ISM_PER_INSTANCE_DATA + 8) as *const i32) };
+        let (inst_data, inst_num) = unsafe { tarray_at(ism, ISM_PER_INSTANCE_DATA) };
         if inst_data < 0x10000 || inst_num <= 0 || inst_num > 5_000_000 {
             continue;
         }
@@ -3943,7 +1519,6 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
         if !is_valid_body_scale(world_tf.scale, entry.body_setup_flags_79) {
             continue;
         }
-
         // Construct ground-truth PhysX detached actor via the engine's exact InitBody.
         let ue_tf = UeTransform {
             rot: world_tf.rot,
@@ -3955,23 +1530,25 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
         else {
             continue;
         };
-
-        // Compute true world AABB of the ground-truth shapes.
-        let actor_pose = PxTransform { q: quat_normalize(world_tf.rot), p: world_tf.trans };
-        let mut gt_min = [f32::INFINITY; 3];
-        let mut gt_max = [f32::NEG_INFINITY; 3];
+        // Compute true world AABB of the ground-truth shapes, and pre-scale our own geometries once.
+        let actor_pose = PxTransform {
+            q: quat_normalize(world_tf.rot),
+            p: world_tf.trans,
+        };
+        let (mut gt_min, mut gt_max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
         let mut gt_geoms: Vec<(ScaledPxGeom, PxTransform)> = Vec::with_capacity(gt_shapes.len());
+        let mut our_geoms: Vec<Option<(ScaledPxGeom, PxTransform)>> = Vec::with_capacity(gt_shapes.len());
         let mut gt_ok = gt_shapes.len() == entry.proto_shapes.len();
-        for &s in &gt_shapes {
+        for (si, &s) in gt_shapes.iter().enumerate() {
             let lp = unsafe { px_shape_get_local_pose(s) };
             let wp = px_transform_mul(&actor_pose, &lp);
             let mut g = ScaledPxGeom { raw: [0u8; 48] };
-            let ok = match get_type(s) {
-                0 => get_sphere(s, unsafe { &mut g.sphere }),
-                2 => get_capsule(s, unsafe { &mut g.capsule }),
-                3 => get_box(s, unsafe { &mut g.bx }),
-                4 => get_convex(s, unsafe { &mut g.convex }),
-                5 => get_trimesh(s, unsafe { &mut g.trimesh }),
+            let ok = match unsafe { px_shape_get_geom_type(s) } {
+                0 => unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_SPHERE_GEOM, s, &mut g.sphere) },
+                2 => unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_CAPSULE_GEOM, s, &mut g.capsule) },
+                3 => unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_BOX_GEOM, s, &mut g.bx) },
+                4 => unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_CONVEX_GEOM, s, &mut g.convex) },
+                5 => unsafe { px_shape_get_geom(PHYSX_SHAPE_GET_TRIMESH_GEOM, s, &mut g.trimesh) },
                 _ => false,
             };
             if !ok {
@@ -3979,51 +1556,58 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                 break;
             }
             let b = unsafe { px_geom_world_bounds(g.as_ptr(), &wp, 1.0) };
-            for a in 0..3 {
-                if b.min[a] < gt_min[a] {
-                    gt_min[a] = b.min[a];
-                }
-                if b.max[a] > gt_max[a] {
-                    gt_max[a] = b.max[a];
-                }
-            }
+            gt_min = gt_min.min(v3(b.min));
+            gt_max = gt_max.max(v3(b.max));
             gt_geoms.push((g, wp));
+            our_geoms.push(scale_proto_shape(
+                &entry.proto_shapes[si],
+                &world_tf,
+                entry.neg_mesh_ptrs.get(si).copied().flatten(),
+            ));
         }
-        if !gt_ok || !gt_min[0].is_finite() {
+        if !gt_ok || !gt_min.x.is_finite() {
             unsafe { destroy_body_instance(gt_body) };
             continue;
         }
         rep.samples += 1;
-
-        let center = [(gt_min[0] + gt_max[0]) * 0.5, (gt_min[1] + gt_max[1]) * 0.5, (gt_min[2] + gt_max[2]) * 0.5];
-        let half = [
-            ((gt_max[0] - gt_min[0]) * 0.5).max(5.0),
-            ((gt_max[1] - gt_min[1]) * 0.5).max(5.0),
-            ((gt_max[2] - gt_min[2]) * 0.5).max(5.0),
-        ];
-
+        let gt_min_a = gt_min.to_array();
+        let gt_max_a = gt_max.to_array();
+        let center = (gt_min + gt_max) * 0.5;
+        let half = ((gt_max - gt_min) * 0.5).max(Vec3::splat(5.0));
         // 1. Verify 2D grid + component AABB + HISM ClusterTree / BVH finds `(ism, idx)`.
-        let mut grid_cands = Vec::new();
-        collect_scene_entries_for_aabb(entry.px_scene, gt_min, gt_max, &mut grid_cands);
-        if !grid_cands.iter().any(|e| e.ism == ism) {
+        let mut grid_cands: Vec<(Arc<IsmPhysxEntry>, f32)> = Vec::new();
+        collect_entries(
+            entry.px_scene,
+            |v| {
+                let (cx0, cx1, cy0, cy1) = grid_bounds_2d(gt_min_a, gt_max_a);
+                for cx in cx0..=cx1 {
+                    for cy in cy0..=cy1 {
+                        v(cx, cy);
+                    }
+                }
+            },
+            |e| aabb_overlaps(e.world_min, e.world_max, gt_min_a, gt_max_a).then_some(0.0),
+            &mut grid_cands,
+        );
+        if !grid_cands.iter().any(|(e, _)| e.ism == ism) {
             rep.grid_mismatches += 1;
             if rep.first_error.is_empty() {
                 rep.first_error = format!("grid missed ism={ism:#x} idx={idx}");
             }
         }
-        let (lmin, lmax) = inverse_transform_aabb(&comp_tf, gt_min, gt_max);
+        let (lmin, lmax) = inverse_transform_aabb(&comp_tf, gt_min_a, gt_max_a);
         let mut accel_found = false;
         match &entry.accel {
             AccelMode::HismClusterTree => {
                 if let Some((nodes, sorted)) = unsafe { read_hism_cluster_tree(ism, inst_num) } {
                     traverse_cluster_tree_aabb(nodes, lmin, lmax, entry.cluster_pad, |f, l| {
-                        let s0 = f.max(0) as usize;
-                        let s1 = (l.max(-1) as usize).min(sorted.len().saturating_sub(1));
-                        if f <= l && s0 < sorted.len() && sorted[s0..=s1].contains(&idx) {
-                            accel_found = true;
-                            return false;
-                        }
-                        true
+                        for_sorted_range(sorted, f, l, &mut |i| {
+                            if i == idx {
+                                accel_found = true;
+                                return false;
+                            }
+                            true
+                        })
                     });
                 } else {
                     accel_found = true;
@@ -4049,45 +1633,35 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                 rep.first_error = format!("accel missed ism={ism:#x} idx={idx}");
             }
         }
-
-        // Helper to generate pseudo-random unit direction.
-        let r0 = ((next_u64() & 0xffff) as f32 / 65535.0) * 2.0 - 1.0;
-        let r1 = ((next_u64() & 0xffff) as f32 / 65535.0) * 2.0 - 1.0;
-        let r2 = ((next_u64() & 0xffff) as f32 / 65535.0) * 2.0 - 1.0;
-        let len = (r0 * r0 + r1 * r1 + r2 * r2).sqrt().max(1e-4);
-        let dir = [r0 / len, r1 / len, r2 / len];
-        let jitter = [
-            (((next_u64() & 0xffff) as f32 / 65535.0) - 0.5) * half[0] * 1.2,
-            (((next_u64() & 0xffff) as f32 / 65535.0) - 0.5) * half[1] * 1.2,
-            (((next_u64() & 0xffff) as f32 / 65535.0) - 0.5) * half[2] * 1.2,
-        ];
-        let aim = [center[0] + jitter[0], center[1] + jitter[1], center[2] + jitter[2]];
-        let stand_off = (half[0] + half[1] + half[2]).max(50.0) + 200.0;
-        let ray_orig = [aim[0] - dir[0] * stand_off, aim[1] - dir[1] * stand_off, aim[2] - dir[2] * stand_off];
+        // Pseudo-random unit direction + jittered aim point inside the ground-truth AABB.
+        let u01 = |v: u64| (v & 0xffff) as f32 / 65535.0;
+        let rv = Vec3::new(
+            u01(next_u64()) * 2.0 - 1.0,
+            u01(next_u64()) * 2.0 - 1.0,
+            u01(next_u64()) * 2.0 - 1.0,
+        );
+        let dir_v = rv / rv.length().max(1e-4);
+        let dir = dir_v.to_array();
+        let jitter = (Vec3::new(u01(next_u64()), u01(next_u64()), u01(next_u64())) - Vec3::splat(0.5)) * half * 1.2;
+        let aim = center + jitter;
+        let stand_off = (half.x + half.y + half.z).max(50.0) + 200.0;
+        let ray_orig_v = aim - dir_v * stand_off;
+        let ray_orig = ray_orig_v.to_array();
+        let aim_a = aim.to_array();
         let ray_len = stand_off * 2.0;
-
         // 2. Raycast parity across all shapes of `(ism, idx)`.
         let hf_ray: u16 = 0x0007; // POSITION | NORMAL | DISTANCE
-        let mut gt_ray_best = f32::MAX;
-        let mut our_ray_best = f32::MAX;
-        for si in 0..gt_geoms.len() {
+        let (mut gt_ray_best, mut our_ray_best) = (f32::MAX, f32::MAX);
+        for (si, (gg, gp)) in gt_geoms.iter().enumerate() {
             let mut h_gt = PxRaycastHit::default();
-            if unsafe {
-                px_geom_raycast(&ray_orig, &dir, gt_geoms[si].0.as_ptr(), &gt_geoms[si].1, ray_len, &hf_ray, 1, &mut h_gt)
-            } > 0
+            if unsafe { px_geom_raycast(&ray_orig, &dir, gg.as_ptr(), gp, ray_len, &hf_ray, 1, &mut h_gt) } > 0
                 && h_gt.distance < gt_ray_best
             {
                 gt_ray_best = h_gt.distance;
             }
-            if let Some((our_g, our_p)) = scale_proto_shape(
-                &entry.proto_shapes[si],
-                &world_tf,
-                entry.neg_mesh_ptrs.get(si).copied().flatten(),
-            ) {
+            if let Some((og, op)) = &our_geoms[si] {
                 let mut h_our = PxRaycastHit::default();
-                if unsafe {
-                    px_geom_raycast(&ray_orig, &dir, our_g.as_ptr(), &our_p, ray_len, &hf_ray, 1, &mut h_our)
-                } > 0
+                if unsafe { px_geom_raycast(&ray_orig, &dir, og.as_ptr(), op, ray_len, &hf_ray, 1, &mut h_our) } > 0
                     && h_our.distance < our_ray_best
                 {
                     our_ray_best = h_our.distance;
@@ -4103,8 +1677,14 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
         if gt_rhit != our_rhit || (gt_rhit && (gt_ray_best - our_ray_best).abs() > 0.05) {
             rep.raycast_mismatches += 1;
             if rep.first_error.len() < 1024 {
-                let gtypes: Vec<i32> = gt_shapes.iter().map(|&s| get_type(s)).collect();
-                let gt_lps: Vec<[f32; 3]> = gt_shapes.iter().map(|&s| unsafe { px_shape_get_local_pose(s).p }).collect();
+                let gtypes: Vec<i32> = gt_shapes
+                    .iter()
+                    .map(|&s| unsafe { px_shape_get_geom_type(s) })
+                    .collect();
+                let gt_lps: Vec<[f32; 3]> = gt_shapes
+                    .iter()
+                    .map(|&s| unsafe { px_shape_get_local_pose(s).p })
+                    .collect();
                 let pr_lps: Vec<[f32; 3]> = entry.proto_shapes.iter().map(|p| p.local_pose.p).collect();
                 let _ = std::fmt::Write::write_fmt(
                     &mut rep.first_error,
@@ -4115,26 +1695,35 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                 );
             }
         }
-
         // 3. Overlap parity (randomized Sphere / Box probe around `aim`).
-        let q_pose = PxTransform { q: [0.0, 0.0, 0.0, 1.0], p: aim };
-        let q_rad = (half[0].min(half[1]).min(half[2]) * 0.8).clamp(10.0, 150.0);
-        let q_geom = if (rep.samples & 1) == 0 {
-            ScaledPxGeom { sphere: PxSphereGeom { geom_type: 0, radius: q_rad } }
-        } else {
-            ScaledPxGeom { bx: PxBoxGeom { geom_type: 3, half_extents: [q_rad, q_rad, q_rad] } }
+        let q_pose = PxTransform {
+            q: [0.0, 0.0, 0.0, 1.0],
+            p: aim_a,
         };
-        let mut gt_ov = false;
-        let mut our_ov = false;
-        for si in 0..gt_geoms.len() {
-            if unsafe { px_geom_overlap(q_geom.as_ptr(), &q_pose, gt_geoms[si].0.as_ptr(), &gt_geoms[si].1) } {
+        let q_rad = half.min_element() * 0.8;
+        let q_rad = q_rad.clamp(10.0, 150.0);
+        let q_geom = if (rep.samples & 1) == 0 {
+            ScaledPxGeom {
+                sphere: PxSphereGeom {
+                    geom_type: 0,
+                    radius: q_rad,
+                },
+            }
+        } else {
+            ScaledPxGeom {
+                bx: PxBoxGeom {
+                    geom_type: 3,
+                    half_extents: [q_rad, q_rad, q_rad],
+                },
+            }
+        };
+        let (mut gt_ov, mut our_ov) = (false, false);
+        for (si, (gg, gp)) in gt_geoms.iter().enumerate() {
+            if unsafe { px_geom_overlap(q_geom.as_ptr(), &q_pose, gg.as_ptr(), gp) } {
                 gt_ov = true;
             }
-            if let Some((our_g, our_p)) = scale_proto_shape(
-                &entry.proto_shapes[si],
-                &world_tf,
-                entry.neg_mesh_ptrs.get(si).copied().flatten(),
-            ) && unsafe { px_geom_overlap(q_geom.as_ptr(), &q_pose, our_g.as_ptr(), &our_p) }
+            if let Some((og, op)) = &our_geoms[si]
+                && unsafe { px_geom_overlap(q_geom.as_ptr(), &q_pose, og.as_ptr(), op) }
             {
                 our_ov = true;
             }
@@ -4152,13 +1741,19 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                 );
             }
         }
-
         // 4. Sweep parity (Sphere sweep along `ray_orig -> aim`).
-        let sw_pose = PxTransform { q: [0.0, 0.0, 0.0, 1.0], p: ray_orig };
-        let sw_geom = ScaledPxGeom { sphere: PxSphereGeom { geom_type: 0, radius: 25.0 } };
-        let mut gt_sw_best = f32::MAX;
-        let mut our_sw_best = f32::MAX;
-        for si in 0..gt_geoms.len() {
+        let sw_pose = PxTransform {
+            q: [0.0, 0.0, 0.0, 1.0],
+            p: ray_orig,
+        };
+        let sw_geom = ScaledPxGeom {
+            sphere: PxSphereGeom {
+                geom_type: 0,
+                radius: 25.0,
+            },
+        };
+        let (mut gt_sw_best, mut our_sw_best) = (f32::MAX, f32::MAX);
+        for (si, (gg, gp)) in gt_geoms.iter().enumerate() {
             let mut h_gt = PxSweepHit::default();
             if unsafe {
                 px_geom_sweep(
@@ -4166,8 +1761,8 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                     ray_len,
                     sw_geom.as_ptr(),
                     &sw_pose,
-                    gt_geoms[si].0.as_ptr(),
-                    &gt_geoms[si].1,
+                    gg.as_ptr(),
+                    gp,
                     &mut h_gt,
                     &hf_ray,
                     0.0,
@@ -4176,11 +1771,7 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
             {
                 gt_sw_best = h_gt.distance;
             }
-            if let Some((our_g, our_p)) = scale_proto_shape(
-                &entry.proto_shapes[si],
-                &world_tf,
-                entry.neg_mesh_ptrs.get(si).copied().flatten(),
-            ) {
+            if let Some((og, op)) = &our_geoms[si] {
                 let mut h_our = PxSweepHit::default();
                 if unsafe {
                     px_geom_sweep(
@@ -4188,8 +1779,8 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                         ray_len,
                         sw_geom.as_ptr(),
                         &sw_pose,
-                        our_g.as_ptr(),
-                        &our_p,
+                        og.as_ptr(),
+                        op,
                         &mut h_our,
                         &hf_ray,
                         0.0,
@@ -4215,7 +1806,6 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                 );
             }
         }
-
         // 5. End-to-end live `PxScene` multiQuery test on hitting samples (first 64) exercising
         //    the real installed `hook_multi_query_*` + detached materialization + `FBodyInstance` userData!
         if rep.e2e_scene_checks < 64 && (gt_rhit || gt_ov || gt_shit) {
@@ -4229,25 +1819,8 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
             let mut e2e_ok = true;
             if gt_rhit {
                 let mut touches = [PxRaycastHit::default(); 64];
-                let mut cb = PxRaycastCallback {
-                    vtable: vtbl,
-                    block: PxRaycastHit::default(),
-                    has_block: 0,
-                    _pad: [0; 7],
-                    touches: touches.as_mut_ptr(),
-                    max_nb_touches: 64,
-                    nb_touches: 0,
-                };
-                let inp = MultiQueryInput {
-                    ray_origin: &ray_orig,
-                    unit_dir: &dir,
-                    max_dist: ray_len,
-                    _pad0: 0,
-                    geometry: std::ptr::null(),
-                    pose: std::ptr::null(),
-                    inflation: 0.0,
-                    _pad1: 0,
-                };
+                let mut cb = PxRaycastCallback::new(vtbl, touches.as_mut_ptr());
+                let inp = MultiQueryInput::ray(&ray_orig, &dir, ray_len);
                 let _ = hook_multi_query_raycast(entry.px_scene, &inp, &mut cb, &hf_ray, 0, &fdata, 0, 0);
                 let found = (0..(cb.nb_touches as usize).min(64)).any(|k| {
                     (touches[k].distance - gt_ray_best).abs() <= 0.05
@@ -4265,25 +1838,8 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
             }
             if gt_ov && e2e_ok {
                 let mut touches = [PxOverlapHit::default(); 64];
-                let mut cb = PxOverlapCallback {
-                    vtable: vtbl,
-                    block: PxOverlapHit::default(),
-                    has_block: 0,
-                    _pad: [0; 7],
-                    touches: touches.as_mut_ptr(),
-                    max_nb_touches: 64,
-                    nb_touches: 0,
-                };
-                let inp = MultiQueryInput {
-                    ray_origin: std::ptr::null(),
-                    unit_dir: std::ptr::null(),
-                    max_dist: 0.0,
-                    _pad0: 0,
-                    geometry: q_geom.as_ptr(),
-                    pose: &q_pose,
-                    inflation: 0.0,
-                    _pad1: 0,
-                };
+                let mut cb = PxOverlapCallback::new(vtbl, touches.as_mut_ptr());
+                let inp = MultiQueryInput::geom(q_geom.as_ptr(), &q_pose);
                 let hf0: u16 = 0;
                 let _ = hook_multi_query_overlap(entry.px_scene, &inp, &mut cb, &hf0, 0, &fdata, 0, 0);
                 let found = (0..(cb.nb_touches as usize).min(64))
@@ -4297,25 +1853,8 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
             }
             if gt_shit && e2e_ok {
                 let mut touches = [PxSweepHit::default(); 64];
-                let mut cb = PxSweepCallback {
-                    vtable: vtbl,
-                    block: PxSweepHit::default(),
-                    has_block: 0,
-                    _pad: [0; 7],
-                    touches: touches.as_mut_ptr(),
-                    max_nb_touches: 64,
-                    nb_touches: 0,
-                };
-                let inp = MultiQueryInput {
-                    ray_origin: std::ptr::null(),
-                    unit_dir: &dir,
-                    max_dist: ray_len,
-                    _pad0: 0,
-                    geometry: sw_geom.as_ptr(),
-                    pose: &sw_pose,
-                    inflation: 0.0,
-                    _pad1: 0,
-                };
+                let mut cb = PxSweepCallback::new(vtbl, touches.as_mut_ptr());
+                let inp = MultiQueryInput::sweep(&dir, sw_geom.as_ptr(), &sw_pose, ray_len);
                 let _ = hook_multi_query_sweep(entry.px_scene, &inp, &mut cb, &hf_ray, 0, &fdata, 0, 0);
                 let found = (0..(cb.nb_touches as usize).min(64)).any(|k| {
                     (touches[k].distance - gt_sw_best).abs() <= 0.05
@@ -4333,10 +1872,8 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                 rep.e2e_scene_mismatches += 1;
             }
         }
-
         unsafe { destroy_body_instance(gt_body) };
     }
-
     rep.total_mismatches = rep.raycast_mismatches
         + rep.overlap_mismatches
         + rep.sweep_mismatches
@@ -4348,97 +1885,30 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
 
 pub fn activate() -> u32 {
     let _ = shared_state();
-    let mut ok = 0u32;
-    let specs: &[(&str, usize, &[u8], usize, &AtomicUsize)] = &[
-        (
-            "UInstancedStaticMeshComponent::CreateAllInstanceBodies lazy QueryOnly deferral",
-            ISM_CREATE_ALL_INSTANCE_BODIES,
-            ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE,
-            hook_ism_create_all_instance_bodies as *const () as usize,
-            &ISM_CREATE_BODIES_ORIG,
-        ),
-        (
-            "UInstancedStaticMeshComponent::ClearAllInstanceBodies lazy QueryOnly teardown",
-            ISM_CLEAR_ALL_INSTANCE_BODIES,
-            ISM_CLEAR_ALL_INSTANCE_BODIES_PROLOGUE,
-            hook_ism_clear_all_instance_bodies as *const () as usize,
-            &ISM_CLEAR_BODIES_ORIG,
-        ),
-        (
-            "UInstancedStaticMeshComponent::AddInstance lazy QueryOnly refresh",
-            ISM_ADD_INSTANCE,
-            ISM_ADD_INSTANCE_PROLOGUE,
-            hook_ism_add_instance as *const () as usize,
-            &ISM_ADD_INSTANCE_ORIG,
-        ),
-        (
-            "UInstancedStaticMeshComponent::UpdateInstanceTransform lazy QueryOnly sync",
-            ISM_UPDATE_INSTANCE_TRANSFORM,
-            ISM_UPDATE_INSTANCE_TRANSFORM_PROLOGUE,
-            hook_ism_update_instance_transform as *const () as usize,
-            &ISM_UPDATE_TRANSFORM_ORIG,
-        ),
-        (
-            "UInstancedStaticMeshComponent::TickComponent empty InstanceBodies guard",
-            ISM_TICK_COMPONENT,
-            ISM_TICK_COMPONENT_PROLOGUE,
-            hook_ism_tick_component as *const () as usize,
-            &ISM_TICK_COMPONENT_ORIG,
-        ),
-        (
-            "UHierarchicalInstancedStaticMeshComponent::ShowInstance lazy QueryOnly sync",
-            HISM_SHOW_INSTANCE,
-            HISM_SHOW_INSTANCE_PROLOGUE,
-            hook_hism_show_instance as *const () as usize,
-            &HISM_SHOW_ORIG,
-        ),
-        (
-            "UHierarchicalInstancedStaticMeshComponent::HideInstance lazy QueryOnly sync",
-            HISM_HIDE_INSTANCE,
-            HISM_HIDE_INSTANCE_PROLOGUE,
-            hook_hism_hide_instance as *const () as usize,
-            &HISM_HIDE_ORIG,
-        ),
-        (
-            "UHierarchicalInstancedStaticMeshComponent::RemoveInstance lazy QueryOnly sync",
-            HISM_REMOVE_INSTANCE,
-            HISM_REMOVE_INSTANCE_PROLOGUE,
-            hook_hism_remove_instance as *const () as usize,
-            &HISM_REMOVE_ORIG,
-        ),
-        (
-            "physx::NpScene::addActor suppress for detached prototype/hit bodies",
-            PHYSX_NPSCENE_ADD_ACTOR,
-            PHYSX_NPSCENE_ADD_ACTOR_PROLOGUE,
-            hook_npscene_add_actor as *const () as usize,
-            &NPSCENE_ADD_ACTOR_ORIG,
-        ),
-        (
-            "physx::NpSceneQueries::multiQuery<PxRaycastHit> QueryOnly ISM bridge",
-            PHYSX_MULTIQUERY_RAYCAST,
-            PHYSX_MULTIQUERY_RAYCAST_PROLOGUE,
-            hook_multi_query_raycast as *const () as usize,
-            &MULTIQUERY_RAYCAST_ORIG,
-        ),
-        (
-            "physx::NpSceneQueries::multiQuery<PxOverlapHit> QueryOnly ISM bridge",
-            PHYSX_MULTIQUERY_OVERLAP,
-            PHYSX_MULTIQUERY_OVERLAP_PROLOGUE,
-            hook_multi_query_overlap as *const () as usize,
-            &MULTIQUERY_OVERLAP_ORIG,
-        ),
-        (
-            "physx::NpSceneQueries::multiQuery<PxSweepHit> QueryOnly ISM bridge",
-            PHYSX_MULTIQUERY_SWEEP,
-            PHYSX_MULTIQUERY_SWEEP_PROLOGUE,
-            hook_multi_query_sweep as *const () as usize,
-            &MULTIQUERY_SWEEP_ORIG,
-        ),
+    #[rustfmt::skip]
+    let specs: &[HookSpec] = &[
+        HookSpec::new("UInstancedStaticMeshComponent::CreateAllInstanceBodies lazy QueryOnly deferral", ISM_CREATE_ALL_INSTANCE_BODIES, ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE, false),
+        HookSpec::new("UInstancedStaticMeshComponent::ClearAllInstanceBodies lazy QueryOnly teardown", ISM_CLEAR_ALL_INSTANCE_BODIES, ISM_CLEAR_ALL_INSTANCE_BODIES_PROLOGUE, false),
+        HookSpec::new("UInstancedStaticMeshComponent::AddInstance lazy QueryOnly refresh", ISM_ADD_INSTANCE, ISM_ADD_INSTANCE_PROLOGUE, false),
+        HookSpec::new("UInstancedStaticMeshComponent::UpdateInstanceTransform lazy QueryOnly sync", ISM_UPDATE_INSTANCE_TRANSFORM, ISM_UPDATE_INSTANCE_TRANSFORM_PROLOGUE, false),
+        HookSpec::new("UInstancedStaticMeshComponent::TickComponent empty InstanceBodies guard", ISM_TICK_COMPONENT, ISM_TICK_COMPONENT_PROLOGUE, false),
+        HookSpec::new("UHierarchicalInstancedStaticMeshComponent::ShowInstance lazy QueryOnly sync", HISM_SHOW_INSTANCE, HISM_SHOW_INSTANCE_PROLOGUE, false),
+        HookSpec::new("UHierarchicalInstancedStaticMeshComponent::HideInstance lazy QueryOnly sync", HISM_HIDE_INSTANCE, HISM_HIDE_INSTANCE_PROLOGUE, false),
+        HookSpec::new("UHierarchicalInstancedStaticMeshComponent::RemoveInstance lazy QueryOnly sync", HISM_REMOVE_INSTANCE, HISM_REMOVE_INSTANCE_PROLOGUE, false),
+        HookSpec::new("physx::NpScene::addActor suppress for detached prototype/hit bodies", PHYSX_NPSCENE_ADD_ACTOR, PHYSX_NPSCENE_ADD_ACTOR_PROLOGUE, false),
+        HookSpec::new("physx::NpSceneQueries::multiQuery<PxRaycastHit> QueryOnly ISM bridge", PHYSX_MULTIQUERY_RAYCAST, PHYSX_MULTIQUERY_RAYCAST_PROLOGUE, false),
+        HookSpec::new("physx::NpSceneQueries::multiQuery<PxOverlapHit> QueryOnly ISM bridge", PHYSX_MULTIQUERY_OVERLAP, PHYSX_MULTIQUERY_OVERLAP_PROLOGUE, false),
+        HookSpec::new("physx::NpSceneQueries::multiQuery<PxSweepHit> QueryOnly ISM bridge", PHYSX_MULTIQUERY_SWEEP, PHYSX_MULTIQUERY_SWEEP_PROLOGUE, false),
     ];
-    for &(name, addr, prologue, replacement, orig) in specs {
-        match unsafe { attach_hook(addr, &Prologue(prologue), replacement, orig) } {
+    #[rustfmt::skip]
+    let detours: [usize; 12] = [fn_addr(hook_ism_create_all_instance_bodies), fn_addr(hook_ism_clear_all_instance_bodies), fn_addr(hook_ism_add_instance), fn_addr(hook_ism_update_instance_transform), fn_addr(hook_ism_tick_component), fn_addr(hook_hism_show_instance), fn_addr(hook_hism_hide_instance), fn_addr(hook_hism_remove_instance), fn_addr(hook_npscene_add_actor), fn_addr(hook_multi_query_raycast), fn_addr(hook_multi_query_overlap), fn_addr(hook_multi_query_sweep)];
+    #[rustfmt::skip]
+    let slots: [&AtomicUsize; 12] = [ISM_CREATE_BODIES_ORIG.slot(), ISM_CLEAR_BODIES_ORIG.slot(), ISM_ADD_INSTANCE_ORIG.slot(), ISM_UPDATE_TRANSFORM_ORIG.slot(), ISM_TICK_COMPONENT_ORIG.slot(), HISM_SHOW_ORIG.slot(), HISM_HIDE_ORIG.slot(), HISM_REMOVE_ORIG.slot(), NPSCENE_ADD_ACTOR_ORIG.slot(), MULTIQUERY_RAYCAST_ORIG.slot(), MULTIQUERY_OVERLAP_ORIG.slot(), MULTIQUERY_SWEEP_ORIG.slot()];
+    let mut ok = 0u32;
+    for (i, spec) in specs.iter().enumerate() {
+        match unsafe { attach_hook(spec.target, &Prologue(spec.prologue), detours[i], slots[i]) } {
             Ok(()) => ok += 1,
-            Err(e) => eprintln!("arkfix: ism_physx skipped \"{name}\": {e}"),
+            Err(e) => eprintln!("arkfix: ism_physx skipped \"{}\": {e}", spec.name),
         }
     }
     eprintln!("arkfix: ram/ism_physx lazy QueryOnly PhysX bridge active ({ok} hooks)");
@@ -4497,10 +1967,19 @@ mod tests {
 
     #[test]
     fn scale_proto_shape_handles_all_geoms_and_negative_scales() {
-        let tf_pos = Transform3 { rot: [0.0, 0.0, 0.0, 1.0], trans: [100.0, 200.0, 300.0], scale: [2.0, 3.0, 4.0] };
+        let tf_pos = Transform3 {
+            rot: [0.0, 0.0, 0.0, 1.0],
+            trans: [100.0, 200.0, 300.0],
+            scale: [2.0, 3.0, 4.0],
+        };
         let bx = ProtoShape {
-            geom: ProtoGeom::Box { half_extents: [10.0, 20.0, 30.0] },
-            local_pose: PxTransform { q: [0.0, 0.0, 0.0, 1.0], p: [1.0, 2.0, 3.0] },
+            geom: ProtoGeom::Box {
+                half_extents: [10.0, 20.0, 30.0],
+            },
+            local_pose: PxTransform {
+                q: [0.0, 0.0, 0.0, 1.0],
+                p: [1.0, 2.0, 3.0],
+            },
             filter_data: PxFilterData::default(),
             shape_flags: PX_SHAPE_FLAG_SCENE_QUERY,
             proto_shape_ptr: 0,
@@ -4514,7 +1993,11 @@ mod tests {
 
         // Capsule non-uniform scaling matches AddShapesToRigidActor (rad_scale = max(|sx|,|sy|)).
         let cap = ProtoShape {
-            geom: ProtoGeom::Capsule { radius: 10.0, half_height: 20.0, is_player_ragdoll: false },
+            geom: ProtoGeom::Capsule {
+                radius: 10.0,
+                half_height: 20.0,
+                is_player_ragdoll: false,
+            },
             local_pose: PxTransform::IDENTITY,
             filter_data: PxFilterData::default(),
             shape_flags: PX_SHAPE_FLAG_SCENE_QUERY,
@@ -4527,9 +2010,16 @@ mod tests {
         assert_eq!(gc.half_height, 90.0); // (20 + 10) * 4 - 30 = 90
 
         // Negative determinant TriMesh switches to neg_mesh_override and applies mirror quat.
-        let tf_neg = Transform3 { rot: [0.0, 0.0, 0.0, 1.0], trans: [0.0; 3], scale: [1.0, -2.0, 3.0] };
+        let tf_neg = Transform3 {
+            rot: [0.0, 0.0, 0.0, 1.0],
+            trans: [0.0; 3],
+            scale: [1.0, -2.0, 3.0],
+        };
         let tri = ProtoShape {
-            geom: ProtoGeom::TriMesh { mesh: 0x20000, mesh_flags: 2 },
+            geom: ProtoGeom::TriMesh {
+                mesh: 0x20000,
+                mesh_flags: 2,
+            },
             local_pose: PxTransform::IDENTITY,
             filter_data: PxFilterData::default(),
             shape_flags: PX_SHAPE_FLAG_SCENE_QUERY,
@@ -4548,10 +2038,22 @@ mod tests {
         // `UBodySetup::AddShapesToRigidActor` (`0x2c55225..0x2c5646c`):
         // - geom.scale = base_scale * |world_scale|
         // - local_pose.p = proto.local_pose.p * signed_min_abs(world_scale)
-        let q90z = [0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2];
+        let q90z = [
+            0.0,
+            0.0,
+            std::f32::consts::FRAC_1_SQRT_2,
+            std::f32::consts::FRAC_1_SQRT_2,
+        ];
         let cvx = ProtoShape {
-            geom: ProtoGeom::Convex { mesh: 0x40000, mesh_flags: 0, base_scale: [1.5, 2.0, 0.5] },
-            local_pose: PxTransform { q: q90z, p: [10.0, -4.0, 2.0] },
+            geom: ProtoGeom::Convex {
+                mesh: 0x40000,
+                mesh_flags: 0,
+                base_scale: [1.5, 2.0, 0.5],
+            },
+            local_pose: PxTransform {
+                q: q90z,
+                p: [10.0, -4.0, 2.0],
+            },
             filter_data: PxFilterData::default(),
             shape_flags: PX_SHAPE_FLAG_SCENE_QUERY,
             proto_shape_ptr: 0,
@@ -4581,9 +2083,21 @@ mod tests {
 
     #[test]
     fn ray_and_swept_aabb_and_dda_2d_exact() {
-        let hit = ray_aabb_intersect([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 100.0, [20.0, -5.0, -5.0], [40.0, 5.0, 5.0]);
+        let hit = ray_aabb_intersect(
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            100.0,
+            [20.0, -5.0, -5.0],
+            [40.0, 5.0, 5.0],
+        );
         assert_eq!(hit, Some(20.0));
-        let miss = ray_aabb_intersect([0.0, 10.0, 0.0], [1.0, 0.0, 0.0], 100.0, [20.0, -5.0, -5.0], [40.0, 5.0, 5.0]);
+        let miss = ray_aabb_intersect(
+            [0.0, 10.0, 0.0],
+            [1.0, 0.0, 0.0],
+            100.0,
+            [20.0, -5.0, -5.0],
+            [40.0, 5.0, 5.0],
+        );
         assert_eq!(miss, None);
 
         // Swept box of half-extent 5 from x=0 to x=100 hits box at x=[20, 40] at t=15.
@@ -4696,28 +2210,73 @@ mod tests {
         ];
         let mut max_t = 1000.0;
         let mut order = Vec::new();
-        traverse_cluster_tree_ray(&nodes, [-50.0, 50.0, 50.0], [1.0, 0.0, 0.0], 0.0, &mut max_t, |f, l, mt| {
-            order.push((f, l));
-            // Simulate a blocking hit at distance 150 inside first leaf -> prunes second leaf (at x=600)!
-            *mt = 150.0;
-            true
-        });
+        traverse_cluster_tree_ray(
+            &nodes,
+            [-50.0, 50.0, 50.0],
+            [1.0, 0.0, 0.0],
+            0.0,
+            &mut max_t,
+            |f, l, mt| {
+                order.push((f, l));
+                // Simulate a blocking hit at distance 150 inside first leaf -> prunes second leaf (at x=600)!
+                *mt = 150.0;
+                true
+            },
+        );
         assert_eq!(order, vec![(0, 4)]);
     }
 
     #[test]
     fn filter_data_and_touch_pruning_match_physx() {
-        let zero = PxFilterData { word0: 0, word1: 0, word2: 0, word3: 0 };
-        let shape = PxFilterData { word0: 123, word1: 0x04, word2: 0x08, word3: 0x01 };
+        let zero = PxFilterData {
+            word0: 0,
+            word1: 0,
+            word2: 0,
+            word3: 0,
+        };
+        let shape = PxFilterData {
+            word0: 123,
+            word1: 0x04,
+            word2: 0x08,
+            word3: 0x01,
+        };
         assert!(px_filter_data_match(zero, shape));
-        assert!(px_filter_data_match(PxFilterData { word0: 0, word1: 0x04, word2: 0, word3: 0 }, shape));
-        assert!(!px_filter_data_match(PxFilterData { word0: 0, word1: 0x10, word2: 0, word3: 0 }, shape));
+        assert!(px_filter_data_match(
+            PxFilterData {
+                word0: 0,
+                word1: 0x04,
+                word2: 0,
+                word3: 0
+            },
+            shape
+        ));
+        assert!(!px_filter_data_match(
+            PxFilterData {
+                word0: 0,
+                word1: 0x10,
+                word2: 0,
+                word3: 0
+            },
+            shape
+        ));
 
         let mut touches = [
-            PxRaycastHit { distance: 100.0, ..Default::default() },
-            PxRaycastHit { distance: 500.0, ..Default::default() },
-            PxRaycastHit { distance: 200.0, ..Default::default() },
-            PxRaycastHit { distance: 900.0, ..Default::default() },
+            PxRaycastHit {
+                distance: 100.0,
+                ..Default::default()
+            },
+            PxRaycastHit {
+                distance: 500.0,
+                ..Default::default()
+            },
+            PxRaycastHit {
+                distance: 200.0,
+                ..Default::default()
+            },
+            PxRaycastHit {
+                distance: 900.0,
+                ..Default::default()
+            },
         ];
         let mut nb = 4u32;
         prune_touches_beyond_block(&mut touches, &mut nb, 250.0, |h| h.distance);

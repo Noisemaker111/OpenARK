@@ -1,0 +1,771 @@
+// events.rs — Window procedure, hit-testing, folder picker, screenshot export, and GUI entrypoint.
+
+use super::paint::render_window_into_dib;
+use super::*;
+
+fn save_rgba_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+    let file = File::create(path).map_err(|e| format!("create {}: {e}", path.display()))?;
+    let mut enc = png::Encoder::new(BufWriter::new(file), width, height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc
+        .write_header()
+        .map_err(|e| format!("png header {}: {e}", path.display()))?;
+    writer
+        .write_image_data(rgba)
+        .map_err(|e| format!("png write {}: {e}", path.display()))?;
+    Ok(())
+}
+
+fn pick_folder_dialog(hwnd: HWND, title: &str) -> Option<PathBuf> {
+    unsafe {
+        let _ = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let title_w = wide(title);
+        let mut bi: BROWSEINFOW = std::mem::zeroed();
+        bi.hwndOwner = hwnd;
+        bi.lpszTitle = title_w.as_ptr();
+        bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+        let pidl = SHBrowseForFolderW(&mut bi);
+        let result = if !pidl.is_null() {
+            let mut buf = [0u16; 1024];
+            let ok = SHGetPathFromIDListW(pidl, buf.as_mut_ptr());
+            CoTaskMemFree(pidl as *const c_void);
+            if ok != 0 {
+                let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        CoUninitialize();
+        result
+    }
+}
+
+fn read_clipboard_text(_hwnd: HWND) -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(_hwnd) == 0 {
+            return None;
+        }
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        if handle.is_null() {
+            let _ = CloseClipboard();
+            return None;
+        }
+        let ptr = GlobalLock(handle).cast::<u16>();
+        if ptr.is_null() {
+            let _ = CloseClipboard();
+            return None;
+        }
+        let mut len = 0usize;
+        while *ptr.add(len) != 0 {
+            len += 1;
+        }
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+        let _ = GlobalUnlock(handle);
+        let _ = CloseClipboard();
+        let cleaned: String = text.chars().filter(|c| *c != '\r' && *c != '\n' && !c.is_control()).collect();
+        Some(cleaned)
+    }
+}
+
+fn hit_test(state: &AppState, x: i32, y: i32) -> Option<ControlId> {
+    state
+        .hit_rects
+        .iter()
+        .find(|r| r.enabled && r.contains(x, y))
+        .map(|r| r.id)
+}
+
+fn lparam_xy(lp: LPARAM) -> (i32, i32) {
+    let x = (lp & 0xFFFF) as i16 as i32;
+    let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
+    (x, y)
+}
+
+unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER => {
+            if STATE.with(|c| {
+                c.try_borrow_mut()
+                    .ok()
+                    .is_some_and(|mut b| b.as_mut().is_some_and(AppState::poll))
+            }) {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            let pending_prompt = STATE.with(|c| {
+                c.try_borrow_mut()
+                    .ok()
+                    .and_then(|mut b| b.as_mut().and_then(|s| s.pending_update_prompt.take()))
+            });
+            if let Some(cand) = pending_prompt {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_YESNO};
+                let text = format!(
+                    "OpenARK {} is available (you have {}).\n\nDownload and install the update now?",
+                    cand.tag,
+                    crate::releases::VERSION
+                );
+                if MessageBoxW(
+                    hwnd,
+                    wide(&text).as_ptr(),
+                    wide("OpenARK Update").as_ptr(),
+                    MB_YESNO | MB_ICONINFORMATION,
+                ) == IDYES
+                {
+                    STATE.with(|c| {
+                        if let Ok(mut b) = c.try_borrow_mut() {
+                            if let Some(st) = b.as_mut() {
+                                st.start_app_update(cand);
+                            }
+                        }
+                    });
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
+            }
+            let relaunch_exe = STATE.with(|c| {
+                c.try_borrow_mut().ok().and_then(|mut b| {
+                    b.as_mut().and_then(|s| {
+                        let tag = s.pending_relaunch.take()?;
+                        let exe = s.relaunch_exe.clone().or_else(|| std::env::current_exe().ok())?;
+                        Some((exe, tag))
+                    })
+                })
+            });
+            if let Some((exe, updated_to)) = relaunch_exe {
+                let mut filtered = Vec::new();
+                let mut args = std::env::args_os().skip(1);
+                while let Some(arg) = args.next() {
+                    if arg == "--screenshot" || arg == "--screenshot-tab" {
+                        let _ = args.next();
+                    } else {
+                        filtered.push(arg);
+                    }
+                }
+                let _ = std::process::Command::new(exe)
+                    .args(filtered)
+                    .env("OPENARK_UPDATED_TO", updated_to)
+                    .spawn();
+                DestroyWindow(hwnd);
+            }
+            0
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE
+            if STATE.with(|c| c.borrow().as_ref().is_some_and(|s| s.busy_message.is_some())) =>
+        {
+            0
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_ACTIVATEAPP if wparam != 0 => {
+            STATE.with(|c| {
+                if let Ok(mut b) = c.try_borrow_mut() {
+                    if let Some(s) = b.as_mut() {
+                        s.recheck_updates_on_focus();
+                    }
+                }
+            });
+            0
+        }
+        WM_CREATE => {
+            windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(hwnd, 1, 250, None);
+            // Use the native window caption instead of another navigation bar.
+            let dark_mode: i32 = 1;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                20, // DWMWA_USE_IMMERSIVE_DARK_MODE
+                &dark_mode as *const i32 as *const c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+            let caption: u32 = 0x0021_180C;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                35, // DWMWA_CAPTION_COLOR
+                &caption as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let caption_text: u32 = 0x00FF_FFFF;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                36, // DWMWA_TEXT_COLOR
+                &caption_text as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_DPICHANGED => {
+            let new_dpi = (wparam & 0xFFFF) as u32;
+            let suggested = lparam as *const RECT;
+            if !suggested.is_null() && new_dpi > 0 {
+                let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+                let mut r = RECT {
+                    left: 0,
+                    top: 0,
+                    right: sc(BASE_W, new_dpi),
+                    bottom: sc(BASE_H, new_dpi),
+                };
+                AdjustWindowRectExForDpi(&mut r, style, 0, 0, new_dpi);
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    (*suggested).left,
+                    (*suggested).top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    0x0004 | 0x0010, // SWP_NOZORDER | SWP_NOACTIVATE
+                );
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        WM_SETCURSOR => {
+            let hovered = STATE.with(|cell| cell.borrow().as_ref().and_then(|s| s.hovered));
+            if (lparam & 0xFFFF) == 1 {
+                let cursor = match hovered {
+                    Some(ControlId::PasswordInput) | Some(ControlId::Search) => IDC_IBEAM,
+                    Some(_) => IDC_HAND,
+                    None => IDC_ARROW,
+                };
+                SetCursor(LoadCursorW(std::ptr::null_mut(), cursor));
+                return 1;
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_MOUSEMOVE => {
+            let (x, y) = lparam_xy(lparam);
+            let mut need_track = false;
+            let changed = STATE.with(|cell| {
+                let mut b = cell.borrow_mut();
+                let Some(st) = b.as_mut() else { return false };
+                if !st.tracking_mouse_leave {
+                    st.tracking_mouse_leave = true;
+                    need_track = true;
+                }
+                let hit = hit_test(st, x, y);
+                if st.hovered != hit {
+                    st.hovered = hit;
+                    true
+                } else {
+                    false
+                }
+            });
+            if need_track {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                TrackMouseEvent(&mut tme);
+            }
+            if changed {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        WM_MOUSELEAVE => {
+            let changed = STATE.with(|cell| {
+                let mut b = cell.borrow_mut();
+                let Some(st) = b.as_mut() else { return false };
+                st.tracking_mouse_leave = false;
+                let had = st.hovered.take().is_some() || st.pressed.take().is_some();
+                had
+            });
+            if changed {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        WM_LBUTTONDOWN => {
+            let (x, y) = lparam_xy(lparam);
+            STATE.with(|cell| {
+                if let Some(st) = cell.borrow_mut().as_mut() {
+                    st.pressed = hit_test(st, x, y);
+                }
+            });
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        0x0203 => {
+            // WM_LBUTTONDBLCLK: double-clicking a server row joins that server.
+            let (x, y) = lparam_xy(lparam);
+            STATE.with(|cell| {
+                if let Some(st) = cell.borrow_mut().as_mut() {
+                    if st.busy_message.is_none() {
+                        if let Some(ControlId::SelectServer(i)) = hit_test(st, x, y) {
+                            if let Some(server) = st.choices().get(i).cloned() {
+                                st.join_server(server);
+                            }
+                        }
+                    }
+                }
+            });
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = lparam_xy(lparam);
+            let clicked = STATE.with(|cell| {
+                let mut b = cell.borrow_mut();
+                let Some(st) = b.as_mut() else { return None };
+                st.lib.typing = false;
+                // Password prompt focus: box/Toggle/Join keep focus, anything
+                // else while the prompt is open drops it.
+                if st.prompt.is_some() {
+                    let up = hit_test(st, x, y);
+                    st.password_focused = matches!(
+                        up,
+                        Some(ControlId::PasswordInput) | Some(ControlId::TogglePassword) | Some(ControlId::Join)
+                    );
+                    if up == Some(ControlId::PasswordInput) {
+                        st.password_focused = true;
+                    }
+                }
+                if st.busy_message.is_some() {
+                    return None;
+                }
+                let up_hit = hit_test(st, x, y);
+                let down = st.pressed.take();
+                if down.is_some() && down == up_hit {
+                    down
+                } else {
+                    None
+                }
+            });
+            if let Some(id) = clicked {
+                if matches!(id, ControlId::PerfAction | ControlId::StreamAction) {
+                    if crate::steam::process_running("ShooterGame.exe") {
+                        STATE.with(|c| {
+                            if let Some(s) = c.borrow_mut().as_mut() {
+                                s.error_message = Some("Close ARK before changing the installation.".into());
+                            }
+                        });
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                        return 0;
+                    }
+                    let removing = STATE.with(|c| {
+                        c.borrow().as_ref().is_some_and(|s| match id {
+                            ControlId::PerfAction => s.status.perf_installed,
+                            ControlId::StreamAction => s.status.stream_installed,
+                            _ => true,
+                        })
+                    });
+                    if removing {
+                        use windows_sys::Win32::UI::WindowsAndMessaging::{
+                            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_YESNO,
+                        };
+                        if MessageBoxW(
+                            hwnd,
+                            wide("Uninstall OpenARK from this installation and restore the original files?").as_ptr(),
+                            wide("OpenARK").as_ptr(),
+                            MB_YESNO | MB_DEFBUTTON2,
+                        ) != IDYES
+                        {
+                            return 0;
+                        }
+                    }
+                }
+                STATE.with(|c| {
+                    if let Some(s) = c.borrow_mut().as_mut() {
+                        s.notice = None;
+                        s.error_message = None;
+                    }
+                });
+                match id {
+                    ControlId::Play
+                    | ControlId::Tab(_)
+                    | ControlId::Refresh
+                    | ControlId::Page(_)
+                    | ControlId::Details(_)
+                    | ControlId::Back
+                    | ControlId::Workshop(_)
+                    | ControlId::Auto
+                    | ControlId::Option(_)
+                    | ControlId::Tiny
+                    | ControlId::Search
+                    | ControlId::Submit
+                    | ControlId::Filter
+                    | ControlId::Sort
+                    | ControlId::Recent(_)
+                    | ControlId::SelectServer(_)
+                    | ControlId::PasswordInput
+                    | ControlId::TogglePassword
+                    | ControlId::Join
+                    | ControlId::AppUpdate
+                    | ControlId::Cancel => STATE.with(|c| {
+                        if let Some(s) = c.borrow_mut().as_mut() {
+                            match id {
+                                ControlId::Play => s.start(None),
+                                ControlId::Tab(i) => s.select_tab(i),
+                                ControlId::Tiny => {
+                                    s.prefs.tiny_install = !s.prefs.tiny_install;
+                                    s.save_preferences();
+                                }
+                                ControlId::Refresh => {
+                                    s.refresh();
+                                    s.load_browser()
+                                }
+                                ControlId::Page(next) => {
+                                    if next {
+                                        s.lib.page += 1
+                                    } else {
+                                        s.lib.page = s.lib.page.saturating_sub(1)
+                                    }
+                                    if s.lib.tab == 2 {
+                                        s.load_browser();
+                                    }
+                                }
+                                ControlId::Option(i) => {
+                                    if s.lib.options.toggle(i).is_err() {
+                                        s.error_message = Some("Could not save settings.".into())
+                                    }
+                                }
+                                ControlId::Auto => {
+                                    s.prefs.auto_update = !s.prefs.auto_update;
+                                    s.save_preferences();
+                                    s.lib.enabled.store(
+                                        s.prefs.auto_update,
+                                        std::sync::atomic::Ordering::Release,
+                                    );
+                                    if s.prefs.auto_update {
+                                        if let Some(cand) = s.available_update.clone() {
+                                            s.start_app_update(cand);
+                                        } else {
+                                            s.check_updates(true);
+                                        }
+                                    }
+                                }
+                                ControlId::AppUpdate => {
+                                    if let Some(cand) = s.available_update.clone() {
+                                        s.start_app_update(cand);
+                                    }
+                                }
+                                ControlId::Details(i) => s.lib.detail = Some(i),
+                                ControlId::Back => s.lib.detail = None,
+                                ControlId::Workshop(n) => {
+                                    let url = if n == 0 {
+                                        "https://steamcommunity.com/app/346110/workshop/".into()
+                                    } else {
+                                        format!("https://steamcommunity.com/sharedfiles/filedetails/?id={n}")
+                                    };
+                                    windows_sys::Win32::UI::Shell::ShellExecuteW(
+                                        hwnd,
+                                        wide("open").as_ptr(),
+                                        wide(&url).as_ptr(),
+                                        std::ptr::null(),
+                                        std::ptr::null(),
+                                        SW_SHOW,
+                                    );
+                                }
+                                ControlId::Search => s.lib.typing = true,
+                                ControlId::Submit => {
+                                    s.lib.page = 0;
+                                    s.lib.typing = false;
+                                    if s.lib.tab == 2 {
+                                        s.load_browser();
+                                    }
+                                }
+                                ControlId::Filter => {
+                                    s.lib.page = 0;
+                                    if s.lib.tab == 2 {
+                                        s.lib.local_only = !s.lib.local_only;
+                                        s.load_browser();
+                                    } else {
+                                        s.lib.tiny_only = !s.lib.tiny_only;
+                                    }
+                                }
+                                ControlId::Sort => {
+                                    s.lib.server_sort = (s.lib.server_sort + 1) % 3;
+                                    s.lib.page = 0;
+                                }
+                                ControlId::Recent(i) => {
+                                    if let Some(server) = s.choices().get(i).cloned() {
+                                        s.join_server(server);
+                                    }
+                                }
+                                ControlId::SelectServer(i) => {
+                                    if let Some(server) = s.choices().get(i).cloned() {
+                                        s.lib.selected_server = Some(server.key());
+                                    }
+                                }
+                                ControlId::PasswordInput => {
+                                    s.password_focused = true;
+                                    s.password_selected = false;
+                                }
+                                ControlId::TogglePassword => {
+                                    s.password_visible = !s.password_visible;
+                                    s.password_focused = true;
+                                }
+                                ControlId::Join => {
+                                    // Works even when the password is empty (blank = none).
+                                    s.join_prompt();
+                                }
+                                ControlId::Cancel => {
+                                    s.close_prompt();
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                    }),
+                    ControlId::BrowseFolder => {
+                        let title = STATE.with(|c| {
+                            c.borrow()
+                                .as_ref()
+                                .map(|s| format!("Select {} install folder", s.game.display_name()))
+                                .unwrap_or_else(|| "Select ARK install folder".into())
+                        });
+                        if let Some(chosen) = pick_folder_dialog(hwnd, &title) {
+                            STATE.with(|c| {
+                                if let Some(s) = c.borrow_mut().as_mut() {
+                                    s.game_dir_override = Some(chosen);
+                                    s.refresh();
+                                    if s.status.game_dir_valid {
+                                        s.error_message = None;
+                                    } else if let Some(err) = s.status.game_dir_error.clone() {
+                                        s.error_message = Some(humanize_error(&err));
+                                    }
+                                }
+                            });
+                        }
+                    }
+                    ControlId::PerfAction => STATE.with(|c| {
+                        if let Some(s) = c.borrow_mut().as_mut() {
+                            s.toggle_module(PatchModule::Perf);
+                        }
+                    }),
+                    ControlId::StreamAction => STATE.with(|c| {
+                        if let Some(s) = c.borrow_mut().as_mut().filter(|s| s.status.stream_installed) {
+                            s.toggle_module(PatchModule::Stream);
+                        }
+                    }),
+                }
+            }
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_CHAR => {
+            // Read the clipboard before borrowing state (Ctrl+V = code 22).
+            let paste = if wparam == 22 {
+                read_clipboard_text(hwnd)
+            } else {
+                None
+            };
+            STATE.with(|c| {
+                let mut c = c.borrow_mut();
+                if let Some(st) = c
+                    .as_mut()
+                    .filter(|s| s.lib.typing && s.prompt.is_none() && s.busy_message.is_none())
+                {
+                    st.lib.page = 0;
+                    match wparam {
+                        8 => {
+                            st.lib.search.pop();
+                        }
+                        13 => {
+                            st.lib.typing = false;
+                            if st.lib.tab == 2 {
+                                st.load_browser();
+                            }
+                        }
+                        27 => {
+                            st.lib.search.clear();
+                            st.lib.typing = false;
+                            if st.lib.tab == 2 {
+                                st.load_browser();
+                            }
+                        }
+                        22 => {
+                            if let Some(clip) = paste.as_deref() {
+                                for ch in clip.chars() {
+                                    if st.lib.search.chars().count() >= 100 {
+                                        break;
+                                    }
+                                    st.lib.search.push(ch);
+                                }
+                            }
+                        }
+                        n if n >= 32 && st.lib.search.chars().count() < 100 => {
+                            if let Some(ch) = char::from_u32(n as u32).filter(|ch| !ch.is_control()) {
+                                st.lib.search.push(ch);
+                            }
+                        }
+                        _ => {}
+                    }
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                } else if let Some(st) = c.as_mut().filter(|s| s.prompt.is_some()) {
+                    let launch = st.password_key(wparam as u32, paste.as_deref());
+                    if launch {
+                        st.join_prompt();
+                    }
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                } else if let Some(st) = c.as_mut().filter(|s| s.lib.tab == 2 && wparam == 27) {
+                    st.lib.detail = None;
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
+            });
+            0
+        }
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            let w = rc.right - rc.left;
+            let h = rc.bottom - rc.top;
+            let dpi = {
+                let d = GetDpiForWindow(hwnd);
+                if d == 0 {
+                    96
+                } else {
+                    d
+                }
+            };
+
+            let mut finish_screenshot = false;
+            STATE.with(|cell| {
+                if let Some(st) = cell.borrow_mut().as_mut() {
+                    if let Some(rgba) = render_window_into_dib(hdc, w, h, dpi, st) {
+                        if let Some(path) = st.screenshot_path.clone() {
+                            let _ = save_rgba_png(&path, w as u32, h as u32, &rgba);
+                            st.screenshot_saved = true;
+                            finish_screenshot = true;
+                        }
+                    }
+                }
+            });
+
+            EndPaint(hwnd, &ps);
+            if finish_screenshot {
+                DestroyWindow(hwnd);
+            }
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Launch the compact native Win32 GUI window.
+pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+        let mut gdiplus_token: usize = 0;
+        let startup = GdiplusStartupInput {
+            GdiplusVersion: 1,
+            DebugEventCallback: 0,
+            SuppressBackgroundThread: 0,
+            SuppressExternalCodecs: 0,
+        };
+        if GdiplusStartup(&mut gdiplus_token, &startup, std::ptr::null_mut()) != 0 {
+            return Err("Failed to initialize GDI+".into());
+        }
+
+        let is_screenshot = args.screenshot_path.is_some();
+
+        STATE.with(|cell| {
+            *cell.borrow_mut() = Some(AppState::new(args));
+        });
+
+        let hinst = GetModuleHandleW(std::ptr::null());
+        let class_name = wide("ArkPatcherMainWindow");
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: 0x000B, // CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS
+            lpfnWndProc: Some(wnd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinst,
+            hIcon: std::ptr::null_mut(),
+            hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class_name.as_ptr(),
+            hIconSm: std::ptr::null_mut(),
+        };
+        if RegisterClassExW(&wc) == 0 {
+            GdiplusShutdown(gdiplus_token);
+            return Err("RegisterClassExW failed".into());
+        }
+
+        let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: BASE_W,
+            bottom: BASE_H,
+        };
+        AdjustWindowRectExForDpi(&mut rect, style, 0, 0, 96);
+
+        let title = wide("OpenARK");
+        let hwnd = CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            title.as_ptr(),
+            style,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            hinst,
+            std::ptr::null(),
+        );
+        if hwnd.is_null() {
+            GdiplusShutdown(gdiplus_token);
+            return Err("CreateWindowExW failed".into());
+        }
+
+        // Resize cleanly to actual monitor DPI once HWND exists
+        let actual_dpi = {
+            let d = GetDpiForWindow(hwnd);
+            if d == 0 {
+                96
+            } else {
+                d
+            }
+        };
+        if actual_dpi != 96 {
+            let mut dpi_rect = RECT {
+                left: 0,
+                top: 0,
+                right: sc(BASE_W, actual_dpi),
+                bottom: sc(BASE_H, actual_dpi),
+            };
+            AdjustWindowRectExForDpi(&mut dpi_rect, style, 0, 0, actual_dpi);
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                dpi_rect.right - dpi_rect.left,
+                dpi_rect.bottom - dpi_rect.top,
+                0x0002 | 0x0004, // SWP_NOMOVE | SWP_NOZORDER
+            );
+        }
+
+        ShowWindow(hwnd, if is_screenshot { SW_SHOWNOACTIVATE } else { SW_SHOW });
+        UpdateWindow(hwnd);
+
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        GdiplusShutdown(gdiplus_token);
+        Ok(())
+    }
+}

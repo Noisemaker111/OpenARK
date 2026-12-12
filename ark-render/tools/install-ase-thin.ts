@@ -24,6 +24,14 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  auditBundleZeroGameFilesCore, nearestExistingDir, normalizeServerHostCore, parseSha256SumsCore,
+  probeDepotDownloaderPathCore, probeFreeDiskBytesCore, probeGpuVram, probePreflightCore, probeSteamPath,
+  sha256Buffer, sha256File, validateHttpUrlCore, verifySha256SumsFileCore, walkFilesSorted,
+  type PackagedFileInfo, type PreflightProbeDeps, type PreflightReport, type ReadyInvariantReport,
+} from "../../tools/kit/thin-core.ts";
+export { sha256Buffer, sha256File, walkFilesSorted };
+export type { PackagedFileInfo, PreflightProbeDeps, PreflightReport, ReadyInvariantReport };
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
 export const DEFAULT_PACK_OUT_DIR = path.join(REPO_ROOT, "dist", "ase-installer");
@@ -195,11 +203,7 @@ export interface SetupOptions {
 
 export type InstallAseThinCommand = PackOptions | SetupOptions;
 
-export interface PackagedFileInfo {
-  relPath: string;
-  bytes: number;
-  sha256: string;
-}
+// PackagedFileInfo now lives in tools/kit/thin-core.ts (imported + re-exported above).
 
 export interface PackResult {
   outDir: string;
@@ -213,32 +217,7 @@ export interface PackResult {
   compliance: { ok: boolean; checked: number; violations: string[] };
 }
 
-export interface PreflightProbeDeps {
-  platform?: string;
-  arch?: string;
-  freeDiskBytes?: number | null;
-  gpuInfo?: { available: boolean; name: string; vramMib: number; detail: string };
-  steamPath?: string | null;
-  depotDownloaderPath?: string | null;
-}
-
-export interface PreflightReport {
-  ok: boolean;
-  errors: string[];
-  warnings: string[];
-  os: { platform: string; arch: string; ok: boolean };
-  disk: {
-    targetPath: string;
-    freeGib: number | null;
-    requiredGib: number;
-    stockGib: number;
-    savedGib: number;
-    ok: boolean;
-  };
-  gpu: { available: boolean; name: string; vramMib: number; detail: string };
-  steam: { found: boolean; path: string | null };
-  depotDownloader: { found: boolean; path: string | null };
-}
+// PreflightProbeDeps/PreflightReport now live in tools/kit/thin-core.ts (imported above).
 
 export interface AseSteamPullPlan {
   steamAppId: number;
@@ -266,11 +245,7 @@ export interface RuntimeInstallResult {
   installedFiles: PackagedFileInfo[];
 }
 
-export interface ReadyInvariantReport {
-  ok: boolean;
-  checks: Array<{ name: string; ok: boolean; detail: string }>;
-  errors: string[];
-}
+// ReadyInvariantReport now lives in tools/kit/thin-core.ts (imported + re-exported above).
 
 export interface SetupResult {
   dryRun: boolean;
@@ -305,45 +280,21 @@ USAGE:
 // Validation & Parsing Helpers
 // ============================================================================
 
-/** Normalize <host>[:port] with strict port range validation. */
 export function normalizeServerHost(raw: string, defaultPort = 7777): string {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    throw new InstallerError("--server cannot be empty (expected <ip:7777>)", 2);
-  }
-  const hasPort = /:\d+$/.test(trimmed);
-  const full = hasPort ? trimmed : `${trimmed}:${defaultPort}`;
-  const colon = full.lastIndexOf(":");
-  const host = full.slice(0, colon).trim();
-  const port = Number(full.slice(colon + 1));
-  if (!host || /\s/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new InstallerError(
-      `Invalid --server '${raw}' (expected <ip_or_host>[:port], e.g. 203.0.113.11:7777)`,
-      2,
-    );
-  }
-  return `${host}:${port}`;
+  return normalizeServerHostCore(raw, {
+    defaultPort,
+    emptyHint: "expected <ip:7777>",
+    invalidExample: "203.0.113.11:7777",
+    makeError: (message, code) => new InstallerError(message, code),
+  });
 }
 
-/** Validate an HTTP(S) URL (used for --panel-url and http(s):// origins). */
 export function validateHttpUrl(raw: string, flagName: string): string {
-  const trimmed = raw.trim().replace(/\/+$/, "");
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new InstallerError(`Invalid ${flagName} '${raw}' (expected https://... or http://...)`, 2);
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new InstallerError(
-      `Invalid ${flagName} '${raw}' (only http:// and https:// supported)`,
-      2,
-    );
-  }
-  if (!parsed.hostname) {
-    throw new InstallerError(`Invalid ${flagName} '${raw}' (missing hostname)`, 2);
-  }
-  return trimmed;
+  return validateHttpUrlCore(raw, flagName, {
+    invalidHint: "expected https://... or http://...",
+    requireHostname: true,
+    makeError: (message, code) => new InstallerError(message, code),
+  });
 }
 
 /**
@@ -605,129 +556,31 @@ export function parseInstallAseThinArgs(
 // Hashing, Checksums & Zero-Game-Files Legal Compliance Gate
 // ============================================================================
 
-export function sha256Buffer(buf: Uint8Array): string {
-  return createHash("sha256").update(buf).digest("hex");
+// sha256Buffer/sha256File/walkFilesSorted now live in tools/kit/fs.ts (re-exported via thin-core above).
+
+export function parseSha256Sums(content: string): { entries: Array<{ sha256: string; relPath: string }>; errors: string[] } {
+  return parseSha256SumsCore(content, "ase");
 }
 
-export function sha256File(filePath: string): string {
-  return sha256Buffer(readFileSync(filePath));
-}
-
-export function walkFilesSorted(root: string, dir: string = root): string[] {
-  if (!existsSync(dir)) return [];
-  const out: string[] = [];
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) {
-      out.push(...walkFilesSorted(root, full));
-    } else if (ent.isFile()) {
-      out.push(path.relative(root, full).replace(/\\/g, "/"));
-    }
-  }
-  out.sort();
-  return out;
-}
-
-export function parseSha256Sums(content: string): {
-  entries: Array<{ sha256: string; relPath: string }>;
-  errors: string[];
-} {
-  const entries: Array<{ sha256: string; relPath: string }> = [];
-  const errors: string[] = [];
-  const seen = new Set<string>();
-  const lines = content
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  for (const line of lines) {
-    const match = /^([0-9a-f]{64})\s+(.+)$/i.exec(line);
-    if (!match) {
-      errors.push(`Malformed SHA256SUMS line: '${line}'`);
-      continue;
-    }
-    const sha256 = match[1].toLowerCase();
-    const relPath = match[2].trim().replace(/\\/g, "/");
-    if (
-      relPath.startsWith("/") ||
-      /^[A-Za-z]:/.test(relPath) ||
-      relPath.split("/").includes("..")
-    ) {
-      errors.push(`Unsafe path in SHA256SUMS: '${relPath}'`);
-      continue;
-    }
-    if (seen.has(relPath)) {
-      errors.push(`Duplicate entry in SHA256SUMS: '${relPath}'`);
-      continue;
-    }
-    seen.add(relPath);
-    entries.push({ sha256, relPath });
-  }
-
-  return { entries, errors };
-}
-
-/** Fail-closed verification of SHA256SUMS.txt against files on disk. */
 export function verifySha256SumsFile(
   rootDir: string,
   checksumFile: string = path.join(rootDir, "SHA256SUMS.txt"),
   requiredRels: string[] = [],
 ): { ok: boolean; checked: number; errors: string[] } {
-  if (!existsSync(checksumFile)) {
-    return { ok: false, checked: 0, errors: [`Missing checksum file: ${checksumFile}`] };
-  }
-  const parsed = parseSha256Sums(readFileSync(checksumFile, "utf8"));
-  const errors = [...parsed.errors];
-  const byRel = new Map(parsed.entries.map((e) => [e.relPath, e.sha256]));
-  let checked = 0;
-
-  for (const req of requiredRels) {
-    const norm = req.replace(/\\/g, "/");
-    if (!byRel.has(norm)) {
-      errors.push(`Required file missing from SHA256SUMS.txt: ${norm}`);
-    }
-  }
-
-  for (const { sha256, relPath } of parsed.entries) {
-    const full = path.join(rootDir, relPath);
-    if (!existsSync(full)) {
-      errors.push(`Missing checksummed file: ${relPath}`);
-      continue;
-    }
-    const actual = sha256File(full);
-    if (actual !== sha256) {
-      errors.push(`SHA-256 mismatch for ${relPath}: expected ${sha256}, got ${actual}`);
-    }
-    checked++;
-  }
-
-  return { ok: errors.length === 0 && checked > 0, checked, errors };
+  return verifySha256SumsFileCore(rootDir, checksumFile, requiredRels, "ase");
 }
 
-/** Strict legal compliance gate: proves ZERO copyrighted ASE/Unreal game files exist in the bundle. */
 export function auditAseBundleZeroGameFiles(bundleDir: string): {
   ok: boolean;
   checked: number;
   violations: string[];
 } {
-  const rels = walkFilesSorted(bundleDir);
-  const violations: string[] = [];
-
-  for (const rel of rels) {
-    const base = path.basename(rel).toLowerCase();
-    const ext = path.extname(rel).toLowerCase();
-    if (FORBIDDEN_ASE_GAME_EXTENSIONS.has(ext)) {
-      violations.push(`Forbidden copyrighted game asset extension '${ext}': ${rel}`);
-    }
-    if (FORBIDDEN_ASE_GAME_FILENAMES.has(base)) {
-      violations.push(`Forbidden copyrighted game binary '${base}': ${rel}`);
-    }
-    if (!ALLOWED_ASE_BUNDLE_PATHS.has(rel)) {
-      violations.push(`Unexpected non-allowlisted file in redistributable bundle: ${rel}`);
-    }
-  }
-
-  return { ok: violations.length === 0 && rels.length > 0, checked: rels.length, violations };
+  return auditBundleZeroGameFilesCore(bundleDir, {
+    allowedBundlePaths: ALLOWED_ASE_BUNDLE_PATHS,
+    forbiddenExtensions: FORBIDDEN_ASE_GAME_EXTENSIONS,
+    forbiddenFilenames: FORBIDDEN_ASE_GAME_FILENAMES,
+    extensionViolation: (ext, rel) => `Forbidden copyrighted game asset extension '${ext}': ${rel}`,
+  });
 }
 
 // ============================================================================
@@ -1122,153 +975,34 @@ export function packAseInstallerBundle(opts: PackOptions): PackResult {
 // Subcommand 2: Deterministic 5-Stage ASE Thin-Client Setup
 // ============================================================================
 
-function nearestExistingDir(targetPath: string): string {
-  let cur = path.resolve(targetPath);
-  while (!existsSync(cur)) {
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    cur = parent;
-  }
-  return cur;
-}
+// nearestExistingDir/probeFreeDiskBytes/probeGpuVram/probeSteamPath/probeDepotDownloaderPath
+// now live in tools/kit/thin-core.ts (imported above; local probeAsePreflight uses the core impls).
 
-function probeFreeDiskBytes(targetPath: string): number | null {
-  // In-process statfs (GetDiskFreeSpaceExW on Windows, statfs on Linux): same number as
-  // `(Get-PSDrive).Free` / `df`, without a ~0.5 s PowerShell spawn.
-  try {
-    const s = statfsSync(nearestExistingDir(targetPath));
-    const bytes = Number(s.bavail) * Number(s.bsize);
-    return Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
-  } catch {
-    return null;
-  }
-}
-
-function probeGpuVram(): { available: boolean; name: string; vramMib: number; detail: string } {
-  const nv = Bun.spawnSync([
-    "nvidia-smi",
-    "--query-gpu=name,memory.total",
-    "--format=csv,noheader,nounits",
-  ]);
-  if (nv.exitCode === 0) {
-    const first = nv.stdout
-      .toString()
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .find(Boolean);
-    if (first) {
-      const parts = first.split(",").map((p) => p.trim());
-      const vram = Number(parts[1] ?? "0");
-      if (parts[0] && Number.isFinite(vram) && vram > 0) {
-        return {
-          available: true,
-          name: parts[0],
-          vramMib: vram,
-          detail: `${parts[0]} (${vram} MiB VRAM via nvidia-smi)`,
-        };
-      }
-    }
-  }
-  return {
-    available: false,
-    name: "unknown",
-    vramMib: 0,
-    detail: "nvidia-smi not detected (non-NVIDIA or headless check)",
-  };
-}
-
-function probeSteamPath(): string | null {
-  const candidates = [
-    process.env.STEAM_EXE,
-    "C:\\Program Files (x86)\\Steam\\steam.exe",
-    "C:\\Program Files\\Steam\\steam.exe",
-  ].filter(Boolean) as string[];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
-  }
-  return null;
-}
-
-function probeDepotDownloaderPath(explicit?: string): string | null {
-  const candidates = [
-    explicit,
-    process.env.DEPOT_DOWNLOADER,
-    Bun.which("DepotDownloader.exe"),
-    Bun.which("DepotDownloader"),
-  ].filter(Boolean) as string[];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
-  }
-  return null;
-}
-
-/** Stage 1: Deterministic system & disk preflight (>= 6 GiB free vs 338.5 GiB stock). */
 export function probeAsePreflight(
   installDir: string,
   config: AseInstallerConfig,
   opts: { skipSteam?: boolean; skipPreflightDisk?: boolean; depotDownloaderPath?: string } = {},
   deps: PreflightProbeDeps = {},
 ): PreflightReport {
-  const platform = deps.platform ?? process.platform;
-  const arch = deps.arch ?? os.arch();
-  const osOk = platform === "win32" && arch === "x64";
-
-  const freeBytes =
-    deps.freeDiskBytes !== undefined ? deps.freeDiskBytes : probeFreeDiskBytes(installDir);
-  const freeGib = freeBytes !== null ? Number((freeBytes / 1024 ** 3).toFixed(2)) : null;
-  const diskOk =
-    opts.skipPreflightDisk === true ||
-    (freeGib !== null && freeGib >= config.minFreeDiskGib);
-
-  const gpu = deps.gpuInfo ?? probeGpuVram();
-  const steamPath = deps.steamPath !== undefined ? deps.steamPath : probeSteamPath();
-  const depotPath =
-    deps.depotDownloaderPath !== undefined
-      ? deps.depotDownloaderPath
-      : probeDepotDownloaderPath(opts.depotDownloaderPath);
-
-  const errors: string[] = [];
-  const warnings: string[] = [];
-
-  if (!osOk) {
-    errors.push(`Unsupported OS/arch: ${platform}/${arch} (Windows x64 required)`);
-  }
-  if (!diskOk) {
-    errors.push(
-      `Insufficient free disk space at ${installDir}: ${freeGib ?? "unknown"} GiB free, need >= ${config.minFreeDiskGib} GiB (vs ${config.stockInstallGib} GiB stock ASE install)`,
-    );
-  }
-  if (!gpu.available) {
-    warnings.push(`GPU probe unavailable: ${gpu.detail}`);
-  } else if (gpu.vramMib < 4096) {
-    warnings.push(`GPU ${gpu.name} reports ${gpu.vramMib} MiB VRAM (< 4096 MiB recommended for ASE)`);
-  }
-  if (!steamPath) {
-    warnings.push("Steam executable not found in standard location (still works via DepotDownloader login)");
-  }
-  if (!depotPath && !opts.skipSteam) {
-    errors.push(
-      "DepotDownloader not found on PATH or --depot-downloader (required to pull the 0.54 GB ASE core with your Steam account; pass --skip-steam if core files are already present)",
-    );
-  }
-
-  return {
-    ok: errors.length === 0,
-    errors,
-    warnings,
-    os: { platform, arch, ok: osOk },
-    disk: {
-      targetPath: installDir,
-      freeGib,
-      requiredGib: config.minFreeDiskGib,
-      stockGib: config.stockInstallGib,
+  return probePreflightCore(
+    installDir,
+    {
+      minFreeDiskGib: config.minFreeDiskGib,
+      stockInstallGib: config.stockInstallGib,
       savedGib: Number((config.stockInstallGib - config.thinTotalGib).toFixed(1)),
-      ok: diskOk,
     },
-    gpu,
-    steam: { found: steamPath !== null, path: steamPath },
-    depotDownloader: { found: depotPath !== null, path: depotPath },
-  };
+    opts,
+    deps,
+    {
+      freeDiskImpl: "statfs",
+      vramWarnBelow: 4096,
+      vramWarnMessage: (name, vramMib) => `GPU ${name} reports ${vramMib} MiB VRAM (< 4096 MiB recommended for ASE)`,
+      diskMessage: (freeGib) =>
+        `Insufficient free disk space at ${installDir}: ${freeGib ?? "unknown"} GiB free, need >= ${config.minFreeDiskGib} GiB (vs ${config.stockInstallGib} GiB stock ASE install)`,
+      depotMissingMessage:
+        "DepotDownloader not found on PATH or --depot-downloader (required to pull the 0.54 GB ASE core with your Steam account; pass --skip-steam if core files are already present)",
+    },
+  );
 }
 
 /** Stage 2: Build deterministic DepotDownloader plan for the ~0.54 GB PDB-less ASE core. */

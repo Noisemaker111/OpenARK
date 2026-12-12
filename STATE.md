@@ -1,50 +1,45 @@
-# OpenARK roadmap
+# OpenARK State — ASE-Only
 
-Updated: 2026-12-10
-Archived work: [ASA](asa-render/docs/HISTORY.md) and [ASE](ark-render/docs/HISTORY.md).
+Updated: 2026-12-12
+Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custom renderer, and ASA proof tools were completely removed from the repo (`387a5e6`); only ASE remains.
 
-## Goal (One Product, One Source of Truth)
+## Shipped / Kept Components
 
-One small Win32 app (`crates/ark-patcher`, `432×312` px) covering **both ASA and ASE**:
-1. **Custom Rust Vulkan 1.3 Renderer:** Runs each game's real compiled shaders (`DXIL -> SPIR-V` for ASA, `DXBC -> SPIR-V` for ASE) on real GPU resources, keeps unmodified native Slate UI/menus/hotbar/mods on top, matches visuals **1:1 first**, then optimizes speed, VRAM, and shader stutter without visual loss.
-2. **Separate-Dir Tiny Streaming (`<0.65 GiB`):** Fresh install in its own `<Game> (Stream)` folder — never shrinks, mutates, or deletes an existing Steam install.
-3. **Cheap Bare-Metal Dedicated Servers:** Live on `203.0.113.11` (6 ASE maps in `1.39 GiB` total RSS; ASA Wave 11 at `0.91–0.99 GiB` RAM, `15.2k` wild dinos, `14 ms` saves).
-4. **Shared Platform & Verification:** Typed SDKs (`ark-sdk-gen`, `pdbscan`), strict pixel-diff gate (`ark-render-lint` `E010`), and offline/GPU grind checks.
+- Stage 22 → 22.1 selectable server rows, highlighted Join buttons, real password input box (paste, Ctrl+A/Backspace, show/hide, blank allowed, preserved on launch failure, Steam favorites), and un-trimmed/cleared in-game password handoff (`autojoin.rs`, `bench/mod.rs`) → 22.2 versioned downloads (`OpenARK-vX.Y.Z.exe` + `version.json` in `site/build.ts` and `release.yml`), startup update prompt across GitHub Releases + `version.json`, `Auto-update app` self-replace + relaunch, and installed payload sync → 22.3 pending live Windows screenshot + release/relaunch verification once `ShooterGame.exe` exits.
 
-## Master Phase & Track Board
+- Stage 21 → 21.1 Home launch and slider controls → 21.2 server and Workshop tables with live data → 21.3 Windows screenshots via `--screenshot PATH --screenshot-tab home|servers|mods`. Workshop search and paging tested against Steam. Steam manages subscriptions. No release.
 
-Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen legacy code (`ark-renderer-host` / `ark-vk-renderer` / `live.wgsl`).
+- Stage 20 → 20.1 Home settings and Tiny opt-in → 20.2 automatic server discovery, verification, installation and join → 20.3 pending live owner sign-in and game join. Server must advertise a usable HTTPS source via ARKSTREAM_s. No bundled public origin.
 
-### Phase 1 · Real-Shader Vulkan Core (`5 / 5` Done — Complete!)
-- [x] **Phase 1 · Track 1 — Shader Translators:** ASA `crates/ark-dxil-vk` (`dxil-spirv 2.80.0`, `7/7` GPU `difftest` / `1,555` checks, `3.8 MB` Windows exe) + ASE `../ark-render/crates/dxbc` (`271,200` shaders, `82.2M` identical GPU values).
-- [x] **Phase 1 · Track 2 — Vulkan 1.3 Pass Runner & Zero-Copy Import:** `crates/ark-vk-pipeline` (`PassCutoverRouter`, `'ARKV'` C-ABI, `8/8` Lavapipe selftest, `E010` `ΔE=0.0000` / `SSIM=1.000000`) + `crates/ark-swapchain-interop` generic HDR/BC/depth texture & GPU buffer importer (`15/15` tests).
-- [x] **Phase 1 · Track 3 — Unmodified Native UI on Top:** `DirectBackbufferBeforeSlate` (ASA `653ce9c`) + synchronized `DirectD3d11BeforeSlate` handoff (ASE `ab53b72`).
-- [x] **Phase 1 · Track 4 — Strict Pixel-Diff Regression Gate:** `crates/ark-render-lint` (`E001`–`E010` 8×8 worst-tile `ΔE`/SSIM/JSD/HF gate) + same-camera settlement in `prove-renderer.ts`.
-- [x] **Phase 1 · Track 5 — Live ASA Shader Capture (`f581b00`, `island-M29Qkq`):** Live RTX 3070 `TheIsland_WP` capture (`exit 0`) captured **`6,766/6,766` (`100%`)** real UE 5.8.3 DXIL shaders (all translated & `spirv-val` valid, `0` errors), **`6,461`** PSOs, **`255`** root sigs, **`5,641`** GPU resources, **`61`** passes, and **`2`** HDR `R11G11B10_FLOAT` pass-boundary RT PNGs via open-CL & dynamic per-vtable hooks.
+- Stage 19 → 19.1 share simultaneous reads → 19.2 keep every downloaded block, ignore historical limits and remove storage controls → 19.3 pending live Tiny verification. A scripted Island replay via `bun run bench --route PATH` restored 128/128 blocks and fetched zero asset bytes after restart. Storage grows on demand until about 1 GiB free. Catalog changes and invalid indexes still invalidate saved data. This supersedes the Stage 18 cache choices.
 
-### Phase 2 · 1:1 Visual Parity — ASA First, Then ASE (`1 / 5` Done)
-- [x] **Phase 2 · Track 1 — Live ASA Pass-by-Pass Bridge (`fe6480f`):** Wired `ASA_REAL_SHADER_CUTOVER=1` (`real_shader_cutover.rs`, zero-copy `ImportedResourceTable`, single COM hook table, fail-closed native D3D12 fallback, `116/116` Wine MSVC tests).
-- [ ] **Phase 2 · Track 2 — Build & First Live ASA Vulkan Passes (Next):** A test under Wine loaded and called the Windows Vulkan DLL (`d6a9ed5`). Launch ASA with `--real-shader-cutover`, compare OpenARK's post-process, lighting, and sky passes against the native game output, and save the E010 pixel-comparison receipt.
-- [ ] **Phase 2 · Track 3 — Full ASA 1:1 Parity:** Cut over remaining passes (water, shadows, terrain, Nanite, dinos, mods) pass-by-pass until `E010` holds across all biomes.
-- [ ] **Phase 2 · Track 4 — Plug ASE into Shared Vulkan Pass Runner:** Connect ASE's D3D11/DXBC real-shader path to the same `ark-vk-pipeline` core and verify 1:1 ASE parity.
-- [ ] **Phase 2 · Track 5 — Delete Legacy Renderer:** Remove frozen `ark-renderer-host` / `ark-vk-renderer` / `live.wgsl` simulator so one clean renderer remains.
+- Stage 17 → 17.1 skip resident blocks on repeated TCP spatial hints → 17.2 borrow HTTP payloads directly → 17.3 stream ordered pack runs. The isolated Linux fast-profile `pack_memory_bench` (four workers, 1 GiB repeated raw input, same 65,536-byte shard) measured process peak 1,054,976 → 7,448 KiB and pack wall time 987 → 477 ms. This isolates staging, not real map compression or WAN savings. Reproduce from ark-render with `cargo test --profile fast -p ark-stream --lib pack_memory_bench -- --ignored --nocapture`. The single-pass download model cannot credit repeat-hint savings. Live client/server rollout and replay remain pending.
 
-### Phase 3 · Speed, VRAM & Stutter Optimization (Locked Behind 1:1 Parity)
-- [ ] **Phase 3 · Track 1 — Zero-Stutter Pipeline Cache & Async Compute:** Persistent Vulkan pipeline cache + async compute overlap.
-- [ ] **Phase 3 · Track 2 — Unified `[!CanSee] -> Zero Work`:** Feed visibility culling into GPU pass scheduling and cut redundant passes.
-- [ ] **Phase 3 · Track 3 — Hot Shader SPIR-V Optimization:** Optimize verified hot shaders (clouds, water, foliage) in SPIR-V while `E010` guarantees pixel-exact equivalence.
-- [ ] **Phase 3 · Track 4 — Paired RTX 3070 Speed & VRAM Proof:** Before/after FPS, 1% low, VRAM, RAM, and hitches with `E010` green.
+- Stage 16 → 16.1 cold-map stage estimates and connection budgets → 16.2 recorded diagnostic and per-second imports → 16.3 pending real Tiny gameplay capture on a permitted origin. Use `bun run bench`. The 100% scenario is one pass through attributed files, not a gameplay ceiling.
 
-### Phase 4 · Unified App & Live Rollout (Servers & Streaming Ready)
-- [ ] **Phase 4 · Track 1 — Unified `ark-patcher` Packaging:** Bundle ASA + ASE Vulkan renderers + separate-dir streaming into one `ark-patcher.exe`.
-- [ ] **Phase 4 · Track 2 — Clean Separate-Dir Steam E2E:** Verify install/play/remove with untouched Steam folders on both games.
-- [ ] **Phase 4 · Track 3 — Live Server & Origin Rollout (Needs Jon's Go):** Promote ASE Wave 10 + ASA Wave 11 to `203.0.113.11` and open `:8792`.
-- [ ] **Phase 4 · Track 4 — Push & Release (Needs Jon's Go):** Push branches and cut final release.
+- [x] **`OpenARK.exe` (`installer/`):** standalone Win32 patcher (`ark-patcher`) — reversible install of the ASE `d3d11.dll` proxy loader + signed `ark_payload.dll` bundle and optional Tiny Streaming layout into a separate folder. Only Tiny mode leaves the Steam copy untouched.
+- [x] **ASE client payload (`ark-render/crates/ark-render`, loaded by `ark-render/crates/ark-loader`):** perf hooks (`cpufix`, `mallocfix`, `tickfix`, `loadfix`, `focusfix`, `hitreg`, `dino_collision`), menu/browser/join fixes (`browserfix`, `join_overlay`, `quietwindow`), custom HUD/map/pings (`hud/`, `map/`, `pings.rs`, `hud_toast.rs`), streaming config (`stream_config.rs`), opt registry (`opt_registry.rs`), and mod loading/sync (`livemods.rs`, `modsync.rs`, `mod_disable.rs`).
+- [x] **Server-side crates (`ark-render/crates/`):** `arkfix` (automatic server fixes), `arkhook` (hooks into `ShooterGameServer`), `offpc` (off-PC/offline tooling), `ark-net-fast` (fast UDP), `livemods` + `modharness` (live Workshop mods + test harness), `arkrcon`, `arkswarm`, and the private `panel`.
+- [x] **ASE Tiny Streaming (`<0.65 GiB`, separate folder):** `ark-stream` (Zstd content-addressed chunk server, bounded local cache, UE4 virtual file adapter) + `ark-texwire` (`Texture2D` extraction, BCn transcode, wire codec).
+- [x] **`games/evolved/`:** `arkpdb` (`ShooterGame.pdb`/`ShooterGameServer.pdb` queries, compact `ark_symbols.bin`, Linux map index) and `ark-server-abi` (verified Linux server offsets/ABI). Root workspace members: `games/evolved/*` + `helpers/{ark-contracts,ark-metrics,game-toolkit}`.
+- [x] **Root tooling (`tools/`):** one Bun CLI (`openark.ts`): `commands`, `hygiene-check` (3-file docs + `<= 1,000`-line gate), `check` (`bun run check`), `release`, `prune-worktrees`, ASE ops (`vps`, `ship`, `grind`, `bench`, `thin`, `patcher`, `publish-dll`, `seed`, `assets`, `sdk`, `maps`, `pdb`).
 
-## Live Infrastructure & Key Paths
+## Live Infrastructure
 
-- **Live Bare-Metal Host (`203.0.113.11`, Xeon E3-1270 v6, `62 GiB` RAM, `22–23 ms` Detroit RTT, `$0.00/mo` GCP):**
-  - ASA server (`:7877`, RCON `:27120`, modsync `:8790`, `/srv/asa`): `11.57 s` boot, `15.1k` wild dinos, `1.48 GB` RSS (`0.91–0.99 GiB` Wave 11 built & proven locally), `2.1%` CPU, `3 ms` hot-reload.
-  - [ASE cluster status](ark-render/STATE.md).
-- **Local Paths:** ASA server `C:\Users\you\asa-server\server`; slim ASA client `C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended` (`25.59 GiB`, `$0` SteamPipe CDN).
-- **Waiting on Jon's Go:** Live server promotions on `203.0.113.11`, public stream port `:8792`, pushing local ASE `rust-renderer` commits, touching Jon's playable Steam ASE `d3d11.dll`.
+- **Bare-metal host `203.0.113.11`:** 6 ASE maps running low-RAM (Xeon E3-1270 v6, `62 GiB` RAM), operated via `ark-render/tools/vps.ts` (`bun tools/openark.ts vps`).
+
+## Open Items
+
+- Stage 15 → 15.1 native Windows launcher and signed client → 15.2 private server and 13-map simulation → 15.3 pending authenticated clean Steam download, in-game streaming and gameplay. No hosting checkout URL is configured.
+- The private synthetic origin runs on VPS loopback only (127.0.0.1:18792). Check with `bun tools/openark.ts vps stream-service status`. No public ASE asset catalog exists. The live server plugin still needs advertising support, a permitted asset source, storage and HTTPS before using `vps stream-origin advertise --url <origin> --apply`. Use `advertise --off --apply` to withdraw the global setting.
+- The launcher reads exact cluster names from ARK's last-joined categories and ASE-tagged Steam history. It launches the game with BattlEye off. Password joins use the existing short-lived Win64 handoff file, never launch arguments or saved history. Windows fixture clicks verified launch arguments, settings, recent join, cluster picker and password handoff. Real gameplay and server admission remain unverified.
+
+- The Windows early build v0.1.0 (payload v16) is distributed directly via [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). The Cloudflare Worker serves only static assets. Run `bun tools/prove-standalone.ts <exe>`, `bun site/build.ts <exe>` and `bunx wrangler deploy --config site/wrangler.jsonc` for an approved build. Update the pinned hash, build number and test disclosures together. GitHub Releases is separate.
+
+- Local standalone v0.1.0 (payload v16) passed a clean-folder install/remove check. Build with `OPENARK_BUNDLE` pointing to the absolute folder containing d3d11.dll, ark_symbols.bin and one signed payload-vN.dll / payload-vN.manifest.json pair, and `OPENARK_VERSION=N` plus `OPENARK_RELEASE_TAG=v0.1.0`. Run `cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml` then `bun tools/prove-standalone.ts`. The release workflow requires a ZIP of those four files at its root, pinned via repository variables OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256. Never include signing keys or game files.
+
+- [ ] **GitHub release (needs Jon's Go):** reconcile `main` first, then run `bun tools/openark.ts release --bump minor` after CI passes.
+- [ ] **Live promotions (needs Jon's Go):** ship staged ASE payload/server updates to `203.0.113.11` and open the public stream port when called.
+- [ ] **Steam installs untouched without Go:** never stage test `d3d11.dll`/`ark_payload.dll` in Jon's playable ASE install without explicit approval; bench/test servers keep isolated saves (`AltSaveDirectoryName=ArkBench` etc.).
+
+See [README.md](README.md) for architecture/commands and [AGENTS.md](AGENTS.md) for contributor/agent rules.

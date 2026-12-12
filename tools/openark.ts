@@ -1,10 +1,15 @@
 #!/usr/bin/env bun
-// openark.ts — OpenARK's root CLI, engine selection, and command registry. See docs/CLI.md.
+// openark.ts — OpenARK's root CLI, engine selection, and command registry.
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cmdHandoff, handoffUsage } from "./openark-handoff";
-import { cmdRelease, releaseUsage } from "./openark-release";
+import { commandError, gitOut, humanSize, runCapture, runCaptureTimeout, wantsJson } from "./openark-shared";
+export { humanSize };
+import { cmdFastCheck, cmdPruneWorktrees, cmdRelease } from "./openark-ops";
+export * from "./openark-ops";
+import { cmdHygieneCheck } from "./openark-hygiene";
+export { BANNED_DOC_PHRASES, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, checkHygiene } from "./openark-hygiene";
 
 // ---------- symbols ----------
 
@@ -94,12 +99,10 @@ export function artifactGlobs(root: string, stems: string[], all: boolean): stri
   for (const stem of stems) {
     for (const name of [stem, `lib${stem}`]) {
       pats.push(`${r}/target/release/${name}.*`);
-      pats.push(`${r}/client/target/release/${name}.*`);
       pats.push(`${r}/crates/*/target/release/${name}.*`);
-      pats.push(`${r}/client/crates/*/target/release/${name}.*`);
+      pats.push(`${r}/../crates/*/target/release/${name}.*`);
       if (all) {
         pats.push(`${r}/target/release/deps/${name}.*`);
-        pats.push(`${r}/client/target/release/deps/${name}.*`);
       }
     }
   }
@@ -153,12 +156,6 @@ export async function findArtifacts(stem: string, all = false, roots = artifactR
     }
   }
   return [...found.values()].sort((a, b) => b.mtimeMs - a.mtimeMs);
-}
-
-export function humanSize(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
 // ---------- verify ----------
@@ -215,7 +212,7 @@ export async function resolveManifest(arg: string, cwd: string = process.cwd(), 
   else if (existsSync(path.join(abs, "src"))) candidates.push(path.join(abs, "Cargo.toml"));
   if (!candidates.length) {
     for (const root of engineRoot ? [engineRoot] : artifactRoots(cwd)) {
-      for (const pat of ["crates/*/Cargo.toml", "client/crates/*/Cargo.toml", "client/Cargo.toml", "Cargo.toml"]) {
+      for (const pat of ["crates/*/Cargo.toml", "../crates/*/Cargo.toml", "Cargo.toml", "../Cargo.toml"]) {
         try {
           for await (const rel of new Bun.Glob(pat).scan({ cwd: root, onlyFiles: true })) {
             candidates.push(path.join(root, rel));
@@ -237,33 +234,6 @@ export async function resolveManifest(arg: string, cwd: string = process.cwd(), 
     }
   }
   return null;
-}
-
-async function runCapture(argv: string[], cwd: string): Promise<{ code: number; out: string }> {
-  const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe" });
-  const [so, se, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  return { code, out: `${so}\n${se}` };
-}
-
-async function runCaptureTimeout(argv: string[], timeoutMs: number): Promise<{ code: number; out: string }> {
-  const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
-  const timer = setTimeout(() => {
-    try {
-      proc.kill();
-    } catch {
-      // already exited
-    }
-  }, timeoutMs);
-  try {
-    const [so, se, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    return { code, out: `${so}\n${se}` };
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 // ---------- search (replaces rg/Select-String/grep fragmentation: 466 calls on 2026-12-10) ----------
@@ -400,7 +370,7 @@ export async function collectEnv(remote: boolean): Promise<EnvFacts> {
     arch: process.arch,
     bun: process.versions.bun ?? null,
     cwd: process.cwd(),
-    repos: { asa: roots.asa ?? null, ark: roots.ark ?? null },
+    repos: { ark: roots.ark ?? null },
     which,
     computeStatus,
     gpu,
@@ -410,7 +380,7 @@ export async function collectEnv(remote: boolean): Promise<EnvFacts> {
 
 // ---------- registry (delegations to existing tools) ----------
 
-export type RepoId = "asa" | "ark";
+export type RepoId = "ark";
 
 export interface Delegation {
   name: string;
@@ -426,31 +396,20 @@ export interface Delegation {
 
 export const REGISTRY: Delegation[] = [
   // build & check
-  { name: "check", group: "build", blurb: "full offline gate (tests + tsc + repo-check)", script: { asa: "tools/check.ts", ark: "tools/check.ts" } },
-  { name: "manifest", group: "build", blurb: "ASA build manifest + index (<1s warm)", script: { asa: "tools/manifest.ts" } },
+  { name: "check", group: "build", blurb: "full offline gate (tests + tsc + repo-check)", script: { ark: "tools/check.ts" } },
+  { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   // run & prove
-  { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { asa: "tools/grind.ts", ark: "tools/grind.ts" } },
-  { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { asa: "tools/bench.ts", ark: "tools/bench/run.ts" } },
-  { name: "perf", group: "run", blurb: "1-command client perf diff + audits", script: { asa: "tools/perf.ts" } },
-  { name: "parity", group: "run", blurb: "shared strict pixel comparison (ark-render-lint check)", bin: { repo: "asa", path: "target/release/ark-render-lint" }, prefix: ["check", "--strict"] },
-  { name: "prove", group: "run", blurb: "renderer proof (capture DXIL passes, pixel gate)", script: { asa: "client/crates/asa-client-prof/prove-renderer.ts" } },
-  { name: "play", group: "run", blurb: "guarded interactive play launcher", script: { asa: "tools/play.ts" } },
-  { name: "pulse", group: "run", blurb: "lead snapshot: git, installs, procs, compute", script: { asa: "tools/pulse.ts" } },
-  { name: "recon", group: "run", blurb: "inspect server exe PE/UE5/paks", script: { asa: "tools/recon.ts" } },
+  { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
+  { name: "tiny-bench", group: "run", blurb: "Tiny Install stage charts, metrics and recorded sessions", script: { ark: "../tools/tiny-bench.ts" } },
+  { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { ark: "tools/bench/run.ts" } },
   // server & live
   { name: "vps", group: "server", blurb: "ASE cluster/host operations (build/test/ship/...)", script: { ark: "tools/vps.ts" } },
-  { name: "server", group: "server", blurb: "ASA dedicated server + modsync manager", script: { asa: "tools/vps-asa.ts" } },
-  { name: "ship", group: "server", blurb: "ship payloads live (asa: ship.ts, ark: vps.ts ship)", script: { asa: "tools/ship.ts", ark: "tools/vps.ts" }, prefix: [] },
-  { name: "rcon", group: "server", blurb: "direct RCON to a dedicated server", script: { asa: "tools/rcon.ts" } },
-  { name: "save", group: "server", blurb: "inspect a .ark save file", script: { asa: "tools/inspect-save.ts" } },
-  { name: "setup-server", group: "server", blurb: "download/validate ASA server via SteamCMD", script: { asa: "tools/setup-server.ts" } },
+  { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
-  { name: "issues", group: "server", blurb: "structured issue ledger + log scanner", script: { asa: "tools/issues.ts" } },
   // package & install
-  { name: "thin", group: "package", blurb: "legacy thin-client helper (end users install via OpenARK.exe)", script: { asa: "tools/install-thin.ts", ark: "tools/install-ase-thin.ts" } },
-  { name: "patcher", group: "package", blurb: "build self-contained OpenARK.exe + empty-folder E2E proof", script: { asa: "tools/pack-patcher.ts" } },
-  { name: "live", group: "package", blurb: "ark-live hot-reload/mod-sync packager + prover", script: { asa: "tools/pack-live.ts" } },
-  { name: "publish-dll", group: "package", blurb: "Ed25519-sign ASE payload DLLs (local/CI signing helper)", script: { ark: "tools/publish-client-dll.ts" } },
+  { name: "thin", group: "package", blurb: "ASE thin-client installer: pack/setup", script: { ark: "tools/install-ase-thin.ts" } },
+  { name: "patcher", group: "package", blurb: "ASE ark-patcher packager + release zip", script: { ark: "../tools/pack-patcher.ts" } },
+  { name: "publish-dll", group: "package", blurb: "sign + publish ASE client loader/payload DLLs", script: { ark: "tools/publish-client-dll.ts" } },
   { name: "seed", group: "package", blurb: "ASE thin seed (minimal Steam depot fetch)", script: { ark: "tools/ase-thin-seed.ts" } },
   // data & binaries
   { name: "assets", group: "data", blurb: "cooked asset catalog/search/export", script: { ark: "tools/ark-assets.ts" } },
@@ -458,32 +417,34 @@ export const REGISTRY: Delegation[] = [
   { name: "maps", group: "data", blurb: "rectified map PNG art generation/upload", script: { ark: "tools/gen-map-art.ts" } },
   { name: "panel-data", group: "data", blurb: "panel settings audit (game exe vs settings.json)", script: { ark: "tools/gen-panel-data.ts" } },
   { name: "pdb", group: "data", blurb: "pdbscan: symbol/class/vtable/xref queries", bin: { repo: "ark", path: "target/release/pdbscan" } },
-  { name: "tool", group: "data", blurb: "asatool: index/lint/verify ASA binaries", bin: { repo: "asa", path: "target/release/asatool" } },
   // meta & setup
   { name: "setup-worktree", group: "meta", blurb: "worktree bootstrap (links, junctions, cache)", script: { ark: "tools/worktree-setup.ts" } },
   { name: "timeacct", group: "meta", blurb: "agent wall-time accounting from transcripts", script: { ark: "tools/timeacct.ts" } },
   { name: "users-see", group: "meta", blurb: "enforce 'Users see:' line on UI/gameplay changes", script: { ark: "tools/check-users-see.ts" } },
-  { name: "usage", group: "meta", blurb: "rank agent tool/command usage + failures from transcripts", script: { asa: "tools/usage.ts" } },
+  { name: "usage", group: "meta", blurb: "rank agent tool/command usage + failures from transcripts", script: { ark: "../tools/usage.ts" } },
 ];
 
 const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   commands: { blurb: "list commands and their engine targets", usage: "openark commands [--json]" },
-  pack: { blurb: "one-screen brief pack: git + symbols + artifacts for a crate", usage: "openark pack <crate|path> [--engine=asa|ase] [--json]" },
+  pack: { blurb: "one-screen brief pack: git + symbols + artifacts for a crate", usage: "openark pack <crate|path> [--engine=ase] [--json]" },
   handoff: { blurb: "current track and saved worktree handoff", usage: handoffUsage },
   symbols: { blurb: "pub fn/struct/enum/const map for .rs files", usage: "openark symbols <path...> [--max=N] [--json]" },
   files: { blurb: ".rs files + line counts", usage: "openark files <path> [--json]" },
-  artifacts: { blurb: "newest built dll/exe/rlib/pdb by stem (+sha256)", usage: "openark artifacts <stem> [--engine=asa|ase] [--all] [--json]" },
-  verify: { blurb: "remote cargo test (+xwin) for one crate, summary only", usage: "openark verify <crate|path> [--engine=asa|ase] [--xwin] [--local] [--dry-run] [--json]" },
+  artifacts: { blurb: "newest built dll/exe/rlib/pdb by stem (+sha256)", usage: "openark artifacts <stem> [--engine=ase] [--all] [--json]" },
+  verify: { blurb: "remote cargo test (+xwin) for one crate, summary only", usage: "openark verify <crate|path> [--engine=ase] [--xwin] [--local] [--dry-run] [--json]" },
   search: { blurb: "capped regex search over repo files (one dialect for rg/grep/Select-String)", usage: "openark search <pattern> [path...] [--max=N] [--files] [--json]" },
   env: { blurb: "local + compute + GPU (+ optional build-box) environment facts, one call", usage: "openark env [--remote] [--json]" },
-  release: { blurb: "trigger GitHub Release workflow for OpenARK.exe (clean main == origin/main)", usage: releaseUsage },
+  "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
+  "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
+  release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
+  "hygiene-check": { blurb: "fail-closed doc-drift + <=1,000-line module gate (banned stale phrases, enforced dirs/files)", usage: "openark hygiene-check [--json]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
   const root = fileURLToPath(new URL("../", fromFile));
   const out: Partial<Record<RepoId, string>> = {};
-  for (const id of ["asa", "ark"] as RepoId[]) {
-    const dir = path.join(root, id === "asa" ? "asa-render" : "ark-render");
+  for (const id of ["ark"] as RepoId[]) {
+    const dir = path.join(root, "ark-render");
     if (existsSync(dir)) out[id] = dir;
   }
   return out;
@@ -495,7 +456,7 @@ function underRoot(root: string, file: string): boolean {
 }
 
 function cwdRepoId(roots: Partial<Record<RepoId, string>>, cwd: string = process.cwd()): RepoId | null {
-  for (const id of ["asa", "ark"] as RepoId[]) {
+  for (const id of ["ark"] as RepoId[]) {
     const r = roots[id];
     if (r && underRoot(r, cwd)) return id;
   }
@@ -508,7 +469,7 @@ export function pickRepo(
   flag: RepoId | null,
   cwd: string = process.cwd(),
 ): RepoId | null {
-  const available = (["asa", "ark"] as RepoId[]).filter(
+  const available = (["ark"] as RepoId[]).filter(
     (id) => roots[id] && (entry.script?.[id] || entry.bin?.repo === id),
   );
   if (!available.length) return null;
@@ -533,8 +494,8 @@ function readDispatchFlags(args: string[]) {
     if (selector) {
       const value = selector[2] ?? args[++i];
       const alternate = selector[1] === "--engine" ? "ase" : "ark";
-      const selected = value === "asa" ? "asa" : value === alternate ? "ark" : null;
-      if (!selected) throw new Error(`expected ${selector[1]}=asa|${alternate}`);
+      const selected = value === alternate ? "ark" : null;
+      if (!selected) throw new Error(`expected ${selector[1]}=${alternate}`);
       if (repo && repo !== selected) throw new Error("conflicting engine flags");
       repo = selected;
     } else if (arg === "--dry-run") dryRun = true;
@@ -544,14 +505,8 @@ function readDispatchFlags(args: string[]) {
   return { repo, dryRun, help, json, rest };
 }
 
-function commandError(message: string, json: boolean, code = 2): number {
-  if (json) console.log(JSON.stringify({ error: message }));
-  else console.error(`openark: ${message}`);
-  return code;
-}
-
 function engineName(repo: RepoId) {
-  return repo === "ark" ? "ase" : "asa";
+  return "ase";
 }
 
 async function delegate(entry: Delegation, flags: ReturnType<typeof readDispatchFlags>): Promise<number> {
@@ -567,17 +522,16 @@ async function delegate(entry: Delegation, flags: ReturnType<typeof readDispatch
   const target = entry.bin
     ? path.join(root, entry.bin.path) + (process.platform === "win32" ? ".exe" : "")
     : path.join(root, entry.script![repo]!);
-  const cwd = entry.name === "parity" ? process.cwd() : root;
+  const cwd = root;
   const executable = entry.bin ? [target] : [process.execPath, target];
   const argv = [...executable, ...prefix, ...rest];
   if (help || dryRun) {
     const details = { command: entry.name, engine: engineName(repo), cwd, argv };
     if (json) console.log(JSON.stringify(details, null, 1));
-    else if (help) console.log(`Usage: openark ${entry.name} [--engine=asa|ase] [--dry-run] [args...]
+    else if (help) console.log(`Usage: openark ${entry.name} [--engine=ase] [--dry-run] [args...]
 ${entry.blurb}
 Target: ${target}
-Working directory: ${cwd}
-Engine-specific arguments: docs/CLI.md`);
+Working directory: ${cwd}`);
     else console.log(`cwd: ${cwd}\nargv: ${JSON.stringify(argv)}`);
     return 0;
   }
@@ -590,10 +544,6 @@ Engine-specific arguments: docs/CLI.md`);
 }
 
 // ---------- internal subcommands ----------
-
-function wantsJson(args: string[]): boolean {
-  return args.includes("--json");
-}
 
 async function cmdSymbols(args: string[]): Promise<number> {
   const max = Number(args.find((a) => a.startsWith("--max="))?.slice(6) ?? 250);
@@ -664,7 +614,7 @@ async function cmdVerify(args: string[], root?: string): Promise<number> {
   }
   const resolved = await resolveManifest(target, process.cwd(), root);
   if (!resolved) {
-    console.log(json ? JSON.stringify({ ok: false, error: `cannot resolve manifest for "${target}"` }) : `cannot resolve manifest for "${target}" (tried crates/*/Cargo.toml, client/crates/*/Cargo.toml)`);
+    console.log(json ? JSON.stringify({ ok: false, error: `cannot resolve manifest for "${target}"` }) : `cannot resolve manifest for "${target}" (tried crates/*/Cargo.toml)`);
     return 2;
   }
   const cmds = verifyCommands(resolved.manifest, { xwin, local, cwd: process.cwd() });
@@ -734,7 +684,7 @@ async function cmdEnv(args: string[]): Promise<number> {
     return 0;
   }
   console.log(`platform=${facts.platform}/${facts.arch} bun=${facts.bun ?? "?"} cwd=${facts.cwd}`);
-  console.log(`repos: asa=${facts.repos.asa ?? "-"} ark=${facts.repos.ark ?? "-"}`);
+  console.log(`repos: ark=${facts.repos.ark ?? "-"}`);
   for (const [name, p] of Object.entries(facts.which)) console.log(`which ${name}: ${p ?? "NOT FOUND"}`);
   console.log("compute status --fast:");
   if (Array.isArray(facts.computeStatus)) for (const l of facts.computeStatus) console.log(`  ${l}`);
@@ -746,15 +696,6 @@ async function cmdEnv(args: string[]): Promise<number> {
     else console.log(`  unavailable: ${facts.remote.error}`);
   }
   return 0;
-}
-
-function gitOut(args: string[], cwd: string): string {
-  try {
-    const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-    return new TextDecoder().decode(r.stdout ?? new Uint8Array()).trim();
-  } catch {
-    return "";
-  }
 }
 
 async function cmdPack(args: string[], root?: string): Promise<number> {
@@ -799,15 +740,16 @@ export function suiteHelp(): string {
       lines.push(`  ${e.name.padEnd(18)} ${e.blurb}`);
     }
   }
-  lines.push("", "--engine=asa|ase selects an engine. --help describes a command without running it.");
+  lines.push("", "--engine=ase selects the ASE engine. --help describes a command without running it.");
   lines.push("--dry-run previews a delegated invocation. --json formats previews and supported reports.");
-  lines.push("Command guide: docs/CLI.md");
   return lines.join("\n");
 }
 
 const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
-  search: ["--max", "--files"], env: ["--remote"], release: ["--bump"],
+  search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
+  release: ["--bump", "--rehearsal", "--dry-run"],
+  "hygiene-check": ["--tighten"],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -829,7 +771,7 @@ export async function main(argv: string[]): Promise<number> {
     const cwd = fileURLToPath(new URL("../", import.meta.url));
     const check = fileURLToPath(new URL("./check.ts", import.meta.url));
     if (help) {
-      console.log("Usage: openark check [--engine=asa|ase] [--dry-run]\nFrom the root, runs the shared offline check.");
+      console.log("Usage: openark check [--engine=ase] [--dry-run]\nFrom the root, runs the shared offline check.");
       return 0;
     }
     if (dryRun) {
@@ -853,14 +795,15 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && cmd !== "handoff" && cmd !== "verify" && cmd !== "release") {
+  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
-  if (cmd !== "handoff" && cmd !== "release") {
+  if (cmd !== "handoff") {
     for (const arg of rest) {
       if (!arg.startsWith("--") || arg === "--json") continue;
       const max = /^--max=[1-9]\d*$/.test(arg) && internalFlags[cmd]?.includes("--max");
-      if (!max && (arg === "--max" || !internalFlags[cmd]?.includes(arg))) {
+      const valued = (internalFlags[cmd] ?? []).some((f) => arg.startsWith(`${f}=`));
+      if (!max && !valued && (arg === "--max" || !internalFlags[cmd]?.includes(arg))) {
         return commandError(`invalid option "${arg}" for ${cmd}. See openark ${cmd} --help.`, json);
       }
     }
@@ -896,8 +839,14 @@ export async function main(argv: string[]): Promise<number> {
       return cmdSearch(rest);
     case "env":
       return cmdEnv(rest);
+    case "prune-worktrees":
+      return cmdPruneWorktrees(rest);
+    case "fast-check":
+      return cmdFastCheck(rest);
     case "release":
-      return cmdRelease(rest, process.cwd());
+      return cmdRelease(rest);
+    case "hygiene-check":
+      return cmdHygieneCheck(rest);
   }
   return commandError(`missing command handler for ${cmd}`, json);
 }

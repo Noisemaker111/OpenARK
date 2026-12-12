@@ -1,8 +1,7 @@
 //! HTTPS-only payload fetcher, local verified cache, state tracking, and status reporter.
 //!
 //! Security invariants:
-//! - Connects ONLY over HTTPS (port 443, WinHTTP TLS validation enabled, redirects disabled)
-//!   to `PANEL_HOST` (`gameservers.noisemakerjon.com`).
+//! - Updates are opt-in. Fetch only fixed GitHub release assets over HTTPS.
 //! - Every downloaded AND every locally cached payload is verified against the baked-in
 //!   Ed25519 public key (`verify::verify_manifest` + `verify::verify_payload_bytes`) before
 //!   `LoadLibraryW` ever touches it.
@@ -133,18 +132,12 @@ pub fn load_local_verified(
     Ok(VerifiedPayload { manifest: m, dll_path: dpath })
 }
 
-/// Validates that a manifest download URL path stays strictly under `/api/client/payload/`.
-pub fn validate_payload_path(url_path: &str) -> Result<&str, String> {
-    if !url_path.starts_with("/api/client/payload/") {
-        return Err(format!("refused non-payload path: {url_path}"));
-    }
-    if url_path.contains("..") || url_path.contains('?') || url_path.contains('#') {
-        return Err(format!("refused unsafe payload path: {url_path}"));
-    }
-    if !url_path.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.')) {
-        return Err(format!("refused invalid chars in payload path: {url_path}"));
-    }
-    Ok(url_path)
+const RELEASE_HOST: &str = "github.com";
+const RELEASE_MANIFEST: &str = "/Noisemaker111/OpenARK/releases/latest/download/ark-payload.manifest.json";
+const RELEASE_DLL: &str = "/Noisemaker111/OpenARK/releases/latest/download/ark-payload.dll";
+
+pub fn updates_enabled() -> bool {
+    crate::has_switch("-arkupdates") && !crate::has_switch("-arkoffline")
 }
 
 #[derive(Debug)]
@@ -159,7 +152,7 @@ pub enum FetchOutcome {
     Refused(String),
 }
 
-/// Checks `https://gameservers.noisemakerjon.com` for the latest (or `wanted_version`)
+/// Check the stable release's signed payload. Never follow a URL supplied by a game server.
 /// signed payload, verifies Ed25519 signature + anti-downgrade + SHA-256, and stores it
 /// atomically in `dir`.
 pub fn fetch_remote_payload(
@@ -173,12 +166,8 @@ pub fn fetch_remote_payload(
     connect_timeout_ms: i32,
     recv_timeout_ms: i32,
 ) -> FetchOutcome {
-    let manifest_path = if wanted_version > 0 {
-        format!("/api/client/payload/v/{wanted_version}/manifest")
-    } else {
-        "/api/client/payload/latest".to_string()
-    };
-    let manifest_bytes = match https_get(PANEL_HOST, PANEL_PORT, &manifest_path, connect_timeout_ms, recv_timeout_ms, MAX_MANIFEST_BYTES) {
+    if !updates_enabled() { return FetchOutcome::Offline("Updates disabled".into()); }
+    let manifest_bytes = match https_get(RELEASE_HOST, 443, RELEASE_MANIFEST, connect_timeout_ms, recv_timeout_ms, MAX_MANIFEST_BYTES) {
         Ok(b) => b,
         Err(e) => return FetchOutcome::Offline(e),
     };
@@ -219,11 +208,9 @@ pub fn fetch_remote_payload(
         }
     }
 
-    let dl_path = match validate_payload_path(&manifest.url) {
-        Ok(p) => p,
-        Err(why) => return FetchOutcome::Refused(why),
-    };
-    let dll_bytes = match https_get(PANEL_HOST, PANEL_PORT, dl_path, connect_timeout_ms, recv_timeout_ms.max(8_000), MAX_PAYLOAD_BYTES) {
+    // The manifest URL field is unsigned. Ignore it even in signed releases.
+    let dl_path = RELEASE_DLL;
+    let dll_bytes = match https_get(RELEASE_HOST, 443, dl_path, connect_timeout_ms, recv_timeout_ms.max(8_000), MAX_PAYLOAD_BYTES) {
         Ok(b) => b,
         Err(e) => return FetchOutcome::Offline(format!("download {dl_path}: {e}")),
     };
@@ -417,9 +404,12 @@ fn https_request(
         return Err("WinHttpOpenRequest failed".into());
     }
 
-    // Never follow HTTP redirects (prevents redirect to HTTP or another host).
-    let no_redir = WINHTTP_DISABLE_REDIRECTS;
-    unsafe { (w.set_option)(req, WINHTTP_OPTION_DISABLE_FEATURE, (&no_redir as *const u32).cast(), 4) };
+    // GitHub redirects releases to its HTTPS asset storage. WinHTTP's default
+    // policy rejects HTTPS-to-HTTP downgrades. Keep redirects off for status POSTs.
+    if host != RELEASE_HOST || verb != "GET" {
+        let no_redir = WINHTTP_DISABLE_REDIRECTS;
+        unsafe { (w.set_option)(req, WINHTTP_OPTION_DISABLE_FEATURE, (&no_redir as *const u32).cast(), 4) };
+    }
 
     // Request transparent gzip/deflate decompression from WinHTTP (automatically sends
     // `Accept-Encoding: gzip, deflate` and decompresses responses before SHA-256 + Ed25519 checks).
@@ -544,11 +534,11 @@ mod tests {
     }
 
     #[test]
-    fn validates_payload_paths_strictly() {
-        assert!(validate_payload_path("/api/client/payload/v/2/dll").is_ok());
-        assert!(validate_payload_path("https://evil.com/x.dll").is_err());
-        assert!(validate_payload_path("/api/client/payload/../../etc/passwd").is_err());
-        assert!(validate_payload_path("/api/client/payload/v/2/dll?redir=1").is_err());
+    fn payload_sources_are_release_assets() {
+        assert_eq!(RELEASE_HOST, "github.com");
+        for path in [RELEASE_DLL, RELEASE_MANIFEST] {
+            assert!(path.starts_with("/Noisemaker111/OpenARK/releases/latest/download/"));
+        }
     }
 
     #[test]

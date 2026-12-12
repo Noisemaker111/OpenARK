@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = [
+    "games/evolved/arkpdb",
+    "games/evolved/ark-server-abi",
+    "helpers/ark-metrics",
+    "helpers/ark-contracts",
+    "helpers/game-toolkit",
+]
+exclude = [
+    "ark-render",
+    "installer",
+]
+
+[workspace.lints.rust]
+warnings = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
