@@ -44,11 +44,11 @@ const DEFAULT_PARITY_JSON = join(RUNS_DIR, "parity.json");
 const DEFAULT_REPORT = join(RUNS_DIR, "parity-report.json");
 const DEFAULT_BASELINE = join(RUNS_DIR, "parity-baseline.json");
 const PERF_JSONL = join(RUNS_DIR, "devloop-perf.jsonl");
-const DEFAULT_WGSL = join(REPO, "crates/ark-vk-renderer/src/live.wgsl");
-const DEFAULT_CLOUDS_WGSL = join(REPO, "crates/ark-vk-renderer/src/live/volumetric_clouds.wgsl");
-const FAST_REPLAY_BIN = join(REPO, "crates/ark-renderer-host/target/fast/ark_vk_replay.exe");
-const WORKSPACE_RELEASE_REPLAY_BIN = join(REPO, "target/release/ark_vk_replay.exe");
-const WORKSPACE_FAST_REPLAY_BIN = join(REPO, "target/fast/ark_vk_replay.exe");
+const DEFAULT_WGSL = join(REPO, "../client/renderer/crates/ark-vk-renderer/src/live.wgsl");
+const DEFAULT_CLOUDS_WGSL = join(REPO, "../client/renderer/crates/ark-vk-renderer/src/live/volumetric_clouds.wgsl");
+const FAST_REPLAY_BIN = join(REPO, "../client/renderer/target/fast/ark_vk_replay.exe");
+const WORKSPACE_RELEASE_REPLAY_BIN = join(REPO, "../client/renderer/target/release/ark_vk_replay.exe");
+const WORKSPACE_FAST_REPLAY_BIN = join(REPO, "../client/renderer/target/fast/ark_vk_replay.exe");
 
 function resolveReplayBin(): string | null {
   const candidates = [
@@ -259,16 +259,16 @@ function resolveRefPng(explicitRef?: string): string | undefined {
 }
 
 const REPLAY_RUST_SOURCES = [
-  "crates/ark-vk-renderer/Cargo.toml",
-  "crates/ark-vk-renderer/src/lib.rs",
-  "crates/ark-vk-renderer/src/live/mod.rs",
-  "crates/ark-vk-renderer/src/live/passes.rs",
-  "crates/ark-vk-renderer/src/live/pipelines.rs",
-  "crates/ark-vk-renderer/src/live/resources.rs",
-  "crates/ark-vk-renderer/src/live/clouds.rs",
-  "crates/ark-vk-renderer/src/parity.rs",
-  "crates/ark-vk-renderer/src/snapshot.rs",
-  "crates/ark-vk-renderer/src/bin/ark_vk_replay.rs",
+  "../client/renderer/crates/ark-vk-renderer/Cargo.toml",
+  "../client/renderer/crates/ark-vk-renderer/src/lib.rs",
+  "../client/renderer/crates/ark-vk-renderer/src/live/mod.rs",
+  "../client/renderer/crates/ark-vk-renderer/src/live/passes.rs",
+  "../client/renderer/crates/ark-vk-renderer/src/live/pipelines.rs",
+  "../client/renderer/crates/ark-vk-renderer/src/live/resources.rs",
+  "../client/renderer/crates/ark-vk-renderer/src/live/clouds.rs",
+  "../client/renderer/crates/ark-vk-renderer/src/parity.rs",
+  "../client/renderer/crates/ark-vk-renderer/src/snapshot.rs",
+  "../client/renderer/crates/ark-vk-renderer/src/bin/ark_vk_replay.rs",
 ];
 
 function needsBinaryBuild(binPath: string): boolean {
@@ -393,11 +393,11 @@ function ensureReplayBuilt() {
       "--profile",
       "fast",
       "--manifest-path",
-      "crates/ark-vk-renderer/Cargo.toml",
+      "../client/renderer/crates/ark-vk-renderer/Cargo.toml",
       "--bin",
       "ark_vk_replay",
     ],
-    { CARGO_TARGET_DIR: "crates/ark-renderer-host/target" },
+    { CARGO_TARGET_DIR: "../client/renderer/target" },
   );
   const ms = performance.now() - t0;
   recordPerf("build_replay_fast", ms, 1);
@@ -851,17 +851,15 @@ async function cmdCheck(args: string[]) {
   const releaseMode = args.includes("--release");
   const profileArgs = releaseMode ? ["--release"] : ["--profile", "fast"];
   const profileDir = releaseMode ? "release" : "fast";
-  const hostEnv = { CARGO_TARGET_DIR: "crates/ark-renderer-host/target" };
+  const hostEnv = { CARGO_TARGET_DIR: "../client/renderer/target" };
   const clientEnv = { CARGO_TARGET_DIR: "../client/target" };
-
-  const dirty = dirtyPaths();
   const touched = (prefix: string) => runAll || dirty.some((p) => p.startsWith(prefix));
   const touchedHost =
     runAll ||
     touched("../helpers/ark-simd/") ||
-    touched("crates/ark-ue-bridge/") ||
-    touched("crates/ark-vk-renderer/") ||
-    touched("crates/ark-renderer-host/");
+    touched("../client/renderer/crates/ark-ue-bridge/") ||
+    touched("../client/renderer/crates/ark-vk-renderer/") ||
+    touched("../client/renderer/crates/ark-renderer-host/");
   const touchedClient = runAll || touched("../client/crates/asa-client-prof/") || touched("../client/crates/asa-client-loader/");
 
   const jobs: Array<() => Promise<{ label: string; code: number; ms: number; stdout: string; stderr: string }>> = [];
@@ -871,9 +869,9 @@ async function cmdCheck(args: string[]) {
     const t0 = performance.now();
     const crates: string[] = [];
     if (touched("../helpers/ark-simd/")) crates.push("../helpers/ark-simd/Cargo.toml");
-    if (touched("crates/ark-ue-bridge/")) crates.push("crates/ark-ue-bridge/Cargo.toml");
-    if (touched("crates/ark-vk-renderer/")) crates.push("crates/ark-vk-renderer/Cargo.toml");
-    if (touchedHost) crates.push("crates/ark-renderer-host/Cargo.toml");
+    if (touched("../client/renderer/crates/ark-ue-bridge/")) crates.push("../client/renderer/crates/ark-ue-bridge/Cargo.toml");
+    if (touched("../client/renderer/crates/ark-vk-renderer/")) crates.push("../client/renderer/crates/ark-vk-renderer/Cargo.toml");
+    if (touchedHost) crates.push("../client/renderer/crates/ark-renderer-host/Cargo.toml");
     if (crates.length === 0) {
       return { label: "host-crates", code: 0, ms: 0, stdout: "skipped (no dirty host crates)\n", stderr: "" };
     }
@@ -913,18 +911,18 @@ async function cmdCheck(args: string[]) {
     }
     const summaryLines = r.stdout
       .split(/\r?\n/)
-      .filter((l) => l.includes("test result:") || l.startsWith("[crates/"));
+      .filter((l) => l.includes("test result:") || l.startsWith("[../client/renderer/"));
     log(`ok ${r.label} (${(r.ms / 1000).toFixed(2)}s) ${summaryLines.join(" | ")}`);
   }
 
   if (runAll || touchedHost) {
     const tDll = performance.now();
     const buildDll = runSync(
-      ["cargo", "build", ...profileArgs, "--manifest-path", "crates/ark-renderer-host/Cargo.toml"],
+      ["cargo", "build", ...profileArgs, "--manifest-path", "../client/renderer/crates/ark-renderer-host/Cargo.toml"],
       hostEnv,
     );
     if (buildDll.code !== 0) fail("ark-renderer-host DLL build failed");
-    const hostDll = join(REPO, `crates/ark-renderer-host/target/${profileDir}/ark_renderer_host.dll`);
+    const hostDll = join(REPO, `../client/renderer/target/${profileDir}/ark_renderer_host.dll`);
     const dt = runSync(
       [
         "cargo",
@@ -950,13 +948,13 @@ async function cmdCheck(args: string[]) {
 }
 
 function cmdLive() {
-  const hostEnv = { CARGO_TARGET_DIR: "crates/ark-renderer-host/target" };
+  const hostEnv = { CARGO_TARGET_DIR: "../client/renderer/target" };
   const clientEnv = { CARGO_TARGET_DIR: "../client/target" };
   log("-> building production --release DLLs (ark-renderer-host + asa-client-loader + asa-client-prof)");
   const tBuild = performance.now();
   if (
     runSync(
-      ["cargo", "build", "--release", "--manifest-path", "crates/ark-renderer-host/Cargo.toml"],
+      ["cargo", "build", "--release", "--manifest-path", "../client/renderer/crates/ark-renderer-host/Cargo.toml"],
       hostEnv,
     ).code !== 0
   ) {

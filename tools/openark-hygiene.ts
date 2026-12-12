@@ -32,13 +32,13 @@ export const BANNED_DOC_PHRASES = [
 ] as const;
 
 export const HYGIENE_ENFORCED_DIRS = [
-  "asa-render/crates/ark-ue-bridge/src/live_mesh/nanite",
-  "asa-render/crates/ark-ue-bridge/src/live_mesh/landscape",
-  "asa-render/crates/ark-ue-bridge/src/live_mesh/iostore_bulk",
-  "asa-render/crates/ark-ue-bridge/src/live_mesh/material_vt",
-  "asa-render/crates/ark-ue-bridge/src/live_scene",
-  "asa-render/crates/ark-renderer-host/src",
-  "asa-render/crates/ark-vk-renderer/src",
+  "client/renderer/crates/ark-ue-bridge/src/live_mesh/nanite",
+  "client/renderer/crates/ark-ue-bridge/src/live_mesh/landscape",
+  "client/renderer/crates/ark-ue-bridge/src/live_mesh/iostore_bulk",
+  "client/renderer/crates/ark-ue-bridge/src/live_mesh/material_vt",
+  "client/renderer/crates/ark-ue-bridge/src/live_scene",
+  "client/renderer/crates/ark-renderer-host/src",
+  "client/renderer/crates/ark-vk-renderer/src",
   "asa-render/crates/ark-render-lint",
   "installer",
   "client/crates/asa-client-prof/prove-renderer",

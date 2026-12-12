@@ -395,7 +395,7 @@ describe("fast-check", () => {
     expect(FAST_CHECK_MANIFESTS).toEqual([
       "client/Cargo.toml",
       "asa-render/crates/ark-dxil-vk/Cargo.toml",
-      "asa-render/crates/ark-swapchain-interop/Cargo.toml",
+      "client/renderer/Cargo.toml",
       "installer/Cargo.toml",
     ]);
     const local = fastCheckCommands("/repo");
@@ -529,8 +529,8 @@ describe("build-live-dlls", () => {
     expect(CUTOVER_LIVE_DLL_TARGETS.map((t) => t.output)).toEqual([
       "client/target/release/asa_client_loader.dll",
       "client/target/release/asa_client_prof.dll",
-      "asa-render/target/release/ark_renderer_host.dll",
-      "asa-render/target/release/ark_vk_replay.exe",
+      "client/renderer/target/release/ark_renderer_host.dll",
+      "client/renderer/target/release/ark_vk_replay.exe",
       "asa-render/client-stream/target/release/asa-client-stream.exe",
     ]);
     const plan = buildLiveDllsPlan("/repo", { env: {}, homeDir: "/home/test" });
@@ -541,8 +541,8 @@ describe("build-live-dlls", () => {
       expect(t.argv.join(" ")).not.toContain("--target");
       expect(t.argv.slice(0, 3)).toEqual(["cargo", "build", "--release"]);
     }
-    expect(plan.targets[2]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-renderer-host", "--lib", "--manifest-path", "asa-render/Cargo.toml"]);
-    expect(plan.targets[3]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-renderer", "--bin", "ark_vk_replay", "--manifest-path", "asa-render/Cargo.toml"]);
+    expect(plan.targets[2]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-renderer-host", "--lib", "--manifest-path", "client/renderer/Cargo.toml"]);
+    expect(plan.targets[3]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-renderer", "--bin", "ark_vk_replay", "--manifest-path", "client/renderer/Cargo.toml"]);
     // No pipeline target in cutover mode, so no DXIL env is injected there.
     expect(plan.targets.every((t) => t.env.ARK_DXIL_SPIRV_LIB_DIR === undefined)).toBe(true);
     const explicit = buildLiveDllsPlan("/repo", { env: {}, mode: "cutover" });
@@ -565,8 +565,8 @@ describe("build-live-dlls", () => {
       for (const name of ["asa_client_loader.dll", "asa_client_prof.dll", "ark_renderer_host.dll", "ark_vk_replay.exe", "asa-client-stream.exe"]) {
         expect(out).toContain(name);
       }
-      expect(out).toContain(`${path.sep}asa-render${path.sep}target${path.sep}release${path.sep}ark_renderer_host.dll`);
-      expect(out).toContain(`${path.sep}asa-render${path.sep}target${path.sep}release${path.sep}ark_vk_replay.exe`);
+      expect(out).toContain(`${path.sep}client${path.sep}renderer${path.sep}target${path.sep}release${path.sep}ark_renderer_host.dll`);
+      expect(out).toContain(`${path.sep}client${path.sep}renderer${path.sep}target${path.sep}release${path.sep}ark_vk_replay.exe`);
       expect(out).not.toContain("--target");
       expect(out).not.toContain("ark_vk_pipeline.dll");
     }
@@ -577,8 +577,8 @@ describe("build-live-dlls", () => {
     expect(plan.outputs).toHaveLength(5);
     expect(plan.seedCopies).toEqual([]);
     expect(plan.targets.flatMap((t: { argv: string[] }) => t.argv)).not.toContain("--target");
-    expect(plan.targets[2].argv).toEqual(["cargo", "build", "--release", "-p", "ark-renderer-host", "--lib", "--manifest-path", "asa-render/Cargo.toml"]);
-    expect(plan.targets[3].argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-renderer", "--bin", "ark_vk_replay", "--manifest-path", "asa-render/Cargo.toml"]);
+    expect(plan.targets[2].argv).toEqual(["cargo", "build", "--release", "-p", "ark-renderer-host", "--lib", "--manifest-path", "client/renderer/Cargo.toml"]);
+    expect(plan.targets[3].argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-renderer", "--bin", "ark_vk_replay", "--manifest-path", "client/renderer/Cargo.toml"]);
   });
 });
 
@@ -589,9 +589,8 @@ describe("north-star-check", () => {
   function fixture(opts: { northStar?: string | null; cargo?: string | null; renderDev?: boolean } = {}): string {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-northstar-"));
     if (opts.northStar !== null) writeFileSync(path.join(root, "AGENTS.md"), opts.northStar ?? validNorthStar);
-    const asa = path.join(root, "asa-render");
-    mkdirSync(asa, { recursive: true });
-    if (opts.cargo !== null) writeFileSync(path.join(asa, "Cargo.toml"), opts.cargo ?? validCargo);
+    const asa = path.join(root, "asa-render"); mkdirSync(asa, { recursive: true }); mkdirSync(path.join(root, "client", "renderer"), { recursive: true });
+    if (opts.cargo !== null) writeFileSync(path.join(root, "client", "renderer", "Cargo.toml"), opts.cargo ?? validCargo);
     if (opts.renderDev !== false) {
       const prof = path.join(root, "client", "crates", "asa-client-prof");
       mkdirSync(prof, { recursive: true });

@@ -362,7 +362,7 @@ export async function cmdPruneWorktrees(args: string[]): Promise<number> {
 export const FAST_CHECK_MANIFESTS = [
   "client/Cargo.toml",
   "asa-render/crates/ark-dxil-vk/Cargo.toml",
-  "asa-render/crates/ark-swapchain-interop/Cargo.toml",
+  "client/renderer/Cargo.toml",
   "installer/Cargo.toml",
 ] as const;
 
@@ -443,13 +443,13 @@ export type BuildLiveDllsMode = "cutover" | "real-shader";
 /**
  * The cutover set (default): the 200+ FPS clean-sheet Rust Vulkan 3D stack —
  * client loader/prof/stream plus `ark-renderer-host` and `ark_vk_replay` built
- * from the `asa-render` workspace manifest. NO `--target` anywhere.
+ * from the `client/renderer` workspace manifest. NO `--target` anywhere.
  */
 export const CUTOVER_LIVE_DLL_TARGETS: LiveDllTargetSpec[] = [
   { id: "asa_client_loader", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-loader", output: "client/target/release/asa_client_loader.dll", cargoArgs: ["-p", "asa-client-loader", "--lib"], seedable: true },
   { id: "asa_client_prof", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-prof", output: "client/target/release/asa_client_prof.dll", cargoArgs: ["-p", "asa-client-prof", "--lib"], seedable: false },
-  { id: "ark_renderer_host", manifest: "asa-render/Cargo.toml", crateDir: "asa-render/crates/ark-renderer-host", output: "asa-render/target/release/ark_renderer_host.dll", cargoArgs: ["-p", "ark-renderer-host", "--lib"], seedable: true },
-  { id: "ark_vk_replay", manifest: "asa-render/Cargo.toml", crateDir: "asa-render/crates/ark-vk-renderer", output: "asa-render/target/release/ark_vk_replay.exe", cargoArgs: ["-p", "ark-vk-renderer", "--bin", "ark_vk_replay"], seedable: true },
+  { id: "ark_renderer_host", manifest: "client/renderer/Cargo.toml", crateDir: "client/renderer/crates/ark-renderer-host", output: "client/renderer/target/release/ark_renderer_host.dll", cargoArgs: ["-p", "ark-renderer-host", "--lib"], seedable: true },
+  { id: "ark_vk_replay", manifest: "client/renderer/Cargo.toml", crateDir: "client/renderer/crates/ark-vk-renderer", output: "client/renderer/target/release/ark_vk_replay.exe", cargoArgs: ["-p", "ark-vk-renderer", "--bin", "ark_vk_replay"], seedable: true },
   { id: "asa_client_stream", manifest: "asa-render/client-stream/Cargo.toml", crateDir: "asa-render/client-stream", output: "asa-render/client-stream/target/release/asa-client-stream.exe", cargoArgs: ["-p", "asa-client-stream"], seedable: true },
 ];
 
@@ -848,13 +848,13 @@ export interface NorthStarCheckReport {
   violations: string[];
 }
 
-/** Workspace members the North Star contract requires in `asa-render/Cargo.toml`. */
+/** Workspace members the North Star contract requires in `client/renderer/Cargo.toml`. */
 export const NORTH_STAR_REQUIRED_MEMBERS = ["crates/ark-vk-renderer", "crates/ark-renderer-host"] as const;
 
 /**
  * Pure, fail-closed structural lint of OpenARK's 200+ FPS (<= 5.0 ms) contract:
  * 1. `AGENTS.md` exists and carries the `200+ FPS` / `<= 5.0 ms` physics floor.
- * 2. `asa-render/Cargo.toml` lists both required renderer crates as members.
+ * 2. `client/renderer/Cargo.toml` lists both required renderer crates as members.
  * 3. `client/crates/asa-client-prof/render-dev.ts` exists.
  * `exists`/`readFile` are injectable so unit tests can prove fail-closed
  * behavior on fixture trees without touching the real checkout.
@@ -888,7 +888,7 @@ export function checkNorthStar(root: string, opts: {
     );
   }
 
-  const cargoPath = path.join(root, "asa-render", "Cargo.toml");
+  const cargoPath = path.join(root, "client", "renderer", "Cargo.toml");
   let cargoText = "";
   if (exists(cargoPath)) {
     try {
@@ -900,7 +900,7 @@ export function checkNorthStar(root: string, opts: {
   for (const member of NORTH_STAR_REQUIRED_MEMBERS) {
     const id = member === "crates/ark-vk-renderer" ? "ark-vk-renderer-member" : "ark-renderer-host-member";
     const present = cargoText.includes(`"${member}"`);
-    add(id, present, present ? `asa-render/Cargo.toml lists "${member}"` : `asa-render/Cargo.toml missing workspace member "${member}"`);
+    add(id, present, present ? `client/renderer/Cargo.toml lists "${member}"` : `client/renderer/Cargo.toml missing workspace member "${member}"`);
   }
 
   const renderDevPath = path.join(root, "client", "crates", "asa-client-prof", "render-dev.ts");

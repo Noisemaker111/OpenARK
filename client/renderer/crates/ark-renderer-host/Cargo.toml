@@ -12,12 +12,12 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ark-material-bridge = { path = "../ark-material-bridge" }
-ark-render-lint = { path = "../ark-render-lint" }
+ark-render-lint = { path = "../../../../asa-render/crates/ark-render-lint" }
 ark-vk-renderer = { path = "../ark-vk-renderer" }
 ark-swapchain-interop = { path = "../ark-swapchain-interop" }
 ark-ue-bridge = { path = "../ark-ue-bridge" }
 ark-subsystems = { path = "../ark-subsystems" }
-ark-simd = { path = "../../../helpers/ark-simd" }
+ark-simd = { path = "../../../../helpers/ark-simd" }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 png = "0.18.1"
 rayon = "1.12.0"

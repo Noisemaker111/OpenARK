@@ -1,10 +1,3 @@
-# Standalone Cargo workspace for Phase 2E D3D12/D3D11 <-> Vulkan SwapChain & Slate HUD Interop.
-# Isolated via `[workspace]` so builds/tests never collide with root Cargo.toml or Phase 2D tracks.
-
-[workspace]
-resolver = "2"
-members = ["."]
-
 [package]
 name = "ark-swapchain-interop"
 version = "0.1.0"
@@ -36,11 +29,6 @@ windows = { version = "0.62.2", features = [
     "Win32_Security",
     "Win32_System_Threading",
 ] }
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
 
 # Explicit empty [lints]: clarifies intent not to inherit the client workspace's
 # [workspace.lints] when built as a path dep of asa-render/client (silences cargo::missing_lints_inheritance).
