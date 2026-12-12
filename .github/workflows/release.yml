@@ -91,16 +91,20 @@ jobs:
         run: bun tools/prove-standalone.ts
       - name: Stage OpenARK.exe and its SHA-256 manifest
         shell: bash
+        env:
+          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
         run: |
           mkdir -p dist-release
           cp installer/target/release/ark-patcher.exe dist-release/OpenARK.exe
+          cp installer/target/release/ark-patcher.exe "dist-release/OpenARK-${NEXT_TAG}.exe"
           cp "bundle/payload-v$OPENARK_VERSION.dll" dist-release/ark-payload.dll
           cp "bundle/payload-v$OPENARK_VERSION.manifest.json" dist-release/ark-payload.manifest.json
           echo "$GITHUB_SHA" > dist-release/source-commit.txt
           HASH=$(sha256sum dist-release/OpenARK.exe | cut -d' ' -f1)
           printf '%s  OpenARK.exe\n' "$HASH" > dist-release/OpenARK.exe.sha256
-          cat dist-release/OpenARK.exe.sha256
-          (cd dist-release && sha256sum -c OpenARK.exe.sha256)
+          printf '%s  OpenARK-%s.exe\n' "$HASH" "$NEXT_TAG" > "dist-release/OpenARK-${NEXT_TAG}.exe.sha256"
+          cat "dist-release/OpenARK-${NEXT_TAG}.exe.sha256"
+          (cd dist-release && sha256sum -c OpenARK.exe.sha256 && sha256sum -c "OpenARK-${NEXT_TAG}.exe.sha256")
           ls -l dist-release
       - name: Upload release assets (rehearsal output)
         uses: actions/upload-artifact@v4
@@ -109,6 +113,8 @@ jobs:
           path: |
             dist-release/OpenARK.exe
             dist-release/OpenARK.exe.sha256
+            dist-release/OpenARK-${{ steps.plan.outputs.next_tag }}.exe
+            dist-release/OpenARK-${{ steps.plan.outputs.next_tag }}.exe.sha256
             dist-release/ark-payload.dll
             dist-release/ark-payload.manifest.json
             dist-release/source-commit.txt

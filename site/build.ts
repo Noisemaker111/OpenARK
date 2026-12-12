@@ -1,6 +1,6 @@
 // Stage only the approved Windows executable and public site assets.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, readdirSync, copyFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, readdirSync, copyFileSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { strict as assert } from "node:assert";
 
@@ -9,18 +9,81 @@ import { renderSimulationHtml } from "../tools/stream-simulation-html";
 import sample from "./ase-sample.json";
 
 const site = import.meta.dir;
-const exe = resolve(process.argv[2] ?? "installer/target/release/ark-patcher.exe");
+const args = process.argv.slice(2);
+let exeArg: string | undefined;
+let tag = process.env.OPENARK_RELEASE_TAG ?? "v0.1.0";
+let expectedSha = process.env.OPENARK_EXE_SHA256?.trim().toLowerCase();
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--tag" && args[i + 1]) {
+    tag = args[++i];
+  } else if (args[i] === "--sha256" && args[i + 1]) {
+    expectedSha = args[++i].trim().toLowerCase();
+  } else if (!args[i].startsWith("--") && !exeArg) {
+    exeArg = args[i];
+  }
+}
+assert.match(tag, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, `Expected semver tag vX.Y.Z, got ${tag}`);
+
+const exe = resolve(exeArg ?? "installer/target/release/ark-patcher.exe");
 const bytes = readFileSync(exe);
+assert(bytes.length > 0 && bytes[0] === 0x4d && bytes[1] === 0x5a, "Expected valid Windows PE executable");
 const sha = createHash("sha256").update(bytes).digest("hex");
-assert.equal(sha, "059ab92d032c1ba39f6277c784f0bbab8cb2bf4c292e5e82f8997807f9a14e94", "Expected approved build v0.1.0");
+if (expectedSha) {
+  assert.equal(sha, expectedSha, `Expected SHA-256 ${expectedSha} for ${tag}`);
+}
+
+const versionedName = `OpenARK-${tag}.exe`;
+const versionedShaName = `${versionedName}.sha256`;
 const out = join(site, "target/public");
 mkdirSync(out, { recursive: true });
 const assets = ["index.html", "_headers", "guide.js", "island.css", "implant.svg", "installer.png"];
-const allowed = [...assets, "simulation.html", "simulation.js", "simulation.css", "OpenARK.exe", "OpenARK.exe.sha256"];
-assert(readdirSync(out).every(name => allowed.includes(name)), "Unexpected public files");
+const staticAllowed = [...assets, "simulation.html", "simulation.js", "simulation.css", "OpenARK.exe", "OpenARK.exe.sha256", "version.json"];
+for (const name of readdirSync(out)) {
+  if (/^OpenARK-v\d+\.\d+\.\d+\.exe(\.sha256)?$/.test(name)) {
+    unlinkSync(join(out, name));
+    continue;
+  }
+  assert(staticAllowed.includes(name), `Unexpected public file: ${name}`);
+}
+
+writeFileSync(join(out, versionedName), bytes);
+writeFileSync(join(out, versionedShaName), `${sha}  ${versionedName}\n`);
 writeFileSync(join(out, "OpenARK.exe"), bytes);
-writeFileSync(join(out, "OpenARK.exe.sha256"), sha + "  OpenARK.exe\n");
-for (const file of assets) copyFileSync(join(site, file), join(out, file));
+writeFileSync(join(out, "OpenARK.exe.sha256"), `${sha}  OpenARK.exe\n`);
+writeFileSync(
+  join(out, "version.json"),
+  JSON.stringify({ tag, asset: versionedName, sha256: sha, size: bytes.length }, null, 2) + "\n",
+);
+
+for (const file of assets) {
+  if (file === "index.html") {
+    const html = readFileSync(join(site, file), "utf8")
+      .replaceAll('href="OpenARK.exe"', `href="${versionedName}"`)
+      .replaceAll('download="OpenARK.exe"', `download="${versionedName}"`)
+      .replaceAll('download>OpenARK.exe</a>', `download="${versionedName}">${versionedName}</a>`)
+      .replaceAll('href="OpenARK.exe.sha256"', `href="${versionedShaName}"`)
+      .replaceAll('.\\OpenARK.exe', `.\\${versionedName}`)
+      .replaceAll("v0.1.0", tag);
+    writeFileSync(join(out, file), html);
+  } else if (file === "_headers") {
+    const baseHeaders = readFileSync(join(site, file), "utf8")
+      .replace(/\/OpenARK\.exe[\s\S]*$/, "")
+      .trimEnd();
+    const downloadHeaders = `${baseHeaders}
+/${versionedName}
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="${versionedName}"
+/OpenARK.exe
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="${versionedName}"
+/version.json
+  Content-Type: application/json; charset=utf-8
+`;
+    writeFileSync(join(out, file), downloadHeaders);
+  } else {
+    copyFileSync(join(site, file), join(out, file));
+  }
+}
 // No private local paths or Steam IDs enter this aggregate example.
 // Move bar widths into the external sheet so the site's CSP preserves charts.
 const widths = new Set<string>();

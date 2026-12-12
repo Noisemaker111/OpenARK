@@ -50,8 +50,8 @@
 </article>
 <article>
 <h3>Stay in the game <em>on update day</em></h3>
-<p>Use <b>Auto-update app</b> at the bottom right of Home to opt into stable GitHub updates. The version appears at the bottom center.</p>
-<p>On OpenARK servers, supported Workshop mods can download and load mid-session. Some mod changes still require a restart, and a new <b>OpenARK.exe</b> itself asks you to reopen the launcher to use it.</p>
+<p>When a new release ships, OpenARK asks if you want to update, or switch on <b>Auto-update app</b> at the bottom right of Home to update and relaunch automatically without re-downloading. The current version appears at the bottom center.</p>
+<p>On OpenARK servers, supported Workshop mods can download and load mid-session, while OpenARK itself stays current across releases.</p>
 </article>
 <article>
 <h3>Server settings <em>update automatically</em></h3>
@@ -157,7 +157,7 @@
 <div>
 <details id="trust"><summary>Why does Windows say “Unknown publisher”?</summary><p>OpenARK.exe doesn’t have a Windows code-signing certificate. The patch loaded into ARK is signed separately. If you’re unsure, stop. Compare the file with the <a href="OpenARK.exe.sha256">published SHA-256 checksum</a> using PowerShell in your download folder.</p><code>Get-FileHash .\OpenARK.exe -Algorithm SHA256</code></details>
 <details><summary>Can I use it on my server or a community server?</summary><p>Ask the server owner before joining. Server owners opt in — protected servers won’t accept this setup because OpenARK launches ARK with BattlEye off. The download is a client patch. It doesn’t install a dedicated server, and live server features only work on servers that run the matching OpenARK server features.</p></details>
-<details><summary>Are server passwords saved?</summary><p>No. When a locked server needs one, the launcher prompt says “Type the server password. It won’t be saved.” The password is handed to the game through a short-lived file that deletes itself, never through launch arguments or saved history, and the prompt clears when you switch tabs or cancel.</p></details>
+<details><summary>Are server passwords saved?</summary><p>No. Locked servers prompt for a password in memory only (you can type, paste, show/hide, or leave it blank). The password is handed to the game through a short-lived file that deletes itself, never through launch arguments or saved history, and clears when you switch tabs or cancel.</p></details>
 
 <details><summary>What does the installer change?</summary><p>It adds a loader, a signed patch, settings and an installation record under ShooterGame → Binaries → Win64. The loader checks for signed updates when you opt in. The installer also adjusts ARK launch options in Steam.</p></details>
 <details><summary>Do I need Tiny Install?</summary><p>No. Leave it off to use your Steam installation. <a href="#tiny">How Tiny works</a></p></details>
