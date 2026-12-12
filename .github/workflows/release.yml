@@ -83,6 +83,7 @@ jobs:
       - name: Build standalone installer
         shell: bash
         env:
+          OPENARK_RELEASE_TAG: ${{ steps.plan.outputs.next_tag }}
           CARGO_TARGET_DIR: ${{ github.workspace }}/installer/target
         run: cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml
       - name: Prove the single executable installs and removes the patch
@@ -93,6 +94,9 @@ jobs:
         run: |
           mkdir -p dist-release
           cp installer/target/release/ark-patcher.exe dist-release/OpenARK.exe
+          cp "bundle/payload-v$OPENARK_VERSION.dll" dist-release/ark-payload.dll
+          cp "bundle/payload-v$OPENARK_VERSION.manifest.json" dist-release/ark-payload.manifest.json
+          echo "$GITHUB_SHA" > dist-release/source-commit.txt
           HASH=$(sha256sum dist-release/OpenARK.exe | cut -d' ' -f1)
           printf '%s  OpenARK.exe\n' "$HASH" > dist-release/OpenARK.exe.sha256
           cat dist-release/OpenARK.exe.sha256
@@ -105,6 +109,9 @@ jobs:
           path: |
             dist-release/OpenARK.exe
             dist-release/OpenARK.exe.sha256
+            dist-release/ark-payload.dll
+            dist-release/ark-payload.manifest.json
+            dist-release/source-commit.txt
       - name: Tag and publish GitHub Release
         if: steps.plan.outputs.mode == 'publish'
         shell: bash
@@ -116,9 +123,9 @@ jobs:
             echo "Tag $NEXT_TAG already exists; refusing to re-release" >&2
             exit 1
           fi
-          git tag "$NEXT_TAG"
+          git tag "$NEXT_TAG" "$GITHUB_SHA"
           git push origin "$NEXT_TAG"
-          gh release create "$NEXT_TAG" dist-release/OpenARK.exe dist-release/OpenARK.exe.sha256 --title "$NEXT_TAG" --generate-notes
+          gh release create "$NEXT_TAG" dist-release/* --verify-tag --title "$NEXT_TAG" --generate-notes
       - name: Summary
         shell: bash
         env:

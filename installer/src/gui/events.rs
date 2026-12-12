@@ -65,7 +65,19 @@ fn lparam_xy(lp: LPARAM) -> (i32, i32) {
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER => {
+            if STATE.with(|c| c.borrow_mut().as_mut().is_some_and(AppState::poll)) {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE
+            if STATE.with(|c| c.borrow().as_ref().is_some_and(|s| s.busy_message.is_some())) =>
+        {
+            0
+        }
         WM_CREATE => {
+            windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(hwnd, 1, 250, None);
             // Use the native window caption instead of another navigation bar.
             let dark_mode: i32 = 1;
             let _ = DwmSetWindowAttribute(
@@ -237,34 +249,99 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 });
                 match id {
                     ControlId::Play
-                    | ControlId::Promo
-                    | ControlId::Servers
+                    | ControlId::Tab(_)
+                    | ControlId::Refresh
+                    | ControlId::Page(_)
+                    | ControlId::Workshop(_)
+                    | ControlId::Auto
+                    | ControlId::Option(_)
+                    | ControlId::Cache
+                    | ControlId::Source
+                    | ControlId::Test
+                    | ControlId::Tiny
+                    | ControlId::Open
+                    | ControlId::Upgrade
                     | ControlId::Recent(_)
                     | ControlId::Join
-                    | ControlId::SkipIntro
-                    | ControlId::Map
-                    | ControlId::Manage
                     | ControlId::Cancel => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             match id {
-                                ControlId::Play => s.start(None),
-                                ControlId::Promo | ControlId::Servers => {
-                                    s.servers = id == ControlId::Promo || !s.servers;
-                                    s.manage = false;
-                                    s.prompt = None;
-                                    s.password.clear();
+                                ControlId::Play | ControlId::Tiny => s.start(None),
+                                ControlId::Tab(i) => s.select_tab(i),
+                                ControlId::Refresh => {
                                     s.refresh();
+                                    s.select_tab(s.lib.tab)
                                 }
-                                ControlId::Manage => {
-                                    s.manage = !s.manage;
-                                    s.servers = false;
-                                    s.prompt = None;
-                                    s.password.clear();
-                                    s.refresh();
+                                ControlId::Page(next) => {
+                                    if next {
+                                        s.lib.page += 1
+                                    } else {
+                                        s.lib.page = s.lib.page.saturating_sub(1)
+                                    }
+                                }
+                                ControlId::Option(i) => {
+                                    if s.lib.options.toggle(i).is_err() {
+                                        s.error_message = Some("Could not save settings.".into())
+                                    }
+                                }
+                                ControlId::Auto => {
+                                    s.prefs.auto_update = !s.prefs.auto_update;
+                                    s.save_preferences();
+                                    s.update_check()
+                                }
+                                ControlId::Workshop(n) => {
+                                    let url = if n == 0 {
+                                        "https://steamcommunity.com/app/346110/workshop/".into()
+                                    } else {
+                                        format!("https://steamcommunity.com/sharedfiles/filedetails/?id={n}")
+                                    };
+                                    windows_sys::Win32::UI::Shell::ShellExecuteW(
+                                        hwnd,
+                                        wide("open").as_ptr(),
+                                        wide(&url).as_ptr(),
+                                        std::ptr::null(),
+                                        std::ptr::null(),
+                                        SW_SHOW,
+                                    );
+                                }
+                                ControlId::Cache => {
+                                    s.lib.cache = match s.lib.cache {
+                                        128 => 512,
+                                        512 => 3072,
+                                        _ => 128,
+                                    }
+                                }
+                                ControlId::Source => {
+                                    s.lib.editing = true;
+                                    s.lib.verified = None;
+                                }
+                                ControlId::Test => s.test_origin(),
+                                ControlId::Open => {
+                                    if let Some(p) = &s.status.stream_dir {
+                                        let _ = std::process::Command::new("explorer.exe").arg(p).spawn();
+                                    }
+                                }
+                                ControlId::Upgrade => {
+                                    if crate::steam::process_running("ShooterGame.exe") {
+                                        s.error_message = Some("Close ARK before updating.".into())
+                                    } else {
+                                        match install_modules(&s.current_config(), s.game, &[PatchModule::Perf]) {
+                                            Ok(r) => {
+                                                s.needs_steam_restart = r.steam_running_warning;
+                                                s.notice = Some("Patch refreshed.".into());
+                                                s.refresh()
+                                            }
+                                            Err(e) => s.error_message = Some(humanize_error(&e)),
+                                        }
+                                    }
                                 }
                                 ControlId::Recent(i) => {
                                     if let Some(server) = s.choices().get(i).cloned() {
-                                        if launcher::cluster().contains(&server) {
+                                        if s.lib
+                                            .info
+                                            .get(&server.key())
+                                            .map_or_else(|| server.is_cluster(), |v| v.locked)
+                                        {
                                             s.prompt = Some(server);
                                             s.password.clear();
                                         } else {
@@ -281,14 +358,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 ControlId::Cancel => {
                                     s.prompt = None;
                                     s.password.clear();
-                                }
-                                ControlId::SkipIntro => {
-                                    s.prefs.skip_intro = !s.prefs.skip_intro;
-                                    s.save_preferences();
-                                }
-                                ControlId::Map => {
-                                    s.prefs.map = !s.prefs.map;
-                                    s.save_preferences();
                                 }
                                 _ => unreachable!(),
                             }
@@ -341,28 +410,15 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                             s.toggle_module(PatchModule::Perf);
                         }
                     }),
-                    ControlId::StreamAction => {
-                        let installing = STATE.with(|c| {
-                            if let Some(s) = c.borrow_mut().as_mut() {
-                                if !s.status.stream_installed {
-                                    s.busy_message =
-                                        Some("Copying core files — full Steam copy untouched...".to_string());
-                                    return true;
-                                }
+                    ControlId::StreamAction => STATE.with(|c| {
+                        if let Some(s) = c.borrow_mut().as_mut() {
+                            if s.status.stream_installed {
+                                s.toggle_module(PatchModule::Stream)
+                            } else {
+                                s.install_tiny()
                             }
-                            false
-                        });
-                        if installing {
-                            InvalidateRect(hwnd, std::ptr::null(), 0);
-                            UpdateWindow(hwnd);
                         }
-                        STATE.with(|c| {
-                            if let Some(s) = c.borrow_mut().as_mut() {
-                                s.toggle_module(PatchModule::Stream);
-                                s.busy_message = None;
-                            }
-                        });
-                    }
+                    }),
                     ControlId::RemoveAll => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             s.remove_all();
@@ -375,7 +431,20 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CHAR => {
             STATE.with(|c| {
-                if let Some(st) = c.borrow_mut().as_mut().filter(|s| s.prompt.is_some()) {
+                let mut c = c.borrow_mut();
+                if let Some(st) = c.as_mut().filter(|s| s.lib.editing) {
+                    let url = st.stream_origin_url.get_or_insert_default();
+                    match wparam {
+                        8 => {
+                            url.pop();
+                        }
+                        13 => st.test_origin(),
+                        27 => st.lib.editing = false,
+                        33..=126 if url.len() < 240 => url.push(wparam as u8 as char),
+                        _ => {}
+                    }
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                } else if let Some(st) = c.as_mut().filter(|s| s.prompt.is_some()) {
                     match wparam {
                         8 => {
                             st.password.pop();

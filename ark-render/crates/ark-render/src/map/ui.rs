@@ -200,6 +200,12 @@ pub enum SettingsTab {
     Layers,
     Pings,
     Hud,
+    Performance,
+}
+
+fn performance_choices() -> &'static std::sync::Mutex<(ark_contracts::client_options::Options, bool)> {
+    static CHOICES: std::sync::OnceLock<std::sync::Mutex<(ark_contracts::client_options::Options, bool)>> = std::sync::OnceLock::new();
+    CHOICES.get_or_init(|| std::sync::Mutex::new((ark_contracts::client_options::Options::load(), false)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,6 +302,7 @@ enum HitId {
     SpawnScrollUp,
     SpawnScrollDown,
     SetTab(SettingsTab),
+    PerformanceToggle(usize),
     SetMinimapToggle,
     SetMinimapUnlock,
     SetMinimapReset,
@@ -1947,6 +1954,11 @@ impl MapUiState {
             HitId::SpawnScrollUp => self.spawn_scroll = self.spawn_scroll.saturating_sub(4),
             HitId::SpawnScrollDown => self.spawn_scroll = self.spawn_scroll.saturating_add(4),
             HitId::SetTab(t) => self.settings_tab = t,
+            HitId::PerformanceToggle(index) => {
+                if let Ok(mut choices) = performance_choices().lock() {
+                    choices.1 = choices.0.toggle(index).is_err();
+                }
+            }
             HitId::SetMinimapToggle => {
                 cfg.minimap.enabled = !cfg.minimap.enabled;
                 if !cfg.minimap.enabled && self.minimap_unlocked {
@@ -3813,14 +3825,25 @@ impl MapUiState {
             ("Layers", SettingsTab::Layers),
             ("Pings", SettingsTab::Pings),
             ("HUD", SettingsTab::Hud),
+            ("Perf", SettingsTab::Performance),
         ];
-        let tw = (iw - 9.0) / 4.0;
+        let tw = (iw - 12.0) / 5.0;
         for (i, (lbl, tab)) in tabs.iter().enumerate() {
             self.draw_btn(ctx, x + pad + i as f32 * (tw + 3.0), cy, tw, 20.0, lbl, self.settings_tab == *tab, HitId::SetTab(*tab));
         }
         cy += 28.0;
 
         match self.settings_tab {
+            SettingsTab::Performance => {
+                if let Ok(choices) = performance_choices().lock() {
+                    let note = if choices.1 { "Could not save changes" } else { "Applies next launch" };
+                    ctx.draw_text(x + pad, cy, note, FontKind::Small, 0.74, palette::TEXT_MUTED);
+                    cy += 20.0;
+                    for (i, (label, _)) in ark_contracts::client_options::OPTIONS.iter().enumerate() {
+                        self.draw_toggle_row(ctx, x + pad, &mut cy, iw, label, choices.0.0[i], HitId::PerformanceToggle(i));
+                    }
+                }
+            }
             SettingsTab::Map => {
                 self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Minimap", cfg.minimap.enabled, HitId::SetMinimapToggle);
                 let shape_val = if cfg.minimap.shape == MinimapShape::Circle { "Circle" } else { "Square" };

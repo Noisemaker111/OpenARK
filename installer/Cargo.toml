@@ -17,11 +17,15 @@ name = "ark-patcher"
 path = "src/main.rs"
 
 [dependencies]
+ark-contracts = { path = "../helpers/ark-contracts" }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+self-replace = "1"
 png = "0.17"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
@@ -49,8 +53,7 @@ strip = true
 panic = "abort"
 
 [features]
-standalone = ["dep:tempfile"]
+standalone = []
 
 [dependencies.tempfile]
 version = "3"
-optional = true

@@ -8,6 +8,8 @@ pub struct Server {
     pub name: String,
     pub address: String,
     pub query: u16,
+    pub map: String,
+    pub last_played: u64,
 }
 
 pub fn cluster() -> Vec<Server> {
@@ -21,7 +23,9 @@ pub fn cluster() -> Vec<Server> {
     ]
     .into_iter()
     .map(|(map, port, query)| Server {
-        name: format!("Noisemakerjon - {map}"),
+        name: "Noisemakerjon".into(),
+        map: map.into(),
+        last_played: 0,
         address: format!("play.ark.noisemakerjon.com:{port}"),
         query,
     })
@@ -30,14 +34,15 @@ pub fn cluster() -> Vec<Server> {
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
 pub struct Preferences {
-    pub map: bool,
+    #[serde(default)]
+    pub auto_update: bool,
     pub skip_intro: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            map: true,
+            auto_update: false,
             skip_intro: true,
         }
     }
@@ -53,6 +58,16 @@ pub fn launch_args(prefs: Preferences, server: Option<&Server>) -> Vec<String> {
         args.push(format!("-arkqport={}", s.query));
     }
     args
+}
+impl Server {
+    pub fn key(&self) -> String {
+        format!("{}|{}", self.address, self.query)
+    }
+    pub fn is_cluster(&self) -> bool {
+        cluster()
+            .iter()
+            .any(|s| s.address == self.address && s.query == self.query)
+    }
 }
 
 fn records(items: &[(String, VdfValue)], out: &mut Vec<(u64, Server)>) {
@@ -87,6 +102,8 @@ fn records(items: &[(String, VdfValue)], out: &mut Vec<(u64, Server)>) {
                 name: if name.is_empty() { addr.to_string() } else { name },
                 address: format!("{}:0", addr.ip()),
                 query: addr.port(),
+                map: String::new(),
+                last_played: time,
             },
         ));
     }
@@ -102,7 +119,7 @@ pub fn recent(game: Option<&Path>, steam: Option<&Path>) -> Vec<Server> {
             if let Some(s) = line.trim().strip_prefix("LastJoinedSessionPerCategory=").and_then(|v| {
                 cluster()
                     .into_iter()
-                    .find(|s| s.name.eq_ignore_ascii_case(v.trim().trim_matches('"')))
+                    .find(|s| format!("{} - {}", s.name, s.map).eq_ignore_ascii_case(v.trim().trim_matches('"')))
             }) {
                 if !result.contains(&s) {
                     result.push(s)
@@ -142,6 +159,7 @@ pub fn recent(game: Option<&Path>, steam: Option<&Path>) -> Vec<Server> {
             result.push(s)
         }
     }
+    result.sort_by_key(|s| std::cmp::Reverse(s.last_played));
     result
 }
 
@@ -164,7 +182,7 @@ mod tests {
         assert_eq!(
             launch_args(
                 Preferences {
-                    map: false,
+                    auto_update: false,
                     skip_intro: false
                 },
                 None

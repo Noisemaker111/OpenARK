@@ -268,7 +268,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
         let risky = has_switch("-arkriskyfixes");
         let mut startup_skipped = 0u32;
         // Layer 4: every activation (launch and hot-swap) re-reads env + `ark_opt_override.env`.
-        opt_registry::init(Some(&opt_registry::override_file_path(&dir)));
+        opt_registry::init(Some(&opt_registry::override_file_path(&dir)), runtime_cfg.streaming_enabled);
         log(&opt_registry::summary_line());
         invariants::on_activate();
 

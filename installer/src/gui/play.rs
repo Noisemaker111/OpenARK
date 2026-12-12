@@ -35,15 +35,18 @@ impl AppState {
     }
 
     pub(super) fn choices(&self) -> Vec<Server> {
-        if self.servers {
-            launcher::cluster()
-        } else {
-            self.recent.iter().take(3).cloned().collect()
+        let mut rows = self.recent.clone();
+        for server in launcher::cluster() {
+            if !rows.iter().any(|s| s.key() == server.key()) {
+                rows.push(server)
+            }
         }
+        rows
     }
 
     pub(super) fn start(&mut self, server: Option<Server>) {
         self.refresh();
+        self.prefs.skip_intro = ark_contracts::client_options::Options::load().0[ark_contracts::client_options::SPLASH];
         self.notice = None;
         self.error_message = None;
         let pw = std::mem::take(&mut self.password);
@@ -55,7 +58,8 @@ impl AppState {
     }
 
     fn launch(&self, server: Option<&Server>, password: &str) -> Result<String, String> {
-        if !self.status.perf_installed || !self.status.game_dir_valid {
+        let tiny = self.lib.tab == 3;
+        if !tiny && (!self.status.perf_installed || !self.status.game_dir_valid) {
             return Err("Install OpenARK before joining.".into());
         }
         if !self.status.integrity_warnings.is_empty() {
@@ -73,15 +77,36 @@ impl AppState {
                 .filter(|p| p.is_file())
             {
                 Command::new(steam).spawn().map_err(|_| "Could not open Steam.")?;
-                return Ok("Opening Steam. Once signed in, press Play or Join again.".into());
+                return Ok("Opening Steam. Once signed in, press Launch or Join again.".into());
             }
             return Err("Open Steam and sign in first.".into());
         }
-        let root = self.status.game_dir.as_ref().ok_or("Select your ARK folder.")?;
+        let root = if tiny {
+            self.status.stream_dir.as_ref()
+        } else {
+            self.status.game_dir.as_ref()
+        }
+        .ok_or("Select your ARK folder.")?;
         let dir = self.game.win64_dir(root);
         let mut cmd = Command::new(self.game.exe_path(root));
-        cmd.current_dir(&dir)
-            .env("ARK_CUSTOM_MAP_UI", if self.prefs.map { "1" } else { "0" });
+        cmd.current_dir(&dir);
+        let current = std::fs::read(dir.join("d3d11.dll"))
+            .ok()
+            .is_some_and(|b| b.windows(11).any(|v| v == b"-arkupdates"));
+        cmd.arg(if current && self.prefs.auto_update {
+            "-arkupdates"
+        } else {
+            "-arkoffline"
+        });
+        if tiny {
+            let r = self
+                .lib
+                .receipt
+                .as_ref()
+                .filter(|r| r.runnable_ready && self.lib.verified.as_ref() == Some(&r.stream_origin_url))
+                .ok_or("Check your streaming server first.")?;
+            cmd.arg(format!("-arkstream={}", r.stream_origin_url));
+        }
         let mut ticket = None;
         if let Some(s) = server.filter(|_| !password.is_empty()) {
             // v14 reads this handoff on startup. DELETE_ON_CLOSE also clears it if

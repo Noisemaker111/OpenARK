@@ -9,6 +9,9 @@ pub mod patcher;
 pub mod payloads;
 pub mod steam;
 pub mod vdf;
+pub mod workshop;
+pub mod server_info;
+pub mod releases;
 
 #[cfg(windows)]
 pub mod gui;

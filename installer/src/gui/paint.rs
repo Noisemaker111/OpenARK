@@ -53,8 +53,8 @@ unsafe fn draw_text_line(
     } else {
         flags |= DT_LEFT;
     }
-    let wtext: Vec<u16> = text.encode_utf16().collect();
-    DrawTextW(hdc, wtext.as_ptr(), wtext.len() as i32, &mut r, flags);
+    if text.is_empty(){SelectObject(hdc,old);return;} let wtext=wide(text);
+    DrawTextW(hdc, wtext.as_ptr(), (wtext.len()-1) as i32, &mut r, flags);
     SelectObject(hdc, old);
 }
 
@@ -68,11 +68,11 @@ unsafe fn draw_text_wrapped(hdc: HDC, font: HFONT, color_argb: u32, text: &str, 
         right: x + w,
         bottom: y + h,
     };
-    let wtext: Vec<u16> = text.encode_utf16().collect();
+    if text.is_empty(){SelectObject(hdc,old);return;} let wtext=wide(text);
     DrawTextW(
         hdc,
         wtext.as_ptr(),
-        wtext.len() as i32,
+        (wtext.len()-1) as i32,
         &mut r,
         DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
     );
@@ -235,7 +235,7 @@ const GOLD: u32 = 0xffffcc87;
 fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
     use windows_sys::Win32::Graphics::GdiPlus::{GdipDisposeImage, GdipDrawImageRectI, GdipLoadImageFromFile};
     let s = |v| sc(v, dpi);
-    let large = create_font_px(dpi, 50, false);
+    let large = create_font_px(dpi, 37, false);
     let section = create_font_px(dpi, 18, true);
     let bold = create_font_px(dpi, 14, true);
     let body = create_font_px(dpi, 14, false);
@@ -274,7 +274,10 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
     let label = |font, color, x, y, width, height, text: &str| unsafe {
         draw_text_line(hdc, font, color, text, s(x), s(y), s(width), s(height), false)
     };
+    let rows = state.choices();
+    let busy = state.busy_message.is_some();
     let mut button = |id, x, y, width, height, text: &str, primary, enabled| {
+        let enabled = enabled && !busy;
         let hot = state.hovered == Some(id);
         let rect = HitRect {
             id,
@@ -307,316 +310,466 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
     };
     let st = &state.status;
     let installed = st.perf_installed && st.game_dir_valid;
-    let choices = if state.servers {
-        launcher::cluster()
-    } else {
-        state.recent.iter().take(2).cloned().collect()
-    };
     let verified = installed && st.integrity_warnings.is_empty();
-    let (main, label_main, usable) = if !st.game_dir_valid {
+    let tab = state.lib.tab;
+    let lib = &state.lib;
+    label(large, INK, 22, 44, 112, 48, "OPEN");
+    unsafe {
+        let mut img = std::ptr::null_mut();
+        if let Some(p) = state
+            .artwork
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(|p| p.join("logo.png"))
+            .filter(|p| GdipLoadImageFromFile(wide(&p.to_string_lossy()).as_ptr(), &mut img) == 0)
+        {
+            let _ = p;
+            GdipDrawImageRectI(g, img, s(125), s(15), s(137), s(106));
+            GdipDisposeImage(img);
+        } else {
+            label(large, CYAN, 130, 44, 120, 48, "ARK")
+        }
+        fill_round_rect(g, s(337), s(26), s(205), s(91), s(10) as f32, 0xe009171e);
+    }
+    label(bold, 0xffff8086, 369, 31, 168, 26, "BattlEye off required");
+    let (action, title, ok) = if tab == 3 {
+        (
+            ControlId::Tiny,
+            "Launch Tiny",
+            lib.receipt
+                .as_ref()
+                .is_some_and(|r| r.runnable_ready && lib.verified.as_ref() == Some(&r.stream_origin_url)),
+        )
+    } else if !st.game_dir_valid {
         (ControlId::BrowseFolder, "Locate ARK", true)
     } else if !installed {
         (ControlId::PerfAction, "Install OpenARK", st.payloads.perf_ready)
     } else if !verified {
-        (ControlId::Manage, "Check files", true)
+        (ControlId::Tab(4), "Check files", true)
     } else {
-        (ControlId::Play, "Play ARK", true)
+        (ControlId::Play, "Launch ARK", true)
     };
-    label(large, INK, 22, 10, 285, 60, "OPENARK");
-    label(bold, CYAN, 25, 65, 278, 24, "ARK: Survival Evolved");
-    button(
-        main,
-        24,
-        105,
-        190,
-        46,
-        label_main,
-        true,
-        usable && state.prompt.is_none(),
-    );
-    button(
-        ControlId::Manage,
-        224,
-        105,
-        98,
-        46,
-        if state.manage { "Back" } else { "Manage" },
-        false,
-        true,
-    );
-    let info = if let Some(note) = state
-        .error_message
-        .as_ref()
-        .or(state.busy_message.as_ref())
-        .or(state.notice.as_ref())
-    {
-        note.as_str()
-    } else if let Some(warn) = st.integrity_warnings.first() {
-        warn.as_str()
-    } else if state.needs_steam_restart {
-        "Restart Steam once to apply the new launch options."
-    } else if !st.game_dir_valid {
-        "Select the Steam folder that contains ShooterGame."
-    } else if !installed {
-        "Install adds the patch and turns off BattlEye for ARK."
+    button(action, 347, 59, 185, 48, title, true, ok && state.prompt.is_none());
+    for (i, t) in ["Home", "Servers", "Mods", "Tiny Install", "Setup"].iter().enumerate() {
+        let x = 20 + i as i32 * 105;
+        button(ControlId::Tab(i as u8), x, 140, 99, 34, t, false, true);
+        if tab == i as u8 {
+            unsafe { fill_rect(g, s(x + 9), s(172), s(81), s(3), CYAN) }
+        }
+    }
+
+    if let Some(server) = &state.prompt {
+        label(
+            section,
+            INK,
+            24,
+            207,
+            510,
+            36,
+            &format!("{}   /   {}", server.name, server.map),
+        );
+        label(
+            body,
+            MUTED,
+            24,
+            260,
+            510,
+            26,
+            "Type the server password. It won't be saved.",
+        );
+        label(section, CYAN, 24, 296, 510, 40, &"•".repeat(state.password.len()));
+        button(
+            ControlId::Join,
+            24,
+            350,
+            146,
+            42,
+            "Join",
+            true,
+            !state.password.is_empty(),
+        );
+        button(ControlId::Cancel, 183, 350, 124, 42, "Cancel", false, true);
     } else {
-        "BattlEye off    ·    Single-player and compatible servers only"
-    };
+        match tab {
+            0 | 1 | 2 => {
+                let mods = tab == 2;
+                let count = if mods { lib.mods.len() } else { rows.len() };
+                let start = lib.page * 5;
+                label(
+                    section,
+                    INK,
+                    24,
+                    190,
+                    306,
+                    30,
+                    &match tab {
+                        0 => "Recently played".into(),
+                        1 => "Server browser".into(),
+                        _ => format!("Steam Workshop   /   {count} mods"),
+                    },
+                );
+                if tab != 0 {
+                    button(ControlId::Refresh, 341, 190, 88, 30, "Refresh", false, true);
+                    button(ControlId::Page(false), 436, 190, 46, 30, "‹", false, start > 0);
+                    button(ControlId::Page(true), 489, 190, 46, 30, "›", false, start + 5 < count);
+                }
+                if mods {
+                    for (i, m) in lib.mods.iter().enumerate().skip(start).take(5) {
+                        let y = 231 + (i - start) as i32 * 51;
+                        label(bold, INK, 24, y, 395, 22, &m.name);
+                        label(
+                            small,
+                            MUTED,
+                            24,
+                            y + 20,
+                            403,
+                            21,
+                            &format!(
+                                "{}   /   {} MiB   /   {}   /   #{}",
+                                m.status(),
+                                m.bytes / 1048576,
+                                crate::server_info::age(m.updated),
+                                m.id
+                            ),
+                        );
+                        button(ControlId::Workshop(m.id), 433, y + 4, 102, 32, "Workshop", false, true);
+                    }
+                    button(ControlId::Workshop(0), 24, 489, 165, 35, "Browse Workshop", false, true);
+                    label(
+                        small,
+                        MUTED,
+                        204,
+                        489,
+                        335,
+                        35,
+                        "Subscribe or unsubscribe on the Steam page.",
+                    );
+                } else {
+                    let home = tab == 0;
+                    if home {
+                        button(ControlId::Tab(1), 409, 190, 126, 30, "All servers  →", false, true)
+                    }
+                    if home && state.recent.is_empty() {
+                        label(
+                            body,
+                            MUTED,
+                            24,
+                            226,
+                            510,
+                            45,
+                            "Join an ARK server and it will appear here.",
+                        )
+                    }
+                    for (i, r) in
+                        rows.iter()
+                            .enumerate()
+                            .skip(start)
+                            .take(if home { state.recent.len().min(1) } else { 5 })
+                    {
+                        let y = 226 + (i - start) as i32 * 59;
+                        let info = lib.info.get(&r.key());
+                        let map = info.map(|v| v.map.as_str()).filter(|v| !v.is_empty()).unwrap_or(&r.map);
+                        label(bold, INK, 24, y, 210, 24, &r.name);
+                        label(
+                            bold,
+                            CYAN,
+                            239,
+                            y,
+                            195,
+                            24,
+                            &format!("Map   /   {}", if map.is_empty() { "Unknown" } else { map }),
+                        );
+                        let live = info
+                            .map(|v| {
+                                format!(
+                                    "{}/{} players    {} ms   {}",
+                                    v.players,
+                                    v.max,
+                                    v.ping,
+                                    if v.locked { "Locked" } else { "" }
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                if home {
+                                    "Open Servers for live stats".into()
+                                } else {
+                                    "Live stats unavailable".into()
+                                }
+                            });
+                        label(
+                            small,
+                            MUTED,
+                            24,
+                            y + 22,
+                            411,
+                            21,
+                            &format!("{}    ·    {}", live, crate::server_info::age(r.last_played)),
+                        );
+                        button(ControlId::Recent(i), 449, y + 3, 86, 36, "Join", false, verified);
+                    }
+                    if home {
+                        label(section, INK, 24, 291, 510, 30, "Game settings");
+                        label(
+                            small,
+                            MUTED,
+                            225,
+                            291,
+                            302,
+                            30,
+                            "Applies at next launch with patch v15+",
+                        );
+                        for (i, (name, _)) in ark_contracts::client_options::OPTIONS.iter().enumerate() {
+                            let x = 24 + (i % 2) as i32 * 264;
+                            let y = 333 + (i / 2) as i32 * 49;
+                            let on = lib.options.0[i];
+                            label(body, INK, x, y, 184, 32, name);
+                            button(
+                                ControlId::Option(i),
+                                x + 185,
+                                y,
+                                55,
+                                30,
+                                if on { "On" } else { "Off" },
+                                on,
+                                true,
+                            );
+                        }
+                    }
+                }
+            }
+            3 => {
+                label(
+                    section,
+                    INK,
+                    24,
+                    188,
+                    505,
+                    31,
+                    "Keep startup files here. Stream the world as you play.",
+                );
+                label(
+                    body,
+                    MUTED,
+                    24,
+                    220,
+                    514,
+                    24,
+                    if st.game_dir_valid {
+                        "Copies the core only. Your existing Steam install stays untouched."
+                    } else {
+                        "Requires Steam ownership and DepotDownloader.exe beside OpenARK."
+                    },
+                );
+                label(bold, CYAN, 24, 257, 340, 22, "TINY INSTALL FOLDER");
+                let path = st
+                    .stream_dir
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "Choose a separate folder".into());
+                label(small, INK, 24, 281, 407, 26, &path);
+                button(
+                    if st.stream_installed {
+                        ControlId::Open
+                    } else {
+                        ControlId::BrowseStreamFolder
+                    },
+                    438,
+                    271,
+                    98,
+                    34,
+                    if st.stream_installed { "Open" } else { "Choose" },
+                    false,
+                    true,
+                );
+                label(
+                    bold,
+                    CYAN,
+                    24,
+                    318,
+                    510,
+                    22,
+                    "STREAMING SERVER   /   USE A HOST YOU TRUST",
+                );
+                button(
+                    ControlId::Source,
+                    24,
+                    347,
+                    405,
+                    36,
+                    &format!(
+                        "{}{}",
+                        state
+                            .stream_origin_url
+                            .as_deref()
+                            .unwrap_or("Type the server’s HTTPS address"),
+                        if lib.editing { "|" } else { "" }
+                    ),
+                    false,
+                    !st.stream_installed,
+                );
+                button(ControlId::Test, 438, 347, 98, 36, "Check", false, true);
+                label(
+                    body,
+                    INK,
+                    24,
+                    397,
+                    370,
+                    26,
+                    &lib.receipt
+                        .as_ref()
+                        .map(|r| {
+                            format!(
+                                "{} MiB startup files   /   {} files",
+                                r.hydrated_core_bytes / 1048576,
+                                r.hydrated_core_files
+                            )
+                        })
+                        .unwrap_or_else(|| "Disk cache   /   Older data is replaced as it fills.".into()),
+                );
+                button(
+                    ControlId::Cache,
+                    407,
+                    393,
+                    129,
+                    35,
+                    &format!("{} MiB cache", lib.cache),
+                    false,
+                    !st.stream_installed,
+                );
+                label(
+                    small,
+                    MUTED,
+                    24,
+                    436,
+                    510,
+                    28,
+                    "Maps and textures load on demand. Stay connected while playing.",
+                );
+                button(
+                    ControlId::StreamAction,
+                    24,
+                    478,
+                    248,
+                    43,
+                    if st.stream_installed {
+                        "Remove Tiny"
+                    } else if st.game_dir_valid {
+                        "Install Tiny"
+                    } else {
+                        "Get core from Steam"
+                    },
+                    !st.stream_installed,
+                    st.stream_installed || (st.stream_dir_valid && st.payloads.stream_ready && lib.verified.is_some()),
+                );
+                label(
+                    bold,
+                    if lib.verified.is_some() { CYAN } else { GOLD },
+                    289,
+                    478,
+                    248,
+                    43,
+                    if lib.verified.is_some() {
+                        "Server checked"
+                    } else {
+                        "Check server before launch"
+                    },
+                );
+            }
+            _ => {
+                label(section, INK, 24, 196, 500, 30, "Steam installation");
+                label(
+                    small,
+                    MUTED,
+                    24,
+                    235,
+                    401,
+                    28,
+                    &st.game_dir
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                );
+                button(ControlId::BrowseFolder, 433, 231, 102, 34, "Change", false, true);
+                button(
+                    ControlId::PerfAction,
+                    24,
+                    283,
+                    154,
+                    37,
+                    if installed { "Remove patch" } else { "Install patch" },
+                    false,
+                    st.game_dir_valid,
+                );
+                button(ControlId::Upgrade, 190, 283, 155, 37, "Reapply patch", false, installed);
+                if installed && st.stream_installed {
+                    button(ControlId::RemoveAll, 357, 283, 154, 37, "Remove all", false, true);
+                }
+                label(section, INK, 24, 354, 500, 30, "GitHub releases");
+                label(
+                    body,
+                    MUTED,
+                    24,
+                    390,
+                    510,
+                    27,
+                    &format!("OpenARK {}   /   Stable versions only", crate::releases::VERSION),
+                );
+                label(
+                    body,
+                    INK,
+                    24,
+                    429,
+                    376,
+                    35,
+                    "Automatically update OpenARK and signed patches",
+                );
+                button(
+                    ControlId::Auto,
+                    435,
+                    429,
+                    100,
+                    35,
+                    if state.prefs.auto_update { "On" } else { "Off" },
+                    state.prefs.auto_update,
+                    true,
+                );
+                label(
+                    small,
+                    MUTED,
+                    24,
+                    481,
+                    512,
+                    35,
+                    "Older patches need Reapply patch to use GitHub updates.",
+                );
+            }
+        }
+    }
+    let msg = state
+        .busy_message
+        .as_deref()
+        .or(state.error_message.as_deref())
+        .or(state.notice.as_deref())
+        .unwrap_or(if state.needs_steam_restart {
+            "Restart Steam once before launching."
+        } else {
+            ""
+        });
     unsafe {
         draw_text_wrapped(
             hdc,
             small,
-            if state.error_message.is_some() || !st.integrity_warnings.is_empty() {
-                GOLD
-            } else {
-                MUTED
-            },
-            info,
+            if state.error_message.is_some() { GOLD } else { CYAN },
+            msg,
             s(24),
-            s(174),
-            s(512),
-            s(37),
+            s(530),
+            s(517),
+            s(39),
         );
+        fill_round_rect(g, s(19), s(574), s(521), s(43), s(7) as f32, PANEL);
     }
-    if let Some(server) = &state.prompt {
-        label(section, INK, 24, 221, 512, 34, &server.name);
-        label(
-            body,
-            MUTED,
-            24,
-            264,
-            512,
-            24,
-            "Type the server password here. It won’t be saved in history.",
-        );
-        unsafe {
-            fill_round_rect(g, s(24), s(302), s(512), s(46), s(6) as f32, PANEL);
-        }
-        label(
-            section,
-            CYAN,
-            38,
-            302,
-            486,
-            46,
-            &format!("{}│", "•".repeat(state.password.len())),
-        );
-        button(
-            ControlId::Join,
-            24,
-            368,
-            150,
-            44,
-            "Join server",
-            true,
-            !state.password.is_empty(),
-        );
-        button(ControlId::Cancel, 186, 368, 110, 44, "Cancel", false, true);
-    } else if state.manage {
-        label(section, INK, 24, 214, 370, 30, "Steam installation");
-        button(ControlId::BrowseFolder, 430, 211, 106, 32, "Change", false, true);
-        label(
-            small,
-            MUTED,
-            24,
-            246,
-            512,
-            26,
-            &st.game_dir
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "No game found".into()),
-        );
-        label(
-            body,
-            INK,
-            24,
-            280,
-            350,
-            36,
-            if installed {
-                "OpenARK installed"
-            } else {
-                "Performance and bug fixes"
-            },
-        );
-        button(
-            ControlId::PerfAction,
-            430,
-            280,
-            106,
-            34,
-            if installed { "Remove" } else { "Install" },
-            false,
-            st.game_dir_valid && (installed || st.payloads.perf_ready),
-        );
-        label(section, INK, 24, 328, 340, 30, "Tiny Install");
-        button(ControlId::BrowseStreamFolder, 430, 326, 106, 32, "Folder", false, true);
-        label(
-            small,
-            MUTED,
-            24,
-            362,
-            512,
-            26,
-            &st.stream_dir
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_default(),
-        );
-        let stream_ok = state.stream_origin_url.is_some() && st.stream_dir_valid && st.game_dir_valid;
-        label(
-            body,
-            GOLD,
-            24,
-            396,
-            390,
-            36,
-            if st.stream_installed {
-                "Files staged. Streaming service required."
-            } else if stream_ok {
-                "Custom streaming source configured"
-            } else {
-                "Public streaming is unavailable."
-            },
-        );
-        button(
-            ControlId::StreamAction,
-            430,
-            396,
-            106,
-            34,
-            if st.stream_installed { "Remove" } else { "Install" },
-            false,
-            st.stream_installed || stream_ok,
-        );
-        if installed && st.stream_installed {
-            button(ControlId::RemoveAll, 24, 434, 123, 26, "Remove all", false, true);
-        }
-    } else {
-        let heading = if state.servers {
-            "Noisemakerjon servers"
-        } else {
-            "Recently played"
-        };
-        label(section, INK, 24, 210, 348, 36, heading);
-        button(
-            ControlId::Servers,
-            417,
-            210,
-            119,
-            34,
-            if state.servers { "Recent" } else { "Servers" },
-            false,
-            true,
-        );
-        if choices.is_empty() {
-            label(
-                body,
-                MUTED,
-                24,
-                264,
-                506,
-                32,
-                "Your recent ARK servers will appear here.",
-            );
-        }
-        for (i, server) in choices.iter().enumerate() {
-            if state.servers {
-                let map = server.name.trim_start_matches("Noisemakerjon - ");
-                let x = 24 + ((i % 2) as i32) * 262;
-                let y = 260 + ((i / 2) as i32) * 62;
-                button(
-                    ControlId::Recent(i),
-                    x,
-                    y,
-                    250,
-                    52,
-                    &format!("{map}     →"),
-                    false,
-                    verified,
-                );
-            } else {
-                let y = 254 + i as i32 * 42;
-                label(body, INK, 25, y, 395, 36, &server.name);
-                button(ControlId::Recent(i), 451, y + 2, 85, 32, "Join", false, verified);
-            }
-        }
-        if !state.servers {
-            unsafe {
-                fill_rect(g, s(24), s(343), s(512), s(1), 0xff22404b);
-            }
-            for (id, active, y, text) in [
-                (ControlId::Map, state.prefs.map, 351, "Map and minimap"),
-                (ControlId::SkipIntro, state.prefs.skip_intro, 400, "Skip splash screen"),
-            ] {
-                label(body, INK, 24, y, 380, 44, text);
-                let rect = HitRect {
-                    id,
-                    x: s(22),
-                    y: s(y),
-                    w: s(515),
-                    h: s(44),
-                    enabled: true,
-                };
-                state.hit_rects.push(rect);
-                unsafe {
-                    let bg = if state.hovered == Some(id) {
-                        0xffb7f8ff
-                    } else if active {
-                        CYAN
-                    } else {
-                        0xff526974
-                    };
-                    fill_round_rect(g, s(484), s(y + 9), s(52), s(26), s(13) as f32, bg);
-                    fill_round_rect(
-                        g,
-                        s(if active { 513 } else { 487 }),
-                        s(y + 12),
-                        s(20),
-                        s(20),
-                        s(10) as f32,
-                        if active { BG } else { INK },
-                    );
-                }
-            }
-        }
-    }
-    unsafe {
-        fill_round_rect(
-            g,
-            s(16),
-            s(462),
-            s(528),
-            s(68),
-            s(9) as f32,
-            if state.hovered == Some(ControlId::Promo) {
-                0xff214953
-            } else {
-                PANEL
-            },
-        );
-        fill_rect(g, s(16), s(475), s(3), s(42), CYAN);
-    }
-    label(section, INK, 32, 468, 364, 29, "Play on Jon’s ARK cluster");
-    label(
-        small,
-        MUTED,
-        32,
-        496,
-        395,
-        24,
-        "Six maps   ·   Live updates   ·   Password required",
-    );
-    label(bold, CYAN, 428, 476, 105, 40, "View maps  →");
-    state.hit_rects.push(HitRect {
-        id: ControlId::Promo,
-        x: s(16),
-        y: s(462),
-        w: s(528),
-        h: s(68),
-        enabled: true,
-    });
+    label(bold, INK, 34, 574, 345, 43, "Host your own game server");
+    label(small, CYAN, 426, 574, 110, 43, "Coming soon");
     unsafe {
         GdipDeleteGraphics(g);
         for f in [large, section, bold, body, small] {

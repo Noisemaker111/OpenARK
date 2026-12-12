@@ -42,6 +42,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
 };
 
+mod library;
+use library::Library;
 mod events;
 mod paint;
 
@@ -50,20 +52,29 @@ pub use events::run_gui;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 pub const BASE_W: i32 = 560;
-pub const BASE_H: i32 = 546;
-const BANNER: i32 = 174;
+pub const BASE_H: i32 = 630;
+const BANNER: i32 = 144;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlId {
-    Promo,
+    Tab(u8),
+    Option(usize),
+    Auto,
+    Refresh,
+    Page(bool),
+    Workshop(u64),
+    Cache,
+    Source,
+    Test,
+    Tiny,
+    Open,
+    Upgrade,
     Play,
-    Servers,
+
     Recent(usize),
     Join,
     Cancel,
-    SkipIntro,
-    Map,
-    Manage,
+
     BrowseFolder,
     BrowseStreamFolder,
     PerfAction,
@@ -90,8 +101,7 @@ impl HitRect {
 struct AppState {
     prefs: Preferences,
     recent: Vec<Server>,
-    servers: bool,
-    manage: bool,
+    lib: Library,
     prompt: Option<Server>,
     password: String,
     notice: Option<String>,
@@ -120,8 +130,7 @@ impl AppState {
         let mut state = Self {
             prefs: Default::default(),
             recent: Vec::new(),
-            servers: false,
-            manage: false,
+            lib: Library::default(),
             prompt: None,
             password: String::new(),
             notice: None,
@@ -146,6 +155,11 @@ impl AppState {
         };
         state.refresh();
         state.prefs = state.read_preferences();
+        state.lib.options = ark_contracts::client_options::Options::load();
+        state.restore_stream();
+        if state.prefs.auto_update && state.screenshot_path.is_none() {
+            state.update_check();
+        }
         state
     }
 
@@ -156,7 +170,7 @@ impl AppState {
             stream_dir_override: self.stream_dir_override.clone(),
             payload_dir_override: self.payload_dir_override.clone(),
             stream_origin_url: self.stream_origin_url.clone(),
-            cache_mb: None,
+            cache_mb: Some(self.lib.cache),
             ram_mb: None,
             steam_running_override: self.steam_running_override,
         }
@@ -166,6 +180,11 @@ impl AppState {
         let cfg = self.current_config();
         self.status = inspect_status(&cfg, self.game);
         self.recent = launcher::recent(self.status.game_dir.as_deref(), self.status.steam_root.as_deref());
+        self.lib.receipt = self
+            .status
+            .stream_dir
+            .as_deref()
+            .and_then(|p| crate::manifest::StreamInstallReceipt::load(self.game, p).ok().flatten());
         self.artwork = self.status.steam_root.as_deref().and_then(artwork_path);
     }
 
