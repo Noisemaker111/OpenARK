@@ -6,6 +6,12 @@ import path from "node:path";
 import { appendJsonl, JsonlLedger, readJsonl, sha256Buffer, sha256File, walkFilesSorted, writeJsonAtomic, writeTextAtomic } from "./fs.ts";
 import { formatHelp, parseFlags } from "./args.ts";
 import { asaExe, asaGameDir, aseGameDir, aseServerExe, engineDirs, humanSize, repoRoot, steamRoot } from "./paths.ts";
+import { appendLedgerRecordsCore, loadLedgerCore, makeCellTargets, validateGrindRecord, type GrindRecord } from "./grind-core.ts";
+import { decodePngRgbaCore } from "./parity-png.ts";
+import { computeTileDiff } from "./parity.ts";
+import { normalizeServerHostCore, parseSha256SumsCore, verifySha256SumsFileCore } from "./thin-core.ts";
+import * as runKit from "./run.ts";
+import { deflateSync } from "node:zlib";
 
 const tmpDirs: string[] = [];
 function tmpDir(): string {
@@ -170,5 +176,204 @@ describe("paths.ts", () => {
     expect(asaGameDir({ ASA_DIR: "G:\\ASA" })).toBe("G:\\ASA");
     expect(aseServerExe(env)).toBe(path.join("E:\\Games\\ARK", "ShooterGame", "Binaries", "Win64", "ShooterGameServer.exe"));
     expect(asaExe({ ARK_ASA_DIR: "H:\\ASA" })).toBe(path.join("H:\\ASA", "ShooterGame", "Binaries", "Win64", "ArkAscended.exe"));
+  });
+});
+
+function grindRecord(tag = "t1"): GrindRecord {
+  return {
+    ts: "2026-12-11T00:00:00.000Z",
+    commit: "abc1234",
+    side: "client",
+    tier: "idle",
+    tag,
+    source: "test\\seed",
+    gpu: { ms: 1, vramMb: 1024, vramBudgetMb: 8192, spillMb: 0, passes: null },
+    ram: { wsMb: 2048, privMb: 1024, peakWsMb: 2048 },
+    cpu: { pct: null, cores: 8, gtMs: 2, rtMs: 1, rhiMs: null, gtCpuPct: null },
+    fps: { mean: 120, p50Ms: 8, p95Ms: 10, low1Pct: 100, maxMs: 12, hitches25: 0, stalls: 0 },
+    latency: { frameP50Ms: 8, streamP50Us: null, streamMbS: null, wanRttMs: null, saveWorldMs: null, rconMs: null },
+  };
+}
+
+describe("grind-core.ts", () => {
+  test("validateGrindRecord accepts a full record and rejects bad side/tier/sections", () => {
+    expect(validateGrindRecord(grindRecord()).ok).toBe(true);
+    expect(validateGrindRecord({ ...grindRecord(), side: "both" })).toEqual({ ok: false, error: "invalid side 'both'" });
+    expect(validateGrindRecord({ ...grindRecord(), tier: "turbo" })).toEqual({ ok: false, error: "invalid tier 'turbo'" });
+    expect(validateGrindRecord({ ...grindRecord(), gpu: null })).toEqual({ ok: false, error: "missing section 'gpu'" });
+    expect(validateGrindRecord(null)).toEqual({ ok: false, error: "record must be an object" });
+  });
+
+  test("ledger append dedups by recordDedupKey and normalizes source paths", () => {
+    const ledger = path.join(tmpDir(), "grind-ledger.jsonl");
+    const rec = grindRecord("seed-a");
+    expect(appendLedgerRecordsCore(ledger, [rec], { dedup: true })).toEqual({ added: 1, skipped: 0, total: 1 });
+    expect(appendLedgerRecordsCore(ledger, [rec], { dedup: true })).toEqual({ added: 0, skipped: 1, total: 1 });
+    expect(appendLedgerRecordsCore(ledger, [grindRecord("seed-b")], { dedup: true })).toEqual({ added: 1, skipped: 0, total: 2 });
+    // Without dedup the same record appends again.
+    expect(appendLedgerRecordsCore(ledger, [rec])).toEqual({ added: 1, skipped: 0, total: 3 });
+    const loaded = loadLedgerCore(ledger);
+    expect(loaded).toHaveLength(3);
+    expect(loaded[0].source).toBe("test/seed");
+    expect(loadLedgerCore(path.join(tmpDir(), "missing.jsonl"))).toEqual([]);
+  });
+
+  test("invalid record invokes the engine onInvalid error factory", () => {
+    const ledger = path.join(tmpDir(), "grind-ledger.jsonl");
+    const bad = { ...grindRecord("bad"), fps: { ...grindRecord().fps, mean: "fast" } } as unknown as GrindRecord;
+    expect(() =>
+      appendLedgerRecordsCore(ledger, [bad], {
+        onInvalid: (m) => {
+          throw new Error(`custom:${m}`);
+        },
+      }),
+    ).toThrow(/custom:refusing to write invalid GrindRecord \(client:idle:bad\): invalid numeric value at fps\.mean: fast/);
+    expect(loadLedgerCore(ledger)).toEqual([]);
+  });
+
+  test("makeCellTargets parameterizes only the engine-varying values", () => {
+    const asa = makeCellTargets({ clientStreamP50Us: 100, serverStretchFps: 30 });
+    const ase = makeCellTargets({ clientStreamP50Us: 500, serverStretchFps: 120 });
+    expect(asa["client:load"].maxStreamP50Us).toBe(100);
+    expect(ase["client:heavy"].maxStreamP50Us).toBe(500);
+    expect(asa["server:load"].stretchFps).toBe(30);
+    expect(ase["server:heavy"].stretchFps).toBe(120);
+    expect(asa["server:idle"].stretchFps).toBe(30);
+    expect(ase["client:idle"]).toEqual(asa["client:idle"]);
+  });
+});
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const b of bytes) {
+    crc ^= b;
+    for (let k = 0; k < 8; k++) crc = (crc & 1) !== 0 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  out.set(Buffer.from(type, "ascii"), 4);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+function tinyRgbPng(w: number, h: number, rgb: Uint8Array): Uint8Array {
+  const ihdr = new Uint8Array(13);
+  const iv = new DataView(ihdr.buffer);
+  iv.setUint32(0, w);
+  iv.setUint32(4, h);
+  ihdr[8] = 8; // bitDepth
+  ihdr[9] = 2; // colorType RGB
+  const raw = new Uint8Array(h * (1 + w * 3));
+  for (let y = 0; y < h; y++) {
+    raw[y * (1 + w * 3)] = 0; // filter: none
+    raw.set(rgb.subarray(y * w * 3, (y + 1) * w * 3), y * (1 + w * 3) + 1);
+  }
+  const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const parts = [sig, pngChunk("IHDR", ihdr), pngChunk("IDAT", deflateSync(raw)), pngChunk("IEND", new Uint8Array(0))];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return out;
+}
+
+describe("parity core (parity-png.ts + parity.ts)", () => {
+  test("decodes a tiny synthetic RGB PNG to RGBA (both error dialects)", () => {
+    const rgb = new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255, 10, 20, 30]);
+    const png = tinyRgbPng(2, 2, rgb);
+    for (const verboseErrors of [true, false]) {
+      const img = decodePngRgbaCore(png, { verboseErrors });
+      expect(img.width).toBe(2);
+      expect(img.height).toBe(2);
+      expect([...img.rgba]).toEqual([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 10, 20, 30, 255]);
+    }
+    expect(() => decodePngRgbaCore(new Uint8Array([1, 2, 3]))).toThrow("Invalid PNG signature");
+  });
+
+  test("tile diff is clean for identical tiny frames and fails on a changed pixel", () => {
+    const a = decodePngRgbaCore(tinyRgbPng(2, 2, new Uint8Array([200, 100, 50, 200, 100, 50, 200, 100, 50, 200, 100, 50])));
+    const same = computeTileDiff(a.rgba, a.rgba, 2, 2);
+    expect(same.pass).toBe(true);
+    expect(same.worstTileError).toBe(0);
+    const changed = Uint8Array.from(a.rgba);
+    changed[0] = 0;
+    changed[1] = 0;
+    changed[2] = 255;
+    const diff = computeTileDiff(a.rgba, changed, 2, 2, { threshold: 0.01 });
+    expect(diff.pass).toBe(false);
+    expect(diff.worstTileError).toBeGreaterThan(0.01);
+    expect(diff.reason).toContain("FAIL:");
+  });
+});
+
+describe("thin-core.ts", () => {
+  test("parseSha256SumsCore preserves per-engine unsafe-path rules", () => {
+    const sha = "a".repeat(64);
+    const dotdot = `${sha}  ../evil.dll\n`;
+    const drive = `${sha}  C:/evil.dll\n`;
+    const dotdotName = `${sha}  a..b.dll\n`;
+    const good = `${sha}  VERSION.dll\n`;
+    for (const variant of ["asa", "ase"] as const) {
+      expect(parseSha256SumsCore(good, variant).errors).toEqual([]);
+      expect(parseSha256SumsCore(dotdot, variant).errors).toEqual([`Unsafe path in SHA256SUMS: '../evil.dll'`]);
+    }
+    expect(parseSha256SumsCore(drive, "ase").errors).toEqual([`Unsafe path in SHA256SUMS: 'C:/evil.dll'`]);
+    expect(parseSha256SumsCore(drive, "asa").errors).toEqual([]);
+    expect(parseSha256SumsCore(dotdotName, "asa").errors).toEqual([`Unsafe path in SHA256SUMS: 'a..b.dll'`]);
+    expect(parseSha256SumsCore(dotdotName, "ase").errors).toEqual([]);
+  });
+
+  test("verifySha256SumsFileCore passes good sums and fails closed on tamper/missing", () => {
+    const root = tmpDir();
+    mkdirSync(path.join(root, "sub"), { recursive: true });
+    writeFileSync(path.join(root, "VERSION.dll"), "payload-v1", "utf8");
+    writeFileSync(path.join(root, "sub", "note.txt"), "hello", "utf8");
+    const sums = [
+      `${sha256Buffer(Buffer.from("payload-v1", "utf8"))}  VERSION.dll`,
+      `${sha256Buffer(Buffer.from("hello", "utf8"))}  sub/note.txt`,
+    ].join("\n") + "\n";
+    writeFileSync(path.join(root, "SHA256SUMS.txt"), sums, "utf8");
+    for (const variant of ["asa", "ase"] as const) {
+      const ok = verifySha256SumsFileCore(root, path.join(root, "SHA256SUMS.txt"), ["VERSION.dll", "sub/note.txt"], variant);
+      expect(ok).toEqual({ ok: true, checked: 2, errors: [] });
+    }
+    // Tamper: fail closed with a mismatch error naming the file.
+    writeFileSync(path.join(root, "VERSION.dll"), "payload-v2", "utf8");
+    const bad = verifySha256SumsFileCore(root, path.join(root, "SHA256SUMS.txt"), [], "ase");
+    expect(bad.ok).toBe(false);
+    expect(bad.errors.some((e) => e.startsWith("SHA-256 mismatch for VERSION.dll:"))).toBe(true);
+    // Missing sums file / missing required entry / missing payload all fail closed.
+    expect(verifySha256SumsFileCore(root, path.join(root, "NOPE.txt"), [], "asa").ok).toBe(false);
+    const missingReq = verifySha256SumsFileCore(root, path.join(root, "SHA256SUMS.txt"), ["ghost.dll"], "asa");
+    expect(missingReq.ok).toBe(false);
+    expect(missingReq.errors).toContain("Required file missing from SHA256SUMS.txt: ghost.dll");
+    rmSync(path.join(root, "sub", "note.txt"));
+    const missingFile = verifySha256SumsFileCore(root, path.join(root, "SHA256SUMS.txt"), [], "ase");
+    expect(missingFile.errors).toContain("Missing checksummed file: sub/note.txt");
+  });
+
+  test("normalizeServerHostCore defaults and validates via the engine error factory", () => {
+    const makeError = (m: string, code: number) => Object.assign(new Error(m), { code });
+    const opts = { defaultPort: 7777, emptyHint: "expected <ip:7777>", invalidExample: "147.135.6.166:7777", makeError };
+    expect(normalizeServerHostCore("example.com", opts)).toBe("example.com:7777");
+    expect(normalizeServerHostCore("example.com:7877", opts)).toBe("example.com:7877");
+    expect(() => normalizeServerHostCore("  ", opts)).toThrow("--server cannot be empty (expected <ip:7777>)");
+    expect(() => normalizeServerHostCore("bad host:99999", opts)).toThrow(/Invalid --server 'bad host:99999'/);
+  });
+});
+
+describe("run.ts (kit re-export)", () => {
+  test("re-exports the ASA lib/run API surface", () => {
+    for (const name of ["exec", "step", "need", "verify", "waitFor", "spawn", "main", "parallel", "fresh", "watchRun", "onCleanup"] as const) {
+      expect(typeof runKit[name]).toBe("function");
+    }
+    expect(typeof runKit.Failure).toBe("function");
+    expect(new runKit.Failure("x", 2).code).toBe(2);
   });
 });
