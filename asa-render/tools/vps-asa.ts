@@ -1191,10 +1191,7 @@ async function createModsyncSourceTarball(repoRoot: string): Promise<string> {
   // Standalone Linux-only workspace containing only ark-hotreload + ark-modsync (no Windows DLL crates).
   const miniCargoToml = `[workspace]
 resolver = "2"
-members = [
-    "crates/ark-hotreload",
-    "crates/ark-modsync",
-]
+members = ["crates/ark-hotreload", "crates/ark-modsync"]
 
 [profile.release]
 opt-level = 3
@@ -1202,25 +1199,28 @@ lto = "thin"
 `;
   writeFileSync(path.join(stageDir, "Cargo.toml"), miniCargoToml, "utf8");
   const lockPath = path.join(repoRoot, "Cargo.lock");
-  if (existsSync(lockPath)) {
-    writeFileSync(path.join(stageDir, "Cargo.lock"), readFileSync(lockPath));
-  }
+  if (existsSync(lockPath)) writeFileSync(path.join(stageDir, "Cargo.lock"), readFileSync(lockPath));
 
   for (const crate of ["ark-hotreload", "ark-modsync"]) {
-    const src = path.join(repoRoot, "crates", crate);
+    // ark-hotreload moved to the repo-root client/ workspace (Slice 2d); ark-modsync stays in asa-render.
+    const src = crate === "ark-hotreload" ? path.join(repoRoot, "..", "client", "crates", "ark-hotreload") : path.join(repoRoot, "crates", crate);
     const dst = path.join(stageDir, "crates", crate);
     if (!existsSync(src)) {
       throw new Failure(`Missing crate source directory: ${src}`, 2);
     }
     if (process.platform === "win32") {
-      await exec(["robocopy", src, dst, "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/NC", "/NS", "/NP"], {
-        quiet: true,
-        ok: [0, 1, 2, 3, 4, 5, 6, 7],
-      });
+      await exec(["robocopy", src, dst, "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/NC", "/NS", "/NP"], { quiet: true, ok: [0, 1, 2, 3, 4, 5, 6, 7] });
     } else {
       await exec(["cp", "-r", src, dst], { quiet: true });
     }
   }
+
+  // Staged ark-modsync/Cargo.toml points ark-hotreload at ../../../client/... (escapes the mini-workspace); rewrite ONLY that path dep to the staged sibling.
+  const stagedToml = path.join(stageDir, "crates", "ark-modsync", "Cargo.toml");
+  const stagedContent = readFileSync(stagedToml, "utf8");
+  const rewrittenContent = stagedContent.replace(/(ark-hotreload\s*=\s*\{\s*path\s*=\s*")[^"]*(")/, "$1../ark-hotreload$2");
+  if (rewrittenContent === stagedContent) throw new Failure(`ark-hotreload path dep not found in staged Cargo.toml: ${stagedToml}`, 2);
+  writeFileSync(stagedToml, rewrittenContent, "utf8");
 
   const tarPath = path.join(tmpDir, "asa-modsync-src.tar.gz");
   await exec(["tar", "-czf", tarPath, "-C", stageDir, "."], { quiet: true });

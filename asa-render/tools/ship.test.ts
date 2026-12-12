@@ -57,7 +57,7 @@ describe("tools/ship.ts", () => {
       detectChangedTargets(
         [
           "client/crates/asa-client-loader/src/lifecycle.rs",
-          "crates/asa-loader/src/lifecycle.rs",
+          "../client/crates/asa-loader/src/lifecycle.rs",
         ],
         { client: true, server: false, force: false },
         () => true,

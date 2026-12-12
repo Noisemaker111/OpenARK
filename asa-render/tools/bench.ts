@@ -319,7 +319,7 @@ main("bench", async (args) => {
   });
 
   const win64Dir = path.dirname(exe);
-  const loaderDllSrc = path.resolve("target/release/asa_loader.dll");
+  const loaderDllSrc = path.resolve("../client/target/release/asa_loader.dll");
   const payloadDllSrc = path.resolve("target/release/asa_payload.dll");
   const installedVersionDll = path.join(win64Dir, "VERSION.dll");
   const installedPayloadDll = path.join(win64Dir, "asa_payload.dll");
@@ -329,11 +329,12 @@ main("bench", async (args) => {
   if (
     fresh(asatool, "../games/ascended/asatool/src", "../games/ascended/asatool/Cargo.toml", "../games/ascended/asa-abi/src") !== true ||
     (opts.useLoader &&
-      (fresh(loaderDllSrc, "crates/asa-loader/src", "crates/asa-loader/Cargo.toml", "../games/ascended/asa-abi/src") !== true ||
+      (fresh(loaderDllSrc, "../client/crates/asa-loader/src", "../client/crates/asa-loader/Cargo.toml", "../games/ascended/asa-abi/src") !== true ||
         fresh(payloadDllSrc, "crates/asa-payload/src", "crates/asa-payload/Cargo.toml", "../games/ascended/asa-abi/src") !== true))
   ) {
     await step("build-workspace", async () => {
       await exec(["cargo", "build", "--release", "--workspace"]);
+      await exec(["cargo", "build", "--release", "--manifest-path", "../client/Cargo.toml", "-p", "asa-loader"]);
     });
   }
 

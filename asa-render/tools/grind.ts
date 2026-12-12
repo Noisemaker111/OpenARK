@@ -3194,11 +3194,11 @@ async function executeServerGrind(opts: {
   if (
     fresh(DEFAULT_ASATOOL_EXE, "../games/ascended/asatool/src", "../games/ascended/asa-abi/src") !== true ||
     (opts.useLoader &&
-      (fresh(DEFAULT_SERVER_LOADER_DLL, "crates/asa-loader/src", "../games/ascended/asa-abi/src") !== true ||
-        fresh(DEFAULT_SERVER_PAYLOAD_DLL, "crates/asa-payload/src", "../games/ascended/asa-abi/src") !== true))
-  ) {
+      (fresh(DEFAULT_SERVER_LOADER_DLL, "../client/crates/asa-loader/src", "../games/ascended/asa-abi/src") !== true ||
+        fresh(DEFAULT_SERVER_PAYLOAD_DLL, "crates/asa-payload/src", "../games/ascended/asa-abi/src") !== true))) {
     await step("build-server-workspace", async () => {
       await exec(["cargo", "build", "--release", "--workspace"]);
+      await exec(["cargo", "build", "--release", "--manifest-path", "../client/Cargo.toml", "-p", "asa-loader"]);
     });
   }
 

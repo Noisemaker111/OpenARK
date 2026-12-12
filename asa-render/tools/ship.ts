@@ -98,9 +98,17 @@ export function targetArtifacts(repoRoot: string = REPO_ROOT): Record<ShipTarget
       target: "asa-loader",
       side: "server",
       hotSwappable: false,
-      cargoDir: repoRoot,
-      cargoArgs: ["cargo", "build", "--release", "-p", "asa-loader"],
-      artifactPath: path.join(repoRoot, "target", "release", "asa_loader.dll"),
+      cargoDir: clientRoot,
+      cargoArgs: [
+        "cargo",
+        "build",
+        "--release",
+        "--manifest-path",
+        path.join(clientRoot, "Cargo.toml"),
+        "-p",
+        "asa-loader",
+      ],
+      artifactPath: path.join(clientRoot, "target", "release", "asa_loader.dll"),
     },
   };
 }
@@ -241,7 +249,7 @@ export function detectChangedTargets(
           wanted.add("asa-payload");
         }
         if (
-          p.startsWith("crates/asa-loader/") ||
+          p.startsWith("../client/crates/asa-loader/") ||
           p.startsWith("../games/ascended/asa-abi/") ||
           p === "Cargo.toml" ||
           p === "Cargo.lock"
