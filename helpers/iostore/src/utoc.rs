@@ -193,6 +193,18 @@ impl IoChunkId {
         u64::from_le_bytes(self.raw[0..8].try_into().unwrap())
     }
 
+    /// Fork-era alias for [`Self::chunk_id`] (asatool `crate::utoc` surface).
+    #[inline]
+    pub fn id_u64(&self) -> u64 {
+        self.chunk_id()
+    }
+
+    /// Fork-era alias for `chunk_type().name()` (unknown types read `"Unknown"`).
+    #[inline]
+    pub fn type_name(&self) -> &'static str {
+        self.chunk_type().name()
+    }
+
     #[inline]
     pub fn chunk_index(&self) -> u16 {
         u16::from_le_bytes(self.raw[8..10].try_into().unwrap())
