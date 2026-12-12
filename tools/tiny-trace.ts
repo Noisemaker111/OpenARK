@@ -21,6 +21,7 @@
 // and graphs every sample second — idle seconds included — plus per-stage and
 // per-second tables. All map/stage text is HTML-escaped.
 import type { Stage } from "./tiny-stages.ts";
+type RecordedStage = Stage & { endDiskBytes: number };
 
 export interface TraceSample {
   map: string;
@@ -108,8 +109,8 @@ function adjacentRuns(samples: TraceSample[]): Run[] {
 
 const mbpsForBytesPerSecond = (bytesPerSecond: number) => (bytesPerSecond * 8) / 1e6;
 
-function buildRows(runs: Run[]): Stage[] {
-  const rows: Stage[] = [];
+function buildRows(runs: Run[]): RecordedStage[] {
+  const rows: RecordedStage[] = [];
   let cumulative = 0;
   for (const run of runs) {
     let download = 0;
@@ -128,6 +129,7 @@ function buildRows(runs: Run[]): Stage[] {
       downloadBytes: download,
       totalBytes: cumulative,
       diskBytes: peakDisk,
+      endDiskBytes: run.samples[seconds - 1]!.diskBytes,
       seconds,
       mbps: mbpsForBytesPerSecond(download / seconds),
       requiredMbps: peakRate,
@@ -200,7 +202,7 @@ function lineChart(opts: {
 
 const RUN_COLORS = ["#5fb8d6", "#5fd68a", "#e0a75f", "#c792ea", "#e0655f", "#7ee0d2"];
 
-function renderHtml(samples: TraceSample[], runs: Run[], rows: Stage[]): string {
+function renderHtml(samples: TraceSample[], runs: Run[], rows: RecordedStage[]): string {
   const totalDownload = rows[rows.length - 1]?.totalBytes ?? 0;
   const peakDisk = Math.max(...samples.map((s) => s.diskBytes));
   const finalDisk = samples[samples.length - 1]?.diskBytes ?? 0;
@@ -232,7 +234,7 @@ function renderHtml(samples: TraceSample[], runs: Run[], rows: Stage[]): string 
     + `<td>${fmtBytes(r.downloadBytes)}<br><small>${fmtNum(r.downloadBytes)} B</small></td>`
     + `<td>${fmtBytes(r.totalBytes)}<br><small>${fmtNum(r.totalBytes)} B</small></td>`
     + `<td>${fmtMbps(r.mbps)}</td><td>${fmtMbps(r.requiredMbps)}</td>`
-    + `<td>${fmtBytes(r.diskBytes)}<br><small>${fmtNum(r.diskBytes)} B</small></td></tr>`).join("");
+    + `<td>${fmtBytes(r.diskBytes)}<br><small>${fmtNum(r.diskBytes)} B</small></td><td>${fmtBytes(r.endDiskBytes)}</td></tr>`).join("");
 
   let cumulative = 0;
   const secondRows = samples.map((s) => {
@@ -272,7 +274,7 @@ ${rateChart}
 <h2>Disk per second</h2>
 ${diskChart}
 <h2>Stages (${rows.length})</h2>
-<div class="scroll"><table><thead><tr><th>Map</th><th>Stage</th><th>Seconds</th><th>Downloaded</th><th>Cumulative</th><th>Mean</th><th>Peak (required)</th><th>Peak disk</th></tr></thead>
+<div class="scroll"><table><thead><tr><th>Map</th><th>Stage</th><th>Seconds</th><th>Downloaded</th><th>Cumulative</th><th>Mean</th><th>Peak (required)</th><th>Peak disk</th><th>Disk at end</th></tr></thead>
 <tbody>${stageRows}</tbody></table></div>
 <h2>Every second (${samples.length})</h2>
 <div class="scroll"><table><thead><tr><th>Second</th><th>Map</th><th>Stage</th><th>Downloaded this second</th><th>Cumulative</th><th>Rate</th><th>Disk snapshot</th></tr></thead>
@@ -285,7 +287,7 @@ ${diskChart}
  * Returns the self-contained HTML plus one Stage row per adjacent
  * (map, stage) run, in trace order.
  */
-export function traceReport(text: string): { html: string; rows: unknown[] } {
+export function traceReport(text: string): { html: string; rows: RecordedStage[] } {
   const samples = parseTraceSamples(text);
   const runs = adjacentRuns(samples);
   const rows = buildRows(runs);

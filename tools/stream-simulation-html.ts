@@ -1,6 +1,6 @@
 // stream-simulation-html.ts — standalone HTML/SVG report for stream-simulation.ts.
-// No external assets; the only script is a bandwidth-preset selector that
-// recomputes displayed times from data embedded in the page.
+// All selectors work offline with embedded data.
+import { tinyCharts, tinyCss, tinyJs } from "./tiny-charts";
 import type { SimulationReport } from "./stream-simulation.ts";
 
 const GIB = 1024 * 1024 * 1024;
@@ -205,8 +205,11 @@ export function renderSimulationHtml(r: SimulationReport): string {
  .scroll{overflow-x:auto} select{background:#101a2e;color:#dbe6fb;border:1px solid #45597d;border-radius:8px;padding:8px 10px;font-size:15px}
  .pick{font-size:17px;background:#101a2e;border:1px solid #26314a;border-radius:12px;padding:14px 16px;margin:12px 0}
  .pick b{color:#5fd68a} small{color:#8fa3c8} details{margin-top:8px} summary{cursor:pointer;color:#8fa3c8}
+${tinyCss}
 </style></head><body><main>
-<h1>ASE session download &amp; disk timeline simulator</h1>
+<h1>Tiny Install · download and disk estimates</h1>
+${tinyCharts(r.stages, r.tiny.coreInstallBytes)}
+<h2>Separate scenario · multi-map tour</h2>
 <p class="sub">Stock Steam install (“before”) vs ASE Tiny Streaming (“after”), all ${inv.maps.length} maps, one scripted
 tour: startup → travel → base → every map → return to the first three → a second session. Steam build ${esc(inv.buildId)}. Bandwidth times below are <b>model estimates</b> (simulator),
 not measurements and not a guarantee that anything is playable at that time. The “Measured before/after” section is separate and uses real benchmark numbers. Times assume ${a.efficiency * 100}% useful throughput.</p>
@@ -274,6 +277,7 @@ function show(){const p=presets.find(x=>x.mbps==document.getElementById("bw").va
  "; Tiny starter bytes "+fmt(p.tinyCoreInstallSeconds)+", then the first map adds ~"+fmt(p.tinyToFirstMapSeconds)+
  " (estimate only — not a playable-game guarantee), full tour "+fmt(p.tinyFullTourSeconds)+", both sessions "+fmt(p.tinyTwoSessionsSeconds)+".";}
 document.getElementById("bw").addEventListener("change",show);show();
+${tinyJs}
 </script>
 </main></body></html>`;
 }

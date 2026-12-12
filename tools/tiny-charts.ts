@@ -1,25 +1,8 @@
 // tiny-charts.ts — static white/ink/orange chart fragment for Tiny Streaming
-// stage rows (contract type from tools/tiny-stages.ts, mirrored here so this
-// module has no imports). tinyCharts() renders every map x speed group in
-// input stage order; tinyCss / tinyJs are extracted by the site into its own
-// <style>/<script>. Map and speed selectors default to TheIsland and 5 Mbps
-// when present. All user-supplied strings are escaped.
+import type { Stage } from "./tiny-stages";
 
-export type Stage = {
-  map: string;
-  stage: string;
-  downloadBytes: number;
-  totalBytes: number;
-  diskBytes: number;
-  seconds: number;
-  mbps: number;
-  requiredMbps: number;
-  windowSeconds: number;
-  source: string;
-};
-
-const MIB = 1024 * 1024;
-const GIB = 1024 * MIB;
+const MB = 1e6;
+const GB = 1e9;
 
 const esc = (s: string): string =>
   String(s)
@@ -40,12 +23,12 @@ const trim = (v: number, digits = 2): string => {
 };
 
 const fmtMB = (bytes: number): string => {
-  const mb = pos(bytes) / MIB;
+  const mb = pos(bytes) / MB;
   if (mb === 0) return "0 MB";
   return `${mb >= 100 ? Math.round(mb).toString() : trim(mb, mb >= 10 ? 1 : 2)} MB`;
 };
 
-const fmtGB = (bytes: number): string => `${trim(pos(bytes) / GIB, 2)} GB`;
+const fmtGB = (bytes: number): string => `${trim(pos(bytes) / GB, 2)} GB`;
 
 const fmtSeconds = (s: number): string => {
   if (!Number.isFinite(s)) return "∞";
@@ -59,7 +42,7 @@ const fmtSpeed = (mbps: number): string => (Number.isFinite(mbps) ? `${trim(mbps
 /** Useful throughput while transferring: stage bytes over its transfer seconds. */
 const usefulMBps = (r: Stage): number =>
   Number.isFinite(r.seconds) && r.seconds > 0 && pos(r.downloadBytes) > 0
-    ? pos(r.downloadBytes) / r.seconds / MIB
+    ? pos(r.downloadBytes) / r.seconds / MB
     : 0;
 
 const fmtUseful = (r: Stage): string => {
@@ -116,14 +99,18 @@ function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean)
         metric("Total", fmtGB(r.totalBytes), pct(pos(r.totalBytes), maxTotal), "tiny-fill--total") +
         metric("Disk", fmtGB(r.diskBytes), pct(pos(r.diskBytes), maxDisk), "tiny-fill--disk") +
         metric("Useful while transferring", fmtUseful(r), pct(usefulMBps(r), maxUseful), "tiny-fill--useful") +
-        metric("Seconds", fmtSeconds(r.seconds), pct(Number.isFinite(r.seconds) ? Math.max(0, r.seconds) : 0, maxSecs), "tiny-fill--secs") +
+        metric("Transfer time", fmtSeconds(r.seconds), pct(Number.isFinite(r.seconds) ? Math.max(0, r.seconds) : 0, maxSecs), "tiny-fill--secs") +
         speedMetric(r, maxSpeed) +
         `</div>`;
     })
     .join("");
   return `<section class="tiny-group" data-tiny-group data-map="${esc(map)}" data-tiny-map="${esc(map)}" ` +
     `data-mbps="${trim(mbps, 4)}" data-tiny-mbps="${trim(mbps, 4)}" data-summary="${esc(groupSummary(map, mbps, rows))}"${isDefault ? "" : " hidden"}>` +
-    `<h3 class="tiny-group-title">${esc(map)} · ${esc(fmtSpeed(mbps))}</h3>${stages}</section>`;
+    `<h3 class="tiny-group-title">${esc(map)} · ${esc(fmtSpeed(mbps))} · ${fmtUseful(rows[0]!)} during transfers</h3>` +
+    rows.map(r => `<div class="tiny-step"><b>${esc(r.stage)}</b><strong>+${fmtMB(r.downloadBytes)}</strong>
+      <span class="tiny-bar"><span class="tiny-fill tiny-fill--inc" style="width:${trim(pct(r.downloadBytes,maxInc),1)}%"></span></span>
+      <span>${fmtGB(r.totalBytes)} so far · ${fmtGB(r.diskBytes)} on disk</span><span>${fmtSeconds(r.seconds)}</span></div>`).join("") +
+    `<details><summary>Stage charts and slow connection budgets</summary>${stages}</details></section>`;
 }
 
 function compareHtml(maps: string[], byMap: Map<string, Map<string, Stage[]>>, defaultSpeed: number | null): string {
@@ -138,7 +125,7 @@ function compareHtml(maps: string[], byMap: Map<string, Map<string, Stage[]>>, d
       map,
       total: rows.reduce((m, r) => Math.max(m, pos(r.totalBytes)), 0),
       disk: rows.reduce((m, r) => Math.max(m, pos(r.diskBytes)), 0),
-      incremental: rows.reduce((a, r) => a + pos(r.downloadBytes), 0),
+      incremental: rows[1]?.totalBytes ?? 0,
       source: rows.length ? (rows[rows.length - 1] as Stage).source : "",
     };
   });
@@ -152,26 +139,26 @@ function compareHtml(maps: string[], byMap: Map<string, Map<string, Stage[]>>, d
         `<span class="tiny-compare-bars">` +
         `<span class="tiny-bar" role="img" aria-label="${esc(`Total ${fmtGB(p.total)}`)}"><span class="tiny-fill tiny-fill--total" style="width:${trim(pct(p.total, maxTotal), 1)}%"></span></span>` +
         `<span class="tiny-bar" role="img" aria-label="${esc(`Disk ${fmtGB(p.disk)}`)}"><span class="tiny-fill tiny-fill--disk" style="width:${trim(pct(p.disk, maxDisk), 1)}%"></span></span></span>` +
-        `<span class="tiny-compare-meta">total ${esc(fmtGB(p.total))} · disk ${esc(fmtGB(p.disk))} · incremental ${esc(fmtMB(p.incremental))} · ${esc(p.source)}</span></div>`,
+        `<span class="tiny-compare-meta">total ${esc(fmtGB(p.total))} · disk ${esc(fmtGB(p.disk))} · arrival ${esc(fmtMB(p.incremental))} · ${esc(p.source)}</span></div>`,
     )
     .join("");
   return `<section class="tiny-compare"><h3>All-map comparison</h3>` +
-    `<p class="tiny-note">Every map at the selected speed (5 Mbps when available): cumulative total download and disk used, widest bar scaled to the largest map.</p>${rows}</section>`;
+    `<p class="tiny-note">Each map starts cold. Bars show total downloads and retained disk on separate scales. Arrival includes the menu.</p>${rows}</section>`;
 }
 
 const ASSUMPTIONS_HTML =
   `<section class="tiny-assumptions"><h3>Assumptions</h3><ul>` +
-  `<li>Stage windows: menu 60 s, arrival 120 s, look 60 s, flight 600 s and remaining 1800 s. Required speed is the useful speed needed to move a stage's bytes inside its window; available speed is the selected connection.</li>` +
+  `<li>Stage windows: menu 60 s, arrival 120 s, look 60 s, flight 600 s and remaining 1800 s. Required speed is the nominal speed at 85% efficiency needed to move a stage's bytes inside its window; available speed is the selected connection.</li>` +
   `<li>Menu working set is 480 MiB, then 16% of the unique map footprint arrives on arrival, 21% cumulative while looking around, 60% cumulative in flight and 100% cumulative for the remainder.</li>` +
   `<li>Useful MB/s while transferring is a stage's downloaded bytes divided by its transfer seconds — not the nominal connection speed.</li>` +
   `<li>No core download is known, so none is added beyond the stage figures shown.</li>` +
   `<li>There is no actual gameplay behind these figures: this is a modelled estimate, and completing a stage within its window does not guarantee that stage is playable.</li>` +
   `</ul></section>`;
 
-export function tinyCharts(rows: Stage[]): string {
+export function tinyCharts(rows: Stage[], coreBytes: number): string {
   const safe: Stage[] = (Array.isArray(rows) ? rows : []).filter(
     (r): r is Stage => !!r && typeof r === "object",
-  );
+  ).map(r => ({ ...r, diskBytes: coreBytes + r.diskBytes, source: r.stage === "cold menu" ? "startup assumption" : "map size · " + r.source }));
 
   // Distinct maps in first-appearance order; speeds ascending.
   const maps: string[] = [];
@@ -233,6 +220,7 @@ export function tinyCharts(rows: Stage[]): string {
     `<span><span class="tiny-chip tiny-chip--avail"></span>Available speed</span></div>`;
 
   return `<div class="tiny-charts">` +
+    `<p class="tiny-note">Estimates from an empty cache. Downloads exclude the unknown starter transfer. Disk includes the starter and cache only. Shared assets, repeat downloads, saves, logs and mods can add more. Flight and full coverage are scenarios, not recorded play.</p>` +
     `<div class="tiny-controls">` +
     `<label class="tiny-control">Map <select class="tiny-map-select" data-tiny-map-select aria-label="Map"${maps.length ? "" : " disabled"}>${mapOptions}</select></label>` +
     `<label class="tiny-control">Connection <select class="tiny-speed-select" data-tiny-speed-select aria-label="Connection speed"${speeds.length ? "" : " disabled"}>${speedOptions}</select></label>` +
@@ -263,6 +251,11 @@ export const tinyCss = `
 .tiny-charts .tiny-chip--req{background:#fff;border:2px solid #e85d04}
 .tiny-charts .tiny-chip--avail{background:#fff;border:2px solid #1c1917}
 .tiny-charts .tiny-group{margin:18px 0}
+.tiny-charts .tiny-step{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:.88rem;margin:16px 0;font-variant-numeric:tabular-nums}
+.tiny-charts .tiny-step b{text-transform:capitalize}
+.tiny-charts .tiny-step strong,.tiny-charts summary{color:#a33709}
+.tiny-charts .tiny-step .tiny-bar{grid-column:1/-1;height:9px}
+.tiny-charts .tiny-step span:last-child{text-align:right}
 .tiny-charts .tiny-group-title{border-bottom:2px solid #e85d04;padding-bottom:6px}
 .tiny-charts .tiny-stage{border:1px solid #e7e5e4;border-radius:10px;padding:10px 12px;margin:10px 0;background:#fff}
 .tiny-charts .tiny-stage-head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin-bottom:8px}
@@ -290,7 +283,8 @@ export const tinyCss = `
 .tiny-charts .tiny-assumptions{border-top:2px solid #1c1917;margin-top:22px;padding-top:4px}
 .tiny-charts .tiny-assumptions ul{margin:6px 0;padding-left:20px;color:#292524}
 .tiny-charts .tiny-assumptions li{margin:6px 0}
-@media (max-width:640px){
+@media (max-width:720px){
+.tiny-charts .tiny-metric--speed .tiny-metric-value{max-width:11rem}
 .tiny-charts{padding:12px}
 .tiny-charts .tiny-controls{flex-direction:column;align-items:stretch}
 .tiny-charts .tiny-control{justify-content:space-between}

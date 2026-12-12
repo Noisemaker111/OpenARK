@@ -7,13 +7,6 @@
 // Each distinct footprint byte is downloaded at most once across the
 // stages; this is a staged first-fetch model, not an all-gameplay model.
 //
-// Assumptions mirror ASSUMPTIONS in stream-simulation.ts (480 MiB raw
-// startup/menu working set, wireRatio 1/2.56, travelFraction 0.16,
-// baseFraction 0.05, efficiency 0.85). They are duplicated as local
-// constants and only MapFootprint is imported (type-only), so importing
-// this module never pulls stream-simulation.ts (or its HTML renderer)
-// into runtime module init — no circular runtime imports.
-//
 // Exclusions, by design:
 // - The Tiny core install is excluded from every byte field: its wire
 //   bytes are unknown (ASSUMPTIONS.tinyCoreBytes is on-disk bytes, not a
@@ -49,13 +42,9 @@ export const SLOW_LINK_MBPS = [1, 3, 5, 10, 25, 50, 100, 300, 1000] as const;
 /** Illustrative per-stage windows (seconds), aligned with STAGE_DEFS order. */
 export const STAGE_WINDOWS_SECONDS = [60, 120, 60, 600, 1800] as const;
 
-// Mirrors of ASSUMPTIONS in stream-simulation.ts (see header; kept local to
-// avoid a runtime import cycle). stream-simulation.test.ts pins the values.
-const WIRE_RATIO = 1 / 2.56;
-const EFFICIENCY = 0.85;
-const STARTUP_WORKING_SET_MIB = 480;
-const TRAVEL_FRACTION = 0.16;
-const BASE_FRACTION = 0.05;
+import { ASSUMPTIONS } from "./tiny-assumptions";
+const { wireRatio: WIRE_RATIO, efficiency: EFFICIENCY, startupWorkingSetMiB: STARTUP_WORKING_SET_MIB,
+  travelFraction: TRAVEL_FRACTION, baseFraction: BASE_FRACTION } = ASSUMPTIONS;
 
 /** Cumulative footprint fractions per stage (menu fetches no footprint). */
 const STAGE_DEFS = [

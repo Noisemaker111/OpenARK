@@ -22,8 +22,15 @@ writeFileSync(join(out, "OpenARK.exe"), bytes);
 writeFileSync(join(out, "OpenARK.exe.sha256"), sha + "  OpenARK.exe\n");
 for (const file of assets) copyFileSync(join(site, file), join(out, file));
 // No private local paths or Steam IDs enter this aggregate example.
-const report = renderSimulationHtml(buildReport(sample, 128));
-const css = report.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+// Move bar widths into the external sheet so the site's CSP preserves charts.
+const widths = new Set<string>();
+const report = renderSimulationHtml(buildReport(sample, 128)).replace(
+  / style="width:([0-9.]+)%"/g, (_, n) => {
+    widths.add(n);
+    return ` data-width="${n}"`;
+  });
+const css = report.match(/<style>([\s\S]*?)<\/style>/)?.[1]?.concat(
+  [...widths].map(n => `[data-width="${n}"]{width:${n}%}`).join(""));
 const js = report.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert(css && js, "Expected self-contained simulator");
 writeFileSync(join(out,"simulation.css"), css + "\nsvg{display:block;width:100%;height:auto;margin:10px 0} #bwout{margin-top:10px}");

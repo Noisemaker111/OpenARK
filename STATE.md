@@ -5,6 +5,8 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 
 ## Shipped / Kept Components
 
+- Stage 16 → 16.1 cold-map stage estimates and connection budgets → 16.2 recorded diagnostic and per-second imports → 16.3 pending real Tiny gameplay capture on a permitted origin. Use `bun run bench`. The 100% scenario is one pass through attributed files, not a gameplay ceiling.
+
 - [x] **`OpenARK.exe` (`installer/`):** standalone Win32 patcher (`ark-patcher`) — reversible install of the ASE `d3d11.dll` proxy loader + signed `ark_payload.dll` bundle and optional Tiny Streaming layout into a separate folder. Only Tiny mode leaves the Steam copy untouched.
 - [x] **ASE client payload (`ark-render/crates/ark-render`, loaded by `ark-render/crates/ark-loader`):** perf hooks (`cpufix`, `mallocfix`, `tickfix`, `loadfix`, `focusfix`, `hitreg`, `dino_collision`), menu/browser/join fixes (`browserfix`, `join_overlay`, `quietwindow`), custom HUD/map/pings (`hud/`, `map/`, `pings.rs`, `hud_toast.rs`), streaming config (`stream_config.rs`), opt registry (`opt_registry.rs`), and mod loading/sync (`livemods.rs`, `modsync.rs`, `mod_disable.rs`).
 - [x] **Server-side crates (`ark-render/crates/`):** `arkfix` (automatic server fixes), `arkhook` (hooks into `ShooterGameServer`), `offpc` (off-PC/offline tooling), `ark-net-fast` (fast UDP), `livemods` + `modharness` (live Workshop mods + test harness), `arkrcon`, `arkswarm`, and the private `panel`.

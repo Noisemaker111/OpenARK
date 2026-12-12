@@ -11,7 +11,9 @@ Visit [openark.noisemakerjon.com](https://openark.noisemakerjon.com/) and choose
 
 **Tiny Install** is optional. Choose a separate directory and enter a trusted streaming host or select **Tiny** on a server that advertises one. Choose **Check**, then **Install Tiny**. The regular Steam installation stays untouched. Without local files, **Get core from Steam** uses a verified DepotDownloader download and Steam QR sign-in. This path still needs a real owner test. A server must remain reachable during play. No public origin is bundled.
 
-The [download simulator](https://openark.noisemakerjon.com/simulation) models all 13 maps. Run `bun tools/stream-simulation.ts --out target/simulation` with a Steam install to use local file sizes. The 309 MiB measurement excludes the 128 MiB default data cache, saves, logs and extra mods.
+Run `bun run bench` for a read-only Steam scan and all 13 maps in `target/tiny-bench/simulation.html` and JSON. Use `--sample` without Steam, `--list` for tab-separated metric names and values, or `--cache-mb 512 --out target/large-cache` for a separate run. Each cold scenario models menu, spawn, nearby play, flight and one pass through the attributed files. The [download simulator](https://openark.noisemakerjon.com/simulation) uses a bundled inventory. The starter's 309 MiB is installed size. Starter network bytes, shared assets beyond startup, repeat requests, mods, saves and logs are outside the cold model.
+
+For recorded runs use `bun run bench --diag PATH` with the client's `ark-render-diag.jsonl` for compressed payload and catalog deltas through menu, spawn and exit. For a separate per-second graph use `--trace PATH` with one JSON object per line such as `{"map":"TheIsland","stage":"flight","second":0,"downloadBytes":500000,"diskBytes":458356240}`. Include idle seconds, consecutive from zero, with incremental download bytes and current folder size. The client milestone log alone cannot supply these samples.
 
 One small Win32 app (`OpenARK.exe`, `installer/`) for **ARK: Survival Evolved (ASE, UE 4.5)** only:
 
