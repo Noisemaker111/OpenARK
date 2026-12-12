@@ -5,6 +5,9 @@
 //   (c) Every .rs/.ts file inside enforced domain module dirs & tools stays <= HYGIENE_MAX_LINES (1,000).
 //   (d) Repo-wide ratchet: every other .rs/.ts/.tsx file is <= 1,000 lines unless listed in
 //       tools/hygiene-oversize-baseline.json, whose per-file ceilings may only shrink (`--tighten`).
+//   (e) Rails ratchet (Stage 5.3b): per-file ceilings for transmute / raw pointer casts /
+//       < 0x10000 validity literals in .rs under asa-render/ + ark-render/ only, in
+//       tools/hygiene-rails-baseline.json (ceilings only shrink via `--tighten`; new files must be zero).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,7 +54,14 @@ export const HYGIENE_ENFORCED_FILES = [
 ] as const;
 
 export const HYGIENE_BASELINE_FILE = "tools/hygiene-oversize-baseline.json";
+export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";
 const RATCHET_ROOTS = ["asa-render", "ark-render", "tools", "games", "helpers"] as const;
+const RAILS_ROOTS = ["asa-render", "ark-render"] as const;
+
+export type RailPatternName = "transmute" | "ptr_cast" | "validity_literal";
+export const RAIL_PATTERN_NAMES = ["transmute", "ptr_cast", "validity_literal"] as const satisfies readonly RailPatternName[];
+export type RailCounts = Record<RailPatternName, number>;
+export type RailsBaseline = Record<string, Partial<RailCounts>>;
 const RATCHET_EXT = /\.(rs|ts|tsx)$/;
 
 const SKIP_WALK_DIRS = new Set([".git", "target", "node_modules", ".runs", ".cache", ".tear-failures"]);
@@ -87,6 +97,62 @@ function walkFiles(dir: string): string[] {
 
 export function countLines(text: string): number {
   return text.split(/\r?\n/).length;
+}
+
+/** Pure per-text rails counter: line-by-line, skipping lines whose trimmed text starts with `//`. */
+export function countRailPatterns(text: string): RailCounts {
+  const counts: RailCounts = { transmute: 0, ptr_cast: 0, validity_literal: 0 };
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim().startsWith("//")) continue;
+    counts.transmute += [...line.matchAll(/\btransmute(_copy)?\b/g)].length;
+    counts.ptr_cast += [...line.matchAll(/\bas \*(?:const|mut)\b/g)].length;
+    counts.validity_literal += [...line.matchAll(/<\s*0x10000\b/g)].length;
+    counts.validity_literal += [...line.matchAll(/>=?\s*0x10000\b/g)].length;
+  }
+  return counts;
+}
+
+/** Rails-exempt paths: helpers/games, generated/target, and test code (path segment or basename). */
+export function isRailsExemptPath(relPath: string): boolean {
+  const r = relPath.replace(/\\/g, "/");
+  if (r.startsWith("helpers/") || r.startsWith("games/")) return true;
+  if (r.includes("/generated/") || r.includes("/target/") || r.startsWith("generated/") || r.startsWith("target/")) return true;
+  if (/(^|\/)tests?\//.test(r)) return true;
+  const base = r.split("/").at(-1) ?? r;
+  return base.startsWith("test") || base.includes("_test");
+}
+
+/** Rails scope: .rs files under asa-render/ or ark-render/ only, minus exempt paths. */
+export function isRailsScopedPath(relPath: string): boolean {
+  const r = relPath.replace(/\\/g, "/");
+  if (!r.endsWith(".rs") || isRailsExemptPath(r)) return false;
+  return RAILS_ROOTS.some((top) => r.startsWith(`${top}/`));
+}
+
+export function scanRailsCounts(root: string, opts: {
+  exists?: (p: string) => boolean;
+  readFile?: (p: string) => string;
+  walk?: (dir: string) => string[];
+} = {}): Map<string, RailCounts> {
+  const exists = opts.exists ?? existsSync;
+  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const walk = opts.walk ?? walkFiles;
+  const rel = (p: string) => path.relative(root, p).replace(/\\/g, "/");
+  const out = new Map<string, RailCounts>();
+  for (const top of RAILS_ROOTS) {
+    const abs = path.join(root, top);
+    if (!exists(abs)) continue;
+    for (const f of walk(abs)) {
+      const r = rel(f);
+      if (!isRailsScopedPath(r)) continue;
+      try {
+        out.set(r, countRailPatterns(readFile(f)));
+      } catch {
+        continue;
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -201,6 +267,32 @@ export function checkHygiene(root: string, opts: {
   if (stale.length) add("ratchet:stale-baseline", false, `baseline lists missing file(s): ${stale.join(", ")} (openark hygiene-check --tighten)`);
   add("ratchet:oversize-count", true, `${Object.keys(baseline).length} legacy oversize files in ${HYGIENE_BASELINE_FILE} (ceilings only shrink)`);
 
+  // 5. Rails ratchet (Stage 5.3b): raw transmute / pointer casts / validity literals may only shrink.
+  const railsBaseline = readRailsBaseline(root, exists, readFile);
+  const railsCounts = scanRailsCounts(root, { exists, readFile, walk });
+  const seenRails = new Set<string>();
+  const staleRails: string[] = [];
+  for (const [r, counts] of [...railsCounts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const entry = railsBaseline[r];
+    if (entry !== undefined) seenRails.add(r);
+    const exceeded: string[] = [];
+    for (const pattern of RAIL_PATTERN_NAMES) {
+      const n = counts[pattern];
+      const ceiling = entry?.[pattern] ?? 0;
+      if (n > ceiling) exceeded.push(`${pattern} count ${n} exceeds ceiling ${ceiling}`);
+    }
+    if (exceeded.length) {
+      add(`rails:${r}`, false, `${r}: ${exceeded.join("; ")}${entry === undefined ? " (not in rails baseline; new slop must use helpers/game-toolkit)" : ""}`);
+    } else if (entry !== undefined && RAIL_PATTERN_NAMES.every((p) => counts[p] === 0)) {
+      staleRails.push(r);
+    }
+  }
+  for (const r of Object.keys(railsBaseline).sort()) {
+    if (!seenRails.has(r) && !staleRails.includes(r)) staleRails.push(r);
+  }
+  if (staleRails.length) add("ratchet:stale-rails-baseline", false, `stale rails baseline entries (file missing or all counts now 0): ${staleRails.join(", ")} (openark hygiene-check --tighten)`);
+  add("rails:count", true, `${Object.keys(railsBaseline).length} baselined files in ${HYGIENE_RAILS_BASELINE_FILE} (ceilings only shrink)`);
+
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };
 }
@@ -230,6 +322,57 @@ export function tightenBaseline(root: string): { before: number; after: number; 
     else next[r] = Math.min(n, ceiling);
   }
   writeFileSync(path.join(root, HYGIENE_BASELINE_FILE), `${JSON.stringify(next, null, 1)}\n`);
+  return { before: Object.keys(baseline).length, after: Object.keys(next).length, removed };
+}
+
+function readRailsBaseline(root: string, exists: (p: string) => boolean, readFile: (p: string) => string): RailsBaseline {
+  const p = path.join(root, HYGIENE_RAILS_BASELINE_FILE);
+  if (!exists(p)) return {};
+  try {
+    const raw = JSON.parse(readFile(p)) as RailsBaseline;
+    const out: RailsBaseline = {};
+    for (const [r, entry] of Object.entries(raw)) {
+      if (!entry || typeof entry !== "object") continue;
+      const clean: Partial<RailCounts> = {};
+      for (const pattern of RAIL_PATTERN_NAMES) {
+        const v = entry[pattern];
+        if (typeof v === "number" && Number.isFinite(v) && v >= 0) clean[pattern] = v;
+      }
+      out[r] = clean;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Rewrite the rails baseline with min(current, ceiling) per pattern, dropping files that are
+ * gone or now all-zero. Never raises a ceiling and never adds a file or pattern: growth must
+ * refactor onto helpers/game-toolkit instead.
+ */
+export function tightenRailsBaseline(root: string): { before: number; after: number; removed: string[] } {
+  const baseline = readRailsBaseline(root, existsSync, (p) => readFileSync(p, "utf8"));
+  const counts = scanRailsCounts(root);
+  const next: RailsBaseline = {};
+  const removed: string[] = [];
+  for (const [r, entry] of Object.entries(baseline).sort(([a], [b]) => a.localeCompare(b))) {
+    const cur = counts.get(r);
+    if (!cur || RAIL_PATTERN_NAMES.every((p) => cur[p] === 0)) {
+      removed.push(r);
+      continue;
+    }
+    const filtered: Partial<RailCounts> = {};
+    for (const pattern of RAIL_PATTERN_NAMES) {
+      const ceiling = entry[pattern];
+      if (ceiling === undefined) continue;
+      const v = Math.min(cur[pattern], ceiling);
+      if (v > 0) filtered[pattern] = v;
+    }
+    if (Object.keys(filtered).length) next[r] = filtered;
+    else removed.push(r);
+  }
+  writeFileSync(path.join(root, HYGIENE_RAILS_BASELINE_FILE), `${JSON.stringify(next, null, 1)}\n`);
   return { before: Object.keys(baseline).length, after: Object.keys(next).length, removed };
 }
 
@@ -278,6 +421,26 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       });
       continue;
     }
+    if (check.id.startsWith("rails:")) {
+      const file = check.id.slice("rails:".length);
+      const hits = [...check.detail.matchAll(/(\w+) count (\d+) exceeds ceiling (\d+)/g)];
+      if (hits.length > 0) {
+        for (const hit of hits) {
+          actions.push({
+            fix: `[${check.id}] ${hit[1]} count ${hit[2]} exceeds ceiling ${hit[3]}`,
+            how: `Replace with helpers/game-toolkit (GamePtr/GameFn/OrigSlot) in ${file}, or lower the ceiling via hygiene-check --tighten after the refactor`,
+          });
+        }
+        continue;
+      }
+    }
+    if (check.id === "ratchet:stale-rails-baseline") {
+      actions.push({
+        fix: `[${check.id}] ${check.detail}`,
+        how: `Run openark hygiene-check --tighten to drop stale rails baseline entries from ${HYGIENE_RAILS_BASELINE_FILE}`,
+      });
+      continue;
+    }
     actions.push({
       fix: `${check.id}: ${check.detail}`,
       how: `Edit the file named by ${check.id} -> fix: ${check.detail}`,
@@ -311,6 +474,8 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
   if (tighten) {
     const t = tightenBaseline(root);
     console.log(`tightened ${HYGIENE_BASELINE_FILE}: ${t.before} -> ${t.after} oversize files${t.removed.length ? ` (dropped ${t.removed.join(", ")})` : ""}`);
+    const rt = tightenRailsBaseline(root);
+    console.log(`tightened rails baseline: ${rt.before} -> ${rt.after} files${rt.removed.length ? ` (dropped ${rt.removed.join(", ")})` : ""}`);
   }
   const report = checkHygiene(root);
   if (json) {
