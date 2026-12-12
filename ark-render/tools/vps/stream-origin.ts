@@ -704,7 +704,19 @@ export interface BenchReport {
   phases: BenchPhase[];
   blocks_wire_ratio: number;
   warm_block_hit_rate_pct: number;
-  server: { mode: string; pid: number; rss_mib: number | null; hwm_mib: number | null; threads: number | null; alive_at_end: boolean };
+  /** Mirrors `ServerFootprint` in crates/ark-stream/src/bench_http.rs. */
+  server: {
+    mode: string;
+    pid: number;
+    prepacked?: boolean;
+    pack_ms?: number | null;
+    rss_mib: number | null;
+    hwm_mib: number | null;
+    threads: number | null;
+    cpu_s?: number | null;
+    cpu_us_per_req?: number | null;
+    alive_at_end: boolean;
+  };
   crashes: number;
   healthz: Record<string, unknown>;
   metrics: Record<string, unknown>;

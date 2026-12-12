@@ -486,7 +486,7 @@ export interface InstallResult {
 
 /** Copies the built binary into staging, packs (optional), writes+enables the unit, verifies loopback health. Rolls back (stops unit) on verification failure. */
 export function buildInstallRemoteScript(
-  o: Pick<StreamServiceOptions, "port" | "prepack">,
+  o: Pick<StreamServiceOptions, "port" | "cacheMb" | "maxConns" | "prepack">,
   artifact: string,
   paths = streamServicePaths(),
 ): string {

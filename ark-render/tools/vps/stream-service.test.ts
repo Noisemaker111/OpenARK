@@ -101,7 +101,7 @@ describe("stream-service unit (loopback bind, isolated paths, no sudo/firewall)"
 
   test("remote install/uninstall scripts contain no sudo, firewall or advertising writes", () => {
     const paths = streamServicePaths();
-    const install = buildInstallRemoteScript({ port: 18792, prepack: true }, "/srv/ark/dev-build/target/release/ark-stream", paths);
+    const install = buildInstallRemoteScript({ port: 18792, cacheMb: 256, maxConns: 128, prepack: true },"/srv/ark/dev-build/target/release/ark-stream", paths);
     const uninstall = buildUninstallRemoteScript({ port: 18792 }, paths);
     const statusScript = buildServiceStatusRemoteScript({ port: 18792 }, paths);
     for (const s of [install, uninstall]) {
