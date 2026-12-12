@@ -73,7 +73,7 @@ impl Server {
     }
 }
 
-fn records(items: &[(String, VdfValue)], out: &mut Vec<(u64, Server)>) {
+fn records(items: &[(String, VdfValue)], out: &mut Vec<(u64, Server)>, require_last_played: bool) {
     for (_, item) in items {
         let VdfValue::Map(fields) = item else { continue };
         let value = |field: &str| {
@@ -91,10 +91,10 @@ fn records(items: &[(String, VdfValue)], out: &mut Vec<(u64, Server)>) {
         let Ok(addr) = value("address").parse::<SocketAddrV4>() else {
             continue;
         };
-        let Ok(time) = value("LastPlayed").parse::<u64>() else {
-            continue;
-        };
-        if time == 0 || addr.port() == 0 {
+        // History entries must have actually been played. Steam favorites are
+        // starred by hand, so their LastPlayed may be zero or missing entirely.
+        let time = value("LastPlayed").parse::<u64>().unwrap_or(0);
+        if (require_last_played && time == 0) || addr.port() == 0 {
             continue;
         }
         let name: String = value("name").chars().filter(|c| !c.is_control()).take(80).collect();
@@ -148,7 +148,9 @@ pub fn recent(game: Option<&Path>, steam: Option<&Path>) -> Vec<Server> {
                     for (k, v) in sections {
                         if let VdfValue::Map(items) = v {
                             if k.eq_ignore_ascii_case("history") {
-                                records(&items, &mut entries);
+                                records(&items, &mut entries, true);
+                            } else if k.eq_ignore_ascii_case("favorites") {
+                                records(&items, &mut entries, false);
                             }
                         }
                     }
@@ -211,8 +213,26 @@ mod tests {
         )
         .unwrap();
         let mut found = vec![];
-        records(&doc.entries, &mut found);
+        records(&doc.entries, &mut found, true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].1.address, "192.0.2.7:0");
+    }
+    #[test]
+    fn steam_favorites_include_zero_or_missing_last_played() {
+        let favorites = VdfDoc::parse(
+            r#""1" { "appid" "346110" "address" "192.0.2.11:27015" }
+        "2" { "appid" "346110" "address" "192.0.2.12:27016" "LastPlayed" "0" }
+        "3" { "appid" "346110" "address" "192.0.2.13:27017" "LastPlayed" "99" }
+        "4" { "appid" "0" "address" "192.0.2.14:27018" }"#,
+        )
+        .unwrap();
+        let mut found = vec![];
+        records(&favorites.entries, &mut found, false);
+        assert_eq!(found.len(), 3);
+        // The same entries under history rules keep only the played one.
+        let mut history = vec![];
+        records(&favorites.entries, &mut history, true);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].1.address, "192.0.2.13:0");
     }
 }

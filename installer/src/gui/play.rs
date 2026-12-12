@@ -65,9 +65,13 @@ impl AppState {
         self.prefs.skip_intro = ark_contracts::client_options::Options::load().0[ark_contracts::client_options::SPLASH];
         self.notice = None;
         self.error_message = None;
-        self.prompt = None;
+        // Keep prompt/password alive until a launch actually succeeds, so a
+        // failure (not installed, Steam closed, game already running, ...)
+        // leaves the typed password untouched for an immediate retry.
         if self.prefs.tiny_install {
             if let Some(server) = server {
+                // prepare_join keeps the prompt open while Tiny prepares;
+                // Event::Prepared clears it on success (see library.rs).
                 self.prepare_join(server);
             } else if self.status.stream_installed {
                 self.prepare_menu();
@@ -76,9 +80,12 @@ impl AppState {
             }
             return;
         }
-        let pw = std::mem::take(&mut self.password);
+        let pw = self.password.clone();
         match self.launch(server.as_ref(), &pw, None) {
-            Ok(note) => self.notice = Some(note),
+            Ok(note) => {
+                self.close_prompt();
+                self.notice = Some(note);
+            }
             Err(e) => self.error_message = Some(e),
         }
     }
@@ -91,7 +98,7 @@ impl AppState {
     ) -> Result<String, String> {
         let tiny = origin.is_some();
         if !tiny && (!self.status.perf_installed || !self.status.game_dir_valid) {
-            return Err("Install OpenARK before joining.".into());
+            return Err("Install OpenARK or turn on Tiny Install on Home first.".into());
         }
         if tiny && !self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready) {
             return Err("Tiny installation incomplete.".into());

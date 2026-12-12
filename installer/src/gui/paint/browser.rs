@@ -153,6 +153,8 @@ pub(super) fn paint(
     bold: HFONT,
     body: HFONT,
     small: HFONT,
+    hovered: Option<ControlId>,
+    selected_server: Option<&str>,
     button: &mut impl FnMut(ControlId, i32, i32, i32, i32, &str, bool, bool),
 ) {
     let s = |n| sc(n, dpi);
@@ -372,6 +374,26 @@ pub(super) fn paint(
             let r = &rows[index];
             let info = lib.info.get(&r.key());
             let map = info.map(|v| v.map.as_str()).filter(|v| !v.is_empty()).unwrap_or(&r.map);
+            let selected = selected_server == Some(r.key().as_str());
+            let row_hovered = hovered == Some(ControlId::SelectServer(index))
+                || hovered == Some(ControlId::Recent(index));
+            unsafe {
+                if selected {
+                    fill_round_rect(g, s(18), s(y + 1), s(456), s(60), s(6) as f32, 0xff143440);
+                    let bar = HitRect {
+                        id: ControlId::SelectServer(index),
+                        x: s(18),
+                        y: s(y + 8),
+                        w: s(3),
+                        h: s(46),
+                        enabled: true,
+                    };
+                    fill_rect(g, bar.x, bar.y, bar.w, bar.h, CYAN);
+                } else if row_hovered {
+                    fill_round_rect(g, s(18), s(y + 1), s(456), s(60), s(6) as f32, 0xff122c36);
+                }
+            }
+            button(ControlId::SelectServer(index), 18, y + 1, 456, 60, "", false, true);
             icon(g, dpi, 22, y + 7, map);
             text(small, INK, 76, y, 103, 62, &r.name);
             cell(body, CYAN, 181, 277, y, 62, if map.is_empty() { "—" } else { map });
@@ -386,7 +408,15 @@ pub(super) fn paint(
                     62,
                     &format!("{} ms", v.ping),
                 );
-                cell(small, MUTED, 408, 474, y, 62, if v.locked { "Locked" } else { "Open" });
+                cell(
+                    small,
+                    if v.locked { GOLD } else { CYAN },
+                    408,
+                    474,
+                    y,
+                    62,
+                    if v.locked { "Locked" } else { "Open" },
+                );
             } else {
                 cell(body, MUTED, 277, 345, y, 62, "—");
                 cell(body, MUTED, 345, 408, y, 62, "—");
@@ -400,7 +430,11 @@ pub(super) fn paint(
                     if lib.pending > 0 { "…" } else { "Unknown" },
                 );
             }
-            button(ControlId::Recent(index), 481, y + 15, 60, 32, "Join", false, can_join);
+            // Join is always clickable: paint.rs styles it muted when setup is
+            // missing (so the click can explain what to do) and events.rs
+            // shows the setup message instead of opening the prompt.
+            let _ = can_join;
+            button(ControlId::Recent(index), 481, y + 15, 60, 32, "Join", selected || row_hovered, true);
         }
         rule(18, y + 61, 524, 1);
     }

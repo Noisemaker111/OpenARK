@@ -96,17 +96,26 @@ pub(crate) fn has_pending_ipc_join() -> bool {
     IPC_JOIN_PENDING.load(Acquire)
 }
 
-pub(super) fn accept_ipc_join_line(trimmed: &str, source: &str) {
-    if trimmed.is_empty() {
-        return;
+pub(super) fn parse_ipc_join_line(raw: &str) -> Option<(&str, u16, &str)> {
+    let line = raw.trim_end_matches(['\r', '\n']);
+    if line.trim().is_empty() {
+        return None;
     }
-    let mut p = trimmed.splitn(3, '|');
-    let addr = p.next().unwrap_or("").trim();
-    let qport = p.next().and_then(|s| s.trim().parse::<u16>().ok()).unwrap_or(27015);
-    let pw_len = p.next().unwrap_or("").trim().len();
+    let mut parts = line.splitn(3, '|');
+    let addr = parts.next()?.trim();
     if addr.is_empty() {
-        return;
+        return None;
     }
+    let qport = parts.next().and_then(|s| s.trim().parse::<u16>().ok()).unwrap_or(27015);
+    let pw = parts.next().unwrap_or("");
+    Some((addr, qport, pw))
+}
+
+pub(super) fn accept_ipc_join_line(trimmed: &str, source: &str) {
+    let Some((addr, qport, pw)) = parse_ipc_join_line(trimmed) else {
+        return;
+    };
+    let pw_len = pw.len();
     JOIN_PAYLOAD_EPOCH.fetch_add(1, Release);
     crate::join_overlay::on_querying_server(addr);
     crate::log(&format!(
@@ -243,7 +252,7 @@ pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
 }
 
 pub(crate) fn queue_reconnect(line: &str) {
-    accept_ipc_join_line(line.trim(), "reconnect");
+    accept_ipc_join_line(line.trim_end_matches(['\r', '\n']), "reconnect");
 }
 
 pub(super) fn ipc_join_disabled() -> bool {
@@ -263,7 +272,7 @@ pub(super) fn check_ipc_join_file() {
         return;
     }
     let _ = std::fs::remove_file(&ipc);
-    accept_ipc_join_line(raw.trim(), "ipc_bg");
+    accept_ipc_join_line(raw.trim_end_matches(['\r', '\n']), "ipc_bg");
 }
 
 /// Off-frame watcher thread for `Win64\ark-join-now.txt`. Blocks cleanly on
@@ -341,15 +350,11 @@ pub(super) fn poll_ipc_join(e: &Engine) {
         return;
     };
     let line = line.as_str();
-    let mut parts = line.splitn(3, '|');
-    let addr = parts.next().unwrap_or("").trim();
-    let qport = parts.next().and_then(|s| s.trim().parse::<u16>().ok()).unwrap_or(27015);
-    let pw = parts.next().unwrap_or("").trim();
-    if addr.is_empty() {
+    let Some((addr, qport, pw)) = parse_ipc_join_line(line) else {
         *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
         IPC_JOIN_PENDING.store(false, Release);
         return;
-    }
+    };
     IPC_QPORT.store(qport, Relaxed);
     let loading = unsafe { *(e.async_loading as *const bool) };
     let Some(pc) = any_controller(e).filter(|_| !loading) else {
@@ -399,8 +404,10 @@ pub(super) fn poll_ipc_join(e: &Engine) {
     };
     *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
     IPC_JOIN_PENDING.store(false, Release);
-    if !pw.is_empty() {
-        let ok = set_local_player_password(e, pc, pw);
+    let ok = set_local_player_password(e, pc, pw);
+    if pw.is_empty() {
+        crate::log(&format!("arkjoin: cleared PasswordToEnter (ok={ok})"));
+    } else {
         crate::log(&format!("arkjoin: set PasswordToEnter ({} chars, ok={ok})", pw.len()));
     }
     crate::join_overlay::on_connecting(&resolved);
@@ -411,4 +418,58 @@ pub(super) fn poll_ipc_join(e: &Engine) {
 
 pub(super) static LAST_CTX_POLL_MS: AtomicU64 = AtomicU64::new(0);
 pub(super) static LAST_CTX_SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
+
+#[cfg(test)]
+mod tests {
+    use super::parse_ipc_join_line;
+
+    #[test]
+    fn parse_ipc_join_line_preserves_password_spaces_and_pipes() {
+        assert_eq!(
+            parse_ipc_join_line("1.2.3.4:7777|27015|  my pass  "),
+            Some(("1.2.3.4:7777", 27015, "  my pass  "))
+        );
+        assert_eq!(
+            parse_ipc_join_line("1.2.3.4:7777|27015|   "),
+            Some(("1.2.3.4:7777", 27015, "   "))
+        );
+        assert_eq!(
+            parse_ipc_join_line("1.2.3.4:7777|27015|a|b|c"),
+            Some(("1.2.3.4:7777", 27015, "a|b|c"))
+        );
+    }
+
+    #[test]
+    fn parse_ipc_join_line_strips_line_endings_and_handles_empty_password() {
+        assert_eq!(
+            parse_ipc_join_line("1.2.3.4:7777|27015|pw\r\n"),
+            Some(("1.2.3.4:7777", 27015, "pw"))
+        );
+        assert_eq!(
+            parse_ipc_join_line("1.2.3.4:7777|27015|pw\n"),
+            Some(("1.2.3.4:7777", 27015, "pw"))
+        );
+        assert_eq!(
+            parse_ipc_join_line("1.2.3.4:7777|27015|"),
+            Some(("1.2.3.4:7777", 27015, ""))
+        );
+        assert_eq!(
+            parse_ipc_join_line("1.2.3.4:7777|27015"),
+            Some(("1.2.3.4:7777", 27015, ""))
+        );
+        assert_eq!(
+            parse_ipc_join_line("1.2.3.4:7777|notaport|pw"),
+            Some(("1.2.3.4:7777", 27015, "pw"))
+        );
+    }
+
+    #[test]
+    fn parse_ipc_join_line_rejects_empty_lines() {
+        assert_eq!(parse_ipc_join_line(""), None);
+        assert_eq!(parse_ipc_join_line("   "), None);
+        assert_eq!(parse_ipc_join_line(" \r\n\t"), None);
+        assert_eq!(parse_ipc_join_line("|27015|pw"), None);
+        assert_eq!(parse_ipc_join_line("   |27015|pw"), None);
+    }
+}
 

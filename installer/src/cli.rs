@@ -50,7 +50,7 @@ pub const USAGE: &str = "\
 ark-patcher — Single-binary patcher for ARK: Survival Evolved (ASE)
 
 GUI MODE (default when launched with no subcommand):
-  ark-patcher.exe [--game ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--screenshot <png>] [--screenshot-tab home|servers|mods|mod-details]
+  ark-patcher.exe [--game ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--screenshot <png>] [--screenshot-tab home|servers|mods|mod-details|password]
 
 CLI MODE:
   ark-patcher.exe [--cli] status    [--game ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--json]
@@ -115,7 +115,8 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
                     "servers" => 1,
                     "mods" => 2,
                     "mod-details" => 3,
-                    _ => return Err("Expected home, servers, mods or mod-details".into()),
+                    "password" => 4,
+                    _ => return Err("Expected home, servers, mods, mod-details, or password".into()),
                 }
             }
             "--screenshot" => screenshot_path = Some(PathBuf::from(next_val(&mut i, "--screenshot")?)),
@@ -370,5 +371,27 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                 Ok(out)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screenshot_tab_accepts_password() {
+        let args: Vec<String> = ["--screenshot", "shot.png", "--screenshot-tab", "password"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        match parse_args(&args).unwrap() {
+            LaunchMode::Gui(gui) => assert_eq!(gui.screenshot_tab, 4),
+            other => panic!("expected GUI launch, got {other:?}"),
+        }
+        let bad: Vec<String> = ["--screenshot-tab", "bogus"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            parse_args(&bad).unwrap_err(),
+            "Expected home, servers, mods, mod-details, or password"
+        );
     }
 }

@@ -1173,11 +1173,10 @@ fn step(e: &Engine, r: &mut Run) {
                                 *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, u32::from_be_bytes(game.ip().octets()), game.port()));
                                 crate::log(&format!("autojoin: {game} -> OWNINGID={oid}"));
                             }
-                            if let Some(ref p) = pw {
-                                let ok = set_local_player_password(e, menu, p);
-                                crate::log(&format!("autojoin: set ULocalPlayer::PasswordToEnter ({} chars, ok={ok})", p.len()));
-                                crate::diag::event("autojoin_password", "set PasswordToEnter on ULocalPlayer", &format!("\"ok\":{ok},\"len\":{}", p.len()));
-                            }
+                            let p = pw.as_deref().unwrap_or("");
+                            let ok = set_local_player_password(e, menu, p);
+                            crate::log(&format!("autojoin: {} ULocalPlayer::PasswordToEnter ({} chars, ok={ok})", if p.is_empty() { "cleared" } else { "set" }, p.len()));
+                            crate::diag::event("autojoin_password", "set PasswordToEnter on ULocalPlayer", &format!("\"ok\":{ok},\"len\":{}", p.len()));
                             let shown = resolved.split('?').next().unwrap_or("");
                             crate::join_overlay::on_connecting(shown);
                             say(&format!("joining {shown} (net mode {mode:?})"));

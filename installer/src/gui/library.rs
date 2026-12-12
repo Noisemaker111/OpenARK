@@ -26,6 +26,7 @@ pub(super) struct Library {
     pub options: ark_contracts::client_options::Options,
     pub mods: Vec<Mod>,
     pub info: HashMap<String, Info>,
+    pub selected_server: Option<String>,
     pub jobs: Vec<JoinHandle<Event>>,
     pub enabled: Arc<AtomicBool>,
     pub checking: bool,
@@ -50,6 +51,7 @@ impl Default for Library {
             options: Default::default(),
             mods: Vec::new(),
             info: HashMap::new(),
+            selected_server: None,
             jobs: Vec::new(),
             enabled: Arc::new(AtomicBool::new(false)),
             checking: false,
@@ -221,18 +223,26 @@ impl AppState {
                 Ok(Event::Prepared(server, result)) => {
                     self.busy_message = None;
                     self.refresh();
-                    let password = std::mem::take(&mut self.password);
+                    let password = self.password.clone();
                     match result.and_then(|url| {
                         self.remember_tiny_folder();
                         self.launch(server.as_ref(), &password, Some(&url))
                     }) {
-                        Ok(m) => self.notice = Some(m),
-                        Err(e) => self.error_message = Some(e),
+                        Ok(m) => {
+                            self.close_prompt();
+                            self.notice = Some(m);
+                        }
+                        Err(e) => {
+                            // Keep the prompt and password so the user can retry.
+                            if self.prompt.is_none() {
+                                self.prompt = server;
+                            }
+                            self.error_message = Some(e);
+                        }
                     }
                 }
                 Err(_) => {
                     self.lib.loading = false;
-                    self.password.clear();
                     self.busy_message = None;
                     self.error_message = Some("Background task failed.".into())
                 }
@@ -244,8 +254,7 @@ impl AppState {
     pub(super) fn select_tab(&mut self, tab: u8) {
         self.lib.tab = tab;
         self.lib.page = 0;
-        self.prompt = None;
-        self.password.clear();
+        self.close_prompt();
         self.lib.options = ark_contracts::client_options::Options::load();
         self.lib.search.clear();
         self.load_browser();
@@ -274,7 +283,6 @@ impl AppState {
         cfg.stream_dir_override = self.status.stream_dir.clone();
         if !self.status.stream_dir_valid {
             self.error_message = Some("Can't create a separate Tiny folder. Check your Steam library.".into());
-            self.password.clear();
             return;
         }
         let ready = self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);

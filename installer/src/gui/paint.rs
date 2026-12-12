@@ -248,6 +248,44 @@ const MUTED: u32 = 0xffa7bfc7;
 const CYAN: u32 = 0xff61ecf3;
 const GOLD: u32 = 0xffffcc87;
 
+/// Keep only the trailing characters that fit `max_width`, so a long password
+/// never clips its caret off the right edge of the input box.
+fn tail_fit(hdc: HDC, font: HFONT, text: &str, max_width: i32) -> String {
+    use windows_sys::Win32::Foundation::SIZE;
+    use windows_sys::Win32::Graphics::Gdi::GetTextExtentPoint32W;
+    if text.is_empty() || max_width <= 0 {
+        return String::new();
+    }
+    let encoded: Vec<u16> = text.encode_utf16().collect();
+    let mut bounds = SIZE { cx: 0, cy: 0 };
+    let fits = unsafe {
+        let old = SelectObject(hdc, font as HGDIOBJ);
+        let ok = GetTextExtentPoint32W(hdc, encoded.as_ptr(), encoded.len() as i32, &mut bounds) != 0
+            && bounds.cx <= max_width;
+        SelectObject(hdc, old);
+        ok
+    };
+    if fits {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for start in 1..chars.len() {
+        let candidate: String = chars[start..].iter().collect();
+        let encoded: Vec<u16> = format!("…{candidate}").encode_utf16().collect();
+        let mut bounds = SIZE { cx: 0, cy: 0 };
+        unsafe {
+            let old = SelectObject(hdc, font as HGDIOBJ);
+            let ok = GetTextExtentPoint32W(hdc, encoded.as_ptr(), encoded.len() as i32, &mut bounds) != 0
+                && bounds.cx <= max_width;
+            SelectObject(hdc, old);
+            if ok {
+                return format!("…{candidate}");
+            }
+        }
+    }
+    "…".to_string()
+}
+
 fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bool, bits: *mut u8, header_len: usize) {
     use windows_sys::Win32::Graphics::GdiPlus::{GdipDisposeImage, GdipDrawImageRectI, GdipLoadImageFromFile};
     let s = |v| sc(v, dpi);
@@ -296,6 +334,13 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     let rows = state.choices();
     let tab = state.lib.tab;
     let busy = state.busy_message.is_some();
+    // Precomputed for the button closure so it never captures all of `state`.
+    let recent_can_join = tiny
+        || (state.status.perf_installed
+            && state.status.game_dir_valid
+            && state.status.integrity_warnings.is_empty());
+    let recent_selected_key = state.lib.selected_server.clone();
+    let row_keys: Vec<String> = rows.iter().map(|r| r.key()).collect();
     let mut button = |id, x, y, width, height, text: &str, primary, enabled| {
         let enabled = enabled && !busy;
         let hot = state.hovered == Some(id);
@@ -363,6 +408,16 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             state.hit_rects.push(rect);
             return;
         }
+        if matches!(id, ControlId::SelectServer(_)) {
+            // Row hit-target only; browser.rs paints the background itself.
+            state.hit_rects.push(rect);
+            return;
+        }
+        if id == ControlId::PasswordInput {
+            // Hit-target only; the prompt block paints the box itself.
+            state.hit_rects.push(rect);
+            return;
+        }
         if matches!(id, ControlId::Details(_)) {
             if hot {
                 unsafe {
@@ -372,12 +427,66 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             state.hit_rects.push(rect);
             return;
         }
-        let (bg, fg) = match (enabled, primary, hot) {
-            (false, _, _) => (0xff16262c, 0xff81949b),
-            (true, true, true) => (0xffaeffff, BG),
-            (true, true, false) => (CYAN, BG),
-            (true, false, true) => (0xff25515e, INK),
-            _ => (0xff15313b, 0xffbcebf0),
+        // Server Join buttons are never dull grey: when setup is missing they
+        // stay clickable with a muted outline so the click explains what to do.
+        if let ControlId::Recent(index) = id {
+            let can_join = recent_can_join;
+            let selected = recent_selected_key
+                .as_deref()
+                .zip(row_keys.get(index))
+                .is_some_and(|(key, server_key)| key == server_key.as_str());
+            let (fill, border, fg) = if !can_join {
+                (0xff14252c, Some(if hot { 0xff4d7180 } else { 0xff38545e }), MUTED)
+            } else if selected || hot {
+                (CYAN, None, BG)
+            } else {
+                (0xff163b47, Some(CYAN), INK)
+            };
+            draw_button(
+                g,
+                hdc,
+                bold,
+                rect,
+                text,
+                fill,
+                border,
+                fg,
+                s(6) as f32,
+                dpi,
+            );
+            state.hit_rects.push(rect);
+            return;
+        }
+        if id == ControlId::TogglePassword {
+            let border = if state.password_visible { CYAN } else { 0xff2b4d59 };
+            draw_button(
+                g,
+                hdc,
+                bold,
+                rect,
+                text,
+                0xff15313b,
+                Some(border),
+                INK,
+                s(8) as f32,
+                dpi,
+            );
+            state.hit_rects.push(rect);
+            return;
+        }
+        // Join/Cancel in the prompt use the same highlighted treatment.
+        let (bg, fg, border) = if id == ControlId::Join {
+            // Primary Join is always solid cyan, never greyed out for an empty password.
+            (CYAN, BG, None)
+        } else {
+            match (enabled, primary, hot) {
+                (false, _, _) => (0xff16262c, 0xff81949b, None),
+                (true, true, true) => (0xffaeffff, BG, None),
+                (true, true, false) => (CYAN, BG, None),
+                (true, false, true) => (0xff25515e, INK, None),
+                (true, false, false) if matches!(id, ControlId::Cancel) => (0xff15313b, INK, Some(0xff2b4d59)),
+                _ => (0xff15313b, 0xffbcebf0, None),
+            }
         };
         draw_button(
             g,
@@ -386,7 +495,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             rect,
             text,
             bg,
-            None,
+            border,
             fg,
             s(6) as f32,
             dpi,
@@ -445,21 +554,113 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     }
 
     if let Some(server) = &state.prompt {
-        label(section, INK, 24, 198, 315, 36, &server.name);
-        label(body, CYAN, 354, 198, 182, 36, &server.map);
-        label(body, MUTED, 24, 260, 510, 26, "Server password");
-        label(section, CYAN, 24, 296, 510, 40, &"•".repeat(state.password.len()));
+        // Clone the rows we need so we can borrow state freely below.
+        let server = server.clone();
+        let info = state.lib.info.get(&server.key()).cloned();
+        let map = if !server.map.is_empty() {
+            server.map.clone()
+        } else {
+            info.as_ref()
+                .map(|v| v.map.clone())
+                .filter(|m| !m.is_empty())
+                .unwrap_or_default()
+        };
+        let subtitle = match &info {
+            Some(v) => format!("{}  ·  {}/{} players  ·  {} ms", server.address, v.players, v.max, v.ping),
+            None => server.address.clone(),
+        };
+        let hint = if info.is_none() && !server.is_cluster() {
+            "Server status unknown — enter password if needed, or leave blank."
+        } else {
+            "Enter to join  ·  Ctrl+V to paste  ·  Leave blank if none"
+        };
+        label(section, INK, 24, 194, 315, 34, &server.name);
+        label(body, CYAN, 354, 194, 182, 34, &map);
+        label(small, MUTED, 24, 228, 512, 22, &subtitle);
+        label(body, INK, 24, 264, 510, 24, "Server password");
+        // Password input box: real border, fill, hover/focus states, caret, tail-fit.
+        let input_rect = HitRect {
+            id: ControlId::PasswordInput,
+            x: s(24),
+            y: s(294),
+            w: s(422),
+            h: s(44),
+            enabled: !busy,
+        };
+        let hovered_input = state.hovered == Some(ControlId::PasswordInput);
+        let border_color = if state.password_focused {
+            CYAN
+        } else if hovered_input {
+            0xff4ea3ad
+        } else {
+            0xff2a4d59
+        };
+        unsafe {
+            fill_round_rect(g, input_rect.x, input_rect.y, input_rect.w, input_rect.h, s(8) as f32, 0xff112b35);
+            stroke_round_rect(
+                g,
+                input_rect.x,
+                input_rect.y,
+                input_rect.w,
+                input_rect.h,
+                s(8) as f32,
+                border_color,
+                (dpi as f32 / 96.0 * 1.5).max(1.5),
+            );
+            if state.password_selected && !state.password.is_empty() {
+                let sel = HitRect {
+                    id: ControlId::PasswordInput,
+                    x: s(34),
+                    y: s(302),
+                    w: s(402),
+                    h: s(28),
+                    enabled: true,
+                };
+                fill_round_rect(g, sel.x, sel.y, sel.w, sel.h, s(4) as f32, 0xff235666);
+            }
+        }
+        button(ControlId::PasswordInput, 24, 294, 422, 44, "", false, true);
+        if state.password.is_empty() {
+            if state.password_focused {
+                label(body, CYAN, 34, 294, 6, 44, "│");
+            }
+            label(
+                body,
+                0xff6f8f99,
+                if state.password_focused { 40 } else { 36 },
+                294,
+                398,
+                44,
+                "Enter server password",
+            );
+        } else {
+            let raw = if state.password_visible {
+                state.password.clone()
+            } else {
+                "•".repeat(state.password.chars().count())
+            };
+            let shown = tail_fit(hdc, body, &raw, s(390));
+            let shown = if state.password_focused {
+                format!("{shown}│")
+            } else {
+                shown
+            };
+            label(body, if state.password_visible { INK } else { CYAN }, 36, 294, 398, 44, &shown);
+        }
         button(
-            ControlId::Join,
-            24,
-            350,
-            146,
-            42,
-            "Join",
+            ControlId::TogglePassword,
+            454,
+            294,
+            82,
+            44,
+            if state.password_visible { "Hide" } else { "Show" },
+            false,
             true,
-            !state.password.is_empty(),
         );
-        button(ControlId::Cancel, 183, 350, 124, 42, "Cancel", false, true);
+        // Join is ALWAYS enabled, even with an empty password (blank = no password).
+        button(ControlId::Join, 24, 356, 156, 44, "Join", true, true);
+        button(ControlId::Cancel, 192, 356, 120, 44, "Cancel", false, true);
+        label(small, MUTED, 24, 412, 512, 24, hint);
     } else if tab == 0 {
         let action = ControlId::Play;
         let secondary = if tiny && st.stream_installed {
@@ -516,6 +717,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         label(small, MUTED, 367, 582, 132, 38, "Auto-update app");
         button(ControlId::Auto, 360, 582, 175, 38, "", state.prefs.auto_update, true);
     } else {
+        let hovered = state.hovered;
+        let selected_server = state.lib.selected_server.clone();
         browser::paint(
             g,
             hdc,
@@ -526,15 +729,28 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             bold,
             body,
             small,
+            hovered,
+            selected_server.as_deref(),
             &mut button,
         );
     }
+    let can_join_footer = state.prefs.tiny_install
+        || (state.status.perf_installed
+            && state.status.game_dir_valid
+            && state.status.integrity_warnings.is_empty());
+    let footer_hint = if tab == 1 && !can_join_footer && state.prompt.is_none() {
+        "Install OpenARK or turn on Tiny Install on Home to join."
+    } else {
+        ""
+    };
     let msg = state
         .busy_message
         .as_deref()
         .or(state.error_message.as_deref())
         .or(state.notice.as_deref())
-        .unwrap_or(if state.needs_steam_restart {
+        .unwrap_or(if !footer_hint.is_empty() {
+            footer_hint
+        } else if state.needs_steam_restart {
             "Restart Steam once before launching."
         } else {
             ""
@@ -543,7 +759,11 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         draw_text_wrapped(
             hdc,
             small,
-            if state.error_message.is_some() { GOLD } else { CYAN },
+            if state.error_message.is_some() || !footer_hint.is_empty() {
+                GOLD
+            } else {
+                CYAN
+            },
             msg,
             s(24),
             s(if tab == 0 { 529 } else { 585 }),

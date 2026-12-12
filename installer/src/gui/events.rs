@@ -49,6 +49,36 @@ fn pick_folder_dialog(hwnd: HWND, title: &str) -> Option<PathBuf> {
     }
 }
 
+fn read_clipboard_text(_hwnd: HWND) -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(_hwnd) == 0 {
+            return None;
+        }
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        if handle.is_null() {
+            let _ = CloseClipboard();
+            return None;
+        }
+        let ptr = GlobalLock(handle).cast::<u16>();
+        if ptr.is_null() {
+            let _ = CloseClipboard();
+            return None;
+        }
+        let mut len = 0usize;
+        while *ptr.add(len) != 0 {
+            len += 1;
+        }
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+        let _ = GlobalUnlock(handle);
+        let _ = CloseClipboard();
+        let cleaned: String = text.chars().filter(|c| *c != '\r' && *c != '\n' && !c.is_control()).collect();
+        Some(cleaned)
+    }
+}
+
 fn hit_test(state: &AppState, x: i32, y: i32) -> Option<ControlId> {
     state
         .hit_rects
@@ -133,10 +163,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_SETCURSOR => {
-            let over_btn = STATE.with(|cell| cell.borrow().as_ref().and_then(|s| s.hovered).is_some());
+            let hovered = STATE.with(|cell| cell.borrow().as_ref().and_then(|s| s.hovered));
             if (lparam & 0xFFFF) == 1 {
-                let cur = LoadCursorW(std::ptr::null_mut(), if over_btn { IDC_HAND } else { IDC_ARROW });
-                SetCursor(cur);
+                let cursor = match hovered {
+                    Some(ControlId::PasswordInput) | Some(ControlId::Search) => IDC_IBEAM,
+                    Some(_) => IDC_HAND,
+                    None => IDC_ARROW,
+                };
+                SetCursor(LoadCursorW(std::ptr::null_mut(), cursor));
                 return 1;
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -196,12 +230,41 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             InvalidateRect(hwnd, std::ptr::null(), 0);
             0
         }
+        0x0203 => {
+            // WM_LBUTTONDBLCLK: double-clicking a server row joins that server.
+            let (x, y) = lparam_xy(lparam);
+            STATE.with(|cell| {
+                if let Some(st) = cell.borrow_mut().as_mut() {
+                    if st.busy_message.is_none() {
+                        if let Some(ControlId::SelectServer(i)) = hit_test(st, x, y) {
+                            if let Some(server) = st.choices().get(i).cloned() {
+                                st.join_server(server);
+                            }
+                        }
+                    }
+                }
+            });
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
         WM_LBUTTONUP => {
             let (x, y) = lparam_xy(lparam);
             let clicked = STATE.with(|cell| {
                 let mut b = cell.borrow_mut();
                 let Some(st) = b.as_mut() else { return None };
                 st.lib.typing = false;
+                // Password prompt focus: box/Toggle/Join keep focus, anything
+                // else while the prompt is open drops it.
+                if st.prompt.is_some() {
+                    let up = hit_test(st, x, y);
+                    st.password_focused = matches!(
+                        up,
+                        Some(ControlId::PasswordInput) | Some(ControlId::TogglePassword) | Some(ControlId::Join)
+                    );
+                    if up == Some(ControlId::PasswordInput) {
+                        st.password_focused = true;
+                    }
+                }
                 if st.busy_message.is_some() {
                     return None;
                 }
@@ -268,6 +331,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::Filter
                     | ControlId::Sort
                     | ControlId::Recent(_)
+                    | ControlId::SelectServer(_)
+                    | ControlId::PasswordInput
+                    | ControlId::TogglePassword
                     | ControlId::Join
                     | ControlId::Cancel => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
@@ -342,27 +408,28 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 }
                                 ControlId::Recent(i) => {
                                     if let Some(server) = s.choices().get(i).cloned() {
-                                        if s.lib
-                                            .info
-                                            .get(&server.key())
-                                            .map_or_else(|| server.is_cluster(), |v| v.locked)
-                                        {
-                                            s.prompt = Some(server);
-                                            s.password.clear();
-                                        } else {
-                                            s.start(Some(server));
-                                        }
+                                        s.join_server(server);
                                     }
+                                }
+                                ControlId::SelectServer(i) => {
+                                    if let Some(server) = s.choices().get(i).cloned() {
+                                        s.lib.selected_server = Some(server.key());
+                                    }
+                                }
+                                ControlId::PasswordInput => {
+                                    s.password_focused = true;
+                                    s.password_selected = false;
+                                }
+                                ControlId::TogglePassword => {
+                                    s.password_visible = !s.password_visible;
+                                    s.password_focused = true;
                                 }
                                 ControlId::Join => {
-                                    if !s.password.is_empty() {
-                                        let server = s.prompt.take();
-                                        s.start(server);
-                                    }
+                                    // Works even when the password is empty (blank = none).
+                                    s.join_prompt();
                                 }
                                 ControlId::Cancel => {
-                                    s.prompt = None;
-                                    s.password.clear();
+                                    s.close_prompt();
                                 }
                                 _ => unreachable!(),
                             }
@@ -405,6 +472,12 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CHAR => {
+            // Read the clipboard before borrowing state (Ctrl+V = code 22).
+            let paste = if wparam == 22 {
+                read_clipboard_text(hwnd)
+            } else {
+                None
+            };
             STATE.with(|c| {
                 let mut c = c.borrow_mut();
                 if let Some(st) = c
@@ -429,7 +502,17 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 st.load_browser();
                             }
                         }
-                        n if n >= 32 && st.lib.search.len() < 100 => {
+                        22 => {
+                            if let Some(clip) = paste.as_deref() {
+                                for ch in clip.chars() {
+                                    if st.lib.search.chars().count() >= 100 {
+                                        break;
+                                    }
+                                    st.lib.search.push(ch);
+                                }
+                            }
+                        }
+                        n if n >= 32 && st.lib.search.chars().count() < 100 => {
                             if let Some(ch) = char::from_u32(n as u32).filter(|ch| !ch.is_control()) {
                                 st.lib.search.push(ch);
                             }
@@ -438,20 +521,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     }
                     InvalidateRect(hwnd, std::ptr::null(), 0);
                 } else if let Some(st) = c.as_mut().filter(|s| s.prompt.is_some()) {
-                    match wparam {
-                        8 => {
-                            st.password.pop();
-                        }
-                        13 if !st.password.is_empty() => {
-                            let s = st.prompt.take();
-                            st.start(s);
-                        }
-                        27 => {
-                            st.prompt = None;
-                            st.password.clear();
-                        }
-                        32..=126 if st.password.len() < 80 => st.password.push(wparam as u8 as char),
-                        _ => {}
+                    let launch = st.password_key(wparam as u32, paste.as_deref());
+                    if launch {
+                        st.join_prompt();
                     }
                     InvalidateRect(hwnd, std::ptr::null(), 0);
                 } else if let Some(st) = c.as_mut().filter(|s| s.lib.tab == 2 && wparam == 27) {
@@ -530,7 +602,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
         let class_name = wide("ArkPatcherMainWindow");
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            style: 0x0003, // CS_HREDRAW | CS_VREDRAW
+            style: 0x000B, // CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS
             lpfnWndProc: Some(wnd_proc),
             cbClsExtra: 0,
             cbWndExtra: 0,

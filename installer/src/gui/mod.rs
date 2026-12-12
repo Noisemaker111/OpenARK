@@ -38,8 +38,9 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, LoadCursorW,
     PostQuitMessage, RegisterClassExW, SetCursor, SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW,
-    IDC_HAND, MSG, SW_SHOW, SW_SHOWNOACTIVATE, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
+    IDC_HAND, IDC_IBEAM, MSG, SW_SHOW, SW_SHOWNOACTIVATE, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX,
+    WS_SYSMENU,
 };
 
 mod library;
@@ -74,8 +75,11 @@ enum ControlId {
     Play,
 
     Recent(usize),
+    SelectServer(usize),
     Join,
     Cancel,
+    PasswordInput,
+    TogglePassword,
 
     BrowseFolder,
     PerfAction,
@@ -104,6 +108,9 @@ struct AppState {
     lib: Library,
     prompt: Option<Server>,
     password: String,
+    password_focused: bool,
+    password_visible: bool,
+    password_selected: bool,
     notice: Option<String>,
     artwork: Option<PathBuf>,
     game: Game,
@@ -133,6 +140,9 @@ impl AppState {
             lib: Library::default(),
             prompt: None,
             password: String::new(),
+            password_focused: false,
+            password_visible: false,
+            password_selected: false,
             notice: None,
             artwork: None,
             game: args.initial_game,
@@ -161,6 +171,12 @@ impl AppState {
             if args.screenshot_tab == 3 {
                 state.lib.detail = Some(0);
             }
+            if args.screenshot_tab == 4 {
+                state.prompt = launcher::cluster().into_iter().next();
+                state.password_focused = true;
+                state.password_visible = false;
+                state.password_selected = false;
+            }
         }
         if state.prefs.auto_update && state.screenshot_path.is_none() {
             state.update_check();
@@ -188,7 +204,117 @@ impl AppState {
         self.artwork = self.status.steam_root.as_deref().and_then(artwork_path);
     }
 
-    fn toggle_module(&mut self, module: PatchModule) {
+    /// Open the password prompt for `server` with a focused, hidden, unselected field.
+    pub(super) fn open_prompt(&mut self, server: Server) {
+        self.prompt = Some(server);
+        self.password.clear();
+        self.password_focused = true;
+        self.password_visible = false;
+        self.password_selected = false;
+    }
+
+    /// Close the prompt and drop every trace of the typed password.
+    pub(super) fn close_prompt(&mut self) {
+        self.prompt = None;
+        self.password.clear();
+        self.password_visible = false;
+        self.password_focused = false;
+        self.password_selected = false;
+    }
+
+    /// Join decision shared by the Join button, double-click, and `ControlId::Recent`.
+    /// Returns `true` when the caller should proceed (the caller then invokes `start`).
+    pub(super) fn can_join_server(&self) -> bool {
+        self.prefs.tiny_install
+            || (self.status.perf_installed
+                && self.status.game_dir_valid
+                && self.status.integrity_warnings.is_empty())
+    }
+
+    /// True when joining `server` needs its password prompt instead of launching directly.
+    /// When live A2S info has not arrived yet, prompt safely (blank password is still allowed).
+    pub(super) fn needs_password(&self, server: &Server) -> bool {
+        self.lib.info.get(&server.key()).map_or(true, |v| v.locked)
+    }
+
+    /// Handle one keypress in the password field (WM_CHAR codes 1/8/13/22/27/127 and text).
+    /// Paste text and the current password are clamped to 80 characters.
+    pub(super) fn password_key(&mut self, code: u32, paste: Option<&str>) -> bool {
+        // `true` = the caller should launch the prompted server (Enter).
+        self.password_focused = true;
+        match code {
+            1 => {
+                // Ctrl+A
+                self.password_selected = !self.password.is_empty();
+            }
+            8 => {
+                // Backspace
+                if self.password_selected {
+                    self.password.clear();
+                    self.password_selected = false;
+                } else {
+                    self.password.pop();
+                }
+            }
+            127 => {
+                // Ctrl+Backspace
+                self.password.clear();
+                self.password_selected = false;
+            }
+            22 => {
+                // Ctrl+V
+                if let Some(clip) = paste {
+                    if self.password_selected {
+                        self.password.clear();
+                        self.password_selected = false;
+                    }
+                    for ch in clip.chars() {
+                        if self.password.chars().count() >= 80 {
+                            break;
+                        }
+                        self.password.push(ch);
+                    }
+                }
+            }
+            13 => return true, // Enter joins, empty or not
+            27 => self.close_prompt(), // Esc
+            _ => {
+                if let Some(ch) = char::from_u32(code).filter(|c| !c.is_control()) {
+                    if self.password_selected {
+                        self.password.clear();
+                        self.password_selected = false;
+                    }
+                    if self.password.chars().count() < 80 {
+                        self.password.push(ch);
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Server-row Join (and double-click): select, explain missing setup, or
+    /// launch / open the password prompt depending on live server info.
+    pub(super) fn join_server(&mut self, server: Server) {
+        if !self.can_join_server() {
+            self.error_message = Some("Install OpenARK or turn on Tiny Install on Home first.".into());
+            return;
+        }
+        self.lib.selected_server = Some(server.key());
+        if self.needs_password(&server) {
+            self.open_prompt(server);
+        } else {
+            self.start(Some(server));
+        }
+    }
+
+    /// Join-button handler: keeps prompt/password on failure, clears them on success.
+    pub(super) fn join_prompt(&mut self) {
+        let Some(server) = self.prompt.clone() else { return };
+        self.start(Some(server));
+    }
+
+    pub(super) fn toggle_module(&mut self, module: PatchModule) {
         let installed = match module {
             PatchModule::Perf => self.status.perf_installed,
             PatchModule::Stream => self.status.stream_installed,
@@ -300,5 +426,101 @@ mod tests {
             let h = sc(BASE_H, dpi);
             assert!(w > 0 && h > sc(BANNER + 360, dpi));
         }
+    }
+
+    fn test_state() -> AppState {
+        let state = AppState {
+            prefs: Default::default(),
+            recent: Vec::new(),
+            lib: Library::default(),
+            prompt: None,
+            password: String::new(),
+            password_focused: false,
+            password_visible: false,
+            password_selected: false,
+            notice: None,
+            artwork: None,
+            game: Game::Ase,
+            steam_root_override: None,
+            game_dir_override: None,
+            stream_dir_override: None,
+            payload_dir_override: None,
+            stream_origin_url: None,
+            steam_running_override: None,
+            status: inspect_status(&PatcherConfig::default(), Game::Ase),
+            needs_steam_restart: false,
+            busy_message: None,
+            error_message: None,
+            hovered: None,
+            pressed: None,
+            tracking_mouse_leave: false,
+            hit_rects: Vec::new(),
+            screenshot_path: None,
+            screenshot_saved: false,
+        };
+        state
+    }
+
+    #[test]
+    fn password_open_focuses_and_hides() {
+        let mut state = test_state();
+        state.open_prompt(launcher::cluster()[0].clone());
+        assert!(state.password_focused);
+        assert!(!state.password_visible);
+        assert!(!state.password_selected);
+        assert!(state.prompt.is_some());
+    }
+
+    #[test]
+    fn password_key_handles_editing_selection_and_paste() {
+        let mut state = test_state();
+        state.open_prompt(launcher::cluster()[0].clone());
+        assert!(!state.password_key(97, None));
+        state.password.push_str("bc");
+        assert_eq!(state.password, "abc");
+        // Ctrl+A selects, then typing replaces the whole selection.
+        assert!(!state.password_key(1, None));
+        assert!(state.password_selected);
+        assert!(!state.password_key(120, None));
+        assert_eq!(state.password, "x");
+        // Backspace with a selection clears everything.
+        assert!(!state.password_key(1, None));
+        assert!(!state.password_key(8, None));
+        assert!(state.password.is_empty());
+        assert!(!state.password_selected);
+        // Paste appends (clamped to 80 chars) and replaces a selection.
+        assert!(!state.password_key(22, Some("paste-me")));
+        assert_eq!(state.password, "paste-me");
+        assert!(!state.password_key(1, None));
+        assert!(!state.password_key(22, Some("new")));
+        assert_eq!(state.password, "new");
+        // Ctrl+Backspace clears.
+        assert!(!state.password_key(127, None));
+        assert!(state.password.is_empty());
+        // Enter signals a launch even with an empty password.
+        assert!(state.password_key(13, None));
+        // Esc closes and clears every field.
+        state.password.push_str("secret");
+        state.password_visible = true;
+        state.password_selected = true;
+        assert!(!state.password_key(27, None));
+        assert!(state.prompt.is_none());
+        assert!(state.password.is_empty());
+        assert!(!state.password_visible);
+        assert!(!state.password_focused);
+        assert!(!state.password_selected);
+    }
+
+    #[test]
+    fn failed_launch_preserves_prompt_and_password() {
+        let mut state = test_state();
+        let server = launcher::cluster()[0].clone();
+        state.open_prompt(server.clone());
+        state.password = "secret".into();
+        // Not installed and Tiny off: start() must fail without dropping the prompt.
+        state.join_prompt();
+        assert_eq!(state.prompt.as_ref(), Some(&server));
+        assert_eq!(state.password, "secret");
+        assert!(state.error_message.is_some());
     }
 }
