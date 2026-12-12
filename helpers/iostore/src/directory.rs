@@ -2,6 +2,8 @@
 //! Bounds-checked adaptation of the ASA original: every index/string
 //! access is validated and cyclic links fail closed instead of panicking.
 
+use std::collections::HashMap;
+
 use crate::utoc::{DirectoryFile, Error};
 
 fn read_fstring(buf: &[u8], off: &mut usize) -> Result<String, Error> {
@@ -144,4 +146,101 @@ pub(crate) fn parse_directory_index(buf: &[u8]) -> Result<(String, Vec<Directory
         walk(0, "", &dirs, &files, &strings, &mut out, &mut budget, 0)?;
     }
     Ok((mount_point, out))
+}
+
+fn write_fstring(out: &mut Vec<u8>, s: &str) {
+    if s.is_empty() {
+        out.extend_from_slice(&0i32.to_le_bytes());
+        return;
+    }
+    let bytes = s.as_bytes();
+    let len = (bytes.len() + 1) as i32;
+    out.extend_from_slice(&len.to_le_bytes());
+    out.extend_from_slice(bytes);
+    out.push(0);
+}
+
+/// Serialize a valid UE5 IoStore DirectoryIndex tree from a flat list of `(path, toc_entry_index)`.
+/// Exact port of the `asa-iostore` writer (interned strings, prepend-linked
+/// dir/file nodes); round-trips through [`parse_directory_index`].
+pub fn encode_directory_index(mount_point: &str, files: &[DirectoryFile]) -> Vec<u8> {
+    if files.is_empty() && mount_point.is_empty() {
+        return Vec::new();
+    }
+    let mut strings: Vec<String> = Vec::new();
+    let mut str_map: HashMap<String, u32> = HashMap::new();
+    let mut intern = |s: &str| -> u32 {
+        if let Some(&id) = str_map.get(s) {
+            return id;
+        }
+        let id = strings.len() as u32;
+        strings.push(s.to_string());
+        str_map.insert(s.to_string(), id);
+        id
+    };
+
+    let mut dirs = vec![DirNode {
+        name: u32::MAX,
+        first_child: u32::MAX,
+        next_sibling: u32::MAX,
+        first_file: u32::MAX,
+    }];
+    let mut child_lookup: HashMap<(usize, u32), usize> = HashMap::new();
+    let mut file_nodes: Vec<FileNode> = Vec::with_capacity(files.len());
+
+    for f in files {
+        let parts: Vec<&str> = f.path.split('/').filter(|p| !p.is_empty()).collect();
+        if parts.is_empty() {
+            continue;
+        }
+        let mut cur_dir = 0usize;
+        for &seg in &parts[..parts.len() - 1] {
+            let name_id = intern(seg);
+            if let Some(&next) = child_lookup.get(&(cur_dir, name_id)) {
+                cur_dir = next;
+            } else {
+                let new_idx = dirs.len();
+                let prev_first = dirs[cur_dir].first_child;
+                dirs.push(DirNode {
+                    name: name_id,
+                    first_child: u32::MAX,
+                    next_sibling: prev_first,
+                    first_file: u32::MAX,
+                });
+                dirs[cur_dir].first_child = new_idx as u32;
+                child_lookup.insert((cur_dir, name_id), new_idx);
+                cur_dir = new_idx;
+            }
+        }
+        let fname_id = intern(parts[parts.len() - 1]);
+        let f_idx = file_nodes.len() as u32;
+        let prev_file = dirs[cur_dir].first_file;
+        file_nodes.push(FileNode {
+            name: fname_id,
+            next_file: prev_file,
+            user_data: f.toc_entry_index,
+        });
+        dirs[cur_dir].first_file = f_idx;
+    }
+
+    let mut out = Vec::new();
+    write_fstring(&mut out, mount_point);
+    out.extend_from_slice(&(dirs.len() as u32).to_le_bytes());
+    for d in &dirs {
+        out.extend_from_slice(&d.name.to_le_bytes());
+        out.extend_from_slice(&d.first_child.to_le_bytes());
+        out.extend_from_slice(&d.next_sibling.to_le_bytes());
+        out.extend_from_slice(&d.first_file.to_le_bytes());
+    }
+    out.extend_from_slice(&(file_nodes.len() as u32).to_le_bytes());
+    for fe in &file_nodes {
+        out.extend_from_slice(&fe.name.to_le_bytes());
+        out.extend_from_slice(&fe.next_file.to_le_bytes());
+        out.extend_from_slice(&fe.user_data.to_le_bytes());
+    }
+    out.extend_from_slice(&(strings.len() as u32).to_le_bytes());
+    for s in &strings {
+        write_fstring(&mut out, s);
+    }
+    out
 }

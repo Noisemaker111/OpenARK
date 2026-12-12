@@ -274,7 +274,7 @@ pub fn repack_container(
     verify_roundtrip: bool,
 ) -> Result<RepackStats, String> {
     let t0 = Instant::now();
-    let in_utoc = Utoc::from_file(in_utoc_path)?;
+    let in_utoc = Utoc::from_file(in_utoc_path).map_err(|e| e.to_string())?;
     let in_utoc_bytes = std::fs::metadata(in_utoc_path).map_err(|e| e.to_string())?.len();
     let in_ucas_bytes = std::fs::metadata(in_ucas_path).map_err(|e| e.to_string())?.len();
     let mut in_ucas = File::open(in_ucas_path).map_err(|e| e.to_string())?;
@@ -328,7 +328,7 @@ pub fn repack_container(
     };
 
     for (new_idx, &orig_idx) in ordered_orig.iter().enumerate() {
-        let data = in_utoc.read_chunk(&mut in_ucas, orig_idx)?;
+        let data = in_utoc.read_chunk(&mut in_ucas, orig_idx).map_err(|e| e.to_string())?;
         let chunk_len = data.len() as u64;
         uncompressed_kept_bytes += chunk_len;
 
@@ -456,14 +456,14 @@ pub fn repack_container(
         files: out_files,
         metas: out_metas,
     };
-    out_utoc.write_to_file(out_utoc_path)?;
+    out_utoc.write_to_file(out_utoc_path).map_err(|e| e.to_string())?;
 
     let output_utoc_bytes = std::fs::metadata(out_utoc_path).map_err(|e| e.to_string())?.len();
     let output_ucas_bytes = std::fs::metadata(out_ucas_path).map_err(|e| e.to_string())?.len();
 
     let mut verified_chunks = 0usize;
     if verify_roundtrip {
-        let reparsed = Utoc::from_file(out_utoc_path)?;
+        let reparsed = Utoc::from_file(out_utoc_path).map_err(|e| e.to_string())?;
         let mut r_ucas = File::open(out_ucas_path).map_err(|e| e.to_string())?;
         // Verify every single kept chunk's perfect-hash lookup + decompressed BLAKE3-160 hash!
         let mut seen = HashSet::new();
@@ -471,7 +471,7 @@ pub fn repack_container(
             if reparsed.lookup_chunk_index(id) != Some(i) {
                 return Err(format!("perfect hash lookup failed on repacked chunk {i}"));
             }
-            if !reparsed.verify_chunk_hash(&mut r_ucas, i)? {
+            if !reparsed.verify_chunk_hash(&mut r_ucas, i).map_err(|e| e.to_string())? {
                 return Err(format!("BLAKE3-160 hash verification failed on repacked chunk {i}"));
             }
             seen.insert(i);

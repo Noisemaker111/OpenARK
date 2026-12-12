@@ -1,4 +1,5 @@
 # asa-iostore — UE 5.8.3 IoStore v8 (.utoc/.ucas) and Pak v12 inspector, Oodle Kraken decoder, mip/DLC stripper, and repacker.
+# Parser/codec/writer live in the canonical `helpers/iostore` crate; this crate is a thin shim + pak/strip CLI.
 
 [package]
 name = "asa-iostore"
@@ -9,11 +10,7 @@ edition = "2024"
 workspace = true
 
 [dependencies]
-blake3 = "1.5"
-flate2 = "1.0"
-lz4_flex = "0.11"
-oozextract = "0.5"
-ruzstd = "0.9"
+iostore = { path = "../../../../helpers/iostore", features = ["codec"] }
 
 [lib]
 name = "asa_iostore"

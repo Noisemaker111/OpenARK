@@ -81,7 +81,7 @@ fn cmd_inspect_dir(dir: &Path) -> Result<(), String> {
     let mut by_type: HashMap<&'static str, (usize, u64)> = HashMap::new();
 
     for p in &entries {
-        let utoc = Utoc::from_file(p)?;
+        let utoc = Utoc::from_file(p).map_err(|e| e.to_string())?;
         let ucas_p = p.with_extension("ucas");
         let ucas_disk = std::fs::metadata(&ucas_p).map(|m| m.len()).unwrap_or(0);
         let utoc_disk = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
@@ -137,7 +137,7 @@ fn cmd_inspect_dir(dir: &Path) -> Result<(), String> {
 }
 
 fn cmd_bench_codecs(utoc_path: &Path, max_chunks: usize) -> Result<(), String> {
-    let utoc = Utoc::from_file(utoc_path)?;
+    let utoc = Utoc::from_file(utoc_path).map_err(|e| e.to_string())?;
     let ucas_path = utoc_path.with_extension("ucas");
     let mut ucas = File::open(&ucas_path).map_err(|e| e.to_string())?;
 
@@ -150,7 +150,7 @@ fn cmd_bench_codecs(utoc_path: &Path, max_chunks: usize) -> Result<(), String> {
     let bs = utoc.header.compression_block_size as usize;
     let t_dec = Instant::now();
     for i in 0..limit {
-        let data = utoc.read_chunk(&mut ucas, i)?;
+        let data = utoc.read_chunk(&mut ucas, i).map_err(|e| e.to_string())?;
         let ol = utoc.offset_lengths[i];
         let fb = (ol.offset / bs as u64) as usize;
         let lb = if ol.length == 0 {
@@ -240,7 +240,7 @@ fn cmd_analyze_strip(dir: &Path) -> Result<(), String> {
     let mut total_kept_est_comp = 0u64;
 
     for p in &entries {
-        let utoc = Utoc::from_file(p)?;
+        let utoc = Utoc::from_file(p).map_err(|e| e.to_string())?;
         let mut idx_to_paths: HashMap<u32, Vec<&str>> = HashMap::new();
         for f in &utoc.files {
             idx_to_paths.entry(f.toc_entry_index).or_default().push(f.path.as_str());

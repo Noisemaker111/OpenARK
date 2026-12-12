@@ -5,6 +5,74 @@
 
 use crate::utoc::{IoChunkId, hash_chunk_id_with_seed};
 
+/// Build UE5 perfect hash table (`PerfectHashSeeds` + `OverflowIndices`) for a
+/// set of chunk IDs WITHOUT reordering them. Exact port of the legacy
+/// `asa-iostore::utoc::build_perfect_hash` (kept for API compatibility;
+/// [`build_perfect_hash_reordered`] is the always-resolving variant).
+pub fn build_perfect_hash(chunk_ids: &[IoChunkId]) -> (Vec<i32>, Vec<u32>) {
+    let n = chunk_ids.len();
+    if n == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let seed_count = (n / 2).max(1);
+    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); seed_count];
+    for (idx, id) in chunk_ids.iter().enumerate() {
+        let b = (hash_chunk_id_with_seed(id, 0) % (seed_count as u64)) as usize;
+        buckets[b].push(idx);
+    }
+    // Sort bucket indices descending by bucket size for greedy placement.
+    let mut order: Vec<usize> = (0..seed_count).collect();
+    order.sort_by(|&a, &b| buckets[b].len().cmp(&buckets[a].len()));
+
+    let mut seeds = vec![0i32; seed_count];
+    let mut used = vec![false; n];
+    let mut overflow = Vec::new();
+    let mut tmp_slots = Vec::new();
+
+    for b_idx in order {
+        let bucket = &buckets[b_idx];
+        if bucket.is_empty() {
+            continue;
+        }
+        if bucket.len() == 1 {
+            let chunk_i = bucket[0];
+            // Single-entry bucket uses negative seed = -(index + 1).
+            seeds[b_idx] = -((chunk_i as i32) + 1);
+            used[chunk_i] = true;
+            continue;
+        }
+        // Multi-entry bucket: a positive seed only counts if it places every
+        // entry at its own exact index (no reordering in this variant);
+        // otherwise the whole bucket goes to overflow. See
+        // `build_perfect_hash_reordered` for the reordering builder.
+        let mut found = false;
+        for seed in 1i32..=256 {
+            tmp_slots.clear();
+            let mut ok = true;
+            for &ci in bucket {
+                let s = (hash_chunk_id_with_seed(&chunk_ids[ci], seed) % (n as u64)) as usize;
+                if s != ci {
+                    ok = false;
+                    break;
+                }
+                tmp_slots.push(s);
+            }
+            if ok {
+                seeds[b_idx] = seed;
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            seeds[b_idx] = 0;
+            for &ci in bucket {
+                overflow.push(ci as u32);
+            }
+        }
+    }
+    (seeds, overflow)
+}
+
 /// Build UE5 perfect hash map AND return the permutation of chunk indices so 100% of lookups are O(1) with ~0 overflow!
 pub fn build_perfect_hash_reordered(chunk_ids: &[IoChunkId]) -> (Vec<usize>, Vec<i32>, Vec<u32>) {
     let n = chunk_ids.len();
