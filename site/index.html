@@ -3,79 +3,107 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenARK • Windows patch for ARK: Survival Evolved</title>
-<meta name="description" content="Download OpenARK for the Steam edition of ARK: Survival Evolved on Windows. An unofficial, reversible patch for performance, server browsing and joining.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23edaf5b' d='M24 2 47 44H34L24 23 14 44H1Z'/%3E%3C/svg%3E">
-<style>
-*{box-sizing:border-box}html{background:#081c20;color:#f7f5ec;font:17px/1.55 "Segoe UI",system-ui,sans-serif}body,h1,h2,h3,p{margin:0}a{color:inherit;text-underline-offset:4px}a:hover{color:#ffc578}a:focus-visible,summary:focus-visible{outline:3px solid white;outline-offset:5px}
-.wrap{width:min(1160px,88%);margin:auto}header,nav,.brand,footer{display:flex;align-items:center;justify-content:space-between}header{height:82px}nav{gap:30px;font-size:15px}nav a,.brand{text-decoration:none}.brand{gap:10px;font-size:23px;font-weight:750;letter-spacing:-1px}
-.hero{position:relative;isolation:isolate;overflow:hidden;background:#102d31}.scene{position:absolute;right:0;top:0;height:100%;width:70%;z-index:-2}.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#102d31 30%,transparent 66%);z-index:-1}
-.copy{padding:76px 0 80px;width:49%}h1{font-size:clamp(66px,7.7vw,110px);line-height:1;letter-spacing:-.065em;font-weight:800}h1 span,.accent{color:#ffbb65}
-.lead{font-size:clamp(18px,1.55vw,22px);line-height:1.48;margin:24px 0 32px;max-width:475px;text-wrap:pretty}
-.download{display:inline-flex;align-items:center;gap:15px;background:#ffbb65;color:#102225;padding:17px 25px;border-radius:7px;font-size:18px;font-weight:750;text-decoration:none}.download:hover{color:#102225;background:#ffd08d}.meta{font-size:14px;color:#d0dedb;margin-top:13px}.warning{margin-top:20px;font-size:15px;color:#e0eae7;max-width:425px}
-section{padding:56px 0;border-bottom:1px solid #315053}h2{font-size:clamp(29px,3vw,40px);line-height:1.2;letter-spacing:-.04em}ol{display:grid;grid-template-columns:repeat(3,1fr);gap:6%;padding:0;margin:32px 0 0;list-style:none;counter-reset:steps}li{counter-increment:steps}h3{display:flex;align-items:center;gap:12px;font-size:20px;letter-spacing:-.02em}h3:before{content:counter(steps);font-size:15px;color:#ffbb65;border:1px solid #9e7e50;border-radius:50%;width:28px;line-height:28px;text-align:center}li p,details p{margin-top:12px;color:#c5d5d5}details{border-bottom:1px solid #315053;padding:18px 0}details:first-of-type{margin-top:16px}details:last-child{border:0}summary{cursor:pointer;font-weight:600}details p{max-width:780px}footer{gap:16px;padding:30px 0 44px;color:#adc3c4;font-size:14px}
-@media(max-width:900px){.copy{width:56%}.scene{right:-10%;width:77%}.hero:after{background:linear-gradient(90deg,#102d31 33%,transparent 78%)}ol{gap:3%}}
-@media(max-width:720px){header{height:66px}nav{gap:17px;font-size:14px}.brand{font-size:19px}.scene{top:0;right:0;width:100%;height:clamp(215px,60vw,340px)}.hero:after{background:linear-gradient(0deg,#102d31 0%,transparent 100%);height:72px;top:calc(clamp(215px,60vw,340px) - 72px)}.copy{width:100%;padding:clamp(187px,55vw,310px) 0 36px}.lead{margin:15px 0 23px}.download{justify-content:center;width:100%;padding:16px 8px;font-size:17px}.meta{font-size:13px}ol{display:block;margin-top:25px}li+li{margin-top:24px}section{padding:34px 0}footer{align-items:start;flex-direction:column}.warning{font-size:14px}h1{font-size:clamp(54px,15vw,76px)}}
-</style>
+<title>OpenARK — A Windows patch for ARK: Survival Evolved</title>
+<meta name="description" content="Explore the map, track creatures and see what's loading when you join. Download the free OpenARK community patch for ARK: Survival Evolved on Steam.">
+<meta name="theme-color" content="#07191e">
+<meta property="og:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/346110/library_hero.jpg">
+<meta property="og:title" content="OpenARK — ARK: Survival Evolved on Windows">
+<link rel="icon" href="implant.svg">
+<link rel="preconnect" href="https://shared.fastly.steamstatic.com">
+<link rel="preload" href="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/346110/library_hero.jpg" as="image">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="island.css">
+<script src="guide.js" defer></script>
 </head>
 <body>
-<header class="wrap">
-<a class="brand" href="/" aria-label="OpenARK home"><svg width="30" height="30" viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffbb65" d="M24 2 47 44H34L24 23 14 44H1Z"/><path fill="#fff" d="m24 32 6 12H18Z"/></svg>OpenARK</a>
-<nav><a href="#install">How to install</a><a href="#faq">FAQ</a></nav>
+<header id="top">
+<nav class="width" aria-label="Main">
+<a class="brand" href="#top"><img src="implant.svg" width="44" height="50" alt="">OpenARK</a>
+<div class="links"><a href="#features">Features</a><a href="#controls">Controls</a><a href="#install">Installation</a><a href="#faq">FAQ</a></div>
+<a class="small" href="#download">Download <span aria-hidden="true">↓</span></a>
+</nav>
 </header>
 <main>
-<div class="hero">
-<svg class="scene" viewBox="0 0 920 610" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-<defs>
-<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#377676"/><stop offset=".33" stop-color="#ffca80"/><stop offset=".61" stop-color="#f08750"/><stop offset="1" stop-color="#194c4b"/></linearGradient>
-<linearGradient id="water" x2="0" y2="1"><stop stop-color="#eda767"/><stop offset="1" stop-color="#205253"/></linearGradient>
-<path id="pine" d="M0 0-2-17-16-14-7-26-14-24-5-37-11-33-4-48-8-45 0-67 7-46 4-48 12-33 6-36 15-22 7-25 17-14 3-17 2 0Z"/>
-<g id="trees"><use href="#pine"/><use href="#pine" transform="translate(18 1) scale(.71)"/><use href="#pine" transform="translate(34 0) scale(1.3)"/><use href="#pine" x="49"/><use href="#pine" transform="translate(66 -2) scale(.8)"/></g>
-<path id="wing" d="M0 0Q18-3 34 6L43 1 39 8 52 10 40 12Q53 20 67 16 56 25 36 15L28 19 32 12Q20 4 0 0"/>
-<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".57" numOctaves="3" stitchTiles="stitch"/></filter>
-</defs>
-<path fill="url(#sky)" d="M0 0h920v610H0z"/>
-<circle cx="540" cy="242" r="137" fill="#ffdc93" opacity=".28"/><circle cx="540" cy="242" r="118" fill="#ffedb1"/>
-<path fill="#ffdda0" opacity=".65" d="M260 167l70-7 23-8 28 4 68 11Zm346-48 113-9 44-12 53 7 104 12ZM55 235l205-26 94 22 170 7Z"/>
-<path fill="#c28059" d="m0 343 209-139 64 55 33-20 63 51 45-24 75 52 51-27 31 8 121-91 46 24 75-65 107 94v170H0Z"/>
-<path fill="#77645a" d="m0 331 256-62 80 24 50 35 82 22 124-21 43-43 30-7 41-46 50 18 88-74 76 13v212H0Z"/>
-<path fill="#385355" d="m0 303 200-53 120 72 82 26 41 28 97 3 99-24 28-20 60-9 49-42 144-45v190H0Z"/>
-<path fill="url(#water)" d="M0 383h920v227H0z"/>
-<path fill="#ffdc90" d="M350 388h309l-168 5 107 4-134 4 161 4-169 5 75 5-97 5 161 3-172 5 95 4-66 4 134 6-223 3 123-6-97-6 44-5-141-4 125-6-70-7 75-6-86-7 114-3Z"/>
-<g fill="#214346"><path d="M0 366 254 346 420 400 0 446Zm920-88-149 41-93 64-83 16 325 8Z"/><use href="#trees" transform="translate(700 380) scale(.8)"/><use href="#trees" x="760" y="358"/><use href="#trees" transform="translate(839 349) scale(1.6)"/></g>
-<g fill="#133237"><use href="#wing" transform="translate(348 89) rotate(-15) scale(1.2)"/><use href="#wing" transform="translate(439 69) rotate(-21) scale(.62)"/><use href="#wing" transform="translate(657 152) rotate(-33) scale(.69)"/>
-<path d="M920 342 856 390 800 407 717 457 602 458 568 476 457 518 369 530 0 487V610H920Z"/>
-<use href="#trees" transform="translate(836 427) scale(1.7)"/><use href="#trees" transform="translate(411 529) scale(.9)"/>
-</g>
-<g fill="#0a2329">
-<!-- A long-necked sauropod on the near ridge. -->
-<path d="M902 408C814 428 757 401 714 363Q682 335 635 344C596 351 576 327 563 273Q548 207 510 194L484 193Q465 193 453 207L435 212 431 223 442 229 476 225Q493 215 508 231C531 260 516 329 546 374Q558 395 576 402L575 456 569 470 590 470 599 424 609 406 633 410 649 433 654 465 673 465 668 424 676 402 701 411 710 453 706 463 727 463 726 427 715 396Q804 436 902 408Z"/>
-<path d="M610 397 617 428 611 463 631 463 636 432 634 393Z"/>
-<path d="M920 441 800 436 737 449 703 455 650 453 608 463 574 459 523 474 566 482 534 502 635 496 557 558 373 610H920Z"/>
-<use href="#pine" transform="translate(874 442) scale(3.6)"/><use href="#pine" transform="translate(808 450) scale(1.8)"/>
-</g>
-<path filter="url(#grain)" opacity=".105" d="M0 0h920v610H0z"/>
-</svg>
-<div class="wrap"><div class="copy">
-<h1>Open<span>ARK</span></h1>
-<p class="lead">A free Windows patch for <strong>ARK: Survival Evolved</strong> on Steam. It improves performance, fixes server browsing and joining, and adds an in-game map with pings.</p>
-<a class="download" href="/OpenARK.exe" download="OpenARK.exe"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>Download for Windows</a>
-<p class="meta">OpenARK.exe · Windows x64 · 6 MB · Early build v14</p>
-<p class="warning">Requires BattlEye to be off. Protected servers won’t work. This early build hasn’t been tested in-game and Windows may warn about an unknown publisher.</p>
-</div></div>
+<section class="hero" aria-labelledby="title">
+<img class="panorama" fetchpriority="high" src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/346110/library_hero.jpg" alt="">
+<div class="width">
+<div class="intro">
+<p class="game">ARK: Survival Evolved</p>
+<h1 id="title">Open<span>ARK</span></h1>
+<p class="pitch">Mark a moving dino. Find your death bag. See what’s loading as you join. A free community patch for ARK on Steam.</p>
+<div id="download">
+<a class="button" href="OpenARK.exe" download="OpenARK.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4l9-1.3v8.4H1zM12 2.4 23 1v10H12zM1 13h9v8.3L1 20zm11 0h11v10l-11-1.5z"/></svg>Download for Windows <span>↓</span></a>
+<p class="build">OpenARK.exe &nbsp;·&nbsp; 64-bit &nbsp;·&nbsp; 6 MB &nbsp;·&nbsp; Early build v14</p>
 </div>
-<div class="wrap">
-<section id="install"><h2>How to install</h2>
-<ol><li><h3>Close ARK and Steam</h3><p>Start with ARK: Survival Evolved installed. In Steam, choose <strong>Steam → Exit</strong> so the new launch options stick.</p></li>
-<li><h3>Run OpenARK.exe</h3><p>Check the ARK folder it finds. Click <strong>Install</strong> under <strong>Performance &amp; Bug Fixes</strong>. Skip Tiny Install for an existing Steam copy.</p></li>
-<li><h3>Play through Steam</h3><p>Reopen Steam and launch ARK without BattlEye. Keep OpenARK.exe if you want to remove the patch later.</p></li></ol>
+</div>
+</div>
 </section>
-<section id="faq"><h2>Before you play</h2>
-<details><summary>Which version of ARK do I need?</summary><p>You need the Steam edition of ARK: Survival Evolved on 64-bit Windows. OpenARK doesn’t include the game or support Survival Ascended, consoles or the Epic Games Store.</p></details>
-<details><summary>What changes on my PC?</summary><p>OpenARK installs a loader, a signed patch and settings in ARK’s Win64 folder. It adds -NoBattlEye to Steam launch options for ARK. Use single-player or servers that allow this patch and don’t require BattlEye.</p></details>
-<details><summary>Why might Windows show a warning?</summary><p>The installer has no Windows publisher signature. If you’re unsure, stop. You can compare the downloaded file with its <a href="/OpenARK.exe.sha256">SHA-256 checksum</a>. The installer passed an isolated install and removal test. Gameplay testing is still pending.</p></details>
-<details><summary>How do I remove it?</summary><p>Exit ARK and Steam. Open OpenARK.exe again and choose <strong>Remove</strong> under Performance &amp; Bug Fixes. Reopen Steam. If you had an older patch installed manually, removing OpenARK may restore that earlier patch.</p></details>
+<aside class="notice"><div class="width"><svg viewBox="0 0 30 28" aria-hidden="true"><path d="M15 2 29 26H1Z M15 10v8m0 2v2"/></svg><p><strong>BattlEye must be off.</strong> Play solo or on servers that allow the patch. v14 has passed install and removal tests. Gameplay testing is pending. <a href="#trust">Windows publisher warning</a></p></div></aside>
+<section id="features" class="width block">
+<div class="heading"><h2>What changes <em>in game</em></h2><span class="line"></span></div>
+<div class="showcase">
+<div class="selector">
+<button type="button" aria-pressed="true" data-id="0"><svg viewBox="0 0 32 32"><path d="M2 7l9-4 10 4 9-4v22l-9 4-10-4-9 4zm9-4v22M21 7v22"/></svg>Map &amp; minimap</button>
+<button type="button" aria-pressed="false" data-id="1"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11"/><path d="M16 0v10m0 12v10M0 16h10m12 0h10"/><circle cx="16" cy="16" r="2"/></svg>Creature pings</button>
+<button type="button" aria-pressed="false" data-id="2"><svg viewBox="0 0 32 32"><path d="M16 30Q5 17 5 12a11 11 0 1 1 22 0q0 5-11 18Z"/><circle cx="16" cy="12" r="4"/></svg>Death markers</button>
+<button type="button" aria-pressed="false" data-id="3"><svg viewBox="0 0 32 32"><path d="M3 4h26v9H3zm0 15h26v9H3zM7 8h4m-4 15h4"/></svg>Server browser</button>
+<button type="button" aria-pressed="false" data-id="4"><svg viewBox="0 0 32 32"><path d="M16 2v3a12 12 0 1 1-9 4M16 9v8l5 3M11 2h10"/></svg>Join progress</button>
+<button type="button" aria-pressed="false" data-id="5"><svg viewBox="0 0 32 32"><path d="M3 25a14 14 0 1 1 26 0ZM16 20l9-10M5 14l4 2m7-11v5"/><circle cx="16" cy="20" r="2"/></svg>Performance</button>
+</div>
+<div class="preview" aria-live="polite" aria-atomic="true">
+<div class="scene">
+<img id="photo" loading="lazy" src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/346110/ss_20d4167db64362df71a16b7f29fa299439374e26.1920x1080.jpg" alt="">
+<div id="example" aria-hidden="true"></div>
+<button id="ping" hidden aria-label="Place a sample ping on the scene"></button>
+<span class="caption">Illustrated example</span>
+</div>
+<div class="story">
+<h3 id="subject">Keep your bearings</h3>
+<p id="description">Check coordinates, biome, temperature and the in-game clock beside the minimap. Hold M for a quick look at the terrain, or tap it to explore the full map.</p>
+<p id="tip"></p>
+</div>
+</div>
+</div>
+<noscript><p>Enable JavaScript to switch examples. The controls and installation guide below work without it.</p></noscript>
 </section>
-<footer><span>OpenARK is an independent community project, unaffiliated with Studio Wildcard.</span><a href="/OpenARK.exe.sha256">SHA-256 checksum</a></footer>
-</div></main>
-</body></html>
+<section id="controls">
+<div class="width block">
+<div class="heading"><h2>Survivor’s <em>controls</em></h2><span class="line"></span></div>
+<div class="keys">
+<div><kbd>M</kbd><p>Tap for the full map</p></div>
+<div><kbd>Hold M</kbd><p>Glance at the map</p></div>
+<div><kbd>[</kbd> <kbd>]</kbd><p>Zoom out or in</p></div>
+<div><kbd>Tab</kbd><p>Toggle map interaction</p></div>
+<div><kbd>Middle click</kbd><p>Ping where you aim</p></div>
+</div>
+</div>
+</section>
+<section id="install" class="width block">
+<div class="heading"><h2>From download <em>to the beach</em></h2><span class="line"></span></div>
+<div class="setup">
+<ol>
+<li><h3>Exit ARK and Steam</h3><p>Install ARK: Survival Evolved through Steam first. Close the game and choose <b>Steam → Exit</b> so Steam saves the new launch options.</p></li>
+<li><h3>Run <a href="OpenARK.exe" download>OpenARK.exe</a></h3><p>The window says <b>ARK Patcher</b>. Check the folder. If needed, choose Change and select the ARK folder containing ShooterGame.</p></li>
+<li><h3>Choose the top Install button</h3><p>Use <b>Performance &amp; Bug Fixes</b>. Skip Tiny Install. It needs a separate streaming setup.</p></li>
+<li><h3>Launch ARK from Steam</h3><p>Reopen Steam. Choose the launch option without BattlEye. Start a solo game or join a compatible server.</p></li>
+</ol>
+<figure><img src="installer.png" alt="ARK Patcher has two Install buttons. The top one installs Performance &amp; Bug Fixes." width="432" height="312" loading="lazy">
+<figcaption>Actual v14 installer. Its speed and storage estimates haven’t been verified for this build.</figcaption></figure>
+</div>
+</section>
+<section class="width block questions" id="faq">
+<h2>Field <em>notes</em></h2>
+<div>
+<details id="trust"><summary>Why does Windows say “Unknown publisher”?</summary><p>OpenARK.exe doesn’t have a Windows code-signing certificate. The patch loaded into ARK is signed separately. If you’re unsure, stop. Compare the file with the <a href="OpenARK.exe.sha256">published SHA-256 checksum</a> using PowerShell in your download folder.</p><code>Get-FileHash .\OpenARK.exe -Algorithm SHA256</code></details>
+<details><summary>Can I use it on my server?</summary><p>Ask the server owner before joining. The installer sets <code>-NoBattlEye</code> for ARK in Steam. Protected servers won’t accept this setup. The download is a client patch. It doesn’t install a dedicated server.</p></details>
+<details><summary>What if I already have an older patch?</summary><p>Use the old installer’s Remove option first if available. For a manual install, back up the old patch outside ARK first. Don’t overwrite an unfamiliar d3d11.dll. It may belong to another mod.</p></details>
+<details><summary>What does the installer change?</summary><p>It adds a loader, a signed patch, settings and an installation record under ShooterGame → Binaries → Win64. The loader checks for signed updates. The installer also adjusts ARK launch options in Steam.</p></details>
+<details><summary>What about Tiny Install?</summary><p>Tiny Install uses a separate game folder and loads content on demand. It requires a configured content server. This download doesn’t provide a public streaming service. Use your full Steam install for v14.</p></details>
+<details><summary>Can I go back to standard ARK?</summary><p>Exit ARK and Steam. Run OpenARK.exe again and choose <b>Remove</b> beside Performance &amp; Bug Fixes. Restart Steam. Files backed up from an earlier manual patch can come back when you remove OpenARK.</p></details>
+<details><summary>Does it work with Survival Ascended or Epic?</summary><p>Only ARK: Survival Evolved on Steam for 64-bit Windows is supported. You’ll need your own copy of the game.</p></details>
+</div>
+</section>
+</main>
+<footer><div class="width"><a class="brand" href="#top"><img src="implant.svg" alt="" width="36" height="42">OpenARK</a><p>Independent community patch. Unaffiliated with Studio Wildcard.<br>ARK artwork and screenshots from <a href="https://store.steampowered.com/app/346110/">Steam</a>. Feature overlays are illustrations.</p><a href="#top">Back to top ↑</a></div></footer>
+</body>
+</html>
