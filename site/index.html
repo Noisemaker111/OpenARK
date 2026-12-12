@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OpenARK — A Windows patch for ARK: Survival Evolved</title>
-<meta name="description" content="Explore the map, track creatures and see what's loading when you join. Download the free OpenARK community patch for ARK: Survival Evolved on Steam.">
+<meta name="description" content="Stay in ARK through live updates. OpenARK servers sync settings, fix stuck reloads and recover missed arrow hits. Learn how Tiny Install streams game files on demand.">
 <meta name="theme-color" content="#07191e">
 <meta property="og:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/346110/library_hero.jpg">
 <meta property="og:title" content="OpenARK — ARK: Survival Evolved on Windows">
@@ -19,7 +19,7 @@
 <header id="top">
 <nav class="width" aria-label="Main">
 <a class="brand" href="#top"><img src="implant.svg" width="44" height="50" alt="">OpenARK</a>
-<div class="links"><a href="#features">Features</a><a href="#controls">Controls</a><a href="#install">Installation</a><a href="#faq">FAQ</a></div>
+<div class="links"><a href="#features">Why OpenARK?</a><a href="#controls">Controls</a><a href="#install">Installation</a><a href="#faq">FAQ</a></div>
 <a class="small" href="#download">Download <span aria-hidden="true">↓</span></a>
 </nav>
 </header>
@@ -30,17 +30,41 @@
 <div class="intro">
 <p class="game">ARK: Survival Evolved</p>
 <h1 id="title">Open<span>ARK</span></h1>
-<p class="pitch">Mark a moving dino. Find your death bag. See what’s loading as you join. A free community patch for ARK on Steam.</p>
+<p class="pitch"><strong>OpenARK updates while you play.</strong> No restart. No rejoin. On OpenARK servers, settings update automatically and you get fixes for stuck reloads and arrows that hit but don’t count.</p>
+<p class="tiny"><a href="#streaming">Play without the 400+ GB download ↓</a><br>Tiny Install requires a streaming server. Public access isn’t live yet.</p>
 <div id="download">
 <a class="button" href="OpenARK.exe" download="OpenARK.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4l9-1.3v8.4H1zM12 2.4 23 1v10H12zM1 13h9v8.3L1 20zm11 0h11v10l-11-1.5z"/></svg>Download for Windows <span>↓</span></a>
-<p class="build">OpenARK.exe &nbsp;·&nbsp; 64-bit &nbsp;·&nbsp; 6 MB &nbsp;·&nbsp; Early build v14</p>
+<p class="build">Free Steam patch &nbsp;·&nbsp; Windows x64 &nbsp;·&nbsp; 6 MB &nbsp;·&nbsp; v14</p>
 </div>
 </div>
 </div>
 </section>
 <aside class="notice"><div class="width"><svg viewBox="0 0 30 28" aria-hidden="true"><path d="M15 2 29 26H1Z M15 10v8m0 2v2"/></svg><p><strong>BattlEye must be off.</strong> Play solo or on servers that allow the patch. v14 has passed install and removal tests. Gameplay testing is pending. <a href="#trust">Windows publisher warning</a></p></div></aside>
 <section id="features" class="width block">
-<div class="heading"><h2>What changes <em>in game</em></h2><span class="line"></span></div>
+<div class="heading"><h2>Why <em>OpenARK?</em></h2><span class="line"></span></div>
+<div class="benefits">
+<article id="streaming">
+<h3>Play without downloading <em>400+ GB</em></h3>
+<p>Tiny Install starts with a small game folder and streams files as you need them. Your regular Steam copy stays separate.</p>
+<p><b>Public streaming isn’t open yet.</b> You need a configured streaming server and the starter files. The 6 MB download above is the patch. For now, use it with ARK installed through Steam.</p>
+</article>
+<article>
+<h3>Stay in the game <em>on update day</em></h3>
+<p>OpenARK installs signed patch updates while you play. You can stay on the server instead of quitting ARK, updating, and waiting through another map load.</p>
+<p>On OpenARK servers, supported Workshop mods can download and load mid-session. Some mod changes still require a restart.</p>
+</article>
+<article>
+<h3>Server settings <em>update automatically</em></h3>
+<p>When an admin changes rates, you don’t have to leave and rejoin. OpenARK servers can apply changes to the world you’re already playing in.</p>
+<p>That includes adjusting timers for babies you’re raising and food already in your inventory.</p>
+</article>
+<article>
+<h3>Fix stuck reloads <em>and lost hits</em></h3>
+<p>Ever finished a reload and still had an empty crossbow? OpenARK servers sync your ammo when the game and server disagree.</p>
+<p>If you see an arrow hit a moving dino but the server misses it, the server can check the hit and count it. This covers bow and crossbow arrows.</p>
+</article>
+</div>
+<div class="heading"><h2>More changes <em>in game</em></h2><span class="line"></span></div>
 <div class="showcase">
 <div class="selector">
 <button type="button" aria-pressed="true" data-id="0"><svg viewBox="0 0 32 32"><path d="M2 7l9-4 10 4 9-4v22l-9 4-10-4-9 4zm9-4v22M21 7v22"/></svg>Map &amp; minimap</button>
@@ -98,7 +122,7 @@
 <details><summary>Can I use it on my server?</summary><p>Ask the server owner before joining. The installer sets <code>-NoBattlEye</code> for ARK in Steam. Protected servers won’t accept this setup. The download is a client patch. It doesn’t install a dedicated server.</p></details>
 <details><summary>What if I already have an older patch?</summary><p>Use the old installer’s Remove option first if available. For a manual install, back up the old patch outside ARK first. Don’t overwrite an unfamiliar d3d11.dll. It may belong to another mod.</p></details>
 <details><summary>What does the installer change?</summary><p>It adds a loader, a signed patch, settings and an installation record under ShooterGame → Binaries → Win64. The loader checks for signed updates. The installer also adjusts ARK launch options in Steam.</p></details>
-<details><summary>What about Tiny Install?</summary><p>Tiny Install uses a separate game folder and loads content on demand. It requires a configured content server. This download doesn’t provide a public streaming service. Use your full Steam install for v14.</p></details>
+<details><summary>Which features work on my own?</summary><p>Use the map, pings and loading improvements in single-player. OpenARK checks for its own updates automatically. Live server settings, live Workshop changes, reload fixes and arrow hit checks need a server running the corresponding OpenARK features.</p></details>
 <details><summary>Can I go back to standard ARK?</summary><p>Exit ARK and Steam. Run OpenARK.exe again and choose <b>Remove</b> beside Performance &amp; Bug Fixes. Restart Steam. Files backed up from an earlier manual patch can come back when you remove OpenARK.</p></details>
 <details><summary>Does it work with Survival Ascended or Epic?</summary><p>Only ARK: Survival Evolved on Steam for 64-bit Windows is supported. You’ll need your own copy of the game.</p></details>
 </div>
