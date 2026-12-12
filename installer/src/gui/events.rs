@@ -66,26 +66,26 @@ fn lparam_xy(lp: LPARAM) -> (i32, i32) {
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
-            // Harmonize Windows 11 native title bar with Crisp White #ffffff
-            let light_mode: i32 = 0;
+            // Use the native window caption instead of another navigation bar.
+            let dark_mode: i32 = 1;
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 20, // DWMWA_USE_IMMERSIVE_DARK_MODE
-                &light_mode as *const i32 as *const c_void,
+                &dark_mode as *const i32 as *const c_void,
                 std::mem::size_of::<i32>() as u32,
             );
-            let white_cap: u32 = 0x00FF_FFFF;
+            let caption: u32 = 0x0021_180C;
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 35, // DWMWA_CAPTION_COLOR
-                &white_cap as *const u32 as *const c_void,
+                &caption as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
-            let dark_text: u32 = 0x0028_1810; // COLORREF BGR for #101828
+            let caption_text: u32 = 0x00FF_FFFF;
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 36, // DWMWA_TEXT_COLOR
-                &dark_text as *const u32 as *const c_void,
+                &caption_text as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
             0
@@ -194,7 +194,106 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 }
             });
             if let Some(id) = clicked {
+                if matches!(
+                    id,
+                    ControlId::PerfAction | ControlId::StreamAction | ControlId::RemoveAll
+                ) {
+                    if crate::steam::process_running("ShooterGame.exe") {
+                        STATE.with(|c| {
+                            if let Some(s) = c.borrow_mut().as_mut() {
+                                s.error_message = Some("Close ARK before changing the installation.".into());
+                            }
+                        });
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                        return 0;
+                    }
+                    let removing = STATE.with(|c| {
+                        c.borrow().as_ref().is_some_and(|s| match id {
+                            ControlId::PerfAction => s.status.perf_installed,
+                            ControlId::StreamAction => s.status.stream_installed,
+                            _ => true,
+                        })
+                    });
+                    if removing {
+                        use windows_sys::Win32::UI::WindowsAndMessaging::{
+                            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_YESNO,
+                        };
+                        if MessageBoxW(
+                            hwnd,
+                            wide("Remove the selected patch and restore its backed-up files?").as_ptr(),
+                            wide("OpenARK").as_ptr(),
+                            MB_YESNO | MB_DEFBUTTON2,
+                        ) != IDYES
+                        {
+                            return 0;
+                        }
+                    }
+                }
+                STATE.with(|c| {
+                    if let Some(s) = c.borrow_mut().as_mut() {
+                        s.notice = None;
+                        s.error_message = None;
+                    }
+                });
                 match id {
+                    ControlId::Play
+                    | ControlId::Promo
+                    | ControlId::Servers
+                    | ControlId::Recent(_)
+                    | ControlId::Join
+                    | ControlId::SkipIntro
+                    | ControlId::Map
+                    | ControlId::Manage
+                    | ControlId::Cancel => STATE.with(|c| {
+                        if let Some(s) = c.borrow_mut().as_mut() {
+                            match id {
+                                ControlId::Play => s.start(None),
+                                ControlId::Promo | ControlId::Servers => {
+                                    s.servers = id == ControlId::Promo || !s.servers;
+                                    s.manage = false;
+                                    s.prompt = None;
+                                    s.password.clear();
+                                    s.refresh();
+                                }
+                                ControlId::Manage => {
+                                    s.manage = !s.manage;
+                                    s.servers = false;
+                                    s.prompt = None;
+                                    s.password.clear();
+                                    s.refresh();
+                                }
+                                ControlId::Recent(i) => {
+                                    if let Some(server) = s.choices().get(i).cloned() {
+                                        if launcher::cluster().contains(&server) {
+                                            s.prompt = Some(server);
+                                            s.password.clear();
+                                        } else {
+                                            s.start(Some(server));
+                                        }
+                                    }
+                                }
+                                ControlId::Join => {
+                                    if !s.password.is_empty() {
+                                        let server = s.prompt.take();
+                                        s.start(server);
+                                    }
+                                }
+                                ControlId::Cancel => {
+                                    s.prompt = None;
+                                    s.password.clear();
+                                }
+                                ControlId::SkipIntro => {
+                                    s.prefs.skip_intro = !s.prefs.skip_intro;
+                                    s.save_preferences();
+                                }
+                                ControlId::Map => {
+                                    s.prefs.map = !s.prefs.map;
+                                    s.save_preferences();
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                    }),
                     ControlId::BrowseFolder => {
                         let title = STATE.with(|c| {
                             c.borrow()
@@ -272,6 +371,29 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 }
             }
             InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_CHAR => {
+            STATE.with(|c| {
+                if let Some(st) = c.borrow_mut().as_mut().filter(|s| s.prompt.is_some()) {
+                    match wparam {
+                        8 => {
+                            st.password.pop();
+                        }
+                        13 if !st.password.is_empty() => {
+                            let s = st.prompt.take();
+                            st.start(s);
+                        }
+                        27 => {
+                            st.prompt = None;
+                            st.password.clear();
+                        }
+                        32..=126 if st.password.len() < 80 => st.password.push(wparam as u8 as char),
+                        _ => {}
+                    }
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
+            });
             0
         }
         WM_PAINT => {
@@ -369,7 +491,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
         };
         AdjustWindowRectExForDpi(&mut rect, style, 0, 0, 96);
 
-        let title = wide("ARK Patcher");
+        let title = wide("OpenARK");
         let hwnd = CreateWindowExW(
             0,
             class_name.as_ptr(),

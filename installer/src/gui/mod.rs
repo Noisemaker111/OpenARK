@@ -1,10 +1,10 @@
-// gui.rs — Compact T7-Patch-scale native Win32 + GDI/GDI+ DPI-aware UI for `ark-patcher` (Crisp White #ffffff + Signal Orange #d9480f, zero WebView/Electron/GPU overhead).
+// Native OpenARK launcher. The server picker replaces only the recent rows.
 
 #![cfg(windows)]
 
-use crate::bootstrap::format_compact_size;
 use crate::cli::GuiLaunchArgs;
 use crate::game::{Game, PatchModule};
+use crate::launcher::{self, Preferences, Server};
 use crate::patcher::{inspect_status, install_modules, uninstall_modules, GameStatus, PatcherConfig};
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -16,15 +16,14 @@ use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, EndPaint,
     InvalidateRect, SelectObject, SetBkMode, SetTextColor, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    CLEARTYPE_QUALITY, DIB_RGB_COLORS, DT_CALCRECT, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
-    DT_WORDBREAK, FW_NORMAL, FW_SEMIBOLD, HBITMAP, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
+    CLEARTYPE_QUALITY, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK,
+    FW_NORMAL, FW_SEMIBOLD, HBITMAP, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::Graphics::GdiPlus::{
     GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
-    GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipFillEllipse,
-    GdipFillPath, GdipFillRectangle, GdipSetPenEndCap, GdipSetPenLineJoin, GdipSetPenStartCap, GdipSetPixelOffsetMode,
-    GdipSetSmoothingMode, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpPath, GpPen,
-    LineCapRound, LineJoinRound, PixelOffsetModeHighQuality, SmoothingModeHighQuality, UnitPixel,
+    GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDrawPath, GdipFillPath, GdipFillRectangle,
+    GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush,
+    GpGraphics, GpPath, GpPen, PixelOffsetModeHighQuality, SmoothingModeHighQuality, UnitPixel,
 };
 use windows_sys::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -50,48 +49,21 @@ pub use events::run_gui;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-// Compact pocket-sized logical dimensions (at 96 DPI)
-pub const BASE_W: i32 = 432;
-pub const BASE_H: i32 = 312;
-
-// Vertical section heights (logical px at 96 DPI)
-const HEADER_H: i32 = 72;
-const ROW_H: i32 = 96;
-const FOOTER_H: i32 = BASE_H - HEADER_H - ROW_H * 2; // 48 px
-
-// Color palette — Crisp White + Signal Orange (aligned with ui-review)
-const BG_WHITE: u32 = 0xFFFF_FFFF;
-const BG_FOOTER: u32 = 0xFFF9_FAFB;
-const BG_ROW_ACTIVE: u32 = 0xFFF4_FBF6;
-const BG_WARN: u32 = 0xFFFF_FBEB;
-const BG_ERROR: u32 = 0xFFFE_F2F2;
-const BG_DISABLED: u32 = 0xFFF2_F4F7;
-
-const DIVIDER: u32 = 0xFFE4_E7EC;
-const BORDER_BTN: u32 = 0xFFD0_D5DD;
-const BORDER_DANGER_HOVER: u32 = 0xFFF0_B4B0;
-const BORDER_DANGER_PRESSED: u32 = 0xFFE6_9690;
-
-const ORANGE_PRIMARY: u32 = 0xFFD9_480F;
-const ORANGE_HOVER: u32 = 0xFFC2_3E0C;
-const ORANGE_PRESSED: u32 = 0xFFA6_340A;
-
-const GREEN_CHECK: u32 = 0xFF16_A34A;
-
-const INK_PRIMARY: u32 = 0xFF10_1828;
-const INK_BODY: u32 = 0xFF47_5467;
-const INK_BTN_OUTLINE: u32 = 0xFF34_4054;
-const INK_MUTED: u32 = 0xFF66_7085;
-const INK_FAINT: u32 = 0xFF98_A2B3;
-const INK_WARN: u32 = 0xFFB4_5309;
-const INK_DANGER: u32 = 0xFFB4_2318;
-const INK_DANGER_PRESSED: u32 = 0xFF91_2018;
-
-const BG_DANGER_HOVER: u32 = 0xFFFE_F2F2;
-const BG_DANGER_PRESSED: u32 = 0xFFFE_E4E2;
+pub const BASE_W: i32 = 560;
+pub const BASE_H: i32 = 546;
+const BANNER: i32 = 174;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlId {
+    Promo,
+    Play,
+    Servers,
+    Recent(usize),
+    Join,
+    Cancel,
+    SkipIntro,
+    Map,
+    Manage,
     BrowseFolder,
     BrowseStreamFolder,
     PerfAction,
@@ -115,15 +87,15 @@ impl HitRect {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FooterKind {
-    Stock,
-    Installed,
-    SteamRestart,
-    Error,
-}
-
 struct AppState {
+    prefs: Preferences,
+    recent: Vec<Server>,
+    servers: bool,
+    manage: bool,
+    prompt: Option<Server>,
+    password: String,
+    notice: Option<String>,
+    artwork: Option<PathBuf>,
     game: Game,
     steam_root_override: Option<PathBuf>,
     game_dir_override: Option<PathBuf>,
@@ -146,6 +118,14 @@ struct AppState {
 impl AppState {
     fn new(args: GuiLaunchArgs) -> Self {
         let mut state = Self {
+            prefs: Default::default(),
+            recent: Vec::new(),
+            servers: false,
+            manage: false,
+            prompt: None,
+            password: String::new(),
+            notice: None,
+            artwork: None,
             game: args.initial_game,
             steam_root_override: args.steam_root,
             game_dir_override: args.game_dir,
@@ -165,6 +145,7 @@ impl AppState {
             screenshot_saved: false,
         };
         state.refresh();
+        state.prefs = state.read_preferences();
         state
     }
 
@@ -184,6 +165,8 @@ impl AppState {
     fn refresh(&mut self) {
         let cfg = self.current_config();
         self.status = inspect_status(&cfg, self.game);
+        self.recent = launcher::recent(self.status.game_dir.as_deref(), self.status.steam_root.as_deref());
+        self.artwork = self.status.steam_root.as_deref().and_then(artwork_path);
     }
 
     fn toggle_module(&mut self, module: PatchModule) {
@@ -224,105 +207,10 @@ impl AppState {
             }
         }
     }
-
-    fn footer_state(&self) -> (FooterKind, String) {
-        if let Some(busy) = &self.busy_message {
-            return (FooterKind::Stock, busy.clone());
-        }
-        if let Some(err) = &self.error_message {
-            return (FooterKind::Error, err.clone());
-        }
-        if !self.status.game_dir_valid && !self.status.stream_dir_valid {
-            return (
-                FooterKind::Error,
-                "Locate your ARK folder above to install patches.".to_string(),
-            );
-        }
-        if self.needs_steam_restart {
-            return (
-                FooterKind::SteamRestart,
-                "Restart Steam once, then launch ARK normally.".to_string(),
-            );
-        }
-        if self.status.stream_installed {
-            if let Some(r) = &self.status.stream_readiness {
-                if r.runnable_ready {
-                    return (
-                        FooterKind::Installed,
-                        format!(
-                            "Ready ({}) — full Steam copy untouched.",
-                            format_compact_size(r.total_bytes)
-                        ),
-                    );
-                }
-                return (
-                    FooterKind::Stock,
-                    "Runtime staged — locate Steam copy to hydrate game files. Steam untouched.".to_string(),
-                );
-            }
-            (
-                FooterKind::Installed,
-                "Stream install ready — full Steam copy untouched.".to_string(),
-            )
-        } else if self.status.perf_installed {
-            (FooterKind::Installed, "Launch ARK normally from Steam.".to_string())
-        } else if !self.status.game_dir_valid && self.status.stream_dir_valid {
-            (
-                FooterKind::Stock,
-                "Tiny Install is ready — or locate Steam folder for Performance fixes.".to_string(),
-            )
-        } else {
-            (
-                FooterKind::Stock,
-                "Pick a patch to install — safe to remove anytime.".to_string(),
-            )
-        }
-    }
-
-    fn steam_folder_label(&self) -> (String, &'static str, bool) {
-        if self.status.game_dir_valid {
-            let folder_name = self
-                .status
-                .game_dir
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| self.game.default_install_folder_name().to_string());
-            (format!("Steam: {folder_name}"), "Change", true)
-        } else {
-            ("Steam folder not found".to_string(), "Locate", false)
-        }
-    }
-
-    fn stream_folder_label(&self) -> (String, &'static str, bool) {
-        if self.status.stream_dir_valid {
-            let folder_name = self
-                .status
-                .stream_dir
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| self.game.default_stream_folder_name().to_string());
-            if self.status.stream_installed {
-                if let Some(r) = &self.status.stream_readiness {
-                    if r.runnable_ready {
-                        return (
-                            format!("Ready ({}) \u{00B7} {folder_name}", format_compact_size(r.total_bytes)),
-                            "Change",
-                            true,
-                        );
-                    }
-                    return (format!("Staged \u{00B7} {folder_name}"), "Change", true);
-                }
-            }
-            (format!("Folder: {folder_name}"), "Change", true)
-        } else {
-            ("Pick a separate stream folder".to_string(), "Choose", false)
-        }
-    }
 }
+
+mod play;
+use play::artwork_path;
 
 fn humanize_error(raw: &str) -> String {
     if raw.contains("separate folder")
@@ -333,9 +221,9 @@ fn humanize_error(raw: &str) -> String {
     } else if raw.contains("already belongs to") {
         "That folder already holds a different ARK stream install.".to_string()
     } else if raw.contains("Missing required") || raw.contains("payload") {
-        "Patch files missing — re-extract the full ARK Patcher folder.".to_string()
+        "Patch files missing — re-extract the full OpenARK folder.".to_string()
     } else if raw.contains("checksum mismatch") {
-        "Patch file check failed — re-download ARK Patcher.".to_string()
+        "Patch file check failed — re-download OpenARK.".to_string()
     } else if raw.contains("does not exist") || raw.contains("Could not find") {
         "Selected folder doesn't contain this ARK game.".to_string()
     } else {
@@ -370,16 +258,7 @@ mod tests {
 
     #[test]
     fn gui_dimensions_and_copy_have_zero_dev_jargon() {
-        assert!(
-            (420..=440).contains(&BASE_W),
-            "width {BASE_W} outside compact 420-440px range"
-        );
-        assert!(
-            (310..=350).contains(&BASE_H),
-            "height {BASE_H} outside compact 310-350px range"
-        );
-        assert_eq!(HEADER_H + ROW_H * 2 + FOOTER_H, BASE_H);
-
+        assert!(BASE_W <= 600 && BASE_H <= 640);
         let forbidden = [
             "d3d11.dll",
             "ark_payload.dll",
@@ -404,7 +283,7 @@ mod tests {
                 }
             }
         }
-        let stream_footer = "Stream install ready in separate folder — safe to uninstall full copy after joining.";
+        let stream_footer = "Public streaming is unavailable.";
         for bad in forbidden {
             assert!(!stream_footer.contains(bad), "footer leaked jargon '{bad}'");
         }
@@ -415,11 +294,7 @@ mod tests {
         for dpi in [96u32, 120, 144] {
             let w = sc(BASE_W, dpi);
             let h = sc(BASE_H, dpi);
-            let header = sc(HEADER_H, dpi);
-            let row = sc(ROW_H, dpi);
-            let footer = h - header - row * 2;
-            assert!(w > 0 && h > 0);
-            assert!(footer >= sc(44, dpi), "footer cramped at {dpi} DPI: {footer}");
+            assert!(w > 0 && h > sc(BANNER + 360, dpi));
         }
     }
 }

@@ -3,6 +3,7 @@
 pub mod bootstrap;
 pub mod cli;
 pub mod game;
+pub mod launcher;
 pub mod manifest;
 pub mod patcher;
 pub mod payloads;

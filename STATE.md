@@ -18,6 +18,9 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 
 ## Open Items
 
+- Local Windows launcher preview (same signed v14 patch). The desktop EXE has Play ARK, map and splash switches, recent sessions, a six-map server picker and Manage. The public site still distributes the original v14 installer. Keep the release hash pinned until a new release is approved. No checkout URL is configured.
+- The launcher reads exact cluster names from ARK's last-joined categories and ASE-tagged Steam history. It launches the game with BattlEye off. Password joins use the existing short-lived Win64 handoff file, never launch arguments or saved history. Windows fixture clicks verified launch arguments, settings, recent join, cluster picker and password handoff. Real gameplay and server admission remain unverified.
+
 - The Windows early build v14 is distributed directly via [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). The Cloudflare Worker serves only static assets. Run `bun tools/prove-standalone.ts <exe>`, `bun site/build.ts <exe>` and `bunx wrangler deploy --config site/wrangler.jsonc` for an approved build. Update the pinned hash, build number and test disclosures together. GitHub Releases is separate.
 
 - Local standalone v14 passed a clean-folder install/remove check. Build with `OPENARK_BUNDLE` pointing to the absolute folder containing d3d11.dll, ark_symbols.bin and one signed payload-vN.dll / payload-vN.manifest.json pair, and `OPENARK_VERSION=N`. Run `cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml` then `bun tools/prove-standalone.ts`. The release workflow requires a ZIP of those four files at its root, pinned via repository variables OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256. Never include signing keys or game files.

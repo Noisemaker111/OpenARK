@@ -256,7 +256,9 @@ pub fn discover_localconfig_vdfs(steam_root: &Path) -> Vec<SteamUserConfig> {
 }
 
 /// Return true if `steam.exe` is currently running on Windows (zero subprocesses via ToolHelp32).
-pub fn is_steam_running() -> bool {
+pub fn is_steam_running() -> bool { process_running("steam.exe") }
+
+pub fn process_running(_exe: &str) -> bool {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -280,7 +282,7 @@ pub fn is_steam_running() -> bool {
                 .position(|&c| c == 0)
                 .unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-            if name.eq_ignore_ascii_case("steam.exe") {
+            if name.eq_ignore_ascii_case(_exe) {
                 found = true;
                 break;
             }

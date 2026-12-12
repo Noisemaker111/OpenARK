@@ -1,0 +1,119 @@
+//! Launch a verified patch directly. Passwords never enter process arguments or history.
+use super::*;
+use std::{fs, io::Write, os::windows::fs::OpenOptionsExt, process::Command};
+
+pub(super) fn artwork_path(steam: &Path) -> Option<PathBuf> {
+    let root = steam.join("appcache/librarycache");
+    [
+        root.join("346110/library_hero.jpg"),
+        root.join("346110_library_hero.jpg"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+fn pref_path() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK/launcher.json"))
+}
+
+impl AppState {
+    pub(super) fn read_preferences(&self) -> Preferences {
+        pref_path()
+            .and_then(|p| fs::read(p).ok())
+            .and_then(|s| serde_json::from_slice(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn save_preferences(&mut self) {
+        if let Some(path) = pref_path() {
+            let saved = fs::create_dir_all(path.parent().unwrap())
+                .and_then(|_| fs::write(path, serde_json::to_vec(&self.prefs)?));
+            if saved.is_err() {
+                self.error_message = Some("Settings apply only to this session.".into())
+            }
+        }
+    }
+
+    pub(super) fn choices(&self) -> Vec<Server> {
+        if self.servers {
+            launcher::cluster()
+        } else {
+            self.recent.iter().take(3).cloned().collect()
+        }
+    }
+
+    pub(super) fn start(&mut self, server: Option<Server>) {
+        self.refresh();
+        self.notice = None;
+        self.error_message = None;
+        let pw = std::mem::take(&mut self.password);
+        self.prompt = None;
+        match self.launch(server.as_ref(), &pw) {
+            Ok(note) => self.notice = Some(note),
+            Err(e) => self.error_message = Some(e),
+        }
+    }
+
+    fn launch(&self, server: Option<&Server>, password: &str) -> Result<String, String> {
+        if !self.status.perf_installed || !self.status.game_dir_valid {
+            return Err("Install OpenARK before joining.".into());
+        }
+        if !self.status.integrity_warnings.is_empty() {
+            return Err("Patch files changed. Check the installation before playing.".into());
+        }
+        if crate::steam::process_running("ShooterGame.exe") {
+            return Err("ARK is already running. Close it before launching again.".into());
+        }
+        if !self.status.steam_running {
+            if let Some(steam) = self
+                .status
+                .steam_root
+                .as_ref()
+                .map(|r| r.join("steam.exe"))
+                .filter(|p| p.is_file())
+            {
+                Command::new(steam).spawn().map_err(|_| "Could not open Steam.")?;
+                return Ok("Opening Steam. Once signed in, press Play or Join again.".into());
+            }
+            return Err("Open Steam and sign in first.".into());
+        }
+        let root = self.status.game_dir.as_ref().ok_or("Select your ARK folder.")?;
+        let dir = self.game.win64_dir(root);
+        let mut cmd = Command::new(self.game.exe_path(root));
+        cmd.current_dir(&dir)
+            .env("ARK_CUSTOM_MAP_UI", if self.prefs.map { "1" } else { "0" });
+        let mut ticket = None;
+        if let Some(s) = server.filter(|_| !password.is_empty()) {
+            // v14 reads this handoff on startup. DELETE_ON_CLOSE also clears it if
+            // the child fails to start or the launcher terminates before consumption.
+            const DELETE_ON_CLOSE: u32 = 0x04000000;
+            let mut file = fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .custom_flags(DELETE_ON_CLOSE)
+                .open(dir.join("ark-join-now.txt"))
+                .map_err(|_| "Could not queue this join. Check the game folder.")?;
+            write!(file, "{}|{}|{}", s.address, s.query, password).map_err(|_| "Could not prepare join.")?;
+            ticket = Some(file);
+        }
+        cmd.args(launcher::launch_args(self.prefs, server.filter(|_| ticket.is_none())));
+        let mut child = cmd.spawn().map_err(|e| format!("ARK could not start. {e}"))?;
+        std::thread::spawn(move || {
+            if let Some(file) = ticket {
+                use std::os::windows::io::AsRawHandle;
+                // Bound the lifetime even if ARK hangs before the join watcher starts.
+                unsafe {
+                    windows_sys::Win32::System::Threading::WaitForSingleObject(child.as_raw_handle(), 120_000);
+                }
+                drop(file);
+            }
+            let _ = child.wait();
+        });
+        Ok(if server.is_some() {
+            "Joining server. Keep OpenARK open while ARK starts."
+        } else {
+            "Launching ARK without BattlEye."
+        }
+        .into())
+    }
+}

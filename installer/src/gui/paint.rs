@@ -1,10 +1,11 @@
 // paint.rs — GDI/GDI+ painting: fonts, text/shape helpers, button rendering, and full-window paint.
 
 use super::*;
+use std::os::windows::ffi::OsStrExt;
 
 fn create_font_px(dpi: u32, logical_px: i32, semibold: bool) -> HFONT {
     let height = -sc(logical_px, dpi).max(1);
-    let face = wide("Segoe UI");
+    let face = wide(if logical_px >= 40 { "Impact" } else { "Segoe UI" });
     let weight = if semibold { FW_SEMIBOLD } else { FW_NORMAL };
     unsafe {
         CreateFontW(
@@ -24,26 +25,6 @@ fn create_font_px(dpi: u32, logical_px: i32, semibold: bool) -> HFONT {
             face.as_ptr(),
         )
     }
-}
-
-unsafe fn measure_text_width(hdc: HDC, font: HFONT, text: &str) -> i32 {
-    let old = SelectObject(hdc, font as HGDIOBJ);
-    let mut r = RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-    let wtext: Vec<u16> = text.encode_utf16().collect();
-    DrawTextW(
-        hdc,
-        wtext.as_ptr(),
-        wtext.len() as i32,
-        &mut r,
-        DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT,
-    );
-    SelectObject(hdc, old);
-    r.right - r.left
 }
 
 unsafe fn draw_text_line(
@@ -98,51 +79,6 @@ unsafe fn draw_text_wrapped(hdc: HDC, font: HFONT, color_argb: u32, text: &str, 
     SelectObject(hdc, old);
 }
 
-unsafe fn draw_text_wrapped_vcenter(
-    hdc: HDC,
-    font: HFONT,
-    color_argb: u32,
-    text: &str,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-) {
-    let old = SelectObject(hdc, font as HGDIOBJ);
-    SetBkMode(hdc, TRANSPARENT as i32);
-    SetTextColor(hdc, argb_to_colorref(color_argb));
-    let wtext: Vec<u16> = text.encode_utf16().collect();
-    let mut calc = RECT {
-        left: 0,
-        top: 0,
-        right: w,
-        bottom: 0,
-    };
-    DrawTextW(
-        hdc,
-        wtext.as_ptr(),
-        wtext.len() as i32,
-        &mut calc,
-        DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT,
-    );
-    let text_h = (calc.bottom - calc.top).min(h);
-    let top_y = y + ((h - text_h) / 2).max(0);
-    let mut r = RECT {
-        left: x,
-        top: top_y,
-        right: x + w,
-        bottom: y + h,
-    };
-    DrawTextW(
-        hdc,
-        wtext.as_ptr(),
-        wtext.len() as i32,
-        &mut r,
-        DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
-    );
-    SelectObject(hdc, old);
-}
-
 unsafe fn fill_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, fill: u32) {
     let mut brush: *mut GpBrush = std::ptr::null_mut();
     GdipCreateSolidFill(fill, &mut brush as *mut _ as *mut _);
@@ -186,38 +122,6 @@ unsafe fn stroke_round_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, 
     GdipDrawPath(g, pen, path);
     GdipDeletePen(pen);
     GdipDeletePath(path);
-}
-
-unsafe fn draw_hline(g: *mut GpGraphics, x1: i32, x2: i32, y: i32, color: u32, width: f32) {
-    let mut pen: *mut GpPen = std::ptr::null_mut();
-    GdipCreatePen1(color, width, UnitPixel, &mut pen);
-    GdipDrawLine(g, pen, x1 as f32, y as f32 + 0.5, x2 as f32, y as f32 + 0.5);
-    GdipDeletePen(pen);
-}
-
-unsafe fn draw_check_badge(g: *mut GpGraphics, x: i32, y: i32, size: i32, dpi: u32) {
-    let s = size as f32;
-    let mut brush: *mut GpBrush = std::ptr::null_mut();
-    GdipCreateSolidFill(GREEN_CHECK, &mut brush as *mut _ as *mut _);
-    GdipFillEllipse(g, brush, x as f32, y as f32, s, s);
-    GdipDeleteBrush(brush);
-
-    let stroke_w = (1.75 * dpi as f32 / 96.0).max(1.5);
-    let mut pen: *mut GpPen = std::ptr::null_mut();
-    GdipCreatePen1(BG_WHITE, stroke_w, UnitPixel, &mut pen);
-    GdipSetPenStartCap(pen, LineCapRound);
-    GdipSetPenEndCap(pen, LineCapRound);
-    GdipSetPenLineJoin(pen, LineJoinRound);
-
-    let x1 = x as f32 + s * 0.27;
-    let y1 = y as f32 + s * 0.52;
-    let x2 = x as f32 + s * 0.44;
-    let y2 = y as f32 + s * 0.69;
-    let x3 = x as f32 + s * 0.74;
-    let y3 = y as f32 + s * 0.34;
-    GdipDrawLine(g, pen, x1, y1, x2, y2);
-    GdipDrawLine(g, pen, x2, y2, x3, y3);
-    GdipDeletePen(pen);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -321,417 +225,402 @@ pub(super) fn render_window_into_dib(
     }
 }
 
+const BG: u32 = 0xff09171e;
+const PANEL: u32 = 0xff102832;
+const INK: u32 = 0xffedf8fa;
+const MUTED: u32 = 0xffa7bfc7;
+const CYAN: u32 = 0xff61ecf3;
+const GOLD: u32 = 0xffffcc87;
+
 fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
-    let s = |v: i32| sc(v, dpi);
-    let sf = |v: f32| v * (dpi as f32 / 96.0);
-    let pad = s(20);
-    let content_w = w - pad * 2;
-    let stroke_1 = sf(1.0).max(1.0);
-
+    use windows_sys::Win32::Graphics::GdiPlus::{GdipDisposeImage, GdipDrawImageRectI, GdipLoadImageFromFile};
+    let s = |v| sc(v, dpi);
+    let large = create_font_px(dpi, 50, false);
+    let section = create_font_px(dpi, 18, true);
+    let bold = create_font_px(dpi, 14, true);
+    let body = create_font_px(dpi, 14, false);
+    let small = create_font_px(dpi, 13, false);
     state.hit_rects.clear();
-
-    // Pixel-exact ClearType Segoe UI fonts scaled cleanly across 100% / 125% / 150% DPI
-    let f_app_title = create_font_px(dpi, 18, true);
-    let f_row_title = create_font_px(dpi, 14, true);
-    let f_body = create_font_px(dpi, 12, false);
-    let f_btn = create_font_px(dpi, 12, true);
-    let f_meta = create_font_px(dpi, 12, false);
-    let f_meta_bold = create_font_px(dpi, 12, true);
-    let f_micro = create_font_px(dpi, 11, false);
-    let f_micro_bold = create_font_px(dpi, 11, true);
-
+    let mut g = std::ptr::null_mut();
     unsafe {
-        let mut g: *mut GpGraphics = std::ptr::null_mut();
         GdipCreateFromHDC(hdc, &mut g);
         GdipSetSmoothingMode(g, SmoothingModeHighQuality);
         GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
-
-        // Clean Crisp White base
-        fill_rect(g, 0, 0, w, h, BG_WHITE);
-
-        // =====================================================================
-        // 1. Header + One-Line Steam Sub-bar (0 .. HEADER_H)
-        // =====================================================================
-        let header_h = s(HEADER_H);
-
-        // Title left
-        draw_text_line(
-            hdc,
-            f_app_title,
-            INK_PRIMARY,
-            "ARK Patcher",
-            pad,
-            s(14),
-            s(220),
-            s(26),
-            false,
-        );
-
-        // Static ASE badge right (single supported game — no tab switching)
-        let seg_w = s(108);
-        let seg_h = s(28);
-        let seg_x = w - pad - seg_w;
-        let seg_y = s(14);
-        fill_round_rect(g, seg_x, seg_y, seg_w, seg_h, sf(6.0), INK_PRIMARY);
-        draw_text_line(hdc, f_btn, BG_WHITE, "ASE", seg_x, seg_y, seg_w, seg_h, true);
-
-        // One-line muted Steam folder link: "Steam: ARK Survival Evolved · Change"
-        let sub_y = s(44);
-        let sub_h = s(18);
-        let (folder_label, action_label, is_valid) = state.steam_folder_label();
-        let sep_text = " \u{00B7} ";
-        let sep_w = measure_text_width(hdc, f_meta, sep_text);
-        let act_font = if is_valid { f_meta } else { f_meta_bold };
-        let act_w = measure_text_width(hdc, act_font, action_label);
-        let max_folder_w = (content_w - sep_w - act_w - s(4)).max(s(80));
-        let raw_folder_w = measure_text_width(hdc, f_meta, &folder_label);
-        let folder_w = raw_folder_w.min(max_folder_w);
-
-        let folder_col = if is_valid { INK_MUTED } else { INK_DANGER };
-        draw_text_line(
-            hdc,
-            f_meta,
-            folder_col,
-            &folder_label,
-            pad,
-            sub_y,
-            folder_w,
-            sub_h,
-            false,
-        );
-
-        let sep_x = pad + folder_w;
-        draw_text_line(hdc, f_meta, INK_FAINT, sep_text, sep_x, sub_y, sep_w, sub_h, false);
-
-        let act_x = sep_x + sep_w;
-        let browse_hover = state.hovered == Some(ControlId::BrowseFolder);
-        let browse_press = state.pressed == Some(ControlId::BrowseFolder);
-        let act_col = if !is_valid {
-            if browse_press {
-                ORANGE_PRESSED
-            } else if browse_hover {
-                ORANGE_HOVER
-            } else {
-                ORANGE_PRIMARY
+        fill_rect(g, 0, 0, w, h, BG);
+        fill_rect(g, 0, 0, w, s(BANNER), 0xff194554);
+        if let Some(file) = state.artwork.as_ref() {
+            let mut img = std::ptr::null_mut();
+            let path: Vec<_> = file.as_os_str().encode_wide().chain(Some(0)).collect();
+            if GdipLoadImageFromFile(path.as_ptr(), &mut img) == 0 {
+                GdipDrawImageRectI(g, img, 0, 0, w, s(BANNER));
+                GdipDisposeImage(img);
             }
-        } else if browse_press {
-            ORANGE_PRESSED
-        } else if browse_hover {
-            ORANGE_PRIMARY
-        } else {
-            INK_BODY
-        };
-        draw_text_line(
-            hdc,
-            act_font,
-            act_col,
-            action_label,
-            act_x,
-            sub_y,
-            act_w + s(2),
-            sub_h,
-            false,
-        );
-        let ul_col = if browse_hover || browse_press || !is_valid {
-            act_col
-        } else {
-            BORDER_BTN
-        };
-        draw_hline(g, act_x, act_x + act_w, sub_y + sub_h - s(2), ul_col, stroke_1);
-        state.hit_rects.push(HitRect {
-            id: ControlId::BrowseFolder,
-            x: act_x - s(4),
-            y: sub_y - s(3),
-            w: act_w + s(8),
-            h: sub_h + s(6),
-            enabled: true,
-        });
-
-        draw_hline(g, 0, w, header_h, DIVIDER, stroke_1);
-
-        // =====================================================================
-        // 2. Two Clean Feature Rows (Zero Checkboxes, Zero Nested Cards)
-        // =====================================================================
-        let row_h = s(ROW_H);
-        let btn_w = s(80);
-        let btn_h = s(32);
-        let check_sz = s(15);
-        let gap_to_btn = s(16);
-
-        let rows = [
-            (
-                ControlId::PerfAction,
-                state.status.perf_installed,
-                state.status.game_dir_valid,
-                state.game.module_title(PatchModule::Perf),
-                state.game.perf_summary(),
-                false,
-            ),
-            (
-                ControlId::StreamAction,
-                state.status.stream_installed,
-                state.status.stream_dir_valid,
-                state.game.module_title(PatchModule::Stream),
-                state.game.stream_disk_summary(),
-                true,
-            ),
-        ];
-
-        for (i, (ctrl_id, installed, enabled, title, desc, show_stream_folder)) in rows.into_iter().enumerate() {
-            let row_y = header_h + (i as i32) * row_h + s(1);
-            let band_h = row_h - s(1);
-
-            // Subtle calm tint when installed; crisp white when stock
-            if installed {
-                fill_rect(g, 0, row_y, w, band_h, BG_ROW_ACTIVE);
-            }
-
-            let btn_x = w - pad - btn_w;
-            let btn_y = row_y + (band_h - btn_h) / 2;
-            let text_max_w = btn_x - pad - gap_to_btn;
-
-            // Title row (green check circle inline left of title when active)
-            let title_y = if show_stream_folder {
-                row_y + s(11)
-            } else {
-                row_y + s(19)
-            };
-            let title_h = s(20);
-            if installed {
-                draw_check_badge(g, pad, title_y + (title_h - check_sz) / 2 + s(1), check_sz, dpi);
-                let title_x = pad + check_sz + s(7);
-                draw_text_line(
-                    hdc,
-                    f_row_title,
-                    INK_PRIMARY,
-                    title,
-                    title_x,
-                    title_y,
-                    text_max_w - check_sz - s(7),
-                    title_h,
-                    false,
-                );
-            } else {
-                draw_text_line(
-                    hdc,
-                    f_row_title,
-                    INK_PRIMARY,
-                    title,
-                    pad,
-                    title_y,
-                    text_max_w,
-                    title_h,
-                    false,
-                );
-            }
-
-            // Plain 1-sentence player-benefit description (clean 2-line wrap)
-            let desc_y = if show_stream_folder {
-                row_y + s(34)
-            } else {
-                row_y + s(43)
-            };
-            draw_text_wrapped(hdc, f_body, INK_BODY, desc, pad, desc_y, text_max_w, s(34));
-
-            // Subtle one-line separate folder selector inside Tiny Install row
-            if show_stream_folder {
-                let sf_y = row_y + s(71);
-                let sf_h = s(16);
-                let (sf_label, sf_act, sf_valid) = state.stream_folder_label();
-                let sf_sep = " \u{00B7} ";
-                let sf_sep_w = measure_text_width(hdc, f_micro, sf_sep);
-                let sf_act_font = if sf_valid { f_micro } else { f_micro_bold };
-                let sf_act_w = measure_text_width(hdc, sf_act_font, sf_act);
-                let sf_max_w = (text_max_w - sf_sep_w - sf_act_w - s(4)).max(s(60));
-                let sf_w = measure_text_width(hdc, f_micro, &sf_label).min(sf_max_w);
-
-                let sf_col = if sf_valid { INK_MUTED } else { INK_DANGER };
-                draw_text_line(hdc, f_micro, sf_col, &sf_label, pad, sf_y, sf_w, sf_h, false);
-
-                let sf_sep_x = pad + sf_w;
-                draw_text_line(hdc, f_micro, INK_FAINT, sf_sep, sf_sep_x, sf_y, sf_sep_w, sf_h, false);
-
-                let sf_act_x = sf_sep_x + sf_sep_w;
-                let sf_hover = state.hovered == Some(ControlId::BrowseStreamFolder);
-                let sf_press = state.pressed == Some(ControlId::BrowseStreamFolder);
-                let sf_act_col = if !sf_valid {
-                    if sf_press {
-                        ORANGE_PRESSED
-                    } else if sf_hover {
-                        ORANGE_HOVER
-                    } else {
-                        ORANGE_PRIMARY
-                    }
-                } else if sf_press {
-                    ORANGE_PRESSED
-                } else if sf_hover {
-                    ORANGE_PRIMARY
-                } else {
-                    INK_BODY
-                };
-                draw_text_line(
-                    hdc,
-                    sf_act_font,
-                    sf_act_col,
-                    sf_act,
-                    sf_act_x,
-                    sf_y,
-                    sf_act_w + s(2),
-                    sf_h,
-                    false,
-                );
-                let sf_ul_col = if sf_hover || sf_press || !sf_valid {
-                    sf_act_col
-                } else {
-                    BORDER_BTN
-                };
-                draw_hline(
-                    g,
-                    sf_act_x,
-                    sf_act_x + sf_act_w,
-                    sf_y + sf_h - s(1),
-                    sf_ul_col,
-                    stroke_1,
-                );
-                state.hit_rects.push(HitRect {
-                    id: ControlId::BrowseStreamFolder,
-                    x: sf_act_x - s(4),
-                    y: sf_y - s(2),
-                    w: sf_act_w + s(8),
-                    h: sf_h + s(4),
-                    enabled: true,
-                });
-            }
-
-            // Single unmistakable right-aligned action button
-            let btn_rect = HitRect {
-                id: ctrl_id,
-                x: btn_x,
-                y: btn_y,
-                w: btn_w,
-                h: btn_h,
-                enabled,
-            };
-            state.hit_rects.push(btn_rect);
-
-            let is_hover = state.hovered == Some(ctrl_id);
-            let is_press = state.pressed == Some(ctrl_id);
-
-            if installed {
-                let (fill, border, text_col) = if !enabled {
-                    (BG_DISABLED, DIVIDER, INK_FAINT)
-                } else if is_press {
-                    (BG_DANGER_PRESSED, BORDER_DANGER_PRESSED, INK_DANGER_PRESSED)
-                } else if is_hover {
-                    (BG_DANGER_HOVER, BORDER_DANGER_HOVER, INK_DANGER)
-                } else {
-                    (BG_WHITE, BORDER_BTN, INK_BTN_OUTLINE)
-                };
-                draw_button(
-                    g,
-                    hdc,
-                    f_btn,
-                    btn_rect,
-                    "Remove",
-                    fill,
-                    Some(border),
-                    text_col,
-                    sf(6.0),
-                    dpi,
-                );
-            } else {
-                let (fill, border, text_col) = if !enabled {
-                    (BG_DISABLED, Some(DIVIDER), INK_FAINT)
-                } else if is_press {
-                    (ORANGE_PRESSED, None, BG_WHITE)
-                } else if is_hover {
-                    (ORANGE_HOVER, None, BG_WHITE)
-                } else {
-                    (ORANGE_PRIMARY, None, BG_WHITE)
-                };
-                draw_button(g, hdc, f_btn, btn_rect, "Install", fill, border, text_col, sf(6.0), dpi);
-            }
-
-            draw_hline(g, 0, w, header_h + ((i as i32) + 1) * row_h, DIVIDER, stroke_1);
         }
-
-        // =====================================================================
-        // 3. One-Line Footer + Subtle "Remove all" (ONLY when both installed)
-        // =====================================================================
-        let footer_y = header_h + row_h * 2 + s(1);
-        let footer_h = (h - footer_y).max(s(FOOTER_H - 1));
-        let (footer_kind, footer_msg) = state.footer_state();
-
-        let footer_bg = match footer_kind {
-            FooterKind::SteamRestart => BG_WARN,
-            FooterKind::Error => BG_ERROR,
-            FooterKind::Stock | FooterKind::Installed => BG_FOOTER,
-        };
-        fill_rect(g, 0, footer_y, w, footer_h, footer_bg);
-
-        let both_installed = state.status.perf_installed && state.status.stream_installed;
-        let show_remove_all = both_installed && state.status.game_dir_valid && state.status.stream_dir_valid;
-
-        let mut msg_w = content_w;
-        if show_remove_all {
-            let ra_label = "Remove all";
-            let ra_text_w = measure_text_width(hdc, f_meta_bold, ra_label);
-            let ra_pad_x = s(6);
-            let ra_h = s(24);
-            let ra_y = footer_y + (footer_h - ra_h) / 2;
-            let ra_text_x = w - pad - ra_text_w;
-            let ra_rect = HitRect {
-                id: ControlId::RemoveAll,
-                x: ra_text_x - ra_pad_x,
-                y: ra_y,
-                w: ra_text_w + ra_pad_x * 2,
-                h: ra_h,
-                enabled: true,
-            };
-            state.hit_rects.push(ra_rect);
-
-            let is_hover = state.hovered == Some(ControlId::RemoveAll);
-            let is_press = state.pressed == Some(ControlId::RemoveAll);
-            let (fill, txt_col) = if is_press {
-                (BG_DANGER_PRESSED, INK_DANGER_PRESSED)
-            } else if is_hover {
-                (BG_DANGER_HOVER, INK_DANGER)
-            } else {
-                (0, INK_MUTED)
-            };
-            if fill != 0 {
-                fill_round_rect(g, ra_rect.x, ra_rect.y, ra_rect.w, ra_rect.h, sf(5.0), fill);
-            }
-            draw_text_line(
-                hdc,
-                f_meta_bold,
-                txt_col,
-                ra_label,
-                ra_text_x,
-                ra_y,
-                ra_text_w + s(2),
-                ra_h,
-                false,
+        for x in 0..BASE_W {
+            let alpha = (250 - x * 3 / 4).max(12) as u32;
+            fill_rect(g, s(x), 0, s(x + 1) - s(x), s(BANNER), (alpha << 24) | 0x061821);
+        }
+        for y in 0..54 {
+            fill_rect(
+                g,
+                0,
+                s(BANNER - 54 + y),
+                w,
+                s(BANNER - 53 + y) - s(BANNER - 54 + y),
+                (((y * 4) as u32) << 24) | 0x09171e,
             );
-            msg_w = ra_rect.x - pad - s(8);
         }
-
-        let (msg_font, msg_col) = match footer_kind {
-            FooterKind::Stock => (f_meta, INK_MUTED),
-            FooterKind::Installed => (f_micro, INK_BTN_OUTLINE),
-            FooterKind::SteamRestart => (f_meta_bold, INK_WARN),
-            FooterKind::Error => (f_meta_bold, INK_DANGER),
+    }
+    let label = |font, color, x, y, width, height, text: &str| unsafe {
+        draw_text_line(hdc, font, color, text, s(x), s(y), s(width), s(height), false)
+    };
+    let mut button = |id, x, y, width, height, text: &str, primary, enabled| {
+        let hot = state.hovered == Some(id);
+        let rect = HitRect {
+            id,
+            x: s(x),
+            y: s(y),
+            w: s(width),
+            h: s(height),
+            enabled,
         };
-        draw_text_wrapped_vcenter(hdc, msg_font, msg_col, &footer_msg, pad, footer_y, msg_w, footer_h);
-
+        let (bg, fg) = match (enabled, primary, hot) {
+            (false, _, _) => (0xff16262c, 0xff81949b),
+            (true, true, true) => (0xffaeffff, BG),
+            (true, true, false) => (CYAN, BG),
+            (true, false, true) => (0xff25515e, INK),
+            _ => (0xff15313b, 0xffbcebf0),
+        };
+        draw_button(
+            g,
+            hdc,
+            if primary { section } else { bold },
+            rect,
+            text,
+            bg,
+            None,
+            fg,
+            s(6) as f32,
+            dpi,
+        );
+        state.hit_rects.push(rect);
+    };
+    let st = &state.status;
+    let installed = st.perf_installed && st.game_dir_valid;
+    let choices = if state.servers {
+        launcher::cluster()
+    } else {
+        state.recent.iter().take(2).cloned().collect()
+    };
+    let verified = installed && st.integrity_warnings.is_empty();
+    let (main, label_main, usable) = if !st.game_dir_valid {
+        (ControlId::BrowseFolder, "Locate ARK", true)
+    } else if !installed {
+        (ControlId::PerfAction, "Install OpenARK", st.payloads.perf_ready)
+    } else if !verified {
+        (ControlId::Manage, "Check files", true)
+    } else {
+        (ControlId::Play, "Play ARK", true)
+    };
+    label(large, INK, 22, 10, 285, 60, "OPENARK");
+    label(bold, CYAN, 25, 65, 278, 24, "ARK: Survival Evolved");
+    button(
+        main,
+        24,
+        105,
+        190,
+        46,
+        label_main,
+        true,
+        usable && state.prompt.is_none(),
+    );
+    button(
+        ControlId::Manage,
+        224,
+        105,
+        98,
+        46,
+        if state.manage { "Back" } else { "Manage" },
+        false,
+        true,
+    );
+    let info = if let Some(note) = state
+        .error_message
+        .as_ref()
+        .or(state.busy_message.as_ref())
+        .or(state.notice.as_ref())
+    {
+        note.as_str()
+    } else if let Some(warn) = st.integrity_warnings.first() {
+        warn.as_str()
+    } else if state.needs_steam_restart {
+        "Restart Steam once to apply the new launch options."
+    } else if !st.game_dir_valid {
+        "Select the Steam folder that contains ShooterGame."
+    } else if !installed {
+        "Install adds the patch and turns off BattlEye for ARK."
+    } else {
+        "BattlEye off    ·    Single-player and compatible servers only"
+    };
+    unsafe {
+        draw_text_wrapped(
+            hdc,
+            small,
+            if state.error_message.is_some() || !st.integrity_warnings.is_empty() {
+                GOLD
+            } else {
+                MUTED
+            },
+            info,
+            s(24),
+            s(174),
+            s(512),
+            s(37),
+        );
+    }
+    if let Some(server) = &state.prompt {
+        label(section, INK, 24, 221, 512, 34, &server.name);
+        label(
+            body,
+            MUTED,
+            24,
+            264,
+            512,
+            24,
+            "Type the server password here. It won’t be saved in history.",
+        );
+        unsafe {
+            fill_round_rect(g, s(24), s(302), s(512), s(46), s(6) as f32, PANEL);
+        }
+        label(
+            section,
+            CYAN,
+            38,
+            302,
+            486,
+            46,
+            &format!("{}│", "•".repeat(state.password.len())),
+        );
+        button(
+            ControlId::Join,
+            24,
+            368,
+            150,
+            44,
+            "Join server",
+            true,
+            !state.password.is_empty(),
+        );
+        button(ControlId::Cancel, 186, 368, 110, 44, "Cancel", false, true);
+    } else if state.manage {
+        label(section, INK, 24, 214, 370, 30, "Steam installation");
+        button(ControlId::BrowseFolder, 430, 211, 106, 32, "Change", false, true);
+        label(
+            small,
+            MUTED,
+            24,
+            246,
+            512,
+            26,
+            &st.game_dir
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "No game found".into()),
+        );
+        label(
+            body,
+            INK,
+            24,
+            280,
+            350,
+            36,
+            if installed {
+                "OpenARK installed"
+            } else {
+                "Performance and bug fixes"
+            },
+        );
+        button(
+            ControlId::PerfAction,
+            430,
+            280,
+            106,
+            34,
+            if installed { "Remove" } else { "Install" },
+            false,
+            st.game_dir_valid && (installed || st.payloads.perf_ready),
+        );
+        label(section, INK, 24, 328, 340, 30, "Tiny Install");
+        button(ControlId::BrowseStreamFolder, 430, 326, 106, 32, "Folder", false, true);
+        label(
+            small,
+            MUTED,
+            24,
+            362,
+            512,
+            26,
+            &st.stream_dir
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+        );
+        let stream_ok = state.stream_origin_url.is_some() && st.stream_dir_valid && st.game_dir_valid;
+        label(
+            body,
+            GOLD,
+            24,
+            396,
+            390,
+            36,
+            if st.stream_installed {
+                "Files staged. Streaming service required."
+            } else if stream_ok {
+                "Custom streaming source configured"
+            } else {
+                "Public streaming is unavailable."
+            },
+        );
+        button(
+            ControlId::StreamAction,
+            430,
+            396,
+            106,
+            34,
+            if st.stream_installed { "Remove" } else { "Install" },
+            false,
+            st.stream_installed || stream_ok,
+        );
+        if installed && st.stream_installed {
+            button(ControlId::RemoveAll, 24, 434, 123, 26, "Remove all", false, true);
+        }
+    } else {
+        let heading = if state.servers {
+            "Noisemakerjon servers"
+        } else {
+            "Recently played"
+        };
+        label(section, INK, 24, 210, 348, 36, heading);
+        button(
+            ControlId::Servers,
+            417,
+            210,
+            119,
+            34,
+            if state.servers { "Recent" } else { "Servers" },
+            false,
+            true,
+        );
+        if choices.is_empty() {
+            label(
+                body,
+                MUTED,
+                24,
+                264,
+                506,
+                32,
+                "Your recent ARK servers will appear here.",
+            );
+        }
+        for (i, server) in choices.iter().enumerate() {
+            if state.servers {
+                let map = server.name.trim_start_matches("Noisemakerjon - ");
+                let x = 24 + ((i % 2) as i32) * 262;
+                let y = 260 + ((i / 2) as i32) * 62;
+                button(
+                    ControlId::Recent(i),
+                    x,
+                    y,
+                    250,
+                    52,
+                    &format!("{map}     →"),
+                    false,
+                    verified,
+                );
+            } else {
+                let y = 254 + i as i32 * 42;
+                label(body, INK, 25, y, 395, 36, &server.name);
+                button(ControlId::Recent(i), 451, y + 2, 85, 32, "Join", false, verified);
+            }
+        }
+        if !state.servers {
+            unsafe {
+                fill_rect(g, s(24), s(343), s(512), s(1), 0xff22404b);
+            }
+            for (id, active, y, text) in [
+                (ControlId::Map, state.prefs.map, 351, "Map and minimap"),
+                (ControlId::SkipIntro, state.prefs.skip_intro, 400, "Skip splash screen"),
+            ] {
+                label(body, INK, 24, y, 380, 44, text);
+                let rect = HitRect {
+                    id,
+                    x: s(22),
+                    y: s(y),
+                    w: s(515),
+                    h: s(44),
+                    enabled: true,
+                };
+                state.hit_rects.push(rect);
+                unsafe {
+                    let bg = if state.hovered == Some(id) {
+                        0xffb7f8ff
+                    } else if active {
+                        CYAN
+                    } else {
+                        0xff526974
+                    };
+                    fill_round_rect(g, s(484), s(y + 9), s(52), s(26), s(13) as f32, bg);
+                    fill_round_rect(
+                        g,
+                        s(if active { 513 } else { 487 }),
+                        s(y + 12),
+                        s(20),
+                        s(20),
+                        s(10) as f32,
+                        if active { BG } else { INK },
+                    );
+                }
+            }
+        }
+    }
+    unsafe {
+        fill_round_rect(
+            g,
+            s(16),
+            s(462),
+            s(528),
+            s(68),
+            s(9) as f32,
+            if state.hovered == Some(ControlId::Promo) {
+                0xff214953
+            } else {
+                PANEL
+            },
+        );
+        fill_rect(g, s(16), s(475), s(3), s(42), CYAN);
+    }
+    label(section, INK, 32, 468, 364, 29, "Play on Jon’s ARK cluster");
+    label(
+        small,
+        MUTED,
+        32,
+        496,
+        395,
+        24,
+        "Six maps   ·   Live updates   ·   Password required",
+    );
+    label(bold, CYAN, 428, 476, 105, 40, "View maps  →");
+    state.hit_rects.push(HitRect {
+        id: ControlId::Promo,
+        x: s(16),
+        y: s(462),
+        w: s(528),
+        h: s(68),
+        enabled: true,
+    });
+    unsafe {
         GdipDeleteGraphics(g);
-        DeleteObject(f_app_title as HGDIOBJ);
-        DeleteObject(f_row_title as HGDIOBJ);
-        DeleteObject(f_body as HGDIOBJ);
-        DeleteObject(f_btn as HGDIOBJ);
-        DeleteObject(f_meta as HGDIOBJ);
-        DeleteObject(f_meta_bold as HGDIOBJ);
-        DeleteObject(f_micro as HGDIOBJ);
-        DeleteObject(f_micro_bold as HGDIOBJ);
+        for f in [large, section, bold, body, small] {
+            DeleteObject(f as HGDIOBJ);
+        }
     }
 }
