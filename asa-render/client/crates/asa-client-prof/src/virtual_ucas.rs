@@ -361,260 +361,145 @@ pub fn parse_http_url(raw: &str) -> Result<HttpEndpoint, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Strict zero-dependency RFC 8259 JSON parser for fail-closed `ark-stream.json` & `/health`
+// Typed serde parsing for fail-closed `ark-stream.json` & `/health`.
+//
+// Behavior preserved from the previous hand-written parser (locked by the
+// equivalence tests in `json_equivalence_tests`): last duplicate key wins (via the
+// `serde_json::Value` intermediate), explicit `null` differs from a missing
+// key for schema_version/stream_enabled/origin_url, integer tokens stay
+// distinct from float tokens, a leading BOM is accepted, unknown fields are
+// ignored, integers beyond i64 are rejected, nesting deeper than the old
+// 32-level cap is rejected, and `\uXXXX` surrogate escapes are rejected.
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq)]
-enum JsonVal {
-    Null,
-    Bool(bool),
-    Int(i64),
-    Float(f64),
-    Str(String),
-    Array(Vec<JsonVal>),
-    Object(Vec<(String, JsonVal)>),
+/// `Option<Option<T>>` field deserializer preserving missing-vs-null:
+/// missing (via `default`) -> `None`, explicit null -> `Some(None)`,
+/// present value -> `Some(Some(value))`. Derived `Option<Option<T>>`
+/// alone collapses null into missing.
+fn deserialize_double_option<'de, D>(deserializer: D) -> Result<Option<Option<serde_json::Value>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde::Deserialize::deserialize(deserializer).map(Some)
 }
 
-impl JsonVal {
-    fn as_object(&self) -> Option<&[(String, JsonVal)]> {
-        match self {
-            JsonVal::Object(entries) => Some(entries),
-            _ => None,
-        }
-    }
-
-    fn get(&self, key: &str) -> Option<&JsonVal> {
-        self.as_object()?.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
-    }
+#[derive(serde::Deserialize)]
+struct ArkStreamJson {
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    schema_version: Option<Option<serde_json::Value>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    stream_enabled: Option<Option<serde_json::Value>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    origin_url: Option<Option<serde_json::Value>>,
+    #[serde(default)]
+    listen_addr: Option<serde_json::Value>,
+    #[serde(default)]
+    virtual_containers: Option<serde_json::Value>,
+    #[serde(default)]
+    virtual_container: Option<serde_json::Value>,
 }
 
-struct JsonParser<'a> {
-    bytes: &'a [u8],
-    pos: usize,
+#[derive(serde::Deserialize)]
+struct HealthJson {
+    #[serde(default)]
+    ok: Option<serde_json::Value>,
+    #[serde(default)]
+    service: Option<serde_json::Value>,
 }
 
-impl<'a> JsonParser<'a> {
-    fn new(input: &'a str) -> Self {
-        Self {
-            bytes: input.as_bytes(),
-            pos: 0,
-        }
-    }
+fn strip_json_bom(raw: &str) -> &str {
+    raw.strip_prefix('\u{FEFF}').unwrap_or(raw)
+}
 
-    fn skip_ws(&mut self) {
-        while self.pos < self.bytes.len() {
-            match self.bytes[self.pos] {
-                b' ' | b'\t' | b'\r' | b'\n' => self.pos += 1,
-                _ => break,
+/// First `\uXXXX` escape inside a JSON string whose code point is a UTF-16
+/// surrogate (`D800`..=`DFFF`). The old parser rejected these via
+/// `char::from_u32` — including valid surrogate pairs, which serde would
+/// otherwise combine — so keep that fail-closed behavior identical.
+fn find_surrogate_escape(raw: &str) -> Option<u32> {
+    let bytes = raw.as_bytes();
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if !in_string {
+            if b == b'"' {
+                in_string = true;
             }
+            i += 1;
+            continue;
         }
-    }
-
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
-    }
-
-    fn parse_root(mut self) -> Result<JsonVal, String> {
-        if self.bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-            self.pos = 3;
-        }
-        self.skip_ws();
-        let val = self.parse_value(0)?;
-        self.skip_ws();
-        if self.pos != self.bytes.len() {
-            return Err(format!("trailing garbage at byte {}", self.pos));
-        }
-        Ok(val)
-    }
-
-    fn parse_value(&mut self, depth: usize) -> Result<JsonVal, String> {
-        if depth > 32 {
-            return Err("JSON nesting too deep".into());
-        }
-        self.skip_ws();
-        match self.peek() {
-            Some(b'{') => self.parse_object(depth + 1),
-            Some(b'[') => self.parse_array(depth + 1),
-            Some(b'"') => self.parse_string().map(JsonVal::Str),
-            Some(b't') => self.expect_literal(b"true", JsonVal::Bool(true)),
-            Some(b'f') => self.expect_literal(b"false", JsonVal::Bool(false)),
-            Some(b'n') => self.expect_literal(b"null", JsonVal::Null),
-            Some(b'-') | Some(b'0'..=b'9') => self.parse_number(),
-            Some(c) => Err(format!("unexpected byte 0x{c:02X} at {}", self.pos)),
-            None => Err("unexpected EOF in JSON".into()),
-        }
-    }
-
-    fn expect_literal(&mut self, lit: &[u8], out: JsonVal) -> Result<JsonVal, String> {
-        if self.bytes.get(self.pos..self.pos + lit.len()) == Some(lit) {
-            self.pos += lit.len();
-            Ok(out)
-        } else {
-            Err(format!("invalid literal at byte {}", self.pos))
-        }
-    }
-
-    fn parse_string(&mut self) -> Result<String, String> {
-        if self.peek() != Some(b'"') {
-            return Err(format!("expected '\"' at byte {}", self.pos));
-        }
-        self.pos += 1;
-        let mut out = String::new();
-        while self.pos < self.bytes.len() {
-            let b = self.bytes[self.pos];
-            self.pos += 1;
-            match b {
-                b'"' => return Ok(out),
-                b'\\' => {
-                    let esc = *self
-                        .bytes
-                        .get(self.pos)
-                        .ok_or_else(|| "unterminated string escape".to_string())?;
-                    self.pos += 1;
-                    match esc {
-                        b'"' => out.push('"'),
-                        b'\\' => out.push('\\'),
-                        b'/' => out.push('/'),
-                        b'b' => out.push('\u{0008}'),
-                        b'f' => out.push('\u{000C}'),
-                        b'n' => out.push('\n'),
-                        b'r' => out.push('\r'),
-                        b't' => out.push('\t'),
-                        b'u' => {
-                            let hex = self
-                                .bytes
-                                .get(self.pos..self.pos + 4)
-                                .ok_or_else(|| "truncated \\u escape".to_string())?;
-                            let hex_str =
-                                std::str::from_utf8(hex).map_err(|_| "invalid utf8 in \\u escape".to_string())?;
-                            let code =
-                                u32::from_str_radix(hex_str, 16).map_err(|_| format!("invalid hex in \\u{hex_str}"))?;
-                            self.pos += 4;
-                            let ch =
-                                char::from_u32(code).ok_or_else(|| format!("invalid unicode scalar 0x{code:04X}"))?;
-                            out.push(ch);
+        if escaped {
+            escaped = false;
+            if b == b'u' {
+                if let Some(hex) = bytes.get(i + 1..i + 5) {
+                    if let Ok(s) = std::str::from_utf8(hex) {
+                        if let Ok(code) = u32::from_str_radix(s, 16) {
+                            if (0xD800..=0xDFFF).contains(&code) {
+                                return Some(code);
+                            }
                         }
-                        other => return Err(format!("invalid escape \\x{other:02X}")),
                     }
                 }
-                0x00..=0x1F => return Err("unescaped control character in JSON string".into()),
-                _ => {
-                    let start = self.pos - 1;
-                    let s = std::str::from_utf8(&self.bytes[start..])
-                        .map_err(|_| "invalid UTF-8 in JSON string".to_string())?;
-                    let ch = s.chars().next().ok_or("unexpected EOF in UTF-8")?;
-                    out.push(ch);
-                    self.pos = start + ch.len_utf8();
-                }
+                i += 5;
+            } else {
+                i += 1;
             }
+            continue;
         }
-        Err("unterminated JSON string".into())
+        match b {
+            b'\\' => escaped = true,
+            b'"' => in_string = false,
+            _ => {}
+        }
+        i += 1;
     }
+    None
+}
 
-    fn parse_number(&mut self) -> Result<JsonVal, String> {
-        let start = self.pos;
-        if self.peek() == Some(b'-') {
-            self.pos += 1;
-        }
-        let int_start = self.pos;
-        match self.peek() {
-            Some(b'0') => self.pos += 1,
-            Some(b'1'..=b'9') => {
-                while matches!(self.peek(), Some(b'0'..=b'9')) {
-                    self.pos += 1;
-                }
-            }
-            _ => return Err(format!("invalid number at byte {start}")),
-        }
-        if self.pos == int_start {
-            return Err(format!("invalid number at byte {start}"));
-        }
-        let mut is_float = false;
-        if self.peek() == Some(b'.') {
-            is_float = true;
-            self.pos += 1;
-            let frac_start = self.pos;
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.pos += 1;
-            }
-            if self.pos == frac_start {
-                return Err(format!("missing fraction digits at byte {}", self.pos));
-            }
-        }
-        if matches!(self.peek(), Some(b'e' | b'E')) {
-            is_float = true;
-            self.pos += 1;
-            if matches!(self.peek(), Some(b'+' | b'-')) {
-                self.pos += 1;
-            }
-            let exp_start = self.pos;
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.pos += 1;
-            }
-            if self.pos == exp_start {
-                return Err(format!("missing exponent digits at byte {}", self.pos));
-            }
-        }
-        let raw = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "invalid number utf8".to_string())?;
-        if is_float {
-            let f = raw.parse::<f64>().map_err(|e| format!("invalid float '{raw}': {e}"))?;
-            Ok(JsonVal::Float(f))
-        } else {
-            let i = raw.parse::<i64>().map_err(|e| format!("invalid int '{raw}': {e}"))?;
-            Ok(JsonVal::Int(i))
-        }
+/// Reject values the old hand parser rejected at parse time: nesting past
+/// level 32 (root value is level 0) and integer tokens beyond `i64` (digit
+/// strings beyond `u64` read as `f64` in serde are the one accepted-input
+/// divergence; schema fields still fail closed on them).
+fn check_json_compat(value: &serde_json::Value, level: usize) -> Result<(), String> {
+    if level > 32 {
+        return Err("JSON nesting too deep".into());
     }
-
-    fn parse_array(&mut self, depth: usize) -> Result<JsonVal, String> {
-        self.pos += 1;
-        let mut items = Vec::new();
-        self.skip_ws();
-        if self.peek() == Some(b']') {
-            self.pos += 1;
-            return Ok(JsonVal::Array(items));
-        }
-        loop {
-            items.push(self.parse_value(depth)?);
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b']') => {
-                    self.pos += 1;
-                    return Ok(JsonVal::Array(items));
+    match value {
+        serde_json::Value::Number(n) if !n.is_f64() => {
+            if let Some(u) = n.as_u64() {
+                if u > i64::MAX as u64 {
+                    return Err(format!("invalid int '{u}': number too large to fit in target type"));
                 }
-                _ => return Err(format!("expected ',' or ']' at byte {}", self.pos)),
             }
+            Ok(())
         }
+        serde_json::Value::Array(items) => items.iter().try_for_each(|item| check_json_compat(item, level + 1)),
+        serde_json::Value::Object(map) => map.values().try_for_each(|v| check_json_compat(v, level + 1)),
+        _ => Ok(()),
     }
+}
 
-    fn parse_object(&mut self, depth: usize) -> Result<JsonVal, String> {
-        self.pos += 1;
-        let mut entries = Vec::new();
-        self.skip_ws();
-        if self.peek() == Some(b'}') {
-            self.pos += 1;
-            return Ok(JsonVal::Object(entries));
-        }
-        loop {
-            self.skip_ws();
-            let key = self.parse_string()?;
-            self.skip_ws();
-            if self.peek() != Some(b':') {
-                return Err(format!("expected ':' after key '{key}' at byte {}", self.pos));
-            }
-            self.pos += 1;
-            let val = self.parse_value(depth)?;
-            entries.push((key, val));
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b'}') => {
-                    self.pos += 1;
-                    return Ok(JsonVal::Object(entries));
-                }
-                _ => return Err(format!("expected ',' or '}}' at byte {}", self.pos)),
-            }
-        }
+fn parse_json_value(raw: &str) -> Result<serde_json::Value, String> {
+    if let Some(code) = find_surrogate_escape(raw) {
+        return Err(format!("invalid unicode scalar 0x{code:04X}"));
+    }
+    let value: serde_json::Value = serde_json::from_str(strip_json_bom(raw)).map_err(|e| e.to_string())?;
+    check_json_compat(&value, 0)?;
+    Ok(value)
+}
+
+/// Decimal rendering for integer tokens only; float tokens (`1.0`, `1e2`)
+/// return `None`, matching the old parser's Int-vs-Float distinction.
+fn json_int_decimal(value: &serde_json::Value) -> Option<String> {
+    let n = value.as_number()?;
+    if n.is_f64() {
+        return None;
+    }
+    if let Some(i) = n.as_i64() {
+        Some(i.to_string())
+    } else {
+        n.as_u64().map(|u| u.to_string())
     }
 }
 
@@ -681,52 +566,58 @@ pub fn parse_ark_stream_json(raw: &str, config_path: &Path) -> Result<ArkStreamC
     if raw.trim().is_empty() {
         return Err(format!("malformed {}: file is empty", config_path.display()));
     }
-    let root = JsonParser::new(raw)
-        .parse_root()
-        .map_err(|e| format!("malformed {}: {e}", config_path.display()))?;
-    if root.as_object().is_none() {
+    let root_value = parse_json_value(raw).map_err(|e| format!("malformed {}: {e}", config_path.display()))?;
+    if !root_value.is_object() {
         return Err(format!(
             "malformed {}: root JSON value must be an object",
             config_path.display()
         ));
     }
+    let root: ArkStreamJson =
+        serde_json::from_value(root_value).map_err(|e| format!("malformed {}: {e}", config_path.display()))?;
 
-    if let Some(sv) = root.get("schema_version") {
-        match sv {
-            JsonVal::Int(1) => {}
-            JsonVal::Int(other) => {
+    match &root.schema_version {
+        None => {}
+        Some(None) => {
+            return Err(format!(
+                "malformed {}: schema_version must be integer 1",
+                config_path.display()
+            ));
+        }
+        Some(Some(sv)) => match json_int_decimal(sv).as_deref() {
+            Some("1") => {}
+            Some(other) => {
                 return Err(format!(
                     "unsupported {} schema_version={other} (expected 1)",
                     config_path.display()
                 ));
             }
-            _ => {
+            None => {
                 return Err(format!(
                     "malformed {}: schema_version must be integer 1",
                     config_path.display()
                 ));
             }
+        },
+    }
+
+    match &root.stream_enabled {
+        None => {}
+        Some(Some(serde_json::Value::Bool(true))) => {}
+        Some(Some(serde_json::Value::Bool(false))) => {
+            return Err(format!("{} has stream_enabled=false", config_path.display()));
+        }
+        Some(_) => {
+            return Err(format!(
+                "malformed {}: stream_enabled must be boolean",
+                config_path.display()
+            ));
         }
     }
 
-    if let Some(se) = root.get("stream_enabled") {
-        match se {
-            JsonVal::Bool(true) => {}
-            JsonVal::Bool(false) => {
-                return Err(format!("{} has stream_enabled=false", config_path.display()));
-            }
-            _ => {
-                return Err(format!(
-                    "malformed {}: stream_enabled must be boolean",
-                    config_path.display()
-                ));
-            }
-        }
-    }
-
-    let origin_url = match root.get("origin_url") {
-        Some(JsonVal::Str(s)) if is_valid_origin_url(s) => s.trim().to_string(),
-        Some(JsonVal::Str(s)) => {
+    let origin_url = match &root.origin_url {
+        Some(Some(serde_json::Value::String(s))) if is_valid_origin_url(s) => s.trim().to_string(),
+        Some(Some(serde_json::Value::String(s))) => {
             return Err(format!("malformed {}: invalid origin_url '{s}'", config_path.display()));
         }
         Some(_) => {
@@ -743,9 +634,9 @@ pub fn parse_ark_stream_json(raw: &str, config_path: &Path) -> Result<ArkStreamC
         }
     };
 
-    let listen_addr = match root.get("listen_addr") {
-        None | Some(JsonVal::Null) => parse_listen_addr_no_dns(DEFAULT_STREAM_LISTEN_ADDR)?,
-        Some(JsonVal::Str(s)) if !s.trim().is_empty() => parse_listen_addr_no_dns(s)?,
+    let listen_addr = match &root.listen_addr {
+        None => parse_listen_addr_no_dns(DEFAULT_STREAM_LISTEN_ADDR)?,
+        Some(serde_json::Value::String(s)) if !s.trim().is_empty() => parse_listen_addr_no_dns(s)?,
         Some(_) => {
             return Err(format!(
                 "malformed {}: listen_addr must be a non-empty host:port string",
@@ -755,13 +646,12 @@ pub fn parse_ark_stream_json(raw: &str, config_path: &Path) -> Result<ArkStreamC
     };
 
     let mut raw_containers = Vec::new();
-    if let Some(vc_arr) = root.get("virtual_containers") {
+    if let Some(vc_arr) = &root.virtual_containers {
         match vc_arr {
-            JsonVal::Null => {}
-            JsonVal::Array(arr) => {
+            serde_json::Value::Array(arr) => {
                 for item in arr {
                     match item {
-                        JsonVal::Str(s) => {
+                        serde_json::Value::String(s) => {
                             if !s.trim().is_empty() {
                                 raw_containers.push(s.clone());
                             }
@@ -785,10 +675,9 @@ pub fn parse_ark_stream_json(raw: &str, config_path: &Path) -> Result<ArkStreamC
     }
 
     if raw_containers.is_empty() {
-        if let Some(vc) = root.get("virtual_container") {
+        if let Some(vc) = &root.virtual_container {
             match vc {
-                JsonVal::Null => {}
-                JsonVal::Str(s) => {
+                serde_json::Value::String(s) => {
                     if !s.trim().is_empty() {
                         raw_containers.push(s.clone());
                     }
@@ -901,13 +790,16 @@ pub fn probe_daemon_health(addr: SocketAddr, timeout: Duration) -> Result<bool, 
     let Ok(body_str) = std::str::from_utf8(&body) else {
         return Err(format!("non-UTF8 /health response on {addr}"));
     };
-    let parsed = JsonParser::new(body_str)
-        .parse_root()
-        .map_err(|e| format!("non-JSON /health response on {addr}: {e}"))?;
-    if !matches!(parsed.get("ok"), Some(JsonVal::Bool(true))) {
+    let root_value = parse_json_value(body_str).map_err(|e| format!("non-JSON /health response on {addr}: {e}"))?;
+    if !root_value.is_object() {
         return Err(format!("/health on {addr} reported ok!=true"));
     }
-    if let Some(JsonVal::Str(svc)) = parsed.get("service") {
+    let parsed: HealthJson =
+        serde_json::from_value(root_value).map_err(|_| format!("/health on {addr} reported ok!=true"))?;
+    if !matches!(parsed.ok, Some(serde_json::Value::Bool(true))) {
+        return Err(format!("/health on {addr} reported ok!=true"));
+    }
+    if let Some(serde_json::Value::String(svc)) = &parsed.service {
         if svc != "asa-client-stream" {
             return Err(format!("/health on {addr} belongs to unexpected service '{svc}'"));
         }
@@ -3107,7 +2999,13 @@ pub fn hooked_slot_count() -> usize {
 }
 
 #[cfg(test)]
+mod json_equivalence_tests;
+#[cfg(test)]
+mod test_fixtures;
+
+#[cfg(test)]
 mod tests {
+    use super::test_fixtures::{MockRangeServer, expected_slice};
     use super::*;
     use std::fs::File;
     use std::io::{Seek, SeekFrom};
@@ -3115,163 +3013,6 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::thread;
-
-    /// Deterministic byte generator for arbitrarily large virtual files (e.g. 60 GiB) without allocating 60 GiB RAM.
-    #[inline]
-    fn synthetic_byte_at(offset: u64) -> u8 {
-        let mut x = offset
-            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            .wrapping_add(0xBF58_476D_1CE4_E5B9);
-        x ^= x >> 30;
-        x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        x ^= x >> 27;
-        (x & 0xFF) as u8
-    }
-
-    fn expected_slice(offset: u64, len: usize) -> Vec<u8> {
-        (0..len).map(|i| synthetic_byte_at(offset + i as u64)).collect()
-    }
-
-    struct MockRangeServer {
-        url: String,
-        stop: Arc<AtomicBool>,
-        requests: Arc<AtomicU64>,
-        addr: SocketAddr,
-        handle: Option<thread::JoinHandle<()>>,
-    }
-
-    impl MockRangeServer {
-        /// Starts a local keep-alive HTTP/1.1 Range server emulating a `virtual_size`-byte `.ucas` file
-        /// (supports >4 GiB offsets, optional HEAD support to test BOTH HEAD and client-stream GET-0-0 fallback).
-        fn start(virtual_size: u64, support_head: bool) -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-            let addr = listener.local_addr().unwrap();
-            listener.set_nonblocking(true).unwrap();
-            let stop = Arc::new(AtomicBool::new(false));
-            let requests = Arc::new(AtomicU64::new(0));
-            let stop_bg = stop.clone();
-            let req_bg = requests.clone();
-
-            let handle = thread::spawn(move || {
-                while !stop_bg.load(Ordering::Relaxed) {
-                    match listener.accept() {
-                        Ok((stream, _)) => {
-                            let _ = stream.set_nonblocking(false);
-                            let _ = stream.set_nodelay(true);
-                            let st = stop_bg.clone();
-                            let rq = req_bg.clone();
-                            thread::spawn(move || {
-                                let mut writer = stream.try_clone().unwrap();
-                                let mut reader = BufReader::new(stream);
-                                let mut line = String::new();
-                                while !st.load(Ordering::Relaxed) {
-                                    line.clear();
-                                    let Ok(n) = reader.read_line(&mut line) else {
-                                        break;
-                                    };
-                                    if n == 0 {
-                                        break;
-                                    }
-                                    let mut parts = line.trim().split_whitespace();
-                                    let method = parts.next().unwrap_or("").to_string();
-                                    let path = parts.next().unwrap_or("").to_string();
-                                    let mut range: Option<(u64, u64)> = None;
-                                    loop {
-                                        line.clear();
-                                        let Ok(hn) = reader.read_line(&mut line) else {
-                                            return;
-                                        };
-                                        if hn == 0 || line == "\r\n" || line == "\n" {
-                                            break;
-                                        }
-                                        if let Some((k, v)) = line.split_once(':') {
-                                            if k.trim().eq_ignore_ascii_case("range") {
-                                                if let Some(spec) = v.trim().strip_prefix("bytes=") {
-                                                    if let Some((s, e)) = spec.split_once('-') {
-                                                        if let (Ok(start), Ok(end)) =
-                                                            (s.parse::<u64>(), e.parse::<u64>())
-                                                        {
-                                                            range = Some((start, end));
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    rq.fetch_add(1, Ordering::Relaxed);
-                                    if path != "/ucas/pakchunk99-Windows" {
-                                        let _ = writer.write_all(
-                                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n",
-                                        );
-                                        let _ = writer.flush();
-                                        continue;
-                                    }
-                                    if method == "HEAD" {
-                                        if support_head {
-                                            let hdr = format!(
-                                                "HTTP/1.1 200 OK\r\nContent-Length: {virtual_size}\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n\r\n"
-                                            );
-                                            let _ = writer.write_all(hdr.as_bytes());
-                                        } else {
-                                            let _ = writer.write_all(
-                                                b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n",
-                                            );
-                                        }
-                                        let _ = writer.flush();
-                                        continue;
-                                    }
-                                    if method == "GET" {
-                                        if let Some((start, end)) = range {
-                                            if start <= end && end < virtual_size {
-                                                let len = (end - start + 1) as usize;
-                                                let body = expected_slice(start, len);
-                                                let hdr = format!(
-                                                    "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {start}-{end}/{virtual_size}\r\nContent-Length: {len}\r\nConnection: keep-alive\r\n\r\n"
-                                                );
-                                                if writer.write_all(hdr.as_bytes()).is_err()
-                                                    || writer.write_all(&body).is_err()
-                                                    || writer.flush().is_err()
-                                                {
-                                                    break;
-                                                }
-                                                continue;
-                                            }
-                                        }
-                                    }
-                                    let _ = writer.write_all(
-                                        b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n",
-                                    );
-                                    let _ = writer.flush();
-                                }
-                            });
-                        }
-                        Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(1));
-                        }
-                        Err(_) => break,
-                    }
-                }
-            });
-
-            Self {
-                url: format!("http://{addr}/ucas/pakchunk99-Windows"),
-                stop,
-                requests,
-                addr,
-                handle: Some(handle),
-            }
-        }
-    }
-
-    impl Drop for MockRangeServer {
-        fn drop(&mut self) {
-            self.stop.store(true, Ordering::Relaxed);
-            let _ = TcpStream::connect(self.addr);
-            if let Some(h) = self.handle.take() {
-                let _ = h.join();
-            }
-        }
-    }
 
     #[test]
     fn env_config_and_filename_matching_are_strict_opt_in() {
