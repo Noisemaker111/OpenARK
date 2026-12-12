@@ -51,15 +51,18 @@ const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toF
 async function stage<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
   const start = performance.now();
   say(`── ${name}`);
-  let ok = false;
-  try {
-    const r = await fn();
-    ok = true;
-    return r;
-  } finally {
+  const record = (ok: boolean) => {
     const ms = Math.round(performance.now() - start);
     appendFileSync(ledger, JSON.stringify({ run, stage: name, ms, ok }) + "\n");
-    say(`   ${name} ${ok ? "done" : "FAILED"} in ${(ms / 1000).toFixed(1)}s`);
+    return (ms / 1000).toFixed(1);
+  };
+  try {
+    const r = await fn();
+    say(`   ${name} done in ${record(true)}s`);
+    return r;
+  } catch (e) {
+    console.error(`\n${name} FAILED after ${record(false)}s: ${(e as Error).message}`);
+    process.exit(1);
   }
 }
 
