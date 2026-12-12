@@ -136,6 +136,7 @@ struct AppState {
     prompted_update_tag: Option<String>,
     pending_relaunch: bool,
     relaunch_exe: Option<PathBuf>,
+    last_update_check: std::time::Instant,
 }
 
 impl AppState {
@@ -173,6 +174,7 @@ impl AppState {
             prompted_update_tag: None,
             pending_relaunch: false,
             relaunch_exe: std::env::current_exe().ok(),
+            last_update_check: std::time::Instant::now(),
         };
         state.refresh();
         state.prefs = state.read_preferences();
@@ -493,6 +495,7 @@ mod tests {
             prompted_update_tag: None,
             pending_relaunch: false,
             relaunch_exe: None,
+            last_update_check: std::time::Instant::now(),
         };
         state
     }

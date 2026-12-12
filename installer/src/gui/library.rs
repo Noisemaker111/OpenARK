@@ -134,6 +134,8 @@ fn check_origin(url: &str, expected: &str) -> Result<(), String> {
     }
     Ok(())
 }
+const UPDATE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl AppState {
     pub(super) fn load_browser(&mut self) {
         self.lib.detail = None;
@@ -185,6 +187,7 @@ impl AppState {
     }
     pub(super) fn check_updates(&mut self, user_initiated: bool) {
         self.lib.enabled.store(self.prefs.auto_update, Ordering::Release);
+        self.last_update_check = std::time::Instant::now();
         if !self.lib.checking && !self.lib.updating {
             self.lib.checking = true;
             self.lib.jobs.push(std::thread::spawn(move || {
@@ -235,11 +238,14 @@ impl AppState {
                             self.available_update = Some(cand.clone());
                             if self.prefs.auto_update && self.busy_message.is_none() {
                                 self.start_app_update(cand);
-                            } else if self.prompted_update_tag.as_deref() != Some(cand.tag.as_str())
-                                || user_initiated
-                            {
-                                self.prompted_update_tag = Some(cand.tag.clone());
-                                self.pending_update_prompt = Some(cand.clone());
+                            } else {
+                                if self.prompt.is_none()
+                                    && (self.prompted_update_tag.as_deref() != Some(cand.tag.as_str())
+                                        || user_initiated)
+                                {
+                                    self.prompted_update_tag = Some(cand.tag.clone());
+                                    self.pending_update_prompt = Some(cand.clone());
+                                }
                                 self.notice = Some(format!("OpenARK {} is available.", cand.tag));
                             }
                         }
@@ -298,6 +304,14 @@ impl AppState {
                 }
                 _ => {}
             }
+        }
+        if self.screenshot_path.is_none()
+            && !self.lib.checking
+            && !self.lib.updating
+            && self.busy_message.is_none()
+            && self.last_update_check.elapsed() >= UPDATE_POLL_INTERVAL
+        {
+            self.check_updates(false);
         }
         changed
     }

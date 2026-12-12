@@ -706,18 +706,6 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         unsafe {
             fill_rect(g, s(24), s(576), s(512), s(1), 0xff223b46);
         }
-        if let Some(cand) = state.available_update.clone() {
-            button(
-                ControlId::AppUpdate,
-                24,
-                582,
-                168,
-                38,
-                &format!("Update {}", cand.tag),
-                true,
-                !state.lib.updating,
-            );
-        }
         let version = crate::releases::display_version(crate::releases::VERSION);
         unsafe {
             draw_text_line(
@@ -745,6 +733,21 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             &mut button,
         );
     }
+    let has_update_btn = if let Some(cand) = state.available_update.clone() {
+        button(
+            ControlId::AppUpdate,
+            24,
+            582,
+            168,
+            38,
+            &format!("Update {}", cand.tag),
+            true,
+            !state.lib.updating,
+        );
+        true
+    } else {
+        false
+    };
     let can_join_footer = state.prefs.tiny_install
         || (state.status.perf_installed
             && state.status.game_dir_valid
@@ -766,6 +769,13 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         } else {
             ""
         });
+    let (msg_x, msg_y, msg_w) = if tab == 0 && state.prompt.is_none() {
+        (24, 529, 517)
+    } else if has_update_btn {
+        (204, 585, 336)
+    } else {
+        (24, 585, 517)
+    };
     unsafe {
         draw_text_wrapped(
             hdc,
@@ -776,9 +786,9 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                 CYAN
             },
             msg,
-            s(24),
-            s(if tab == 0 { 529 } else { 585 }),
-            s(517),
+            s(msg_x),
+            s(msg_y),
+            s(msg_w),
             s(39),
         );
     }

@@ -168,10 +168,67 @@ fn update_agent(timeout_secs: u64) -> ureq::Agent {
 }
 
 #[cfg(windows)]
+#[derive(Default)]
+struct GithubEtagCache {
+    etag: Option<String>,
+    candidate: Option<ReleaseCandidate>,
+}
+
+#[cfg(windows)]
+static GITHUB_ETAG_CACHE: std::sync::Mutex<Option<GithubEtagCache>> = std::sync::Mutex::new(None);
+
+#[cfg(windows)]
+fn fetch_github_cached(agent: &ureq::Agent) -> Result<Option<ReleaseCandidate>, String> {
+    let cached_etag = GITHUB_ETAG_CACHE
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|c| c.etag.clone()));
+    let mut req = agent
+        .get(API)
+        .header("User-Agent", "OpenARK-launcher")
+        .header("Accept", "application/vnd.github+json");
+    if let Some(ref etag) = cached_etag {
+        req = req.header("If-None-Match", etag);
+    }
+    let mut resp = req.call().map_err(|e| match e {
+        ureq::Error::StatusCode(404) => "No published release available.".to_string(),
+        _ => "Update check unavailable.".to_string(),
+    })?;
+    if resp.status() == 304 {
+        return Ok(GITHUB_ETAG_CACHE
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|c| c.candidate.clone())));
+    }
+    let next_etag = resp
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(ToOwned::to_owned);
+    let data = resp
+        .body_mut()
+        .with_config()
+        .limit(2 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|_| "Incomplete release download.".to_string())?;
+    let release: Release =
+        serde_json::from_slice(&data).map_err(|_| "Could not read release metadata.".to_string())?;
+    let candidate = select_github(release, VERSION)?;
+    if let Ok(mut guard) = GITHUB_ETAG_CACHE.lock() {
+        *guard = Some(GithubEtagCache {
+            etag: next_etag,
+            candidate: candidate.clone(),
+        });
+    }
+    Ok(candidate)
+}
+
+#[cfg(windows)]
 fn fetch(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
     agent
         .get(url)
         .header("User-Agent", "OpenARK-launcher")
+        .header("Cache-Control", "no-cache")
         .call()
         .map_err(|e| match e {
             ureq::Error::StatusCode(404) => "No published release available.".to_string(),
@@ -187,12 +244,7 @@ fn fetch(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> 
 #[cfg(windows)]
 pub fn check_available() -> Result<Option<ReleaseCandidate>, String> {
     let agent = update_agent(15);
-    let github = (|| {
-        let data = fetch(&agent, API, 2 * 1024 * 1024)?;
-        let release: Release =
-            serde_json::from_slice(&data).map_err(|_| "Could not read release metadata.".to_string())?;
-        select_github(release, VERSION)
-    })();
+    let github = fetch_github_cached(&agent);
     let site = (|| {
         let data = fetch(&agent, SITE_VERSION_JSON, 1024 * 1024)?;
         select_site(&data, VERSION)
