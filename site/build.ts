@@ -1,9 +1,11 @@
 // Stage only the approved Windows executable and public site assets.
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, readdirSync, copyFileSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { strict as assert } from "node:assert";
 
+import { latestReleaseTag } from "../tools/openark-ops";
 import { ASSUMPTIONS, buildReport } from "../tools/stream-simulation";
 import { renderSimulationHtml } from "../tools/stream-simulation-html";
 import sample from "./ase-sample.json";
@@ -11,7 +13,17 @@ import sample from "./ase-sample.json";
 const site = import.meta.dir;
 const args = process.argv.slice(2);
 let exeArg: string | undefined;
-let tag = process.env.OPENARK_RELEASE_TAG ?? "v0.1.0";
+let latestGitTag: string | null = null;
+try {
+  const tagsOut = execFileSync("git", ["tag", "--list", "v*"], {
+    cwd: resolve(site, ".."),
+    encoding: "utf8",
+  });
+  latestGitTag = latestReleaseTag(tagsOut.split(/\r?\n/));
+} catch {
+  latestGitTag = null;
+}
+let tag = process.env.OPENARK_RELEASE_TAG || latestGitTag || "v0.1.0";
 let expectedSha = process.env.OPENARK_EXE_SHA256?.trim().toLowerCase();
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--tag" && args[i + 1]) {

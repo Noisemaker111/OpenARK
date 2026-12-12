@@ -32,7 +32,7 @@ pub use steam::inspect_status;
 
 pub const PERF_CONFIG_FILENAME: &str = "ark-perf.json";
 pub const STREAM_CONFIG_FILENAME: &str = "ark-stream.json";
-pub const PATCHER_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const PATCHER_VERSION: &str = crate::releases::VERSION;
 
 #[derive(Debug, Clone, Default)]
 pub struct PatcherConfig {

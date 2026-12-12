@@ -5,10 +5,20 @@
 use semver::Version;
 use serde::Deserialize;
 
-pub const VERSION: &str = match option_env!("OPENARK_RELEASE_TAG") {
-    Some(t) => t,
-    None => "v0.0.0-preview",
-};
+pub const VERSION: &str = env!("OPENARK_APP_VERSION");
+
+/// Human-facing label for the raw Git-backed version: previews collapse to
+/// `Preview`, dev builds (build metadata after `+`) show their base tag.
+pub fn display_version(raw: &str) -> String {
+    if raw == "v0.0.0-preview" || raw.starts_with("v0.0.0-dev") {
+        "Preview".to_string()
+    } else if let Some((base, _)) = raw.split_once('+') {
+        format!("{base} (dev)")
+    } else {
+        raw.to_string()
+    }
+}
+
 #[cfg(windows)]
 const API: &str = "https://api.github.com/repos/Noisemaker111/OpenARK/releases/latest";
 const ORIGIN: &str = "https://github.com/Noisemaker111/OpenARK/releases/download";
@@ -340,6 +350,57 @@ mod tests {
         assert!(select_site(&site_json("v1.10.0", "OpenARK.exe", "xyz", 6_000_000), "v1.0.0").is_err());
         assert!(select_site(&site_json("v1.10.0", "OpenARK.exe", &sha, 0), "v1.0.0").is_err());
         assert!(select_site(b"not json", "v1.0.0").is_err());
+    }
+
+    #[test]
+    fn display_version_collapses_preview_and_marks_dev_builds() {
+        assert_eq!(display_version("v0.0.0-preview"), "Preview");
+        assert_eq!(display_version("v0.0.0-dev+g1234abc"), "Preview");
+        assert_eq!(display_version("v0.0.0-dev"), "Preview");
+        assert_eq!(display_version("v0.1.0+dev.4.g1234abc"), "v0.1.0 (dev)");
+        assert_eq!(display_version("v0.1.0+dev.g1234abc"), "v0.1.0 (dev)");
+        assert_eq!(display_version("v0.1.0"), "v0.1.0");
+        assert_eq!(display_version("v1.10.0"), "v1.10.0");
+    }
+
+    #[test]
+    fn dev_current_does_not_prompt_for_its_own_tag_but_does_for_newer() {
+        let current = "v0.1.0+dev.4.g1234abc";
+        // Build metadata is ignored by semver precedence, so the base tag is
+        // not newer than the dev build derived from it.
+        assert!(select_github(release_for("v0.1.0", "OpenARK.exe"), current)
+            .unwrap()
+            .is_none());
+        let newer = select_github(release_for("v0.1.1", "OpenARK.exe"), current)
+            .unwrap()
+            .unwrap();
+        assert_eq!(newer.tag, "v0.1.1");
+
+        let sha = "1".repeat(64);
+        assert!(
+            select_site(&site_json("v0.1.0", "OpenARK.exe", &sha, 6_000_000), current)
+                .unwrap()
+                .is_none()
+        );
+        let newer = select_site(&site_json("v0.1.1", "OpenARK.exe", &sha, 6_000_000), current)
+            .unwrap()
+            .unwrap();
+        assert_eq!(newer.tag, "v0.1.1");
+    }
+
+    #[test]
+    fn preview_current_prompts_for_first_stable_release() {
+        let current = "v0.0.0-dev+g1234abc";
+        let github = select_github(release_for("v0.1.0", "OpenARK.exe"), current)
+            .unwrap()
+            .unwrap();
+        assert_eq!(github.tag, "v0.1.0");
+
+        let sha = "1".repeat(64);
+        let site = select_site(&site_json("v0.1.0", "OpenARK.exe", &sha, 6_000_000), current)
+            .unwrap()
+            .unwrap();
+        assert_eq!(site.tag, "v0.1.0");
     }
 
     #[test]

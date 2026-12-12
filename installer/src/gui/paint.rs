@@ -718,8 +718,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                 !state.lib.updating,
             );
         }
-        let version = crate::releases::VERSION;
-        let version = if version == "v0.0.0-preview" { "Preview" } else { version };
+        let version = crate::releases::display_version(crate::releases::VERSION);
         unsafe {
             draw_text_line(
                 hdc, small, MUTED, &format!("OpenARK  {version}"),

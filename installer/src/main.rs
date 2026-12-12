@@ -42,7 +42,7 @@ fn main() -> ExitCode {
         Ok(LaunchMode::Version) => {
             #[cfg(windows)]
             attach_parent_console_if_needed();
-            println!("ark-patcher {}", env!("CARGO_PKG_VERSION"));
+            println!("ark-patcher {}", ark_patcher::releases::VERSION);
             ExitCode::SUCCESS
         }
         Ok(LaunchMode::Cli(cmd)) => {
