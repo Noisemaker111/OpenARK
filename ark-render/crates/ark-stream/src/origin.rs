@@ -1975,6 +1975,11 @@ fn fetch_http_block_run(
     Ok(out)
 }
 
+mod flights;
+
+#[cfg(test)]
+mod flight_tests;
+
 /// Thread-safe streaming client shared across `FWindowsPlatformFile` hooks and all live
 /// `FStreamFileHandle` instances.
 pub struct OriginClient {
@@ -1990,6 +1995,7 @@ pub struct OriginClient {
     transport: OriginTransport,
     texwire_decoder: Option<Arc<dyn TexWireDecoder>>,
     shutdown_flag: Arc<AtomicBool>,
+    flights: Arc<flights::FlightRegistry>,
     cache: Arc<Mutex<BlockLruCache>>,
     latencies: Mutex<LatencyReservoir>,
     opened_unique: Mutex<HashSet<u32>>,
@@ -2137,6 +2143,7 @@ impl OriginClient {
             fp,
         )?));
 
+        let flights = Arc::new(flights::FlightRegistry::new());
         let prefetch_q = Arc::new((Mutex::new((VecDeque::with_capacity(64), false)), Condvar::new()));
         let mut worker_handle = None;
         let effective_decoder: Option<Arc<dyn TexWireDecoder>> = Some(
@@ -2173,9 +2180,12 @@ impl OriginClient {
                 let tw_cnt = Arc::clone(&texwire_decoded_blocks);
                 let bg_rc = Arc::clone(&bg_tcp_reconnects);
                 let bg_files = Arc::clone(&files);
+                let bg_flights = Arc::clone(&flights);
                 if let Ok(h) = thread::Builder::new()
                     .name("ark-stream-prefetch".into())
-                    .spawn(move || bg_prefetch_loop(bg_transport, q, c, dec, http_cnt, tw_cnt, bg_rc, bg_files))
+                    .spawn(move || {
+                        bg_prefetch_loop(bg_transport, q, c, dec, http_cnt, tw_cnt, bg_rc, bg_files, bg_flights)
+                    })
                 {
                     worker_handle = Some(h);
                 }
@@ -2194,6 +2204,7 @@ impl OriginClient {
             transport,
             texwire_decoder: effective_decoder,
             shutdown_flag,
+            flights,
             cache,
             latencies: Mutex::new(LatencyReservoir::new(16_384)),
             opened_unique: Mutex::new(HashSet::with_capacity(4096)),
@@ -2222,6 +2233,7 @@ impl OriginClient {
 
     pub fn shutdown(&self) {
         self.shutdown_flag.store(true, Ordering::Release);
+        self.flights.close();
         {
             let (lock, cvar) = &*self.prefetch_q;
             if let Ok(mut g) = lock.lock() {
@@ -2430,6 +2442,13 @@ impl OriginClient {
     /// Fetches missing blocks `[first_blk .. end_blk + adaptive_ra]` in ONE batched RPC or
     /// coalesced HTTP `206` Range GET, decompresses/decodes outside the cache lock, and queues
     /// background lookahead ONLY on proven sequential streams.
+    ///
+    /// Overlapping demand reads and background prefetch share one per-block
+    /// single-flight (`flights`): this caller leads only the blocks nobody
+    /// else has claimed, fetches/decodes/inserts those, frees their claims,
+    /// and only then waits on the remaining leaders — so reversed overlapping
+    /// batches cannot circular-wait. A leader failure frees its claims and a
+    /// woken follower retries as the next leader.
     fn fetch_blocks_batched(
         &self,
         file_id: u32,
@@ -2448,68 +2467,117 @@ impl OriginClient {
         .min(self.read_ahead_blocks as u32);
         let ra_end = end_blk.saturating_add(adaptive_ra).min(total_blks);
 
-        let mut missing = Vec::with_capacity((ra_end - first_blk) as usize);
-        {
-            let cache = self.cache.lock().unwrap();
-            for b in first_blk..ra_end {
-                if !cache.contains_any(block_key(file_id, b)) {
-                    missing.push((file_id, b));
-                }
+        let mut delivered: HashSet<u64> = HashSet::new();
+        loop {
+            if self.shutdown_flag.load(Ordering::Acquire) {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "origin client is shut down"));
             }
-        }
-        if missing.is_empty() {
-            return Ok(());
+            // Keep the cache check and claim atomic. Otherwise another reader
+            // can insert and retire its claim between the two steps.
+            let mut claim = {
+                let cache = self.cache.lock().unwrap();
+                let keys: Vec<_> = (first_blk..ra_end)
+                    .map(|b| block_key(file_id, b))
+                    .filter(|k| !delivered.contains(k) && !cache.contains_any(*k))
+                    .collect();
+                if keys.is_empty() {
+                    break;
+                }
+                self.flights.claim(&keys)?
+            };
+            if !claim.has_owned() {
+                claim.wait_for_waiting(&self.shutdown_flag)?;
+                continue;
+            }
+            let owned: Vec<(u32, u32)> = claim.owned_keys().iter().map(|&k| split_block_key(k)).collect();
+            let (inserted, res) = self.fetch_owned_blocks(&owned, end_blk);
+            claim.complete_success(&inserted);
+            claim.fail_remaining();
+            res?;
+            let fresh = inserted.iter().filter(|k| !delivered.contains(k)).count();
+            delivered.extend(inserted);
+            if fresh == 0 {
+                // The origin answered with nothing new (or the cache evicted
+                // what was just inserted): keep the old fetch-once outcome
+                // instead of refetching forever — the handle's per-block
+                // fallback reports any block still missing.
+                break;
+            }
         }
 
-        let wire_blocks = match &self.transport {
-            OriginTransport::Tcp(rpc_mutex) => {
-                let mut rpc = rpc_mutex.lock().unwrap();
-                self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
-                rpc.read_blocks(&missing)?
-            }
-            OriginTransport::Http { url, transport, blocks } => {
-                let meta = self
-                    .files
-                    .get(file_id as usize)
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "invalid file_id"))?;
-                // Coalesce contiguous missing block indices into minimal HTTP 206 Range GETs.
-                let mut all = Vec::with_capacity(missing.len());
-                let mut i = 0;
-                while i < missing.len() {
-                    let run_start = missing[i].1;
-                    let mut run_end = run_start;
-                    while i + 1 < missing.len() && missing[i + 1].1 == run_end + 1 {
-                        i += 1;
-                        run_end = missing[i].1;
-                    }
+        // Pipeline next sequential window on the dedicated background prefetch connection
+        // ONLY when the handle has proven a sequential read pattern (`seq_streak >= 2`).
+        if seq_streak >= 2 && self.read_ahead_blocks > 0 && ra_end < total_blks {
+            let bg_end = (ra_end + 8).min(total_blks);
+            let bg_reqs: Vec<(u32, u32)> = (ra_end..bg_end).map(|b| (file_id, b)).collect();
+            self.enqueue_prefetch_blocks(bg_reqs);
+        }
+        Ok(())
+    }
+
+    /// Fetches, decodes, and inserts exactly the claimed `missing` blocks for
+    /// one file. Returns the cache keys actually inserted alongside the
+    /// outcome, so the caller can complete/fail single-flight claims per
+    /// block even when insertion fails partway through.
+    fn fetch_owned_blocks(&self, missing: &[(u32, u32)], end_blk: u32) -> (Vec<u64>, io::Result<()>) {
+        let wire_blocks = match (|| -> io::Result<Vec<WireBlock>> {
+            match &self.transport {
+                OriginTransport::Tcp(rpc_mutex) => {
+                    let mut rpc = rpc_mutex.lock().unwrap();
                     self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
-                    let fetched = fetch_http_run(
-                        url,
-                        transport.as_ref(),
-                        *blocks,
-                        meta,
-                        run_start,
-                        run_end,
-                        &self.http_range_requests,
-                    )?;
-                    all.extend(fetched);
-                    i += 1;
+                    Ok(rpc.read_blocks(missing)?)
                 }
-                all
+                OriginTransport::Http { url, transport, blocks } => {
+                    let file_id = missing.first().map(|&(fid, _)| fid).unwrap_or(0);
+                    let meta = self
+                        .files
+                        .get(file_id as usize)
+                        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "invalid file_id"))?;
+                    // Coalesce contiguous missing block indices into minimal HTTP 206 Range GETs.
+                    let mut all = Vec::with_capacity(missing.len());
+                    let mut i = 0;
+                    while i < missing.len() {
+                        let run_start = missing[i].1;
+                        let mut run_end = run_start;
+                        while i + 1 < missing.len() && missing[i + 1].1 == run_end + 1 {
+                            i += 1;
+                            run_end = missing[i].1;
+                        }
+                        self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
+                        let fetched = fetch_http_run(
+                            url,
+                            transport.as_ref(),
+                            *blocks,
+                            meta,
+                            run_start,
+                            run_end,
+                            &self.http_range_requests,
+                        )?;
+                        all.extend(fetched);
+                        i += 1;
+                    }
+                    Ok(all)
+                }
             }
+        })() {
+            Ok(v) => v,
+            Err(e) => return (Vec::new(), Err(e)),
         };
 
         // Decompress / decode outside cache lock so background prefetch & other readers don't block.
         let dec_ref = self.texwire_decoder.as_deref();
         let mut decoded = Vec::with_capacity(wire_blocks.len());
         for wb in wire_blocks {
-            let raw = decompress_or_decode_block(
+            let raw = match decompress_or_decode_block(
                 &wb.wire_bytes,
                 wb.raw_len as usize,
                 wb.codec,
                 wb.texwire.as_ref(),
                 dec_ref,
-            )?;
+            ) {
+                Ok(raw) => raw,
+                Err(e) => return (Vec::new(), Err(e)),
+            };
             if wb.codec.is_texwire() {
                 self.texwire_decoded_blocks.fetch_add(1, Ordering::Relaxed);
             }
@@ -2533,21 +2601,18 @@ impl OriginClient {
             }
         }
 
+        let mut inserted = Vec::with_capacity(decoded.len());
         {
             let mut cache = self.cache.lock().unwrap();
             for (fid, bidx, raw, wire, codec, is_ra) in decoded {
-                cache.put_decompressed(block_key(fid, bidx), raw, &wire, codec, is_ra)?;
+                let key = block_key(fid, bidx);
+                if let Err(e) = cache.put_decompressed(key, raw, &wire, codec, is_ra) {
+                    return (inserted, Err(e));
+                }
+                inserted.push(key);
             }
         }
-
-        // Pipeline next sequential window on the dedicated background prefetch connection
-        // ONLY when the handle has proven a sequential read pattern (`seq_streak >= 2`).
-        if seq_streak >= 2 && self.read_ahead_blocks > 0 && ra_end < total_blks {
-            let bg_end = (ra_end + 8).min(total_blks);
-            let bg_reqs: Vec<(u32, u32)> = (ra_end..bg_end).map(|b| (file_id, b)).collect();
-            self.enqueue_prefetch_blocks(bg_reqs);
-        }
-        Ok(())
+        (inserted, Ok(()))
     }
 
     pub fn metrics(&self) -> OriginClientMetrics {
@@ -2611,6 +2676,7 @@ fn bg_prefetch_loop(
     texwire_decoded_blocks: Arc<AtomicU64>,
     bg_tcp_reconnects: Arc<AtomicU64>,
     files: Arc<Vec<OriginFileMeta>>,
+    flights: Arc<flights::FlightRegistry>,
 ) {
     let (lock, cvar) = &*queue;
     let dec_ref = texwire_decoder.as_deref();
@@ -2627,26 +2693,39 @@ fn bg_prefetch_loop(
             g.0.pop_front()
         };
         let Some(task) = task else { continue };
-        let wire_blocks = match (&mut transport, task) {
+        // Single-flight with demand reads: prefetch claims only blocks nobody
+        // else is fetching and never waits on a demand leader (skipped blocks
+        // arrive via that leader's cache insert), so the lone background
+        // thread can neither duplicate a demand fetch nor deadlock with one.
+        // Its claim travels with the fetched blocks and is completed below,
+        // after the decoded blocks reach the cache.
+        let (wire_blocks, mut claim) = match (&mut transport, task) {
             (BgTransport::Tcp(rpc), PrefetchTask::Blocks(reqs)) => {
-                let missing: Vec<(u32, u32)> = {
+                let mut claim = {
                     let Ok(c) = cache.lock() else { return };
-                    reqs.into_iter()
+                    let keys: Vec<_> = reqs.into_iter()
                         .filter(|&(fid, bidx)| !c.contains_any(block_key(fid, bidx)))
                         .take(16)
-                        .collect()
+                        .map(|(fid, b)| block_key(fid, b))
+                        .collect();
+                    let Ok(claim) = flights.claim(&keys) else { continue };
+                    claim
                 };
-                if missing.is_empty() {
+                if !claim.has_owned() {
                     continue;
                 }
+                let owned: Vec<(u32, u32)> = claim.owned_keys().iter().map(|&k| split_block_key(k)).collect();
                 let prev_rc = rpc.reconnects;
-                let res = rpc.read_blocks(&missing);
+                let res = rpc.read_blocks(&owned);
                 if rpc.reconnects > prev_rc {
                     bg_tcp_reconnects.fetch_add(rpc.reconnects - prev_rc, Ordering::Relaxed);
                 }
                 match res {
-                    Ok(v) => v,
-                    Err(_) => continue, // stay alive so later prefetch tasks recover after transient drop
+                    Ok(v) => (v, claim),
+                    Err(_) => {
+                        claim.fail_remaining();
+                        continue; // stay alive so later prefetch tasks recover after transient drop
+                    }
                 }
             }
             (
@@ -2667,54 +2746,84 @@ fn bg_prefetch_loop(
                 // them as already-cached after paying wire+decompress. No RPC at all when
                 // the ranked set is fully cached. Server OP12 handler unchanged (compat).
                 let ranked = spatial_prefetch_blocks(
-                    &files, x_cm, y_cm, vx_cm_s, vy_cm_s, radius_cm,
-                    (max_blocks as usize).min(64), &map_filter,
+                    &files,
+                    x_cm,
+                    y_cm,
+                    vx_cm_s,
+                    vy_cm_s,
+                    radius_cm,
+                    (max_blocks as usize).min(64),
+                    &map_filter,
                 );
-                let missing: Vec<(u32, u32)> = {
+                let mut claim = {
                     let Ok(c) = cache.lock() else { return };
-                    ranked.into_iter()
+                    let keys: Vec<_> = ranked
+                        .into_iter()
                         .filter(|&(fid, bidx)| !c.contains_any(block_key(fid, bidx)))
-                        .collect()
+                        .map(|(fid, b)| block_key(fid, b))
+                        .collect();
+                    let Ok(claim) = flights.claim(&keys) else { continue };
+                    claim
                 };
-                if missing.is_empty() {
+                if !claim.has_owned() {
                     continue;
                 }
+                let owned: Vec<(u32, u32)> = claim.owned_keys().iter().map(|&k| split_block_key(k)).collect();
                 let prev_rc = rpc.reconnects;
-                let res = rpc.read_blocks(&missing);
+                let res = rpc.read_blocks(&owned);
                 if rpc.reconnects > prev_rc {
                     bg_tcp_reconnects.fetch_add(rpc.reconnects - prev_rc, Ordering::Relaxed);
                 }
                 match res {
-                    Ok(v) => v,
-                    Err(_) => continue,
+                    Ok(v) => (v, claim),
+                    Err(_) => {
+                        claim.fail_remaining();
+                        continue;
+                    }
                 }
             }
-            (BgTransport::Http { url, transport: ht, files, blocks }, PrefetchTask::Blocks(reqs)) => {
-                let missing: Vec<(u32, u32)> = {
+            (
+                BgTransport::Http {
+                    url,
+                    transport: ht,
+                    files,
+                    blocks,
+                },
+                PrefetchTask::Blocks(reqs),
+            ) => {
+                let claim = {
                     let Ok(c) = cache.lock() else { return };
-                    reqs.into_iter()
+                    let keys: Vec<_> = reqs.into_iter()
                         .filter(|&(fid, bidx)| !c.contains_any(block_key(fid, bidx)))
                         .take(16)
-                        .collect()
+                        .map(|(fid, b)| block_key(fid, b))
+                        .collect();
+                    let Ok(claim) = flights.claim(&keys) else { continue };
+                    claim
                 };
+                if !claim.has_owned() {
+                    continue;
+                }
+                let owned: Vec<(u32, u32)> = claim.owned_keys().iter().map(|&k| split_block_key(k)).collect();
                 // Coalesce contiguous same-file blocks into one request per run.
                 let mut out = Vec::new();
                 let mut i = 0;
-                while i < missing.len() {
-                    let (fid, start) = missing[i];
+                while i < owned.len() {
+                    let (fid, start) = owned[i];
                     let mut end = start;
-                    while i + 1 < missing.len() && missing[i + 1] == (fid, end + 1) {
+                    while i + 1 < owned.len() && owned[i + 1] == (fid, end + 1) {
                         i += 1;
                         end += 1;
                     }
                     i += 1;
                     if let Some(meta) = files.get(fid as usize) {
-                        if let Ok(v) = fetch_http_run(url, ht.as_ref(), *blocks, meta, start, end, &http_range_requests) {
+                        if let Ok(v) = fetch_http_run(url, ht.as_ref(), *blocks, meta, start, end, &http_range_requests)
+                        {
                             out.extend(v);
                         }
                     }
                 }
-                out
+                (out, claim)
             }
             (BgTransport::Http { .. }, PrefetchTask::SpatialHint { .. }) => {
                 // HTTP origins rank sublevels client-side via `sublevel_candidates` -> `Blocks`.
@@ -2756,15 +2865,18 @@ fn bg_prefetch_loop(
                 }
             }
         }
+        let mut inserted: Vec<u64> = Vec::new();
         if !decoded.is_empty() {
             if let Ok(mut c) = cache.lock() {
                 for (key, raw, wire, codec) in decoded {
-                    if !c.contains_any(key) {
-                        let _ = c.put_decompressed(key, raw, &wire, codec, true);
+                    if !c.contains_any(key) && c.put_decompressed(key, raw, &wire, codec, true).is_ok() {
+                        inserted.push(key);
                     }
                 }
             }
         }
+        claim.complete_success(&inserted);
+        claim.fail_remaining();
     }
 }
 
