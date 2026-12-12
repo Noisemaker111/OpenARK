@@ -21,7 +21,7 @@ use crate::host_abi::{
     TICKS_SINCE_ACTIVATION, UPDATE_COORD, UPDATE_STATE, host_request_update, prepare_host,
 };
 use crate::updater::{FetchOutcome, LoaderState, VerifiedPayload};
-use crate::{BOOT, diag_event, exe, exe_dir, has_switch, hook_registry, log, updater, verify};
+use crate::{BOOT, diag_event, exe, exe_dir, hook_registry, log, updater, verify};
 
 static ACTIVE_GEN: AtomicU32 = AtomicU32::new(0);
 
@@ -390,9 +390,9 @@ pub(crate) fn init_loader_once() {
     }
 
     let mut remote_candidate: Option<VerifiedPayload> = None;
-    if has_switch("-arkoffline") {
-        log("loader: -arkoffline set; skipping remote check and using local verified payload");
-        diag_event("payload_offline", "forced offline by -arkoffline", &format!("\"active_version\":{}", state.active_version));
+    if !updater::updates_enabled() {
+        log("loader: using local verified release, automatic updates off");
+        diag_event("payload_offline", "automatic updates off", &format!("\"active_version\":{}", state.active_version));
     } else {
         match updater::fetch_remote_payload(
             &pdir,

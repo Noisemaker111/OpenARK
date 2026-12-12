@@ -1,0 +1,597 @@
+// Native OpenARK launcher. The server picker replaces only the recent rows.
+
+#![cfg(windows)]
+
+use crate::cli::GuiLaunchArgs;
+use crate::game::{Game, PatchModule};
+use crate::launcher::{self, Preferences, Server};
+use crate::patcher::{inspect_status, install_modules, uninstall_modules, GameStatus, PatcherConfig};
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::Graphics::Gdi::{
+    BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, EndPaint,
+    InvalidateRect, SelectObject, SetBkMode, SetTextColor, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    CLEARTYPE_QUALITY, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK,
+    FW_NORMAL, FW_SEMIBOLD, HBITMAP, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
+};
+use windows_sys::Win32::Graphics::GdiPlus::{
+    GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
+    GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDrawPath, GdipFillPath, GdipFillRectangle,
+    GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush,
+    GpGraphics, GpPath, GpPen, PixelOffsetModeHighQuality, SmoothingModeHighQuality, UnitPixel,
+};
+use windows_sys::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::HiDpi::{
+    AdjustWindowRectExForDpi, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows_sys::Win32::UI::Shell::{
+    SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, LoadCursorW,
+    PostQuitMessage, RegisterClassExW, SetCursor, SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW,
+    IDC_HAND, IDC_IBEAM, MSG, SW_SHOW, SW_SHOWNOACTIVATE, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX,
+    WS_SYSMENU,
+};
+
+mod library;
+use library::Library;
+mod depot;
+mod events;
+mod paint;
+
+pub use events::run_gui;
+
+const WM_MOUSELEAVE: u32 = 0x02A3;
+
+pub const BASE_W: i32 = 560;
+pub const BASE_H: i32 = 630;
+const BANNER: i32 = 108;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlId {
+    Tab(u8),
+    Option(usize),
+    Auto,
+    Refresh,
+    Page(bool),
+    Workshop(u64),
+    Details(usize),
+    Back,
+    Tiny,
+    Search,
+    Submit,
+    Filter,
+    Sort,
+    Play,
+
+    Recent(usize),
+    SelectServer(usize),
+    Join,
+    Cancel,
+    PasswordInput,
+    TogglePassword,
+
+    BrowseFolder,
+    PerfAction,
+    StreamAction,
+    AppUpdate,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct HitRect {
+    id: ControlId,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    enabled: bool,
+}
+
+impl HitRect {
+    fn contains(self, px: i32, py: i32) -> bool {
+        px >= self.x && px < self.x + self.w && py >= self.y && py < self.y + self.h
+    }
+}
+
+struct AppState {
+    prefs: Preferences,
+    recent: Vec<Server>,
+    lib: Library,
+    prompt: Option<Server>,
+    password: String,
+    password_focused: bool,
+    password_visible: bool,
+    password_selected: bool,
+    notice: Option<String>,
+    artwork: Option<PathBuf>,
+    game: Game,
+    steam_root_override: Option<PathBuf>,
+    game_dir_override: Option<PathBuf>,
+    stream_dir_override: Option<PathBuf>,
+    payload_dir_override: Option<PathBuf>,
+    stream_origin_url: Option<String>,
+    steam_running_override: Option<bool>,
+    status: GameStatus,
+    needs_steam_restart: bool,
+    busy_message: Option<String>,
+    error_message: Option<String>,
+    hovered: Option<ControlId>,
+    pressed: Option<ControlId>,
+    tracking_mouse_leave: bool,
+    hit_rects: Vec<HitRect>,
+    screenshot_path: Option<PathBuf>,
+    screenshot_saved: bool,
+    available_update: Option<crate::releases::ReleaseCandidate>,
+    pending_update_prompt: Option<crate::releases::ReleaseCandidate>,
+    prompted_update_tag: Option<String>,
+    /// Tag just installed; the relaunched copy is told via `OPENARK_UPDATED_TO`.
+    pending_relaunch: Option<String>,
+    /// A tag whose install did not change the running version; never auto-installed again this session.
+    blocked_update_tag: Option<String>,
+    relaunch_exe: Option<PathBuf>,
+    last_update_check: std::time::Instant,
+}
+
+impl AppState {
+    fn new(args: GuiLaunchArgs) -> Self {
+        let mut state = Self {
+            prefs: Default::default(),
+            recent: Vec::new(),
+            lib: Library::default(),
+            prompt: None,
+            password: String::new(),
+            password_focused: false,
+            password_visible: false,
+            password_selected: false,
+            notice: None,
+            artwork: None,
+            game: args.initial_game,
+            steam_root_override: args.steam_root,
+            game_dir_override: args.game_dir,
+            stream_dir_override: args.stream_dir.or_else(play::saved_tiny_folder),
+            payload_dir_override: args.payload_dir,
+            stream_origin_url: args.stream_origin_url,
+            steam_running_override: args.steam_running_override,
+            status: inspect_status(&PatcherConfig::default(), args.initial_game),
+            needs_steam_restart: false,
+            busy_message: None,
+            error_message: None,
+            hovered: None,
+            pressed: None,
+            tracking_mouse_leave: false,
+            hit_rects: Vec::new(),
+            screenshot_path: args.screenshot_path,
+            screenshot_saved: false,
+            available_update: None,
+            pending_update_prompt: None,
+            prompted_update_tag: None,
+            pending_relaunch: None,
+            blocked_update_tag: None,
+            relaunch_exe: std::env::current_exe().ok(),
+            last_update_check: std::time::Instant::now(),
+        };
+        state.refresh();
+        state.prefs = state.read_preferences();
+        if let Some(tag) = std::env::var("OPENARK_UPDATED_TO").ok().filter(|t| !t.is_empty()) {
+            std::env::remove_var("OPENARK_UPDATED_TO");
+            if crate::releases::update_took_effect(&tag, crate::releases::VERSION) {
+                state.notice = Some(format!("Updated to {tag}."));
+            } else {
+                state.error_message = Some(format!(
+                    "Update to {tag} did not change this copy (still {}). Automatic updates to {tag} are paused.",
+                    crate::releases::display_version(crate::releases::VERSION)
+                ));
+                state.blocked_update_tag = Some(tag);
+            }
+        }
+        state.lib.options = ark_contracts::client_options::Options::load();
+        if state.screenshot_path.is_some() && args.screenshot_tab != 0 {
+            state.select_tab(args.screenshot_tab.min(2));
+            if args.screenshot_tab == 3 {
+                state.lib.detail = Some(0);
+            }
+            if args.screenshot_tab == 4 {
+                state.prompt = launcher::cluster().into_iter().next();
+                state.password_focused = true;
+                state.password_visible = false;
+                state.password_selected = false;
+            }
+        }
+        if state.screenshot_path.is_none() {
+            state.sync_installed_payload();
+            state.check_updates(false);
+        }
+        state
+    }
+
+    fn sync_installed_payload(&mut self) {
+        if self.status.perf_installed
+            && self.status.game_dir_valid
+            && self.status.payloads.perf_ready
+            && !crate::steam::process_running("ShooterGame.exe")
+        {
+            let bundled = crate::payloads::bundled_payload_version(self.payload_dir_override.as_deref());
+            let installed = self.status.game_dir.as_ref().and_then(|d| {
+                crate::payloads::validate_installed_loader_state(&self.game.win64_dir(d).join("ark-payload")).ok()
+            });
+            if let (Some(bundled), Some(installed)) = (bundled, installed) {
+                if bundled > installed {
+                    let _ = install_modules(&self.current_config(), self.game, &[PatchModule::Perf]);
+                    self.refresh();
+                }
+            }
+        }
+    }
+
+    fn current_config(&self) -> PatcherConfig {
+        PatcherConfig {
+            steam_root_override: self.steam_root_override.clone(),
+            game_dir_override: self.game_dir_override.clone(),
+            stream_dir_override: self.stream_dir_override.clone(),
+            payload_dir_override: self.payload_dir_override.clone(),
+            stream_origin_url: self.stream_origin_url.clone(),
+            ram_mb: None,
+            steam_running_override: self.steam_running_override,
+        }
+    }
+
+    fn refresh(&mut self) {
+        self.lib.header.clear();
+        let cfg = self.current_config();
+        self.status = inspect_status(&cfg, self.game);
+        self.recent = launcher::recent(self.status.game_dir.as_deref(), self.status.steam_root.as_deref());
+        self.artwork = self.status.steam_root.as_deref().and_then(artwork_path);
+    }
+
+    /// Open the password prompt for `server` with a focused, hidden, unselected field.
+    pub(super) fn open_prompt(&mut self, server: Server) {
+        self.prompt = Some(server);
+        self.password.clear();
+        self.password_focused = true;
+        self.password_visible = false;
+        self.password_selected = false;
+    }
+
+    /// Close the prompt and drop every trace of the typed password.
+    pub(super) fn close_prompt(&mut self) {
+        self.prompt = None;
+        self.password.clear();
+        self.password_visible = false;
+        self.password_focused = false;
+        self.password_selected = false;
+    }
+
+    /// Join decision shared by the Join button, double-click, and `ControlId::Recent`.
+    /// Returns `true` when the caller should proceed (the caller then invokes `start`).
+    pub(super) fn can_join_server(&self) -> bool {
+        self.prefs.tiny_install
+            || (self.status.perf_installed
+                && self.status.game_dir_valid
+                && self.status.integrity_warnings.is_empty())
+    }
+
+    /// True when joining `server` needs its password prompt instead of launching directly.
+    /// When live A2S info has not arrived yet, prompt safely (blank password is still allowed).
+    pub(super) fn needs_password(&self, server: &Server) -> bool {
+        self.lib.info.get(&server.key()).map_or(true, |v| v.locked)
+    }
+
+    /// Handle one keypress in the password field (WM_CHAR codes 1/8/13/22/27/127 and text).
+    /// Paste text and the current password are clamped to 80 characters.
+    pub(super) fn password_key(&mut self, code: u32, paste: Option<&str>) -> bool {
+        // `true` = the caller should launch the prompted server (Enter).
+        self.password_focused = true;
+        match code {
+            1 => {
+                // Ctrl+A
+                self.password_selected = !self.password.is_empty();
+            }
+            8 => {
+                // Backspace
+                if self.password_selected {
+                    self.password.clear();
+                    self.password_selected = false;
+                } else {
+                    self.password.pop();
+                }
+            }
+            127 => {
+                // Ctrl+Backspace
+                self.password.clear();
+                self.password_selected = false;
+            }
+            22 => {
+                // Ctrl+V
+                if let Some(clip) = paste {
+                    if self.password_selected {
+                        self.password.clear();
+                        self.password_selected = false;
+                    }
+                    for ch in clip.chars() {
+                        if self.password.chars().count() >= 80 {
+                            break;
+                        }
+                        self.password.push(ch);
+                    }
+                }
+            }
+            13 => return true, // Enter joins, empty or not
+            27 => self.close_prompt(), // Esc
+            _ => {
+                if let Some(ch) = char::from_u32(code).filter(|c| !c.is_control()) {
+                    if self.password_selected {
+                        self.password.clear();
+                        self.password_selected = false;
+                    }
+                    if self.password.chars().count() < 80 {
+                        self.password.push(ch);
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Server-row Join (and double-click): select, explain missing setup, or
+    /// launch / open the password prompt depending on live server info.
+    pub(super) fn join_server(&mut self, server: Server) {
+        if !self.can_join_server() {
+            self.error_message = Some("Install OpenARK or turn on Tiny Install on Home first.".into());
+            return;
+        }
+        self.lib.selected_server = Some(server.key());
+        if self.needs_password(&server) {
+            self.open_prompt(server);
+        } else {
+            self.start(Some(server));
+        }
+    }
+
+    /// Join-button handler: keeps prompt/password on failure, clears them on success.
+    pub(super) fn join_prompt(&mut self) {
+        let Some(server) = self.prompt.clone() else { return };
+        self.start(Some(server));
+    }
+
+    pub(super) fn toggle_module(&mut self, module: PatchModule) {
+        let installed = match module {
+            PatchModule::Perf => self.status.perf_installed,
+            PatchModule::Stream => self.status.stream_installed,
+        };
+        let cfg = self.current_config();
+        let res = if installed {
+            uninstall_modules(&cfg, self.game, &[module])
+        } else {
+            install_modules(&cfg, self.game, &[module])
+        };
+        match res {
+            Ok(rep) => {
+                self.error_message = None;
+                self.needs_steam_restart = rep.steam_running_warning;
+                self.refresh();
+            }
+            Err(e) => {
+                self.error_message = Some(humanize_error(&e));
+                self.refresh();
+            }
+        }
+    }
+}
+
+mod play;
+use play::artwork_path;
+
+fn humanize_error(raw: &str) -> String {
+    if raw.contains("separate folder")
+        || raw.contains("already contains a full")
+        || raw.contains("already contains full ARK")
+    {
+        "Pick a separate folder — Tiny Install never modifies your Steam copy.".to_string()
+    } else if raw.contains("already belongs to") {
+        "That folder already holds a different ARK stream install.".to_string()
+    } else if raw.contains("Missing required") || raw.contains("payload") {
+        "Patch files missing — re-extract the full OpenARK folder.".to_string()
+    } else if raw.contains("checksum mismatch") {
+        "Patch file check failed — re-download OpenARK.".to_string()
+    } else if raw.contains("does not exist") || raw.contains("Could not find") {
+        "Selected folder doesn't contain this ARK game.".to_string()
+    } else {
+        raw.lines().next().unwrap_or("Something went wrong.").to_string()
+    }
+}
+
+thread_local! {
+    static STATE: RefCell<Option<AppState>> = const { RefCell::new(None) };
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[inline]
+fn argb_to_colorref(argb: u32) -> COLORREF {
+    let r = (argb >> 16) & 0xFF;
+    let g = (argb >> 8) & 0xFF;
+    let b = argb & 0xFF;
+    r | (g << 8) | (b << 16)
+}
+
+#[inline]
+fn sc(px: i32, dpi: u32) -> i32 {
+    ((px as i64 * dpi as i64) + 48) as i32 / 96
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gui_dimensions_and_copy_have_zero_dev_jargon() {
+        assert!(BASE_W <= 600 && BASE_H <= 640);
+        let forbidden = [
+            "d3d11.dll",
+            "ark_payload.dll",
+            "ark-stream.json",
+            "-NoBattlEye",
+            "-NOSPLASH",
+            "-arkstream",
+            "-d3d12",
+            "Install Both",
+        ];
+
+        for g in Game::ALL {
+            for m in PatchModule::ALL {
+                let title = g.module_title(m);
+                let desc = match m {
+                    PatchModule::Perf => g.perf_summary(),
+                    PatchModule::Stream => g.stream_disk_summary(),
+                };
+                for bad in forbidden {
+                    assert!(!title.contains(bad), "title leaked jargon '{bad}': {title}");
+                    assert!(!desc.contains(bad), "desc leaked jargon '{bad}': {desc}");
+                }
+            }
+        }
+        let stream_footer = "Public streaming is unavailable.";
+        for bad in forbidden {
+            assert!(!stream_footer.contains(bad), "footer leaked jargon '{bad}'");
+        }
+    }
+
+    #[test]
+    fn dpi_scaling_preserves_compact_proportions() {
+        for dpi in [96u32, 120, 144] {
+            let w = sc(BASE_W, dpi);
+            let h = sc(BASE_H, dpi);
+            assert!(w > 0 && h > sc(BANNER + 360, dpi));
+        }
+    }
+
+    /// Never the real Steam/ARK install: every path points into a folder that
+    /// does not exist, so Join/Install in a test can only fail, never launch
+    /// ShooterGame.exe or touch the player's game.
+    fn test_state() -> AppState {
+        let fake = std::env::temp_dir().join(format!("openark-gui-test-{}-absent", std::process::id()));
+        let mut state = AppState {
+            prefs: Default::default(),
+            recent: Vec::new(),
+            lib: Library::default(),
+            prompt: None,
+            password: String::new(),
+            password_focused: false,
+            password_visible: false,
+            password_selected: false,
+            notice: None,
+            artwork: None,
+            game: Game::Ase,
+            steam_root_override: Some(fake.join("Steam")),
+            game_dir_override: Some(fake.join("ARK")),
+            stream_dir_override: Some(fake.join("ARK (Stream)")),
+            payload_dir_override: Some(fake.join("payload")),
+            stream_origin_url: None,
+            steam_running_override: Some(false),
+            status: inspect_status(
+                &PatcherConfig {
+                    steam_root_override: Some(fake.join("Steam")),
+                    game_dir_override: Some(fake.join("ARK")),
+                    stream_dir_override: Some(fake.join("ARK (Stream)")),
+                    steam_running_override: Some(false),
+                    ..Default::default()
+                },
+                Game::Ase,
+            ),
+            needs_steam_restart: false,
+            busy_message: None,
+            error_message: None,
+            hovered: None,
+            pressed: None,
+            tracking_mouse_leave: false,
+            hit_rects: Vec::new(),
+            screenshot_path: None,
+            screenshot_saved: false,
+            available_update: None,
+            pending_update_prompt: None,
+            prompted_update_tag: None,
+            pending_relaunch: None,
+            blocked_update_tag: None,
+            relaunch_exe: None,
+            last_update_check: std::time::Instant::now(),
+        };
+        state.refresh();
+        assert!(!state.status.game_dir_valid && !state.status.perf_installed, "test state must not see a real install");
+        state
+    }
+
+    #[test]
+    fn password_open_focuses_and_hides() {
+        let mut state = test_state();
+        state.open_prompt(launcher::cluster()[0].clone());
+        assert!(state.password_focused);
+        assert!(!state.password_visible);
+        assert!(!state.password_selected);
+        assert!(state.prompt.is_some());
+    }
+
+    #[test]
+    fn password_key_handles_editing_selection_and_paste() {
+        let mut state = test_state();
+        state.open_prompt(launcher::cluster()[0].clone());
+        assert!(!state.password_key(97, None));
+        state.password.push_str("bc");
+        assert_eq!(state.password, "abc");
+        // Ctrl+A selects, then typing replaces the whole selection.
+        assert!(!state.password_key(1, None));
+        assert!(state.password_selected);
+        assert!(!state.password_key(120, None));
+        assert_eq!(state.password, "x");
+        // Backspace with a selection clears everything.
+        assert!(!state.password_key(1, None));
+        assert!(!state.password_key(8, None));
+        assert!(state.password.is_empty());
+        assert!(!state.password_selected);
+        // Paste appends (clamped to 80 chars) and replaces a selection.
+        assert!(!state.password_key(22, Some("paste-me")));
+        assert_eq!(state.password, "paste-me");
+        assert!(!state.password_key(1, None));
+        assert!(!state.password_key(22, Some("new")));
+        assert_eq!(state.password, "new");
+        // Ctrl+Backspace clears.
+        assert!(!state.password_key(127, None));
+        assert!(state.password.is_empty());
+        // Enter signals a launch even with an empty password.
+        assert!(state.password_key(13, None));
+        // Esc closes and clears every field.
+        state.password.push_str("secret");
+        state.password_visible = true;
+        state.password_selected = true;
+        assert!(!state.password_key(27, None));
+        assert!(state.prompt.is_none());
+        assert!(state.password.is_empty());
+        assert!(!state.password_visible);
+        assert!(!state.password_focused);
+        assert!(!state.password_selected);
+    }
+
+    #[test]
+    fn failed_launch_preserves_prompt_and_password() {
+        let mut state = test_state();
+        let server = launcher::cluster()[0].clone();
+        state.open_prompt(server.clone());
+        state.password = "secret".into();
+        // Not installed and Tiny off: start() must fail without dropping the prompt.
+        state.join_prompt();
+        assert_eq!(state.prompt.as_ref(), Some(&server));
+        assert_eq!(state.password, "secret");
+        assert!(state.error_message.is_some());
+    }
+}

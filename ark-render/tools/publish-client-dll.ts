@@ -25,7 +25,7 @@ const pubKeyFile = join(REPO, "crates", "ark-loader", "signing-pubkey.txt");
 export const LOADER_VERSION = 1;
 export const LOADER_ABI = 1;
 
-/** Matches `crates/ark-contracts/src/release.rs::SigningChallenge` 1:1. */
+/** Matches `../helpers/ark-contracts/src/release.rs::SigningChallenge` 1:1. */
 export interface SigningChallenge {
   version: number;
   sha256: string;
@@ -80,22 +80,16 @@ export function rawPubHex(pubKey: ReturnType<typeof createPublicKey>): string {
 }
 
 export function loadSigningKey(): SigningKeyPair & { pubHex: string } {
-  const envPem = process.env.ARK_SIGNING_KEY_PEM?.trim();
-  let pem: string;
-  if (envPem) {
-    pem = envPem;
-  } else if (existsSync(keyPath)) {
-    pem = readFileSync(keyPath, "utf8");
-  } else {
-    die(`no signing key in ARK_SIGNING_KEY_PEM or at ${keyPath}. Run: bun tools/publish-client-dll.ts --init-key`);
+  if (!existsSync(keyPath)) {
+    die(`no signing key at ${keyPath}. Run: bun tools/publish-client-dll.ts --init-key`);
   }
-  const priv = createPrivateKey(pem);
+  const priv = createPrivateKey(readFileSync(keyPath, "utf8"));
   const pub = createPublicKey(priv);
   const pubHex = rawPubHex(pub);
   if (existsSync(pubKeyFile)) {
     const baked = readFileSync(pubKeyFile, "utf8").trim().toLowerCase();
     if (baked !== pubHex) {
-      die(`signing key pubkey (${pubHex}) != baked crates/ark-loader/signing-pubkey.txt (${baked})`);
+      die(`local key pubkey (${pubHex}) != baked crates/ark-loader/signing-pubkey.txt (${baked})`);
     }
   }
   return { priv, pub, pubHex };

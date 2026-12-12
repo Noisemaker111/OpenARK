@@ -8,8 +8,6 @@ pub mod draw_cmd;
 pub mod esp;
 pub mod inspect;
 pub mod modals;
-#[cfg(test)]
-pub mod preview_html;
 pub mod widgets;
 
 use crate::ue::sym;

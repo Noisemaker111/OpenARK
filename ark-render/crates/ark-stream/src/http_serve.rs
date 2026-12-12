@@ -37,7 +37,9 @@ use crate::origin::{
 };
 use crate::pack::OriginPack;
 use crate::prefetch::{parse_prefetch_query, PrefetchIndex};
-use crate::texwire_meta::{compress_block_with, ChunkEnvelope, TexWireMeta, WireCodec};
+use crate::texwire_meta::{
+    compress_block_with, ChunkEnvelope, TexWireMeta, WireCodec, CHUNK_ENVELOPE_MAGIC, CHUNK_ENVELOPE_VERSION,
+};
 
 pub const SERVER_NAME: &str = concat!("ark-stream/", env!("CARGO_PKG_VERSION"));
 /// Default production port (`ark-stream-origin.service`), clear of the 6 ASE maps, ASA `:7877`/`:8790`
@@ -698,6 +700,54 @@ fn etag_matches(header: &str, etag: &str) -> bool {
 // Connection loop & routing
 // ---------------------------------------------------------------------------
 
+/// Writes one HTTP chunked frame `<hex>\r\n<envelope>\r\n` for a `/v1/blocks` block (texwire
+/// always `None` on this path, so flags = 0) straight to `w`: the chunk-size line and the 16-byte
+/// envelope header are built in a stack buffer and the payload is written in place, avoiding the
+/// old staging `Vec` that copied every wire payload (up to one 64 KiB block) before the socket
+/// copy. Returns the frame length (envelope header + payload), matching the previous accounting.
+/// Byte-identical to `write!(w, "{:x}\r\n", frame.len())` + `encode_parts_into(.., None, wire)` +
+/// `"\r\n"` (parity-pinned by `block_chunk_writes_byte_identical_envelope` in tests).
+fn write_block_chunk<W: Write>(w: &mut W, codec: WireCodec, raw_len: u32, wire: &[u8]) -> io::Result<usize> {
+    let frame_len = ChunkEnvelope::FIXED_HEADER_LEN + wire.len();
+    // Stack buffer: lower-hex frame length (<= 16 digits) + CRLF + 16-byte envelope header.
+    let mut hdr = [0u8; 16 + 2 + ChunkEnvelope::FIXED_HEADER_LEN];
+    let mut pos = 0usize;
+    let mut digits = [0u8; 16];
+    let mut nd = 0usize;
+    let mut v = frame_len;
+    loop {
+        digits[nd] = b"0123456789abcdef"[v & 0xf];
+        nd += 1;
+        v >>= 4;
+        if v == 0 {
+            break;
+        }
+    }
+    while nd > 0 {
+        nd -= 1;
+        hdr[pos] = digits[nd];
+        pos += 1;
+    }
+    hdr[pos] = b'\r';
+    hdr[pos + 1] = b'\n';
+    pos += 2;
+    hdr[pos..pos + 4].copy_from_slice(&CHUNK_ENVELOPE_MAGIC);
+    pos += 4;
+    hdr[pos] = CHUNK_ENVELOPE_VERSION;
+    hdr[pos + 1] = codec as u8;
+    hdr[pos + 2] = 0; // flags: no texwire metadata on the blocks path
+    hdr[pos + 3] = 0; // reserved
+    pos += 4;
+    hdr[pos..pos + 4].copy_from_slice(&raw_len.to_le_bytes());
+    pos += 4;
+    hdr[pos..pos + 4].copy_from_slice(&(wire.len() as u32).to_le_bytes());
+    pos += 4;
+    w.write_all(&hdr[..pos])?;
+    w.write_all(wire)?;
+    w.write_all(b"\r\n")?;
+    Ok(frame_len)
+}
+
 struct Conn<'a> {
     sh: &'a Shared,
     w: BufWriter<TcpStream>,
@@ -1077,7 +1127,6 @@ impl Conn<'_> {
         if is_head {
             return Ok(true);
         }
-        let mut frame = Vec::with_capacity(ORIGIN_BLOCK_SIZE + 64);
         let mut wire_total = 0u64;
         if let Some(ref pack) = sh.pack {
             let mut pack_scratch = std::mem::take(&mut self.buf);
@@ -1094,12 +1143,7 @@ impl Conn<'_> {
             let write_res = (|| -> io::Result<()> {
                 for (e, s, end) in spans {
                     let wire_slice = &pack_scratch[s..end];
-                    frame.clear();
-                    ChunkEnvelope::encode_parts_into(&mut frame, e.codec, e.raw_len, None, wire_slice);
-                    write!(self.w, "{:x}\r\n", frame.len())?;
-                    self.w.write_all(&frame)?;
-                    self.w.write_all(b"\r\n")?;
-                    wire_total += frame.len() as u64;
+                    wire_total += write_block_chunk(&mut self.w, e.codec, e.raw_len, wire_slice)? as u64;
                     pack_wire += wire_slice.len() as u64;
                     sh.stats.blocks_served.fetch_add(1, Ordering::Relaxed);
                     sh.stats.blocks_raw_bytes.fetch_add(e.raw_len as u64, Ordering::Relaxed);
@@ -1117,12 +1161,7 @@ impl Conn<'_> {
         }
         for b in first..=last {
             let blk = self.load_block(fid, b, meta.size)?;
-            frame.clear();
-            ChunkEnvelope::encode_parts_into(&mut frame, blk.codec, blk.raw_len, None, &blk.wire_bytes);
-            write!(self.w, "{:x}\r\n", frame.len())?;
-            self.w.write_all(&frame)?;
-            self.w.write_all(b"\r\n")?;
-            wire_total += frame.len() as u64;
+            wire_total += write_block_chunk(&mut self.w, blk.codec, blk.raw_len, &blk.wire_bytes)? as u64;
             sh.stats.blocks_served.fetch_add(1, Ordering::Relaxed);
             sh.stats.blocks_raw_bytes.fetch_add(blk.raw_len as u64, Ordering::Relaxed);
             sh.stats.blocks_wire_bytes.fetch_add(blk.wire_bytes.len() as u64, Ordering::Relaxed);
@@ -1285,108 +1324,4 @@ fn metrics_value(sh: &Shared) -> serde_json::Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn range_parser_covers_rfc9110_single_range_forms() {
-        assert_eq!(parse_range("bytes=0-99", 1000), RangeSpec::Satisfiable(0, 99));
-        assert_eq!(parse_range("bytes=900-", 1000), RangeSpec::Satisfiable(900, 999));
-        assert_eq!(parse_range("bytes=990-5000", 1000), RangeSpec::Satisfiable(990, 999));
-        assert_eq!(parse_range("bytes=-100", 1000), RangeSpec::Satisfiable(900, 999));
-        assert_eq!(parse_range("bytes=-5000", 1000), RangeSpec::Satisfiable(0, 999));
-        assert_eq!(parse_range("bytes=1000-", 1000), RangeSpec::Unsatisfiable);
-        assert_eq!(parse_range("bytes=-0", 1000), RangeSpec::Unsatisfiable);
-        assert_eq!(parse_range("bytes=0-", 0), RangeSpec::Unsatisfiable);
-        assert_eq!(parse_range("bytes=5-1", 1000), RangeSpec::Ignore);
-        assert_eq!(parse_range("bytes=0-1,5-9", 1000), RangeSpec::Ignore);
-        assert_eq!(parse_range("items=0-1", 1000), RangeSpec::Ignore);
-        assert_eq!(parse_range("bytes=x-1", 1000), RangeSpec::Ignore);
-    }
-
-    #[test]
-    fn request_parser_reads_conditional_encoding_and_connection_headers() {
-        let r = parse_request([
-            "GET /ShooterGame/a.uasset?x=1 HTTP/1.1",
-            "Host: o",
-            "Range: bytes=0-9",
-            "If-None-Match: \"a-b\"",
-            "If-Range: \"a-b\"",
-            "Accept-Encoding: gzip, zstd;q=0.9",
-        ])
-        .unwrap();
-        assert_eq!(r.method, "GET");
-        assert_eq!(r.target, "/ShooterGame/a.uasset?x=1");
-        assert_eq!(r.range.as_deref(), Some("bytes=0-9"));
-        assert_eq!(r.if_none_match.as_deref(), Some("\"a-b\""));
-        assert!(r.accept_zstd && !r.close && !r.http10);
-
-        let r10 = parse_request(["HEAD / HTTP/1.0", "Accept-Encoding: zstd;q=0"]).unwrap();
-        assert!(r10.http10 && r10.close && !r10.accept_zstd);
-        let r10ka = parse_request(["GET / HTTP/1.0", "Connection: keep-alive"]).unwrap();
-        assert!(!r10ka.close);
-        assert!(parse_request(["GET / SPDY/3"]).is_none());
-        assert!(parse_request(["GARBAGE"]).is_none());
-    }
-
-    #[test]
-    fn bounded_line_reader_rejects_oversized_lines_and_splits_crlf() {
-        let shutdown = AtomicBool::new(false);
-        let far = Instant::now() + Duration::from_secs(5);
-        let mut cur = io::Cursor::new(b"GET / HTTP/1.1\r\nHost: x\n\r\n".to_vec());
-        let mut line = Vec::new();
-        assert!(read_line_bounded(&mut cur, &mut line, far, &shutdown).unwrap());
-        assert_eq!(line, b"GET / HTTP/1.1");
-        assert!(read_line_bounded(&mut cur, &mut line, far, &shutdown).unwrap());
-        assert_eq!(line, b"Host: x");
-        assert!(read_line_bounded(&mut cur, &mut line, far, &shutdown).unwrap());
-        assert!(line.is_empty());
-        assert!(!read_line_bounded(&mut cur, &mut line, far, &shutdown).unwrap(), "EOF");
-
-        let mut huge = io::BufReader::with_capacity(512, io::Cursor::new(vec![b'a'; MAX_LINE_BYTES + 4096]));
-        let err = read_line_bounded(&mut huge, &mut line, far, &shutdown).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-    }
-
-    #[test]
-    fn latency_histogram_percentiles_stay_within_one_bucket() {
-        for us in [0u64, 1, 15, 16, 17, 31, 32, 1000, 123_456, 9_999_999] {
-            let i = lat_bucket(us);
-            assert!(lat_bucket_upper(i) >= us, "{us} -> bucket {i} upper {}", lat_bucket_upper(i));
-            if i > 0 {
-                assert!(lat_bucket_upper(i - 1) < us, "{us} lower bound");
-            }
-        }
-        let h = LatencyHistogram::default();
-        for us in 1..=1000u64 {
-            h.record(us);
-        }
-        let p50 = h.percentile_us(0.5);
-        let p95 = h.percentile_us(0.95);
-        assert!((500..=563).contains(&p50), "p50={p50}");
-        assert!((950..=1000).contains(&p95), "p95={p95}");
-        assert_eq!(h.percentile_us(1.0), 1000);
-        assert_eq!(h.count(), 1000);
-    }
-
-    #[test]
-    fn blocks_spec_and_percent_decoding() {
-        assert_eq!(parse_blocks_spec("00000000000000ff/12/3-9"), Some((255, 12, 3, 9)));
-        assert_eq!(parse_blocks_spec("ff/12/9-3"), None);
-        assert_eq!(parse_blocks_spec("ff/12/3-9/x"), None);
-        assert_eq!(parse_blocks_spec("zz/1/0-0"), None);
-        assert_eq!(percent_decode("A%20B%2fC+D%"), "A B/C+D%");
-        assert_eq!(percent_decode("%4"), "%4");
-        assert!(etag_matches("W/\"1-2\", \"3-4\"", "\"1-2\""));
-        assert!(etag_matches("*", "\"x\""));
-        assert!(!etag_matches("\"1-3\"", "\"1-2\""));
-    }
-
-    #[test]
-    fn every_bucket_has_a_distinct_name() {
-        let names: std::collections::HashSet<_> = (0..N_BUCKETS).map(bucket_name).collect();
-        assert_eq!(names.len(), N_BUCKETS);
-        assert_eq!(bucket_name(bucket_of_path("shootergame/content/primalearth/x.uasset") as usize), "primalearth");
-        assert_eq!(bucket_name(bucket_of_path("engine/content/x.uasset") as usize), "engine");
-    }
-}
+mod tests;

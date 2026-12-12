@@ -9,7 +9,7 @@ use ark_loader_abi::{
     UPDATE_READY, UPDATE_SWAPPING,
 };
 
-use crate::{exe_dir, has_switch, hook_registry, lifecycle, log, updater};
+use crate::{exe_dir, hook_registry, lifecycle, log, updater};
 
 pub(crate) type EngineTickFn = unsafe extern "system" fn(*mut c_void, f32, bool);
 
@@ -275,7 +275,7 @@ pub(crate) unsafe extern "C" fn host_request_update(wanted_version: u64) -> i32 
     let decision = {
         let mut coord = UPDATE_COORD.lock().unwrap();
         coord.request(
-            has_switch("-arkoffline"),
+            !crate::updater::updates_enabled(),
             ACTIVE_VERSION.load(Ordering::Acquire),
             HAS_PENDING_SWAP.load(Ordering::Acquire),
             UPDATE_STATE.load(Ordering::Acquire),

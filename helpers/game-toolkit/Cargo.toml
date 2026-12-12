@@ -1,0 +1,20 @@
+[package]
+name = "game-toolkit"
+version = "0.1.0"
+edition = "2024"
+description = "Shared cross-game typed pointer, UE layout, calling, patching, hooking, and fix rails for ASA and ASE"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "game_toolkit"
+path = "src/lib.rs"
+
+[dependencies]
+glam = "0.34"
+paste = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

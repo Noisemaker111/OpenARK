@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, `crates/panel/web/node_modules`, both engines' `node_modules` and the ASA `asatool-index`, and verifies `kache` Rust compile cache.
+// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, `crates/panel/web/node_modules` and the engine's `node_modules`, and verifies `kache` Rust compile cache.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
@@ -101,14 +101,11 @@ export function linkPdbscanIndex(repoDir: string, mainDir: string, opts?: { chec
 }
 
 /**
- * Shared, untracked OpenARK directories a worktree borrows from the main checkout:
- * each engine's Bun dependencies and the ASA reflection SDK index (`asatool-index`).
- * Paths are relative to the ASE engine directory (`ark-render`).
+ * Shared, untracked dirs a worktree borrows from the main checkout: the engine's
+ * Bun dependencies. Paths are relative to the ASE engine directory (`ark-render`).
  */
 export const SHARED_ENGINE_DIRS: readonly (readonly string[])[] = [
   ["node_modules"],
-  ["..", "asa-render", "node_modules"],
-  ["..", "asa-render", "target", "asatool-index"],
 ];
 
 /** Junctions/symlinks `<repoDir>/<rel>` in a worktree to the same directory in the main checkout. */

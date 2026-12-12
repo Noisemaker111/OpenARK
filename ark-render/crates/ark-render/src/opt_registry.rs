@@ -305,9 +305,12 @@ pub fn apply_states(states: &[bool]) {
 
 /// Evaluate the process env + sidecar at `override_path` into `OPT_REGISTRY`; called on every
 /// payload activation. Returns the number of opts left enabled.
-pub fn init(override_path: Option<&Path>) -> usize {
-    let hot = OptOverrideConfig::from_env_with_override_file(override_path);
-    let boot = OptOverrideConfig::from_process_env();
+pub fn init(override_path: Option<&Path>, streaming: bool) -> usize {
+    let mut hot = OptOverrideConfig::from_env_with_override_file(override_path);
+    let mut boot = OptOverrideConfig::from_process_env();
+    let user = ark_contracts::client_options::Options::load();
+    hot.disable_patterns.extend(user.disabled_hooks().filter(|id| !streaming || id != ids::LOADFIX));
+    boot.disable_patterns.extend(user.disabled_hooks().filter(|id| !streaming || id != ids::LOADFIX));
     let states = evaluate_opt_states_scoped(&OPT_REGISTRY, &hot, &boot);
     apply_states(&states);
     states.iter().filter(|&&on| on).count()

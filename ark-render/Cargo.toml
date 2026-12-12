@@ -1,8 +1,21 @@
 [workspace]
 resolver = "3"
-members = ["crates/arkpdb", "crates/ark-contracts", "crates/ark-metrics", "crates/ark-server-abi", "crates/ark-loader-abi", "crates/ark-loader", "crates/ark-render", "crates/ark-stream", "crates/arkrcon", "crates/arkswarm", "crates/dxbc", "crates/vkcheck", "crates/difftest", "crates/vkrhi", "crates/panel", "crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/modharness"]
+members = ["crates/ark-loader-abi", "crates/ark-loader", "crates/ark-render", "crates/ark-stream", "crates/arkrcon", "crates/arkswarm", "crates/dxbc", "crates/vkcheck", "crates/difftest", "crates/vkrhi", "crates/panel", "crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/modharness"]
 # Standalone crates (own `[workspace]` + `Cargo.lock`) that members may still depend on by path.
 exclude = ["crates/ark-net-fast"]
 
 [profile.release]
 debug = "line-tables-only"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true

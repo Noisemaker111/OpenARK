@@ -1,0 +1,407 @@
+//! Steam A2S_INFO from a server selected from ARK history or the configured cluster,
+//! plus the optional stream origin a server advertises in A2S_RULES (`ARKSTREAM_s`).
+use crate::launcher::Server;
+use ark_contracts::stream_origin::{STEAM_A2S_STREAM_ORIGIN_KEY, StreamOriginAdvertisement};
+use std::{
+    net::UdpSocket,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+/// Bounded wait for the A2S_RULES reply after A2S_INFO has already succeeded.
+const RULES_TIMEOUT: Duration = Duration::from_millis(1600);
+/// At most this many challenge (`A`) round trips while asking for A2S_RULES.
+const MAX_CHALLENGE_ROUNDS: usize = 2;
+/// Bounds on split-reply reassembly mirroring Steam's query protocol.
+const MAX_SPLIT_PARTS: usize = 16;
+const MAX_RULES_REPLY_LEN: usize = 64 * 1024;
+#[derive(Debug, Clone)]
+pub struct Info {
+    pub map: String,
+    pub players: u8,
+    pub max: u8,
+    pub ping: u128,
+    pub locked: bool,
+    /// Stream origin advertised via A2S_RULES `ARKSTREAM_s`, when the server sends one.
+    pub origin: Option<ark_contracts::stream_origin::StreamOriginAdvertisement>,
+}
+
+fn take_string<'a>(data: &mut &'a [u8]) -> Option<&'a str> {
+    let end = data.iter().position(|&b| b == 0)?;
+    let name = std::str::from_utf8(&data[..end]).ok()?;
+    *data = &data[end + 1..];
+    Some(name)
+}
+fn parse(packet: &[u8], ping: u128) -> Option<Info> {
+    let mut data = packet.strip_prefix(b"\xff\xff\xff\xffI")?.get(1..)?;
+    take_string(&mut data)?;
+    let map = take_string(&mut data)?;
+    take_string(&mut data)?;
+    take_string(&mut data)?;
+    let fixed = data.get(..8)?;
+    Some(Info {
+        map: match map {
+            "TheIsland" => "The Island",
+            "Aberration_P" => "Aberration",
+            "Genesis" => "Genesis",
+            "Gen2" => "Genesis 2",
+            "ScorchedEarth_P" => "Scorched Earth",
+            "TheCenter" => "The Center",
+            other => other,
+        }
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(48)
+        .collect(),
+        players: fixed[2],
+        max: fixed[3],
+        locked: fixed[7] != 0,
+        ping,
+        origin: None,
+    })
+}
+/// Extracts the validated `ARKSTREAM_s` advertisement from a single A2S_RULES reply:
+/// `\xff\xff\xff\xffE`, a little-endian rule count, then that many null-terminated
+/// key/value string pairs. Truncated replies simply yield `None`.
+fn parse_rules_origin(packet: &[u8]) -> Option<StreamOriginAdvertisement> {
+    let mut data = packet.strip_prefix(b"\xff\xff\xff\xffE")?.get(2..)?;
+    loop {
+        let key = take_string(&mut data)?;
+        let value = take_string(&mut data)?;
+        if key.eq_ignore_ascii_case(STEAM_A2S_STREAM_ORIGIN_KEY) {
+            if let Some(origin) = StreamOriginAdvertisement::decode_payload(value) {
+                return Some(origin);
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SplitFeed {
+    Pending,
+    Complete(Vec<u8>),
+    Invalid,
+}
+
+/// Reassembles a Steam split reply (`\xff\xff\xff\xfe`, message id, part count,
+/// part number, part size, payload). Compressed replies (message id with its high
+/// bit set), inconsistent or duplicate parts, and oversized replies are rejected
+/// rather than guessed at; the caller treats any of those as "no origin".
+struct SplitReply {
+    id: i32,
+    parts: Vec<Option<Vec<u8>>>,
+    have: usize,
+    len: usize,
+}
+
+fn feed_split(state: &mut Option<SplitReply>, packet: &[u8]) -> SplitFeed {
+    let Some(payload) = packet.get(12..) else {
+        return SplitFeed::Invalid;
+    };
+    let id = i32::from_le_bytes(packet[4..8].try_into().unwrap());
+    let total = usize::from(packet[8]);
+    let number = usize::from(packet[9]);
+    if id < 0 || total == 0 || total > MAX_SPLIT_PARTS || number >= total || payload.is_empty() {
+        return SplitFeed::Invalid;
+    }
+    let reply = match state {
+        Some(reply) if reply.id == id && reply.parts.len() == total => reply,
+        Some(_) => return SplitFeed::Invalid,
+        None => {
+            *state = Some(SplitReply {
+                id,
+                parts: vec![None; total],
+                have: 0,
+                len: 0,
+            });
+            state.as_mut().unwrap()
+        }
+    };
+    if reply.parts[number].is_some() {
+        return SplitFeed::Invalid;
+    }
+    reply.len += payload.len();
+    if reply.len > MAX_RULES_REPLY_LEN {
+        return SplitFeed::Invalid;
+    }
+    reply.parts[number] = Some(payload.to_vec());
+    reply.have += 1;
+    if reply.have < reply.parts.len() {
+        return SplitFeed::Pending;
+    }
+    let mut full = Vec::with_capacity(reply.len);
+    for part in reply.parts.iter_mut() {
+        full.extend_from_slice(&part.take().unwrap());
+    }
+    *state = None;
+    SplitFeed::Complete(full)
+}
+
+/// Asks A2S_RULES on the already-connected socket and returns the advertised origin,
+/// if any. Bounded by `timeout` overall and by `MAX_CHALLENGE_ROUNDS` challenge
+/// round trips; every failure path returns `None` so a successful A2S_INFO is kept.
+fn query_origin(sock: &UdpSocket, timeout: Duration) -> Option<StreamOriginAdvertisement> {
+    let deadline = Instant::now() + timeout;
+    let mut request = b"\xff\xff\xff\xffV\xff\xff\xff\xff".to_vec();
+    let mut challenges = 0;
+    let mut split: Option<SplitReply> = None;
+    let mut buf = [0u8; 8192];
+    sock.send(&request).ok()?;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
+        sock.set_read_timeout(Some(remaining)).ok()?;
+        let n = sock.recv(&mut buf).ok()?;
+        let packet = &buf[..n];
+        if packet.starts_with(b"\xff\xff\xff\xffA") {
+            // Challenge: resend with the server's bytes, but only a bounded number of times.
+            if n < 9 {
+                return None;
+            }
+            challenges += 1;
+            if challenges > MAX_CHALLENGE_ROUNDS {
+                return None;
+            }
+            request[5..9].copy_from_slice(&packet[5..9]);
+            split = None;
+            sock.send(&request).ok()?;
+            continue;
+        }
+        if packet.starts_with(b"\xff\xff\xff\xfe") {
+            match feed_split(&mut split, packet) {
+                SplitFeed::Complete(full) => return parse_rules_origin(&full),
+                SplitFeed::Pending => continue,
+                SplitFeed::Invalid => return None,
+            }
+        }
+        if packet.starts_with(b"\xff\xff\xff\xffE") {
+            return parse_rules_origin(packet);
+        }
+        // Unrelated reply on this socket: keep waiting within the same deadline.
+    }
+}
+
+pub fn query(server: &Server) -> Option<Info> {
+    let (host, _) = server.address.rsplit_once(':')?;
+    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.set_read_timeout(Some(Duration::from_millis(1600))).ok()?;
+    sock.connect((host, server.query)).ok()?;
+    let mut request = b"\xff\xff\xff\xffTSource Engine Query\0".to_vec();
+    let mut buf = [0u8; 4096];
+    for round in 0..2 {
+        let start = Instant::now();
+        sock.send(&request).ok()?;
+        let n = sock.recv(&mut buf).ok()?;
+        if round == 0 && n == 9 && buf[..5] == *b"\xff\xff\xff\xffA" {
+            request.extend_from_slice(&buf[5..9]);
+            continue;
+        }
+        let mut info = parse(&buf[..n], start.elapsed().as_millis())?;
+        // Best-effort origin discovery: a rules timeout or missing advertisement
+        // leaves the successful info untouched.
+        info.origin = query_origin(&sock, RULES_TIMEOUT);
+        return Some(info);
+    }
+    None
+}
+pub fn age(when: u64) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if when == 0 || when > now + 60 {
+        return "Unknown".into();
+    }
+    let t = now.saturating_sub(when);
+    match t {
+        0..=59 => "Just now".into(),
+        60..=3599 => format!("{}m ago", t / 60),
+        3600..=86399 => format!("{}h ago", t / 3600),
+        _ => format!("{}d ago", t / 86400),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+    #[test]
+    fn extracts_map_counts_and_password() {
+        let p = b"\xff\xff\xff\xffI\x11Test\0TheIsland\0dir\0ARK\0\0\0\x03\x32\0dw\x01";
+        for end in 0..p.len() {
+            assert!(parse(&p[..end], 30).is_none());
+        }
+        let info = parse(p, 30).unwrap();
+        assert_eq!(
+            (info.players, info.max, info.map.as_str(), info.locked),
+            (3, 50, "The Island", true)
+        );
+        assert_eq!(info.origin, None);
+        assert_eq!(age(0), "Unknown");
+    }
+
+    fn sample_origin() -> StreamOriginAdvertisement {
+        StreamOriginAdvertisement::new(
+            "https://origin.example.test",
+            0x0123_4567_89ab_cdef,
+            &["texwire", "zstd"],
+            true,
+        )
+        .unwrap()
+    }
+
+    fn info_packet() -> Vec<u8> {
+        b"\xff\xff\xff\xffI\x11Test\0TheIsland\0dir\0ARK\0\0\0\x03\x32\0dw\x01".to_vec()
+    }
+
+    fn rules_packet(origin: Option<&StreamOriginAdvertisement>) -> Vec<u8> {
+        let mut pairs = vec![("HASACTIVEMODS_i".to_string(), "0".to_string())];
+        if let Some(origin) = origin {
+            pairs.push((STEAM_A2S_STREAM_ORIGIN_KEY.into(), origin.encode_payload()));
+        }
+        let mut p = b"\xff\xff\xff\xffE".to_vec();
+        p.extend_from_slice(&(pairs.len() as u16).to_le_bytes());
+        for (k, v) in pairs {
+            p.extend_from_slice(k.as_bytes());
+            p.push(0);
+            p.extend_from_slice(v.as_bytes());
+            p.push(0);
+        }
+        p
+    }
+
+    fn split_packets(full: &[u8]) -> Vec<Vec<u8>> {
+        let mid = full.len() / 2;
+        [&full[..mid], &full[mid..]]
+            .into_iter()
+            .enumerate()
+            .map(|(i, chunk)| {
+                let mut p = b"\xff\xff\xff\xfe".to_vec();
+                p.extend_from_slice(&7i32.to_le_bytes());
+                p.push(2);
+                p.push(i as u8);
+                p.extend_from_slice(&1240u16.to_le_bytes());
+                p.extend_from_slice(chunk);
+                p
+            })
+            .collect()
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum MockRules {
+        Single,
+        SplitOutOfOrder,
+        NoOrigin,
+    }
+
+    /// Loopback UDP double: answers A2S_INFO directly, challenges the first
+    /// A2S_RULES request, then replies per `mode` to the challenged resend.
+    fn run_mock(mode: MockRules) -> Server {
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = sock.local_addr().unwrap().port();
+        sock.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                let Ok((n, from)) = sock.recv_from(&mut buf) else {
+                    return;
+                };
+                if n < 5 {
+                    continue;
+                }
+                match buf[4] {
+                    b'T' => {
+                        let _ = sock.send_to(&info_packet(), from);
+                    }
+                    b'V' if buf.get(5..9) == Some(&[0xff, 0xff, 0xff, 0xff][..]) => {
+                        let _ = sock.send_to(b"\xff\xff\xff\xffA\x01\x02\x03\x04", from);
+                    }
+                    b'V' if buf.get(5..9) == Some(&[1, 2, 3, 4][..]) => match mode {
+                        MockRules::Single => {
+                            let _ = sock.send_to(&rules_packet(Some(&sample_origin())), from);
+                        }
+                        MockRules::SplitOutOfOrder => {
+                            let mut parts = split_packets(&rules_packet(Some(&sample_origin())));
+                            for part in parts.iter_mut().rev() {
+                                let _ = sock.send_to(part, from);
+                            }
+                        }
+                        MockRules::NoOrigin => {
+                            let _ = sock.send_to(&rules_packet(None), from);
+                        }
+                    },
+                    _ => {}
+                }
+            }
+        });
+        Server {
+            name: "loopback".into(),
+            address: "127.0.0.1:0".into(),
+            query: port,
+            map: String::new(),
+            last_played: 0,
+        }
+    }
+
+    #[test]
+    fn parses_arkstream_s_and_rejects_truncations() {
+        let p = rules_packet(Some(&sample_origin()));
+        assert_eq!(parse_rules_origin(&p), Some(sample_origin()));
+        for end in 0..p.len() {
+            assert!(parse_rules_origin(&p[..end]).is_none(), "prefix {end}");
+        }
+        assert_eq!(parse_rules_origin(&rules_packet(None)), None);
+    }
+
+    #[test]
+    fn reassembles_split_replies_out_of_order_and_rejects_unsafe_ones() {
+        let full = rules_packet(Some(&sample_origin()));
+        let parts = split_packets(&full);
+        let mut state = None;
+        assert_eq!(feed_split(&mut state, &parts[1]), SplitFeed::Pending);
+        assert_eq!(feed_split(&mut state, &parts[0]), SplitFeed::Complete(full.clone()));
+
+        // Compressed reply: message id with its high bit set.
+        let mut compressed = split_packets(&full).remove(0);
+        compressed[7] = 0x80;
+        assert_eq!(feed_split(&mut state, &compressed), SplitFeed::Invalid);
+
+        // A part from a different message must not be mixed into this reply.
+        let mut other = split_packets(&full);
+        other[0][4] = 8;
+        assert_eq!(feed_split(&mut state, &parts[1]), SplitFeed::Pending);
+        assert_eq!(feed_split(&mut state, &other[0]), SplitFeed::Invalid);
+    }
+
+    #[test]
+    fn query_discovers_origin_after_challenge() {
+        let info = query(&run_mock(MockRules::Single)).unwrap();
+        assert_eq!(info.map, "The Island");
+        assert_eq!(info.origin, Some(sample_origin()));
+    }
+
+    #[test]
+    fn query_discovers_origin_from_split_rules_reply() {
+        let info = query(&run_mock(MockRules::SplitOutOfOrder)).unwrap();
+        assert_eq!(info.origin, Some(sample_origin()));
+    }
+
+    #[test]
+    fn query_preserves_info_when_rules_have_no_origin() {
+        let info = query(&run_mock(MockRules::NoOrigin)).unwrap();
+        assert_eq!((info.players, info.max), (3, 50));
+        assert_eq!(info.origin, None);
+    }
+
+    #[test]
+    fn query_preserves_info_when_rules_never_answer() {
+        // Direct short-bounded probe of the same helper query() calls, so this
+        // timeout case does not spend the full production wait.
+        let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = silent.local_addr().unwrap().port();
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.connect(("127.0.0.1", port)).unwrap();
+        let start = Instant::now();
+        assert_eq!(query_origin(&sock, Duration::from_millis(150)), None);
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+}

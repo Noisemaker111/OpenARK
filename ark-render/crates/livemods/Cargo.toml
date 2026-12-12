@@ -8,9 +8,9 @@ description = "Adds Workshop mods to a running Linux ARK map; loaded and hot-swa
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ark-contracts = { path = "../ark-contracts" }
-ark-metrics = { path = "../ark-metrics" }
-ark-server-abi = { path = "../ark-server-abi" }
+ark-contracts = { path = "../../../helpers/ark-contracts" }
+ark-metrics = { path = "../../../helpers/ark-metrics" }
+ark-server-abi = { path = "../../../games/evolved/ark-server-abi" }
 serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
