@@ -1,6 +1,6 @@
 // hidden-launch-core.ts — Shared pure helpers, types, and constants for the hidden-desktop launcher.
 // Split from the canonical tools/kit/hidden-launch.ts implementation (formerly duplicated in
-// asa-render/lib/ and ark-render/tools/bench/); see hidden-launch-win32.ts (FFI spawn) and
+// ark-render/tools/bench/); see hidden-launch-win32.ts (FFI spawn) and
 // hidden-launch-guard.ts (static visible-launch guard).
 import path from "node:path";
 
@@ -171,7 +171,6 @@ export function buildWin32EnvBlock(env: Record<string, string | undefined>): Uin
 export function isLikelyConsoleExe(exe: string): boolean {
   const base = path.basename(exe).toLowerCase();
   return (
-    base === "arkascendedserver.exe" ||
     base === "shootergameserver.exe" ||
     base === "cmd" ||
     base === "cmd.exe" ||
@@ -182,14 +181,13 @@ export function isLikelyConsoleExe(exe: string): boolean {
     base === "bun" ||
     base === "bun.exe" ||
     base === "node" ||
-    base === "node.exe" ||
-    base === "asa-client-stream.exe"
+    base === "node.exe"
   );
 }
 
 export function isUeClientExe(exe: string): boolean {
   const base = path.basename(exe).toLowerCase();
-  return base === "arkascended.exe" || base === "shootergame.exe";
+  return base === "shootergame.exe";
 }
 
 /** Append UE offscreen coordinates (-WinX=-32000 -WinY=-32000) when missing. */

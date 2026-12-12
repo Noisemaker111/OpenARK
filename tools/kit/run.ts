@@ -1,26 +1,15 @@
 // run.ts — durable-command kit: live timed steps, loud exec errors, pre/postconditions, no exit 0 without verify(), crash cleanup, event waits.
 // Canonical copy: ~/4thwall/tools/cli-kit/run.ts. `new-tool` vendors it into a repo as lib/run.ts. Zero dependencies; Bun only.
-// Rescued from asa-render/lib/run.ts into tools/kit/run.ts (E1.1) so ASE tools and CI
-// no longer depend on asa-render/. Issue auto-logging is best-effort: it tries the
-// optional ../../asa-render/tools/issues.ts recordIssue when present, and silently
-// no-ops when asa-render/ is gone (Wave 2 deletes it).
+// Issue auto-logging is a clean no-op: failures are reported loudly on stderr and via
+// the thrown Failure, with no external issue-log dependency.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export type IssueKind = "exec-fail" | "check-fail" | "crash" | "game-error" | "ui-not-shown" | "ui-overflow" | "ui-truncated" | "ui-console-error";
 type RecordIssueFn = (input: { kind: IssueKind; where: string; how: string; why: string }) => unknown;
-let cachedRecordIssue: RecordIssueFn | null | undefined;
-async function loadRecordIssue(): Promise<RecordIssueFn | null> {
-  if (cachedRecordIssue !== undefined) return cachedRecordIssue;
-  try {
-    const mod = (await import("../../asa-render/tools/issues.ts")) as { recordIssue?: RecordIssueFn };
-    cachedRecordIssue = typeof mod.recordIssue === "function" ? mod.recordIssue : null;
-  } catch {
-    cachedRecordIssue = null;
-  }
-  return cachedRecordIssue;
-}
+/** Clean no-op issue logger: kept so call sites stay unchanged without an external dependency. */
+const recordIssue: RecordIssueFn = () => {};
 
 const T0 = performance.now();
 const stamp = () => {
@@ -64,12 +53,9 @@ function summarizeWhy(msg: string): string {
 }
 
 function autoLogIssue(kind: IssueKind, where: string, how: string, why: string): void {
-  if (process.env.OPENARK_NO_ISSUE_LOG === "1" || process.env.ASA_NO_ISSUE_LOG === "1") return;
+  if (process.env.OPENARK_NO_ISSUE_LOG === "1") return;
   try {
-    // Best-effort sync path: use the cached loader if it resolved, else kick off
-    // the async load without blocking the failure path. Never masks the real error.
-    if (cachedRecordIssue) cachedRecordIssue({ kind, where, how, why });
-    else void loadRecordIssue().then((fn) => fn?.({ kind, where, how, why })).catch(() => {});
+    recordIssue({ kind, where, how, why });
   } catch {
     // Never let issue logging mask or alter the real failure.
   }

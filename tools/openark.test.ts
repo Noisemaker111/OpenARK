@@ -505,15 +505,15 @@ describe("hygiene-check", () => {
     });
   });
 
-  test("rails ratchet: at-ceiling passes, growth/unbaselined fail, stale fails", () => { const f = "asa-render/crates/x/src/a.rs", one = "let _ = core::mem::transmute::<u8, u8>(0);\n", rb = (n: number) => JSON.stringify({ [f]: { transmute: n } }), base = "tools/hygiene-rails-baseline.json"; // compact: this file sits under the 1,000-line ratchet
+  test("rails ratchet: at-ceiling passes, growth/unbaselined fail, stale fails", () => { const f = "ark-render/crates/x/src/a.rs", one = "let _ = core::mem::transmute::<u8, u8>(0);\n", rb = (n: number) => JSON.stringify({ [f]: { transmute: n } }), base = "tools/hygiene-rails-baseline.json"; // compact: this file sits under the 1,000-line ratchet
     withHygieneFixture((root) => { writeRel(root, f, one); writeRel(root, base, rb(1)); }, (root) => expect(checkHygiene(root).ok).toBe(true));
     withHygieneFixture((root) => { writeRel(root, f, one + one); writeRel(root, base, rb(1)); }, (root) => { const r = checkHygiene(root); expect(r.violations.join("\n")).toContain("transmute count 2 exceeds ceiling 1"); expect(formatHygieneActionPlan(r)).toContain(`[rails:${f}] transmute count 2 exceeds ceiling 1`); expect(formatHygieneActionPlan(r)).toContain("Replace with helpers/game-toolkit (GamePtr/GameFn/OrigSlot)"); });
     withHygieneFixture((root) => writeRel(root, f, one), (root) => expect(checkHygiene(root).violations.join("\n")).toContain("transmute count 1 exceeds ceiling 0"));
     for (const setup of [0, 1]) withHygieneFixture((root) => { if (setup === 0) writeRel(root, f, "let _ = 0;\n"); writeRel(root, base, rb(setup === 0 ? 2 : 1)); }, (root) => expect(checkHygiene(root).violations.join("\n")).toContain("ratchet:stale-rails-baseline"));
   }); test("rails: helpers/games/test exempt; counter units; tighten lowers and drops", () => {
-    const slop = "let _ = core::mem::transmute::<u8, u8>(0); let _ = x as *const u8;\n"; for (const p of ["helpers/game-toolkit/src/a.rs", "games/ascended/x/src/a.rs", "asa-render/crates/x/tests/a.rs", "asa-render/crates/x/src/a_tests.rs", "asa-render/crates/x/src/test_a.rs"]) withHygieneFixture((root) => writeRel(root, p, slop), (root) => expect(checkHygiene(root).ok).toBe(true));
-    expect(countRailPatterns("// transmute as *const < 0x10000\nlet a = core::mem::transmute::<u8, u8>(0); let b = transmute_copy::<u8>(0);\nlet p = x as *const u8; let q = y as *mut u8;\nif (a < 0x10000 && b >= 0x10000 && c > 0x10000) {}\n   // transmute as *mut < 0x10000\nlet c = core::mem::transmute::<u8, u8>(0);")).toEqual({ transmute: 3, ptr_cast: 2, validity_literal: 3 }); expect(isRailsExemptPath("asa-render/crates/x/tests/a.rs")).toBe(true); expect(isRailsExemptPath("asa-render/crates/x/src/a.rs")).toBe(false);
-    const [a, b, c, m] = ["asa-render/crates/x/src/a.rs", "asa-render/crates/x/src/b.rs", "asa-render/crates/x/src/c.rs", "asa-render/crates/x/src/missing.rs"], one2 = "let _ = core::mem::transmute::<u8, u8>(0);\n"; withHygieneFixture((root) => { writeRel(root, a, one2); writeRel(root, b, one2 + one2 + one2); writeRel(root, c, "let _ = 0;\n"); writeRel(root, "tools/hygiene-rails-baseline.json", JSON.stringify({ [a]: { transmute: 5 }, [b]: { transmute: 1 }, [c]: { transmute: 2 }, [m]: { ptr_cast: 1 } })); }, (root) => { const r = tightenRailsBaseline(root); expect(r).toMatchObject({ before: 4, after: 2 }); expect(r.removed).toContain(c); expect(JSON.parse(readFileSync(path.join(root, "tools/hygiene-rails-baseline.json"), "utf8"))).toEqual({ [a]: { transmute: 1 }, [b]: { transmute: 1 } }); expect(checkHygiene(root).violations.join("\n")).toContain("transmute count 3 exceeds ceiling 1"); });
+    const slop = "let _ = core::mem::transmute::<u8, u8>(0); let _ = x as *const u8;\n"; for (const p of ["helpers/game-toolkit/src/a.rs", "games/ascended/x/src/a.rs", "ark-render/crates/x/tests/a.rs", "ark-render/crates/x/src/a_tests.rs", "ark-render/crates/x/src/test_a.rs"]) withHygieneFixture((root) => writeRel(root, p, slop), (root) => expect(checkHygiene(root).ok).toBe(true));
+    expect(countRailPatterns("// transmute as *const < 0x10000\nlet a = core::mem::transmute::<u8, u8>(0); let b = transmute_copy::<u8>(0);\nlet p = x as *const u8; let q = y as *mut u8;\nif (a < 0x10000 && b >= 0x10000 && c > 0x10000) {}\n   // transmute as *mut < 0x10000\nlet c = core::mem::transmute::<u8, u8>(0);")).toEqual({ transmute: 3, ptr_cast: 2, validity_literal: 3 }); expect(isRailsExemptPath("ark-render/crates/x/tests/a.rs")).toBe(true); expect(isRailsExemptPath("ark-render/crates/x/src/a.rs")).toBe(false);
+    const [a, b, c, m] = ["ark-render/crates/x/src/a.rs", "ark-render/crates/x/src/b.rs", "ark-render/crates/x/src/c.rs", "ark-render/crates/x/src/missing.rs"], one2 = "let _ = core::mem::transmute::<u8, u8>(0);\n"; withHygieneFixture((root) => { writeRel(root, a, one2); writeRel(root, b, one2 + one2 + one2); writeRel(root, c, "let _ = 0;\n"); writeRel(root, "tools/hygiene-rails-baseline.json", JSON.stringify({ [a]: { transmute: 5 }, [b]: { transmute: 1 }, [c]: { transmute: 2 }, [m]: { ptr_cast: 1 } })); }, (root) => { const r = tightenRailsBaseline(root); expect(r).toMatchObject({ before: 4, after: 2 }); expect(r.removed).toContain(c); expect(JSON.parse(readFileSync(path.join(root, "tools/hygiene-rails-baseline.json"), "utf8"))).toEqual({ [a]: { transmute: 1 }, [b]: { transmute: 1 } }); expect(checkHygiene(root).violations.join("\n")).toContain("transmute count 3 exceeds ceiling 1"); });
   });
 
   test("stray docs/ or nested AGENTS.md fails closed on root-docs-only", () => {
@@ -523,10 +523,10 @@ describe("hygiene-check", () => {
       expect(report.checks.find((c) => c.id === "root-docs-only")?.ok).toBe(false);
       expect(report.violations.join("\n")).toContain("docs/EXTRA.md");
     });
-    withHygieneFixture((root) => writeRel(root, "asa-render/AGENTS.md", "# nested\n"), (root) => {
+    withHygieneFixture((root) => writeRel(root, "ark-render/AGENTS.md", "# nested\n"), (root) => {
       const report = checkHygiene(root);
       expect(report.ok).toBe(false);
-      expect(report.violations.join("\n")).toContain("asa-render/AGENTS.md");
+      expect(report.violations.join("\n")).toContain("ark-render/AGENTS.md");
     });
   });
 
