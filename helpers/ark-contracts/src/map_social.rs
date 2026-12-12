@@ -191,7 +191,11 @@ pub fn decode_mapmeta(raw: &str) -> Option<MapMeta> {
     let players_visible = PlayersVisible::parse(parts.next()?)?;
     let is_admin = parts.next().is_some_and(parse_bool_flag);
     let bed_remote_wake = parts.next().is_some_and(parse_bool_flag);
-    Some(MapMeta { players_visible, is_admin, bed_remote_wake })
+    Some(MapMeta {
+        players_visible,
+        is_admin,
+        bed_remote_wake,
+    })
 }
 
 fn parse_chunk_header(tok: &str) -> Option<(usize, usize)> {
@@ -414,7 +418,11 @@ mod tests {
     fn mapplayers_multi_chunk_encode_reassemble_roundtrips_every_field() {
         let roster: Vec<WirePlayer> = (1..=18)
             .map(|i| {
-                let flags = if i % 2 == 0 { FLAG_ALIVE | FLAG_RIDING } else { FLAG_ALIVE | FLAG_SHOULDER_PET };
+                let flags = if i % 2 == 0 {
+                    FLAG_ALIVE | FLAG_RIDING
+                } else {
+                    FLAG_ALIVE | FLAG_SHOULDER_PET
+                };
                 sample_player(i, &format!("Sismeel_{i}"), flags)
             })
             .collect();

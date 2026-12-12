@@ -3,17 +3,14 @@ use crate::kv::json_escape;
 use std::collections::BTreeMap;
 
 /// Owner Ed25519 public key (hex) matching `crates/ark-loader/signing-pubkey.txt`.
-pub const DEFAULT_SIGNING_PUBKEY_HEX: &str =
-    "b8a1f590202cc78369a8e33567d8833cf53f3534cc045b7f266e6181d2103a96";
+pub const DEFAULT_SIGNING_PUBKEY_HEX: &str = "b8a1f590202cc78369a8e33567d8833cf53f3534cc045b7f266e6181d2103a96";
 pub const PAYLOAD_LOADER_ABI: u32 = 1;
 pub const PAYLOAD_MIN_LOADER: u32 = 1;
 
 /// Validates a short or full git SHA used as a release folder name (preventing path traversal).
 pub fn valid_release_sha(sha: &str) -> bool {
     (4..=40).contains(&sha.len())
-        && sha
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() || b == b'-' || b == b'_')
+        && sha.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-' || b == b'_')
         && !sha.starts_with('-')
 }
 
@@ -52,13 +49,11 @@ impl SigningChallenge {
         }
         let sha256 = sha256.into().trim().to_ascii_lowercase();
         if !valid_sha256_hex(&sha256) {
-            return Err(format!("invalid payload sha256 '{sha256}': expected 64 lowercase hex chars"));
+            return Err(format!(
+                "invalid payload sha256 '{sha256}': expected 64 lowercase hex chars"
+            ));
         }
-        let clean_note = note
-            .into()
-            .replace(['\r', '\n'], " ")
-            .trim()
-            .to_string();
+        let clean_note = note.into().replace(['\r', '\n'], " ").trim().to_string();
         let canonical = format!(
             "ark-render-payload-v1\nversion={version}\nsha256={sha256}\nsize={size}\nabi={abi}\nmin_loader={min_loader}\nbuilt_at={built_at}\nnote={clean_note}\n"
         );
@@ -431,12 +426,7 @@ mod tests {
         assert_eq!(back, manifest);
         assert_eq!(back.artifact_hashes().len(), 4);
 
-        let mut st = ReleaseState::new_prepared(
-            &sha,
-            1_000,
-            manifest.artifact_hashes(),
-            manifest.prev_sha.clone(),
-        );
+        let mut st = ReleaseState::new_prepared(&sha, 1_000, manifest.artifact_hashes(), manifest.prev_sha.clone());
         assert_eq!(st.phase, ReleasePhase::Prepared);
         assert!(!st.phase.is_terminal());
 

@@ -1,6 +1,7 @@
 //! Shared JSON receipt structs and serializers for arkfix, livemods, gate refusals, and background saves.
 use crate::kv::{json_clean, json_escape};
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GateRefusalReceipt<'a> {
     pub kind: &'a str,
     pub hash: &'a str,
@@ -18,6 +19,7 @@ impl GateRefusalReceipt<'_> {
     }
 }
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ArkfixLoadedReceipt<'a> {
     pub sha256: &'a str,
     pub generation: u32,
@@ -55,6 +57,7 @@ impl ArkfixLoadedReceipt<'_> {
     }
 }
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LivemodsLoadedReceipt<'a> {
     pub sha256: &'a str,
     pub generation: u32,
@@ -74,17 +77,12 @@ impl LivemodsLoadedReceipt<'_> {
         };
         format!(
             "{{\"sha256\":\"{}\",\"gen\":{},\"pid\":{},\"ok\":{},\"load_ms\":{:.2},\"ticks\":{},\"at\":{}{err_field}}}\n",
-            self.sha256,
-            self.generation,
-            self.pid,
-            self.ok,
-            self.load_ms,
-            self.ticks,
-            self.at,
+            self.sha256, self.generation, self.pid, self.ok, self.load_ms, self.ticks, self.at,
         )
     }
 }
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ArkfixPingResponse<'a> {
     pub ticks: u64,
     pub pid: u32,
@@ -99,17 +97,12 @@ impl ArkfixPingResponse<'_> {
     pub fn to_json(&self) -> String {
         format!(
             "{{\"ticks\":{},\"pid\":{},\"arkfix_gen\":{},\"arkfix_sha256\":\"{}\",\"livemods_gen\":{},\"livemods_sha256\":\"{}\",\"at\":{}}}\n",
-            self.ticks,
-            self.pid,
-            self.arkfix_gen,
-            self.arkfix_sha256,
-            self.livemods_gen,
-            self.livemods_sha256,
-            self.at,
+            self.ticks, self.pid, self.arkfix_gen, self.arkfix_sha256, self.livemods_gen, self.livemods_sha256, self.at,
         )
     }
 }
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BackgroundSaveReceipt<'a> {
     pub at: u64,
     pub ok: bool,
@@ -132,5 +125,40 @@ impl BackgroundSaveReceipt<'_> {
             self.game_thread_ms,
             self.written_after_ms,
         )
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receipts_roundtrip_through_serde() {
+        let r = GateRefusalReceipt {
+            kind: "blocklist",
+            hash: "abc",
+            reason: "denied",
+        };
+        let json = serde_json::to_string(&r).expect("serialize");
+        assert!(json.contains("\"kind\":\"blocklist\""), "{json}");
+        let back: GateRefusalReceipt<'_> = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!((back.kind, back.hash, back.reason), ("blocklist", "abc", "denied"));
+        assert_eq!(
+            r.to_json(),
+            "{\"kind\":\"blocklist\",\"hash\":\"abc\",\"reason\":\"denied\"}\n"
+        );
+
+        let s = BackgroundSaveReceipt {
+            at: 5,
+            ok: true,
+            result: "done",
+            file: "map.ark",
+            bytes: 10,
+            game_thread_ms: 1.25,
+            written_after_ms: 2.5,
+        };
+        let json = serde_json::to_string(&s).expect("serialize");
+        let back: BackgroundSaveReceipt<'_> = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!((back.at, back.ok, back.result, back.bytes), (5, true, "done", 10));
     }
 }

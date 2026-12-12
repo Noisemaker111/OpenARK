@@ -43,12 +43,7 @@ pub struct StreamOriginAdvertisement {
 
 impl StreamOriginAdvertisement {
     /// Validates and normalizes an origin advertisement; returns `None` on invalid/unsafe URLs.
-    pub fn new(
-        raw_url: &str,
-        catalog_fingerprint: u64,
-        raw_codecs: &[&str],
-        prepacked: bool,
-    ) -> Option<Self> {
+    pub fn new(raw_url: &str, catalog_fingerprint: u64, raw_codecs: &[&str], prepacked: bool) -> Option<Self> {
         let url = sanitize_origin_url(raw_url)?;
         let mut codecs = normalize_codecs(raw_codecs);
         if codecs.is_empty() {

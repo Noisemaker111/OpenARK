@@ -206,12 +206,8 @@ fn cmd_query(args: &[String]) -> Result<(), String> {
             }
         }
         "server" => {
-            let frames = store.query_server_frames(
-                filter.map.as_deref(),
-                filter.since_ms,
-                filter.until_ms,
-                filter.limit,
-            )?;
+            let frames =
+                store.query_server_frames(filter.map.as_deref(), filter.since_ms, filter.until_ms, filter.limit)?;
             if json {
                 println!(
                     "{}",
@@ -340,8 +336,16 @@ fn cmd_summary(args: &[String]) -> Result<(), String> {
             sum.ours_runs,
             sum.server_frames,
             sum.client_frames,
-            if sum.maps.is_empty() { "-".into() } else { sum.maps.join(", ") },
-            if sum.scenarios.is_empty() { "-".into() } else { sum.scenarios.join(", ") },
+            if sum.maps.is_empty() {
+                "-".into()
+            } else {
+                sum.maps.join(", ")
+            },
+            if sum.scenarios.is_empty() {
+                "-".into()
+            } else {
+                sum.scenarios.join(", ")
+            },
         );
     }
     Ok(())

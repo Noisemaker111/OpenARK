@@ -142,12 +142,7 @@ pub fn capacity_cliff(points: &[ScalingPoint], target_hz: f64) -> Option<u32> {
 }
 
 /// Evaluates one metric comparing `stock` (baseline) vs `ours` (candidate).
-pub fn compare_metric(
-    metric: crate::catalog::MetricId,
-    stock: f64,
-    ours: f64,
-    neutral_band_pct: f64,
-) -> ComparisonRow {
+pub fn compare_metric(metric: crate::catalog::MetricId, stock: f64, ours: f64, neutral_band_pct: f64) -> ComparisonRow {
     let meta = metric.meta();
     let delta = ours - stock;
     let pct_change = if stock.abs() > 1e-12 {
@@ -196,7 +191,11 @@ pub fn compare_metric(
     };
 
     let unit = meta.unit.suffix();
-    let unit_sp = if unit.is_empty() { String::new() } else { format!(" {unit}") };
+    let unit_sp = if unit.is_empty() {
+        String::new()
+    } else {
+        format!(" {unit}")
+    };
     let summary = match gain_factor {
         Some(g) if status == RegressionStatus::Improved && g >= 1.15 => {
             format!("{:.2}{unit_sp} -> {:.2}{unit_sp} ({g:.2}x better)", stock, ours)
@@ -233,11 +232,7 @@ pub fn compare_stock_vs_ours(stock: &BenchmarkRun, ours: &BenchmarkRun) -> Compa
 }
 
 /// Compares two benchmark runs with a configurable neutral percentage band.
-pub fn compare_runs_with_band(
-    stock: &BenchmarkRun,
-    ours: &BenchmarkRun,
-    neutral_band_pct: f64,
-) -> ComparisonReport {
+pub fn compare_runs_with_band(stock: &BenchmarkRun, ours: &BenchmarkRun, neutral_band_pct: f64) -> ComparisonReport {
     let mut rows = Vec::new();
     let mut improved_count = 0usize;
     let mut neutral_count = 0usize;

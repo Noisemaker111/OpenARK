@@ -214,7 +214,10 @@ impl ServerTelemetryFrame {
         }
 
         m.insert(MetricId::CombatShotsJudged, self.combat.shots_judged as f64);
-        m.insert(MetricId::CombatClientAssistedHits, self.combat.client_assisted_hits as f64);
+        m.insert(
+            MetricId::CombatClientAssistedHits,
+            self.combat.client_assisted_hits as f64,
+        );
         let settles_total = self.combat.instant_settles + self.combat.multi_arrow_waits;
         if settles_total > 0 {
             m.insert(
@@ -222,9 +225,18 @@ impl ServerTelemetryFrame {
                 (self.combat.instant_settles as f64 / settles_total as f64) * 100.0,
             );
         }
-        m.insert(MetricId::CombatBrokenArrowFallbacks, self.combat.broken_arrow_fallbacks as f64);
-        m.insert(MetricId::CombatReloadLockResyncs, self.combat.reload_lock_resyncs as f64);
-        m.insert(MetricId::CombatNetrateSyncedTargets, f64::from(self.combat.netrate_synced_targets));
+        m.insert(
+            MetricId::CombatBrokenArrowFallbacks,
+            self.combat.broken_arrow_fallbacks as f64,
+        );
+        m.insert(
+            MetricId::CombatReloadLockResyncs,
+            self.combat.reload_lock_resyncs as f64,
+        );
+        m.insert(
+            MetricId::CombatNetrateSyncedTargets,
+            f64::from(self.combat.netrate_synced_targets),
+        );
         m.insert(MetricId::CombatNetrateTickMs, self.combat.netrate_tick_ms);
 
         m.insert(MetricId::ServerRssMb, self.process.rss_mb);

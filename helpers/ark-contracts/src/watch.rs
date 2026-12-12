@@ -10,7 +10,10 @@ pub struct Changed {
 
 impl Changed {
     pub fn everything() -> Self {
-        Self { all: true, names: vec![] }
+        Self {
+            all: true,
+            names: vec![],
+        }
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -160,7 +163,11 @@ mod os {
                 return Vec::new();
             }
             let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
-            let mut pfd = libc::pollfd { fd: self.fd, events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: self.fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
             let rc = unsafe { libc::poll(&mut pfd, 1, ms) };
             if rc <= 0 {
                 return Vec::new();
@@ -275,9 +282,8 @@ mod os {
                             if let Ok(name) = std::str::from_utf8(name_bytes) {
                                 let mut st: libc::stat = unsafe { std::mem::zeroed() };
                                 // `raw_name` is NUL-terminated by the kernel `linux_dirent64` ABI.
-                                if unsafe {
-                                    libc::fstatat(dfd, raw_name.as_ptr() as *const libc::c_char, &mut st, 0)
-                                } == 0
+                                if unsafe { libc::fstatat(dfd, raw_name.as_ptr() as *const libc::c_char, &mut st, 0) }
+                                    == 0
                                 {
                                     map.insert(
                                         name.to_string(),
@@ -358,7 +364,11 @@ mod os {
                     }
                 }
                 if w.fd >= 0 && !w.failed {
-                    let mut pfd = libc::pollfd { fd: w.fd, events: libc::POLLIN, revents: 0 };
+                    let mut pfd = libc::pollfd {
+                        fd: w.fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
                     unsafe { libc::poll(&mut pfd, 1, 250) };
                     w.discard();
                 } else {
@@ -490,7 +500,10 @@ mod tests {
         let c = w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO);
         assert!(c.has("handover-save.req") && !c.has("seed.kv") && !c.all);
         // Quiet after snapshot update.
-        assert!(!w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO).any());
+        assert!(
+            !w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO)
+                .any()
+        );
         // Delete reported.
         std::fs::remove_file(dir.join("handover-save.req")).unwrap();
         let c2 = w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO);

@@ -234,20 +234,47 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            verify_library_load_in("arkfix", "arkfix_hash", "libarkfix.so", &lib, Some(&mdir), &gdir, "TheIsland", true),
+            verify_library_load_in(
+                "arkfix",
+                "arkfix_hash",
+                "libarkfix.so",
+                &lib,
+                Some(&mdir),
+                &gdir,
+                "TheIsland",
+                true
+            ),
             Ok(hash.clone())
         );
 
         // Cross-map pass for a library build covers another map too.
         assert_eq!(
-            verify_library_load_in("arkfix", "arkfix_hash", "libarkfix.so", &lib, Some(&mdir), &gdir, "Ragnarok", true),
+            verify_library_load_in(
+                "arkfix",
+                "arkfix_hash",
+                "libarkfix.so",
+                &lib,
+                Some(&mdir),
+                &gdir,
+                "Ragnarok",
+                true
+            ),
             Ok(hash.clone())
         );
 
         // Blocklist takes precedence over an existing staging pass and writes gate-refusal.json.
         std::fs::write(block_file(&gdir, &hash), "reason=segfault on save\n").unwrap();
-        let err = verify_library_load_in("arkfix", "arkfix_hash", "libarkfix.so", &lib, Some(&mdir), &gdir, "TheIsland", true)
-            .unwrap_err();
+        let err = verify_library_load_in(
+            "arkfix",
+            "arkfix_hash",
+            "libarkfix.so",
+            &lib,
+            Some(&mdir),
+            &gdir,
+            "TheIsland",
+            true,
+        )
+        .unwrap_err();
         assert!(err.contains("BLOCKED") && err.contains("segfault on save"), "{err}");
         let refusal = std::fs::read_to_string(mdir.join(GATE_REFUSAL_JSON)).unwrap();
         assert_eq!(json_get_str(&refusal, "kind").as_deref(), Some("arkfix"));

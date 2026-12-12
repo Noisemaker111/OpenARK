@@ -7,8 +7,8 @@ pub mod store;
 pub use catalog::{Direction, HumanOutcome, MetricId, MetricMeta, Pillar, Unit, all_meta, by_outcome, by_pillar};
 pub use schema::{
     BenchmarkRun, BenchmarkSample, ClientTelemetryFrame, ComparisonReport, ComparisonRow, DistributionStats,
-    FramePacingStats, RegressionDiff, RegressionStatus, Renderer, ScalingPoint, ServerCombatStats,
-    ServerProcessStats, ServerTelemetryFrame, ServerTickStats, ServerWorldStats, TELEMETRY_SCHEMA_VERSION, Variant,
+    FramePacingStats, RegressionDiff, RegressionStatus, Renderer, ScalingPoint, ServerCombatStats, ServerProcessStats,
+    ServerTelemetryFrame, ServerTickStats, ServerWorldStats, TELEMETRY_SCHEMA_VERSION, Variant,
 };
 pub use stats::{
     capacity_cliff, compare_metric, compare_runs_with_band, compare_stock_vs_ours, compute_distribution,
@@ -143,11 +143,56 @@ mod tests {
     #[test]
     fn capacity_cliff_detects_exact_passing_ceiling_at_30_60_120_hz() {
         let curve = vec![
-            ScalingPoint { player_count: 10, variant: Variant::Ours, achieved_hz: 120.0, tick_mean_ms: 2.1, tick_p99_ms: 4.5, rss_mb: 8000.0, net_kbps_per_player: 20.0, cpu_pct: 40.0 },
-            ScalingPoint { player_count: 30, variant: Variant::Ours, achieved_hz: 120.0, tick_mean_ms: 4.0, tick_p99_ms: 7.8, rss_mb: 8200.0, net_kbps_per_player: 22.0, cpu_pct: 65.0 },
-            ScalingPoint { player_count: 70, variant: Variant::Ours, achieved_hz: 118.0, tick_mean_ms: 7.5, tick_p99_ms: 14.2, rss_mb: 8600.0, net_kbps_per_player: 25.0, cpu_pct: 95.0 },
-            ScalingPoint { player_count: 100, variant: Variant::Ours, achieved_hz: 85.0, tick_mean_ms: 11.4, tick_p99_ms: 22.0, rss_mb: 9100.0, net_kbps_per_player: 28.0, cpu_pct: 125.0 },
-            ScalingPoint { player_count: 250, variant: Variant::Ours, achieved_hz: 24.0, tick_mean_ms: 41.0, tick_p99_ms: 68.0, rss_mb: 11000.0, net_kbps_per_player: 35.0, cpu_pct: 180.0 },
+            ScalingPoint {
+                player_count: 10,
+                variant: Variant::Ours,
+                achieved_hz: 120.0,
+                tick_mean_ms: 2.1,
+                tick_p99_ms: 4.5,
+                rss_mb: 8000.0,
+                net_kbps_per_player: 20.0,
+                cpu_pct: 40.0,
+            },
+            ScalingPoint {
+                player_count: 30,
+                variant: Variant::Ours,
+                achieved_hz: 120.0,
+                tick_mean_ms: 4.0,
+                tick_p99_ms: 7.8,
+                rss_mb: 8200.0,
+                net_kbps_per_player: 22.0,
+                cpu_pct: 65.0,
+            },
+            ScalingPoint {
+                player_count: 70,
+                variant: Variant::Ours,
+                achieved_hz: 118.0,
+                tick_mean_ms: 7.5,
+                tick_p99_ms: 14.2,
+                rss_mb: 8600.0,
+                net_kbps_per_player: 25.0,
+                cpu_pct: 95.0,
+            },
+            ScalingPoint {
+                player_count: 100,
+                variant: Variant::Ours,
+                achieved_hz: 85.0,
+                tick_mean_ms: 11.4,
+                tick_p99_ms: 22.0,
+                rss_mb: 9100.0,
+                net_kbps_per_player: 28.0,
+                cpu_pct: 125.0,
+            },
+            ScalingPoint {
+                player_count: 250,
+                variant: Variant::Ours,
+                achieved_hz: 24.0,
+                tick_mean_ms: 41.0,
+                tick_p99_ms: 68.0,
+                rss_mb: 11000.0,
+                net_kbps_per_player: 35.0,
+                cpu_pct: 180.0,
+            },
         ];
         // Unsorted order still produces the exact same cliff.
         let mut shuffled = curve.clone();
@@ -187,11 +232,19 @@ mod tests {
         assert_eq!(report.improved_count, 3);
         assert_eq!(report.regressed_count, 1);
 
-        let p99 = report.rows.iter().find(|r| r.metric == MetricId::ServerTickP99Ms).unwrap();
+        let p99 = report
+            .rows
+            .iter()
+            .find(|r| r.metric == MetricId::ServerTickP99Ms)
+            .unwrap();
         assert_eq!(p99.status, RegressionStatus::Improved);
         assert!((p99.gain_factor.unwrap() - 4.0).abs() < 1e-6);
 
-        let hz = report.rows.iter().find(|r| r.metric == MetricId::ServerTickAchievedHz).unwrap();
+        let hz = report
+            .rows
+            .iter()
+            .find(|r| r.metric == MetricId::ServerTickAchievedHz)
+            .unwrap();
         assert_eq!(hz.status, RegressionStatus::Improved);
         assert!((hz.gain_factor.unwrap() - 4.0).abs() < 1e-6);
 
@@ -336,7 +389,9 @@ mod tests {
         assert_eq!(rep.server_frames_ingested, 1);
         assert_eq!(rep.skipped_lines, 0);
 
-        let frames = store.query_server_frames(Some("Ragnarok"), None, None, Some(5)).unwrap();
+        let frames = store
+            .query_server_frames(Some("Ragnarok"), None, None, Some(5))
+            .unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0], frame);
 

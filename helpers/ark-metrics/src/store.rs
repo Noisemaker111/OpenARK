@@ -1,8 +1,6 @@
 //! Pure-Rust append-only indexed JSONL store for benchmark runs and live server/client telemetry.
 use crate::catalog::MetricId;
-use crate::schema::{
-    BenchmarkRun, ClientTelemetryFrame, Renderer, ScalingPoint, ServerTelemetryFrame, Variant,
-};
+use crate::schema::{BenchmarkRun, ClientTelemetryFrame, Renderer, ScalingPoint, ServerTelemetryFrame, Variant};
 use crate::stats::utc_day_from_ms;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -254,8 +252,8 @@ impl MetricsStore {
             buf.resize(e.byte_len as usize, 0);
             f.read_exact(&mut buf)
                 .map_err(|err| format!("read {}: {err}", runs_path.display()))?;
-            let run: BenchmarkRun = serde_json::from_slice(&buf)
-                .map_err(|err| format!("decode run '{}': {err}", e.id))?;
+            let run: BenchmarkRun =
+                serde_json::from_slice(&buf).map_err(|err| format!("decode run '{}': {err}", e.id))?;
             out.push(run);
         }
         Ok(out)
@@ -355,7 +353,9 @@ impl MetricsStore {
                 if t.is_empty() {
                     continue;
                 }
-                let Ok(frame) = serde_json::from_str::<ServerTelemetryFrame>(t) else { continue };
+                let Ok(frame) = serde_json::from_str::<ServerTelemetryFrame>(t) else {
+                    continue;
+                };
                 if since_ms.is_some_and(|s| frame.timestamp_ms < s) {
                     continue;
                 }
