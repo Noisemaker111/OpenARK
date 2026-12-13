@@ -41,6 +41,7 @@ export const VPS_VERBS: VpsVerb[] = [
   { verb: "bench-testmap", group: "servers", args: "--map <name> [--testmap <alias>] [--cpu] [--ram] [--perf] [--dwell <sec>] [--json] [--dry-run]", what: "RSS/PSS/swap/CPU/tick-rate bench on a testmap", example: "openark vps bench-testmap --map TheIsland --ram --dry-run" },
   { verb: "testmap-udp", group: "servers", args: "<alias> [--inspect | <off|mmsg|uring-gso> <VPS-libarkfix.so>]", what: "switch or inspect a testmap's fast UDP mode", example: "openark vps testmap-udp bench1 --inspect" },
   { verb: "client", group: "servers", args: "<script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>]", what: "run the off-PC Wine client against a map (script = tools/bench/<name>.txt; --payload runs a locally signed payload, publish-client-dll.ts --sign-local)", example: "openark vps client quick --map TheIsland" },
+  { verb: "panel", group: "servers", args: "[--dry-run]", what: "this checkout's ark + arkswarm into /srv/ark/bin; restarts only ark-panel, rolls back on a failed health check", example: "openark vps panel --dry-run" },
   { verb: "cpu-priority", group: "servers", args: "<status|apply|bench> [--json]", what: "live maps win the CPU over builds, test copies and other projects (cgroup weights)", example: "openark vps cpu-priority status --json" },
   { verb: "client-sync", group: "servers", args: "", what: "sync the Wine client's game files on the host", example: "openark vps client-sync" },
   // stream

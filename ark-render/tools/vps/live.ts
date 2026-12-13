@@ -173,12 +173,24 @@ export interface ServerBuild {
 /**
  * Builds both server libraries and the gate tools (release, like `ark release`) in this checkout's VPS
  * workspace; returns immutable artifact paths + hashes. With `libs` (a host dir holding both .so) it
- * builds only the gate tools and promotes those libraries.
+ * builds only the gate tools and hands back those libraries.
  */
-export async function buildServerLibs(libs?: string): Promise<ServerBuild> {
+export function buildServerLibs(libs?: string): Promise<ServerBuild> {
+  return buildLive(libs ? { libs } : "all");
+}
+
+/** Only `ark` + `arkswarm` from this checkout (for `vps.ts panel`); `gate` is their immutable dir. */
+export async function buildGateTools(): Promise<{ gate: string; ark: string; swarm: string; hash: string; compiled: string }> {
+  const b = await buildLive("gate");
+  const gate = b.ark.replace(/\/[^/]+$/, "");
+  return { gate, ark: b.ark, swarm: `${gate}/${targetSpec(GATE_TOOLS[1]).artifacts[0]!.file}`, hash: b.hashes.gate!, compiled: b.compiled };
+}
+
+async function buildLive(what: "all" | "gate" | { libs: string }): Promise<ServerBuild> {
+  const libs = typeof what === "object" ? what.libs : undefined;
   // The synced workspace is the same either way (a partial member list breaks Cargo); `libs` only narrows what builds.
   const specs = [...SERVER_LIBS, ...GATE_TOOLS].map((n) => targetSpec(n));
-  const buildSpecs = libs ? specs.slice(SERVER_LIBS.length) : specs;
+  const buildSpecs = what === "all" ? specs : specs.slice(SERVER_LIBS.length);
   const { top, ws } = liveWorkspace();
   const files: string[] = [];
   for (const p of new Set([...specs.flatMap((s) => s.paths), "../Cargo.toml"])) collectFiles(p, files);
@@ -187,8 +199,9 @@ export async function buildServerLibs(libs?: string): Promise<ServerBuild> {
   const pkgs = buildSpecs.flatMap((s) => s.packages).map((p) => `-p ${shQuote(p)}`).join(" ");
   const [so0, so1] = SERVER_LIBS.map((n) => targetSpec(n).artifacts[0]!.file);
   const [ark, swarm] = GATE_TOOLS.map((n) => targetSpec(n).artifacts[0]!.file);
-  const built = libs ? [ark, swarm] : [so0, so1, ark, swarm];
-  const libDir = libs ? `d=${shQuote(libs.replace(/\/+$/, ""))}
+  const built = what === "all" ? [so0, so1, ark, swarm] : [ark, swarm];
+  const zero = "0".repeat(64);
+  const libDir = what === "gate" ? `d=-; h1=${zero}; h2=${zero}` : libs ? `d=${shQuote(libs.replace(/\/+$/, ""))}
 [ -f "$d/${so0}" ] && [ -f "$d/${so1}" ] || { echo "no ${so0} + ${so1} in $d"; exit 1; }
 h1=$(sha256sum "$d/${so0}" | cut -c1-64); h2=$(sha256sum "$d/${so1}" | cut -c1-64)` : `h1=$(sha256sum ${so0} | cut -c1-64); h2=$(sha256sum ${so1} | cut -c1-64)
 d="$WS/live/\${h1:0:12}-\${h2:0:12}"; mkdir -p "$d"
