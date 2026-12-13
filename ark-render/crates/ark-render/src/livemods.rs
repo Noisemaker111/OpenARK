@@ -205,6 +205,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         INBOX.lock().unwrap().clear();
         *DOWNLOAD.lock().unwrap() = None;
         crate::hitreg::set_local_pawn(0);
+        crate::crafting::set_local_pc(None);
         if std::mem::take(&mut *SPEAKS.lock().unwrap()) != 0 {
             crate::pings::forget();
             crate::map::forget();
@@ -216,6 +217,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         return;
     };
     crate::hitreg::set_local_pawn(crate::ue::pawn_of(cur_pc as *mut c_void) as usize);
+    crate::crafting::set_local_pc(speaks().then_some(cur_pc));
     if announce {
         *SPEAKS.lock().unwrap() = cur_pc;
         answer(cur_pc, &format!("hello v{my_ver}"));
