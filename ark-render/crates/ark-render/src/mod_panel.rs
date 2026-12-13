@@ -53,7 +53,9 @@ const SYM_FTEXT_FROM_STRING: &str = "?FromString@FText@@SA?AV1@VFString@@@Z";
 const SYM_GET_MOD: &str = "?GetMod@FSteamWorkshop@@QEAA_N_KAEAUFInstalledItemInfo@@@Z";
 const SYM_ITEM_INFO_DTOR: &str = "??1FInstalledItemInfo@@QEAA@XZ";
 /// Detour target is `GetModDownloadStatus`: mov [rsp+10h],rdx; mov [rsp+8],rcx; sub rsp,88h.
-const GET_MOD_DOWNLOAD_STATUS_PROLOGUE: [u8; 14] = [0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x88];
+// mov [rsp+10h],rdx; mov [rsp+8],rcx; sub rsp,88h (imm32 form, 7 bytes) - read from the shipping exe.
+const GET_MOD_DOWNLOAD_STATUS_PROLOGUE: [u8; 17] =
+    [0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0x88, 0x00, 0x00, 0x00];
 
 const SUBSCRIBE_IMPLS: [&str; 3] = [
     "?SubscribeAndInstall@FSteamEOSCompositeSubsystem@@UEAA_N_K@Z",
