@@ -619,17 +619,20 @@ pub fn resolve_font(style: TextStyle) -> *mut c_void {
 /// Resolves ANY vanilla or modded `UPrimalItem::ItemIcon` `FTexture*` directly from its cooked
 /// blueprint class path (`bp_path` -> `UClass*` -> `CDO + 0x05f0` -> `UTexture::Resource`).
 pub fn resolve_item_icon(bp_path: &str) -> usize {
+    let base = loader_fns().and_then(|f| f.item_cls).map_or(std::ptr::null_mut(), |c| unsafe { c() });
+    resolve_class_icon(bp_path, base, |cdo| unsafe { read(cdo, UPrimalItem_ItemIcon) })
+}
+
+/// Resolves the texture `icon_of` picks from a blueprint class's default object (`bp_path` -> `UClass*`,
+/// loaded under `base_cls` when not resident -> CDO -> `UTexture::Resource`), cached per path and pinned
+/// while the payload is active. Item icons and tamed-dino species icons (`map::species_icon`) use it.
+pub fn resolve_class_icon(bp_path: &str, base_cls: *mut c_void, icon_of: impl FnOnce(*mut c_void) -> *mut c_void) -> usize {
     let bp = bp_path.trim();
+    let now = Instant::now();
     if bp.is_empty() {
         return 0;
-    }
-    let now = Instant::now();
-    if let Ok(c) = cache().lock() {
-        if let Some(entry) = c.item_icons.get(bp) {
-            if let Some(res) = entry.ready(now) {
-                return res;
-            }
-        }
+    } else if let Some(res) = cache().lock().ok().and_then(|c| c.item_icons.get(bp).and_then(|e| e.ready(now))) {
+        return res;
     }
     let Some(f) = loader_fns() else {
         return 0;
@@ -642,22 +645,18 @@ pub fn resolve_item_icon(bp_path: &str) -> usize {
             cls_obj = unsafe { (f.find_obj)(uclass_cls, ANY_PACKAGE, w.as_ptr(), false) };
         }
     }
-    if (cls_obj as usize) < 0x10000 {
-        if let (Some(load_cls), Some(item_cls_fn)) = (f.load_cls, f.item_cls) {
-            let item_base = unsafe { item_cls_fn() };
-            if (item_base as usize) >= 0x10000 {
-                cls_obj = unsafe {
-                    load_cls(item_base, std::ptr::null_mut(), w.as_ptr(), std::ptr::null(), 0, std::ptr::null_mut())
-                };
-            }
-        }
+    if (cls_obj as usize) < 0x10000
+        && (base_cls as usize) >= 0x10000
+        && let Some(load_cls) = f.load_cls
+    {
+        cls_obj = unsafe { load_cls(base_cls, std::ptr::null_mut(), w.as_ptr(), std::ptr::null(), 0, std::ptr::null_mut()) };
     }
     let mut icon_obj = std::ptr::null_mut();
     let mut res = 0usize;
     if (cls_obj as usize) >= 0x10000 {
-        let cdo: *const c_void = unsafe { read(cls_obj, UCLASS_CDO_OFF) };
+        let cdo: *mut c_void = unsafe { read(cls_obj, UCLASS_CDO_OFF) };
         if (cdo as usize) >= 0x10000 {
-            let icon: *mut c_void = unsafe { read(cdo, UPrimalItem_ItemIcon) };
+            let icon = icon_of(cdo);
             if (icon as usize) >= 0x10000 {
                 icon_obj = icon;
                 res = unsafe { force_tex_resident_and_resource(icon) };
