@@ -496,9 +496,9 @@ describe("Layer 3+4 stock-vs-patched A/B (`grind.ts --ab`)", () => {
     expect(plan.coveringMaps.sort()).toEqual(["Aquatica", "Gen2", "Ragnarok"]);
     expect(plan.regimesCovered).toBe(8);
     expect(plan.probes.flatMap((p) => p.regimes).sort()).toHaveLength(8);
-    expect(plan.optRegistry.count).toBe(20);
+    expect(plan.optRegistry.count).toBe(21);
     expect(plan.stockEnv).toEqual({ ARK_ALL_OPTS: "0" });
-    expect(plan.patchedEnv.ARK_OPT_DISABLE?.split(",").sort()).toEqual(["buildfix", "dino_collision", "graphics", "hitreg"]);
+    expect(plan.patchedEnv.ARK_OPT_DISABLE?.split(",").sort()).toEqual(["buildfix", "chat", "dino_collision", "graphics", "hitreg"]);
     for (const probe of plan.probes) {
       expect(probe.arms.map((a) => a.name)).toEqual([...AB_ARM_ORDER]);
       expect(probe.arms[0].overrideFile).toContain("ARK_ALL_OPTS=0\n");

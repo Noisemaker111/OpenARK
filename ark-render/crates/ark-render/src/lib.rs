@@ -22,6 +22,7 @@ mod bench_script;
 mod browserfix;
 mod buildfix;
 mod call_sites;
+mod chat;
 pub mod chunkmerge;
 mod cpufix;
 mod diag;
@@ -342,6 +343,9 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             hud::install();
             pings::install();
             map::install();
+            if opt_on(ids::CHAT) {
+                chat::install();
+            }
             if opt_on(ids::HITREG) {
                 hitreg::install();
             }
@@ -431,6 +435,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         mod_disable::forget();
         timeline::on_deactivate();
         map::on_deactivate();
+        chat::on_deactivate();
         pings::forget();
         buildfix::forget();
         dino_collision::on_deactivate();

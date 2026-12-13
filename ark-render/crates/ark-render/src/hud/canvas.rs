@@ -362,7 +362,7 @@ impl CanvasCtx {
         }
     }
 
-    fn resolve_styled_font(&self, style: TextStyle, fallback: FontKind, scale: f32) -> (*mut c_void, f32) {
+    pub(crate) fn resolve_styled_font(&self, style: TextStyle, fallback: FontKind, scale: f32) -> (*mut c_void, f32) {
         let ark_font = ark_ui::resolve_font(style);
         if (ark_font as usize) >= 0x10000 {
             (ark_font, scale * style.ue4_font_scalar())
@@ -609,7 +609,7 @@ impl CanvasCtx {
         flush(&mut batch, &mut batch_key);
     }
 
-    fn measure_text_with_font(&self, fp: *mut c_void, text: &str, scale: f32) -> (f32, f32) {
+    pub(crate) fn measure_text_with_font(&self, fp: *mut c_void, text: &str, scale: f32) -> (f32, f32) {
         if fp.is_null() || text.is_empty() {
             return (0.0, 0.0);
         }

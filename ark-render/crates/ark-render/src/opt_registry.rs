@@ -104,11 +104,12 @@ pub mod ids {
     pub const BOOT_MALLOCFIX: &str = "boot.mallocfix";
     pub const BOOT_TICKFIX: &str = "boot.tickfix";
     pub const BOOT_CHUNKMERGE: &str = "boot.chunkmerge";
+    pub const CHAT: &str = "chat";
 }
 
 /// Process-wide hierarchical registry of every ASE client optimization. Index order is the
 /// `ARK_OPT_BISECT_MASK` bit order, so append new entries at the end (max 64).
-pub static OPT_REGISTRY: [OptDescriptor; 20] = [
+pub static OPT_REGISTRY: [OptDescriptor; 21] = [
     OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["hooks"], &[], true),
     OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
@@ -129,6 +130,7 @@ pub static OPT_REGISTRY: [OptDescriptor; 20] = [
     OptDescriptor::new(ids::BOOT_MALLOCFIX, OptTier::Tier0, ReloadScope::BootOnly, &["memory", "boot"], &[], true),
     OptDescriptor::new(ids::BOOT_TICKFIX, OptTier::Tier0, ReloadScope::BootOnly, &["computations", "boot"], &[], true),
     OptDescriptor::new(ids::BOOT_CHUNKMERGE, OptTier::Tier1, ReloadScope::BootOnly, &["graphics", "boot"], &[], true),
+    OptDescriptor::new(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "chat"], &[ids::HOOKS_ROOT], true),
 ];
 
 /// Parsed override spec (`ARK_ALL_OPTS`, `ARK_OPT_DISABLE`, `ARK_OPT_ENABLE`, `ARK_OPT_BISECT_*`).

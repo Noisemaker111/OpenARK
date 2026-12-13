@@ -299,8 +299,8 @@ describe("Layer-2 trap parser (ark-render-diag.jsonl)", () => {
 describe("OPT_REGISTRY parsed from opt_registry.rs (single owner)", () => {
   const registry = loadOptRegistryFromSource();
 
-  test("parses all 20 descriptors with tiers, scopes and resolved deps; test-local descriptors excluded", () => {
-    expect(registry.length).toBe(20);
+  test("parses all 21 descriptors with tiers, scopes and resolved deps; test-local descriptors excluded", () => {
+    expect(registry.length).toBe(21);
     expect(registry[0].id).toBe("hooks.root");
     const byId = new Map(registry.map((e) => [e.id, e]));
     expect(byId.get("vis_oracle")?.deps).toEqual(["hooks.root", "visfix"]);
