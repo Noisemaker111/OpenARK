@@ -14,7 +14,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { shQuote, sshExec } from "../lib/ssh.ts";
+import { shQuote, sshExec, TARGET_DIR } from "../lib/ssh.ts";
 
 const REPO = resolve(import.meta.dir, "../..");
 const args = process.argv.slice(2);
@@ -48,8 +48,8 @@ if (run.status !== 0) process.exit(run.status ?? 1);
 const rows = (run.stdout as string).trim().split("\n");
 const head = rows[0].split("\t");
 const col = (r: string[], name: string) => r[head.indexOf(name)];
-mkdirSync(join(REPO, "target"), { recursive: true });
-writeFileSync(join(REPO, "target", "dino-behaviour.tsv"), rows.join("\n") + "\n");
+mkdirSync(TARGET_DIR, { recursive: true });
+writeFileSync(join(TARGET_DIR, "dino-behaviour.tsv"), rows.join("\n") + "\n");
 
 const verdicts = new Map<string, string>();
 for (const line of rows.slice(1)) {

@@ -24,7 +24,8 @@ import { extractZipPortable, walkFilesSorted, writeReleaseZip } from "./pack-zip
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
 export const ASE_REPO_ROOT = path.join(REPO_ROOT, "ark-render");
 export const PATCHER_MANIFEST = path.join(REPO_ROOT, "installer", "Cargo.toml");
-export const PATCHER_TARGET_DIR = path.join(REPO_ROOT, "installer", "target");
+/** The one shared Cargo target dir (repo-root `target/`, see `.cargo/config.toml`). */
+export const PATCHER_TARGET_DIR = path.join(REPO_ROOT, "target");
 export const DEFAULT_OUT_DIR = path.join(REPO_ROOT, "dist", "ark-patcher");
 export const DEFAULT_ZIP_PATH = path.join(REPO_ROOT, "dist", "ark-patcher-win64.zip");
 export const MAX_BINARY_BYTES = 5 * 1024 * 1024;
@@ -160,10 +161,11 @@ function firstExistingPath(candidates: string[]): string {
 function findPreSignedAsePayload(
   aseRepoRoot: string,
 ): { version: number; dllPath: string; manifestPath: string; statePath?: string } | null {
+  const sharedTarget = path.join(path.dirname(path.resolve(aseRepoRoot)), "target");
   const dirs = [
-    path.join(aseRepoRoot, "target", "vps", "ark-payload"),
-    path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark-payload"),
-    path.join(aseRepoRoot, "target", "release", "ark-payload"),
+    path.join(sharedTarget, "vps", "ark-payload"),
+    path.join(sharedTarget, "x86_64-pc-windows-msvc", "release", "ark-payload"),
+    path.join(sharedTarget, "release", "ark-payload"),
     path.join(aseRepoRoot, "dist", "ark-payload"),
   ];
   for (const dir of dirs) {
@@ -196,22 +198,23 @@ export function defaultBundleEntries(
   aseRepoRoot: string = ASE_REPO_ROOT,
 ): BundleEntry[] {
   const exeName = process.platform === "win32" ? "ark-patcher.exe" : "ark-patcher";
+  const sharedTarget = path.join(path.dirname(path.resolve(aseRepoRoot)), "target");
   const aseLoaderPath = firstExistingPath([
-    path.join(aseRepoRoot, "target", "vps", "d3d11.dll"),
-    path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "d3d11.dll"),
-    path.join(aseRepoRoot, "target", "release", "d3d11.dll"),
+    path.join(sharedTarget, "vps", "d3d11.dll"),
+    path.join(sharedTarget, "x86_64-pc-windows-msvc", "release", "d3d11.dll"),
+    path.join(sharedTarget, "release", "d3d11.dll"),
   ]);
   const aseSymbolsPath = firstExistingPath([
-    path.join(aseRepoRoot, "target", "vps", "ark_symbols.bin"),
-    path.join(aseRepoRoot, "target", "release", "ark_symbols.bin"),
-    path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark_symbols.bin"),
+    path.join(sharedTarget, "vps", "ark_symbols.bin"),
+    path.join(sharedTarget, "release", "ark_symbols.bin"),
+    path.join(sharedTarget, "x86_64-pc-windows-msvc", "release", "ark_symbols.bin"),
     path.join(aseRepoRoot, "dist", "ark_symbols.bin"),
   ]);
 
   const entries: BundleEntry[] = [
     {
       label: "ARK Patcher companion binary",
-      srcPath: path.join(repoRoot, "installer", "target", "release", exeName),
+      srcPath: path.join(repoRoot, "target", "release", exeName),
       destRel: exeName,
       required: true,
     },
@@ -224,9 +227,9 @@ export function defaultBundleEntries(
     {
       label: "ASE Vulkan 1.3 real-shader pipeline (ark_vk_pipeline.dll)",
       srcPath: firstExistingPath([
-        path.join(aseRepoRoot, "target", "vps", "ark_vk_pipeline.dll"),
-        path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark_vk_pipeline.dll"),
-        path.join(aseRepoRoot, "target", "release", "ark_vk_pipeline.dll"),
+        path.join(sharedTarget, "vps", "ark_vk_pipeline.dll"),
+        path.join(sharedTarget, "x86_64-pc-windows-msvc", "release", "ark_vk_pipeline.dll"),
+        path.join(sharedTarget, "release", "ark_vk_pipeline.dll"),
       ]),
       destRel: "payloads/ase/ark_vk_pipeline.dll",
       required: false,
@@ -268,7 +271,7 @@ export function defaultBundleEntries(
   return entries;
 }
 
-/** Generate `payloads/ase/ark_symbols.bin` (~23 KB) via `../ark-render/target/release/pdbscan.exe` if absent. */
+/** Generate `payloads/ase/ark_symbols.bin` (~23 KB) via the shared `target/release/pdbscan.exe` if absent. */
 async function ensureAseSymbolsBin(
   outDir: string,
   aseRepoRoot: string,
@@ -278,7 +281,7 @@ async function ensureAseSymbolsBin(
   if (existsSync(dst)) return true;
 
   const pdbscanExe = path.join(
-    aseRepoRoot,
+    path.dirname(path.resolve(aseRepoRoot)),
     "target",
     "release",
     process.platform === "win32" ? "pdbscan.exe" : "pdbscan",
@@ -325,10 +328,11 @@ async function ensureSignedAsePayload(
 
   const signingKeyPath = path.join(homedir(), ".ark-render", "signing-key.pem");
   const publishScript = path.join(aseRepoRoot, "tools", "publish-client-dll.ts");
+  const sharedTarget = path.join(path.dirname(path.resolve(aseRepoRoot)), "target");
   const payloadDll = firstExistingPath([
-    path.join(aseRepoRoot, "target", "vps", "ark_payload.dll"),
-    path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark_payload.dll"),
-    path.join(aseRepoRoot, "target", "release", "ark_payload.dll"),
+    path.join(sharedTarget, "vps", "ark_payload.dll"),
+    path.join(sharedTarget, "x86_64-pc-windows-msvc", "release", "ark_payload.dll"),
+    path.join(sharedTarget, "release", "ark_payload.dll"),
   ]);
 
   if (!existsSync(signingKeyPath) || !existsSync(publishScript) || !existsSync(payloadDll)) {
@@ -677,7 +681,7 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
         ["cargo", "build", "--release", "--manifest-path", PATCHER_MANIFEST],
         {
           cwd: REPO_ROOT,
-          env: { ...process.env, CARGO_TARGET_DIR: PATCHER_TARGET_DIR },
+          env: { ...process.env },
           quiet: opts.json,
         },
       );

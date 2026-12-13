@@ -30,7 +30,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { resolveVpsIp } from "../lib/env.ts";
-import { shQuote, SSH_HOST, sshExec } from "../lib/ssh.ts";
+import { shQuote, SSH_HOST, sshExec, TARGET_DIR } from "../lib/ssh.ts";
 
 interface ModManifest {
   id: string;
@@ -442,8 +442,8 @@ function clientHeadlessCheck(p: PreparedTest, testmap: string): boolean {
   const repo = resolve(import.meta.dir, "..", "..");
   const st = sshExec(["/srv/ark/bin/ark", "testmap", "status", testmap, "--json"].map(shQuote).join(" "), { capture: true });
   const info = JSON.parse((st.stdout as string).trim());
-  const script = join(repo, "target", `mod-headless-${p.modId}.txt`);
-  mkdirSync(join(repo, "target"), { recursive: true });
+  const script = join(TARGET_DIR, `mod-headless-${p.modId}.txt`);
+  mkdirSync(TARGET_DIR, { recursive: true });
   const items = (p.manifest?.tests?.client_items ?? []).map((bp) => `cmd cheat GiveItem "${bp}" 1 0 0`);
   writeFileSync(script, ["spawn", `cmd EnableCheats ${info.admin_password}`, ...items, "wait 3", "quit", ""].join("\n"));
   console.log(`  running headless client check (0% GPU) against testmap:${testmap} port ${info.game_port}...`);

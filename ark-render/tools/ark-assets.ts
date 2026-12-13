@@ -10,13 +10,13 @@ import {
   type ExtractedTexture,
   parsePngHeader,
 } from "./gen-map-art.ts";
-import { resolveArkDir } from "./lib/env.ts";
+import { resolveArkDir, TARGET_DIR } from "./lib/env.ts";
 
 export { decodeBgra8, decodeDxt1, decodeDxt5, parsePngHeader };
 export type { ExtractedTexture };
 
 export const REPO_ROOT = resolve(import.meta.dir, "..");
-export const DEFAULT_INDEX_PATH = join(REPO_ROOT, "target", "ark-assets-index.json");
+export const DEFAULT_INDEX_PATH = join(TARGET_DIR, "ark-assets-index.json");
 
 export const ASSET_CATEGORIES = [
   "ui",

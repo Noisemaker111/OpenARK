@@ -45,6 +45,7 @@ import { basename, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { acquireFifoLock, BENCH_ARTIFACTS, BENCH_FILES, BENCH_REPORT_FILES } from "../lib/bench-ipc.ts";
 import { arkWin64Dir, resolveArkDir, resolveVpsIp } from "../lib/env.ts";
+import { TARGET_DIR } from "../lib/ssh.ts";
 import { runBuild } from "../vps/build.ts";
 import { countWindowsForPidOnDesktop, resolveLaunchVisibility, spawnHidden, type HiddenProcess } from "./hidden-launch.ts";
 import { restoreExistingLoader, snapshotExistingLoader, type PreserveState } from "./preserve.ts";
@@ -106,8 +107,8 @@ const running = (name: string) => (ps(`(Get-Process ${name} -ErrorAction Silentl
 // ---- a run that was killed before it could clean up ---------------------------------
 // Each run lists the games it started here; a run killed outright (no signal handler
 // runs) leaves the list behind, and the next run, or `--cleanup`, finishes its cleanup.
-const RUNNING = join(repo, "target", "bench", "running.json");
-const PRESERVE_STATE = join(repo, "target", "bench", "preserve.json");
+const RUNNING = join(TARGET_DIR, "bench", "running.json");
+const PRESERVE_STATE = join(TARGET_DIR, "bench", "preserve.json");
 function reap() {
   if (existsSync(RUNNING)) {
     for (const pid of JSON.parse(readFileSync(RUNNING, "utf8")) as number[]) {
@@ -135,7 +136,7 @@ if (flag("cleanup")) {
 function trackPid(pid: number | undefined) {
   if (!pid) return;
   const list: number[] = existsSync(RUNNING) ? JSON.parse(readFileSync(RUNNING, "utf8")) : [];
-  mkdirSync(join(repo, "target", "bench"), { recursive: true });
+  mkdirSync(join(TARGET_DIR, "bench"), { recursive: true });
   writeFileSync(RUNNING, JSON.stringify([...list, pid]));
 }
 
@@ -171,13 +172,13 @@ if (!flag("no-build")) {
   const rc = await runBuild(["dll"]);
   if (rc) die("VPS DLL cross-build failed");
 }
-const defaultDll = existsSync(join(repo, "target", "vps", "d3d11.dll"))
-  ? join(repo, "target", "vps", "d3d11.dll")
-  : join(repo, "target", "release", "d3d11.dll");
+const defaultDll = existsSync(join(TARGET_DIR, "vps", "d3d11.dll"))
+  ? join(TARGET_DIR, "vps", "d3d11.dll")
+  : join(TARGET_DIR, "release", "d3d11.dll");
 const dll = opt("dll") ? resolve(opt("dll")) : defaultDll;
 if (!existsSync(dll)) die(`no DLL at ${dll}`);
 const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
-const outRoot = join(repo, "target", "bench", `${stamp}-${basename(scriptPath, ".txt")}`);
+const outRoot = join(TARGET_DIR, "bench", `${stamp}-${basename(scriptPath, ".txt")}`);
 mkdirSync(outRoot, { recursive: true });
 
 // ---- cleanup that always runs ------------------------------------------------------
@@ -287,8 +288,8 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     if (!flag("keep-payload")) rmSync(payloadDir, { recursive: true, force: true });
   } else if (!flag("keep-payload")) {
     rmSync(payloadDir, { recursive: true, force: true });
-    const vpsPayload = join(repo, "target", "vps", "ark_payload.dll");
-    const localPayload = existsSync(vpsPayload) ? vpsPayload : join(repo, "target", "release", "ark_payload.dll");
+    const vpsPayload = join(TARGET_DIR, "vps", "ark_payload.dll");
+    const localPayload = existsSync(vpsPayload) ? vpsPayload : join(TARGET_DIR, "release", "ark_payload.dll");
     const signingKey = join(homedir(), ".ark-render", "signing-key.pem");
     if (existsSync(localPayload) && existsSync(signingKey) && statSync(activeLoaderDll).size < 1_500_000) {
       // Signed as v1, the loader took the server's published payload instead (it runs the

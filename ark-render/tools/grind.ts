@@ -44,7 +44,7 @@ export {
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
 export const DEFAULT_LEDGER_PATH = path.join(REPO_ROOT, "history", "grind-ledger.jsonl");
-export const DEFAULT_ATLAS_PATH = path.join(REPO_ROOT, "target", "pdbscan-index", "ase-world-atlas.json");
+export const DEFAULT_ATLAS_PATH = path.join(REPO_ROOT, "..", "target", "pdbscan-index", "ase-world-atlas.json"); // shared repo-root target/ (pdbscan writes its index beside its binary)
 
 import type { GrindSide, GrindTier, GrindTierArg, CellKey, GpuPassesBreakdown, GrindGpuMetrics, GrindRamMetrics, GrindCpuMetrics, GrindFpsMetrics, GrindLatencyMetrics, GrindRecord, CellTargets, MetricDelta, CellGapItem, CellReport, GrindMatrixReport } from "../../tools/kit/grind-core.ts";
 export type { GrindSide, GrindTier, GrindTierArg, CellKey, GpuPassesBreakdown, GrindGpuMetrics, GrindRamMetrics, GrindCpuMetrics, GrindFpsMetrics, GrindLatencyMetrics, GrindRecord, CellTargets, MetricDelta, CellGapItem, CellReport, GrindMatrixReport } from "../../tools/kit/grind-core.ts";

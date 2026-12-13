@@ -22,7 +22,7 @@ import {
   writeBenchRequest,
 } from "../lib/bench-ipc.ts";
 import { arkWin64Dir } from "../lib/env.ts";
-import { REPO } from "../lib/ssh.ts";
+import { REPO, TARGET_DIR } from "../lib/ssh.ts";
 
 export function hostPortOf(connect: string): string {
   return connect.trim().split("?")[0].toLowerCase();
@@ -195,7 +195,7 @@ if (import.meta.main) {
     if (prep.switchedTarget) console.log(`[warm-exec] switching warm client to ${hostPortOf(connect)} (in-process, no exe restart)`);
 
     const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
-    const outRoot = opt("--out") ? resolve(opt("--out")) : join(REPO, "target", "bench", `${stamp}-${scriptName}`);
+    const outRoot = opt("--out") ? resolve(opt("--out")) : join(TARGET_DIR, "bench", `${stamp}-${scriptName}`);
     const outDir = join(outRoot, "warm");
     mkdirSync(outDir, { recursive: true });
 

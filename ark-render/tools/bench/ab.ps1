@@ -24,14 +24,14 @@ $dirs = @{ A = @(); B = @() }
 $built = $false
 for ($i = 1; $i -le $Rounds; $i++) {
     foreach ($side in @(@{ n = "A"; x = $A }, @{ n = "B"; x = $B })) {
-        $before = @(Get-ChildItem (Join-Path $repo "target\bench") -Directory -ErrorAction SilentlyContinue).Name
+        $before = @(Get-ChildItem (Join-Path $repo "..\target\bench") -Directory -ErrorAction SilentlyContinue).Name
         $opts2 = @($Script, "--renderer", $Renderer, "--extra", $side.x)
         if ($built) { $opts2 += "--no-build" }
         if ($Join) { $opts2 += "--join" }
         & bun $run @opts2 | Out-Host
         if ($LASTEXITCODE) { throw "run $i side $($side.n) failed; see the FAILED line above" }
         $built = $true
-        $new = Get-ChildItem (Join-Path $repo "target\bench") -Directory | Where-Object { $before -notcontains $_.Name } | Sort-Object Name | Select-Object -Last 1
+        $new = Get-ChildItem (Join-Path $repo "..\target\bench") -Directory | Where-Object { $before -notcontains $_.Name } | Sort-Object Name | Select-Object -Last 1
         if ($new) { $dirs[$side.n] += $new.FullName }
     }
 }

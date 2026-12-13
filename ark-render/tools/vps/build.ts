@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { mainCheckout, WINDOWS_ONLY_TESTS } from "../lib/env.ts";
-import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun } from "../lib/ssh.ts";
+import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import {
   collectTransitiveDeps,
   crateArtifacts,
@@ -522,8 +522,8 @@ ${remoteStatsCmd || lsCmd}
     for (const a of spec.artifacts) {
       const got = await sshRun(`cat ${shQuote(`${workspace}/target/${profileDir}/${a.file}`)}`, { capture: true, binary: true });
       if (got.status !== 0) return got.status ?? 1;
-      const local = join(REPO, "target", "vps", a.file);
-      mkdirSync(join(REPO, "target", "vps"), { recursive: true });
+      const local = join(TARGET_DIR, "vps", a.file);
+      mkdirSync(join(TARGET_DIR, "vps"), { recursive: true });
       const bufOut = got.stdout as Buffer;
       writeFileSync(local, bufOut);
       const gzOut = gzipSync(bufOut, { level: 9 });
