@@ -289,10 +289,10 @@ struct Placement {
 /// The panel sits directly above the game window in z-order, so other apps cover it like
 /// they cover the game. A game thread blocked in a map load gets a DWM "Ghost" stand-in;
 /// when that has focus the panel goes topmost so it stays over the ghost.
-fn placement(cached: &mut usize, own: *mut c_void) -> Option<Placement> {
+fn placement(cached: &mut usize, own: [*mut c_void; 2]) -> Option<Placement> {
     let mut game: *mut c_void = std::ptr::with_exposed_provenance_mut(*cached);
     if game.is_null() || unsafe { IsWindow(game) } == 0 {
-        game = find_game_window(own);
+        game = find_game_window(own[0]);
         *cached = game.expose_provenance();
     }
     if game.is_null() || unsafe { IsIconic(game) } != 0 {
@@ -307,14 +307,14 @@ fn placement(cached: &mut usize, own: *mut c_void) -> Option<Placement> {
     if !fg.is_null() {
         unsafe { GetWindowThreadProcessId(fg, &mut pid) };
     }
-    let focused = fg == game || (pid == std::process::id() && fg != own) || (!fg.is_null() && class_name(fg) == "Ghost");
+    let focused = fg == game || (pid == std::process::id() && !own.contains(&fg)) || (!fg.is_null() && class_name(fg) == "Ghost");
     if focused {
         return Some(Placement { rect: r, insert_after: None });
     }
     const GW_HWNDPREV: u32 = 3;
     let mut above = unsafe { GetWindow(game, GW_HWNDPREV) };
-    if above == own {
-        above = unsafe { GetWindow(own, GW_HWNDPREV) };
+    while !above.is_null() && own.contains(&above) {
+        above = unsafe { GetWindow(above, GW_HWNDPREV) };
     }
     // Null = the game is the top non-topmost window: HWND_TOP (0).
     Some(Placement { rect: r, insert_after: Some(above) })
@@ -329,8 +329,8 @@ pub(super) struct Dib {
     bmp: *mut c_void,
     old: *mut c_void,
     bits: *mut u32,
-    w: i32,
-    h: i32,
+    pub(super) w: i32,
+    pub(super) h: i32,
 }
 
 impl Dib {
@@ -370,7 +370,7 @@ impl Dib {
         Some(Self { dc, bmp, old, bits: bits.cast(), w, h })
     }
 
-    fn px(&mut self) -> &mut [u32] {
+    pub(super) fn px(&mut self) -> &mut [u32] {
         unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize) }
     }
 }
@@ -419,12 +419,18 @@ pub(super) fn round_rect(d: &mut Dib, x: f32, y: f32, w: f32, h: f32, r: f32, c:
 
 /// Shared bar (track + fill, or indeterminate glide) used by both panels.
 pub(super) fn paint_bar(p: &mut Painter, bx: f32, by: f32, bw: f32, bh: f32, frac: Option<f32>, finished: bool, anim_ms: u64) {
+    paint_bar_in(p, (bx, by, bw, bh), frac, finished, anim_ms, CYAN);
+}
+
+/// [`paint_bar`] with a fill colour (the join strip goes red on failure).
+pub(super) fn paint_bar_in(p: &mut Painter, rect: (f32, f32, f32, f32), frac: Option<f32>, finished: bool, anim_ms: u64, fill: u32) {
+    let (bx, by, bw, bh) = rect;
     let sc = p.scale;
     round_rect(&mut p.surface, bx * sc, by * sc, bw * sc, bh * sc, 7.0 * sc, TRACK, 255);
     match frac {
         Some(fr) => {
             let fw = (bw * fr.clamp(0.0, 1.0)).max(bh);
-            round_rect(&mut p.surface, bx * sc, by * sc, fw * sc, bh * sc, 7.0 * sc, CYAN, 255);
+            round_rect(&mut p.surface, bx * sc, by * sc, fw * sc, bh * sc, 7.0 * sc, fill, 255);
             if !finished {
                 let t = (anim_ms % 1800) as f32 / 1800.0;
                 let hx = bx + (fw + 60.0) * t - 60.0;
@@ -440,7 +446,7 @@ pub(super) fn paint_bar(p: &mut Painter, bx: f32, by: f32, bw: f32, bh: f32, fra
             let t = (anim_ms % 2400) as f32 / 2400.0;
             let e = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
             let x = bx + (bw - seg) * e;
-            round_rect(&mut p.surface, x * sc, by * sc, seg * sc, bh * sc, 7.0 * sc, CYAN, 255);
+            round_rect(&mut p.surface, x * sc, by * sc, seg * sc, bh * sc, 7.0 * sc, fill, 255);
         }
     }
 }
@@ -454,7 +460,7 @@ fn rounded_box_sdf(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> 
     outside + qx.max(qy).min(0.0) - r
 }
 
-fn circle(d: &mut Dib, cx: f32, cy: f32, rad: f32, c: u32, a: u32) {
+pub(super) fn circle(d: &mut Dib, cx: f32, cy: f32, rad: f32, c: u32, a: u32) {
     round_rect(d, cx - rad, cy - rad, rad * 2.0, rad * 2.0, rad, c, a);
 }
 
@@ -464,19 +470,21 @@ pub(super) struct Fonts {
     pub(super) body_bold: *mut c_void,
     pub(super) small: *mut c_void,
     pub(super) caps: *mut c_void,
+    /// Top strip title.
+    pub(super) head: *mut c_void,
 }
 
 impl Fonts {
     fn new(s: f32) -> Self {
         let face = wide("Segoe UI");
         let f = |px: f32, weight: i32| unsafe { CreateFontW(-(px * s).round() as i32, 0, 0, 0, weight, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr()) };
-        Self { title: f(26.0, 600), body: f(15.0, 400), body_bold: f(14.0, 600), small: f(13.0, 400), caps: f(12.0, 700) }
+        Self { title: f(26.0, 600), body: f(15.0, 400), body_bold: f(14.0, 600), small: f(13.0, 400), caps: f(12.0, 700), head: f(18.0, 600) }
     }
 }
 
 impl Drop for Fonts {
     fn drop(&mut self) {
-        for f in [self.title, self.body, self.body_bold, self.small, self.caps] {
+        for f in [self.title, self.body, self.body_bold, self.small, self.caps, self.head] {
             if !f.is_null() {
                 unsafe { DeleteObject(f) };
             }
@@ -500,13 +508,14 @@ pub(super) struct Painter {
     pub(super) surface: Dib,
     scratch: Dib,
     pub(super) fonts: Fonts,
+    units_w: f32,
     units_h: f32,
 }
 
 impl Painter {
-    fn new(scale: f32, units_h: f32) -> Option<Self> {
-        let (w, h) = ((BASE_W as f32 * scale) as i32, (units_h * scale) as i32);
-        Some(Self { scale, surface: Dib::new(w, h)?, scratch: Dib::new(w, h)?, fonts: Fonts::new(scale), units_h })
+    pub(super) fn new(scale: f32, units_w: f32, units_h: f32) -> Option<Self> {
+        let (w, h) = ((units_w * scale) as i32, (units_h * scale) as i32);
+        Some(Self { scale, surface: Dib::new(w, h)?, scratch: Dib::new(w, h)?, fonts: Fonts::new(scale), units_w, units_h })
     }
 
     pub(super) fn units_h(&self) -> f32 {
@@ -532,6 +541,22 @@ impl Painter {
 
     pub(super) fn rect(&self, l: f32, t: f32, r: f32, b: f32) -> Rect {
         Rect { left: self.s(l) as i32, top: self.s(t) as i32, right: self.s(r) as i32, bottom: self.s(b) as i32 }
+    }
+
+    /// Width of `s` in base units (single line, GDI measure).
+    pub(super) fn text_width(&mut self, font: *mut c_void, s: &str) -> f32 {
+        const DT_CALCRECT: u32 = 0x0400;
+        if s.is_empty() || font.is_null() {
+            return 0.0;
+        }
+        let ws = wide(s);
+        let mut r = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe {
+            let old = SelectObject(self.scratch.dc, font);
+            DrawTextW(self.scratch.dc, ws.as_ptr(), ws.len().saturating_sub(1) as i32, &mut r, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+            SelectObject(self.scratch.dc, old);
+        }
+        (r.right - r.left) as f32 / self.scale
     }
 
     /// GDI text into the scratch DIB (white on black), coverage composited in colour `c`.
@@ -569,7 +594,7 @@ impl Painter {
         }
     }
 
-    fn paint(&mut self, v: &View, anim_ms: u64) {
+    pub(super) fn paint(&mut self, v: &View, anim_ms: u64) {
         let (w, h) = (BASE_W as f32, self.units_h);
         let sc = self.scale;
         self.clear_panel(w, h);
@@ -636,6 +661,76 @@ fn scale_for(win_h: i32) -> f32 {
     ((win_h as f32 / 1080.0) * 10.0).round().clamp(8.0, 16.0) / 10.0
 }
 
+const SW_HIDE: i32 = 0;
+const SW_SHOWNOACTIVATE: i32 = 4;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOMOVE: u32 = 0x0002;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const HWND_TOPMOST: *mut c_void = std::ptr::without_provenance_mut(usize::MAX);
+const HWND_NOTOPMOST: *mut c_void = std::ptr::without_provenance_mut(usize::MAX - 1);
+
+/// One layered popup (the centred panel or the top strip) and its painter.
+struct Layer {
+    hwnd: *mut c_void,
+    painter: Option<Painter>,
+    visible: bool,
+    topmost: bool,
+}
+
+impl Layer {
+    fn hide(&mut self) {
+        if self.visible {
+            unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+            self.visible = false;
+        }
+    }
+
+    /// Paints with a painter of `units_w x units_h` at `scale` (rebuilt when either changes),
+    /// then shows it where `pos(width_px, height_px)` says, stacked like the game window.
+    fn draw(&mut self, place: &Placement, scale: f32, units: (f32, f32), pos: impl Fn(i32, i32) -> (i32, i32), paint: impl FnOnce(&mut Painter) -> f32) {
+        const ULW_ALPHA: u32 = 2;
+        let (uw, uh) = units;
+        if self.painter.as_ref().is_none_or(|p| (p.scale - scale).abs() > 0.01 || (p.units_w - uw).abs() > 0.01 || (p.units_h - uh).abs() > 0.01) {
+            self.painter = Painter::new(scale, uw, uh);
+        }
+        let Some(p) = self.painter.as_mut() else { return };
+        let alpha = paint(p);
+        let (pw, ph) = (p.surface.w, p.surface.h);
+        let (x, y) = pos(pw, ph);
+        let hwnd = self.hwnd;
+        let blend = BlendFunction { blend_op: 0, blend_flags: 0, source_constant_alpha: (alpha.clamp(0.0, 1.0) * 255.0) as u8, alpha_format: 1 };
+        unsafe {
+            UpdateLayeredWindow(hwnd, std::ptr::null_mut(), &Point { x, y }, &Size { cx: pw, cy: ph }, p.surface.dc, &Point { x: 0, y: 0 }, 0, &blend, ULW_ALPHA);
+            match place.insert_after {
+                None => {
+                    SetWindowPos(hwnd, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE | SWP_NOSIZE);
+                    self.topmost = true;
+                }
+                Some(after) => {
+                    if self.topmost {
+                        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE);
+                        self.topmost = false;
+                    }
+                    SetWindowPos(hwnd, after, x, y, pw, ph, SWP_NOACTIVATE | SWP_NOSIZE);
+                }
+            }
+            if !self.visible {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                self.visible = true;
+            }
+        }
+    }
+}
+
+/// Largest scale (from `scale_for`) at which `units` fit the game window with a margin.
+fn fit_scale(gw: i32, gh: i32, units: (f32, f32)) -> f32 {
+    let mut scale = scale_for(gh);
+    while (units.0 * scale > gw as f32 - 16.0 || units.1 * scale > gh as f32 - 16.0) && scale > 0.5 {
+        scale -= 0.1;
+    }
+    scale
+}
+
 fn thread_main(stop: *mut c_void) {
     const WS_POPUP: u32 = 0x8000_0000;
     const WS_EX_TOPMOST: u32 = 0x0000_0008;
@@ -643,14 +738,6 @@ fn thread_main(stop: *mut c_void) {
     const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
     const WS_EX_LAYERED: u32 = 0x0008_0000;
     const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
-    const SW_HIDE: i32 = 0;
-    const SW_SHOWNOACTIVATE: i32 = 4;
-    const SWP_NOSIZE: u32 = 0x0001;
-    const SWP_NOACTIVATE: u32 = 0x0010;
-    const HWND_TOPMOST: *mut c_void = std::ptr::without_provenance_mut(usize::MAX);
-    const HWND_NOTOPMOST: *mut c_void = std::ptr::without_provenance_mut(usize::MAX - 1);
-    const SWP_NOMOVE: u32 = 0x0002;
-    const ULW_ALPHA: u32 = 2;
     const QS_ALLINPUT: u32 = 0x04FF;
     const PM_REMOVE: u32 = 1;
 
@@ -675,34 +762,28 @@ fn thread_main(stop: *mut c_void) {
         crate::log("tiny_overlay: RegisterClassExW failed");
         return;
     }
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-            class_w.as_ptr(),
-            title_w.as_ptr(),
-            WS_POPUP,
-            0,
-            0,
-            BASE_W,
-            BASE_H,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            hinst,
-            std::ptr::null_mut(),
-        )
+    let create = || unsafe {
+        let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+        let null = std::ptr::null_mut();
+        CreateWindowExW(ex, class_w.as_ptr(), title_w.as_ptr(), WS_POPUP, 0, 0, BASE_W, BASE_H, null, null, hinst, null)
     };
-    if hwnd.is_null() {
-        unsafe { UnregisterClassW(class_w.as_ptr(), hinst) };
+    let (panel_hwnd, strip_hwnd) = (create(), create());
+    if panel_hwnd.is_null() || strip_hwnd.is_null() {
+        unsafe {
+            for h in [panel_hwnd, strip_hwnd].into_iter().filter(|h| !h.is_null()) {
+                DestroyWindow(h);
+            }
+            UnregisterClassW(class_w.as_ptr(), hinst);
+        }
         return;
     }
-
-    let mut painter: Option<Painter> = None;
-    let mut visible = false;
-    let mut topmost = true;
+    let layer = |hwnd| Layer { hwnd, painter: None, visible: false, topmost: true };
+    let (mut panel, mut strip) = (layer(panel_hwnd), layer(strip_hwnd));
     let mut game: usize = 0;
     let t0 = std::time::Instant::now();
     loop {
-        let wait = unsafe { MsgWaitForMultipleObjects(1, &stop, 0, if visible { 50 } else { 200 }, QS_ALLINPUT) };
+        let busy = panel.visible || strip.visible;
+        let wait = unsafe { MsgWaitForMultipleObjects(1, &stop, 0, if busy { 50 } else { 200 }, QS_ALLINPUT) };
         if wait == 0 || crate::host::is_deactivated() {
             break;
         }
@@ -714,78 +795,59 @@ fn thread_main(stop: *mut c_void) {
             }
         }
         let now = crate::diag::elapsed_ms();
-        enum Frame {
-            Tiny(View),
-            Mods(crate::mod_panel::ModView),
-        }
-        let frame = match crate::mod_panel::view(now) {
-            Some(mv) => Some(Frame::Mods(mv)),
-            None => super::poll(now).map(Frame::Tiny),
-        };
-        let place = placement(&mut game, hwnd);
-        let (Some(frame), Some(place)) = (frame, place) else {
-            if visible {
-                unsafe { ShowWindow(hwnd, SW_HIDE) };
-                visible = false;
-            }
+        let frames = super::poll(now);
+        let mods = crate::mod_panel::view(now);
+        let Some(place) = placement(&mut game, [panel_hwnd, strip_hwnd]) else {
+            panel.hide();
+            strip.hide();
             continue;
         };
         let r = place.rect;
         let (gw, gh) = (r.right - r.left, r.bottom - r.top);
-        let desired_h = match &frame {
-            Frame::Tiny(_) => BASE_H as f32,
-            Frame::Mods(mv) => super::modpaint::height_units(mv),
-        };
-        let mut scale = scale_for(gh);
-        while BASE_W as f32 * scale > gw as f32 - 16.0 && scale > 0.5 {
-            scale -= 0.1;
-        }
-        while desired_h * scale > gh as f32 - 16.0 && scale > 0.5 {
-            scale -= 0.1;
-        }
-        if painter.as_ref().is_none_or(|p| (p.scale - scale).abs() > 0.01 || (p.units_h - desired_h).abs() > 0.01) {
-            painter = Painter::new(scale, desired_h);
-        }
-        let Some(p) = painter.as_mut() else { continue };
         let anim = t0.elapsed().as_millis() as u64;
-        let alpha = match &frame {
-            Frame::Tiny(v) => {
-                p.paint(v, anim);
-                v.alpha
-            }
-            Frame::Mods(mv) => {
-                super::modpaint::paint_mods(p, mv, anim);
-                mv.alpha
-            }
+
+        // Centred: the mod download panel wins over the stage panel.
+        let units = match (&mods, &frames.panel) {
+            (Some(mv), _) => Some((BASE_W as f32, super::modpaint::height_units(mv))),
+            (None, Some(_)) => Some((BASE_W as f32, BASE_H as f32)),
+            _ => None,
         };
-        let (pw, ph) = (p.surface.w, p.surface.h);
-        let x = r.left + (gw - pw) / 2;
-        let y = r.top + ((gh - ph) as f32 * 0.55) as i32;
-        let blend = BlendFunction { blend_op: 0, blend_flags: 0, source_constant_alpha: (alpha * 255.0) as u8, alpha_format: 1 };
-        unsafe {
-            UpdateLayeredWindow(hwnd, std::ptr::null_mut(), &Point { x, y }, &Size { cx: pw, cy: ph }, p.surface.dc, &Point { x: 0, y: 0 }, 0, &blend, ULW_ALPHA);
-            match place.insert_after {
-                None => {
-                    SetWindowPos(hwnd, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE | SWP_NOSIZE);
-                    topmost = true;
-                }
-                Some(after) => {
-                    if topmost {
-                        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE);
-                        topmost = false;
+        match units {
+            Some(units) => {
+                let centre = |pw: i32, ph: i32| (r.left + (gw - pw) / 2, r.top + ((gh - ph) as f32 * 0.55) as i32);
+                panel.draw(&place, fit_scale(gw, gh, units), units, centre, |p| match (&mods, &frames.panel) {
+                    (Some(mv), _) => {
+                        super::modpaint::paint_mods(p, mv, anim);
+                        mv.alpha
                     }
-                    SetWindowPos(hwnd, after, x, y, pw, ph, SWP_NOACTIVATE | SWP_NOSIZE);
-                }
+                    (None, Some(v)) => {
+                        p.paint(v, anim);
+                        v.alpha
+                    }
+                    _ => 0.0,
+                });
             }
-            if !visible {
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                visible = true;
+            None => panel.hide(),
+        }
+
+        // Top: the join strip.
+        match &frames.strip {
+            Some(sv) => {
+                let units = (super::strippaint::STRIP_W, super::strippaint::STRIP_H);
+                let scale = fit_scale(gw, gh, units);
+                let top = |pw: i32, _ph: i32| (r.left + (gw - pw) / 2, r.top + (super::strippaint::STRIP_TOP * scale) as i32);
+                strip.draw(&place, scale, units, top, |p| {
+                    super::strippaint::paint_strip(p, sv, anim);
+                    sv.alpha
+                });
             }
+            None => strip.hide(),
         }
     }
-    drop(painter);
+    drop((panel.painter.take(), strip.painter.take()));
     unsafe {
-        DestroyWindow(hwnd);
+        DestroyWindow(panel_hwnd);
+        DestroyWindow(strip_hwnd);
         UnregisterClassW(class_w.as_ptr(), hinst);
     }
 }
@@ -808,154 +870,6 @@ mod tests {
         let c = |px, py| super::rounded_box_sdf(px, py, 0.0, 0.0, 100.0, 20.0, 10.0);
         assert!(c(0.5, 0.5) > 0.0, "rounded corner pixel is outside");
         assert!(c(50.0, 0.5) < 0.0);
-    }
-
-    /// Offscreen frames of the real painter: `TINY_OVERLAY_RENDER_DIR=<dir> cargo test --lib -p ark-render
-    /// --profile fast render_panel_pngs -- --ignored`. Composited over a dark scene like a black load screen.
-    #[test]
-    #[ignore]
-    fn render_panel_pngs() {
-        use crate::tiny_overlay::{View, progress};
-        let dir = std::path::PathBuf::from(std::env::var("TINY_OVERLAY_RENDER_DIR").expect("set TINY_OVERLAY_RENDER_DIR"));
-        std::fs::create_dir_all(&dir).unwrap();
-        const MB: u64 = 1 << 20;
-        let island = Some("The Island".to_string());
-        let path = Some("Maps/TheIslandSubMaps/…/AB_A1_Near.umap".to_string());
-        let frames = [
-            ("1-boot-first-run", View { stage_index: 0, map_name: None, title: "Starting ARK".into(),
-                progress: progress(96 * MB, 70 * MB, None, 31.0 * MB as f64, false), elapsed_s: 3,
-                now_path: Some("PrimalEarth/CoreBlueprints/…/PrimalItem_Base.uasset".into()), finished: false, alpha: 1.0 }, 900),
-            ("2-menu-ready", View { stage_index: 1, map_name: None, title: "Main menu ready".into(),
-                progress: progress(223 * MB, 0, Some(223 * MB), 0.0, true), elapsed_s: 4, now_path: None, finished: true, alpha: 1.0 }, 0),
-            ("3-loading-island-known-size", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
-                progress: progress(412 * MB, 260 * MB, Some(870 * MB), 18.4 * MB as f64, false), elapsed_s: 23,
-                now_path: path.clone(), finished: false, alpha: 1.0 }, 700),
-            ("4-loading-island-first-run", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
-                progress: progress(412 * MB, 412 * MB, None, 18.4 * MB as f64, false), elapsed_s: 23,
-                now_path: path, finished: false, alpha: 1.0 }, 1500),
-            ("5-in-the-world", View { stage_index: 3, map_name: island, title: "Welcome to The Island".into(),
-                progress: progress(870 * MB, 300 * MB, Some(870 * MB), 0.0, true), elapsed_s: 48, now_path: None, finished: true, alpha: 1.0 }, 0),
-        ];
-        for scale in [1.0f32, 1.3] {
-            let mut p = super::Painter::new(scale, super::BASE_H as f32).expect("GDI surfaces");
-            for (name, v, anim) in &frames {
-                p.paint(v, *anim);
-                let (w, h) = (p.surface.w as u32, p.surface.h as u32);
-                let (pad, ow, oh) = (32u32, w + 64, h + 64);
-                let mut rgb = Vec::with_capacity((ow * oh * 3) as usize);
-                let px = p.surface.px().to_vec();
-                for y in 0..oh {
-                    for x in 0..ow {
-                        // Scene: near-black with a faint vertical gradient.
-                        let bg = [6 + y * 10 / oh, 8 + y * 12 / oh, 12 + y * 16 / oh];
-                        let s = if (pad..pad + w).contains(&x) && (pad..pad + h).contains(&y) { px[((y - pad) * w + x - pad) as usize] } else { 0 };
-                        let a = s >> 24;
-                        let ch = [(s >> 16) & 0xff, (s >> 8) & 0xff, s & 0xff];
-                        for i in 0..3 {
-                            rgb.push((ch[i] + bg[i] * (255 - a) / 255).min(255) as u8);
-                        }
-                    }
-                }
-                let file = dir.join(format!("panel-{name}@{scale}x.png"));
-                std::fs::write(&file, png_rgb(ow, oh, &rgb)).unwrap();
-            }
-
-            // Mod download panel with fake mods (Stage 23.8 proof frame).
-            {
-                use crate::mod_panel::ModView;
-                use crate::mod_panel::model::ModRow;
-                let gb: u64 = 1_000_000_000;
-                let row = |id: u64, title: &str, status: u32, got: u64, total: u64, stalled: bool| ModRow {
-                    id,
-                    title: title.to_string(),
-                    status,
-                    got,
-                    total,
-                    frac: (total > 0).then(|| (got as f32 / total as f32).min(0.99)),
-                    stalled,
-                };
-                let mv = ModView {
-                    rows: vec![
-                        row(731604991, "Boat Mods", 5, 412_000_000, 870_000_000, false),
-                        row(1404697612, "Some Big Dinos", 5, 96_000_000, 300_000_000, false),
-                        row(885273935, "Plochemicals", 6, 0, 0, false),
-                        row(889745138, "Awesome SpyGlass", 4, 0, 0, false),
-                        row(761959008, "Peekaboo", 1, 54_000_000, 54_000_000, false),
-                        row(924578205, "Structures Plus", 1, 900_000_000, 900_000_000, false),
-                        row(555000111, "Slow Workshop Pack", 5, 12_000_000, 240_000_000, true),
-                    ],
-                    ready: 2,
-                    total_mods: 7,
-                    done_bytes: 1_474_000_000,
-                    total_bytes: Some(2_364_000_000),
-                    frac: Some(0.62),
-                    bytes_per_sec: 18_400_000.0,
-                    eta_s: Some(49),
-                    stalled: false,
-                    finished: false,
-                    alpha: 1.0,
-                    elapsed_s: 38,
-                    title: "Installing mods".to_string(),
-                };
-                let mut mp = super::Painter::new(scale, super::super::modpaint::height_units(&mv)).expect("GDI surfaces");
-                super::super::modpaint::paint_mods(&mut mp, &mv, 700);
-                let (w, h) = (mp.surface.w as u32, mp.surface.h as u32);
-                let (pad, ow, oh) = (32u32, w + 64, h + 64);
-                let mut rgb = Vec::with_capacity((ow * oh * 3) as usize);
-                let px = mp.surface.px().to_vec();
-                for y in 0..oh {
-                    for x in 0..ow {
-                        let s = if (pad..pad + w).contains(&x) && (pad..pad + h).contains(&y) { px[((y - pad) * w + x - pad) as usize] } else { 0 };
-                        let a = s >> 24;
-                        let ch = [(s >> 16) & 0xff, (s >> 8) & 0xff, s & 0xff];
-                        for i in 0..3 {
-                            rgb.push((ch[i] + (12 + y * 16 / oh) * (255 - a) / 255).min(255) as u8);
-                        }
-                        let _ = gb;
-                    }
-                }
-                let file = dir.join(format!("panel-mods-fake@{scale}x.png"));
-                std::fs::write(&file, png_rgb(ow, oh, &rgb)).unwrap();
-            }
-        }
-    }
-
-    fn png_rgb(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
-        use std::io::Write;
-        fn crc32(data: &[u8]) -> u32 {
-            let mut c = !0u32;
-            for &b in data {
-                c ^= b as u32;
-                for _ in 0..8 {
-                    c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-                }
-            }
-            !c
-        }
-        fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
-            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-            let mut body = kind.to_vec();
-            body.extend_from_slice(data);
-            out.extend_from_slice(&body);
-            out.extend_from_slice(&crc32(&body).to_be_bytes());
-        }
-        let mut raw = Vec::with_capacity(rgb.len() + h as usize);
-        for row in rgb.chunks((w * 3) as usize) {
-            raw.push(0);
-            raw.extend_from_slice(row);
-        }
-        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        z.write_all(&raw).unwrap();
-        let idat = z.finish().unwrap();
-        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut ihdr = Vec::new();
-        ihdr.extend_from_slice(&w.to_be_bytes());
-        ihdr.extend_from_slice(&h.to_be_bytes());
-        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-        chunk(&mut out, b"IHDR", &ihdr);
-        chunk(&mut out, b"IDAT", &idat);
-        chunk(&mut out, b"IEND", &[]);
-        out
     }
 
     #[test]

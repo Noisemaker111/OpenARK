@@ -1,5 +1,6 @@
 //! `<ark-stream cache>/stage-sizes.json`: how many bytes each Tiny stage read last time,
-//! keyed `boot` and `map:<key>` (e.g. `map:theisland`). The next run uses it as the bar's total.
+//! keyed `boot`, `map:<key>` (e.g. `map:theisland`) and, for server joins (`strip.rs`),
+//! `mods:<server>` and `world:<key>`. The next run uses it as the bar's total.
 
 use std::collections::BTreeMap;
 use std::io;
