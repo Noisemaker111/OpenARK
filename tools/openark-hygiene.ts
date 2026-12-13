@@ -636,6 +636,8 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
         fix: `[fstring] ${at}: hand-built FString over Rust memory`,
         how: `Edit ${at} -> ${FSTRING_FIX}`,
       });
+      continue;
+    }
     if (check.id === "capability-map") {
       for (const problem of check.detail.split("; ")) {
         actions.push({

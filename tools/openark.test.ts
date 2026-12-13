@@ -536,6 +536,8 @@ describe("hygiene-check", () => {
       writeRel(root, f, fine);
       writeRel(root, "ark-render/crates/ark-render/src/ue/fstring.rs", "Self { data: buf.as_ptr().cast_mut(), num: 1, max: 1 }; FString { data, num: 1, max: 1 }");
     }, (root) => expect(checkHygiene(root).ok).toBe(true));
+  });
+
   test("capability map: missing section, missing path, fake commands fail; real commands pass", () => {
     const sources = (root: string) => {
       writeRel(root, CAPABILITY_COMMAND_SOURCES.openark, `const R = [\n  { name: "dev", group: "run" },\n  { name: "vps", group: "server" },\n];\nconst I = {\n  "hygiene-check": { blurb: "x" },\n};\n`);
