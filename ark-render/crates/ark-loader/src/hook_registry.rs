@@ -151,6 +151,8 @@ struct DetourEntry {
     expected: Vec<u8>,
     original: usize,
     target_slot: usize,
+    /// Re-hooked by the generation being activated (see `begin_handover`).
+    claimed: bool,
 }
 
 struct ReplaceEntry {
@@ -158,11 +160,13 @@ struct ReplaceEntry {
     stub: usize,
     target_slot: usize,
     active: bool,
+    claimed: bool,
 }
 
 struct VtableEntry {
     orig_fn: usize,
     target_slot: usize,
+    claimed: bool,
 }
 
 struct StaticPatchEntry {
@@ -203,7 +207,7 @@ unsafe fn install_detour_impl(
         }
     }
     with_registry(|reg| {
-        if let Some(entry) = reg.detours.get(&addr) {
+        if let Some(entry) = reg.detours.get_mut(&addr) {
             if entry.expected != expected {
                 return Err("prologue mismatch re-hooking detour");
             }
@@ -213,6 +217,7 @@ unsafe fn install_detour_impl(
                 }
                 set_target(entry.target_slot, replacement);
             }
+            entry.claimed = true;
             return Ok(entry.original);
         }
         let cur = unsafe { std::slice::from_raw_parts(addr as *const u8, n) };
@@ -242,7 +247,7 @@ unsafe fn install_detour_impl(
             }
             patch_jmp14_code(addr, n, stub)?;
         }
-        reg.detours.insert(addr, DetourEntry { expected: expected.to_vec(), original: tramp as usize, target_slot });
+        reg.detours.insert(addr, DetourEntry { expected: expected.to_vec(), original: tramp as usize, target_slot, claimed: true });
         Ok(tramp as usize)
     })
 }
@@ -277,7 +282,10 @@ pub unsafe fn hook_replace(addr: usize, expected: &[u8], replacement: usize) -> 
     }
     with_registry(|reg| {
         if let Some(entry) = reg.replaces.get_mut(&addr) {
-            if entry.orig_bytes != expected {
+            // During a handover the site still holds our jmp, and a payload that reads its
+            // "expected" bytes live (loadfix Stristr) passes those: same entry, accept it.
+            let live = unsafe { std::slice::from_raw_parts(addr as *const u8, expected.len()) };
+            if entry.orig_bytes != expected && !(entry.active && live == expected) {
                 return Err("expected bytes mismatch re-hooking replace");
             }
             unsafe { set_target(entry.target_slot, replacement) };
@@ -285,6 +293,7 @@ pub unsafe fn hook_replace(addr: usize, expected: &[u8], replacement: usize) -> 
                 unsafe { patch_jmp14_code(addr, entry.orig_bytes.len(), entry.stub)? };
                 entry.active = true;
             }
+            entry.claimed = true;
             return Ok(());
         }
         let cur = unsafe { std::slice::from_raw_parts(addr as *const u8, expected.len()) };
@@ -293,7 +302,7 @@ pub unsafe fn hook_replace(addr: usize, expected: &[u8], replacement: usize) -> 
         }
         let (stub, target_slot) = alloc_aligned_stub(replacement)?;
         unsafe { patch_jmp14_code(addr, expected.len(), stub)? };
-        reg.replaces.insert(addr, ReplaceEntry { orig_bytes: expected.to_vec(), stub, target_slot, active: true });
+        reg.replaces.insert(addr, ReplaceEntry { orig_bytes: expected.to_vec(), stub, target_slot, active: true, claimed: true });
         Ok(())
     })
 }
@@ -306,13 +315,14 @@ unsafe fn install_vtable_slot_locked(
     replacement: usize,
     orig_slot: *const AtomicUsize,
 ) -> Result<(), &'static str> {
-    if let Some(entry) = reg.vtables.get(&(vt_addr, slot)) {
+    if let Some(entry) = reg.vtables.get_mut(&(vt_addr, slot)) {
         unsafe {
             if !orig_slot.is_null() {
                 (*orig_slot).store(entry.orig_fn, Ordering::Release);
             }
             set_target(entry.target_slot, replacement);
         }
+        entry.claimed = true;
         return Ok(());
     }
     let (stub, target_slot) = alloc_aligned_stub(replacement)?;
@@ -322,7 +332,7 @@ unsafe fn install_vtable_slot_locked(
         }
         patch_vtable_raw(vt_addr, slot, stub)?;
     }
-    reg.vtables.insert((vt_addr, slot), VtableEntry { orig_fn, target_slot });
+    reg.vtables.insert((vt_addr, slot), VtableEntry { orig_fn, target_slot, claimed: true });
     Ok(())
 }
 
@@ -393,22 +403,50 @@ pub unsafe fn patch_bytes_once(addr: usize, expected: &[u8], replacement: &[u8])
     })
 }
 
+/// Starts a gapless hot-swap: every stub keeps its current target (the outgoing generation)
+/// while the incoming generation activates; each hook it installs retargets the stub with one
+/// atomic store and marks it claimed. `finish_handover` then detaches what nobody claimed.
+///
+/// Detaching first (`detach_all`, then activate) left every hook on the game's original code
+/// for the whole activation (~1.5 s with Tiny streaming): UE4's async IO thread, which keeps
+/// running while the game thread swaps, opened and read packages through the stock
+/// `FWindowsPlatformFile` where Tiny has no files, and the loader serialized the unfilled buffer
+/// ("Bad name index", LinkerLoad.cpp:3921, Dec 13 2026).
+pub fn begin_handover() {
+    with_registry(|reg| {
+        reg.detours.values_mut().for_each(|e| e.claimed = false);
+        reg.replaces.values_mut().for_each(|e| e.claimed = false);
+        reg.vtables.values_mut().for_each(|e| e.claimed = false);
+    })
+}
+
+/// Ends a handover: stubs the new generation did not re-hook go back to the game's original
+/// code (and unclaimed `hook_replace` bytes are restored). Returns how many were detached.
+pub fn finish_handover() -> usize {
+    detach_where(true)
+}
+
 /// Atomically points every detour and vtable stub back to the game's original code, and
-/// restores `hook_replace` original bytes. Called strictly between frames before
-/// activating a new payload generation or rolling back.
+/// restores `hook_replace` original bytes. Used when an activation fails or no payload
+/// generation remains to take the hooks over.
 pub fn detach_all() -> usize {
+    detach_where(false)
+}
+
+fn detach_where(only_unclaimed: bool) -> usize {
+    let pick = |claimed: bool| !only_unclaimed || !claimed;
     with_registry(|reg| {
         let mut n = 0;
-        for entry in reg.detours.values() {
+        for entry in reg.detours.values().filter(|e| pick(e.claimed)) {
             unsafe { set_target(entry.target_slot, entry.original) };
             n += 1;
         }
-        for entry in reg.vtables.values() {
+        for entry in reg.vtables.values().filter(|e| pick(e.claimed)) {
             unsafe { set_target(entry.target_slot, entry.orig_fn) };
             n += 1;
         }
         for (&addr, entry) in reg.replaces.iter_mut() {
-            if entry.active {
+            if entry.active && pick(entry.claimed) {
                 if unsafe { patch_code(addr as *mut u8, &entry.orig_bytes) }.is_ok() {
                     entry.active = false;
                     n += 1;
@@ -420,129 +458,4 @@ pub fn detach_all() -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    static ORIG_DETOUR: AtomicUsize = AtomicUsize::new(0);
-    static ORIG_RIP: AtomicUsize = AtomicUsize::new(0);
-    static ORIG_VT: AtomicUsize = AtomicUsize::new(0);
-
-    extern "system" fn detour_v1(x: i32) -> i32 {
-        let orig: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(ORIG_DETOUR.load(Ordering::Acquire)) };
-        orig(x) + 10
-    }
-
-    extern "system" fn detour_v2(x: i32) -> i32 {
-        let orig: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(ORIG_DETOUR.load(Ordering::Acquire)) };
-        orig(x) + 100
-    }
-
-    extern "system" fn rip_v1(x: i32) -> i32 {
-        let orig: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(ORIG_RIP.load(Ordering::Acquire)) };
-        orig(x) + 5
-    }
-
-    extern "system" fn vt_orig(x: i32) -> i32 {
-        x * 2
-    }
-
-    extern "system" fn vt_v1(x: i32) -> i32 {
-        let orig: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(ORIG_VT.load(Ordering::Acquire)) };
-        orig(x) + 1
-    }
-
-    extern "system" fn vt_v2(x: i32) -> i32 {
-        let orig: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(ORIG_VT.load(Ordering::Acquire)) };
-        orig(x) + 20
-    }
-
-    #[test]
-    fn detour_hotswap_detach_and_reattach() {
-        let mut code = [0x90u8; 20];
-        code[14..18].copy_from_slice(&[0x8d, 0x41, 0x01, 0xc3]); // lea eax, [rcx + 1]; ret
-        let page = unsafe { VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) } as *mut u8;
-        assert!(!page.is_null());
-        unsafe {
-            std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len());
-            FlushInstructionCache(GetCurrentProcess(), page.cast(), code.len());
-        }
-        let fn_addr = page as usize;
-        let call: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(fn_addr) };
-        assert_eq!(call(5), 6);
-
-        let orig1 = unsafe { hook_detour(fn_addr, &code[..14], detour_v1 as *const () as usize, &ORIG_DETOUR) }.unwrap();
-        assert_eq!(call(5), 16);
-
-        let orig2 = unsafe { hook_detour(fn_addr, &code[..14], detour_v2 as *const () as usize, &ORIG_DETOUR) }.unwrap();
-        assert_eq!(orig1, orig2);
-        assert_eq!(call(5), 106);
-
-        assert!(detach_all() >= 1);
-        assert_eq!(call(5), 6);
-
-        let orig3 = unsafe { hook_detour(fn_addr, &code[..14], detour_v1 as *const () as usize, &ORIG_DETOUR) }.unwrap();
-        assert_eq!(orig1, orig3);
-        assert_eq!(call(5), 16);
-    }
-
-    #[test]
-    fn detour_rip_relocates_disp32_and_detaches() {
-        // Page layout: [0..24] code: `mov eax, [rip + disp32]` (6B, disp at 2..6, end 6) + 8 nops + `add eax, ecx; ret`
-        //              [64..68] u32 constant = 40
-        let page = unsafe { VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) } as *mut u8;
-        assert!(!page.is_null());
-        let mut code = [0x90u8; 20];
-        let disp: i32 = 64 - 6;
-        code[0] = 0x8b;
-        code[1] = 0x05;
-        code[2..6].copy_from_slice(&disp.to_le_bytes());
-        code[14..17].copy_from_slice(&[0x01, 0xc8, 0xc3]); // add eax, ecx; ret
-        unsafe {
-            std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len());
-            *(page.add(64) as *mut i32) = 40;
-            FlushInstructionCache(GetCurrentProcess(), page.cast(), 128);
-        }
-        let fn_addr = page as usize;
-        let call: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(fn_addr) };
-        assert_eq!(call(2), 42);
-
-        unsafe { hook_detour_rip(fn_addr, &code[..14], 2, 6, rip_v1 as *const () as usize, &ORIG_RIP) }.unwrap();
-        assert_eq!(call(2), 47);
-
-        detach_all();
-        assert_eq!(call(2), 42);
-    }
-
-    #[test]
-    fn vtable_hotswap_slot_unification_and_detach() {
-        let mut vt: [usize; 4] = [0, vt_orig as *const () as usize, 0, 0];
-        let vt_addr = vt.as_mut_ptr() as usize;
-        let call_slot = |t: &[usize; 4], x: i32| -> i32 {
-            let f: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(t[1]) };
-            f(x)
-        };
-        assert_eq!(call_slot(&vt, 7), 14);
-
-        unsafe { hook_vtable(vt_addr, 4, vt_orig as *const () as usize, vt_v1 as *const () as usize, &ORIG_VT) }.unwrap();
-        assert_eq!(call_slot(&vt, 7), 15);
-
-        // Re-hooking the same slot by index reuses the unified entry instead of wrapping the stub.
-        unsafe { hook_vtable_slot(vt_addr, 1, vt_v2 as *const () as usize, &ORIG_VT) }.unwrap();
-        assert_eq!(call_slot(&vt, 7), 34);
-
-        detach_all();
-        assert_eq!(call_slot(&vt, 7), 14);
-    }
-
-    #[test]
-    fn patch_bytes_once_is_idempotent_across_swaps() {
-        let mut mem = [0x11u8, 0x22, 0x33, 0x44];
-        let addr = mem.as_mut_ptr() as usize;
-        unsafe { patch_bytes_once(addr, &[0x11, 0x22, 0x33, 0x44], &[0xaa, 0xbb, 0xcc, 0xdd]) }.unwrap();
-        assert_eq!(mem, [0xaa, 0xbb, 0xcc, 0xdd]);
-        unsafe { patch_bytes_once(addr, &[0x11, 0x22, 0x33, 0x44], &[0xaa, 0xbb, 0xcc, 0xdd]) }.unwrap();
-        assert_eq!(mem, [0xaa, 0xbb, 0xcc, 0xdd]);
-        unsafe { patch_bytes_once(addr, &[0xaa, 0xbb, 0xcc, 0xdd], &[0xaa, 0xbb, 0xcc, 0xdd]) }.unwrap();
-        assert_eq!(mem, [0xaa, 0xbb, 0xcc, 0xdd]);
-    }
-}
+mod tests;

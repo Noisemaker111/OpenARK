@@ -237,7 +237,21 @@ pub fn metrics() -> Option<OriginClientMetrics> {
     client().map(|c| c.metrics())
 }
 
-/// Logs final streaming telemetry and stops background prefetch threads on deactivation/exit.
+/// Hands the client to the next payload generation (`OriginClient::drain_for_handoff`): UE4's
+/// linkers and async IO thread keep reading handles this generation opened, and during the swap
+/// the loader keeps this generation's VFS stubs live until the new one re-hooks them, so reads
+/// and opens must keep working. Never `shutdown()` here: that fails every later cache miss and
+/// UE4 serializes the unfilled buffer ("Bad name index", Tiny Dec 13 2026).
+fn hand_off_client(c: &OriginClient, live_handles: usize) -> String {
+    let l2 = c.drain_for_handoff();
+    format!(
+        "ark-stream: handed off for hot-swap ({live_handles} live handle(s) keep reading; L2 {}, L1 {} MiB, no prefetch)",
+        if l2 { "read-only" } else { "off" },
+        ark_stream::origin::HANDOFF_RAM_BYTES / (1024 * 1024),
+    )
+}
+
+/// Logs final streaming telemetry and hands the client off on payload deactivation.
 pub(super) fn on_deactivate() {
     use prefetch::{EVICTION_GEN, THRASH_TRACKER, log_milestone};
     if !is_active() {
@@ -256,12 +270,9 @@ pub(super) fn on_deactivate() {
         }
     }
     EVICTION_GEN.store(0, Ordering::Relaxed);
-    let live = live_handle_count();
-    if live > 0 {
-        crate::log(&format!("ark-stream: {live} live FStreamFileHandle(s) still held by UE4 across deactivate"));
-    }
+    // STREAM_ACTIVE stays set: this generation's VFS hooks may still run until the loader
+    // retargets them, and they must keep answering from the stream, not the bare Tiny disk.
     if let Some(c) = STREAM_CLIENT.get() {
-        c.shutdown();
+        crate::log(&hand_off_client(c, live_handle_count()));
     }
-    STREAM_ACTIVE.store(false, Ordering::Release);
 }

@@ -8,6 +8,7 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a
 - Jon plays on the Island server through Tiny with dev payload v1014, which was swapped in live. Disk to get there: stream cache 7.5 GB, install 0.52 GB, mods 0.03 GB.
 - Stage 32 (in progress, sub-thread `2026-12-13-tiny-live-mod-download`): Tiny clients download a mod added live. With ARK uninstalled in Steam, Steam's SubscribeAndInstall never downloads, so Tiny needs the anonymous SteamCMD path (Stage 23.11) inside the running game. Structures Plus (731604991) is live on 5 empty maps; The Island waits on this.
 - Stage 33 (in progress, sub-thread `2026-12-13-live-sync-everywhere`): live sync and hot swap for Tiny, the full Steam install (`dev --full`, Jon's go) and the server (livemods + `.so` reload), checked by one command.
+- Stage 38 (planned, Jon Dec 13): one client pipeline and one server pipeline; Tiny/full become a folder + stream switch, not separate paths. 38.1 one install resolver + one launch/join (after the join-port fix lands), 38.2 one payload "behind?" rule, 38.3 one mod engine in `helpers/` (unpacker, A2S, steamcmd) for client and server, plus a check that fails on new copies.
 - Next public release: Jon's go only.
 
 ## Stages landed Dec 12-13 (newest first)

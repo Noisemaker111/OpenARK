@@ -2095,6 +2095,8 @@ fn fetch_http_block_run(
 }
 
 mod flights;
+mod handoff;
+pub use handoff::HANDOFF_RAM_BYTES;
 
 #[cfg(test)]
 mod flight_tests;
@@ -2367,19 +2369,7 @@ impl OriginClient {
     pub fn shutdown(&self) {
         self.shutdown_flag.store(true, Ordering::Release);
         self.flights.close();
-        {
-            let (lock, cvar) = &*self.prefetch_q;
-            if let Ok(mut g) = lock.lock() {
-                g.1 = true;
-                g.0.clear();
-            }
-            cvar.notify_all();
-        }
-        if let Ok(mut w) = self.prefetch_worker.lock() {
-            if let Some(h) = w.take() {
-                let _ = h.join();
-            }
-        }
+        self.stop_prefetch();
         let _ = self.flush_cache_index();
     }
 
