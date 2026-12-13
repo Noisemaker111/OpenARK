@@ -565,16 +565,12 @@ impl AppState {
             Event::Prepared(server, result)
         });
     }
-    /// Home Tiny-row button: start the installed Tiny folder when runnable,
-    /// otherwise open the Tiny Install walkthrough. Installing never
-    /// auto-launches; the walkthrough ends on a Launch button.
+    /// Home Tiny-row button when Tiny is not installed yet: open the Tiny Install walkthrough.
+    /// (A ready row reads "Installed" and its click is routed to Uninstall in events.rs.)
+    /// Installing never auto-launches; the walkthrough ends on a Launch button.
     pub(super) fn tiny_home_action(&mut self) {
         self.refresh();
-        if self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready) {
-            self.prefs.tiny_install = true;
-            self.save_preferences();
-            self.prepare_menu();
-        } else {
+        if !self.tiny_ready() {
             self.begin_tiny_walkthrough(None);
         }
     }

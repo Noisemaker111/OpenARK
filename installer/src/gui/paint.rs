@@ -290,11 +290,13 @@ fn tail_fit(hdc: HDC, font: HFONT, text: &str, max_width: i32) -> String {
 
 /// Home Tiny-row button label: Install opens the Steam walkthrough while nothing
 /// runnable exists, then Start launches the installed Tiny folder.
-fn tiny_button_label(ready: bool, installing: bool) -> &'static str {
+fn tiny_button_label(ready: bool, installing: bool, hot: bool) -> &'static str {
     if installing && !ready {
         "Installing…"
+    } else if ready && hot {
+        "Uninstall"
     } else if ready {
-        "Start"
+        "Installed"
     } else {
         "Install"
     }
@@ -358,6 +360,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             && state.status.integrity_warnings.is_empty());
     let recent_selected_key = state.lib.selected_server.clone();
     let row_keys: Vec<String> = rows.iter().map(|r| r.key()).collect();
+    let tiny_ready = state.tiny_ready();
+    let tiny_hot = state.hovered == Some(ControlId::TinyAction);
     let mut button = |id, x, y, width, height, text: &str, primary, enabled| {
         let enabled = enabled && !busy;
         let hot = state.hovered == Some(id);
@@ -760,14 +764,13 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         }
         label(bold, INK, 38, 277, 260, 48, "Tiny Install");
         button(ControlId::Tiny, 462, 277, 60, 48, "", tiny, true);
-        let tiny_ready = st.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);
         button(
             ControlId::TinyAction,
             332,
             283,
             118,
             36,
-            tiny_button_label(tiny_ready, tiny_busy),
+            tiny_button_label(tiny_ready, tiny_busy, tiny_hot),
             true,
             true,
         );
@@ -880,9 +883,10 @@ mod tests {
 
     #[test]
     fn tiny_button_label_follows_install_state() {
-        assert_eq!(tiny_button_label(false, false), "Install");
-        assert_eq!(tiny_button_label(false, true), "Installing…");
-        assert_eq!(tiny_button_label(true, false), "Start");
-        assert_eq!(tiny_button_label(true, true), "Start");
+        assert_eq!(tiny_button_label(false, false, false), "Install");
+        assert_eq!(tiny_button_label(false, true, false), "Installing…");
+        assert_eq!(tiny_button_label(true, false, false), "Installed");
+        assert_eq!(tiny_button_label(true, true, false), "Installed");
+        assert_eq!(tiny_button_label(true, false, true), "Uninstall");
     }
 }

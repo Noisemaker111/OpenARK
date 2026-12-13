@@ -6,7 +6,6 @@
 use crate::manifest::sha256_file;
 use crate::payloads::{is_loader_state_rel_path, validate_installed_loader_state};
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::path::PathBuf;
 
 /// Which install a managed file belongs to.
