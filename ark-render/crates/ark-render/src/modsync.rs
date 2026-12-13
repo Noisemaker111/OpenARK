@@ -9,12 +9,19 @@
 //! `IOnlineSubsystem`; their slots are found by matching the PDB's function addresses
 //! in the live object's vtable, so a patch that moves them changes nothing here.
 //!
+//! When Steam won't download (ARK not installed in Steam, e.g. Tiny), [`anon`] fetches the
+//! mods with anonymous SteamCMD and unpacks them into this game's `Content\Mods` instead.
+//!
 //! Everything that touches the network (DNS, the rules and info queries) runs on a background thread through [`lookup`]; the game thread only reads its result.
+pub mod anon;
 pub mod modinfo;
 pub mod ready;
+mod unpack;
+pub use unpack::*;
+#[cfg(test)]
+use unpack::{Z_SIGNATURE, fstring};
 use core::ffi::c_void;
 use std::collections::HashMap;
-use std::io::Read;
 use std::net::{SocketAddrV4, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -29,8 +36,6 @@ const IS_FAILED: i32 = 7;
 /// Without any download progress for this long, Steam isn't going to deliver; the join
 /// goes ahead and the server's own mod check says what is missing.
 const STALL: Duration = Duration::from_secs(180);
-/// `.z` chunked-zlib header signature used by ARK's Steam Workshop uploads.
-const Z_SIGNATURE: u64 = 0x9E2A83C1;
 /// How long Workshop files must stay unchanged (when Steam doesn't report `got >= total`)
 /// before our in-game unpacker reads them.
 const UNPACK_STABLE_DELAY: Duration = Duration::from_millis(1500);
@@ -79,6 +84,10 @@ pub struct Install {
     progress: (Instant, u64, usize),
     unpacks: HashMap<u64, UnpackTracker>,
     did_unpack: bool,
+    /// ARK has a FullyInstalled appmanifest, so Steam is expected to deliver Workshop items.
+    ark_in_steam: bool,
+    /// Anonymous SteamCMD run for the mods Steam is not delivering.
+    anon: Option<anon::Job>,
 }
 unsafe impl Send for Install {}
 
@@ -86,195 +95,6 @@ pub enum Progress {
     Waiting { ready: usize, bytes: u64 },
     Ready { seconds: f64 },
     Failed(String),
-}
-
-/// Decompresses an ARK `.z` chunked-zlib file (byte-for-byte compatible with
-/// `crates/panel/src/modinstall.rs::decompress_z`).
-pub fn decompress_z(data: &[u8]) -> Result<Vec<u8>, String> {
-    let u64_at = |o: usize| {
-        data.get(o..o + 8)
-            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
-            .ok_or("truncated .z header")
-    };
-    if u64_at(0)? != Z_SIGNATURE {
-        return Err("not an ARK .z file".into());
-    }
-    let total = u64_at(24)? as usize;
-    let mut chunks = Vec::new();
-    let (mut at, mut sum) = (32usize, 0usize);
-    while sum < total {
-        let (c, u) = (u64_at(at)? as usize, u64_at(at + 8)? as usize);
-        if u == 0 {
-            return Err("empty .z chunk".into());
-        }
-        chunks.push(c);
-        sum += u;
-        at += 16;
-    }
-    let mut out = Vec::with_capacity(total);
-    for c in chunks {
-        let src = data.get(at..at + c).ok_or("truncated .z chunk")?;
-        flate2::read::ZlibDecoder::new(src)
-            .read_to_end(&mut out)
-            .map_err(|e| e.to_string())?;
-        at += c;
-    }
-    if out.len() != total {
-        return Err(format!(".z unpacked to {} bytes, header says {total}", out.len()));
-    }
-    Ok(out)
-}
-
-fn fstring(out: &mut Vec<u8>, s: &str) {
-    if s.is_empty() {
-        out.extend_from_slice(&0u32.to_le_bytes());
-    } else {
-        out.extend_from_slice(&(s.len() as u32 + 1).to_le_bytes());
-        out.extend_from_slice(s.as_bytes());
-        out.push(0);
-    }
-}
-
-/// Parses the map names from `mod.info`: an FString (the mod's folder name), a count, then
-/// that many FStrings.
-pub fn mod_info_maps(info: &[u8]) -> Result<Vec<String>, String> {
-    let mut at = 0usize;
-    let read_u32 = |at: &mut usize| -> Result<u32, String> {
-        let v = info
-            .get(*at..*at + 4)
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
-            .ok_or("truncated mod.info")?;
-        *at += 4;
-        Ok(v)
-    };
-    let read_str = |at: &mut usize| -> Result<String, String> {
-        let n = read_u32(at)? as usize;
-        let s = info.get(*at..*at + n).ok_or("truncated mod.info")?;
-        *at += n;
-        Ok(String::from_utf8_lossy(s.strip_suffix(&[0]).unwrap_or(s)).into_owned())
-    };
-    let _name = read_str(&mut at)?;
-    let n = read_u32(&mut at)?;
-    (0..n).map(|_| read_str(&mut at)).collect()
-}
-
-/// Builds `<id>.mod` matching ARK's own Workshop installer byte-for-byte: id, empty title,
-/// relative install path, map names, marker, then optional `modmeta.info`.
-pub fn mod_file(id: u64, info: &[u8], meta: Option<&[u8]>) -> Result<Vec<u8>, String> {
-    let mut out = id.to_le_bytes().to_vec();
-    fstring(&mut out, "");
-    fstring(&mut out, &format!("../../../ShooterGame/Content/Mods/{id}"));
-    let maps = mod_info_maps(info)?;
-    out.extend_from_slice(&(maps.len() as u32).to_le_bytes());
-    for m in &maps {
-        fstring(&mut out, m);
-    }
-    out.extend_from_slice(&[0x33, 0xff, 0x22, 0xff, 0x02, 0x00, 0x00, 0x00]);
-    match meta {
-        Some(m) => {
-            out.push(1);
-            out.extend_from_slice(m);
-        }
-        None => out.push(0),
-    }
-    Ok(out)
-}
-
-/// Unpacks a Steam Workshop mod folder (`<steamapps>/workshop/content/346110/<id>`) into
-/// `mods_dir/<id>/` and writes `mods_dir/<id>.mod` last via Windows-safe staging + replace.
-pub fn unpack_workshop_mod(workshop_mod_dir: &Path, mods_dir: &Path, id: u64) -> Result<usize, String> {
-    let src = ["WindowsNoEditor", "LinuxNoEditor"]
-        .iter()
-        .map(|d| workshop_mod_dir.join(d))
-        .find(|p| p.join("mod.info").is_file())
-        .ok_or("the download has no mod.info")?;
-    let e = |e: std::io::Error| e.to_string();
-    std::fs::create_dir_all(mods_dir).map_err(e)?;
-    let staging = mods_dir.join(format!(".{id}.unpacking"));
-    let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(&staging).map_err(e)?;
-
-    let write_tree = || -> Result<usize, String> {
-        let mut files = 0usize;
-        let mut stack = vec![PathBuf::new()];
-        while let Some(rel) = stack.pop() {
-            for entry in std::fs::read_dir(src.join(&rel)).map_err(e)? {
-                let entry = entry.map_err(e)?;
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let path = rel.join(&name);
-                if entry.file_type().map_err(e)?.is_dir() {
-                    stack.push(path);
-                    continue;
-                }
-                if name.ends_with(".uncompressed_size") {
-                    continue;
-                }
-                let data = std::fs::read(entry.path()).map_err(e)?;
-                let (path, data) = match name.strip_suffix(".z") {
-                    Some(plain) => (
-                        rel.join(plain),
-                        decompress_z(&data).map_err(|m| format!("{}: {m}", path.display()))?,
-                    ),
-                    None => (path, data),
-                };
-                let to = staging.join(&path);
-                if let Some(parent) = to.parent() {
-                    std::fs::create_dir_all(parent).map_err(e)?;
-                }
-                std::fs::write(to, data).map_err(e)?;
-                files += 1;
-            }
-        }
-        Ok(files)
-    };
-
-    let files = match write_tree() {
-        Ok(n) => n,
-        Err(err) => {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(err);
-        }
-    };
-
-    let info = match std::fs::read(src.join("mod.info")) {
-        Ok(b) => b,
-        Err(err) => {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(err.to_string());
-        }
-    };
-    let meta = std::fs::read(src.join("modmeta.info")).ok();
-    let dot_mod = match mod_file(id, &info, meta.as_deref()) {
-        Ok(b) => b,
-        Err(err) => {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(err);
-        }
-    };
-
-    let dest = mods_dir.join(id.to_string());
-    if dest.exists() {
-        if let Err(err) = std::fs::remove_dir_all(&dest) {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(err.to_string());
-        }
-    }
-    if let Err(err) = std::fs::rename(&staging, &dest) {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err(err.to_string());
-    }
-
-    let dot_mod_path = mods_dir.join(format!("{id}.mod"));
-    let tmp = mods_dir.join(format!(".{id}.mod.tmp"));
-    std::fs::write(&tmp, dot_mod).map_err(e)?;
-    if dot_mod_path.exists() {
-        let _ = std::fs::remove_file(&dot_mod_path);
-    }
-    if let Err(err) = std::fs::rename(&tmp, &dot_mod_path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err.to_string());
-    }
-    Ok(files)
 }
 
 /// Candidate Steam `steamapps` folders derived from `ShooterGame\Binaries\Win64` (5 ancestors
@@ -345,9 +165,7 @@ fn workshop_tree_fingerprint(mod_dir: &Path) -> Option<(usize, u64, u64)> {
 }
 
 fn mods_dir() -> Option<PathBuf> {
-    let dir = crate::exe_dir();
-    let sg = dir.parent().and_then(|p| p.parent())?;
-    Some(sg.join("Content").join("Mods"))
+    anon::mods_dir_for(&crate::exe_dir())
 }
 
 pub fn local_mod_installed_in(mods_dir: &Path, id: u64) -> bool {
@@ -360,7 +178,8 @@ fn local_mod_installed(id: u64) -> bool {
 }
 
 impl Install {
-    /// Asks Steam for every mod in `mods` (already installed ones come back ready).
+    /// Asks Steam for every mod in `mods` (already installed ones come back ready), or,
+    /// with ARK not installed in Steam, starts an anonymous SteamCMD run for the missing ones.
     pub fn start(mods: Vec<u64>) -> Result<Install, String> {
         let subsystem = subsystem().ok_or("no online subsystem")?;
         let syms = crate::symbols().ok_or("no symbols")?;
@@ -370,12 +189,18 @@ impl Install {
             return Err("SubscribeAndInstall/GetModInstallStatus not in the subsystem's vtable".into());
         };
         let (subscribe, status): (Subscribe, Status) = unsafe { (std::mem::transmute(sub), std::mem::transmute(stat)) };
-        for &id in &mods {
-            if local_mod_installed(id) {
-                continue;
-            }
-            if !unsafe { subscribe(subsystem, id) } {
-                crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
+        let ark_in_steam = anon::ark_installed_in_steam();
+        let missing: Vec<u64> = mods.iter().copied().filter(|&id| !local_mod_installed(id)).collect();
+        let mut anon = None;
+        if !missing.is_empty() && anon::use_steamcmd(ark_in_steam, Duration::ZERO) {
+            // Steam skips Workshop downloads for an app it has not installed; don't queue them there.
+            crate::log("modsync: ARK is not installed in Steam, so Steam won't download Workshop mods");
+            anon = mods_dir().map(|d| anon::Job::spawn(missing, d));
+        } else {
+            for &id in &missing {
+                if !unsafe { subscribe(subsystem, id) } {
+                    crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
+                }
             }
         }
         crate::mod_panel::offer_ids(&mods); let now = Instant::now();
@@ -387,12 +212,39 @@ impl Install {
             progress: (now, 0, 0),
             unpacks: HashMap::new(),
             did_unpack: false,
+            ark_in_steam,
+            anon,
         })
+    }
+
+    /// The anonymous run's verdict for `id`: `Some(true)` still working, `Some(false)`
+    /// finished without it (the caller fails), `None` when the run does not cover `id`.
+    fn anon_busy(&self, id: u64) -> Option<bool> {
+        let job = self.anon.as_ref().filter(|j| j.ids.contains(&id))?;
+        let s = job.snapshot();
+        Some(!s.finished && s.elapsed < anon::LIMIT)
+    }
+
+    /// The anonymous run's failure, if it finished with one or ran past [`anon::LIMIT`].
+    fn anon_failure(&mut self) -> Option<String> {
+        let s = self.anon.as_ref()?.snapshot();
+        if s.finished && !s.installed.is_empty() {
+            self.did_unpack = true;
+        }
+        if let Some((id, why)) = s.failed.first() {
+            return Some(format!("SteamCMD could not install mod {id}: {why}"));
+        }
+        (!s.finished && s.elapsed >= anon::LIMIT)
+            .then(|| format!("SteamCMD still downloading after {} s ({} done)", anon::LIMIT.as_secs(), s.downloaded))
     }
 
     pub fn poll(&mut self) -> Progress {
         let now = Instant::now();
         let (mut ready, mut bytes, mut any_unpacking) = (0usize, 0u64, false);
+        if let Some(why) = self.anon_failure() {
+            return Progress::Failed(why);
+        }
+        let mut on_steam = Vec::new();
         for &id in &self.mods {
             if local_mod_installed(id) {
                 if self.unpacks.remove(&id).is_some_and(|t| t.job.is_some()) {
@@ -400,6 +252,14 @@ impl Install {
                 }
                 ready += 1;
                 continue;
+            }
+            match self.anon_busy(id) {
+                Some(true) => {
+                    any_unpacking = true;
+                    continue;
+                }
+                Some(false) => return Progress::Failed(format!("SteamCMD finished without installing mod {id}")),
+                None => {}
             }
             let (mut st, mut got, mut total) = (0i32, 0u64, 0u64);
             unsafe { (self.status)(self.subsystem, id, &mut st, &mut got, &mut total) };
@@ -411,6 +271,7 @@ impl Install {
             if st == IS_FAILED {
                 return Progress::Failed(format!("Steam failed to install mod {id}"));
             }
+            on_steam.push(id);
 
             let tracker = self.unpacks.entry(id).or_default();
             if let Some(job) = tracker.job.clone() {
@@ -540,6 +401,10 @@ impl Install {
             return Progress::Ready { seconds: self.started.elapsed().as_secs_f64() };
         }
         if any_unpacking || bytes != self.progress.1 || ready != self.progress.2 {
+            self.progress = (now, bytes, ready);
+        } else if self.anon.is_none() && !on_steam.is_empty() && anon::use_steamcmd(self.ark_in_steam, self.progress.0.elapsed()) {
+            crate::log(&format!("modsync: Steam delivered nothing for {} s; switching to SteamCMD", self.progress.0.elapsed().as_secs()));
+            self.anon = mods_dir().map(|d| anon::Job::spawn(on_steam, d));
             self.progress = (now, bytes, ready);
         } else if self.progress.0.elapsed() >= STALL {
             return Progress::Failed(format!(

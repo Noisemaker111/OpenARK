@@ -10,7 +10,8 @@ pub mod manifest;
 pub mod patcher;
 pub mod payloads;
 pub mod steam;
-pub mod steamcmd;
+/// Anonymous SteamCMD Workshop downloads, shared with the in-game payload.
+pub use steam_content::steamcmd;
 pub mod vdf;
 pub mod workshop;
 pub mod workshop_install;

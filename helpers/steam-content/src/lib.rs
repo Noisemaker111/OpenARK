@@ -23,6 +23,7 @@ mod chunk;
 mod key;
 mod manifest;
 mod steam;
+pub mod steamcmd;
 mod vdf;
 mod workshop;
 
