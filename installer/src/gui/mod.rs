@@ -47,6 +47,7 @@ mod library;
 use library::Library;
 mod events;
 mod paint;
+mod passwords;
 mod scroll;
 mod tiny_walkthrough;
 
@@ -96,6 +97,8 @@ enum ControlId {
     Cancel,
     PasswordInput,
     TogglePassword,
+    RememberPassword,
+    ForgetPassword,
 
     BrowseFolder,
     PerfAction,
@@ -133,6 +136,12 @@ struct AppState {
     password_focused: bool,
     password_visible: bool,
     password_selected: bool,
+    /// Prompt: save the password once a join with it starts (on by default).
+    password_remember: bool,
+    /// Prompt: the prompted server already has a saved password (shows Forget).
+    password_saved: bool,
+    /// Sealed password store (`passwords::store_path`); `None` disables remembering.
+    password_store: Option<PathBuf>,
     notice: Option<String>,
     artwork: Option<PathBuf>,
     game: Game,
@@ -176,6 +185,9 @@ impl AppState {
             password_focused: false,
             password_visible: false,
             password_selected: false,
+            password_remember: true,
+            password_saved: false,
+            password_store: passwords::store_path(),
             notice: None,
             artwork: None,
             game: args.initial_game,
@@ -225,10 +237,9 @@ impl AppState {
                 state.lib.detail = Some(0);
             }
             if args.screenshot_tab == 4 {
-                state.prompt = launcher::cluster().into_iter().next();
-                state.password_focused = true;
-                state.password_visible = false;
-                state.password_selected = false;
+                if let Some(server) = launcher::cluster().into_iter().next() {
+                    state.open_prompt(server);
+                }
             }
             // Proof screenshots can start scrolled down the long list.
             if let Ok(px) = std::env::var("OPENARK_GUI_SCROLL_PX").ok().unwrap_or_default().parse::<i32>() {
@@ -287,10 +298,16 @@ impl AppState {
         self.artwork = self.status.steam_root.as_deref().and_then(artwork_path);
     }
 
-    /// Open the password prompt for `server` with a focused, hidden, unselected field.
+    /// Open the password prompt for `server` with a focused, hidden, unselected field,
+    /// pre-filled (masked) with its saved password when there is one.
     pub(super) fn open_prompt(&mut self, server: Server) {
+        passwords::wipe(&mut self.password);
+        if let Some(saved) = self.saved_password(&server) {
+            self.password = saved;
+        }
+        self.password_saved = !self.password.is_empty();
+        self.password_remember = true;
         self.prompt = Some(server);
-        self.password.clear();
         self.password_focused = true;
         self.password_visible = false;
         self.password_selected = false;
@@ -299,7 +316,8 @@ impl AppState {
     /// Close the prompt and drop every trace of the typed password.
     pub(super) fn close_prompt(&mut self) {
         self.prompt = None;
-        self.password.clear();
+        passwords::wipe(&mut self.password);
+        self.password_saved = false;
         self.password_visible = false;
         self.password_focused = false;
         self.password_selected = false;
@@ -373,7 +391,12 @@ impl AppState {
     pub(super) fn join_server(&mut self, server: Server) {
         self.lib.selected_server = Some(server.key());
         if self.needs_password(&server) {
+            let saved = self.saved_password(&server).is_some();
             self.open_prompt(server);
+            if saved {
+                // Saved password: join in one click. On failure the pre-filled prompt stays open.
+                self.join_prompt();
+            }
         } else {
             self.start(Some(server));
         }
@@ -513,6 +536,10 @@ mod tests {
             password_focused: false,
             password_visible: false,
             password_selected: false,
+            password_remember: true,
+            password_saved: false,
+            // Never the player's real store: a per-test scratch file under a missing folder.
+            password_store: Some(fake.join(format!("pw-{:?}", std::thread::current().id())).join("server-passwords.dpapi")),
             notice: None,
             artwork: None,
             game: Game::Ase,
@@ -758,6 +785,63 @@ mod tests {
         state.cancel_tiny_walkthrough();
         assert!(state.tiny_walk.is_none());
         assert_eq!(state.prompt.as_ref(), Some(&server));
+    }
+
+    #[test]
+    fn failed_join_saves_no_password() {
+        let mut state = test_state();
+        let store = state.password_store.clone().unwrap();
+        let server = launcher::cluster()[0].clone();
+        state.open_prompt(server.clone());
+        assert!(state.password_remember, "Remember is on by default");
+        assert!(!state.password_saved);
+        state.password = "typed-test".into();
+        state.join_prompt();
+        assert!(!store.exists(), "a join that never started must not save the password");
+        assert_eq!(passwords::get(&store, &server.key()), None);
+        // Something other than a started join (e.g. "Opening Steam") saves nothing either.
+        state.launched(Some(&server), "Opening Steam. Once signed in, press Launch or Join again.".into());
+        assert!(!store.exists());
+    }
+
+    #[test]
+    fn started_join_remembers_prefills_and_forgets() {
+        let mut state = test_state();
+        let store = state.password_store.clone().unwrap();
+        let server = launcher::cluster()[0].clone();
+        state.open_prompt(server.clone());
+        state.password = "typed-test".into();
+        state.launched(Some(&server), play::JOINING.into());
+        assert!(state.prompt.is_none() && state.password.is_empty());
+        assert_eq!(passwords::get(&store, &server.key()).as_deref(), Some("typed-test"));
+        // Reopening pre-fills it masked, with Forget available.
+        state.open_prompt(server.clone());
+        assert_eq!(state.password, "typed-test");
+        assert!(state.password_saved && !state.password_visible);
+        state.forget_password();
+        assert!(state.password.is_empty() && !state.password_saved);
+        assert_eq!(passwords::get(&store, &server.key()), None);
+        // Remember off: a started join keeps nothing (and drops a stale one).
+        assert!(passwords::set(&store, &server.key(), "stale-test"));
+        state.open_prompt(server.clone());
+        state.password_remember = false;
+        state.launched(Some(&server), play::JOINING.into());
+        assert_eq!(passwords::get(&store, &server.key()), None);
+        let _ = std::fs::remove_dir_all(store.parent().unwrap());
+    }
+
+    #[test]
+    fn saved_password_joins_without_waiting_on_the_prompt() {
+        let mut state = test_state();
+        let store = state.password_store.clone().unwrap();
+        let server = launcher::cluster()[0].clone();
+        assert!(passwords::set(&store, &server.key(), "saved-test"));
+        state.join_server(server.clone());
+        // The join was attempted straight away (fake install: walkthrough or an error),
+        // with the saved password ready in the pre-filled prompt for a retry.
+        assert!(state.tiny_walk.is_some() || state.error_message.is_some());
+        assert_eq!(state.password, "saved-test");
+        let _ = std::fs::remove_dir_all(store.parent().unwrap());
     }
 
     #[test]

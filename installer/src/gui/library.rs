@@ -492,15 +492,14 @@ impl AppState {
                 Ok(Event::Prepared(server, result)) => {
                     self.busy_message = None;
                     self.refresh();
-                    let password = self.password.clone();
-                    match result.and_then(|url| {
+                    let mut password = self.password.clone();
+                    let launched = result.and_then(|url| {
                         self.remember_tiny_folder();
                         self.launch(server.as_ref(), &password, Some(&url))
-                    }) {
-                        Ok(m) => {
-                            self.close_prompt();
-                            self.notice = Some(m);
-                        }
+                    });
+                    super::passwords::wipe(&mut password);
+                    match launched {
+                        Ok(m) => self.launched(server.as_ref(), m),
                         Err(e) => {
                             // Keep the prompt and password so the user can retry.
                             if self.prompt.is_none() {

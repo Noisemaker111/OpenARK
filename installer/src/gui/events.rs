@@ -416,7 +416,13 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     let up = hit_test(st, x, y);
                     st.password_focused = matches!(
                         up,
-                        Some(ControlId::PasswordInput) | Some(ControlId::TogglePassword) | Some(ControlId::Join)
+                        Some(
+                            ControlId::PasswordInput
+                                | ControlId::TogglePassword
+                                | ControlId::RememberPassword
+                                | ControlId::ForgetPassword
+                                | ControlId::Join
+                        )
                     );
                     if up == Some(ControlId::PasswordInput) {
                         st.password_focused = true;
@@ -492,6 +498,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::SelectServer(_)
                     | ControlId::PasswordInput
                     | ControlId::TogglePassword
+                    | ControlId::RememberPassword
+                    | ControlId::ForgetPassword
                     | ControlId::Join
                     | ControlId::AppUpdate
                     | ControlId::TinyWalkGo
@@ -600,6 +608,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                     s.password_visible = !s.password_visible;
                                     s.password_focused = true;
                                 }
+                                ControlId::RememberPassword => s.password_remember = !s.password_remember,
+                                ControlId::ForgetPassword => s.forget_password(),
                                 ControlId::Join => {
                                     // Works even when the password is empty (blank = none).
                                     s.join_prompt();
