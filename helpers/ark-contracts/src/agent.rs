@@ -42,8 +42,9 @@ pub fn pipe_name(pid: u32) -> String {
     format!(r"\\.\pipe\openark-agent-{pid}")
 }
 
-/// Bumped on any incompatible change to the request/response shapes.
-pub const AGENT_PROTOCOL: u32 = 1;
+/// Bumped on any change to the request/response shapes. 2: `Ui`/`UiClick`/`UiFill`/`UiClose`
+/// and `AgentResponse::ui` (Stage 35); a protocol-1 payload answers those ops "bad request".
+pub const AGENT_PROTOCOL: u32 = 2;
 
 /// Movement/look input held for `ms` milliseconds (client-side, as a player would press it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -85,8 +86,11 @@ pub enum AgentRequest {
     /// `search` is also written into the browser's name-filter box, so the game's own
     /// row filter keeps only matching servers.
     BrowserList { filter: Option<String>, search: Option<String>, max_rows: Option<u32>, show_password: Option<bool>, timeout_ms: Option<u32> },
-    /// Join `address` (`host:port`), password optional; answers once in the world or on failure.
-    Join { address: String, password: Option<String>, timeout_ms: Option<u32> },
+    /// Join a server, password optional; answers once the player has a pawn or on failure.
+    /// With `query_port`, `address` is the game address (`host:game_port`; `host:0` means
+    /// "read the game port from A2S_INFO on `query_port`"). Without it (older clients),
+    /// `address` is `host:query_port` and the game port always comes from A2S_INFO.
+    Join { address: String, password: Option<String>, timeout_ms: Option<u32>, query_port: Option<u16> },
     /// Character creation: spawn a default character (first region) if not already in the world.
     Spawn { timeout_ms: Option<u32> },
     /// Return to the main menu.
@@ -108,6 +112,16 @@ pub enum AgentRequest {
     WaitFor { what: String, timeout_ms: Option<u32> },
     /// Save a screenshot (PNG) of the game window to `path`.
     Screenshot { path: String },
+    /// What is on screen: see [`crate::agent_ui::UiState`] (in `AgentResponse::ui`).
+    Ui,
+    /// Click a button by name as listed in `UiState::buttons` (e.g. "accept", "cancel",
+    /// "join", "refresh", "respawn"). Answers with the `UiState` after the click.
+    UiClick { target: String },
+    /// Type `text` into a field listed in `UiState::fields` (e.g. "password", "name",
+    /// "search"). The text is never logged or echoed (it may be a password).
+    UiFill { field: String, text: String },
+    /// Close the top dialog or menu (its close/cancel/ok button).
+    UiClose,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -174,6 +188,7 @@ pub struct AgentResponse {
     pub settings: Option<Vec<(String, String)>>,
     pub servers: Option<Vec<ServerRow>>,
     pub engrams: Option<Vec<EngramRow>>,
+    pub ui: Option<crate::agent_ui::UiState>,
 }
 
 impl AgentResponse {
@@ -198,6 +213,10 @@ mod tests {
             AgentRequest::LearnEngram { name: "Stone Pick".into() },
             AgentRequest::SettingsSet { values: vec![("FOV".into(), "90".into())] },
             AgentRequest::BrowserList { filter: Some("unofficial".into()), search: Some("Noisemakerjon".into()), max_rows: Some(10), show_password: Some(false), timeout_ms: None },
+            AgentRequest::Ui,
+            AgentRequest::UiClick { target: "accept".into() },
+            AgentRequest::UiFill { field: "password".into(), text: "x".into() },
+            AgentRequest::UiClose,
         ];
         for r in reqs {
             let line = serde_json::to_string(&r).unwrap();
@@ -230,6 +249,17 @@ mod tests {
         assert_eq!(req, AgentRequest::BrowserList { filter: None, search: Some("x".into()), max_rows: None, show_password: None, timeout_ms: None });
         let req: AgentRequest = serde_json::from_str(r#"{"op":"browser_list","show_password":false}"#).unwrap();
         assert_eq!(req, AgentRequest::BrowserList { filter: None, search: None, max_rows: None, show_password: Some(false), timeout_ms: None });
+    }
+
+    #[test]
+    fn join_query_port_is_optional_on_the_wire() {
+        // Older CLIs send no query_port: the address is host:query_port (payload resolves A2S).
+        let old: AgentRequest = serde_json::from_str(r#"{"op":"join","address":"h:27015"}"#).unwrap();
+        assert_eq!(old, AgentRequest::Join { address: "h:27015".into(), password: None, timeout_ms: None, query_port: None });
+        let new = AgentRequest::Join { address: "h:7777".into(), password: None, timeout_ms: Some(5), query_port: Some(27015) };
+        let line = serde_json::to_string(&new).unwrap();
+        assert!(line.contains("\"query_port\":27015"), "{line}");
+        assert_eq!(serde_json::from_str::<AgentRequest>(&line).unwrap(), new);
     }
 
     #[test]

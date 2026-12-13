@@ -254,26 +254,44 @@ pub(crate) fn agent_spawn_press(pc: usize, created_done: bool) -> (bool, bool) {
 
 /// Queues a join through the same IPC path as `ark-join-now.txt` (mods check, Steam ticket,
 /// `open <address>` on the game thread). The password travels in memory only, never logged.
-pub(crate) fn agent_join(addr: &str, password: &str) {
-    accept_ipc_join_line(&format!("{}|{password}", agent_join_target(addr)), "agent");
+pub(crate) fn agent_join(addr: &str, query_port: Option<u16>, password: &str) {
+    accept_ipc_join_line(&format!("{}|{password}", agent_join_target(addr, query_port)), "agent");
 }
 
-/// `game join` sends `host:query_port` (`servers::target_of`). The join line wants the game
-/// address and the query port separately; `host:0` makes modsync resolve the game port from
-/// A2S_INFO. Using the query port as the game port connected to 27015 and timed out (2026-12-13).
-fn agent_join_target(addr: &str) -> String {
-    match addr.trim().rsplit_once(':') {
+/// The join line (`host:game_port|query_port`) for an agent `Join`. The game connects to the
+/// game port only; the query port is for A2S. `host:0` makes modsync read the game port from
+/// A2S_INFO. Using the query port as the game port connected to 27015 and timed out at 65 s
+/// (2026-12-13, Tiny ark-render.log). With `query_port` the CLI sent the listed game address;
+/// without it (older CLIs) `addr` is `host:query_port`.
+fn agent_join_target(addr: &str, query_port: Option<u16>) -> String {
+    let addr = addr.trim();
+    if let Some(q) = query_port.filter(|q| *q != 0) {
+        return match addr.rsplit_once(':') {
+            Some((host, p)) if p.parse::<u16>().is_ok() => format!("{host}:{p}|{q}"),
+            _ => format!("{addr}:0|{q}"),
+        };
+    }
+    match addr.rsplit_once(':') {
         Some((host, q)) if q.parse::<u16>().is_ok_and(|q| q != 0) => format!("{host}:0|{q}"),
-        _ => format!("{}|27015", addr.trim()),
+        _ => format!("{addr}:0|27015"),
     }
 }
 
 #[cfg(test)]
 mod join_target_tests {
+    use super::agent_join_target as t;
+
     #[test]
-    fn query_port_becomes_qport_and_game_port_resolves_from_a2s() {
-        assert_eq!(super::agent_join_target("play.ark.noisemakerjon.com:27015"), "play.ark.noisemakerjon.com:0|27015");
-        assert_eq!(super::agent_join_target("1.2.3.4:27019"), "1.2.3.4:0|27019");
-        assert_eq!(super::agent_join_target("host"), "host|27015");
+    fn listed_game_port_is_used_and_query_port_stays_for_a2s() {
+        assert_eq!(t("play.ark.noisemakerjon.com:7777", Some(27015)), "play.ark.noisemakerjon.com:7777|27015");
+        assert_eq!(t("1.2.3.4:0", Some(27019)), "1.2.3.4:0|27019", "unknown game port resolves from A2S");
+        assert_eq!(t("host", Some(27020)), "host:0|27020");
+    }
+
+    #[test]
+    fn old_clients_send_the_query_port_and_the_game_port_resolves_from_a2s() {
+        assert_eq!(t("play.ark.noisemakerjon.com:27015", None), "play.ark.noisemakerjon.com:0|27015");
+        assert_eq!(t("1.2.3.4:27019", Some(0)), "1.2.3.4:0|27019");
+        assert_eq!(t("host", None), "host:0|27015");
     }
 }

@@ -79,6 +79,12 @@ fn canned(req: &Value, settings: &FakeSettings) -> Value {
             "engrams": [{
                 "name": "Stone Pick", "blueprint": "/Game/PrimalEarth/CoreBlueprints/Items/Tools/StonePick",
                 "level": 1, "cost": 3, "learned": true, "learnable": false }] }),
+        "ui" | "ui_click" | "ui_fill" | "ui_close" => json!({ "ok": true, "ui": {
+            "screen": "password", "phase": "main_menu", "top": "UI_ListSessions",
+            "widgets": [{ "class": "MainMenu_C", "native": "UI_MainMenu", "visible": true },
+                        { "class": "ListSessions_C", "native": "UI_ListSessions", "visible": true }],
+            "dialog": { "kind": "password", "title": "", "message": "", "buttons": ["accept", "cancel"], "fields": ["password"] },
+            "buttons": ["accept", "cancel"], "fields": ["password"] } }),
         other => json!({ "ok": true, "text": format!("fake {other} ok") }),
     }
 }
@@ -353,8 +359,15 @@ fn every_game_command_talks_to_the_fake_pipe() {
     let req = last_request(&requests);
     assert_eq!(req["op"], "join");
     assert_eq!(req["password"], "sekrit-test");
-    assert!(req["address"].as_str().unwrap().contains(':'), "{req}");
+    // The game port as listed (7783), the query port (27018) only for A2S: joining the query
+    // port as a game port timed out at 65 s live (2026-12-13).
+    assert_eq!(req["address"], "play.ark.noisemakerjon.com:7783", "{req}");
+    assert_eq!(req["query_port"], 27018, "{req}");
     assert!(!out.to_string().contains("sekrit-test"), "password leaked into output: {out}");
+    // A bare host:query_port leaves the game port to A2S (host:0) and keeps the query port.
+    run(&ctx, "game join", json!({ "pid": pid, "server": "10.1.2.3:27019", "password": "x-test" })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!((req["address"].as_str(), req["query_port"].as_u64()), (Some("10.1.2.3:0"), Some(27019)), "{req}");
     assert_eq!(out["password_sent"], true);
     let err = run(&ctx, "game join", json!({ "pid": pid, "server": "Ragnarok", "password": "wrong-test" })).unwrap_err();
     assert!(err.contains("Wrong password"), "{err}");
@@ -419,6 +432,34 @@ fn every_game_command_talks_to_the_fake_pipe() {
 
     run(&ctx, "game disconnect", json!({ "pid": pid })).unwrap();
     assert_eq!(last_request(&requests)["op"], "disconnect");
+
+    // Screens, dialogs and their controls.
+    let out = run(&ctx, "game ui", json!({ "pid": pid })).unwrap();
+    assert_eq!(last_request(&requests)["op"], "ui");
+    assert_eq!(out["ui"]["screen"], "password");
+    let text = (super::super::find("game ui").unwrap()).text(&out);
+    assert!(text.contains("screen: password") && text.contains("buttons: accept, cancel") && text.contains("dialog (password)"), "{text}");
+    run(&ctx, "game click", json!({ "pid": pid, "target": "accept" })).unwrap();
+    assert_eq!(last_request(&requests)["target"], "accept");
+    let out = run(&ctx, "game fill", json!({ "pid": pid, "field": "password", "text": "fill-secret-test" })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!((req["op"].as_str(), req["field"].as_str(), req["text"].as_str()), (Some("ui_fill"), Some("password"), Some("fill-secret-test")));
+    assert!(!out.to_string().contains("fill-secret-test"), "filled text echoed: {out}");
+    let err = run(&ctx, "game fill", json!({ "pid": pid, "field": "password" })).unwrap_err();
+    assert!(err.contains("--text"), "{err}");
+    let err = run(&ctx, "game fill", json!({ "pid": pid, "field": "password", "text_stdin": true })).unwrap_err();
+    assert!(err.contains("CLI only"), "{err}");
+    run(&ctx, "game close", json!({ "pid": pid })).unwrap();
+    assert_eq!(last_request(&requests)["op"], "ui_close");
+
+    // `game wait` on an event spec: the screen already up answers from one `ui` call.
+    let out = run(&ctx, "game wait", json!({ "pid": pid, "what": "screen:password" })).unwrap();
+    assert_eq!(last_request(&requests)["op"], "ui");
+    assert!(out["text"].as_str().unwrap().contains("screen password"), "{out}");
+    let err = run(&ctx, "game wait", json!({ "pid": pid, "what": "bogus" })).unwrap_err();
+    assert!(err.contains("unknown event 'bogus'"), "{err}");
+    let err = run(&ctx, "game events", json!({ "pid": pid, "until": "nope:x" })).unwrap_err();
+    assert!(err.contains("unknown event 'nope'"), "{err}");
 }
 
 #[cfg(windows)]

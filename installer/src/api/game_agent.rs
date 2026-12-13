@@ -15,11 +15,15 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+mod events;
 mod join;
 mod screenshot;
 mod settings_ini;
+mod ui;
 
+pub use events::Events;
 pub use join::Join;
+pub use ui::{Click, Close, Fill, Ui};
 
 const PID_ARG: Arg = Arg::number("pid", "Game process id (default: the running ShooterGame.exe)");
 const TIMEOUT_ARG: Arg = Arg::number("timeout", "Seconds to wait for the game to answer");
@@ -345,6 +349,7 @@ fn resp_text(v: &Value) -> String {
             ));
         }
     }
+    lines.extend(ui::ui_lines(&v["ui"]));
     if lines.is_empty() { "ok".into() } else { lines.join("\n") }
 }
 
@@ -522,19 +527,27 @@ pub struct WaitArgs {
     pub pid: Option<u64>,
     pub timeout: Option<u64>,
 }
+/// Conditions the payload itself waits for (`WaitFor`); anything else is an event spec.
+const PAYLOAD_WAITS: [&str; 4] = ["world", "menu", "pawn", "loading_done"];
 impl Command for Wait {
     type Args = WaitArgs;
     type Output = AgentResponse;
     const NAME: &'static str = "game wait";
-    const SUMMARY: &'static str = "Wait until a game condition: world, menu, pawn or loading_done";
+    const SUMMARY: &'static str = "Wait until world, menu, pawn, loading_done, or any game event (screen:main_menu, dialog:password, connected, death, ...)";
     const ARGS: &'static [Arg] = &[
-        Arg::positional("what", "world | menu | pawn | loading_done"),
+        Arg::positional("what", "world | menu | pawn | loading_done | an event: kind[:value] as in `game events --until`"),
         PID_ARG,
         TIMEOUT_ARG,
     ];
     fn run(ctx: &Ctx, a: WaitArgs) -> Result<AgentResponse, String> {
         let what = non_empty("Wait condition", &a.what)?;
         let s = secs(a.timeout, 60);
+        if !PAYLOAD_WAITS.contains(&what.as_str()) {
+            let out = events::wait_event(ctx, a.pid, &what, s)?;
+            let mut r = AgentResponse::ok();
+            r.text = out.matched.map(|m| events::event_line(&serde_json::to_value(m).unwrap_or_default()));
+            return Ok(r);
+        }
         call(ctx, a.pid, a.timeout, AgentRequest::WaitFor { what, timeout_ms: Some((s * 1000) as u32) }, 60)
     }
     fn text(v: &Value) -> String {
