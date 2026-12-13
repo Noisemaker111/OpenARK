@@ -14,8 +14,8 @@ Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is *
 - For coding tracks, write an ephemeral handoff doc under `%TEMP%/opencode/openark-handoffs/<slug>.md` (never tracked in Git) with explicit `OWNED FILES` / `DO NOT EDIT` boundaries, pass only the path + 1-sentence goal, run up to 4 parallel worktrees, delete handoffs on merge, prune worktrees (`bun tools/openark.ts prune-worktrees --branch <branch> --apply`), and update `STATE.md`.
 
 **Local PC First When Idle, Zero-TDR GPU Safety & Fast Cargo Discipline (Non-Negotiable):**
-- **Use Jon's local 24-core RTX 3070 PC whenever it is free:** Check `Get-Process` + `nvidia-smi` first. When no game is running, run local builds (`cargo.exe`), tests, and GPU/client proofs directly on this PC — **NEVER route GPU jobs or local builds to `tuff`/cloud when the PC is idle.**
-- **Zero local builds/GPU runs while gaming:** If any game IS running on Jon's PC (verified via `Get-Process` + `nvidia-smi`, not only `compute status`), never run local `cargo`, `rustc`, `rust-lld`, or live `ShooterGame.exe` — run CPU builds & tests through `compute -- <cmd>` (it already skips the PC while a game runs).
+- **Use Jon's local 24-core RTX 3070 PC first:** Run local builds (`cargo.exe`), tests, and GPU/client proofs directly on this PC — **NEVER route GPU jobs or local builds to `tuff`/cloud when the PC is idle.**
+- **Build while gaming:** Builds, tests and releases run on the PC even while ARK or another game is open (Jon, Dec 13 2026). Never wait for the player to close the game; just never launch or close `ShooterGame.exe` yourself unless the Lead confirms Jon isn't playing.
 - Zero-TDR GPU safety: guard VRAM headroom (`<512 MiB` free -> fail closed), never execute GPU work with dummy/zeroed scratch buffers, cap live visual-clarity runs at `-FPS=60`, never retry a live crash twice without reading `crash-breadcrumb.txt` and fixing offline first, and always clean up test `d3d11.dll` on exit.
 - Cargo: workspace `[lints.rust] warnings = "deny"` (never toggle `RUSTFLAGS="-D warnings"`), default to `cargo test --lib` and `--profile fast`, reserve `--release` for live DLLs/shipping.
 
