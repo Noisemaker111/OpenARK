@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { bootFacts, hookFailures, joinVerdict, lastBoot, payloadLabel } from "./scenarios.ts";
+import { bootFacts, hookFailures, joinVerdict, lastBoot, payloadLabel, steamIds } from "./scenarios.ts";
 import { setIni } from "./rig.ts";
+import { parseStart, steamInUse } from "./jon.ts";
+import { loop, waiting, type LoopIo } from "./watch.ts";
 import { recordInReceipt } from "../dev.ts";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -81,5 +83,83 @@ describe("dev records what it stages in the install receipt", () => {
     const after = JSON.parse(readFileSync(join(root, ".ark-patcher-stream.json"), "utf8"));
     expect(after.files["ShooterGame/Binaries/Win64/ark_symbols.bin"]).toEqual({ sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", bytes: 3 });
     expect(after.files["ShooterGame/Binaries/Win64/d3d11.dll"].sha256).toBe("old");
+  });
+});
+
+describe("join scenarios wait for Jon's ARK to close (they share his Steam account)", () => {
+  test("the three join scenarios are the Steam ones", () => {
+    expect(steamIds).toEqual(["join-uses-game-port", "modded-join-no-mismatch", "live-added-mod-reaches-tiny"]);
+  });
+  test("deferral reason names his pid and map; free account gives none", () => {
+    expect(steamInUse(null)).toBeNull();
+    expect(steamInUse({ pids: [6872], map: "TheIsland" })).toStartWith("deferred: Steam account in use (Jon's ARK pid 6872 on TheIsland)");
+    expect(steamInUse({ pids: [1, 2], map: null })).toContain("pid 1, 2)");
+  });
+  test("a ShooterGame start from the rig is ignored; any other start (or an unreadable path) is Jon's", () => {
+    const rigExe = "C:\\Rig\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe";
+    expect(parseStart("41|c:\\rig\\shootergame\\binaries\\win64\\shootergame.exe\r", rigExe)).toEqual({ pid: 41, jon: false });
+    expect(parseStart("42|D:\\Tiny\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe", rigExe)).toEqual({ pid: 42, jon: true });
+    expect(parseStart("43|", rigExe)).toEqual({ pid: 43, jon: true });
+    expect(parseStart("ready", rigExe)).toBeNull();
+  });
+  test("only join scenarios not PROVEN wait for a window", () => {
+    const rows = [
+      { id: "join-uses-game-port", state: "PROVEN" },
+      { id: "modded-join-no-mismatch", state: "FAILED" },
+      { id: "tiny-not-stale", state: "STALE" },
+    ];
+    expect(waiting(rows)).toEqual(["modded-join-no-mismatch", "live-added-mod-reaches-tiny"]);
+  });
+});
+
+/** A scripted PC: Jon's pids over time, launches, and what each `accept run` returns. */
+function model(script: { jon: number[][]; runs: (number | "jon-launches")[]; rows: { id: string; state: string }[][] }) {
+  const seen: string[] = [];
+  let jonAt = 0;
+  let launch: ((pid: number) => void)[] = [];
+  const io: LoopIo = {
+    nextJon: () => new Promise<number>((r) => launch.push(r)),
+    jonPids: () => script.jon[Math.min(jonAt, script.jon.length - 1)]!,
+    waitExit: async (pids) => {
+      seen.push(`wait-exit ${pids.join(",")}`);
+      jonAt++;
+    },
+    rows: () => script.rows.shift() ?? [],
+    runWindow: async (ids, nextJon) => {
+      const r = script.runs.shift();
+      seen.push(`run ${ids.join(",")}`);
+      if (r === "jon-launches") {
+        jonAt++;
+        const w = launch;
+        launch = [];
+        w.forEach((f) => f(99));
+        await nextJon;
+        seen.push("killed run, rig down");
+        return null;
+      }
+      return r ?? 0;
+    },
+    log: () => {},
+  };
+  return { io, seen };
+}
+
+describe("watch loop (event model)", () => {
+  const notProven = [{ id: "join-uses-game-port", state: "FAILED" }];
+  test("Jon open -> wait for exit -> run the waiting joins once", async () => {
+    const { io, seen } = model({ jon: [[6872], []], runs: [0], rows: [notProven] });
+    expect(await loop(true, io)).toBe(0);
+    expect(seen).toEqual(["wait-exit 6872", "run join-uses-game-port,modded-join-no-mismatch,live-added-mod-reaches-tiny"]);
+  });
+  test("Jon launches mid-run -> run killed, wait for his exit, run again", async () => {
+    const { io, seen } = model({ jon: [[], [99], []], runs: ["jon-launches", 1], rows: [notProven, notProven] });
+    expect(await loop(true, io)).toBe(1);
+    expect(seen).toEqual(["run join-uses-game-port,modded-join-no-mismatch,live-added-mod-reaches-tiny", "killed run, rig down", "wait-exit 99", "run join-uses-game-port,modded-join-no-mismatch,live-added-mod-reaches-tiny"]);
+  });
+  test("nothing waits -> no run", async () => {
+    const proven = steamIds.map((id) => ({ id, state: "PROVEN" }));
+    const { io, seen } = model({ jon: [[]], runs: [], rows: [proven] });
+    expect(await loop(true, io)).toBe(0);
+    expect(seen).toEqual([]);
   });
 });
