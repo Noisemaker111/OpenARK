@@ -43,12 +43,7 @@ impl Watch {
         if events.is_empty() {
             return Some(w); // running, no word from the payload yet: Starting
         }
-        // Replay only this session: from its last payload-start marker (or all
-        // tail events when the file has none / predates them).
-        let start = events
-            .iter()
-            .rposition(|e| matches!(e["kind"].as_str(), Some("payload_loaded" | "payload_offline" | "payload_none")))
-            .unwrap_or(0);
+        let start = session_start(&events);
         let t0 = events[start]["t_ms"].as_u64().unwrap_or(0);
         let t1 = events.last().and_then(|e| e["t_ms"].as_u64()).unwrap_or(t0);
         let span = Duration::from_millis(t1.saturating_sub(t0));
@@ -70,8 +65,17 @@ impl Watch {
     }
 }
 
+/// Index of this session's first line: its last payload-start marker (or 0 when the tail
+/// has none / predates them). A hot-swap (`payload_hotswapped`) stays in the same session.
+pub(super) fn session_start(events: &[Value]) -> usize {
+    events
+        .iter()
+        .rposition(|e| matches!(e["kind"].as_str(), Some("payload_loaded" | "payload_offline" | "payload_none")))
+        .unwrap_or(0)
+}
+
 /// Last lines of the diag file as JSON values, plus the file's age.
-fn tail_events(path: &Path) -> (Vec<Value>, Duration) {
+pub(super) fn tail_events(path: &Path) -> (Vec<Value>, Duration) {
     let Ok(mut f) = File::open(path) else { return (Vec::new(), Duration::ZERO) };
     let Ok(meta) = f.metadata() else { return (Vec::new(), Duration::ZERO) };
     let len = meta.len();

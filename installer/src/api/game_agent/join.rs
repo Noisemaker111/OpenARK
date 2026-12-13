@@ -105,11 +105,12 @@ impl Command for Join {
         } else if a.use_saved_password {
             saved_password(&server)?
         } else {
-            String::new()
+            // Like the app's Join: the password saved for this server, when there is one.
+            saved_password(&server).unwrap_or_default()
         };
         let password_sent = !password.is_empty();
         let send_pw = password_sent.then(|| std::mem::take(&mut password));
-        let address = servers::target_of(&server);
+        let (address, query_port) = servers::join_target(&server);
         let pid = resolve_pid(ctx, a.pid)?;
         let deadline = Instant::now() + Duration::from_secs(secs(a.timeout, 180));
         let mut f = Follow::new(ctx, pid, Some(address.clone()));
@@ -122,11 +123,14 @@ impl Command for Join {
             f.call(AgentRequest::WaitFor { what: "menu".into(), timeout_ms: Some((left * 1000) as u32) }, left)?;
         }
 
-        // 2. Join, following events until the pawn exists or something fails.
-        f.say(&format!("joining {address}"));
+        // 2. Join, following events until the pawn exists or something fails. The diag log's
+        //    in-game signal ends the wait too, so a reply lost to a payload swap (live
+        //    2026-12-13: in game at 77 s, then a 296 s pipe timeout) never holds the caller.
+        f.say(&format!("joining {address} (query port {query_port})"));
         f.mark_joining();
         let left = left_secs(deadline);
-        let result = f.call(AgentRequest::Join { address: address.clone(), password: send_pw, timeout_ms: Some((left * 1000) as u32) }, left);
+        let req = AgentRequest::Join { address: address.clone(), password: send_pw, timeout_ms: Some((left * 1000) as u32), query_port: Some(query_port) };
+        let result = f.call_until_in_game(req, left);
         crate::gui::passwords::wipe(&mut password);
         let response = result?;
         f.settle();
@@ -203,6 +207,15 @@ impl Follow {
     /// Send `req` (budget `s` seconds) and wait for its reply, returning early with the
     /// reason when the game fails, crashes or closes first.
     fn call(&mut self, req: AgentRequest, s: u64) -> Result<AgentResponse, String> {
+        self.call_inner(req, s, false)
+    }
+
+    /// [`Self::call`], also answering as soon as the game reports the player in the world.
+    fn call_until_in_game(&mut self, req: AgentRequest, s: u64) -> Result<AgentResponse, String> {
+        self.call_inner(req, s, true)
+    }
+
+    fn call_inner(&mut self, req: AgentRequest, s: u64, until_in_game: bool) -> Result<AgentResponse, String> {
         let mut line = request_line(&req)?;
         drop(req);
         let (tx, pid) = (self.tx.clone(), self.pid);
@@ -220,6 +233,19 @@ impl Follow {
             if let Some(why) = self.tick() {
                 return Err(why);
             }
+            // A load must come first, so heartbeats from the world being left never count.
+            if until_in_game && self.last.is_some_and(|(stage, _)| stage == Stage::InGame) && self.stages.iter().any(|s| s == "loading_map") {
+                return Ok(self.in_game_answer());
+            }
+        }
+    }
+
+    /// The join answer when the diag log says "in game" first: a fresh `state` if the pipe
+    /// answers within 5 s, else a plain confirmation.
+    fn in_game_answer(&self) -> AgentResponse {
+        match exchange_checked(self.pid, &request_line(&AgentRequest::State).unwrap_or_default(), 5) {
+            Ok(r) if r.state.is_some() => r,
+            _ => AgentResponse { text: Some("in the world (the game log says the player has a body)".into()), ..AgentResponse::ok() },
         }
     }
 
@@ -273,7 +299,7 @@ pub(crate) fn crash_message(c: &game_watch::Crash) -> String {
 }
 
 /// `Win64` of the game process (its exe folder), else the newest OpenARK install's.
-fn game_win64(ctx: &Ctx, pid: u32) -> Option<PathBuf> {
+pub(super) fn game_win64(ctx: &Ctx, pid: u32) -> Option<PathBuf> {
     exe_of(pid)
         .filter(|exe| exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(ctx.game.exe_name())))
         .and_then(|exe| exe.parent().map(PathBuf::from))

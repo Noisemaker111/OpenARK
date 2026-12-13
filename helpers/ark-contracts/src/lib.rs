@@ -1,5 +1,6 @@
 //! Single source of truth for ARK server/panel staging gate hashes, release schemas, KV parsing, map-state paths, map social wire contracts, JSON receipts, and inotify watching.
 pub mod agent;
+pub mod agent_ui;
 pub mod client_options;
 pub mod flags;
 pub mod gate;

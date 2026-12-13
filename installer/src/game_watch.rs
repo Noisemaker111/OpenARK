@@ -276,6 +276,11 @@ impl Watch {
 
     /// Drain new diag lines, fold in the process state, return the snapshot.
     pub fn poll(&mut self, proc: Poll, now: Instant) -> Snapshot {
+        self.poll_lines(proc, now).0
+    }
+
+    /// [`Self::poll`] plus the diag lines it folded in (`game events` turns them into events).
+    pub fn poll_lines(&mut self, proc: Poll, now: Instant) -> (Snapshot, Vec<Value>) {
         self.scan_crash();
         if self.closed {
             if self.exit_code.is_none() {
@@ -283,17 +288,18 @@ impl Watch {
                     self.exit_code = Some(code);
                 }
             }
-            return self.snapshot(proc.running, now);
+            return (self.snapshot(proc.running, now), Vec::new());
         }
-        for ev in self.read_new_events(now) {
-            self.apply(&ev, now);
+        let lines = self.read_new_events(now);
+        for ev in &lines {
+            self.apply(ev, now);
         }
         if !proc.running {
             self.closed = true;
             self.exit_code = proc.exit_code;
-            return self.snapshot(false, now);
+            return (self.snapshot(false, now), lines);
         }
-        self.snapshot(true, now)
+        (self.snapshot(true, now), lines)
     }
 
     fn read_new_events(&mut self, now: Instant) -> Vec<Value> {
@@ -509,7 +515,7 @@ impl Watch {
                     self.exe_base = Some(base);
                 }
             }
-            _ => {}
+            _ => self.apply_agent(kind, ev),
         }
     }
 
@@ -929,6 +935,7 @@ pub fn read_breadcrumb(win64: &Path) -> Option<String> {
 }
 
 pub mod crash;
+pub mod events;
 mod replay;
 pub use crash::{Crash, Frame, Symbolizer};
 pub use replay::snapshot_from_files;

@@ -3,6 +3,7 @@
 use super::*;
 
 mod crash;
+mod events;
 
 fn watch(dir: &Path) -> Watch {
     Watch::new(

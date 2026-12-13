@@ -210,10 +210,30 @@ impl Command for Join {
     ];
     fn run(ctx: &Ctx, a: JoinArgs) -> Result<Started, String> {
         let server = servers::resolve(ctx, &a.server)?;
-        let password = if a.password_stdin { read_password_line(ctx)? } else { String::new() };
+        let mut password = if a.password_stdin { read_password_line(ctx)? } else { saved_password(&server) };
         let st = inspect_status(&ctx.cfg, ctx.game);
-        start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password)
+        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password);
+        crate::gui::passwords::wipe(&mut password);
+        started
     }
+}
+
+/// The password the app saved for this server, like the app's Join button uses (empty when
+/// none). Launching without it hit "Invalid Server Password (Empty Password Field)" on a
+/// passworded server whose password was saved (2026-12-13).
+#[cfg(windows)]
+fn saved_password(server: &Server) -> String {
+    saved_password_in(crate::gui::passwords::store_path().as_deref(), server)
+}
+
+#[cfg(windows)]
+fn saved_password_in(store: Option<&std::path::Path>, server: &Server) -> String {
+    store.and_then(|p| crate::gui::passwords::get(p, &server.key())).unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+fn saved_password(_server: &Server) -> String {
+    String::new()
 }
 
 #[derive(Deserialize, Default)]
@@ -313,5 +333,18 @@ mod tests {
         assert_eq!(game_args(prefs, None, Some("TheIsland"), None), ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]);
         assert!(valid_map("TheIsland").is_ok());
         assert!(valid_map("The Island?x").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn launch_join_uses_the_password_the_app_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("server-passwords.dpapi");
+        let island = &launcher::cluster()[0];
+        assert_eq!(saved_password_in(Some(&store), island), "", "nothing saved: no password");
+        assert!(crate::gui::passwords::set(&store, &island.key(), "saved-test"));
+        assert_eq!(saved_password_in(Some(&store), island), "saved-test");
+        assert_eq!(saved_password_in(Some(&store), &launcher::cluster()[1]), "", "per server");
+        assert_eq!(saved_password_in(None, island), "");
     }
 }
