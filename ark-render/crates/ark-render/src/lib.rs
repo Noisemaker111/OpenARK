@@ -461,7 +461,6 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         join_overlay::on_deactivate();
         mod_panel::on_deactivate();
         modsync::ready::on_deactivate();
-        modsync::modinfo::on_deactivate();
         tiny_overlay::on_deactivate();
         loadfix::on_deactivate();
         browserfix::on_deactivate();
