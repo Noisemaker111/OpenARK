@@ -29,7 +29,9 @@ use steam_content::{Cdn, Manifest, ManifestFile, SteamRoot, ASE_APP_ID, ASE_DEPO
 pub(super) const DLC_DEPOTS: [u32; 5] = [375_354, 375_357, 473_851, 473_857, 3_537_070];
 /// No install entry, no manifest and no key this long after opening Steam's install page means
 /// Steam refused the install: the signed-in account does not own ARK.
-const NOT_OWNED_AFTER: Duration = Duration::from_secs(180);
+/// Step 1 never fails on time (slow players and slow links are fine); after this long with no
+/// sign of Steam at all, the status line adds a hint about ownership instead.
+pub(super) const OWNERSHIP_HINT_AFTER: Duration = Duration::from_secs(180);
 /// Steam `StateFlags` bit `UpdatePaused`.
 const STATE_UPDATE_PAUSED: u32 = 0x200;
 /// Parallel files during the core download (each file also fetches 4 chunks at once).
@@ -182,7 +184,7 @@ pub(super) fn first_step(s: &Snapshot) -> Step {
 
 /// Next step from what Steam shows now. `waited` = time since the player opened Steam's
 /// install page (step 1 only). `None` = stay.
-pub(super) fn advance(step: &Step, s: &Snapshot, waited: Option<Duration>) -> Option<Step> {
+pub(super) fn advance(step: &Step, s: &Snapshot) -> Option<Step> {
     let unlocked = s.has_key && s.manifest_gid.is_some();
     match step {
         Step::Unlock if unlocked => Some(match s.app {
@@ -200,14 +202,6 @@ pub(super) fn advance(step: &Step, s: &Snapshot, waited: Option<Duration>) -> Op
                 note: None,
             },
         }),
-        Step::Unlock
-            if s.app == AppPresence::Absent
-                && !s.has_key
-                && s.manifest_gid.is_none()
-                && waited.is_some_and(|w| w >= NOT_OWNED_AFTER) =>
-        {
-            Some(Step::Failed(NOT_OWNED.into()))
-        }
         Step::StopDownload => match s.app {
             AppPresence::Absent => Some(Step::Install {
                 from_local: false,
@@ -253,6 +247,8 @@ pub(super) struct Walkthrough {
     steam: SteamRoot,
     gid: Option<u64>,
     opened_at: Option<Instant>,
+    /// Last thing seen from Steam, for the status line.
+    pub last: Option<Snapshot>,
     /// `config.vdf` (mtime, len) -> has_key, so the key file is parsed only when it changes.
     key_cache: Option<(Option<(SystemTime, u64)>, bool)>,
     /// Last progress painted, so the timer repaints only on change.
@@ -270,6 +266,7 @@ impl Walkthrough {
             steam,
             gid: None,
             opened_at: None,
+            last: None,
             key_cache: None,
             painted: (0, 0, false),
         }
@@ -281,6 +278,10 @@ impl Walkthrough {
 
     pub(super) fn steam_opened(&self) -> bool {
         self.opened_at.is_some()
+    }
+
+    pub(super) fn waited(&self) -> Option<Duration> {
+        self.opened_at.map(|t| t.elapsed())
     }
 
     fn manifest_dir(&self) -> PathBuf {
@@ -619,8 +620,8 @@ impl AppState {
                 if snap.manifest_gid.is_some() {
                     walk.gid = snap.manifest_gid;
                 }
-                let waited = walk.opened_at.map(|t| t.elapsed());
-                let Some(next) = advance(&walk.step, &snap, waited) else { return false };
+                walk.last = Some(snap);
+                let Some(next) = advance(&walk.step, &snap) else { return false };
                 walk.step = next;
                 self.start_tiny_install_job();
                 true
@@ -639,7 +640,7 @@ impl AppState {
             Step::FreeSpace { .. } => {
                 // Path A: say so when the player's optional Steam uninstall is done.
                 let snap = walk.observe();
-                let Some(next) = advance(&walk.step, &snap, None) else { return false };
+                let Some(next) = advance(&walk.step, &snap) else { return false };
                 walk.step = next;
                 true
             }
