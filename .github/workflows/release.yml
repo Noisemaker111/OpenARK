@@ -92,7 +92,7 @@ jobs:
         shell: bash
         env:
           OPENARK_RELEASE_TAG: ${{ steps.plan.outputs.next_tag }}
-          CARGO_TARGET_DIR: ${{ github.workspace }}/installer/target
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml
       - name: Prove the exe reports the release tag
         # A mismatch makes the in-app updater reinstall this build on every start.
@@ -100,7 +100,7 @@ jobs:
         env:
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
         run: |
-          REPORTED=$(installer/target/release/ark-patcher.exe --version | tr -d '\r')
+          REPORTED=$(target/release/ark-patcher.exe --version | tr -d '\r')
           echo "exe reports: $REPORTED"
           if [ "$REPORTED" != "ark-patcher $NEXT_TAG" ]; then
             echo "Expected 'ark-patcher $NEXT_TAG'" >&2
@@ -115,8 +115,8 @@ jobs:
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
         run: |
           mkdir -p dist-release
-          cp installer/target/release/ark-patcher.exe dist-release/OpenARK.exe
-          cp installer/target/release/ark-patcher.exe "dist-release/OpenARK-${NEXT_TAG}.exe"
+          cp target/release/ark-patcher.exe dist-release/OpenARK.exe
+          cp target/release/ark-patcher.exe "dist-release/OpenARK-${NEXT_TAG}.exe"
           cp "bundle/payload-v$OPENARK_VERSION.dll" dist-release/ark-payload.dll
           cp "bundle/payload-v$OPENARK_VERSION.manifest.json" dist-release/ark-payload.manifest.json
           echo "$GITHUB_SHA" > dist-release/source-commit.txt

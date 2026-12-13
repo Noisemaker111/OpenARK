@@ -99,10 +99,11 @@ export function artifactGlobs(root: string, stems: string[], all: boolean): stri
   for (const stem of stems) {
     for (const name of [stem, `lib${stem}`]) {
       pats.push(`${r}/target/release/${name}.*`);
-      pats.push(`${r}/crates/*/target/release/${name}.*`);
-      pats.push(`${r}/../crates/*/target/release/${name}.*`);
+      // One shared repo-root target/ (`.cargo/config.toml`): engine/standalone roots find artifacts in the parent's target/.
+      pats.push(`${r}/../target/release/${name}.*`);
       if (all) {
         pats.push(`${r}/target/release/deps/${name}.*`);
+        pats.push(`${r}/../target/release/deps/${name}.*`);
       }
     }
   }
@@ -420,7 +421,7 @@ export const REGISTRY: Delegation[] = [
   { name: "sdk", group: "data", blurb: "ARK SDK/binary index CLI (client+server+linux)", script: { ark: "tools/ark-sdk.ts" } },
   { name: "maps", group: "data", blurb: "rectified map PNG art generation/upload", script: { ark: "tools/gen-map-art.ts" } },
   { name: "panel-data", group: "data", blurb: "panel settings audit (game exe vs settings.json)", script: { ark: "tools/gen-panel-data.ts" } },
-  { name: "pdb", group: "data", blurb: "pdbscan: symbol/class/vtable/xref queries", bin: { repo: "ark", path: "target/release/pdbscan" } },
+  { name: "pdb", group: "data", blurb: "pdbscan: symbol/class/vtable/xref queries", bin: { repo: "ark", path: "../target/release/pdbscan" } },
   // meta & setup
   { name: "setup-worktree", group: "meta", blurb: "worktree bootstrap (links, junctions, cache)", script: { ark: "tools/worktree-setup.ts" } },
   { name: "timeacct", group: "meta", blurb: "agent wall-time accounting from transcripts", script: { ark: "tools/timeacct.ts" } },
@@ -524,7 +525,7 @@ async function delegate(entry: Delegation, flags: ReturnType<typeof readDispatch
   const root = roots[repo];
   const prefix = entry.name === "ship" && repo === "ark" ? ["ship"] : (entry.prefix ?? []);
   const target = entry.bin
-    ? path.join(root, entry.bin.path) + (process.platform === "win32" ? ".exe" : "")
+    ? path.resolve(root, entry.bin.path) + (process.platform === "win32" ? ".exe" : "")
     : path.join(root, entry.script![repo]!);
   const cwd = root;
   const executable = entry.bin ? [target] : [process.execPath, target];

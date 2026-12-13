@@ -88,8 +88,8 @@ export const ASE_RUNTIME_BINARIES: readonly AseBinarySpec[] = [
     id: "ark_loader",
     label: "ASE one-time signed-update D3D11 proxy loader (crates/ark-loader)",
     candidateSrcRels: [
-      "target/x86_64-pc-windows-msvc/release/d3d11.dll",
-      "target/release/d3d11.dll",
+      "../target/x86_64-pc-windows-msvc/release/d3d11.dll",
+      "../target/release/d3d11.dll",
     ],
     bundleRel: "bin/d3d11.dll",
     installFileName: "d3d11.dll",
@@ -99,8 +99,8 @@ export const ASE_RUNTIME_BINARIES: readonly AseBinarySpec[] = [
     id: "ark_payload",
     label: "ASE hot-swappable performance, [!CanSee] & -arkstream payload (crates/ark-render)",
     candidateSrcRels: [
-      "target/x86_64-pc-windows-msvc/release/ark_payload.dll",
-      "target/release/ark_payload.dll",
+      "../target/x86_64-pc-windows-msvc/release/ark_payload.dll",
+      "../target/release/ark_payload.dll",
     ],
     bundleRel: "bin/ark_payload.dll",
     installFileName: "ark_payload.dll",
@@ -110,8 +110,8 @@ export const ASE_RUNTIME_BINARIES: readonly AseBinarySpec[] = [
     id: "ark_symbols",
     label: "Compact PE-keyed RVA symbol table (22.8 KiB replacing 336 MB ShooterGame.pdb)",
     candidateSrcRels: [
-      "target/release/ark_symbols.bin",
-      "target/x86_64-pc-windows-msvc/release/ark_symbols.bin",
+      "../target/release/ark_symbols.bin",
+      "../target/x86_64-pc-windows-msvc/release/ark_symbols.bin",
       "dist/ark_symbols.bin",
     ],
     bundleRel: "bin/ark_symbols.bin",

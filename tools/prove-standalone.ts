@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { strict as assert } from "node:assert";
 
-const source = resolve(process.argv[2] ?? "installer/target/release/ark-patcher.exe");
+const source = resolve(process.argv[2] ?? "target/release/ark-patcher.exe");
 const root = mkdtempSync(join(tmpdir(), "OpenARK-proof-"));
 try {
   const exe = join(root, "OpenARK.exe");

@@ -7,6 +7,12 @@ import { basename, join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 
 export const REPO = resolve(import.meta.dir, "..", "..");
+/** The one shared Cargo/data target dir: repo-root `target/` (see repo-root `.cargo/config.toml`). `REPO` is the `ark-render/` engine dir. */
+export const TARGET_DIR = join(REPO, "..", "target");
+/** Shared target dir for an engine-shaped dir (`.../ark-render` -> sibling `target/`); plain dirs keep their own `target/`. */
+export function sharedTargetDir(dir: string): string {
+  return basename(resolve(dir)) === "ark-render" ? join(dir, "..", "target") : join(dir, "target");
+}
 export const SSH_HOST = process.env.ARK_SSH_HOST || "ark";
 export const ARK_BIN = process.env.ARK_BIN || "/srv/ark/bin/ark";
 

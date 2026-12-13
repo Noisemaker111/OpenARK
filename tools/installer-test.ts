@@ -4,7 +4,7 @@
 //   bun tools/installer-test.ts [filter] [--timeout 600]
 //
 // Every cargo line is echoed with elapsed seconds and saved to
-// installer/target/test-logs/<stamp>.log. A heartbeat prints every 15 s while
+// target/test-logs/<stamp>.log (shared repo-root target/). A heartbeat prints every 15 s while
 // cargo is quiet, so a long compile never looks hung. On timeout or Ctrl+C the
 // whole process tree is killed (taskkill /T), so nothing a test started is left
 // behind. Refuses to start while ARK is running, and fails if a ShooterGame.exe
@@ -39,7 +39,7 @@ if (before.length) {
   process.exit(2);
 }
 
-const logDir = join(installer, "target", "test-logs");
+const logDir = join(root, "target", "test-logs");
 mkdirSync(logDir, { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const logPath = join(logDir, `${stamp}.log`);

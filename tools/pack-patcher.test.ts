@@ -53,7 +53,7 @@ describe("defaultBundleEntries", () => {
     expect(dests).toContain("payloads/ase/ark_vk_pipeline.dll");
     expect(dests).toContain(process.platform === "win32" ? "ark-patcher.exe" : "ark-patcher");
     const patcher = entries[0];
-    expect(patcher?.srcPath).toBe(path.join("/repo", "installer", "target", "release", process.platform === "win32" ? "ark-patcher.exe" : "ark-patcher"));
+    expect(patcher?.srcPath).toBe(path.join("/repo", "target", "release", process.platform === "win32" ? "ark-patcher.exe" : "ark-patcher"));
     // The patcher binary itself stays the only required artifact (payloads fail closed at install time).
     expect(entries.filter((e) => e.required)).toHaveLength(1);
   });

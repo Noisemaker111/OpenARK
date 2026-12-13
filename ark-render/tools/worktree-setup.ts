@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, `crates/panel/web/node_modules` and the engine's `node_modules`, and verifies `kache` Rust compile cache.
+// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links the shared repo-root `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, `crates/panel/web/node_modules` and the engine's `node_modules`, and verifies `kache` Rust compile cache. One shared `target/` per checkout (repo-root `.cargo/config.toml`) means a worktree never grows a second multi-GB build folder.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { mainCheckout } from "./lib/env.ts";
+import { sharedTargetDir } from "./lib/ssh.ts";
 import { ensureWebNodeModules, type EnsureNodeModulesResult } from "./vps/web.ts";
 
 export interface LinkActionResult {
@@ -47,11 +48,11 @@ function pathExistsOrSymlink(p: string): boolean {
   }
 }
 
-/** Ensures `target/release/pdbscan[.exe]` exists in a worktree via zero-copy hardlink (or copy fallback). */
+/** Ensures the shared `target/release/pdbscan[.exe]` exists in a worktree via zero-copy hardlink (or copy fallback). */
 export function linkPdbscan(repoDir: string, mainDir: string, opts?: { check?: boolean }): LinkActionResult {
   const binName = process.platform === "win32" ? "pdbscan.exe" : "pdbscan";
-  const wtBin = join(repoDir, "target", "release", binName);
-  const mainBin = join(mainDir, "target", "release", binName);
+  const wtBin = join(sharedTargetDir(repoDir), "release", binName);
+  const mainBin = join(sharedTargetDir(mainDir), "release", binName);
   const isWorktree = normPath(repoDir) !== normPath(mainDir);
 
   if (!isWorktree) {
@@ -82,7 +83,7 @@ export function linkPdbscan(repoDir: string, mainDir: string, opts?: { check?: b
     return { action: "would-link", path: wtBin, target: mainBin };
   }
 
-  mkdirSync(join(repoDir, "target", "release"), { recursive: true });
+  mkdirSync(join(sharedTargetDir(repoDir), "release"), { recursive: true });
   try {
     linkSync(mainBin, wtBin);
     return { action: "hardlink", path: wtBin, target: mainBin };
@@ -92,9 +93,10 @@ export function linkPdbscan(repoDir: string, mainDir: string, opts?: { check?: b
   }
 }
 
-/** Junctions/symlinks `target/pdbscan-index` in a worktree to the main checkout's prebuilt index dir (0 ms, 0 disk). */
+/** Junctions/symlinks the shared `target/pdbscan-index` in a worktree to the main checkout's prebuilt index dir (0 ms, 0 disk). */
 export function linkPdbscanIndex(repoDir: string, mainDir: string, opts?: { check?: boolean }): LinkActionResult {
-  return linkSharedDir(repoDir, mainDir, ["target", "pdbscan-index"], {
+  const rel = [...relative(resolve(repoDir), sharedTargetDir(repoDir)).split(sep), "pdbscan-index"];
+  return linkSharedDir(repoDir, mainDir, rel, {
     check: opts?.check,
     missingNote: "run: target/release/pdbscan.exe client index",
   });

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, w
 import { join, resolve } from "node:path";
 import { BENCH_FILES, pingPcWarmClient, readPcWarmStatus, requestPcWarmQuit, waitPcWarmReady } from "../lib/bench-ipc.ts";
 import { arkWin64Dir, resolveArkDir, resolveVpsIp, stageTestmapName, STAGING_ARKFIX_SO, WINCLIENT_TS } from "../lib/env.ts";
-import { ARK_BIN, BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, spawnPersistent, sshRun, winQuote } from "../lib/ssh.ts";
+import { ARK_BIN, BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, spawnPersistent, sshRun, TARGET_DIR, winQuote } from "../lib/ssh.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, syncPrelude, targetSpec } from "./build.ts";
 import { syncWinclient } from "./stage.ts";
 
@@ -152,19 +152,19 @@ ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json
     ];
     if (dllPath) runArgs.push("--dll", resolve(dllPath));
     else {
-      const vpsDll = join(REPO, "target", "vps", "d3d11.dll");
-      const localDll = join(REPO, "target", "release", "d3d11.dll");
+      const vpsDll = join(TARGET_DIR, "vps", "d3d11.dll");
+      const localDll = join(TARGET_DIR, "release", "d3d11.dll");
       if (existsSync(vpsDll) && (!existsSync(localDll) || statSync(vpsDll).mtimeMs > statSync(localDll).mtimeMs)) {
         runArgs.push("--dll", vpsDll);
       }
     }
     if (extra.length) runArgs.push("--extra", extra.join(" "));
     console.log(`[warm] launching PC headless warm client -> ${vpsHost}:${st.game_port} (testmap ${tmName})`);
-    mkdirSync(join(REPO, "target", "bench"), { recursive: true });
-    const logPath = join(REPO, "target", "bench", `warm-pc-${tmName}.log`);
+    mkdirSync(join(TARGET_DIR, "bench"), { recursive: true });
+    const logPath = join(TARGET_DIR, "bench", `warm-pc-${tmName}.log`);
     writeFileSync(logPath, "");
     if (process.platform === "win32") {
-      const batPath = join(REPO, "target", "bench", `warm-pc-${tmName}.cmd`);
+      const batPath = join(TARGET_DIR, "bench", `warm-pc-${tmName}.cmd`);
       const batBody = `@echo off\r\n${[process.execPath, ...runArgs].map(winQuote).join(" ")} > ${winQuote(logPath)} 2>&1\r\n`;
       writeFileSync(batPath, batBody);
       spawnPersistent("cmd.exe", ["/c", batPath], REPO);

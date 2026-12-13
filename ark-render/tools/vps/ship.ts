@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { stageTestmapName } from "../lib/env.ts";
-import { ARK_BIN, REPO, shQuote, sshRun } from "../lib/ssh.ts";
+import { ARK_BIN, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import {
   formatGzipRatio,
   signReleaseChallenges,
@@ -738,7 +738,7 @@ async function runLegacyShip(ctx: {
 }) {
   const { headSha, dryRun, offline, keepWarm, maps, stageMap, note, payload, plan, t0, timings, timed } = ctx;
   const fail: (msg: string) => never = ctx.fail;
-  const payloadDll = join(REPO, "target", "vps", "ark_payload.dll");
+  const payloadDll = join(TARGET_DIR, "vps", "ark_payload.dll");
   if (dryRun) {
     console.log(
       `[ship] would run in parallel: ${[plan.deploy && "git push ark HEAD:rust-renderer", plan.buildClient && `bun tools/vps.ts build ${SHIP_DLL_BUILD_ARGS.join(" ")}`].filter(Boolean).join(" + ") || "nothing"}`,
