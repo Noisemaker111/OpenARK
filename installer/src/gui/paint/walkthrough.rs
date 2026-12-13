@@ -1,5 +1,5 @@
 // Tiny Install walkthrough panel: one step at a time, with its action and Cancel.
-use super::super::tiny_walkthrough::{Step, Walkthrough};
+use super::super::tiny_walkthrough::{AppPresence, OWNERSHIP_HINT_AFTER, Step, Walkthrough};
 use super::*;
 use std::sync::atomic::Ordering;
 
@@ -46,7 +46,17 @@ pub(super) fn copy(walk: &Walkthrough) -> (&'static str, String, Option<&'static
 fn status(walk: &Walkthrough) -> String {
     let p = &walk.progress;
     match &walk.step {
-        Step::Unlock if walk.steam_opened() => "Waiting for Steam to start the download…".into(),
+        // Driven by what Steam has written so far, not by a clock: slow links just wait longer.
+        Step::Unlock if walk.steam_opened() => match walk.last {
+            Some(s) if s.has_key || s.app != AppPresence::Absent => {
+                "Steam unlocked ARK. Getting ARK's file list from Steam…".into()
+            }
+            _ if walk.waited().is_some_and(|w| w >= OWNERSHIP_HINT_AFTER) => {
+                "Still waiting for Install in Steam. If Steam asks you to buy ARK, this Steam account doesn't own it."
+                    .into()
+            }
+            _ => "Waiting for you to click Install in Steam…".into(),
+        },
         Step::Unlock => "Press the button to open Steam.".into(),
         Step::StopDownload if walk.steam_opened() => "Waiting for Steam to stop the download…".into(),
         Step::StopDownload => "Steam started the download and unlocked ARK.".into(),

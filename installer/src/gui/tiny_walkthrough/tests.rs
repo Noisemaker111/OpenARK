@@ -25,27 +25,27 @@ fn key_and_manifest_present_skip_to_install() {
 #[test]
 fn key_appearing_moves_to_stop_download() {
     let downloading = snap(false, None, AppPresence::Downloading);
-    assert_eq!(advance(&Step::Unlock, &downloading, None), None);
+    assert_eq!(advance(&Step::Unlock, &downloading), None);
     // Manifest without key yet: keep waiting.
-    assert_eq!(advance(&Step::Unlock, &snap(false, Some(7), AppPresence::Downloading), None), None);
+    assert_eq!(advance(&Step::Unlock, &snap(false, Some(7), AppPresence::Downloading)), None);
     assert_eq!(
-        advance(&Step::Unlock, &snap(true, Some(7), AppPresence::Downloading), None),
+        advance(&Step::Unlock, &snap(true, Some(7), AppPresence::Downloading)),
         Some(Step::StopDownload)
     );
 }
 
 #[test]
 fn uninstall_detected_moves_to_install() {
-    assert_eq!(advance(&Step::StopDownload, &snap(true, Some(7), AppPresence::Downloading), None), None);
+    assert_eq!(advance(&Step::StopDownload, &snap(true, Some(7), AppPresence::Downloading)), None);
     assert_eq!(
-        advance(&Step::StopDownload, &snap(true, Some(7), AppPresence::Absent), None),
+        advance(&Step::StopDownload, &snap(true, Some(7), AppPresence::Absent)),
         Some(Step::Install {
             from_local: false,
             note: Some(STOPPED_NOTE)
         })
     );
     assert_eq!(
-        advance(&Step::StopDownload, &snap(true, Some(7), AppPresence::Paused), None),
+        advance(&Step::StopDownload, &snap(true, Some(7), AppPresence::Paused)),
         Some(Step::Install {
             from_local: false,
             note: Some(PAUSED_NOTE)
@@ -70,7 +70,7 @@ fn full_install_never_offers_uninstall() {
     );
     // Download finished while on step 2: install from it, uninstall nothing.
     assert_eq!(
-        advance(&Step::StopDownload, &full, None),
+        advance(&Step::StopDownload, &full),
         Some(Step::Install {
             from_local: true,
             note: None
@@ -83,19 +83,12 @@ fn full_install_never_offers_uninstall() {
 }
 
 #[test]
-fn no_license_reported_after_steam_never_starts() {
+fn step_one_waits_on_steam_events_never_on_time() {
     let nothing = snap(false, None, AppPresence::Absent);
-    assert_eq!(advance(&Step::Unlock, &nothing, None), None);
-    assert_eq!(advance(&Step::Unlock, &nothing, Some(Duration::from_secs(60))), None);
-    assert_eq!(
-        advance(&Step::Unlock, &nothing, Some(NOT_OWNED_AFTER)),
-        Some(Step::Failed(NOT_OWNED.into()))
-    );
-    // Steam created the install entry: it owns ARK, keep waiting.
-    assert_eq!(
-        advance(&Step::Unlock, &snap(false, None, AppPresence::Downloading), Some(NOT_OWNED_AFTER)),
-        None
-    );
+    assert_eq!(advance(&Step::Unlock, &nothing), None);
+    // Key arrived but the file list is still downloading on a slow link: keep waiting.
+    assert_eq!(advance(&Step::Unlock, &snap(true, None, AppPresence::Downloading)), None);
+    assert_eq!(advance(&Step::Unlock, &snap(true, Some(7), AppPresence::Downloading)), Some(Step::StopDownload));
 }
 
 #[test]
@@ -127,11 +120,11 @@ fn path_a_full_install_offers_optional_uninstall_and_detects_it() {
     // Path B never sees the free-space step.
     assert_eq!(after_install(false, 5, AppPresence::FullyInstalled), Step::Ready { note: None });
     // Never automatic: waiting while ARK is still installed.
-    assert_eq!(advance(&free, &full, None), None);
-    assert_eq!(advance(&free, &snap(true, Some(7), AppPresence::Downloading), None), None);
+    assert_eq!(advance(&free, &full), None);
+    assert_eq!(advance(&free, &snap(true, Some(7), AppPresence::Downloading)), None);
     // Player uninstalled in Steam: say so, then Launch.
     assert_eq!(
-        advance(&free, &snap(true, Some(7), AppPresence::Absent), None),
+        advance(&free, &snap(true, Some(7), AppPresence::Absent)),
         Some(Step::Ready { note: Some(REMOVED_NOTE) })
     );
 }
@@ -247,11 +240,11 @@ fn walkthrough_follows_a_fake_steam_and_keeps_manifests_after_uninstall() {
     steam.write_manifest(999_999, 1, b"other game");
     assert_eq!(copy_manifests(&steam.root(), &tiny).unwrap(), 2);
     assert_eq!(copy_manifests(&steam.root(), &tiny).unwrap(), 0, "already copied");
-    assert_eq!(advance(&Step::Unlock, &walk.observe(), None), None, "no key yet");
+    assert_eq!(advance(&Step::Unlock, &walk.observe()), None, "no key yet");
     steam.set_key();
     let s = walk.observe();
     assert_eq!(s, snap(true, Some(42), AppPresence::Downloading));
-    assert_eq!(advance(&Step::Unlock, &s, None), Some(Step::StopDownload));
+    assert_eq!(advance(&Step::Unlock, &s), Some(Step::StopDownload));
 
     // Player clicked Uninstall: Steam deletes the entry and its depotcache manifests.
     steam.set_app(None);
@@ -259,7 +252,7 @@ fn walkthrough_follows_a_fake_steam_and_keeps_manifests_after_uninstall() {
     let s = walk.observe();
     assert_eq!(s, snap(true, Some(42), AppPresence::Absent), "our copy still names the gid");
     assert_eq!(
-        advance(&Step::StopDownload, &s, None),
+        advance(&Step::StopDownload, &s),
         Some(Step::Install {
             from_local: false,
             note: Some(STOPPED_NOTE)
