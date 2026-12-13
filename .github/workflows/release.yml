@@ -68,17 +68,25 @@ jobs:
         env:
           BUNDLE_URL: ${{ vars.OPENARK_BUNDLE_URL }}
           BUNDLE_HASH: ${{ vars.OPENARK_BUNDLE_SHA256 }}
+          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
         run: |
           if ($env:BUNDLE_URL -notmatch '^https://' -or $env:BUNDLE_HASH -notmatch '^[a-fA-F0-9]{64}$') {
             throw 'Configure OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256 before release'
           }
+          # One version everywhere: bundle manifest version must equal code(next_tag)
+          # (X*1_000_000 + Y*1_000 + Z, minor/patch < 1000; tools/release-version.ts).
+          if ($env:NEXT_TAG -notmatch '^v(\d+)\.(\d+)\.(\d+)$') { throw "Bad next tag '$env:NEXT_TAG'" }
+          $major = [uint64]$Matches[1]; $minor = [uint64]$Matches[2]; $patch = [uint64]$Matches[3]
+          if ($minor -ge 1000 -or $patch -ge 1000) { throw "Tag $env:NEXT_TAG cannot encode as a payload version code" }
+          $expected = $major * 1000000 + $minor * 1000 + $patch
           Invoke-WebRequest -Uri $env:BUNDLE_URL -OutFile bundle.zip
           if ((Get-FileHash bundle.zip).Hash -ne $env:BUNDLE_HASH) { throw 'Bundle checksum mismatch' }
           Expand-Archive bundle.zip -DestinationPath bundle
           $pairs = @(Get-ChildItem bundle -Filter 'payload-v*.manifest.json')
           if ($pairs.Count -ne 1) { throw 'Expected one signed payload' }
           $version = [uint64]((Get-Content $pairs[0].FullName -Raw | ConvertFrom-Json).version)
-          "OPENARK_VERSION=$version" >> $env:GITHUB_ENV
+          if ($version -ne $expected) { throw "Bundle payload version $version != code($env:NEXT_TAG) = $expected (re-run app-release to sign the bundle for this tag)" }
+          "OPENARK_VERSION=$expected" >> $env:GITHUB_ENV
           "OPENARK_BUNDLE=$PWD\bundle" >> $env:GITHUB_ENV
       - name: Build standalone installer
         shell: bash

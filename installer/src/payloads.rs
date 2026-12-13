@@ -124,15 +124,17 @@ pub fn validate_installed_loader_state(payload_dir: &Path) -> Result<u64, String
     let manifest_path = payload_dir.join(format!("payload-v{active}.manifest.json"));
     if !dll_path.is_file() {
         return Err(format!(
-            "Loader state {} references active payload v{active} but {} is missing",
+            "Loader state {} references active payload {} but {} is missing",
             state_path.display(),
+            ark_contracts::release::version_label(active),
             dll_path.display()
         ));
     }
     if !manifest_path.is_file() {
         return Err(format!(
-            "Loader state {} references active payload v{active} but {} is missing",
+            "Loader state {} references active payload {} but {} is missing",
             state_path.display(),
+            ark_contracts::release::version_label(active),
             manifest_path.display()
         ));
     }
@@ -323,9 +325,10 @@ fn verify_signed_ase_pair(version: u64, dll_path: &Path, manifest_path: &Path) -
 
     if m.version != version {
         return Err(format!(
-            "ASE manifest version mismatch in {}: manifest says v{}, filename says v{version}",
+            "ASE manifest version mismatch in {}: manifest says {}, filename says {}",
             manifest_path.display(),
-            m.version
+            ark_contracts::release::version_label(m.version),
+            ark_contracts::release::version_label(version)
         ));
     }
     if m.abi != ark_contracts::release::PAYLOAD_LOADER_ABI {
