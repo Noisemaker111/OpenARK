@@ -100,6 +100,41 @@ pub fn for_each_actor(world: usize, mut f: impl FnMut(usize)) {
     });
 }
 
+/// Visits at most `budget` actors starting at `cursor` (`(level index, actor index)`) and returns
+/// where to resume, or `None` once every level has been walked. Lets a periodic scan spread one
+/// full pass over several ticks instead of costing a single frame the whole walk.
+pub fn for_each_actor_slice(
+    world: usize,
+    cursor: (usize, usize),
+    budget: usize,
+    mut f: impl FnMut(usize),
+) -> Option<(usize, usize)> {
+    let (levels, lnum) = world_levels(world)?;
+    let (mut li, mut ai) = cursor;
+    let mut left = budget.max(1);
+    while li < lnum {
+        let level = unsafe { *levels.add(li) };
+        let (adata, anum) = if level >= 0x10000 { unsafe { read_tarray(level + LEVEL_ACTORS) } } else { (std::ptr::null(), 0) };
+        if !adata.is_null() {
+            let actors = adata as *const usize;
+            while ai < anum {
+                if left == 0 {
+                    return Some((li, ai));
+                }
+                let a = unsafe { *actors.add(ai) };
+                ai += 1;
+                left -= 1;
+                if a >= 0x10000 {
+                    f(a);
+                }
+            }
+        }
+        li += 1;
+        ai = 0;
+    }
+    None
+}
+
 pub fn collect_valid_actors(world: usize) -> Vec<usize> {
     let mut out = Vec::with_capacity(4096);
     for_each_actor(world, |a| {
