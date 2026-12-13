@@ -10,6 +10,7 @@ pub mod manifest;
 pub mod patcher;
 pub mod payloads;
 pub mod steam;
+pub mod steamcmd;
 pub mod vdf;
 pub mod workshop;
 pub mod workshop_install;

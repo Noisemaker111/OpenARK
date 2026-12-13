@@ -1,5 +1,6 @@
 //! Read-only inventory plus public Steam Workshop browse metadata.
-//! Steam owns subscriptions, downloads and removal; this module only reads.
+//! Steam owns subscriptions and removal; `crate::steamcmd` (anonymous
+//! SteamCMD, Path B) owns downloads into Tiny, so browse stays read-only.
 //! `bytes` is the local on-disk size from the local manifest. `download_bytes`
 //! is the Steam-published file size from the item page. They are never mixed.
 
