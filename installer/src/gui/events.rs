@@ -450,7 +450,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                         s.start_app_update(cand);
                                     }
                                 }
-                                ControlId::Details(i) => s.lib.detail = Some(i),
+                                ControlId::Details(i) => {
+                                    s.lib.detail = Some(i);
+                                    s.queue_mod_extras();
+                                }
                                 ControlId::Back => s.lib.detail = None,
                                 ControlId::Workshop(n) => {
                                     let url = if n == 0 {
@@ -608,8 +611,17 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         st.join_prompt();
                     }
                     InvalidateRect(hwnd, std::ptr::null(), 0);
-                } else if let Some(st) = c.as_mut().filter(|s| s.lib.tab == 2 && wparam == 27) {
-                    st.lib.detail = None;
+                } else if let Some(st) = c.as_mut().filter(|s| s.lib.tab == 2 && !s.lib.typing) {
+                    if wparam == 27 {
+                        st.lib.detail = None;
+                    } else if wparam == 13 {
+                        if st.lib.detail.is_some() {
+                            st.lib.detail = None;
+                        } else if st.lib.mods.first().is_some() && !st.lib.loading {
+                            st.lib.detail = Some(0);
+                            st.queue_mod_extras();
+                        }
+                    }
                     InvalidateRect(hwnd, std::ptr::null(), 0);
                 }
             });

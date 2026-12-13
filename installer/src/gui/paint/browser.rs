@@ -288,6 +288,12 @@ pub(super) fn paint(
         button(ControlId::Filter, 357, 160, 90, 32, filter, active, true);
         button(ControlId::Refresh, 455, 160, 85, 32, "Refresh", false, lib.pending == 0);
     }
+    let count_label_total = |n: u64| match n {
+        0 => "—".into(),
+        1_000_000.. => format!("{:.2}M", n as f64 / 1e6),
+        1_000.. => format!("{},{:03}", n / 1000, n % 1000),
+        _ => n.to_string(),
+    };
     let count = if mods { lib.mods.len() } else { indices.len() };
     let headers: &[(&str, i32)] = if mods {
         &[
@@ -322,16 +328,20 @@ pub(super) fn paint(
     if count == 0 {
         let msg = if mods && lib.loading {
             "Loading Workshop…"
-        } else if !mods && lib.pending > 0 {
+        } else if !mods && lib.pending > 0 && lib.info.is_empty() {
             "Checking servers…"
+        } else if mods && active && lib.search.trim().is_empty() {
+            "No mods downloaded yet. Turn off My mods to browse the Workshop."
         } else if mods && active {
             "No matching local mods"
         } else if mods {
             "No matching mods"
+        } else if lib.tiny_only && lib.pending == 0 {
+            "No servers here offer Tiny Install"
         } else {
             "No matching servers"
         };
-        cell(bold, MUTED, 20, 540, 280, 34, msg);
+        cell(body, MUTED, 20, 540, 280, 34, msg);
     }
     for i in 0..5 {
         let y = 234 + i * 62;
@@ -458,8 +468,19 @@ pub(super) fn paint(
             false,
             true,
         );
+        if lib.loading {
+            text(small, MUTED, 172, 553, 180, 30, "Loading…");
+        } else if !lib.search.trim().is_empty() {
+            text(small, MUTED, 172, 553, 180, 30, &format!("\"{}\"", lib.search.trim()));
+        }
     } else {
-        text(small, MUTED, 22, 553, 228, 30, &format!("{} servers", count));
+        let known = indices.iter().filter(|&&i| lib.info.contains_key(&rows[i].key())).count();
+        let label = if lib.pending > 0 && known < count {
+            format!("{known} of {count} servers checked…")
+        } else {
+            format!("{} servers", count_label_total(count as u64))
+        };
+        text(small, MUTED, 22, 553, 228, 30, &label);
     }
     let next = if mods { lib.more } else { (lib.page + 1) * 5 < count };
     button(
