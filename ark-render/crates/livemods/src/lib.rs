@@ -2,6 +2,7 @@
 pub mod atlas;
 pub mod build_rules;
 pub mod census;
+pub mod crafting;
 pub mod dino_collision;
 pub mod hitreg;
 pub mod item_remap;
@@ -547,14 +548,11 @@ mod tick {
         crate::census::tick(&st.dir, ch);
         crate::probe::tick(&st.dir, ch);
         crate::weapons::tick(&st.dir, ch);
+        crate::crafting::tick();
         crate::hitreg::tick(&st.dir);
         crate::netrate::tick(&st.dir, gm, ch);
         crate::sampler::tick(&st.dir, ch);
-        let settings_before = if ch.has(LIVE_SETTINGS_KV) {
-            file_mtime(&st.dir.join(LIVE_APPLIED_JSON))
-        } else {
-            None
-        };
+        let settings_before = ch.has(LIVE_SETTINGS_KV).then(|| file_mtime(&st.dir.join(LIVE_APPLIED_JSON))).flatten();
         crate::live_settings::tick(&st.dir, gm, ch);
         if ch.has(LIVE_SETTINGS_KV)
             && file_mtime(&st.dir.join(LIVE_APPLIED_JSON)) != settings_before

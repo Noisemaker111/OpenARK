@@ -7,6 +7,8 @@ pub mod ue;
 pub mod watch;
 
 #[cfg(target_os = "linux")]
+pub mod inventory;
+#[cfg(target_os = "linux")]
 pub mod reflect;
 #[cfg(target_os = "linux")]
 pub mod world;

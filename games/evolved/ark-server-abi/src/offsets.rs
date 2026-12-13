@@ -336,6 +336,22 @@ pub const TSET_FSTRING_FIND_ID_PROLOGUE: &[u8] = &[
 pub const SERVER_SET_SUBSCRIBED_APP_IMPL: usize = 0x00f99900;
 pub const SERVER_ADD_ACHIEVEMENT_ID_IMPL: usize = 0x00f9eb70;
 pub const SERVER_TRANSFER_FROM_REMOTE_INV_IMPL: usize = 0x00f5dfc0;
+/// `(this, inventoryComp, FItemNetID itemID (rdx), int requestedQuantity, int ToSlotIndex, bool bEquipItem)`.
+pub const SERVER_TRANSFER_FROM_REMOTE_INV_IMPL_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xe8, 0x03, 0x00, 0x00,
+];
+/// `AShooterPlayerController::ServerTransferToRemoteInventory_Implementation` (pdbscan MAP EXACT, vtable[599]):
+/// `(this, inventoryComp, FItemNetID itemID (rdx), bool bAlsoTryToEqup, int requestedQuantity)`.
+pub const SERVER_TRANSFER_TO_REMOTE_INV_IMPL: usize = 0x00f61240;
+pub const SERVER_TRANSFER_TO_REMOTE_INV_IMPL_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xd8, 0x03, 0x00, 0x00,
+];
+/// `UPrimalInventoryComponent::GetItemTemplateQuantity` (pdbscan MAP EXACT): `(this, TSubclassOf (rsi),
+/// IgnoreItem, bIgnoreBlueprints, bCheckValidForCrafting, bRequireExactClassMatch, bool [rsp]) -> i32`.
+/// `UPrimalItem::MeetBlueprintCraftingRequirements` counts crafting resources with `(.., null, true, true, exact, false)`.
+pub const PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY: usize = 0x00b414c0;
+pub const PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY_PROLOGUE: &[u8] =
+    &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x38];
 
 pub const UPDATE_ZONE: usize = 0x970e30;
 pub const UPDATE_ZONE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x50];

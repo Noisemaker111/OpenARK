@@ -23,6 +23,7 @@ mod browserfix;
 mod buildfix;
 mod call_sites;
 mod chat;
+mod crafting;
 pub mod chunkmerge;
 mod cpufix;
 mod diag;
@@ -348,6 +349,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             livemods::install();
             hud::install();
             pings::install();
+            crafting::install();
             map::install();
             if opt_on(ids::CHAT) {
                 chat::install();
