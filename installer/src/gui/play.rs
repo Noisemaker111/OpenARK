@@ -4,6 +4,17 @@ use std::{fs, io::Write, os::windows::fs::OpenOptionsExt, process::Command};
 
 /// `launch` note for a join that actually started ARK.
 pub(super) const JOINING: &str = "Joining…";
+/// `launch` note for a menu launch that actually started ARK.
+pub(super) const LAUNCHING: &str = "Launching ARK…";
+
+/// A started game process: what the watcher needs to follow this run.
+pub(super) struct Launched {
+    pub(super) note: String,
+    pub(super) pid: u32,
+    pub(super) win64: PathBuf,
+    /// Filled with the process exit code when the waiter thread reaps it.
+    pub(super) exit: std::sync::Arc<std::sync::Mutex<Option<i64>>>,
+}
 
 pub(super) fn artwork_path(steam: &Path) -> Option<PathBuf> {
     let root = steam.join("appcache/librarycache");
@@ -89,7 +100,7 @@ impl AppState {
         let result = self.launch(server.as_ref(), &pw, None);
         super::passwords::wipe(&mut pw);
         match result {
-            Ok(note) => self.launched(server.as_ref(), note),
+            Ok(l) => self.launched_with(server.as_ref(), l),
             Err(e) => self.error_message = Some(e),
         }
     }
@@ -129,7 +140,141 @@ impl AppState {
             }
         }
         self.close_prompt();
+        let started_game = note == JOINING || note == LAUNCHING;
         self.notice = Some(note);
+        if started_game && self.game_watch.is_none() {
+            self.arm_game_watch(server);
+        }
+    }
+
+    /// A real launch succeeded (game process exists): follow it live.
+    pub(super) fn launched_with(&mut self, server: Option<&Server>, l: Launched) {
+        let started = l.note == JOINING || l.note == LAUNCHING;
+        self.launched(server, l.note.clone());
+        if !started {
+            return; // e.g. "Opening Steam…": no game process to follow yet
+        }
+        self.game_exit = Some(l.exit.clone());
+        if let Some(w) = self.game_watch.as_mut() {
+            w.set_pid(l.pid);
+            w.set_win64(l.win64.clone());
+        } else {
+            self.arm_game_watch(server);
+            self.game_exit = Some(l.exit);
+            if let Some(w) = self.game_watch.as_mut() {
+                w.set_pid(l.pid);
+                w.set_win64(l.win64);
+            }
+        }
+        let _ = self.tick_game_watch();
+    }
+
+    fn arm_game_watch(&mut self, server: Option<&Server>) {
+        let tiny = self.prefs.tiny_install && self.tiny_ready();
+        let win64 = if tiny {
+            crate::api::paths::tiny_win64(&self.status)
+        } else {
+            crate::api::paths::full_win64(&self.status)
+        }
+        .unwrap_or_default();
+        let steamapps_dirs = self
+            .status
+            .steam_root
+            .as_ref()
+            .map(|r| {
+                crate::steam::discover_library_folders(r)
+                    .into_iter()
+                    .map(|lib| lib.join("steamapps"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let target = server.map(|s| if !s.map.is_empty() { s.map.clone() } else { s.name.clone() });
+        let mut w = crate::game_watch::Watch::new(
+            crate::game_watch::WatchConfig { win64, steamapps_dirs },
+            None,
+            Some(if tiny { "tiny" } else { "full" }),
+            target,
+        );
+        // Wake-up thread: a diag change posts WM_JOB_DONE so the new status
+        // paints at once; the 250 ms timer stays as the backstop.
+        let hwnd = self.lib.hwnd;
+        if hwnd != 0 {
+            w.start_watching(move || {
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        hwnd as HWND,
+                        super::WM_JOB_DONE,
+                        0,
+                        0,
+                    );
+                }
+            });
+        }
+        self.game_watch = Some(w);
+        self.game_status = None;
+    }
+
+    /// Poll the watcher with the process state; true when the snapshot changed.
+    pub(super) fn tick_game_watch(&mut self) -> bool {
+        if self.screenshot_path.is_some() {
+            return false; // proof screenshots show the seeded state, frozen
+        }
+        let Some(watch) = self.game_watch.as_mut() else { return false };
+        let running = crate::steam::process_running("ShooterGame.exe");
+        let exit = self.game_exit.as_ref().and_then(|a| a.lock().ok()).and_then(|g| *g);
+        let snap = watch.poll(crate::game_watch::Poll { running, exit_code: exit }, std::time::Instant::now());
+        let changed = self.game_status.as_ref() != Some(&snap);
+        self.game_status = Some(snap);
+        changed
+    }
+
+    /// `--screenshot` proof of one game-status state: feed recorded diag lines
+    /// through the real model and freeze the resulting snapshot for the capture.
+    pub(super) fn screenshot_game_status(&mut self, which: &str) {
+        use std::time::{Duration, Instant};
+        let win64 = crate::api::paths::full_win64(&self.status)
+            .or_else(|| crate::api::paths::tiny_win64(&self.status))
+            .unwrap_or_else(|| std::env::temp_dir().join("openark-gui-proof-win64"));
+        let mut w = crate::game_watch::Watch::new(
+            crate::game_watch::WatchConfig { win64, steamapps_dirs: vec![] },
+            Some(4242),
+            Some("full"),
+            Some("TheIsland".into()),
+        );
+        let now = Instant::now();
+        let menu: &[&str] = &[
+            r#"{"t_ms":120,"kind":"payload_loaded","msg":"payload loaded","version":1001}"#,
+            r#"{"t_ms":9000,"kind":"heartbeat","msg":"hb","map":"MainMenu","loading":false,"in_body":false}"#,
+            r#"{"t_ms":9100,"kind":"stream_stats","msg":"stream milestone main_menu","milestone":"main_menu","map":"MainMenu","wire_fetched_bytes":500000,"files_opened":12}"#,
+        ];
+        let snap = match which {
+            "starting" => w.poll(crate::game_watch::Poll { running: true, exit_code: None }, now),
+            "mods" => {
+                let t0 = now - Duration::from_secs(75);
+                let mut lines = menu.to_vec();
+                lines.push(r#"{"t_ms":20000,"kind":"modsync_start","msg":"111,222,333,444,555,666,777"}"#);
+                lines.push(r#"{"t_ms":26000,"kind":"modsync_progress","msg":"2/7 ready, 140 MB","ready":2,"mb":140}"#);
+                w.feed_lines(&lines, t0);
+                w.poll(crate::game_watch::Poll { running: true, exit_code: None }, now)
+            }
+            "in-game" => {
+                let mut lines = menu.to_vec();
+                lines.push(r#"{"t_ms":43000,"kind":"heartbeat","msg":"hb","map":"TheIsland","loading":true,"in_body":false}"#);
+                lines.push(r#"{"t_ms":45000,"kind":"stream_stats","msg":"streaming","milestone":"streaming","map":"TheIsland","wire_fetched_bytes":12000000,"files_opened":300}"#);
+                lines.push(r#"{"t_ms":60000,"kind":"heartbeat","msg":"hb","map":"TheIsland","loading":false,"in_body":true}"#);
+                lines.push(r#"{"t_ms":60100,"kind":"stream_stats","msg":"stream milestone world_spawn","milestone":"world_spawn","map":"TheIsland","wire_fetched_bytes":25000000,"files_opened":900}"#);
+                w.feed_lines(&lines, now);
+                w.poll(crate::game_watch::Poll { running: true, exit_code: None }, now)
+            }
+            "closed" => {
+                w.feed_lines(menu, now);
+                self.game_exit = Some(std::sync::Arc::new(std::sync::Mutex::new(Some(-1073741819))));
+                w.poll(crate::game_watch::Poll { running: false, exit_code: Some(-1073741819) }, now)
+            }
+            _ => return,
+        };
+        self.game_watch = Some(w);
+        self.game_status = Some(snap);
     }
 
     pub(super) fn launch(
@@ -137,7 +282,7 @@ impl AppState {
         server: Option<&Server>,
         password: &str,
         origin: Option<&str>,
-    ) -> Result<String, String> {
+    ) -> Result<Launched, String> {
         let tiny = origin.is_some();
         // Unit tests must never start Steam or ShooterGame.exe on the dev PC.
         #[cfg(test)]
@@ -165,7 +310,12 @@ impl AppState {
                 .filter(|p| p.is_file())
             {
                 Command::new(steam).spawn().map_err(|_| "Could not open Steam.")?;
-                return Ok("Opening Steam. Once signed in, press Launch or Join again.".into());
+                return Ok(Launched {
+                    note: "Opening Steam. Once signed in, press Launch or Join again.".into(),
+                    pid: 0,
+                    win64: PathBuf::new(),
+                    exit: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                });
             }
             return Err("Open Steam and sign in first.".into());
         }
@@ -199,6 +349,9 @@ impl AppState {
         }
         cmd.args(launcher::launch_args(self.prefs, server.filter(|_| ticket.is_none())));
         let mut child = cmd.spawn().map_err(|e| format!("ARK could not start. {e}"))?;
+        let pid = child.id();
+        let exit = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let exit_tx = exit.clone();
         std::thread::spawn(move || {
             if let Some(file) = ticket {
                 use std::os::windows::io::AsRawHandle;
@@ -208,13 +361,17 @@ impl AppState {
                 }
                 drop(file);
             }
-            let _ = child.wait();
+            if let Ok(status) = child.wait() {
+                if let Ok(mut g) = exit_tx.lock() {
+                    *g = status.code().map(i64::from);
+                }
+            }
         });
-        Ok(if server.is_some() {
-            JOINING
-        } else {
-            "Launching ARK…"
-        }
-        .into())
+        Ok(Launched {
+            note: if server.is_some() { JOINING } else { LAUNCHING }.into(),
+            pid,
+            win64: dir,
+            exit,
+        })
     }
 }

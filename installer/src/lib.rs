@@ -4,6 +4,7 @@ pub mod api;
 pub mod bootstrap;
 pub mod cli;
 pub mod game;
+pub mod game_watch;
 pub mod launcher;
 pub mod manifest;
 pub mod patcher;
