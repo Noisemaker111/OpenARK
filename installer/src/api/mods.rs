@@ -337,9 +337,8 @@ impl Command for ModsInstall {
         Arg::text("server", "Also install the mods this server requires (name from `servers` or host:query_port)"),
     ];
     fn run(ctx: &Ctx, args: ModsArgs) -> Result<ModsInstallOut, String> {
-        if crate::steam::process_running(ctx.game.exe_name()) {
-            return Err("Close ARK before installing mods (`OpenARK.exe stop`).".into());
-        }
+        // Runs while ARK is open (Jon, 2026-12-13): new mods land in their own folders and
+        // installed ones are skipped; a locked file fails that one mod, not the command.
         let r = resolve(ctx, args.full)?;
         let target_mods = mods_dir_of(&r.target_dir);
         std::fs::create_dir_all(&target_mods).map_err(|e| format!("Could not create {}: {e}", target_mods.display()))?;
