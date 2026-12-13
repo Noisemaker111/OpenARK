@@ -26,6 +26,15 @@ pub(super) struct Library {
     pub options: ark_contracts::client_options::Options,
     pub mods: Vec<Mod>,
     pub info: HashMap<String, Info>,
+    /// Servers whose live info was asked for and answered (or failed), so
+    /// a tab round-trip does not re-query ones that already filled in.
+    pub queried: std::collections::HashSet<String>,
+    /// Workshop pages kept for the session, keyed by (local_only, search,
+    /// page), so switching tabs or paging back shows rows at once.
+    pub mod_cache: HashMap<(bool, String, usize), (Vec<Mod>, bool)>,
+    /// Mod ids whose background enrichment is already running, so repeated
+    /// paints and tab switches do not queue duplicate detail fetches.
+    pub enriching: std::collections::HashSet<u64>,
     pub selected_server: Option<String>,
     pub jobs: Vec<JoinHandle<Event>>,
     pub enabled: Arc<AtomicBool>,
@@ -52,6 +61,9 @@ impl Default for Library {
             options: Default::default(),
             mods: Vec::new(),
             info: HashMap::new(),
+            queried: std::collections::HashSet::new(),
+            mod_cache: HashMap::new(),
+            enriching: std::collections::HashSet::new(),
             selected_server: None,
             jobs: Vec::new(),
             enabled: Arc::new(AtomicBool::new(false)),
@@ -61,13 +73,24 @@ impl Default for Library {
     }
 }
 pub(super) enum Event {
-    Server(u64, String, Option<Info>),
+    /// A2S_INFO for one server, returned as soon as it lands; its origin
+    /// probe runs beside it and reports through `Origin`.
+    Server(u64, String, Option<Info>, Option<JoinHandle<Event>>),
+    /// Tiny origin discovered on its own slower A2S_RULES round trip, after
+    /// the row already filled in from A2S_INFO.
+    Origin(u64, String, Option<ark_contracts::stream_origin::StreamOriginAdvertisement>),
+    /// Thumbnail paths fetched in the background for the visible rows.
+    Thumbnails(Vec<(u64, std::path::PathBuf)>),
+    /// One mod's missing detail fields, fetched in the background.
+    Enriched(Mod),
     UpdateAvailable(Result<Option<crate::releases::ReleaseCandidate>, String>, bool),
     AppUpdated(Result<String, String>),
-    Mods(u64, Result<(Vec<Mod>, bool), String>),
+    Mods(u64, ModPageKey, Result<(Vec<Mod>, bool), String>),
     Prepared(Option<Server>, Result<String, String>),
     TinyInstalled(Result<String, String>),
 }
+/// (local_only, search text, page) identifying one Workshop page.
+type ModPageKey = (bool, String, usize);
 fn prepare_source(
     origin: Option<ark_contracts::stream_origin::StreamOriginAdvertisement>,
     ready: bool,
@@ -184,44 +207,134 @@ impl AppState {
         self.error_message = None;
         self.notice = None;
         if self.lib.tab == 1 {
-            self.lib.info.clear();
+            // Rows already filled in stay on screen: only servers never
+            // queried this session get a fresh A2S_INFO, and each fills in
+            // as soon as its reply lands instead of waiting for a batch.
+            // The slower A2S_RULES origin lookup runs beside it.
             self.lib.pending = 0;
             for server in self.choices().into_iter().take(24) {
+                let key = server.key();
+                if self.lib.queried.contains(&key) {
+                    continue;
+                }
+                self.lib.queried.insert(key.clone());
                 self.lib.pending += 1;
                 self.lib.jobs.push(std::thread::spawn(move || {
-                    Event::Server(generation, server.key(), crate::server_info::query(&server))
+                    // INFO and RULES run beside each other, not one after
+                    // the other: the row draws on INFO alone.
+                    let origin_server = server.clone();
+                    let key2 = key.clone();
+                    let origin_job = std::thread::spawn(move || {
+                        Event::Origin(
+                            generation,
+                            key2,
+                            crate::server_info::query_stream_origin(&origin_server),
+                        )
+                    });
+                    Event::Server(
+                        generation,
+                        key,
+                        crate::server_info::query_info(&server),
+                        Some(origin_job),
+                    )
                 }));
             }
         } else if self.lib.tab == 2 {
+            let key = (
+                self.lib.local_only,
+                self.lib.search.trim().to_owned(),
+                self.lib.page,
+            );
+            if let Some((mods, more)) = self.lib.mod_cache.get(&key).cloned() {
+                // Seen this session: show it at once, no refetch on tab
+                // switches or paging back and forth.
+                self.lib.mods = mods;
+                self.lib.more = more;
+                self.lib.loading = false;
+                self.queue_mod_extras();
+                return;
+            }
             let game = self.status.game_dir.clone();
             let steam = self.status.steam_root.clone();
             let page = self.lib.page;
             let local_only = self.lib.local_only;
-            let query = self.lib.search.trim().to_owned();
+            let query = key.1.clone();
             self.lib.mods.clear();
             self.lib.loading = true;
             self.lib.more = false;
             self.lib.jobs.push(std::thread::spawn(move || {
                 let mut local = crate::workshop::inventory(game.as_deref(), steam.as_deref());
+                let cache = key.clone();
                 let result = if local_only {
+                    // Rows first, with cached thumbnails only. Detail
+                    // fields fill in afterwards through Event::Enriched;
+                    // before, five serial detail pages (measured ~0.4-6 s)
+                    // were fetched before any row could be drawn.
                     let q = query.to_lowercase();
                     local.retain(|m| m.name.to_lowercase().contains(&q) || m.id.to_string().contains(&q));
+                    local.sort_by(|a, b| {
+                        b.subscribers.cmp(&a.subscribers)
+                            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                    });
                     let more = local.len() > (page + 1) * 5;
                     let mut visible: Vec<_> = local.into_iter().skip(page * 5).take(5).collect();
-                    std::thread::scope(|scope| {
-                        for item in &mut visible {
-                            scope.spawn(move || crate::workshop::enrich(std::slice::from_mut(item)));
+                    for item in &mut visible {
+                        if item.preview.is_none() {
+                            item.preview = crate::workshop::cached_preview_path(item.id);
                         }
-                    });
+                    }
                     Ok((visible, more))
                 } else {
-                    crate::workshop::browse(local, &query, page as u32 + 1).map(|items| {
-                        let more = items.len() == 5;
-                        (items, more)
-                    })
+                    crate::workshop::browse(local, &query, page as u32 + 1)
                 };
-                Event::Mods(generation, result)
+                match &result {
+                    Ok((mods, more)) => Event::Mods(generation, cache, Ok((mods.clone(), *more))),
+                    Err(e) => Event::Mods(generation, cache, Err(e.clone())),
+                }
             }));
+        }
+    }
+
+    /// Queue background thumbnail downloads and missing-detail enrichment
+    /// for the visible mod rows. Runs once per row per session; results
+    /// merge into the rows by id when they arrive.
+    pub(super) fn queue_mod_extras(&mut self) {
+        let missing: Vec<Mod> = self
+            .lib
+            .mods
+            .iter()
+            .filter(|m| m.preview.is_none() && m.preview_url.is_some())
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            self.lib.jobs.push(std::thread::spawn(move || {
+                Event::Thumbnails(crate::workshop::fetch_thumbnails(&missing))
+            }));
+        }
+        let detail = self.lib.detail.and_then(|i| self.lib.mods.get(i).cloned());
+        let targets: Vec<Mod> = if self.lib.local_only {
+            let mut v: Vec<Mod> = self
+                .lib
+                .mods
+                .iter()
+                .filter(|m| !self.lib.enriching.contains(&m.id))
+                .cloned()
+                .collect();
+            if let Some(d) = &detail {
+                if !v.iter().any(|m| m.id == d.id) {
+                    v.push(d.clone());
+                }
+            }
+            v
+        } else {
+            detail.into_iter().collect()
+        };
+        for item in targets {
+            if self.lib.enriching.insert(item.id) {
+                self.lib.jobs.push(std::thread::spawn(move || {
+                    Event::Enriched(crate::workshop::enrich_one(&item))
+                }));
+            }
         }
     }
     pub(super) fn check_updates(&mut self, user_initiated: bool) {
@@ -254,18 +367,54 @@ impl AppState {
             }
             changed = true;
             match self.lib.jobs.swap_remove(i).join() {
-                Ok(Event::Server(g, k, v)) if g == self.lib.generation => {
-                    self.lib.pending = self.lib.pending.saturating_sub(1);
-                    if let Some(v) = v {
-                        self.lib.info.insert(k, v);
+                Ok(Event::Server(g, k, v, origin_job)) => {
+                    if let Some(job) = origin_job {
+                        self.lib.jobs.push(job);
+                    }
+                    if g == self.lib.generation {
+                        self.lib.pending = self.lib.pending.saturating_sub(1);
+                        if let Some(v) = v {
+                            self.lib.info.insert(k, v);
+                        }
                     }
                 }
-                Ok(Event::Mods(g, result)) if g == self.lib.generation => {
+                Ok(Event::Origin(g, k, origin)) if g == self.lib.generation => {
+                    if let Some(v) = self.lib.info.get_mut(&k) {
+                        v.origin = origin;
+                    }
+                }
+                Ok(Event::Thumbnails(paths)) => {
+                    for (id, path) in paths {
+                        for m in &mut self.lib.mods {
+                            if m.id == id && m.preview.is_none() {
+                                m.preview = Some(path.clone());
+                            }
+                        }
+                    }
+                }
+                Ok(Event::Enriched(fresh)) => {
+                    self.lib.enriching.remove(&fresh.id);
+                    for m in &mut self.lib.mods {
+                        if m.id == fresh.id {
+                            *m = fresh.clone();
+                        }
+                    }
+                    if let Some((mods, _)) = self.lib.mod_cache.get_mut(&self.mod_page_key()) {
+                        for m in mods.iter_mut() {
+                            if m.id == fresh.id {
+                                *m = fresh.clone();
+                            }
+                        }
+                    }
+                }
+                Ok(Event::Mods(g, key, result)) if g == self.lib.generation => {
                     self.lib.loading = false;
                     match result {
                         Ok((mods, more)) => {
+                            self.lib.mod_cache.insert(key, (mods.clone(), more));
                             self.lib.mods = mods;
                             self.lib.more = more;
+                            self.queue_mod_extras();
                         }
                         Err(e) => self.error_message = Some(e),
                     }
@@ -361,6 +510,14 @@ impl AppState {
         }
         changed
     }
+    fn mod_page_key(&self) -> ModPageKey {
+        (
+            self.lib.local_only,
+            self.lib.search.trim().to_owned(),
+            self.lib.page,
+        )
+    }
+
     /// Called when the window is activated again.
     pub(super) fn recheck_updates_on_focus(&mut self) {
         if self.screenshot_path.is_none()
@@ -373,11 +530,20 @@ impl AppState {
         }
     }
     pub(super) fn select_tab(&mut self, tab: u8) {
+        // Keep the Workshop search and page for this session: switching
+        // away and back must show the same rows at once, not a blank
+        // "Loading Workshop…" restart. Servers keep their filled-in info
+        // the same way (load_browser skips already-queried servers).
+        let keep = tab == 2 && self.lib.tab == 2;
         self.lib.tab = tab;
-        self.lib.page = 0;
+        if !keep {
+            self.lib.page = 0;
+        }
         self.close_prompt();
         self.lib.options = ark_contracts::client_options::Options::load();
-        self.lib.search.clear();
+        if !keep {
+            self.lib.search.clear();
+        }
         self.load_browser();
     }
     pub(super) fn prepare_menu(&mut self) {

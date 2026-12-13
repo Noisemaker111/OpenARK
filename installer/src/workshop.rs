@@ -198,8 +198,9 @@ fn paginate(items: &[Mod], page: u32) -> Vec<Mod> {
     items.iter().skip(start).take(PAGE_SIZE).cloned().collect()
 }
 
-/// Local-only fallback page: query-filtered, subscribers/name ordered.
-fn local_page(local: &[Mod], query: &str, page: u32) -> Vec<Mod> {
+/// Local-only fallback page: query-filtered, subscribers/name ordered,
+/// plus whether a further page exists in the filtered local list.
+fn local_page_more(local: &[Mod], query: &str, page: u32) -> (Vec<Mod>, bool) {
     let q = query.trim().to_lowercase();
     let mut items: Vec<Mod> = local
         .iter()
@@ -211,37 +212,48 @@ fn local_page(local: &[Mod], query: &str, page: u32) -> Vec<Mod> {
             .cmp(&a.subscribers)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
-    paginate(&items, page)
+    let more = (page.max(1) as usize) * PAGE_SIZE < items.len();
+    (paginate(&items, page), more)
 }
 
 /// Browse popular Workshop items (or a search), 5 per page, 1-based.
-/// Local inventory state is merged by id; Steam metadata stays separate.
-/// On any network failure, falls back to the local inventory page.
-pub fn browse(local: Vec<Mod>, query: &str, page: u32) -> Result<Vec<Mod>, String> {
+/// Returns the rows plus whether a next page exists. Local inventory state
+/// is merged by id; Steam metadata stays separate. On any network failure,
+/// falls back to the local inventory page.
+///
+/// Rows return as soon as the catalog page is parsed, with already-cached
+/// thumbnails attached; missing ones fill in later via `fetch_thumbnails`.
+pub fn browse(local: Vec<Mod>, query: &str, page: u32) -> Result<(Vec<Mod>, bool), String> {
     #[cfg(windows)]
     {
         match catalog::page(&browse_url(query, page)) {
             Ok(html) => {
-                let all = parse_browse_html(&html, &local);
+                let (all, total) = parse_browse_page(&html, &local);
                 let mut items = paginate(&all, (page.max(1)-1)%6+1);
-
+                // A full page of 5 is not proof of a next one when Steam
+                // reports the total; a query of exactly 30 ends at page 6.
+                let shown = (page.max(1) as u64) * PAGE_SIZE as u64;
+                let more = match total {
+                    Some(total) => shown < total,
+                    // No reported total: a full Steam page may be followed
+                    // by another; a short one ends within this page.
+                    None => all.len() == 30 || shown < all.len() as u64,
+                };
                 if items.is_empty() {
                     // Empty result for this page/query is a real answer, not an error.
-                    return Ok(items);
+                    return Ok((items, false));
                 }
-                let agent = agent();
-                std::thread::scope(|scope| {
-                    for item in &mut items {
-                        let client = &agent;
-                        scope.spawn(move || download_thumbnail(client, item));
+                for item in &mut items {
+                    if item.preview.is_none() {
+                        item.preview = cached_preview(item.id);
                     }
-                });
-                return Ok(items);
+                }
+                return Ok((items, more));
             }
             Err(e) => {
-                let fallback = local_page(&local, query, page);
+                let (fallback, more) = local_page_more(&local, query, page);
                 if !fallback.is_empty() {
-                    return Ok(fallback);
+                    return Ok((fallback, more));
                 }
                 return Err(e);
             }
@@ -249,13 +261,35 @@ pub fn browse(local: Vec<Mod>, query: &str, page: u32) -> Result<Vec<Mod>, Strin
     }
     #[cfg(not(windows))]
     {
-        let fallback = local_page(&local, query, page);
+        let (fallback, more) = local_page_more(&local, query, page);
         if fallback.is_empty() {
             Err("Steam Workshop browse unavailable on this platform.".into())
         } else {
-            Ok(fallback)
+            Ok((fallback, more))
         }
     }
+}
+
+/// Download thumbnails for rows that have a URL but no cached image yet, in
+/// parallel, returning `(mod id, cached path)` for each success. Runs on a
+/// background thread; the caller merges paths into the rows by id.
+#[cfg(windows)]
+pub fn fetch_thumbnails(items: &[Mod]) -> Vec<(u64, PathBuf)> {
+    let agent = agent();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = items
+            .iter()
+            .filter(|m| m.preview.is_none() && m.preview_url.is_some())
+            .map(|m| {
+                let agent = &agent;
+                scope.spawn(move || fetch_thumbnail(agent, m).map(|p| (m.id, p)))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().ok().flatten())
+            .collect()
+    })
 }
 
 /// Fill missing Steam metadata (posted date, published size, subscribers,
@@ -307,6 +341,64 @@ pub fn enrich(items: &mut [Mod]) {
             }
         }
     }
+}
+
+/// Fill one mod's missing Steam detail fields from its public detail page
+/// and return the fresh copy, for merging into rows already on screen.
+#[cfg(windows)]
+pub fn enrich_one(item: &Mod) -> Mod {
+    let mut item = item.clone();
+    if item.preview.is_none() {
+        item.preview = cached_preview(item.id);
+    }
+    let agent = agent();
+    let needed = item.published == 0
+        || item.download_bytes == 0
+        || item.subscribers == 0
+        || item.summary.is_empty()
+        || (item.preview_url.is_none() && item.preview.is_none());
+    if needed {
+        if let Ok(html) = fetch_text_with(&agent, &detail_url(item.id), MAX_HTML) {
+            let d = parse_detail_html(&html);
+            if item.published == 0 {
+                item.published = d.published;
+            }
+            if item.download_bytes == 0 {
+                item.download_bytes = d.download_bytes;
+            }
+            if item.subscribers == 0 {
+                item.subscribers = d.subscribers;
+            }
+            if item.updated == 0 {
+                item.updated = d.updated;
+            }
+            if item.preview_url.is_none() {
+                item.preview_url = d.preview_url;
+            }
+            if item.is_generic_name() {
+                if let Some(t) = d.title {
+                    if !t.is_empty() {
+                        item.name = t;
+                    }
+                }
+            }
+            if item.summary.is_empty() {
+                item.summary = detail_summary(&html);
+            }
+        }
+    }
+    if item.preview.is_none() {
+        download_thumbnail(&agent, &mut item);
+    }
+    item
+}
+
+/// Short description from a detail page, whitespace-collapsed and capped.
+fn detail_summary(html: &str) -> String {
+    let s = attr_after(html, "og:description", "content")
+        .or_else(|| text_after(html, "workshopDescription"))
+        .unwrap_or_default();
+    strip_tags(&s).chars().take(700).collect()
 }
 
 // --- HTML parsing (pure, offline-testable) ---
@@ -454,7 +546,9 @@ fn preview_url_in(chunk: &str) -> Option<String> {
 mod catalog;
 use catalog::steam_results;
 
-fn parse_browse_html(html: &str, local: &[Mod]) -> Vec<Mod> {
+/// One browse page plus Steam's reported total count for the query, when
+/// the SSR payload carries one.
+fn parse_browse_page(html: &str, local: &[Mod]) -> (Vec<Mod>, Option<u64>) {
     if html.contains("valve-ssr-data") { return steam_results(html,local).unwrap_or_default(); }
     let mut marks: Vec<(usize, u64)> = Vec::new();
     for needle in ["data-publishedfileid=\"", "data-publishedfileid='"] {
@@ -516,7 +610,7 @@ fn parse_browse_html(html: &str, local: &[Mod]) -> Vec<Mod> {
         }
         out.push(item);
     }
-    out
+    (out, None)
 }
 
 /// Value paired with a detailsStatLeft label, e.g. Posted / File Size.
@@ -642,6 +736,10 @@ fn preview_cache_dir() -> PathBuf {
     std::env::temp_dir().join("openark-workshop-cache")
 }
 
+pub fn cached_preview_path(id: u64) -> Option<PathBuf> {
+    cached_preview(id)
+}
+
 fn cached_preview(id: u64) -> Option<PathBuf> {
     let dir = preview_cache_dir();
     for ext in ["jpg", "png", "webp", "gif"] {
@@ -720,28 +818,33 @@ fn fetch_text(url: &str, limit: u64) -> Result<String, String> {
 
 #[cfg(windows)]
 fn download_thumbnail(agent: &ureq::Agent, item: &mut Mod) {
-    if item.preview.is_some() {
-        return;
+    if let Some(p) = fetch_thumbnail(agent, item) {
+        item.preview = Some(p);
+    }
+}
+
+/// Fetch and cache one thumbnail without mutating the row, for use from
+/// parallel background threads. The on-disk cache keeps repeat visits free.
+#[cfg(windows)]
+fn fetch_thumbnail(agent: &ureq::Agent, item: &Mod) -> Option<PathBuf> {
+    if let Some(p) = &item.preview {
+        return Some(p.clone());
     }
     if let Some(p) = cached_preview(item.id) {
-        item.preview = Some(p);
-        return;
+        return Some(p);
     }
-    let Some(url) = item.preview_url.clone() else { return };
-    if !thumbnail_url_allowed(&url) {
-        return;
+    let url = item.preview_url.as_ref()?;
+    if !thumbnail_url_allowed(url) {
+        return None;
     }
-    let url = format!("{}?imw=160&imh=160&ima=fit&impolicy=Letterbox",url.split('?').next().unwrap_or(&url));
-    let Ok(bytes) = fetch_bytes_with(agent, &url, MAX_THUMB) else { return };
-    let Some(ext) = image_ext(&bytes) else { return };
+    let url = format!("{}?imw=160&imh=160&ima=fit&impolicy=Letterbox",url.split('?').next().unwrap_or(url));
+    let bytes = fetch_bytes_with(agent, &url, MAX_THUMB).ok()?;
+    let ext = image_ext(&bytes)?;
     let dir = preview_cache_dir();
-    if fs::create_dir_all(&dir).is_err() {
-        return;
-    }
+    fs::create_dir_all(&dir).ok()?;
     let path = dir.join(format!("{}.{ext}", item.id));
-    if fs::write(&path, &bytes).is_ok() {
-        item.preview = Some(path);
-    }
+    fs::write(&path, &bytes).ok()?;
+    Some(path)
 }
 
 #[cfg(test)]
@@ -794,7 +897,7 @@ mod tests {
             downloaded: true,
             ..Default::default()
         }];
-        let items = parse_browse_html(BROWSE_FIXTURE, &local);
+        let items = parse_browse_page(BROWSE_FIXTURE, &local).0;
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].id, 111);
         assert_eq!(items[0].name, "Ark & Co");
@@ -853,15 +956,34 @@ mod tests {
     }
 
     #[test]
+    fn local_more_knows_the_last_page() {
+        let local: Vec<Mod> = (0..12u64).map(|id| Mod { id, name: format!("m{id}"), ..Default::default() }).collect();
+        assert!(local_page_more(&local, "", 1).1);
+        assert!(local_page_more(&local, "", 2).1);
+        let (last, more) = local_page_more(&local, "", 3);
+        assert_eq!(last.len(), 2);
+        assert!(!more);
+        // Exactly five filtered results fill one page and have no next.
+        assert!(!local_page_more(&local[..5], "", 1).1);
+    }
+
+    #[test]
+    fn detail_summary_comes_from_the_page() {
+        let html = r#"<meta property="og:description" content="Adds  &amp;  things."><div class="workshopDescription">Long text</div>"#;
+        assert_eq!(detail_summary(html), "Adds & things.");
+        assert_eq!(detail_summary("<p>nothing</p>"), "");
+    }
+
+    #[test]
     fn local_fallback_filters_by_query() {
         let local = vec![
             Mod { id: 1, name: "Ark Alpha".into(), subscribers: 5, ..Default::default() },
             Mod { id: 2, name: "Other".into(), ..Default::default() },
         ];
-        let page = local_page(&local, "ark", 1);
+        let page = local_page_more(&local, "ark", 1).0;
         assert_eq!(page.len(), 1);
         assert_eq!(page[0].id, 1);
-        assert!(local_page(&local, "zzz", 1).is_empty());
+        assert!(local_page_more(&local, "zzz", 1).0.is_empty());
     }
 
     #[test]
