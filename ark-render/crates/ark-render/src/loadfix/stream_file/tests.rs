@@ -328,3 +328,65 @@ use crate::vis_oracle::VisibilitySnapshot;
         assert!(probes.stream_thrash.camera_travel_m >= 50.0);
         assert!(evaluate_invariants(&probes).is_empty(), "fast flight must not false-positive");
     }
+
+    /// In-memory origin for the hot-swap handoff test: one 6-block file.
+    struct HandoffSource(Vec<u8>);
+
+    impl ark_stream::origin::OriginSource for HandoffSource {
+        fn files(&self) -> Vec<ark_stream::origin::OriginFileMeta> {
+            vec![ark_stream::origin::OriginFileMeta {
+                file_id: 0,
+                rel_path: "ShooterGame/Content/Swap.uasset".into(),
+                lower_path: "shootergame/content/swap.uasset".into(),
+                size: self.0.len() as u64,
+                mtime_ticks: 1,
+                world_xy: None,
+            }]
+        }
+        fn fingerprint(&self) -> u64 {
+            0x5a9
+        }
+        fn read(&self, _file_id: u32, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
+            Ok(self.0[offset as usize..(offset + len) as usize].to_vec())
+        }
+    }
+
+    /// Tiny Dec 13 2026 crash class: UE4 holds an `FStreamFileHandle` across a payload swap and
+    /// reads a block nobody cached yet. Deactivation must hand the client off, never shut it down
+    /// (old behavior: the read returned false and UE4 serialized an unfilled buffer).
+    #[test]
+    fn handle_held_by_ue4_across_hot_swap_still_reads_exact_bytes() {
+        let _handle_guard = HANDLE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let blk = ORIGIN_BLOCK_SIZE;
+        let data: Vec<u8> = (0..6 * blk).map(|i| (i.wrapping_mul(7) ^ (i >> 11)) as u8).collect();
+        let cache = std::env::temp_dir().join(format!("ark-render-stream-handoff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        let cli = OriginClient::connect(OriginClientConfig {
+            disk_cache_dir: Some(cache.clone()),
+            read_ahead_blocks: 0,
+            enable_bg_prefetch: false,
+            source: Some(Arc::new(HandoffSource(data.clone()))),
+            ..Default::default()
+        })
+        .unwrap();
+        let raw = FStreamFileHandle::into_raw(cli.open_read("ShooterGame/Content/Swap.uasset").unwrap());
+        let h = raw.cast::<FStreamFileHandle>();
+        let vt = unsafe { vtable_of(raw) };
+        let mut buf = vec![0u8; blk];
+        assert!(unsafe { (vt.read)(h, buf.as_mut_ptr(), blk as i64) });
+        assert_eq!(buf, data[..blk]);
+
+        let line = hand_off_client(&cli, live_handle_count());
+        assert!(line.contains("L2 read-only"), "{line}");
+        assert!(!cli.is_shut_down());
+
+        // Uncached blocks 4..6 after the swap: exact bytes, as UE4's async loader expects.
+        let mut tail = vec![0xAAu8; 2 * blk];
+        assert!(unsafe { (vt.seek)(h, 4 * blk as i64) });
+        assert!(unsafe { (vt.read)(h, tail.as_mut_ptr(), tail.len() as i64) });
+        assert_eq!(tail, data[4 * blk..]);
+
+        unsafe { (vt.scalar_deleting_dtor)(h, 1) };
+        drop(cli);
+        let _ = std::fs::remove_dir_all(&cache);
+    }
