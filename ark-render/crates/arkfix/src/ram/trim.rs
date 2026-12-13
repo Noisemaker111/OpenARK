@@ -1,11 +1,9 @@
-//! Wave 2 in-memory trimming: stasised wild dino `UAnimInstance` release, `OverlappingInfos` slack shrink, and GC.
+//! In-memory trimming that keeps every byte the game reads: `OverlappingInfos` slack shrink, dead
+//! editor/debug buffers, lossless hash-table shrink, CDO-identical array dedup, and GC.
+//!
+// DEAD-END: stasised wild dino UAnimInstance release (SetAnimInstanceClass(NULL) on Stasis) dropped anim state (Jon 12/13); -267.7 MB PSS / 27,225 AnimInstances on TheIsland (c8fbb1e).
 //!
 //! Verified Linux ShooterGameServer (v361.7) facts:
-//! - `APrimalDinoCharacter::HandleUnstasised` (0xa9a900, +0x4c6..0x4de) unconditionally restores
-//!   `Mesh->SetAnimInstanceClass(CDO->Mesh->AnimBlueprintGeneratedClass)` on every unstasis.
-//! - `USkeletalMeshComponent::SetAnimInstanceClass` (0x2849e70) with `NewClass = NULL` zeroes
-//!   `[Mesh + 0x968]` (`AnimBlueprintGeneratedClass`) and `[Mesh + 0x970]` (`AnimScriptInstance`),
-//!   allowing `CollectGarbage` (0x1cdb910) to reclaim ~26,800 stasised wild dino `UAnimInstance`s (~180 MB).
 //! - `UPrimitiveComponent::OverlappingInfos` (+0x4f8 data, +0x500 num, +0x504 max, stride 0x98) holds
 //!   significant power-of-2 growth slack after `LoadWorld` `UpdateOverlaps`; shrinking `Max -> Num`
 //!   preserves every overlap entry verbatim while returning slack to `jemalloc`.
@@ -19,7 +17,7 @@ use ark_server_abi::offsets::{
     FMEMORY_FREE, FMEMORY_REALLOC as FMEMORY_REALLOC_ADDR, GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM,
     INVALID_OBJ_FLAGS, MAT_EXPR_MENU_CATEGORIES_OFF, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME, OBJ_OUTER, PROP_ELEM_SIZE,
     PROP_LINK_NEXT, PROP_OFFSET, PSC_PRESERVE_DEDI_BIT, PSC_PRESERVE_DEDI_BYTE_OFF, SCENE_COMP_ATTACH_CHILDREN,
-    SCENE_COMP_DESTROY_COMPONENT, SET_ANIM_INSTANCE_CLASS as SET_ANIM_INSTANCE_CLASS_ADDR,
+    SCENE_COMP_DESTROY_COMPONENT,
     SPAWN_ACTOR_DEBUG_LOG_ARRAY, SPAWN_ACTOR_DEBUG_LOG_BRANCH, SPAWN_ACTOR_DEBUG_LOG_BRANCH_ORIG,
     SPAWN_ACTOR_DEBUG_LOG_BRANCH_SKIP, STRUCT_PROPERTY_LINK, STRUCT_PROP_STRUCT, STRUCT_SUPER,
     UOBJ_HASH_TABLES_CLASS_TO_CHILD, UOBJ_HASH_TABLES_CLASS_TO_OBJ, UOBJ_HASH_TABLES_HASH,
@@ -30,7 +28,6 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 const CHAR_MESH_OFF: usize = 0x4f8;
-const MESH_ANIM_CLASS_OFF: usize = 0x968;
 const MESH_ANIM_INST_OFF: usize = 0x970;
 
 const OVERLAP_DATA_OFF: usize = 0x4f8;
@@ -59,7 +56,6 @@ const NPC_ZONE_ENTRY_FLOORS_OFF: usize = 0x08;
 const NPC_ZONE_DEFAULT_FLOORS_OFF: usize = 0x490;
 
 static DINO_STASIS_ORIG: AtomicUsize = AtomicUsize::new(0);
-static STAT_STASIS_ANIMS_CLEARED: AtomicU64 = AtomicU64::new(0);
 static STAT_OVERLAP_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
 static STAT_MAT_EXPR_FREED: AtomicU64 = AtomicU64::new(0);
 static STAT_LINKER_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
@@ -75,75 +71,16 @@ static STAT_SPAWN_LOG_FREED: AtomicU64 = AtomicU64::new(0);
 static SPAWN_LOG_PATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[inline]
-unsafe fn set_anim_instance_class(mesh: usize, new_class: usize) {
-    let f: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(SET_ANIM_INSTANCE_CLASS_ADDR) };
-    f(mesh, new_class);
-}
-
-#[inline]
 pub unsafe fn collect_garbage_full() {
     let f: extern "C" fn(u32, bool) = unsafe { std::mem::transmute(COLLECT_GARBAGE_ADDR) };
     f(0, true);
-}
-
-/// Checks if a wild dino's CDO has a non-null `Mesh->AnimBlueprintGeneratedClass` so
-/// `APrimalDinoCharacter::HandleUnstasised` is guaranteed to restore it cleanly on unstasis.
-unsafe fn cdo_has_anim_class(dino: usize) -> bool {
-    let cls = unsafe { *((dino + OBJ_CLASS) as *const usize) };
-    if cls < 0x10000 {
-        return false;
-    }
-    let cdo = unsafe { *((cls + CLASS_CDO) as *const usize) };
-    if cdo < 0x10000 {
-        return false;
-    }
-    let cdo_mesh = unsafe { *((cdo + CHAR_MESH_OFF) as *const usize) };
-    if cdo_mesh < 0x10000 {
-        return false;
-    }
-    unsafe { *((cdo_mesh + MESH_ANIM_CLASS_OFF) as *const usize) >= 0x10000 }
-}
-
-unsafe fn maybe_release_wild_dino_anim(dino: usize) -> bool {
-    if dino < 0x10000 {
-        return false;
-    }
-    let flags = unsafe { *((dino + OBJ_FLAGS) as *const u32) };
-    if (flags & INVALID_OBJ_FLAGS) != 0 {
-        return false;
-    }
-    let stasised = (unsafe { *((dino + ACTOR_STASIS_OFF) as *const u8) } & ACTOR_STASIS_BIT) != 0;
-    if !stasised {
-        return false;
-    }
-    let team = unsafe { *((dino + ACTOR_TEAM) as *const i32) };
-    if team >= WILD_TEAM_MAX {
-        return false;
-    }
-    let mesh = unsafe { *((dino + CHAR_MESH_OFF) as *const usize) };
-    if mesh < 0x10000 {
-        return false;
-    }
-    let anim_inst = unsafe { *((mesh + MESH_ANIM_INST_OFF) as *const usize) };
-    if anim_inst < 0x10000 {
-        return false;
-    }
-    if !unsafe { cdo_has_anim_class(dino) } {
-        return false;
-    }
-    unsafe { set_anim_instance_class(mesh, 0) };
-    STAT_STASIS_ANIMS_CLEARED.fetch_add(1, Ordering::Relaxed);
-    true
 }
 
 extern "C" fn hook_dino_stasis(dino: usize) {
     let orig: extern "C" fn(usize) = unsafe { std::mem::transmute(DINO_STASIS_ORIG.load(Ordering::Relaxed)) };
     orig(dino);
     if active(BIT_RAM_OPT) {
-        unsafe {
-            maybe_release_wild_dino_anim(dino);
-            destroy_dino_dead_visual_components(dino);
-        }
+        unsafe { destroy_dino_dead_visual_components(dino) };
     }
 }
 
@@ -158,11 +95,11 @@ pub fn activate() -> u32 {
         )
     } {
         Ok(()) => {
-            eprintln!("arkfix: APrimalDinoCharacter::Stasis releases wild dino AnimInstance on stasis");
+            eprintln!("arkfix: APrimalDinoCharacter::Stasis frees dead unregistered headless PSC/audio components");
             ok += 1;
         }
         Err(e) => {
-            eprintln!("arkfix: skipped APrimalDinoCharacter::Stasis anim release: {e}");
+            eprintln!("arkfix: skipped APrimalDinoCharacter::Stasis dead component cleanup: {e}");
         }
     }
     if active(BIT_RAM_OPT) {
@@ -349,39 +286,6 @@ pub unsafe fn inspect_trimmable() -> InspectSummary {
     out
 }
 
-/// Releases `AnimScriptInstance` on every currently stasised wild dino and runs a full GC pass.
-pub unsafe fn trim_all_stasised_wild_dino_anims() -> u64 {
-    let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
-    let chunks_ptr = unsafe { *(GUOBJECT_CHUNKS as *const *const *const usize) };
-    if chunks_ptr.is_null() || total_num <= 0 {
-        return 0;
-    }
-    let mut is_dino: HashMap<usize, bool> = HashMap::with_capacity(1024);
-    let mut cleared = 0u64;
-    let mut i = 0i32;
-    while i < total_num {
-        let ci = (i as usize) >> 16;
-        let ei = (i as usize) & 0xffff;
-        let chunk = unsafe { *chunks_ptr.add(ci) };
-        if !chunk.is_null() {
-            let obj = unsafe { *chunk.add(ei * 2) };
-            if obj >= 0x10000 {
-                let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
-                if cls >= 0x10000 && class_is_a(cls, b"PrimalDinoCharacter", &mut is_dino) {
-                    if unsafe { maybe_release_wild_dino_anim(obj) } {
-                        cleared += 1;
-                    }
-                }
-            }
-        }
-        i += 1;
-    }
-    if cleared > 0 {
-        unsafe { collect_garbage_full() };
-    }
-    cleared
-}
-
 /// Shrinks `UPrimitiveComponent::OverlappingInfos` capacity (`Max -> Num`) across all live components.
 /// Zero gameplay change: preserves every active overlap entry identically while returning slack to jemalloc.
 pub unsafe fn shrink_all_overlapping_infos() -> (u64, u64) {
@@ -539,11 +443,8 @@ pub unsafe fn trim_material_expression_editor_buffers() -> (u64, u64) {
     (trimmed, freed_bytes)
 }
 
-pub fn stats() -> (u64, u64) {
-    (
-        STAT_STASIS_ANIMS_CLEARED.load(Ordering::Relaxed),
-        STAT_OVERLAP_SLACK_FREED.load(Ordering::Relaxed),
-    )
+pub fn stats() -> u64 {
+    STAT_OVERLAP_SLACK_FREED.load(Ordering::Relaxed)
 }
 
 pub fn mat_expr_freed_bytes() -> u64 {

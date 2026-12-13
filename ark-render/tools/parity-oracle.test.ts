@@ -299,8 +299,9 @@ describe("Layer-2 trap parser (ark-render-diag.jsonl)", () => {
 describe("OPT_REGISTRY parsed from opt_registry.rs (single owner)", () => {
   const registry = loadOptRegistryFromSource();
 
-  test("parses all 21 descriptors with tiers, scopes and resolved deps; test-local descriptors excluded", () => {
-    expect(registry.length).toBe(21);
+  test("parses all 16 descriptors with tiers, scopes and resolved deps; test-local descriptors excluded", () => {
+    expect(registry.length).toBe(16);
+    expect(registry.some((e) => e.id.startsWith("vis_oracle."))).toBe(false);
     expect(registry[0].id).toBe("hooks.root");
     const byId = new Map(registry.map((e) => [e.id, e]));
     expect(byId.get("vis_oracle")?.deps).toEqual(["hooks.root", "visfix"]);
@@ -323,12 +324,12 @@ describe("OPT_REGISTRY parsed from opt_registry.rs (single owner)", () => {
   });
 
   test("slice env closes over dependencies into the authoritative mask", () => {
-    const anim = registry.findIndex((e) => e.id === "vis_oracle.animations");
-    const { env, effectiveIds } = buildBisectEnvForSlice(registry, anim, anim + 1);
-    expect(effectiveIds).toEqual(["hooks.root", "visfix", "vis_oracle", "vis_oracle.animations"]);
-    expect(env.ARK_OPT_BISECT_MASK).toBe("0xf");
+    const purge = registry.findIndex((e) => e.id === "cpufix.gc_incremental_purge");
+    const { env, effectiveIds } = buildBisectEnvForSlice(registry, purge, purge + 1);
+    expect(effectiveIds).toEqual(["hooks.root", "cpufix", "cpufix.gc_incremental_purge"]);
+    expect(env.ARK_OPT_BISECT_MASK).toBe("0x19");
     expect(env.ARK_ALL_OPTS).toBe("1");
-    expect(formatOverrideFile(env)).toContain("ARK_OPT_BISECT_MASK=0xf\n");
+    expect(formatOverrideFile(env)).toContain("ARK_OPT_BISECT_MASK=0x19\n");
   });
 });
 
@@ -348,10 +349,10 @@ describe("DAG-aware O(log N) bisection", () => {
   });
 
   test("a culprit whose dependency sits in the other half is not misattributed to the dependency", async () => {
-    // vis_oracle.data (#7) depends on vis_oracle (#2) and visfix (#1): probes that enable the deps alone must not reproduce.
-    const res = await bisectCulpritOpt(registry, ({ effectiveIds }) => effectiveIds.includes("vis_oracle.data"));
-    expect(res.culprit?.id).toBe("vis_oracle.data");
-    for (const h of res.history) expect(h.reproduced).toBe(h.effectiveIds.includes("vis_oracle.data"));
+    // cpufix.gc_incremental_purge (#4) depends on cpufix (#3): probes that enable the dep alone must not reproduce.
+    const res = await bisectCulpritOpt(registry, ({ effectiveIds }) => effectiveIds.includes("cpufix.gc_incremental_purge"));
+    expect(res.culprit?.id).toBe("cpufix.gc_incremental_purge");
+    for (const h of res.history) expect(h.reproduced).toBe(h.effectiveIds.includes("cpufix.gc_incremental_purge"));
   });
 
   test("verifyFullSet spends one extra probe and reports no culprit when nothing reproduces", async () => {

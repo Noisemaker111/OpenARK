@@ -1,6 +1,5 @@
 //! Direct game-thread execution hooks for FTickTaskManager StartFrame, RunTickGroup, and EndFrame.
 use crate::gt_cell::{GtLazyCell, is_game_thread, register_game_thread};
-use crate::stasis_timers::actor_is_stasised;
 use crate::tick_diag::ServerTickDiag;
 use crate::tick_lists::{
     DirectTick, DirectTickState, NEWLY_SPAWNED_DIRTY, PREREQS_DIRTY, TICKS_DIRTY, TickFunction,
@@ -8,10 +7,10 @@ use crate::tick_lists::{
     rebuild_depended_on, rebuild_persistent_ticks, tset_is_empty,
 };
 use crate::{
-    BIT_ACTIVE_LEVELS_ONLY, BIT_ADAPTIVE_TICK, BIT_CACHED_PREREQS, BIT_DIRECT_CHAINS, BIT_DIRECT_TICK,
-    BIT_FAST_RUNTICKGROUP, BIT_FAST_STARTFRAME, BIT_GT_FAST_PATH, BIT_HEADLESS_VISUAL_SKIP, BIT_INCREMENTAL_TICKS,
-    BIT_PERSISTENT_TICKS, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, BIT_WAVE20_OPT, BIT_WAVE21_OPT,
-    BIT_WORLD_TICK_OPT, active_gt_fast, adaptive, census,
+    BIT_ACTIVE_LEVELS_ONLY, BIT_CACHED_PREREQS, BIT_DIRECT_CHAINS, BIT_DIRECT_TICK,
+    BIT_FAST_RUNTICKGROUP, BIT_FAST_STARTFRAME, BIT_HEADLESS_VISUAL_SKIP, BIT_INCREMENTAL_TICKS,
+    BIT_PERSISTENT_TICKS, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, BIT_WAVE21_OPT,
+    BIT_WORLD_TICK_OPT, active_gt_fast, census,
 };
 use ark_server_abi::offsets::{TICK_MANAGER, WORLD_LEVELS};
 use ark_server_abi::ue::gframe_counter;
@@ -38,15 +37,10 @@ pub(crate) static COMP_EXEC_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 
 static REMOVED_COUNT: AtomicUsize = AtomicUsize::new(0);
 static DIRECT_BUSY: AtomicBool = AtomicBool::new(false);
-static DUE_BUSY: AtomicBool = AtomicBool::new(false);
 
 static DIRECT_STATE: GtLazyCell<DirectTickState> = GtLazyCell::new();
 static SERVER_DIAG: GtLazyCell<ServerTickDiag> = GtLazyCell::new();
 static CENSUS: GtLazyCell<census::CensusState> = GtLazyCell::new();
-static ADAPTIVE: GtLazyCell<adaptive::AdaptiveState> = GtLazyCell::new();
-static DUE_SCRATCH: GtLazyCell<Vec<(*mut TickFunction, i32)>> = GtLazyCell::new();
-/// Per-batch L1-contiguous 16-byte `FastMeta` arrays (buckets 0..8 = groups, 9 = fast_a, 10 = fast_b).
-static BATCH_FAST_META: GtLazyCell<[Vec<adaptive::FastMeta>; 11]> = GtLazyCell::new();
 
 #[inline(always)]
 fn with_direct<R>(f: impl FnOnce(&mut DirectTickState) -> R) -> R {
@@ -67,12 +61,6 @@ fn try_with_direct(f: impl FnOnce(&mut DirectTickState)) -> bool {
     f(st);
     DIRECT_BUSY.store(false, Ordering::Relaxed);
     true
-}
-
-#[inline(always)]
-fn with_adaptive<R>(f: impl FnOnce(&mut adaptive::AdaptiveState) -> R) -> R {
-    let ad = unsafe { ADAPTIVE.get_or_init(adaptive::AdaptiveState::new) };
-    f(ad)
 }
 
 #[inline]
@@ -140,12 +128,10 @@ unsafe fn exec_tick_fn(
     true
 }
 
-/// Pre-filters a slice of `FTickFunction*` with ONE `ADAPTIVE` borrow so ticks that fast-skip
-/// never pay `exec_tick_fn`, indirect `vtable[2]`, `arkhook` trampoline, or per-tick `__tls_get_addr`.
+/// Runs every `FTickFunction*` in `batch` in order (identical to stock dispatch, with prefetch).
 #[inline]
-unsafe fn exec_batch_prefiltered(
+unsafe fn exec_batch(
     batch: &[*mut TickFunction],
-    batch_id: Option<usize>,
     frame: u64,
     delta: f32,
     tick_type: i32,
@@ -154,88 +140,6 @@ unsafe fn exec_batch_prefiltered(
     skip_vis: bool,
 ) -> bool {
     let n = batch.len();
-    if n == 0 {
-        return false;
-    }
-    if crate::active_gt_fast(BIT_ADAPTIVE_TICK) && !census::is_active() {
-        let fuse_hint = crate::active_gt_fast(BIT_GT_FAST_PATH);
-        let skip_disabled = crate::active_gt_fast(BIT_WAVE20_OPT);
-        let use_inline_meta = crate::active_gt_fast(BIT_WAVE21_OPT) && batch_id.is_some();
-        let reused = !DUE_BUSY.swap(true, Ordering::Relaxed);
-        let mut local_due;
-        let due: &mut Vec<(*mut TickFunction, i32)> = if reused {
-            unsafe { DUE_SCRATCH.get_or_init(|| Vec::with_capacity(512)) }
-        } else {
-            local_due = Vec::with_capacity(n.min(512));
-            &mut local_due
-        };
-        due.clear();
-        let mut inline_meta_ptr: *mut adaptive::FastMeta = std::ptr::null_mut();
-        if use_inline_meta {
-            let bid = batch_id.unwrap();
-            let metas = unsafe { BATCH_FAST_META.get_or_init(Default::default) };
-            let mvec = &mut metas[bid];
-            if mvec.len() != n {
-                mvec.resize(n, adaptive::FastMeta::default());
-            }
-            inline_meta_ptr = mvec.as_mut_ptr();
-            for i in 0..n {
-                let tf = batch[i];
-                if !mvec[i].try_fast_skip(tf as usize, delta) {
-                    if skip_disabled {
-                        let tfr = unsafe { &*tf };
-                        if (tfr.flags_0a & 1) == 0 || (tfr.flags_09 & 0x80) == 0 {
-                            continue;
-                        }
-                    }
-                    due.push((tf, i as i32));
-                }
-            }
-        } else {
-            with_adaptive(|ad| {
-                for i in 0..n {
-                    let tf = batch[i];
-                    if !skip_disabled && i + 8 < n {
-                        unsafe { prefetch_t0(batch[i + 8] as *const u8) };
-                    }
-                    if let Some(hint) = ad.accum.try_fast_skip_or_hint(tf as usize, delta, frame) {
-                        if skip_disabled {
-                            let tfr = unsafe { &*tf };
-                            if (tfr.flags_0a & 1) == 0 || (tfr.flags_09 & 0x80) == 0 {
-                                continue;
-                            }
-                        }
-                        due.push((tf, hint));
-                    }
-                }
-            });
-        }
-        let mut ran_any = false;
-        let dn = due.len();
-        for i in 0..dn {
-            if i + 4 < dn {
-                unsafe { prefetch_t0(due[i + 4].0 as *const u8) };
-            }
-            let (tf, hint) = due[i];
-            if use_inline_meta {
-                with_adaptive(|ad| ad.set_inline_meta(unsafe { inline_meta_ptr.add(hint as usize) }));
-            } else if fuse_hint {
-                with_adaptive(|ad| ad.set_prefilter_hint(tf as usize, hint));
-            }
-            if unsafe { exec_tick_fn(tf, delta, tick_type, Some((frame, group_opt)), check_parent, skip_vis) } {
-                ran_any = true;
-            }
-        }
-        if use_inline_meta {
-            with_adaptive(|ad| ad.set_inline_meta(std::ptr::null_mut()));
-        } else if fuse_hint {
-            with_adaptive(|ad| ad.set_prefilter_hint(0, -1));
-        }
-        if reused {
-            DUE_BUSY.store(false, Ordering::Relaxed);
-        }
-        return ran_any;
-    }
     let mut ran_any = false;
     for i in 0..n {
         if i + 8 < n {
@@ -251,13 +155,12 @@ unsafe fn exec_batch_prefiltered(
 #[inline]
 unsafe fn exec_fast_slice(
     batch: &[*mut TickFunction],
-    batch_id: Option<usize>,
     frame: u64,
     delta: f32,
     tick_type: i32,
     skip_vis: bool,
 ) -> bool {
-    unsafe { exec_batch_prefiltered(batch, batch_id, frame, delta, tick_type, None, false, skip_vis) }
+    unsafe { exec_batch(batch, frame, delta, tick_type, None, false, skip_vis) }
 }
 
 #[inline]
@@ -487,12 +390,12 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
             queue_one(tf, ctx_ptr);
         }
         unsafe {
-            exec_fast_slice(&fast_a, Some(9), frame, delta, tick_type, skip_vis);
-            exec_fast_slice(&fast_b, Some(10), frame, delta, tick_type, skip_vis);
+            exec_fast_slice(&fast_a, frame, delta, tick_type, skip_vis);
+            exec_fast_slice(&fast_b, frame, delta, tick_type, skip_vis);
         }
         let ep_ran = end_physx
             .as_deref()
-            .is_some_and(|ep_slice| unsafe { exec_fast_slice(ep_slice, None, frame, delta, tick_type, true) });
+            .is_some_and(|ep_slice| unsafe { exec_fast_slice(ep_slice, frame, delta, tick_type, true) });
         with_direct(|st| {
             if st.cached_fallback.is_empty() {
                 st.cached_fallback = fallback;
@@ -573,7 +476,7 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
                 unsafe { collect_tset_ptrs(lvl + set_off, &mut v) };
                 v
             });
-            unsafe { exec_fast_slice(&batch, None, frame, delta, tick_type, false) };
+            unsafe { exec_fast_slice(&batch, frame, delta, tick_type, false) };
             with_direct(|st| st.fast_scratch = batch);
         }
     }
@@ -643,7 +546,7 @@ fn run_tick_group_inner(mgr: usize, group: i32, block: u8) {
             }
         });
         if let Some((batch, frame, delta, tick_type)) = cached_run {
-            unsafe { exec_batch_prefiltered(&batch, Some(g), frame, delta, tick_type, Some(group as u8), true, false) };
+            unsafe { exec_batch(&batch, frame, delta, tick_type, Some(group as u8), true, false) };
             with_direct(|st| {
                 if st.cached_groups[g].is_empty() {
                     st.cached_groups[g] = batch;
@@ -918,26 +821,17 @@ pub(crate) extern "C" fn set_tick_function_enable(this: usize, enabled: u8) {
     }
 }
 
-pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tick_type: i32, thread: i32, comp_ev: usize) {
+/// `FActorTickFunction::ExecuteTick` wrapper: runs stock unchanged; only times it while a tick
+/// census is requested (`tick-census.req`).
+pub(crate) extern "C" fn census_actor_exec_tick(tf: usize, delta: f32, tick_type: i32, thread: i32, comp_ev: usize) {
     let original: extern "C" fn(usize, f32, i32, i32, usize) =
         unsafe { std::mem::transmute(ACTOR_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
-    let adapt_on = crate::active_gt_fast(BIT_ADAPTIVE_TICK);
-    let census_on = census::is_active();
-    if thread != 2 || tf < 0x10000 || (!adapt_on && !census_on) {
+    if thread != 2 || tf < 0x10000 || !census::is_active() {
         original(tf, delta, tick_type, thread, comp_ev);
         return;
     }
     let actor = unsafe { *((tf + 0x40) as *const usize) };
-    if actor < 0x10000 || (unsafe { *((actor + 9) as *const u8) } & 0x41) != 0 || unsafe { actor_is_stasised(actor) } {
-        return;
-    }
-    if adapt_on {
-        match with_adaptive(|ad| unsafe { ad.eval_actor_tick(tf, actor, delta) }) {
-            adaptive::TickAction::Skip => return,
-            adaptive::TickAction::Run(eff_dt) => delta = eff_dt,
-        }
-    }
-    if !census_on {
+    if actor < 0x10000 {
         original(tf, delta, tick_type, thread, comp_ev);
         return;
     }
@@ -947,22 +841,12 @@ pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tic
     unsafe { CENSUS.get_or_init(census::CensusState::new).after_tick(prep) };
 }
 
-pub(crate) extern "C" fn adaptive_comp_exec_tick(comp: usize, tick_type: i32, tf: usize, comp_ev: usize, mut delta: f32) {
+/// `FActorComponentTickFunction::ExecuteTickHelper` wrapper: runs stock unchanged; only times it
+/// while a tick census is requested.
+pub(crate) extern "C" fn census_comp_exec_tick(comp: usize, tick_type: i32, tf: usize, comp_ev: usize, delta: f32) {
     let original: extern "C" fn(usize, i32, usize, usize, f32) =
         unsafe { std::mem::transmute(COMP_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
-    let adapt_on = crate::active_gt_fast(BIT_ADAPTIVE_TICK);
-    let census_on = census::is_active();
-    if comp < 0x10000 || tf < 0x10000 || (!adapt_on && !census_on) || !is_game_thread() {
-        original(comp, tick_type, tf, comp_ev, delta);
-        return;
-    }
-    if adapt_on {
-        match with_adaptive(|ad| unsafe { ad.eval_comp_tick(tf, comp, delta) }) {
-            adaptive::TickAction::Skip => return,
-            adaptive::TickAction::Run(eff_dt) => delta = eff_dt,
-        }
-    }
-    if !census_on {
+    if comp < 0x10000 || tf < 0x10000 || !census::is_active() || !is_game_thread() {
         original(comp, tick_type, tf, comp_ev, delta);
         return;
     }
