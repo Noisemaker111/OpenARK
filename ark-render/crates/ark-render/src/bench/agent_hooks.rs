@@ -87,19 +87,35 @@ pub(crate) fn agent_open_browser() -> bool {
 }
 
 /// Sets the open server browser's session filter to `search_type` (an `EListSessionStatus`
-/// code, see `ark_contracts::agent::browser_search_type`) and starts a fresh search, so the
-/// rows that stream in are queried and filtered for that type — the stock default is
-/// Official (0), which ASE shut down. PDB evidence (ShooterGame.pdb): the filter lives in
-/// the `ShowServersTypeComboBox` at UUI_ListSessions+0x980 with its enum mapping at +0x9f0;
-/// `SetSelectedSearchType` selects the combo index whose mapping equals the type. Starting
-/// a search is `FindSessions()`, which only sets `bFindSessions` (+0x71a); the widget Tick
-/// then cancels any running search and calls `FindSessions_Internal`, which re-reads the
-/// filter via `GetSelectedSearchType`.
+/// code, see `ark_contracts::agent::browser_search_type`), the "Show Password Protected"
+/// checkbox to `checked`, and the name-filter box to `search_text`, then starts a fresh
+/// search — so the rows that stream in are queried and filtered for that type, and the
+/// game's own row filter keeps only servers whose name contains `search_text`. The stock
+/// default is Official (0), which ASE shut down. PDB evidence (ShooterGame.pdb):
+/// - the type filter lives in the `ShowServersTypeComboBox` at UUI_ListSessions+0x980 with
+///   its enum mapping at +0x9f0; `SetSelectedSearchType` selects the combo index whose
+///   mapping equals the type.
+/// - `ShowProtectedSessionsCheckBox` (+0x950, `UCheckBox`) is read by `DoFindSessions`
+///   (checked adds a `SERVERPASSWORD=true` search setting, so passworded servers are
+///   queried at all) and again by `AddSessionEntry` per row. For the unofficial types
+///   (1, 7) it is strict: checked keeps only passworded rows, unchecked only
+///   non-passworded rows (`Tick_Implementation` also mirrors it into
+///   `ShowProtectedSessionsCheckBoxPrev` +0xa4b). Other types ignore it.
+/// - the name box is `FindSessionTextField` (+0x918, `UEditableTextBox`);
+///   `AddSessionEntry` reads its `GetText()` and drops rows whose game name does not
+///   contain the text (case-insensitive `FString::Find`).
+/// Starting a search is `FindSessions()`, which only sets `bFindSessions` (+0x71a); the
+/// widget Tick then cancels any running search and calls `FindSessions_Internal`, which
+/// re-reads the combo and checkboxes when it starts.
 /// Returns Ok(true) once applied+requested, Ok(false) while the list widget is not up yet
 /// (retry next tick), Err when the filter can never be applied (symbol missing, or the
-/// widget offers no such type).
-pub(crate) fn agent_apply_browser_filter(search_type: i32) -> Result<bool, String> {
+/// widget offers no such type). `checked`/`search_text` are only applied for the
+/// unofficial types / when the text box exists.
+pub(crate) fn agent_apply_browser_filter(search_type: i32, checked: bool, search_text: &str) -> Result<bool, String> {
     const OFF_B_FIND_SESSIONS: usize = 0x71a;
+    const OFF_SHOW_PROTECTED_CB: usize = 0x950;
+    const OFF_FIND_TEXT_FIELD: usize = 0x918;
+    const OFF_CHECKBOX_SLATE: usize = 0x758; // UCheckBox::MyCheckbox
     // UUI_ListSessions::SetSelectedSearchType(EListSessionStatus::Type) -> bool (PDB-verified).
     type SetSearchTypeFn = unsafe extern "system" fn(*mut c_void, i32) -> bool;
     let Some(e) = ENGINE.get() else { return Ok(false) };
@@ -120,14 +136,73 @@ pub(crate) fn agent_apply_browser_filter(search_type: i32) -> Result<bool, Strin
             return Ok(false);
         }
     }
+    // The checkbox is only meaningful for the unofficial types; its Slate widget must
+    // exist before SetIsChecked (it asserts/dereferences MyCheckbox otherwise).
+    let cb: *mut c_void = if search_type == 1 || search_type == 7 {
+        let cb = unsafe { *ui.cast::<u8>().byte_add(OFF_SHOW_PROTECTED_CB).cast::<*mut c_void>() };
+        if cb.is_null() || unsafe { *cb.cast::<u8>().byte_add(OFF_CHECKBOX_SLATE).cast::<*mut c_void>() }.is_null() {
+            return Ok(false);
+        }
+        cb
+    } else {
+        std::ptr::null_mut()
+    };
     unsafe {
         if !set_type(ui, search_type) {
             return Err(format!("the server browser offers no filter for search type {search_type}"));
         }
+        if !cb.is_null() {
+            agent_set_checkbox(cb, checked)?;
+        }
+        agent_set_name_filter(ui, OFF_FIND_TEXT_FIELD, search_text);
         // FindSessions(): ask the widget Tick to (re)run the search with the new filter.
         *ui.cast::<u8>().byte_add(OFF_B_FIND_SESSIONS) = 1;
     }
     Ok(true)
+}
+
+/// `UCheckBox::SetIsChecked(bool)` (PDB-verified): stores the checked state and updates
+/// Slate, firing `OnCheckStateChanged` (bound to `OnCheckBoxChecked`, which starts a
+/// search — harmless here, the caller sets `bFindSessions` right after anyway).
+fn agent_set_checkbox(cb: *mut c_void, checked: bool) -> Result<(), String> {
+    type SetIsCheckedFn = unsafe extern "system" fn(*mut c_void, bool);
+    let Some(addr) = crate::ue::sym("?SetIsChecked@UCheckBox@@QEAAX_N@Z") else {
+        return Err("the payload could not resolve UCheckBox::SetIsChecked for the server browser".into());
+    };
+    let f: SetIsCheckedFn = unsafe { game_toolkit::call::transmute_addr(addr) };
+    unsafe { f(cb, checked) };
+    Ok(())
+}
+
+/// Writes `text` into the browser's name-filter box (`FindSessionTextField`) via
+/// `UEditableTextBox::SetText(FText)` + `FText::FromString(FString)` (both PDB-verified;
+/// the same borrowed-FString pattern `mod_panel` uses live). `AddSessionEntry` then drops
+/// rows whose game name does not contain the text, so matching rows are not buried.
+/// Empty text clears a stale box. Missing box/symbols just skip the text (the agent's own
+/// row filter still applies) — the search itself must not fail over a cosmetic filter.
+fn agent_set_name_filter(ui: *mut c_void, off_text_field: usize, text: &str) {
+    type FromStringFn = unsafe extern "system" fn(*mut c_void, *const crate::ue::FString) -> *mut c_void;
+    type SetTextFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
+    let editbox = unsafe { *ui.cast::<u8>().byte_add(off_text_field).cast::<*mut c_void>() };
+    if editbox.is_null() {
+        return;
+    }
+    let (Some(from_addr), Some(set_addr)) =
+        (crate::ue::sym("?FromString@FText@@SA?AV1@VFString@@@Z"), crate::ue::sym("?SetText@UEditableTextBox@@QEAAXVFText@@@Z"))
+    else {
+        return;
+    };
+    let from_string: FromStringFn = unsafe { game_toolkit::call::transmute_addr(from_addr) };
+    let set_text: SetTextFn = unsafe { game_toolkit::call::transmute_addr(set_addr) };
+    // FText is 0x28 bytes (see browserfix RawFText); SetText consumes (dtors) its argument.
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let fstr = crate::ue::FString::from_wide_buf(&wide);
+    let mut ftext = [0u64; 5];
+    unsafe {
+        from_string(ftext.as_mut_ptr().cast(), &fstr);
+        set_text(editbox, ftext.as_mut_ptr().cast());
+    }
+    // FromString copies into the FText history, so `wide` stays ours to drop here.
 }
 
 /// Rows of the open server browser, or None when it is not open / symbols are missing.

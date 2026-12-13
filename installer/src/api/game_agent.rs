@@ -451,7 +451,7 @@ impl Command for Spawn {
     }
 }
 
-/// `game browser [--search <text>] [--filter <type>]`
+/// `game browser [--search <text>] [--filter <type>] [--no-password-servers]`
 pub struct Browser;
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -459,6 +459,7 @@ pub struct BrowserArgs {
     pub filter: Option<String>,
     pub search: Option<String>,
     pub max_rows: Option<u64>,
+    pub no_password_servers: bool,
     pub pid: Option<u64>,
     pub timeout: Option<u64>,
 }
@@ -469,8 +470,9 @@ impl Command for Browser {
     const SUMMARY: &'static str = "Open the in-game server browser, optionally search, and list the rows";
     const ARGS: &'static [Arg] = &[
         Arg::text("filter", "Server type to list (default unofficial; ASE official servers are shut down)"),
-        Arg::text("search", "Filter servers by this text"),
+        Arg::text("search", "Filter servers by this text (also fills the browser's name-filter box)"),
         Arg::number("max-rows", "Stop after this many rows"),
+        Arg::flag("no-password-servers", "Hide password-protected servers (default: show them too)"),
         PID_ARG,
         TIMEOUT_ARG,
     ];
@@ -490,6 +492,9 @@ impl Command for Browser {
                 filter: a.filter.filter(|x| !x.trim().is_empty()),
                 search: a.search.filter(|x| !x.trim().is_empty()),
                 max_rows: a.max_rows.map(|n| (n.clamp(1, 10_000)) as u32),
+                // Absent = show passworded servers too (the payload's default), so a
+                // passworded cluster is findable without remembering a flag.
+                show_password: a.no_password_servers.then_some(false),
                 timeout_ms: Some((s * 1000) as u32),
             },
             60,
