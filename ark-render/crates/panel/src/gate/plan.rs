@@ -19,6 +19,15 @@ pub struct TargetState {
     pub players: usize,
     pub needed: Vec<String>,
     pub mode: ApplyMode,
+    /// No live change of its own is still inside its crash window (no pending-change.json).
+    pub settled: bool,
+}
+
+impl TargetState {
+    /// Already runs every changing artifact, past its crash window, with nobody on: it has proven them.
+    pub fn proves(&self) -> bool {
+        self.needed.is_empty() && self.settled && self.players == 0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,6 +36,8 @@ pub struct RolloutPlan {
     pub in_place: Vec<String>,
     pub handover: Vec<String>,
     pub current: Vec<String>,
+    /// The empty map that already runs these artifacts and stands in for a canary.
+    pub proven_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,8 +160,14 @@ pub fn plan_arkfix_rollback(
 }
 
 /// Orders a rollout: skips current maps, picks the fewest empty canaries covering every
-/// changing kind, and splits the rest into in-place and handover waves.
-pub fn plan_rollout(targets: &[TargetState], explicit_canary: Option<&str>, require_canary: bool) -> Result<RolloutPlan, String> {
+/// changing kind, and splits the rest into in-place and handover waves. `witnesses` are the
+/// running maps outside `--maps`: they are never changed, but one of them can be the proven canary.
+pub fn plan_rollout(
+    targets: &[TargetState],
+    witnesses: &[TargetState],
+    explicit_canary: Option<&str>,
+    require_canary: bool,
+) -> Result<RolloutPlan, String> {
     let mut plan = RolloutPlan::default();
     let mut active: Vec<&TargetState> = Vec::new();
     for t in targets {
@@ -164,10 +181,17 @@ pub fn plan_rollout(targets: &[TargetState], explicit_canary: Option<&str>, requ
         return Ok(plan);
     }
     let counts: Vec<(String, usize)> = active.iter().map(|t| (t.label.clone(), t.players)).collect();
-    // An empty target map already running exactly these artifacts has proven them; it counts as the
-    // canary (otherwise updating every empty map first leaves populated maps unreachable, Dec 13).
-    // Applies only when no changing map is empty; otherwise the normal canary choice stands.
-    let proven_canary = targets.iter().any(|t| t.needed.is_empty() && t.players == 0) && counts.iter().all(|(_, n)| *n > 0);
+    // An empty map already running exactly these artifacts past its crash window has proven them; it
+    // counts as the canary (otherwise updating every empty map first leaves populated maps unreachable,
+    // Dec 13). It may sit outside `--maps` (`--maps TheIsland` alone was refused while 5 empty maps ran
+    // the build). Applies only when no changing map is empty; otherwise the normal canary choice stands.
+    let proven_by = if counts.iter().all(|(_, n)| *n > 0) {
+        targets.iter().chain(witnesses).find(|t| t.proves()).map(|t| t.label.clone())
+    } else {
+        None
+    };
+    let proven_canary = proven_by.is_some();
+    plan.proven_by = proven_by;
     let (empty, populated) = if require_canary && !proven_canary {
         plan_canary_order(&counts, explicit_canary)?
     } else {
@@ -258,7 +282,7 @@ mod tests {
     use serde_json::json;
 
     fn st(label: &str, players: usize, needed: &[&str], mode: ApplyMode) -> TargetState {
-        TargetState { label: label.into(), players, needed: needed.iter().map(|s| s.to_string()).collect(), mode }
+        TargetState { label: label.into(), players, needed: needed.iter().map(|s| s.to_string()).collect(), mode, settled: true }
     }
 
     #[test]
@@ -338,13 +362,13 @@ mod tests {
             st("Genesis", 0, &["arkfix"], ApplyMode::Handover),
             st("Gen2", 2, &["arkfix", "livemods"], ApplyMode::Handover),
         ];
-        let p = plan_rollout(&targets, None, true).unwrap();
+        let p = plan_rollout(&targets, &[], None, true).unwrap();
         assert_eq!(p.canaries, vec!["TheIsland"]);
         assert_eq!(p.current, vec!["Aberration"]);
         assert_eq!(p.in_place, vec!["Ragnarok", "Extinction"]);
         assert_eq!(p.handover, vec!["Genesis", "Gen2"]);
 
-        let p = plan_rollout(&targets, Some("Genesis"), true).unwrap();
+        let p = plan_rollout(&targets, &[], Some("Genesis"), true).unwrap();
         assert_eq!(p.canaries, vec!["Genesis", "TheIsland"]);
         assert!(p.handover.iter().all(|m| m != "Genesis"));
     }
@@ -356,7 +380,7 @@ mod tests {
             st("Genesis", 0, &["arkfix"], ApplyMode::InPlace),
             st("Ragnarok", 4, &["livemods", "arkfix"], ApplyMode::InPlace),
         ];
-        let p = plan_rollout(&targets, None, true).unwrap();
+        let p = plan_rollout(&targets, &[], None, true).unwrap();
         assert_eq!(p.canaries, vec!["TheIsland", "Genesis"]);
         assert_eq!(p.in_place, vec!["Ragnarok"]);
 
@@ -364,25 +388,49 @@ mod tests {
             st("TheIsland", 0, &["livemods"], ApplyMode::InPlace),
             st("Ragnarok", 4, &["livemods", "arkfix"], ApplyMode::InPlace),
         ];
-        let err = plan_rollout(&targets, None, true).unwrap_err();
+        let err = plan_rollout(&targets, &[], None, true).unwrap_err();
         assert!(err.contains("arkfix") && err.contains("Ragnarok"), "{err}");
 
         let targets = vec![st("testmap:tm", 1, &["arkfix"], ApplyMode::InPlace)];
-        let p = plan_rollout(&targets, None, false).unwrap();
+        let p = plan_rollout(&targets, &[], None, false).unwrap();
         assert!(p.canaries.is_empty());
         assert_eq!(p.in_place, vec!["testmap:tm"]);
 
         let targets = vec![st("Ragnarok", 4, &[], ApplyMode::InPlace)];
-        assert_eq!(plan_rollout(&targets, None, true).unwrap().current, vec!["Ragnarok"]);
+        assert_eq!(plan_rollout(&targets, &[], None, true).unwrap().current, vec!["Ragnarok"]);
         // Every empty map already runs these artifacts: one of them is the proven canary.
         let targets = vec![
             st("Extinction", 0, &[], ApplyMode::InPlace),
             st("TheIsland", 1, &["livemods", "arkfix"], ApplyMode::InPlace),
         ];
-        let p = plan_rollout(&targets, None, true).unwrap();
+        let p = plan_rollout(&targets, &[], None, true).unwrap();
         assert_eq!(p.in_place, vec!["TheIsland"]);
         let busy_current = vec![st("Extinction", 2, &[], ApplyMode::InPlace), st("TheIsland", 1, &["arkfix"], ApplyMode::InPlace)];
-        assert!(plan_rollout(&busy_current, None, true).is_err(), "a populated current map proves nothing");
+        assert!(plan_rollout(&busy_current, &[], None, true).is_err(), "a populated current map proves nothing");
+    }
+
+    #[test]
+    fn a_proven_map_outside_the_selection_is_the_canary_only_when_empty_and_settled() {
+        let island = [st("TheIsland", 1, &["livemods", "arkfix"], ApplyMode::InPlace)];
+        assert!(plan_rollout(&island, &[], None, true).is_err(), "--maps TheIsland alone has no canary");
+
+        let witnesses = [st("Ragnarok", 2, &[], ApplyMode::InPlace), st("Extinction", 0, &[], ApplyMode::InPlace)];
+        let p = plan_rollout(&island, &witnesses, None, true).unwrap();
+        assert_eq!(p.in_place, vec!["TheIsland"]);
+        assert_eq!(p.proven_by.as_deref(), Some("Extinction"));
+        assert!(p.current.is_empty(), "witnesses are never reported as targets");
+
+        let mut fresh = st("Extinction", 0, &[], ApplyMode::InPlace);
+        fresh.settled = false;
+        assert!(plan_rollout(&island, &[fresh], None, true).is_err(), "a map still in its crash window proves nothing");
+
+        let old_build = [st("Extinction", 0, &["arkfix"], ApplyMode::InPlace)];
+        assert!(plan_rollout(&island, &old_build, None, true).is_err(), "a witness without the artifacts proves nothing");
+
+        let with_empty = [st("TheIsland", 1, &["arkfix"], ApplyMode::InPlace), st("Gen2", 0, &["arkfix"], ApplyMode::InPlace)];
+        let p = plan_rollout(&with_empty, &witnesses, None, true).unwrap();
+        assert_eq!(p.canaries, vec!["Gen2"], "an empty changing map is still the canary");
+        assert_eq!(p.proven_by, None);
     }
 
     #[test]

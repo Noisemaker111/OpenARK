@@ -260,6 +260,8 @@ export interface PromotePlanJson {
   in_place: string[];
   handover: string[];
   current: string[];
+  /** An empty map (maybe outside --maps) already running these artifacts: the proven canary. */
+  proven_by?: string | null;
   refusals: string[];
 }
 
