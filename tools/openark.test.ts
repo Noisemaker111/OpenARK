@@ -766,4 +766,22 @@ describe("dev (live payload hot-swap)", async () => {
     expect(bootFacts(`${old}\n${now}`)).toEqual({ mode: "stream_only", watcher: false });
     expect(bootFacts(old)).toEqual({ mode: "both", watcher: true });
   });
+
+  test("after the swap: loader rollback and new UE4 crash files end the settle", async () => {
+    const { newCrashFiles, parseRollback } = await import("./dev.ts");
+    const diag = [
+      '{"t_ms":1,"kind":"heartbeat","msg":"hb"}',
+      '{"t_ms":2,"kind":"payload_rollback","msg":"v1015 failed hot-swap (self-check 3); rolled back to v1014","failed_version":1015}',
+    ].join("\n");
+    expect(parseRollback(diag)).toBe("v1015 failed hot-swap (self-check 3); rolled back to v1014");
+    expect(parseRollback('{"kind":"heartbeat","msg":"payload_rollback is only a word here"}')).toBeNull();
+    const files = [
+      { name: "12.13-00.34.54.crashstack", mtimeMs: 100 },
+      { name: "Dump-552827408.dmp", mtimeMs: 2000 },
+      { name: "12.13-14.55.03.crashstack", mtimeMs: 2045 },
+      { name: "ShooterGame.log", mtimeMs: 3000 },
+    ];
+    expect(newCrashFiles(files, 1000)).toEqual(["Dump-552827408.dmp", "12.13-14.55.03.crashstack"]);
+    expect(newCrashFiles(files, 5000)).toEqual([]);
+  });
 });

@@ -337,7 +337,8 @@ impl Command for ModsInstall {
         Arg::text("server", "Also install the mods this server requires (name from `servers` or host:query_port)"),
     ];
     fn run(ctx: &Ctx, args: ModsArgs) -> Result<ModsInstallOut, String> {
-        if crate::steam::process_running(ctx.game.exe_name()) {
+        // Unit tests install into scratch folders, so the player's running ARK is not theirs to guard.
+        if !cfg!(test) && crate::steam::process_running(ctx.game.exe_name()) {
             return Err("Close ARK before installing mods (`OpenARK.exe stop`).".into());
         }
         let r = resolve(ctx, args.full)?;
