@@ -1,10 +1,10 @@
 // The off-PC client's Workshop mods and the staging copy each gate client needs (Dec 13 2026).
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stageClientModeArgs, stageHoldArgs } from "../vps/stage.ts";
-import { goldbergModsDir, linkWorkshopMods, wineSteamcmdDir } from "./goldberg.ts";
+import { goldbergModsDir, installServerMods, linkWorkshopMods, wineSteamcmdDir } from "./goldberg.ts";
 
 describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
   test("every slot links every Workshop item and drops stale links", () => {
@@ -28,6 +28,32 @@ describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
       // Mod added on the server after setup: the next slot copy picks it up.
       mkdirSync(join(workshop, "731604991"));
       expect(linkWorkshopMods(mods, workshop)).toEqual(["1404697612", "569786012", "731604991"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a slot gets every mod the server unpacked: folder linked, .mod copied, map folders skipped", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-winclient-srvmods-"));
+    try {
+      const srv = join(root, "server", "Mods");
+      for (const id of ["761535755", "569786012"]) {
+        mkdirSync(join(srv, id), { recursive: true });
+        writeFileSync(join(srv, `${id}.mod`), id);
+      }
+      mkdirSync(join(srv, "Ragnarok"));
+      mkdirSync(join(srv, "123")); // unpacking, no .mod yet
+      const client = join(root, "slot", "Mods");
+      mkdirSync(join(client, "761535755"), { recursive: true }); // an older copy from setup
+      try {
+        expect(installServerMods(client, srv)).toEqual(["569786012", "761535755"]);
+      } catch (e) {
+        if (process.platform === "win32" && String(e).includes("EPERM")) return;
+        throw e;
+      }
+      expect(readdirSync(client).sort()).toEqual(["569786012", "569786012.mod", "761535755", "761535755.mod"]);
+      expect(readFileSync(join(client, "761535755.mod"), "utf8")).toBe("761535755");
+      expect(lstatSync(join(client, "761535755")).isSymbolicLink()).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

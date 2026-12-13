@@ -1,6 +1,6 @@
 // The off-PC Wine client's Steam side: the goldberg emulator's interface list and the Workshop
 // mods it reports as installed. `vps.ts` ships this file next to winclient.ts (syncWinclient).
-import { lstatSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 const isDir = (p: string) => {
@@ -83,5 +83,22 @@ export function linkWorkshopMods(steamMods: string, workshop: string): string[] 
     } catch {}
   }
   for (const id of ids) symlinkForce(join(workshop, id), join(steamMods, id));
+  return ids.sort(ascii);
+}
+
+/**
+ * Installs every mod the server has unpacked into a slot's `Content/Mods`: the folder as a link,
+ * `<id>.mod` as a copy. The server's unpack is the one the payload's own installer writes (same
+ * files, `.mod` with an empty title like ARK's installer), so the client is ready before modsync
+ * asks Steam. Goldberg reports "failed" for a Workshop item it has not installed (761535755 on
+ * Dec 13 2026), and links in `steam_settings/mods` alone did not change that. Returns the ids.
+ */
+export function installServerMods(clientMods: string, serverMods: string): string[] {
+  mkdirSync(clientMods, { recursive: true });
+  const ids = list(serverMods).filter((n) => /^\d+$/.test(n) && isDir(join(serverMods, n)) && list(serverMods).includes(`${n}.mod`));
+  for (const id of ids) {
+    symlinkForce(join(serverMods, id), join(clientMods, id));
+    copyFileSync(join(serverMods, `${id}.mod`), join(clientMods, `${id}.mod`));
+  }
   return ids.sort(ascii);
 }

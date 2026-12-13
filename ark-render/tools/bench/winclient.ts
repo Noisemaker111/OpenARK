@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import { extractSteamInterfaces, goldbergModsDir, linkWorkshopMods, symlinkForce, wineSteamcmdDir } from "./goldberg.ts";
+import { extractSteamInterfaces, goldbergModsDir, installServerMods, linkWorkshopMods, symlinkForce, wineSteamcmdDir } from "./goldberg.ts";
 
 // ---------------------------------------------------------------------------
 // Configuration & constants
@@ -1039,7 +1039,8 @@ function slotReady(cfg: RuntimeConfig, slot: string | number): void {
   rmSync(g, { recursive: true, force: true });
   execSyncChecked(["cp", "-a", cfg.game, g]);
   const linked = linkWorkshopMods(goldbergModsDir(g), cfg.workshop);
-  console.log(`[slot ${slot}] ${linked.length} Workshop mod(s) linked from ${cfg.workshop}`);
+  const installed = installServerMods(join(g, "ShooterGame", "Content", "Mods"), join(cfg.srv, "ShooterGame", "Content", "Mods"));
+  console.log(`[slot ${slot}] ${installed.length} server mod(s) installed, ${linked.length} Workshop item(s) linked`);
   const logsDir = join(g, "ShooterGame", "Saved", "Logs");
   rmSync(logsDir, { recursive: true, force: true });
   mkdirSync(logsDir, { recursive: true });
@@ -1307,7 +1308,12 @@ function queryTestmapStatus(cfg: RuntimeConfig, tm: string): TestmapStatusJson {
     console.error(`no testmap ${tm} (ark testmap up ${tm} --offpc-client --wait)`);
     process.exit(1);
   }
-  const st = JSON.parse(r.stdout.trim()) as TestmapStatusJson;
+  let st = JSON.parse(r.stdout.trim()) as TestmapStatusJson;
+  // "starting" also means an idle copy's RCON took over 2 s (memory paged out while empty):
+  // wait on the server's own ready event once instead of refusing the run.
+  if (st.state === "starting" && execSyncChecked([cfg.arkBin, "wait", tm, "ready"], { allowFail: true }).exitCode === 0) {
+    st = JSON.parse(execSyncChecked([cfg.arkBin, "testmap", "status", tm, "--json"]).stdout.trim()) as TestmapStatusJson;
+  }
   if (st.state !== "online") {
     console.error(`testmap ${tm} is ${st.state ?? "unknown"}, not online`);
     process.exit(1);
