@@ -258,7 +258,14 @@ impl AppState {
         state
     }
 
+    pub(super) fn tiny_ready(&self) -> bool {
+        self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready)
+    }
+
+    /// After the player presses Update, the new OpenARK.exe ships a newer payload: bring every
+    /// installed copy (full and Tiny) up to it on the first start, only while ARK is closed.
     fn sync_installed_payload(&mut self) {
+        self.sync_tiny_payload();
         if self.status.perf_installed
             && self.status.game_dir_valid
             && self.status.payloads.perf_ready
@@ -273,6 +280,26 @@ impl AppState {
                     let _ = install_modules(&self.current_config(), self.game, &[PatchModule::Perf]);
                     self.refresh();
                 }
+            }
+        }
+    }
+
+    fn sync_tiny_payload(&mut self) {
+        if !self.status.stream_installed || crate::steam::process_running("ShooterGame.exe") {
+            return;
+        }
+        let bundled = crate::payloads::bundled_payload_version(self.payload_dir_override.as_deref());
+        let installed = crate::api::paths::tiny_win64(&self.status)
+            .and_then(|w| crate::api::paths::active_payload_version(&w));
+        if let (Some(bundled), Some(installed)) = (bundled, installed) {
+            if bundled > installed {
+                let mut cfg = self.current_config();
+                cfg.stream_dir_override = self.status.stream_dir.clone();
+                cfg.stream_origin_url = crate::api::paths::tiny_origin(&self.status);
+                if let Err(e) = install_modules(&cfg, self.game, &[PatchModule::Stream]) {
+                    self.error_message = Some(humanize_error(&e));
+                }
+                self.refresh();
             }
         }
     }

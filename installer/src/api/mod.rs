@@ -10,7 +10,7 @@ mod install;
 mod launch;
 mod logs;
 pub mod mcp;
-mod paths;
+pub(crate) mod paths;
 pub mod process;
 mod servers;
 mod status;
