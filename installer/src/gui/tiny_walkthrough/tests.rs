@@ -44,13 +44,9 @@ fn uninstall_detected_moves_to_install() {
             note: Some(STOPPED_NOTE)
         })
     );
-    assert_eq!(
-        advance(&Step::StopDownload, &snap(true, Some(7), AppPresence::Paused)),
-        Some(Step::Install {
-            from_local: false,
-            note: Some(PAUSED_NOTE)
-        })
-    );
+    // Paused still holds Steam's preallocated files: keep asking for Uninstall.
+    assert_eq!(advance(&Step::StopDownload, &snap(true, Some(7), AppPresence::Paused)), None);
+    assert_eq!(advance(&Step::Unlock, &snap(true, Some(7), AppPresence::Paused)), Some(Step::StopDownload));
 }
 
 #[test]
