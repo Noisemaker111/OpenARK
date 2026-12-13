@@ -48,6 +48,7 @@ use library::Library;
 mod depot;
 mod events;
 mod paint;
+mod scroll;
 
 pub use events::run_gui;
 
@@ -57,13 +58,27 @@ pub const BASE_W: i32 = 560;
 pub const BASE_H: i32 = 630;
 const BANNER: i32 = 108;
 
+/// One long scrolling list (no paging): rows are ROW_H logical px tall and
+/// the viewport between the header bar and the footer is VIEW_H px tall.
+/// `scroll_px` on Library is a pixel offset into that list; painting is
+/// virtualized to the visible rows (plus one above/below).
+pub(super) const ROW_H: i32 = 62;
+pub(super) const LIST_TOP: i32 = 234;
+pub(super) const LIST_BOTTOM: i32 = 544;
+pub(super) const VIEW_H: i32 = LIST_BOTTOM - LIST_TOP;
+pub(super) const SCROLLBAR_X: i32 = 546;
+pub(super) const SCROLLBAR_W: i32 = 8;
+/// Posted by job threads as soon as they finish, so results paint at once
+/// instead of waiting for the next 250 ms WM_TIMER poll (kept as a backstop).
+pub(super) const WM_JOB_DONE: u32 = 0x0400 + 42;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlId {
     Tab(u8),
     Option(usize),
     Auto,
     Refresh,
-    Page(bool),
+    Scrollbar,
     Workshop(u64),
     Details(usize),
     Back,
@@ -206,6 +221,10 @@ impl AppState {
                 state.password_focused = true;
                 state.password_visible = false;
                 state.password_selected = false;
+            }
+            // Proof screenshots can start scrolled down the long list.
+            if let Ok(px) = std::env::var("OPENARK_GUI_SCROLL_PX").ok().unwrap_or_default().parse::<i32>() {
+                state.lib.scroll_px = px;
             }
         }
         if state.screenshot_path.is_none() {
@@ -595,6 +614,122 @@ mod tests {
             state.error_message.as_deref(),
             Some("Can't create a separate Tiny folder. Check your Steam library.")
         );
+    }
+
+    #[test]
+    fn long_list_scroll_clamps_and_search_resets_to_top() {
+        let mut state = test_state();
+        state.lib.tab = 2;
+        state.lib.local_only = true;
+        state.lib.mods = (0..100u64)
+            .map(|id| crate::workshop::Mod {
+                id,
+                name: format!("Mod alpha {id}"),
+                ..Default::default()
+            })
+            .collect();
+        state.lib.mods.push(crate::workshop::Mod {
+            id: 9999,
+            name: "Beta only".into(),
+            ..Default::default()
+        });
+        assert!(state.scroll_to(999_999));
+        assert_eq!(state.lib.scroll_px, state.lib.max_scroll(state.list_total()));
+        assert!(state.scroll_by(-ROW_H));
+        let before = state.lib.scroll_px;
+        // Instant My-mods filter as you type, scroll back to the top.
+        state.lib.search = "beta".into();
+        state.note_search_typed();
+        assert_eq!(state.lib.scroll_px, 0);
+        assert!(before > 0);
+        assert_eq!(state.lib.filtered_mods(), vec![100]);
+        // Local search never starts a Steam request.
+        assert!(state.lib.search_due.is_none());
+        assert!(!state.check_search_debounce());
+    }
+
+    #[test]
+    fn workshop_search_debounce_waits_for_in_flight_request() {
+        let mut state = test_state();
+        state.lib.tab = 2;
+        state.lib.local_only = false;
+        state.lib.scroll_px = 500;
+        state.note_search_typed();
+        assert_eq!(state.lib.scroll_px, 0);
+        assert!(state.lib.search_due.is_some());
+        // Not due yet: nothing fires.
+        assert!(!state.check_search_debounce());
+        // Due, but a request is in flight: queue behind it, no overlap.
+        state.lib.search_due = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        state.lib.loading = true;
+        assert!(!state.check_search_debounce());
+        assert!(state.lib.workshop_pending);
+        assert!(state.lib.jobs.is_empty());
+    }
+
+    #[test]
+    fn load_more_guards_never_spawn_out_of_turn() {
+        let mut state = test_state();
+        state.lib.tab = 2;
+        state.lib.mods = (0..30u64)
+            .map(|id| crate::workshop::Mod { id, ..Default::default() })
+            .collect();
+        state.lib.mod_steam_page = 1;
+        state.lib.more = true;
+        // Local-only mode loads everything at once: never fetches Steam.
+        state.lib.local_only = true;
+        assert!(!state.maybe_load_more());
+        state.lib.local_only = false;
+        // Already fetching: no second request.
+        state.lib.loading_more = true;
+        assert!(!state.maybe_load_more());
+        // Steam said there is no more: stop at total_count.
+        state.lib.loading_more = false;
+        state.lib.more = false;
+        assert!(!state.maybe_load_more());
+        assert!(state.lib.jobs.is_empty());
+    }
+
+    /// Frame paint time for the virtualized long list at 10,000 rows.
+    /// Run: cargo test --lib long_list_paint_time_with_10k_rows -- --ignored --nocapture
+    #[test]
+    #[ignore = "10k-row paint timing needs GDI+; run with -- --ignored --nocapture"]
+    fn long_list_paint_time_with_10k_rows() {
+        unsafe {
+            let mut token: usize = 0;
+            let startup = GdiplusStartupInput {
+                GdiplusVersion: 1,
+                DebugEventCallback: 0,
+                SuppressBackgroundThread: 0,
+                SuppressExternalCodecs: 0,
+            };
+            assert_eq!(GdiplusStartup(&mut token, &startup, std::ptr::null_mut()), 0);
+            let hdc = CreateCompatibleDC(std::ptr::null_mut());
+            assert!(!hdc.is_null());
+            let mut state = test_state();
+            state.lib.tab = 2;
+            state.lib.mods = (0..10_000u64)
+                .map(|id| crate::workshop::Mod {
+                    id,
+                    name: format!("Workshop mod number {id} for painting"),
+                    subscribers: id,
+                    ..Default::default()
+                })
+                .collect();
+            state.lib.scroll_px = ROW_H * 5000 + 17;
+            // First frame builds the cached header; then time steady frames.
+            assert!(paint::render_window_into_dib(hdc, BASE_W, BASE_H, 96, &mut state).is_none());
+            let frames = 30;
+            let t0 = std::time::Instant::now();
+            for _ in 0..frames {
+                assert!(paint::render_window_into_dib(hdc, BASE_W, BASE_H, 96, &mut state).is_none());
+            }
+            let per_frame_ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+            println!("10k-row long-list paint: {per_frame_ms:.2} ms/frame over {frames} frames");
+            assert!(per_frame_ms < 16.0, "paint must stay under a 60 Hz frame: {per_frame_ms:.2} ms");
+            DeleteDC(hdc);
+            GdiplusShutdown(token);
+        }
     }
 
     #[test]
