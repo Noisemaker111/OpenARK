@@ -132,7 +132,8 @@ fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
     assert_eq!(sc["game"], "ase");
     assert_eq!(sc["separate_install"], true);
     assert!(sc.get("stream_enabled").is_none());
-    assert_eq!(sc["perf_hooks_enabled"], false);
+    // Stage 24.10: Tiny runs the full fixes too (install.rs `generate_stream_config_json`).
+    assert_eq!(sc["perf_hooks_enabled"], true);
     assert_eq!(sc["origin_url"], "http://10.0.0.5:8088");
     assert!(sc.get("cache_mb").is_none());
     assert_eq!(sc["ram_mb"], 1024);

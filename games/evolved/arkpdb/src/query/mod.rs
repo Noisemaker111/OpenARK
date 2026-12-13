@@ -4,12 +4,14 @@ mod field;
 mod ini;
 mod linux;
 mod summary;
+mod sym;
 
 pub use callgraph::cmd_callgraph;
 pub use field::cmd_field;
 pub use ini::cmd_ini;
 pub use linux::cmd_linux;
 pub use summary::cmd_summary;
+pub use sym::{cmd_sym, name_rva};
 
 use crate::win_index::{RW_ADDR, RW_READ, RW_WRITE};
 use iced_x86::{Instruction, InstructionInfoFactory, Mnemonic, OpAccess, Register};

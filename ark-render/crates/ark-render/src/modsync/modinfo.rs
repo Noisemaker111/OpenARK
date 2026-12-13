@@ -137,22 +137,27 @@ fn local_identity(id: u64) -> Option<ModIdentity> {
 static LOGGED: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn convert_hook(workshop: *mut c_void, id: u64, out: *mut u8) -> bool {
-    if let Some(f) = ORIG.load() {
-        if unsafe { f(workshop, id, out) } {
-            return true;
-        }
+    let stock = ORIG.load().is_some_and(|f| unsafe { f(workshop, id, out) });
+    let Some(gp) = GamePtr::<u8>::from_ptr(out) else { return stock };
+    let read_guid = || -> [u32; 4] { std::array::from_fn(|i| gp.read_at::<u32>(OFF_GUID + i * 4).unwrap_or(0)) };
+    let stock_guid = read_guid();
+    // Stock can also return true from an `Items` entry whose metadata was never loaded
+    // (GUID still zero): the server's GUID is never zero, so that is a mismatch too.
+    let local = if !stock || stock_guid == [0; 4] { local_identity(id) } else { None };
+    let filled = local.is_some_and(|m| {
+        gp.write_at(OFF_ID, m.id)
+            && gp.write_at(OFF_VERSION, m.version)
+            && gp.write_at(OFF_MOD_TYPE, m.mod_type)
+            && m.guid.iter().enumerate().all(|(i, part)| gp.write_at(OFF_GUID + i * 4, *part))
+    });
+    if !LOGGED.swap(true, Ordering::Relaxed) || filled || (!stock && !filled) {
+        crate::log(&format!(
+            "modsync: ConvertIdToModInfo({id}) stock={stock} stock_guid={:08X}{:08X}{:08X}{:08X} local_fill={filled} -> guid {:08X}{:08X}{:08X}{:08X}",
+            stock_guid[0], stock_guid[1], stock_guid[2], stock_guid[3],
+            read_guid()[0], read_guid()[1], read_guid()[2], read_guid()[3],
+        ));
     }
-    let (Some(m), Some(gp)) = (local_identity(id), GamePtr::<u8>::from_ptr(out)) else {
-        return false;
-    };
-    let ok = gp.write_at(OFF_ID, m.id)
-        && gp.write_at(OFF_VERSION, m.version)
-        && gp.write_at(OFF_MOD_TYPE, m.mod_type)
-        && m.guid.iter().enumerate().all(|(i, part)| gp.write_at(OFF_GUID + i * 4, *part));
-    if ok && !LOGGED.swap(true, Ordering::Relaxed) {
-        crate::log(&format!("modsync: mod {id} identity from local .mod (Steam lists no items for ARK)"));
-    }
-    ok
+    stock || filled
 }
 
 pub fn install() {

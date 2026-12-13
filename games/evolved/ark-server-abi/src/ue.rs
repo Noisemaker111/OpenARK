@@ -112,6 +112,8 @@ pub fn to_wide(s: &str) -> Vec<u32> {
     s.chars().map(|c| c as u32).chain([0]).collect()
 }
 
+/// Borrows a Rust buffer as an `FString`: only for `const FString&` parameters. A by-value
+/// `FString` parameter is freed by the server's `FMemory::Free` (see ark-render `ue/fstring.rs`).
 pub fn make_fstring(s: &str) -> (Vec<u32>, FString) {
     let wide = to_wide(s);
     let num = wide.len() as i32;

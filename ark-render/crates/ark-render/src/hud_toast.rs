@@ -62,7 +62,7 @@ pub(crate) unsafe fn draw(
     let color_at = unsafe { (canvas as *mut u8).add(UCanvas_DrawColor) as *mut u32 };
     let before = unsafe { *color_at };
     let text = wide(&msg);
-    let fstr = FString::from_wide_buf(&text);
+    let fstr = FString::borrowed(&text);
     // Clean, muted off-white (BGRA in FColor), shadowed, no clutter box.
     unsafe {
         *color_at = 0xE8_F2_F2_F2;

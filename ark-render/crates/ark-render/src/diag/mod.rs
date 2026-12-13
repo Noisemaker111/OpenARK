@@ -432,8 +432,8 @@ fn open_console(engine: *mut c_void) {
     if console.is_null() {
         return;
     }
-    let mut empty = [0u16; 1];
-    let arg = FString { data: empty.as_mut_ptr(), num: 1, max: 1 };
+    // `UConsole::StartTyping(const FString&)`: by reference, so nothing is freed.
+    let arg = FString::empty();
     unsafe { start_fn(console, &arg) };
     crate::log("diag: opened console via F1 hotkey");
 }
@@ -794,12 +794,14 @@ pub fn install() {
     let redacted_cmd = redact_secrets(&crate::command_line());
     let ver = crate::host::payload_version();
     let hotswap = crate::host::is_hotswap();
+    // `exe_base` rebases UE4 `.crashstack` addresses to RVAs (installer `game_watch::crash`).
     event(
         if hotswap { "payload_boot" } else { "boot" },
         &format!("ark_payload v{ver} ({}) attached", crate::PAYLOAD_TAG),
         &format!(
-            "\"exe\":\"{:?}\",\"payload_version\":{ver},\"payload_tag\":\"{}\",\"hotswap\":{hotswap},\"cmd\":\"{}\"",
+            "\"exe\":\"{:?}\",\"exe_base\":{},\"payload_version\":{ver},\"payload_tag\":\"{}\",\"hotswap\":{hotswap},\"cmd\":\"{}\"",
             crate::exe(),
+            crate::exe_base(),
             json_escape(crate::PAYLOAD_TAG),
             json_escape(&redacted_cmd)
         ),

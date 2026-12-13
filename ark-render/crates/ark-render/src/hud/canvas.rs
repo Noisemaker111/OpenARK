@@ -614,7 +614,7 @@ impl CanvasCtx {
             return (0.0, 0.0);
         }
         let w = wide(text);
-        let fstr = FString::from_wide_buf(&w);
+        let fstr = FString::borrowed(&w);
         let (mut xl, mut yl) = (0.0f32, 0.0f32);
         unsafe { (self.fns.text_size)(self.ucanvas, fp, &fstr, &mut xl, &mut yl, scale, scale) };
         (xl.max(0.0), yl.max(0.0))
@@ -625,7 +625,7 @@ impl CanvasCtx {
             return;
         }
         let w = wide(text);
-        let fstr = FString::from_wide_buf(&w);
+        let fstr = FString::borrowed(&w);
         let color_at = unsafe { (self.ucanvas as *mut u8).add(UCanvas_DrawColor) as *mut u32 };
         let before = unsafe { *color_at };
         unsafe {
@@ -651,7 +651,7 @@ impl CanvasCtx {
             return;
         }
         let w = wide(text);
-        let fstr = FString::from_wide_buf(&w);
+        let fstr = FString::borrowed(&w);
         let color_at = unsafe { (self.ucanvas as *mut u8).add(UCanvas_DrawColor) as *mut u32 };
         let before = unsafe { *color_at };
         unsafe {

@@ -1,0 +1,304 @@
+//! `game join <server>`: follow game events instead of waiting out a timer.
+//!
+//! 1. Menu-ready first: `state` over the pipe; when ARK is still loading (or the pipe is not
+//!    up yet) wait for `menu` before sending anything.
+//! 2. Send the join, then stream the live states from `crate::game_watch` (the payload's diag
+//!    log + UE4 crash files, woken by ReadDirectoryChangesW): mods ready, joining, loading the
+//!    map, in the world.
+//! 3. Stop at the first failure with its reason: `net_failure`/`travel_failure` (a wrong port
+//!    used to sit 65 s on "join timed out"), a UE4 crash (exception + named frames on a PC with
+//!    pdbscan), or ARK closing.
+//!
+//! The password goes over the pipe only — never argv-echoed, output or logs.
+
+use super::{exchange_checked, resolve_pid, resp_text, secs, servers, Arg, Command, Ctx, PID_ARG, TIMEOUT_ARG};
+use crate::game_watch::{self, Poll, Stage, Watch, WatchConfig};
+use ark_contracts::agent::{AgentRequest, AgentResponse};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+/// Timer backstop between ReadDirectoryChangesW wake-ups.
+const POLL: Duration = Duration::from_millis(250);
+/// pdbscan answers in ~0.2 s from its cached index.
+const SYMBOL_BUDGET: Duration = Duration::from_secs(20);
+/// Phases where a join can be sent right away (`ark-render` `agent::phase_of`).
+const READY_PHASES: &[&str] = &["main_menu", "in_world", "character_creation", "dead"];
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct JoinArgs {
+    pub server: String,
+    pub password_stdin: bool,
+    pub password: Option<String>,
+    pub use_saved_password: bool,
+    pub pid: Option<u64>,
+    pub timeout: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct Joined {
+    pub address: String,
+    pub password_sent: bool,
+    /// Live states seen on the way (`menu`, `installing_mods`, `joining`, `loading_map`, `in_game`).
+    pub stages: Vec<String>,
+    pub response: AgentResponse,
+}
+
+fn read_password_line(ctx: &Ctx) -> Result<String, String> {
+    if !ctx.stdin_free {
+        return Err("--password-stdin is CLI only (MCP uses stdin for the protocol).".into());
+    }
+    use std::io::BufRead;
+    let stdin = std::io::stdin();
+    let mut line = stdin.lock().lines().next().transpose().map_err(|e| format!("Could not read the password: {e}"))?;
+    let pw = line.take().unwrap_or_default();
+    if pw.contains('|') {
+        return Err("Server passwords cannot contain '|'.".into());
+    }
+    Ok(pw)
+}
+
+#[cfg(windows)]
+fn saved_password(server: &crate::launcher::Server) -> Result<String, String> {
+    let path = crate::gui::passwords::store_path().ok_or("LOCALAPPDATA is not set, so no saved password is available.")?;
+    crate::gui::passwords::get(&path, &server.key()).ok_or_else(|| {
+        format!(
+            "No saved password for {}. Join once from the OpenARK app to save one, or use --password-stdin.",
+            servers::target_of(server)
+        )
+    })
+}
+
+#[cfg(not(windows))]
+fn saved_password(_server: &crate::launcher::Server) -> Result<String, String> {
+    Err("Saved passwords are Windows-only.".into())
+}
+
+/// `game join <server>`
+pub struct Join;
+impl Command for Join {
+    type Args = JoinArgs;
+    type Output = Joined;
+    const NAME: &'static str = "game join";
+    const SUMMARY: &'static str =
+        "Join a server in the running game: waits for the menu, streams states, stops at the first failure or crash";
+    const ARGS: &'static [Arg] = &[
+        Arg::positional("server", "Map or server name from `servers`, or host:query_port"),
+        Arg::flag("password-stdin", "Read the server password from one line of stdin (CLI only)"),
+        Arg::text("password", "Server password (MCP; CLI prefers --password-stdin)"),
+        Arg::flag("use-saved-password", "Use the password saved by the OpenARK app for this server"),
+        PID_ARG,
+        TIMEOUT_ARG,
+    ];
+    fn run(ctx: &Ctx, a: JoinArgs) -> Result<Joined, String> {
+        let server = servers::resolve(ctx, &a.server)?;
+        let mut password = if a.password_stdin {
+            read_password_line(ctx)?
+        } else if let Some(p) = &a.password {
+            if p.contains('|') || p.contains('\n') {
+                return Err("Server passwords cannot contain '|'.".into());
+            }
+            p.clone()
+        } else if a.use_saved_password {
+            saved_password(&server)?
+        } else {
+            String::new()
+        };
+        let password_sent = !password.is_empty();
+        let send_pw = password_sent.then(|| std::mem::take(&mut password));
+        let address = servers::target_of(&server);
+        let pid = resolve_pid(ctx, a.pid)?;
+        let deadline = Instant::now() + Duration::from_secs(secs(a.timeout, 180));
+        let mut f = Follow::new(ctx, pid, Some(address.clone()));
+
+        // 1. Menu-ready before anything is sent.
+        let phase = exchange_checked(pid, &request_line(&AgentRequest::State)?, 10).ok().and_then(|r| r.state).map(|s| s.phase);
+        if !phase.as_deref().is_some_and(|p| READY_PHASES.contains(&p)) {
+            f.say(&format!("waiting for the main menu ({})", phase.as_deref().unwrap_or("game not answering yet")));
+            let left = left_secs(deadline);
+            f.call(AgentRequest::WaitFor { what: "menu".into(), timeout_ms: Some((left * 1000) as u32) }, left)?;
+        }
+
+        // 2. Join, following events until the pawn exists or something fails.
+        f.say(&format!("joining {address}"));
+        f.mark_joining();
+        let left = left_secs(deadline);
+        let result = f.call(AgentRequest::Join { address: address.clone(), password: send_pw, timeout_ms: Some((left * 1000) as u32) }, left);
+        crate::gui::passwords::wipe(&mut password);
+        let response = result?;
+        f.settle();
+        Ok(Joined { address, password_sent, stages: f.stages, response })
+    }
+    fn text(v: &Value) -> String {
+        let mut out = format!(
+            "joining: {}\npassword sent: {}",
+            v["address"].as_str().unwrap_or("-"),
+            if v["password_sent"].as_bool() == Some(true) { "yes" } else { "no" }
+        );
+        let stages: Vec<&str> = v["stages"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if !stages.is_empty() {
+            out.push_str(&format!("\nstages: {}", stages.join(" -> ")));
+        }
+        out.push('\n');
+        out.push_str(&resp_text(&v["response"]));
+        out
+    }
+}
+
+fn request_line(req: &AgentRequest) -> Result<String, String> {
+    serde_json::to_string(req).map_err(|e| e.to_string())
+}
+
+fn left_secs(deadline: Instant) -> u64 {
+    deadline.saturating_duration_since(Instant::now()).as_secs().max(5)
+}
+
+enum Msg {
+    Reply(Result<AgentResponse, String>),
+    Wake,
+}
+
+/// One pipe request at a time on a worker thread while the caller follows game events.
+struct Follow {
+    pid: u32,
+    win64: Option<PathBuf>,
+    watch: Option<Watch>,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    started: Instant,
+    last: Option<(Stage, Option<u64>)>,
+    stages: Vec<String>,
+}
+
+impl Follow {
+    fn new(ctx: &Ctx, pid: u32, target: Option<String>) -> Follow {
+        let (tx, rx) = channel();
+        let win64 = game_win64(ctx, pid);
+        let watch = win64.clone().map(|w| {
+            let cfg = WatchConfig { win64: w, steamapps_dirs: super::super::game::steamapps_dirs(ctx) };
+            let mut watch = Watch::new(cfg, Some(pid), None, target);
+            watch.mark_running();
+            let wake = tx.clone();
+            watch.start_watching(move || {
+                let _ = wake.send(Msg::Wake);
+            });
+            watch
+        });
+        Follow { pid, win64, watch, tx, rx, started: Instant::now(), last: None, stages: Vec::new() }
+    }
+
+    fn say(&self, what: &str) {
+        eprintln!("[{:5.1}s] game join: {what}", self.started.elapsed().as_secs_f64());
+    }
+
+    fn mark_joining(&mut self) {
+        if let Some(w) = self.watch.as_mut() {
+            w.mark_joining();
+        }
+    }
+
+    /// Send `req` (budget `s` seconds) and wait for its reply, returning early with the
+    /// reason when the game fails, crashes or closes first.
+    fn call(&mut self, req: AgentRequest, s: u64) -> Result<AgentResponse, String> {
+        let mut line = request_line(&req)?;
+        drop(req);
+        let (tx, pid) = (self.tx.clone(), self.pid);
+        std::thread::spawn(move || {
+            let r = exchange_checked(pid, &line, s);
+            crate::gui::passwords::wipe(&mut line);
+            let _ = tx.send(Msg::Reply(r));
+        });
+        loop {
+            match self.rx.recv_timeout(POLL) {
+                Ok(Msg::Reply(r)) => return r,
+                Ok(Msg::Wake) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err("The pipe worker stopped without a reply.".into()),
+            }
+            if let Some(why) = self.tick() {
+                return Err(why);
+            }
+        }
+    }
+
+    /// Fold in the last events after a successful reply (prints the final state).
+    fn settle(&mut self) {
+        let _ = self.tick();
+    }
+
+    /// Poll the watch; print state changes; `Some(reason)` on a terminal failure.
+    fn tick(&mut self) -> Option<String> {
+        let w = self.watch.as_mut()?;
+        let running = super::process::is_alive(self.pid);
+        let snap = w.poll(Poll { running, exit_code: None }, Instant::now());
+        let key = (snap.stage, snap.mods_ready);
+        if self.last != Some(key) {
+            self.last = Some(key);
+            if !matches!(snap.stage, Stage::Starting | Stage::PayloadLoaded | Stage::Idle) {
+                if self.stages.last().map(String::as_str) != Some(snap.stage.key()) {
+                    self.stages.push(snap.stage.key().to_string());
+                }
+                self.say(&snap.line);
+            }
+        }
+        match snap.stage {
+            Stage::Crashed => {
+                let mut c = snap.crash?;
+                if let Some(w64) = &self.win64 {
+                    game_watch::crash::symbolize_here(&mut c, w64, SYMBOL_BUDGET);
+                }
+                Some(crash_message(&c))
+            }
+            Stage::Error => Some(snap.display_line()),
+            Stage::Closed => Some(match &snap.detail {
+                Some(d) => format!("{} {d}", snap.line),
+                None => snap.line.clone(),
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// `ARK crashed: <exception> in <frame>.` plus frame lines and the crash files.
+pub(crate) fn crash_message(c: &game_watch::Crash) -> String {
+    let mut lines = vec![format!("ARK crashed: {}.", c.headline())];
+    lines.extend(c.frame_lines());
+    for f in [&c.dump, &c.crashstack].into_iter().flatten() {
+        lines.push(format!("  file: {}", f.display()));
+    }
+    lines.push("Run `OpenARK.exe game crash` for the full stack once ARK's crash window closes.".into());
+    lines.join("\n")
+}
+
+/// `Win64` of the game process (its exe folder), else the newest OpenARK install's.
+fn game_win64(ctx: &Ctx, pid: u32) -> Option<PathBuf> {
+    exe_of(pid)
+        .filter(|exe| exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(ctx.game.exe_name())))
+        .and_then(|exe| exe.parent().map(PathBuf::from))
+        .or_else(|| super::super::game::pick_win64(ctx, false, false).ok())
+}
+
+#[cfg(windows)]
+fn exe_of(pid: u32) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = vec![0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        (ok != 0).then(|| PathBuf::from(std::ffi::OsString::from_wide(&buf[..len as usize])))
+    }
+}
+
+#[cfg(not(windows))]
+fn exe_of(_pid: u32) -> Option<PathBuf> {
+    None
+}

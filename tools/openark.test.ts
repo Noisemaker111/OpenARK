@@ -516,6 +516,26 @@ describe("hygiene-check", () => {
     const [a, b, c, m] = ["ark-render/crates/x/src/a.rs", "ark-render/crates/x/src/b.rs", "ark-render/crates/x/src/c.rs", "ark-render/crates/x/src/missing.rs"], one2 = "let _ = core::mem::transmute::<u8, u8>(0);\n"; withHygieneFixture((root) => { writeRel(root, a, one2); writeRel(root, b, one2 + one2 + one2); writeRel(root, c, "let _ = 0;\n"); writeRel(root, "tools/hygiene-rails-baseline.json", JSON.stringify({ [a]: { transmute: 5 }, [b]: { transmute: 1 }, [c]: { transmute: 2 }, [m]: { ptr_cast: 1 } })); }, (root) => { const r = tightenRailsBaseline(root); expect(r).toMatchObject({ before: 4, after: 2 }); expect(r.removed).toContain(c); expect(JSON.parse(readFileSync(path.join(root, "tools/hygiene-rails-baseline.json"), "utf8"))).toEqual({ [a]: { transmute: 1 }, [b]: { transmute: 1 } }); expect(checkHygiene(root).violations.join("\n")).toContain("transmute count 3 exceeds ceiling 1"); });
   });
 
+  test("fstring: a hand-built FString over Rust memory outside ue/ fails with the fix; null, ue/ and comments pass", () => {
+    const f = "ark-render/crates/ark-render/src/mod_panel.rs";
+    const planted = "static EMPTY: [u16; 1] = [0];\nlet e = crate::ue::FString {\n    data: EMPTY.as_ptr().cast_mut(),\n    num: 1,\n    max: 1,\n};\n";
+    withHygieneFixture((root) => writeRel(root, f, planted), (root) => {
+      const r = checkHygiene(root);
+      expect(r.violations.join("\n")).toContain(`${f}:2: hand-built FString over Rust memory (data: EMPTY.as_ptr().cast_mut())`);
+      expect(formatHygieneActionPlan(r)).toContain("OwnedFString::new(s).into_by_value() for by-value FString params");
+    });
+    const fine = [
+      "let a = FString { data: std::ptr::null_mut(), num: 0, max: 0 };",
+      "let b = FString { num: 0, max: 0, data: core::ptr::null() };",
+      "// FString { data: buf.as_mut_ptr(), num: 1, max: 1 } crashed",
+      "let c = FakeFString { data: s.as_ptr() as usize, num: 5, max: 8 };",
+    ].join("\n");
+    withHygieneFixture((root) => {
+      writeRel(root, f, fine);
+      writeRel(root, "ark-render/crates/ark-render/src/ue/fstring.rs", "Self { data: buf.as_ptr().cast_mut(), num: 1, max: 1 }; FString { data, num: 1, max: 1 }");
+    }, (root) => expect(checkHygiene(root).ok).toBe(true));
+  });
+
   test("stray docs/ or nested AGENTS.md fails closed on root-docs-only", () => {
     withHygieneFixture((root) => writeRel(root, "docs/EXTRA.md", "# stray\n"), (root) => {
       const report = checkHygiene(root);
@@ -765,5 +785,23 @@ describe("dev (live payload hot-swap)", async () => {
     const now = "loader: v1 attached (x)\npayload: v1011 (tag=standard, mode=stream_only, hotswap=false) activated with 90 hooks";
     expect(bootFacts(`${old}\n${now}`)).toEqual({ mode: "stream_only", watcher: false });
     expect(bootFacts(old)).toEqual({ mode: "both", watcher: true });
+  });
+
+  test("after the swap: loader rollback and new UE4 crash files end the settle", async () => {
+    const { newCrashFiles, parseRollback } = await import("./dev.ts");
+    const diag = [
+      '{"t_ms":1,"kind":"heartbeat","msg":"hb"}',
+      '{"t_ms":2,"kind":"payload_rollback","msg":"v1015 failed hot-swap (self-check 3); rolled back to v1014","failed_version":1015}',
+    ].join("\n");
+    expect(parseRollback(diag)).toBe("v1015 failed hot-swap (self-check 3); rolled back to v1014");
+    expect(parseRollback('{"kind":"heartbeat","msg":"payload_rollback is only a word here"}')).toBeNull();
+    const files = [
+      { name: "12.13-00.34.54.crashstack", mtimeMs: 100 },
+      { name: "Dump-552827408.dmp", mtimeMs: 2000 },
+      { name: "12.13-14.55.03.crashstack", mtimeMs: 2045 },
+      { name: "ShooterGame.log", mtimeMs: 3000 },
+    ];
+    expect(newCrashFiles(files, 1000)).toEqual(["Dump-552827408.dmp", "12.13-14.55.03.crashstack"]);
+    expect(newCrashFiles(files, 5000)).toEqual([]);
   });
 });

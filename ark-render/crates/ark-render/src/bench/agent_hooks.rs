@@ -255,5 +255,25 @@ pub(crate) fn agent_spawn_press(pc: usize, created_done: bool) -> (bool, bool) {
 /// Queues a join through the same IPC path as `ark-join-now.txt` (mods check, Steam ticket,
 /// `open <address>` on the game thread). The password travels in memory only, never logged.
 pub(crate) fn agent_join(addr: &str, password: &str) {
-    accept_ipc_join_line(&format!("{addr}|27015|{password}"), "agent");
+    accept_ipc_join_line(&format!("{}|{password}", agent_join_target(addr)), "agent");
+}
+
+/// `game join` sends `host:query_port` (`servers::target_of`). The join line wants the game
+/// address and the query port separately; `host:0` makes modsync resolve the game port from
+/// A2S_INFO. Using the query port as the game port connected to 27015 and timed out (2026-12-13).
+fn agent_join_target(addr: &str) -> String {
+    match addr.trim().rsplit_once(':') {
+        Some((host, q)) if q.parse::<u16>().is_ok_and(|q| q != 0) => format!("{host}:0|{q}"),
+        _ => format!("{}|27015", addr.trim()),
+    }
+}
+
+#[cfg(test)]
+mod join_target_tests {
+    #[test]
+    fn query_port_becomes_qport_and_game_port_resolves_from_a2s() {
+        assert_eq!(super::agent_join_target("play.ark.noisemakerjon.com:27015"), "play.ark.noisemakerjon.com:0|27015");
+        assert_eq!(super::agent_join_target("1.2.3.4:27019"), "1.2.3.4:0|27019");
+        assert_eq!(super::agent_join_target("host"), "host|27015");
+    }
 }

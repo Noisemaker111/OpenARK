@@ -68,7 +68,7 @@ pub const SYM_IS_A: &str = "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z";
 pub const SYM_WEAK_PTR_IS_VALID: &str = "?IsValid@FWeakObjectPtr@@QEBA_N_N0@Z";
 pub const SYM_WEAK_PTR_GET: &str = "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ";
 
-// Exact Win64 prologues extracted from ShooterGame.exe (verified in `benchcheck.rs`):
+// Exact Win64 prologues extracted from ShooterGame.exe (checked by `ark-render/tools/prologues.ts`):
 pub const PROLOGUE_SKEL_TICK: &[u8] = &[
     0x44, 0x89, 0x44, 0x24, 0x18, 0x53, 0x57, 0x41, 0x55, 0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00,
 ];

@@ -1,6 +1,6 @@
 # Working in OpenARK
 
-Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is **ASE-only: ARK: Survival Evolved (UE 4.5)**. The deliverables are the reversible `OpenARK.exe` installer (`installer/`), the signed `d3d11.dll` proxy loader + `ark_payload.dll` client payload (`ark-render/crates/ark-loader`, `ark-render/crates/ark-render`), low-RAM bare-metal ASE servers on `147.135.6.166`, and ASE Tiny Streaming (`ark-stream` + `ark-texwire`, `<0.65 GiB` in a separate folder, never modifying a Steam install).
+Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is **ASE-only: ARK: Survival Evolved (UE 4.5)**. The deliverables are the reversible `OpenARK.exe` installer (`installer/`), the signed `d3d11.dll` proxy loader + `ark_payload.dll` client payload (`ark-render/crates/ark-loader`, `ark-render/crates/ark-render`), low-RAM bare-metal ASE servers on `147.135.6.166`, and ASE Tiny Streaming (`ark-stream` + `ark-texwire`: a small install in a separate folder that streams the rest and keeps everything it loads on disk, never modifying a Steam install; Jon, Dec 13 2026).
 
 **Code Is Context — 3-File Docs & Cohesive Domain Modules (Enforced by `bun tools/openark.ts hygiene-check`):**
 - Keep **only 3 markdown files** in the entire repo: `README.md`, `AGENTS.md`, and `STATE.md`. Never create a `docs/` folder, `NORTH_STAR.md`, or nested `AGENTS.md`/`README.md`/`STATE.md` files — put durable technical truth directly in typed code, comments next to the code, or tests.

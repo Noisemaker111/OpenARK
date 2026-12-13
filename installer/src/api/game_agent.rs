@@ -15,8 +15,11 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+mod join;
 mod screenshot;
 mod settings_ini;
+
+pub use join::Join;
 
 const PID_ARG: Arg = Arg::number("pid", "Game process id (default: the running ShooterGame.exe)");
 const TIMEOUT_ARG: Arg = Arg::number("timeout", "Seconds to wait for the game to answer");
@@ -251,13 +254,18 @@ mod win {
 fn call(ctx: &Ctx, pid: Option<u64>, timeout: Option<u64>, req: AgentRequest, default_s: u64) -> Result<AgentResponse, String> {
     let pid = resolve_pid(ctx, pid)?;
     let s = secs(timeout, default_s);
+    let line = serde_json::to_string(&req).map_err(|e| e.to_string())?;
+    exchange_checked(pid, &line, s)
+}
+
+/// One request line with an `s`-second budget; a payload `ok=false` becomes the error.
+fn exchange_checked(pid: u32, line: &str, s: u64) -> Result<AgentResponse, String> {
     // Connecting should be quick once the game is up; cap it so a dead pid fails fast.
     let connect = Duration::from_secs(s.min(30));
     let read = Duration::from_secs(s + 15);
-    let line = serde_json::to_string(&req).map_err(|e| e.to_string())?;
-    let resp = match send_line(pid, &line, connect, read) {
+    let resp = match send_line(pid, line, connect, read) {
         Ok(r) => r,
-        Err(SendErr::Empty(_)) => match send_line(pid, &line, connect, read) {
+        Err(SendErr::Empty(_)) => match send_line(pid, line, connect, read) {
             Ok(r) => r,
             Err(SendErr::Empty(p)) => {
                 return Err(format!("The game (pid {p}) closed the pipe without answering. It may still be starting; retry in a few seconds."))
@@ -747,113 +755,6 @@ impl Command for Action {
     }
     fn text(v: &Value) -> String {
         resp_text(v)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// `game join`: the password goes over the pipe only — never argv-echoed, output or logs.
-// ---------------------------------------------------------------------------
-
-#[derive(Deserialize, Default)]
-#[serde(default, deny_unknown_fields)]
-pub struct JoinArgs {
-    pub server: String,
-    pub password_stdin: bool,
-    pub password: Option<String>,
-    pub use_saved_password: bool,
-    pub pid: Option<u64>,
-    pub timeout: Option<u64>,
-}
-
-#[derive(Serialize)]
-pub struct Joined {
-    pub address: String,
-    pub password_sent: bool,
-    pub response: AgentResponse,
-}
-
-fn read_password_line(ctx: &Ctx) -> Result<String, String> {
-    if !ctx.stdin_free {
-        return Err("--password-stdin is CLI only (MCP uses stdin for the protocol).".into());
-    }
-    use std::io::BufRead;
-    let stdin = std::io::stdin();
-    let mut line = stdin.lock().lines().next().transpose().map_err(|e| format!("Could not read the password: {e}"))?;
-    let pw = line.take().unwrap_or_default();
-    if pw.contains('|') {
-        return Err("Server passwords cannot contain '|'.".into());
-    }
-    Ok(pw)
-}
-
-#[cfg(windows)]
-fn saved_password(server: &crate::launcher::Server) -> Result<String, String> {
-    let path = crate::gui::passwords::store_path().ok_or("LOCALAPPDATA is not set, so no saved password is available.")?;
-    crate::gui::passwords::get(&path, &server.key()).ok_or_else(|| {
-        format!(
-            "No saved password for {}. Join once from the OpenARK app to save one, or use --password-stdin.",
-            servers::target_of(server)
-        )
-    })
-}
-
-#[cfg(not(windows))]
-fn saved_password(_server: &crate::launcher::Server) -> Result<String, String> {
-    Err("Saved passwords are Windows-only.".into())
-}
-
-/// `game join <server>`
-pub struct Join;
-impl Command for Join {
-    type Args = JoinArgs;
-    type Output = Joined;
-    const NAME: &'static str = "game join";
-    const SUMMARY: &'static str = "Join a server in the already-running game (map, listed address or host:query_port)";
-    const ARGS: &'static [Arg] = &[
-        Arg::positional("server", "Map or server name from `servers`, or host:query_port"),
-        Arg::flag("password-stdin", "Read the server password from one line of stdin (CLI only)"),
-        Arg::text("password", "Server password (MCP; CLI prefers --password-stdin)"),
-        Arg::flag("use-saved-password", "Use the password saved by the OpenARK app for this server"),
-        PID_ARG,
-        TIMEOUT_ARG,
-    ];
-    fn run(ctx: &Ctx, a: JoinArgs) -> Result<Joined, String> {
-        let server = servers::resolve(ctx, &a.server)?;
-        let mut password = if a.password_stdin {
-            read_password_line(ctx)?
-        } else if let Some(p) = &a.password {
-            if p.contains('|') || p.contains('\n') {
-                return Err("Server passwords cannot contain '|'.".into());
-            }
-            p.clone()
-        } else if a.use_saved_password {
-            saved_password(&server)?
-        } else {
-            String::new()
-        };
-        let password_sent = !password.is_empty();
-        let send_pw = password_sent.then(|| std::mem::take(&mut password));
-        let s = secs(a.timeout, 180);
-        let result = call(
-            ctx,
-            a.pid,
-            a.timeout,
-            AgentRequest::Join {
-                address: servers::target_of(&server),
-                password: send_pw,
-                timeout_ms: Some((s * 1000) as u32),
-            },
-            180,
-        );
-        crate::gui::passwords::wipe(&mut password);
-        let response = result?;
-        Ok(Joined { address: servers::target_of(&server), password_sent, response })
-    }
-    fn text(v: &Value) -> String {
-        let mut out = format!("joining: {}\npassword sent: {}", v["address"].as_str().unwrap_or("-"), if v["password_sent"].as_bool() == Some(true) { "yes" } else { "no" });
-        out.push('\n');
-        out.push_str(&resp_text(&v["response"]));
-        out
     }
 }
 

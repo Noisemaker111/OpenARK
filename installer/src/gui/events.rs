@@ -151,11 +151,18 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             });
             if let Some(cand) = pending_prompt {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_YESNO};
-                let text = format!(
-                    "OpenARK {} is available (you have {}).\n\nDownload and install the update now?",
-                    cand.tag,
-                    crate::releases::VERSION
-                );
+                let text = if cand.payload.is_some() {
+                    format!(
+                        "Game fixes {} are available (no new OpenARK, no game restart).\n\nInstall them now?",
+                        cand.tag
+                    )
+                } else {
+                    format!(
+                        "OpenARK {} is available (you have {}).\n\nDownload and install the update now?",
+                        cand.tag,
+                        crate::releases::VERSION
+                    )
+                };
                 if MessageBoxW(
                     hwnd,
                     wide(&text).as_ptr(),
