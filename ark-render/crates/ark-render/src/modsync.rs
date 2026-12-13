@@ -377,7 +377,7 @@ impl Install {
                 crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
             }
         }
-        let now = Instant::now();
+        crate::mod_panel::offer_ids(&mods); let now = Instant::now();
         Ok(Install {
             mods,
             subsystem,

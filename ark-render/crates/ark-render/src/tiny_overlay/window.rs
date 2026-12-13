@@ -11,25 +11,26 @@ use std::thread::JoinHandle;
 use super::{STAGE_LABELS, View, bar_captions, fmt_duration};
 use crate::ue::wide;
 
-const BASE_W: i32 = 640;
-const BASE_H: i32 = 240;
+pub(super) const BASE_W: i32 = 640;
+pub(super) const BASE_H: i32 = 240;
 
 // OpenARK palette (installer `gui/paint.rs`): 0xRRGGBB.
-const BG: u32 = 0x09171e;
+pub(super) const BG: u32 = 0x09171e;
 const BORDER: u32 = 0x2b4d59;
 const TRACK: u32 = 0x173640;
-const INK: u32 = 0xedf8fa;
-const MUTED: u32 = 0xa7bfc7;
-const DIM: u32 = 0x6f8f99;
-const CYAN: u32 = 0x61ecf3;
-const CYAN_DONE: u32 = 0x3a9ea6;
-const LINE: u32 = 0x223b46;
+pub(super) const INK: u32 = 0xedf8fa;
+pub(super) const INK_MUTED: u32 = 0x8fa8b3;
+pub(super) const MUTED: u32 = 0xa7bfc7;
+pub(super) const DIM: u32 = 0x6f8f99;
+pub(super) const CYAN: u32 = 0x61ecf3;
+pub(super) const CYAN_DONE: u32 = 0x3a9ea6;
+pub(super) const LINE: u32 = 0x223b46;
 
 static STARTED: AtomicBool = AtomicBool::new(false);
 static STOP_EVENT: AtomicUsize = AtomicUsize::new(0);
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
-pub(super) fn ensure_thread() {
+pub(crate) fn ensure_thread() {
     if crate::host::is_deactivated() || STARTED.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -101,7 +102,7 @@ struct Size {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Rect {
+pub(super) struct Rect {
     left: i32,
     top: i32,
     right: i32,
@@ -323,7 +324,7 @@ fn placement(cached: &mut usize, own: *mut c_void) -> Option<Placement> {
 // Surfaces and painting
 // ---------------------------------------------------------------------------
 
-struct Dib {
+pub(super) struct Dib {
     dc: *mut c_void,
     bmp: *mut c_void,
     old: *mut c_void,
@@ -402,7 +403,7 @@ fn over(dst: u32, c: u32, a: u32) -> u32 {
 }
 
 /// Anti-aliased rounded rectangle.
-fn round_rect(d: &mut Dib, x: f32, y: f32, w: f32, h: f32, r: f32, c: u32, a: u32) {
+pub(super) fn round_rect(d: &mut Dib, x: f32, y: f32, w: f32, h: f32, r: f32, c: u32, a: u32) {
     let (bw, bh) = (d.w, d.h);
     let buf = d.px();
     let r = r.min(w / 2.0).min(h / 2.0);
@@ -412,6 +413,34 @@ fn round_rect(d: &mut Dib, x: f32, y: f32, w: f32, h: f32, r: f32, c: u32, a: u3
             let ca = (cov * a as f32) as u32;
             let i = (py * bw + px) as usize;
             buf[i] = over(buf[i], c, ca);
+        }
+    }
+}
+
+/// Shared bar (track + fill, or indeterminate glide) used by both panels.
+pub(super) fn paint_bar(p: &mut Painter, bx: f32, by: f32, bw: f32, bh: f32, frac: Option<f32>, finished: bool, anim_ms: u64) {
+    let sc = p.scale;
+    round_rect(&mut p.surface, bx * sc, by * sc, bw * sc, bh * sc, 7.0 * sc, TRACK, 255);
+    match frac {
+        Some(fr) => {
+            let fw = (bw * fr.clamp(0.0, 1.0)).max(bh);
+            round_rect(&mut p.surface, bx * sc, by * sc, fw * sc, bh * sc, 7.0 * sc, CYAN, 255);
+            if !finished {
+                let t = (anim_ms % 1800) as f32 / 1800.0;
+                let hx = bx + (fw + 60.0) * t - 60.0;
+                let x0 = hx.max(bx);
+                let x1 = (hx + 60.0).min(bx + fw);
+                if x1 > x0 {
+                    round_rect(&mut p.surface, x0 * sc, by * sc, (x1 - x0) * sc, bh * sc, 7.0 * sc, 0xffffff, 60);
+                }
+            }
+        }
+        None => {
+            let seg = bw * 0.24;
+            let t = (anim_ms % 2400) as f32 / 2400.0;
+            let e = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
+            let x = bx + (bw - seg) * e;
+            round_rect(&mut p.surface, x * sc, by * sc, seg * sc, bh * sc, 7.0 * sc, CYAN, 255);
         }
     }
 }
@@ -429,12 +458,12 @@ fn circle(d: &mut Dib, cx: f32, cy: f32, rad: f32, c: u32, a: u32) {
     round_rect(d, cx - rad, cy - rad, rad * 2.0, rad * 2.0, rad, c, a);
 }
 
-struct Fonts {
-    title: *mut c_void,
-    body: *mut c_void,
-    body_bold: *mut c_void,
-    small: *mut c_void,
-    caps: *mut c_void,
+pub(super) struct Fonts {
+    pub(super) title: *mut c_void,
+    pub(super) body: *mut c_void,
+    pub(super) body_bold: *mut c_void,
+    pub(super) small: *mut c_void,
+    pub(super) caps: *mut c_void,
 }
 
 impl Fonts {
@@ -462,33 +491,51 @@ const DT_SINGLELINE: u32 = 0x0020;
 const DT_NOPREFIX: u32 = 0x0800;
 const DT_PATH_ELLIPSIS: u32 = 0x4000;
 const DT_END_ELLIPSIS: u32 = 0x8000;
-const LEFT: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
-const RIGHT: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_RIGHT;
-const CENTER: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_CENTER | DT_END_ELLIPSIS;
+pub(super) const LEFT: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+pub(super) const RIGHT: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_RIGHT;
+pub(super) const CENTER: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_CENTER | DT_END_ELLIPSIS;
 
-struct Painter {
-    scale: f32,
-    surface: Dib,
+pub(super) struct Painter {
+    pub(super) scale: f32,
+    pub(super) surface: Dib,
     scratch: Dib,
-    fonts: Fonts,
+    pub(super) fonts: Fonts,
+    units_h: f32,
 }
 
 impl Painter {
-    fn new(scale: f32) -> Option<Self> {
-        let (w, h) = ((BASE_W as f32 * scale) as i32, (BASE_H as f32 * scale) as i32);
-        Some(Self { scale, surface: Dib::new(w, h)?, scratch: Dib::new(w, h)?, fonts: Fonts::new(scale) })
+    fn new(scale: f32, units_h: f32) -> Option<Self> {
+        let (w, h) = ((BASE_W as f32 * scale) as i32, (units_h * scale) as i32);
+        Some(Self { scale, surface: Dib::new(w, h)?, scratch: Dib::new(w, h)?, fonts: Fonts::new(scale), units_h })
+    }
+
+    pub(super) fn units_h(&self) -> f32 {
+        self.units_h
+    }
+
+    pub(super) fn surface_mut(&mut self) -> &mut Dib {
+        &mut self.surface
+    }
+
+    /// Panel chrome shared by both panels: border ring, surface, cyan hairline.
+    pub(super) fn clear_panel(&mut self, w: f32, h: f32) {
+        let sc = self.scale;
+        self.surface.px().fill(0);
+        round_rect(&mut self.surface, 0.0, 0.0, w * sc, h * sc, 16.0 * sc, BORDER, 250);
+        round_rect(&mut self.surface, sc, sc, (w - 2.0) * sc, (h - 2.0) * sc, 15.0 * sc, BG, 246);
+        round_rect(&mut self.surface, 28.0 * sc, sc, (w - 56.0) * sc, 2.0 * sc, sc, CYAN, 170);
     }
 
     fn s(&self, v: f32) -> f32 {
         v * self.scale
     }
 
-    fn rect(&self, l: f32, t: f32, r: f32, b: f32) -> Rect {
+    pub(super) fn rect(&self, l: f32, t: f32, r: f32, b: f32) -> Rect {
         Rect { left: self.s(l) as i32, top: self.s(t) as i32, right: self.s(r) as i32, bottom: self.s(b) as i32 }
     }
 
     /// GDI text into the scratch DIB (white on black), coverage composited in colour `c`.
-    fn text(&mut self, font: *mut c_void, s: &str, rect: Rect, flags: u32, c: u32) {
+    pub(super) fn text(&mut self, font: *mut c_void, s: &str, rect: Rect, flags: u32, c: u32) {
         if s.is_empty() || font.is_null() {
             return;
         }
@@ -523,13 +570,9 @@ impl Painter {
     }
 
     fn paint(&mut self, v: &View, anim_ms: u64) {
-        let (w, h) = (BASE_W as f32, BASE_H as f32);
+        let (w, h) = (BASE_W as f32, self.units_h);
         let sc = self.scale;
-        self.surface.px().fill(0);
-        // Panel: border ring, then surface; a cyan hairline across the top.
-        round_rect(&mut self.surface, 0.0, 0.0, w * sc, h * sc, 16.0 * sc, BORDER, 250);
-        round_rect(&mut self.surface, sc, sc, (w - 2.0) * sc, (h - 2.0) * sc, 15.0 * sc, BG, 246);
-        round_rect(&mut self.surface, 28.0 * sc, sc, (w - 56.0) * sc, 2.0 * sc, sc, CYAN, 170);
+        self.clear_panel(w, h);
 
         let f = (self.fonts.caps, self.fonts.small, self.fonts.body, self.fonts.body_bold, self.fonts.title);
         self.text(f.0, "TINY STREAMING  ·  FROM STEAM", self.rect(28.0, 16.0, 420.0, 38.0), LEFT, CYAN);
@@ -568,32 +611,7 @@ impl Painter {
 
         // Title and the big bar.
         self.text(f.4, &v.title, self.rect(28.0, 104.0, w - 28.0, 140.0), LEFT, INK);
-        let (bx, by, bw, bh) = (28.0, 148.0, w - 56.0, 14.0);
-        round_rect(&mut self.surface, bx * sc, by * sc, bw * sc, bh * sc, 7.0 * sc, TRACK, 255);
-        match v.progress.frac {
-            Some(fr) => {
-                let fw = (bw * fr.clamp(0.0, 1.0)).max(bh);
-                round_rect(&mut self.surface, bx * sc, by * sc, fw * sc, bh * sc, 7.0 * sc, CYAN, 255);
-                if !v.finished {
-                    // A soft highlight sweeping across the filled part.
-                    let t = (anim_ms % 1800) as f32 / 1800.0;
-                    let hx = bx + (fw + 60.0) * t - 60.0;
-                    let x0 = hx.max(bx);
-                    let x1 = (hx + 60.0).min(bx + fw);
-                    if x1 > x0 {
-                        round_rect(&mut self.surface, x0 * sc, by * sc, (x1 - x0) * sc, bh * sc, 7.0 * sc, 0xffffff, 60);
-                    }
-                }
-            }
-            None => {
-                // Indeterminate: a segment gliding back and forth.
-                let seg = bw * 0.24;
-                let t = (anim_ms % 2400) as f32 / 2400.0;
-                let e = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
-                let x = bx + (bw - seg) * e;
-                round_rect(&mut self.surface, x * sc, by * sc, seg * sc, bh * sc, 7.0 * sc, CYAN, 255);
-            }
-        }
+        paint_bar(self, 28.0, 148.0, w - 56.0, 14.0, v.progress.frac, v.finished, anim_ms);
         let (left, right) = bar_captions(&v.progress, v.finished);
         self.text(f.2, &left, self.rect(28.0, 168.0, 380.0, 190.0), LEFT, INK);
         self.text(f.2, &right, self.rect(340.0, 168.0, w - 28.0, 190.0), RIGHT, MUTED);
@@ -695,9 +713,17 @@ fn thread_main(stop: *mut c_void) {
                 DispatchMessageW(&msg);
             }
         }
-        let view = super::poll(crate::diag::elapsed_ms());
+        let now = crate::diag::elapsed_ms();
+        enum Frame {
+            Tiny(View),
+            Mods(crate::mod_panel::ModView),
+        }
+        let frame = match crate::mod_panel::view(now) {
+            Some(mv) => Some(Frame::Mods(mv)),
+            None => super::poll(now).map(Frame::Tiny),
+        };
         let place = placement(&mut game, hwnd);
-        let (Some(v), Some(place)) = (view, place) else {
+        let (Some(frame), Some(place)) = (frame, place) else {
             if visible {
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
                 visible = false;
@@ -706,19 +732,36 @@ fn thread_main(stop: *mut c_void) {
         };
         let r = place.rect;
         let (gw, gh) = (r.right - r.left, r.bottom - r.top);
+        let desired_h = match &frame {
+            Frame::Tiny(_) => BASE_H as f32,
+            Frame::Mods(mv) => super::modpaint::height_units(mv),
+        };
         let mut scale = scale_for(gh);
         while BASE_W as f32 * scale > gw as f32 - 16.0 && scale > 0.5 {
             scale -= 0.1;
         }
-        if painter.as_ref().is_none_or(|p| (p.scale - scale).abs() > 0.01) {
-            painter = Painter::new(scale);
+        while desired_h * scale > gh as f32 - 16.0 && scale > 0.5 {
+            scale -= 0.1;
+        }
+        if painter.as_ref().is_none_or(|p| (p.scale - scale).abs() > 0.01 || (p.units_h - desired_h).abs() > 0.01) {
+            painter = Painter::new(scale, desired_h);
         }
         let Some(p) = painter.as_mut() else { continue };
-        p.paint(&v, t0.elapsed().as_millis() as u64);
+        let anim = t0.elapsed().as_millis() as u64;
+        let alpha = match &frame {
+            Frame::Tiny(v) => {
+                p.paint(v, anim);
+                v.alpha
+            }
+            Frame::Mods(mv) => {
+                super::modpaint::paint_mods(p, mv, anim);
+                mv.alpha
+            }
+        };
         let (pw, ph) = (p.surface.w, p.surface.h);
         let x = r.left + (gw - pw) / 2;
         let y = r.top + ((gh - ph) as f32 * 0.55) as i32;
-        let blend = BlendFunction { blend_op: 0, blend_flags: 0, source_constant_alpha: (v.alpha * 255.0) as u8, alpha_format: 1 };
+        let blend = BlendFunction { blend_op: 0, blend_flags: 0, source_constant_alpha: (alpha * 255.0) as u8, alpha_format: 1 };
         unsafe {
             UpdateLayeredWindow(hwnd, std::ptr::null_mut(), &Point { x, y }, &Size { cx: pw, cy: ph }, p.surface.dc, &Point { x: 0, y: 0 }, 0, &blend, ULW_ALPHA);
             match place.insert_after {
@@ -794,7 +837,7 @@ mod tests {
                 progress: progress(870 * MB, 300 * MB, Some(870 * MB), 0.0, true), elapsed_s: 48, now_path: None, finished: true, alpha: 1.0 }, 0),
         ];
         for scale in [1.0f32, 1.3] {
-            let mut p = super::Painter::new(scale).expect("GDI surfaces");
+            let mut p = super::Painter::new(scale, super::BASE_H as f32).expect("GDI surfaces");
             for (name, v, anim) in &frames {
                 p.paint(v, *anim);
                 let (w, h) = (p.surface.w as u32, p.surface.h as u32);
@@ -814,6 +857,64 @@ mod tests {
                     }
                 }
                 let file = dir.join(format!("panel-{name}@{scale}x.png"));
+                std::fs::write(&file, png_rgb(ow, oh, &rgb)).unwrap();
+            }
+
+            // Mod download panel with fake mods (Stage 23.8 proof frame).
+            {
+                use crate::mod_panel::ModView;
+                use crate::mod_panel::model::ModRow;
+                let gb: u64 = 1_000_000_000;
+                let row = |id: u64, title: &str, status: u32, got: u64, total: u64, stalled: bool| ModRow {
+                    id,
+                    title: title.to_string(),
+                    status,
+                    got,
+                    total,
+                    frac: (total > 0).then(|| (got as f32 / total as f32).min(0.99)),
+                    stalled,
+                };
+                let mv = ModView {
+                    rows: vec![
+                        row(731604991, "Boat Mods", 5, 412_000_000, 870_000_000, false),
+                        row(1404697612, "Some Big Dinos", 5, 96_000_000, 300_000_000, false),
+                        row(885273935, "Plochemicals", 6, 0, 0, false),
+                        row(889745138, "Awesome SpyGlass", 4, 0, 0, false),
+                        row(761959008, "Peekaboo", 1, 54_000_000, 54_000_000, false),
+                        row(924578205, "Structures Plus", 1, 900_000_000, 900_000_000, false),
+                        row(555000111, "Slow Workshop Pack", 5, 12_000_000, 240_000_000, true),
+                    ],
+                    ready: 2,
+                    total_mods: 7,
+                    done_bytes: 1_474_000_000,
+                    total_bytes: Some(2_364_000_000),
+                    frac: Some(0.62),
+                    bytes_per_sec: 18_400_000.0,
+                    eta_s: Some(49),
+                    stalled: false,
+                    finished: false,
+                    alpha: 1.0,
+                    elapsed_s: 38,
+                    title: "Installing mods".to_string(),
+                };
+                let mut mp = super::Painter::new(scale, super::super::modpaint::height_units(&mv)).expect("GDI surfaces");
+                super::super::modpaint::paint_mods(&mut mp, &mv, 700);
+                let (w, h) = (mp.surface.w as u32, mp.surface.h as u32);
+                let (pad, ow, oh) = (32u32, w + 64, h + 64);
+                let mut rgb = Vec::with_capacity((ow * oh * 3) as usize);
+                let px = mp.surface.px().to_vec();
+                for y in 0..oh {
+                    for x in 0..ow {
+                        let s = if (pad..pad + w).contains(&x) && (pad..pad + h).contains(&y) { px[((y - pad) * w + x - pad) as usize] } else { 0 };
+                        let a = s >> 24;
+                        let ch = [(s >> 16) & 0xff, (s >> 8) & 0xff, s & 0xff];
+                        for i in 0..3 {
+                            rgb.push((ch[i] + (12 + y * 16 / oh) * (255 - a) / 255).min(255) as u8);
+                        }
+                        let _ = gb;
+                    }
+                }
+                let file = dir.join(format!("panel-mods-fake@{scale}x.png"));
                 std::fs::write(&file, png_rgb(ow, oh, &rgb)).unwrap();
             }
         }
