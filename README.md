@@ -4,7 +4,7 @@
 
 Visit [openark.noisemakerjon.com](https://openark.noisemakerjon.com/) and choose **Download for Windows** to get [OpenARK.exe](https://openark.noisemakerjon.com/OpenARK.exe). Version v0.1.0 has passed isolated installation and removal checks. Windows may show an unknown publisher warning. Gameplay verification is pending.
 
-In the current checkout, choose **Home → Tiny Install → On**, then **Servers → Join**. The launcher finds the selected server’s advertised HTTPS source, checks its catalog and prepares a separate folder automatically. Without local startup files, Steam QR sign-in is required. Servers without a compatible source cannot use Tiny. Turning Tiny off keeps saved files.
+In the current checkout, choose **Home → Tiny Install → Install** (or **Servers → Join**). Tiny's files come from Steam itself, unlocked by your own Steam account: no sign-in in OpenARK and no game files hosted by OpenARK. If full ARK is installed, Tiny copies its startup files, settings and keybinds into a separate folder and then offers (never forces) to uninstall the full game. If ARK was never downloaded, the launcher walks you through starting ARK's install in Steam, tells you when to stop it, then downloads only the startup files from Steam's servers. Turning Tiny off keeps saved files.
 
 For the regular Steam install, close ARK and Steam, then choose **Install OpenARK**. Use **Home** to install or uninstall OpenARK and manage automatic app updates. **Servers** searches your recent servers and the configured cluster by map or name. **Mods** searches the Steam Workshop. Select a mod for details or use its Steam button to manage subscriptions. Launches require BattlEye off.
 

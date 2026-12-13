@@ -124,109 +124,6 @@ pub(super) enum Event {
     TinyInstalled(Result<String, String>),
 }
 use super::scroll::{mods_more, visible_range, ModPageKey};
-
-fn prepare_source(
-    origin: Option<ark_contracts::stream_origin::StreamOriginAdvertisement>,
-    ready: bool,
-    verify: impl FnOnce(&str, &str) -> Result<(), String>,
-    install: impl FnOnce(&str) -> Result<(), String>,
-) -> Result<String, String> {
-    let origin = origin.ok_or("This server doesn't offer Tiny Install.")?;
-    if !origin.url.starts_with("https://") {
-        return Err("This server has no secure Tiny source.".into());
-    }
-    verify(&origin.url, &origin.fingerprint_hex())?;
-    if !ready {
-        install(&origin.url)?;
-    }
-    Ok(origin.url)
-}
-
-/// Home Tiny install without a chosen server: walk advertised origins lazily
-/// (cluster first, then recent servers) and let the first one that passes the
-/// same `prepare_source` verification as Join win. An origin that fails
-/// verification never installs and never blocks the next candidate; once an
-/// origin verifies, an install failure is reported instead of retrying the
-/// next server.
-fn install_from_first_valid(
-    origins: impl Iterator<Item = Option<ark_contracts::stream_origin::StreamOriginAdvertisement>>,
-    ready: bool,
-    mut verify: impl FnMut(&str, &str) -> Result<(), String>,
-    mut install: impl FnMut(&str) -> Result<(), String>,
-) -> Result<String, String> {
-    let mut advertised = false;
-    for origin in origins {
-        let Some(origin) = origin else { continue };
-        advertised = true;
-        let mut verified = false;
-        let mut verify_once = |url: &str, fp: &str| {
-            let result = verify(url, fp);
-            verified = result.is_ok();
-            result
-        };
-        match prepare_source(Some(origin), ready, &mut verify_once, &mut install) {
-            Ok(url) => return Ok(url),
-            Err(e) if verified => return Err(e),
-            Err(_) => continue,
-        }
-    }
-    Err(if advertised {
-        "No usable Tiny source was found. Try again.".into()
-    } else {
-        "No server offers Tiny downloads yet.".into()
-    })
-}
-
-fn check_origin(url: &str, expected: &str) -> Result<(), String> {
-    let uri = url.parse::<ureq::http::Uri>().map_err(|_| "Invalid Tiny server.")?;
-    if !url.starts_with("https://") || uri.host().is_none() || uri.query().is_some() || url.contains(['@', '#', '\\']) {
-        return Err("This server has no secure Tiny source.".into());
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .max_redirects(0)
-        .timeout_global(Some(std::time::Duration::from_secs(6)))
-        .build()
-        .into();
-    let bytes = agent
-        .get(format!("{url}/healthz"))
-        .call()
-        .map_err(|_| "Tiny is unavailable on this server.")?
-        .body_mut()
-        .with_config()
-        .limit(65536)
-        .read_to_vec()
-        .map_err(|_| "Invalid health response.")?;
-    let j: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid streaming server.")?;
-    let n = j["files"].as_u64().unwrap_or_default();
-    if j["ok"] != true || n == 0 || j["catalog_fingerprint"].as_str().is_none_or(|s| s.len() != 16) {
-        return Err("Server has no usable catalog.".into());
-    }
-    if Some(expected) != j["catalog_fingerprint"].as_str() {
-        return Err("Server catalog changed. Refresh the server list.".into());
-    }
-    // Verify the actual catalog, not just an HTTP health endpoint.
-    use sha2::{Digest, Sha256};
-    let digest = j["catalog_sha256"].as_str().ok_or("Missing catalog checksum.")?;
-    let catalog = agent
-        .get(format!("{url}/catalog.bin.zst"))
-        .call()
-        .map_err(|_| "Catalog download unavailable.")?
-        .body_mut()
-        .with_config()
-        .limit(32 * 1024 * 1024)
-        .read_to_vec()
-        .map_err(|_| "Incomplete or oversized catalog.")?;
-    if catalog.is_empty() || format!("{:x}", Sha256::digest(&catalog)) != digest {
-        return Err("Catalog checksum mismatch. Try another host.".into());
-    }
-    Ok(())
-}
 /// No timer polling. Updates are checked at launch, on the user's click, and
 /// when the window comes back to the front at most this often. GitHub's
 /// anonymous API allows 60 requests/hour per IP, so this also stays well clear.
@@ -590,18 +487,7 @@ impl AppState {
                         }
                     }
                 }
-                Ok(Event::TinyInstalled(result)) => {
-                    self.busy_message = None;
-                    self.refresh();
-                    match result {
-                        Ok(_) => {
-                            self.error_message = None;
-                            self.remember_tiny_folder();
-                            self.notice = Some("Tiny installed.".into());
-                        }
-                        Err(e) => self.error_message = Some(e),
-                    }
-                }
+                Ok(Event::TinyInstalled(result)) => self.tiny_install_finished(result),
                 Ok(Event::Prepared(server, result)) => {
                     self.busy_message = None;
                     self.refresh();
@@ -666,27 +552,31 @@ impl AppState {
         self.load_browser();
     }
     pub(super) fn prepare_menu(&mut self) {
+        self.prepare_launch(None);
+    }
+    /// Launch the installed, runnable Tiny folder (Home Start, or Join `server`) with the
+    /// origin recorded at install: Steam (`steam://depot/...`) or an older https host.
+    pub(super) fn prepare_launch(&mut self, server: Option<Server>) {
         let Some(root) = self.status.stream_dir.clone().filter(|_| self.status.stream_dir_valid) else {
             self.error_message = Some("Tiny installation unavailable.".into());
             return;
         };
         let game = self.game;
-        self.busy_message = Some("Opening Tiny…".into());
+        self.busy_message = Some(if server.is_some() { "Joining with Tiny…" } else { "Opening Tiny…" }.into());
         self.push_job(move || {
             let result = crate::manifest::StreamInstallReceipt::load(game, &root).and_then(|r| {
                 let url = r.ok_or("Tiny installation unavailable.")?.stream_origin_url;
-                if !url.starts_with("https://") {
-                    return Err("Choose a server with Tiny support.".into());
+                if !url.starts_with("https://") && crate::patcher::parse_steam_origin(&url).is_none() {
+                    return Err("Run Tiny Install again to update it.".into());
                 }
                 Ok(url)
             });
-            Event::Prepared(None, result)
+            Event::Prepared(server, result)
         });
     }
     /// Home Tiny-row button: start the installed Tiny folder when runnable,
-    /// otherwise install from the first server-advertised origin that passes
-    /// the same verification as Join. Installing never auto-launches; the
-    /// button becomes Start when the install is runnable.
+    /// otherwise open the Tiny Install walkthrough. Installing never
+    /// auto-launches; the walkthrough ends on a Launch button.
     pub(super) fn tiny_home_action(&mut self) {
         self.refresh();
         if self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready) {
@@ -694,216 +584,7 @@ impl AppState {
             self.save_preferences();
             self.prepare_menu();
         } else {
-            self.prepare_home_tiny_install();
+            self.begin_tiny_walkthrough(None);
         }
-    }
-    pub(super) fn prepare_home_tiny_install(&mut self) {
-        if !self.status.stream_dir_valid {
-            self.error_message = Some("Can't create a separate Tiny folder. Check your Steam library.".into());
-            return;
-        }
-        self.prefs.tiny_install = true;
-        self.save_preferences();
-        self.error_message = None;
-        self.notice = None;
-        let mut cfg = self.current_config();
-        cfg.stream_dir_override = self.status.stream_dir.clone();
-        let game = self.game;
-        let ready = self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);
-        let download = !ready && !self.status.game_dir_valid;
-        // Known cluster first, then recent servers, deduped by endpoint.
-        let mut candidates: Vec<Server> = Vec::new();
-        for server in launcher::cluster().into_iter().chain(self.choices()) {
-            if !candidates.iter().any(|s| s.key() == server.key()) {
-                candidates.push(server);
-            }
-            if candidates.len() >= 12 {
-                break;
-            }
-        }
-        self.busy_message = Some(
-            if download {
-                "Preparing Tiny. Scan the Steam QR code when prompted."
-            } else {
-                "Preparing Tiny…"
-            }
-            .into(),
-        );
-        self.push_job(move || {
-            let result = (|| {
-                if crate::steam::process_running("ShooterGame.exe") {
-                    return Err("Close ARK before installing Tiny.".into());
-                }
-                let origins = candidates
-                    .into_iter()
-                    .map(|server| crate::server_info::query(&server).and_then(|info| info.origin));
-                install_from_first_valid(origins, ready, check_origin, |url| {
-                    cfg.stream_origin_url = Some(url.to_owned());
-                    let _temp = if download {
-                        let dir = tempfile::tempdir().map_err(|_| "Cannot create Steam staging folder.")?;
-                        let root = dir.path().join("ARK");
-                        super::depot::download(&root)?;
-                        cfg.game_dir_override = Some(root);
-                        Some(dir)
-                    } else {
-                        None
-                    };
-                    let report = install_modules(&cfg, game, &[PatchModule::Stream])?;
-                    if !report.stream_readiness.is_some_and(|r| r.runnable_ready) {
-                        return Err("Tiny installation incomplete.".into());
-                    }
-                    Ok(())
-                })
-            })();
-            Event::TinyInstalled(result)
-        });
-    }
-    pub(super) fn prepare_join(&mut self, server: Server) {
-        let mut cfg = self.current_config();
-        let game = self.game;
-        cfg.stream_dir_override = self.status.stream_dir.clone();
-        if !self.status.stream_dir_valid {
-            self.error_message = Some("Can't create a separate Tiny folder. Check your Steam library.".into());
-            return;
-        }
-        let ready = self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);
-        let download = !ready && !self.status.game_dir_valid;
-        self.busy_message = Some(
-            if download {
-                "Preparing Tiny. Scan the Steam QR code when prompted."
-            } else {
-                "Preparing Tiny…"
-            }
-            .into(),
-        );
-        self.push_job(move || {
-            let result = (|| {
-                if crate::steam::process_running("ShooterGame.exe") {
-                    return Err("Close ARK before joining.".into());
-                }
-                let info = crate::server_info::query(&server).ok_or("Server unreachable. Try again.")?;
-                prepare_source(info.origin, ready, check_origin, |url| {
-                    cfg.stream_origin_url = Some(url.to_owned());
-                    let _temp = if download {
-                        let dir = tempfile::tempdir().map_err(|_| "Cannot create Steam staging folder.")?;
-                        let root = dir.path().join("ARK");
-                        super::depot::download(&root)?;
-                        cfg.game_dir_override = Some(root);
-                        Some(dir)
-                    } else {
-                        None
-                    };
-                    let report = install_modules(&cfg, game, &[PatchModule::Stream])?;
-                    if !report.stream_readiness.is_some_and(|r| r.runnable_ready) {
-                        return Err("Tiny installation incomplete.".into());
-                    }
-                    Ok(())
-                })
-            })();
-            Event::Prepared(Some(server), result)
-        });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ark_contracts::stream_origin::StreamOriginAdvertisement;
-
-    fn advertised() -> Option<StreamOriginAdvertisement> {
-        StreamOriginAdvertisement::new("https://assets.example.test", 42, &["zstd"], true)
-    }
-
-    #[test]
-    fn tiny_first_join_installs_once_and_rejoins_use_the_selected_server() {
-        let mut installs = 0;
-        for ready in [false, true] {
-            let url = prepare_source(
-                advertised(),
-                ready,
-                |url, fp| {
-                    assert_eq!(url, "https://assets.example.test");
-                    assert_eq!(fp, "000000000000002a");
-                    Ok(())
-                },
-                |url| {
-                    assert_eq!(url, "https://assets.example.test");
-                    installs += 1;
-                    Ok(())
-                },
-            )
-            .unwrap();
-            assert_eq!(url, "https://assets.example.test");
-        }
-        assert_eq!(installs, 1);
-    }
-
-    #[test]
-    fn unavailable_tiny_never_installs_or_falls_back_to_a_previous_host() {
-        for ready in [false, true] {
-            assert!(prepare_source(None, ready, |_, _| panic!(), |_| panic!()).is_err());
-            assert!(prepare_source(advertised(), ready, |_, _| Err("wrong catalog".into()), |_| panic!()).is_err());
-        }
-        let insecure = StreamOriginAdvertisement::new("http://example.test", 42, &["zstd"], true);
-        assert!(prepare_source(insecure, false, |_, _| panic!(), |_| panic!()).is_err());
-        assert!(prepare_source(advertised(), false, |_, _| Ok(()), |_| Err("disk full".into())).is_err());
-    }
-
-    #[test]
-    fn home_install_uses_first_verified_origin() {
-        let second = StreamOriginAdvertisement::new("https://second.example.test", 43, &["zstd"], true);
-        let mut installs = Vec::new();
-        let url = install_from_first_valid(
-            [None, advertised(), second].into_iter(),
-            false,
-            |url, _| {
-                if url.contains("assets") {
-                    Err("bad catalog".into())
-                } else {
-                    Ok(())
-                }
-            },
-            |url| {
-                installs.push(url.to_owned());
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(url, "https://second.example.test");
-        assert_eq!(installs, ["https://second.example.test"]);
-    }
-
-    #[test]
-    fn home_install_without_origin_reports_plain_message_and_never_installs() {
-        let err = install_from_first_valid([None, None].into_iter(), false, |_, _| panic!(), |_| panic!()).unwrap_err();
-        assert_eq!(err, "No server offers Tiny downloads yet.");
-        // An insecure advertised origin also never installs or falls back unverified.
-        let insecure = StreamOriginAdvertisement::new("http://example.test", 7, &["zstd"], true);
-        let err = install_from_first_valid([insecure].into_iter(), false, |_, _| panic!(), |_| panic!()).unwrap_err();
-        assert_eq!(err, "No usable Tiny source was found. Try again.");
-    }
-
-    #[test]
-    fn home_install_does_not_retry_after_verified_install_failure() {
-        let second = StreamOriginAdvertisement::new("https://second.example.test", 43, &["zstd"], true);
-        let mut installs = Vec::new();
-        let err = install_from_first_valid(
-            [advertised(), second].into_iter(),
-            false,
-            |_, _| Ok(()),
-            |url| {
-                installs.push(url.to_owned());
-                Err("disk full".into())
-            },
-        )
-        .unwrap_err();
-        assert_eq!(err, "disk full");
-        assert_eq!(installs, ["https://assets.example.test"]);
-    }
-
-    #[test]
-    fn home_install_when_ready_verifies_without_installing() {
-        let url = install_from_first_valid([advertised()].into_iter(), true, |_, _| Ok(()), |_| panic!()).unwrap();
-        assert_eq!(url, "https://assets.example.test");
     }
 }

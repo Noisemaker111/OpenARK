@@ -318,14 +318,46 @@ pub fn validate_stream_dir(
     Ok(())
 }
 
+/// Tiny's origin when Steam itself serves the bytes (contract with the Stage 23.3 payload):
+/// `ark-stream.json` `origin_url` = `steam://depot/<depot>/<manifest gid>`, and the depot
+/// manifest sits at `<Tiny folder>/OpenARK/steam/<depot>_<gid>.manifest`. The depot key is
+/// never written anywhere by the installer; the payload reads it from Steam at runtime.
+pub const STEAM_ORIGIN_PREFIX: &str = "steam://depot/";
+/// Tiny-folder-relative directory holding the copied Steam depot manifests.
+pub const STEAM_MANIFEST_DIR: &str = "OpenARK/steam";
+
+pub fn steam_origin_url(depot: u32, gid: u64) -> String {
+    format!("{STEAM_ORIGIN_PREFIX}{depot}/{gid}")
+}
+
+/// `(depot, gid)` from `steam://depot/<depot>/<gid>`; `None` for anything else.
+pub fn parse_steam_origin(url: &str) -> Option<(u32, u64)> {
+    let (depot, gid) = url.strip_prefix(STEAM_ORIGIN_PREFIX)?.split_once('/')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(depot) || !digits(gid) {
+        return None;
+    }
+    Some((depot.parse().ok()?, gid.parse().ok()?))
+}
+
+/// `<depot>_<gid>.manifest`: the name Steam uses in `depotcache/` and we use in the Tiny folder.
+pub fn steam_manifest_file_name(depot: u32, gid: u64) -> String {
+    format!("{depot}_{gid}.manifest")
+}
+
 fn validate_stream_origin_url(raw: Option<&str>) -> Result<String, String> {
     let url = raw
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(DEFAULT_STREAM_ORIGIN_URL);
+    if url.starts_with(STEAM_ORIGIN_PREFIX) {
+        return parse_steam_origin(url)
+            .map(|(depot, gid)| steam_origin_url(depot, gid))
+            .ok_or_else(|| format!("Invalid Steam origin '{url}' (expected steam://depot/<depot>/<gid>)"));
+    }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err(format!(
-            "Stream origin URL must start with http:// or https:// (got '{url}')"
+            "Stream origin URL must start with http://, https:// or steam://depot/ (got '{url}')"
         ));
     }
     let bad_chars = ['&', '|', '<', '>', '^', '%', '"', '\'', '\r', '\n', ';'];
@@ -375,4 +407,28 @@ fn read_launch_previews(steam_root: Option<&Path>, game: Game) -> Vec<SteamLaunc
         });
     }
     out
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::*;
+
+    #[test]
+    fn steam_origin_round_trips_and_rejects_junk() {
+        let url = steam_origin_url(346_111, 6_154_025_194_991_279_746);
+        assert_eq!(url, "steam://depot/346111/6154025194991279746");
+        assert_eq!(parse_steam_origin(&url), Some((346_111, 6_154_025_194_991_279_746)));
+        assert_eq!(validate_stream_origin_url(Some(&url)).unwrap(), url);
+        for bad in [
+            "steam://depot/346111",
+            "steam://depot/346111/",
+            "steam://depot/x/1",
+            "steam://depot/346111/1&calc",
+            "steam://depot/346111/99999999999999999999999",
+        ] {
+            assert!(parse_steam_origin(bad).is_none(), "{bad}");
+            assert!(validate_stream_origin_url(Some(bad)).is_err(), "{bad}");
+        }
+        assert_eq!(steam_manifest_file_name(346_111, 7), "346111_7.manifest");
+    }
 }
