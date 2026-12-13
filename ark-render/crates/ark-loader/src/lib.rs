@@ -16,6 +16,7 @@ mod d3d11_proxy;
 pub mod hook_registry;
 mod host_abi;
 mod lifecycle;
+mod local_swap;
 pub mod updater;
 pub mod verify;
 

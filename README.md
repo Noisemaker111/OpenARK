@@ -47,6 +47,7 @@ One small Win32 app (`OpenARK.exe`, `installer/`) for **ARK: Survival Evolved (A
 ```sh
 bun tools/openark.ts commands       # List all CLI commands
 bun tools/openark.ts hygiene-check  # Verify 3-file root docs & <=1,000-line modules
+bun tools/openark.ts dev            # Build, sign and live-swap the payload into the running Tiny ARK (no release)
 bun run check                       # Fast offline root gate (tools tests + tsc + repo-check)
 cd ark-render && bun tools/check.ts # ASE offline check suite
 ```
