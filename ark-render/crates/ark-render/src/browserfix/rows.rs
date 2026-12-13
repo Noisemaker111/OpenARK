@@ -85,7 +85,7 @@ pub(super) unsafe fn ui_set_button_string(btn: *mut c_void, text: &str) {
         return;
     }
     let Some(set_str) = vt_slot::<FnVoidFStr>(btn, BUTTON_VT_SET_STRING) else { return; };
-    let fs = unsafe { OwnedUeFString::from_str(text) };
+    let fs = OwnedFString::new(text);
     unsafe { set_str(btn, fs.as_ptr()) };
 }
 
@@ -539,7 +539,7 @@ pub(super) unsafe fn create_and_append_row_widget(
     let btn = unsafe { row_get_button(row) };
     if !btn.is_null() {
         let delegate_ptr = unsafe { btn.byte_add(CUSTOM_BTN_ON_CLICKED_OFF) };
-        let fn_name = unsafe { OwnedUeFString::from_str("&UUI_ListSessions::SlotButtonSelected") };
+        let fn_name = OwnedFString::new("&UUI_ListSessions::SlotButtonSelected");
         // Non-null dummy method ptr satisfies __Internal_AddDynamic's assert; binding uses fn_name.
         let method_hint = UI_SLOT_SELECTED_ORIG.load(Ordering::Relaxed).max(1);
         unsafe { transmute_addr::<FnAddDyn>(h.add_dynamic)(delegate_ptr, ui, method_hint, fn_name.as_ptr()) };
@@ -1047,7 +1047,7 @@ pub(super) unsafe fn ui_on_found_impl(ui: *mut c_void) {
         let emplace_ip: FnEmplace =
             unsafe { transmute_addr(h.tset_fstring_emplace) };
         for (spec, _) in &to_add {
-            let key_fs = unsafe { OwnedUeFString::from_str(&spec.unique_id) };
+            let key_fs = OwnedFString::new(&spec.unique_id);
             let mut elem_id = 0i32;
             unsafe { emplace_ip(ips_set, &mut elem_id, key_fs.as_ptr(), std::ptr::null_mut()) };
         }
@@ -1201,7 +1201,7 @@ pub(super) unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
         unsafe { transmute_addr(h.tset_fstring_emplace) };
     unsafe { transmute_addr::<FnVoidI32>(h.tset_fstring_empty)(ips_set, filtered.len() as i32) };
     for (spec, _) in &filtered {
-        let key_fs = unsafe { OwnedUeFString::from_str(&spec.unique_id) };
+        let key_fs = OwnedFString::new(&spec.unique_id);
         let mut elem_id = 0i32;
         unsafe { emplace_ip(ips_set, &mut elem_id, key_fs.as_ptr(), std::ptr::null_mut()) };
     }

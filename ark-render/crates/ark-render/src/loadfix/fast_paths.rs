@@ -62,7 +62,7 @@ const PROLOGUE_FINISH_OBJECTS: &[u8] = &[
 
 // 00827930 (16B, ZERO RIP-relative):
 //   push rbx; sub rsp,30h; mov rbx,rcx; mov dword ptr [rcx+8],0FFFFFFFFh
-const PROLOGUE_TITERATOR: &[u8] = &[
+const PROLOGUE_TITERATOR_CTOR: &[u8] = &[
     0x40, 0x53, 0x48, 0x83, 0xec, 0x30, 0x48, 0x8b, 0xd9, 0xc7, 0x41, 0x08, 0xff, 0xff, 0xff, 0xff,
 ];
 
@@ -664,7 +664,7 @@ fn install_finish_objects() {
     if let Err(e) = unsafe {
         crate::host::hook_detour(
             titer_addr,
-            PROLOGUE_TITERATOR,
+            PROLOGUE_TITERATOR_CTOR,
             titerator_ctor_hook as *const () as usize,
             &ORIG_TITERATOR,
         )
@@ -729,7 +729,7 @@ mod tests {
         super::super::TOWUPPER.store(mock_towupper as super::super::Towupper as usize, Relaxed);
         let mk = |s: &str| {
             let v = crate::ue::wide(s);
-            let f = FString { data: v.as_ptr() as *mut u16, num: v.len() as i32, max: v.len() as i32 };
+            let f = FString::borrowed(&v);
             (v, f)
         };
 

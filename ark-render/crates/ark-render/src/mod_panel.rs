@@ -169,8 +169,8 @@ unsafe extern "system" fn get_mod_download_status_hook(this: *mut c_void, ret: *
             // `FText::FromString(FString)` takes the string by value: the callee owns and frees
             // its buffer with FMalloc. A static Rust buffer here crashed the loading screen
             // (FMallocBinned::FreeInternal under STextBlock::ComputeDesiredSize, 2026-12-13
-            // 14:55 crashstack). An empty FString has no buffer, so there is nothing to free.
-            let empty = crate::ue::FString { data: std::ptr::null_mut(), num: 0, max: 0 };
+            // 14:55 crashstack). By-value means owned: empty text gives no buffer to free.
+            let empty = crate::ue::OwnedFString::new("").into_by_value();
             unsafe { f(ret, &empty) };
             return ret;
         }

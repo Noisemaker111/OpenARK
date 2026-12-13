@@ -432,8 +432,8 @@ fn open_console(engine: *mut c_void) {
     if console.is_null() {
         return;
     }
-    let mut empty = [0u16; 1];
-    let arg = FString { data: empty.as_mut_ptr(), num: 1, max: 1 };
+    // `UConsole::StartTyping(const FString&)`: by reference, so nothing is freed.
+    let arg = FString::empty();
     unsafe { start_fn(console, &arg) };
     crate::log("diag: opened console via F1 hotkey");
 }

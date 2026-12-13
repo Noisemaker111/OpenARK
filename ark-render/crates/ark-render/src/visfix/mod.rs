@@ -81,11 +81,13 @@ pub const OFF_FETCH_VIS_SERIAL_FROM_OP_NEW: usize = 0x13E0; // 03936a60 + 13E0 =
 
 // Exact prologues verified via `pdbscan disasm` on ShooterGame.exe.
 // FrustumCull (15B): mov r11,rsp; push rbx; sub rsp,70h; cmp byte ptr [bIsOverriden],0
+// prologue-at: SYM_IS_DISTANCE_CULLED + OFF_FRUSTUM_CULL_FROM_IS_DIST_CULLED
 pub const PROLOGUE_FRUSTUM_CULL: &[u8] = &[
     0x4c, 0x8b, 0xdc, 0x53, 0x48, 0x83, 0xec, 0x70, 0x80, 0x3d, 0x75, 0xae, 0x27, 0x01, 0x00,
 ];
 // FetchVisibilityForPrimitives_Range<false> (19B, ZERO RIP-relative):
 // mov r11,rsp; push rbp; push rsi; lea rbp,[r11-178h]; sub rsp,268h
+// prologue-at: SYM_OPERATOR_NEW_FVIEWINFO + OFF_FETCH_VIS_SERIAL_FROM_OP_NEW
 pub const PROLOGUE_FETCH_VIS_SERIAL: &[u8] = &[
     0x4c, 0x8b, 0xdc, 0x55, 0x56, 0x49, 0x8d, 0xab, 0x88, 0xfe, 0xff, 0xff, 0x48, 0x81, 0xec, 0x68,
     0x02, 0x00, 0x00,

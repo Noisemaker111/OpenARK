@@ -140,9 +140,10 @@ pub(super) fn virtual_fn(object: *mut c_void, slot: usize) -> usize {
 }
 
 pub(super) fn console(e: &Engine, pc: *mut c_void, cmd: &str) -> String {
-    let mut wide: Vec<u16> = cmd.encode_utf16().chain([0]).collect();
-    let arg = FString { data: wide.as_mut_ptr(), num: wide.len() as i32, max: wide.len() as i32 };
-    let mut ret = FString { data: std::ptr::null_mut(), num: 0, max: 0 };
+    // `ConsoleCommand(const FString&, bool)`: by reference, so a borrowed buffer is fine.
+    let wide = crate::ue::wide(cmd);
+    let arg = FString::borrowed(&wide);
+    let mut ret = FString::empty();
     let f: ConsoleCommand = unsafe { std::mem::transmute(virtual_fn(pc, slot::APlayerController_ConsoleCommand)) };
     unsafe { f(pc, &mut ret, &arg, true) };
     if ret.data.is_null() {

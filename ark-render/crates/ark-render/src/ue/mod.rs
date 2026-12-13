@@ -3,7 +3,7 @@
 pub mod fstring;
 pub mod win;
 
-pub use fstring::{FString, TArray, read_fstring, wide, wide_ptr_to_string};
+pub use fstring::{FString, OwnedFString, TArray, read_fstring, wide, wide_ptr_to_string};
 pub use win::{ark_has_focus, is_key_down, pe_image_size, renderer_name, switch_value};
 
 use core::ffi::c_void;

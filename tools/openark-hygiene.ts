@@ -8,6 +8,8 @@
 //   (e) Rails ratchet (Stage 5.3b): per-file ceilings for transmute / raw pointer casts /
 //       < 0x10000 validity literals in .rs under ark-render/ + installer/ only, in
 //       tools/hygiene-rails-baseline.json (ceilings only shrink via `--tighten`; new files must be zero).
+//   (f) No hand-built FString over Rust memory: an `FString { data: <non-null>, .. }` literal outside
+//       ark-render's `ue/` fails (the game frees by-value FStrings with FMemory::Free; see ue/fstring.rs).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -142,6 +144,32 @@ export function scanRailsCounts(root: string, opts: {
         continue;
       }
     }
+  }
+  return out;
+}
+
+/** The client module allowed to build an `FString` with a buffer (empty / borrowed / FMalloc-owned). */
+export const FSTRING_HOME = "ark-render/crates/ark-render/src/ue/";
+/** Its Linux-server counterpart (UTF-32 `make_fstring`). */
+const FSTRING_SERVER_HOME = "games/evolved/ark-server-abi/src/ue.rs";
+const FSTRING_ROOTS = ["ark-render", "games", "helpers", "installer"] as const;
+const FSTRING_LITERAL = /\bFString\s*\{([^{}]*)\}/g;
+const NULL_DATA = /^(?:(?:std|core)::)?(?:ptr::)?null(?:_mut)?\(\)$/;
+export const FSTRING_FIX =
+  "use crate::ue::FString::borrowed(&buf) only for `const FString&` params (mangled AEBVFString@@); " +
+  "crate::ue::OwnedFString::new(s).into_by_value() for by-value FString params (mangled VFString@@: the game frees the buffer with FMemory::Free); " +
+  "FString::empty() for no text";
+
+/** `FString { data: <non-null>, .. }` literals in Rust source: 1-based line + the data expression. */
+export function findHandBuiltFStrings(text: string): { line: number; data: string }[] {
+  const out: { line: number; data: string }[] = [];
+  for (const m of text.matchAll(FSTRING_LITERAL)) {
+    const data = /(?:^|,)\s*data\s*:\s*([^,]+)/.exec(m[1] ?? "")?.[1]?.trim();
+    if (!data || NULL_DATA.test(data.replace(/\s+/g, ""))) continue;
+    const start = m.index ?? 0;
+    const lineStart = text.lastIndexOf("\n", start) + 1;
+    if (/^\s*\/\//.test(text.slice(lineStart, start))) continue;
+    out.push({ line: text.slice(0, start).split("\n").length, data: data.replace(/\s+/g, " ") });
   }
   return out;
 }
@@ -284,6 +312,24 @@ export function checkHygiene(root: string, opts: {
   if (staleRails.length) add("ratchet:stale-rails-baseline", false, `stale rails baseline entries (file missing or all counts now 0): ${staleRails.join(", ")} (openark hygiene-check --tighten)`);
   add("rails:count", true, `${Object.keys(railsBaseline).length} baselined files in ${HYGIENE_RAILS_BASELINE_FILE} (ceilings only shrink)`);
 
+  // 6. No hand-built FString over Rust memory outside ue/ (by-value FStrings are freed by the game).
+  let fstringFiles = 0;
+  for (const top of FSTRING_ROOTS) {
+    const abs = path.join(root, top);
+    if (!exists(abs)) continue;
+    for (const f of walk(abs)) {
+      const r = rel(f);
+      if (!r.endsWith(".rs") || r.startsWith(FSTRING_HOME) || r === FSTRING_SERVER_HOME) continue;
+      let text = "";
+      try { text = readFile(f); } catch { continue; }
+      fstringFiles++;
+      for (const hit of findHandBuiltFStrings(text)) {
+        add(`fstring:${r}:${hit.line}`, false, `${r}:${hit.line}: hand-built FString over Rust memory (data: ${hit.data}); ${FSTRING_FIX}`);
+      }
+    }
+  }
+  add("fstring:scan", true, `${fstringFiles} .rs files: FString buffers only via ${FSTRING_HOME}fstring.rs`);
+
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };
 }
@@ -424,6 +470,14 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
         }
         continue;
       }
+    }
+    if (check.id.startsWith("fstring:")) {
+      const at = check.id.slice("fstring:".length);
+      actions.push({
+        fix: `[fstring] ${at}: hand-built FString over Rust memory`,
+        how: `Edit ${at} -> ${FSTRING_FIX}`,
+      });
+      continue;
     }
     if (check.id === "ratchet:stale-rails-baseline") {
       actions.push({
