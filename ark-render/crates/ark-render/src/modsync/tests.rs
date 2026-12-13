@@ -1,0 +1,142 @@
+#[test]
+fn reads_mod_ids_in_load_order_from_a_real_reply() {
+    // The Island on the VPS, 2026-12-07, with one map mod, plus a second mod spliced
+    // ahead of it in the reply to check ordering.
+    let mut r = vec![0xFF, 0xFF, 0xFF, 0xFF, b'E', 4, 0];
+    for (k, v) in [("HASACTIVEMODS_i", "1"), ("MOD1_s", "1404697612:87CB9E1D490C5FA6D4F255B2952F8302"), ("MOD0_s", "731604991:00"), ("ARKPAYLOAD_i", "2"), ("ModId_l", "0")] {
+        r.extend_from_slice(k.as_bytes());
+        r.push(0);
+        r.extend_from_slice(v.as_bytes());
+        r.push(0);
+    }
+    assert_eq!(super::parse_rules(&r), vec![731604991, 1404697612]);
+    assert_eq!(super::parse_rules_ext(&r).wanted_payload, Some(2));
+    assert!(super::parse_rules(b"\xFF\xFF\xFF\xFFI").is_empty());
+}
+
+#[test]
+fn parses_game_port_and_owning_id_from_a2s_info() {
+    let mut r = vec![0xFF, 0xFF, 0xFF, 0xFF, b'I', 17];
+    for s in ["Noisemakerjon - The Island - (v361.7)", "TheIsland", "ark_survival_evolved", "ARK: Survival Evolved"] {
+        r.extend_from_slice(s.as_bytes());
+        r.push(0);
+    }
+    r.extend_from_slice(&0u16.to_le_bytes()); // appid
+    r.extend_from_slice(&[2, 10, 0, b'd', b'l', 1, 1]); // players..vac
+    r.extend_from_slice(b"1.0.0.0\0"); // version
+    r.push(0xB1); // EDF: port (0x80) | keywords (0x20) | steamid (0x10) | gameid (0x01)
+    r.extend_from_slice(&7777u16.to_le_bytes());
+    r.extend_from_slice(&90299072616937475u64.to_le_bytes());
+    r.extend_from_slice(b",OWNINGID:90299072616937475,P2PPORT:7777\0");
+    r.extend_from_slice(&346110u64.to_le_bytes());
+
+    let parsed = super::parse_a2s_info(&r).expect("valid a2s info");
+    assert_eq!(parsed.game_port, Some(7777));
+    assert_eq!(parsed.owning_id, Some(90299072616937475));
+    assert_eq!(super::parse_a2s_info(b"\xFF\xFF\xFF\xFFE"), None);
+}
+
+fn encode_z(plain: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut z = super::Z_SIGNATURE.to_le_bytes().to_vec();
+    z.extend_from_slice(&131072u64.to_le_bytes());
+    let chunks: Vec<Vec<u8>> = plain
+        .chunks(131072)
+        .map(|c| {
+            let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            e.write_all(c).unwrap();
+            e.finish().unwrap()
+        })
+        .collect();
+    z.extend_from_slice(&(chunks.iter().map(Vec::len).sum::<usize>() as u64).to_le_bytes());
+    z.extend_from_slice(&(plain.len() as u64).to_le_bytes());
+    for (c, p) in chunks.iter().zip(plain.chunks(131072)) {
+        z.extend_from_slice(&(c.len() as u64).to_le_bytes());
+        z.extend_from_slice(&(p.len() as u64).to_le_bytes());
+    }
+    for c in &chunks {
+        z.extend_from_slice(c);
+    }
+    z
+}
+
+#[test]
+fn decompresses_multi_chunk_ark_z_payload() {
+    let plain: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let z = encode_z(&plain);
+    assert_eq!(super::decompress_z(&z).unwrap(), plain);
+    assert!(super::decompress_z(b"not-a-z-file").is_err());
+}
+
+#[test]
+fn mod_file_matches_1404697612_golden_bytes() {
+    let mut info = Vec::new();
+    super::fstring(&mut info, "AwesomeSpyglass");
+    info.extend_from_slice(&1u32.to_le_bytes());
+    super::fstring(&mut info, "AwesomeSpyglass");
+    info.extend_from_slice(&[0x30, 0x7c, 0x47, 0x96, 0x1c, 0x1e, 0xd8, 0x08]);
+    let meta = b"\x05\x00\x00\x00\x08\x00\x00\x00ModType\x00".to_vec();
+    let mut expected = vec![0x0c, 0xfc, 0xb9, 0x53, 0, 0, 0, 0, 0, 0, 0, 0, 0x2d, 0, 0, 0];
+    expected.extend_from_slice(b"../../../ShooterGame/Content/Mods/1404697612\0");
+    expected.extend_from_slice(&[1, 0, 0, 0, 0x10, 0, 0, 0]);
+    expected.extend_from_slice(b"AwesomeSpyglass\0");
+    expected.extend_from_slice(&[0x33, 0xff, 0x22, 0xff, 0x02, 0, 0, 0, 0x01]);
+    expected.extend_from_slice(&meta);
+    assert_eq!(super::mod_file(1404697612, &info, Some(&meta)).unwrap(), expected);
+}
+
+#[test]
+fn unpack_workshop_mod_unpacks_z_tree_and_marks_local_mod_installed() {
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("ark-modsync-unpack-{}-{ns}", std::process::id()));
+    let workshop = root.join("workshop").join("761535755");
+    let win = workshop.join("WindowsNoEditor");
+    let sub = win.join("SubDir");
+    let mods_dir = root.join("Content").join("Mods");
+    std::fs::create_dir_all(&sub).unwrap();
+
+    let mut info = Vec::new();
+    super::fstring(&mut info, "UltraStacks");
+    info.extend_from_slice(&1u32.to_le_bytes());
+    super::fstring(&mut info, "UltraStacks");
+    let meta = b"\x01\x00\x00\x00\x08\x00\x00\x00ModType\x00";
+    let asset_plain: Vec<u8> = (0..150_000u32).map(|i| ((i * 7) % 251) as u8).collect();
+
+    std::fs::write(win.join("mod.info"), &info).unwrap();
+    std::fs::write(win.join("modmeta.info"), meta).unwrap();
+    std::fs::write(sub.join("TestAsset.uasset.z"), encode_z(&asset_plain)).unwrap();
+    std::fs::write(sub.join("TestAsset.uasset.z.uncompressed_size"), b"150000").unwrap();
+
+    assert!(!super::local_mod_installed_in(&mods_dir, 761535755));
+    let count = super::unpack_workshop_mod(&workshop, &mods_dir, 761535755).unwrap();
+    assert_eq!(count, 3, "mod.info + modmeta.info + TestAsset.uasset (skipping .uncompressed_size)");
+    assert!(super::local_mod_installed_in(&mods_dir, 761535755));
+    assert_eq!(
+        std::fs::read(mods_dir.join("761535755").join("SubDir").join("TestAsset.uasset")).unwrap(),
+        asset_plain
+    );
+    assert!(!mods_dir.join("761535755").join("SubDir").join("TestAsset.uasset.z.uncompressed_size").exists());
+    assert_eq!(
+        std::fs::read(mods_dir.join("761535755.mod")).unwrap(),
+        super::mod_file(761535755, &info, Some(meta)).unwrap()
+    );
+
+    // Second unpack over existing install also succeeds cleanly (Windows replace path).
+    let count2 = super::unpack_workshop_mod(&workshop, &mods_dir, 761535755).unwrap();
+    assert_eq!(count2, 3);
+    assert!(super::local_mod_installed_in(&mods_dir, 761535755));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn workshop_steamapps_dirs_walks_five_ancestors_with_primary_fallback() {
+    let exe = std::path::Path::new(r"D:\SteamLibrary\steamapps\common\ARK\ShooterGame\Binaries\Win64");
+    let dirs = super::workshop_steamapps_dirs(exe);
+    assert_eq!(dirs.len(), 2);
+    assert_eq!(dirs[0], std::path::Path::new(r"D:\SteamLibrary\steamapps"));
+    assert_eq!(dirs[1], std::path::Path::new(r"C:\Program Files (x86)\Steam\steamapps"));
+}
