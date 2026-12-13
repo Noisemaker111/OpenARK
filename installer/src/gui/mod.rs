@@ -77,7 +77,6 @@ pub(super) const WM_JOB_DONE: u32 = 0x0400 + 42;
 enum ControlId {
     Tab(u8),
     Option(usize),
-    Auto,
     Refresh,
     Scrollbar,
     Workshop(u64),

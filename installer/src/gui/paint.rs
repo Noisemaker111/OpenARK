@@ -369,8 +369,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             h: s(height),
             enabled,
         };
-        if matches!(id, ControlId::Tiny | ControlId::Auto | ControlId::Option(_)) {
-            let compact = id == ControlId::Auto;
+        if matches!(id, ControlId::Tiny | ControlId::Option(_)) {
+            let compact = false;
             let (tw, th) = if compact { (32, 18) } else { (40, 22) };
             let left = x + width - tw;
             let top = y + (height - th) / 2;
@@ -787,8 +787,6 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                 s(200), s(582), s(160), s(38), true,
             );
         }
-        label(small, MUTED, 367, 582, 132, 38, "Auto-update app");
-        button(ControlId::Auto, 360, 582, 175, 38, "", state.prefs.auto_update, true);
     } else {
         let hovered = state.hovered;
         let selected_server = state.lib.selected_server.clone();
@@ -807,21 +805,23 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             &mut button,
         );
     }
-    let has_update_btn = if let Some(cand) = state.available_update.clone() {
-        button(
-            ControlId::AppUpdate,
-            24,
-            582,
-            168,
-            38,
-            &format!("Update {}", cand.tag),
-            true,
-            !state.lib.updating,
-        );
-        true
-    } else {
-        false
+    // No auto-update: one button, "Update vX.Y.Z" when a release is out, else "Check for updates".
+    let update_label = match state.available_update.as_ref() {
+        Some(cand) => format!("Update {}", cand.tag),
+        None if state.lib.checking => "Checking…".to_string(),
+        None => "Check for updates".to_string(),
     };
+    button(
+        ControlId::AppUpdate,
+        24,
+        582,
+        168,
+        38,
+        &update_label,
+        state.available_update.is_some(),
+        !state.lib.updating && !state.lib.checking,
+    );
+    let has_update_btn = true;
     let can_join_footer = state.prefs.tiny_install
         || (state.status.perf_installed
             && state.status.game_dir_valid

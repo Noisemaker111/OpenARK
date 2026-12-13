@@ -486,7 +486,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::Details(_)
                     | ControlId::Back
                     | ControlId::Workshop(_)
-                    | ControlId::Auto
                     | ControlId::Option(_)
                     | ControlId::Tiny
                     | ControlId::TinyAction
@@ -526,24 +525,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                         s.error_message = Some("Could not save settings.".into())
                                     }
                                 }
-                                ControlId::Auto => {
-                                    s.prefs.auto_update = !s.prefs.auto_update;
-                                    s.save_preferences();
-                                    s.lib.enabled.store(
-                                        s.prefs.auto_update,
-                                        std::sync::atomic::Ordering::Release,
-                                    );
-                                    if s.prefs.auto_update {
-                                        if let Some(cand) = s.available_update.clone() {
-                                            s.start_app_update(cand);
-                                        } else {
-                                            s.check_updates(true);
-                                        }
-                                    }
-                                }
                                 ControlId::AppUpdate => {
                                     if let Some(cand) = s.available_update.clone() {
                                         s.start_app_update(cand);
+                                    } else {
+                                        s.check_updates(true);
                                     }
                                 }
                                 ControlId::Details(i) => {

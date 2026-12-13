@@ -36,8 +36,6 @@ pub fn cluster() -> Vec<Server> {
 pub struct Preferences {
     #[serde(default)]
     pub tiny_install: bool,
-    #[serde(default)]
-    pub auto_update: bool,
     pub skip_intro: bool,
 }
 
@@ -45,7 +43,6 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             tiny_install: false,
-            auto_update: false,
             skip_intro: true,
         }
     }
@@ -177,7 +174,8 @@ mod tests {
         assert!(!prefs.tiny_install);
         prefs.tiny_install = true;
         let saved: Preferences = serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
-        assert!(saved.tiny_install && saved.auto_update && !saved.skip_intro);
+        // An old prefs file's "auto_update" is ignored: OpenARK never updates itself.
+        assert!(saved.tiny_install && !saved.skip_intro);
     }
     #[test]
     fn launch_and_rejoin() {
@@ -196,7 +194,6 @@ mod tests {
             launch_args(
                 Preferences {
                     tiny_install: false,
-                    auto_update: false,
                     skip_intro: false
                 },
                 None

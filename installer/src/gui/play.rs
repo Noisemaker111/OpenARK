@@ -178,14 +178,8 @@ impl AppState {
         let dir = self.game.win64_dir(root);
         let mut cmd = Command::new(self.game.exe_path(root));
         cmd.current_dir(&dir);
-        let current = std::fs::read(dir.join("d3d11.dll"))
-            .ok()
-            .is_some_and(|b| b.windows(11).any(|v| v == b"-arkupdates"));
-        cmd.arg(if current && self.prefs.auto_update {
-            "-arkupdates"
-        } else {
-            "-arkoffline"
-        });
+        // No auto-update anywhere: the payload updates only when OpenARK itself is updated.
+        cmd.arg("-arkoffline");
         if let Some(url) = origin {
             cmd.arg(format!("-arkstream={url}"));
         }
