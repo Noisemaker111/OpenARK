@@ -407,6 +407,7 @@ export const REGISTRY: Delegation[] = [
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
   { name: "tiny-bench", group: "run", blurb: "Tiny Install stage charts, metrics and recorded sessions", script: { ark: "../tools/tiny-bench.ts" } },
   { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { ark: "tools/bench/run.ts" } },
+  { name: "agent-e2e", group: "run", blurb: "end-to-end in-game agent driver: launch -> settings/console/browser/join/play steps with timed JSON report (--dry-run uses a fake pipe)", script: { ark: "../tools/agent-e2e.ts" }, ownsFlags: true },
   // server & live
   { name: "vps", group: "server", blurb: "ASE cluster/host operations (build/test/ship/...)", script: { ark: "tools/vps.ts" } },
   { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },

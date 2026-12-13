@@ -1,0 +1,367 @@
+//! Fake agent-pipe server plus an INI fixture: every `game *` command is driven end-to-end
+//! through the real pipe transport against canned `AgentResponse`s, and the closed-game
+//! settings path edits a scratch ini. No ShooterGame is started (our own test pid's pipe).
+
+use super::*;
+use serde_json::json;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
+
+fn fake_ctx(root: &Path, stdin_free: bool) -> Ctx {
+    let steam = root.join("Steam");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    let cfg = crate::patcher::PatcherConfig {
+        steam_root_override: Some(steam),
+        game_dir_override: Some(root.join("NoGame")),
+        stream_dir_override: Some(root.join("Tiny")),
+        payload_dir_override: Some(root.join("payloads")),
+        stream_origin_url: None,
+        ram_mb: None,
+        steam_running_override: Some(false),
+    };
+    Ctx::new(cfg, crate::game::Game::Ase, stdin_free)
+}
+
+fn run(ctx: &Ctx, name: &str, args: Value) -> Result<Value, String> {
+    super::super::find(name).unwrap_or_else(|| panic!("no command {name}")).call(ctx, args)
+}
+
+type Recorded = Arc<Mutex<Vec<String>>>;
+type FakeSettings = Arc<Mutex<Vec<(String, String)>>>;
+
+#[cfg(windows)]
+fn fake_state() -> Value {
+    json!({
+        "phase": "in_world", "map": "TheIsland", "server": "fake cluster",
+        "location": [1.0, 2.0, 3.0], "rotation": [0.0, 0.0, 0.0],
+        "player": { "level": 2, "xp": 10.0, "unspent_points": 1, "engram_points": 3,
+                    "stats": [["health", 100.0, 100.0], ["weight", 50.0, 200.0]] },
+        "fps": 60.0
+    })
+}
+
+#[cfg(windows)]
+fn canned(req: &Value, settings: &FakeSettings) -> Value {
+    match req["op"].as_str().unwrap_or("") {
+        "hello" => json!({ "ok": true, "text": "fake payload protocol 1" }),
+        "state" => json!({ "ok": true, "state": fake_state() }),
+        "console" => json!({ "ok": true, "text": format!("ran: {}", req["command"].as_str().unwrap_or("")) }),
+        "settings_get" => json!({ "ok": true, "settings": settings.lock().unwrap().iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>() }),
+        "settings_set" => {
+            let mut s = settings.lock().unwrap();
+            for pair in req["values"].as_array().into_iter().flatten() {
+                let a: Vec<&Value> = pair.as_array().into_iter().flatten().collect();
+                if a.len() == 2 {
+                    let (k, v) = (a[0].as_str().unwrap_or("").to_string(), a[1].as_str().unwrap_or("").to_string());
+                    match s.iter_mut().find(|(ek, _)| *ek == k) {
+                        Some(slot) => slot.1 = v,
+                        None => s.push((k, v)),
+                    }
+                }
+            }
+            json!({ "ok": true, "text": "fake settings saved" })
+        }
+        "browser_list" => json!({ "ok": true, "servers": [{
+            "name": "Fake Island", "address": "127.0.0.1:7777", "map": "TheIsland",
+            "players": 3, "max_players": 70, "ping": 12, "password": true }] }),
+        "join" => {
+            if req["password"] == json!("wrong-test") {
+                json!({ "ok": false, "error": "Wrong password (fake). Try again." })
+            } else {
+                json!({ "ok": true, "state": fake_state() })
+            }
+        }
+        "engrams" => json!({ "ok": true, "engrams": [{
+            "name": "Stone Pick", "blueprint": "/Game/PrimalEarth/CoreBlueprints/Items/Tools/StonePick",
+            "level": 1, "cost": 3, "learned": false, "learnable": true }] }),
+        other => json!({ "ok": true, "text": format!("fake {other} ok") }),
+    }
+}
+
+#[cfg(windows)]
+fn start_fake_server(requests: Recorded, settings: FakeSettings) {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    };
+    const PIPE_ACCESS_DUPLEX: u32 = 0x0000_0003;
+    let name = pipe_name(std::process::id());
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    // Accept the next instance immediately; each connection is served on its own thread so a
+    // disconnecting instance never blocks (or races) the next client.
+    loop {
+        let handle = unsafe {
+            CreateNamedPipeW(
+                wide.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                PIPE_UNLIMITED_INSTANCES,
+                4096,
+                4096,
+                0,
+                std::ptr::null(),
+            )
+        };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return;
+        }
+        // 535 (ERROR_PIPE_CONNECTED): the client beat us to it — that still means connected.
+        if unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) } == 0
+            && std::io::Error::last_os_error().raw_os_error() != Some(535)
+        {
+            unsafe { CloseHandle(handle) };
+            continue;
+        }
+        let (reqs, st) = (Arc::clone(&requests), Arc::clone(&settings));
+        let h = handle as usize;
+        std::thread::spawn(move || serve_conn(h, reqs, st));
+    }
+}
+
+#[cfg(windows)]
+fn serve_conn(handle: usize, requests: Recorded, settings: FakeSettings) {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
+    use windows_sys::Win32::System::Pipes::DisconnectNamedPipe;
+    let handle = handle as windows_sys::Win32::Foundation::HANDLE;
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        return;
+    }
+    {
+        let mut buf = String::new();
+        loop {
+            let mut chunk = [0u8; 512];
+            let mut read = 0u32;
+            let ok = unsafe { ReadFile(handle, chunk.as_mut_ptr().cast(), chunk.len() as u32, &mut read, std::ptr::null_mut()) };
+            if ok == 0 || read == 0 {
+                break;
+            }
+            buf.push_str(&String::from_utf8_lossy(&chunk[..read as usize]));
+            while let Some(nl) = buf.find('\n') {
+                let line: String = buf.drain(..=nl).collect();
+                requests.lock().unwrap().push(line.trim().to_string());
+                let req: Value = serde_json::from_str(line.trim()).unwrap_or_else(|_| json!({}));
+                let mut out = canned(&req, &settings).to_string();
+                out.push('\n');
+                let mut written = 0u32;
+                unsafe { WriteFile(handle, out.as_ptr(), out.len() as u32, &mut written, std::ptr::null_mut()) };
+            }
+        }
+        unsafe {
+            DisconnectNamedPipe(handle);
+            CloseHandle(handle);
+        }
+    }
+}
+
+#[cfg(windows)]
+static FAKE: OnceLock<(Recorded, FakeSettings)> = OnceLock::new();
+
+#[cfg(windows)]
+fn fake() -> (Recorded, FakeSettings) {
+    let pair = FAKE.get_or_init(|| {
+        let requests: Recorded = Arc::new(Mutex::new(Vec::new()));
+        let settings: FakeSettings = Arc::new(Mutex::new(vec![
+            ("FOV".into(), "90".into()),
+            ("ResolutionSizeX".into(), "1920".into()),
+        ]));
+        let (r, s) = (Arc::clone(&requests), Arc::clone(&settings));
+        let name = pipe_name(std::process::id());
+        std::thread::spawn(move || start_fake_server(r, s));
+        // Wait until the first instance exists so the first client never races CreateNamedPipeW.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < deadline {
+            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            if unsafe { windows_sys::Win32::System::Pipes::WaitNamedPipeW(wide.as_ptr(), 100) } != 0 {
+                break;
+            }
+        }
+        (requests, settings)
+    });
+    (Arc::clone(&pair.0), Arc::clone(&pair.1))
+}
+
+#[cfg(windows)]
+fn last_request(requests: &Recorded) -> Value {
+    let all = requests.lock().unwrap();
+    serde_json::from_str(all.last().expect("fake server got a request")).unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn every_game_command_talks_to_the_fake_pipe() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fake_ctx(dir.path(), false);
+    let (requests, _settings) = fake();
+    let pid = std::process::id() as u64;
+
+    let out = run(&ctx, "game hello", json!({ "pid": pid })).unwrap();
+    assert_eq!(out["ok"], true);
+    assert!(out["text"].as_str().unwrap().contains("fake payload"), "{out}");
+    assert_eq!(last_request(&requests)["op"], "hello");
+
+    let out = run(&ctx, "game state", json!({ "pid": pid })).unwrap();
+    assert_eq!(out["state"]["map"], "TheIsland");
+    assert_eq!(out["state"]["player"]["unspent_points"], 1);
+
+    let out = run(&ctx, "game console", json!({ "pid": pid, "command": "stat fps" })).unwrap();
+    assert_eq!(last_request(&requests)["command"], "stat fps");
+    assert!(out["text"].as_str().unwrap().contains("stat fps"));
+
+    let out = run(&ctx, "game settings", json!({ "pid": pid })).unwrap();
+    assert_eq!(out["source"], "game");
+    assert!(out["settings"].to_string().contains("FOV"));
+    let out = run(&ctx, "game settings", json!({ "pid": pid, "set": "FOV=95" })).unwrap();
+    assert_eq!(last_request(&requests)["op"], "settings_set");
+    assert_eq!(last_request(&requests)["values"][0], json!(["FOV", "95"]));
+    assert_eq!(out["source"], "game");
+    // SettingsSet's own response carries no list; a follow-up get shows the new value.
+    let out = run(&ctx, "game settings", json!({ "pid": pid })).unwrap();
+    assert!(out["settings"].to_string().contains("95"), "{out}");
+    run(&ctx, "game settings", json!({ "pid": pid, "set": "FOV=90" })).unwrap();
+
+    let out = run(&ctx, "game browser", json!({ "pid": pid, "search": "Island" })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!(req["op"], "browser_list");
+    assert_eq!(req["search"], "Island");
+    assert_eq!(req["timeout_ms"], 60_000);
+    assert_eq!(out["servers"][0]["name"], "Fake Island");
+
+    // Password reaches the pipe but never comes back in output or errors.
+    let out = run(&ctx, "game join", json!({ "pid": pid, "server": "Ragnarok", "password": "sekrit-test" })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!(req["op"], "join");
+    assert_eq!(req["password"], "sekrit-test");
+    assert!(req["address"].as_str().unwrap().contains(':'), "{req}");
+    assert!(!out.to_string().contains("sekrit-test"), "password leaked into output: {out}");
+    assert_eq!(out["password_sent"], true);
+    let err = run(&ctx, "game join", json!({ "pid": pid, "server": "Ragnarok", "password": "wrong-test" })).unwrap_err();
+    assert!(err.contains("Wrong password"), "{err}");
+    assert!(!err.contains("wrong-test"), "password leaked into error: {err}");
+    // Over MCP (stdin busy) --password-stdin is refused before anything is read.
+    let err = run(&ctx, "game join", json!({ "pid": pid, "server": "Ragnarok", "password_stdin": true })).unwrap_err();
+    assert!(err.contains("CLI only"), "{err}");
+
+    let out = run(&ctx, "game spawn", json!({ "pid": pid })).unwrap();
+    assert_eq!(last_request(&requests)["timeout_ms"], 120_000);
+    assert_eq!(out["ok"], true);
+
+    run(&ctx, "game move", json!({ "pid": pid, "forward": "1", "ms": 500 })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!(req["op"], "move");
+    assert_eq!(req["forward"].as_f64(), Some(1.0));
+    assert_eq!(req["ms"], 500);
+    run(&ctx, "game move", json!({ "pid": pid })).unwrap();
+    assert_eq!(last_request(&requests)["forward"].as_f64(), Some(1.0), "bare move walks forward");
+
+    run(&ctx, "game look", json!({ "pid": pid, "yaw": "45", "pitch": "-5" })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!(req["yaw"].as_f64(), Some(45.0));
+    assert_eq!(req["pitch"].as_f64(), Some(-5.0));
+
+    run(&ctx, "game level-up", json!({ "pid": pid, "stat": "health" })).unwrap();
+    assert_eq!(last_request(&requests)["stat"], "health");
+
+    let out = run(&ctx, "game engrams", json!({ "pid": pid, "learnable": true })).unwrap();
+    assert_eq!(last_request(&requests)["learnable_only"], true);
+    assert_eq!(out["engrams"][0]["name"], "Stone Pick");
+
+    run(&ctx, "game learn", json!({ "pid": pid, "name": "Stone Pick" })).unwrap();
+    assert_eq!(last_request(&requests)["op"], "learn_engram");
+
+    run(&ctx, "game action", json!({ "pid": pid, "name": "inventory" })).unwrap();
+    assert_eq!(last_request(&requests)["name"], "inventory");
+
+    run(&ctx, "game wait", json!({ "pid": pid, "what": "world" })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!(req["op"], "wait_for");
+    assert_eq!(req["timeout_ms"], 60_000);
+
+    run(&ctx, "game screenshot", json!({ "pid": pid, "path": "C:\\temp\\shot.png" })).unwrap();
+    assert_eq!(last_request(&requests)["path"], "C:\\temp\\shot.png");
+
+    run(&ctx, "game disconnect", json!({ "pid": pid })).unwrap();
+    assert_eq!(last_request(&requests)["op"], "disconnect");
+}
+
+#[cfg(windows)]
+#[test]
+fn pipe_smoke_raw_client() {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, ReadFile, WriteFile};
+    let _settings = fake();
+    let name = pipe_name(std::process::id());
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let h = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            0x8000_0000 | 0x4000_0000,
+            0,
+            std::ptr::null(),
+            3,
+            128,
+            std::ptr::null_mut(),
+        )
+    };
+    assert!(!h.is_null() && h != INVALID_HANDLE_VALUE, "client open failed");
+    let req = "{\"op\":\"hello\"}\n";
+    let mut written = 0u32;
+    let ok = unsafe { WriteFile(h, req.as_ptr(), req.len() as u32, &mut written, std::ptr::null_mut()) };
+    assert_eq!(ok, 1);
+    assert_eq!(written as usize, req.len());
+    let mut buf = [0u8; 1024];
+    let mut read = 0u32;
+    let ok = unsafe { ReadFile(h, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read, std::ptr::null_mut()) };
+    assert_eq!(ok, 1);
+    assert!(String::from_utf8_lossy(&buf[..read as usize]).contains("fake payload"));
+}
+
+#[cfg(windows)]
+#[test]
+fn dead_pid_fails_fast_with_the_next_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fake_ctx(dir.path(), false);
+    let bogus = u64::from(u32::MAX - 1);
+    let err = run(&ctx, "game hello", json!({ "pid": bogus, "timeout": 1 })).unwrap_err();
+    assert!(err.contains("No answer from ARK"), "{err}");
+    assert!(err.contains("launch --tiny"), "{err}");
+}
+
+#[test]
+fn settings_ini_get_set_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fake_ctx(dir.path(), false);
+    let ini = dir.path().join("GameUserSettings.ini");
+    std::fs::write(
+        &ini,
+        "[/Script/Engine.GameUserSettings]\r\nResolutionSizeX=1280\r\nFOV=80\r\n[Scalability]\r\nsg.ResolutionQuality=100\r\n",
+    )
+    .unwrap();
+    let p = ini.to_string_lossy().into_owned();
+
+    let out = run(&ctx, "game settings", json!({ "ini": p })).unwrap();
+    assert_eq!(out["source"], "ini");
+    assert!(out["settings"].to_string().contains("ResolutionSizeX"), "{out}");
+
+    // Plain key updates in place; sectioned dotted keys split at a real section name.
+    run(&ctx, "game settings", json!({ "ini": p, "set": "FOV=95" })).unwrap();
+    let text = std::fs::read_to_string(&ini).unwrap();
+    assert!(text.contains("FOV=95"), "{text}");
+    assert!(text.contains("ResolutionSizeX=1280"), "{text}");
+    run(&ctx, "game settings", json!({ "ini": p, "set": "Scalability.sg.ResolutionQuality=90" })).unwrap();
+    let text = std::fs::read_to_string(&ini).unwrap();
+    assert!(text.contains("sg.ResolutionQuality=90"), "{text}");
+    // A new key in an existing section is inserted at the section's end.
+    run(&ctx, "game settings", json!({ "ini": p, "set": "Scalability.NewKey=5" })).unwrap();
+    let text = std::fs::read_to_string(&ini).unwrap();
+    assert!(text.contains("[Scalability]") && text.contains("NewKey=5"), "{text}");
+
+    let err = run(&ctx, "game settings", json!({ "ini": p, "set": "Nope.Key=1" })).unwrap_err();
+    assert!(err.contains("No 'Nope.Key'"), "{err}");
+
+    // Restore both touched values.
+    run(&ctx, "game settings", json!({ "ini": p, "set": "FOV=80" })).unwrap();
+    run(&ctx, "game settings", json!({ "ini": p, "set": "Scalability.sg.ResolutionQuality=100" })).unwrap();
+    let text = std::fs::read_to_string(&ini).unwrap();
+    assert!(text.contains("FOV=80") && text.contains("sg.ResolutionQuality=100"), "{text}");
+}

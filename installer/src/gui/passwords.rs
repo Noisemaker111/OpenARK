@@ -19,7 +19,7 @@ const ENTROPY: &[u8] = b"OpenARK.server-passwords.v1";
 
 /// `%LOCALAPPDATA%\OpenARK\server-passwords.dpapi`. `OPENARK_PASSWORD_STORE` overrides it
 /// (proof screenshots point it at a scratch file so the real store is never shown).
-pub(super) fn store_path() -> Option<PathBuf> {
+pub(crate) fn store_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("OPENARK_PASSWORD_STORE").filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(p));
     }
@@ -27,7 +27,7 @@ pub(super) fn store_path() -> Option<PathBuf> {
 }
 
 /// Zero a string's bytes before dropping its contents.
-pub(super) fn wipe(s: &mut String) {
+pub(crate) fn wipe(s: &mut String) {
     // SAFETY: zero bytes are valid UTF-8, and the string is cleared right after.
     unsafe { s.as_mut_vec().fill(0) };
     s.clear();
@@ -118,7 +118,7 @@ fn store(path: &Path, map: &BTreeMap<String, String>) -> bool {
 }
 
 /// The saved password for `key`, if any.
-pub(super) fn get(path: &Path, key: &str) -> Option<String> {
+pub(crate) fn get(path: &Path, key: &str) -> Option<String> {
     let mut map = load(path);
     let found = map.remove(key);
     wipe_map(&mut map);

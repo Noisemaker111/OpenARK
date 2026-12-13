@@ -47,7 +47,7 @@ mod library;
 use library::Library;
 mod events;
 mod paint;
-mod passwords;
+pub(crate) mod passwords;
 mod scroll;
 mod tiny_walkthrough;
 

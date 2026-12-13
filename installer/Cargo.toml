@@ -17,7 +17,7 @@ name = "ark-patcher"
 path = "src/main.rs"
 
 [dependencies]
-ark-contracts = { path = "../helpers/ark-contracts" }
+ark-contracts = { path = "../helpers/ark-contracts", features = ["serde"] }
 # Tiny's origin: the player's own Steam depot key + cached manifest, files from Steam's CDN.
 steam-content = { path = "../helpers/steam-content" }
 semver = "1"
@@ -40,6 +40,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_Memory",
+    "Win32_System_Pipes",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
