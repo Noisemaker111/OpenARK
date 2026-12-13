@@ -32,6 +32,8 @@ pub struct ModsArgs {
     pub offline: bool,
     /// Also install the mods this server requires (map/server name or host:query_port).
     pub server: Option<String>,
+    /// Also install these Workshop ids (comma-separated), e.g. a mod a server added live.
+    pub id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -335,6 +337,7 @@ impl Command for ModsInstall {
         Arg::flag("full", "Install into the full Steam install instead of Tiny"),
         Arg::flag("offline", "Skip the Steam web API size lookup (downloads still use Steam's CDN)"),
         Arg::text("server", "Also install the mods this server requires (name from `servers` or host:query_port)"),
+        Arg::text("id", "Also install these Workshop ids (comma-separated)"),
     ];
     fn run(ctx: &Ctx, args: ModsArgs) -> Result<ModsInstallOut, String> {
         // Runs while ARK is open (Jon, 2026-12-13): new mods land in their own folders and
@@ -343,10 +346,16 @@ impl Command for ModsInstall {
         let target_mods = mods_dir_of(&r.target_dir);
         std::fs::create_dir_all(&target_mods).map_err(|e| format!("Could not create {}: {e}", target_mods.display()))?;
         let sizes = sizes_for(&r.steam, args.offline);
-        let server_mods = match &args.server {
+        let mut server_mods = match &args.server {
             Some(raw) => crate::server_info::query_server_mods(&super::servers::resolve(ctx, raw)?),
             None => Vec::new(),
         };
+        for raw in args.id.as_deref().unwrap_or("").split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let id: u64 = raw.parse().map_err(|_| format!("Bad Workshop id '{raw}'."))?;
+            if !server_mods.contains(&id) {
+                server_mods.push(id);
+            }
+        }
         let outcome = workshop_install::install_missing(&r.steam, &target_mods, &r.copies, &sizes, &server_mods, &|msg| {
             eprintln!("mods install: {msg}");
         });
@@ -477,7 +486,7 @@ mod tests {
     #[test]
     fn status_lists_subscribed_mods_anonymously_downloadable_offline() {
         let (root, ctx, _game, tiny) = fixture();
-        let out = ModsStatus::run(&ctx, ModsArgs { full: false, offline: true, server: None }).unwrap();
+        let out = ModsStatus::run(&ctx, ModsArgs { full: false, offline: true, server: None, id: None }).unwrap();
         assert_eq!(out.target_kind, "tiny");
         assert_eq!(out.target_dir.as_deref(), Some(tiny.as_path()));
         assert_eq!(out.mods.len(), 1);
@@ -494,7 +503,7 @@ mod tests {
     #[test]
     fn install_copies_from_full_install_into_scratch_tiny() {
         let (root, ctx, _game, tiny) = fixture();
-        let out = ModsInstall::run(&ctx, ModsArgs { full: false, offline: true, server: None }).unwrap();
+        let out = ModsInstall::run(&ctx, ModsArgs { full: false, offline: true, server: None, id: None }).unwrap();
         assert_eq!(out.errors.len(), 0, "{:?}", out.errors.iter().map(|e| &e.error).collect::<Vec<_>>());
         assert_eq!(out.installed.len(), 1, "pending: {:?}", out.pending.iter().map(|p| &p.reason).collect::<Vec<_>>());
         assert_eq!(out.installed[0].id, 562_231_559);
@@ -503,7 +512,7 @@ mod tests {
         assert_eq!(std::fs::read(target_mods.join("562231559/data.bin")).unwrap(), b"payload");
         assert!(workshop_install::local_mod_installed(&target_mods, 562_231_559));
         // Second run reports it already installed.
-        let out2 = ModsInstall::run(&ctx, ModsArgs { full: false, offline: true, server: None }).unwrap();
+        let out2 = ModsInstall::run(&ctx, ModsArgs { full: false, offline: true, server: None, id: None }).unwrap();
         assert_eq!(out2.already_installed, vec![562_231_559]);
         assert!(out2.installed.is_empty());
         let _ = std::fs::remove_dir_all(root);
