@@ -71,7 +71,10 @@ impl App {
     pub fn session(&self, h: &HeaderMap, changing: bool) -> Result<Session, Response> {
         let bearer = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
         if bearer.is_some_and(|t| !self.token.is_empty() && t == self.token) {
-            return Ok(Session { name: "ark command".into(), email: None, picture: None, role: Role::Owner, since: util::now_unix() });
+            // `X-Ark-Actor` names the tool in the activity log (`openark server` on the PC).
+            let actor: String = h.get("x-ark-actor").and_then(|v| v.to_str().ok()).unwrap_or("").chars().filter(|c| !c.is_control()).take(48).collect();
+            let name = if actor.trim().is_empty() { "ark command".to_string() } else { actor.trim().to_string() };
+            return Ok(Session { name, email: None, picture: None, role: Role::Owner, since: util::now_unix() });
         }
         if changing && h.get("x-ark-panel").is_none() {
             return Err(err(StatusCode::FORBIDDEN, "missing X-Ark-Panel header"));
@@ -294,20 +297,18 @@ impl futures_core::Stream for MpscSseStream {
     }
 }
 
-pub fn spawn_job<F>(
+/// Claims and starts a background job; the answer is `{ ok, job }` (follow it with `job wait`).
+pub fn start_job<F>(
     app: &Shared,
     s: &Session,
     name: &str,
     map: Option<&str>,
     f: impl FnOnce(Config) -> F + Send + 'static,
-) -> Response
+) -> Result<Value, crate::api::ApiError>
 where
     F: std::future::Future<Output = Result<(), String>> + Send + 'static,
 {
-    let id = match server::begin_job(name, &s.name, map) {
-        Ok(id) => id,
-        Err(e) => return err(StatusCode::CONFLICT, e),
-    };
+    let id = server::begin_job(name, &s.name, map).map_err(|e| crate::api::ApiError::new(StatusCode::CONFLICT, e))?;
     app.audit(s, name);
     app.notify("status");
     let app2 = app.clone();
@@ -317,5 +318,5 @@ where
         server::end_job(id, &r);
         app2.notify("status");
     }));
-    Json(json!({ "ok": true, "job": id })).into_response()
+    Ok(json!({ "ok": true, "job": id }))
 }

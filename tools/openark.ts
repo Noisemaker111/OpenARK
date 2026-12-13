@@ -410,6 +410,7 @@ export const REGISTRY: Delegation[] = [
   { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { ark: "tools/bench/run.ts" } },
   { name: "agent-e2e", group: "run", blurb: "end-to-end in-game agent driver: launch -> settings/console/browser/join/play steps with timed JSON report (--dry-run uses a fake pipe)", script: { ark: "../tools/agent-e2e.ts" }, ownsFlags: true },
   // server & live
+  { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
   { name: "vps", group: "server", blurb: "ASE cluster/host operations (build/test/ship/...)", script: { ark: "tools/vps.ts" } },
   { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },

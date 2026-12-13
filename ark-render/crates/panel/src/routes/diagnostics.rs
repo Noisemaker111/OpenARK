@@ -929,31 +929,6 @@ pub async fn metrics_compare(
     gzip_json(&h, "no-cache", &body)
 }
 
-pub async fn logs(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
-    }
-    let c = app.cfg();
-    let mut server_logs = vec![];
-    for m in server::running(&c).await {
-        let title = c.map_info(&m).map(|i| i.title).unwrap_or_else(|| m.clone());
-        server_logs.push(json!({ "map": title, "lines": server::tail(&c.server_log(&m), 60) }));
-    }
-    Json(json!({
-        "server": server_logs,
-        "activity": server::tail(&c.audit_log(), 100),
-        "live_changes": gate::read_live_changes(&c.gate_dir(), 100),
-    }))
-    .into_response()
-}
-
-pub async fn gate_status(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
-    }
-    Json(gate::gate_status_json(&app.cfg())).into_response()
-}
-
 pub fn read_map_runtime_status(map_dir: &Path, gate_dir: &Path, map: &str) -> Value {
     let arkfix = util::read_json_file(&map_dir.join(ARKFIX_LOADED_JSON));
     let livemods = util::read_json_file(&map_dir.join(LIVEMODS_LOADED_JSON));
