@@ -359,7 +359,13 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
         return Some(match &p.kind {
             PendingKind::Browser { .. } => {
                 // BrowserList answers with whatever rows arrived by the deadline.
-                match agent_hooks::agent_browser_rows() {
+                let seen = agent_hooks::agent_browser_rows();
+                crate::log(&format!(
+                    "agent: browser deadline: list ui {}, rows {}",
+                    if seen.is_some() { "found" } else { "missing" },
+                    seen.as_ref().map_or(0, Vec::len)
+                ));
+                match seen {
                     Some(rows) if !rows.is_empty() => {
                         let mut r = AgentResponse::ok();
                         r.servers = Some(rows);
@@ -407,6 +413,9 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
                 None => {
                     if !*opened {
                         *opened = agent_hooks::agent_open_browser();
+                        if *opened {
+                            crate::log("agent: browser opened (session list button clicked)");
+                        }
                     }
                     return None;
                 }
@@ -586,7 +595,9 @@ fn handle_line(line: &str) -> AgentResponse {
         Ok(rx) => rx,
         Err(e) => return AgentResponse::err(format!("{op} was not queued ({e}); retry in a moment")),
     };
-    match rx.recv_timeout(wait) {
+    // The game thread answers at the request deadline itself; wait a little longer so its
+    // own (more specific) timeout reply wins the race.
+    match rx.recv_timeout(wait + Duration::from_secs(5)) {
         Ok(resp) => resp,
         Err(_) => AgentResponse::err(format!(
             "timed out after {} ms waiting for the game thread (op {op}); the game may be loading — retry",
@@ -612,7 +623,7 @@ unsafe extern "system" {
     fn ConnectNamedPipe(pipe: *mut c_void, overlapped: *mut Overlapped) -> i32;
     fn DisconnectNamedPipe(pipe: *mut c_void) -> i32;
     #[link_name = "ReadFile"]
-    fn AgentReadFile(file: *mut c_void, buf: *mut u8, to_read: u32, read: *mut u32, overlapped: *mut Overlapped) -> i32;
+    fn AgentReadFile(file: *mut c_void, buf: *mut u8, to_read: u32, read: *mut u32, overlapped: *mut c_void) -> i32; // LPOVERLAPPED; same shape as loadfix/file_index.rs ReadFile
     #[link_name = "WriteFile"]
     fn AgentWriteFile(file: *mut c_void, buf: *const u8, to_write: u32, written: *mut u32, overlapped: *mut Overlapped) -> i32;
     fn CreateEventW(sec: *const c_void, manual_reset: i32, initial: i32, name: *const u16) -> *mut c_void;
@@ -724,7 +735,7 @@ fn serve_client(pipe: *mut c_void, event: *mut c_void) {
     let mut chunk = [0u8; 8192];
     loop {
         let mut ov = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event };
-        let started = unsafe { AgentReadFile(pipe, chunk.as_mut_ptr(), chunk.len() as u32, std::ptr::null_mut(), &mut ov) };
+        let started = unsafe { AgentReadFile(pipe, chunk.as_mut_ptr(), chunk.len() as u32, std::ptr::null_mut(), std::ptr::from_mut(&mut ov).cast()) };
         let n = match op_result(pipe, &mut ov, event, started) {
             Some(n) => n as usize,
             None => return,
