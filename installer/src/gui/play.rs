@@ -16,6 +16,33 @@ pub(super) struct Launched {
     pub(super) exit: std::sync::Arc<std::sync::Mutex<Option<i64>>>,
 }
 
+/// Path B at launch: install every missing subscribed mod into Tiny (copy /
+/// unpack / one anonymous SteamCMD batch) before the game starts. Returns a
+/// note for failures: the game still launches, but the player is told which
+/// mods are missing instead of Join silently landing without them.
+/// Installs the joined server's mods (from its A2S rules) plus subscribed mods into Tiny.
+pub(super) fn ensure_tiny_mods(
+    cfg: &crate::patcher::PatcherConfig,
+    root: &Path,
+    copies: &[PathBuf],
+    server_mods: &[u64],
+) -> Option<String> {
+    let steam_root = cfg.steam_root_override.clone().or_else(|| steam_content::SteamRoot::discover().ok().map(|s| s.path().to_path_buf()))?;
+    let steam = steam_content::SteamRoot::at(steam_root);
+    let target_mods = root.join("ShooterGame/Content/Mods");
+    if let Err(e) = std::fs::create_dir_all(&target_mods) {
+        return Some(format!("Mods folder unavailable: {e}"));
+    }
+    let outcome = crate::workshop_install::install_missing(&steam, &target_mods, copies, &std::collections::BTreeMap::new(), server_mods, &|_| {});
+    let problems: Vec<String> = outcome
+        .errors
+        .iter()
+        .map(|(id, e)| format!("mod {id}: {e}"))
+        .chain(outcome.pending.iter().map(|(id, r)| format!("mod {id}: {r}")))
+        .collect();
+    (!problems.is_empty()).then(|| problems.join("; "))
+}
+
 pub(super) fn artwork_path(steam: &Path) -> Option<PathBuf> {
     let root = steam.join("appcache/librarycache");
     [

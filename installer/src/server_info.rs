@@ -136,9 +136,41 @@ fn feed_split(state: &mut Option<SplitReply>, packet: &[u8]) -> SplitFeed {
 }
 
 /// Asks A2S_RULES on the already-connected socket and returns the advertised origin,
-/// if any. Bounded by `timeout` overall and by `MAX_CHALLENGE_ROUNDS` challenge
-/// round trips; every failure path returns `None` so a successful A2S_INFO is kept.
+/// if any. Every failure path returns `None` so a successful A2S_INFO is kept.
 fn query_origin(sock: &UdpSocket, timeout: Duration) -> Option<StreamOriginAdvertisement> {
+    parse_rules_origin(&query_rules(sock, timeout)?)
+}
+
+/// Workshop mod ids an ASE server requires, from its `MOD<n>_s` rules (`"<id>:<hash>"`).
+/// Empty when the server has no mods or does not answer.
+pub fn query_server_mods(server: &Server) -> Vec<u64> {
+    connect(server)
+        .and_then(|sock| query_rules(&sock, RULES_TIMEOUT))
+        .map(|p| parse_rules_mods(&p))
+        .unwrap_or_default()
+}
+
+fn parse_rules_mods(packet: &[u8]) -> Vec<u64> {
+    let Some(mut data) = packet.strip_prefix(b"\xff\xff\xff\xffE").and_then(|d| d.get(2..)) else {
+        return Vec::new();
+    };
+    let mut mods = Vec::new();
+    while let (Some(key), Some(value)) = (take_string(&mut data), take_string(&mut data)) {
+        let k = key.to_ascii_uppercase();
+        if k.starts_with("MOD") && k.ends_with("_S") && k[3..k.len() - 2].chars().all(|c| c.is_ascii_digit()) {
+            if let Some(id) = value.split(':').next().and_then(|v| v.parse::<u64>().ok()) {
+                if !mods.contains(&id) {
+                    mods.push(id);
+                }
+            }
+        }
+    }
+    mods
+}
+
+/// One complete A2S_RULES reply (split replies reassembled). Bounded by `timeout`
+/// overall and by `MAX_CHALLENGE_ROUNDS` challenge round trips.
+fn query_rules(sock: &UdpSocket, timeout: Duration) -> Option<Vec<u8>> {
     let deadline = Instant::now() + timeout;
     let mut request = b"\xff\xff\xff\xffV\xff\xff\xff\xff".to_vec();
     let mut challenges = 0;
@@ -169,13 +201,13 @@ fn query_origin(sock: &UdpSocket, timeout: Duration) -> Option<StreamOriginAdver
         }
         if packet.starts_with(b"\xff\xff\xff\xfe") {
             match feed_split(&mut split, packet) {
-                SplitFeed::Complete(full) => return parse_rules_origin(&full),
+                SplitFeed::Complete(full) => return Some(full),
                 SplitFeed::Pending => continue,
                 SplitFeed::Invalid => return None,
             }
         }
         if packet.starts_with(b"\xff\xff\xff\xffE") {
-            return parse_rules_origin(packet);
+            return Some(packet.to_vec());
         }
         // Unrelated reply on this socket: keep waiting within the same deadline.
     }
@@ -423,6 +455,29 @@ mod tests {
         let info = query_info(&server).unwrap();
         assert_eq!((info.map.as_str(), info.players, info.origin), ("The Island", 3, None));
         assert_eq!(query_stream_origin(&server), Some(sample_origin()));
+    }
+
+    #[test]
+    fn rules_list_the_servers_workshop_mods() {
+        // Shape of the live Island reply (2026-12-12): MOD<n>_s = "<id>:<hash>", plus decoys.
+        let pairs = [
+            ("HASACTIVEMODS_i", "1"),
+            ("MOD0_s", "1404697612:87CB9E1D490C5FA6D4F255B2952F8302"),
+            ("MOD1_s", "1967741708:F29891664D0537B7ADDA19BEC378A1BC"),
+            ("ModId_l", "0"),
+            ("MODE_s", "123"),
+            ("MOD2_s", "1404697612:DUP"),
+        ];
+        let mut p = b"\xff\xff\xff\xffE".to_vec();
+        p.extend_from_slice(&(pairs.len() as u16).to_le_bytes());
+        for (k, v) in pairs {
+            p.extend_from_slice(k.as_bytes());
+            p.push(0);
+            p.extend_from_slice(v.as_bytes());
+            p.push(0);
+        }
+        assert_eq!(parse_rules_mods(&p), vec![1404697612, 1967741708]);
+        assert!(parse_rules_mods(b"junk").is_empty());
     }
 
     #[test]
