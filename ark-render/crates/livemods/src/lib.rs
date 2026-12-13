@@ -11,6 +11,7 @@ pub mod map_inspect;
 pub mod map_social;
 pub mod map_sync;
 pub mod mod_disable;
+pub mod mod_rules;
 pub mod netrate;
 pub mod payload_ver;
 pub mod pings;
@@ -59,11 +60,7 @@ pub fn format_activity_cmd(kind: &str, state: &str, ttl_ms: u32, label: &str) ->
         "warn" => 6_000,
         _ => 4_000,
     };
-    let ttl = if ttl_ms == 0 {
-        default_ttl
-    } else {
-        ttl_ms.clamp(1_000, 120_000)
-    };
+    let ttl = if ttl_ms == 0 { default_ttl } else { ttl_ms.clamp(1_000, 120_000) };
     let clean: String = label
         .chars()
         .filter(|c| !matches!(c, '|' | '"' | '\\' | '\t' | '\n' | '\r') && !c.is_control())
@@ -498,6 +495,7 @@ mod tick {
     fn pass(st: &mut State, gm: usize, now: Instant, ch: &Changed) {
         let payload_changed = crate::payload_ver::tick(&st.dir, ch);
         let stream_origin_changed = crate::stream_origin::tick(&st.dir, ch, &st.on, &st.sync.capable);
+        crate::mod_rules::tick(gm, now);
         let wanted_payload = crate::payload_ver::current_wanted();
         let on = players::connected(gm);
         if !st.first_pass_done {
@@ -702,6 +700,7 @@ mod tick {
                                 }
                                 let _ = crate::payload_ver::force_refresh();
                                 let _ = crate::stream_origin::force_refresh();
+                                crate::mod_rules::force_refresh();
                                 broadcast_activity_to(
                                     &st.sync.capable,
                                     "mod",
