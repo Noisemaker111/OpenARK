@@ -10,6 +10,7 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 - Stage 21 → 21.1 Home launch and slider controls → 21.2 server and Workshop tables with live data → 21.3 Windows screenshots via `--screenshot PATH --screenshot-tab home|servers|mods`. Workshop search and paging tested against Steam. Steam manages subscriptions. No release.
 
 - Stage 20 → 20.1 Home settings and Tiny opt-in → 20.2 automatic server discovery, verification, installation and join → 20.3 pending live owner sign-in and game join. Server must advertise a usable HTTPS source via ARKSTREAM_s. No bundled public origin.
+- Stage 20.4 (Dec 12): Home Tiny row gains an Install/Start button next to the toggle, so Tiny can be prepared without picking a server first. It scans the known cluster then recent servers, uses the first origin that passes the same verification as Join, and reports "No server offers Tiny downloads yet" when none advertises one. Installing never auto-launches; Start opens the installed Tiny folder at the menu. The existing Uninstall Tiny button and Join flow are unchanged.
 
 - Stage 19 → 19.1 share simultaneous reads → 19.2 keep every downloaded block, ignore historical limits and remove storage controls → 19.3 pending live Tiny verification. A scripted Island replay via `bun run bench --route PATH` restored 128/128 blocks and fetched zero asset bytes after restart. Storage grows on demand until about 1 GiB free. Catalog changes and invalid indexes still invalidate saved data. This supersedes the Stage 18 cache choices.
 
