@@ -1,14 +1,893 @@
 //! Player actions for the agent channel: movement, look, level-up, engrams, named actions,
 //! and the player stats shown in `State`. Called on the game thread only.
-use ark_contracts::agent::{AgentRequest, AgentResponse, PlayerStats};
+//!
+//! Movement is *held*, not pulsed: [`handle`] with `Move` applies one frame immediately and
+//! registers the hold; the agent core must then call [`tick`] once per game tick with the
+//! engine dt so the input keeps applying across ticks until the hold's `ms` elapses (then
+//! axes are zeroed, sprint cleared, crouch released). A new `Move`/`Look`, or a finished
+//! hold, replaces/releases the previous one.
+//!
+//! Live calls mirror the proven bench paths (`bench/mod.rs`, `bench/combat.rs`): movement via
+//! `APrimalCharacter::MoveForward/MoveRight` + `SetRunning` on the pawn, look via the
+//! `AController::SetControlRotation` vtable slot, fire/reload/hotbar via the controller/pawn
+//! input handlers, level-up via `AShooterPlayerController::ServerRequestLevelUp`, engram
+//! learning via `AShooterPlayerState::ServerRequestApplyEngramPoints`. All symbol names and
+//! field offsets are resolved from `ShooterGame.pdb` (see `games/evolved/arkpdb`); the
+//! engram/stat field constants are generated into `game::field` from the PDB at build time.
+use ark_contracts::agent::{AgentRequest, AgentResponse, EngramRow, MoveInput, PlayerStats};
+use core::ffi::c_void;
+use std::sync::{Mutex, OnceLock};
+
+use crate::game::field::*;
+use crate::game::slot;
+use crate::ue::{FString, pawn_of, read_fstring};
+use game_toolkit::call::GameFn;
+use game_toolkit::ptr::{DefaultUserAddr, GamePtr, Validity};
+
+type PlayerInput = unsafe extern "system" fn(*mut c_void);
+type SetRunningFn = unsafe extern "system" fn(*mut c_void, bool);
+type AxisFn = unsafe extern "system" fn(*mut c_void, f32);
+type ServerLevelUp = unsafe extern "system" fn(*mut c_void, *mut c_void, u8);
+type GetNumLevelUps = unsafe extern "system" fn(*const c_void) -> i32;
+type ApplyEngram = unsafe extern "system" fn(*mut c_void, *mut c_void);
+type UseItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
+type PlayEmote = unsafe extern "system" fn(*mut c_void, u8);
+type FNameToString = unsafe extern "system" fn(*const c_void, *mut FString);
+type FreeFn = unsafe extern "system" fn(*mut c_void);
+type ConsoleCommand = unsafe extern "system" fn(*mut c_void, *mut FString, *const FString, bool) -> *mut FString;
+type VFn0 = unsafe extern "system" fn(*mut c_void);
+type VFnBool = unsafe extern "system" fn(*mut c_void, bool);
+type SetRot = unsafe extern "system" fn(*mut c_void, *const [f32; 3]);
+
+// Mangled names in ShooterGame.pdb (client), verified with `pdbscan find`.
+const SYM_SET_RUNNING: &str = "?SetRunning@APrimalCharacter@@UEAAX_N@Z";
+const SYM_MOVE_FORWARD: &str = "?MoveForward@APrimalCharacter@@UEAAXM@Z";
+const SYM_MOVE_RIGHT: &str = "?MoveRight@APrimalCharacter@@UEAAXM@Z";
+const SYM_START_FIRE: &str = "?OnStartFire@AShooterPlayerController@@QEAAXXZ";
+const SYM_STOP_FIRE: &str = "?OnStopFire@AShooterPlayerController@@QEAAXXZ";
+const SYM_ON_RELOAD: &str = "?OnReload@AShooterCharacter@@QEAAXXZ";
+const SYM_PLAY_EMOTE: &str = "?PlayEmoteAnimation@AShooterCharacter@@QEAAXE@Z";
+const SYM_SERVER_LEVEL_UP: &str = "?ServerRequestLevelUp@AShooterPlayerController@@QEAAXPEAVUPrimalCharacterStatusComponent@@W4Type@EPrimalCharacterStatusValue@@@Z";
+const SYM_GET_NUM_LEVEL_UPS: &str = "?GetNumLevelUpsAvailable@UPrimalCharacterStatusComponent@@QEAAHXZ";
+const SYM_APPLY_ENGRAM: &str = "?ServerRequestApplyEngramPoints@AShooterPlayerState@@QEAAXV?$TSubclassOf@VUPrimalItem@@@@@Z";
+const SYM_USE_ITEM: &str = "?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z";
+const SYM_FNAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
+const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
+const SYM_GENGINE: &str = "?GEngine@@3PEAVUEngine@@EA";
+
+/// `AShooterPlayerController::OnUseItemSlot<N>`: MSVC spells template value 0 as `$0A@`.
+fn sym_use_slot(i: u8) -> String {
+    let n = if i == 0 { "A".to_string() } else { (i - 1).to_string() };
+    format!("??$OnUseItemSlot@$0{n}@@AShooterPlayerController@@QEAAXXZ")
+}
+
+struct Fns {
+    set_running: Option<SetRunningFn>,
+    move_forward: Option<AxisFn>,
+    move_right: Option<AxisFn>,
+    start_fire: Option<PlayerInput>,
+    stop_fire: Option<PlayerInput>,
+    on_reload: Option<PlayerInput>,
+    play_emote: Option<PlayEmote>,
+    server_level_up: Option<ServerLevelUp>,
+    get_num_level_ups: Option<GetNumLevelUps>,
+    apply_engram: Option<ApplyEngram>,
+    use_item: Option<UseItem>,
+    fname_to_string: Option<FNameToString>,
+    free: Option<FreeFn>,
+    hotbar: [Option<PlayerInput>; 10],
+}
+
+fn fns() -> Option<&'static Fns> {
+    static F: OnceLock<Option<Fns>> = OnceLock::new();
+    F.get_or_init(|| {
+        let at = |n: &str| crate::ue::sym(n);
+        Some(Fns {
+            set_running: at(SYM_SET_RUNNING).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            move_forward: at(SYM_MOVE_FORWARD).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            move_right: at(SYM_MOVE_RIGHT).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            start_fire: at(SYM_START_FIRE).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            stop_fire: at(SYM_STOP_FIRE).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            on_reload: at(SYM_ON_RELOAD).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            play_emote: at(SYM_PLAY_EMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            server_level_up: at(SYM_SERVER_LEVEL_UP).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            get_num_level_ups: at(SYM_GET_NUM_LEVEL_UPS).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            apply_engram: at(SYM_APPLY_ENGRAM).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            use_item: at(SYM_USE_ITEM).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            fname_to_string: at(SYM_FNAME_TO_STRING).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            free: at(SYM_FREE).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            hotbar: std::array::from_fn(|i| at(&sym_use_slot(i as u8)).and_then(GameFn::from_addr).map(GameFn::as_fn)),
+        })
+    })
+    .as_ref()
+}
+
+fn valid(p: *const c_void) -> bool {
+    DefaultUserAddr::is_valid(p.addr())
+}
+
+/// Typed, validity-checked view of a raw game pointer (`None` when implausible).
+fn view<T>(p: *const c_void) -> Option<GamePtr<T>> {
+    GamePtr::new(p.addr())
+}
+
+fn at<T: Copy>(p: *const c_void, off: usize) -> Option<T> {
+    view::<T>(p)?.read_at(off)
+}
+
+fn read_or<T: Copy + Default>(p: *const c_void, off: usize) -> T {
+    at(p, off).unwrap_or_default()
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Vtable call: `slot` is a `game::slot` index into the object's primary vtable.
+unsafe fn vcall<T: Copy>(object: *mut c_void, slot: usize) -> Option<T> {
+    let gp: GamePtr<c_void> = GamePtr::from_ptr(object.cast_const())?;
+    gp.vcall(slot * size_of::<usize>())
+}
+
+fn pawn(pc: *mut c_void) -> *mut c_void {
+    pawn_of(pc)
+}
+
+fn status_of(p: *mut c_void) -> *mut c_void {
+    read_or(p.cast_const(), APrimalCharacter_MyCharacterStatusComponent)
+}
+
+fn player_state(pc: *mut c_void) -> *mut c_void {
+    read_or(pc.cast_const(), AController_PlayerState)
+}
+
+fn read12(base: *const c_void, off: usize) -> [f32; 12] {
+    at(base, off).unwrap_or_default()
+}
+
+/// `TArray` head (`data`/`num`) read field-by-field (`TArray` is not `Copy` in `ue`).
+struct Arr {
+    data: *mut *mut c_void,
+    num: i32,
+}
+
+fn arr_at(base: *const c_void, off: usize) -> Arr {
+    Arr {
+        data: at(base, off).unwrap_or_else(std::ptr::null_mut),
+        num: at(base, off + 8).unwrap_or(0),
+    }
+}
+
+/// `GEngine->GameSingleton (UPrimalGlobals) -> PrimalGameDataOverride`, falling back to
+/// `PrimalGameData` (the same chain `hud/ark_ui::current_primal_game_data` uses).
+fn game_data() -> *mut c_void {
+    let Some(addr) = crate::ue::sym(SYM_GENGINE) else { return std::ptr::null_mut() };
+    let Some(ge) = GamePtr::<u8>::new(addr) else { return std::ptr::null_mut() };
+    let engine: *const c_void = ge.read_at(0).unwrap_or_default();
+    if !valid(engine) {
+        return std::ptr::null_mut();
+    }
+    let globals: *const c_void = read_or(engine, UEngine_GameSingleton);
+    if !valid(globals) {
+        return std::ptr::null_mut();
+    }
+    let ovr: *const c_void = read_or(globals, UPrimalGlobals_PrimalGameDataOverride);
+    if valid(ovr) {
+        return ovr.cast_mut();
+    }
+    let base: *const c_void = read_or(globals, UPrimalGlobals_PrimalGameData);
+    if valid(base) { base.cast_mut() } else { std::ptr::null_mut() }
+}
+
+/// Address of the field at `off` inside `base`, as a typed pointer, when plausible.
+fn field_ptr<T>(base: *const c_void, off: usize) -> Option<*const T> {
+    if !valid(base) {
+        return None;
+    }
+    let addr = base.addr().checked_add(off)?;
+    GamePtr::<T>::new(addr).map(GamePtr::as_ptr)
+}
+
+/// An object's `UObjectBase::Name` (FName at `UObjectBase_Name`) as text, `""` if unresolved.
+fn fname_text(f: &Fns, obj: *const c_void) -> String {
+    let Some(to_string) = f.fname_to_string else { return String::new() };
+    let Some(name_ptr) = field_ptr::<c_void>(obj, UObjectBase_Name) else { return String::new() };
+    let mut out = FString::empty();
+    unsafe { to_string(name_ptr, &mut out) };
+    let text = read_fstring(&out);
+    if !out.data.is_null() {
+        if let Some(free) = f.free {
+            unsafe { free(out.data.cast()) };
+        }
+    }
+    text
+}
+
+/// Display name for an item blueprint class: its CDO's `DescriptiveNameBase`, else the class
+/// name with the generated-class `_C` suffix trimmed.
+fn item_display_name(f: &Fns, class: *const c_void) -> String {
+    let cdo: *const c_void = at(class, UClass_ClassDefaultObject).unwrap_or_default();
+    if valid(cdo) {
+        if let Some(p) = field_ptr::<FString>(cdo, UPrimalItem_DescriptiveNameBase) {
+            let name = read_fstring(p);
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+    fname_text(f, class).trim_end_matches("_C").to_string()
+}
+
+// -----------------------------------------------------------------------------------------
+// Pure logic (unit-tested without a live game).
+
+/// `(agent name, EPrimalCharacterStatusValue index)` for every levelable/shown stat.
+/// Index 6 has no player-facing stat (no icon in `hud/ark_ui::for_status_index`).
+const STAT_TABLE: [(&str, usize); 11] = [
+    ("health", 0),
+    ("stamina", 1),
+    ("torpidity", 2),
+    ("oxygen", 3),
+    ("food", 4),
+    ("water", 5),
+    ("weight", 6 + 1),
+    ("melee", 8),
+    ("speed", 9),
+    ("fortitude", 10),
+    ("crafting", 11),
+];
+
+fn stat_index(name: &str) -> Option<u8> {
+    let n = name.trim().to_ascii_lowercase();
+    let n = match n.as_str() {
+        "torpor" => "torpidity",
+        "melee damage" | "meleedamage" => "melee",
+        "movement speed" | "movementspeed" => "speed",
+        "crafting speed" | "craftingspeed" => "crafting",
+        other => other,
+    };
+    STAT_TABLE.iter().find(|(k, _)| *k == n).map(|&(_, i)| i as u8)
+}
+
+fn stat_names() -> String {
+    STAT_TABLE.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", ")
+}
+
+/// Current/max rows for [`STAT_TABLE`], in table order.
+fn build_stats(current: &[f32; 12], max: &[f32; 12]) -> Vec<(String, f32, f32)> {
+    STAT_TABLE.iter().map(|(name, i)| (name.to_string(), current[*i], max[*i])).collect()
+}
+
+/// The replicated copy reaches remote clients; a listen/single-player host keeps the live
+/// array current and the replicated one may lag at zero on a fresh spawn.
+fn pick_current(replicated: &[f32; 12], current: &[f32; 12]) -> [f32; 12] {
+    if replicated.iter().any(|v| *v != 0.0) {
+        *replicated
+    } else {
+        *current
+    }
+}
+
+fn level_of(base: i32, extra: u16) -> u32 {
+    base.max(0) as u32 + extra as u32
+}
+
+fn clamp_axis(x: f32) -> f32 {
+    if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 }
+}
+
+fn clean(v: f32) -> f32 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+/// One tick's worth of held input produced by [`Hold::advance`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Frame {
+    forward: f32,
+    right: f32,
+    /// Yaw/pitch slice to add this tick (degrees).
+    yaw: f32,
+    pitch: f32,
+    sprint: bool,
+    jump_edge: bool,
+    crouch: bool,
+}
+
+/// A `Move` input held over `input.ms` milliseconds, advanced by successive [`tick`] calls.
+struct Hold {
+    input: MoveInput,
+    elapsed_ms: f32,
+    jumped: bool,
+    crouch_active: bool,
+    done: bool,
+}
+
+impl Hold {
+    fn new(mut input: MoveInput) -> Self {
+        input.forward = clamp_axis(input.forward);
+        input.right = clamp_axis(input.right);
+        input.yaw = clean(input.yaw);
+        input.pitch = clean(input.pitch);
+        Self { input, elapsed_ms: 0.0, jumped: false, crouch_active: false, done: false }
+    }
+
+    /// Advance by `dt_ms`; `Some(frame)` while the hold is still running, `None` once the
+    /// full `ms` has elapsed (the caller then releases the input). `ms == 0` is a single
+    /// pulse frame carrying the full yaw/pitch.
+    fn advance(&mut self, dt_ms: f32) -> Option<Frame> {
+        if self.done {
+            return None;
+        }
+        let total = self.input.ms as f32;
+        let scale = if total <= 0.0 {
+            self.done = true;
+            1.0
+        } else {
+            let remaining = total - self.elapsed_ms;
+            if remaining <= 0.0 {
+                self.done = true;
+                return None;
+            }
+            let slice = dt_ms.max(0.0).min(remaining);
+            self.elapsed_ms += slice;
+            slice / total
+        };
+        if total > 0.0 && self.elapsed_ms >= total {
+            self.done = true;
+        }
+        let jump_edge = self.input.jump && !self.jumped;
+        self.jumped |= self.input.jump;
+        if self.input.crouch {
+            self.crouch_active = true;
+        }
+        Some(Frame {
+            forward: self.input.forward,
+            right: self.input.right,
+            yaw: self.input.yaw * scale,
+            pitch: self.input.pitch * scale,
+            sprint: self.input.sprint,
+            jump_edge,
+            crouch: self.input.crouch,
+        })
+    }
+
+    fn finished(&self) -> bool {
+        self.done
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum ParsedAction {
+    Fire,
+    Reload,
+    Hotbar(u8),
+    Emote(u8),
+    Eat,
+    Drink,
+    Suicide,
+    /// Named in the contract but needs a trace/target we do not have: answer honestly.
+    Unsupported(String),
+    Unknown,
+}
+
+fn parse_action(raw: &str) -> ParsedAction {
+    let name = raw.trim().to_ascii_lowercase();
+    match name.as_str() {
+        "fire" => ParsedAction::Fire,
+        "reload" => ParsedAction::Reload,
+        "eat" => ParsedAction::Eat,
+        "drink" => ParsedAction::Drink,
+        "suicide" => ParsedAction::Suicide,
+        "use" | "pickup" | "inventory" => ParsedAction::Unsupported(name),
+        _ => {
+            if let Some(n) = name.strip_prefix("hotbar:") {
+                return n.parse::<u8>().ok().filter(|v| *v <= 9).map_or(ParsedAction::Unknown, ParsedAction::Hotbar);
+            }
+            if let Some(n) = name.strip_prefix("emote:") {
+                return n.parse::<u8>().map_or(ParsedAction::Unknown, ParsedAction::Emote);
+            }
+            ParsedAction::Unknown
+        }
+    }
+}
+
+const KNOWN_ACTIONS: &str = "fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide";
+
+fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
+    rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
+}
+
+/// Exact (case-insensitive) match on display name or blueprint first, then substring.
+fn find_engram<'a>(rows: &'a [EngramRow], query: &str) -> Option<&'a EngramRow> {
+    let q = query.trim().to_ascii_lowercase();
+    rows.iter()
+        .find(|r| r.name.eq_ignore_ascii_case(&q) || r.blueprint.eq_ignore_ascii_case(&q))
+        .or_else(|| rows.iter().find(|r| r.name.to_ascii_lowercase().contains(&q) || r.blueprint.to_ascii_lowercase().contains(&q)))
+}
+
+// -----------------------------------------------------------------------------------------
+// Live application.
+
+static HELD: Mutex<Option<Hold>> = Mutex::new(None);
+/// Milliseconds of trigger still held after an `Action("fire")` press; `tick` releases it.
+static FIRE_LEFT_MS: Mutex<f32> = Mutex::new(0.0);
+const FIRE_HOLD_MS: f32 = 150.0;
+/// Nominal frame used for the immediate first frame of a `Move`.
+const FIRST_FRAME_MS: f32 = 16.0;
+
+fn look_relative(pc: *mut c_void, yaw_delta: f32, pitch_delta: f32) {
+    if yaw_delta == 0.0 && pitch_delta == 0.0 {
+        return;
+    }
+    let cur: [f32; 3] = read_or(pc.cast_const(), AController_ControlRotation);
+    let mut yaw = cur[1] + yaw_delta;
+    while yaw > 180.0 {
+        yaw -= 360.0;
+    }
+    while yaw < -180.0 {
+        yaw += 360.0;
+    }
+    let rot = [cur[0] + pitch_delta, yaw, 0.0];
+    if let Some(set_rot) = unsafe { vcall::<SetRot>(pc, slot::AController_SetControlRotation) } {
+        unsafe { set_rot(pc, &rot) };
+    }
+}
+
+fn look_absolute(pc: *mut c_void, yaw: f32, pitch: f32) {
+    let rot = [pitch, yaw, 0.0];
+    if let Some(set_rot) = unsafe { vcall::<SetRot>(pc, slot::AController_SetControlRotation) } {
+        unsafe { set_rot(pc, &rot) };
+    }
+}
+
+fn apply_frame(f: &Fns, pc: *mut c_void, p: *mut c_void, frame: &Frame) {
+    look_relative(pc, frame.yaw, frame.pitch);
+    if let Some(set_running) = f.set_running {
+        unsafe { set_running(p, frame.sprint) };
+    }
+    if let Some(mf) = f.move_forward {
+        unsafe { mf(p, frame.forward) };
+    }
+    if let Some(mr) = f.move_right {
+        unsafe { mr(p, frame.right) };
+    }
+    if frame.jump_edge {
+        if let Some(jump) = unsafe { vcall::<VFn0>(p, slot::ACharacter_Jump) } {
+            unsafe { jump(p) };
+        }
+    }
+    if frame.crouch {
+        if let Some(crouch) = unsafe { vcall::<VFnBool>(p, slot::ACharacter_Crouch) } {
+            unsafe { crouch(p, true) };
+        }
+    }
+}
+
+/// Zero the held input: axes, sprint, and crouch if it was engaged.
+fn release_input(f: &Fns, p: *mut c_void, was_crouching: bool) {
+    if !valid(p.cast_const()) {
+        return;
+    }
+    if let Some(set_running) = f.set_running {
+        unsafe { set_running(p, false) };
+    }
+    if let Some(mf) = f.move_forward {
+        unsafe { mf(p, 0.0) };
+    }
+    if let Some(mr) = f.move_right {
+        unsafe { mr(p, 0.0) };
+    }
+    if was_crouching {
+        if let Some(uncrouch) = unsafe { vcall::<VFnBool>(p, slot::ACharacter_UnCrouch) } {
+            unsafe { uncrouch(p, true) };
+        }
+    }
+}
+
+fn stop_held(f: &Fns, pc: *mut c_void) {
+    let was_crouching = lock(&HELD).take().is_some_and(|h| h.crouch_active);
+    release_input(f, pawn(pc), was_crouching);
+}
+
+/// Advance held movement/fire by one game tick. The agent core calls this every tick.
+pub fn tick(pc: *mut c_void, dt_secs: f32) {
+    if !valid(pc.cast_const()) {
+        return;
+    }
+    let Some(f) = fns() else { return };
+    let dt_ms = if dt_secs.is_finite() && dt_secs > 0.0 { dt_secs * 1000.0 } else { FIRST_FRAME_MS };
+
+    {
+        let mut left = lock(&FIRE_LEFT_MS);
+        if *left > 0.0 {
+            *left -= dt_ms;
+            if *left <= 0.0 {
+                if let Some(stop) = f.stop_fire {
+                    unsafe { stop(pc) };
+                }
+            }
+        }
+    }
+
+    let frame = {
+        let mut held = lock(&HELD);
+        match held.as_mut() {
+            Some(h) => h.advance(dt_ms),
+            None => None,
+        }
+    };
+    let (frame, finished_crouch) = {
+        let mut held = lock(&HELD);
+        let finished = held.as_ref().is_some_and(|h| h.finished());
+        let crouch = held.as_ref().is_some_and(|h| h.crouch_active);
+        if finished {
+            *held = None;
+        }
+        (frame, finished.then_some(crouch))
+    };
+    let p = pawn(pc);
+    match frame {
+        Some(fr) => apply_frame(f, pc, p, &fr),
+        None => {
+            if let Some(was) = finished_crouch {
+                release_input(f, p, was);
+            }
+        }
+    }
+}
+
+fn no_pc() -> AgentResponse {
+    AgentResponse::err("no local player controller yet; join a world or spawn first")
+}
+
+fn no_pawn() -> AgentResponse {
+    AgentResponse::err("no possessed character yet; spawn into the world first")
+}
 
 /// Handles `Move`, `Look`, `LevelUp`, `Engrams`, `LearnEngram` and `Action`.
 /// `pc` is the local `AShooterPlayerController*` (null when there is none).
-pub fn handle(_pc: *mut core::ffi::c_void, req: &AgentRequest) -> AgentResponse {
-    AgentResponse::err(format!("{req:?}: not built yet"))
+pub fn handle(pc: *mut c_void, req: &AgentRequest) -> AgentResponse {
+    if !valid(pc.cast_const()) {
+        return no_pc();
+    }
+    let Some(f) = fns() else {
+        return AgentResponse::err("game symbols unavailable in this process; cannot drive the player");
+    };
+    match req {
+        AgentRequest::Move(input) => {
+            let p = pawn(pc);
+            if !valid(p.cast_const()) {
+                return no_pawn();
+            }
+            stop_held(f, pc);
+            let mut hold = Hold::new(*input);
+            if let Some(frame) = hold.advance(FIRST_FRAME_MS) {
+                apply_frame(f, pc, p, &frame);
+            }
+            let held_note = if hold.finished() || input.ms == 0 {
+                " (single pulse)"
+            } else {
+                " (held across ticks until the core tick releases it)"
+            };
+            if !hold.finished() {
+                *lock(&HELD) = Some(hold);
+            }
+            let mut r = AgentResponse::ok();
+            r.text = Some(format!(
+                "moving forward={} right={} sprint={} jump={} crouch={} for {} ms{held_note}",
+                input.forward, input.right, input.sprint, input.jump, input.crouch, input.ms
+            ));
+            r
+        }
+        AgentRequest::Look { yaw, pitch } => {
+            if !valid(pawn(pc).cast_const()) {
+                return no_pawn();
+            }
+            look_absolute(pc, clean(*yaw), clean(*pitch));
+            let mut r = AgentResponse::ok();
+            r.text = Some(format!("looking yaw={yaw:.1} pitch={pitch:.1}"));
+            r
+        }
+        AgentRequest::LevelUp { stat } => level_up(f, pc, stat),
+        AgentRequest::Engrams { learnable_only } => match engram_rows(pc) {
+            Ok(rows) => {
+                let mut r = AgentResponse::ok();
+                r.engrams = Some(filter_engrams(&rows, *learnable_only));
+                r
+            }
+            Err(e) => AgentResponse::err(e),
+        },
+        AgentRequest::LearnEngram { name } => learn_engram(f, pc, name),
+        AgentRequest::Action { name } => action(f, pc, name),
+        _ => AgentResponse::err(format!("{req:?}: not a play request")),
+    }
+}
+
+fn level_up(f: &Fns, pc: *mut c_void, stat: &str) -> AgentResponse {
+    let Some(idx) = stat_index(stat) else {
+        return AgentResponse::err(format!("unknown stat {stat:?}; known stats: {}", stat_names()));
+    };
+    let p = pawn(pc);
+    if !valid(p.cast_const()) {
+        return no_pawn();
+    }
+    let status = status_of(p);
+    if !valid(status.cast_const()) {
+        return AgentResponse::err("character status component not ready yet; try again in the world");
+    }
+    let Some(call) = f.server_level_up else {
+        return AgentResponse::err("ServerRequestLevelUp not in this build's symbols");
+    };
+    unsafe { call(pc, status, idx) };
+    let mut r = AgentResponse::ok();
+    r.text = Some(format!("level-up requested for {}", stat.trim().to_ascii_lowercase()));
+    if let Some(stats) = player_stats(pc) {
+        let unspent = stats.unspent_points;
+        r.state = Some(ark_contracts::agent::GameState { player: Some(stats), ..Default::default() });
+        r.text = Some(format!("level-up requested for {}; {} point(s) unspent afterwards", stat.trim().to_ascii_lowercase(), unspent));
+    }
+    r
+}
+
+fn engram_rows(pc: *mut c_void) -> Result<Vec<EngramRow>, String> {
+    let gd = game_data();
+    if !valid(gd.cast_const()) {
+        return Err("game data not loaded yet; join a world first".into());
+    }
+    let Some(f) = fns() else { return Err("game symbols unavailable in this process".into()) };
+    let entries = arr_at(gd.cast_const(), UPrimalGameData_EngramBlueprintEntries);
+    if entries.data.is_null() || entries.num <= 0 {
+        return Err("no engram entries published yet; join a world first".into());
+    }
+    let stats = player_stats(pc);
+    let level = stats.as_ref().map_or(0, |s| s.level);
+    let free_points = stats.as_ref().map_or(0, |s| s.engram_points as i32);
+
+    let ps = player_state(pc);
+    let mut learned_addrs = Vec::new();
+    if valid(ps.cast_const()) {
+        let learned = arr_at(ps.cast_const(), AShooterPlayerState_EngramItemBlueprints);
+        if !learned.data.is_null() && learned.num > 0 && learned.num <= 100_000 {
+            for i in 0..learned.num as usize {
+                learned_addrs.push((unsafe { *learned.data.add(i) }).addr());
+            }
+        }
+    }
+
+    let total = (entries.num as usize).min(10_000);
+    let mut rows = Vec::with_capacity(total);
+    for i in 0..total {
+        let entry = unsafe { *entries.data.add(i) };
+        if !valid(entry.cast_const()) {
+            continue;
+        }
+        let bp: *mut c_void = read_or(entry.cast_const(), UPrimalEngramEntry_BluePrintEntry);
+        if !valid(bp.cast_const()) {
+            continue;
+        }
+        let req_level: i32 = read_or(entry.cast_const(), UPrimalEngramEntry_RequiredCharacterLevel);
+        let cost: i32 = read_or(entry.cast_const(), UPrimalEngramEntry_RequiredEngramPoints);
+        let flags: u32 = read_or(entry.cast_const(), UPrimalEngramEntry_bCanBeManuallyUnlocked);
+        let manual = flags & UPrimalEngramEntry_bCanBeManuallyUnlocked_MASK != 0;
+        let learned = learned_addrs.contains(&bp.addr());
+        let learnable = manual && !learned && (level as i32) >= req_level && free_points >= cost && cost >= 0;
+        rows.push(EngramRow {
+            name: item_display_name(f, bp),
+            blueprint: fname_text(f, bp),
+            level: req_level.max(0) as u32,
+            cost: cost.max(0) as u32,
+            learned,
+            learnable,
+        });
+    }
+    if rows.is_empty() {
+        return Err("no engram entries published yet; join a world first".into());
+    }
+    Ok(rows)
+}
+
+fn learn_engram(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
+    let rows = match engram_rows(pc) {
+        Ok(r) => r,
+        Err(e) => return AgentResponse::err(e),
+    };
+    let Some(row) = find_engram(&rows, name) else {
+        return AgentResponse::err(format!("no engram matching {name:?} among {} engrams; list with Engrams first", rows.len()));
+    };
+    if row.learned {
+        return AgentResponse::err(format!("{:?} is already learned", row.name));
+    }
+    let Some(call) = f.apply_engram else {
+        return AgentResponse::err("ServerRequestApplyEngramPoints not in this build's symbols");
+    };
+    // Re-resolve the blueprint class pointer from the matched name via the entry list so the
+    // RPC gets the exact TSubclassOf the game published (row only carries display strings).
+    let gd = game_data();
+    let entries = arr_at(gd.cast_const(), UPrimalGameData_EngramBlueprintEntries);
+    let mut bp: *mut c_void = std::ptr::null_mut();
+    for i in 0..(entries.num.max(0) as usize).min(10_000) {
+        let entry = unsafe { *entries.data.add(i) };
+        if !valid(entry.cast_const()) {
+            continue;
+        }
+        let cand: *mut c_void = read_or(entry.cast_const(), UPrimalEngramEntry_BluePrintEntry);
+        if valid(cand.cast_const()) {
+            let row2 = EngramRow {
+                name: item_display_name(f, cand),
+                blueprint: fname_text(f, cand),
+                level: 0,
+                cost: 0,
+                learned: false,
+                learnable: false,
+            };
+            if find_engram(std::slice::from_ref(&row2), name).is_some() {
+                bp = cand;
+                break;
+            }
+        }
+    }
+    if !valid(bp.cast_const()) {
+        return AgentResponse::err(format!("engram {name:?} vanished from the entry list; list Engrams again"));
+    }
+    let ps = player_state(pc);
+    if !valid(ps.cast_const()) {
+        return AgentResponse::err("player state not ready yet; try again in the world");
+    }
+    unsafe { call(ps, bp) };
+    let mut r = AgentResponse::ok();
+    r.text = Some(format!("learn requested for {} ({})", row.name, row.blueprint));
+    r
+}
+
+fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
+    let p = pawn(pc);
+    match parse_action(name) {
+        ParsedAction::Fire => {
+            let Some(start) = f.start_fire else {
+                return AgentResponse::err("OnStartFire not in this build's symbols");
+            };
+            unsafe { start(pc) };
+            *lock(&FIRE_LEFT_MS) = FIRE_HOLD_MS;
+            let mut r = AgentResponse::ok();
+            r.text = Some("fire pressed (held 150 ms, released by tick)".into());
+            r
+        }
+        ParsedAction::Reload => {
+            if !valid(p.cast_const()) {
+                return no_pawn();
+            }
+            let Some(reload) = f.on_reload else {
+                return AgentResponse::err("OnReload not in this build's symbols");
+            };
+            unsafe { reload(p) };
+            AgentResponse::ok()
+        }
+        ParsedAction::Hotbar(n) => {
+            let Some(call) = f.hotbar[n as usize] else {
+                return AgentResponse::err(format!("hotbar slot {n} handler not in this build's symbols"));
+            };
+            unsafe { call(pc) };
+            let mut r = AgentResponse::ok();
+            r.text = Some(format!("hotbar slot {n} used (0 = first slot)"));
+            r
+        }
+        ParsedAction::Emote(n) => {
+            if !valid(p.cast_const()) {
+                return no_pawn();
+            }
+            let Some(emote) = f.play_emote else {
+                return AgentResponse::err("PlayEmoteAnimation not in this build's symbols");
+            };
+            unsafe { emote(p, n) };
+            let mut r = AgentResponse::ok();
+            r.text = Some(format!("emote {n} requested"));
+            r
+        }
+        ParsedAction::Eat => use_consumable(f, pc, p, true),
+        ParsedAction::Drink => use_consumable(f, pc, p, false),
+        ParsedAction::Suicide => suicide(f, pc),
+        ParsedAction::Unsupported(what) => AgentResponse::err(format!(
+            "action {what:?} needs a trace target/UI and is not wired yet; known actions: {KNOWN_ACTIONS}"
+        )),
+        ParsedAction::Unknown => AgentResponse::err(format!("unknown action {name:?}; known actions: {KNOWN_ACTIONS}")),
+    }
+}
+
+const FOOD_HINTS: &[&str] = &["berry", "meat", "fish", "vegetable", "fruit", "mushroom", "jerky", "egg", "cooked", "ration"];
+const DRINK_HINTS: &[&str] = &["waterskin", "canteen", "waterjar", "waterbottle", "water_bottle"];
+
+fn use_consumable(f: &Fns, pc: *mut c_void, p: *mut c_void, food: bool) -> AgentResponse {
+    let what = if food { "food" } else { "drink" };
+    if !valid(p.cast_const()) {
+        return no_pawn();
+    }
+    let Some(call) = f.use_item else {
+        return AgentResponse::err("ServerRequestInventoryUseItem not in this build's symbols");
+    };
+    let inv: *mut c_void = read_or(p.cast_const(), APrimalCharacter_MyInventoryComponent);
+    if !valid(inv.cast_const()) {
+        return AgentResponse::err("inventory component not ready yet; try again in the world");
+    }
+    let items = arr_at(inv.cast_const(), UPrimalInventoryComponent_InventoryItems);
+    if items.data.is_null() || items.num <= 0 {
+        return AgentResponse::err(format!("no {what} item in inventory"));
+    }
+    let hints = if food { FOOD_HINTS } else { DRINK_HINTS };
+    for i in 0..(items.num as usize).min(10_000) {
+        let item = unsafe { *items.data.add(i) };
+        if !valid(item.cast_const()) {
+            continue;
+        }
+        let obj_name = fname_text(f, item.cast_const()).to_ascii_lowercase();
+        if hints.iter().any(|h| obj_name.contains(h)) {
+            let id: u64 = read_or(item.cast_const(), UPrimalItem_ItemID);
+            unsafe { call(pc, inv, id) };
+            let mut r = AgentResponse::ok();
+            r.text = Some(format!("using {what} item {obj_name}"));
+            return r;
+        }
+    }
+    AgentResponse::err(format!("no {what} item in inventory"))
+}
+
+fn suicide(f: &Fns, pc: *mut c_void) -> AgentResponse {
+    let wide: Vec<u16> = "suicide\0".encode_utf16().collect();
+    let arg = FString::from_wide_buf(&wide);
+    let mut ret = FString::empty();
+    let Some(cmd) = (unsafe { vcall::<ConsoleCommand>(pc, slot::APlayerController_ConsoleCommand) }) else {
+        return AgentResponse::err("ConsoleCommand vtable slot unavailable on this controller");
+    };
+    unsafe { cmd(pc, &mut ret, &arg, true) };
+    if !ret.data.is_null() {
+        if let Some(free) = f.free {
+            unsafe { free(ret.data.cast()) };
+        }
+    }
+    let mut r = AgentResponse::ok();
+    r.text = Some("suicide console command sent".into());
+    r
 }
 
 /// Level, XP, points and per-stat current/max for the local player's character, if any.
-pub fn player_stats(_pc: *mut core::ffi::c_void) -> Option<PlayerStats> {
-    None
+pub fn player_stats(pc: *mut c_void) -> Option<PlayerStats> {
+    if !valid(pc.cast_const()) {
+        return None;
+    }
+    let p = pawn(pc);
+    if !valid(p.cast_const()) {
+        return None;
+    }
+    let status = status_of(p);
+    if !valid(status.cast_const()) {
+        return None;
+    }
+    let base_level: i32 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_BaseCharacterLevel);
+    let extra_level: u16 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_ExtraCharacterLevel);
+    let xp: f32 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_ReplicatedExperiencePoints);
+    let current = pick_current(
+        &read12(status.cast_const(), UPrimalCharacterStatusComponent_ReplicatedCurrentStatusValues),
+        &read12(status.cast_const(), UPrimalCharacterStatusComponent_CurrentStatusValues),
+    );
+    let max = read12(status.cast_const(), UPrimalCharacterStatusComponent_MaxStatusValues);
+    let unspent = fns()
+        .and_then(|f| f.get_num_level_ups)
+        .map(|g| unsafe { g(status) }.max(0) as u32)
+        .unwrap_or(0);
+    let ps = player_state(pc);
+    let engram_points = if valid(ps.cast_const()) {
+        let free: i32 = read_or(ps.cast_const(), AShooterPlayerState_FreeEngramPoints);
+        free.max(0) as u32
+    } else {
+        0
+    };
+    Some(PlayerStats {
+        level: level_of(base_level, extra_level),
+        xp,
+        unspent_points: unspent,
+        engram_points,
+        stats: build_stats(&current, &max),
+    })
 }
+
+#[cfg(test)]
+mod tests;

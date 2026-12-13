@@ -1,5 +1,6 @@
 //! Central UGameEngine::Tick owner, Engine/Fields setup, install(), and -arkbench step runner.
 mod autojoin;
+pub(crate) mod agent_hooks;
 mod combat;
 mod probe;
 mod record;
@@ -461,7 +462,6 @@ static TICK_US: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static RECORDING: AtomicU64 = AtomicU64::new(0);
 static AUTOJOIN_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-
 pub fn is_bench_mode() -> bool {
     crate::has_switch("-arkbench") || crate::has_switch("-arkbenchwatch")
 }
@@ -804,6 +804,7 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
         }
     }
     crate::diag::on_game_tick(this);
+    crate::agent::on_game_tick(dt);
     poll_diag_context(e);
     if perf_on {
         poll_ipc_join(e);
