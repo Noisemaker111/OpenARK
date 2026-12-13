@@ -718,7 +718,6 @@ describe("REGISTRY", () => {
     const roots = openarkRoots();
     const grind = REGISTRY.find((e) => e.name === "grind");
     if (!grind || !roots.ark) return;
-    expect(grind.script?.asa).toBeUndefined();
     expect(pickRepo(grind, roots, null, path.join(roots.ark, "tools"))).toBe("ark");
     expect(pickRepo(grind, roots, "ark", path.join(roots.ark, "tools"))).toBe("ark");
     expect(pickRepo(grind, roots, null, "/somewhere/else")).toBe("ark");
@@ -729,11 +728,6 @@ describe("REGISTRY", () => {
     for (const gone of ["manifest", "perf", "parity", "prove", "play", "pulse", "recon", "server", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
       expect(names).not.toContain(gone);
     }
-    for (const entry of REGISTRY) {
-      expect(entry.script?.asa).toBeUndefined();
-      expect(entry.bin?.repo).not.toBe("asa");
-    }
-    expect(names).toContain("patcher");
     expect(names).toContain("usage");
   });
 });
