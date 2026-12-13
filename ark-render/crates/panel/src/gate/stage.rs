@@ -164,8 +164,14 @@ pub fn validate_arkswarm_report(report: &Value, expected_bots: u32) -> Result<Sw
                     .join("; ")
             })
             .unwrap_or_default();
+        // Bots own no DLC: a DLC map's copy (Extinction, Aberration, Genesis) refuses them at login.
+        let hint = if reasons.contains("own this DLC") {
+            "; arkswarm bots own no DLC, so stage libraries on a free map's copy (--stage-map TheIsland or Ragnarok)"
+        } else {
+            ""
+        };
         return Err(format!(
-            "arkswarm staging failed: sustained={sustained}/{expected_bots} failed={failed} closed_early={closed_early}{}",
+            "arkswarm staging failed: sustained={sustained}/{expected_bots} failed={failed} closed_early={closed_early}{}{hint}",
             if reasons.is_empty() { String::new() } else { format!(" [{reasons}]") }
         ));
     }
@@ -1793,5 +1799,18 @@ mod tests {
         });
         let err = validate_arkswarm_report(&dropped, 2).unwrap_err();
         assert!(err.contains("handshake timeout"), "{err}");
+        assert!(!err.contains("own no DLC"), "{err}");
+
+        // Dec 13 2026: Extinction's staging copy refused both bots at login.
+        let dlc = serde_json::json!({
+            "stats": {
+                "sustained_in_world": 0,
+                "failed_bots": 2,
+                "closed_early_bots": 0,
+                "failure_reasons": { "NMT_Failure: You don't own this DLC.": 2 }
+            }
+        });
+        let err = validate_arkswarm_report(&dlc, 2).unwrap_err();
+        assert!(err.contains("--stage-map TheIsland"), "{err}");
     }
 }
