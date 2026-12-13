@@ -2,6 +2,7 @@
 pub mod atlas;
 pub mod build_rules;
 pub mod census;
+pub mod crafting;
 pub mod dino_collision;
 pub mod hitreg;
 pub mod item_remap;
@@ -547,6 +548,7 @@ mod tick {
         crate::census::tick(&st.dir, ch);
         crate::probe::tick(&st.dir, ch);
         crate::weapons::tick(&st.dir, ch);
+        crate::crafting::tick();
         crate::hitreg::tick(&st.dir);
         crate::netrate::tick(&st.dir, gm, ch);
         crate::sampler::tick(&st.dir, ch);
