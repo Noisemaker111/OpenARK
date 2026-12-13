@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type CpuPriorityProbe, formatCpuPriorityLine, loadCpuPolicy, probeCpuPriority } from "../vps/cpu-priority.ts";
+import { type DiskSnapshot, DISK_STATUS_SCRIPT, formatDiskLine, parseDiskSnapshot } from "../vps/disk.ts";
 import { ARK_BIN, muxHealthy, readMuxState, REPO, shQuote, sharedTargetDir, SSH_HOST, sshRun, TARGET_DIR } from "./ssh.ts";
 export { TARGET_DIR };
 
@@ -140,6 +141,8 @@ export interface VpsInfoSnapshot {
   vps: VpsRemoteInfo | null;
   /** Live cgroup weights and the slice of every ShooterGameServer (`vps.ts cpu-priority status`). */
   cpu_priority: CpuPriorityProbe | null;
+  /** VPS `/` free space and `/srv/ark/dev-build-wt-*` footprint (`vps/disk.ts`); null offline/failed. */
+  disk: DiskSnapshot | null;
   local: {
     repo: string;
     main_checkout: string;
@@ -214,9 +217,15 @@ export async function collectVpsInfo(opts?: { offline?: boolean }): Promise<VpsI
 
   let vps: VpsRemoteInfo | null = null;
   let cpuPriority: CpuPriorityProbe | null = null;
+  let disk: DiskSnapshot | null = null;
   if (!opts?.offline) {
-    const [r, cpu] = await Promise.all([sshRun(`${shQuote(ARK_BIN)} env --json`, { capture: true }), probeCpuPriority()]);
+    const [r, cpu, dk] = await Promise.all([
+      sshRun(`${shQuote(ARK_BIN)} env --json`, { capture: true }),
+      probeCpuPriority(),
+      sshRun(`bash -c ${shQuote(DISK_STATUS_SCRIPT)}`, { capture: true }),
+    ]);
     cpuPriority = cpu;
+    if (dk.status === 0) disk = parseDiskSnapshot(String(dk.stdout));
     if (r.status === 0) {
       vps = parseVpsEnvJson(String(r.stdout), resolveVpsIp());
     } else {
@@ -229,6 +238,7 @@ export async function collectVpsInfo(opts?: { offline?: boolean }): Promise<VpsI
     elapsed_ms: Math.round(performance.now() - t0),
     vps,
     cpu_priority: cpuPriority,
+    disk,
     local: {
       repo: REPO,
       main_checkout: mainDir,
@@ -252,6 +262,7 @@ export function formatVpsInfo(info: VpsInfoSnapshot): string {
           (v.swap_used_mb ? ` (swap ${v.swap_used_mb} MiB)` : "")
         : "unknown";
     lines.push(`VPS (${v.host}, ${info.elapsed_ms} ms): RAM ${ram}`);
+    if (info.disk) lines.push(`  ${formatDiskLine(info.disk)}`);
     if (info.cpu_priority) lines.push(formatCpuPriorityLine(info.cpu_priority, loadCpuPolicy()));
     lines.push(
       `  Wine maps: ${v.wine_installed_maps.join(", ") || "(none)"}` +
