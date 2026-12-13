@@ -3,6 +3,7 @@
 // source ~/4thwall/tools/accept.ts; passes in ~/.accept/OpenARK/ledger.jsonl, shared by worktrees).
 // It only compares hashes (well under a second); `accept run` is what launches the rig and proves things.
 import { resolve } from "node:path";
+import { acceptRows, windowNote } from "./watch.ts";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -16,13 +17,23 @@ export function acceptGate(): string {
     throw new Error(`\`accept\` is not on PATH (${e}); it gates every release and land on real use (tools/accept/gate.ts)`);
   }
   const out = (p.stdout.toString() + p.stderr.toString()).trim();
-  if (p.exitCode !== 0) throw new Error(`${out}\nProve them: accept run   (the rig: bun tools/accept/rig.ts status)`);
+  if (p.exitCode !== 0) throw new Error(`${out}\n${joinWindow()}Prove them: accept run   (the rig: bun tools/accept/rig.ts status)`);
   return out;
+}
+
+/** Which join scenarios wait for Jon's ARK to close (they share his Steam account), as a line for the gate. */
+function joinWindow(): string {
+  try {
+    const note = windowNote(acceptRows(root));
+    return note ? `Join window: ${note}\n` : "";
+  } catch (e) {
+    return `Join window: unknown (${(e as Error).message.split("\n")[0]})\n`;
+  }
 }
 
 /**
  * `land` integrates code; it must keep working while Jon plays (AGENTS.md "Build while gaming"), and the join
- * scenarios cannot pass then (the rig shares his Steam account). So land prints the gate's verdict as a warning;
+ * scenarios defer then (the rig shares his Steam account; watch.ts runs them when his ARK closes). So land prints the gate's verdict as a warning;
  * `app-release` (what reaches players) stays hard-gated by acceptGate().
  */
 export function acceptWarn(): string {
