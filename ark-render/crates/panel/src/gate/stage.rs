@@ -18,10 +18,12 @@ use ark_contracts::sha256::{
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 const SWARM_STAGE_BOTS: u32 = 2;
+
+use super::swarm::{SwarmSession, find_arkswarm_bin};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StageClientMode {
@@ -96,174 +98,6 @@ pub fn select_client_mode(
                 Ok(ResolvedClientMode::Warm)
             }
         }
-    }
-}
-
-pub fn find_arkswarm_bin(ark_dir: &Path) -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("ARK_SWARM_BIN") {
-        let pb = PathBuf::from(p.trim());
-        if pb.is_file() {
-            return Some(pb);
-        }
-    }
-    for rel in [
-        "bin/arkswarm",
-        "release-target/release/arkswarm",
-        "cargo-target/release/arkswarm",
-    ] {
-        let cand = ark_dir.join(rel);
-        if cand.is_file() {
-            return Some(cand);
-        }
-    }
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            let cand = dir.join("arkswarm");
-            if cand.is_file() {
-                return Some(cand);
-            }
-        }
-    }
-    None
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SwarmCheckSummary {
-    pub sustained_in_world: u32,
-    pub handshake_p50_ms: f64,
-    pub ack_rtt_p50_ms: f64,
-    pub replication_bunches: u64,
-    pub peak_open_actor_channels: u32,
-}
-
-/// Validates an `arkswarm run --out <json>` report for real UDP handshake + actor replication health.
-pub fn validate_arkswarm_report(report: &Value, expected_bots: u32) -> Result<SwarmCheckSummary, String> {
-    let stats = report.get("stats").ok_or("arkswarm report missing 'stats'")?;
-    let sustained = stats["sustained_in_world"].as_u64().unwrap_or(0) as u32;
-    let failed = stats["failed_bots"].as_u64().unwrap_or(0) as u32;
-    let closed_early = stats["closed_early_bots"].as_u64().unwrap_or(0) as u32;
-    let repl_bunches = stats["total_replication_bunches"].as_u64().unwrap_or(0);
-    let peak_ch = stats["peak_open_actor_channels"].as_u64().unwrap_or(0) as u32;
-    let hs_p50 = stats["handshake_in_world_ms"]["p50"].as_f64().unwrap_or(0.0);
-    let rtt_p50 = stats["ack_rtt_ms"]["p50"].as_f64().unwrap_or(0.0);
-
-    if failed > 0 || closed_early > 0 || sustained < expected_bots {
-        let reasons = stats["failure_reasons"]
-            .as_object()
-            .map(|m| {
-                m.iter()
-                    .map(|(k, v)| format!("{k} ({}x)", v.as_u64().unwrap_or(1)))
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })
-            .unwrap_or_default();
-        return Err(format!(
-            "arkswarm staging failed: sustained={sustained}/{expected_bots} failed={failed} closed_early={closed_early}{}",
-            if reasons.is_empty() { String::new() } else { format!(" [{reasons}]") }
-        ));
-    }
-    if repl_bunches == 0 || peak_ch == 0 {
-        return Err(format!(
-            "arkswarm staging failed: bots reached InWorld but observed no actor replication (bunches={repl_bunches}, peak_actor_channels={peak_ch})"
-        ));
-    }
-    Ok(SwarmCheckSummary {
-        sustained_in_world: sustained,
-        handshake_p50_ms: hs_p50,
-        ack_rtt_p50_ms: rtt_p50,
-        replication_bunches: repl_bunches,
-        peak_open_actor_channels: peak_ch,
-    })
-}
-
-struct SwarmSession {
-    child: Option<Child>,
-    out_path: PathBuf,
-    expected_bots: u32,
-}
-
-impl SwarmSession {
-    fn start(
-        bin: &Path,
-        tm: &testmap::TestMapEntry,
-        map: &str,
-        bots: u32,
-        duration_s: u64,
-    ) -> Result<Self, String> {
-        let out_path = tm.dir.join(format!(
-            "arkswarm-stage-{}-{}.json",
-            std::process::id(),
-            now_unix()
-        ));
-        let _ = std::fs::remove_file(&out_path);
-        let addr = format!("127.0.0.1:{}", tm.game_port);
-        let mut cmd = Command::new(bin);
-        cmd.args([
-            "run",
-            "--addr",
-            &addr,
-            "--bots",
-            &bots.to_string(),
-            "--ramp-ms",
-            "15",
-            "--duration",
-            &duration_s.max(2).to_string(),
-            "--map",
-            map,
-            "--handshake-timeout",
-            "8",
-            "--quiet",
-            "--out",
-        ])
-        .arg(&out_path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-        if !tm.server_password.is_empty() {
-            cmd.args(["--password", &tm.server_password]);
-        }
-        let child = cmd
-            .spawn()
-            .map_err(|e| format!("failed to spawn arkswarm ({}): {e}", bin.display()))?;
-        Ok(Self {
-            child: Some(child),
-            out_path,
-            expected_bots: bots,
-        })
-    }
-
-    fn finish(mut self) -> Result<SwarmCheckSummary, String> {
-        let child = self.child.take().ok_or("arkswarm child already consumed")?;
-        let output = child
-            .wait_with_output()
-            .map_err(|e| format!("waiting for arkswarm: {e}"))?;
-        let report = read_json_file(&self.out_path);
-        let _ = std::fs::remove_file(&self.out_path);
-        if !output.status.success() && report.is_none() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(format!(
-                "arkswarm exited with {}: {}",
-                output.status,
-                stderr.trim()
-            ));
-        }
-        let report = report.ok_or_else(|| {
-            format!(
-                "arkswarm exited cleanly but did not write report {}",
-                self.out_path.display()
-            )
-        })?;
-        validate_arkswarm_report(&report, self.expected_bots)
-    }
-}
-
-impl Drop for SwarmSession {
-    fn drop(&mut self) {
-        if let Some(mut c) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        let _ = std::fs::remove_file(&self.out_path);
     }
 }
 
@@ -528,7 +362,10 @@ fn stage_combined_libraries(
                 "[stage] combined fast gate: connecting {} arkswarm UDP bots to '{}' (127.0.0.1:{})...",
                 SWARM_STAGE_BOTS, tm.name, tm.game_port
             );
-            Some(SwarmSession::start(bin, tm, map, SWARM_STAGE_BOTS, soak_secs.max(1) + 1)?)
+            let mut s = SwarmSession::start(bin, tm, map, SWARM_STAGE_BOTS)?;
+            let ms = s.wait_in_world().map_err(|e| format!("STAGING FAILED: {e}"))?;
+            println!("[stage] arkswarm: {SWARM_STAGE_BOTS}/{SWARM_STAGE_BOTS} bots InWorld in {ms} ms, before the swaps");
+            Some(s)
         }
         ResolvedClientMode::Warm => {
             let mut players = check_warm_or_rcon_players(c, tm, client_dir.as_deref())
@@ -870,7 +707,10 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
                 "[stage] staging testmap '{}' ({} save): launching {} arkswarm UDP bots on 127.0.0.1:{}...",
                 tm.name, map, SWARM_STAGE_BOTS, tm.game_port
             );
-            Some(SwarmSession::start(bin, &tm, &map, SWARM_STAGE_BOTS, soak_secs.max(1) + 1)?)
+            let mut s = SwarmSession::start(bin, &tm, &map, SWARM_STAGE_BOTS)?;
+            let ms = s.wait_in_world().map_err(|e| format!("STAGING FAILED: {e}"))?;
+            println!("[stage] arkswarm: {SWARM_STAGE_BOTS}/{SWARM_STAGE_BOTS} bots InWorld in {ms} ms, before the change");
+            Some(s)
         }
         ResolvedClientMode::Warm => {
             let mut players = check_tm_players().map_err(|e| format!("staging testmap '{tm_name}' RCON unavailable: {e}"))?;
@@ -1473,7 +1313,14 @@ pub fn stage_mod_live(
     let soak_secs: u64 = 2;
     let swarm_session = if matches!(resolved_mode, ResolvedClientMode::Swarm) {
         let bin = swarm_bin.as_ref().ok_or("arkswarm binary disappeared")?;
-        Some(SwarmSession::start(bin, &tm, &stage_map, SWARM_STAGE_BOTS, soak_secs)?)
+        let mut s = SwarmSession::start(bin, &tm, &stage_map, SWARM_STAGE_BOTS)?;
+        // After the mount: bots that join now prove the server still takes new players.
+        if let Err(why) = s.wait_in_world() {
+            let e = format!("STAGING FAILED: {why}");
+            record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "failed", &e);
+            return Err(e);
+        }
+        Some(s)
     } else {
         None
     };
@@ -1682,52 +1529,5 @@ mod tests {
         // Explicit --client-mode swarm without binary fails clearly.
         assert!(select_client_mode(StageClientMode::Swarm, "arkfix", false).is_err());
         assert_eq!(select_client_mode(StageClientMode::None, "arkfix", true), Ok(ResolvedClientMode::None));
-    }
-
-    #[test]
-    fn arkswarm_report_validation_checks_in_world_and_actor_replication() {
-        let ok = serde_json::json!({
-            "stats": {
-                "target_bots": 2,
-                "connected_in_world": 2,
-                "sustained_in_world": 2,
-                "failed_bots": 0,
-                "closed_early_bots": 0,
-                "total_replication_bunches": 148,
-                "peak_open_actor_channels": 24,
-                "handshake_in_world_ms": { "p50": 42.5 },
-                "ack_rtt_ms": { "p50": 1.15 },
-                "failure_reasons": {}
-            }
-        });
-        let s = validate_arkswarm_report(&ok, 2).unwrap();
-        assert_eq!(s.sustained_in_world, 2);
-        assert_eq!(s.replication_bunches, 148);
-        assert_eq!(s.peak_open_actor_channels, 24);
-
-        let no_repl = serde_json::json!({
-            "stats": {
-                "sustained_in_world": 2,
-                "failed_bots": 0,
-                "closed_early_bots": 0,
-                "total_replication_bunches": 0,
-                "peak_open_actor_channels": 0,
-                "failure_reasons": {}
-            }
-        });
-        assert!(validate_arkswarm_report(&no_repl, 2).unwrap_err().contains("replication"));
-
-        let dropped = serde_json::json!({
-            "stats": {
-                "sustained_in_world": 1,
-                "failed_bots": 1,
-                "closed_early_bots": 0,
-                "total_replication_bunches": 50,
-                "peak_open_actor_channels": 10,
-                "failure_reasons": { "handshake timeout": 1 }
-            }
-        });
-        let err = validate_arkswarm_report(&dropped, 2).unwrap_err();
-        assert!(err.contains("handshake timeout"), "{err}");
     }
 }
