@@ -162,7 +162,7 @@ macro_rules! fixes {
         pub fn install_all<B: $crate::hook::HookBackend>(
             backend: &B,
         ) -> $crate::hook::HookInstallReport {
-            let detours: &[usize] = &[$($crate::call::fn_addr($detour)),*];
+            let detours: &[usize] = &[$($crate::call::fn_addr($detour as $fn_ty)),*];
             let slots: &[&::std::sync::atomic::AtomicUsize] = &[$($orig.slot()),*];
             $crate::hook::install_hooks(backend, HOOK_SPECS, detours, slots)
         }

@@ -141,7 +141,7 @@ fn install_hook() {
         crate::host::hook_detour(
             addr,
             &GET_MOD_DOWNLOAD_STATUS_PROLOGUE,
-            fn_addr(get_mod_download_status_hook),
+            fn_addr(get_mod_download_status_hook as GetModDownloadStatusFn),
             ORIG_GET_MOD_DOWNLOAD_STATUS.slot(),
         )
     } {

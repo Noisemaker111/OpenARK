@@ -23,14 +23,20 @@ pub unsafe fn transmute_addr<F: Copy>(addr: usize) -> F {
     unsafe { std::mem::transmute_copy::<usize, F>(&addr) }
 }
 
-/// Address of a function pointer value, or `0` when `F` is not
-/// pointer-sized.
+/// Address of a function pointer value.
+///
+/// `F` must be a pointer-sized fn pointer (`hook as HookFn`). A bare fn item (`hook`)
+/// is zero-sized in Rust; it once returned 0 here and a detour jumped to address 0 at
+/// ARK startup (2026-12-13), so anything not pointer-sized is now a compile error.
 #[inline]
 pub fn fn_addr<F>(f: F) -> usize {
-    if std::mem::size_of::<F>() != std::mem::size_of::<usize>() {
-        return 0;
-    }
-    // SAFETY: sizes checked equal above.
+    const {
+        assert!(
+            std::mem::size_of::<F>() == std::mem::size_of::<usize>(),
+            "fn_addr needs a fn pointer: cast the fn item first (`hook as HookFn`)"
+        )
+    };
+    // SAFETY: sizes are equal (checked at compile time above).
     unsafe { std::mem::transmute_copy::<F, usize>(&f) }
 }
 
@@ -220,7 +226,6 @@ mod tests {
     fn fn_addr_round_trip() {
         assert_eq!(fn_addr(add as AddFn), fn_addr(add as AddFn));
         assert_ne!(fn_addr(add as AddFn), 0);
-        assert_eq!(fn_addr(42_u32), 0);
     }
 
     #[test]
