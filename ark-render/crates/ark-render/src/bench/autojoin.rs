@@ -342,6 +342,14 @@ pub(super) fn poll_ipc_join(e: &Engine) {
         return;
     }
     ensure_ipc_watcher_started();
+    // The engine stopped our last join to wait on a mod Steam won't deliver: cancel that
+    // travel and queue the join again, so modsync fetches the mod before `open`.
+    if let Some(line) = crate::modsync::rejoin::take_retry() {
+        if let Some(pc) = any_controller(e) {
+            let _ = console(e, pc, "cancel");
+        }
+        accept_ipc_join_line(&line, "mod_retry");
+    }
     if !IPC_JOIN_PENDING.load(Acquire) {
         return;
     }
@@ -399,6 +407,7 @@ pub(super) fn poll_ipc_join(e: &Engine) {
                 *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, u32::from_be_bytes(s.game.ip().octets()), s.game.port()));
                 crate::log(&format!("arkjoin: {} -> OWNINGID={oid}", s.game));
             }
+            crate::modsync::rejoin::on_open(s.game, line);
             s.resolved
         }
     };

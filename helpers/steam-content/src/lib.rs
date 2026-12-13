@@ -18,6 +18,7 @@
 //!
 //! Key bytes are never logged, formatted, or written anywhere by this crate.
 
+pub mod a2s;
 mod cdn;
 mod chunk;
 mod key;

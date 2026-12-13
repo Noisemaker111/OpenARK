@@ -15,6 +15,40 @@ fn reads_mod_ids_in_load_order_from_a_real_reply() {
 }
 
 #[test]
+fn a_split_rules_reply_with_seven_mods_lists_all_seven() {
+    // The Island after the live add of S+, once livemods advertises MOD4_s..MOD6_s, split
+    // across two packets as Steam does when the rules outgrow one.
+    let ids = [1404697612u64, 1967741708, 1428596566, 569786012, 761535755, 562231559, 731604991];
+    let mut whole = vec![0xFF, 0xFF, 0xFF, 0xFF, b'E', 7, 0];
+    for (n, id) in ids.iter().enumerate() {
+        whole.extend_from_slice(format!("MOD{n}_s\0{id}:87CB9E1D490C5FA6D4F255B2952F8302\0").as_bytes());
+    }
+    let mut split = steam_content::a2s::Split::default();
+    let mut got = None;
+    for (n, chunk) in whole.chunks(whole.len() / 2 + 1).enumerate() {
+        let mut p = steam_content::a2s::SPLIT_HEADER.to_vec();
+        p.extend_from_slice(&9i32.to_le_bytes());
+        p.extend_from_slice(&[2, n as u8, 0xE0, 0x04]);
+        p.extend_from_slice(chunk);
+        if let steam_content::a2s::Feed::Complete(full) = split.feed(&p) {
+            got = Some(full);
+        }
+    }
+    assert_eq!(super::parse_rules(&got.expect("two parts complete")), ids);
+}
+
+#[test]
+fn wanted_mods_adds_what_the_engine_asked_for_after_the_advertised_list() {
+    let advertised = [1404697612u64, 1967741708, 1428596566, 569786012];
+    assert_eq!(super::wanted_mods(&advertised, &[]), advertised);
+    assert_eq!(
+        super::wanted_mods(&advertised, &[731604991, 569786012]),
+        [1404697612, 1967741708, 1428596566, 569786012, 731604991],
+        "S+ fetched; an advertised mod isn't listed twice"
+    );
+}
+
+#[test]
 fn parses_game_port_and_owning_id_from_a2s_info() {
     let mut r = vec![0xFF, 0xFF, 0xFF, 0xFF, b'I', 17];
     for s in ["Noisemakerjon - The Island - (v361.7)", "TheIsland", "ark_survival_evolved", "ARK: Survival Evolved"] {

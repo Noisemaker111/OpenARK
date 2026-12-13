@@ -16,6 +16,7 @@
 pub mod anon;
 pub mod modinfo;
 pub mod ready;
+pub mod rejoin;
 mod unpack;
 pub use unpack::*;
 #[cfg(test)]
@@ -198,7 +199,7 @@ impl Install {
             anon = mods_dir().map(|d| anon::Job::spawn(missing, d));
         } else {
             for &id in &missing {
-                if !unsafe { subscribe(subsystem, id) } {
+                if !rejoin::ours(|| unsafe { subscribe(subsystem, id) }) {
                     crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
                 }
             }
@@ -432,6 +433,7 @@ pub fn subsystem() -> Option<*mut c_void> {
 
 struct Sync {
     server: SocketAddrV4,
+    mods: Vec<u64>,
     install: Option<Install>,
     last_logged: (u64, usize),
 }
@@ -680,6 +682,7 @@ fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<A2sRules>) {
     info_req.extend_from_slice(b"Source Engine Query\0");
     let mut rules_req = [0xFF, 0xFF, 0xFF, 0xFF, b'V', 0xFF, 0xFF, 0xFF, 0xFF];
     let (mut info, mut rules, mut sends) = (None::<A2sInfo>, None::<A2sRules>, 0);
+    let mut split = steam_content::a2s::Split::default();
     let mut buf = [0u8; 8192];
     let info_ready = |i: &Option<A2sInfo>| i.as_ref().is_some_and(|x| x.owning_id.is_some());
     while (!info_ready(&info) || rules.is_none()) && t0.elapsed() < GIVE_UP {
@@ -698,6 +701,15 @@ fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<A2sRules>) {
             }
             let Ok((n, from)) = sock.recv_from(&mut buf) else { break };
             if from != std::net::SocketAddr::V4(q) || n < 5 {
+                continue;
+            }
+            // A rules reply too big for one packet (a server advertising many mods).
+            if buf[..4] == steam_content::a2s::SPLIT_HEADER {
+                if let steam_content::a2s::Feed::Complete(full) = split.feed(&buf[..n]) {
+                    if full.get(4) == Some(&b'E') {
+                        rules = Some(parse_rules_ext(&full));
+                    }
+                }
                 continue;
             }
             match buf[4] {
@@ -791,8 +803,10 @@ fn vtable_fn(obj: *mut c_void, impls: &[usize]) -> Option<usize> {
 /// true; the first call starts the downloads.
 pub fn ready(server: &Server) -> bool {
     let Ok(mut g) = STATE.lock() else { return true };
-    if g.as_ref().is_none_or(|s| s.server != server.game) {
-        *g = Some(Sync { server: server.game, install: start(server), last_logged: (u64::MAX, 0) });
+    let mods = wanted_mods(&server.mods, &rejoin::extra_for(server.game));
+    if g.as_ref().is_none_or(|s| s.server != server.game || s.mods != mods) {
+        let install = start(server.game, &mods);
+        *g = Some(Sync { server: server.game, mods, install, last_logged: (u64::MAX, 0) });
     }
     let s = g.as_mut().unwrap();
     let Some(install) = s.install.as_mut() else { return true };
@@ -847,15 +861,23 @@ pub fn ready(server: &Server) -> bool {
     }
 }
 
-fn start(server: &Server) -> Option<Install> {
-    if server.mods.is_empty() {
-        crate::log(&format!("modsync: {} runs no mods", server.game));
+/// The server's advertised mods in load order, then any mod an earlier join to it asked
+/// for that the list left out ([`rejoin`]).
+pub fn wanted_mods(advertised: &[u64], extra: &[u64]) -> Vec<u64> {
+    let mut out = advertised.to_vec();
+    out.extend(extra.iter().filter(|id| !advertised.contains(id)));
+    out
+}
+
+fn start(game: SocketAddrV4, mods: &[u64]) -> Option<Install> {
+    if mods.is_empty() {
+        crate::log(&format!("modsync: {game} runs no mods"));
         return None;
     }
-    let list = join(&server.mods);
-    crate::log(&format!("modsync: {} runs {} mods [{list}]; making sure they are installed", server.game, server.mods.len()));
+    let list = join(mods);
+    crate::log(&format!("modsync: {game} runs {} mods [{list}]; making sure they are installed", mods.len()));
     crate::diag::event("modsync_start", &list, "");
-    Install::start(server.mods.clone()).map_err(|e| crate::log(&format!("modsync: {e}; joining without a mod check"))).ok()
+    Install::start(mods.to_vec()).map_err(|e| crate::log(&format!("modsync: {e}; joining without a mod check"))).ok()
 }
 
 #[cfg(test)]

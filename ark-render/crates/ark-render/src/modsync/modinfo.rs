@@ -160,10 +160,12 @@ unsafe extern "system" fn convert_hook(workshop: *mut c_void, id: u64, out: *mut
     stock || filled
 }
 
+/// Hooks the join mod check: this `ConvertIdToModInfo` answer plus [`super::rejoin`].
 pub fn install() {
     if !crate::in_shootergame() || crate::has_switch("-nomodready") || crate::headless::requested() || crate::bench::is_bench_mode() {
         return;
     }
+    super::rejoin::install();
     if HOOKED.swap(true, Ordering::AcqRel) {
         return;
     }
