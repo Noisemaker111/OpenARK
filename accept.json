@@ -1,0 +1,204 @@
+{
+  "scenarios": [
+    {
+      "id": "hooks-match-shipping-exe",
+      "says": "Jon 12/13: v0.1.10 shipped the mod panel hook with the wrong prologue bytes; he found it by playing",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "hooks-match-shipping-exe"
+      ]
+    },
+    {
+      "id": "tiny-runs-with-fixes",
+      "says": "Jon 12/13: Tiny ran with the fixes off since Dec 10",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "tiny-runs-with-fixes"
+      ]
+    },
+    {
+      "id": "tiny-not-stale",
+      "says": "Jon 12/13: Tiny ran a stale copy, not the build that was released",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "tiny-not-stale"
+      ]
+    },
+    {
+      "id": "chat-and-click-real-exe",
+      "says": "Lead 12/13: OpenARK chat and agent clicks must resolve in the real exe (Jon's game logged chat 'symbols missing')",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "chat-and-click-real-exe"
+      ]
+    },
+    {
+      "id": "join-uses-game-port",
+      "says": "Jon 12/13: join went to the query port 27015 and sat on a timeout",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "join-uses-game-port"
+      ]
+    },
+    {
+      "id": "modded-join-no-mismatch",
+      "says": "Jon 12/13: i joined server from tiny and it ended on a mod mismatch",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "modded-join-no-mismatch"
+      ]
+    },
+    {
+      "id": "live-added-mod-reaches-tiny",
+      "says": "Lead 12/13: a mod the server added live (Structures Plus 731604991) reaches Tiny before the join",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "live-added-mod-reaches-tiny"
+      ]
+    },
+    {
+      "id": "update-button-offers-latest",
+      "says": "Jon 12/13: there was no Update button when a newer OpenARK was out",
+      "covers": [
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "helpers/ark-contracts/**",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "update-button-offers-latest"
+      ]
+    }
+  ],
+  "retired": []
+}

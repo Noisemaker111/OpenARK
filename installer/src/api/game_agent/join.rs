@@ -300,31 +300,9 @@ pub(crate) fn crash_message(c: &game_watch::Crash) -> String {
 
 /// `Win64` of the game process (its exe folder), else the newest OpenARK install's.
 pub(super) fn game_win64(ctx: &Ctx, pid: u32) -> Option<PathBuf> {
-    exe_of(pid)
+    super::process::exe_of(pid)
         .filter(|exe| exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(ctx.game.exe_name())))
         .and_then(|exe| exe.parent().map(PathBuf::from))
         .or_else(|| super::super::game::pick_win64(ctx, false, false).ok())
 }
 
-#[cfg(windows)]
-fn exe_of(pid: u32) -> Option<PathBuf> {
-    use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
-    unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return None;
-        }
-        let mut buf = vec![0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
-        CloseHandle(h);
-        (ok != 0).then(|| PathBuf::from(std::ffi::OsString::from_wide(&buf[..len as usize])))
-    }
-}
-
-#[cfg(not(windows))]
-fn exe_of(_pid: u32) -> Option<PathBuf> {
-    None
-}

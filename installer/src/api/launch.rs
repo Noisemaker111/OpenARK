@@ -75,16 +75,19 @@ pub fn game_args(
     args
 }
 
-fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str) -> Result<Started, String> {
+/// A desktop name for `--desktop` (letters, digits, `-`, `_`): ARK starts there, off the user's screen.
+fn valid_desktop(name: &str) -> Result<&str, String> {
+    let ok = !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    ok.then_some(name).ok_or_else(|| format!("Bad desktop name '{name}' (example: openark-accept)."))
+}
+
+fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>) -> Result<Started, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
     if !st.integrity_issues.is_empty() {
         return Err(format!(
             "Patch files changed ({}). Run `OpenARK.exe verify`, then `OpenARK.exe repair`.",
             st.integrity_warnings.join("; ")
         ));
-    }
-    if crate::steam::process_running(ctx.game.exe_name()) {
-        return Err("ARK is already running. Run `OpenARK.exe stop` first.".into());
     }
     let (root, origin) = match install {
         Install::Full => {
@@ -105,6 +108,10 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         }
     };
     let root = root.ok_or("Game folder not found.")?;
+    // Only this install's ARK blocks a start: the accept rig runs its own copy next to the player's.
+    if !process::pids_in(&ctx.game.win64_dir(&root), ctx.game.exe_name()).is_empty() {
+        return Err("ARK is already running from this install. Run `OpenARK.exe stop` first.".into());
+    }
     if !st.steam_running {
         let steam = st.steam_root.as_ref().map(|r| r.join("steam.exe")).filter(|p| p.is_file());
         return match steam {
@@ -125,7 +132,7 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         None => None,
     };
     let args = game_args(prefs, origin.as_deref(), map, server.filter(|_| ticket.is_none()));
-    let spawned = process::spawn_detached(&exe, &args, &dir)?;
+    let spawned = process::spawn_detached_on(&exe, &args, &dir, desktop)?;
     if let Some(file) = ticket {
         hold_ticket(file, &dir, spawned.pid);
     }
@@ -194,6 +201,7 @@ pub struct JoinArgs {
     pub password_stdin: bool,
     pub tiny: bool,
     pub full: bool,
+    pub desktop: Option<String>,
 }
 
 pub struct Join;
@@ -207,12 +215,14 @@ impl Command for Join {
         Arg::flag("password-stdin", "Read the server password from one line of stdin (CLI only)"),
         Arg::flag("tiny", "Use the Tiny install"),
         Arg::flag("full", "Use the full Steam install"),
+        Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
     ];
     fn run(ctx: &Ctx, a: JoinArgs) -> Result<Started, String> {
         let server = servers::resolve(ctx, &a.server)?;
+        let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
         let mut password = if a.password_stdin { read_password_line(ctx)? } else { saved_password(&server) };
         let st = inspect_status(&ctx.cfg, ctx.game);
-        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password);
+        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop);
         crate::gui::passwords::wipe(&mut password);
         started
     }
@@ -242,6 +252,7 @@ pub struct LaunchArgs {
     pub tiny: bool,
     pub full: bool,
     pub map: Option<String>,
+    pub desktop: Option<String>,
 }
 
 pub struct Launch;
@@ -254,11 +265,13 @@ impl Command for Launch {
         Arg::flag("tiny", "Use the Tiny install"),
         Arg::flag("full", "Use the full Steam install"),
         Arg::text("map", "Start a local game on this map (TheIsland, Ragnarok, ...)"),
+        Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
     ];
     fn run(ctx: &Ctx, a: LaunchArgs) -> Result<Started, String> {
         let map = a.map.as_deref().map(valid_map).transpose()?;
         let st = inspect_status(&ctx.cfg, ctx.game);
-        start(ctx, pick_install(&st, a.tiny, a.full)?, map, None, "")
+        let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
+        start(ctx, pick_install(&st, a.tiny, a.full)?, map, None, "", desktop)
     }
 }
 
@@ -267,6 +280,7 @@ impl Command for Launch {
 pub struct StopArgs {
     pub force: bool,
     pub timeout: Option<u64>,
+    pub pid: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -281,13 +295,24 @@ impl Command for Stop {
     type Args = StopArgs;
     type Output = Stopped;
     const NAME: &'static str = "stop";
-    const SUMMARY: &'static str = "Close ShooterGame.exe (window close, then --force terminates)";
+    const SUMMARY: &'static str = "Close ShooterGame.exe (window close, then --force terminates; --pid closes one)";
     const ARGS: &'static [Arg] = &[
         Arg::flag("force", "Terminate if it has not closed after the timeout"),
         Arg::number("timeout", "Seconds to wait for a clean close (default 20)"),
+        Arg::number("pid", "Close only this ShooterGame.exe (the accept rig never touches the player's game)"),
     ];
     fn run(ctx: &Ctx, a: StopArgs) -> Result<Stopped, String> {
-        let pids = process::pids_named(ctx.game.exe_name());
+        let pids = match a.pid {
+            Some(p) => {
+                let p = u32::try_from(p).map_err(|_| format!("--pid {p} is out of range."))?;
+                let named = process::exe_of(p).is_some_and(|e| e.file_name().is_some_and(|n| n.eq_ignore_ascii_case(ctx.game.exe_name())));
+                if process::is_alive(p) && !named {
+                    return Err(format!("pid {p} is not {}.", ctx.game.exe_name()));
+                }
+                if named { vec![p] } else { Vec::new() }
+            }
+            None => process::pids_named(ctx.game.exe_name()),
+        };
         if pids.is_empty() {
             return Ok(Stopped { pids, closed: true, forced: false });
         }
