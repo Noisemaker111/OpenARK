@@ -29,15 +29,6 @@ impl BlendMode {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[inline]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Opaque => "opaque",
-            Self::Translucent => "translucent",
-            Self::Additive => "additive",
-        }
-    }
 }
 
 /// Semantic ARK typography role mapping to official cooked `UFont` assets
@@ -62,17 +53,6 @@ impl TextStyle {
             Self::UiSemiBold => 1,
             Self::HudShadowed => 2,
             Self::StatValue => 3,
-        }
-    }
-
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[inline]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::HeaderGoBold => "header",
-            Self::UiSemiBold => "semibold",
-            Self::HudShadowed => "hud",
-            Self::StatValue => "stat",
         }
     }
 
@@ -114,19 +94,6 @@ impl TextureRef {
         (p >= 0x10000).then_some(p as *const c_void)
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[inline]
-    pub const fn tag_str(self) -> &'static str {
-        match self {
-            Self::White => "white",
-            Self::MapTile { .. } => "map_tile",
-            Self::InspectRenderTarget { .. } => "inspect_rt",
-            Self::ArkUi { tex, .. } => tex.key(),
-            Self::DeathSkull { .. } => "skull_icon",
-            Self::ItemIcon { key, .. } => key,
-        }
-    }
-
     #[inline]
     pub const fn ark_tex(self) -> Option<ArkUiTex> {
         match self {
@@ -142,18 +109,6 @@ pub enum TextAlign {
     Left,
     Center,
     Right,
-}
-
-impl TextAlign {
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[inline]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Left => "left",
-            Self::Center => "center",
-            Self::Right => "right",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

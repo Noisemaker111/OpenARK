@@ -513,8 +513,6 @@ fn shell_escape(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-pub(crate) const DEFAULT_STAGING_MAX_AGE_SECS: u64 = 7 * 24 * 3600;
-
 /// Pure check deciding whether a resident staging server needs to be provisioned or refreshed.
 pub fn staging_needs_refresh(
     entry: Option<&TestMapEntry>,
@@ -818,7 +816,7 @@ mod tests {
     fn staging_needs_refresh_detects_missing_stopped_mod_drift_and_stale_save() {
         let now = 1_796_700_000;
         let mods = vec!["1404697612".to_string()];
-        assert!(staging_needs_refresh(None, false, &mods, now, DEFAULT_STAGING_MAX_AGE_SECS).is_some());
+        assert!(staging_needs_refresh(None, false, &mods, now, 7 * 24 * 3600).is_some());
 
         let entry = TestMapEntry {
             name: "stage-theisland".into(),
@@ -844,22 +842,22 @@ mod tests {
             prod_gate: false,
             created_unix: now - 3600,
         };
-        assert_eq!(staging_needs_refresh(Some(&entry), true, &mods, now, DEFAULT_STAGING_MAX_AGE_SECS), None);
-        assert!(staging_needs_refresh(Some(&entry), false, &mods, now, DEFAULT_STAGING_MAX_AGE_SECS).is_some());
+        assert_eq!(staging_needs_refresh(Some(&entry), true, &mods, now, 7 * 24 * 3600), None);
+        assert!(staging_needs_refresh(Some(&entry), false, &mods, now, 7 * 24 * 3600).is_some());
         assert!(
             staging_needs_refresh(
                 Some(&entry),
                 true,
                 &["1404697612".into(), "2863707757".into()],
                 now,
-                DEFAULT_STAGING_MAX_AGE_SECS
+                7 * 24 * 3600
             )
             .unwrap()
             .contains("mods changed")
         );
         let old = TestMapEntry { created_unix: now - 8 * 86_400, ..entry };
         assert!(
-            staging_needs_refresh(Some(&old), true, &mods, now, DEFAULT_STAGING_MAX_AGE_SECS)
+            staging_needs_refresh(Some(&old), true, &mods, now, 7 * 24 * 3600)
                 .unwrap()
                 .contains("days old")
         );
