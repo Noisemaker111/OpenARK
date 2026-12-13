@@ -101,11 +101,12 @@ pub mod ids {
     pub const BOOT_TICKFIX: &str = "boot.tickfix";
     pub const BOOT_CHUNKMERGE: &str = "boot.chunkmerge";
     pub const CHAT: &str = "chat";
+    pub const WHEEL: &str = "wheel";
 }
 
 /// Process-wide hierarchical registry of every ASE client optimization. Index order is the
 /// `ARK_OPT_BISECT_MASK` bit order, so append new entries at the end (max 64).
-pub static OPT_REGISTRY: [OptDescriptor; 16] = [
+pub static OPT_REGISTRY: [OptDescriptor; 17] = [
     OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["hooks"], &[], true),
     OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility", "streaming"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
@@ -123,6 +124,7 @@ pub static OPT_REGISTRY: [OptDescriptor; 16] = [
     OptDescriptor::new(ids::BOOT_TICKFIX, OptTier::Tier0, ReloadScope::BootOnly, &["computations", "boot"], &[], true),
     OptDescriptor::new(ids::BOOT_CHUNKMERGE, OptTier::Tier1, ReloadScope::BootOnly, &["graphics", "boot"], &[], true),
     OptDescriptor::new(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "chat"], &[ids::HOOKS_ROOT], false),
+    OptDescriptor::new(ids::WHEEL, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "input"], &[ids::HOOKS_ROOT], false),
 ];
 
 /// Parsed override spec (`ARK_ALL_OPTS`, `ARK_OPT_DISABLE`, `ARK_OPT_ENABLE`, `ARK_OPT_BISECT_*`).
@@ -319,7 +321,7 @@ pub fn init(override_path: Option<&Path>, streaming: bool) -> usize {
 /// second without a swap (`lib.rs` watches the file). Every other opt gates its `install()` and
 /// changes on the next payload swap or launch. Add an id here only when its module both checks
 /// [`is_enabled`] at run time and can install late (chat hooks on its first HUD frame).
-pub const LIVE_APPLY: [&str; 2] = [ids::CHAT, ids::VIS_ORACLE];
+pub const LIVE_APPLY: [&str; 3] = [ids::CHAT, ids::VIS_ORACLE, ids::WHEEL];
 
 /// What one sidecar re-read changed.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -487,7 +489,7 @@ mod tests {
     }
 
     /// Opts that ship off until proven in the real game; everything else defaults on.
-    const OFF_BY_DEFAULT: [&str; 1] = [ids::CHAT];
+    const OFF_BY_DEFAULT: [&str; 2] = [ids::CHAT, ids::WHEEL];
 
     #[test]
     fn defaults_keep_everything_on_and_all_opts_zero_is_stock() {
