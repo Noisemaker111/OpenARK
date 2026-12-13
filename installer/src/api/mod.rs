@@ -7,6 +7,7 @@
 
 mod args;
 mod game;
+mod game_agent;
 mod install;
 mod launch;
 mod logs;
@@ -144,6 +145,22 @@ pub static COMMANDS: &[Entry] = &[
     entry::<logs::Logs>(),
     entry::<logs::StreamStats>(),
     entry::<game::GameStatus>(),
+    entry::<game_agent::Hello>(),
+    entry::<game_agent::State>(),
+    entry::<game_agent::Console>(),
+    entry::<game_agent::Settings>(),
+    entry::<game_agent::Browser>(),
+    entry::<game_agent::Join>(),
+    entry::<game_agent::Spawn>(),
+    entry::<game_agent::Disconnect>(),
+    entry::<game_agent::Move>(),
+    entry::<game_agent::Look>(),
+    entry::<game_agent::LevelUp>(),
+    entry::<game_agent::Engrams>(),
+    entry::<game_agent::Learn>(),
+    entry::<game_agent::Action>(),
+    entry::<game_agent::Wait>(),
+    entry::<game_agent::Screenshot>(),
     entry::<install::Verify>(),
     entry::<install::Repair>(),
     entry::<install::Install>(),
