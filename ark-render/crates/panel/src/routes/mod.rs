@@ -1,11 +1,15 @@
 //! Axum router assembly, SPA shell pages, and sanitized static asset serving (`/icons/`, `/maps-art/`).
+//! Owner actions are `table::` adapters onto `api::COMMANDS` (plus `/api/v1` itself); every other
+//! route is listed in `NOT_COMMANDS` with the reason it is not one. `api::tests` enforces both.
 pub mod client;
 pub mod cluster;
 pub mod diag_reports;
 pub mod diagnostics;
 pub mod pelican;
 pub mod settings;
+pub mod table;
 
+use crate::api;
 use crate::auth;
 use crate::state::{Shared, events_stream};
 use axum::extract::{Path as UrlPath, State};
@@ -34,22 +38,24 @@ pub fn router(app: Shared) -> Router {
         .route("/api/auth/info", get(auth::auth_info))
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
+        .route("/api/v1", get(api::http::list))
+        .route("/api/v1/{*cmd}", post(api::http::call))
         .route("/api/events", get(events_stream))
-        .route("/api/status", get(cluster::status))
-        .route("/api/map/{map}/dinos", get(cluster::map_dinos))
+        .route("/api/status", get(table::status))
+        .route("/api/map/{map}/dinos", get(table::map_dinos))
         .route("/api/map/{map}/atlas.json", get(cluster::map_atlas))
-        .route("/api/map/{map}/{what}", post(cluster::map_action))
-        .route("/api/cluster/{what}", post(cluster::cluster_action))
-        .route("/api/console", post(cluster::console))
-        .route("/api/broadcast", post(cluster::broadcast))
-        .route("/api/player/{what}", post(cluster::player))
-        .route("/api/workshop", post(settings::workshop))
-        .route("/api/workshop/search", get(settings::workshop_search))
-        .route("/api/mods/status", get(settings::mods_status))
-        .route("/api/settings", get(settings::get_settings).put(settings::put_settings))
-        .route("/api/access", post(auth::update_access))
-        .route("/api/templates", post(settings::save_template))
-        .route("/api/templates/{id}/delete", post(settings::delete_template))
+        .route("/api/map/{map}/{what}", post(table::map_action))
+        .route("/api/cluster/{what}", post(table::cluster_action))
+        .route("/api/console", post(table::console))
+        .route("/api/broadcast", post(table::broadcast))
+        .route("/api/player/{what}", post(table::player))
+        .route("/api/workshop", post(table::workshop))
+        .route("/api/workshop/search", get(table::workshop_search))
+        .route("/api/mods/status", get(table::mods_status))
+        .route("/api/settings", get(table::settings_get).put(table::settings_put))
+        .route("/api/access", post(table::access))
+        .route("/api/templates", post(table::template_save))
+        .route("/api/templates/{id}/delete", post(table::template_delete))
         .route("/api/client/info", get(client::client_info))
         .route("/api/client/dll", get(client::client_dll))
         .route("/api/client/pack.zip", get(client::client_pack_zip))
@@ -62,16 +68,16 @@ pub fn router(app: Shared) -> Router {
         .route("/api/client-timeline", post(client::upload_client_timeline))
         .route(ark_contracts::diag_report::INGEST_PATH, post(diag_reports::ingest))
         .route("/api/analytics", get(client::analytics_view))
-        .route("/api/backups", get(cluster::backups))
-        .route("/api/backups/{name}/{what}", post(cluster::backup_action))
-        .route("/api/logs", get(diagnostics::logs))
-        .route("/api/gate", get(diagnostics::gate_status))
+        .route("/api/backups", get(table::backups))
+        .route("/api/backups/{name}/{what}", post(table::backup_action))
+        .route("/api/logs", get(table::logs))
+        .route("/api/gate", get(table::gate))
         .route("/api/diagnostics", get(diagnostics::diagnostics))
         .route("/api/telemetry", get(diagnostics::telemetry))
         .route("/api/metrics/catalog", get(diagnostics::metrics_catalog))
         .route("/api/metrics/compare", get(diagnostics::metrics_compare))
         .route("/api/bob", get(diagnostics::bob_ask))
-        .route("/api/passwords", post(auth::passwords))
+        .route("/api/passwords", post(table::passwords))
         .route("/api/hub/overview", get(pelican::hub_overview))
         .route("/api/hub/eggs", get(pelican::hub_eggs))
         .route("/api/hub/egg-index", get(pelican::hub_egg_index))
@@ -93,6 +99,46 @@ pub fn router(app: Shared) -> Router {
         .route("/api/hub/servers/{id}/whitelist", get(pelican::hub_server_whitelist_get).post(pelican::hub_server_whitelist_post))
         .with_state(app)
 }
+
+/// Routes that are not owner actions, and why. A route that is neither a `table::` adapter
+/// nor listed here fails `api::tests::website_routes_and_cli_verbs_go_through_the_table`.
+#[cfg(test)]
+pub const NOT_COMMANDS: &[(&str, &str)] = &[
+    ("/", "page"),
+    ("/access", "page"),
+    ("/ark", "page"),
+    ("/server/{id}", "page"),
+    ("/assets/app.js", "static asset"),
+    ("/assets/app.css", "static asset"),
+    ("/icons/{file}", "static asset"),
+    ("/maps-art/{file}", "static asset"),
+    ("/auth/google", "sign-in"),
+    ("/auth/google/callback", "sign-in"),
+    ("/internal/dynamic-config", "loopback config ARK itself reads"),
+    ("/api/auth/info", "sign-in"),
+    ("/api/login", "sign-in"),
+    ("/api/logout", "sign-in"),
+    ("/api/events", "page refresh stream"),
+    ("/api/map/{map}/atlas.json", "map art data for the website's map view"),
+    ("/api/client/info", "client download page"),
+    ("/api/client/dll", "client download"),
+    ("/api/client/pack.zip", "client download"),
+    ("/api/client/jonspatch.zip", "client download"),
+    ("/api/client/payload/latest", "loader update feed"),
+    ("/api/client/payload/v/{ver}/manifest", "loader update feed"),
+    ("/api/client/payload/v/{ver}/dll", "loader update feed"),
+    ("/api/client/status", "game client upload"),
+    ("/api/client-report", "game client upload"),
+    ("/api/client-timeline", "game client upload"),
+    (ark_contracts::diag_report::INGEST_PATH, "opt-in diagnostics upload (read with `ark diag-reports`)"),
+    ("/api/analytics", "read-only chart data for the website"),
+    ("/api/diagnostics", "read-only chart data for the website"),
+    ("/api/telemetry", "read-only chart data for the website"),
+    ("/api/metrics/catalog", "read-only chart data for the website"),
+    ("/api/metrics/compare", "read-only chart data for the website"),
+    ("/api/bob", "@bob chat helper preview"),
+    ("/api/hub/", "Pelican multi-game hub (other games, not the ARK cluster)"),
+];
 
 /// Returns true when the HTTP `Accept-Encoding` header explicitly permits `gzip`.
 pub fn accepts_gzip(h: &HeaderMap) -> bool {

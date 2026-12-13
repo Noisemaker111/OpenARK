@@ -352,7 +352,7 @@ export const CAPABILITY_SIDES = ["Client", "Server", "Both"] as const;
 export const CAPABILITY_COMMAND_SOURCES = {
   openark: "tools/openark.ts", // REGISTRY `{ name: "x"` + INTERNAL `x: { blurb:`
   vps: "ark-render/tools/vps.ts", // dispatch `case "x":`
-  ark: "ark-render/crates/panel/src/cli.rs", // HELP lines `ark <x> ...` (the server's own command)
+  ark: "ark-render/crates/panel/src/api", // command table rows: `const NAME: &'static str = "x"` and `sh("x"` / `terminal("x"`
   exe: "installer/src/api", // `const NAME: &'static str = "x"` per OpenARK.exe API command
   exeFlags: "installer/src/cli.rs", // `"--x"` global flags
   scripts: "package.json", // `bun run <script>`
@@ -409,16 +409,23 @@ export function loadCommandSets(root: string, opts: {
   const openarkText = read(S.openark);
   const openark = grab(openarkText, /\{ name: "([a-z0-9-]+)"/g);
   for (const n of grab(openarkText, /^\s+"?([a-z0-9-]+)"?: \{ blurb:/gm) ?? []) openark?.add(n);
-  const exeDir = path.join(root, S.exe);
-  let exe: Set<string> | null = null;
-  if (exists(exeDir)) {
-    exe = new Set(["mcp"]);
-    for (const f of walk(exeDir).filter((f) => f.endsWith(".rs"))) {
+  /** Command names in every .rs file under `dir` (null when the dir is missing). */
+  const tableNames = (rel: string, seed: string[], res: RegExp[]): Set<string> | null => {
+    const dir = path.join(root, rel);
+    if (!exists(dir)) return null;
+    const names = new Set(seed);
+    for (const f of walk(dir).filter((f) => f.endsWith(".rs"))) {
       let text = "";
       try { text = readFile(f); } catch { continue; }
-      for (const m of text.matchAll(/const NAME: &'static str = "([^"]+)"/g)) exe.add(m[1]!);
+      for (const re of res) for (const m of text.matchAll(re)) names.add(m[1]!);
     }
-  }
+    return names;
+  };
+  const NAME_RE = /const NAME: &'static str = "([^"]+)"/g;
+  const exe = tableNames(S.exe, ["mcp"], [NAME_RE]);
+  // `ark` checks the first word, so keep each row's first word.
+  const arkRows = tableNames(S.ark, ["mcp", "serve"], [NAME_RE, /\b(?:sh|terminal)\(\s*"([^"]+)"/g]);
+  const ark = arkRows === null ? null : new Set([...arkRows].map((n) => n.split(" ")[0]!));
   let scripts: Set<string> | null = null;
   const pkg = read(S.scripts);
   if (pkg !== null) {
@@ -427,7 +434,7 @@ export function loadCommandSets(root: string, opts: {
   return {
     openark,
     vps: grab(read(S.vps), /case "([a-z0-9_-]+)":/g),
-    ark: grab(read(S.ark), /^ark ([a-z0-9-]+)/gm),
+    ark,
     exe,
     exeFlags: grab(read(S.exeFlags), /"(--[a-z0-9-]+)"/g),
     scripts,

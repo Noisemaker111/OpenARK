@@ -542,7 +542,8 @@ describe("hygiene-check", () => {
     const sources = (root: string) => {
       writeRel(root, CAPABILITY_COMMAND_SOURCES.openark, `const R = [\n  { name: "dev", group: "run" },\n  { name: "vps", group: "server" },\n];\nconst I = {\n  "hygiene-check": { blurb: "x" },\n};\n`);
       writeRel(root, CAPABILITY_COMMAND_SOURCES.vps, `switch (sub) {\n    case "ship":\n    case "run":\n}\n`);
-      writeRel(root, CAPABILITY_COMMAND_SOURCES.ark, `pub const HELP: &str = "\\\nark start <map>|all          start\nark players                  who\n";\n`);
+      writeRel(root, `${CAPABILITY_COMMAND_SOURCES.ark}/cmds/cluster.rs`, `const NAME: &'static str = "players";\n`);
+      writeRel(root, `${CAPABILITY_COMMAND_SOURCES.ark}/cmds/mod.rs`, `    sh("restore-map", "x", &[], shell::restore_map),\n`);
       writeRel(root, `${CAPABILITY_COMMAND_SOURCES.exe}/mods.rs`, `const NAME: &'static str = "mods status";\n`);
       writeRel(root, CAPABILITY_COMMAND_SOURCES.exeFlags, `"--json" => {}\n`);
       writeRel(root, CAPABILITY_COMMAND_SOURCES.scripts, JSON.stringify({ scripts: { bench: "x" } }));
@@ -550,7 +551,7 @@ describe("hygiene-check", () => {
     const failing = (row: string) => (root: string) => { sources(root); writeRel(root, "README.md", mapRow(row)); };
     const detail = (root: string) => checkHygiene(root).checks.find((c) => c.id === "capability-map")!;
     withHygieneFixture((root) => writeRel(root, "README.md", "# no map\n"), (root) => expect(detail(root).detail).toContain(`no "${CAPABILITY_MAP_HEADING}" section`));
-    withHygieneFixture(failing("| Server | Real | `ark`, `ark players`, `openark vps run x y`, `openark hygiene-check`, `OpenARK.exe mods status`, `OpenARK.exe --json`, `OpenARK.exe mcp`, `bun run bench`, `PUT /api/settings` | `tools/openark.ts` |"), (root) => expect(detail(root).ok).toBe(true));
+    withHygieneFixture(failing("| Server | Real | `ark`, `ark players`, `ark restore-map <map>`, `openark vps run x y`, `openark hygiene-check`, `OpenARK.exe mods status`, `OpenARK.exe --json`, `OpenARK.exe mcp`, `bun run bench`, `PUT /api/settings` | `tools/openark.ts` |"), (root) => expect(detail(root).ok).toBe(true));
     withHygieneFixture(failing("| Client | Gone | Automatic | `tools/gone.ts` |"), (root) => { const r = checkHygiene(root); expect(r.violations.join("\n")).toContain("path `tools/gone.ts` does not exist"); expect(formatHygieneActionPlan(r)).toContain("[capability-map] README.md:"); });
     withHygieneFixture(failing("| Client | Fake | `openark nope`, `openark vps nope`, `ark nope`, `OpenARK.exe mods nope`, `bun run nope` | `tools/openark.ts` |"), (root) => {
       const d = detail(root).detail;
@@ -768,10 +769,12 @@ describe("REGISTRY", () => {
 
   test("no ASA delegations or removed internal commands remain registered", () => {
     const names = REGISTRY.map((e) => e.name);
-    for (const gone of ["manifest", "perf", "parity", "prove", "play", "pulse", "recon", "server", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
+    for (const gone of ["manifest", "perf", "parity", "prove", "play", "pulse", "recon", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
       expect(names).not.toContain(gone);
     }
     expect(names).toContain("usage");
+    // `server` is the ASE panel's command table over HTTPS now, not the removed ASA tool.
+    expect(REGISTRY.find((e) => e.name === "server")?.script).toEqual({ ark: "../tools/server-mcp.ts" });
   });
 });
 

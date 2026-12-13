@@ -1,4 +1,5 @@
 //! Google OAuth2/PKCE, password login, signed session cookies, and owner/friend role checks.
+use crate::api::{ApiError, CmdResult, Ctx};
 use crate::config::Config;
 use crate::http;
 use crate::state::{App, Shared, err};
@@ -292,47 +293,28 @@ pub async fn logout(State(app): State<Shared>, h: HeaderMap) -> Response {
     ([(header::SET_COOKIE, "ark_session=; Path=/; Max-Age=0")], Json(json!({ "ok": true }))).into_response()
 }
 
-#[derive(Deserialize)]
-pub struct Passwords {
-    owner: Option<String>,
-    friend: Option<String>,
-}
-
-pub async fn passwords(State(app): State<Shared>, h: HeaderMap, Json(p): Json<Passwords>) -> Response {
-    let s = match app.session(&h, true) {
-        Ok(s) => s,
-        Err(r) => return r,
+/// Sets the owner or friend sign-in password (`password` command). Everyone who signed in
+/// with the old one signs in again; the session asking stays signed in.
+pub fn change_password(ctx: &Ctx, which: &str, pw: &str) -> CmdResult {
+    let role = match which {
+        "owner" => Role::Owner,
+        "friend" => Role::Friend,
+        _ => return Err(ApiError::bad("say owner or friend")),
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
+    if pw.len() < 8 {
+        return Err(ApiError::bad("passwords need at least 8 characters"));
     }
-    let mut c = app.cfg();
-    for (which, pw) in [("owner", &p.owner), ("friend", &p.friend)] {
-        let Some(pw) = pw.as_deref().filter(|p| !p.is_empty()) else { continue };
-        if pw.len() < 8 {
-            return err(StatusCode::BAD_REQUEST, "passwords need at least 8 characters");
-        }
-        if which == "owner" {
-            c.owner_password = hash_password(pw);
-        } else {
-            c.friend_password = hash_password(pw);
-        }
-        app.audit(&s, &format!("changed the {which} password"));
-        // Everyone who signed in with the old password signs in again; the owner stays signed in.
-        let (role, mine) = (if which == "owner" { Role::Owner } else { Role::Friend }, session_token(&h));
-        app.edit_sessions(|m| m.retain(|t, x| x.role != role || *t == mine));
+    let mut c = ctx.cfg();
+    if role == Role::Owner {
+        c.owner_password = hash_password(pw);
+    } else {
+        c.friend_password = hash_password(pw);
     }
-    match app.save(c) {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct AccessUpdate {
-    owner_emails: Option<Vec<String>>,
-    friend_emails: Option<Vec<String>>,
-    allow_password_login: Option<bool>,
+    ctx.app.save(c).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    ctx.audit(&format!("changed the {which} password"));
+    let mine = ctx.token.clone();
+    ctx.app.edit_sessions(|m| m.retain(|t, x| x.role != role || *t == mine));
+    Ok(json!({ "ok": true }))
 }
 
 fn clean_emails(list: Vec<String>) -> Vec<String> {
@@ -346,16 +328,11 @@ fn clean_emails(list: Vec<String>) -> Vec<String> {
     out
 }
 
-pub async fn update_access(State(app): State<Shared>, h: HeaderMap, Json(a): Json<AccessUpdate>) -> Response {
-    let s = match app.session(&h, true) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
+/// Google sign-in access lists and the password-login switch (`access set`).
+pub fn update_access(ctx: &Ctx, owner_emails: Option<Vec<String>>, friend_emails: Option<Vec<String>>, allow_password_login: Option<bool>) -> CmdResult {
+    let (app, s) = (&ctx.app, &ctx.who);
     let mut c = app.cfg();
-    if let Some(owners) = a.owner_emails {
+    if let Some(owners) = owner_emails {
         let mut cleaned = clean_emails(owners);
         if let Some(my_email) = &s.email {
             if !cleaned.iter().any(|e| e.eq_ignore_ascii_case(my_email)) {
@@ -364,19 +341,17 @@ pub async fn update_access(State(app): State<Shared>, h: HeaderMap, Json(a): Jso
         }
         c.owner_emails = cleaned;
     }
-    if let Some(friends) = a.friend_emails {
+    if let Some(friends) = friend_emails {
         c.friend_emails = clean_emails(friends);
     }
-    if let Some(allow_pw) = a.allow_password_login {
+    if let Some(allow_pw) = allow_password_login {
         c.allow_password_login = Some(allow_pw);
     }
     let owners_n = c.owner_emails.len();
     let friends_n = c.friend_emails.len();
-    if let Err(e) = app.save(c) {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
-    }
-    app.audit(&s, &format!("updated access list ({owners_n} owners, {friends_n} friends)"));
-    Json(json!({ "ok": true })).into_response()
+    app.save(c).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    app.audit(s, &format!("updated access list ({owners_n} owners, {friends_n} friends)"));
+    Ok(json!({ "ok": true }))
 }
 
 #[cfg(test)]
