@@ -32,7 +32,9 @@ export const DEFAULT_DLL = "/srv/ark/dev-build-dll/target/x86_64-pc-windows-msvc
 export const DEFAULT_MEMINFO = "/proc/meminfo";
 export const DEFAULT_SLOTS = 4;
 export const DEFAULT_MIN_AVAIL_MB = 4096;
-export const DEFAULT_CLIENT_RAM = "5G";
+// With the cluster's 7 mods loaded the client was OOM-killed at 5G (anon RSS 5.04 GB in map
+// load) and joined with 8G (Dec 13 2026). WINCLIENT_RAM overrides.
+export const DEFAULT_CLIENT_RAM = "8G";
 
 /** Deterministic failures that must stop the run immediately (exit 2) and never be retried. */
 export const DETERMINISTIC_FAILURE_RE =
