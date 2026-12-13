@@ -731,3 +731,39 @@ describe("REGISTRY", () => {
     expect(names).toContain("usage");
   });
 });
+
+describe("dev (live payload hot-swap)", async () => {
+  const { bootFacts, parseSwapLog, releasedCode } = await import("./dev.ts");
+
+  test("version code is the highest release + 1 and ignores dev builds", () => {
+    expect(releasedCode(["v0.1.10", "v0.1.11", "junk"], [{ version: 1005, note: "payload v0.1.5" }])).toBe(1011);
+    expect(releasedCode(["v0.1.10"], [{ version: 1012, note: "dev abc123+dirty" }, { version: 1011, note: "x" }])).toBe(1011);
+  });
+
+  test("swap log: staged then active with restart notes, keyed by version + sha", () => {
+    const log = [
+      "[+  10ms] loader: local swap staged v1012 (sha256 aaaaaaaaaaaa) replacing v1011; swaps between frames",
+      "[+  12ms] payload: v1012 (tag=standard, mode=stream_only, hotswap=true) activated with 88 hooks",
+      "[+  13ms] loader: hot-swapped payload v1011 -> v1012 (sha256 aaaaaaaaaaaa, 88 hooks, tag=standard) in 41.20 ms; 1 startup-only renderer/allocator changes apply on next launch",
+    ].join("\n");
+    expect(parseSwapLog(log, 1012, "aaaaaaaaaaaa")).toEqual({
+      staged: true,
+      result: { kind: "active", ms: 41.2, hooks: 88, startupOnly: 1, mode: "stream_only" },
+    });
+    // Another sha (an older build or a remote join swap) never counts as this run.
+    expect(parseSwapLog(log, 1012, "bbbbbbbbbbbb")).toEqual({ staged: false, result: null });
+  });
+
+  test("swap log: refused, skipped and failed end the wait", () => {
+    expect(parseSwapLog("loader: local swap REFUSED v1012: signature invalid", 1012, "a").result).toEqual({ kind: "refused", why: "signature invalid" });
+    expect(parseSwapLog("loader: local swap skipped: v1012 with the same bytes is already active", 1012, "a").result?.kind).toBe("skipped");
+    expect(parseSwapLog("loader: hot-swap to v1012 FAILED (self-check 3); rolling back to v1011", 1012, "a").result).toEqual({ kind: "failed", why: "self-check 3" });
+  });
+
+  test("boot facts come from the latest attach only", () => {
+    const old = "loader: v1 attached (x)\nloader: local swap watcher on C:\\x\npayload: v1010 (tag=standard, mode=both, hotswap=false) activated with 1 hooks";
+    const now = "loader: v1 attached (x)\npayload: v1011 (tag=standard, mode=stream_only, hotswap=false) activated with 90 hooks";
+    expect(bootFacts(`${old}\n${now}`)).toEqual({ mode: "stream_only", watcher: false });
+    expect(bootFacts(old)).toEqual({ mode: "both", watcher: true });
+  });
+});

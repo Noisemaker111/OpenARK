@@ -404,6 +404,7 @@ export const REGISTRY: Delegation[] = [
   { name: "app-release", group: "package", blurb: "one-shot OpenARK.exe release: payload bundle, CI release, verify, site deploy", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   // run & prove
+  { name: "dev", group: "run", blurb: "live payload hot-swap: build, sign, stage into the running Tiny ARK (~30 s, no release or restart)", script: { ark: "../tools/dev.ts" }, ownsFlags: true },
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
   { name: "tiny-bench", group: "run", blurb: "Tiny Install stage charts, metrics and recorded sessions", script: { ark: "../tools/tiny-bench.ts" } },
   { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { ark: "tools/bench/run.ts" } },
