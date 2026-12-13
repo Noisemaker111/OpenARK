@@ -365,6 +365,9 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
         if plan.install_bench_tick {
             bench::install(plan.install_bench_steam_join_hooks);
         }
+        if in_shootergame() {
+            agent::start();
+        }
 
         if !out_info.is_null() {
             let mut info = PayloadInfoV1 {
@@ -429,6 +432,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         invariants::on_deactivate();
         diag::on_deactivate();
         bench::on_deactivate();
+        agent::on_deactivate();
         log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
     });
 }

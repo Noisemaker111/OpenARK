@@ -1,0 +1,120 @@
+use super::*;
+
+#[test]
+fn hold_spreads_yaw_and_stops_at_ms() {
+    let mut h = Hold::new(MoveInput { forward: 1.0, yaw: 90.0, ms: 320, ..MoveInput::default() });
+    let mut frames = 0;
+    let mut yaw_sum = 0.0f32;
+    while let Some(fr) = h.advance(16.0) {
+        frames += 1;
+        assert_eq!(fr.forward, 1.0);
+        yaw_sum += fr.yaw;
+        assert!(frames <= 20, "hold must end at 320 ms");
+    }
+    assert_eq!(frames, 20);
+    assert!((yaw_sum - 90.0).abs() < 0.01, "yaw {yaw_sum}");
+    assert!(h.finished());
+    assert!(h.advance(16.0).is_none());
+}
+
+#[test]
+fn hold_partial_last_frame() {
+    let mut h = Hold::new(MoveInput { ms: 50, yaw: 50.0, ..MoveInput::default() });
+    let a = h.advance(30.0).unwrap();
+    let b = h.advance(30.0).unwrap();
+    assert!((a.yaw - 30.0).abs() < 0.01);
+    assert!((b.yaw - 20.0).abs() < 0.01, "last slice is capped at the remaining 20 ms");
+    assert!(h.advance(30.0).is_none());
+}
+
+#[test]
+fn hold_pulse_and_edges() {
+    let mut h = Hold::new(MoveInput { ms: 0, yaw: 45.0, jump: true, crouch: true, ..MoveInput::default() });
+    let fr = h.advance(16.0).unwrap();
+    assert_eq!(fr.yaw, 45.0);
+    assert!(fr.jump_edge && fr.crouch);
+    assert!(h.advance(16.0).is_none());
+
+    let mut h = Hold::new(MoveInput { ms: 100, jump: true, ..MoveInput::default() });
+    assert!(h.advance(16.0).unwrap().jump_edge);
+    assert!(!h.advance(16.0).unwrap().jump_edge, "jump is edge-triggered");
+}
+
+#[test]
+fn hold_sanitizes_input() {
+    let h = Hold::new(MoveInput { forward: 5.0, right: f32::NAN, yaw: f32::INFINITY, ms: 10, ..MoveInput::default() });
+    assert_eq!(h.input.forward, 1.0);
+    assert_eq!(h.input.right, 0.0);
+    assert_eq!(h.input.yaw, 0.0);
+}
+
+#[test]
+fn stat_mapping_and_aliases() {
+    assert_eq!(stat_index("health"), Some(0));
+    assert_eq!(stat_index(" Torpidity "), Some(2));
+    assert_eq!(stat_index("torpor"), Some(2));
+    assert_eq!(stat_index("melee damage"), Some(8));
+    assert_eq!(stat_index("Movement Speed"), Some(9));
+    assert_eq!(stat_index("crafting speed"), Some(11));
+    assert_eq!(stat_index("weight"), Some(7));
+    assert_eq!(stat_index("luck"), None);
+    assert!(stat_names().contains("health"));
+}
+
+#[test]
+fn stats_build_and_pick() {
+    let mut current = [0f32; 12];
+    let mut max = [0f32; 12];
+    current[0] = 80.0;
+    max[0] = 100.0;
+    current[6] = 999.0;
+    let rows = build_stats(&current, &max);
+    assert_eq!(rows.len(), 11);
+    assert_eq!(rows[0], ("health".to_string(), 80.0, 100.0));
+    assert!(rows.iter().all(|(n, _, _)| n != "temperature"));
+    assert_eq!(pick_current(&current, &[1.0; 12]), current);
+    assert_eq!(pick_current(&[0.0; 12], &[1.0; 12]), [1.0; 12]);
+}
+
+#[test]
+fn level_combines_base_and_extra() {
+    assert_eq!(level_of(54, 3), 57);
+    assert_eq!(level_of(-1, 0), 0);
+}
+
+fn row(name: &str, bp: &str, learnable: bool) -> EngramRow {
+    EngramRow { name: name.into(), blueprint: bp.into(), level: 1, cost: 1, learned: false, learnable }
+}
+
+#[test]
+fn engram_filter_and_find() {
+    let rows = vec![row("Stone Pick", "PrimalItem_StonePick_C", true), row("Metal Pick", "PrimalItem_MetalPick_C", false)];
+    assert_eq!(filter_engrams(&rows, true).len(), 1);
+    assert_eq!(filter_engrams(&rows, false).len(), 2);
+    assert_eq!(find_engram(&rows, "stone pick").unwrap().blueprint, "PrimalItem_StonePick_C");
+    assert_eq!(find_engram(&rows, "PRIMALITEM_METALPICK_C").unwrap().name, "Metal Pick");
+    assert_eq!(find_engram(&rows, "metal").unwrap().name, "Metal Pick", "substring fallback");
+    assert!(find_engram(&rows, "rocket").is_none());
+}
+
+#[test]
+fn action_parsing() {
+    assert_eq!(parse_action("fire"), ParsedAction::Fire);
+    assert_eq!(parse_action(" RELOAD "), ParsedAction::Reload);
+    assert_eq!(parse_action("hotbar:0"), ParsedAction::Hotbar(0));
+    assert_eq!(parse_action("hotbar:9"), ParsedAction::Hotbar(9));
+    assert_eq!(parse_action("hotbar:10"), ParsedAction::Unknown);
+    assert_eq!(parse_action("emote:3"), ParsedAction::Emote(3));
+    assert_eq!(parse_action("eat"), ParsedAction::Eat);
+    assert_eq!(parse_action("suicide"), ParsedAction::Suicide);
+    assert_eq!(parse_action("use"), ParsedAction::Unsupported("use".into()));
+    assert_eq!(parse_action("dance"), ParsedAction::Unknown);
+}
+
+#[test]
+fn null_pc_is_an_error_not_a_crash() {
+    let r = handle(std::ptr::null_mut(), &AgentRequest::Move(MoveInput { ms: 100, ..MoveInput::default() }));
+    assert!(!r.ok);
+    assert!(player_stats(std::ptr::null_mut()).is_none());
+    tick(std::ptr::null_mut(), 0.016);
+}
