@@ -13,6 +13,8 @@
 //! servers that don't speak our channel (they would not move the resources).
 use crate::game::field::{AController_Pawn, APrimalCharacter_MyInventoryComponent};
 use crate::ue::{FString, sym};
+use game_toolkit::call::{OrigSlot, fn_addr};
+use game_toolkit::ptr::{DefaultUserAddr, GamePtr, Validity};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering::Acquire, Ordering::Release};
 
@@ -48,10 +50,10 @@ type ReqString = unsafe extern "system" fn(usize, *mut FString, usize) -> *mut F
 /// `(this, std::function by pointer (callee destroys it), inventory)`.
 type Iterate = unsafe extern "system" fn(usize, usize, usize) -> i32;
 
-static ORIG_QTY: AtomicUsize = AtomicUsize::new(0);
-static ORIG_MEET: AtomicUsize = AtomicUsize::new(0);
-static ORIG_REQ_STRING: AtomicUsize = AtomicUsize::new(0);
-static ORIG_ITERATE: AtomicUsize = AtomicUsize::new(0);
+static ORIG_QTY: OrigSlot<GetQty> = OrigSlot::new();
+static ORIG_MEET: OrigSlot<Meet> = OrigSlot::new();
+static ORIG_REQ_STRING: OrigSlot<ReqString> = OrigSlot::new();
+static ORIG_ITERATE: OrigSlot<Iterate> = OrigSlot::new();
 /// The joined player controller while the server speaks our channel (`livemods::tick`), else 0.
 static LOCAL_PC: AtomicUsize = AtomicUsize::new(0);
 
@@ -69,7 +71,7 @@ pub fn set_local_pc(pc: Option<usize>) {
 /// Whose resources a crafting check counts on top of `inventory`'s: the local player's
 /// inventory, unless `inventory` is that inventory or there is none.
 pub fn extra_inventory(inventory: usize, mine: usize) -> Option<usize> {
-    (inventory >= 0x10000 && mine >= 0x10000 && inventory != mine).then_some(mine)
+    (DefaultUserAddr::is_valid(inventory) && DefaultUserAddr::is_valid(mine) && inventory != mine).then_some(mine)
 }
 
 /// The count a crafting check sees: the station's, plus the player's while it counts a station.
@@ -78,15 +80,11 @@ pub fn combined(station_count: i32, player_count: Option<i32>) -> i32 {
 }
 
 fn local_inventory() -> usize {
-    let pc = LOCAL_PC.load(Acquire);
-    if pc < 0x10000 {
-        return 0;
-    }
-    let pawn = unsafe { *((pc + AController_Pawn) as *const usize) };
-    if pawn < 0x10000 {
-        return 0;
-    }
-    unsafe { *((pawn + APrimalCharacter_MyInventoryComponent) as *const usize) }
+    GamePtr::<()>::new(LOCAL_PC.load(Acquire))
+        .and_then(|pc| pc.read_at::<usize>(AController_Pawn))
+        .and_then(GamePtr::<()>::new)
+        .and_then(|pawn| pawn.read_at::<usize>(APrimalCharacter_MyInventoryComponent))
+        .unwrap_or(0)
 }
 
 /// Runs a crafting check with `inventory` as the station whose counts include the player's.
@@ -106,10 +104,10 @@ fn counting_with<R>(inventory: usize, mine: usize, f: impl FnOnce() -> R) -> R {
 
 pub fn install() {
     let targets: [(&str, &[u8], usize, &AtomicUsize); 4] = [
-        (SYM_GET_QTY, &GET_QTY_PROLOGUE, get_qty_hook as *const () as usize, &ORIG_QTY),
-        (SYM_MEET, &MEET_PROLOGUE, meet_hook as *const () as usize, &ORIG_MEET),
-        (SYM_REQ_STRING, &REQ_STRING_PROLOGUE, req_string_hook as *const () as usize, &ORIG_REQ_STRING),
-        (SYM_ITERATE, &ITERATE_PROLOGUE, iterate_hook as *const () as usize, &ORIG_ITERATE),
+        (SYM_GET_QTY, &GET_QTY_PROLOGUE, fn_addr(get_qty_hook as GetQty), ORIG_QTY.slot()),
+        (SYM_MEET, &MEET_PROLOGUE, fn_addr(meet_hook as Meet), ORIG_MEET.slot()),
+        (SYM_REQ_STRING, &REQ_STRING_PROLOGUE, fn_addr(req_string_hook as ReqString), ORIG_REQ_STRING.slot()),
+        (SYM_ITERATE, &ITERATE_PROLOGUE, fn_addr(iterate_hook as Iterate), ORIG_ITERATE.slot()),
     ];
     let Some(addrs) = targets.iter().map(|t| sym(t.0)).collect::<Option<Vec<usize>>>() else {
         crate::log("crafting: a crafting symbol is missing; station counts stay station-only");
@@ -127,7 +125,7 @@ pub fn install() {
 }
 
 unsafe extern "system" fn get_qty_hook(this: usize, class: usize, ignore: usize, a: u8, b: u8, c: u8, d: u8) -> i32 {
-    let orig: GetQty = unsafe { std::mem::transmute(ORIG_QTY.load(Acquire)) };
+    let Some(orig) = ORIG_QTY.load() else { return 0 };
     let n = unsafe { orig(this, class, ignore, a, b, c, d) };
     if STATION.with(Cell::get) != this {
         return n;
@@ -137,17 +135,17 @@ unsafe extern "system" fn get_qty_hook(this: usize, class: usize, ignore: usize,
 }
 
 unsafe extern "system" fn meet_hook(this: usize, inv: usize, amount: i32, pc: usize, queue: u8, full: u8) -> u8 {
-    let orig: Meet = unsafe { std::mem::transmute(ORIG_MEET.load(Acquire)) };
+    let Some(orig) = ORIG_MEET.load() else { return 0 };
     counting_for(inv, || unsafe { orig(this, inv, amount, pc, queue, full) })
 }
 
 unsafe extern "system" fn req_string_hook(this: usize, out: *mut FString, inv: usize) -> *mut FString {
-    let orig: ReqString = unsafe { std::mem::transmute(ORIG_REQ_STRING.load(Acquire)) };
+    let Some(orig) = ORIG_REQ_STRING.load() else { return out };
     counting_for(inv, || unsafe { orig(this, out, inv) })
 }
 
 unsafe extern "system" fn iterate_hook(this: usize, func: usize, inv: usize) -> i32 {
-    let orig: Iterate = unsafe { std::mem::transmute(ORIG_ITERATE.load(Acquire)) };
+    let Some(orig) = ORIG_ITERATE.load() else { return 0 };
     counting_for(inv, || unsafe { orig(this, func, inv) })
 }
 

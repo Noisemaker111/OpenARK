@@ -552,11 +552,7 @@ mod tick {
         crate::hitreg::tick(&st.dir);
         crate::netrate::tick(&st.dir, gm, ch);
         crate::sampler::tick(&st.dir, ch);
-        let settings_before = if ch.has(LIVE_SETTINGS_KV) {
-            file_mtime(&st.dir.join(LIVE_APPLIED_JSON))
-        } else {
-            None
-        };
+        let settings_before = ch.has(LIVE_SETTINGS_KV).then(|| file_mtime(&st.dir.join(LIVE_APPLIED_JSON))).flatten();
         crate::live_settings::tick(&st.dir, gm, ch);
         if ch.has(LIVE_SETTINGS_KV)
             && file_mtime(&st.dir.join(LIVE_APPLIED_JSON)) != settings_before

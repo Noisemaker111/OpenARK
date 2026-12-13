@@ -93,17 +93,11 @@ pub use live::tick;
 
 #[cfg(target_os = "linux")]
 mod live {
-    use super::{Move, Short, Stack, accepted, plan, shortfall};
+    use super::{Move, Short, Stack, accepted, plan, shortfall, stack_matches};
     use crate::players;
     use crate::rpc::{self, RetryInstall, Wrapped};
-    use ark_server_abi::offsets::{
-        FRAME_LOCALS, FRAME_NODE, OBJ_CLASS, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY,
-        PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY_PROLOGUE, PROP_LINK_NEXT, PROP_OFFSET, SERVER_TRANSFER_FROM_REMOTE_INV_IMPL,
-        SERVER_TRANSFER_FROM_REMOTE_INV_IMPL_PROLOGUE, SERVER_TRANSFER_TO_REMOTE_INV_IMPL,
-        SERVER_TRANSFER_TO_REMOTE_INV_IMPL_PROLOGUE, SLOT_PROCESS_EVENT, STRUCT_PROPERTY_LINK, STRUCT_SUPER, prologue_ok,
-    };
+    use ark_server_abi::inventory as inv;
     use ark_server_abi::reflect;
-    use ark_server_abi::ue::is_valid_uobj;
     use ark_server_abi::world::{find_function, find_shooter_class};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -112,23 +106,16 @@ mod live {
     /// `ServerCraftItem`'s `UFunction*` and its `(inventoryComp, itemID)` parameter offsets.
     static LAYOUT: Mutex<Option<(usize, usize, usize)>> = Mutex::new(None);
     static INSTALL: Mutex<RetryInstall> = Mutex::new(RetryInstall::new());
-
     static ASSISTED: AtomicU64 = AtomicU64::new(0);
     static MOVED_ITEMS: AtomicU64 = AtomicU64::new(0);
     static ROLLED_BACK: AtomicU64 = AtomicU64::new(0);
 
     pub fn tick() {
-        let mut inst = INSTALL.lock().unwrap_or_else(|e| e.into_inner());
-        inst.try_step(install);
+        INSTALL.lock().unwrap_or_else(|e| e.into_inner()).try_step(install);
     }
 
     fn install() -> bool {
-        let natives = unsafe {
-            prologue_ok(PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY_PROLOGUE)
-                && prologue_ok(SERVER_TRANSFER_TO_REMOTE_INV_IMPL, SERVER_TRANSFER_TO_REMOTE_INV_IMPL_PROLOGUE)
-                && prologue_ok(SERVER_TRANSFER_FROM_REMOTE_INV_IMPL, SERVER_TRANSFER_FROM_REMOTE_INV_IMPL_PROLOGUE)
-        };
-        if !natives {
+        if !inv::natives_ok() {
             eprintln!("livemods: crafting: inventory functions differ from this server build; off");
             return true;
         }
@@ -137,14 +124,13 @@ mod live {
             return false;
         }
         let f = find_function(cls, "ServerCraftItem");
-        let params = params(f);
-        let inv = params.iter().find(|p| p.0.eq_ignore_ascii_case("inventoryComp")).map(|p| p.1);
-        let item = params.iter().find(|p| p.0.eq_ignore_ascii_case("itemID")).map(|p| p.1);
-        let (Some(inv), Some(item)) = (inv, item) else {
+        let params = inv::ufunction_params(f);
+        let at = |name: &str| params.iter().find(|p| p.0.eq_ignore_ascii_case(name)).map(|p| p.1);
+        let (Some(station), Some(item)) = (at("inventoryComp"), at("itemID")) else {
             eprintln!("livemods: crafting: ServerCraftItem params {params:?} unexpected; off");
             return true;
         };
-        *LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some((f, inv, item));
+        *LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some((f, station, item));
         match rpc::wrap("ShooterPlayerController", "ServerCraftItem", "CRAFTING_ServerCraftItem", w_craft, &ORIG_CRAFT) {
             Wrapped::Ok => eprintln!("livemods: crafting: stations also use the crafter's inventory (params {params:?})"),
             Wrapped::NoClass => return false,
@@ -153,31 +139,11 @@ mod live {
         true
     }
 
-    /// `(name, offset)` of each parameter of a `UFunction`.
-    fn params(func: usize) -> Vec<(String, usize)> {
-        let mut out = Vec::new();
-        if func < 0x10000 {
-            return out;
-        }
-        let mut p = unsafe { *((func + STRUCT_PROPERTY_LINK) as *const usize) };
-        while p >= 0x10000 && out.len() < 32 {
-            let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
-            out.push((reflect::obj_name(p), off.max(0) as usize));
-            p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
-        }
-        out
-    }
-
     extern "C" fn w_craft(this: usize, stack: usize, result: usize) {
         let layout = *LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
-        let args = match layout {
-            Some((f, inv_off, item_off)) if stack != 0 && unsafe { *((stack + FRAME_NODE) as *const usize) } == f => {
-                let locals = unsafe { *((stack + FRAME_LOCALS) as *const usize) };
-                (locals != 0).then(|| unsafe { (*((locals + inv_off) as *const usize), *((locals + item_off) as *const u64)) })
-            }
-            _ => None,
-        };
-        let pending = args.and_then(|(station, id)| prepare(this, station, id));
+        let pending = layout
+            .and_then(|(f, station, item)| inv::rpc_locals(stack, f).map(|l| (inv::param::<usize>(l, station), inv::param::<u64>(l, item))))
+            .and_then(|(station, id)| prepare(this, station, id));
         rpc::call_orig(&ORIG_CRAFT, this, stack, result);
         if let Some(p) = pending {
             finish(this, p);
@@ -193,181 +159,48 @@ mod live {
         stock: Vec<(usize, i32)>,
     }
 
-    fn valid(o: usize) -> bool {
-        unsafe { is_valid_uobj(o) }
-    }
-
     fn crafter_inventory(pc: usize) -> usize {
         let (survivor, _) = players::resolve_survivor(pc);
-        reflect::get::<usize>(survivor, "MyInventoryComponent").filter(|&i| valid(i)).unwrap_or(0)
-    }
-
-    /// The pointers in an inventory's `InventoryItems`.
-    fn items(inv: usize) -> Vec<usize> {
-        let Some(off) = reflect::offset(inv, "InventoryItems") else { return Vec::new() };
-        let data = unsafe { *((inv + off) as *const *const usize) };
-        let num = unsafe { *((inv + off + 8) as *const i32) };
-        if data.is_null() || !(0..=4096).contains(&num) {
-            return Vec::new();
-        }
-        (0..num as usize).map(|i| unsafe { *data.add(i) }).filter(|&it| valid(it)).collect()
-    }
-
-    fn item_id(item: usize) -> u64 {
-        reflect::get::<u64>(item, "ItemID").unwrap_or(0)
-    }
-
-    fn find_item(inv: usize, id: u64) -> usize {
-        items(inv).into_iter().find(|&it| item_id(it) == id).unwrap_or(0)
-    }
-
-    fn chain(obj: usize) -> Vec<usize> {
-        reflect::class_chain(unsafe { *((obj + OBJ_CLASS) as *const usize) })
-    }
-
-    /// A resource stack that may be moved: not a blueprint, engram or equipped item.
-    fn is_resource(item: usize) -> bool {
-        !reflect::get_bool(item, "bIsBlueprint").unwrap_or(true)
-            && !reflect::get_bool(item, "bIsEngram").unwrap_or(true)
-            && !reflect::get_bool(item, "bEquippedItem").unwrap_or(true)
-    }
-
-    /// `(resource class, exact)` per recipe line, in `BaseCraftingResourceRequirements` order.
-    fn recipe(item: usize) -> Vec<(usize, bool)> {
-        let Some((off, size, ustruct)) = reflect::struct_array_info(item, "BaseCraftingResourceRequirements") else {
-            return Vec::new();
-        };
-        let cls_off = reflect::struct_field_offset(ustruct, "ResourceItemType").unwrap_or(8);
-        let exact = reflect::struct_bool_spec(ustruct, "bCraftingRequireExactResourceType");
-        let data = unsafe { *((item + off) as *const usize) };
-        let num = unsafe { *((item + off + 8) as *const i32) };
-        if data == 0 || !(0..=64).contains(&num) {
-            return Vec::new();
-        }
-        (0..num as usize)
-            .map(|i| {
-                let e = data + i * size;
-                let cls = unsafe { *((e + cls_off) as *const usize) };
-                let ex = exact.is_some_and(|(o, m)| unsafe { *((e + o) as *const u8) } & m != 0);
-                (cls, ex)
-            })
-            .collect()
-    }
-
-    /// `UPrimalItem::GetCraftingResourceRequirement(index)`: how many of recipe line `index` one craft takes.
-    fn requirement(item: usize, index: usize) -> i32 {
-        let mut cls = unsafe { *((item + OBJ_CLASS) as *const usize) };
-        let mut f = 0;
-        for _ in 0..32 {
-            if cls < 0x10000 {
-                break;
-            }
-            f = find_function(cls, "GetCraftingResourceRequirement");
-            if f != 0 {
-                break;
-            }
-            cls = unsafe { *((cls + STRUCT_SUPER) as *const usize) };
-        }
-        let ps = params(f);
-        let (Some(arg), Some(ret)) = (
-            ps.iter().find(|p| p.0 != "ReturnValue").map(|p| p.1),
-            ps.iter().find(|p| p.0 == "ReturnValue").map(|p| p.1),
-        ) else {
-            return 0;
-        };
-        let mut buf = [0u8; 32];
-        if arg + 4 > buf.len() || ret + 4 > buf.len() {
-            return 0;
-        }
-        buf[arg..arg + 4].copy_from_slice(&(index as i32).to_le_bytes());
-        unsafe {
-            let vt = *(item as *const *const usize);
-            let process: extern "C" fn(usize, usize, usize) = std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT));
-            process(item, f, buf.as_mut_ptr() as usize);
-        }
-        i32::from_le_bytes(buf[ret..ret + 4].try_into().unwrap_or([0; 4]))
-    }
-
-    /// The count `MeetBlueprintCraftingRequirements` sees for one resource class.
-    fn stock(inv: usize, class: usize, exact: bool) -> i32 {
-        type F = extern "C" fn(usize, usize, usize, u32, u32, u32, u32) -> i32;
-        let f: F = unsafe { std::mem::transmute(PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY) };
-        f(inv, class, 0, 1, 1, u32::from(exact), 0)
-    }
-
-    fn queue_entries(station: usize) -> Vec<(u64, i32, bool)> {
-        let Some((off, size, ustruct)) = reflect::struct_array_info(station, "ItemCraftQueueEntries") else {
-            return Vec::new();
-        };
-        let id_off = reflect::struct_field_offset(ustruct, "ItemID").unwrap_or(0);
-        let qty_off = reflect::struct_field_offset(ustruct, "Quantity").unwrap_or(8);
-        let repair = reflect::struct_bool_spec(ustruct, "bIsRepair");
-        let data = unsafe { *((station + off) as *const usize) };
-        let num = unsafe { *((station + off + 8) as *const i32) };
-        if data == 0 || !(0..=1024).contains(&num) {
-            return Vec::new();
-        }
-        (0..num as usize)
-            .map(|i| {
-                let e = data + i * size;
-                let is_repair = repair.is_some_and(|(o, m)| unsafe { *((e + o) as *const u8) } & m != 0);
-                unsafe { (*((e + id_off) as *const u64), *((e + qty_off) as *const i32), is_repair) }
-            })
-            .collect()
+        reflect::get::<usize>(survivor, "MyInventoryComponent").filter(|&i| inv::valid(i)).unwrap_or(0)
     }
 
     /// What crafts already queued in the station will take of `class` (ARK's `GetCraftQueueResourceCost`).
     fn reserved(station: usize, class: usize) -> i32 {
         let mut sum = 0i32;
-        for (id, qty, repair) in queue_entries(station) {
-            let it = find_item(station, id);
+        for (id, qty, repair) in inv::craft_queue(station) {
+            let it = inv::find_item(station, id);
             if repair || it == 0 || qty <= 0 {
                 continue;
             }
-            for (i, (c, _)) in recipe(it).into_iter().enumerate() {
+            for (i, (c, _)) in inv::recipe(it).into_iter().enumerate() {
                 if c == class {
-                    sum = sum.saturating_add(requirement(it, i).saturating_mul(qty));
+                    sum = sum.saturating_add(inv::crafting_requirement(it, i).saturating_mul(qty));
                 }
             }
         }
         sum
     }
 
-    fn crafts(item: usize) -> i32 {
-        reflect::get::<u16>(item, "CraftQueue").map_or(0, i32::from)
-    }
-
-    fn transfer_to(pc: usize, station: usize, id: u64, qty: i32) {
-        type F = extern "C" fn(usize, usize, u64, u32, i32);
-        let f: F = unsafe { std::mem::transmute(SERVER_TRANSFER_TO_REMOTE_INV_IMPL) };
-        f(pc, station, id, 0, qty);
-    }
-
-    fn transfer_from(pc: usize, station: usize, id: u64, qty: i32) {
-        type F = extern "C" fn(usize, usize, u64, i32, i32, u32);
-        let f: F = unsafe { std::mem::transmute(SERVER_TRANSFER_FROM_REMOTE_INV_IMPL) };
-        f(pc, station, id, qty, -1, 0);
-    }
-
     fn prepare(pc: usize, station: usize, id: u64) -> Option<Pending> {
-        if !valid(pc) || !valid(station) || id == 0 {
+        if !inv::valid(pc) || !inv::valid(station) || id == 0 {
             return None;
         }
         let mine = crafter_inventory(pc);
         if mine == 0 || mine == station {
             return None;
         }
-        let item = find_item(station, id);
+        let item = inv::find_item(station, id);
         if item == 0 {
             return None;
         }
-        let shorts: Vec<Short> = recipe(item)
+        let shorts: Vec<Short> = inv::recipe(item)
             .into_iter()
             .enumerate()
-            .filter(|(_, (c, _))| *c >= 0x10000)
+            .filter(|(_, (c, _))| *c != 0)
             .map(|(i, (class, exact))| {
-                let need = requirement(item, i);
-                let count = if need > 0 { shortfall(need, stock(station, class, exact), reserved(station, class)) } else { 0 };
+                let need = inv::crafting_requirement(item, i);
+                let have = if need > 0 { inv::crafting_stock(station, class, exact) } else { 0 };
+                let count = if need > 0 { shortfall(need, have, reserved(station, class)) } else { 0 };
                 Short { class, exact, count }
             })
             .filter(|s| s.count > 0)
@@ -375,54 +208,53 @@ mod live {
         if shorts.is_empty() {
             return None;
         }
-        let stacks: Vec<Stack> = items(mine)
+        let stacks: Vec<Stack> = inv::items(mine)
             .into_iter()
-            .filter(|&it| is_resource(it))
-            .map(|it| Stack { id: item_id(it), chain: chain(it), qty: reflect::get::<i32>(it, "ItemQuantity").unwrap_or(0) })
+            .filter(|&it| inv::is_resource(it))
+            .map(|it| Stack { id: inv::item_id(it), chain: inv::class_chain(it), qty: inv::quantity(it) })
             .filter(|s| s.id != 0 && s.qty > 0)
             .collect();
         let moves = plan(&shorts, &stacks)?;
-        let queue = queue_entries(station).len() as i32;
-        let crafts_before = crafts(item);
+        let queue = inv::craft_queue(station).len() as i32;
+        let crafts = inv::crafts_queued(item);
         for m in &moves {
-            transfer_to(pc, station, m.id, m.qty);
+            inv::transfer_to_remote(pc, station, m.id, m.qty);
         }
-        let stock_after: Vec<(usize, i32)> = moves.iter().map(|m| (m.class, stock(station, m.class, false))).collect();
+        let stock: Vec<(usize, i32)> = moves.iter().map(|m| (m.class, inv::crafting_stock(station, m.class, false))).collect();
         let moved: u64 = moves.iter().map(|m| m.qty.max(0) as u64).sum();
         let n = ASSISTED.fetch_add(1, Ordering::Relaxed) + 1;
         let total = MOVED_ITEMS.fetch_add(moved, Ordering::Relaxed) + moved;
         eprintln!(
-            "livemods: crafting: {} -> {} for {}: moved {} (assisted {n}, moved {total} items)",
+            "livemods: crafting: {} at {} for {}: moved {} (assisted {n}, moved {total} items)",
             players::name(players::Player { state: reflect::get::<usize>(pc, "PlayerState").unwrap_or(0), pc }),
             reflect::class_name(reflect::get::<usize>(station, "Owner").unwrap_or(0)),
             reflect::class_name(item),
             moves.iter().map(|m| format!("{}x{}", reflect::obj_name(m.class), m.qty)).collect::<Vec<_>>().join(" ")
         );
-        Some(Pending { station, item, moved: moves, queue, crafts: crafts_before, stock: stock_after })
+        Some(Pending { station, item, moved: moves, queue, crafts, stock })
     }
 
     fn finish(pc: usize, p: Pending) {
-        if !valid(p.station) {
+        if !inv::valid(p.station) {
             return;
         }
-        let consumed = p.stock.iter().any(|&(c, before)| stock(p.station, c, false) < before);
-        let crafts_after = if valid(p.item) { crafts(p.item) } else { p.crafts };
-        if accepted(p.queue, queue_entries(p.station).len() as i32, p.crafts, crafts_after, consumed) {
+        let consumed = p.stock.iter().any(|&(c, before)| inv::crafting_stock(p.station, c, false) < before);
+        let crafts = if inv::valid(p.item) { inv::crafts_queued(p.item) } else { p.crafts };
+        if accepted(p.queue, inv::craft_queue(p.station).len() as i32, p.crafts, crafts, consumed) {
             return;
         }
         // ARK refused the craft: give back what was moved for it.
         for m in &p.moved {
             let mut left = m.qty;
-            for it in items(p.station) {
+            for it in inv::items(p.station) {
                 if left <= 0 {
                     break;
                 }
-                if !is_resource(it) || !super::stack_matches(&chain(it), m.class, false) {
+                if !inv::is_resource(it) || !stack_matches(&inv::class_chain(it), m.class, false) {
                     continue;
                 }
-                let take = left.min(reflect::get::<i32>(it, "ItemQuantity").unwrap_or(0));
-                if take > 0 {
-                    transfer_from(pc, p.station, item_id(it), take);
+                let take = left.min(inv::quantity(it));
+                if take > 0 && inv::transfer_from_remote(pc, p.station, inv::item_id(it), take) {
                     left -= take;
                 }
             }
