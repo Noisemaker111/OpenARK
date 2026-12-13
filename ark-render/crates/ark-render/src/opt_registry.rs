@@ -130,7 +130,7 @@ pub static OPT_REGISTRY: [OptDescriptor; 21] = [
     OptDescriptor::new(ids::BOOT_MALLOCFIX, OptTier::Tier0, ReloadScope::BootOnly, &["memory", "boot"], &[], true),
     OptDescriptor::new(ids::BOOT_TICKFIX, OptTier::Tier0, ReloadScope::BootOnly, &["computations", "boot"], &[], true),
     OptDescriptor::new(ids::BOOT_CHUNKMERGE, OptTier::Tier1, ReloadScope::BootOnly, &["graphics", "boot"], &[], true),
-    OptDescriptor::new(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "chat"], &[ids::HOOKS_ROOT], true),
+    OptDescriptor::new(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "chat"], &[ids::HOOKS_ROOT], false),
 ];
 
 /// Parsed override spec (`ARK_ALL_OPTS`, `ARK_OPT_DISABLE`, `ARK_OPT_ENABLE`, `ARK_OPT_BISECT_*`).
@@ -426,14 +426,22 @@ mod tests {
         }
         assert!(OPT_REGISTRY.iter().any(|d| d.reload_scope == ReloadScope::BootOnly));
         assert_eq!(OPT_REGISTRY[idx(ids::DINO_COLLISION)].tier, OptTier::Tier2OptIn);
-        // Every default matches today's behaviour: the registry gates nothing unless asked.
-        assert!(OPT_REGISTRY.iter().all(|d| d.default_enabled));
+        // Every default matches today's behaviour except the named off-by-default opts
+        // (new features not yet proven live; chat: Enter opened no input on Dec 13).
+        for d in OPT_REGISTRY.iter() {
+            assert_eq!(d.default_enabled, !OFF_BY_DEFAULT.contains(&d.id), "{} default", d.id);
+        }
     }
+
+    /// Opts that ship off until proven in the real game; everything else defaults on.
+    const OFF_BY_DEFAULT: [&str; 1] = [ids::CHAT];
 
     #[test]
     fn defaults_keep_everything_on_and_all_opts_zero_is_stock() {
         let states = evaluate_opt_states(&OPT_REGISTRY, &OptOverrideConfig::default());
-        assert!(states.iter().all(|&on| on));
+        for (d, on) in OPT_REGISTRY.iter().zip(&states) {
+            assert_eq!(*on, !OFF_BY_DEFAULT.contains(&d.id), "{}", d.id);
+        }
         let stock = evaluate_opt_states(&OPT_REGISTRY, &cfg(&[("ARK_ALL_OPTS", "0")]));
         assert!(stock.iter().all(|&on| !on), "ARK_ALL_OPTS=0 must disable every opt");
     }
