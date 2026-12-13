@@ -1,5 +1,6 @@
 //! On-demand per-actor-class tick census and observable-change profiler (`tick-census.req`).
-use crate::adaptive::component_owner;
+//! It only measures: every tick it wraps still runs exactly as stock.
+// DEAD-END: adaptive.rs distance/motion tick strides skipped behavior (Jon 12/13); -40% GT instructions/tick (0.78 vs 1.30 M, -0.54 ms, Island 30p, 19c1212) but wild AI/move/mesh/buffs ran at 5-15 Hz beyond 150 m.
 use crate::stasis::{active_viewer_positions, nearest_viewer_dist_cm};
 use ark_contracts::kv::{atomic_write_logged, json_escape};
 use ark_contracts::paths::{TICK_CENSUS_JSON, TICK_CENSUS_REQ, TICK_CENSUS_TXT, resolve_state_dir};
@@ -35,6 +36,16 @@ pub fn rdtsc() -> u64 {
     {
         0
     }
+}
+
+/// Resolves the actor a component belongs to, matching `UActorComponent::GetOwner` (0x2519f00).
+#[inline]
+pub fn component_owner(has_cached: bool, cached: usize, outer: usize, outer_is_actor: bool) -> Option<usize> {
+    use game_toolkit::ptr::{DefaultUserAddr, Validity};
+    if has_cached {
+        return DefaultUserAddr::is_valid(cached).then_some(cached);
+    }
+    (DefaultUserAddr::is_valid(outer) && outer_is_actor).then_some(outer)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -570,6 +581,15 @@ unsafe fn wake_actors_near_viewers(world: usize, radius_cm: f32) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn component_owner_follows_get_owner_not_raw_outer() {
+        assert_eq!(component_owner(true, 0x7000_0000, 0x6000_0000, false), Some(0x7000_0000));
+        assert_eq!(component_owner(true, 0, 0x6000_0000, true), None);
+        assert_eq!(component_owner(false, 0, 0x6000_0000, true), Some(0x6000_0000));
+        assert_eq!(component_owner(false, 0, 0x6000_0000, false), None);
+        assert_eq!(component_owner(false, 0, 0, true), None);
+    }
 
     #[test]
     fn diff_detects_no_change_and_quat_sign_flip() {

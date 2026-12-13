@@ -318,12 +318,8 @@ pub fn tick_spatial_prefetch(player_pos: Option<[f32; 3]>, active_map: &str) {
     if active_map.is_empty() || active_map.eq_ignore_ascii_case("MainMenu") {
         return;
     }
-    let vis_data_on = crate::opt_registry::is_enabled(crate::opt_registry::ids::VIS_ORACLE_DATA);
-    let snap = if vis_data_on {
-        crate::vis_oracle::latest_snapshot()
-    } else {
-        VisibilitySnapshot::EMPTY
-    };
+    // Empty (invalid) when `vis_oracle` is off; publishing checks the opt itself.
+    let snap: VisibilitySnapshot = crate::vis_oracle::latest_snapshot();
     let pos = if snap.valid {
         snap.view_origin
     } else if let Some(p) = player_pos {

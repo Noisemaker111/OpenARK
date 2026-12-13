@@ -9,7 +9,8 @@ describe("prologue scanner", () => {
   test("every *PROLOGUE* const in the payload source pairs with a symbol", () => {
     const { prologues, errors } = scanPayload();
     expect(errors).toEqual([]);
-    expect(prologues.length).toBeGreaterThanOrEqual(79);
+    // 87 until Dec 13 2026, when the 9 vis_oracle unseen-skip hooks were removed.
+    expect(prologues.length).toBeGreaterThanOrEqual(78);
     const panel = prologues.find((p) => p.name === "GET_MOD_DOWNLOAD_STATUS_PROLOGUE");
     expect(panel?.sym).toBe("?GetModDownloadStatus@SShooterLoadingScreen@@QEBA?AVFText@@XZ");
     // `sub rsp, 88h` is the imm32 form in the shipping exe (48 81 ec 88 00 00 00), not 48 83.
