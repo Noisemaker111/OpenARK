@@ -1,28 +1,61 @@
-//! Cluster settings GET/PUT, live settings/mod apply, custom templates, Steam Workshop lookup, and loopback dynamic-config routes.
-use crate::auth::{Role, password_login_allowed};
+//! Cluster settings view and apply (live settings + live mod mounts), custom templates, and the
+//! loopback dynamic-config route. The website reaches these through `api` commands.
+use crate::api::{ApiError, CmdResult, Ctx};
+use crate::auth::password_login_allowed;
 use crate::config::{self, Config, Template};
 use crate::gate;
 use crate::modinstall;
 use crate::mods;
 use crate::server;
-use crate::state::{Shared, err, installed_maps};
-use crate::steam;
+use crate::state::{Shared, installed_maps};
 use crate::util;
-use axum::extract::{Path as UrlPath, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
-use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
-pub async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
-    let s = match app.session(&h, false) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
+/// Every catalog key the Settings page may set (`file|section|name`).
+pub fn known_setting_keys() -> std::collections::HashSet<String> {
+    config::catalog().iter().filter(|x| x.topic != "Panel").map(|x| config::setting_key(&x.file, &x.section, &x.name)).collect()
+}
+
+/// Saves (or replaces, by name) a custom settings template.
+pub fn save_template(ctx: &Ctx, name: &str, note: &str, settings: BTreeMap<String, String>) -> CmdResult {
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(48).collect();
+    if name.is_empty() {
+        return Err(ApiError::bad("template name can't be empty"));
+    }
+    let note: String = note.trim().chars().filter(|c| !c.is_control()).take(160).collect();
+    let known = known_setting_keys();
+    let cleaned: BTreeMap<String, String> = settings.into_iter().filter(|(k, v)| known.contains(k) && !v.trim().is_empty()).map(|(k, v)| (k, v.trim().to_string())).collect();
+    let id = format!("tpl-{}", util::random_token(6));
+    let mut c = ctx.cfg();
+    c.templates.retain(|x| !x.name.eq_ignore_ascii_case(&name));
+    c.templates.push(Template { id: id.clone(), name: name.clone(), note, settings: cleaned });
+    ctx.app.save(c).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    ctx.audit(&format!("saved custom template \"{name}\""));
+    Ok(json!({ "ok": true, "id": id }))
+}
+
+pub fn delete_template(ctx: &Ctx, id: &str) -> CmdResult {
+    let mut c = ctx.cfg();
+    let before = c.templates.len();
+    c.templates.retain(|x| x.id != id);
+    if c.templates.len() == before {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "template not found"));
+    }
+    ctx.app.save(c).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    ctx.audit(&format!("deleted custom template {id}"));
+    Ok(json!({ "ok": true }))
+}
+
+/// Everything the Settings page shows (`settings get`); owner-only fields are null for friends.
+pub async fn settings_view(ctx: &Ctx) -> Value {
+    let app = &ctx.app;
     let c = app.cfg();
-    let owner = s.role == Role::Owner;
+    let owner = ctx.owner();
     let mut g = serde_json::to_value(&c.game).unwrap();
     if !owner {
         g["admin_password"] = Value::Null;
@@ -30,11 +63,11 @@ pub async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
     }
     let c2 = c.clone();
     let installed = tokio::task::spawn_blocking(move || installed_maps(&c2)).await.unwrap_or_default();
-    Json(json!({
+    json!({
         "game": g,
         "friends_can_use_console": c.friends_can_use_console,
         "google_enabled": app.google.is_some(),
-        "allow_password_login": password_login_allowed(&app, &c),
+        "allow_password_login": password_login_allowed(app, &c),
         "owner_emails": if owner { json!(c.owner_emails) } else { Value::Null },
         "friend_emails": if owner { json!(c.friend_emails) } else { Value::Null },
         "templates": c.templates,
@@ -47,18 +80,17 @@ pub async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
         "map_settings": c.map_settings,
         "extra_ini": if owner { serde_json::to_value(&c.extra_ini).unwrap() } else { Value::Null },
         "catalog": serde_json::from_str::<Vec<Value>>(config::CATALOG).unwrap().into_iter().filter(|s| s["topic"] != "Panel").collect::<Vec<_>>(),
-    }))
-    .into_response()
+    })
 }
 
-pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
-    let s = match app.session(&h, true) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let owner = s.role == Role::Owner;
+/// Applies a Settings patch (the website's Save, `settings set/put`, `mods add/remove`):
+/// writes the config, ini files and `live-settings.kv`, mounts/unmounts mods live, and says
+/// which running maps need a handover. `dry_run` stops before any change and returns the plan.
+pub async fn apply_settings(ctx: &Ctx, v: &Value, dry_run: bool) -> CmdResult {
+    let (app, s) = (&ctx.app, &ctx.who);
+    let owner = ctx.owner();
     let mut c = app.cfg();
-    let bad = |e: String| err(StatusCode::BAD_REQUEST, e);
+    let bad = |e: String| Err(ApiError::bad(e));
     if let Some(new) = v.get("game").and_then(|g| g.as_object()) {
         let mut g = serde_json::to_value(&c.game).unwrap();
         for (k, val) in new {
@@ -74,11 +106,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
             Err(e) => return bad(e.to_string()),
         }
     }
-    let known: std::collections::HashSet<String> = config::catalog()
-        .iter()
-        .filter(|x| x.topic != "Panel")
-        .map(|x| config::setting_key(&x.file, &x.section, &x.name))
-        .collect();
+    let known = known_setting_keys();
     if let Some(new) = v.get("settings").and_then(|s| s.as_object()) {
         for (k, val) in new {
             if !known.contains(k) {
@@ -142,7 +170,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
     }
     if let Some(extra) = v.get("extra_ini").and_then(|e| e.as_object()) {
         if !owner {
-            return err(StatusCode::FORBIDDEN, "only the owner can edit raw ini lines");
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "only the owner can edit raw ini lines"));
         }
         for f in ["GameUserSettings.ini", "Game.ini"] {
             match extra.get(f).and_then(|t| t.as_str()).map(|t| t.replace('\r', "")) {
@@ -167,7 +195,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
     let old = app.cfg();
     let changes = settings_changes(&old, &c);
     if changes.is_empty() {
-        return Json(json!({ "ok": true, "note": "Nothing changed." })).into_response();
+        return Ok(json!({ "ok": true, "dry_run": dry_run, "changes": changes, "note": "Nothing changed." }));
     }
     let mut restart_reasons = Vec::new();
     let mut difficulty_changed = false;
@@ -226,6 +254,31 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
             }
         }
     }
+    if dry_run {
+        let running = server::running(&c).await;
+        return Ok(json!({
+            "ok": true,
+            "dry_run": true,
+            "changes": changes,
+            "running_maps": running,
+            "live": restart_reasons.is_empty(),
+            "restart_reasons": restart_reasons,
+            "difficulty_changed": difficulty_changed,
+            "mods": {
+                "mount_live": mod_plan.live_mod_ids,
+                "mount_maps": mod_plan.live_mod_maps,
+                "remove_live": mod_plan.live_disable_ids,
+                "remove_maps": mod_plan.live_disable_maps,
+            },
+            "note": if running.is_empty() {
+                "Dry run, nothing saved. No map runs: maps would use this when started.".to_string()
+            } else if restart_reasons.is_empty() {
+                format!("Dry run, nothing saved. Would apply live on {} running map(s), no restart.", running.len())
+            } else {
+                format!("Dry run, nothing saved. Running maps would need a handover for: {}.", restart_reasons.join(", "))
+            },
+        }));
+    }
 
     // Download any newly added mods BEFORE staging gate check so zero-restart live adds
     // (including simultaneous remove + add) unpack `<id>.mod` onto the server automatically.
@@ -234,7 +287,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
         if let Err(e) = modinstall::ensure_installed(&c, &mod_plan.live_mod_ids).await {
             let msg = format!("failed to download added mod(s) {:?}: {e}", mod_plan.live_mod_ids);
             gate::record_live_change(&c, &s.name, &mod_plan.live_mod_maps[0], "mod", "live mod download", "", "failed", &msg);
-            return err(StatusCode::BAD_GATEWAY, msg);
+            return Err(ApiError::new(StatusCode::BAD_GATEWAY, msg));
         }
         let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
         let gdir = c.gate_dir();
@@ -269,7 +322,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
                 "refused",
                 &fail.message,
             );
-            return err(fail.status, fail.message);
+            return Err(ApiError::new(fail.status, fail.message));
         }
         let mut with_counts: Vec<(String, usize)> = Vec::new();
         for m in &mod_plan.live_mod_maps {
@@ -283,7 +336,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
             Ok(pair) => pair,
             Err(e) => {
                 gate::record_live_change(&c, &s.name, &mod_plan.live_mod_maps[0], "gate_refused", "live mount canary check", "", "refused", &e);
-                return err(StatusCode::CONFLICT, e);
+                return Err(ApiError::new(StatusCode::CONFLICT, e));
             }
         };
         live_mod_order = empty_maps
@@ -293,7 +346,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
             .collect();
     }
     if let Err(e) = app.save(c.clone()) {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+        return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e));
     }
     app.audit(&s, &format!("changed {}", changes.join("; ")));
     let live = server::apply_live_settings(&c, &s.name, restart_reasons, difficulty_changed).await;
@@ -408,7 +461,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
     } else {
         "Saved. Running maps will pick up changes after one handover (to load live hot-reload).".to_string()
     };
-    Json(json!({ "ok": true, "note": note, "live": live })).into_response()
+    Ok(json!({ "ok": true, "changes": changes, "note": note, "live": live }))
 }
 
 fn settings_changes(old: &Config, new: &Config) -> Vec<String> {
@@ -442,96 +495,6 @@ fn settings_changes(old: &Config, new: &Config) -> Vec<String> {
         }
     }
     out
-}
-
-pub async fn workshop(State(app): State<Shared>, h: HeaderMap, Json(ids): Json<Vec<String>>) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
-    }
-    match steam::workshop_details(ids).await {
-        Ok(items) => Json(json!({ "items": items })).into_response(),
-        Err(e) => err(StatusCode::BAD_GATEWAY, e),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct Search {
-    q: String,
-}
-
-pub async fn workshop_search(State(app): State<Shared>, h: HeaderMap, Query(s): Query<Search>) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
-    }
-    match steam::workshop_search(&s.q).await {
-        Ok(items) => Json(json!({ "items": items })).into_response(),
-        Err(e) => err(StatusCode::BAD_GATEWAY, e),
-    }
-}
-
-pub async fn mods_status(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
-    }
-    Json(mods::status(&app.cfg()).await).into_response()
-}
-
-#[derive(Deserialize)]
-pub struct SaveTemplate {
-    name: String,
-    #[serde(default)]
-    note: String,
-    settings: std::collections::BTreeMap<String, String>,
-}
-
-pub async fn save_template(State(app): State<Shared>, h: HeaderMap, Json(t): Json<SaveTemplate>) -> Response {
-    let s = match app.session(&h, true) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let name: String = t.name.trim().chars().filter(|c| !c.is_control()).take(48).collect();
-    if name.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "template name can't be empty");
-    }
-    let note: String = t.note.trim().chars().filter(|c| !c.is_control()).take(160).collect();
-    let known: std::collections::HashSet<String> = config::catalog()
-        .iter()
-        .filter(|x| x.topic != "Panel")
-        .map(|x| config::setting_key(&x.file, &x.section, &x.name))
-        .collect();
-    let mut cleaned = std::collections::BTreeMap::new();
-    for (k, v) in t.settings {
-        if known.contains(&k) && !v.trim().is_empty() {
-            cleaned.insert(k, v.trim().to_string());
-        }
-    }
-    let id = format!("tpl-{}", util::random_token(6));
-    let mut c = app.cfg();
-    c.templates.retain(|x| !x.name.eq_ignore_ascii_case(&name));
-    c.templates.push(Template { id: id.clone(), name: name.clone(), note, settings: cleaned });
-    if let Err(e) = app.save(c) {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
-    }
-    app.audit(&s, &format!("saved custom template \"{name}\""));
-    Json(json!({ "ok": true, "id": id })).into_response()
-}
-
-pub async fn delete_template(State(app): State<Shared>, h: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
-    let s = match app.session(&h, true) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let mut c = app.cfg();
-    let before = c.templates.len();
-    c.templates.retain(|x| x.id != id);
-    if c.templates.len() == before {
-        return err(StatusCode::NOT_FOUND, "template not found");
-    }
-    if let Err(e) = app.save(c) {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
-    }
-    app.audit(&s, &format!("deleted custom template {id}"));
-    Json(json!({ "ok": true })).into_response()
 }
 
 /// Loopback-only endpoint read by ARK's `-UseDynamicConfig` (`CustomDynamicConfigUrl`).

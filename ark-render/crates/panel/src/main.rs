@@ -1,10 +1,11 @@
-//! `ark` binary entrypoint: delegates CLI subcommands or starts the Axum panel server.
+//! `ark` binary entrypoint: process verbs (serve, init, supervise, mcp, save tools) here;
+//! every owner action goes through the command table (`api::COMMANDS`).
 mod analytics;
+mod api;
 mod arksplit;
 mod auth;
 mod bob;
 mod bob_kb;
-mod cli;
 mod config;
 mod dinos;
 mod env;
@@ -29,6 +30,18 @@ use state::{App, load_token, spawn_bob_chat_watcher, spawn_status_poller};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
+
+/// The verbs `main` handles itself (process lifecycle and offline file tools, not owner actions).
+/// `api::tests` fails when `main` matches a verb that is not listed here.
+pub const PROCESS_VERBS: &[&str] = &["init", "supervise", "split-save", "unpack-mod", "serve", "mcp"];
+
+pub const PROCESS_HELP: &str = "\
+ark mcp                      MCP server over stdio (every command above as a tool)
+ark serve                    run the website (the ark-panel service does this)
+ark supervise <map>          run one map inside its systemd unit (start.sh does this)
+ark init <ark_dir> <host>    write a first panel.json
+ark split-save <src.ark> <warm.ark|-> <delta.ark|->
+ark unpack-mod <id> <workshop dir> <mods dir>";
 
 fn config_path() -> PathBuf {
     std::env::var_os("ARK_CONFIG").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/srv/ark/panel.json"))
@@ -126,6 +139,13 @@ async fn main() {
                 }
             }
         }
+        Some("mcp") => {
+            let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
+            if let Err(e) = tokio::task::spawn_blocking(move || api::mcp::serve(&c)).await.unwrap() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
         Some("serve") => {
             let mut c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
             if c.cluster_id.is_empty() {
@@ -191,7 +211,7 @@ async fn main() {
                 libc::signal(libc::SIGPIPE, libc::SIG_DFL);
             }
             let args = a.clone();
-            let r = tokio::task::spawn_blocking(move || cli::run(&args, &path)).await.unwrap();
+            let r = tokio::task::spawn_blocking(move || api::cli::run(&args, &path)).await.unwrap();
             if let Err(e) = r {
                 eprintln!("{e}");
                 std::process::exit(1);
