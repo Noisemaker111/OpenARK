@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { type CpuPriorityProbe, formatCpuPriorityLine, loadCpuPolicy, probeCpuPriority } from "../vps/cpu-priority.ts";
 import { ARK_BIN, muxHealthy, readMuxState, REPO, shQuote, sharedTargetDir, SSH_HOST, sshRun, TARGET_DIR } from "./ssh.ts";
 export { TARGET_DIR };
 
@@ -137,6 +138,8 @@ export interface VpsRemoteInfo {
 export interface VpsInfoSnapshot {
   elapsed_ms: number;
   vps: VpsRemoteInfo | null;
+  /** Live cgroup weights and the slice of every ShooterGameServer (`vps.ts cpu-priority status`). */
+  cpu_priority: CpuPriorityProbe | null;
   local: {
     repo: string;
     main_checkout: string;
@@ -210,8 +213,10 @@ export async function collectVpsInfo(opts?: { offline?: boolean }): Promise<VpsI
   const muxOk = muxState ? await muxHealthy(muxState) : false;
 
   let vps: VpsRemoteInfo | null = null;
+  let cpuPriority: CpuPriorityProbe | null = null;
   if (!opts?.offline) {
-    const r = await sshRun(`${shQuote(ARK_BIN)} env --json`, { capture: true });
+    const [r, cpu] = await Promise.all([sshRun(`${shQuote(ARK_BIN)} env --json`, { capture: true }), probeCpuPriority()]);
+    cpuPriority = cpu;
     if (r.status === 0) {
       vps = parseVpsEnvJson(String(r.stdout), resolveVpsIp());
     } else {
@@ -223,6 +228,7 @@ export async function collectVpsInfo(opts?: { offline?: boolean }): Promise<VpsI
   return {
     elapsed_ms: Math.round(performance.now() - t0),
     vps,
+    cpu_priority: cpuPriority,
     local: {
       repo: REPO,
       main_checkout: mainDir,
@@ -246,6 +252,7 @@ export function formatVpsInfo(info: VpsInfoSnapshot): string {
           (v.swap_used_mb ? ` (swap ${v.swap_used_mb} MiB)` : "")
         : "unknown";
     lines.push(`VPS (${v.host}, ${info.elapsed_ms} ms): RAM ${ram}`);
+    if (info.cpu_priority) lines.push(formatCpuPriorityLine(info.cpu_priority, loadCpuPolicy()));
     lines.push(
       `  Wine maps: ${v.wine_installed_maps.join(", ") || "(none)"}` +
         (v.missing_cluster_maps.length ? `  [missing live: ${v.missing_cluster_maps.join(", ")}]` : ""),
