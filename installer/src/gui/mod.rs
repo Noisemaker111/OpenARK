@@ -68,6 +68,7 @@ enum ControlId {
     Details(usize),
     Back,
     Tiny,
+    TinyAction,
     Search,
     Submit,
     Filter,
@@ -580,6 +581,20 @@ mod tests {
         assert!(!state.password_visible);
         assert!(!state.password_focused);
         assert!(!state.password_selected);
+    }
+
+    #[test]
+    fn tiny_home_button_without_valid_folder_spawns_nothing() {
+        let mut state = test_state();
+        // Point the Tiny folder at the (absent) game folder so validation fails closed.
+        state.stream_dir_override = state.game_dir_override.clone();
+        state.tiny_home_action();
+        assert!(state.lib.jobs.is_empty());
+        assert!(state.busy_message.is_none());
+        assert_eq!(
+            state.error_message.as_deref(),
+            Some("Can't create a separate Tiny folder. Check your Steam library.")
+        );
     }
 
     #[test]
