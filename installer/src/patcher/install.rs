@@ -122,6 +122,23 @@ fn generate_ase_loader_state_json(version: u64) -> Vec<u8> {
     .into_bytes()
 }
 
+/// True when `rel_path` is a signed-payload file (`ark-payload/payload-v<N>.{dll,manifest.json}`,
+/// any prefix) for a version other than `keep_version`. Such Tiny receipt entries are stale once
+/// a different payload version is staged: keeping them makes verify report "Missing stream file"
+/// for files the superseded version no longer needs (Stage 24.6 #3).
+fn is_stale_signed_payload_rel(rel_path: &str, keep_version: u64) -> bool {
+    let norm = rel_path.replace('\\', "/");
+    let mut parts = norm.rsplitn(2, '/');
+    let Some(file) = parts.next() else { return false };
+    let Some(dir) = parts.next() else { return false };
+    if !dir.rsplit('/').next().is_some_and(|d| d.eq_ignore_ascii_case("ark-payload")) {
+        return false;
+    }
+    let version = parse_signed_payload_version(file, ".dll")
+        .or_else(|| parse_signed_payload_version(file, ".manifest.json"));
+    version.is_some_and(|v| v != keep_version)
+}
+
 /// Remove empty subdirectories inside `boundary_root` left behind after removing nested managed files.
 /// Uses `fs::remove_dir` which only removes strictly empty directories — never deletes non-empty user dirs.
 fn prune_empty_parent_dirs(boundary_root: &Path, removed_file: &Path) {
@@ -274,6 +291,7 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
     };
 
     let mut files_written = Vec::new();
+    let mut files_removed = Vec::new();
     let mut vdfs_updated = Vec::new();
     let now = unix_secs_now();
 
@@ -428,6 +446,31 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                         StreamFileOrigin::GeneratedConfig,
                     )? {
                         files_written.push(state_rel);
+                    }
+                }
+            }
+
+            // Drop receipt entries (and files) for superseded signed-payload versions:
+            // the staged version above is now the only one state.json can point at, and
+            // leftover entries for e.g. payload-v1010.* after a move to v1009 would make
+            // verify report "Missing stream file" (Stage 24.6 #3).
+            if let Some(ver) = staged_ase_payload_ver {
+                let stale_keys: Vec<String> = s_receipt
+                    .files
+                    .iter()
+                    .filter(|(_, r)| is_stale_signed_payload_rel(&r.rel_path, ver))
+                    .map(|(k, _)| k.clone())
+                    .collect();
+                for key in stale_keys {
+                    if let Some(rec) = s_receipt.files.remove(&key) {
+                        if let Ok(safe_rel) = validate_safe_rel_path(&rec.rel_path) {
+                            let full = sdir.join(&safe_rel);
+                            if full.exists() {
+                                let _ = fs::remove_file(&full);
+                                prune_empty_parent_dirs(sdir, &full);
+                            }
+                        }
+                        files_removed.push(rec.rel_path);
                     }
                 }
             }
@@ -593,7 +636,7 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
         action: "install".to_string(),
         modules_changed: modules.to_vec(),
         files_written,
-        files_removed: Vec::new(),
+        files_removed,
         files_restored: Vec::new(),
         vdfs_updated,
         steam_running_warning,
@@ -781,4 +824,23 @@ pub fn uninstall_modules(
         stream_readiness,
         current_launch_options,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_stale_signed_payload_rel;
+
+    #[test]
+    fn stale_signed_payload_detection_is_scoped_to_other_versions() {
+        let tiny = "ShooterGame/Binaries/Win64/ark-payload";
+        assert!(is_stale_signed_payload_rel(&format!("{tiny}/payload-v1010.dll"), 1009));
+        assert!(is_stale_signed_payload_rel(&format!("{tiny}/payload-v1010.manifest.json"), 1009));
+        assert!(is_stale_signed_payload_rel(r"ShooterGame\Binaries\Win64\ARK-PAYLOAD\payload-v1010.dll", 1009));
+        assert!(!is_stale_signed_payload_rel(&format!("{tiny}/payload-v1009.dll"), 1009));
+        assert!(!is_stale_signed_payload_rel(&format!("{tiny}/payload-v1009.manifest.json"), 1009));
+        assert!(!is_stale_signed_payload_rel(&format!("{tiny}/state.json"), 1009));
+        assert!(!is_stale_signed_payload_rel("ShooterGame/Binaries/Win64/d3d11.dll", 1009));
+        assert!(!is_stale_signed_payload_rel("payload-v1010.dll", 1009), "no ark-payload dir: not a receipt path");
+        assert!(!is_stale_signed_payload_rel(&format!("{tiny}/payload-vX.dll"), 1009));
+    }
 }

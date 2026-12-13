@@ -213,6 +213,114 @@ fn readiness_check_fails_honestly_on_missing_runtime_corrupt_config_or_no_steam_
 }
 
 #[test]
+fn explicit_payload_dir_without_signed_bundle_is_an_error_and_stages_nothing() {
+    // Stage 24.6 #1: `repair --tiny --payload-dir <dir>` where <dir> holds the loader
+    // (and symbols) but no signed `ark-payload/payload-v<N>.*` pair must fail closed,
+    // never print "repaired" while staging no payload.
+    let fx = TempFixture::new("repair-missing-payload", None);
+    let bare = fx.root.join("bare_payloads");
+    fs::create_dir_all(bare.join("ase")).unwrap();
+    fs::write(bare.join("ase").join("d3d11.dll"), b"ASE-LOADER-BYTES-V1").unwrap();
+    fs::write(bare.join("ase").join("ark_symbols.bin"), b"ARKSYMV1").unwrap();
+
+    let mut cfg = fx.cfg();
+    cfg.payload_dir_override = Some(bare.clone());
+    let err = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap_err();
+    assert!(err.contains("ark-payload"), "expected missing-payload error, got: {err}");
+    assert!(!fx.ase_stream_dir.exists(), "nothing may be staged when the payload is missing");
+
+    // The availability probe agrees: an explicit dir with no bundle is not ready.
+    let st = inspect_status(&cfg, Game::Ase);
+    assert!(!st.payloads.stream_ready && !st.payloads.perf_ready, "{:?}", st.payloads);
+}
+
+#[test]
+fn explicit_payload_dir_may_point_straight_at_the_ark_payload_folder() {
+    // `--payload-dir <.../ark-payload>` (pair directly inside <dir>) resolves too.
+    let fx = TempFixture::new("repair-loose-payload-dir", None);
+    let loose = fx.root.join("loose_payloads");
+    fs::create_dir_all(&loose).unwrap();
+    fs::write(loose.join("d3d11.dll"), b"ASE-LOADER-BYTES-V1").unwrap();
+    fs::write(loose.join("ark_symbols.bin"), b"ARKSYMV1").unwrap();
+    write_test_signed_ase_payload(&loose, 7, b"ASE-SIGNED-PAYLOAD-V7", false);
+
+    let mut cfg = fx.cfg();
+    cfg.payload_dir_override = Some(loose);
+    install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
+    assert_eq!(fs::read(swin64.join("ark-payload").join("payload-v7.dll")).unwrap(), b"ASE-SIGNED-PAYLOAD-V7");
+}
+
+#[test]
+fn stream_repair_replaces_same_version_payload_on_hash_mismatch() {
+    // Stage 24.6 #2: same version code, different bytes — repair must replace the
+    // staged DLL (hash mismatch), not keep the old bytes.
+    let fx = TempFixture::new("repair-same-version", None);
+    let cfg = fx.cfg();
+    let src_dir = fx.payload_dir.join("ase").join("ark-payload");
+    write_test_signed_ase_payload(&src_dir, 1010, b"ASE-SIGNED-PAYLOAD-OLD", true);
+    install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
+    let staged = swin64.join("ark-payload").join("payload-v1010.dll");
+    assert_eq!(fs::read(&staged).unwrap(), b"ASE-SIGNED-PAYLOAD-OLD");
+
+    write_test_signed_ase_payload(&src_dir, 1010, b"ASE-SIGNED-PAYLOAD-NEW-BYTES", true);
+    let rep = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    assert_eq!(fs::read(&staged).unwrap(), b"ASE-SIGNED-PAYLOAD-NEW-BYTES");
+    assert!(
+        rep.files_written.iter().any(|f| f.contains("ark-payload/payload-v1010.dll")),
+        "files_written={:?}",
+        rep.files_written
+    );
+    let receipt = StreamInstallReceipt::load(Game::Ase, &fx.ase_stream_dir).unwrap().unwrap();
+    let entry = receipt
+        .files
+        .values()
+        .find(|r| r.rel_path.ends_with("ark-payload/payload-v1010.dll"))
+        .expect("receipt entry for payload-v1010.dll");
+    assert_eq!(entry.sha256, sha256_bytes(b"ASE-SIGNED-PAYLOAD-NEW-BYTES"));
+    assert!(inspect_status(&cfg, Game::Ase).integrity_warnings.is_empty());
+}
+
+#[test]
+fn stream_repair_drops_stale_payload_version_entries_and_files() {
+    // Stage 24.6 #3: payload version went 1010 -> 1009; the Tiny receipt must drop
+    // the v1010 entries (and files) or `verify` reports "Missing stream file".
+    let fx = TempFixture::new("repair-stale-version", None);
+    let cfg = fx.cfg();
+    let src_dir = fx.payload_dir.join("ase").join("ark-payload");
+    write_test_signed_ase_payload(&src_dir, 1010, b"ASE-SIGNED-PAYLOAD-V1010", true);
+    install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
+    assert!(swin64.join("ark-payload").join("payload-v1010.dll").exists());
+
+    fs::remove_file(src_dir.join("payload-v1010.dll")).unwrap();
+    fs::remove_file(src_dir.join("payload-v1010.manifest.json")).unwrap();
+    write_test_signed_ase_payload(&src_dir, 1009, b"ASE-SIGNED-PAYLOAD-V1009", true);
+    let rep = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+
+    assert_eq!(fs::read(swin64.join("ark-payload").join("payload-v1009.dll")).unwrap(), b"ASE-SIGNED-PAYLOAD-V1009");
+    assert!(!swin64.join("ark-payload").join("payload-v1010.dll").exists(), "stale v1010 dll must be removed");
+    assert!(
+        !swin64.join("ark-payload").join("payload-v1010.manifest.json").exists(),
+        "stale v1010 manifest must be removed"
+    );
+    assert!(
+        rep.files_removed.iter().any(|f| f.contains("payload-v1010")),
+        "files_removed={:?}",
+        rep.files_removed
+    );
+    let receipt = StreamInstallReceipt::load(Game::Ase, &fx.ase_stream_dir).unwrap().unwrap();
+    assert!(
+        !receipt.files.values().any(|r| r.rel_path.contains("payload-v1010")),
+        "receipt kept stale v1010 entries: {:?}",
+        receipt.files.values().map(|r| &r.rel_path).collect::<Vec<_>>()
+    );
+    let st = inspect_status(&cfg, Game::Ase);
+    assert!(st.integrity_warnings.is_empty(), "verify must be clean after repair: {:?}", st.integrity_warnings);
+}
+
+#[test]
 fn unknown_flags_are_rejected_by_the_cli() {
     let strs = |v: &[&str]| -> Vec<String> { v.iter().map(|s| (*s).to_string()).collect() };
 

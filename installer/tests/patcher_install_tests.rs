@@ -364,16 +364,13 @@ fn ase_signed_payload_fail_closed_and_missing_symbols_and_state_generation() {
         ]
     );
 
-    // 4. Online-loader fallback (no local ark-payload/ dir; d3d11.dll fetches signed payload via HTTPS)
+    // 4. No signed bundle in the explicit payload dir -> fails closed (Stage 24.6 #1):
+    //    never stage the loader alone and report success while no payload lands.
+    //    (The loader-only HTTPS fallback remains only when no explicit payload dir is given.)
     fs::remove_dir_all(ase_payloads.join("ark-payload")).unwrap();
-    let r_online = install_modules(&cfg, Game::Ase, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
-    assert!(r_online.perf_installed && r_online.stream_installed);
-    assert!(win64.join("d3d11.dll").exists());
-    assert!(swin64.join("d3d11.dll").exists());
-    assert!(swin64.join("ark_symbols.bin").exists());
-    assert!(!win64.join("ark-payload").exists());
-    assert!(!swin64.join("ark-payload").exists());
-    uninstall_modules(&cfg, Game::Ase, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
+    let err_online = install_modules(&cfg, Game::Ase, &[PatchModule::Perf, PatchModule::Stream]).unwrap_err();
+    assert!(err_online.contains("ark-payload"), "expected missing-payload error, got: {err_online}");
+    assert!(!win64.join("d3d11.dll").exists());
     assert!(!fx.ase_stream_dir.exists());
     assert_eq!(
         list_win64_files(&win64),
