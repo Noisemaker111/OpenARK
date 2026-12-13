@@ -6,7 +6,16 @@ const DEFAULT_GAME: &str = r"C:\Program Files (x86)\Steam\steamapps\common\ARK";
 
 fn main() {
     println!("cargo:rerun-if-env-changed=ARK_DIR");
-    let game = std::env::var("ARK_DIR").unwrap_or_else(|_| DEFAULT_GAME.into());
+    // Tiny-only PCs have no Steam install: fall back to the dev copy fetched from Steam's CDN
+    // (`cargo run -p steam-content --example fetch_files -- <manifest> ~/.openark/ase-dev/ARK ...pdb ...exe`).
+    let game = std::env::var("ARK_DIR").unwrap_or_else(|_| {
+        let dev = std::env::var("USERPROFILE").map(|h| PathBuf::from(h).join(".openark").join("ase-dev").join("ARK"));
+        let has_pdb = |g: &std::path::Path| g.join("ShooterGame/Binaries/Win64/ShooterGame.pdb").is_file();
+        match dev {
+            Ok(d) if !has_pdb(std::path::Path::new(DEFAULT_GAME)) && has_pdb(&d) => d.display().to_string(),
+            _ => DEFAULT_GAME.into(),
+        }
+    });
     let pdb_path = PathBuf::from(&game).join("ShooterGame").join("Binaries").join("Win64").join("ShooterGame.pdb");
     println!("cargo:rerun-if-changed={}", pdb_path.display());
     let file = std::fs::File::open(&pdb_path)
