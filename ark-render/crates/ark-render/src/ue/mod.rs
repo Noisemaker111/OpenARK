@@ -61,12 +61,31 @@ pub unsafe fn read<T: Copy>(base: *const c_void, off: usize) -> T {
     unsafe { *((base as *const u8).add(off) as *const T) }
 }
 
+/// The controller's possessed pawn: the survivor on foot, but the DINO while riding
+/// (riding possesses the dino). Read only `APawn`/`APrimalCharacter` fields from it;
+/// for `AShooterCharacter_*` fields use [`player_character`] (`pawn-fields.test.ts` checks).
 #[inline]
 pub fn pawn_of(pc: *mut c_void) -> *mut c_void {
     if pc.is_null() {
         return std::ptr::null_mut();
     }
     unsafe { read(pc, AController_Pawn) }
+}
+
+/// The local survivor (`AShooterPlayerController::GetPlayerCharacter`): the pawn when it is
+/// an `AShooterCharacter`, else the last controlled survivor (the rider while riding), else
+/// null. Riding a Bronto possessed the dino and `pawn_of(pc) + AShooterCharacter_CurrentWeapon`
+/// read two dino ints as the pointer 0x100000001 (crash, Dec 13 2026).
+pub fn player_character(pc: *mut c_void) -> *mut c_void {
+    use game_toolkit::{call::GameFn, ptr::GamePtr};
+    type GetPlayerCharacter = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
+    static F: OnceLock<Option<GameFn<GetPlayerCharacter>>> = OnceLock::new();
+    let f = F.get_or_init(|| {
+        sym("?GetPlayerCharacter@AShooterPlayerController@@QEBAPEAVAShooterCharacter@@XZ").and_then(GameFn::from_addr)
+    });
+    let (Some(f), Some(pc)) = (f, GamePtr::<c_void>::from_ptr(pc)) else { return std::ptr::null_mut() };
+    let c = unsafe { f.as_fn()(pc.as_mut_ptr()) };
+    GamePtr::<c_void>::from_ptr(c).map_or(std::ptr::null_mut(), GamePtr::as_mut_ptr)
 }
 
 /// Reads an `AActor`'s world translation (`RootComponent->ComponentToWorld.Translation`).

@@ -1,4 +1,5 @@
 //! Structured JSONL event bus, hitch/heartbeat worker, live PDB profiler, and F1 console hotkey.
+mod crash;
 mod failures;
 pub mod report;
 pub mod telemetry;
@@ -780,6 +781,7 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
 
 
 pub fn on_deactivate() {
+    crash::remove();
     IN_WORLD.store(false, Relaxed);
     IS_LOADING.store(false, Relaxed);
     WORLD_FRAMES.store(0, Relaxed);
@@ -791,6 +793,7 @@ pub fn on_deactivate() {
 
 pub fn install() {
     BOOT.get_or_init(Instant::now);
+    crash::install();
     let redacted_cmd = redact_secrets(&crate::command_line());
     let ver = crate::host::payload_version();
     let hotswap = crate::host::is_hotswap();
