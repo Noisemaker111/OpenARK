@@ -19,7 +19,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -1771,6 +1771,25 @@ pub trait OriginSource: Send + Sync {
     fn chunk_stats(&self) -> Option<ChunkOriginStats> {
         None
     }
+    /// Bytes on the wire so far, cheap enough to poll from a UI thread (no latency sort).
+    fn network_bytes(&self) -> Option<u64> {
+        self.chunk_stats().map(|c| c.network_bytes)
+    }
+}
+
+/// Live counters for UI polling: atomics plus one non-blocking cache peek.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LiveStreamCounters {
+    /// Bytes handed to the game (cache hits and downloads alike).
+    pub raw_bytes_served: u64,
+    /// Decompressed bytes that came from the origin (demand + prefetch); `None` when the
+    /// block cache was busy this instant (callers keep their previous value).
+    pub raw_bytes_from_origin: Option<u64>,
+    /// Bytes on the wire: Steam chunk bodies for a Steam origin, else cache wire bytes.
+    pub network_bytes: Option<u64>,
+    pub files_opened: u64,
+    /// `.umap` opens so far; a change means a map (or sublevel) started loading.
+    pub umap_opens: u64,
 }
 
 /// One contiguous block run from an [`OriginSource`], split into LZ4 64 KiB wire blocks.
@@ -2110,6 +2129,10 @@ pub struct OriginClient {
     http_range_requests: Arc<AtomicU64>,
     texwire_decoded_blocks: Arc<AtomicU64>,
     bg_tcp_reconnects: Arc<AtomicU64>,
+    /// `file_id` of the newest `open_read` / newest opened `.umap` (`NO_FILE` = none yet).
+    last_opened: AtomicU32,
+    last_opened_umap: AtomicU32,
+    umap_opens: AtomicU64,
 
     prefetch_q: Arc<(Mutex<(VecDeque<PrefetchTask>, bool)>, Condvar)>,
     prefetch_worker: Mutex<Option<JoinHandle<()>>>,
@@ -2325,6 +2348,9 @@ impl OriginClient {
             http_range_requests,
             texwire_decoded_blocks,
             bg_tcp_reconnects,
+            last_opened: AtomicU32::new(NO_FILE),
+            last_opened_umap: AtomicU32::new(NO_FILE),
+            umap_opens: AtomicU64::new(0),
             prefetch_q,
             prefetch_worker: Mutex::new(worker_handle),
         }))
@@ -2396,6 +2422,11 @@ impl OriginClient {
     pub fn open_read(self: &Arc<Self>, raw_path: &str) -> Option<OriginFileHandle> {
         let meta = self.resolve_meta(raw_path)?;
         self.files_opened.fetch_add(1, Ordering::Relaxed);
+        self.last_opened.store(meta.file_id, Ordering::Relaxed);
+        if meta.lower_path.ends_with(".umap") {
+            self.last_opened_umap.store(meta.file_id, Ordering::Relaxed);
+            self.umap_opens.fetch_add(1, Ordering::Release);
+        }
         if let Ok(mut u) = self.opened_unique.lock() {
             u.insert(meta.file_id);
         }
@@ -2766,7 +2797,40 @@ impl OriginClient {
     pub fn measure_disk_bytes_on_fs(&self) -> u64 {
         self.cache.lock().unwrap().measure_disk_bytes_on_fs()
     }
+
+    /// Cheap counters for a UI polling at ~20 Hz: never blocks on the block cache.
+    pub fn live_counters(&self) -> LiveStreamCounters {
+        let cache = self.cache.try_lock().ok().map(|c| (c.raw_bytes_fetched, c.wire_bytes_fetched));
+        let network_bytes = match &self.transport {
+            OriginTransport::Source(src) => src.network_bytes(),
+            _ => cache.map(|c| c.1),
+        };
+        LiveStreamCounters {
+            raw_bytes_served: self.raw_bytes_served.load(Ordering::Relaxed),
+            raw_bytes_from_origin: cache.map(|c| c.0),
+            network_bytes,
+            files_opened: self.files_opened.load(Ordering::Relaxed),
+            umap_opens: self.umap_opens.load(Ordering::Acquire),
+        }
+    }
+
+    /// Catalog path (original case) of the newest file the game opened.
+    pub fn last_opened_path(&self) -> Option<&str> {
+        self.path_of(self.last_opened.load(Ordering::Relaxed))
+    }
+
+    /// Lowercase catalog path of the newest `.umap` the game opened (map loads start here).
+    pub fn last_opened_umap(&self) -> Option<&str> {
+        let fid = self.last_opened_umap.load(Ordering::Relaxed);
+        self.files.get(fid as usize).map(|m| m.lower_path.as_str())
+    }
+
+    fn path_of(&self, fid: u32) -> Option<&str> {
+        self.files.get(fid as usize).map(|m| m.rel_path.as_str())
+    }
 }
+
+const NO_FILE: u32 = u32::MAX;
 
 impl Drop for OriginClient {
     fn drop(&mut self) {

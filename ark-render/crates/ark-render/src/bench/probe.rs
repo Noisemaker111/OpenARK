@@ -25,6 +25,7 @@ pub(super) fn poll_diag_context(e: &Engine) {
                 crate::join_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
             }
             crate::loadfix::stream_file::on_game_context(&cur.map, cur.loading, cur.pawn);
+            crate::tiny_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
             *guard = Some(cur);
         }
     }
