@@ -166,8 +166,11 @@ fn hide_active() -> bool {
 unsafe extern "system" fn get_mod_download_status_hook(this: *mut c_void, ret: *mut c_void) -> *mut c_void {
     if hide_active() {
         if let Some(f) = fns().from_string {
-            static EMPTY: [u16; 1] = [0];
-            let empty = crate::ue::FString { data: EMPTY.as_ptr().cast_mut(), num: 1, max: 1 };
+            // `FText::FromString(FString)` takes the string by value: the callee owns and frees
+            // its buffer with FMalloc. A static Rust buffer here crashed the loading screen
+            // (FMallocBinned::FreeInternal under STextBlock::ComputeDesiredSize, 2026-12-13
+            // 14:55 crashstack). By-value means owned: empty text gives no buffer to free.
+            let empty = crate::ue::OwnedFString::new("").into_by_value();
             unsafe { f(ret, &empty) };
             return ret;
         }

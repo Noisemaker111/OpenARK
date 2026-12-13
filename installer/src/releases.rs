@@ -1,6 +1,8 @@
 //! Release discovery across GitHub Releases and the site `version.json`.
-//! Only stable, newer, checksum-pinned Windows assets qualify; drafts,
-//! prereleases, and commit snapshots never qualify.
+//! Exe updates: only stable, newer, checksum-pinned Windows assets qualify; drafts,
+//! prereleases, and commit snapshots never qualify. Payload-only updates (signed
+//! `payload-vX.Y.Z` prereleases, no new exe) come from the same release list via
+//! `payload_release::select_payload`.
 
 use semver::Version;
 use serde::Deserialize;
@@ -20,7 +22,7 @@ pub fn display_version(raw: &str) -> String {
 }
 
 #[cfg(windows)]
-const API: &str = "https://api.github.com/repos/Noisemaker111/OpenARK/releases/latest";
+const API: &str = "https://api.github.com/repos/Noisemaker111/OpenARK/releases?per_page=30";
 const ORIGIN: &str = "https://github.com/Noisemaker111/OpenARK/releases/download";
 const SITE_ORIGIN: &str = "https://openark.noisemakerjon.com";
 #[cfg(windows)]
@@ -30,25 +32,30 @@ const MAX: u64 = 64 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseCandidate {
     pub tag: String,
+    /// Exe: the OpenARK.exe asset. Payload-only: the signed payload DLL.
     pub url: String,
     pub size: u64,
     pub sha256: String,
+    /// Set for a payload-only release (installs without a new exe or a game restart).
+    pub payload: Option<crate::payload_release::PayloadRelease>,
 }
 
-#[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<Asset>,
+#[derive(Clone, Deserialize)]
+pub struct Release {
+    pub tag_name: String,
+    pub draft: bool,
+    pub prerelease: bool,
+    #[serde(default)]
+    pub body: Option<String>,
+    pub assets: Vec<Asset>,
 }
 
-#[derive(Deserialize)]
-struct Asset {
-    name: String,
-    browser_download_url: String,
-    size: u64,
-    digest: Option<String>,
+#[derive(Clone, Deserialize)]
+pub struct Asset {
+    pub name: String,
+    pub browser_download_url: String,
+    pub size: u64,
+    pub digest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +113,7 @@ fn select_github(release: Release, current: &str) -> Result<Option<ReleaseCandid
                 url: url.clone(),
                 size: asset.size,
                 sha256,
+                payload: None,
             }));
         }
     }
@@ -135,6 +143,7 @@ pub fn select_site(raw: &[u8], current: &str) -> Result<Option<ReleaseCandidate>
         url: format!("{SITE_ORIGIN}/{}", parsed.asset),
         size: parsed.size,
         sha256,
+        payload: None,
     }))
 }
 
@@ -181,14 +190,14 @@ fn update_agent(timeout_secs: u64) -> ureq::Agent {
 #[derive(Default)]
 struct GithubEtagCache {
     etag: Option<String>,
-    candidate: Option<ReleaseCandidate>,
+    releases: Vec<Release>,
 }
 
 #[cfg(windows)]
 static GITHUB_ETAG_CACHE: std::sync::Mutex<Option<GithubEtagCache>> = std::sync::Mutex::new(None);
 
 #[cfg(windows)]
-fn fetch_github_cached(agent: &ureq::Agent) -> Result<Option<ReleaseCandidate>, String> {
+fn fetch_github_cached(agent: &ureq::Agent) -> Result<Vec<Release>, String> {
     let cached_etag = GITHUB_ETAG_CACHE
         .lock()
         .ok()
@@ -208,7 +217,8 @@ fn fetch_github_cached(agent: &ureq::Agent) -> Result<Option<ReleaseCandidate>, 
         return Ok(GITHUB_ETAG_CACHE
             .lock()
             .ok()
-            .and_then(|g| g.as_ref().and_then(|c| c.candidate.clone())));
+            .and_then(|g| g.as_ref().map(|c| c.releases.clone()))
+            .unwrap_or_default());
     }
     let next_etag = resp
         .headers()
@@ -221,16 +231,33 @@ fn fetch_github_cached(agent: &ureq::Agent) -> Result<Option<ReleaseCandidate>, 
         .limit(2 * 1024 * 1024)
         .read_to_vec()
         .map_err(|_| "Incomplete release download.".to_string())?;
-    let release: Release =
+    let releases: Vec<Release> =
         serde_json::from_slice(&data).map_err(|_| "Could not read release metadata.".to_string())?;
-    let candidate = select_github(release, VERSION)?;
     if let Ok(mut guard) = GITHUB_ETAG_CACHE.lock() {
         *guard = Some(GithubEtagCache {
             etag: next_etag,
-            candidate: candidate.clone(),
+            releases: releases.clone(),
         });
     }
-    Ok(candidate)
+    Ok(releases)
+}
+
+/// Every candidate in one GitHub release list: newer stable exe releases first, then the
+/// newest payload-only release above `payload_floor` (so an exe of the same tag wins a tie).
+pub fn candidates_from_list(releases: &[Release], current: &str, payload_floor: u64) -> Vec<ReleaseCandidate> {
+    let mut out: Vec<ReleaseCandidate> = releases
+        .iter()
+        .filter(|r| r.tag_name.starts_with('v') && !r.prerelease)
+        .filter_map(|r| select_github(r.clone(), current).ok().flatten())
+        .collect();
+    out.extend(crate::payload_release::select_payload(releases, payload_floor, current));
+    out
+}
+
+/// HTTPS download with a size cap (release assets; redirects to GitHub's CDN are followed).
+#[cfg(windows)]
+pub(crate) fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    fetch(&update_agent(60), url, limit)
 }
 
 #[cfg(windows)]
@@ -251,19 +278,20 @@ fn fetch(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> 
         .map_err(|_| "Incomplete release download.".to_string())
 }
 
+/// Newest update for this exe: an exe release (GitHub or site) or a payload-only release
+/// whose code is above `payload_floor` (`payload_release::installed_floor`).
 #[cfg(windows)]
-pub fn check_available() -> Result<Option<ReleaseCandidate>, String> {
+pub fn check_available(payload_floor: u64) -> Result<Option<ReleaseCandidate>, String> {
     let agent = update_agent(15);
-    let github = fetch_github_cached(&agent);
+    let github = fetch_github_cached(&agent).map(|list| candidates_from_list(&list, VERSION, payload_floor));
     let site = (|| {
         let data = fetch(&agent, SITE_VERSION_JSON, 1024 * 1024)?;
         select_site(&data, VERSION)
     })();
     match (github, site) {
-        (Ok(g), Ok(s)) => Ok(pick_newest(
-            [g, s].into_iter().flatten().collect::<Vec<_>>(),
-        )),
-        (Ok(g), Err(_)) => Ok(g),
+        // Site first: on a tie the exe candidate wins over a payload of the same tag.
+        (Ok(g), Ok(s)) => Ok(pick_newest(s.into_iter().chain(g).collect())),
+        (Ok(g), Err(_)) => Ok(pick_newest(g)),
         (Err(_), Ok(s)) => Ok(s),
         (Err(e), _) => Err(e),
     }
@@ -272,6 +300,9 @@ pub fn check_available() -> Result<Option<ReleaseCandidate>, String> {
 #[cfg(windows)]
 pub fn install_update(candidate: &ReleaseCandidate) -> Result<String, String> {
     use sha2::{Digest, Sha256};
+    if candidate.payload.is_some() {
+        return Err("Payload releases install through payload_release::install".into());
+    }
     let agent = update_agent(60);
     let bytes = fetch(&agent, &candidate.url, MAX)?;
     if bytes.len() as u64 != candidate.size
@@ -306,6 +337,7 @@ mod tests {
             tag_name: tag.into(),
             draft: false,
             prerelease: false,
+            body: None,
             assets: vec![asset(asset_name, &format!("{ORIGIN}/{tag}/{asset_name}"))],
         }
     }
@@ -482,12 +514,14 @@ mod tests {
             url: "https://openark.noisemakerjon.com/OpenARK.exe".into(),
             size: 10,
             sha256: "1".repeat(64),
+            payload: None,
         };
         let newer = ReleaseCandidate {
             tag: "v1.10.0".into(),
             url: format!("{ORIGIN}/v1.10.0/OpenARK.exe"),
             size: 10,
             sha256: "2".repeat(64),
+            payload: None,
         };
         assert_eq!(pick_newest(vec![older.clone(), newer.clone()]), Some(newer.clone()));
         assert_eq!(pick_newest(vec![newer, older]), Some({
@@ -496,6 +530,7 @@ mod tests {
                 url: format!("{ORIGIN}/v1.10.0/OpenARK.exe"),
                 size: 10,
                 sha256: "2".repeat(64),
+                payload: None,
             }
         }));
         assert_eq!(pick_newest(Vec::new()), None);

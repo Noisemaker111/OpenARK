@@ -24,6 +24,8 @@ semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+# Payload-only updates verify the owner signature exactly like ark-loader (payload_release.rs).
+ed25519-dalek = { version = "2", default-features = false }
 miniz_oxide = "0.8"
 
 [target.'cfg(windows)'.dependencies]

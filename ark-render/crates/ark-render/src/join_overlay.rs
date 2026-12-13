@@ -309,6 +309,13 @@ impl JoinPhaseMachine {
         self.last_completed.as_ref()
     }
 
+    /// Read-only copy for the Tiny top strip; `None` when idle or past its hide time.
+    pub fn snapshot(&self, now_ms: u64) -> Option<crate::tiny_overlay::JoinSnapshot> {
+        let gone = matches!(self.phase, JoinPhase::Idle) || self.hide_after_ms.is_some_and(|t| now_ms >= t);
+        let started_ms = self.join_started_ms.unwrap_or(self.phase_entered_ms);
+        (!gone).then(|| crate::tiny_overlay::JoinSnapshot { phase: self.phase.clone(), target: self.target.clone(), map: self.map_name.clone(), started_ms, hide_at_ms: self.hide_after_ms })
+    }
+
     pub fn render_view(&mut self, now_ms: u64, live_assets_opened: u64, prewarm_completed: u64) -> Option<OverlayView> {
         if matches!(self.phase, JoinPhase::Idle) {
             return None;
@@ -528,6 +535,10 @@ pub fn on_game_context(map: &str, loading: bool, in_body: bool) {
 
 pub fn last_milestones() -> Option<JoinPhaseMilestones> {
     machine().lock().ok().and_then(|m| m.last_milestones().cloned())
+}
+
+pub fn snapshot(now_ms: u64) -> Option<crate::tiny_overlay::JoinSnapshot> {
+    machine().lock().ok().and_then(|m| m.snapshot(now_ms))
 }
 
 // ---------------------------------------------------------------------------
@@ -769,24 +780,13 @@ struct WndClassExW {
 }
 
 #[repr(C)]
-struct Point {
-    x: i32,
-    y: i32,
-}
+struct Point { x: i32, y: i32 }
 
 #[repr(C)]
-struct Size {
-    cx: i32,
-    cy: i32,
-}
+struct Size { cx: i32, cy: i32 }
 
 #[repr(C)]
-struct Rect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
+struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
 
 #[repr(C)]
 struct Msg {
@@ -799,12 +799,7 @@ struct Msg {
 }
 
 #[repr(C)]
-struct BlendFunction {
-    blend_op: u8,
-    blend_flags: u8,
-    source_constant_alpha: u8,
-    alpha_format: u8,
-}
+struct BlendFunction { blend_op: u8, blend_flags: u8, source_constant_alpha: u8, alpha_format: u8 }
 
 #[repr(C)]
 struct BitmapInfoHeader {
@@ -1243,7 +1238,8 @@ fn overlay_thread_main(stop_event: *mut c_void) {
         let view = machine()
             .lock()
             .ok()
-            .and_then(|mut m| m.render_view(now, fstats.assets_opened, fstats.prewarm_completed));
+            .and_then(|mut m| m.render_view(now, fstats.assets_opened, fstats.prewarm_completed))
+            .filter(|_| !crate::tiny_overlay::owns_join_strip()); // Tiny draws its own top strip
         let ark_rect = crate::focusfix::ark_focused_window_rect();
 
         match (view, ark_rect) {

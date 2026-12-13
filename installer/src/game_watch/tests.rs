@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod crash;
+
 fn watch(dir: &Path) -> Watch {
     Watch::new(
         WatchConfig { win64: dir.to_path_buf(), steamapps_dirs: vec![] },

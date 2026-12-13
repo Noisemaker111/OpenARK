@@ -21,7 +21,7 @@ One small Win32 app (`OpenARK.exe`, `installer/`) for **ARK: Survival Evolved (A
 - **Client performance, menu/browser/join fixes:** signed `d3d11.dll` proxy loader + hot-swappable `ark_payload.dll` (`ark-render/crates/ark-render`), installed reversibly into `ShooterGame/Binaries/Win64/`.
 - **Custom in-game UI:** HUD, map/minimap, pings, and join overlay shipped in the same payload (`hud/`, `map/`, `pings.rs`, `join_overlay.rs`).
 - **Low-RAM bare-metal dedicated servers:** `203.0.113.11`, 6 ASE maps, driven by `ark-render/tools/vps.ts` plus the server crates below.
-- **ASE Tiny Streaming (`<0.65 GiB`, separate folder, never modifies a Steam install):** `ark-stream` (Zstd content-addressed chunk server + local cache + UE4 virtual file adapter) with `ark-texwire` (Texture2D extraction/BCn transcode/wire codec).
+- **ASE Tiny Streaming (small separate-folder install; everything streamed stays on disk; never modifies a Steam install):** `ark-stream` (Zstd content-addressed chunk server + local cache + UE4 virtual file adapter) with `ark-texwire` (Texture2D extraction/BCn transcode/wire codec).
 
 ## Architecture
 

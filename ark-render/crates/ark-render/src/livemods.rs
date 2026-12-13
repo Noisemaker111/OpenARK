@@ -117,7 +117,7 @@ fn answer(pc: usize, text: &str) {
         crate::diag::event("livemods_failed", why.trim(), "");
     }
     let msg = wide(&format!("arkmods {text}"));
-    let arg = FString::from_wide_buf(&msg);
+    let arg = FString::borrowed(&msg);
     let (name, stub) = match (f.global_command, f.cheat) {
         (Some(s), _) => ("ServerGlobalCommand", s),
         (None, Some(s)) => ("ServerCheat", s),

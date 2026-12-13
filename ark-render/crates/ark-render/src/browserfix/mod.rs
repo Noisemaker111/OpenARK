@@ -23,7 +23,7 @@ use std::time::Instant;
 
 use windows_sys::Win32::System::Threading::{EnterCriticalSection, LeaveCriticalSection, CRITICAL_SECTION};
 
-use crate::ue::{FString, read_fstring};
+use crate::ue::{FString, OwnedFString, read_fstring};
 
 // ---------------------------------------------------------------------------
 // PDB-verified symbols and Windows x64 prologues (ShooterGame.exe)

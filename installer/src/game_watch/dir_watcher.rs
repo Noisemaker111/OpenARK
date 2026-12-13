@@ -1,11 +1,10 @@
-//! ReadDirectoryChangesW wake-up thread for the diag folder (Windows).
+//! ReadDirectoryChangesW wake-up threads for the diag folder and `Saved/Logs` (Windows).
 
-use super::{CRASH_BREADCRUMB, DIAG_LOG};
 use std::path::Path;
 
-/// ReadDirectoryChangesW watcher: wakes the owner when the diag (or breadcrumb)
-/// file changes, so the GUI usually paints the new status immediately instead
-/// of on its 250 ms timer backstop.
+/// ReadDirectoryChangesW watcher: wakes the owner when a file in `dir` whose name
+/// passes `wanted` changes (diag log, breadcrumb, UE4 crash files), so the GUI and
+/// `game join` see the new status at once instead of on their timer backstop.
 #[cfg(windows)]
 pub(super) struct DirWatcher {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -14,7 +13,7 @@ pub(super) struct DirWatcher {
 
 #[cfg(windows)]
 impl DirWatcher {
-    pub(super) fn start<F: Fn() + Send + 'static>(dir: &Path, on_change: F) -> Self {
+    pub(super) fn start<F: Fn() + Send + 'static>(dir: &Path, wanted: fn(&str) -> bool, on_change: F) -> Self {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
         use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
@@ -109,7 +108,7 @@ impl DirWatcher {
                             .map(|c| u16::from_le_bytes([c[0], c[1]]))
                             .collect::<Vec<u16>>(),
                     );
-                    if name == DIAG_LOG || name == CRASH_BREADCRUMB {
+                    if wanted(&name) {
                         ours = true;
                     }
                     if next == 0 {

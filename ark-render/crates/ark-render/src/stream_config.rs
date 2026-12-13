@@ -198,10 +198,12 @@ impl ActivationPlan {
         let install_rhi_device_hook = perf && in_shootergame;
         let install_boot_perf_hooks = perf;
         let install_perf_hooks = perf && in_shootergame;
-        // Streaming replaces loadfix's disk path: its file-index prewarm, stristr and fast paths read
-        // real files, so with the stream VFS active they would bypass it or pull every file over the wire.
-        let install_loadfix_perf_hooks = perf && !stream && has_exe && opt_loadfix;
-        let install_file_index_prewarm = install_loadfix_perf_hooks;
+        // loadfix's CPU fixes (CreateExport AddUnique -> Emplace, FinishObjects, EndsWith, stristr)
+        // never read files and are what keeps big mods from loading quadratically: Tiny without them
+        // sat minutes in LoadGameMods -> CreateExport -> TArray::AddUniqueImpl (live 2026-12-13).
+        // Only the file-index prewarm reads real files, and the stream VFS replaces it.
+        let install_loadfix_perf_hooks = perf && has_exe && opt_loadfix;
+        let install_file_index_prewarm = install_loadfix_perf_hooks && !stream;
         let install_stream_vfs = stream && has_exe && opt_loadfix && opt_stream_file;
         let install_diag = perf || stream || bench_requested;
         let install_bench_tick = bench_requested || (in_shootergame && (perf || stream));
@@ -616,7 +618,7 @@ mod tests {
         let plan = ActivationPlan::compute(&cfg, true, true, false, true, true);
         assert_eq!(plan.mode, PayloadMode::Both);
         assert!(plan.install_perf_hooks);
-        assert!(!plan.install_loadfix_perf_hooks);
+        assert!(plan.install_loadfix_perf_hooks);
         assert!(!plan.install_file_index_prewarm);
         assert!(plan.install_stream_vfs);
         assert!(plan.install_bench_tick);

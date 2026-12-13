@@ -9,8 +9,10 @@ const commands = [
   [
     process.execPath, "test", "tools/openark.test.ts", "tools/release-version.test.ts", "tools/kit/kit.test.ts", "tools/usage.test.ts",
     "tools/stream-simulation.test.ts", "tools/tiny-stages.test.ts", "tools/tiny-bench.test.ts", "tools/tiny-trace.test.ts",
-    "ark-render/tools/worktree-setup.test.ts",
+    "ark-render/tools/worktree-setup.test.ts", "ark-render/tools/prologues.test.ts",
   ],
+  // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
+  [process.execPath, "ark-render/tools/prologues.ts"],
 ];
 const repoCheck = Bun.which("repo-check");
 if (repoCheck) commands.push([repoCheck, "--no-lost-work", "."]);

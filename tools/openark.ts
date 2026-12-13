@@ -401,7 +401,7 @@ export const REGISTRY: Delegation[] = [
   // build & check
   { name: "check", group: "build", blurb: "full offline gate (tests + tsc + repo-check)", script: { ark: "tools/check.ts" } },
   { name: "land", group: "build", blurb: "land local main commits through a squash PR (push, check, merge, resync)", script: { ark: "../tools/land.ts" }, ownsFlags: true },
-  { name: "app-release", group: "package", blurb: "one-shot OpenARK.exe release: payload bundle, CI release, verify, site deploy", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
+  { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   // run & prove
   { name: "dev", group: "run", blurb: "live payload hot-swap: build, sign, stage into the running Tiny ARK (~30 s, no release or restart)", script: { ark: "../tools/dev.ts" }, ownsFlags: true },

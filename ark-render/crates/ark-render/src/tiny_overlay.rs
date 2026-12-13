@@ -13,8 +13,12 @@
 
 pub(crate) mod modpaint;
 mod sizes;
+pub(crate) mod strip;
+mod strippaint;
 pub(crate) mod window;
 
+#[cfg(test)]
+mod render_tests;
 #[cfg(test)]
 mod tests;
 
@@ -22,6 +26,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 pub use sizes::StageSizes;
+pub use strip::JoinSnapshot;
 #[cfg(test)]
 pub use sizes::StageSize;
 
@@ -46,6 +51,8 @@ pub struct Counters {
     pub served: u64,
     /// Bytes that came from Steam (decompressed).
     pub from_origin: u64,
+    /// Bytes on the wire from Steam (compressed chunk bodies).
+    pub network: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,6 +167,8 @@ pub struct TinyModel {
     sizes_dirty: bool,
     pub now_path: Option<String>,
     umap_seq: u64,
+    /// The top strip while joining a server.
+    pub strip: strip::JoinTracker,
 }
 
 /// Everything the window needs for one frame.
@@ -190,6 +199,7 @@ impl TinyModel {
             sizes_dirty: false,
             now_path: None,
             umap_seq: 0,
+            strip: strip::JoinTracker::default(),
         }
     }
 
@@ -218,6 +228,7 @@ impl TinyModel {
         Counters {
             served: self.last.served.saturating_sub(self.base.served),
             from_origin: self.last.from_origin.saturating_sub(self.base.from_origin),
+            network: self.last.network.saturating_sub(self.base.network),
         }
     }
 
@@ -250,8 +261,7 @@ impl TinyModel {
         match &self.stage {
             Stage::Boot if menu && !loading && !map.is_empty() => self.finish(Stage::Menu, now_ms),
             Stage::Boot | Stage::Menu if !menu => {
-                let clean = crate::join_overlay::clean_map_name(map);
-                let key = ark_stream::maps::canonical_map_key(&clean).map_or_else(|| clean.to_ascii_lowercase(), str::to_string);
+                let key = map_key_of_name(map);
                 let name = map_display_name(&key);
                 if matches!(self.stage, Stage::Boot) {
                     // Launched straight into a map: the boot bytes include the map, so don't record them.
@@ -349,6 +359,12 @@ pub fn map_key_of_umap(lower: &str) -> Option<String> {
     }
 }
 
+/// Map key for a map name or URL (`TheIsland`, `/Game/Maps/TheIsland?listen`) -> `theisland`.
+pub fn map_key_of_name(map: &str) -> String {
+    let clean = crate::join_overlay::clean_map_name(map);
+    ark_stream::maps::canonical_map_key(&clean).map_or_else(|| clean.to_ascii_lowercase(), str::to_string)
+}
+
 pub fn map_display_name(key: &str) -> String {
     ark_stream::maps::find_map_spec(key).map_or_else(|| key.to_string(), |s| s.display_name.to_string())
 }
@@ -440,23 +456,43 @@ pub fn on_game_context(map: &str, loading: bool, has_pawn: bool) {
     crate::mod_panel::on_game_tick(now);
 }
 
-/// Overlay-thread tick: pull counters, return the frame to draw.
-pub(crate) fn poll(now_ms: u64) -> Option<View> {
+/// True while the Tiny panel runs: it then draws joins as its top strip instead of `join_overlay`'s pill.
+pub fn owns_join_strip() -> bool {
+    MODEL.lock().is_ok_and(|g| g.is_some())
+}
+
+/// What the overlay thread draws this tick.
+#[derive(Default)]
+pub(crate) struct Frames {
+    /// The centred stage panel (hidden while a join strip shows the same load).
+    pub panel: Option<View>,
+    pub strip: Option<strip::StripView>,
+}
+
+/// Overlay-thread tick: pull counters, return the frames to draw.
+pub(crate) fn poll(now_ms: u64) -> Frames {
     let snap = crate::loadfix::stream_file::live_snapshot();
-    let view = with_model(|m| {
+    let join = crate::join_overlay::snapshot(now_ms);
+    let frames = with_model(|m| {
         if let Some(s) = &snap {
             let c = Counters {
                 served: s.counters.raw_bytes_served,
                 from_origin: s.counters.raw_bytes_from_origin.unwrap_or(m.last.from_origin),
+                network: s.counters.network_bytes.unwrap_or(m.last.network),
             };
             m.now_path = s.last_path.clone().or(m.now_path.take());
             m.on_counters(now_ms, c, s.last_umap.as_deref().map(|p| (s.counters.umap_opens, p)));
         }
-        m.view(now_ms)
+        let last = m.last;
+        if m.strip.update(now_ms, join.as_ref(), last, &mut m.sizes) {
+            m.sizes_dirty = true;
+        }
+        let strip = m.strip.view(now_ms, join.as_ref(), &m.sizes);
+        Frames { panel: if strip.is_some() { None } else { m.view(now_ms) }, strip }
     })
-    .flatten();
+    .unwrap_or_default();
     save_sizes_if_dirty();
-    view
+    frames
 }
 
 fn save_sizes_if_dirty() {

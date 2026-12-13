@@ -1,4 +1,5 @@
 //! UE4 FMemory allocator wrappers, FString/TArray in-place writers, and owned FOnlineSessionSearchResult.
+//! An owned FString to pass into the game is `crate::ue::OwnedFString`.
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -137,30 +138,6 @@ pub(super) unsafe fn write_fstring_u16(dst: *mut FString, src: &[u16]) {
         (*dst).data = new_buf;
         (*dst).num = need;
         (*dst).max = need;
-    }
-}
-
-pub(super) struct OwnedUeFString(FString);
-
-impl OwnedUeFString {
-    pub(super) unsafe fn from_str(s: &str) -> Self {
-        let mut inner = FString {
-            data: std::ptr::null_mut(),
-            num: 0,
-            max: 0,
-        };
-        unsafe { write_fstring_str(&mut inner, s) };
-        Self(inner)
-    }
-
-    pub(super) fn as_ptr(&self) -> *const FString {
-        &self.0
-    }
-}
-
-impl Drop for OwnedUeFString {
-    fn drop(&mut self) {
-        unsafe { free_fstring_in_place(&mut self.0) };
     }
 }
 

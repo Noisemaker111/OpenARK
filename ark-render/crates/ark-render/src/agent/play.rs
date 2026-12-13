@@ -904,7 +904,7 @@ fn use_consumable(f: &Fns, pc: *mut c_void, p: *mut c_void, food: bool) -> Agent
 
 fn suicide(f: &Fns, pc: *mut c_void) -> AgentResponse {
     let wide: Vec<u16> = "suicide\0".encode_utf16().collect();
-    let arg = FString::from_wide_buf(&wide);
+    let arg = FString::borrowed(&wide);
     let mut ret = FString::empty();
     let Some(cmd) = (unsafe { vcall::<ConsoleCommand>(pc, slot::APlayerController_ConsoleCommand) }) else {
         return AgentResponse::err("ConsoleCommand vtable slot unavailable on this controller");
