@@ -21,8 +21,9 @@ fn main() {
     let file = std::fs::File::open(&pdb_path)
         .unwrap_or_else(|e| panic!("{}: {e}. Set ARK_DIR to the game folder.", pdb_path.display()));
     let mut pdb = pdb::PDB::open(file).expect("read pdb");
+    let raw_tpi = arkpdb::types::read_raw_tpi(&mut pdb).expect("raw type stream");
     let info = pdb.type_information().expect("type stream");
-    let types = arkpdb::types::Types::new(&info).expect("types");
+    let types = arkpdb::types::Types::new(&info, raw_tpi).expect("types");
     let src = arkpdb::bindings::generate(&types).expect("generate bindings");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out.join("rhi.rs"), src).unwrap();

@@ -633,15 +633,12 @@ pub fn load_or_build(pdb_path: &Path, rebuild: bool) -> io::Result<SdkIndex> {
 fn build_from_pdb(pdb_path: &Path, fp: [u8; 16]) -> io::Result<SdkIndex> {
     let file = File::open(pdb_path)?;
     let mut pdb = PDB::open(file).map_err(|e| io::Error::other(format!("open pdb: {e}")))?;
-    let raw_tpi = read_raw_tpi(&mut pdb);
+    let raw_tpi = read_raw_tpi(&mut pdb).map_err(|e| io::Error::other(format!("raw tpi: {e}")))?;
     let info = pdb
         .type_information()
         .map_err(|e| io::Error::other(format!("type stream: {e}")))?;
-    let types = match raw_tpi {
-        Some(bytes) => Types::with_raw_tpi(&info, bytes),
-        None => Types::new(&info),
-    }
-    .map_err(|e| io::Error::other(format!("parse types: {e}")))?;
+    let types = Types::new(&info, raw_tpi)
+        .map_err(|e| io::Error::other(format!("parse types: {e}")))?;
     Ok(SdkIndex::from_types(&types, fp))
 }
 
