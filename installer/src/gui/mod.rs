@@ -275,8 +275,11 @@ impl AppState {
         self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready)
     }
 
-    /// After the player presses Update, the new OpenARK.exe ships a newer payload: bring every
-    /// installed copy (full and Tiny) up to it on the first start, only while ARK is closed.
+    /// After the player presses Update, the new OpenARK.exe (or a payload-only download, see
+    /// `payload_release`) brings a newer payload: bring every installed copy (full and Tiny) up
+    /// to it, only while ARK is closed. "Installed" is the older of the loader's active payload
+    /// and the one the receipt owns, so a payload dropped live into a running game gets a clean
+    /// reinstall (receipt, `ark_symbols.bin`) on the next start.
     fn sync_installed_payload(&mut self) {
         self.sync_tiny_payload();
         if self.status.perf_installed
@@ -286,7 +289,13 @@ impl AppState {
         {
             let bundled = crate::payloads::bundled_payload_version(self.payload_dir_override.as_deref());
             let installed = self.status.game_dir.as_ref().and_then(|d| {
-                crate::payloads::validate_installed_loader_state(&self.game.win64_dir(d).join("ark-payload")).ok()
+                let active =
+                    crate::payloads::validate_installed_loader_state(&self.game.win64_dir(d).join("ark-payload")).ok()?;
+                let owned = crate::manifest::PatcherReceipt::load(self.game, d)
+                    .ok()
+                    .flatten()
+                    .and_then(|r| crate::payloads::receipt_payload_version(r.files.keys()));
+                Some(owned.map_or(active, |o| o.min(active)))
             });
             if let (Some(bundled), Some(installed)) = (bundled, installed) {
                 if bundled > installed {
@@ -315,7 +324,16 @@ impl AppState {
             .map(|b| (b.version, manifest_sha(&b.manifest_source)));
         let installed = crate::api::paths::tiny_win64(&self.status).and_then(|w| {
             let v = crate::api::paths::active_payload_version(&w)?;
-            Some((v, manifest_sha(&w.join("ark-payload").join(format!("payload-v{v}.manifest.json")))))
+            let sha = manifest_sha(&w.join("ark-payload").join(format!("payload-v{v}.manifest.json")));
+            let owned = self.status.stream_dir.as_deref().and_then(|d| {
+                let r = crate::manifest::StreamInstallReceipt::load(self.game, d).ok().flatten()?;
+                crate::payloads::receipt_payload_version(r.files.keys())
+            });
+            // Receipt behind the live-dropped payload: report the receipt's version so it reinstalls.
+            Some(match owned {
+                Some(o) if o < v => (o, None),
+                _ => (v, sha),
+            })
         });
         if let (Some(bundled), Some(installed)) = (bundled, installed) {
             if tiny_payload_behind(&bundled, &installed) {

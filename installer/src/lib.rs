@@ -16,6 +16,7 @@ pub mod workshop;
 pub mod workshop_install;
 pub mod server_info;
 pub mod releases;
+pub mod payload_release;
 
 #[cfg(windows)]
 pub mod gui;

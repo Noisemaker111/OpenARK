@@ -112,7 +112,8 @@ pub(super) enum Event {
     /// One mod's missing detail fields, fetched in the background.
     Enriched(Mod),
     UpdateAvailable(Result<Option<crate::releases::ReleaseCandidate>, String>, bool),
-    AppUpdated(Result<String, String>),
+    /// `Ok(tag)` of an installed exe (relaunch) or payload-only release (`payload` = message).
+    AppUpdated(Result<String, String>, Option<String>),
     Mods(u64, ModPageKey, Result<(Vec<Mod>, Option<u64>), String>),
     Prepared(Option<Server>, Result<(String, Option<String>), String>),
     TinyInstalled(Result<String, String>),
@@ -308,8 +309,9 @@ impl AppState {
         self.last_update_check = std::time::Instant::now();
         if !self.lib.checking && !self.lib.updating {
             self.lib.checking = true;
+            let floor = crate::payload_release::installed_floor(&self.status, self.payload_dir_override.as_deref());
             self.push_job(move || {
-                Event::UpdateAvailable(crate::releases::check_available(), user_initiated)
+                Event::UpdateAvailable(crate::releases::check_available(floor), user_initiated)
             });
         }
     }
@@ -321,7 +323,16 @@ impl AppState {
         self.busy_message = Some(format!("Updating to {}…", candidate.tag));
         self.error_message = None;
         self.notice = None;
-        self.push_job(move || Event::AppUpdated(crate::releases::install_update(&candidate)));
+        if candidate.payload.is_some() {
+            // Payload-only: no new exe, no relaunch; a running ARK swaps it in live.
+            let targets = crate::payload_release::install_targets(&self.status);
+            self.push_job(move || match crate::payload_release::install(&candidate, &targets) {
+                Ok(msg) => Event::AppUpdated(Ok(candidate.tag.clone()), Some(msg)),
+                Err(e) => Event::AppUpdated(Err(e), None),
+            });
+            return;
+        }
+        self.push_job(move || Event::AppUpdated(crate::releases::install_update(&candidate), None));
     }
     pub(super) fn poll(&mut self) -> bool {
         let mut changed = false;
@@ -449,7 +460,11 @@ impl AppState {
                                     self.prompted_update_tag = Some(cand.tag.clone());
                                     self.pending_update_prompt = Some(cand.clone());
                                 }
-                                self.notice = Some(format!("OpenARK {} is available.", cand.tag));
+                                self.notice = Some(if cand.payload.is_some() {
+                                    format!("Game fixes {} are available (no restart needed).", cand.tag)
+                                } else {
+                                    format!("OpenARK {} is available.", cand.tag)
+                                });
                             }
                         }
                         Ok(None) => {
@@ -465,10 +480,17 @@ impl AppState {
                         }
                     }
                 }
-                Ok(Event::AppUpdated(res)) => {
+                Ok(Event::AppUpdated(res, payload_msg)) => {
                     self.lib.updating = false;
                     self.busy_message = None;
                     match res {
+                        Ok(_) if payload_msg.is_some() => {
+                            self.available_update = None;
+                            // ARK closed: reinstall every patched copy from the new payload now
+                            // (receipts stay exact). ARK open: the live drop already went in.
+                            self.sync_installed_payload();
+                            self.notice = payload_msg;
+                        }
                         Ok(tag) => {
                             self.available_update = None;
                             self.notice = Some(format!("Updated to {tag}. Restarting…"));
