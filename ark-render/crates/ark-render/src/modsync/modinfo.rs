@@ -134,29 +134,43 @@ fn local_identity(id: u64) -> Option<ModIdentity> {
     (m.id == id).then_some(m)
 }
 
-static LOGGED: AtomicBool = AtomicBool::new(false);
+/// 32-hex-digit form of an `FGuid`, as the `.mod` file's `GUID` string writes it.
+fn guid_hex(g: [u32; 4]) -> String {
+    format!("{:08X}{:08X}{:08X}{:08X}", g[0], g[1], g[2], g[3])
+}
+
+/// One line per lookup, so a "Mod Version Mismatch" names its mod and both sides
+/// (Stage 54: a launch on an older payload that never filled the GUID logged nothing).
+pub fn lookup_line(id: u64, stock: bool, before: (u8, [u32; 4]), filled: bool, after: (u8, [u32; 4]), payload: u64) -> String {
+    let verdict = if after.1 == [0; 4] { "MISMATCH (client GUID zero)" } else if filled { "local .mod" } else { "Steam" };
+    format!(
+        "modsync: ConvertIdToModInfo({id}) stock={stock} stock v{} {} local_fill={filled} -> v{} {} [{verdict}, payload v{}]",
+        before.0,
+        guid_hex(before.1),
+        after.0,
+        guid_hex(after.1),
+        payload,
+    )
+}
 
 unsafe extern "system" fn convert_hook(workshop: *mut c_void, id: u64, out: *mut u8) -> bool {
     let stock = ORIG.load().is_some_and(|f| unsafe { f(workshop, id, out) });
     let Some(gp) = GamePtr::<u8>::from_ptr(out) else { return stock };
-    let read_guid = || -> [u32; 4] { std::array::from_fn(|i| gp.read_at::<u32>(OFF_GUID + i * 4).unwrap_or(0)) };
-    let stock_guid = read_guid();
+    let read = || -> (u8, [u32; 4]) {
+        (gp.read_at::<u8>(OFF_VERSION).unwrap_or(0), std::array::from_fn(|i| gp.read_at::<u32>(OFF_GUID + i * 4).unwrap_or(0)))
+    };
+    let before = read();
     // Stock can also return true from an `Items` entry whose metadata was never loaded
     // (GUID still zero): the server's GUID is never zero, so that is a mismatch too.
-    let local = if !stock || stock_guid == [0; 4] { local_identity(id) } else { None };
+    let local = if !stock || before.1 == [0; 4] { local_identity(id) } else { None };
     let filled = local.is_some_and(|m| {
         gp.write_at(OFF_ID, m.id)
             && gp.write_at(OFF_VERSION, m.version)
             && gp.write_at(OFF_MOD_TYPE, m.mod_type)
             && m.guid.iter().enumerate().all(|(i, part)| gp.write_at(OFF_GUID + i * 4, *part))
     });
-    if !LOGGED.swap(true, Ordering::Relaxed) || filled || (!stock && !filled) {
-        crate::log(&format!(
-            "modsync: ConvertIdToModInfo({id}) stock={stock} stock_guid={:08X}{:08X}{:08X}{:08X} local_fill={filled} -> guid {:08X}{:08X}{:08X}{:08X}",
-            stock_guid[0], stock_guid[1], stock_guid[2], stock_guid[3],
-            read_guid()[0], read_guid()[1], read_guid()[2], read_guid()[3],
-        ));
-    }
+    // Called once per server mod per join (TickWorldTravel), so every lookup is logged.
+    crate::log(&lookup_line(id, stock, before, filled, read(), crate::host::payload_version()));
     stock || filled
 }
 
@@ -183,10 +197,6 @@ pub fn install() {
             crate::log("modsync: ConvertIdToModInfo hook failed; join mod check stays stock");
         }
     }
-}
-
-pub fn on_deactivate() {
-    LOGGED.store(false, Ordering::Release);
 }
 
 #[cfg(test)]
@@ -241,6 +251,19 @@ mod tests {
         assert_eq!((m.id, m.version, m.mod_type), (1428596566, 2, 1));
         // Same GUID string as /srv/ark/server/ShooterGame/Content/Mods/1428596566.mod.
         assert_eq!(m.guid, [0x3B98_11E4, 0x4267_3A83, 0x5CFF_B4AB, 0xA96D_186D]);
+    }
+
+    #[test]
+    fn lookup_line_names_the_mod_both_sides_and_the_payload() {
+        let guid = [0xE3E2_E416, 0x44CF_FFCC, 0x8E42_AA8B, 0x8D74_8948];
+        let filled = lookup_line(731604991, true, (0, [0; 4]), true, (1, guid), 1014);
+        assert_eq!(
+            filled,
+            "modsync: ConvertIdToModInfo(731604991) stock=true stock v0 00000000000000000000000000000000 local_fill=true -> v1 E3E2E41644CFFFCC8E42AA8B8D748948 [local .mod, payload v1014]"
+        );
+        // The v1013 path: stock says yes with a zero GUID and nothing fills it.
+        assert!(lookup_line(731604991, true, (0, [0; 4]), false, (0, [0; 4]), 1013).ends_with("[MISMATCH (client GUID zero), payload v1013]"));
+        assert!(lookup_line(7, true, (2, guid), false, (2, guid), 1014).contains("[Steam,"));
     }
 
     #[test]
