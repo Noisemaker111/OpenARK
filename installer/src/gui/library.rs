@@ -127,7 +127,8 @@ use super::scroll::{mods_more, visible_range, ModPageKey};
 /// No timer polling. Updates are checked at launch, on the user's click, and
 /// when the window comes back to the front at most this often. GitHub's
 /// anonymous API allows 60 requests/hour per IP, so this also stays well clear.
-const UPDATE_RECHECK_ON_FOCUS: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+// Switching back to the window re-checks (cached ETag / tiny version.json), at most once a minute.
+const UPDATE_RECHECK_ON_FOCUS: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl AppState {
     pub(super) fn load_browser(&mut self) {
