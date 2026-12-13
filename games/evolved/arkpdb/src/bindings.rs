@@ -100,7 +100,7 @@ pub const GAME_VIRTUALS: &[(&str, &str)] = &[
     ("AHUD", "DrawHUD"),
     ("ACharacter", "Jump"),
     ("ACharacter", "Crouch"),
-    ("ACharacter", "UnCrouch"),
+    ("ACharacter", "UnCrouch"), ("UPrimalItem", "LocalUseItemOntoItem"),
 ];
 
 /// Core ARK SDK class byte sizes emitted into `size::<ClassName>` at build time.
@@ -295,8 +295,8 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("UPrimalItem", "SlotIndex"),
     ("UPrimalItem", "ItemQuantity"),
     ("UPrimalItem", "bEquippedItem"),
-    ("UPrimalItem", "bIsBlueprint"),
-    ("UPrimalItem", "bIsEngram"),
+    ("UPrimalItem", "bIsBlueprint"), ("UPrimalItem", "bIsEngram"), ("UPrimalItem", "SupportDragOntoItemClasses"),
+    ("UPrimalItem", "AmmoSupportDragOntoWeaponItemWeaponTemplate"), ("UPrimalItem", "AmmoSupportDragOntoWeaponItemWeaponTemplates"),
     ("UPrimalGameData", "ItemQualityDefinitions"),
     ("UPrimalGameData", "StatusValueModifierDescriptions"),
     ("UPrimalGameData", "EngramBlueprintClasses"),
@@ -322,7 +322,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("AShooterWeapon", "bIsInMeleeSwing"),
     ("AShooterWeapon", "bBPDoClientCheckCanFire"),
     ("AShooterWeapon", "bCanFire"),
-    ("AShooterWeapon", "AssociatedPrimalItem"), ("AShooterWeapon", "MyPawn"), ("AShooterWeapon", "WeaponConfig"), ("AShooterWeapon", "bWantsToFire"), ("AShooterWeapon", "bAllowFullClipReload"), ("FWeaponData", "AmmoPerClip"), ("FWeaponData", "bDontTakeAmmoOnReload"), ("FWeaponData", "bFullReloadFromSingleItem"),
+    ("AShooterWeapon", "AssociatedPrimalItem"), ("AShooterWeapon", "MyPawn"), ("AShooterWeapon", "WeaponConfig"), ("AShooterWeapon", "bWantsToFire"), ("AShooterWeapon", "bAllowFullClipReload"), ("FWeaponData", "AmmoPerClip"), ("FWeaponData", "bDontTakeAmmoOnReload"), ("FWeaponData", "bFullReloadFromSingleItem"), ("AShooterWeapon", "WeaponAmmoItemTemplate"),
 
     // --- Structures & Beds ---
     ("APrimalStructurePlacer", "CurrentPlacingStructure"),

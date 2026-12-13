@@ -96,8 +96,6 @@ const WM_MOUSEHWHEEL: u32 = 0x020E;
 const WM_CAPTURECHANGED: u32 = 0x0215;
 
 const WA_INACTIVE: usize = 0;
-const RID_HEADER: u32 = 0x1000_0005;
-const RIM_TYPEMOUSE: u32 = 0;
 
 const VK_BACK: usize = 0x08;
 const VK_TAB_KEY: usize = 0x09;
@@ -124,15 +122,6 @@ pub const BTN_MIDDLE: u8 = 1 << 2;
 pub const BTN_X1: u8 = 1 << 3;
 pub const BTN_X2: u8 = 1 << 4;
 
-#[allow(dead_code)]
-#[repr(C)]
-struct RawInputHeader {
-    dw_type: u32,
-    dw_size: u32,
-    h_device: *mut c_void,
-    w_param: usize,
-}
-
 #[repr(C)]
 struct WinRect {
     left: i32,
@@ -155,13 +144,6 @@ unsafe extern "system" {
     fn GetCursorPos(pt: *mut WinPoint) -> i32;
     fn ScreenToClient(hwnd: *mut c_void, pt: *mut WinPoint) -> i32;
     fn ClientToScreen(hwnd: *mut c_void, pt: *mut WinPoint) -> i32;
-    fn GetRawInputData(
-        h_raw_input: *mut c_void,
-        ui_command: u32,
-        p_data: *mut c_void,
-        pcb_size: *mut u32,
-        cb_size_header: u32,
-    ) -> u32;
 }
 
 /// Confines the OS cursor strictly to ARK's focused client rectangle so opening/closing the map
@@ -750,29 +732,6 @@ fn seed_cursor_from_os(clip: [f32; 2]) -> Option<[f32; 2]> {
     Some([sx.clamp(0.0, clip[0].max(1.0)), sy.clamp(0.0, clip[1].max(1.0))])
 }
 
-fn query_raw_input_is_mouse(lparam: isize) -> bool {
-    if lparam == 0 {
-        return false;
-    }
-    let mut header = RawInputHeader {
-        dw_type: u32::MAX,
-        dw_size: 0,
-        h_device: std::ptr::null_mut(),
-        w_param: 0,
-    };
-    let mut size = std::mem::size_of::<RawInputHeader>() as u32;
-    let res = unsafe {
-        GetRawInputData(
-            lparam as *mut c_void,
-            RID_HEADER,
-            (&mut header as *mut RawInputHeader).cast(),
-            &mut size,
-            std::mem::size_of::<RawInputHeader>() as u32,
-        )
-    };
-    res != u32::MAX && header.dw_type == RIM_TYPEMOUSE
-}
-
 fn close_full_map_runtime(rt: &mut MapRuntime) {
     let inspect_was_open = rt.ui.inspect.open;
     rt.ui.close_full_map();
@@ -908,6 +867,11 @@ unsafe extern "system" fn process_message_hook(
     if msg == crate::focusfix::WM_MOUSEACTIVATE {
         crate::focusfix::on_mouse_activate(hwnd);
     }
+    // Hold-for-wheel takes the R key and, while a wheel is open, the mouse (wheel/input.rs).
+    let replay = |w, l| HOOKS.get().and_then(|h| h.orig_process_msg).map(|o| unsafe { o(this, hwnd, WM_KEYDOWN, w, l) });
+    if crate::wheel::takes_window_message(msg, wparam, lparam, replay) {
+        return 0;
+    }
     if crate::hud::custom_map_ui_enabled() {
         let interactive = INTERACTIVE_FLAG.load(Ordering::Acquire);
         let text_focus = TEXT_FOCUS_FLAG.load(Ordering::Acquire);
@@ -919,7 +883,7 @@ unsafe extern "system" fn process_message_hook(
             unsafe { ClipCursor(std::ptr::null()) };
         }
 
-        let raw_is_mouse = msg == WM_INPUT && query_raw_input_is_mouse(lparam);
+        let raw_is_mouse = msg == WM_INPUT && crate::ue::raw_mouse_delta(lparam).is_some();
 
         if let Ok(mut rt) = runtime().lock() {
             // Keyboard Undo (`Ctrl+Z`) / Redo (`Ctrl+Y` or `Ctrl+Shift+Z`) while interactive full map is open.

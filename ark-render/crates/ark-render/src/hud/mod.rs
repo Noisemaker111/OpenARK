@@ -119,6 +119,7 @@ unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
     };
     unsafe {
         crate::pings::draw_on_hud(&ctx);
+        crate::wheel::draw_on_hud(&ctx);
         if custom_map_ui_enabled() {
             let pc: *mut c_void = crate::ue::read(hud, crate::game::field::AHUD_PlayerOwner);
             crate::map::draw_on_hud(&ctx, pc);
