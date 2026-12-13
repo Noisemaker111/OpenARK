@@ -35,6 +35,16 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      # Compiled installer dependencies survive between releases; only ark-patcher itself
+      # (fat LTO, opt z) rebuilds. Measured on the PC at -j4 (CI has 4 vCPU): 47 s with cold
+      # deps -> 18.5 s with cached deps. Thin LTO saved only ~4 s more, so the profile stays.
+      # Path is relative to installer/: the repo-root target/ that CARGO_TARGET_DIR names.
+      - name: Cache installer dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: installer -> ../target
+          key: release-installer
+          cache-on-failure: true
       - name: Compute next tag and mode
         id: plan
         shell: bash

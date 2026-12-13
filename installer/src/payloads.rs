@@ -201,6 +201,7 @@ fn candidate_rel_paths(_game: Game, dest_filename: &str) -> Vec<&'static str> {
 }
 
 /// Collect ordered payload search roots: explicit override -> env var -> adjacent `payloads/` -> repo root.
+/// Without an override, a newer payload-only download (`payload_release` cache) goes first.
 pub fn payload_search_roots(override_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     let mut push = |p: PathBuf| {
@@ -244,7 +245,52 @@ pub fn payload_search_roots(override_dir: Option<&Path>) -> Vec<PathBuf> {
         }
     }
 
+    if let Some(cache) = crate::payload_release::cache_root() {
+        prefer_downloaded_payload(&mut roots, cache);
+    }
     roots
+}
+
+/// A payload-only update lands in the per-user cache (`payload_release::install`). While it is
+/// newer than the first bundle the other roots would stage, it goes first, so installs, repairs
+/// and the startup payload sync use it (its `ark_symbols.bin` too; `d3d11.dll` still comes from
+/// the bundle). By file name only: the full signature/hash check runs when it is staged.
+pub(crate) fn prefer_downloaded_payload(roots: &mut Vec<PathBuf>, cache: PathBuf) {
+    let Some(cached) = highest_pair_in(&cache.join("ark-payload")) else { return };
+    roots.retain(|r| r != &cache);
+    let bundled = roots.iter().find_map(|r| {
+        ASE_SIGNED_PAYLOAD_DIRS.iter().find_map(|rel| highest_pair_in(&r.join(rel)))
+    });
+    if bundled.map_or(true, |b| cached > b) {
+        roots.insert(0, cache);
+    }
+}
+
+/// Highest `payload-v<N>` with both `.dll` and `.manifest.json` in `dir`, by file name.
+pub fn highest_pair_in(dir: &Path) -> Option<u64> {
+    let names: Vec<String> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names
+        .iter()
+        .filter_map(|n| parse_signed_payload_version(n, ".dll"))
+        .filter(|v| names.iter().any(|n| *n == format!("payload-v{v}.manifest.json")))
+        .max()
+}
+
+/// Signed payload version an install receipt owns (`.../ark-payload/payload-v<N>.dll` keys).
+/// Behind the loader's `active_version` after a live payload drop (files the receipt never saw),
+/// which tells the next payload sync to reinstall cleanly once ARK is closed.
+pub fn receipt_payload_version<'a>(keys: impl IntoIterator<Item = &'a String>) -> Option<u64> {
+    keys.into_iter()
+        .filter_map(|k| {
+            let (dir, name) = k.rsplit_once('/')?;
+            dir.rsplit('/').next()?.eq_ignore_ascii_case("ark-payload").then_some(())?;
+            parse_signed_payload_version(&name.to_ascii_lowercase(), ".dll")
+        })
+        .max()
 }
 
 /// Parse a `SHA256SUMS.txt` file into a map of lowercase relative path -> expected lowercase sha256.

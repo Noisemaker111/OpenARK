@@ -102,7 +102,7 @@ impl Command for Repair {
     type Args = ScopeArgs;
     type Output = RepairOut;
     const NAME: &'static str = "repair";
-    const SUMMARY: &'static str = "Reinstall the signed payload this OpenARK.exe ships into the full and/or Tiny install";
+    const SUMMARY: &'static str = "Reinstall the newest signed payload (shipped with this OpenARK.exe or downloaded as game fixes) into the full and/or Tiny install";
     const ARGS: &'static [Arg] = &[
         Arg::flag("full", "Only the full Steam install"),
         Arg::flag("tiny", "Only the Tiny install"),

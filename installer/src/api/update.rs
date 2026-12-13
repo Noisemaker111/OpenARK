@@ -1,6 +1,7 @@
 //! `update check` and `update install`: the GUI's Update button without a window
 //! (`releases::check_available` + `releases::install_update`: size + SHA-256 pinned download,
-//! then self-replace). Headless installs never relaunch anything.
+//! then self-replace; or a payload-only release via `payload_release::install`, then a repair
+//! from it when ARK is closed). Headless installs never relaunch anything.
 
 use super::{Arg, Command, Ctx};
 use crate::releases::{self, ReleaseCandidate};
@@ -9,6 +10,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize)]
 pub struct Latest {
     pub tag: String,
+    /// `app` (new OpenARK.exe) or `payload` (signed game payload only, no restart).
+    pub kind: &'static str,
     /// File name of the release asset.
     pub asset: String,
     pub url: String,
@@ -20,6 +23,7 @@ impl From<&ReleaseCandidate> for Latest {
     fn from(c: &ReleaseCandidate) -> Self {
         Latest {
             tag: c.tag.clone(),
+            kind: if c.payload.is_some() { "payload" } else { "app" },
             asset: c.url.rsplit('/').next().unwrap_or_default().to_string(),
             url: c.url.clone(),
             size: c.size,
@@ -37,19 +41,31 @@ pub struct UpdateCheckOut {
 }
 
 #[cfg(windows)]
-fn check() -> Result<Option<ReleaseCandidate>, String> {
-    releases::check_available()
+fn check(ctx: &Ctx) -> Result<Option<ReleaseCandidate>, String> {
+    let st = crate::patcher::inspect_status(&ctx.cfg, ctx.game);
+    releases::check_available(crate::payload_release::installed_floor(&st, ctx.cfg.payload_dir_override.as_deref()))
 }
 #[cfg(not(windows))]
-fn check() -> Result<Option<ReleaseCandidate>, String> {
+fn check(_: &Ctx) -> Result<Option<ReleaseCandidate>, String> {
     Err("Updates require Windows.".into())
 }
 #[cfg(windows)]
-fn install(c: &ReleaseCandidate) -> Result<String, String> {
-    releases::install_update(c)
+fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<String, String> {
+    if c.payload.is_none() {
+        return releases::install_update(c);
+    }
+    let st = crate::patcher::inspect_status(&ctx.cfg, ctx.game);
+    let targets = crate::payload_release::install_targets(&st);
+    crate::payload_release::install(c, &targets)?;
+    // ARK closed: stage the downloaded payload into every patched copy now (it is newest in
+    // the payload roots). ARK open: `install` already dropped it in for a live swap.
+    if !targets.is_empty() && !crate::steam::process_running(ctx.game.exe_name()) {
+        super::install::Repair::run(ctx, Default::default())?;
+    }
+    Ok(c.tag.clone())
 }
 #[cfg(not(windows))]
-fn install(_: &ReleaseCandidate) -> Result<String, String> {
+fn install(_: &Ctx, _: &ReleaseCandidate) -> Result<String, String> {
     Err("Updates require Windows.".into())
 }
 
@@ -64,8 +80,8 @@ impl Command for UpdateCheck {
     const NAME: &'static str = "update check";
     const SUMMARY: &'static str = "Current version, the latest release (tag, asset) and whether an update is available";
     const ARGS: &'static [Arg] = &[];
-    fn run(_: &Ctx, _: NoArgs) -> Result<UpdateCheckOut, String> {
-        let latest = check()?;
+    fn run(ctx: &Ctx, _: NoArgs) -> Result<UpdateCheckOut, String> {
+        let latest = check(ctx)?;
         Ok(UpdateCheckOut {
             current_version: releases::VERSION.to_string(),
             update_available: latest.is_some(),
@@ -89,11 +105,11 @@ impl Command for UpdateInstall {
     type Args = NoArgs;
     type Output = UpdateInstallOut;
     const NAME: &'static str = "update install";
-    const SUMMARY: &'static str = "Download, verify (size + SHA-256) and replace this OpenARK.exe with the latest release; relaunches nothing";
+    const SUMMARY: &'static str = "Download, verify and install the latest release: a new OpenARK.exe (size + SHA-256, self-replace) or signed game fixes (Ed25519, live swap if ARK runs); relaunches nothing";
     const ARGS: &'static [Arg] = &[];
-    fn run(_: &Ctx, _: NoArgs) -> Result<UpdateInstallOut, String> {
-        let installed = match check()? {
-            Some(c) => Some(install(&c)?),
+    fn run(ctx: &Ctx, _: NoArgs) -> Result<UpdateInstallOut, String> {
+        let installed = match check(ctx)? {
+            Some(c) => Some(install(ctx, &c)?),
             None => None,
         };
         Ok(UpdateInstallOut {
@@ -116,6 +132,7 @@ mod tests {
             url: "https://github.com/x/y/releases/download/v1.2.0/OpenARK-v1.2.0.exe".into(),
             size: 5,
             sha256: "ab".into(),
+            payload: None,
         };
         let l = Latest::from(&c);
         assert_eq!((l.tag.as_str(), l.asset.as_str(), l.size), ("v1.2.0", "OpenARK-v1.2.0.exe", 5));
