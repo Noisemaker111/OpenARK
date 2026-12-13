@@ -552,10 +552,12 @@ pub(super) struct WeaponSnap {
     pub(super) last_fire_time: f64,
 }
 
+/// Local survivor for `AShooterCharacter_*` reads (`AController_Pawn` is the dino while riding; Dec 13 18:23 crash).
+fn survivor(pc: *mut c_void) -> *const u8 { crate::ue::player_character(pc) as *const u8 }
+
 pub(super) fn read_weapon(e: &Engine, pc: *mut c_void) -> Option<WeaponSnap> {
     use crate::game::field::*;
-    let f = fields()?;
-    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    let pawn = survivor(pc);
     if pawn.is_null() {
         return None;
     }
@@ -578,8 +580,8 @@ pub(super) fn read_weapon(e: &Engine, pc: *mut c_void) -> Option<WeaponSnap> {
 }
 
 pub(super) fn press_reload(e: &Engine, pc: *mut c_void) -> bool {
-    let (Some(f), Some(on_reload)) = (fields(), e.on_reload) else { return false };
-    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *mut c_void) };
+    let Some(on_reload) = e.on_reload else { return false };
+    let pawn = survivor(pc) as *mut c_void;
     if pawn.is_null() {
         return false;
     }
@@ -652,6 +654,7 @@ pub(super) fn shoot_reload_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count:
     }
     let Some(me) = player_location(pc) else { return false };
     let pawn_ptr = fields().map(|f| unsafe { *((pc as *const u8).add(f.pawn) as *const *mut c_void) }).unwrap_or(std::ptr::null_mut());
+    let surv = survivor(pc);
     if pawn_ptr.is_null() {
         return false;
     }
@@ -704,7 +707,7 @@ pub(super) fn shoot_reload_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count:
             a.weapon_name = w.name.clone();
             // Remember the current weapon's AssociatedPrimalItem ID so we can unequip+re-equip after a hard stuck.
             use crate::game::field::*;
-            let wp = unsafe { *((pawn_ptr as *const u8).add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
+            let wp = if surv.is_null() { std::ptr::null() } else { unsafe { *(surv.add(AShooterCharacter_CurrentWeapon) as *const *const u8) } };
             if !wp.is_null() {
                 let item = unsafe { *(wp.add(AShooterWeapon_AssociatedPrimalItem) as *const *const u8) };
                 if !item.is_null() {
@@ -721,9 +724,8 @@ pub(super) fn shoot_reload_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count:
             SrPhase::RecoverUnequip => {
                 if !held_name.eq_ignore_ascii_case(&a.weapon_name) || since >= 2.0 {
                     // Now re-equip the weapon item!
-                    if let (Some(f), Some(use_item)) = (fields(), e.use_item) {
-                        let inv = unsafe { *((pawn_ptr as *const u8).add(crate::game::field::APrimalCharacter_MyInventoryComponent) as *const *mut c_void) };
-                        let _ = f;
+                    if let Some(use_item) = e.use_item {
+                        let inv = if surv.is_null() { std::ptr::null_mut() } else { unsafe { *(surv.add(crate::game::field::APrimalCharacter_MyInventoryComponent) as *const *mut c_void) } };
                         if !inv.is_null() && a.recover_item_id != 0 {
                             unsafe { use_item(pc, inv, a.recover_item_id) };
                         }
@@ -1158,8 +1160,7 @@ pub(super) fn movement_mode(pc: *mut c_void) -> i32 {
 }
 
 pub(super) fn current_weapon(pc: *mut c_void) -> Option<*mut c_void> {
-    let f = fields()?;
-    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    let pawn = survivor(pc);
     if pawn.is_null() {
         return None;
     }
@@ -1170,8 +1171,7 @@ pub(super) fn current_weapon(pc: *mut c_void) -> Option<*mut c_void> {
 /// The player's weapon in hand and the ammo loaded in it.
 pub(super) fn held_weapon(e: &Engine, pc: *mut c_void) -> (String, i32) {
     use crate::game::field::*;
-    let Some(f) = fields() else { return (String::new(), 0) };
-    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    let pawn = survivor(pc);
     if pawn.is_null() {
         return ("none".into(), 0);
     }
@@ -1194,8 +1194,8 @@ pub(super) fn weapon_kind(held: &str) -> String {
 /// (a saved character keeps the worn-out ones of earlier runs); false when there is none yet.
 pub(super) fn use_inventory_item(e: &Engine, pc: *mut c_void, name: &str) -> bool {
     use crate::game::field::*;
-    let (Some(f), Some(use_item)) = (fields(), e.use_item) else { return false };
-    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    let Some(use_item) = e.use_item else { return false };
+    let pawn = survivor(pc);
     if pawn.is_null() {
         return false;
     }
@@ -1222,8 +1222,8 @@ pub(super) fn use_inventory_item(e: &Engine, pc: *mut c_void, name: &str) -> boo
 /// Drags the newest inventory item matching `ammo_name` onto the newest item matching `weapon_name`.
 pub(super) fn attach_inventory_ammo(e: &Engine, pc: *mut c_void, ammo_name: &str, weapon_name: &str) -> bool {
     use crate::game::field::*;
-    let (Some(f), Some(use_with)) = (fields(), e.use_item_with_item) else { return false };
-    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    let Some(use_with) = e.use_item_with_item else { return false };
+    let pawn = survivor(pc);
     if pawn.is_null() {
         return false;
     }
@@ -1259,8 +1259,8 @@ pub(super) fn attach_inventory_ammo(e: &Engine, pc: *mut c_void, ammo_name: &str
 /// Uses the item behind the weapon in hand again, which puts it away (fists come out).
 pub(super) fn put_away_weapon(e: &Engine, pc: *mut c_void) {
     use crate::game::field::*;
-    let (Some(f), Some(use_item)) = (fields(), e.use_item) else { return };
-    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    let Some(use_item) = e.use_item else { return };
+    let pawn = survivor(pc);
     if pawn.is_null() {
         return;
     }

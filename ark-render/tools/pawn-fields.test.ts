@@ -16,6 +16,14 @@ describe("pawn_of survivor-field reads", () => {
     ].join("\n");
     expect(scanText("a.rs", bronto).map((f) => f.line)).toEqual([3]);
     expect(scanText("b.rs", "fn f() { let d = read(pawn_of(pc), AShooterCharacter_RidingDino); }")).toHaveLength(1);
+    // The bench/combat shape: a raw `f.pawn` read feeding CurrentWeapon (Dec 13 fix).
+    const combat = [
+      "fn current_weapon(pc: *mut c_void) -> Option<*mut c_void> {",
+      "    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };",
+      "    let w = unsafe { *(pawn.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };",
+      "}",
+    ].join("\n");
+    expect(scanText("combat.rs", combat).map((f) => f.line)).toEqual([3]);
   });
 
   test("allows player_character, APrimalCharacter fields, and a binding that ends at the next fn", () => {
