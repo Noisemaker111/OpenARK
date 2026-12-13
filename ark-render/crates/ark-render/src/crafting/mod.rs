@@ -11,6 +11,8 @@
 //! lines). While one of them asks about a station, the count for that station also adds what
 //! the local player carries. Nothing changes in the player's own inventory, for repairs or on
 //! servers that don't speak our channel (they would not move the resources).
+pub mod bench;
+
 use crate::game::field::{AController_Pawn, APrimalCharacter_MyInventoryComponent};
 use crate::ue::{FString, sym};
 use game_toolkit::call::{OrigSlot, fn_addr};

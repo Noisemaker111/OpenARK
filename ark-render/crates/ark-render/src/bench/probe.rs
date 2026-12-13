@@ -382,6 +382,19 @@ pub(super) fn return_to_serve(e: &Engine, r: &mut Run, why: &str) -> bool {
 /// Ends the run: the reason goes to the log and the results (run.ts prints it and
 /// fails), and the game closes — except in warm `serve` mode, where only the active
 /// request fails so the shared warm client stays alive for the next request.
+/// `craft <station> <item>` (`crafting/bench.rs`); a failure fails the run with its reason.
+pub(super) fn craft_tick(e: &Engine, r: &mut Run, pc: *mut c_void, station: &str, item: &str, elapsed: f64) -> bool {
+    use crate::crafting::bench::{Tick, tick};
+    match tick(pc as usize, station, item, elapsed) {
+        Tick::Done => true,
+        Tick::Pending => false,
+        Tick::Failed(why) => {
+            fail(e, r, &why);
+            false
+        }
+    }
+}
+
 pub(super) fn fail(e: &Engine, r: &mut Run, why: &str) {
     use std::io::Write;
     let safe = redact_secrets(why);

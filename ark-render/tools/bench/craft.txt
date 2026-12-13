@@ -1,0 +1,20 @@
+# Crafting at a station with the resources only in the player's inventory (Stage 51): a vanilla
+# smithy and an S+ smithy (731604991) each craft a crossbow (7 metal ingot, 10 wood, 35 fiber)
+# while the stations start empty. Each `craft` step logs "can craft N (station alone M)" and both
+# inventories before and after; the server logs "livemods: crafting: ... moved ...".
+spawn
+cmd EnableCheats {admin-password}
+cmd cheat God
+cmd cheat SetTimeOfDay 12:00
+cmd cheat GiveEngrams
+drop-all
+wait 2
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_MetalIngot.PrimalItemResource_MetalIngot'" 14 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood'" 20 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Fiber.PrimalItemResource_Fiber'" 70 0 0
+cmd cheat SpawnActor "Blueprint'/Game/PrimalEarth/Structures/AnvilBench.AnvilBench'" 300 0 0
+cmd cheat SpawnActor "Blueprint'/Game/Mods/StructuresPlusMod/Crafting/Smithy/BP_SmithyPlus.BP_SmithyPlus'" 300 400 0
+wait 3
+craft AnvilBench Crossbow
+craft SmithyPlus Crossbow
+quit

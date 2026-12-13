@@ -1366,6 +1366,7 @@ fn step(e: &Engine, r: &mut Run) {
                     Some(pc) if pawn(pc) => shoot_reload_tick(e, r, pc, *count, *range_cm, *hold_s, *reload_delay_s, target, *kite),
                     _ => false,
                 },
+                Step::Craft { station, item } => pc.filter(|&p| pawn(p)).is_some_and(|pc| craft_tick(e, r, pc, station, item, elapsed)),
                 Step::Fight { secs, reach_cm, hold_s, target, head, from_cm } => match pc {
                     Some(pc) if pawn(pc) => fight_tick(e, r, pc, *secs, *reach_cm, *hold_s, target, *head, *from_cm),
                     _ => false,

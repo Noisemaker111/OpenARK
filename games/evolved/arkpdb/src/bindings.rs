@@ -353,6 +353,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("APrimalStructure", "MaximumHeightAboveWorldGround"),
     ("APrimalStructure", "bIsEnvironmentStructure"),
     ("APrimalStructureItemContainer", "DeathCacheCharacterID"),
+    ("APrimalStructureItemContainer", "MyInventoryComponent"),
     ("APrimalStructureItemContainer", "DeathCacheCreationTime"),
     ("APrimalStructureBed", "BedName"),
     ("APrimalStructureBed", "LinkedPlayerID"),

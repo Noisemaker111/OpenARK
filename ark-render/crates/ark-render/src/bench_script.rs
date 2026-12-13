@@ -89,6 +89,8 @@ pub enum Step {
     Attack { count: u32, range_cm: f32, hold_s: f32, target: String },
     Reload,
     WeaponState,
+    /// `craft <station> <item>`: craft one item at the nearest matching station (`crafting/bench.rs`).
+    Craft { station: String, item: String },
     ShootReload { count: u32, range_cm: f32, hold_s: f32, reload_delay_s: f32, target: String, kite: bool },
     Fight { secs: f64, reach_cm: f32, hold_s: f32, target: String, head: bool, from_cm: f32 },
     Viewers(u32),
@@ -103,7 +105,7 @@ impl Step {
     pub fn needs_local_player(&self) -> bool {
         matches!(
             self,
-            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. }
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. } | Step::Craft { .. }
         )
     }
 }
@@ -176,6 +178,10 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 steps.push(Step::Attack { count, range_cm: num(range)? as f32, hold_s: num(hold)? as f32, target: target.to_string() });
             }
             "drop-all" => steps.push(Step::DropAll),
+            "craft" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                [station, item] => steps.push(Step::Craft { station: station.to_string(), item: item.to_string() }),
+                _ => return Err(err("craft takes a station name and an item name")),
+            },
             "reload" => steps.push(Step::Reload),
             "weapon-state" => steps.push(Step::WeaponState),
             "shoot-reload" => {
@@ -286,6 +292,7 @@ impl Step {
             Step::Attack { .. } => "attack",
             Step::Reload => "reload",
             Step::WeaponState => "weapon-state",
+            Step::Craft { .. } => "craft",
             Step::ShootReload { .. } => "shoot-reload",
             Step::Fight { .. } => "fight",
             Step::Viewers(_) => "viewers",
