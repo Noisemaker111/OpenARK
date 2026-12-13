@@ -1,7 +1,8 @@
 //! The client half of a live mod install (the server half is crates/livemods, which
 //! says the order): the server sends `arkmods ...` through the game's own
 //! `ClientRunLocalConsoleCommand` RPC; this takes those before the console sees them,
-//! downloads through Steam while the player keeps playing (modsync's `Install`), and
+//! downloads while the player keeps playing (modsync's `Install`: Steam, or anonymous
+//! SteamCMD into this game's `Content/Mods` when Steam won't, e.g. Tiny), and
 //! answers through `ServerGlobalCommand`. On `mount` it makes the calls `UEngine::LoadMap`
 //! makes for the mod list (ConvertIdsToModInfos, ActiveMods, LoadGameMods,
 //! PostLoadedMods) without loading a map.
