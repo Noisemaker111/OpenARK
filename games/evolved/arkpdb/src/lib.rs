@@ -5,6 +5,7 @@ pub mod bindings;
 pub mod codec;
 pub mod compact_symbols;
 pub mod filter;
+pub mod image;
 pub mod linux_bin_index;
 pub mod linux_index;
 pub mod matcher;
