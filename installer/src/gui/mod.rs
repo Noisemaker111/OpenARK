@@ -171,6 +171,12 @@ struct AppState {
     last_update_check: std::time::Instant,
     /// Tiny Install walkthrough in progress (replaces the page while open).
     tiny_walk: Option<tiny_walkthrough::Walkthrough>,
+    /// Live launch/join watcher for the current ARK run (armed on a real launch).
+    game_watch: Option<crate::game_watch::Watch>,
+    /// Exit code of the launched game, filled by its waiter thread.
+    game_exit: Option<std::sync::Arc<std::sync::Mutex<Option<i64>>>>,
+    /// Latest watcher snapshot, shown in the message line while it is fresh.
+    game_status: Option<crate::game_watch::Snapshot>,
 }
 
 impl AppState {
@@ -214,6 +220,9 @@ impl AppState {
             relaunch_exe: std::env::current_exe().ok(),
             last_update_check: std::time::Instant::now(),
             tiny_walk: None,
+            game_watch: None,
+            game_exit: None,
+            game_status: None,
         };
         state.refresh();
         state.prefs = state.read_preferences();
@@ -249,6 +258,10 @@ impl AppState {
         if state.screenshot_path.is_some() {
             if let Some(step) = std::env::var("OPENARK_GUI_TINY_STEP").ok().filter(|s| !s.is_empty()) {
                 state.screenshot_tiny_step(&step);
+            }
+            // Proof screenshots of one live game-status state (starting|mods|in-game|closed).
+            if let Some(which) = std::env::var("OPENARK_GUI_GAME_STATUS").ok().filter(|s| !s.is_empty()) {
+                state.screenshot_game_status(&which);
             }
         }
         if state.screenshot_path.is_none() {
@@ -602,6 +615,9 @@ mod tests {
             relaunch_exe: None,
             last_update_check: std::time::Instant::now(),
             tiny_walk: None,
+            game_watch: None,
+            game_exit: None,
+            game_status: None,
         };
         state.refresh();
         assert!(!state.status.game_dir_valid && !state.status.perf_installed, "test state must not see a real install");
