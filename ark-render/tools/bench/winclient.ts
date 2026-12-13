@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+import { extractSteamInterfaces, goldbergModsDir, installServerMods, linkWorkshopMods, symlinkForce, wineSteamcmdDir } from "./goldberg.ts";
 
 // ---------------------------------------------------------------------------
 // Configuration & constants
@@ -31,7 +32,9 @@ export const DEFAULT_DLL = "/srv/ark/dev-build-dll/target/x86_64-pc-windows-msvc
 export const DEFAULT_MEMINFO = "/proc/meminfo";
 export const DEFAULT_SLOTS = 4;
 export const DEFAULT_MIN_AVAIL_MB = 4096;
-export const DEFAULT_CLIENT_RAM = "5G";
+// With the cluster's 7 mods loaded the client was OOM-killed at 5G (anon RSS 5.04 GB in map
+// load) and joined with 8G (Dec 13 2026). WINCLIENT_RAM overrides.
+export const DEFAULT_CLIENT_RAM = "8G";
 
 /** Deterministic failures that must stop the run immediately (exit 2) and never be retried. */
 export const DETERMINISTIC_FAILURE_RE =
@@ -807,30 +810,6 @@ export function patchEngineIniTimeouts(content: string): string {
   return out.join("\n").replace(/\n*$/, "\n");
 }
 
-/** Extracts Steamworks interface version strings (Steamworks 1.32) from the original DLL bytes. */
-export function extractSteamInterfaces(dllBytes: Uint8Array): string[] {
-  const found = new Set<string>();
-  const re = /_INTERFACE_VERSION[_0-9]+$|^Steam[A-Za-z]+[0-9]{3}$/;
-  let runStart = -1;
-  const flush = (end: number) => {
-    if (runStart >= 0 && end - runStart >= 8) {
-      const s = Buffer.from(dllBytes.subarray(runStart, end)).toString("ascii");
-      if (re.test(s)) found.add(s);
-    }
-    runStart = -1;
-  };
-  for (let i = 0; i < dllBytes.length; i++) {
-    const b = dllBytes[i];
-    if (b >= 0x20 && b <= 0x7e) {
-      if (runStart < 0) runStart = i;
-    } else {
-      flush(i);
-    }
-  }
-  flush(dllBytes.length);
-  return [...found].sort(asciiSort);
-}
-
 export function slotOf(unit: string): string {
   const rest = unit.startsWith("winclient-") ? unit.slice("winclient-".length) : unit;
   const dash = rest.indexOf("-");
@@ -877,15 +856,6 @@ function execSyncChecked(
     throw new Error(`${cmd.join(" ")} exited ${proc.exitCode}: ${stderr.trim() || stdout.trim()}`);
   }
   return { exitCode: proc.exitCode, stdout, stderr };
-}
-
-function symlinkForce(target: string, linkPath: string): void {
-  try {
-    const st = lstatSync(linkPath);
-    if (st.isSymbolicLink() || st.isFile()) unlinkSync(linkPath);
-    else rmSync(linkPath, { recursive: true, force: true });
-  } catch {}
-  symlinkSync(target, linkPath);
 }
 
 function isUnitActive(unit: string): boolean {
@@ -1070,6 +1040,9 @@ function slotReady(cfg: RuntimeConfig, slot: string | number): void {
   }
   rmSync(g, { recursive: true, force: true });
   execSyncChecked(["cp", "-a", cfg.game, g]);
+  const linked = linkWorkshopMods(goldbergModsDir(g), cfg.workshop);
+  const installed = installServerMods(join(g, "ShooterGame", "Content", "Mods"), join(cfg.srv, "ShooterGame", "Content", "Mods"));
+  console.log(`[slot ${slot}] ${installed.length} server mod(s) installed, ${linked.length} Workshop item(s) linked`);
   const logsDir = join(g, "ShooterGame", "Saved", "Logs");
   rmSync(logsDir, { recursive: true, force: true });
   mkdirSync(logsDir, { recursive: true });
@@ -1119,6 +1092,8 @@ function startUnit(cfg: RuntimeConfig, unit: string, gameArgs: string[]): void {
       `WINEDEBUG=${winedebug}`,
       "-E",
       "WINEDLLOVERRIDES=d3d11=n,b",
+      "-E",
+      `OPENARK_STEAMCMD_DIR=${wineSteamcmdDir(cfg.workshop)}`,
       "/bin/sh",
       "-c",
       'wine ShooterGame.exe "$@"; s=$?; wineserver -k; exit $s',
@@ -1335,7 +1310,12 @@ function queryTestmapStatus(cfg: RuntimeConfig, tm: string): TestmapStatusJson {
     console.error(`no testmap ${tm} (ark testmap up ${tm} --offpc-client --wait)`);
     process.exit(1);
   }
-  const st = JSON.parse(r.stdout.trim()) as TestmapStatusJson;
+  let st = JSON.parse(r.stdout.trim()) as TestmapStatusJson;
+  // "starting" also means an idle copy's RCON took over 2 s (memory paged out while empty):
+  // wait on the server's own ready event once instead of refusing the run.
+  if (st.state === "starting" && execSyncChecked([cfg.arkBin, "wait", tm, "ready"], { allowFail: true }).exitCode === 0) {
+    st = JSON.parse(execSyncChecked([cfg.arkBin, "testmap", "status", tm, "--json"]).stdout.trim()) as TestmapStatusJson;
+  }
   if (st.state !== "online") {
     console.error(`testmap ${tm} is ${st.state ?? "unknown"}, not online`);
     process.exit(1);
@@ -1410,13 +1390,7 @@ function cmdSetup(cfg: RuntimeConfig): number {
       if (lstatSync(p).isSymbolicLink()) unlinkSync(p);
     } catch {}
   }
-  const steamMods = join(steamDir, "steam_settings", "mods");
-  mkdirSync(steamMods, { recursive: true });
-  if (safeIsDir(cfg.workshop)) {
-    for (const name of safeReaddir(cfg.workshop)) {
-      symlinkForce(join(cfg.workshop, name), join(steamMods, name));
-    }
-  }
+  linkWorkshopMods(goldbergModsDir(cfg.game), cfg.workshop);
 
   // Win64: server DLLs + client exe & PDB.
   const win64 = join(cfg.game, "ShooterGame", "Binaries", "Win64");

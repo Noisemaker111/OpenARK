@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 fn usage() -> ! {
     eprintln!(
         "Usage:
-  arkswarm run --addr <host:port> --bots <N> [--ramp-ms <ms>] [--duration <s>]
-               [--password <pw>] [--netspeed <bps>] [--build-id <361>]
+  arkswarm run --addr <host:port> --bots <N> [--ramp-ms <ms>] [--duration <s>, 0 = until SIGINT/SIGTERM]
+               [--ready-file <path>] [--password <pw>] [--netspeed <bps>] [--build-id <361>]
                [--map <TheIsland>] [--map-path <path>] [--variant <ours|stock>]
                [--keepalive-ms <250>] [--handshake-timeout <s>] [--out <run.json>] [--verbose]
 
@@ -66,6 +66,7 @@ async fn main() {
     let mut keepalive_ms: u64 = 250;
     let mut handshake_timeout_s: u64 = 15;
     let mut out_path: Option<PathBuf> = None;
+    let mut ready_file: Option<PathBuf> = None;
     let mut verbose = false;
     let mut quiet = false;
 
@@ -147,6 +148,10 @@ async fn main() {
                 out_path = Some(PathBuf::from(next(i)));
                 i += 2;
             }
+            "--ready-file" => {
+                ready_file = Some(PathBuf::from(next(i)));
+                i += 2;
+            }
             "--verbose" => {
                 verbose = true;
                 i += 1;
@@ -178,7 +183,25 @@ async fn main() {
     let stop = Arc::new(AtomicBool::new(false));
     {
         let s = stop.clone();
+        // SIGINT or SIGTERM ends the hold; bots disconnect and the report is still written
+        // (the staging gate stops a `--duration 0` run this way).
         tokio::spawn(async move {
+            #[cfg(unix)]
+            {
+                use tokio::signal::unix::{SignalKind, signal};
+                match signal(SignalKind::terminate()) {
+                    Ok(mut term) => {
+                        tokio::select! {
+                            _ = tokio::signal::ctrl_c() => {}
+                            _ = term.recv() => {}
+                        }
+                    }
+                    Err(_) => {
+                        let _ = tokio::signal::ctrl_c().await;
+                    }
+                }
+            }
+            #[cfg(not(unix))]
             let _ = tokio::signal::ctrl_c().await;
             s.store(true, Ordering::Relaxed);
         });
@@ -197,6 +220,7 @@ async fn main() {
     base.handshake_timeout_s = handshake_timeout_s;
     base.verbose = verbose;
     base.quiet = quiet;
+    base.ready_file = ready_file;
 
     match sub {
         "run" => {
