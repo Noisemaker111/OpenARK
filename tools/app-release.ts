@@ -173,8 +173,8 @@ await stage("payload", async () => {
     return;
   }
   const ark = join(root, "ark-render");
-  const out = join(root, "installer", "target", `release-bundle-v${code}`);
-  const zip = join(root, "installer", "target", `openark-bundle-v${code}.zip`);
+  const out = join(root, "target", `release-bundle-v${code}`);
+  const zip = join(root, "target", `openark-bundle-v${code}.zip`);
   const bundleTag = `payload-${nextTag}`;
   const note = sh(["git", "log", "-1", "--format=%s"]).replace(/"/g, "'").slice(0, 100);
   const signLocal = (dll: string) =>
@@ -198,7 +198,7 @@ await stage("payload", async () => {
     // to this release's tag. Re-sign the previous bundle's DLL (~1 s, no rebuild).
     say(`   payload sources unchanged (inputs ${inputs}): re-signing ${current!.tag} DLL bytes as ${versionLabel(code)} (code ${code})`);
     if (dryRun) return;
-    const prevDir = join(root, "installer", "target", `resign-prev-v${current!.version}`);
+    const prevDir = join(root, "target", `resign-prev-v${current!.version}`);
     const extracted = join(prevDir, "extracted");
     rmSync(prevDir, { recursive: true, force: true });
     mkdirSync(extracted, { recursive: true });
@@ -222,13 +222,13 @@ await stage("payload", async () => {
     /^\s*(Compiling (ark|game|helper)|Finished|error|warning)/);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  await signLocal("target/release/ark_payload.dll");
+  await signLocal(join(root, "target", "release", "ark_payload.dll"));
   // Symbols come from the previous bundle: they change only when ShooterGame.exe does.
-  const prev = current ? join(root, "installer", "target", `release-bundle-v${current.version}`, "ark_symbols.bin") : "";
-  const symbols = prev && existsSync(prev) ? prev : join(root, "installer", "target", "preview16", "ark_symbols.bin");
+  const prev = current ? join(root, "target", `release-bundle-v${current.version}`, "ark_symbols.bin") : "";
+  const symbols = prev && existsSync(prev) ? prev : join(root, "target", "preview16", "ark_symbols.bin");
   if (!existsSync(symbols)) throw new Error(`missing ark_symbols.bin (looked in ${prev || "previous bundle"})`);
   copyFileSync(symbols, join(out, "ark_symbols.bin"));
-  copyFileSync(join(ark, "target", "release", "d3d11.dll"), join(out, "d3d11.dll"));
+  copyFileSync(join(root, "target", "release", "d3d11.dll"), join(out, "d3d11.dll"));
   uploadBundle();
 });
 
@@ -250,7 +250,7 @@ await stage("release", async () => {
   }
 });
 
-const exeDir = join(root, "installer", "target", nextTag);
+const exeDir = join(root, "target", nextTag);
 const exe = join(exeDir, "OpenARK.exe");
 const exeSha = await stage("verify", () => {
   sh(["gh", "release", "download", nextTag, "-R", REPO, "-p", "OpenARK.exe", "-p", "OpenARK.exe.sha256", "-D", exeDir, "--clobber"]);

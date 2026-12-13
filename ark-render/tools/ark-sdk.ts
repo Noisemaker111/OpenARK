@@ -4,10 +4,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { resolvePdbscanPath } from "./lib/env.ts";
-import { ARK_BIN, shQuote, sshRun } from "./lib/ssh.ts";
+import { ARK_BIN, shQuote, sshRun, TARGET_DIR } from "./lib/ssh.ts";
 
 export const REPO_ROOT = resolve(import.meta.dir, "..");
-export const DEFAULT_SDK_DIR = join(REPO_ROOT, "target", "ark-sdk");
+export const DEFAULT_SDK_DIR = join(TARGET_DIR, "ark-sdk");
 export const VPS_SDK_DIR = "/srv/ark/sdk";
 export const VPS_PDBSCAN = "/srv/ark/bin/pdbscan";
 

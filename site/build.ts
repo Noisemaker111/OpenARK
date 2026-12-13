@@ -23,7 +23,7 @@ for (let i = 0; i < args.length; i++) {
     exeArg = args[i];
   }
 }
-const exe = resolve(exeArg ?? "installer/target/release/ark-patcher.exe");
+const exe = resolve(exeArg ?? "target/release/ark-patcher.exe");
 const bytes = readFileSync(exe);
 assert(bytes.length > 0 && bytes[0] === 0x4d && bytes[1] === 0x5a, "Expected valid Windows PE executable");
 

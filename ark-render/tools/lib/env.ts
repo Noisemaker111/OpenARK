@@ -2,7 +2,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { ARK_BIN, muxHealthy, readMuxState, REPO, shQuote, SSH_HOST, sshRun } from "./ssh.ts";
+import { ARK_BIN, muxHealthy, readMuxState, REPO, shQuote, sharedTargetDir, SSH_HOST, sshRun, TARGET_DIR } from "./ssh.ts";
+export { TARGET_DIR };
 
 export const WINCLIENT = "/srv/ark/winclient";
 export const WINCLIENT_TS = `${WINCLIENT}/winclient.ts`;
@@ -68,13 +69,13 @@ export interface PdbscanLocation {
 
 /**
  * Resolves `pdbscan.exe` from any git worktree: prefers the current checkout's build,
- * then falls back to the main checkout's `target/release/pdbscan.exe` via `--git-common-dir`.
+ * then falls back to the main checkout's shared `<repo>/target/release/pdbscan.exe` via `--git-common-dir`.
  */
 export function resolvePdbscanPath(repoDir = REPO, mainDir = mainCheckout(repoDir)): PdbscanLocation {
   const binName = process.platform === "win32" ? "pdbscan.exe" : "pdbscan";
-  const local = join(repoDir, "target", "release", binName);
+  const local = join(sharedTargetDir(repoDir), "release", binName);
   if (existsSync(local)) return { path: local, exists: true, fromMainCheckout: false };
-  const main = join(mainDir, "target", "release", binName);
+  const main = join(sharedTargetDir(mainDir), "release", binName);
   if (existsSync(main)) return { path: main, exists: true, fromMainCheckout: resolve(mainDir) !== resolve(repoDir) };
   return { path: main, exists: false, fromMainCheckout: resolve(mainDir) !== resolve(repoDir) };
 }

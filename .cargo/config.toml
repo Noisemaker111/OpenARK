@@ -1,0 +1,6 @@
+# One shared Cargo target dir for every workspace in this repo (root, ark-render/,
+# installer/, and standalone crates): cargo resolves this relative `target-dir`
+# against the directory containing `.cargo/` (the repo root), not the cwd or the
+# nested workspace root -- verified by building from subdirectories.
+[build]
+target-dir = "target"

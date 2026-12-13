@@ -36,10 +36,11 @@ afterAll(() => {
   rmSync(tmpRoot, { recursive: true, force: true });
 });
 
-/** Create a synthetic fake repo containing ONLY our non-copyrighted synthetic binaries. */
+/** Create a synthetic fake repo containing ONLY our non-copyrighted synthetic binaries.
+ *  Mirrors the real layout: the engine dir (`ark-render/`) sits beside the shared repo-root `target/`. */
 function makeSyntheticRepo(name: string, opts: { withSymbols?: boolean } = {}): string {
-  const dir = path.join(tmpRoot, name);
-  const relDir = path.join(dir, "target", "release");
+  const dir = path.join(tmpRoot, name, "ark-render");
+  const relDir = path.join(tmpRoot, name, "target", "release");
   mkdirSync(relDir, { recursive: true });
   writeFileSync(path.join(relDir, "d3d11.dll"), Buffer.from("SYNTHETIC-ARK-LOADER-D3D11-V1"));
   writeFileSync(

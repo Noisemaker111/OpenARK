@@ -18,7 +18,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
-import { REPO, shQuote, sshRun } from "./lib/ssh.ts";
+import { REPO, shQuote, sshRun, TARGET_DIR } from "./lib/ssh.ts";
 import { runBuild } from "./vps/build.ts";
 import { versionCode, versionLabel } from "../../tools/release-version.ts";
 
@@ -486,9 +486,9 @@ if (p.rollbackJson) {
 /** Resolves the client DLL path: explicit `--dll`, else VPS cross-build output `target/vps/<name>`. */
 function resolveDllPath(explicit: string, fileName: string, noBuild: boolean): string {
   if (explicit) return resolve(explicit);
-  const vpsOut = join(REPO, "target", "vps", fileName);
+  const vpsOut = join(TARGET_DIR, "vps", fileName);
   if (!noBuild || existsSync(vpsOut)) return vpsOut;
-  const legacyRelease = join(REPO, "target", "release", fileName);
+  const legacyRelease = join(TARGET_DIR, "release", fileName);
   return existsSync(legacyRelease) ? legacyRelease : vpsOut;
 }
 

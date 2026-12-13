@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS } from "../lib/env.ts";
-import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, sshRun } from "../lib/ssh.ts";
+import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { runUsersSeeCheck } from "../check-users-see.ts";
 import { runBuild } from "./build.ts";
 
@@ -165,8 +165,8 @@ export async function runStage(args: string[]): Promise<number> {
   let cleanup: () => void = () => {};
   const needClient = !noClient && !warmReused;
   if (needClient && pcClient) {
-    const script = join(REPO, "target", `stage-client-${tmName}.txt`);
-    mkdirSync(join(REPO, "target"), { recursive: true });
+    const script = join(TARGET_DIR, `stage-client-${tmName}.txt`);
+    mkdirSync(TARGET_DIR, { recursive: true });
     writeFileSync(script, clientScript);
     const host = resolveVpsIp();
     const connect = `${host}:${info.game_port}?Password=${info.server_password}`;
@@ -306,7 +306,7 @@ export async function cmdClient(args: string[]) {
   await held?.release();
 
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
-  const local = join(REPO, "target", "bench", `${stamp}-${name}`, "offpc");
+  const local = join(TARGET_DIR, "bench", `${stamp}-${name}`, "offpc");
   mkdirSync(local, { recursive: true });
   const tar = await sshRun(`cd "$(ls -d ${WINCLIENT}/runs/*/ | tail -1)" && tar -c .`, { capture: true, binary: true });
   if (tar.status === 0) {
