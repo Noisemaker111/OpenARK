@@ -36,7 +36,7 @@ One row per job, client and server. `openark` is `bun tools/openark.ts`. `openar
 | Client | Get the server's Workshop mods before joining | Automatic on Join; `OpenARK.exe mods status`, `OpenARK.exe mods install` | `installer/src/api/mods.rs`, `installer/src/workshop_install.rs`, `helpers/steam-content/src/steamcmd.rs`, `ark-render/crates/ark-render/src/modsync.rs`, `ark-render/crates/ark-render/src/mod_panel.rs` |
 | Client | See what a running game is doing and why it closed | App message line; `OpenARK.exe game status`, `OpenARK.exe logs` | `installer/src/game_watch.rs`, `installer/src/api/logs.rs`, `ark-render/crates/ark-render/src/diag/mod.rs` |
 | Client | Drive the game from a script or agent (end-to-end run pending) | `OpenARK.exe game state`, `OpenARK.exe game join`, `OpenARK.exe game console`, `OpenARK.exe game settings`; `openark agent-e2e` | `ark-render/crates/ark-render/src/agent.rs`, `installer/src/api/game_agent.rs`, `helpers/ark-contracts/src/agent.rs`, `tools/agent-e2e.ts` |
-| Client | Swap a new payload into running ARK without a restart (live on Tiny, ~25 s build + 1.3 s swap, then a 15 s crash watch) | `openark dev`; `openark dev --full` for the Steam install (Jon's go) | `tools/dev.ts`, `ark-render/crates/ark-loader/src/local_swap.rs` |
+| Both | Put the current source live everywhere it runs, without a restart; ends with a target, version, state (live, pending, restart-needed, skipped, failed), time and reason table (live on Tiny and one empty map: Tiny 4.1 s, map 10.8 s, a new server build 22.4 s through the gate) | `openark dev` (Tiny); `--full` adds the Steam install (Jon's go); `--server <maps>` adds server maps (build, staging gate, hot-swap; a map that would need a restart is only reported) | `tools/dev.ts`, `ark-render/crates/ark-loader/src/local_swap.rs`, `ark-render/tools/vps/live.ts`, `ark-render/crates/arkfix/src/hotswap.rs` |
 | Client | Name a UE4 crash (Saved/Logs crashstack + dump, frames from the PDB) | `OpenARK.exe game crash`; `OpenARK.exe game status` shows Crashed | `installer/src/api/game.rs`, `installer/src/game_watch.rs` |
 | Client | Roll back a payload that crashes at boot | Automatic | `ark-render/crates/ark-loader/src/lifecycle.rs`, `ark-render/crates/ark-loader/src/verify.rs` |
 | Client | Performance, load and menu fixes; turn one off | Automatic; `ARK_OPT_DISABLE` names fixes to skip | `ark-render/crates/ark-render/src/opt_registry.rs`, `ark-render/crates/ark-render/src/cpufix`, `ark-render/crates/ark-render/src/loadfix`, `ark-render/crates/ark-render/src/browserfix` |
@@ -53,7 +53,7 @@ One row per job, client and server. `openark` is `bun tools/openark.ts`. `openar
 | Server | Roll back | `openark vps ship rollback`, `openark vps rollback <map>`, `ark restore-map <map>` | `ark-render/tools/vps/ship.ts`, `ark-render/crates/panel/src/gate/rollback.rs` |
 | Server | Back up and restore worlds | `ark backup`, `ark backups`, `ark restore-map <map>` | `ark-render/crates/panel/src/server.rs` |
 | Server | Send players the newest signed payload | Automatic: the loader fetches it from the panel's `/api/client/payload` | `ark-render/crates/ark-loader/src/updater.rs`, `ark-render/crates/panel/src/routes/client.rs` |
-| Server | Server performance fixes, swapped into running maps | Automatic in `libarkfix.so`; ship with `openark vps stage arkfix <so> --map <Map>` | `ark-render/crates/arkfix/src/lib.rs`, `ark-render/crates/arkhook/src/lib.rs`, `ark-render/crates/ark-net-fast` |
+| Server | Server performance fixes, swapped into running maps | Automatic in `libarkfix.so`; ship with `openark vps stage arkfix <so> --map <Map>`; this checkout's arkfix + livemods live on empty maps with `openark vps live --maps <Map>` or `openark dev --server <Map>` | `ark-render/crates/arkfix/src/lib.rs`, `ark-render/crates/arkhook/src/lib.rs`, `ark-render/crates/ark-net-fast` |
 | Server | Isolated test servers | `openark vps testmap up <name>`, `openark vps wait <name> ready`, `openark vps testmap down <name>` | `ark-render/crates/panel/src/testmap`, `ark-render/crates/modharness` |
 | Server | Benchmarks and RAM | `openark vps bench-testmap --map <name>`, `openark grind`, `openark ram` | `ark-render/tools/vps/bench-testmap.ts`, `ark-render/crates/arkswarm`, `ark-render/tools/ram-audit.ts` |
 | Server | Tiny origin (loopback synthetic fixture only; no public origin) | `openark vps stream-service status`, `openark vps stream-origin status` | `ark-render/tools/vps/stream-service.ts`, `ark-render/tools/vps/stream-origin.ts`, `ark-render/crates/ark-stream/src/http_serve.rs`, `ark-render/crates/livemods/src/stream_origin.rs` |
@@ -84,7 +84,7 @@ One row per job, client and server. `openark` is `bun tools/openark.ts`. `openar
 ```sh
 bun tools/openark.ts commands       # List all CLI commands
 bun tools/openark.ts hygiene-check  # Verify 3-file root docs & <=1,000-line modules
-bun tools/openark.ts dev            # Build, sign and live-swap the payload into the running Tiny ARK (no release)
+bun tools/openark.ts dev            # Live-swap the payload into the running Tiny ARK (--server <maps>: also hot-swap server maps)
 bun run check                       # Fast offline root gate (tools tests + tsc + repo-check)
 cd ark-render && bun tools/check.ts # ASE offline check suite
 ```
