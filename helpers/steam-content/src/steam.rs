@@ -123,6 +123,16 @@ impl SteamRoot {
         DepotKey::from_hex(hex)
     }
 
+    /// The player's Steam content cell (picks nearby download caches), from `config/config.vdf`.
+    pub fn cell_id(&self) -> Option<u32> {
+        let text = std::fs::read_to_string(self.root.join("config").join("config.vdf")).ok()?;
+        ["\"CellIDServerOverride\"", "\"CurrentCellID\""].iter().find_map(|k| {
+            let rest = &text[text.find(k)? + k.len()..];
+            let v = rest.trim_start().strip_prefix('"')?;
+            v[..v.find('"')?].parse().ok().filter(|c: &u32| *c != 0)
+        })
+    }
+
     /// Whether Steam holds a usable key for `depot`.
     pub fn has_key(&self, depot: u32) -> bool {
         self.depot_key(depot).is_ok()
