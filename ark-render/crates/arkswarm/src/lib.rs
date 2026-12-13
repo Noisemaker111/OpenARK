@@ -19,6 +19,7 @@ mod tests {
     use std::net::SocketAddr;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
     use tokio::net::UdpSocket;
 
     #[test]
@@ -354,16 +355,39 @@ mod tests {
             }
         });
 
+        // The staging gate's mode: hold until stopped, ready file once every bot is InWorld.
+        let ready = std::env::temp_dir().join(format!("arkswarm-ready-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&ready);
         let mut cfg = SwarmConfig::default_for(srv_addr, 5);
         cfg.ramp_ms = 5;
-        cfg.duration_s = 2;
+        cfg.duration_s = 0;
         cfg.keepalive_ms = 100;
         cfg.password = Some("testpw".into());
         cfg.quiet = true;
+        cfg.ready_file = Some(ready.clone());
 
-        let report = run_swarm(cfg, None).await;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopper = {
+            let (stop, ready) = (stop.clone(), ready.clone());
+            tokio::spawn(async move {
+                let t0 = std::time::Instant::now();
+                while !ready.is_file() && t0.elapsed() < Duration::from_secs(10) {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let body = std::fs::read_to_string(&ready).unwrap_or_default();
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                stop.store(true, Ordering::Relaxed);
+                body
+            })
+        };
+        let t_run = std::time::Instant::now();
+        let report = run_swarm(cfg, Some(stop)).await;
+        let ready_body = stopper.await.unwrap();
+        let _ = std::fs::remove_file(&ready);
         stop_srv.store(true, Ordering::Relaxed);
         let _ = srv_handle.await;
+        assert!(ready_body.starts_with("{\"in_world\":5,"), "ready file: {ready_body:?}");
+        assert!(t_run.elapsed() < Duration::from_secs(6), "a --duration 0 run must end on stop");
 
         assert_eq!(report.stats.target_bots, 5);
         assert_eq!(

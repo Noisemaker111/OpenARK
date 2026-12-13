@@ -7,6 +7,7 @@ use ark_metrics::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -31,6 +32,9 @@ pub struct SwarmConfig {
     pub steam_id_base: u64,
     pub verbose: bool,
     pub quiet: bool,
+    /// Written once (atomically) when every bot is InWorld, so a caller can wait for the
+    /// swarm to be connected before it changes the server.
+    pub ready_file: Option<PathBuf>,
 }
 
 impl SwarmConfig {
@@ -53,6 +57,7 @@ impl SwarmConfig {
             steam_id_base: 7656_1199_0000_0000_0,
             verbose: false,
             quiet: false,
+            ready_file: None,
         }
     }
 }
@@ -126,6 +131,30 @@ fn now_unix_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Hold-loop slice: the longest a stop or the all-InWorld moment waits to be noticed.
+const HOLD_SLICE: Duration = Duration::from_millis(50);
+
+async fn all_in_world(slots: &[Arc<tokio::sync::RwLock<BotLiveMetrics>>], bots: u32) -> bool {
+    if slots.len() < bots as usize {
+        return false;
+    }
+    for slot in slots {
+        if !matches!(slot.read().await.stage, Some(BotStage::InWorld)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `{"in_world":N,"ms":T}` via tmp + rename, so a reader never sees a partial file.
+pub fn write_ready_file(path: &Path, in_world: u32, elapsed: Duration) {
+    let tmp = path.with_extension("tmp");
+    let body = format!("{{\"in_world\":{in_world},\"ms\":{}}}\n", elapsed.as_millis());
+    if std::fs::write(&tmp, body).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
 /// Runs a single swarm step of `cfg.bots` real UDP connections against `cfg.addr`.
 pub async fn run_swarm(cfg: SwarmConfig, external_stop: Option<Arc<AtomicBool>>) -> SwarmReport {
     let stop_flag = external_stop.unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
@@ -163,26 +192,36 @@ pub async fn run_swarm(cfg: SwarmConfig, external_stop: Option<Arc<AtomicBool>>)
         }
     }
 
-    // Hold bots connected for `duration_s` while recording 1 Hz live samples.
+    // Hold bots connected for `duration_s` (0 = until the stop flag, i.e. SIGINT/SIGTERM) while
+    // recording 1 Hz live samples. The hold runs in short slices so a stop lands within one slice
+    // and `ready_file` appears as soon as every bot is InWorld.
     let hold_start = Instant::now();
-    let hold_duration = Duration::from_secs(cfg.duration_s);
-    let mut samples: Vec<BenchmarkSample> = Vec::with_capacity(cfg.duration_s as usize + 2);
+    let hold_duration = (cfg.duration_s > 0).then(|| Duration::from_secs(cfg.duration_s));
+    let mut samples: Vec<BenchmarkSample> = Vec::with_capacity(cfg.duration_s.min(3600) as usize + 2);
+    let mut next_sample = hold_start + Duration::from_secs(1);
+    let mut ready_pending = cfg.ready_file.is_some();
     let mut prev_bytes_in = 0u64;
     let mut prev_bytes_out = 0u64;
     let mut prev_pkts_in = 0u64;
     let mut prev_pkts_out = 0u64;
     let mut prev_t = Instant::now();
 
-    let mut ticker = tokio::time::interval(Duration::from_secs(1));
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    ticker.tick().await; // consume immediate tick
+    while !stop_flag.load(Ordering::Relaxed) && hold_duration.is_none_or(|d| hold_start.elapsed() < d) {
+        let slice = hold_duration.map_or(HOLD_SLICE, |d| d.saturating_sub(hold_start.elapsed()).min(HOLD_SLICE));
+        tokio::time::sleep(slice).await;
 
-    while hold_start.elapsed() < hold_duration && !stop_flag.load(Ordering::Relaxed) {
-        let remaining = hold_duration.saturating_sub(hold_start.elapsed());
-        let wait = remaining.min(Duration::from_secs(1));
-        tokio::time::sleep(wait).await;
-
+        if ready_pending && all_in_world(&live_slots, cfg.bots).await {
+            ready_pending = false;
+            if let Some(path) = &cfg.ready_file {
+                write_ready_file(path, cfg.bots, run_start.elapsed());
+            }
+        }
         let now = Instant::now();
+        let hold_over = hold_duration.is_some_and(|d| hold_start.elapsed() >= d);
+        if now < next_sample && !hold_over {
+            continue;
+        }
+        next_sample = now + Duration::from_secs(1);
         let dt = now.duration_since(prev_t).as_secs_f64().max(0.001);
         prev_t = now;
 

@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -11,11 +11,14 @@ import {
   createPhaseWatchdog,
   extractLastClientError,
   findInstalledMap,
+  goldbergModsDir,
+  linkWorkshopMods,
   listInstalledMaps,
   parseDiagLine,
   parseMemAvailableMb,
   patchEngineIniTimeouts,
   runPreflightChecks,
+  wineSteamcmdDir,
 } from "./bench/winclient.ts";
 import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
 import { parseVpsEnvJson, resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
@@ -515,6 +518,39 @@ describe("test summary", () => {
     expect(isProgressLine("error[E0425]: cannot find value `x` in this scope")).toBe(true);
     expect(isProgressLine("   Compiling arkfix v0.1.0 (/srv/ark/dev-build/crates/arkfix)")).toBe(false);
     expect(isProgressLine("test result: ok. 41 passed; 0 failed")).toBe(false);
+  });
+});
+
+describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
+  test("every slot links every Workshop item and drops stale links", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-winclient-mods-"));
+    try {
+      const workshop = join(root, "Steam", "steamapps", "workshop", "content", "346110");
+      for (const id of ["1404697612", "569786012"]) mkdirSync(join(workshop, id), { recursive: true });
+      writeFileSync(join(workshop, "notes.txt"), "");
+      const game = join(root, "slot", "game");
+      const mods = goldbergModsDir(game);
+      expect(mods.replace(/\\/g, "/")).toEndWith("Steamworks/Steamv132/Win64/steam_settings/mods");
+      try {
+        // A setup-time link to an item the shared folder no longer has.
+        mkdirSync(mods, { recursive: true });
+        symlinkSync(join(workshop, "2863707757"), join(mods, "2863707757"));
+      } catch (e) {
+        if (process.platform === "win32") return; // winclient runs on Linux; this Windows account has no symlink rights
+        throw e;
+      }
+      expect(linkWorkshopMods(mods, workshop)).toEqual(["1404697612", "569786012"]);
+      expect(readdirSync(mods).sort()).toEqual(["1404697612", "569786012"]);
+      // Mod added on the server after setup: the next slot copy picks it up.
+      mkdirSync(join(workshop, "731604991"));
+      expect(linkWorkshopMods(mods, workshop)).toEqual(["1404697612", "569786012", "731604991"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("OPENARK_STEAMCMD_DIR is the SteamCMD root as a Wine Z: path", () => {
+    expect(wineSteamcmdDir("/srv/ark/Steam/steamapps/workshop/content/346110")).toBe("Z:\\srv\\ark\\Steam");
   });
 });
 

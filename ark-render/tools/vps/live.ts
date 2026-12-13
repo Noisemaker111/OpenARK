@@ -3,12 +3,13 @@
 //   bun tools/vps.ts live [--maps <m1,m2>|all] [--stage-map <Map>] [--with-players] [--dry-run]
 //
 // Steps, each one timed line:
-//   build    sync this checkout to its VPS workspace (liveWorkspace), one `cargo build --release -p arkfix -p livemods`,
-//            copy both .so into an immutable `$WS/live/<arkfix12>-<livemods12>/`
+//   build    sync this checkout to its VPS workspace (liveWorkspace), one `cargo build --release -p arkfix -p livemods
+//            -p ark-panel -p arkswarm`, copy both .so into an immutable `$WS/live/<arkfix12>-<livemods12>/` and the
+//            gate tools into `$WS/live/gate-<hash12>/`; every `ark` below is that one (GATE_TOOLS)
 //   probe    per map: running pid, players, and whether its arkfix host can hot-swap (arkfix-loaded.json)
 //   plan     `ark promote all --arkfix A --livemods L --maps <..> --dry-run --json` (the gate's own plan)
-//   stage    only when a changing library has no staging pass: `vps.ts stage all --map <stage-map>` on the
-//            resident staging copy with a client connected; a failure stops everything (nothing promoted)
+//   stage    only when a changing library has no staging pass: `vps.ts stage all --no-client --map <stage-map>`
+//            on a held staging copy with arkswarm bots connected; a failure stops everything (nothing promoted)
 //   promote  `ark promote all ... --maps <hot-swap maps> --empty-only`: canary first, in-place hot-swap,
 //            auto-rollback + block on failure
 // Maps whose host cannot hot-swap are never promoted (that would restart them): they are reported
@@ -16,7 +17,7 @@
 // Never restarts a map and never writes /srv/ark/bin (the default for new maps).
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { ARK_BIN, REPO, shQuote, sshRun } from "../lib/ssh.ts";
+import { REPO, shQuote, sshRun } from "../lib/ssh.ts";
 import { parsePromotePlan, stagingNeeds, type PromotePlanJson } from "./ship.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, packWorkspaceFiles, syncPrelude, targetSpec } from "./build.ts";
 
@@ -146,50 +147,82 @@ export function liveMembers(members: string[]): string[] {
   return [...new Set(members.map((m) => m.replace(/\\/g, "/")).filter((m) => !m.startsWith("../")))];
 }
 
-/** Builds both server libraries (release, like `ark release`) in this checkout's VPS workspace; returns immutable artifact paths + hashes. */
-export async function buildServerLibs(): Promise<{ arkfix: string; livemods: string; hashes: Record<string, string>; compiled: string }> {
-  const specs = SERVER_LIBS.map((n) => targetSpec(n));
+/**
+ * The gate's own tools, built from this checkout with the libraries: `ark` (stage, plan, promote)
+ * and the `arkswarm` it starts. /srv/ark/bin only changes on a panel release, so a gate fix
+ * never ran before one (Dec 13 2026: the Dec 9 gate's 2 s swarm hold failed every stage).
+ */
+export const GATE_TOOLS = ["ark-panel", "arkswarm"] as const;
+
+export interface ServerBuild {
+  arkfix: string;
+  livemods: string;
+  /** `ark` from this checkout; `arkswarm` sits beside it, where the gate looks first. */
+  ark: string;
+  hashes: Record<string, string>;
+  compiled: string;
+}
+
+/** Builds both server libraries and the gate tools (release, like `ark release`) in this checkout's VPS workspace; returns immutable artifact paths + hashes. */
+export async function buildServerLibs(): Promise<ServerBuild> {
+  const specs = [...SERVER_LIBS, ...GATE_TOOLS].map((n) => targetSpec(n));
   const { top, ws } = liveWorkspace();
   const files: string[] = [];
   for (const p of new Set([...specs.flatMap((s) => s.paths), "../Cargo.toml"])) collectFiles(p, files);
   const { buf } = packWorkspaceFiles(files);
   const members = liveMembers([...linuxMembers(), ...specs.flatMap((s) => s.members)]);
   const pkgs = specs.flatMap((s) => s.packages).map((p) => `-p ${shQuote(p)}`).join(" ");
-  const so = specs.map((s) => s.artifacts[0]!.file);
+  const [so0, so1, ark, swarm] = specs.map((s) => s.artifacts[0]!.file);
   // The cargo env may start with `VAR=...;`, so the build runs in a subshell: its exit status is cargo's.
-  // Old artifacts are removed first so a failed build can never hand back a stale .so.
+  // Old artifacts are removed first so a failed build can never hand back a stale binary.
   const script = `mkdir -p ${shQuote(top)} && touch ${shQuote(`${top}/.last-used`)}
 ${syncPrelude(ws, members, "live")}
-rm -f ${so.map((f) => `target/release/${f}`).join(" ")}
+rm -f ${[so0, so1, ark, swarm].map((f) => `target/release/${f}`).join(" ")}
 if ! ( ${cargoEnv(specs[0]!, "release")} nice -n 5 cargo build --release ${pkgs} ) > "$WS/live-build.log" 2>&1; then tail -30 "$WS/live-build.log"; exit 1; fi
-grep -oE 'Compiling (arkfix|livemods|ark-[a-z-]+|game-toolkit)' "$WS/live-build.log" | sed 's/Compiling /compiled /' | sort -u | tr '\\n' ' ' || true; echo
+grep -oE 'Compiling (arkfix|livemods|arkswarm|ark-[a-z-]+|game-toolkit)' "$WS/live-build.log" | sed 's/Compiling /compiled /' | sort -u | tr '\\n' ' ' || true; echo
 cd target/release
-h1=$(sha256sum ${so[0]} | cut -c1-64); h2=$(sha256sum ${so[1]} | cut -c1-64)
+h1=$(sha256sum ${so0} | cut -c1-64); h2=$(sha256sum ${so1} | cut -c1-64)
 d="$WS/live/\${h1:0:12}-\${h2:0:12}"; mkdir -p "$d"
-cp ${so[0]} ${so[1]} "$d/"
-echo "LIVE_ARTIFACTS $d $h1 $h2"
+cp ${so0} ${so1} "$d/"
+h3=$(cat ${ark} ${swarm} | sha256sum | cut -c1-64)
+g="$WS/live/gate-\${h3:0:12}"
+if [ ! -x "$g/${ark}" ]; then mkdir -p "$g.new" && cp ${ark} ${swarm} "$g.new/" && rm -rf "$g" && mv "$g.new" "$g"; fi
+echo "LIVE_ARTIFACTS $d $h1 $h2 $g $h3"
 `;
   const r = await sshRun(`bash -c ${shQuote(script)} 2>&1`, { input: buf, capture: true });
   const out = String(r.stdout);
-  const m = out.match(/LIVE_ARTIFACTS (\S+) ([0-9a-f]{64}) ([0-9a-f]{64})/);
+  const m = out.match(/LIVE_ARTIFACTS (\S+) ([0-9a-f]{64}) ([0-9a-f]{64}) (\S+) ([0-9a-f]{64})/);
   if (r.status !== 0 || !m) throw new Error(`server build failed (exit ${r.status}):\n${tail(out, 25)}`);
   const list = out.match(/^compiled .*$/m)?.[0].replace(/compiled /g, "").trim();
   const compiled = list ? `compiled ${list.split(/\s+/).join(", ")}` : "nothing compiled (up to date)";
-  return { arkfix: `${m[1]}/${so[0]}`, livemods: `${m[1]}/${so[1]}`, hashes: { arkfix: m[2]!, livemods: m[3]! }, compiled };
+  return {
+    arkfix: `${m[1]}/${so0}`,
+    livemods: `${m[1]}/${so1}`,
+    ark: `${m[4]}/${ark}`,
+    hashes: { arkfix: m[2]!, livemods: m[3]!, gate: m[5]! },
+    compiled,
+  };
 }
 
-async function promotePlan(arkfix: string, livemods: string, maps: string): Promise<PromotePlanJson> {
-  const r = await sshRun(`${[ARK_BIN, "promote", "all", "--arkfix", arkfix, "--livemods", livemods, "--maps", maps, "--dry-run", "--json"].map(shQuote).join(" ")} 2>&1`, { capture: true });
+async function promotePlan(ark: string, arkfix: string, livemods: string, maps: string): Promise<PromotePlanJson> {
+  const r = await sshRun(`${[ark, "promote", "all", "--arkfix", arkfix, "--livemods", livemods, "--maps", maps, "--dry-run", "--json"].map(shQuote).join(" ")} 2>&1`, { capture: true });
   const p = parsePromotePlan(String(r.stdout));
   if (!p) throw new Error(`no rollout plan from 'ark promote --dry-run': ${tail(String(r.stdout), 5)}`);
   return p;
 }
 
-/** Runs `vps.ts stage all` (the gate: staging copy + connected client) as a child; output kept for failures. */
-function stageGate(stageMap: string, arkfix: string, livemods: string): Promise<{ code: number; out: string }> {
+/**
+ * Runs `vps.ts stage all` (the gate: staging copy + arkswarm bots held across the swaps) as a
+ * child with this checkout's `ark`; output kept for failures. `--no-client`: for libraries the
+ * gate's verdict is arkswarm's, and the Wine client's ~6 min map load only added load and
+ * retries beside it.
+ */
+function stageGate(ark: string, stageMap: string, arkfix: string, livemods: string): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
-    const p = spawn(process.execPath, [join(REPO, "tools", "vps.ts"), "stage", "all", "--map", stageMap, "--arkfix", arkfix, "--livemods", livemods], {
+    const args = [join(REPO, "tools", "vps.ts"), "stage", "all", "--no-client", "--map", stageMap, "--arkfix", arkfix, "--livemods", livemods];
+    const p = spawn(process.execPath, args, {
       cwd: REPO,
+      env: { ...process.env, ARK_BIN: ark },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let out = "";
@@ -216,9 +249,9 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   }
   const built = await o.step("build", () => buildServerLibs());
   const version = `arkfix ${built.hashes.arkfix!.slice(0, 12)} + livemods ${built.hashes.livemods!.slice(0, 12)} (${o.note})`;
-  o.say(`  ${built.compiled}; ${version}`);
+  o.say(`  ${built.compiled}; ${version}; gate ${built.ark}`);
   const facts = await o.step("probe", () => probe);
-  const plan = await o.step("plan", () => promotePlan(built.arkfix, built.livemods, o.maps));
+  const plan = await o.step("plan", () => promotePlan(built.ark, built.arkfix, built.livemods, o.maps));
   const { changing, current } = planMaps(plan);
   const rows: LiveRow[] = current.map((m) => ({ target: `server ${m}`, version, state: "live", reason: "already runs both libraries" }));
   const { swap, restart } = splitHotSwap(changing, facts);
@@ -229,16 +262,16 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   if (needs.blocked.length) throw new Error(`gate: blocked build(s) ${needs.blocked.join(", ")} (a past rollout failed on them); nothing promoted`);
   if (needs.stage.length) {
     await o.step("stage", async () => {
-      const r = await stageGate(o.stageMap, built.arkfix, built.livemods);
+      const r = await stageGate(built.ark, o.stageMap, built.arkfix, built.livemods);
       if (r.code !== 0) throw new Error(`gate: staging on ${o.stageMap}'s copy failed (exit ${r.code}); nothing promoted\n${tail(r.out)}`);
     });
   } else o.say(`  gate: ${changing.length ? "both libraries already passed staging" : "nothing to stage"}`);
 
   const result = await o.step("promote", async () => {
     const maps = swap.join(",");
-    const recheck = await promotePlan(built.arkfix, built.livemods, maps);
+    const recheck = await promotePlan(built.ark, built.arkfix, built.livemods, maps);
     if (recheck.refusals.length) throw new Error(`gate refused: ${recheck.refusals.join("; ")}; nothing promoted`);
-    const cmd = [ARK_BIN, "promote", "all", "--arkfix", built.arkfix, "--livemods", built.livemods, "--maps", maps, "--by", o.note.replace(/\s+/g, ":")];
+    const cmd = [built.ark, "promote", "all", "--arkfix", built.arkfix, "--livemods", built.livemods, "--maps", maps, "--by", o.note.replace(/\s+/g, ":")];
     if (!o.withPlayers) cmd.push("--empty-only");
     const r = await sshRun(`${cmd.map(shQuote).join(" ")} 2>&1`, { capture: true });
     const out = String(r.stdout);

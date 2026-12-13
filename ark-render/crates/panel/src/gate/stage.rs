@@ -106,6 +106,13 @@ pub fn find_arkswarm_bin(ark_dir: &Path) -> Option<PathBuf> {
             return Some(pb);
         }
     }
+    // The arkswarm built with this `ark` (`vps live` copies both into one folder) speaks the
+    // same flags as this gate; an older /srv/ark/bin/arkswarm may not.
+    if let Some(sib) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("arkswarm")))
+        && sib.is_file()
+    {
+        return Some(sib);
+    }
     for rel in [
         "bin/arkswarm",
         "release-target/release/arkswarm",
@@ -176,26 +183,28 @@ pub fn validate_arkswarm_report(report: &Value, expected_bots: u32) -> Result<Sw
     })
 }
 
+/// How long the swarm may take to get every bot InWorld before the gate gives up. A staging
+/// copy that sat empty has its memory paged out (arkfix ram/cold), so the first join refaults.
+const SWARM_JOIN_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// arkswarm bots held connected across the whole check: they join first (`wait_in_world`),
+/// stay through the swap and soak, and leave when `finish` signals them. A fixed `--duration`
+/// counted bots still mid-handshake when it ran out as neither InWorld nor failed
+/// (sustained=0/2 failed=0 on Dec 13 2026, a 2 s hold that started before the hot-swaps).
 struct SwarmSession {
     child: Option<Child>,
     out_path: PathBuf,
+    ready_path: PathBuf,
     expected_bots: u32,
 }
 
 impl SwarmSession {
-    fn start(
-        bin: &Path,
-        tm: &testmap::TestMapEntry,
-        map: &str,
-        bots: u32,
-        duration_s: u64,
-    ) -> Result<Self, String> {
-        let out_path = tm.dir.join(format!(
-            "arkswarm-stage-{}-{}.json",
-            std::process::id(),
-            now_unix()
-        ));
+    fn start(bin: &Path, tm: &testmap::TestMapEntry, map: &str, bots: u32) -> Result<Self, String> {
+        let stem = format!("arkswarm-stage-{}-{}", std::process::id(), now_unix());
+        let out_path = tm.dir.join(format!("{stem}.json"));
+        let ready_path = tm.dir.join(format!("{stem}.ready"));
         let _ = std::fs::remove_file(&out_path);
+        let _ = std::fs::remove_file(&ready_path);
         let addr = format!("127.0.0.1:{}", tm.game_port);
         let mut cmd = Command::new(bin);
         cmd.args([
@@ -207,14 +216,16 @@ impl SwarmSession {
             "--ramp-ms",
             "15",
             "--duration",
-            &duration_s.max(2).to_string(),
+            "0",
             "--map",
             map,
             "--handshake-timeout",
-            "8",
+            &SWARM_JOIN_TIMEOUT.as_secs().to_string(),
             "--quiet",
-            "--out",
+            "--ready-file",
         ])
+        .arg(&ready_path)
+        .arg("--out")
         .arg(&out_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -228,17 +239,56 @@ impl SwarmSession {
         Ok(Self {
             child: Some(child),
             out_path,
+            ready_path,
             expected_bots: bots,
         })
     }
 
+    /// Blocks until every bot is InWorld (arkswarm's ready file), so the change is made with
+    /// the swarm already connected. On exit or timeout the swarm's own report says why.
+    fn wait_in_world(&mut self) -> Result<u64, String> {
+        let t0 = Instant::now();
+        loop {
+            if self.ready_path.is_file() {
+                let _ = std::fs::remove_file(&self.ready_path);
+                return Ok(t0.elapsed().as_millis() as u64);
+            }
+            let exited = self.child.as_mut().is_none_or(|c| matches!(c.try_wait(), Ok(Some(_))));
+            if exited || t0.elapsed() >= SWARM_JOIN_TIMEOUT {
+                let why = match self.stop_and_report() {
+                    Ok(s) => format!("{}/{} bots InWorld", s.sustained_in_world, self.expected_bots),
+                    Err(e) => e,
+                };
+                return Err(format!(
+                    "arkswarm bots did not all reach InWorld {} ({why}); nothing was changed",
+                    if exited { "before arkswarm exited".to_string() } else { format!("within {} s", SWARM_JOIN_TIMEOUT.as_secs()) }
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
     fn finish(mut self) -> Result<SwarmCheckSummary, String> {
+        self.stop_and_report()
+    }
+
+    /// Signals the swarm to disconnect (SIGTERM), waits for it, and validates its report.
+    fn stop_and_report(&mut self) -> Result<SwarmCheckSummary, String> {
         let child = self.child.take().ok_or("arkswarm child already consumed")?;
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+        }
+        #[cfg(not(unix))]
+        let mut child = child;
+        #[cfg(not(unix))]
+        let _ = child.kill();
         let output = child
             .wait_with_output()
             .map_err(|e| format!("waiting for arkswarm: {e}"))?;
         let report = read_json_file(&self.out_path);
         let _ = std::fs::remove_file(&self.out_path);
+        let _ = std::fs::remove_file(&self.ready_path);
         if !output.status.success() && report.is_none() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(format!(
@@ -264,6 +314,7 @@ impl Drop for SwarmSession {
             let _ = c.wait();
         }
         let _ = std::fs::remove_file(&self.out_path);
+        let _ = std::fs::remove_file(&self.ready_path);
     }
 }
 
@@ -528,7 +579,10 @@ fn stage_combined_libraries(
                 "[stage] combined fast gate: connecting {} arkswarm UDP bots to '{}' (127.0.0.1:{})...",
                 SWARM_STAGE_BOTS, tm.name, tm.game_port
             );
-            Some(SwarmSession::start(bin, tm, map, SWARM_STAGE_BOTS, soak_secs.max(1) + 1)?)
+            let mut s = SwarmSession::start(bin, tm, map, SWARM_STAGE_BOTS)?;
+            let ms = s.wait_in_world().map_err(|e| format!("STAGING FAILED: {e}"))?;
+            println!("[stage] arkswarm: {SWARM_STAGE_BOTS}/{SWARM_STAGE_BOTS} bots InWorld in {ms} ms, before the swaps");
+            Some(s)
         }
         ResolvedClientMode::Warm => {
             let mut players = check_warm_or_rcon_players(c, tm, client_dir.as_deref())
@@ -870,7 +924,10 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
                 "[stage] staging testmap '{}' ({} save): launching {} arkswarm UDP bots on 127.0.0.1:{}...",
                 tm.name, map, SWARM_STAGE_BOTS, tm.game_port
             );
-            Some(SwarmSession::start(bin, &tm, &map, SWARM_STAGE_BOTS, soak_secs.max(1) + 1)?)
+            let mut s = SwarmSession::start(bin, &tm, &map, SWARM_STAGE_BOTS)?;
+            let ms = s.wait_in_world().map_err(|e| format!("STAGING FAILED: {e}"))?;
+            println!("[stage] arkswarm: {SWARM_STAGE_BOTS}/{SWARM_STAGE_BOTS} bots InWorld in {ms} ms, before the change");
+            Some(s)
         }
         ResolvedClientMode::Warm => {
             let mut players = check_tm_players().map_err(|e| format!("staging testmap '{tm_name}' RCON unavailable: {e}"))?;
@@ -1473,7 +1530,14 @@ pub fn stage_mod_live(
     let soak_secs: u64 = 2;
     let swarm_session = if matches!(resolved_mode, ResolvedClientMode::Swarm) {
         let bin = swarm_bin.as_ref().ok_or("arkswarm binary disappeared")?;
-        Some(SwarmSession::start(bin, &tm, &stage_map, SWARM_STAGE_BOTS, soak_secs)?)
+        let mut s = SwarmSession::start(bin, &tm, &stage_map, SWARM_STAGE_BOTS)?;
+        // After the mount: bots that join now prove the server still takes new players.
+        if let Err(why) = s.wait_in_world() {
+            let e = format!("STAGING FAILED: {why}");
+            record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "failed", &e);
+            return Err(e);
+        }
+        Some(s)
     } else {
         None
     };

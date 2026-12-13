@@ -78,6 +78,40 @@ function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
   };
 }
 
+/** Goldberg's Workshop folder inside a client game tree (what its UGC reports as installed). */
+export function goldbergModsDir(gameDir: string): string {
+  return join(gameDir, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_settings", "mods");
+}
+
+/**
+ * The SteamCMD folder that holds `workshop` (`<dir>/steamapps/workshop/content/346110`), as a
+ * Wine `Z:` path for the payload's `OPENARK_STEAMCMD_DIR`: its anonymous fallback then finds
+ * every tree the server already downloaded and unpacks it without running steamcmd.exe.
+ */
+export function wineSteamcmdDir(workshop: string): string {
+  const root = workshop.replace(/\/steamapps\/workshop\/content\/346110\/?$/, "");
+  return `Z:${root.replace(/\//g, "\\")}`;
+}
+
+/**
+ * Mirrors the shared anonymous-SteamCMD Workshop folder into goldberg's `steam_settings/mods`:
+ * one link per item, stale links removed. Runs on every slot copy, not just at setup: a mod
+ * the server gained after setup (569786012, Dec 13 2026) otherwise reads "Steam failed to
+ * install" and the staging client never joins. Returns the linked ids.
+ */
+export function linkWorkshopMods(steamMods: string, workshop: string): string[] {
+  mkdirSync(steamMods, { recursive: true });
+  const ids = safeIsDir(workshop) ? safeReaddir(workshop).filter((n) => /^\d+$/.test(n) && safeIsDir(join(workshop, n))) : [];
+  for (const name of safeReaddir(steamMods)) {
+    const p = join(steamMods, name);
+    try {
+      if (lstatSync(p).isSymbolicLink() && !ids.includes(name)) unlinkSync(p);
+    } catch {}
+  }
+  for (const id of ids) symlinkForce(join(workshop, id), join(steamMods, id));
+  return ids.sort(asciiSort);
+}
+
 function asciiSort(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -1070,6 +1104,8 @@ function slotReady(cfg: RuntimeConfig, slot: string | number): void {
   }
   rmSync(g, { recursive: true, force: true });
   execSyncChecked(["cp", "-a", cfg.game, g]);
+  const linked = linkWorkshopMods(goldbergModsDir(g), cfg.workshop);
+  console.log(`[slot ${slot}] ${linked.length} Workshop mod(s) linked from ${cfg.workshop}`);
   const logsDir = join(g, "ShooterGame", "Saved", "Logs");
   rmSync(logsDir, { recursive: true, force: true });
   mkdirSync(logsDir, { recursive: true });
@@ -1119,6 +1155,8 @@ function startUnit(cfg: RuntimeConfig, unit: string, gameArgs: string[]): void {
       `WINEDEBUG=${winedebug}`,
       "-E",
       "WINEDLLOVERRIDES=d3d11=n,b",
+      "-E",
+      `OPENARK_STEAMCMD_DIR=${wineSteamcmdDir(cfg.workshop)}`,
       "/bin/sh",
       "-c",
       'wine ShooterGame.exe "$@"; s=$?; wineserver -k; exit $s',
@@ -1410,13 +1448,7 @@ function cmdSetup(cfg: RuntimeConfig): number {
       if (lstatSync(p).isSymbolicLink()) unlinkSync(p);
     } catch {}
   }
-  const steamMods = join(steamDir, "steam_settings", "mods");
-  mkdirSync(steamMods, { recursive: true });
-  if (safeIsDir(cfg.workshop)) {
-    for (const name of safeReaddir(cfg.workshop)) {
-      symlinkForce(join(cfg.workshop, name), join(steamMods, name));
-    }
-  }
+  linkWorkshopMods(goldbergModsDir(cfg.game), cfg.workshop);
 
   // Win64: server DLLs + client exe & PDB.
   const win64 = join(cfg.game, "ShooterGame", "Binaries", "Win64");
