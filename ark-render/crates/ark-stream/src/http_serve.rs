@@ -50,7 +50,9 @@ const MAX_HEADERS: usize = 64;
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL_TIMEOUT: Duration = Duration::from_millis(250);
 const STREAM_BUF_BYTES: usize = 128 * 1024;
-const WORKER_STACK_BYTES: usize = 256 * 1024;
+// Per-connection thread stack. Optimized frames fit in 256 KiB (low-RAM servers); unoptimized test
+// builds overflow it in serve_conn -> route -> serve_blocks (bench_http smoke test), so debug gets 2 MiB.
+const WORKER_STACK_BYTES: usize = if cfg!(debug_assertions) { 2 * 1024 * 1024 } else { 256 * 1024 };
 
 /// Per-map/bucket accounting: 13 official maps then 5 catch-all buckets.
 pub const N_BUCKETS: usize = ALL_13_MAPS.len() + 5;

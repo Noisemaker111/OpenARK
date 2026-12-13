@@ -1,5 +1,7 @@
 //! UE4 C-ABI data types (FString, TArray, SharedPtr, WeakPtr, FVector, FRotator, FActorSpawnParameters) and pure 3D transforms.
-use crate::offsets::{GFRAME_COUNTER, INVALID_OBJ_FLAGS, OBJ_CLASS, OBJ_FLAGS};
+#[cfg(target_os = "linux")]
+use crate::offsets::GFRAME_COUNTER;
+use crate::offsets::{INVALID_OBJ_FLAGS, OBJ_CLASS, OBJ_FLAGS};
 #[cfg(target_os = "linux")]
 use crate::offsets::{WEAK_PTR_ASSIGN, WEAK_PTR_GET, WEAK_PTR_GET_PROLOGUE, prologue_ok};
 use std::sync::atomic::{AtomicI32, Ordering};
