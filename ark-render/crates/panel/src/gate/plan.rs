@@ -164,7 +164,11 @@ pub fn plan_rollout(targets: &[TargetState], explicit_canary: Option<&str>, requ
         return Ok(plan);
     }
     let counts: Vec<(String, usize)> = active.iter().map(|t| (t.label.clone(), t.players)).collect();
-    let (empty, populated) = if require_canary {
+    // An empty target map already running exactly these artifacts has proven them; it counts as the
+    // canary (otherwise updating every empty map first leaves populated maps unreachable, Dec 13).
+    // Applies only when no changing map is empty; otherwise the normal canary choice stands.
+    let proven_canary = targets.iter().any(|t| t.needed.is_empty() && t.players == 0) && counts.iter().all(|(_, n)| *n > 0);
+    let (empty, populated) = if require_canary && !proven_canary {
         plan_canary_order(&counts, explicit_canary)?
     } else {
         let (e, p): (Vec<_>, Vec<_>) = counts.into_iter().partition(|(_, n)| *n == 0);
@@ -189,7 +193,7 @@ pub fn plan_rollout(targets: &[TargetState], explicit_canary: Option<&str>, requ
             rest.push(label.clone());
         }
     }
-    if require_canary {
+    if require_canary && !proven_canary {
         if let Some(t) = populated.iter().filter_map(|l| by_label(l)).find(|t| t.needed.iter().any(|k| uncovered.contains(&k.as_str()))) {
             return Err(format!(
                 "REFUSED: no empty map to canary {} on before {} (players online). Start an empty map or wait for one to empty.",
@@ -370,6 +374,15 @@ mod tests {
 
         let targets = vec![st("Ragnarok", 4, &[], ApplyMode::InPlace)];
         assert_eq!(plan_rollout(&targets, None, true).unwrap().current, vec!["Ragnarok"]);
+        // Every empty map already runs these artifacts: one of them is the proven canary.
+        let targets = vec![
+            st("Extinction", 0, &[], ApplyMode::InPlace),
+            st("TheIsland", 1, &["livemods", "arkfix"], ApplyMode::InPlace),
+        ];
+        let p = plan_rollout(&targets, None, true).unwrap();
+        assert_eq!(p.in_place, vec!["TheIsland"]);
+        let busy_current = vec![st("Extinction", 2, &[], ApplyMode::InPlace), st("TheIsland", 1, &["arkfix"], ApplyMode::InPlace)];
+        assert!(plan_rollout(&busy_current, None, true).is_err(), "a populated current map proves nothing");
     }
 
     #[test]
