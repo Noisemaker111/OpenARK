@@ -794,12 +794,14 @@ pub fn install() {
     let redacted_cmd = redact_secrets(&crate::command_line());
     let ver = crate::host::payload_version();
     let hotswap = crate::host::is_hotswap();
+    // `exe_base` rebases UE4 `.crashstack` addresses to RVAs (installer `game_watch::crash`).
     event(
         if hotswap { "payload_boot" } else { "boot" },
         &format!("ark_payload v{ver} ({}) attached", crate::PAYLOAD_TAG),
         &format!(
-            "\"exe\":\"{:?}\",\"payload_version\":{ver},\"payload_tag\":\"{}\",\"hotswap\":{hotswap},\"cmd\":\"{}\"",
+            "\"exe\":\"{:?}\",\"exe_base\":{},\"payload_version\":{ver},\"payload_tag\":\"{}\",\"hotswap\":{hotswap},\"cmd\":\"{}\"",
             crate::exe(),
+            crate::exe_base(),
             json_escape(crate::PAYLOAD_TAG),
             json_escape(&redacted_cmd)
         ),

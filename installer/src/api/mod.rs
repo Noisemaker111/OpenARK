@@ -145,6 +145,7 @@ pub static COMMANDS: &[Entry] = &[
     entry::<logs::Logs>(),
     entry::<logs::StreamStats>(),
     entry::<game::GameStatus>(),
+    entry::<game::GameCrash>(),
     entry::<game_agent::Hello>(),
     entry::<game_agent::State>(),
     entry::<game_agent::Console>(),

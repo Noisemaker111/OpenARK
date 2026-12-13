@@ -5,7 +5,9 @@
 //! - `<install>/ShooterGame/Binaries/Win64/ark-render-diag.jsonl` (the payload's
 //!   `diag::event` bus: `payload_loaded`, `heartbeat` with map/loading/in_body,
 //!   `modsync_*`, `stream_stats`, `travel_failure`/`net_failure`, …),
-//! - `crash-breadcrumb.txt` beside the diag log when the game dies badly.
+//! - `crash-breadcrumb.txt` beside the diag log when the game dies badly,
+//! - UE4's own crash files in `Saved/Logs` (`*.dmp`, `*.crashstack`; see [`crash`]),
+//!   which turn the run into [`Stage::Crashed`] with the top frames as RVAs.
 //!
 //! [`Watch`] is the incremental model the GUI drives: it is seeded at the diag
 //! file's current end (only this run's events count), then each poll drains new
@@ -47,6 +49,7 @@ pub enum Stage {
     InGame,
     Closed,
     Error,
+    Crashed,
 }
 
 impl Stage {
@@ -62,6 +65,7 @@ impl Stage {
             Stage::InGame => "in_game",
             Stage::Closed => "closed",
             Stage::Error => "error",
+            Stage::Crashed => "crashed",
         }
     }
 }
@@ -91,6 +95,8 @@ pub struct Snapshot {
     pub next_step: Option<String>,
     pub line: String,
     pub detail: Option<String>,
+    /// UE4 crash report (frames as module+RVA; named when symbolized by a CLI caller).
+    pub crash: Option<Crash>,
 }
 
 impl Default for Snapshot {
@@ -117,6 +123,7 @@ impl Default for Snapshot {
             next_step: None,
             line: "ARK is closed.".into(),
             detail: None,
+            crash: None,
         }
     }
 }
@@ -129,7 +136,7 @@ impl Snapshot {
     /// Short single status for the GUI message line.
     pub fn display_line(&self) -> String {
         match &self.next_step {
-            Some(next) if self.stage == Stage::Error || self.mods_stalled => format!("{} Next: {}", self.line, next),
+            Some(next) if matches!(self.stage, Stage::Error | Stage::Crashed) || self.mods_stalled => format!("{} Next: {}", self.line, next),
             _ => self.line.clone(),
         }
     }
@@ -184,8 +191,15 @@ pub struct Watch {
     stream_files: Option<u64>,
     samples: Vec<(Instant, u64)>,
     last_kind: Option<String>,
+    /// Crash files older than this belong to earlier runs.
+    since: SystemTime,
+    /// ShooterGame.exe image base from the payload's `boot` event.
+    exe_base: Option<u64>,
+    crash: Option<Crash>,
+    /// Crash files already read (re-read only when one appears or grows).
+    crash_seen: Option<(Option<PathBuf>, Option<PathBuf>, u64)>,
     #[cfg(windows)]
-    dir_watcher: Option<DirWatcher>,
+    dir_watcher: Vec<DirWatcher>,
 }
 
 impl Watch {
@@ -221,8 +235,12 @@ impl Watch {
             stream_files: None,
             samples: Vec::new(),
             last_kind: None,
+            since: SystemTime::now(),
+            exe_base: None,
+            crash: None,
+            crash_seen: None,
             #[cfg(windows)]
-            dir_watcher: None,
+            dir_watcher: Vec::new(),
         }
     }
 
@@ -258,6 +276,7 @@ impl Watch {
 
     /// Drain new diag lines, fold in the process state, return the snapshot.
     pub fn poll(&mut self, proc: Poll, now: Instant) -> Snapshot {
+        self.scan_crash();
         if self.closed {
             if self.exit_code.is_none() {
                 if let Some(code) = proc.exit_code {
@@ -440,7 +459,8 @@ impl Watch {
                 self.stage = Stage::Error;
                 self.error = Some(GameError { message: why, next_step: next });
             }
-            "join" => {
+            // `arkjoin_ipc*`: the agent/app handoff reached the game and it opened the address.
+            "join" | "arkjoin_ipc" | "arkjoin_ipc_received" => {
                 if self.stage != Stage::InGame && self.stage != Stage::Error {
                     self.stage = Stage::Joining;
                 }
@@ -484,6 +504,11 @@ impl Watch {
                 }
             }
             "heartbeat" => self.apply_heartbeat(ev, now),
+            "boot" | "payload_boot" => {
+                if let Some(base) = num("exe_base").filter(|b| *b != 0) {
+                    self.exe_base = Some(base);
+                }
+            }
             _ => {}
         }
     }
@@ -549,7 +574,9 @@ impl Watch {
             ..Snapshot::idle()
         };
         s.stream_speed_bps = stream_speed(&self.samples);
-        let stage = if self.closed {
+        let stage = if self.crash.is_some() {
+            Stage::Crashed
+        } else if self.closed {
             Stage::Closed
         } else {
             effective_stage(self.stage, self.saw_diag, now.saturating_duration_since(self.started_at))
@@ -568,7 +595,60 @@ impl Watch {
         if stage == Stage::InstallingMods {
             s.mods_stalled = self.mods_stalled_now(now);
         }
+        s.crash = self.crash.clone();
         s
+    }
+
+    /// Pick up UE4 crash files written since this run started. Cheap: one directory
+    /// listing; files are re-read only when a new one appears or the newest grows.
+    fn scan_crash(&mut self) {
+        let Some(logs) = crash::logs_dir(&self.cfg.win64) else { return };
+        let (stack, dump) = crash::newest_files(&logs, self.since);
+        if stack.is_none() && dump.is_none() {
+            return;
+        }
+        let len = |p: &Option<(PathBuf, SystemTime)>| {
+            p.as_ref().and_then(|(p, _)| std::fs::metadata(p).ok()).map_or(0, |m| m.len())
+        };
+        let key = (stack.as_ref().map(|s| s.0.clone()), dump.as_ref().map(|d| d.0.clone()), len(&stack) + len(&dump));
+        if self.crash_seen.as_ref() == Some(&key) {
+            return;
+        }
+        if let Some(c) = crash::read_crash(&logs, self.since, self.exe_base) {
+            self.crash = Some(c);
+            self.crash_seen = Some(key);
+        }
+    }
+
+    /// Crash files newer than `since` count for this run (one-shot replays set it to
+    /// the session start; the GUI watch keeps its launch time).
+    pub fn set_since(&mut self, since: SystemTime) {
+        self.since = since;
+        self.crash_seen = None;
+    }
+
+    pub fn crash(&self) -> Option<&Crash> {
+        self.crash.as_ref()
+    }
+
+    pub fn exe_base(&self) -> Option<u64> {
+        self.exe_base
+    }
+
+    /// The model is following a join that was just sent (CLI `game join`).
+    pub fn mark_joining(&mut self) {
+        self.saw_diag = true;
+        if matches!(self.stage, Stage::Starting | Stage::PayloadLoaded | Stage::Menu) {
+            self.stage = Stage::Joining;
+        }
+    }
+
+    /// The model is following a game that already answered its pipe (it is past startup).
+    pub fn mark_running(&mut self) {
+        self.saw_diag = true;
+        if self.stage == Stage::Starting {
+            self.stage = Stage::PayloadLoaded;
+        }
     }
 }
 
@@ -581,12 +661,17 @@ impl Watch {
     /// Start the ReadDirectoryChangesW wake-up thread for the diag folder.
     /// `on_change` runs on the watcher thread (post a window message there).
     #[cfg(windows)]
-    pub fn start_watching<F: Fn() + Send + 'static>(&mut self, on_change: F) {
-        self.dir_watcher = Some(DirWatcher::start(&self.cfg.win64, on_change));
+    pub fn start_watching<F: Fn() + Send + Sync + 'static>(&mut self, on_change: F) {
+        let on_change = std::sync::Arc::new(on_change);
+        let diag_wake = on_change.clone();
+        self.dir_watcher = vec![DirWatcher::start(&self.cfg.win64, |n| n == DIAG_LOG || n == CRASH_BREADCRUMB, move || diag_wake())];
+        if let Some(logs) = crash::logs_dir(&self.cfg.win64) {
+            self.dir_watcher.push(DirWatcher::start(&logs, crash::is_crash_file, move || on_change()));
+        }
     }
 
     #[cfg(not(windows))]
-    pub fn start_watching<F: Fn() + Send + 'static>(&mut self, _on_change: F) {}
+    pub fn start_watching<F: Fn() + Send + Sync + 'static>(&mut self, _on_change: F) {}
 }
 
 fn effective_stage(stage: Stage, saw_diag: bool, elapsed: Duration) -> Stage {
@@ -742,6 +827,25 @@ fn build_lines(w: &Watch, stage: Stage, now: Instant) -> (String, Option<String>
             }
             (line, detail, next)
         }
+        Stage::Crashed => {
+            let c = w.crash.as_ref();
+            let line = format!("ARK crashed: {}.", c.map(Crash::headline).unwrap_or_else(|| "fatal error".into()));
+            let detail = c.map(|c| {
+                let files: Vec<String> = [&c.crashstack, &c.dump]
+                    .into_iter()
+                    .flatten()
+                    .map(|p| p.display().to_string())
+                    .collect();
+                format!("{} Crash files: {}", w.error.as_ref().map(|e| e.message.as_str()).unwrap_or(""), files.join(", "))
+                    .trim()
+                    .to_string()
+            });
+            (
+                line,
+                detail,
+                Some("Close ARK's crash window and launch again. If it repeats, run `OpenARK.exe game crash` and send the output.".into()),
+            )
+        }
         Stage::Error => match &w.error {
             Some(e) => (e.message.clone(), None, Some(e.next_step.clone())),
             None => (
@@ -824,80 +928,10 @@ pub fn read_breadcrumb(win64: &Path) -> Option<String> {
     Some(cut)
 }
 
-/// One-shot status from the files on disk: replay the diag tail through the
-/// same model [`Watch::poll`] uses. `running`/`pid` come from the process list.
-pub fn snapshot_from_files(cfg: &WatchConfig, pid: Option<u32>, running: bool) -> Snapshot {
-    let path = cfg.win64.join(DIAG_LOG);
-    let (events, age) = tail_events(&path);
-    if events.is_empty() && !running {
-        // Nothing ever ran from this folder (or no logs yet): still surface a
-        // leftover crash breadcrumb so a dead install explains itself.
-        let mut s = Snapshot::idle();
-        if let Some(reason) = read_breadcrumb(&cfg.win64) {
-            s.stage = Stage::Closed;
-            s.line = "ARK closed.".into();
-            s.detail = Some(format!("Last step before closing: {reason}"));
-            s.next_step = Some("Launch again. If it keeps crashing, run `OpenARK.exe logs`.".into());
-        }
-        return s;
-    }
-    let now = Instant::now();
-    let mut w = Watch::new(cfg.clone(), pid, None, None);
-    // Replay only this session: from its last payload-start marker (or all
-    // tail events when the file has none / predates them).
-    let start = events
-        .iter()
-        .rposition(|e| matches!(e["kind"].as_str(), Some("payload_loaded" | "payload_offline" | "payload_none")))
-        .unwrap_or(0);
-    let t0 = events[start]["t_ms"].as_u64().unwrap_or(0);
-    let t1 = events.last().and_then(|e| e["t_ms"].as_u64()).unwrap_or(t0);
-    // Anchor the replay so ages line up with the file's mtime.
-    w.started_at = now - age - Duration::from_millis(t1.saturating_sub(t0));
-    w.last_diag_at = now - age;
-    w.last_progress_at = w.last_diag_at;
-    for ev in &events[start..] {
-        w.apply(ev, w.last_diag_at);
-    }
-    if running {
-        w.saw_diag = true;
-    }
-    if !running {
-        w.closed = true;
-        return w.snapshot(false, now);
-    }
-    w.snapshot(true, now)
-}
-
-/// Last lines of the diag file as JSON values, plus the file's age.
-fn tail_events(path: &Path) -> (Vec<Value>, Duration) {
-    let Ok(mut f) = File::open(path) else { return (Vec::new(), Duration::ZERO) };
-    let Ok(meta) = f.metadata() else { return (Vec::new(), Duration::ZERO) };
-    let len = meta.len();
-    let age = meta
-        .modified()
-        .ok()
-        .and_then(|m| SystemTime::now().duration_since(m).ok())
-        .unwrap_or_default();
-    let start = len.saturating_sub(TAIL_BYTES);
-    if f.seek(SeekFrom::Start(start)).is_err() {
-        return (Vec::new(), age);
-    }
-    let mut buf = Vec::new();
-    if f.read_to_end(&mut buf).is_err() {
-        return (Vec::new(), age);
-    }
-    let text = String::from_utf8_lossy(&buf);
-    let mut lines: Vec<&str> = text.lines().collect();
-    if start > 0 {
-        lines.remove(0); // partial line at the cut
-    }
-    let events = lines
-        .iter()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .collect();
-    (events, age)
-}
-
+pub mod crash;
+mod replay;
+pub use crash::{Crash, Frame, Symbolizer};
+pub use replay::snapshot_from_files;
 
 #[cfg(windows)]
 mod dir_watcher;

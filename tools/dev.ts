@@ -2,7 +2,7 @@
 // openark dev: put the current ark-render source live in the running ARK (Tiny) in ~30 s.
 // No release, no Update, no restart.
 //
-//   bun tools/openark.ts dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>]
+//   bun tools/openark.ts dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]
 //
 // Steps, each timed (also appended to target/dev-runs.jsonl):
 //   plan   Tiny Win64 folder, version code = highest released code + 1 (local vX.Y.Z tags,
@@ -11,6 +11,9 @@
 //   sign   Ed25519 manifest with the PC-only key (~/.ark-render/signing-key.pem), note "dev <sha>"
 //   stage  payload-v<N>.dll + manifest via tmp+rename, then swap-now.txt LAST (the trigger)
 //   wait   tail ark-render.log from the pre-trigger offset: staged -> active | REFUSED | skipped | FAILED
+//   settle after LIVE, follow the game for --settle s (default 15, 0 skips): a UE4 crash file in
+//          Saved/Logs (named frames via the installer CLI `game crash`), a loader rollback or ARK
+//          exiting fails the run at once
 //
 // The loader's watcher (ark-loader/src/local_swap.rs) verifies the signature and swaps
 // between frames, with the usual crash probe and rollback. A dev build keeps code N across
@@ -71,6 +74,26 @@ export function parseSwapLog(text: string, version: number, sha12: string): Swap
     }
   }
   return p;
+}
+
+/** A rollback in new diag jsonl text (the loader's `payload_rollback` event), else null. */
+export function parseRollback(diagText: string): string | null {
+  for (const line of diagText.split(/\r?\n/)) {
+    if (!line.includes('"payload_rollback"')) continue;
+    try {
+      const ev = JSON.parse(line) as { kind?: string; msg?: string };
+      if (ev.kind === "payload_rollback") return ev.msg || "rolled back";
+    } catch {}
+  }
+  return null;
+}
+
+/** UE4 crash files (`*.dmp` written at the crash, `*.crashstack` up to a minute later) at or after `sinceMs`. */
+export function newCrashFiles(entries: { name: string; mtimeMs: number }[], sinceMs: number): string[] {
+  return entries
+    .filter((e) => /\.(dmp|crashstack)$/i.test(e.name) && e.mtimeMs >= sinceMs)
+    .sort((a, b) => a.mtimeMs - b.mtimeMs)
+    .map((e) => e.name);
 }
 
 /** Facts about the running process from the log so far: boot payload mode and whether its loader has the watcher. */
@@ -213,16 +236,87 @@ async function waitForSwap(log: string, offset: number, version: number, sha12: 
   });
 }
 
+/** Saved/Logs beside a Win64 folder (where UE4 writes crash files). */
+const logsDir = (win64: string) => join(win64, "..", "..", "Saved", "Logs");
+
+function crashFilesSince(win64: string, sinceMs: number): string[] {
+  const dir = logsDir(win64);
+  if (!existsSync(dir)) return [];
+  const entries = readdirSync(dir).flatMap((name) => {
+    try {
+      return [{ name, mtimeMs: statSync(join(dir, name)).mtimeMs }];
+    } catch {
+      return [];
+    }
+  });
+  return newCrashFiles(entries, sinceMs);
+}
+
+/** Named crash report from the installer CLI (`game crash`), or null when no CLI build is around. */
+export function crashReport(win64: string): string | null {
+  const exe = [process.env.OPENARK_EXE, ...["fast", "release", "debug"].map((p) => join(root, "target", p, "ark-patcher.exe"))]
+    .filter((p): p is string => Boolean(p))
+    .find((p) => existsSync(p));
+  if (!exe) return null;
+  const r = sh([exe, "game", "crash", "--win64", win64]);
+  return r.code === 0 ? r.out : null;
+}
+
+export type SettleResult = { kind: "ok" } | { kind: "crash"; files: string[] } | { kind: "rollback"; why: string } | { kind: "closed" };
+
+/**
+ * After a LIVE swap, follow game events for `settleS` seconds: a UE4 crash file, a loader
+ * rollback or ARK exiting ends it at once (fs.watch on Saved/Logs + the diag log; a 5 s
+ * process check is the backstop for an exit that writes nothing).
+ */
+export async function settle(win64: string, diagOffset: number, sinceMs: number, settleS: number): Promise<SettleResult> {
+  const diag = join(win64, "ark-render-diag.jsonl");
+  const exe = join(win64, "ShooterGame.exe").toLowerCase();
+  return await new Promise((resolveP) => {
+    const watchers: ReturnType<typeof watch>[] = [];
+    let done = false;
+    const finish = (r: SettleResult) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      clearInterval(alive);
+      for (const w of watchers) w.close();
+      resolveP(r);
+    };
+    const check = () => {
+      const files = crashFilesSince(win64, sinceMs);
+      if (files.length) return finish({ kind: "crash", files });
+      const why = parseRollback(readFrom(diag, diagOffset));
+      if (why) finish({ kind: "rollback", why });
+    };
+    for (const target of [logsDir(win64), diag]) {
+      if (existsSync(target)) watchers.push(watch(target, () => check()));
+    }
+    const alive = setInterval(() => {
+      if (!runningArk().includes(exe)) {
+        check();
+        finish({ kind: "closed" });
+      }
+    }, 5000);
+    const timer = setTimeout(() => {
+      check();
+      finish({ kind: "ok" });
+    }, settleS * 1000);
+    check();
+  });
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const has = (f: string) => args.includes(f);
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   if (has("-h") || has("--help")) {
-    console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>]");
+    console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]");
     return;
   }
   const dryRun = has("--dry-run");
   const timeoutS = Number(opt("--timeout") ?? 30);
+  const settleS = Number(opt("--settle") ?? 15);
 
   const plan = await step("plan", () => {
     if (process.platform !== "win32") throw new Error("run on the Windows PC (local cargo.exe build and the game folder)");
@@ -288,6 +382,11 @@ async function main() {
   say(`  sha256 ${sha12}, ${(manifest.size / 1024 / 1024).toFixed(1)} MiB`);
 
   const offsets = new Map(logs.map((l) => [l.dir, existsSync(l.log) ? statSync(l.log).size : 0]));
+  const diagOffsets = new Map(logs.map((l) => {
+    const d = join(l.dir, "ark-render-diag.jsonl");
+    return [l.dir, existsSync(d) ? statSync(d).size : 0];
+  }));
+  const stagedAtMs = Date.now();
   await step("stage", () => {
     for (const t of plan.targets) {
       const pdir = join(t, "ark-payload");
@@ -317,11 +416,31 @@ async function main() {
     const r = p.result;
     if (!r) {
       failed = true;
+      const crashed = crashFilesSince(l.dir, stagedAtMs);
+      if (crashed.length) {
+        say(`CRASH during the swap: ${crashed.map((f) => join(logsDir(l.dir), f)).join(", ")}`);
+        console.log((crashReport(l.dir) ?? "(no installer CLI build for named frames)").replace(/^/gm, "    "));
+        continue;
+      }
       say(`no result after ${timeoutS}s (${p.staged ? "staged, never swapped: is the game ticking?" : "never staged: is this loader's watcher running?"}); see ${l.log}`);
     } else if (r.kind === "active") {
       say(`LIVE: ${versionLabel(plan.code)} sha ${sha12} active in ${l.dir} (swap ${r.ms} ms, ${r.hooks} hooks)`);
       if (r.startupOnly) say(`restart needed: ${r.startupOnly} startup-only renderer/allocator change(s) apply on next launch`);
       if (r.mode && l.facts.mode && r.mode !== l.facts.mode) say(`restart needed: payload mode ${r.mode} != boot mode ${l.facts.mode} (ark-stream.json)`);
+      if (settleS > 0) {
+        const s = await step("settle", () => settle(l.dir, diagOffsets.get(l.dir) ?? 0, stagedAtMs, settleS));
+        if (s.kind === "ok") say(`settled: no crash or rollback in ${settleS}s`);
+        else {
+          failed = true;
+          if (s.kind === "rollback") say(`ROLLBACK after the swap: ${s.why}`);
+          if (s.kind === "closed") say("ARK closed after the swap (no crash files); see ark-render.log");
+          if (s.kind === "crash") {
+            say(`CRASH after the swap: ${s.files.map((f) => join(logsDir(l.dir), f)).join(", ")}`);
+            const report = crashReport(l.dir);
+            console.log(report ? report.replace(/^/gm, "    ") : "    (build the installer CLI for named frames: cd installer && cargo.exe build --profile fast)");
+          }
+        }
+      }
     } else {
       failed = r.kind !== "skipped";
       say(`${r.kind.toUpperCase()}: ${r.why}`);

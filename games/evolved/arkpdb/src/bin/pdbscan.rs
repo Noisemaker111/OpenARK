@@ -20,7 +20,7 @@ const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
                                                 symbols (RVA + mangled + demangled) matching text (indexed by default)
   class <Name> [--match <pat>] [--lines <N|a:b>] [--context N]
                                                 class fields with offsets, sizes, virtuals (SDK-indexed by default)
-  enum <Name>                                   enum values
+  enum <Name> | sym <0xRVA...>                 enum values | owning function+offset per RVA (crash frames)
   vtable [exe] <ClassName|mangled> [--lines <N|a:b>] [--match <pat>]
                                                 each slot of a vtable (supports plain class names & multiple inheritance)
   field [exe] <Class::Field|Class+0xOff> [--all]  who reads/writes a class field, ranked by class
@@ -227,15 +227,14 @@ fn main() -> pdb::Result<()> {
         eprintln!("{USAGE}");
         std::process::exit(2);
     }
-    let target_label = args[1].as_str();
-    let pdb_path = resolve_pdb_arg(target_label);
+    let pdb_path = resolve_pdb_arg(args[1].as_str());
     let cmd = args[2].as_str();
     let rest = &args[3..];
 
     match cmd {
         "parity-cvar" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
-            parity::cmd_parity_cvar(&pdb_path, &exe_path, target_label, rem);
+            parity::cmd_parity_cvar(&pdb_path, &exe_path, args[1].as_str(), rem);
         }
         "atlas" => {
             atlas::cmd_atlas(&pdb_path, rest);
@@ -368,6 +367,7 @@ fn main() -> pdb::Result<()> {
             let t = build_types(&info, raw_tpi)?;
             query::cmd_ini(&widx, &t, q, show_all);
         }
+        "sym" => query::cmd_sym(&pdb_path, rest),
         "summary" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
             let mut show_all = false;

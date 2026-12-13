@@ -841,7 +841,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         .map(|s| s.display_line());
     let watch_is_error = matches!(
         state.game_status.as_ref().map(|s| s.stage),
-        Some(crate::game_watch::Stage::Error)
+        Some(crate::game_watch::Stage::Error | crate::game_watch::Stage::Crashed)
     );
     let msg = state
         .busy_message
