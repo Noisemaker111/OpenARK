@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bootFacts, hookFailures, joinVerdict, lastBoot, payloadLabel, steamIds } from "./scenarios.ts";
+import { bootFacts, hookFailures, joinVerdict, lastBoot, modCheck, payloadLabel, steamIds } from "./scenarios.ts";
 import { setIni } from "./rig.ts";
 import { parseStart, steamInUse } from "./jon.ts";
 import { loop, waiting, type LoopIo } from "./watch.ts";
@@ -87,8 +87,8 @@ describe("dev records what it stages in the install receipt", () => {
 });
 
 describe("join scenarios wait for Jon's ARK to close (they share his Steam account)", () => {
-  test("the three join scenarios are the Steam ones", () => {
-    expect(steamIds).toEqual(["join-uses-game-port", "modded-join-no-mismatch", "live-added-mod-reaches-tiny"]);
+  test("the join scenarios are the Steam ones", () => {
+    expect(steamIds).toEqual(["join-uses-game-port", "modded-join-no-mismatch", "app-join-theisland-7-mods", "live-added-mod-reaches-tiny"]);
   });
   test("deferral reason names his pid and map; free account gives none", () => {
     expect(steamInUse(null)).toBeNull();
@@ -108,7 +108,7 @@ describe("join scenarios wait for Jon's ARK to close (they share his Steam accou
       { id: "modded-join-no-mismatch", state: "FAILED" },
       { id: "tiny-not-stale", state: "STALE" },
     ];
-    expect(waiting(rows)).toEqual(["modded-join-no-mismatch", "live-added-mod-reaches-tiny"]);
+    expect(waiting(rows)).toEqual(steamIds.filter((id) => id !== "join-uses-game-port"));
   });
 });
 
@@ -145,21 +145,46 @@ function model(script: { jon: number[][]; runs: (number | "jon-launches")[]; row
 }
 
 describe("watch loop (event model)", () => {
+  const allJoins = `run ${steamIds.join(",")}`;
   const notProven = [{ id: "join-uses-game-port", state: "FAILED" }];
   test("Jon open -> wait for exit -> run the waiting joins once", async () => {
     const { io, seen } = model({ jon: [[6872], []], runs: [0], rows: [notProven] });
     expect(await loop(true, io)).toBe(0);
-    expect(seen).toEqual(["wait-exit 6872", "run join-uses-game-port,modded-join-no-mismatch,live-added-mod-reaches-tiny"]);
+    expect(seen).toEqual(["wait-exit 6872", allJoins]);
   });
   test("Jon launches mid-run -> run killed, wait for his exit, run again", async () => {
     const { io, seen } = model({ jon: [[], [99], []], runs: ["jon-launches", 1], rows: [notProven, notProven] });
     expect(await loop(true, io)).toBe(1);
-    expect(seen).toEqual(["run join-uses-game-port,modded-join-no-mismatch,live-added-mod-reaches-tiny", "killed run, rig down", "wait-exit 99", "run join-uses-game-port,modded-join-no-mismatch,live-added-mod-reaches-tiny"]);
+    expect(seen).toEqual([allJoins, "killed run, rig down", "wait-exit 99", allJoins]);
   });
   test("nothing waits -> no run", async () => {
     const proven = steamIds.map((id) => ({ id, state: "PROVEN" }));
     const { io, seen } = model({ jon: [[]], runs: [], rows: [proven] });
     expect(await loop(true, io)).toBe(0);
     expect(seen).toEqual([]);
+  });
+});
+
+// Jon's Tiny log, Dec 13 2026: v1013 (crash rollback) logged no lookups and hit ModMisMatch; v1014 filled all 7.
+const SEVEN = "1404697612,1967741708,1428596566,569786012,761535755,562231559,731604991";
+const V1013 = `[+  12662ms] modsync: 203.0.113.11:7777 runs 7 mods [${SEVEN}]; making sure they are installed
+[+  17883ms] diag: NET_FAILURE ModMisMatch: Title: `;
+const V1014 = `[+  10085ms] modsync: 203.0.113.11:7777 runs 7 mods [${SEVEN}]; making sure they are installed
+${SEVEN.split(",")
+  .map((id) => `[+  10097ms] modsync: ConvertIdToModInfo(${id}) stock=true stock v0 00000000000000000000000000000000 local_fill=true -> v1 E3E2E41644CFFFCC8E42AA8B8D748948 [local .mod, payload v1014]`)
+  .join("\n")}`;
+
+describe("join mod check", () => {
+  test("an old payload that never answers the lookup fails every mod", () => {
+    const c = modCheck(V1013);
+    expect(c.required.length).toBe(7);
+    expect(c.unasked).toEqual(SEVEN.split(","));
+  });
+  test("v1014 answers all 7 with a GUID", () => {
+    expect(modCheck(V1014)).toEqual({ required: SEVEN.split(","), unasked: [], mismatched: [] });
+  });
+  test("a zero client GUID counts as a mismatch, and only the last join counts", () => {
+    const zero = `${V1014}\n[+  99999ms] modsync: 1.2.3.4:7777 runs 1 mods [731604991]; x\n[+  99999ms] modsync: ConvertIdToModInfo(731604991) stock=true stock v0 00000000000000000000000000000000 local_fill=false -> v0 00000000000000000000000000000000 [MISMATCH (client GUID zero), payload v1013]`;
+    expect(modCheck(zero)).toEqual({ required: ["731604991"], unasked: [], mismatched: ["731604991"] });
   });
 });

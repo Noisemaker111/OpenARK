@@ -77,6 +77,23 @@ export function joinVerdict(e: Ev): { ok: boolean; why: string } | null {
   return null;
 }
 
+/**
+ * The join mod check as the payload logged it (modsync/modinfo.rs `lookup_line`): the mods the last server
+ * listed, and each one the engine looked up with no GUID on the client side (`MISMATCH`) or no lookup at all.
+ * A payload without the hook (or an older one that rolled back) logs no lookups, so every mod shows as unasked.
+ */
+export function modCheck(boot: string): { required: string[]; unasked: string[]; mismatched: string[] } {
+  const runs = [...boot.matchAll(/modsync: \S+ runs \d+ mods \[([\d,]*)\]/g)].at(-1);
+  const after = runs ? boot.slice(runs.index) : "";
+  const required = runs?.[1] ? runs[1].split(",") : [];
+  const asked = new Map([...after.matchAll(/ConvertIdToModInfo\((\d+)\) .*\[([^,\]]+)/g)].map((m) => [m[1]!, m[2]!]));
+  return {
+    required,
+    unasked: required.filter((id) => !asked.has(id)),
+    mismatched: required.filter((id) => asked.get(id)?.startsWith("MISMATCH")),
+  };
+}
+
 /** The last `host:port` the client travelled to (UE4 `Browse`/`open` lines in ShooterGame.log). */
 export function travelPorts(ueLog: string): number[] {
   return [...ueLog.matchAll(/(?:Browse|open|ClientTravel|Connecting to)\S*\s*:?\s*\S*?(\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9.-]+\.[a-z]{2,}):(\d{2,5})/gi)].map((m) => Number(m[2]));
@@ -317,6 +334,22 @@ const SCENARIOS: Record<string, Scenario> = {
       const server = pickServer(["Aberration", "Ragnarok", "Extinction"]);
       const { events } = await joinFromApp(server, "modded-join-no-mismatch");
       expect(!events.some((e) => e.dialog?.kind === "mod_mismatch"), "no mod mismatch dialog on the way in");
+    },
+  },
+  "app-join-theisland-7-mods": {
+    says: "Jon 12/13: launch from the app and join TheIsland with all 7 cluster mods: no Mod Version Mismatch, every launch",
+    steam: true,
+    async run() {
+      rig.install();
+      enableChat();
+      const server = pickServer(["TheIsland"]);
+      expect(squash(server.name) === "theisland", `TheIsland is free to join (picked ${server.name})`);
+      const { events, pid } = await joinFromApp(server, "app-join-theisland-7-mods");
+      expect(!events.some((e) => e.dialog?.kind === "mod_mismatch"), "no mod mismatch dialog on the way in");
+      const c = modCheck(rigBoot());
+      expect(c.required.length >= 7, `TheIsland lists ${c.required.length} mods (>= 7): ${c.required.join(",")}`);
+      expect(!c.unasked.length && !c.mismatched.length, `every mod answered the join check with a GUID (unasked ${c.unasked.join(",") || "-"}, zero GUID ${c.mismatched.join(",") || "-"})`);
+      rig.openark(["game", "disconnect", "--pid", String(pid)]);
     },
   },
   "live-added-mod-reaches-tiny": {
