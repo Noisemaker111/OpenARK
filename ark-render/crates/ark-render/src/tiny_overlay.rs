@@ -11,8 +11,9 @@
 //! (`<cache>/stage-sizes.json`) is a fair "expected" for the next run. With no record the
 //! bar is indeterminate; it never shows an invented percentage.
 
+pub(crate) mod modpaint;
 mod sizes;
-mod window;
+pub(crate) mod window;
 
 #[cfg(test)]
 mod tests;
@@ -436,6 +437,7 @@ pub fn on_game_context(map: &str, loading: bool, has_pawn: bool) {
     let now = crate::diag::elapsed_ms();
     with_model(|m| m.on_game_context(now, map, loading, has_pawn));
     save_sizes_if_dirty();
+    crate::mod_panel::on_game_tick(now);
 }
 
 /// Overlay-thread tick: pull counters, return the frame to draw.
