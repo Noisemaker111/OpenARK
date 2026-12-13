@@ -7,6 +7,47 @@ pub const DEFAULT_SIGNING_PUBKEY_HEX: &str = "b8a1f590202cc78369a8e33567d8833cf5
 pub const PAYLOAD_LOADER_ABI: u32 = 1;
 pub const PAYLOAD_MIN_LOADER: u32 = 1;
 
+/// One release version across OpenARK: the app tag `vX.Y.Z`, the site, the GitHub release,
+/// and the signed payload manifest `version` are the same number.
+/// `code = X*1_000_000 + Y*1_000 + Z`, so minor and patch must stay `< 1000`.
+/// Legacy payload codes (`payload-v17` -> 17) decode as `v0.0.17` and sort below every
+/// `v0.1.x` code, so the loader's monotonic `highest_version` floor accepts the first
+/// tag-encoded payload (`v0.1.1` -> 1001) as an upgrade. TS mirror: `tools/release-version.ts`.
+pub fn version_code(tag: &str) -> Result<u64, String> {
+    let trimmed = tag.trim();
+    let t = trimmed.strip_prefix('v').unwrap_or(trimmed);
+    let parts: Vec<&str> = t.split('.').collect();
+    if parts.len() != 3 {
+        return Err(format!("release tag must be vX.Y.Z (got '{tag}')"));
+    }
+    let parse = |s: &str| {
+        s.parse::<u64>()
+            .map_err(|_| format!("release tag component '{s}' is not a non-negative integer"))
+    };
+    let (x, y, z) = (parse(parts[0])?, parse(parts[1])?, parse(parts[2])?);
+    if y >= 1000 || z >= 1000 {
+        return Err(format!(
+            "release tag minor/patch must be < 1000 for version_code (got '{tag}')"
+        ));
+    }
+    x.checked_mul(1_000_000)
+        .and_then(|m| m.checked_add(y * 1_000))
+        .and_then(|c| c.checked_add(z))
+        .ok_or_else(|| format!("release tag '{tag}' overflows the version code"))
+}
+
+/// Splits a version code back into `(major, minor, patch)`; inverse of [`version_code`]
+/// for codes >= 1000, and `v0.0.N` for legacy codes `N < 1000`.
+pub fn version_decode(code: u64) -> (u64, u64, u64) {
+    (code / 1_000_000, (code / 1_000) % 1_000, code % 1_000)
+}
+
+/// The user-facing label for a version code, e.g. `1001` -> `"v0.1.1"`.
+pub fn version_label(code: u64) -> String {
+    let (x, y, z) = version_decode(code);
+    format!("v{x}.{y}.{z}")
+}
+
 /// Validates a short or full git SHA used as a release folder name (preventing path traversal).
 pub fn valid_release_sha(sha: &str) -> bool {
     (4..=40).contains(&sha.len())
@@ -457,6 +498,24 @@ mod tests {
         // Live -> RolledBack is valid; RolledBack -> Live is rejected.
         st.transition_to(ReleasePhase::RolledBack, 16_000).unwrap();
         assert!(st.transition_to(ReleasePhase::Live, 17_000).is_err());
+    }
+
+    #[test]
+    fn version_code_label_decode_agree_with_ts_mirror() {
+        // Same vectors as tools/release-version.test.ts; keep both in step.
+        assert_eq!(version_code("v0.1.1").unwrap(), 1001);
+        assert_eq!(version_code("v0.1.0").unwrap(), 1000);
+        assert_eq!(version_code("v1.0.0").unwrap(), 1_000_000);
+        assert_eq!(version_code("1.2.3").unwrap(), 1_002_003);
+        assert_eq!(version_label(1001), "v0.1.1");
+        assert_eq!(version_label(1_002_003), "v1.2.3");
+        assert_eq!(version_decode(1_002_003), (1, 2, 3));
+        // Legacy payload-v17 sorts below the first tag-encoded release: upgrade, not downgrade.
+        assert_eq!(version_label(17), "v0.0.17");
+        assert!(version_code("v0.1.1").unwrap() > 17);
+        for bad in ["1001", "v1.2", "v0.1000.0", "v0.1.1000", "v1.2.3-beta", ""] {
+            assert!(version_code(bad).is_err(), "expected Err for {bad:?}");
+        }
     }
 
     #[test]
