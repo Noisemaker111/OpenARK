@@ -138,7 +138,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let changed = STATE.with(|c| {
                 c.try_borrow_mut().ok().is_some_and(|mut b| {
                     b.as_mut()
-                        .is_some_and(|s| s.poll() || s.check_search_debounce() || s.maybe_load_more())
+                        .is_some_and(|s| s.poll() | s.tick_tiny_walkthrough() || s.check_search_debounce() || s.maybe_load_more())
                 })
             });
             if changed {
@@ -201,7 +201,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE
-            if STATE.with(|c| c.borrow().as_ref().is_some_and(|s| s.busy_message.is_some())) =>
+            if STATE.with(|c| {
+                c.borrow().as_ref().is_some_and(|s| {
+                    s.busy_message.is_some() || s.tiny_walk.as_ref().is_some_and(|w| w.installing())
+                })
+            }) =>
         {
             0
         }
@@ -490,6 +494,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::TogglePassword
                     | ControlId::Join
                     | ControlId::AppUpdate
+                    | ControlId::TinyWalkGo
+                    | ControlId::TinyWalkAlt
+                    | ControlId::TinyWalkCancel
                     | ControlId::Cancel => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             match id {
@@ -600,6 +607,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 ControlId::Cancel => {
                                     s.close_prompt();
                                 }
+                                ControlId::TinyWalkGo => s.tiny_walk_action(),
+                                ControlId::TinyWalkAlt => s.tiny_walk_keep_both(),
+                                ControlId::TinyWalkCancel => s.cancel_tiny_walkthrough(),
                                 _ => unreachable!(),
                             }
                         }

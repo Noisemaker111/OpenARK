@@ -68,15 +68,17 @@ impl AppState {
         // Keep prompt/password alive until a launch actually succeeds, so a
         // failure (not installed, Steam closed, game already running, ...)
         // leaves the typed password untouched for an immediate retry.
-        if self.prefs.tiny_install {
-            if let Some(server) = server {
-                // prepare_join keeps the prompt open while Tiny prepares;
-                // Event::Prepared clears it on success (see library.rs).
-                self.prepare_join(server);
-            } else if self.status.stream_installed {
-                self.prepare_menu();
+        let full_ready = self.status.perf_installed
+            && self.status.game_dir_valid
+            && self.status.integrity_warnings.is_empty();
+        if self.prefs.tiny_install || (server.is_some() && !full_ready) {
+            // Tiny: launch when runnable, otherwise walk through Tiny Install first
+            // (a Join continues straight into the server afterwards). The prompt and
+            // password stay until a launch succeeds (see library.rs Event::Prepared).
+            if self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready) {
+                self.prepare_launch(server);
             } else {
-                self.select_tab(1);
+                self.begin_tiny_walkthrough(server);
             }
             return;
         }

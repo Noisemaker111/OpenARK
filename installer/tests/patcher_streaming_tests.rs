@@ -131,6 +131,41 @@ fn ase_separate_dir_hydration_copies_only_minimal_core_verifies_readiness_and_pr
 }
 
 #[test]
+fn steam_origin_install_tracks_copied_manifests_and_needs_the_base_one() {
+    use ark_patcher::patcher::{steam_origin_url, STEAM_MANIFEST_DIR};
+    let fx = TempFixture::new("steam-origin", None);
+    let mut cfg = fx.cfg();
+    cfg.stream_origin_url = Some(steam_origin_url(346_111, 42));
+    let dir = fx.ase_stream_dir.join(STEAM_MANIFEST_DIR);
+
+    // Without the copied base manifest the install refuses, and keeps nothing half-done.
+    let err = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap_err();
+    assert!(err.contains("file list"), "{err}");
+
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("346111_42.manifest"), b"base").unwrap();
+    fs::write(dir.join("375354_9.manifest"), b"dlc").unwrap();
+    let rep = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    let r = rep.stream_readiness.unwrap();
+    assert!(r.runnable_ready, "missing={:?}", r.missing_items);
+    let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
+    let sc: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(swin64.join(STREAM_CONFIG_FILENAME)).unwrap()).unwrap();
+    assert_eq!(sc["origin_url"], "steam://depot/346111/42");
+    let launcher = fs::read_to_string(fx.ase_stream_dir.join(STREAM_LAUNCHER_FILENAME)).unwrap();
+    assert!(launcher.contains("-arkstream=steam://depot/346111/42"));
+
+    // Losing the manifest copy makes Tiny not runnable (the payload needs it).
+    fs::remove_file(dir.join("346111_42.manifest")).unwrap();
+    assert!(!inspect_status(&cfg, Game::Ase).stream_readiness.unwrap().runnable_ready);
+    fs::write(dir.join("346111_42.manifest"), b"base").unwrap();
+
+    // Tracked in the receipt: uninstall removes them with zero leftovers.
+    uninstall_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    assert!(!fx.ase_stream_dir.exists());
+}
+
+#[test]
 fn readiness_check_fails_honestly_on_missing_runtime_corrupt_config_or_no_steam_install() {
     let fx = TempFixture::new("readiness-honest", None);
     let cfg = fx.cfg();

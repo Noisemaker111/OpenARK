@@ -2,6 +2,7 @@
 
 use super::*;
 mod browser;
+mod walkthrough;
 pub(super) use browser::scrollbar_thumb;
 use std::os::windows::ffi::OsStrExt;
 
@@ -287,8 +288,8 @@ fn tail_fit(hdc: HDC, font: HFONT, text: &str, max_width: i32) -> String {
     "…".to_string()
 }
 
-/// Home Tiny-row button label: install from a server-advertised origin while
-/// nothing runnable exists, then start the installed Tiny folder.
+/// Home Tiny-row button label: Install opens the Steam walkthrough while nothing
+/// runnable exists, then Start launches the installed Tiny folder.
 fn tiny_button_label(ready: bool, installing: bool) -> &'static str {
     if installing && !ready {
         "Installing…"
@@ -344,7 +345,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         draw_text_line(hdc, font, color, text, s(x), s(y), s(width), s(height), false)
     };
     let tiny = state.prefs.tiny_install;
-    let tiny_busy = state.busy_message.as_deref().is_some_and(|m| m.contains("Tiny"));
+    let tiny_busy = state.tiny_walk.as_ref().is_some_and(|w| w.installing());
     let rows = state.choices();
     let list_total = state.list_total();
     state.lib.clamp_scroll(list_total);
@@ -569,7 +570,10 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         fill_rect(g, 0, s(147), w, s(1), 0xff1d3943);
     }
 
-    if let Some(server) = &state.prompt {
+    if let Some(walk) = &state.tiny_walk {
+        // The Tiny walkthrough replaces the page (and any open join prompt) until it ends.
+        walkthrough::paint(g, hdc, dpi, walk, section, bold, body, small, &mut button);
+    } else if let Some(server) = &state.prompt {
         // Clone the rows we need so we can borrow state freely below.
         let server = server.clone();
         let info = state.lib.info.get(&server.key()).cloned();
@@ -697,7 +701,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             if secondary.is_some() { 332 } else { 512 },
             51,
             if tiny && !st.stream_installed {
-                "Choose server"
+                "Install Tiny"
             } else {
                 "Launch ARK"
             },
@@ -780,7 +784,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             && state.status.game_dir_valid
             && state.status.integrity_warnings.is_empty());
     let footer_hint = if tab == 1 && !can_join_footer && state.prompt.is_none() {
-        "Install OpenARK or turn on Tiny Install on Home to join."
+        "Join sets up Tiny Install first. It only takes a few steps."
     } else {
         ""
     };

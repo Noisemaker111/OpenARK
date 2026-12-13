@@ -45,10 +45,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 mod library;
 use library::Library;
-mod depot;
 mod events;
 mod paint;
 mod scroll;
+mod tiny_walkthrough;
 
 pub use events::run_gui;
 
@@ -101,6 +101,11 @@ enum ControlId {
     PerfAction,
     StreamAction,
     AppUpdate,
+
+    /// Tiny walkthrough: the current step's main button, "Keep both", Cancel/Close.
+    TinyWalkGo,
+    TinyWalkAlt,
+    TinyWalkCancel,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -156,6 +161,8 @@ struct AppState {
     blocked_update_tag: Option<String>,
     relaunch_exe: Option<PathBuf>,
     last_update_check: std::time::Instant,
+    /// Tiny Install walkthrough in progress (replaces the page while open).
+    tiny_walk: Option<tiny_walkthrough::Walkthrough>,
 }
 
 impl AppState {
@@ -195,6 +202,7 @@ impl AppState {
             blocked_update_tag: None,
             relaunch_exe: std::env::current_exe().ok(),
             last_update_check: std::time::Instant::now(),
+            tiny_walk: None,
         };
         state.refresh();
         state.prefs = state.read_preferences();
@@ -225,6 +233,12 @@ impl AppState {
             // Proof screenshots can start scrolled down the long list.
             if let Ok(px) = std::env::var("OPENARK_GUI_SCROLL_PX").ok().unwrap_or_default().parse::<i32>() {
                 state.lib.scroll_px = px;
+            }
+        }
+        // Proof screenshots of one Tiny walkthrough step (pair with --steam-root <fake>).
+        if state.screenshot_path.is_some() {
+            if let Some(step) = std::env::var("OPENARK_GUI_TINY_STEP").ok().filter(|s| !s.is_empty()) {
+                state.screenshot_tiny_step(&step);
             }
         }
         if state.screenshot_path.is_none() {
@@ -291,15 +305,6 @@ impl AppState {
         self.password_selected = false;
     }
 
-    /// Join decision shared by the Join button, double-click, and `ControlId::Recent`.
-    /// Returns `true` when the caller should proceed (the caller then invokes `start`).
-    pub(super) fn can_join_server(&self) -> bool {
-        self.prefs.tiny_install
-            || (self.status.perf_installed
-                && self.status.game_dir_valid
-                && self.status.integrity_warnings.is_empty())
-    }
-
     /// True when joining `server` needs its password prompt instead of launching directly.
     /// When live A2S info has not arrived yet, prompt safely (blank password is still allowed).
     pub(super) fn needs_password(&self, server: &Server) -> bool {
@@ -362,13 +367,10 @@ impl AppState {
         false
     }
 
-    /// Server-row Join (and double-click): select, explain missing setup, or
-    /// launch / open the password prompt depending on live server info.
+    /// Server-row Join (and double-click): select, then launch / open the password
+    /// prompt depending on live server info. Without a working install, `start` walks
+    /// the player through Tiny Install and then joins.
     pub(super) fn join_server(&mut self, server: Server) {
-        if !self.can_join_server() {
-            self.error_message = Some("Install OpenARK or turn on Tiny Install on Home first.".into());
-            return;
-        }
         self.lib.selected_server = Some(server.key());
         if self.needs_password(&server) {
             self.open_prompt(server);
@@ -546,6 +548,7 @@ mod tests {
             blocked_update_tag: None,
             relaunch_exe: None,
             last_update_check: std::time::Instant::now(),
+            tiny_walk: None,
         };
         state.refresh();
         assert!(!state.status.game_dir_valid && !state.status.perf_installed, "test state must not see a real install");
@@ -738,10 +741,35 @@ mod tests {
         let server = launcher::cluster()[0].clone();
         state.open_prompt(server.clone());
         state.password = "secret".into();
-        // Not installed and Tiny off: start() must fail without dropping the prompt.
+        // Not installed and Tiny off: Join opens the Tiny walkthrough (or explains why it
+        // can't) without dropping the prompt, and never launches.
         state.join_prompt();
         assert_eq!(state.prompt.as_ref(), Some(&server));
         assert_eq!(state.password, "secret");
-        assert!(state.error_message.is_some());
+        match &state.tiny_walk {
+            Some(walk) => {
+                assert_eq!(walk.join.as_ref(), Some(&server));
+                assert_eq!(walk.step, tiny_walkthrough::Step::Unlock, "fake Steam has no key");
+                assert!(state.lib.jobs.is_empty());
+            }
+            None => assert!(state.error_message.is_some()),
+        }
+        // Cancel leaves Steam alone and the prompt as it was.
+        state.cancel_tiny_walkthrough();
+        assert!(state.tiny_walk.is_none());
+        assert_eq!(state.prompt.as_ref(), Some(&server));
+    }
+
+    #[test]
+    fn path_a_keep_both_skips_the_uninstall() {
+        let mut state = test_state();
+        state.screenshot_tiny_step("a2");
+        assert!(state.tiny_walk.as_ref().is_some_and(|w| w.from_full));
+        state.tiny_walk_keep_both();
+        assert_eq!(
+            state.tiny_walk.as_ref().map(|w| w.step.clone()),
+            Some(tiny_walkthrough::Step::Ready { note: None })
+        );
+        assert!(state.lib.jobs.is_empty());
     }
 }

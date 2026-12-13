@@ -432,6 +432,32 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                 }
             }
 
+            // 2b'. Steam origin: track the depot manifests the walkthrough copied into
+            //      `OpenARK/steam/` (Steam deletes its own depotcache copies on uninstall, so
+            //      these may be the only ones left). The base manifest for the origin gid must exist.
+            if let Some((depot, gid)) = parse_steam_origin(&origin_url) {
+                let dir = sdir.join(STEAM_MANIFEST_DIR);
+                let base = steam_manifest_file_name(depot, gid);
+                if !dir.join(&base).is_file() {
+                    return Err("Steam's file list for ARK is missing. Run Tiny Install again.".into());
+                }
+                let mut names: Vec<String> = fs::read_dir(&dir)
+                    .map_err(|e| format!("Failed reading {}: {e}", dir.display()))?
+                    .flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .filter(|n| n.ends_with(".manifest"))
+                    .collect();
+                names.sort();
+                for name in names {
+                    let bytes = fs::read(dir.join(&name)).map_err(|e| format!("Failed reading {name}: {e}"))?;
+                    let rel = format!("{STEAM_MANIFEST_DIR}/{name}");
+                    if install_stream_bytes(&mut s_receipt, sdir, &rel, &bytes, StreamFileOrigin::GeneratedConfig)? {
+                        files_written.push(rel);
+                    }
+                }
+            }
+
             // 2c. Stage `ark-stream.json` + `Launch ARK (Stream).cmd` + `ark-stream-manifest.json`
             let cfg_rel = format!("{win64_prefix}/{STREAM_CONFIG_FILENAME}");
             let cfg_bytes = generate_stream_config_json(game, &origin_url, ram_mb);
@@ -519,8 +545,15 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
 
         if let Err(err) = stage_res {
             // Transactional rollback on failed fresh install so no partial unowned folder remains.
+            // Copied Steam manifests stay: Steam may already have deleted its own copies, and a
+            // retry needs them.
             if was_fresh {
-                for rec in s_receipt.files.values() {
+                let manifest_prefix = StreamInstallReceipt::file_key(&format!("{STEAM_MANIFEST_DIR}/"));
+                for rec in s_receipt
+                    .files
+                    .values()
+                    .filter(|r| !StreamInstallReceipt::file_key(&r.rel_path).starts_with(&manifest_prefix))
+                {
                     if let Ok(safe_rel) = validate_safe_rel_path(&rec.rel_path) {
                         let full = sdir.join(&safe_rel);
                         let _ = fs::remove_file(&full);
