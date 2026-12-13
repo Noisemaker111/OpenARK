@@ -1,6 +1,7 @@
 //! Axum router assembly, SPA shell pages, and sanitized static asset serving (`/icons/`, `/maps-art/`).
 pub mod client;
 pub mod cluster;
+pub mod diag_reports;
 pub mod diagnostics;
 pub mod pelican;
 pub mod settings;
@@ -59,6 +60,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/client/status", post(client::upload_client_status))
         .route("/api/client-report", post(client::upload_client_report))
         .route("/api/client-timeline", post(client::upload_client_timeline))
+        .route(ark_contracts::diag_report::INGEST_PATH, post(diag_reports::ingest))
         .route("/api/analytics", get(client::analytics_view))
         .route("/api/backups", get(cluster::backups))
         .route("/api/backups/{name}/{what}", post(cluster::backup_action))

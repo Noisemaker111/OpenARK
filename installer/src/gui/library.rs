@@ -42,6 +42,8 @@ pub(super) struct Library {
     pub pending: usize,
     pub generation: u64,
     pub options: ark_contracts::client_options::Options,
+    /// Home "Send diagnostics" switch (mirrors `crate::diagnostics::enabled()`).
+    pub diagnostics: bool,
     pub mods: Vec<Mod>,
     pub info: HashMap<String, Info>,
     /// Servers whose live info was asked for and answered (or failed), so
@@ -86,6 +88,7 @@ impl Default for Library {
             pending: 0,
             generation: 0,
             options: Default::default(),
+            diagnostics: false,
             mods: Vec::new(),
             info: HashMap::new(),
             queried: std::collections::HashSet::new(),
