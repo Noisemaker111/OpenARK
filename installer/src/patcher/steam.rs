@@ -1,8 +1,8 @@
 // steam.rs — Live Steam status inspection and localconfig.vdf launch-flag synchronization.
 
 use super::install::write_atomic;
+use super::integrity::{IntegrityIssue, IntegrityScope, ManagedCheck};
 use super::*;
-use crate::payloads::{is_loader_state_rel_path, validate_installed_loader_state};
 
 /// Inspect complete live installation status for `game` (read-only, never mutates disk).
 pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
@@ -41,7 +41,7 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
     let mut stream_managed_files = Vec::new();
     let mut stream_launcher_path = None;
     let mut stream_readiness = None;
-    let mut integrity_warnings = Vec::new();
+    let mut integrity_issues = Vec::new();
 
     if let Some(dir) = &game_dir {
         if game_dir_valid {
@@ -51,27 +51,18 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                     let win64 = game.win64_dir(dir);
                     for rec in receipt.files.values() {
                         managed_files.push(rec.rel_path.clone());
-                        let full = win64.join(&rec.rel_path);
-                        if !full.exists() {
-                            integrity_warnings.push(format!("Missing managed file: {}", rec.rel_path));
-                        } else if is_loader_state_rel_path(&rec.rel_path) {
-                            // `ark-loader` legitimately rewrites state.json on payload update/rollback,
-                            // so its install-time receipt hash is not immutable. Require instead valid
-                            // loader state whose active signed bundle verifies (size/hash/ABI).
-                            if let Some(parent) = full.parent() {
-                                if let Err(e) = validate_installed_loader_state(parent) {
-                                    integrity_warnings.push(format!("Invalid loader state {}: {e}", rec.rel_path));
-                                }
-                            }
-                        } else if let Ok((actual, _)) = sha256_file(&full) {
-                            if actual != rec.sha256 {
-                                integrity_warnings.push(format!("Modified on disk since install: {}", rec.rel_path));
-                            }
-                        }
+                        let check = ManagedCheck {
+                            scope: IntegrityScope::Perf,
+                            rel_path: &rec.rel_path,
+                            full: win64.join(&rec.rel_path),
+                            sha256: &rec.sha256,
+                            size_only: None,
+                        };
+                        integrity_issues.extend(check.run());
                     }
                 }
                 Ok(None) => {}
-                Err(e) => integrity_warnings.push(e),
+                Err(e) => integrity_issues.push(IntegrityIssue::receipt(IntegrityScope::Perf, e)),
             }
         }
     }
@@ -86,33 +77,23 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                 }
                 for rec in receipt.files.values() {
                     stream_managed_files.push(rec.rel_path.clone());
-                    let full = sdir.join(&rec.rel_path);
-                    if !full.exists() {
-                        integrity_warnings.push(format!("Missing stream file: {}", rec.rel_path));
-                    } else if is_loader_state_rel_path(&rec.rel_path) {
-                        // Mutable loader state (see Perf branch above): validate semantically
-                        // against its active signed bundle instead of the install-time hash.
-                        if let Some(parent) = full.parent() {
-                            if let Err(e) = validate_installed_loader_state(parent) {
-                                integrity_warnings.push(format!("Invalid loader state {}: {e}", rec.rel_path));
-                            }
-                        }
-                    } else if rec.origin == StreamFileOrigin::HydratedCore {
-                        // ARK's own core files belong to the game, which rewrites some of them while it
-                        // runs (officialservers.ini / officialserverstatus.ini on every launch). Only
-                        // OpenARK's own files are integrity-checked; a changed game file never blocks Play.
-                    } else if let Ok((actual, _)) = sha256_file(&full) {
-                        if actual != rec.sha256 {
-                            integrity_warnings.push(format!("Modified stream file on disk: {}", rec.rel_path));
-                        }
-                    }
+                    let check = ManagedCheck {
+                        scope: IntegrityScope::Tiny,
+                        rel_path: &rec.rel_path,
+                        full: sdir.join(&rec.rel_path),
+                        sha256: &rec.sha256,
+                        // Fast metadata check for hydrated core files (up to ~370 MiB) so UI status stays <5 ms.
+                        size_only: (rec.origin == StreamFileOrigin::HydratedCore).then_some(rec.bytes),
+                    };
+                    integrity_issues.extend(check.run());
                 }
                 stream_readiness = Some(StreamBootstrap::verify_readiness(game, sdir, Some(&receipt)));
             }
             Ok(None) => {}
-            Err(e) => integrity_warnings.push(e),
+            Err(e) => integrity_issues.push(IntegrityIssue::receipt(IntegrityScope::Tiny, e)),
         }
     }
+    let integrity_warnings = integrity_issues.iter().map(|i| i.message.clone()).collect();
 
     GameStatus {
         game,
@@ -134,6 +115,7 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
         managed_files,
         stream_managed_files,
         integrity_warnings,
+        integrity_issues,
         steam_users,
         payloads,
     }

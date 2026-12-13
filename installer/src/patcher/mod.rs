@@ -25,9 +25,11 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod install;
+pub mod integrity;
 mod steam;
 
 pub use install::{install_modules, uninstall_modules};
+pub use integrity::{IntegrityIssue, IntegrityKind, IntegrityScope};
 pub use steam::inspect_status;
 
 pub const PERF_CONFIG_FILENAME: &str = "ark-perf.json";
@@ -77,6 +79,9 @@ pub struct GameStatus {
     pub managed_files: Vec<String>,
     pub stream_managed_files: Vec<String>,
     pub integrity_warnings: Vec<String>,
+    /// Structured form of `integrity_warnings` (same order), for `OpenARK.exe verify`.
+    #[serde(default)]
+    pub integrity_issues: Vec<IntegrityIssue>,
     pub steam_users: Vec<SteamLaunchPreview>,
     pub payloads: PayloadAvailability,
 }

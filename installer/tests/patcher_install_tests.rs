@@ -515,10 +515,8 @@ fn cli_parsing_and_end_to_end_json_commands() {
     let LaunchMode::Cli(cmd) = mode else {
         panic!("expected CLI mode");
     };
-    assert_eq!(
-        cmd.action,
-        CliAction::Install(vec![PatchModule::Perf, PatchModule::Stream])
-    );
+    assert_eq!(cmd.command.name, "install");
+    assert_eq!(cmd.args, serde_json::json!({ "all": true }));
     let out = run_cli(&cmd).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(parsed["perf_installed"], true);
@@ -559,7 +557,10 @@ fn cli_parsing_and_end_to_end_json_commands() {
     assert!(matches!(gui_mode, LaunchMode::Gui(g) if g.initial_game == Game::Ase));
 
     // Missing module flags on install errors cleanly
-    assert!(parse_args(&["install".into(), "--game".into(), "ase".into()]).is_err());
+    let LaunchMode::Cli(bare) = parse_args(&["install".into(), "--game".into(), "ase".into()]).unwrap() else {
+        panic!("expected CLI install");
+    };
+    assert_eq!(run_cli(&bare).unwrap_err(), "Pick --perf, --stream, or --all.");
 }
 
 #[test]
