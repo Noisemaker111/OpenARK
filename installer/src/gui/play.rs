@@ -78,7 +78,7 @@ impl AppState {
             // Tiny: launch when runnable, otherwise walk through Tiny Install first
             // (a Join continues straight into the server afterwards). The prompt and
             // password stay until a launch succeeds (see library.rs Event::Prepared).
-            if self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready) {
+            if self.tiny_ready() {
                 self.prepare_launch(server);
             } else {
                 self.begin_tiny_walkthrough(server);
@@ -147,7 +147,7 @@ impl AppState {
         if !tiny && (!self.status.perf_installed || !self.status.game_dir_valid) {
             return Err("Install OpenARK or turn on Tiny Install on Home first.".into());
         }
-        if tiny && !self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready) {
+        if tiny && !self.tiny_ready() {
             return Err("Tiny installation incomplete.".into());
         }
         if !self.status.integrity_warnings.is_empty() {

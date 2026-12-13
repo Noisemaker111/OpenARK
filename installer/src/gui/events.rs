@@ -439,6 +439,15 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     None
                 }
             });
+            // A ready Tiny row reads "Installed" ("Uninstall" on hover): clicking it uninstalls Tiny.
+            let clicked = clicked.map(|id| {
+                let tiny_ready = STATE.with(|c| c.borrow().as_ref().is_some_and(|s| s.tiny_ready()));
+                if id == ControlId::TinyAction && tiny_ready {
+                    ControlId::StreamAction
+                } else {
+                    id
+                }
+            });
             if let Some(id) = clicked {
                 if matches!(id, ControlId::PerfAction | ControlId::StreamAction) {
                     if crate::steam::process_running("ShooterGame.exe") {
@@ -461,9 +470,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         use windows_sys::Win32::UI::WindowsAndMessaging::{
                             MessageBoxW, IDYES, MB_DEFBUTTON2, MB_YESNO,
                         };
+                        let question = if id == ControlId::StreamAction {
+                            "Uninstall Tiny? This removes the Tiny copy of ARK from this PC. Your ARK key stays in Steam, so you can install it again any time."
+                        } else {
+                            "Uninstall OpenARK from this installation and restore the original files?"
+                        };
                         if MessageBoxW(
                             hwnd,
-                            wide("Uninstall OpenARK from this installation and restore the original files?").as_ptr(),
+                            wide(question).as_ptr(),
                             wide("OpenARK").as_ptr(),
                             MB_YESNO | MB_DEFBUTTON2,
                         ) != IDYES
