@@ -1,6 +1,11 @@
 {
   "name": "openark",
   "private": true,
+  "type": "module",
   "bin": { "openark": "./tools/openark.ts" },
-  "scripts": { "check": "bun tools/check.ts", "bench": "bun tools/tiny-bench.ts" }
+  "scripts": { "check": "bun tools/check.ts", "bench": "bun tools/tiny-bench.ts" },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
 }

@@ -15,7 +15,7 @@ Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is *
 
 **Local PC First When Idle, Zero-TDR GPU Safety & Fast Cargo Discipline (Non-Negotiable):**
 - **Use Jon's local 24-core RTX 3070 PC whenever it is free:** Check `Get-Process` + `nvidia-smi` first. When no game is running, run local builds (`cargo.exe`), tests, and GPU/client proofs directly on this PC — **NEVER route GPU jobs or local builds to `tuff`/cloud when the PC is idle.**
-- **Zero local builds/GPU runs while gaming:** If any game IS running on Jon's PC (verified via `Get-Process` + `nvidia-smi`, not only `compute status`), never run local `cargo`, `rustc`, `rust-lld`, or live `ShooterGame.exe` — route CPU builds & tests off-PC via `compute --cloud -- <cmd>`.
+- **Zero local builds/GPU runs while gaming:** If any game IS running on Jon's PC (verified via `Get-Process` + `nvidia-smi`, not only `compute status`), never run local `cargo`, `rustc`, `rust-lld`, or live `ShooterGame.exe` — run CPU builds & tests through `compute -- <cmd>` (it already skips the PC while a game runs).
 - Zero-TDR GPU safety: guard VRAM headroom (`<512 MiB` free -> fail closed), never execute GPU work with dummy/zeroed scratch buffers, cap live visual-clarity runs at `-FPS=60`, never retry a live crash twice without reading `crash-breadcrumb.txt` and fixing offline first, and always clean up test `d3d11.dll` on exit.
 - Cargo: workspace `[lints.rust] warnings = "deny"` (never toggle `RUSTFLAGS="-D warnings"`), default to `cargo test --lib` and `--profile fast`, reserve `--release` for live DLLs/shipping.
 

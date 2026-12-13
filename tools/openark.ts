@@ -413,7 +413,6 @@ export const REGISTRY: Delegation[] = [
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
   // package & install
   { name: "thin", group: "package", blurb: "ASE thin-client installer: pack/setup", script: { ark: "tools/install-ase-thin.ts" } },
-  { name: "patcher", group: "package", blurb: "ASE ark-patcher packager + release zip", script: { ark: "../tools/pack-patcher.ts" } },
   { name: "publish-dll", group: "package", blurb: "sign + publish ASE client loader/payload DLLs", script: { ark: "tools/publish-client-dll.ts" } },
   { name: "seed", group: "package", blurb: "ASE thin seed (minimal Steam depot fetch)", script: { ark: "tools/ase-thin-seed.ts" } },
   // data & binaries
