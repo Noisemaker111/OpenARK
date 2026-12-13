@@ -210,6 +210,31 @@ function readFrom(path: string, from: number, maxBytes = 4 << 20): string {
   return buf.toString("utf8");
 }
 
+/**
+ * A dev loader is a legit OpenARK file: record its hash in the install receipt
+ * (Tiny `.ark-patcher-stream.json`, full `.ark-patcher-state.json`, 3 levels above Win64)
+ * so Join's integrity check accepts it instead of refusing "Modified stream file on disk".
+ */
+export function recordLoaderInReceipt(win64: string, bytes: Buffer): string {
+  const root = resolve(win64, "..", "..", "..");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  for (const name of [".ark-patcher-stream.json", ".ark-patcher-state.json"]) {
+    const file = join(root, name);
+    if (!existsSync(file)) continue;
+    const receipt = JSON.parse(readFileSync(file, "utf8"));
+    const files = receipt.files;
+    const key = files && typeof files === "object" && !Array.isArray(files)
+      ? Object.keys(files).find((k) => k.toLowerCase().endsWith("binaries/win64/d3d11.dll"))
+      : undefined;
+    if (!key) continue;
+    files[key].sha256 = hash;
+    files[key].bytes = bytes.length;
+    writeAtomic(file, `${JSON.stringify(receipt, null, 2)}\n`);
+    return `receipt ${name} updated (sha ${hash.slice(0, 12)})`;
+  }
+  return "no receipt entry found; OpenARK shows it as modified until the next Update/Repair";
+}
+
 function writeAtomic(dst: string, data: Buffer | string) {
   const tmp = `${dst}.dev-tmp`;
   writeFileSync(tmp, data);
@@ -406,8 +431,9 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       renameSync(join(pdir, `payload-v${plan.code}.dll.dev-tmp`), join(pdir, `payload-v${plan.code}.dll`));
       writeAtomic(join(pdir, `payload-v${plan.code}.manifest.json`), `${JSON.stringify(manifest)}\n`);
       if (has("--loader")) {
-        writeAtomic(join(t, "d3d11.dll"), readFileSync(join(relDir, "d3d11.dll")));
-        say(`  d3d11.dll replaced in ${t} (OpenARK shows it as modified until the next Update/Repair)`);
+        const loaderBytes = readFileSync(join(relDir, "d3d11.dll"));
+        writeAtomic(join(t, "d3d11.dll"), loaderBytes);
+        say(`  d3d11.dll replaced in ${t}; ${recordLoaderInReceipt(t, loaderBytes)}`);
       }
       writeAtomic(join(pdir, TRIGGER), `${plan.code}\n`);
     }
