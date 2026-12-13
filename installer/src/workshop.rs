@@ -7,7 +7,9 @@ use crate::vdf::{VdfDoc, VdfValue};
 use std::{collections::BTreeMap, fs, io::Read, path::{Path, PathBuf}};
 
 pub const APP_ID: u64 = 346110;
-const PAGE_SIZE: usize = 5;
+/// Rows Steam returns per browse request (numperpage=30). The long list
+/// appends one batch at a time as the user scrolls near the loaded end.
+pub const STEAM_PAGE_SIZE: usize = 30;
 const MAX_HTML: u64 = 2 * 1024 * 1024;
 const MAX_THUMB: u64 = 1024 * 1024;
 
@@ -193,14 +195,10 @@ fn detail_url(id: u64) -> String {
     format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}")
 }
 
-fn paginate(items: &[Mod], page: u32) -> Vec<Mod> {
-    let start = (page.max(1) as usize - 1) * PAGE_SIZE;
-    items.iter().skip(start).take(PAGE_SIZE).cloned().collect()
-}
-
-/// Local-only fallback page: query-filtered, subscribers/name ordered,
-/// plus whether a further page exists in the filtered local list.
-fn local_page_more(local: &[Mod], query: &str, page: u32) -> (Vec<Mod>, bool) {
+/// Local-only fallback: every query-filtered local row, subscribers/name
+/// ordered. The launcher shows them all in the long list and filters
+/// instantly in the paint, so there is no local paging.
+fn local_all(local: &[Mod], query: &str) -> Vec<Mod> {
     let q = query.trim().to_lowercase();
     let mut items: Vec<Mod> = local
         .iter()
@@ -212,62 +210,62 @@ fn local_page_more(local: &[Mod], query: &str, page: u32) -> (Vec<Mod>, bool) {
             .cmp(&a.subscribers)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
-    let more = (page.max(1) as usize) * PAGE_SIZE < items.len();
-    (paginate(&items, page), more)
+    for item in &mut items {
+        if item.preview.is_none() {
+            item.preview = cached_preview(item.id);
+        }
+    }
+    items
 }
 
-/// Browse popular Workshop items (or a search), 5 per page, 1-based.
-/// Returns the rows plus whether a next page exists. Local inventory state
-/// is merged by id; Steam metadata stays separate. On any network failure,
-/// falls back to the local inventory page.
-///
-/// Rows return as soon as the catalog page is parsed, with already-cached
-/// thumbnails attached; missing ones fill in later via `fetch_thumbnails`.
-pub fn browse(local: Vec<Mod>, query: &str, page: u32) -> Result<(Vec<Mod>, bool), String> {
+/// One Steam batch (30 requested rows, 1-based page) with cached thumbnails
+/// attached, plus Steam's `total_count` when present so the caller can stop
+/// at the true end. First-batch network failure falls back to the filtered
+/// local inventory; later batches fail closed (loaded rows stay on screen).
+pub fn browse_steam(local: Vec<Mod>, query: &str, page: u32) -> Result<(Vec<Mod>, Option<u64>), String> {
     #[cfg(windows)]
     {
         match catalog::page(&browse_url(query, page)) {
             Ok(html) => {
-                let (all, total) = parse_browse_page(&html, &local);
-                let mut items = paginate(&all, (page.max(1)-1)%6+1);
-                // A full page of 5 is not proof of a next one when Steam
-                // reports the total; a query of exactly 30 ends at page 6.
-                let shown = (page.max(1) as u64) * PAGE_SIZE as u64;
-                let more = match total {
-                    Some(total) => shown < total,
-                    // No reported total: a full Steam page may be followed
-                    // by another; a short one ends within this page.
-                    None => all.len() == 30 || shown < all.len() as u64,
-                };
-                if items.is_empty() {
-                    // Empty result for this page/query is a real answer, not an error.
-                    return Ok((items, false));
-                }
+                let (mut items, total) = parse_browse_page(&html, &local);
                 for item in &mut items {
                     if item.preview.is_none() {
                         item.preview = cached_preview(item.id);
                     }
                 }
-                return Ok((items, more));
+                Ok((items, total))
             }
             Err(e) => {
-                let (fallback, more) = local_page_more(&local, query, page);
-                if !fallback.is_empty() {
-                    return Ok((fallback, more));
+                if page.max(1) == 1 {
+                    let fallback = local_all(&local, query);
+                    if !fallback.is_empty() {
+                        let total = fallback.len() as u64;
+                        return Ok((fallback, Some(total)));
+                    }
                 }
-                return Err(e);
+                Err(e)
             }
         }
     }
     #[cfg(not(windows))]
     {
-        let (fallback, more) = local_page_more(&local, query, page);
+        let fallback = local_all(&local, query);
         if fallback.is_empty() {
             Err("Steam Workshop browse unavailable on this platform.".into())
         } else {
-            Ok((fallback, more))
+            let total = fallback.len() as u64;
+            Ok((fallback, Some(total)))
         }
     }
+}
+
+/// Whole-catalog local view for callers that only need local rows (the
+/// launcher's My mods list loads one unfiltered batch and filters in the
+/// paint). Returns (rows, total).
+pub fn browse_local(local: &[Mod]) -> (Vec<Mod>, Option<u64>) {
+    let items = local_all(local, "");
+    let total = items.len() as u64;
+    (items, Some(total))
 }
 
 /// Download thumbnails for rows that have a URL but no cached image yet, in
@@ -946,25 +944,21 @@ mod tests {
     }
 
     #[test]
-    fn pagination_is_five_per_page_one_based() {
-        let items: Vec<Mod> = (0..12u64).map(|id| Mod { id, ..Default::default() }).collect();
-        assert_eq!(paginate(&items, 1).iter().map(|m| m.id).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4]);
-        assert_eq!(paginate(&items, 2).iter().map(|m| m.id).collect::<Vec<_>>(), vec![5, 6, 7, 8, 9]);
-        assert_eq!(paginate(&items, 3).len(), 2);
-        assert!(paginate(&items, 4).is_empty());
-        assert_eq!(paginate(&items, 0).len(), 5);
-    }
-
-    #[test]
-    fn local_more_knows_the_last_page() {
-        let local: Vec<Mod> = (0..12u64).map(|id| Mod { id, name: format!("m{id}"), ..Default::default() }).collect();
-        assert!(local_page_more(&local, "", 1).1);
-        assert!(local_page_more(&local, "", 2).1);
-        let (last, more) = local_page_more(&local, "", 3);
-        assert_eq!(last.len(), 2);
-        assert!(!more);
-        // Exactly five filtered results fill one page and have no next.
-        assert!(!local_page_more(&local[..5], "", 1).1);
+    fn local_all_returns_the_whole_filtered_inventory() {
+        let local: Vec<Mod> = (0..12u64)
+            .map(|id| Mod {
+                id,
+                name: format!("m{id}"),
+                subscribers: 12 - id,
+                ..Default::default()
+            })
+            .collect();
+        let (all, total) = browse_local(&local);
+        assert_eq!(all.len(), 12);
+        assert_eq!(total, Some(12));
+        // Subscribers order is preserved and nothing is paged away.
+        assert_eq!(all[0].id, 0);
+        assert_eq!(all[11].id, 11);
     }
 
     #[test]
@@ -980,10 +974,10 @@ mod tests {
             Mod { id: 1, name: "Ark Alpha".into(), subscribers: 5, ..Default::default() },
             Mod { id: 2, name: "Other".into(), ..Default::default() },
         ];
-        let page = local_page_more(&local, "ark", 1).0;
-        assert_eq!(page.len(), 1);
-        assert_eq!(page[0].id, 1);
-        assert!(local_page_more(&local, "zzz", 1).0.is_empty());
+        let filtered = local_all(&local, "ark");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, 1);
+        assert!(local_all(&local, "zzz").is_empty());
     }
 
     #[test]

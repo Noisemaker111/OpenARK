@@ -2,6 +2,7 @@
 
 use super::*;
 mod browser;
+pub(super) use browser::scrollbar_thumb;
 use std::os::windows::ffi::OsStrExt;
 
 fn create_font_px(dpi: u32, logical_px: i32, semibold: bool) -> HFONT {
@@ -345,6 +346,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     let tiny = state.prefs.tiny_install;
     let tiny_busy = state.busy_message.as_deref().is_some_and(|m| m.contains("Tiny"));
     let rows = state.choices();
+    let list_total = state.list_total();
+    state.lib.clamp_scroll(list_total);
     let tab = state.lib.tab;
     let busy = state.busy_message.is_some();
     // Precomputed for the button closure so it never captures all of `state`.
@@ -421,8 +424,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             state.hit_rects.push(rect);
             return;
         }
-        if matches!(id, ControlId::SelectServer(_)) {
-            // Row hit-target only; browser.rs paints the background itself.
+        if matches!(id, ControlId::SelectServer(_) | ControlId::Scrollbar) {
+            // Row/scrollbar hit-target only; browser.rs paints them itself.
             state.hit_rects.push(rect);
             return;
         }
