@@ -121,6 +121,87 @@ fn report_rebases_frames_and_folds_recursion() {
     assert_eq!(c.frames[0].rva, Some(0x22a_45f8));
 }
 
+const GUID: [u8; 16] = [0x78, 0x56, 0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x9a, 0xbc, 1, 2, 3, 4, 5, 6];
+
+/// Module `i` gets a CodeView record; the exception gets access info and an x64 CONTEXT.
+fn with_cv_and_context(mut b: Vec<u8>, i: usize, pdb: &str, access: (u64, u64), regs: &[(usize, u64)]) -> Vec<u8> {
+    let rd = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize;
+    let put = |b: &mut Vec<u8>, o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
+    let cv = b.len();
+    b.extend_from_slice(b"RSDS");
+    b.extend_from_slice(&GUID);
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(pdb.as_bytes());
+    b.push(0);
+    let (o, cv_len) = (rd(&b, 32 + 8) + 4 + 108 * i, (b.len() - cv) as u32);
+    put(&mut b, o + 76, &cv_len.to_le_bytes());
+    put(&mut b, o + 80, &(cv as u32).to_le_bytes());
+    let ex = rd(&b, 32 + 12 + 8);
+    put(&mut b, ex + 32, &2u32.to_le_bytes());
+    put(&mut b, ex + 40, &access.0.to_le_bytes());
+    put(&mut b, ex + 48, &access.1.to_le_bytes());
+    let ctx = b.len();
+    b.resize(ctx + 0x4d0, 0);
+    for (off, v) in regs {
+        put(&mut b, ctx + off, &v.to_le_bytes());
+    }
+    put(&mut b, ex + 160, &0x4d0u32.to_le_bytes());
+    put(&mut b, ex + 164, &(ctx as u32).to_le_bytes());
+    b
+}
+
+#[test]
+fn payload_fault_gives_registers_access_and_its_pdb_guid() {
+    // Shaped like the real Dec 10 Dump713122896.dmp: AV reading 0x100000000 inside the payload copy.
+    let rip = PAYLOAD_BASE + 0xa860;
+    let dump = minidump(
+        &[(BASE, 0x4fa_2000, "ShooterGame.exe"), (PAYLOAD_BASE, 0x67_2000, r"c:\x\Win64\ark-payload\run-v1014-g3-27672.dll")],
+        Some((0xC000_0005, rip)),
+    );
+    let dump = with_cv_and_context(dump, 1, "ark_payload.pdb", (0, 0x1_0000_0000), &[(0xF8, rip), (0x98, 0xd2_316c_dd30), (0x78, 0x57)]);
+    let c = build_report(None, Some((Path::new("d.dmp"), &dump)), None);
+    assert_eq!((c.frames[0].module.as_str(), c.frames[0].rva), ("run-v1014-g3-27672.dll", Some(0xa860)));
+    let fault = c.fault.as_ref().unwrap();
+    assert_eq!(fault.access, Some(("read".to_string(), 0x1_0000_0000)));
+    assert_eq!(fault.registers[0], ("rip".to_string(), rip));
+    assert_eq!(fault.registers.len(), 17);
+    let guid = "12345678-1234-5678-9ABC-010203040506";
+    assert_eq!(fault.modules, vec![ModulePdb { module: "run-v1014-g3-27672.dll".into(), guid: guid.into(), pdb_name: "ark_payload.pdb".into() }]);
+    let lines = c.report_lines();
+    assert!(lines.contains(&"  fault: read of 0x100000000 at run-v1014-g3-27672.dll+0xa860".to_string()), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("  regs: rip=00007ffe3f9ba860 rsp=000000d2316cdd30")), "{lines:?}");
+
+    // A PDB is matched by the GUID in its info stream (MSF stream 1), never by name alone.
+    let dir = tempfile::tempdir().unwrap();
+    let pdb = dir.path().join("ark_payload.pdb");
+    std::fs::write(&pdb, tiny_msf(GUID)).unwrap();
+    assert_eq!(pdb_guid(&pdb).as_deref(), Some(guid));
+    std::fs::write(&pdb, tiny_msf([0; 16])).unwrap();
+    assert_ne!(pdb_guid(&pdb).as_deref(), Some(guid));
+    assert_eq!(pdb_guid(&dir.path().join("missing.pdb")), None);
+}
+
+/// Smallest MSF 7.0 file: superblock, block map, directory (2 streams), PDB info stream.
+fn tiny_msf(guid: [u8; 16]) -> Vec<u8> {
+    let bs = 512usize;
+    let mut b = vec![0u8; bs * 4];
+    b[..32].copy_from_slice(b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0");
+    let mut put = |o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    put(32, bs as u32); // block size
+    put(40, 4); // blocks
+    put(44, 16); // directory bytes: count, 2 sizes, 1 block index
+    put(52, 1); // block map at block 1
+    put(bs, 2); // directory lives in block 2
+    put(2 * bs, 2); // streams
+    put(2 * bs + 4, 0); // stream 0 size
+    put(2 * bs + 8, 28); // stream 1 size
+    put(2 * bs + 12, 3); // stream 1 in block 3
+    put(3 * bs, 20000404); // version
+    put(3 * bs + 8, 1); // age
+    b[3 * bs + 12..3 * bs + 28].copy_from_slice(&guid);
+    b
+}
+
 #[test]
 fn symbol_output_names_exe_frames() {
     let names = parse_sym_output("0x22a45f8\tFMallocBinned::FreeInternal+0x108\n0x99999999\t?\nnoise\n");

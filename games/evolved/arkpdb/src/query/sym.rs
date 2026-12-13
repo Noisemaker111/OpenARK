@@ -10,15 +10,20 @@ use std::path::Path;
 pub fn name_rva(idx: &WinIndex, rva: u32) -> Option<String> {
     if let Some(i) = idx.owner_of_rva(rva) {
         let f = &idx.funcs[i];
-        return Some(format!("{}+{:#x}", f.pretty, rva - f.rva));
+        return Some(format!("{}+{:#x}", pretty(&f.pretty), rva - f.rva));
     }
     let i = idx.funcs.partition_point(|f| f.rva <= rva).checked_sub(1)?;
     let f = &idx.funcs[i];
-    (rva - f.rva < 0x1_0000).then(|| format!("~{}+{:#x}", f.pretty, rva - f.rva))
+    (rva - f.rva < 0x1_0000).then(|| format!("~{}+{:#x}", pretty(&f.pretty), rva - f.rva))
+}
+
+/// Rust payload names come out of older index caches still mangled; demangle them on output.
+fn pretty(name: &str) -> String {
+    crate::scan::demangle_rust(name).unwrap_or_else(|| name.to_string())
 }
 
 pub fn cmd_sym(pdb_path: &Path, args: &[String]) {
-    let exe = pdb_path.with_extension("exe");
+    let exe = crate::image::image_for_pdb(pdb_path);
     let idx = match win_index::load_or_build(pdb_path, &exe, false) {
         Ok(i) => i,
         Err(e) => {

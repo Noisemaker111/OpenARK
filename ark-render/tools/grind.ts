@@ -123,301 +123,289 @@ export function appendLedgerRecords(
 }
 
 // ============================================================================
-// Seed Real Measured ASE Data From Docs (Strictly Zero Fabricated Numbers)
+// Seed Real Measured ASE Data (Strictly Zero Fabricated Numbers)
 // ============================================================================
 
-export interface SeedSources {
-  repoRoot?: string;
-}
-
 /**
- * Collect verified real measured ASE milestones documented in `docs/PERF.md`,
- * `docs/VISIBILITY_ARCHITECTURE.md`, `docs/ASE_THIN_CLIENT_PROOF.md`, and `STATE.md`.
+ * Verified real measured ASE milestones. The numbers live here (code is context); the
+ * `source` anchors name the measurement docs they were first written in, which the
+ * 3-file docs rule since deleted. They used to be gated on those docs existing, which
+ * made the seed silently empty (the 2 grind.test.ts failures every agent re-reported).
  * Every unmeasured field stays `null` (never invented); `client:idle` D3D11 GPU+VRAM
  * remains honestly `pending` until a real D3D11 idle bench run is logged (headless CPU
  * `empty` numbers are kept separate or only GPU/D3D11 cells with real RTX 3070 data).
  */
-export function collectSeedRecords(sources: SeedSources = {}): GrindRecord[] {
-  const repoRoot = sources.repoRoot ?? REPO_ROOT;
-  const perfDoc = path.join(repoRoot, "docs", "PERF.md");
-  const visDoc = path.join(repoRoot, "docs", "VISIBILITY_ARCHITECTURE.md");
-  const stateDoc = path.join(repoRoot, "STATE.md");
+export function collectSeedRecords(): GrindRecord[] {
   const seeded: GrindRecord[] = [];
 
   // 1) Client:load — Real D3D11 RTX 3070 `tames-behind` (`[!CanSee]`, 300 tames) from docs/VISIBILITY_ARCHITECTURE.md
-  if (existsSync(visDoc)) {
-    seeded.push(
-      {
-        ts: "2026-12-08T20:30:00.000Z",
-        commit: "34f7026",
-        side: "client",
-        tier: "load",
-        tag: "d3d11-stock-tames-behind",
-        source: "docs/VISIBILITY_ARCHITECTURE.md#tames-behind-before",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: null, privMb: null, peakWsMb: null },
-        cpu: { pct: null, cores: null, gtMs: 11.14, rtMs: 4.04, rhiMs: null },
-        fps: { mean: 84.9, p50Ms: 11.0, p95Ms: null, low1Pct: 63.9, maxMs: null, hitches25: null, stalls: null },
-        latency: {
-          frameP50Ms: 11.0,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+  seeded.push(
+    {
+      ts: "2026-12-08T20:30:00.000Z",
+      commit: "34f7026",
+      side: "client",
+      tier: "load",
+      tag: "d3d11-stock-tames-behind",
+      source: "docs/VISIBILITY_ARCHITECTURE.md#tames-behind-before",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: null, privMb: null, peakWsMb: null },
+      cpu: { pct: null, cores: null, gtMs: 11.14, rtMs: 4.04, rhiMs: null },
+      fps: { mean: 84.9, p50Ms: 11.0, p95Ms: null, low1Pct: 63.9, maxMs: null, hitches25: null, stalls: null },
+      latency: {
+        frameP50Ms: 11.0,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      {
-        ts: "2026-12-08T21:20:00.000Z",
-        commit: "7be1083",
-        side: "client",
-        tier: "load",
-        tag: "d3d11-vis-oracle-tames-behind",
-        source: "docs/VISIBILITY_ARCHITECTURE.md#tames-behind-after",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: null, privMb: null, peakWsMb: null },
-        cpu: { pct: null, cores: null, gtMs: 8.82, rtMs: 3.46, rhiMs: null },
-        fps: { mean: 107.4, p50Ms: 9.0, p95Ms: null, low1Pct: 76.7, maxMs: null, hitches25: null, stalls: null },
-        latency: {
-          frameP50Ms: 9.0,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    {
+      ts: "2026-12-08T21:20:00.000Z",
+      commit: "7be1083",
+      side: "client",
+      tier: "load",
+      tag: "d3d11-vis-oracle-tames-behind",
+      source: "docs/VISIBILITY_ARCHITECTURE.md#tames-behind-after",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: null, privMb: null, peakWsMb: null },
+      cpu: { pct: null, cores: null, gtMs: 8.82, rtMs: 3.46, rhiMs: null },
+      fps: { mean: 107.4, p50Ms: 9.0, p95Ms: null, low1Pct: 76.7, maxMs: null, hitches25: null, stalls: null },
+      latency: {
+        frameP50Ms: 9.0,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      // 2) Client:heavy — Real D3D11 RTX 3070 `tames-facing` (300 tames in view) from docs/VISIBILITY_ARCHITECTURE.md
-      {
-        ts: "2026-12-08T20:35:00.000Z",
-        commit: "34f7026",
-        side: "client",
-        tier: "heavy",
-        tag: "d3d11-stock-tames-facing-300",
-        source: "docs/VISIBILITY_ARCHITECTURE.md#tames-facing-before",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: null, privMb: null, peakWsMb: null },
-        cpu: { pct: null, cores: null, gtMs: null, rtMs: 9.15, rhiMs: null },
-        fps: { mean: 28.0, p50Ms: 28.01, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
-        latency: {
-          frameP50Ms: 28.01,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    // 2) Client:heavy — Real D3D11 RTX 3070 `tames-facing` (300 tames in view) from docs/VISIBILITY_ARCHITECTURE.md
+    {
+      ts: "2026-12-08T20:35:00.000Z",
+      commit: "34f7026",
+      side: "client",
+      tier: "heavy",
+      tag: "d3d11-stock-tames-facing-300",
+      source: "docs/VISIBILITY_ARCHITECTURE.md#tames-facing-before",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: null, privMb: null, peakWsMb: null },
+      cpu: { pct: null, cores: null, gtMs: null, rtMs: 9.15, rhiMs: null },
+      fps: { mean: 28.0, p50Ms: 28.01, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
+      latency: {
+        frameP50Ms: 28.01,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      {
-        ts: "2026-12-08T21:24:00.000Z",
-        commit: "7be1083",
-        side: "client",
-        tier: "heavy",
-        tag: "d3d11-vis-oracle-tames-facing-300",
-        source: "docs/VISIBILITY_ARCHITECTURE.md#tames-facing-after",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: null, privMb: null, peakWsMb: null },
-        cpu: { pct: null, cores: null, gtMs: null, rtMs: 8.68, rhiMs: null },
-        fps: { mean: 28.7, p50Ms: 28.01, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
-        latency: {
-          frameP50Ms: 28.01,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    {
+      ts: "2026-12-08T21:24:00.000Z",
+      commit: "7be1083",
+      side: "client",
+      tier: "heavy",
+      tag: "d3d11-vis-oracle-tames-facing-300",
+      source: "docs/VISIBILITY_ARCHITECTURE.md#tames-facing-after",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: null, privMb: null, peakWsMb: null },
+      cpu: { pct: null, cores: null, gtMs: null, rtMs: 8.68, rhiMs: null },
+      fps: { mean: 28.7, p50Ms: 28.01, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
+      latency: {
+        frameP50Ms: 28.01,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-    );
-  }
+    },
+  );
 
   // Note: `client:idle` is intentionally left PENDING until a real D3D11 RTX 3070 stationary
   // open-world run (capturing GPU ms + VRAM + RAM + FPS) is recorded (headless `empty` has 0% GPU).
 
   // 3) Server:idle — TheIsland live save (4 mods, 27.6k wild dinos, 0 players, 0-swap uncompressed)
-  if (existsSync(perfDoc)) {
-    seeded.push(
-      {
-        ts: "2026-12-06T12:00:00.000Z",
-        commit: "stock",
-        side: "server",
-        tier: "idle",
-        tag: "stock-theisland-idle",
-        source: "docs/PERF.md#theisland-idle-stock",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: 5871.0, privMb: 5871.0, peakWsMb: 5871.0 },
-        cpu: { pct: 72.0, cores: 0.72, gtMs: null, rtMs: null, rhiMs: null },
-        fps: { mean: 30.0, p50Ms: 33.33, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
-        latency: {
-          frameP50Ms: 33.33,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+  seeded.push(
+    {
+      ts: "2026-12-06T12:00:00.000Z",
+      commit: "stock",
+      side: "server",
+      tier: "idle",
+      tag: "stock-theisland-idle",
+      source: "docs/PERF.md#theisland-idle-stock",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: 5871.0, privMb: 5871.0, peakWsMb: 5871.0 },
+      cpu: { pct: 72.0, cores: 0.72, gtMs: null, rtMs: null, rhiMs: null },
+      fps: { mean: 30.0, p50Ms: 33.33, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
+      latency: {
+        frameP50Ms: 33.33,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      {
-        ts: "2026-12-08T14:00:00.000Z",
-        commit: "854a144",
-        side: "server",
-        tier: "idle",
-        tag: "wave8-theisland-idle",
-        source: "docs/PERF.md#theisland-idle-wave8",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: 2335.0, privMb: 2268.3, peakWsMb: 2335.0 },
-        cpu: { pct: 2.9, cores: 0.029, gtMs: null, rtMs: null, rhiMs: null },
-        fps: { mean: 30.0, p50Ms: 33.33, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
-        latency: {
-          frameP50Ms: 33.33,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    {
+      ts: "2026-12-08T14:00:00.000Z",
+      commit: "854a144",
+      side: "server",
+      tier: "idle",
+      tag: "wave8-theisland-idle",
+      source: "docs/PERF.md#theisland-idle-wave8",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: 2335.0, privMb: 2268.3, peakWsMb: 2335.0 },
+      cpu: { pct: 2.9, cores: 0.029, gtMs: null, rtMs: null, rhiMs: null },
+      fps: { mean: 30.0, p50Ms: 33.33, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
+      latency: {
+        frameP50Ms: 33.33,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      {
-        ts: "2026-12-08T18:30:00.000Z",
-        commit: "91f35e8",
-        side: "server",
-        tier: "idle",
-        tag: "wave9-theisland-idle",
-        source: "docs/PERF.md#theisland-idle-wave9",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: 1410.4, privMb: 1342.4, peakWsMb: 1410.4 },
-        cpu: { pct: 2.9, cores: 0.029, gtMs: null, rtMs: null, rhiMs: null },
-        fps: { mean: 30.0, p50Ms: 33.33, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
-        latency: {
-          frameP50Ms: 33.33,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    {
+      ts: "2026-12-08T18:30:00.000Z",
+      commit: "91f35e8",
+      side: "server",
+      tier: "idle",
+      tag: "wave9-theisland-idle",
+      source: "docs/PERF.md#theisland-idle-wave9",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: 1410.4, privMb: 1342.4, peakWsMb: 1410.4 },
+      cpu: { pct: 2.9, cores: 0.029, gtMs: null, rtMs: null, rhiMs: null },
+      fps: { mean: 30.0, p50Ms: 33.33, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
+      latency: {
+        frameP50Ms: 33.33,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-    );
-  }
+    },
+  );
 
   // 4) Server:load — TheIsland 30 players @ 120 Hz (CPU Waves 10–25 + RAM Wave 9)
-  if (existsSync(perfDoc) && existsSync(stateDoc)) {
-    seeded.push(
-      {
-        ts: "2026-12-06T12:15:00.000Z",
-        commit: "stock",
-        side: "server",
-        tier: "load",
-        tag: "stock-theisland-30p-120hz",
-        source: "docs/PERF.md#theisland-30p-stock",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: 5871.0, privMb: 5871.0, peakWsMb: 5871.0 },
-        cpu: { pct: 112.4, cores: 1.124, gtMs: 5.44, rtMs: null, rhiMs: null },
-        fps: { mean: 118.0, p50Ms: 8.47, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
-        latency: {
-          frameP50Ms: 8.47,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+  seeded.push(
+    {
+      ts: "2026-12-06T12:15:00.000Z",
+      commit: "stock",
+      side: "server",
+      tier: "load",
+      tag: "stock-theisland-30p-120hz",
+      source: "docs/PERF.md#theisland-30p-stock",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: 5871.0, privMb: 5871.0, peakWsMb: 5871.0 },
+      cpu: { pct: 112.4, cores: 1.124, gtMs: 5.44, rtMs: null, rhiMs: null },
+      fps: { mean: 118.0, p50Ms: 8.47, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
+      latency: {
+        frameP50Ms: 8.47,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      {
-        ts: "2026-12-08T19:00:00.000Z",
-        commit: "096135d",
-        side: "server",
-        tier: "load",
-        tag: "wave25-ram9-theisland-30p-118hz",
-        source: "STATE.md#theisland-30p-wave25",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: 1410.4, privMb: 1342.4, peakWsMb: 1410.4 },
-        cpu: { pct: 7.2, cores: 0.072, gtMs: 0.6, rtMs: null, rhiMs: null },
-        fps: { mean: 118.0, p50Ms: 8.47, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
-        latency: {
-          frameP50Ms: 8.47,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    {
+      ts: "2026-12-08T19:00:00.000Z",
+      commit: "096135d",
+      side: "server",
+      tier: "load",
+      tag: "wave25-ram9-theisland-30p-118hz",
+      source: "STATE.md#theisland-30p-wave25",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: 1410.4, privMb: 1342.4, peakWsMb: 1410.4 },
+      cpu: { pct: 7.2, cores: 0.072, gtMs: 0.6, rtMs: null, rhiMs: null },
+      fps: { mean: 118.0, p50Ms: 8.47, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
+      latency: {
+        frameP50Ms: 8.47,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      // 5) Server:heavy — Genesis Part 2 (55.3k wild dinos, 30 players @ 117–120 Hz, 0-swap uncompressed)
-      {
-        ts: "2026-12-06T12:30:00.000Z",
-        commit: "stock",
-        side: "server",
-        tier: "heavy",
-        tag: "stock-gen2-30p-120hz",
-        source: "docs/PERF.md#gen2-30p-stock",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: 13730.0, privMb: null, peakWsMb: 14220.0 },
-        cpu: { pct: 88.5, cores: 0.885, gtMs: 12.93, rtMs: null, rhiMs: null },
-        fps: { mean: 117.0, p50Ms: 8.55, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
-        latency: {
-          frameP50Ms: 8.55,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    // 5) Server:heavy — Genesis Part 2 (55.3k wild dinos, 30 players @ 117–120 Hz, 0-swap uncompressed)
+    {
+      ts: "2026-12-06T12:30:00.000Z",
+      commit: "stock",
+      side: "server",
+      tier: "heavy",
+      tag: "stock-gen2-30p-120hz",
+      source: "docs/PERF.md#gen2-30p-stock",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: 13730.0, privMb: null, peakWsMb: 14220.0 },
+      cpu: { pct: 88.5, cores: 0.885, gtMs: 12.93, rtMs: null, rhiMs: null },
+      fps: { mean: 117.0, p50Ms: 8.55, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
+      latency: {
+        frameP50Ms: 8.55,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      {
-        ts: "2026-12-08T14:30:00.000Z",
-        commit: "854a144",
-        side: "server",
-        tier: "heavy",
-        tag: "wave8-gen2-30p-117hz",
-        source: "docs/PERF.md#gen2-wave8",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: 4171.8, privMb: 4105.2, peakWsMb: 4171.8 },
-        cpu: { pct: null, cores: null, gtMs: 0.74, rtMs: null, rhiMs: null },
-        fps: { mean: 117.0, p50Ms: 8.55, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
-        latency: {
-          frameP50Ms: 8.55,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    {
+      ts: "2026-12-08T14:30:00.000Z",
+      commit: "854a144",
+      side: "server",
+      tier: "heavy",
+      tag: "wave8-gen2-30p-117hz",
+      source: "docs/PERF.md#gen2-wave8",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: 4171.8, privMb: 4105.2, peakWsMb: 4171.8 },
+      cpu: { pct: null, cores: null, gtMs: 0.74, rtMs: null, rhiMs: null },
+      fps: { mean: 117.0, p50Ms: 8.55, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
+      latency: {
+        frameP50Ms: 8.55,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-      {
-        ts: "2026-12-08T19:15:00.000Z",
-        commit: "91f35e8",
-        side: "server",
-        tier: "heavy",
-        tag: "wave25-ram9-gen2-30p-117hz",
-        source: "docs/PERF.md#gen2-wave9",
-        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
-        ram: { wsMb: 2232.1, privMb: 2164.6, peakWsMb: 2232.1 },
-        cpu: { pct: null, cores: null, gtMs: 0.73, rtMs: null, rhiMs: null },
-        fps: { mean: 112.0, p50Ms: 8.93, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
-        latency: {
-          frameP50Ms: 8.93,
-          streamP50Us: null,
-          streamP95Us: null,
-          streamMbS: null,
-          wanRttMs: null,
-          saveWorldMs: null,
-          rconMs: null,
-        },
+    },
+    {
+      ts: "2026-12-08T19:15:00.000Z",
+      commit: "91f35e8",
+      side: "server",
+      tier: "heavy",
+      tag: "wave25-ram9-gen2-30p-117hz",
+      source: "docs/PERF.md#gen2-wave9",
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: 2232.1, privMb: 2164.6, peakWsMb: 2232.1 },
+      cpu: { pct: null, cores: null, gtMs: 0.73, rtMs: null, rhiMs: null },
+      fps: { mean: 112.0, p50Ms: 8.93, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: 0 },
+      latency: {
+        frameP50Ms: 8.93,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: null,
+        saveWorldMs: null,
+        rconMs: null,
       },
-    );
-  }
+    },
+  );
 
   seeded.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
   return seeded;

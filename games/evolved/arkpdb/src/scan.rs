@@ -37,8 +37,16 @@ pub fn demangle_name_only(mangled: &str) -> String {
             .unwrap_or_else(|| mangled.to_string());
         clean_base_name(&s)
     } else {
-        mangled.to_string()
+        demangle_rust(mangled).unwrap_or_else(|| mangled.to_string())
     }
+}
+
+/// `ark_payload::loadfix::install` for a Rust v0 (`_R...`) or legacy (`_ZN...17h<hash>E`) name, without the hash.
+pub fn demangle_rust(mangled: &str) -> Option<String> {
+    if !(mangled.starts_with("_R") || mangled.starts_with("_ZN")) {
+        return None;
+    }
+    rustc_demangle::try_demangle(mangled).ok().map(|d| format!("{d:#}"))
 }
 
 pub fn demangle_full(mangled: &str) -> String {
