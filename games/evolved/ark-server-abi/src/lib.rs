@@ -1,5 +1,6 @@
 //! Single source of truth for Linux ShooterGameServer addresses, UE4 reflection, world helpers, inotify watching, and cross-DSO C-ABI.
 pub mod abi;
+pub mod engrams;
 pub mod hash;
 pub mod offsets;
 pub mod ue;
