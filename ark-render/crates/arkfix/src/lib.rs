@@ -44,7 +44,20 @@ pub static arkfix_enabled: AtomicBool = AtomicBool::new(true);
 
 /// Per-fix bitmask (`mask <hex>` in the bench control file or `ARKFIX_MASK=<hex>`).
 #[unsafe(no_mangle)]
-pub static arkfix_mask: AtomicU64 = AtomicU64::new(u64::MAX);
+pub static arkfix_mask: AtomicU64 = AtomicU64::new(u64::MAX & !BEHAVIOR_SHORTCUTS);
+
+/// Fixes that skip, park or slow game behavior instead of doing the same work faster (Jon 12/13:
+/// "even supply drops are frozen"). Off from now on; their code is being deleted (Stage 42.1).
+pub(crate) const BEHAVIOR_SHORTCUTS: u64 = BIT_STASIS_TIMERS
+    | BIT_STASIS_THROTTLE
+    | BIT_SKIP_SUBLEVEL_WS
+    | BIT_ACTIVE_LEVELS_ONLY
+    | BIT_HEADLESS_VISUAL_SKIP
+    | BIT_FAR_BUFFS
+    | BIT_FAST_REPOP
+    | BIT_ADAPTIVE_MATINEE
+    | BIT_PHYSX_30HZ
+    | BIT_THROTTLE_WORLD_LOOPS;
 
 pub(crate) const BIT_CORES: u64 = 1 << 0;
 pub(crate) const BIT_FNAME: u64 = 1 << 1;
