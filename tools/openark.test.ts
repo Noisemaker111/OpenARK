@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync,
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { countRailPatterns, formatHygieneActionPlan, isRailsExemptPath, tightenRailsBaseline } from "./openark-hygiene.ts";
+import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, formatHygieneActionPlan, isRailsExemptPath, tightenRailsBaseline } from "./openark-hygiene.ts";
 import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
 
 test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
@@ -429,6 +429,8 @@ describe("fast-check", () => {
 });
 
 describe("hygiene-check", () => {
+  const mapRow = (row: string) => `# clean\n\n${CAPABILITY_MAP_HEADING}\n\n| Side | Task | How | Code |\n|---|---|---|---|\n${row}\n\n## Next\n`;
+  const CLEAN_README = mapRow("| Client | Run the tools | Automatic | `tools/openark.ts` |");
   function hygieneFixture(mutate?: (root: string) => void): string {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-hygiene-"));
     const write = (rel: string, text: string) => {
@@ -436,7 +438,7 @@ describe("hygiene-check", () => {
       mkdirSync(path.dirname(p), { recursive: true });
       writeFileSync(p, text);
     };
-    for (const doc of HYGIENE_DOC_FILES) write(doc, "# clean\n");
+    for (const doc of HYGIENE_DOC_FILES) write(doc, doc === "README.md" ? CLEAN_README : "# clean\n");
     for (const f of HYGIENE_ENFORCED_FILES) write(f, "export {};\n");
     mutate?.(root);
     return root;
@@ -514,6 +516,27 @@ describe("hygiene-check", () => {
     const slop = "let _ = core::mem::transmute::<u8, u8>(0); let _ = x as *const u8;\n"; for (const p of ["helpers/game-toolkit/src/a.rs", "games/ascended/x/src/a.rs", "ark-render/crates/x/tests/a.rs", "ark-render/crates/x/src/a_tests.rs", "ark-render/crates/x/src/test_a.rs"]) withHygieneFixture((root) => writeRel(root, p, slop), (root) => expect(checkHygiene(root).ok).toBe(true));
     expect(countRailPatterns("// transmute as *const < 0x10000\nlet a = core::mem::transmute::<u8, u8>(0); let b = transmute_copy::<u8>(0);\nlet p = x as *const u8; let q = y as *mut u8;\nif (a < 0x10000 && b >= 0x10000 && c > 0x10000) {}\n   // transmute as *mut < 0x10000\nlet c = core::mem::transmute::<u8, u8>(0);")).toEqual({ transmute: 3, ptr_cast: 2, validity_literal: 3 }); expect(isRailsExemptPath("ark-render/crates/x/tests/a.rs")).toBe(true); expect(isRailsExemptPath("ark-render/crates/x/src/a.rs")).toBe(false);
     const [a, b, c, m] = ["ark-render/crates/x/src/a.rs", "ark-render/crates/x/src/b.rs", "ark-render/crates/x/src/c.rs", "ark-render/crates/x/src/missing.rs"], one2 = "let _ = core::mem::transmute::<u8, u8>(0);\n"; withHygieneFixture((root) => { writeRel(root, a, one2); writeRel(root, b, one2 + one2 + one2); writeRel(root, c, "let _ = 0;\n"); writeRel(root, "tools/hygiene-rails-baseline.json", JSON.stringify({ [a]: { transmute: 5 }, [b]: { transmute: 1 }, [c]: { transmute: 2 }, [m]: { ptr_cast: 1 } })); }, (root) => { const r = tightenRailsBaseline(root); expect(r).toMatchObject({ before: 4, after: 2 }); expect(r.removed).toContain(c); expect(JSON.parse(readFileSync(path.join(root, "tools/hygiene-rails-baseline.json"), "utf8"))).toEqual({ [a]: { transmute: 1 }, [b]: { transmute: 1 } }); expect(checkHygiene(root).violations.join("\n")).toContain("transmute count 3 exceeds ceiling 1"); });
+  });
+
+  test("capability map: missing section, missing path, fake commands fail; real commands pass", () => {
+    const sources = (root: string) => {
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.openark, `const R = [\n  { name: "dev", group: "run" },\n  { name: "vps", group: "server" },\n];\nconst I = {\n  "hygiene-check": { blurb: "x" },\n};\n`);
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.vps, `switch (sub) {\n    case "ship":\n    case "run":\n}\n`);
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.ark, `pub const HELP: &str = "\\\nark start <map>|all          start\nark players                  who\n";\n`);
+      writeRel(root, `${CAPABILITY_COMMAND_SOURCES.exe}/mods.rs`, `const NAME: &'static str = "mods status";\n`);
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.exeFlags, `"--json" => {}\n`);
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.scripts, JSON.stringify({ scripts: { bench: "x" } }));
+    };
+    const failing = (row: string) => (root: string) => { sources(root); writeRel(root, "README.md", mapRow(row)); };
+    const detail = (root: string) => checkHygiene(root).checks.find((c) => c.id === "capability-map")!;
+    withHygieneFixture((root) => writeRel(root, "README.md", "# no map\n"), (root) => expect(detail(root).detail).toContain(`no "${CAPABILITY_MAP_HEADING}" section`));
+    withHygieneFixture(failing("| Server | Real | `ark`, `ark players`, `openark vps run x y`, `openark hygiene-check`, `OpenARK.exe mods status`, `OpenARK.exe --json`, `OpenARK.exe mcp`, `bun run bench`, `PUT /api/settings` | `tools/openark.ts` |"), (root) => expect(detail(root).ok).toBe(true));
+    withHygieneFixture(failing("| Client | Gone | Automatic | `tools/gone.ts` |"), (root) => { const r = checkHygiene(root); expect(r.violations.join("\n")).toContain("path `tools/gone.ts` does not exist"); expect(formatHygieneActionPlan(r)).toContain("[capability-map] README.md:"); });
+    withHygieneFixture(failing("| Client | Fake | `openark nope`, `openark vps nope`, `ark nope`, `OpenARK.exe mods nope`, `bun run nope` | `tools/openark.ts` |"), (root) => {
+      const d = detail(root).detail;
+      for (const s of ['openark "nope"', 'vps "nope"', 'ark "nope"', 'OpenARK.exe "mods nope"', 'package.json script "nope"']) expect(d).toContain(s);
+    });
+    withHygieneFixture(failing("| Elsewhere | Odd | Automatic | none |"), (root) => { const d = detail(root).detail; expect(d).toContain('side "Elsewhere"'); expect(d).toContain("Code cell names no `path`"); });
   });
 
   test("stray docs/ or nested AGENTS.md fails closed on root-docs-only", () => {
