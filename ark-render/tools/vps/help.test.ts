@@ -16,7 +16,7 @@ describe("vps help", () => {
   });
 
   test("help <verb> prints that verb's flags; full help names the no-ssh rule", () => {
-    expect(vpsHelp("live")).toContain("--with-players");
+    expect(vpsHelp("live")).toContain("--wait-players");
     expect(vpsHelp()).toContain("never raw ssh");
   });
 });

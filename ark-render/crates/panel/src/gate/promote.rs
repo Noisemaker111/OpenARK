@@ -38,9 +38,10 @@ const HOTSWAP_RECEIPT_TIMEOUT: Duration = Duration::from_secs(25);
 const HOTSWAP_PING_TIMEOUT: Duration = Duration::from_secs(10);
 
 const PROMOTE_USAGE: &str = "usage:
-  ark promote all [--livemods <so>] [--arkfix <so>] [--maps <m1,m2>|all] [--canary <empty-map>] [--empty-only] [--dry-run [--json]] [--by <who>]
-      both libraries (default /srv/ark/gate/staging/), only on maps not already running them: one canary, then every other map at once
-  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--window <secs>] [--empty-only] [--dry-run] [--by <who>]
+  ark promote all [--livemods <so>] [--arkfix <so>] [--maps <m1,m2>|all] [--canary <map>] [--dry-run [--json]] [--by <who>]
+      both libraries (default /srv/ark/gate/staging/), only on maps not already running them: one canary, then every other map at once;
+      players stay on: hot swap in place, else a seamless handover (players moved to a new server, nothing lost)
+  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <map>] [--soak <secs>] [--window <secs>] [--dry-run] [--by <who>]
   ark promote <kind> <artifact> | all --testmap <prod-gate testmap> [--soak <secs>] [--window <secs>]   (proof on a stand-in live map)";
 
 struct PromoteTarget {
@@ -201,7 +202,6 @@ struct PromoteOpts {
     soak_secs: u64,
     window: Option<u64>,
     by: String,
-    empty_only: bool,
     dry_run: bool,
     json: bool,
     arkfix: Option<String>,
@@ -222,11 +222,11 @@ fn parse_promote_opts(c: &Config, args: &[&str], allow_libs: bool) -> Result<Pro
             ("--canary", Some(v)) => o.canary = Some(c.resolve_map(&v)?.map),
             ("--soak", Some(v)) => o.soak_secs = v.parse().map_err(|_| "invalid --soak seconds")?,
             ("--window", Some(v)) => o.window = Some(v.parse().map_err(|_| "invalid --window seconds")?),
-            (flag @ ("--empty-only" | "--dry-run" | "--json"), _) => {
-                match flag {
-                    "--empty-only" => o.empty_only = true,
-                    "--dry-run" => o.dry_run = true,
-                    _ => o.json = true,
+            (flag @ ("--dry-run" | "--json"), _) => {
+                if flag == "--dry-run" {
+                    o.dry_run = true;
+                } else {
+                    o.json = true;
                 }
                 i += 1;
                 continue;
@@ -346,22 +346,32 @@ fn apply_change_files(c: &Config, t: &PromoteTarget, ch: &Change) -> Result<(), 
     Ok(())
 }
 
+/// How long a promote waits for moved players to be back before checking nothing was lost.
+const HANDOVER_PLAYERS_WAIT: Duration = Duration::from_secs(120);
+
+/// Seamless handover onto the new files (players moved, nothing lost); on failure, known-good
+/// files go back and a second handover puts the map on them (a failure before the swap leaves
+/// the old server running untouched).
 fn hand_over_or_restore(c: &Config, t: &PromoteTarget) -> Result<(), String> {
-    let ark = c.ark_dir.join("bin/ark");
-    let run = |args: &[&str]| Command::new(&ark).args(args).stdin(Stdio::null()).status().is_ok_and(|s| s.success());
-    if run(&["restart", &t.key]) {
-        // `ark restart` already runs handover_map and verifies RCON is live; avoid a redundant
-        // `ark wait ready` log-tail hang when RCON is already answering.
-        if retry_rcon(RCON_CHECK_ATTEMPTS, RCON_CHECK_GAP, std::thread::sleep, |_| t.players(c)).is_ok()
-            || run(&["wait", &t.key, "ready"])
-        {
-            return Ok(());
+    let site = match &t.tm {
+        Some(tm) => crate::handover::switch::Site::testmap(c, tm),
+        None => crate::handover::switch::Site::cluster(c, &t.key)?,
+    };
+    match crate::handover::switch::run_blocking(c, &site, HANDOVER_PLAYERS_WAIT) {
+        Ok(tm) if tm.lost.is_empty() => {
+            println!("[promote] {}: handover {}", t.label, tm.summary());
+            Ok(())
+        }
+        Ok(tm) => Err(format!("PROMOTE HALTED on {}: handover finished but players lost state: {}", t.label, tm.lost.join("; "))),
+        Err(e) => {
+            let _ = restore_known_good(&t.gate_dir, &t.map_dir, &t.key);
+            clear_pending_change(&t.map_dir);
+            if t.active(c) && retry_rcon(RCON_CHECK_ATTEMPTS, RCON_CHECK_GAP, std::thread::sleep, |_| t.players(c)).is_err() {
+                let _ = crate::handover::switch::run_blocking(c, &site, Duration::ZERO);
+            }
+            Err(format!("PROMOTE HALTED on {}: handover failed ({e}); restored known-good", t.label))
         }
     }
-    let _ = restore_known_good(&t.gate_dir, &t.map_dir, &t.key);
-    clear_pending_change(&t.map_dir);
-    let _ = run(&["restart", &t.key]);
-    Err(format!("PROMOTE HALTED on {}: the server did not come back on the new files; restored known-good", t.label))
 }
 
 #[derive(Debug, Clone)]
@@ -656,19 +666,16 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
     print_plan(&plan);
 
     let started = now_unix();
-    let apply_target = |label: &str, is_canary: bool| -> Result<Option<String>, String> {
+    let apply_target = |label: &str, is_canary: bool| -> Result<(), String> {
         let (t, st) = targets.iter().zip(&states).find(|(t, _)| t.label == label).ok_or_else(|| format!("no target {label}"))?;
         let needed: Vec<&Change> = changes.iter().filter(|ch| st.needed.contains(&ch.kind)).collect();
         let has_players = st.players > 0;
         if let Some((m, why)) = targets.iter().find_map(|x| rolled_back_since(&x.map_dir, started).map(|w| (x.label.clone(), w))) {
             return Err(format!("PROMOTE HALTED before {}: {m} rolled back during this rollout ({why})", t.label));
         }
-        let save_note = if o.empty_only {
-            if t.players(c).map_or(true, |n| n > 0) {
-                println!("[promote] {}: skipped, players on (--empty-only); promote it again once empty", t.label);
-                return Ok(Some(t.label.clone()));
-            }
-            "empty map".to_string()
+        // A handover saves inside its own pause; an in-place swap saves first.
+        let save_note = if st.mode == ApplyMode::Handover {
+            if has_players { format!("{} player(s) moved to the new server", st.players) } else { "empty map".to_string() }
         } else {
             match t.save_if_players(c)? {
                 SaveOutcome::Empty => "empty map".to_string(),
@@ -909,30 +916,26 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
             t.record(c, &o.by, &ch.kind, &ch.what, &ch.hash, res_tag, &save_note);
         }
         println!("[promote] {}: {res_tag} ({save_note})", t.label);
-        Ok(None)
+        Ok(())
     };
 
     let mut applied = 0usize;
     for label in &plan.canaries {
-        if let Some(s) = apply_target(label, true)? {
-            return Err(format!("PROMOTE HALTED: canary {s} got players before its change (--empty-only); nothing else was touched"));
-        }
+        apply_target(label, true)?;
         applied += 1;
     }
     let t_canary = t_start.elapsed().as_millis() as u64;
 
-    let results: Vec<Result<Option<String>, String>> = std::thread::scope(|s| {
+    let results: Vec<Result<(), String>> = std::thread::scope(|s| {
         let apply_target = &apply_target;
         let in_place: Vec<_> = plan.in_place.iter().map(|l| s.spawn(move || apply_target(l, false))).collect();
         let handovers = run_bounded(&plan.handover, HANDOVER_CONCURRENCY, |l| apply_target(l, false));
         in_place.into_iter().map(|h| h.join().unwrap()).chain(handovers).collect()
     });
-    let mut skipped: Vec<String> = Vec::new();
     let mut first_err: Option<String> = None;
     for r in results {
         match r {
-            Ok(Some(label)) => skipped.push(label),
-            Ok(None) => applied += 1,
+            Ok(()) => applied += 1,
             Err(e) => {
                 first_err.get_or_insert(e);
             }
@@ -942,10 +945,6 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
     println!("[promote] timing: plan={t_plan}ms canary={}ms rollout={}ms total={total}ms", t_canary - t_plan, total - t_canary);
     if let Some(e) = first_err {
         return Err(e);
-    }
-    if !skipped.is_empty() {
-        println!("[promote] complete on {applied} map(s); waiting for players to leave: {}", skipped.join(", "));
-        return Ok(());
     }
     if o.testmap.is_none() && o.maps_spec.as_deref().is_none_or(|m| m == "all") {
         for ch in changes.iter().filter(|ch| ch.is_library()) {

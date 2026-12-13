@@ -833,9 +833,9 @@ describe("dev (live payload hot-swap)", async () => {
 });
 
 describe("dev --server (live server hot-swap)", async () => {
-  const { formatLiveTable, liveMembers, parseMapFacts, parsePromoteOutput, splitHotSwap } = await import("../ark-render/tools/vps/live.ts");
+  const { applyHow, formatLiveTable, liveMembers, parseMapFacts, parsePromoteOutput } = await import("../ark-render/tools/vps/live.ts");
 
-  test("only maps whose running host can hot-swap are promoted; the rest need a restart", () => {
+  test("maps whose host can hot-swap take it in place; every other map goes through the seamless handover", () => {
     const facts = parseMapFacts([
       '{"map":"Aberration_P","pid":41,"alive":true,"receipt":{"hot_swap":true,"pid":41}}',
       '{"map":"Gen2","pid":42,"alive":true,"receipt":{"hot_swap":false,"pid":42}}',
@@ -844,10 +844,9 @@ describe("dev --server (live server hot-swap)", async () => {
       "noise",
     ].join("\n"));
     expect(facts.map((f) => f.hotSwap)).toEqual([true, false, false, false]);
-    const { swap, restart } = splitHotSwap(["Aberration_P", "Gen2", "Ragnarok", "Genesis", "Extinction"], facts);
-    expect(swap).toEqual(["Aberration_P"]);
-    expect(restart.map((r) => r.map)).toEqual(["Gen2", "Ragnarok", "Genesis", "Extinction"]);
-    expect(restart[1]!.why).toContain("pid 7");
+    expect(applyHow("Aberration_P", facts)).toBe("hot swap in place");
+    expect(applyHow("Ragnarok", facts)).toBe("seamless handover (arkfix receipt is from pid 7, server is 43)");
+    expect(applyHow("Extinction", facts)).toContain("seamless handover");
   });
 
   test("promote output becomes one result per map; a halted rollout fails the rest", () => {
@@ -855,11 +854,15 @@ describe("dev --server (live server hot-swap)", async () => {
       "[promote] Aberration_P: livemods 8a37a0b585ea live in gen 2 after 2729 ms (0 restart)",
       "[promote] Aberration_P: arkfix 123602157047 live in gen 2 after 0 ms (0 restart)",
       "[promote] Aberration_P: canary_ok (empty map)",
-      "[promote] TheIsland: skipped, players on (--empty-only); promote it again once empty",
+      "[promote] TheIsland: handover TheIsland (diff, 2 player(s)): warm 61000 ms | pause 120 ms | save 40 ms | delta 310 ms | swap 900 ms (delta load 640 ms) | rcon 950 ms | out 1420 ms | back 2/2 in 31000 ms | nothing lost",
+      "[promote] TheIsland: saved_and_applied (2 player(s) moved to the new server)",
     ].join("\n");
     const r = parsePromoteOutput(ok, ["Aberration_P", "TheIsland"]);
     expect(r.get("Aberration_P")).toEqual({ state: "live", reason: "livemods gen 2 in 2729 ms, arkfix gen 2 in 0 ms; canary check passed" });
-    expect(r.get("TheIsland")!.state).toBe("skipped");
+    expect(r.get("TheIsland")).toEqual({
+      state: "live",
+      reason: "handover (diff, 2 player(s), players out 1420 ms, back 2/2 in 31000 ms; nothing lost); 2 player(s) moved to the new server",
+    });
     const halted = "error: PROMOTE HALTED on Ragnarok (CANARY): RCON stopped answering — rolled back & blocked: 123602157047";
     const h = parsePromoteOutput(halted, ["Ragnarok", "Gen2"]);
     expect(h.get("Ragnarok")).toEqual({ state: "failed", reason: "RCON stopped answering — rolled back & blocked: 123602157047" });

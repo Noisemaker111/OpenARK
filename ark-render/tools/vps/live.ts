@@ -1,23 +1,24 @@
-// `vps.ts live` (and `openark dev --server`): put the current server source live on running maps, no restart.
+// `vps.ts live` (and `openark dev --server`): put the current server source live on running maps, players on.
 //
-//   bun tools/vps.ts live [--maps <m1,m2>|all] [--stage-map <Map>] [--with-players] [--dry-run]
+//   bun tools/vps.ts live [--maps <m1,m2>|all] [--stage-map <Map>] [--dry-run]
 //
 // Steps, each one timed line:
 //   build    sync this checkout to its VPS workspace (liveWorkspace), one `cargo build --release -p arkfix -p livemods
 //            -p ark-panel -p arkswarm`, copy both .so into an immutable `$WS/live/<arkfix12>-<livemods12>/` and the
 //            gate tools into `$WS/live/gate-<hash12>/`; every `ark` below is that one (GATE_TOOLS)
-//   probe    per map: running pid, players, and whether its arkfix host can hot-swap (arkfix-loaded.json)
+//   probe    per map: running pid and whether its arkfix host can hot-swap (arkfix-loaded.json)
 //   plan     `ark promote all --arkfix A --livemods L --maps <..> --dry-run --json` (the gate's own plan)
 //   stage    only when a changing library has no staging pass: `vps.ts stage all --no-client --map <stage-map>`
 //            on a held staging copy with arkswarm bots connected; a failure stops everything (nothing promoted)
-//   promote  `ark promote all ... --maps <hot-swap maps> --empty-only`: canary first, in-place hot-swap,
-//            auto-rollback + block on failure
-// Maps whose host cannot hot-swap are never promoted (that would restart them): they are reported
-// "restart-needed". Maps with players are skipped unless --with-players (promote then saves first).
-// Never restarts a map and never writes /srv/ark/bin (the default for new maps).
+//   promote  `ark promote all ... --maps <changing maps>`: canary first; a host that can hot-swap takes the
+//            libraries in place (world saved first), any other goes through the seamless handover (new server
+//            in the background, players moved over, nothing lost; `ark gate handover`); auto-rollback + block
+// Players stay on throughout: no map is skipped or restarted, and /srv/ark/bin (the default for new maps)
+// is never written.
 import { spawn } from "node:child_process";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { REPO, shQuote, sshRun } from "../lib/ssh.ts";
+import { REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { parsePromotePlan, stagingNeeds, type PromotePlanJson } from "./ship.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, packWorkspaceFiles, syncPrelude, targetSpec } from "./build.ts";
 
@@ -67,16 +68,10 @@ export function planMaps(p: PromotePlanJson): { changing: string[]; current: str
   return { changing: [...p.canaries, ...p.in_place, ...p.handover], current: [...p.current] };
 }
 
-/** Splits the changing maps into ones safe to hot-swap and ones that would need a restart. */
-export function splitHotSwap(changing: string[], facts: MapFacts[]): { swap: string[]; restart: { map: string; why: string }[] } {
-  const swap: string[] = [];
-  const restart: { map: string; why: string }[] = [];
-  for (const m of changing) {
-    const f = facts.find((x) => x.map === m);
-    if (f?.hotSwap) swap.push(m);
-    else restart.push({ map: m, why: f?.why || "no hot-swap facts for this map" });
-  }
-  return { swap, restart };
+/** How each changing map takes the new libraries: in place when its host can hot-swap, else a seamless handover. */
+export function applyHow(map: string, facts: MapFacts[]): string {
+  const f = facts.find((x) => x.map === map);
+  return f?.hotSwap ? "hot swap in place" : `seamless handover (${f?.why || "no hot-swap facts for this map"})`;
 }
 
 /** Per-map outcome from `ark promote` output (stdout + stderr merged). */
@@ -87,15 +82,14 @@ export function parsePromoteOutput(out: string, maps: string[]): Map<string, { s
     let m: RegExpMatchArray | null;
     if ((m = line.match(/\[promote\] (\S+): (arkfix|livemods) ([0-9a-f]+) live in gen (\d+) after (\d+) ms/))) {
       swaps.set(m[1]!, [...(swaps.get(m[1]!) ?? []), `${m[2]} gen ${m[4]} in ${m[5]} ms`]);
+    } else if ((m = line.match(/\[promote\] (\S+): handover \S+ \(([^,]+), (\d+) player\(s\)\): .*\| out (\S+) ms \| back (\S+) in (\S+) ms \| (.*)$/))) {
+      const out = m[4] === "-" ? "" : `, players out ${m[4]} ms, back ${m[5]} in ${m[6]} ms`;
+      swaps.set(m[1]!, [`handover (${m[2]}, ${m[3]} player(s)${out}; ${m[7]})`]);
     } else if ((m = line.match(/\[promote\] (\S+): (canary_ok|applied|saved_and_applied) \((.*)\)$/))) {
       const how = swaps.get(m[1]!)?.join(", ") ?? "hot-swapped";
       res.set(m[1]!, { state: "live", reason: `${how}; ${m[2] === "canary_ok" ? "canary check passed" : m[3]}` });
-    } else if ((m = line.match(/\[promote\] (\S+): skipped, players on/))) {
-      res.set(m[1]!, { state: "skipped", reason: "players on (rerun with --with-players: promote saves the world first)" });
     } else if ((m = line.match(/PROMOTE HALTED on (\S+) \([^)]*\): (.*)$/))) {
       res.set(m[1]!, { state: "failed", reason: m[2]! });
-    } else if ((m = line.match(/PROMOTE HALTED: canary (\S+) got players/))) {
-      res.set(m[1]!, { state: "skipped", reason: "canary got players before its change; nothing promoted" });
     }
   }
   const halted = /PROMOTE HALTED|REFUSED/.test(out);
@@ -110,7 +104,6 @@ export function parsePromoteOutput(out: string, maps: string[]): Map<string, { s
 export interface LiveOpts {
   maps: string;
   stageMap: string;
-  withPlayers: boolean;
   dryRun: boolean;
   note: string;
   /** Timed-step runner from the caller (one line per step); throws on failure. */
@@ -243,8 +236,8 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
       .map((f) => ({
         target: `server ${f.map}`,
         version: "(dry run)",
-        state: f.hotSwap ? "planned" : "restart-needed",
-        reason: f.hotSwap ? `would build, gate on ${o.stageMap}'s staging copy, hot-swap in place (skipped while players are on)` : `${f.why}; would not be promoted`,
+        state: "planned" as const,
+        reason: `would build, gate on ${o.stageMap}'s staging copy, then ${applyHow(f.map, facts)}; players stay on`,
       }));
   }
   const built = await o.step("build", () => buildServerLibs());
@@ -254,9 +247,8 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   const plan = await o.step("plan", () => promotePlan(built.ark, built.arkfix, built.livemods, o.maps));
   const { changing, current } = planMaps(plan);
   const rows: LiveRow[] = current.map((m) => ({ target: `server ${m}`, version, state: "live", reason: "already runs both libraries" }));
-  const { swap, restart } = splitHotSwap(changing, facts);
-  for (const r of restart) rows.push({ target: `server ${r.map}`, version, state: "restart-needed", reason: `${r.why}; not promoted (would restart the map)` });
-  if (!swap.length) return rows;
+  if (!changing.length) return rows;
+  for (const m of changing) o.say(`  ${m}: ${applyHow(m, facts)}`);
 
   const needs = stagingNeeds(plan);
   if (needs.blocked.length) throw new Error(`gate: blocked build(s) ${needs.blocked.join(", ")} (a past rollout failed on them); nothing promoted`);
@@ -268,19 +260,18 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   } else o.say(`  gate: ${changing.length ? "both libraries already passed staging" : "nothing to stage"}`);
 
   const result = await o.step("promote", async () => {
-    const maps = swap.join(",");
+    const maps = changing.join(",");
     const recheck = await promotePlan(built.ark, built.arkfix, built.livemods, maps);
     if (recheck.refusals.length) throw new Error(`gate refused: ${recheck.refusals.join("; ")}; nothing promoted`);
     const cmd = [built.ark, "promote", "all", "--arkfix", built.arkfix, "--livemods", built.livemods, "--maps", maps, "--by", o.note.replace(/\s+/g, ":")];
-    if (!o.withPlayers) cmd.push("--empty-only");
     const r = await sshRun(`${cmd.map(shQuote).join(" ")} 2>&1`, { capture: true });
     const out = String(r.stdout);
     const t = out.match(/\[promote\] timing: .*$/m)?.[0];
     if (t) o.say(`  ${t.replace("[promote] ", "")}`);
     if (r.status !== 0) o.say(`  promote exit ${r.status}:\n${tail(out).replace(/^/gm, "    ")}`);
-    return parsePromoteOutput(out, swap);
+    return parsePromoteOutput(out, changing);
   });
-  for (const m of swap) {
+  for (const m of changing) {
     const r = result.get(m)!;
     rows.push({ target: `server ${m}`, version, state: r.state, reason: r.reason });
   }
@@ -294,11 +285,80 @@ export function formatLiveTable(rows: LiveRow[]): string {
   return cells.map((c) => `  ${c.slice(0, 4).map((x, i) => x.padEnd(w[i]!)).join(" | ")} | ${c[4]}`).join("\n");
 }
 
+/** `ark gate handover --json` result (panel `handover::switch::Timings`). */
+export interface HandoverTimings {
+  site: string;
+  mode: string;
+  players: number;
+  warm_ms: number;
+  pause_ms: number | null;
+  save_ms: number;
+  delta_ms: number;
+  swap_ms: number;
+  resume_ms: number | null;
+  rcon_ms: number;
+  out_ms: number | null;
+  last_player_ms: number | null;
+  players_back: number;
+  lost: string[];
+  checked: boolean;
+}
+
+/** The last JSON object line of `ark gate handover --json` output. */
+export function parseHandoverJson(out: string): HandoverTimings | null {
+  const line = out.split(/\r?\n/).reverse().find((l) => l.trim().startsWith("{") && l.includes('"swap_ms"'));
+  if (!line) return null;
+  try {
+    return JSON.parse(line) as HandoverTimings;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `vps.ts live handover <map|testmap>`: builds this checkout's server side (arkfix, livemods, `ark`) in the
+ * live workspace and runs `ark gate handover` with it; each stage's time goes to target/handover-runs.jsonl.
+ * `--build-only` prints the artifacts (for `ark testmap up --supervised --arkfix .. --livemods ..`);
+ * `--test` runs the Linux unit tests of the handover crates in the same workspace first.
+ */
+async function cmdLiveHandover(args: string[], say: (s: string) => void): Promise<number> {
+  const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
+  const name = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--wait-players");
+  const built = await buildServerLibs();
+  say(`built: ${built.compiled}\n  arkfix   ${built.arkfix}\n  livemods ${built.livemods}\n  ark      ${built.ark}`);
+  if (args.includes("--test")) {
+    const { ws } = liveWorkspace();
+    const r = await sshRun(`cd ${shQuote(ws)} && nice -n 5 cargo test --release -p ark-panel -p ark-server-abi -p livemods 2>&1 | grep -E "^test result|FAILED|panicked|^error" `, { capture: true });
+    const out = String(r.stdout).trim();
+    say(`linux tests:\n${out.replace(/^/gm, "  ")}`);
+    if (/FAILED|panicked|^error/m.test(out) || !/test result/.test(out)) return 1;
+  }
+  if (args.includes("--build-only")) return 0;
+  if (!name) {
+    console.error("usage: bun tools/vps.ts live handover <map|testmap> [--wait-players <secs>] [--test] [--build-only]");
+    return 2;
+  }
+  const r = await sshRun(`${[built.ark, "gate", "handover", name, "--wait-players", opt("--wait-players") ?? "600", "--json"].map(shQuote).join(" ")} 2>&1`, { capture: true });
+  const out = String(r.stdout);
+  console.log(tail(out, 40));
+  const t = parseHandoverJson(out);
+  if (t) {
+    mkdirSync(join(TARGET_DIR), { recursive: true });
+    appendFileSync(join(TARGET_DIR, "handover-runs.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...t })}\n`);
+  }
+  return r.status ?? 1;
+}
+
 export async function cmdLive(args: string[]) {
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("usage: bun tools/vps.ts live [--maps <m1,m2>|all] [--stage-map <Map>] [--with-players] [--dry-run]");
+    console.log("usage: bun tools/vps.ts live [--maps <m1,m2>|all] [--stage-map <Map>] [--dry-run]\n" +
+      "       bun tools/vps.ts live handover <map|testmap> [--wait-players <secs>] [--test] [--build-only]");
     return;
+  }
+  if (args[0] === "handover") {
+    const t0h = performance.now();
+    process.exit(await cmdLiveHandover(args.slice(1), (s) => console.log(`[${((performance.now() - t0h) / 1000).toFixed(1).padStart(5)}s] ${s}`)));
   }
   const t0 = performance.now();
   const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(5)}s] ${s}`);
@@ -318,7 +378,6 @@ export async function cmdLive(args: string[]) {
     const rows = await runServerLive({
       maps: opt("--maps") ?? "all",
       stageMap: opt("--stage-map") ?? "TheIsland",
-      withPlayers: args.includes("--with-players"),
       dryRun: args.includes("--dry-run"),
       note: `dev ${head}`,
       step,
