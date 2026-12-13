@@ -11,6 +11,8 @@ const commands = [
     "tools/stream-simulation.test.ts", "tools/tiny-stages.test.ts", "tools/tiny-bench.test.ts", "tools/tiny-trace.test.ts",
     "tools/diag-reports.test.ts", "tools/accept/scenarios.test.ts", "tools/server-mcp.test.ts",
     "ark-render/tools/worktree-setup.test.ts", "ark-render/tools/prologues.test.ts", "ark-render/tools/symbols.test.ts",
+    // No AShooterCharacter field read through pawn_of: riding possesses the dino (Bronto crash, Dec 13 2026).
+    "ark-render/tools/pawn-fields.test.ts",
   ],
   // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
   [process.execPath, "ark-render/tools/prologues.ts"],
