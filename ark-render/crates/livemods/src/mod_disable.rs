@@ -782,6 +782,7 @@ mod live {
             Err(why) => eprintln!("livemods: mod_disable {mod_id}: UpdatePublishedSession skipped ({why})"),
         }
         let _ = crate::payload_ver::force_refresh();
+        crate::mod_rules::force_refresh();
 
         // 5. Broadcast client widget detach command to all connected DLL clients.
         let wire_cmd = matcher.wire_command();

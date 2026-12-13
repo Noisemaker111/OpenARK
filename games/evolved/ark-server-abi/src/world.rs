@@ -282,6 +282,27 @@ pub fn active_mod_ids() -> Vec<u64> {
         .collect()
 }
 
+/// `FModInfo::GUID` (`FGuid` A, B, C, D) offset; same layout as the client PDB's `FModInfo`
+/// (Id +0x0, Title FString +0x8, Version u8 +0x18, GUID +0x1c, ModType +0x2c; 0x30 bytes).
+const FMODINFO_GUID: usize = 0x1c;
+
+/// Active Workshop mods in load order with their `FModInfo::GUID`, the value ARK prints after
+/// the id in `MOD<n>_s` (`<id>:<A><B><C><D>` as `%08X`, the `.mod` file's `GUID` string).
+pub fn active_mod_guids() -> Vec<(u64, [u32; 4])> {
+    let a = unsafe { &*(ACTIVE_MODS as *const TArray<u8>) };
+    if a.data.is_null() || a.num <= 0 {
+        return Vec::new();
+    }
+    (0..a.num as usize)
+        .map(|i| {
+            let at = unsafe { a.data.add(i * FMODINFO_SIZE) };
+            let id = unsafe { *(at as *const u64) };
+            let guid = std::array::from_fn(|k| unsafe { *(at.add(FMODINFO_GUID + k * 4) as *const u32) });
+            (id, guid)
+        })
+        .collect()
+}
+
 fn mount_prologues_match() -> bool {
     const CHECKS: [(usize, &[u8]); 6] = [
         (LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE),

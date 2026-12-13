@@ -82,8 +82,9 @@ pub fn parse_version_field(json: &str) -> Option<u64> {
     (v > 0).then_some(v)
 }
 
+/// `ISteamGameServer::SetKeyValue(key, val)` on the game server's Steam interface (A2S_RULES).
 #[cfg(target_os = "linux")]
-unsafe fn set_steam_key_value(key: &str, val: &str) -> bool {
+pub(crate) unsafe fn set_steam_key_value(key: &str, val: &str) -> bool {
     type SteamGameServerFn = unsafe extern "C" fn() -> *mut c_void;
     type SetKeyValueFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char);
 
