@@ -327,6 +327,18 @@ fn every_game_command_talks_to_the_fake_pipe() {
     assert_eq!(req["timeout_ms"], 60_000);
     assert_eq!(out["servers"][0]["name"], "Fake Island");
 
+    // --filter rides along (the payload defaults an absent filter to unofficial).
+    let out = run(&ctx, "game browser", json!({ "pid": pid, "filter": "unofficial", "search": "Noisemakerjon" })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!(req["op"], "browser_list");
+    assert_eq!(req["filter"], "unofficial");
+    assert_eq!(req["search"], "Noisemakerjon");
+    assert_eq!(out["servers"][0]["name"], "Fake Island");
+
+    // A mistyped filter is refused before anything reaches the game pipe.
+    let err = run(&ctx, "game browser", json!({ "pid": pid, "filter": "bogus" })).unwrap_err();
+    assert!(err.contains("--filter 'bogus'") && err.contains("unofficial"), "{err}");
+
     // Password reaches the pipe but never comes back in output or errors.
     let out = run(&ctx, "game join", json!({ "pid": pid, "server": "Ragnarok", "password": "sekrit-test" })).unwrap();
     let req = last_request(&requests);

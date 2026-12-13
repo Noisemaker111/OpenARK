@@ -86,17 +86,64 @@ pub(crate) fn agent_open_browser() -> bool {
     }
 }
 
+/// Sets the open server browser's session filter to `search_type` (an `EListSessionStatus`
+/// code, see `ark_contracts::agent::browser_search_type`) and starts a fresh search, so the
+/// rows that stream in are queried and filtered for that type — the stock default is
+/// Official (0), which ASE shut down. PDB evidence (ShooterGame.pdb): the filter lives in
+/// the `ShowServersTypeComboBox` at UUI_ListSessions+0x980 with its enum mapping at +0x9f0;
+/// `SetSelectedSearchType` selects the combo index whose mapping equals the type. Starting
+/// a search is `FindSessions()`, which only sets `bFindSessions` (+0x71a); the widget Tick
+/// then cancels any running search and calls `FindSessions_Internal`, which re-reads the
+/// filter via `GetSelectedSearchType`.
+/// Returns Ok(true) once applied+requested, Ok(false) while the list widget is not up yet
+/// (retry next tick), Err when the filter can never be applied (symbol missing, or the
+/// widget offers no such type).
+pub(crate) fn agent_apply_browser_filter(search_type: i32) -> Result<bool, String> {
+    const OFF_B_FIND_SESSIONS: usize = 0x71a;
+    // UUI_ListSessions::SetSelectedSearchType(EListSessionStatus::Type) -> bool (PDB-verified).
+    type SetSearchTypeFn = unsafe extern "system" fn(*mut c_void, i32) -> bool;
+    let Some(e) = ENGINE.get() else { return Ok(false) };
+    let Some(set_type_addr) = crate::ue::sym("?SetSelectedSearchType@UUI_ListSessions@@IEAA_NW4Type@EListSessionStatus@@@Z") else {
+        return Err("the payload could not resolve SetSelectedSearchType for the server browser filter".into());
+    };
+    let set_type: SetSearchTypeFn = unsafe { game_toolkit::call::transmute_addr(set_type_addr) };
+    let Some(ui) = list_sessions_ui(e) else { return Ok(false) };
+    if ui.is_null() {
+        return Ok(false);
+    }
+    // SetSelectedIndex dereferences the combo's Slate widget (UComboBoxString::MyComboBox
+    // at +0x608, Options at +0x5f8/`Num` at +0x600); until the list is constructed that is
+    // null, so wait a tick instead of calling into an unbuilt widget.
+    unsafe {
+        let combo = *ui.cast::<u8>().byte_add(0x980).cast::<*mut c_void>();
+        if combo.is_null() || (*combo.cast::<u8>().byte_add(0x608).cast::<*mut c_void>()).is_null() || *combo.cast::<u8>().byte_add(0x600).cast::<i32>() <= 0 {
+            return Ok(false);
+        }
+    }
+    unsafe {
+        if !set_type(ui, search_type) {
+            return Err(format!("the server browser offers no filter for search type {search_type}"));
+        }
+        // FindSessions(): ask the widget Tick to (re)run the search with the new filter.
+        *ui.cast::<u8>().byte_add(OFF_B_FIND_SESSIONS) = 1;
+    }
+    Ok(true)
+}
+
 /// Rows of the open server browser, or None when it is not open / symbols are missing.
-/// Row `address` stays empty: the in-game list widget carries no host:port (the agent
-/// `Join` op takes the address from its caller).
+/// Row `address` is the row's cached `HostAddrWithPort` (joinable host:game-port), falling
+/// back to the row's `UniqueId` (the same string for every type except listen servers).
 pub(crate) fn agent_browser_rows() -> Option<Vec<ServerRow>> {
     const OFF_ENTRY_WIDGETS: usize = 0x928;
+    const OFF_UNIQUE_ID: usize = 0x5a8;
     const OFF_GAME_NAME: usize = 0x5b8;
     const OFF_MAP_NAME: usize = 0x5e8;
     const OFF_NUM_PLAYERS: usize = 0x608;
     const OFF_MAX_PLAYERS: usize = 0x60c;
     const OFF_PING: usize = 0x620;
     const OFF_HAS_PW: usize = 0x628;
+    // UDataListEntryButton_ListSession::CachedSessionResult (+0x678) ::HostAddrWithPort (+0x58).
+    const OFF_CACHED_HOST_ADDR_PORT: usize = 0x678 + 0x58;
     let e = ENGINE.get()?;
     let ui = list_sessions_ui(e)?;
     if ui.is_null() {
@@ -113,9 +160,13 @@ pub(crate) fn agent_browser_rows() -> Option<Vec<ServerRow>> {
             if row.is_null() {
                 continue;
             }
+            let mut address = read_fstring(&*row.byte_add(OFF_CACHED_HOST_ADDR_PORT).cast::<FString>());
+            if address.is_empty() {
+                address = read_fstring(&*row.byte_add(OFF_UNIQUE_ID).cast::<FString>());
+            }
             out.push(ServerRow {
                 name: read_fstring(&*row.byte_add(OFF_GAME_NAME).cast::<FString>()),
-                address: String::new(),
+                address,
                 map: read_fstring(&*row.byte_add(OFF_MAP_NAME).cast::<FString>()),
                 players: *row.byte_add(OFF_NUM_PLAYERS).cast::<u32>(),
                 max_players: *row.byte_add(OFF_MAX_PLAYERS).cast::<u32>(),

@@ -9,7 +9,7 @@
 //! `game screenshot` is the one exception: OpenARK captures the game window itself (`screenshot.rs`).
 
 use super::{process, servers, Arg, Command, Ctx};
-use ark_contracts::agent::{pipe_name, AgentRequest, AgentResponse, MoveInput};
+use ark_contracts::agent::{BROWSER_FILTER_LIST, browser_search_type, pipe_name, AgentRequest, AgentResponse, MoveInput};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -451,11 +451,12 @@ impl Command for Spawn {
     }
 }
 
-/// `game browser [--search <text>]`
+/// `game browser [--search <text>] [--filter <type>]`
 pub struct Browser;
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct BrowserArgs {
+    pub filter: Option<String>,
     pub search: Option<String>,
     pub max_rows: Option<u64>,
     pub pid: Option<u64>,
@@ -467,18 +468,26 @@ impl Command for Browser {
     const NAME: &'static str = "game browser";
     const SUMMARY: &'static str = "Open the in-game server browser, optionally search, and list the rows";
     const ARGS: &'static [Arg] = &[
+        Arg::text("filter", "Server type to list (default unofficial; ASE official servers are shut down)"),
         Arg::text("search", "Filter servers by this text"),
         Arg::number("max-rows", "Stop after this many rows"),
         PID_ARG,
         TIMEOUT_ARG,
     ];
     fn run(ctx: &Ctx, a: BrowserArgs) -> Result<AgentResponse, String> {
+        // Fail fast on a mistyped filter instead of searching the wrong list for a minute.
+        if let Some(f) = &a.filter {
+            if browser_search_type(Some(f)).is_none() {
+                return Err(format!("--filter '{f}' is not a server type; use one of: {BROWSER_FILTER_LIST}"));
+            }
+        }
         let s = secs(a.timeout, 60);
         call(
             ctx,
             a.pid,
             a.timeout,
             AgentRequest::BrowserList {
+                filter: a.filter.filter(|x| !x.trim().is_empty()),
                 search: a.search.filter(|x| !x.trim().is_empty()),
                 max_rows: a.max_rows.map(|n| (n.clamp(1, 10_000)) as u32),
                 timeout_ms: Some((s * 1000) as u32),
