@@ -132,6 +132,27 @@ fn ids(s: &str) -> Vec<u64> {
     s.split(',').filter_map(|x| x.trim().parse().ok()).collect()
 }
 
+/// `FModInfo` is 0x30 bytes with the Workshop id at +0 (`ShooterGame.pdb`).
+const FMODINFO_SIZE: usize = 0x30;
+
+/// The mods this client has mounted, in load order (`FPackageName::ActiveMods`).
+fn mounted_mods() -> Vec<u64> {
+    use game_toolkit::ptr::GamePtr;
+    let Some(active) = sym(SYM_ACTIVE_MODS).and_then(GamePtr::<u8>::new) else { return Vec::new() };
+    // `TArray`: data pointer, then `Num`.
+    let num = active.read_at::<i32>(size_of::<usize>()).unwrap_or(0).max(0) as usize;
+    let Some(data) = active.read_at::<usize>(0).and_then(GamePtr::<u8>::new) else { return Vec::new() };
+    (0..num).filter_map(|i| data.read_at::<u64>(i * FMODINFO_SIZE)).collect()
+}
+
+/// `hello v<N> mods=<ids>`: a fresh payload's greeting, with what it has mounted, so the
+/// server sends `get`/`mount` for any mod it runs that this client lacks (a mod added while
+/// this client was joining, or whose download died with a hot-swapped payload).
+fn hello_text(ver: u64, mods: &[u64]) -> String {
+    let mods = mods.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+    if ver > 0 { format!("hello v{ver} mods={mods}") } else { format!("hello mods={mods}") }
+}
+
 /// Server-to-client `arkmods` verbs routed to `crate::map::on_message` when custom map UI is active.
 fn is_map_ui_verb(verb: &str) -> bool {
     matches!(
@@ -220,7 +241,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     crate::crafting::set_local_pc(speaks().then_some(cur_pc));
     if announce {
         *SPEAKS.lock().unwrap() = cur_pc;
-        answer(cur_pc, &format!("hello v{my_ver}"));
+        answer(cur_pc, &hello_text(my_ver, &mounted_mods()));
     }
     let inbox = std::mem::take(&mut *INBOX.lock().unwrap());
     for (pc, cmd) in inbox {
@@ -232,11 +253,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             "ping" => {
                 *SPEAKS.lock().unwrap() = pc;
                 let my_ver = crate::host::payload_version();
-                if my_ver > 0 {
-                    answer(pc, &format!("hello v{my_ver}"));
-                } else {
-                    answer(pc, "hello");
-                }
+                answer(pc, &hello_text(my_ver, &mounted_mods()));
                 if let Ok(wanted) = arg.trim().trim_start_matches('v').parse::<u64>() {
                     if wanted > my_ver {
                         crate::log(&format!("livemods: server wants payload v{wanted} (running v{my_ver}); requesting hot-swap"));
@@ -456,7 +473,7 @@ fn mount(wanted: &[u64]) -> Result<(), String> {
     let ids = TArray { data: wanted.as_ptr() as *mut u8, num: wanted.len() as i32, max: wanted.len() as i32 };
     let mut mods = TArray::empty();
     unsafe { convert(sub, &ids, &mut mods) };
-    let got: Vec<u64> = (0..mods.num.max(0) as usize).map(|i| unsafe { *(mods.data.add(i * 0x30) as *const u64) }).collect();
+    let got: Vec<u64> = (0..mods.num.max(0) as usize).map(|i| unsafe { *(mods.data.add(i * FMODINFO_SIZE) as *const u64) }).collect();
     let r = if got != wanted {
         Err(format!("Steam lists only [{}] of [{}] as installed", crate::modsync::join(&got), crate::modsync::join(wanted)))
     } else {
@@ -489,6 +506,12 @@ mod tests {
         // Cold boot (not a hotswap): never self-announces before server `ping`.
         let boot_flag = AtomicBool::new(false);
         assert!(!should_announce_hotswap(false, 7, true, &boot_flag));
+    }
+
+    #[test]
+    fn hello_says_version_and_mounted_mods() {
+        assert_eq!(hello_text(1014, &[1404697612, 731604991]), "hello v1014 mods=1404697612,731604991");
+        assert_eq!(hello_text(0, &[]), "hello mods=");
     }
 
     #[test]

@@ -1,11 +1,20 @@
 //! Protocol state machine coordinating live mod downloads, mounts, and client payload updates across players.
+//!
+//! A `hello` is a fresh payload instance (a new connection answering `ping`, or a payload
+//! hot-swapped in place) and says which mods that client has mounted (`mods=`). Two rules
+//! keep every client's mods equal to the server's, so a live-added mod is usable at once:
+//! a `hello` during an install restarts that player's download (the old payload's download
+//! died with it), and a player whose mods lag the server's after an install (joined or
+//! hot-swapped mid-install, or the server mounted while it was between connections) is
+//! brought up on its own with `get` then `mount` (`catch_up`).
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::time::Instant;
 
 #[derive(Debug, PartialEq)]
 pub enum Reply {
-    Hello(Option<u64>),
+    /// Payload version, and the mods the client has mounted (`None` from payloads before Stage 48).
+    Hello { ver: Option<u64>, mods: Option<Vec<u64>> },
     Have,
     Failed(String),
     Mounted(f64),
@@ -16,8 +25,16 @@ pub fn parse_reply(text: &str) -> Option<Reply> {
     let (verb, arg) = rest.split_once(' ').unwrap_or((rest, ""));
     match verb {
         "hello" => {
-            let ver = arg.trim().trim_start_matches('v').parse::<u64>().ok().filter(|&v| v > 0);
-            Some(Reply::Hello(ver))
+            let mut ver = None;
+            let mut mods = None;
+            for word in arg.split_whitespace() {
+                if let Some(list) = word.strip_prefix("mods=") {
+                    mods = Some(list.split(',').filter_map(|x| x.trim().parse::<u64>().ok()).collect());
+                } else if let Ok(v) = word.trim_start_matches('v').parse::<u64>() {
+                    ver = Some(v).filter(|&v| v > 0);
+                }
+            }
+            Some(Reply::Hello { ver, mods })
         }
         "have" => Some(Reply::Have),
         "failed" => Some(Reply::Failed(arg.to_string())),
@@ -48,6 +65,34 @@ pub struct Pending<P> {
     pub mount_sent: Option<Instant>,
 }
 
+/// One player being brought up to the server's mods on its own (see the module comment).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CatchUp {
+    /// `get` sent; `mount <all>` follows its `have`.
+    Getting { all: Vec<u64> },
+    /// `mount <all>` sent; done on `mounted`.
+    Mounting { all: Vec<u64> },
+    /// Its download or mount failed; tried again on its next `hello`.
+    Failed(String),
+}
+
+impl CatchUp {
+    /// The player's status line in `live-mods.json`.
+    pub fn status(&self) -> String {
+        match self {
+            CatchUp::Getting { .. } => "catching up: downloading".into(),
+            CatchUp::Mounting { .. } => "catching up: mounting".into(),
+            CatchUp::Failed(why) => format!("failed: {why}"),
+        }
+    }
+}
+
+/// `name: message` for each `Send` in `out`, for the log.
+pub fn describe<P>(out: &[Out<P>], name: impl Fn(&P) -> String) -> String {
+    let lines: Vec<String> = out.iter().filter_map(|o| if let Out::Send(p, text) = o { Some(format!("{}: {text}", name(p))) } else { None }).collect();
+    lines.join("; ")
+}
+
 pub struct Sync<P> {
     pub capable: HashSet<P>,
     pinged: HashSet<P>,
@@ -57,6 +102,12 @@ pub struct Sync<P> {
     pub payload_versions: HashMap<P, u64>,
     pub wanted_payload: Option<u64>,
     payload_notified: HashMap<P, u64>,
+    /// The mods each client has mounted, from its last `hello` and later mounts; absent
+    /// for payloads that don't say (`hello` without `mods=`), which are never caught up.
+    pub client_mods: HashMap<P, Vec<u64>>,
+    pub catch_up: HashMap<P, CatchUp>,
+    /// The list the last install's `mount` carried, which a `mounted` reply confirms.
+    last_mount: Vec<u64>,
 }
 
 impl<P: Copy + Eq + Hash> Default for Sync<P> {
@@ -70,6 +121,9 @@ impl<P: Copy + Eq + Hash> Default for Sync<P> {
             payload_versions: HashMap::new(),
             wanted_payload: None,
             payload_notified: HashMap::new(),
+            client_mods: HashMap::new(),
+            catch_up: HashMap::new(),
+            last_mount: Vec::new(),
         }
     }
 }
@@ -115,6 +169,8 @@ impl<P: Copy + Eq + Hash> Sync<P> {
         self.mount_failed.retain(|p, _| on.contains(p));
         self.payload_versions.retain(|p, _| on.contains(p));
         self.payload_notified.retain(|p, _| on.contains(p));
+        self.client_mods.retain(|p, _| on.contains(p));
+        self.catch_up.retain(|p, _| on.contains(p));
         if let Some(pd) = self.pending.as_mut() {
             pd.answers.retain(|p, _| on.contains(p));
         }
@@ -132,38 +188,74 @@ impl<P: Copy + Eq + Hash> Sync<P> {
         out
     }
 
+    /// What `p` must download for an install of `wanted` adding `new`: the new mods, plus
+    /// any other wanted mod its client said it lacks.
+    fn get_for(&self, p: P, wanted: &[u64], new: &[u64]) -> Vec<u64> {
+        let have = self.client_mods.get(&p);
+        wanted
+            .iter()
+            .copied()
+            .filter(|id| new.contains(id) || have.is_some_and(|h| !h.contains(id)))
+            .collect()
+    }
+
     pub fn want(&mut self, wanted: Vec<u64>, new: Vec<u64>, _now: Instant) -> Vec<Out<P>> {
-        let get = format!("get {}", ids(&new));
+        // This install's `get` and `mount` reach every capable player, catching them up too.
+        self.catch_up.clear();
+        let out = self.capable.iter().map(|&p| Out::Send(p, format!("get {}", ids(&self.get_for(p, &wanted, &new))))).collect();
         self.pending = Some(Pending { wanted, new, answers: HashMap::new(), mount_sent: None });
-        self.capable.iter().map(|&p| Out::Send(p, get.clone())).collect()
+        out
     }
 
     pub fn reply(&mut self, p: P, r: Reply) -> Vec<Out<P>> {
         match r {
-            Reply::Hello(ver) => {
-                let was_capable = !self.capable.insert(p);
+            Reply::Hello { ver, mods } => {
+                self.capable.insert(p);
                 if let Some(v) = ver {
                     self.payload_versions.insert(p, v);
                 }
+                // A fresh payload: whatever it was downloading or mounting died with the old one.
+                self.catch_up.remove(&p);
+                match mods {
+                    Some(m) => self.client_mods.insert(p, m),
+                    None => self.client_mods.remove(&p),
+                };
                 let mut out = Vec::new();
                 if let Some(push) = self.payload_push_for(p) {
                     out.push(push);
                 }
-                if !was_capable
-                    && let Some(pd) = &self.pending
+                if let Some(pd) = &self.pending
                     && pd.mount_sent.is_none()
                 {
-                    out.push(Out::Send(p, format!("get {}", ids(&pd.new))));
+                    let get = self.get_for(p, &pd.wanted, &pd.new);
+                    if let Some(pd) = self.pending.as_mut() {
+                        pd.answers.remove(&p);
+                    }
+                    out.push(Out::Send(p, format!("get {}", ids(&get))));
                 }
                 out
             }
             Reply::Have => {
                 if let Some(pd) = self.pending.as_mut() {
                     pd.answers.insert(p, Ok(()));
+                    return vec![];
                 }
-                vec![]
+                match self.catch_up.get(&p) {
+                    Some(CatchUp::Getting { all }) => {
+                        let all = all.clone();
+                        let msg = format!("mount {}", ids(&all));
+                        self.catch_up.insert(p, CatchUp::Mounting { all });
+                        vec![Out::Send(p, msg)]
+                    }
+                    _ => vec![],
+                }
             }
             Reply::Failed(why) => {
+                if self.pending.is_none()
+                    && let Some(c) = self.catch_up.get_mut(&p)
+                {
+                    *c = CatchUp::Failed(why.clone());
+                }
                 let is_mount_fail = why.starts_with("mount:")
                     && (self.pending.is_none()
                         || self.pending.as_ref().is_some_and(|pd| pd.mount_sent.is_some()));
@@ -178,9 +270,39 @@ impl<P: Copy + Eq + Hash> Sync<P> {
             Reply::Mounted(ms) => {
                 self.mount_failed.remove(&p);
                 self.mounted.insert(p, ms);
+                let all = match self.catch_up.remove(&p) {
+                    Some(CatchUp::Mounting { all }) => all,
+                    _ => self.last_mount.clone(),
+                };
+                if let Some(have) = self.client_mods.get_mut(&p) {
+                    *have = all;
+                }
                 vec![]
             }
         }
+    }
+
+    /// Brings every capable player whose mounted mods lag `active` (the server's mods, in
+    /// load order) up to it: `get <missing>`, then `mount <active>` on its `have`. Waits
+    /// while an install is in flight, which carries every player along itself.
+    pub fn catch_up(&mut self, active: &[u64]) -> Vec<Out<P>> {
+        if self.pending.is_some() || active.is_empty() {
+            return vec![];
+        }
+        let mut out = Vec::new();
+        for &p in &self.capable {
+            let Some(have) = self.client_mods.get(&p) else { continue };
+            if self.catch_up.contains_key(&p) {
+                continue;
+            }
+            let missing: Vec<u64> = active.iter().copied().filter(|id| !have.contains(id)).collect();
+            if missing.is_empty() {
+                continue;
+            }
+            self.catch_up.insert(p, CatchUp::Getting { all: active.to_vec() });
+            out.push(Out::Send(p, format!("get {}", ids(&missing))));
+        }
+        out
     }
 
     pub fn waiting_on(&self) -> Vec<P> {
@@ -231,6 +353,7 @@ impl<P: Copy + Eq + Hash> Sync<P> {
         pd.mount_sent = Some(now);
         self.mounted.clear();
         self.mount_failed.clear();
+        self.last_mount = pd.wanted.clone();
         let msg = format!("mount {}", ids(&pd.wanted));
         capable.into_iter().map(|p| Out::Send(p, msg.clone())).collect()
     }
@@ -240,14 +363,86 @@ impl<P: Copy + Eq + Hash> Sync<P> {
 mod tests {
     use super::*;
 
+    fn hello(ver: Option<u64>) -> Reply {
+        Reply::Hello { ver, mods: None }
+    }
+
+    fn hello_with(ver: u64, mods: &[u64]) -> Reply {
+        Reply::Hello { ver: Some(ver), mods: Some(mods.to_vec()) }
+    }
+
+    #[test]
+    fn hello_reports_version_and_mounted_mods() {
+        assert_eq!(parse_reply("arkmods hello v1014 mods=1,2,3"), Some(hello_with(1014, &[1, 2, 3])));
+        assert_eq!(parse_reply("arkmods hello mods="), Some(Reply::Hello { ver: None, mods: Some(vec![]) }));
+        assert_eq!(parse_reply("arkmods hello v7"), Some(hello(Some(7))));
+    }
+
+    /// Dec 13, The Island: `get 731604991` reached Jon, his payload hot-swapped 4 s later
+    /// and said hello again; the old server sent nothing, waited 28 min on a `have` the new
+    /// payload could never send, then mounted without him.
+    #[test]
+    fn a_hot_swapped_client_mid_install_downloads_again() {
+        let t = Instant::now();
+        let mut s = Sync::<u32>::default();
+        s.players_with_payload(&[1], None);
+        s.reply(1, hello_with(1014, &[10, 20]));
+        assert_eq!(s.want(vec![10, 20, 30], vec![30], t), vec![Out::Send(1, "get 30".into())]);
+        assert_eq!(s.reply(1, hello_with(1014, &[10, 20])), vec![Out::Send(1, "get 30".into())]);
+        assert_eq!(s.waiting_on(), vec![1]);
+        s.reply(1, Reply::Have);
+        assert_eq!(s.step(true, t), vec![Out::Send(1, "mount 10,20,30".into())]);
+    }
+
+    /// Dec 13, The Island: Jon rejoined while S+ was installing; his old connection left, so
+    /// nobody was waited on and the server mounted S+; the new connection said hello without
+    /// it and was never told to mount it.
+    #[test]
+    fn a_client_behind_the_server_after_an_install_is_caught_up() {
+        let t = Instant::now();
+        let mut s = Sync::<u32>::default();
+        s.players_with_payload(&[1], None);
+        s.reply(1, hello_with(1014, &[10, 20]));
+        s.want(vec![10, 20, 30], vec![30], t);
+        s.players_with_payload(&[2], None);
+        assert_eq!(s.step(true, t), vec![]);
+        assert_eq!(s.step(true, t), vec![Out::Mount(vec![10, 20, 30])]);
+        s.reply(2, hello_with(1014, &[10, 20]));
+        assert_eq!(s.catch_up(&[10, 20, 30]), vec![Out::Send(2, "get 30".into())]);
+        assert!(s.catch_up(&[10, 20, 30]).is_empty(), "one catch-up at a time");
+        assert_eq!(s.reply(2, Reply::Have), vec![Out::Send(2, "mount 10,20,30".into())]);
+        s.reply(2, Reply::Mounted(40.0));
+        assert_eq!(s.client_mods.get(&2), Some(&vec![10, 20, 30]));
+        assert!(s.catch_up(&[10, 20, 30]).is_empty());
+    }
+
+    #[test]
+    fn catch_up_skips_old_payloads_waits_for_installs_and_retries_failures_on_hello() {
+        let t = Instant::now();
+        let mut s = Sync::<u32>::default();
+        s.players_with_payload(&[1, 2], None);
+        s.reply(1, hello(Some(18)));
+        s.reply(2, hello_with(1014, &[]));
+        assert_eq!(s.catch_up(&[5]), vec![Out::Send(2, "get 5".into())], "player 1 never said what it has");
+        s.reply(2, Reply::Failed("no download progress for 180 s".into()));
+        assert!(s.catch_up(&[5]).is_empty(), "a failed catch-up waits for the next hello");
+        s.reply(2, hello_with(1014, &[]));
+        assert_eq!(s.catch_up(&[5]), vec![Out::Send(2, "get 5".into())]);
+        // An install in flight carries everyone: its `get` covers what each player lacks.
+        let out = s.want(vec![5, 6], vec![6], t);
+        assert!(out.contains(&Out::Send(2, "get 5,6".into())), "{out:?}");
+        assert!(out.contains(&Out::Send(1, "get 6".into())), "{out:?}");
+        assert!(s.catch_up(&[5]).is_empty());
+    }
+
     #[test]
     fn mount_waits_for_the_server_and_every_dll_client_then_follows_the_message() {
         let t = Instant::now();
         let mut s = Sync::<u32>::default();
         assert_eq!(s.players_with_payload(&[1, 2, 3], None).len(), 3);
         assert!(s.players_with_payload(&[1, 2, 3], None).is_empty());
-        s.reply(1, Reply::Hello(Some(2)));
-        s.reply(2, Reply::Hello(None));
+        s.reply(1, hello(Some(2)));
+        s.reply(2, hello(None));
         assert_eq!(s.payload_versions.get(&1), Some(&2));
         let out = s.want(vec![7, 9], vec![9], t);
         assert_eq!(out.len(), 2);
@@ -268,8 +463,8 @@ mod tests {
         let t = Instant::now();
         let mut s = Sync::<u32>::default();
         s.players_with_payload(&[1, 2], None);
-        s.reply(1, Reply::Hello(Some(5)));
-        s.reply(2, Reply::Hello(Some(5)));
+        s.reply(1, hello(Some(5)));
+        s.reply(2, hello(Some(5)));
         s.want(vec![7, 9], vec![9], t);
 
         s.reply(1, Reply::Have);
@@ -295,8 +490,8 @@ mod tests {
         let t = Instant::now();
         let mut s = Sync::<u32>::default();
         s.players_with_payload(&[1, 2], None);
-        s.reply(1, Reply::Hello(Some(5)));
-        s.reply(2, Reply::Hello(Some(5)));
+        s.reply(1, hello(Some(5)));
+        s.reply(2, hello(Some(5)));
         s.want(vec![7, 9], vec![9], t);
         s.reply(1, Reply::Have);
         s.reply(2, Reply::Have);
@@ -324,8 +519,8 @@ mod tests {
         let t = Instant::now();
         let mut s = Sync::<u32>::default();
         s.players_with_payload(&[1, 2], None);
-        s.reply(1, Reply::Hello(None));
-        s.reply(2, Reply::Hello(None));
+        s.reply(1, hello(None));
+        s.reply(2, hello(None));
         s.want(vec![9], vec![9], t);
         s.reply(1, Reply::Have);
         s.players_with_payload(&[1], None);
@@ -333,9 +528,9 @@ mod tests {
         let mut s = Sync::<u32>::default();
         s.want(vec![9], vec![9], t);
         s.players_with_payload(&[4], None);
-        assert_eq!(s.reply(4, Reply::Hello(Some(3))), vec![Out::Send(4, "get 9".into())]);
-        assert_eq!(parse_reply("arkmods hello"), Some(Reply::Hello(None)));
-        assert_eq!(parse_reply("arkmods hello v4"), Some(Reply::Hello(Some(4))));
+        assert_eq!(s.reply(4, hello(Some(3))), vec![Out::Send(4, "get 9".into())]);
+        assert_eq!(parse_reply("arkmods hello"), Some(hello(None)));
+        assert_eq!(parse_reply("arkmods hello v4"), Some(hello(Some(4))));
         assert!(s.step(true, t).is_empty());
         assert_eq!(parse_reply("arkmods mounted 812.5"), Some(Reply::Mounted(812.5)));
         assert_eq!(parse_reply("arkmods failed 9 Steam said no"), Some(Reply::Failed("9 Steam said no".into())));
@@ -354,9 +549,9 @@ mod tests {
                 Out::Send(4, "ping v6".into()),
             ]
         );
-        assert!(s.reply(1, Reply::Hello(Some(6))).is_empty());
-        assert!(s.reply(2, Reply::Hello(Some(7))).is_empty());
-        assert_eq!(s.reply(4, Reply::Hello(None)), vec![Out::Send(4, "payload v6".into())]);
+        assert!(s.reply(1, hello(Some(6))).is_empty());
+        assert!(s.reply(2, hello(Some(7))).is_empty());
+        assert_eq!(s.reply(4, hello(None)), vec![Out::Send(4, "payload v6".into())]);
 
         let mut out = s.set_wanted_payload(Some(7));
         out.sort_by_key(|o| match o {
@@ -367,7 +562,7 @@ mod tests {
         assert!(s.set_wanted_payload(Some(7)).is_empty());
         assert!(s.players_with_payload(&[1, 2, 3, 4], Some(7)).is_empty());
 
-        assert!(s.reply(1, Reply::Hello(Some(7))).is_empty());
+        assert!(s.reply(1, hello(Some(7))).is_empty());
         assert_eq!(s.payload_versions.get(&1), Some(&7));
         assert!(s.set_wanted_payload(Some(7)).is_empty());
 
@@ -394,22 +589,23 @@ mod tests {
         s.set_wanted_payload(Some(7));
 
         assert_eq!(s.players_with_payload(&[10], Some(7)), vec![Out::Send(10, "ping v7".into())]);
-        assert_eq!(s.reply(10, Reply::Hello(Some(6))), vec![Out::Send(10, "payload v7".into())]);
+        assert_eq!(s.reply(10, hello(Some(6))), vec![Out::Send(10, "payload v7".into())]);
         assert_eq!(s.payload_versions.get(&10), Some(&6));
-        assert!(s.reply(10, Reply::Hello(Some(6))).is_empty());
+        assert!(s.reply(10, hello(Some(6))).is_empty());
 
         let mut s2 = Sync::<u32>::default();
         assert_eq!(s2.players_with_payload(&[11], None), vec![Out::Send(11, "ping".into())]);
         assert!(s2.set_wanted_payload(Some(7)).is_empty());
-        assert_eq!(s2.reply(11, Reply::Hello(Some(6))), vec![Out::Send(11, "payload v7".into())]);
+        assert_eq!(s2.reply(11, hello(Some(6))), vec![Out::Send(11, "payload v7".into())]);
 
         s2.want(vec![99], vec![99], t);
-        assert!(s2.reply(11, Reply::Hello(Some(7))).is_empty());
+        // A hello mid-install is a fresh payload, whose download restarts.
+        assert_eq!(s2.reply(11, hello(Some(7))), vec![Out::Send(11, "get 99".into())]);
         assert_eq!(s2.payload_versions.get(&11), Some(&7));
 
         assert!(s.players_with_payload(&[], Some(7)).is_empty());
         assert!(!s.payload_versions.contains_key(&10));
         assert_eq!(s.players_with_payload(&[10], Some(7)), vec![Out::Send(10, "ping v7".into())]);
-        assert_eq!(s.reply(10, Reply::Hello(Some(6))), vec![Out::Send(10, "payload v7".into())]);
+        assert_eq!(s.reply(10, hello(Some(6))), vec![Out::Send(10, "payload v7".into())]);
     }
 }

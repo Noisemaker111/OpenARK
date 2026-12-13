@@ -60,6 +60,7 @@ interface RuntimeConfig {
   minAvailMb: number;
   ramLimit: string;
   arkBin: string;
+  payload: string; // WINCLIENT_PAYLOAD: a signed folder (publish-client-dll.ts --sign-local) `run` stages into its slot only
 }
 
 function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
@@ -78,7 +79,23 @@ function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
     minAvailMb: Math.max(0, Number(env.WINCLIENT_MIN_AVAIL_MB ?? DEFAULT_MIN_AVAIL_MB)),
     ramLimit: env.WINCLIENT_RAM || DEFAULT_CLIENT_RAM,
     arkBin: env.ARK_BIN || "/srv/ark/bin/ark",
+    payload: env.WINCLIENT_PAYLOAD || "",
   };
+}
+
+/** Stages the signed payload and its `state.json` (which names the version the loader boots) into `win64/ark-payload/`; the returned function puts the slot back. */
+function stagePayload(win64: string, from: string): () => void {
+  if (!from) return () => {};
+  const names = safeReaddir(from).filter((n) => /^payload-v\d+\.(dll|manifest\.json)$/.test(n) || n === "state.json");
+  if (!names.some((n) => n.endsWith(".dll")) || !names.includes("state.json")) throw new Error(`WINCLIENT_PAYLOAD=${from} needs a signed payload-v<N>.dll and its state.json`);
+  const dir = join(win64, "ark-payload");
+  mkdirSync(dir, { recursive: true });
+  const statePath = join(dir, "state.json");
+  const oldState = existsSync(statePath) ? readFileSync(statePath) : null;
+  const added = names.filter((n) => n !== "state.json" && !existsSync(join(dir, n)));
+  for (const n of names) copyFileSync(join(from, n), join(dir, n));
+  console.log(`[run] staged ${names.join(", ")} into this slot only`);
+  return () => { for (const n of added) rmSync(join(dir, n), { force: true }); if (oldState) writeFileSync(statePath, oldState); else rmSync(statePath, { force: true }); };
 }
 
 function asciiSort(a: string, b: string): number {
@@ -1448,9 +1465,11 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
   let unit = "";
   let win64 = "";
   let outDir = "";
+  let unstage = () => {};
   const onSignal = () => {
     if (unit) stopUnit(cfg, unit);
     if (win64 && outDir) keepArtifacts(win64, outDir);
+    unstage();
     lease.release();
     process.exit(130);
   };
@@ -1471,6 +1490,7 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
 
     cleanWin64Artifacts(win64);
     copyFileSync(cfg.dll, join(win64, "d3d11.dll"));
+    unstage = stagePayload(win64, cfg.payload);
     const adminPw = String(st.admin_password ?? "");
     const scriptBody = readFileSync(scriptPath, "utf8").replaceAll("{admin-password}", adminPw);
     const fullBench = [
@@ -1516,6 +1536,7 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
     }
     return 0;
   } finally {
+    unstage();
     process.off("SIGHUP", onSignal);
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);

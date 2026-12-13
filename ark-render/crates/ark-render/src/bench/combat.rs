@@ -272,8 +272,7 @@ pub(super) fn fight_tick(e: &Engine, r: &mut Run, pc: *mut c_void, secs: f64, re
             rot[0] = if d >= 0.0 { ((v * v - d.sqrt()) / (g * x)).atan().to_degrees() } else { 45.0 };
         }
         f.pitch = rot[0].to_radians();
-        let set_rot: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
-        unsafe { set_rot(pc, &rot) };
+        set_view(pc, rot);
         match f.holding {
             Some(t) if t.elapsed().as_secs_f64() >= hold_s as f64 => {
                 unsafe { stop(pc) };
@@ -775,8 +774,7 @@ pub(super) fn shoot_reload_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count:
     let Some(c) = creature(a.target as *const u8) else { return false };
     let face = |pc: *mut c_void, me: [f32; 3]| {
         let rot = look_at([me[0], me[1], me[2] + 60.0], c.at);
-        let f: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
-        unsafe { f(pc, &rot) };
+        set_view(pc, rot);
     };
     let gap = ((me[0] - c.at[0]).powi(2) + (me[1] - c.at[1]).powi(2)).sqrt() - c.radius;
     let since = a.at.elapsed().as_secs_f64();
@@ -932,9 +930,8 @@ pub(super) fn shoot_reload_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count:
                 let dir = [-dy / flat * sign, dx / flat * sign, 0.0];
                 let yaw = dir[1].atan2(dir[0]).to_degrees();
                 let rot = [0.0f32, yaw, 0.0];
-                let set_rot: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
+                set_view(pc, rot);
                 unsafe {
-                    set_rot(pc, &rot);
                     set_run(pawn_ptr, true);
                     move_fwd(pawn_ptr, 1.0);
                     if let Some(add_move) = e.add_movement {
@@ -1331,8 +1328,7 @@ pub(super) fn attack_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count: u32, 
     let Some(c) = creature(a.target as *const u8) else { return false };
     let face = |pc: *mut c_void, me: [f32; 3]| {
         let rot = look_at([me[0], me[1], me[2] + 60.0], c.at);
-        let f: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
-        unsafe { f(pc, &rot) };
+        set_view(pc, rot);
     };
     let since = a.at.elapsed().as_secs_f64();
     match a.phase {

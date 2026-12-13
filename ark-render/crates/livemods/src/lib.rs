@@ -418,7 +418,7 @@ mod tick {
             return true;
         }
         let Some(r) = sync::parse_reply(&text) else { return true };
-        let is_hello = matches!(r, sync::Reply::Hello(_));
+        let is_hello = matches!(r, sync::Reply::Hello { .. });
         let hello_sync = STATE.with(|s| {
             let mut s = s.borrow_mut();
             let Some(st) = s.as_mut() else { return None };
@@ -539,6 +539,8 @@ mod tick {
         if ch.has(LIVE_RECONNECT_TXT) {
             check_reconnect(st);
         }
+        let catch_up = st.sync.catch_up(&active_mod_ids());
+        if !catch_up.is_empty() { eprintln!("livemods: catching up players behind the server's mods: {}", sync::describe(&catch_up, |p| players::name(*p))); send(&catch_up); receipt(st); }
         crate::analytics::tick(&st.dir, gm, ch);
         crate::pings::tick(&st.sync.capable);
         crate::map_sync::tick(&st.dir, gm, &st.sync.capable);
@@ -945,7 +947,7 @@ mod tick {
         let player = |p: &Player| {
             let status = if waiting.contains(p) {
                 "downloading".to_string()
-            } else if let Some(why) = st.sync.mount_failed.get(p) {
+            } else if let Some(c) = st.sync.catch_up.get(p) { c.status() } else if let Some(why) = st.sync.mount_failed.get(p) {
                 format!("failed: {why}")
             } else if let Some(ms) = st.sync.mounted.get(p) {
                 format!("mounted in {ms:.0} ms")
