@@ -103,6 +103,8 @@ enum ControlId {
     PerfAction,
     StreamAction,
     AppUpdate,
+    /// Home: "Send diagnostics" switch (`crate::diagnostics`, default off).
+    Diagnostics,
 
     /// Tiny walkthrough: the current step's main button, "Keep both", Cancel/Close.
     TinyWalkGo,
@@ -239,6 +241,7 @@ impl AppState {
             }
         }
         state.lib.options = ark_contracts::client_options::Options::load();
+        state.lib.diagnostics = crate::diagnostics::enabled();
         if state.screenshot_path.is_some() && args.screenshot_tab != 0 {
             state.select_tab(if args.screenshot_tab == 4 { 1 } else { args.screenshot_tab.min(2) });
             if args.screenshot_tab == 3 {

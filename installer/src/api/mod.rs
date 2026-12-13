@@ -173,6 +173,10 @@ pub static COMMANDS: &[Entry] = &[
     entry::<install::Uninstall>(),
     entry::<update::UpdateCheck>(),
     entry::<update::UpdateInstall>(),
+    entry::<crate::diagnostics::api::DiagStatus>(),
+    entry::<crate::diagnostics::api::DiagOn>(),
+    entry::<crate::diagnostics::api::DiagOff>(),
+    entry::<crate::diagnostics::api::DiagSendNow>(),
 ];
 
 pub fn find(name: &str) -> Option<&'static Entry> {

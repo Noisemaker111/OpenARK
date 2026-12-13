@@ -2,6 +2,7 @@
 pub mod agent;
 pub mod agent_ui;
 pub mod client_options;
+pub mod diag_report;
 pub mod flags;
 pub mod gate;
 pub mod kv;
