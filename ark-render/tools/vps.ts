@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|stream-service|ship|live|info|client|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|stream-service|ship|live|info|cpu-priority|client|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -104,6 +104,7 @@ import {
   STREAM_SERVICE_ROOT,
   STREAM_SERVICE_UNIT,
 } from "./vps/stream-service.ts";
+import { cmdCpuPriority } from "./vps/cpu-priority.ts";
 import { cmdLive } from "./vps/live.ts";
 import { cmdWarm, cmdProve } from "./vps/warm.ts";
 import { cmdContext, cmdWeb, ensureWebNodeModules, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
@@ -197,6 +198,7 @@ export {
 function usage(): never {
   console.log(`Usage:
   bun tools/vps.ts info [--json] [--offline]
+  bun tools/vps.ts cpu-priority <status|apply|bench> [--json]   (live maps win the CPU over builds, test copies and other projects; --help)
   bun tools/vps.ts sh [--dll] [--workspace <dir>] [--cmd "<script>"] [-- <args...>]
   bun tools/vps.ts exec <script-file|-> [args...]
   bun tools/vps.ts cmd <program> [args...]
@@ -276,6 +278,9 @@ if (import.meta.main) {
       break;
     case "info":
       await cmdInfo(rest);
+      break;
+    case "cpu-priority":
+      await cmdCpuPriority(rest);
       break;
     case "mux":
       await cmdMux(rest);
