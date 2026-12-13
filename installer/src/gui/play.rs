@@ -2,6 +2,9 @@
 use super::*;
 use std::{fs, io::Write, os::windows::fs::OpenOptionsExt, process::Command};
 
+/// `launch` note for a join that actually started ARK.
+pub(super) const JOINING: &str = "Joining…";
+
 pub(super) fn artwork_path(steam: &Path) -> Option<PathBuf> {
     let root = steam.join("appcache/librarycache");
     [
@@ -82,14 +85,51 @@ impl AppState {
             }
             return;
         }
-        let pw = self.password.clone();
-        match self.launch(server.as_ref(), &pw, None) {
-            Ok(note) => {
-                self.close_prompt();
-                self.notice = Some(note);
-            }
+        let mut pw = self.password.clone();
+        let result = self.launch(server.as_ref(), &pw, None);
+        super::passwords::wipe(&mut pw);
+        match result {
+            Ok(note) => self.launched(server.as_ref(), note),
             Err(e) => self.error_message = Some(e),
         }
+    }
+
+    /// The saved password for `server`, if remembering is available and one is saved.
+    pub(super) fn saved_password(&self, server: &Server) -> Option<String> {
+        super::passwords::get(self.password_store.as_deref()?, &server.key())
+    }
+
+    /// Prompt "Forget": drop the saved password for the prompted server and clear the field.
+    pub(super) fn forget_password(&mut self) {
+        if let (Some(path), Some(server)) = (self.password_store.as_deref(), self.prompt.as_ref()) {
+            if !super::passwords::forget(path, &server.key()) {
+                self.error_message = Some("Could not forget the saved password.".into());
+                return;
+            }
+        }
+        self.password_saved = false;
+        super::passwords::wipe(&mut self.password);
+        self.password_selected = false;
+        self.password_focused = true;
+    }
+
+    /// A launch succeeded. Only a join that actually started (not "Opening Steam") saves the
+    /// prompt's password when Remember is on; Remember off or a blank password forgets it.
+    pub(super) fn launched(&mut self, server: Option<&Server>, note: String) {
+        if let (Some(path), Some(server)) = (self.password_store.as_deref(), server) {
+            if note == JOINING && self.prompt.as_ref() == Some(server) {
+                let ok = if self.password_remember && !self.password.is_empty() {
+                    super::passwords::set(path, &server.key(), &self.password)
+                } else {
+                    super::passwords::forget(path, &server.key())
+                };
+                if !ok {
+                    self.error_message = Some("Joined, but could not remember the password.".into());
+                }
+            }
+        }
+        self.close_prompt();
+        self.notice = Some(note);
     }
 
     pub(super) fn launch(
@@ -177,7 +217,7 @@ impl AppState {
             let _ = child.wait();
         });
         Ok(if server.is_some() {
-            "Joining…"
+            JOINING
         } else {
             "Launching ARK…"
         }
