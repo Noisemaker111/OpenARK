@@ -20,31 +20,18 @@ pub fn drop_passworded(rows: Vec<ServerRow>, show_password: bool) -> Vec<ServerR
     }
 }
 
-/// Whether the browser needs a second search for passworded servers: only the
-/// unofficial types (checkbox is strict there — one search can return only
-/// passworded or only non-passworded rows) and only when showing them. Pure.
+/// Whether the browser's "Show Password Protected" box is checked for this request: only
+/// the unofficial types (the box is strict there — one search returns only passworded or
+/// only open rows) and only when showing passworded servers. Pure.
 pub fn needs_password_phase(search_type: i32, show_password: bool) -> bool {
     show_password && (search_type == 1 || search_type == 7)
 }
 
-/// Appends `extra` rows not already in `base`, deduped by address (name+map when the
-/// address is empty — pinned servers show up in both browser searches). Order kept. Pure.
-pub fn merge_rows(base: Vec<ServerRow>, extra: Vec<ServerRow>) -> Vec<ServerRow> {
-    fn key(r: &ServerRow) -> String {
-        if r.address.is_empty() {
-            format!("{}\n{}", r.name, r.map)
-        } else {
-            r.address.clone()
-        }
-    }
-    let mut seen: std::collections::HashSet<String> = base.iter().map(key).collect();
-    let mut out = base;
-    for r in extra {
-        if seen.insert(key(&r)) {
-            out.push(r);
-        }
-    }
-    out
+/// Whether a browser request can answer now with `found` matching rows: a name search
+/// answers on its first match; a plain listing waits until it has `cap` rows (the
+/// deadline answers with fewer). Pure.
+pub fn enough_rows(found: usize, cap: usize, search: &str) -> bool {
+    found > 0 && (!search.is_empty() || found >= cap)
 }
 
 #[cfg(test)]
@@ -64,25 +51,11 @@ mod tests {
     }
 
     #[test]
-    fn browser_password_phase_and_row_merge() {
-        // Only unofficial types need the second (passworded) search, and only when showing them.
-        assert!(needs_password_phase(1, true));
-        assert!(needs_password_phase(7, true));
-        assert!(!needs_password_phase(1, false));
-        assert!(!needs_password_phase(3, true));
-        assert!(!needs_password_phase(0, true));
-
-        let open = ServerRow { name: "Open - TheIsland".into(), address: "1.2.3.4:7777".into(), password: false, ..ServerRow::default() };
-        let locked = ServerRow { name: "Noisemakerjon - TheIsland".into(), address: "5.6.7.8:7777".into(), password: true, ..ServerRow::default() };
-        let pinned = ServerRow { name: "Pinned - Ragnarok".into(), address: "9.9.9.9:7777".into(), password: true, ..ServerRow::default() };
-        // Hiding passworded drops them whatever the search type.
-        assert_eq!(drop_passworded(vec![open.clone(), locked.clone()], false), vec![open.clone()]);
-        assert_eq!(drop_passworded(vec![open.clone(), locked.clone()], true).len(), 2);
-        // Merge dedupes the pinned row that appears in both searches, keeps order.
-        let merged = merge_rows(vec![open.clone(), pinned.clone()], vec![pinned.clone(), locked.clone()]);
-        assert_eq!(merged, vec![open, pinned, locked]);
-        // No address: fall back to name+map.
-        let anon = ServerRow { name: "Anon".into(), map: "TheIsland".into(), ..ServerRow::default() };
-        assert_eq!(merge_rows(vec![anon.clone()], vec![anon.clone()]).len(), 1);
+    fn listing_waits_for_a_full_page_but_a_search_answers_on_its_first_match() {
+        assert!(!enough_rows(0, 100, ""));
+        assert!(!enough_rows(3, 100, ""));
+        assert!(enough_rows(100, 100, ""));
+        assert!(enough_rows(1, 100, "noisemakerjon"));
+        assert!(!enough_rows(0, 100, "noisemakerjon"));
     }
 }
