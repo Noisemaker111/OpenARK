@@ -1,8 +1,8 @@
-// main.rs — Dual GUI/CLI entrypoint for `ark-patcher.exe` (no console window flash when double-clicked; attaches parent console for interactive CLI use).
+// main.rs — GUI / CLI / MCP entrypoint for OpenARK.exe (no console window flash when double-clicked; attaches the parent console for CLI use).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-use ark_patcher::cli::{parse_args, run_cli, LaunchMode, USAGE};
+use ark_patcher::cli::{parse_args, run_cli, usage, LaunchMode};
 use std::process::ExitCode;
 
 #[cfg(windows)]
@@ -36,8 +36,26 @@ fn main() -> ExitCode {
         Ok(LaunchMode::Help) => {
             #[cfg(windows)]
             attach_parent_console_if_needed();
-            print!("{USAGE}");
+            print!("{}", usage());
             ExitCode::SUCCESS
+        }
+        Ok(LaunchMode::CommandHelp(entry)) => {
+            #[cfg(windows)]
+            attach_parent_console_if_needed();
+            print!("{}", ark_patcher::api::command_help(entry));
+            ExitCode::SUCCESS
+        }
+        Ok(LaunchMode::Mcp(globals)) => {
+            #[cfg(windows)]
+            attach_parent_console_if_needed();
+            let ctx = globals.ctx(false);
+            match ark_patcher::api::mcp::serve(&ctx, std::io::stdin().lock(), std::io::stdout().lock()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("MCP server error: {e}");
+                    ExitCode::from(1)
+                }
+            }
         }
         Ok(LaunchMode::Version) => {
             #[cfg(windows)]
@@ -45,10 +63,10 @@ fn main() -> ExitCode {
             println!("ark-patcher {}", ark_patcher::releases::VERSION);
             ExitCode::SUCCESS
         }
-        Ok(LaunchMode::Cli(cmd)) => {
+        Ok(LaunchMode::Cli(call)) => {
             #[cfg(windows)]
             attach_parent_console_if_needed();
-            match run_cli(&cmd) {
+            match run_cli(&call) {
                 Ok(out) => {
                     println!("{out}");
                     ExitCode::SUCCESS
@@ -72,7 +90,7 @@ fn main() -> ExitCode {
             #[cfg(not(windows))]
             {
                 let _ = gui_args;
-                eprintln!("GUI mode requires Windows; use --cli status|install|uninstall.");
+                eprintln!("The app window requires Windows; run `OpenARK.exe --help` for commands.");
                 ExitCode::from(2)
             }
         }

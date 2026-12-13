@@ -1,5 +1,6 @@
 // lib.rs — Shared core library for `ark-patcher` (ASE companion patcher, separate-dir Tiny Install hydration, VDF editor, Steam discovery, and transactional module manager).
 
+pub mod api;
 pub mod bootstrap;
 pub mod cli;
 pub mod game;
