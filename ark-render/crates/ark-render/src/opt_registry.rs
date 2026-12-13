@@ -9,8 +9,7 @@
 //!   `ARK_OPT_OVERRIDE_FILE`). The payload watches it: [`LIVE_APPLY`] opts change within a second,
 //!   the rest on the next signed payload hot-swap (~1–5 s, no relaunch).
 //! - `BootOnly` opts read the process environment only, so a hot-swap never flips them mid-session.
-//! - Leaf opts inside one module (`vis_oracle.*` domains, `cpufix.gc_incremental_purge`,
-//!   `loadfix.stream_file`) follow their parent's install gate AND check [`is_enabled`] directly
+//! - Leaf opts inside one module (`cpufix.gc_incremental_purge`, `loadfix.stream_file`) follow their parent's install gate AND check [`is_enabled`] directly
 //!   inside their own module so `O(log N)` bisection isolates the exact domain.
 
 use std::path::{Path, PathBuf};
@@ -25,7 +24,8 @@ pub const OVERRIDE_FILE_NAME: &str = "ark_opt_override.env";
 /// Explicit 3-tier optimization classification (docs/EXACT_PARITY_ARCHITECTURE.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OptTier {
-    /// Equivalence-preserving: same pixels, same simulation (visibility-gated work removal, O(1) rewrites).
+    /// Equivalence-preserving: same pixels, same simulation (identical work done faster: O(1) rewrites, caching).
+    /// Never skips, parks or throttles game behavior (AGENTS.md, Jon Dec 13).
     Tier0,
     /// Measurable bounded envelope (incremental GC purge timing, chunk-merged static meshes).
     Tier1,
@@ -88,11 +88,6 @@ pub mod ids {
     pub const HOOKS_ROOT: &str = "hooks.root";
     pub const VISFIX: &str = "visfix";
     pub const VIS_ORACLE: &str = "vis_oracle";
-    pub const VIS_ORACLE_ANIMATIONS: &str = "vis_oracle.animations";
-    pub const VIS_ORACLE_POSITION: &str = "vis_oracle.position";
-    pub const VIS_ORACLE_COMPUTATIONS: &str = "vis_oracle.computations";
-    pub const VIS_ORACLE_GRAPHICS: &str = "vis_oracle.graphics";
-    pub const VIS_ORACLE_DATA: &str = "vis_oracle.data";
     pub const CPUFIX: &str = "cpufix";
     pub const CPUFIX_GC_INCREMENTAL_PURGE: &str = "cpufix.gc_incremental_purge";
     pub const BROWSERFIX: &str = "browserfix";
@@ -110,15 +105,11 @@ pub mod ids {
 
 /// Process-wide hierarchical registry of every ASE client optimization. Index order is the
 /// `ARK_OPT_BISECT_MASK` bit order, so append new entries at the end (max 64).
-pub static OPT_REGISTRY: [OptDescriptor; 21] = [
+pub static OPT_REGISTRY: [OptDescriptor; 16] = [
     OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["hooks"], &[], true),
     OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], true),
-    OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
-    OptDescriptor::new(ids::VIS_ORACLE_ANIMATIONS, OptTier::Tier0, ReloadScope::HotToggle, &["animations"], &[ids::VIS_ORACLE], true),
-    OptDescriptor::new(ids::VIS_ORACLE_POSITION, OptTier::Tier0, ReloadScope::HotToggle, &["position"], &[ids::VIS_ORACLE], true),
-    OptDescriptor::new(ids::VIS_ORACLE_COMPUTATIONS, OptTier::Tier0, ReloadScope::HotToggle, &["computations"], &[ids::VIS_ORACLE], true),
-    OptDescriptor::new(ids::VIS_ORACLE_GRAPHICS, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "shadows"], &[ids::VIS_ORACLE], true),
-    OptDescriptor::new(ids::VIS_ORACLE_DATA, OptTier::Tier0, ReloadScope::HotToggle, &["data", "streaming"], &[ids::VIS_ORACLE], true),
+    OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility", "streaming"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
+    // DEAD-END: vis_oracle.{animations,position,computations,graphics,data} skipped behavior of unseen actors (Jon 12/13); +26.5% RTX 3070 FPS (7be1083) but far dinos looked frozen until near.
     OptDescriptor::new(ids::CPUFIX, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "game_thread"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::CPUFIX_GC_INCREMENTAL_PURGE, OptTier::Tier1, ReloadScope::HotToggle, &["memory", "gc"], &[ids::CPUFIX], true),
     OptDescriptor::new(ids::BROWSERFIX, OptTier::Tier0, ReloadScope::HotToggle, &["ui", "browser"], &[ids::HOOKS_ROOT], true),
@@ -328,14 +319,7 @@ pub fn init(override_path: Option<&Path>, streaming: bool) -> usize {
 /// second without a swap (`lib.rs` watches the file). Every other opt gates its `install()` and
 /// changes on the next payload swap or launch. Add an id here only when its module both checks
 /// [`is_enabled`] at run time and can install late (chat hooks on its first HUD frame).
-pub const LIVE_APPLY: [&str; 6] = [
-    ids::CHAT,
-    ids::VIS_ORACLE_ANIMATIONS,
-    ids::VIS_ORACLE_POSITION,
-    ids::VIS_ORACLE_COMPUTATIONS,
-    ids::VIS_ORACLE_GRAPHICS,
-    ids::VIS_ORACLE_DATA,
-];
+pub const LIVE_APPLY: [&str; 2] = [ids::CHAT, ids::VIS_ORACLE];
 
 /// What one sidecar re-read changed.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -518,14 +502,14 @@ mod tests {
     #[test]
     fn disabling_a_parent_closes_over_the_whole_subtree() {
         let s = evaluate_opt_states(&OPT_REGISTRY, &cfg(&[("ARK_OPT_DISABLE", "visfix")]));
-        for id in [ids::VISFIX, ids::VIS_ORACLE, ids::VIS_ORACLE_ANIMATIONS, ids::VIS_ORACLE_DATA] {
+        for id in [ids::VISFIX, ids::VIS_ORACLE] {
             assert!(!s[idx(id)], "{id} must be off when visfix is off");
         }
         assert!(s[idx(ids::CPUFIX)] && s[idx(ids::HITREG)]);
 
-        let s = evaluate_opt_states(&OPT_REGISTRY, &cfg(&[("ARK_OPT_DISABLE", "vis_oracle.*,loadfix")]));
-        assert!(s[idx(ids::VIS_ORACLE)], "prefix pattern vis_oracle.* leaves the parent on");
-        assert!(!s[idx(ids::VIS_ORACLE_POSITION)]);
+        let s = evaluate_opt_states(&OPT_REGISTRY, &cfg(&[("ARK_OPT_DISABLE", "cpufix.*,loadfix")]));
+        assert!(s[idx(ids::CPUFIX)], "prefix pattern cpufix.* leaves the parent on");
+        assert!(!s[idx(ids::CPUFIX_GC_INCREMENTAL_PURGE)]);
         assert!(!s[idx(ids::LOADFIX_STREAM_FILE)], "stream_file follows loadfix");
 
         let s = evaluate_opt_states(&OPT_REGISTRY, &cfg(&[("ARK_OPT_DISABLE", "hooks.root")]));
@@ -648,6 +632,6 @@ mod tests {
         assert!(!is_enabled_in(&local, "missing", 0));
         assert!(!set_enabled_live(ids::LOADFIX, false), "BootOnly refuses live toggle");
         assert!(!set_enabled_live("no.such.opt", false));
-        assert!(opts_for_subsystem("animations").contains(&ids::VIS_ORACLE_ANIMATIONS));
+        assert!(opts_for_subsystem("streaming").contains(&ids::VIS_ORACLE));
     }
 }

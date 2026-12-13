@@ -2,7 +2,7 @@
 pub mod cas;
 pub mod cold;
 pub mod cold_sets;
-pub mod dino_dehydrate;
+pub mod hibernation;
 pub mod foliage;
 pub mod ism_physx;
 pub mod malloc_opt;
@@ -681,13 +681,13 @@ pub(crate) fn activate() -> u32 {
     ok += trim::activate();
     ok += foliage::activate();
     ok += ism_physx::activate();
-    ok += dino_dehydrate::activate();
+    ok += hibernation::activate();
     ok
 }
 
 pub(crate) fn deactivate() {
     cold::shutdown();
-    dino_dehydrate::deactivate();
+    hibernation::deactivate();
     trim::deactivate();
     if let Some(m) = RAM_RT.get()
         && let Ok(mut rt) = m.try_lock()
@@ -704,7 +704,7 @@ pub(crate) fn on_boot_complete(gm: usize) {
     if !IS_GEN1.load(Ordering::Acquire) || shared_ram_boot_done().swap(true, Ordering::AcqRel) {
         // Hot-swapped generation into an already-booted server: skip boot sweep/GC so we don't
         // fault cold pages back out of zswap or stall the game thread; keep SaveWorld reclaim active.
-        dino_dehydrate::mark_boot_ready();
+        hibernation::mark_boot_ready();
         POST_STASIS_TRIM_DONE.store(true, Ordering::Release);
         if active(BIT_RAM_OPT) {
             cold::ensure_steady_state_worker();
@@ -718,7 +718,6 @@ pub(crate) fn on_boot_complete(gm: usize) {
         OFFLOAD_SCRIPT_BYTES.fetch_add(script_moved, Ordering::Relaxed);
         cas::drop_cold_pages_global();
     }
-    let mut anims_cleared = 0u64;
     let mut ov_freed = 0u64;
     let mut mat_freed = 0u64;
     let mut linker_freed = 0u64;
@@ -729,11 +728,8 @@ pub(crate) fn on_boot_complete(gm: usize) {
     let mut audio_destroyed = 0u64;
     let mut snap_freed = 0u64;
     let mut cdo_arr_freed = 0u64;
-    let mut dinos_swept = 0u64;
-    dino_dehydrate::mark_boot_ready();
+    hibernation::mark_boot_ready();
     if active(BIT_RAM_OPT) {
-        let (ds, _dr) = unsafe { dino_dehydrate::sweep_stasised_wild_dinos(gm) };
-        dinos_swept = ds;
         let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
         ov_freed = ov_b;
         let (_mat_c, mat_b) = unsafe { trim::trim_material_expression_editor_buffers() };
@@ -749,10 +745,7 @@ pub(crate) fn on_boot_complete(gm: usize) {
         let (pn, an) = unsafe { trim::destroy_dead_headless_visual_components() };
         psc_destroyed = pn;
         audio_destroyed = an;
-        anims_cleared = unsafe { trim::trim_all_stasised_wild_dino_anims() };
-        if anims_cleared == 0 || psc_destroyed + audio_destroyed > 0 {
-            unsafe { trim::collect_garbage_full() };
-        }
+        unsafe { trim::collect_garbage_full() };
         let (_hc, hb) = unsafe { trim::shrink_uobject_hash_tables() };
         hash_freed = hb;
         purge_jemalloc_arenas();
@@ -763,14 +756,12 @@ pub(crate) fn on_boot_complete(gm: usize) {
     let cs = cas::stats();
     let fs = foliage::stats();
     let ip = ism_physx::stats();
-    let dd = dino_dehydrate::stats();
     let (px_statics, px_dynamics) = unsafe { ism_physx::game_world_px_actor_counts() };
     eprintln!(
-        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_freed={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M wave7b(psc_del={} audio_del={} snap_freed={:.1}M cdo_arr_freed={:.1}M) wave9_dino(swept={} stasis={} rej={} hdr_dedup={:.1}M ms={}) foliage(lazy_isms={} octree_isms={} deferred={} mat={} grid={}) ism_physx(isms={} pure={} mixed={} deferred={} solid={} det={} bvh={} grid={} px_static={} px_dyn={}) cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_freed={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M wave7b(psc_del={} audio_del={} snap_freed={:.1}M cdo_arr_freed={:.1}M) hibernation(parked={} {}) foliage(lazy_isms={} octree_isms={} deferred={} mat={} grid={}) ism_physx(isms={} pure={} mixed={} deferred={} solid={} det={} bvh={} grid={} px_static={} px_dyn={}) cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
         malloc_opt::is_cas_free_safe(),
         hot_arena,
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
-        anims_cleared,
         mb(ov_freed),
         mb(mat_freed),
         mb(ip.resp_freed_bytes),
@@ -783,11 +774,8 @@ pub(crate) fn on_boot_complete(gm: usize) {
         audio_destroyed,
         mb(snap_freed),
         mb(cdo_arr_freed),
-        dinos_swept,
-        dd.stasis_hibernated,
-        dd.rejected,
-        mb(dd.header_dedup_saved_bytes),
-        dd.last_sweep_ms,
+        hibernation::parked_count(gm),
+        hibernation::stats_line(),
         fs.lazy_isms,
         fs.octree_isms,
         fs.deferred_instances,
@@ -897,9 +885,10 @@ pub(crate) fn on_tick(gm: usize) {
     // Hot-swap safety: if this generation was hot-swapped into an already-booted server,
     // `on_boot_complete` already ran in gen 1, so enable post-SaveWorld/reload re-reclaim right away.
     if BOOT_DONE_INSTANT.get().is_none() && !POST_STASIS_TRIM_DONE.load(Ordering::Relaxed) {
-        dino_dehydrate::mark_boot_ready();
+        hibernation::mark_boot_ready();
         POST_STASIS_TRIM_DONE.store(true, Ordering::Release);
     }
+    hibernation::on_tick(gm);
 
     // Event-driven SaveWorld completion detection: `AShooterGameMode::SaveWorld` (0xe64830) updates
     // `[gm + 0xbc0]` (`GetRealTimeSeconds`) on every RCON, cheat, autosave, and handover save.
@@ -938,19 +927,16 @@ pub(crate) fn on_tick(gm: usize) {
         && t0.elapsed() >= Duration::from_secs(25)
         && !POST_STASIS_TRIM_DONE.swap(true, Ordering::AcqRel)
     {
-        let (ds, _dr) = unsafe { dino_dehydrate::sweep_stasised_wild_dinos(gm) };
         let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
         let (pn, an) = unsafe { trim::destroy_dead_headless_visual_components() };
-        let anims = unsafe { trim::trim_all_stasised_wild_dino_anims() };
-        let (total_trimmed, _) = trim::stats();
-        if (anims == 0 && total_trimmed > 0) || pn + an > 0 || ds > 0 {
+        if pn + an > 0 {
             unsafe { trim::collect_garbage_full() };
         }
         let (_hc, hb) = unsafe { trim::shrink_uobject_hash_tables() };
         cas::drop_cold_pages_global();
         purge_jemalloc_arenas();
         eprintln!(
-            "arkfix: ram post-stasis trim: dinos_swept={ds} anims_trimmed={anims} (total={total_trimmed}) ov_slack_freed={:.1}M hash_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +15s observe)",
+            "arkfix: ram post-stasis trim: ov_slack_freed={:.1}M hash_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +15s observe)",
             mb(ov_b),
             mb(hb),
         );
@@ -1411,11 +1397,6 @@ fn run_audit(dir: &PathBuf, args: &str) {
     let mut extra_sections = String::new();
     for tok in args.split_whitespace() {
         match tok {
-            "trim_anims" => {
-                let n = unsafe { trim::trim_all_stasised_wild_dino_anims() };
-                purge_jemalloc_arenas();
-                let _ = write!(action_log, "trim_anims={n} ");
-            }
             "shrink_overlaps" => {
                 let (c, b) = unsafe { trim::shrink_all_overlapping_infos() };
                 purge_jemalloc_arenas();
@@ -1482,30 +1463,13 @@ fn run_audit(dir: &PathBuf, args: &str) {
                 extra_sections.push_str(&report);
                 action_log.push_str("wave7b_probe=ok ");
             }
-            "dino_check" => {
-                let report = unsafe { dino_dehydrate::self_check_round_trip(16) };
-                let _ = writeln!(extra_sections, "\n=== wave9 dino_check ===\n{report}");
-                action_log.push_str("dino_check=ok ");
-            }
-            "dino_sweep" => {
-                let world = ark_server_abi::world::game_world();
-                let gm = if world >= 0x10000 {
-                    unsafe { *((world + ark_server_abi::offsets::WORLD_AUTH_GAME_MODE) as *const usize) }
-                } else {
-                    0
-                };
-                let (s, r) = unsafe { dino_dehydrate::sweep_stasised_wild_dinos(gm) };
-                let (_hc, hb) = unsafe { trim::shrink_uobject_hash_tables() };
-                purge_jemalloc_arenas();
-                let _ = write!(action_log, "dino_sweep(swept={s} rej={r} hash={:.1}M) ", mb(hb));
-            }
             _ => {}
         }
     }
     let insp = unsafe { trim::inspect_trimmable() };
     let (cr_runs, cr_out, cr_hot, cr_swp) = cold::last_stats();
     let (cr_save_runs, cr_base_rss) = cold::save_reclaim_stats();
-    let (stasis_cleared, ov_freed) = trim::stats();
+    let ov_freed = trim::stats();
     let smaps_raw = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
     let smaps = parse_smaps_rollup(&smaps_raw);
     let jeprof_path = dir.join(RAM_AUDIT_JEPROF);
@@ -1570,8 +1534,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
     let (hash_freed, spawn_log_freed, spawn_log_patched) = trim::wave6_trim_stats();
     let _ = writeln!(
         txt,
-        "wave2_6: anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M hash_slack={:.1}M spawn_log(patched={} freed={:.1}M) | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} swap_skips={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
-        stasis_cleared,
+        "wave2_6: ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M hash_slack={:.1}M spawn_log(patched={} freed={:.1}M) | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} swap_skips={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
         mb(ov_freed),
         mb(trim::mat_expr_freed_bytes()),
         mb(ism_physx::stats().resp_freed_bytes),
@@ -1600,49 +1563,10 @@ fn run_audit(dir: &PathBuf, args: &str) {
     );
     let fs = foliage::stats();
     let ip = ism_physx::stats();
-    let dd = dino_dehydrate::stats();
-    let dd_live = unsafe { dino_dehydrate::inspect_live() };
     let (px_statics, px_dynamics) = unsafe { ism_physx::game_world_px_actor_counts() };
     let (ld_calls, ld_hits, ld_uniq, ld_saved) = cas::local_dedup_stats();
     let (w7_psc_del, w7_aud_del, w7_mc_freed, w7_snap_freed, w7_cdo_freed) = trim::wave7b_trim_stats();
-    let _ = writeln!(
-        txt,
-        "wave9_dino_dehydrate: enabled={} mgr={} octree={} hibernated={} live_wild(stasised={} awake={}) live_tamed={} | bytes(hdr_raw={:.1}M hdr_heap={:.1}M hdr_cas={} raw={:.1}M raw_cap={:.1}M avg_B={:.0}) | stats(swept={} stasis={} rej={} awakened={} awaken_calls={} throttled={} hdr_dedup={}/{:.1}M wipes={} gc_batches={} sweep_ms={}) | zones(vols={} active_w={:.1} hib_w={:.1} hib_entries={}) | rej({})",
-        dd.enabled,
-        dd_live.mgr_present,
-        dd_live.octree_present,
-        dd_live.hibernated_entities,
-        dd_live.live_wild_stasised,
-        dd_live.live_wild_awake,
-        dd_live.live_tamed,
-        mb(dd_live.header_raw_bytes),
-        mb(dd_live.header_heap_bytes),
-        dd_live.header_cas_count,
-        mb(dd_live.rawdata_bytes),
-        mb(dd_live.rawdata_cap_bytes),
-        if dd_live.hibernated_entities > 0 {
-            (dd_live.header_heap_bytes + dd_live.rawdata_cap_bytes + dd_live.hibernated_entities * 96) as f64
-                / dd_live.hibernated_entities as f64
-        } else {
-            0.0
-        },
-        dd.boot_swept,
-        dd.stasis_hibernated,
-        dd.rejected,
-        dd.awakened,
-        dd.awaken_calls,
-        dd.awaken_throttled,
-        dd.header_dedup_hits,
-        mb(dd.header_dedup_saved_bytes),
-        dd.destroy_wild_wipes,
-        dd.gc_batches,
-        dd.last_sweep_ms,
-        dd_live.zone_volumes,
-        dd_live.zone_active_weight,
-        dd_live.zone_hibernated_weight,
-        dd_live.zone_hibernated_entries,
-        dino_dehydrate::reject_breakdown_string(),
-    );
+    let _ = writeln!(txt, "hibernation: {}", hibernation::stats_line());
     let _ = writeln!(
         txt,
         "wave8_ism_physx: isms={} (pure={} mixed={} empty={}) deferred={} empty_skipped={} solid={} detached_mat={} bvh_nodes={} grid_cells={} queries(ray={}/{} ov={}/{} sw={}/{}) prefilter_skips={} | px_scene(static={} dynamic={})",

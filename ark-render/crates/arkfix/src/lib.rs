@@ -1,7 +1,6 @@
 //! Entry point, hook registration table, and hot-swap activation for Linux ARK server performance fixes.
 #![cfg(target_os = "linux")]
 
-mod adaptive;
 mod bootprof;
 mod census;
 mod cpu_matinee;
@@ -69,18 +68,15 @@ pub(crate) const BIT_HEADLESS_VISUAL_SKIP: u64 = 1 << 18;
 pub(crate) const BIT_SKIP_EMPTY_ASYNC_PHYSX: u64 = 1 << 19;
 pub(crate) const BIT_FORK_SAVE: u64 = 1 << 20;
 pub(crate) const BIT_FAR_BUFFS: u64 = 1 << 21;
-pub(crate) const BIT_ADAPTIVE_TICK: u64 = 1 << 22;
+// DEAD-END: bit 22 BIT_ADAPTIVE_TICK, 29 BIT_STATIONARY_MOVE, 30 BIT_STATIONARY_DINO_ACTOR, 33 BIT_ADAPTIVE_LEVEL_BP, 41 BIT_WAVE20_OPT strode ticks by distance/motion (Jon 12/13); numbers in census.rs. Bits stay retired.
 pub(crate) const BIT_FAST_REPOP: u64 = 1 << 23;
 pub(crate) const BIT_LOADFIX: u64 = 1 << 24;
 pub(crate) const BIT_PHYSX_INLINE: u64 = 1 << 25;
 pub(crate) const BIT_NO_RENDER_SYNC: u64 = 1 << 26;
 pub(crate) const BIT_FAST_LATENT: u64 = 1 << 27;
 pub(crate) const BIT_ADAPTIVE_MATINEE: u64 = 1 << 28;
-pub(crate) const BIT_STATIONARY_MOVE: u64 = 1 << 29;
-pub(crate) const BIT_STATIONARY_DINO_ACTOR: u64 = 1 << 30;
 pub(crate) const BIT_PHYSX_30HZ: u64 = 1 << 31;
 pub(crate) const BIT_IDLE_EVENT_POLL: u64 = 1 << 32;
-pub(crate) const BIT_ADAPTIVE_LEVEL_BP: u64 = 1 << 33;
 pub(crate) const BIT_THROTTLE_RCON: u64 = 1 << 34;
 pub(crate) const BIT_THROTTLE_WORLD_LOOPS: u64 = 1 << 35;
 pub(crate) const BIT_RAM_OPT: u64 = 1 << 36;
@@ -88,7 +84,6 @@ pub(crate) const BIT_GT_FAST_PATH: u64 = 1 << 37;
 pub(crate) const BIT_WORLD_TICK_OPT: u64 = 1 << 38;
 pub(crate) const BIT_WAVE18_OPT: u64 = 1 << 39;
 pub(crate) const BIT_WAVE19_OPT: u64 = 1 << 40;
-pub(crate) const BIT_WAVE20_OPT: u64 = 1 << 41;
 pub(crate) const BIT_WAVE21_OPT: u64 = 1 << 42;
 pub(crate) const BIT_WAVE22_OPT: u64 = 1 << 43;
 pub(crate) const BIT_WAVE23_OPT: u64 = 1 << 44;
@@ -278,17 +273,17 @@ struct Fix {
 fn fixes() -> Vec<Fix> {
     vec![
         Fix {
-            name: "FActorTickFunction::ExecuteTick observation-driven adaptive tick engine",
+            name: "FActorTickFunction::ExecuteTick tick census (measures only; tick-census.req)",
             addr: 0x2516980,
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56]),
-            replacement: tick_exec::adaptive_actor_exec_tick as *const () as usize,
+            replacement: tick_exec::census_actor_exec_tick as *const () as usize,
             original: &tick_exec::ACTOR_EXEC_TICK_ORIG,
         },
         Fix {
-            name: "FActorComponentTickFunction::ExecuteTickHelper observation-driven adaptive tick engine",
+            name: "FActorComponentTickFunction::ExecuteTickHelper tick census (measures only; tick-census.req)",
             addr: 0x252abd0,
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
-            replacement: tick_exec::adaptive_comp_exec_tick as *const () as usize,
+            replacement: tick_exec::census_comp_exec_tick as *const () as usize,
             original: &tick_exec::COMP_EXEC_TICK_ORIG,
         },
         Fix {

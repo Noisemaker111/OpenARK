@@ -300,7 +300,7 @@ pub(super) unsafe extern "C" fn hook_frustum_cull(scene: *const u8, view: *mut u
         }
     }
 
-    // Publish primary game view frustum to the unified `[!CanSee] -> Zero Work` visibility oracle.
+    // Publish the primary game view frustum to the `vis_oracle` camera snapshot (streaming prefetch).
     let is_game_view = unsafe { *view.add(VIEW_IS_GAME_VIEW_OFF) } != 0;
     let is_scene_capture = unsafe { *view.add(VIEW_IS_SCENE_CAPTURE_OFF) } != 0;
     let is_refl_capture = unsafe { *view.add(VIEW_IS_REFLECTION_CAPTURE_OFF) } != 0;
@@ -321,7 +321,6 @@ pub(super) unsafe extern "C" fn hook_frustum_cull(scene: *const u8, view: *mut u
             pub_groups,
             world_time,
             camera_cut,
-            crate::vis_oracle::hooks::using_null_rhi(),
         );
     }
 
