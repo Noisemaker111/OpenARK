@@ -75,6 +75,7 @@ async fn main() {
                 custom_maps: vec![],
                 mods: vec![],
                 hide_vanilla_reusable_engrams: true,
+                hide_vanilla_splus_engrams: true,
                 admins: vec![],
                 ark_whitelist_enabled: false,
                 ark_whitelist: vec![],
