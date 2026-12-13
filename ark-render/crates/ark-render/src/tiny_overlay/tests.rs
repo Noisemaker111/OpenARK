@@ -3,7 +3,7 @@ use super::*;
 const MB: u64 = 1 << 20;
 
 fn c(served: u64, from_origin: u64) -> Counters {
-    Counters { served, from_origin }
+    Counters { served, from_origin, network: from_origin }
 }
 
 #[test]
@@ -204,4 +204,136 @@ fn asset_paths_and_numbers_read_well() {
     assert_eq!(fmt_mb(MB * 3 / 2), "1.5 MB");
     assert_eq!(fmt_duration(65), "1:05");
     assert_eq!(fmt_duration(3_725), "1:02:05");
+}
+
+// ---------------------------------------------------------------------------
+// Join strip (`strip.rs`)
+// ---------------------------------------------------------------------------
+
+use crate::join_overlay::{JoinPhase, JoinPhaseMachine};
+use strip::{JoinTracker, strip_captions, strip_frac};
+
+fn jc(served_mb: u64, steam_mb: u64, wire_mb: u64) -> Counters {
+    Counters { served: served_mb * MB, from_origin: steam_mb * MB, network: wire_mb * MB }
+}
+
+fn js(phase: JoinPhase, target: &str, map: &str, hide_at_ms: Option<u64>) -> JoinSnapshot {
+    JoinSnapshot { phase, target: target.into(), map: map.into(), started_ms: 0, hide_at_ms }
+}
+
+#[test]
+fn join_steps_group_the_eight_join_phases() {
+    use strip::step_of;
+    assert_eq!(step_of(&JoinPhase::QueryingServer), Some(0));
+    assert_eq!(step_of(&JoinPhase::SigningSteamTicket), Some(0));
+    assert_eq!(step_of(&JoinPhase::DownloadingMods { ready: 1, total: 6, mb: 9 }), Some(1));
+    assert_eq!(step_of(&JoinPhase::LoadingMods { mod_count: 6 }), Some(1));
+    assert_eq!(step_of(&JoinPhase::LoadingMap), Some(2));
+    assert_eq!(step_of(&JoinPhase::Spawning), Some(3));
+    assert_eq!(step_of(&JoinPhase::Failed { reason: "x".into() }), None);
+}
+
+#[test]
+fn join_strip_tracks_step_bytes_disk_vs_steam_speed_eta_and_records_sizes() {
+    let mut sizes = StageSizes::default();
+    sizes.record("mods:1.2.3.4:7777", 1_000 * MB, 60_000);
+    let mut t = JoinTracker::default();
+    let connect = js(JoinPhase::Connecting, "1.2.3.4:7777", "", None);
+    assert!(!t.update(0, Some(&connect), jc(100, 10, 5), &mut sizes));
+    let v = t.view(500, Some(&connect), &sizes).unwrap();
+    assert_eq!((v.step, v.bytes.is_none(), strip_frac(&v)), (0, true, None), "connecting: nothing streams, bar indeterminate");
+    assert_eq!(strip_captions(&v), ("Network handshake".to_string(), "0:00".to_string()));
+
+    // The handshake note replaces the address in `target`; the server key must survive it.
+    let mods = js(JoinPhase::LoadingMods { mod_count: 6 }, "Server accepted connection", "", None);
+    for (i, now) in [1_000u64, 2_000, 3_000, 4_000].into_iter().enumerate() {
+        let k = i as u64;
+        t.update(now, Some(&mods), jc(100 + 100 * k, 10 + 20 * k, 5 + 10 * k), &mut sizes);
+    }
+    let v = t.view(4_000, Some(&mods), &sizes).unwrap();
+    assert_eq!((v.step, v.title.as_str(), v.context.as_str()), (1, "Loading 6 mods", "1.2.3.4:7777"));
+    let b = v.bytes.as_ref().unwrap();
+    assert_eq!((b.progress.done, b.from_disk, b.from_steam), (300 * MB, 240 * MB, 60 * MB));
+    assert_eq!((b.progress.frac, b.progress.eta_s), (Some(0.3), Some(7)), "bar tracks bytes against last run; 700 MB left at 100 MB/s");
+    assert_eq!(
+        strip_captions(&v),
+        ("300 MB / 1000 MB  ·  30%".to_string(), "disk 240 MB (80%)  ·  Steam 60.0 MB  ·  ↓ 10.0 MB/s  ·  0:07 left".to_string())
+    );
+
+    // Map step: the mods step records its size under the server; no map record yet -> indeterminate.
+    let map = js(JoinPhase::LoadingMap, "Server accepted connection", "TheIsland", None);
+    assert!(t.update(5_000, Some(&map), jc(400, 70, 35), &mut sizes), "mods size recorded");
+    assert_eq!(sizes.get("mods:1.2.3.4:7777").map(|s| s.bytes), Some(300 * MB));
+    t.update(5_500, Some(&map), jc(450, 80, 40), &mut sizes);
+    let v = t.view(5_500, Some(&map), &sizes).unwrap();
+    assert_eq!((v.title.as_str(), v.context.as_str()), ("Loading The Island", "1.2.3.4:7777  ·  The Island"));
+    assert_eq!((v.bytes.as_ref().unwrap().progress.done, strip_frac(&v)), (50 * MB, None));
+    assert!(strip_captions(&v).0.starts_with("50.0 MB read"));
+
+    // World step finishes: its bytes are recorded, the strip summarises the whole join.
+    let spawning = js(JoinPhase::Spawning, "Server accepted connection", "TheIsland", None);
+    t.update(6_000, Some(&spawning), jc(450, 80, 40), &mut sizes);
+    let done = js(JoinPhase::Spawning, "Server accepted connection", "TheIsland", Some(9_000));
+    assert!(t.update(7_000, Some(&done), jc(500, 90, 45), &mut sizes), "world size recorded");
+    assert_eq!(sizes.get("world:theisland").map(|s| s.bytes), Some(50 * MB));
+    let v = t.view(8_800, Some(&done), &sizes).unwrap();
+    assert!(v.finished && v.title == "Welcome to The Island" && strip_frac(&v) == Some(1.0));
+    assert_eq!(v.total, (400 * MB, 80 * MB));
+    assert_eq!(strip_captions(&v), ("400 MB read  ·  80% from disk".to_string(), "Steam 80.0 MB  ·  joined in 0:07".to_string()));
+    assert!((v.alpha - 0.5).abs() < 0.01, "fades over the last {FADE_MS} ms");
+    assert!(!t.update(9_100, None, jc(500, 90, 45), &mut sizes));
+    assert!(t.view(9_100, None, &sizes).is_none());
+}
+
+#[test]
+fn failed_join_freezes_without_recording_and_mod_sync_counts_mods() {
+    let mut sizes = StageSizes::default();
+    let mut t = JoinTracker::default();
+    let sync = js(JoinPhase::DownloadingMods { ready: 2, total: 6, mb: 120 }, "1.2.3.4:7777", "", None);
+    t.update(0, Some(&sync), jc(0, 0, 0), &mut sizes);
+    let v = t.view(0, Some(&sync), &sizes).unwrap();
+    assert_eq!((v.title.as_str(), strip_frac(&v)), ("Downloading mods  2/6", Some(2.0 / 6.0)));
+    assert_eq!(strip_captions(&v), ("2 of 6 mods ready".to_string(), "120 MB from Steam Workshop".to_string()));
+
+    let mods = js(JoinPhase::LoadingMods { mod_count: 6 }, "1.2.3.4:7777", "", None);
+    t.update(1_000, Some(&mods), jc(0, 0, 0), &mut sizes);
+    t.update(2_000, Some(&mods), jc(50, 5, 5), &mut sizes);
+    let failed = js(JoinPhase::Failed { reason: "Server unreachable".into() }, "1.2.3.4:7777", "", Some(7_000));
+    assert!(!t.update(2_500, Some(&failed), jc(60, 6, 6), &mut sizes));
+    assert!(sizes.stages.is_empty(), "a failed step is not a size record");
+    let v = t.view(3_000, Some(&failed), &sizes).unwrap();
+    assert!(v.failed && !v.finished && v.bytes.is_none());
+    assert_eq!((v.step, v.title.as_str()), (1, "Join failed: Server unreachable"));
+    assert_eq!(strip_captions(&v), ("Back to the menu".to_string(), String::new()));
+
+    // Back at the menu mid-load (join_overlay hides without a spawn): frozen, not recorded, not "joined".
+    let mut t = JoinTracker::default();
+    let map = js(JoinPhase::LoadingMap, "1.2.3.4:7777", "TheIsland", None);
+    t.update(0, Some(&map), jc(0, 0, 0), &mut sizes);
+    let menu = js(JoinPhase::LoadingMap, "1.2.3.4:7777", "TheIsland", Some(3_000));
+    assert!(!t.update(1_000, Some(&menu), jc(20, 0, 0), &mut sizes));
+    assert!(!t.view(1_000, Some(&menu), &sizes).unwrap().finished && sizes.stages.is_empty());
+
+    // A retry after a failure is a new join (new start time): bytes and totals restart.
+    let mut t = JoinTracker::default();
+    let fail = js(JoinPhase::Failed { reason: "x".into() }, "1.2.3.4:7777", "", Some(9_000));
+    t.update(1_000, Some(&js(JoinPhase::LoadingMods { mod_count: 1 }, "1.2.3.4:7777", "", None)), jc(10, 0, 0), &mut sizes);
+    t.update(2_000, Some(&fail), jc(30, 0, 0), &mut sizes);
+    let retry = JoinSnapshot { started_ms: 3_000, ..js(JoinPhase::LoadingMods { mod_count: 1 }, "1.2.3.4:7777", "", None) };
+    t.update(3_000, Some(&retry), jc(40, 0, 0), &mut sizes);
+    t.update(4_000, Some(&retry), jc(45, 0, 0), &mut sizes);
+    let v = t.view(4_000, Some(&retry), &sizes).unwrap();
+    assert_eq!((v.bytes.unwrap().progress.done, v.total.0), (5 * MB, 5 * MB));
+}
+
+#[test]
+fn join_snapshot_is_none_when_idle_or_past_its_hide_time() {
+    let mut m = JoinPhaseMachine::default();
+    assert!(m.snapshot(0).is_none());
+    m.on_connecting("1.2.3.4:7777?Password=x", 100);
+    let s = m.snapshot(150).unwrap();
+    assert_eq!((s.phase, s.target.as_str(), s.started_ms, s.hide_at_ms), (JoinPhase::Connecting, "1.2.3.4:7777", 100, None));
+    m.on_failed("boom", 200);
+    assert!(m.snapshot(200 + 4_999).is_some());
+    assert!(m.snapshot(200 + 5_000).is_none());
 }
