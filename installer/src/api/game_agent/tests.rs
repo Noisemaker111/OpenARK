@@ -325,6 +325,8 @@ fn every_game_command_talks_to_the_fake_pipe() {
     assert_eq!(req["op"], "browser_list");
     assert_eq!(req["search"], "Island");
     assert_eq!(req["timeout_ms"], 60_000);
+    // Default: passworded servers shown too (absent field = payload default true).
+    assert!(req["show_password"].is_null(), "{req}");
     assert_eq!(out["servers"][0]["name"], "Fake Island");
 
     // --filter rides along (the payload defaults an absent filter to unofficial).
@@ -333,6 +335,13 @@ fn every_game_command_talks_to_the_fake_pipe() {
     assert_eq!(req["op"], "browser_list");
     assert_eq!(req["filter"], "unofficial");
     assert_eq!(req["search"], "Noisemakerjon");
+    assert_eq!(out["servers"][0]["name"], "Fake Island");
+
+    // --no-password-servers hides passworded servers (explicit false over the pipe).
+    let out = run(&ctx, "game browser", json!({ "pid": pid, "no_password_servers": true })).unwrap();
+    let req = last_request(&requests);
+    assert_eq!(req["op"], "browser_list");
+    assert_eq!(req["show_password"], false);
     assert_eq!(out["servers"][0]["name"], "Fake Island");
 
     // A mistyped filter is refused before anything reaches the game pipe.

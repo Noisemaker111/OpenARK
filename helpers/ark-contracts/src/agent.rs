@@ -80,7 +80,11 @@ pub enum AgentRequest {
     /// Main-menu server browser: open it, optionally search, return the listed rows.
     /// `filter` is a server type (see [`browser_search_type`]); `None` means unofficial,
     /// because ASE's official servers are shut down and that list is always empty.
-    BrowserList { filter: Option<String>, search: Option<String>, max_rows: Option<u32>, timeout_ms: Option<u32> },
+    /// `show_password`: `None`/`Some(true)` also lists password-protected servers (the
+    /// default, so agents can find a passworded cluster); `Some(false)` hides them.
+    /// `search` is also written into the browser's name-filter box, so the game's own
+    /// row filter keeps only matching servers.
+    BrowserList { filter: Option<String>, search: Option<String>, max_rows: Option<u32>, show_password: Option<bool>, timeout_ms: Option<u32> },
     /// Join `address` (`host:port`), password optional; answers once in the world or on failure.
     Join { address: String, password: Option<String>, timeout_ms: Option<u32> },
     /// Character creation: spawn a default character (first region) if not already in the world.
@@ -193,7 +197,7 @@ mod tests {
             AgentRequest::Move(MoveInput { forward: 1.0, ms: 500, ..MoveInput::default() }),
             AgentRequest::LearnEngram { name: "Stone Pick".into() },
             AgentRequest::SettingsSet { values: vec![("FOV".into(), "90".into())] },
-            AgentRequest::BrowserList { filter: Some("unofficial".into()), search: Some("Noisemakerjon".into()), max_rows: Some(10), timeout_ms: None },
+            AgentRequest::BrowserList { filter: Some("unofficial".into()), search: Some("Noisemakerjon".into()), max_rows: Some(10), show_password: Some(false), timeout_ms: None },
         ];
         for r in reqs {
             let line = serde_json::to_string(&r).unwrap();
@@ -220,9 +224,12 @@ mod tests {
 
     #[test]
     fn browser_list_without_filter_field_still_parses() {
-        // Pre-filter payloads/clients: a missing `filter` field reads as None (= unofficial).
+        // Pre-filter payloads/clients: a missing `filter` field reads as None (= unofficial),
+        // and a missing `show_password` reads as None (= show passworded servers).
         let req: AgentRequest = serde_json::from_str(r#"{"op":"browser_list","search":"x"}"#).unwrap();
-        assert_eq!(req, AgentRequest::BrowserList { filter: None, search: Some("x".into()), max_rows: None, timeout_ms: None });
+        assert_eq!(req, AgentRequest::BrowserList { filter: None, search: Some("x".into()), max_rows: None, show_password: None, timeout_ms: None });
+        let req: AgentRequest = serde_json::from_str(r#"{"op":"browser_list","show_password":false}"#).unwrap();
+        assert_eq!(req, AgentRequest::BrowserList { filter: None, search: None, max_rows: None, show_password: Some(false), timeout_ms: None });
     }
 
     #[test]
