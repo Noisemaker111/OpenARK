@@ -11,7 +11,7 @@
 pub(crate) use ark_patcher::bootstrap::{
     format_compact_size, StreamBootstrap, StreamCoreDecision, STREAM_MANIFEST_FILENAME,
 };
-pub(crate) use ark_patcher::cli::{parse_args, run_cli, CliAction, LaunchMode};
+pub(crate) use ark_patcher::cli::{parse_args, run_cli, LaunchMode};
 pub(crate) use ark_patcher::game::{Game, PatchModule, STREAM_LAUNCHER_FILENAME};
 pub(crate) use ark_patcher::manifest::{
     sha256_bytes, sha256_file, PatcherReceipt, StreamInstallReceipt, RECEIPT_FILENAME, STREAM_RECEIPT_FILENAME,
