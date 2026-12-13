@@ -62,6 +62,18 @@ const { branch, title, count } = await stage("prepare", () => {
 });
 say(`landing ${count} commit(s) as "${title}"`);
 
+// GitHub's `check` runs on Linux and never compiles the Windows-only installer tests,
+// so a broken installer test once reached main. Run them here whenever installer/ changed.
+const changed = sh(["git", "diff", "--name-only", "origin/main..main"]).split("\n");
+if (changed.some((f) => f.startsWith("installer/") || f.startsWith("helpers/"))) {
+  await stage("installer-test", () => {
+    const p = Bun.spawnSync(["bun", "tools/installer-test.ts"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+    const out = (p.stdout.toString() + p.stderr.toString()).trim();
+    if (p.exitCode !== 0 || /FAILED/.test(out)) throw new Error(out.slice(-1500));
+    say(`   ${out.split("\n").filter((l) => /test result/.test(l)).at(-1)?.trim() ?? "passed"}`);
+  });
+}
+
 const pr = await stage("push+pr", () => {
   sh(["git", "push", "-q", "-f", "origin", `main:refs/heads/${branch}`]);
   const body = sh(["git", "log", "--format=- %s", "origin/main..main"]) + "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)";
