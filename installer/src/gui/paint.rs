@@ -474,6 +474,36 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             state.hit_rects.push(rect);
             return;
         }
+        if id == ControlId::RememberPassword {
+            // Checkbox: `primary` = checked. Box on the left, label beside it.
+            let size = s(18);
+            let top = rect.y + (rect.h - size) / 2;
+            unsafe {
+                if primary {
+                    fill_round_rect(g, rect.x, top, size, size, s(4) as f32, if hot { 0xffa0ffff } else { CYAN });
+                    draw_text_line(hdc, bold, BG, "✓", rect.x, top, size, size, true);
+                } else {
+                    fill_round_rect(g, rect.x, top, size, size, s(4) as f32, 0xff112b35);
+                    let border = if hot { 0xff4ea3ad } else { 0xff2a4d59 };
+                    stroke_round_rect(g, rect.x, top, size, size, s(4) as f32, border, (dpi as f32 / 96.0 * 1.5).max(1.5));
+                }
+                draw_text_line(hdc, body, INK, text, rect.x + s(28), rect.y, rect.w - s(28), rect.h, false);
+            }
+            state.hit_rects.push(rect);
+            return;
+        }
+        if id == ControlId::ForgetPassword {
+            // Small text link; underlined on hover.
+            unsafe {
+                let color = if hot { 0xffaeffff } else { CYAN };
+                draw_text_line(hdc, body, color, text, rect.x, rect.y, rect.w, rect.h, true);
+                if hot {
+                    fill_rect(g, rect.x + s(8), rect.y + rect.h - s(5), rect.w - s(16), s(1), color);
+                }
+            }
+            state.hit_rects.push(rect);
+            return;
+        }
         if id == ControlId::TogglePassword {
             let border = if state.password_visible { CYAN } else { 0xff2b4d59 };
             draw_button(
@@ -677,10 +707,23 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             false,
             true,
         );
+        button(
+            ControlId::RememberPassword,
+            24,
+            348,
+            260,
+            30,
+            "Remember password",
+            state.password_remember,
+            true,
+        );
+        if state.password_saved {
+            button(ControlId::ForgetPassword, 470, 348, 66, 30, "Forget", false, true);
+        }
         // Join is ALWAYS enabled, even with an empty password (blank = no password).
-        button(ControlId::Join, 24, 356, 156, 44, "Join", true, true);
-        button(ControlId::Cancel, 192, 356, 120, 44, "Cancel", false, true);
-        label(small, MUTED, 24, 412, 512, 24, hint);
+        button(ControlId::Join, 24, 390, 156, 44, "Join", true, true);
+        button(ControlId::Cancel, 192, 390, 120, 44, "Cancel", false, true);
+        label(small, MUTED, 24, 446, 512, 24, hint);
     } else if tab == 0 {
         let action = ControlId::Play;
         let secondary = if tiny && st.stream_installed {
