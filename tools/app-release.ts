@@ -151,9 +151,7 @@ function currentBundle(): Bundle | null {
 
 const nextTag = await stage("preflight", () => {
   if (process.platform !== "win32") throw new Error("run on the Windows PC (payload build and exe proof need it)");
-  if (sh(["tasklist", "/FI", "IMAGENAME eq ShooterGame.exe", "/NH"]).includes("ShooterGame.exe")) {
-    throw new Error("ARK is running. Close it first.");
-  }
+  // An open ARK never blocks a release (Jon, 2026-12-13): nothing here touches the installed game.
   if (sh(["git", "status", "--porcelain"])) throw new Error("working tree is not clean");
   const branch = sh(["git", "branch", "--show-current"]);
   // A real release must run on clean, synced main. A dry run publishes nothing, so it may

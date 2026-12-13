@@ -7,7 +7,7 @@
 // target/test-logs/<stamp>.log (shared repo-root target/). A heartbeat prints every 15 s while
 // cargo is quiet, so a long compile never looks hung. On timeout or Ctrl+C the
 // whole process tree is killed (taskkill /T), so nothing a test started is left
-// behind. Refuses to start while ARK is running, and fails if a ShooterGame.exe
+// behind. Leaves an already-open ARK alone, and fails if a new ShooterGame.exe
 // appears during the run (a test must never launch the game).
 import { mkdirSync, createWriteStream } from "node:fs";
 import { join, resolve } from "node:path";
@@ -33,11 +33,10 @@ async function gamePids(): Promise<number[]> {
   return [...out.matchAll(/^"ShooterGame\.exe","(\d+)"/gm)].map((m) => Number(m[1]));
 }
 
+// The player's open ARK is left alone (Jon, 2026-12-13: tests run while the game is open);
+// only a ShooterGame.exe that appears during the run is a test bug.
 const before = await gamePids();
-if (before.length) {
-  console.error(`ARK is running (pid ${before.join(", ")}). Not running tests while the game is open.`);
-  process.exit(2);
-}
+if (before.length) console.log(`ARK already running (pid ${before.join(", ")}); leaving it alone.`);
 
 const logDir = join(root, "target", "test-logs");
 mkdirSync(logDir, { recursive: true });
@@ -100,7 +99,7 @@ process.on("SIGTERM", onSignal);
 
 // A test that launches the game is a bug: kill everything the moment it shows up.
 const gameWatch = setInterval(async () => {
-  const pids = await gamePids();
+  const pids = (await gamePids()).filter((pid) => !before.includes(pid));
   if (pids.length && !killedFor) {
     killedFor = `ShooterGame.exe started during tests (pid ${pids.join(", ")})`;
     killTree(killedFor);
