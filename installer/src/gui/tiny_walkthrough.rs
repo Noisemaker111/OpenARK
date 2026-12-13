@@ -38,8 +38,7 @@ const STATE_UPDATE_PAUSED: u32 = 0x200;
 const FILE_WORKERS: usize = 6;
 const CHUNK_THREADS: usize = 4;
 
-pub(super) const STOPPED_NOTE: &str = "Download stopped — nothing was kept.";
-pub(super) const PAUSED_NOTE: &str = "Download paused. You can click Uninstall in Steam later to free the space.";
+pub(super) const STOPPED_NOTE: &str = "Steam's download is gone and its space is freed. Your ARK key stays in Steam.";
 pub(super) const NOT_OWNED: &str = "This Steam account doesn't own ARK. Sign in to the Steam account that owns ARK, then try again.";
 pub(super) const FILE_LIST_MISSING: &str =
     "Steam's file list for ARK is missing. In Steam open ARK > Properties > Installed Files > Verify, then try again.";
@@ -188,11 +187,8 @@ pub(super) fn advance(step: &Step, s: &Snapshot) -> Option<Step> {
     let unlocked = s.has_key && s.manifest_gid.is_some();
     match step {
         Step::Unlock if unlocked => Some(match s.app {
-            AppPresence::Downloading => Step::StopDownload,
-            AppPresence::Paused => Step::Install {
-                from_local: false,
-                note: Some(PAUSED_NOTE),
-            },
+            // A paused download still holds tens of GB of preallocated files: Steam must uninstall it.
+            AppPresence::Downloading | AppPresence::Paused => Step::StopDownload,
             AppPresence::Absent => Step::Install {
                 from_local: false,
                 note: Some(STOPPED_NOTE),
@@ -207,16 +203,12 @@ pub(super) fn advance(step: &Step, s: &Snapshot) -> Option<Step> {
                 from_local: false,
                 note: Some(STOPPED_NOTE),
             }),
-            AppPresence::Paused => Some(Step::Install {
-                from_local: false,
-                note: Some(PAUSED_NOTE),
-            }),
             // The player let it finish: use the full install, uninstall nothing.
             AppPresence::FullyInstalled => Some(Step::Install {
                 from_local: true,
                 note: None,
             }),
-            AppPresence::Downloading => None,
+            AppPresence::Downloading | AppPresence::Paused => None,
         },
         Step::FreeSpace { .. } if s.app == AppPresence::Absent => Some(Step::Ready {
             note: Some(REMOVED_NOTE),
@@ -622,6 +614,12 @@ impl AppState {
                 }
                 walk.last = Some(snap);
                 let Some(next) = advance(&walk.step, &snap) else { return false };
+                // The moment ARK is unlocked, put Steam's Uninstall prompt in front of the player:
+                // Steam has already started reserving tens of GB for the download.
+                if next == Step::StopDownload {
+                    walk.opened_at = Some(Instant::now());
+                    open_steam(&format!("steam://uninstall/{ASE_APP_ID}"));
+                }
                 walk.step = next;
                 self.start_tiny_install_job();
                 true

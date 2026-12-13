@@ -8,14 +8,19 @@ pub(super) fn copy(walk: &Walkthrough) -> (&'static str, String, Option<&'static
     let join = walk.join.is_some();
     match &walk.step {
         Step::Unlock => (
-            "Let Steam unlock ARK",
-            "In Steam's window click Install. You only need it to start — we'll tell you when to stop.".into(),
-            Some("Open Steam install"),
+            "Unlock ARK in Steam",
+            "Press Open Steam. Steam shows an Install window for ARK: click the blue Install button. \
+             ARK will not really download — a few seconds later OpenARK asks Steam to stop."
+                .into(),
+            Some("Open Steam"),
         ),
         Step::StopDownload => (
-            "Stop the download",
-            "Got it. Now stop Steam's download: click Uninstall in the Steam window we just opened.".into(),
-            Some("Open Steam uninstall"),
+            "Stop Steam's download",
+            "ARK is unlocked. Steam now asks \"Would you like to uninstall ARK: Survival Evolved?\" — click Uninstall. \
+             That only removes the download Steam just started (it reserves tens of GB). Your key stays. \
+             Don't use Pause: a paused download keeps that space."
+                .into(),
+            Some("Show Uninstall again"),
         ),
         Step::Install { from_local: true, .. } => (
             "Installing Tiny",
@@ -58,8 +63,12 @@ fn status(walk: &Walkthrough) -> String {
             _ => "Waiting for you to click Install in Steam…".into(),
         },
         Step::Unlock => "Press the button to open Steam.".into(),
-        Step::StopDownload if walk.steam_opened() => "Waiting for Steam to stop the download…".into(),
-        Step::StopDownload => "Steam started the download and unlocked ARK.".into(),
+        Step::StopDownload => match walk.last {
+            Some(s) if s.app == AppPresence::Paused => {
+                "Steam paused the download but still holds its space. Click Uninstall in Steam.".into()
+            }
+            _ => "Waiting for you to click Uninstall in Steam…".into(),
+        },
         Step::Install { .. } if p.setting_up.load(Ordering::Relaxed) => "Setting up Tiny…".into(),
         Step::Install { .. } => {
             let (done, total) = (p.done.load(Ordering::Relaxed), p.total.load(Ordering::Relaxed));
