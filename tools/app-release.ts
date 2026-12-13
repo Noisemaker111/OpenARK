@@ -13,6 +13,7 @@
 //                 builds/publishes OpenARK.exe, verify, site.
 //
 // Stages (each timed into target/app-release-runs.jsonl and printed as it runs):
+//   accept     `accept gate`: every accept.json scenario passed in the rig on these exact files, else stop
 //   preflight  main clean and equal to origin/main, next tag, mode
 //   payload    one version everywhere: the bundle is signed with code(nextTag)
 //              (v0.1.1 -> 1001, tools/release-version.ts). Unchanged payload sources ->
@@ -38,6 +39,7 @@ import { join, resolve } from "node:path";
 import { versionCode, versionLabel } from "./release-version.ts";
 import { arkWin64Dir } from "../ark-render/tools/lib/env.ts";
 import { exportSymbols } from "../ark-render/tools/symbols.ts";
+import { acceptGate } from "./accept/gate.ts";
 
 const REPO = "Noisemaker111/OpenARK";
 const SITE = "https://openark.noisemakerjon.com";
@@ -186,6 +188,11 @@ async function currentBundle(): Promise<Bundle | null> {
   if (!zip) return null;
   return { tag, version: bundleCode(tag)!, url: zip.url, inputs: rel.body.match(/inputs: ([0-9a-f]{16})/)?.[1] ?? null };
 }
+
+// Real-use gate first: nothing ships that the accept rig has not launched, joined and watched (tools/accept/).
+await stage("accept", () => {
+  console.log(`   ${acceptGate()}`);
+});
 
 const plan = await stage("preflight", async () => {
   if (process.platform !== "win32") throw new Error("run on the Windows PC (payload build and exe proof need it)");

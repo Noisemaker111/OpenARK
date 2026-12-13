@@ -3,11 +3,12 @@
 //
 //   bun tools/openark.ts land [--title "..."]
 //
-// branch from local main -> push -> PR -> follow the `check` run live -> squash merge ->
+// accept gate (real-use scenarios proven on these files) -> branch from local main -> push -> PR -> follow the `check` run live -> squash merge ->
 // reset local main to the merged origin/main (only after proving the trees are identical).
 // Each stage is timed into target/land-runs.jsonl.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { acceptGate } from "./accept/gate.ts";
 
 const REPO = "Noisemaker111/OpenARK";
 const root = resolve(import.meta.dir, "..");
@@ -48,6 +49,11 @@ async function stage<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
     process.exit(1);
   }
 }
+
+// Real-use gate first: main only takes what the accept rig proved on these files (tools/accept/).
+await stage("accept", () => {
+  say(acceptGate());
+});
 
 const { branch, title, count } = await stage("prepare", () => {
   if (sh(["git", "branch", "--show-current"]) !== "main") throw new Error("run from main");
