@@ -5,9 +5,12 @@
 //
 // Stages (each timed into target/app-release-runs.jsonl and printed as it runs):
 //   preflight  main clean and equal to origin/main, no ARK running, next tag
-//   payload    reuse the current signed bundle when its inputs are unchanged; otherwise
-//              build ark_payload.dll + d3d11.dll locally (cargo.exe, needs the PC), sign as
-//              payload-v<N+1>, zip, upload as prerelease payload-v<N+1>, point repo vars at it
+//   payload    one version everywhere: the bundle is signed with code(nextTag)
+//              (v0.1.1 -> 1001, tools/release-version.ts). Unchanged payload sources ->
+//              re-sign the previous bundle's DLL bytes at the new code (no rebuild, ~1 s);
+//              changed -> build ark_payload.dll + d3d11.dll locally (cargo.exe, needs the PC)
+//              and sign fresh. Zip/upload/vars as before; prerelease tag is payload-vX.Y.Z
+//              while files on disk keep the code (payload-v1001.dll, loader-compatible).
 //   release    dispatch release.yml (CI builds OpenARK.exe with OPENARK_RELEASE_TAG, proves it,
 //              tags vX.Y.Z, publishes) and follow that exact run until it ends
 //   verify     download OpenARK.exe, check checksum and `--version` == tag
@@ -19,6 +22,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, copyFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
+import { versionCode, versionLabel } from "./release-version.ts";
 
 const REPO = "Noisemaker111/OpenARK";
 const SITE = "https://openark.noisemakerjon.com";
@@ -104,17 +108,29 @@ function payloadInputsHash(): string {
 
 interface Bundle { tag: string; version: number; url: string; inputs: string | null }
 
+/** Bundle prerelease tag -> payload version code. Legacy `payload-v17` -> 17;
+ *  current `payload-v0.1.1` -> versionCode("v0.1.1") = 1001. Null when not a bundle tag. */
+function bundleCode(tag: string): number | null {
+  const m = /^payload-v(\d+)(?:\.(\d+)\.(\d+))?$/.exec(tag);
+  if (!m) return null;
+  try {
+    return m[2] === undefined ? Number(m[1]) : versionCode(`v${m[1]}.${m[2]}.${m[3]}`);
+  } catch {
+    return null;
+  }
+}
+
 function currentBundle(): Bundle | null {
   const rows = JSON.parse(sh(["gh", "release", "list", "-R", REPO, "--limit", "100", "--json", "tagName"])) as { tagName: string }[];
-  const tags = rows.map((r) => r.tagName).filter((t) => /^payload-v\d+$/.test(t));
+  const tags = rows.map((r) => r.tagName).filter((t) => bundleCode(t) !== null);
   if (!tags.length) return null;
-  const tag = tags.sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))[0]!;
+  const tag = tags.sort((a, b) => bundleCode(b)! - bundleCode(a)!)[0]!;
   const rel = JSON.parse(sh(["gh", "release", "view", tag, "-R", REPO, "--json", "body,assets"])) as {
     body: string; assets: { name: string; url: string }[];
   };
   const zip = rel.assets.find((a) => a.name.endsWith(".zip"));
   if (!zip) return null;
-  return { tag, version: Number(tag.slice(9)), url: zip.url, inputs: rel.body.match(/inputs: ([0-9a-f]{16})/)?.[1] ?? null };
+  return { tag, version: bundleCode(tag)!, url: zip.url, inputs: rel.body.match(/inputs: ([0-9a-f]{16})/)?.[1] ?? null };
 }
 
 const nextTag = await stage("preflight", () => {
@@ -123,10 +139,21 @@ const nextTag = await stage("preflight", () => {
     throw new Error("ARK is running. Close it first.");
   }
   if (sh(["git", "status", "--porcelain"])) throw new Error("working tree is not clean");
-  if (sh(["git", "branch", "--show-current"]) !== "main") throw new Error("switch to main");
-  sh(["git", "fetch", "-q", "origin", "main", "--tags"]);
-  const [ahead, behind] = sh(["git", "rev-list", "--left-right", "--count", "main...origin/main"]).split(/\s+/).map(Number);
-  if (ahead || behind) throw new Error(`main is ${ahead} ahead / ${behind} behind origin; land it first (openark land)`);
+  const branch = sh(["git", "branch", "--show-current"]);
+  // A real release must run on clean, synced main. A dry run publishes nothing, so it may
+  // preview from any branch (e.g. a worktree) against the local tags.
+  if (!dryRun && branch !== "main") throw new Error("switch to main");
+  if (dryRun && branch !== "main") say(`   dry run off ${branch || "detached HEAD"} (a real release needs main)`);
+  try {
+    sh(["git", "fetch", "-q", "origin", "main", "--tags"]);
+  } catch (e) {
+    if (!dryRun) throw e;
+    say(`   dry run: tag fetch skipped (${(e as Error).message.split("\n")[0]})`);
+  }
+  if (!dryRun) {
+    const [ahead, behind] = sh(["git", "rev-list", "--left-right", "--count", "main...origin/main"]).split(/\s+/).map(Number);
+    if (ahead || behind) throw new Error(`main is ${ahead} ahead / ${behind} behind origin; land it first (openark land)`);
+  }
   const plan = JSON.parse(sh(["bun", "tools/openark.ts", "release", "--bump", bump, "--dry-run", "--json"]));
   say(`   next tag ${plan.nextTag} (latest ${plan.latestTag ?? "none"}) at ${String(plan.headSha).slice(0, 7)}`);
   return plan.nextTag as string;
@@ -137,41 +164,72 @@ await stage("payload", async () => {
   const current = currentBundle();
   const vars = JSON.parse(sh(["gh", "variable", "list", "-R", REPO, "--json", "name,value"])) as { name: string; value: string }[];
   const varUrl = vars.find((v) => v.name === "OPENARK_BUNDLE_URL")?.value;
-  if (current && current.inputs === inputs && varUrl === current.url) {
-    say(`   payload sources unchanged (inputs ${inputs}): reusing ${current.tag}`);
+  // One version everywhere: this release's payload is signed with code(nextTag).
+  const code = versionCode(nextTag);
+  say(`   payload ${nextTag} (code ${code})`);
+  const unchanged = Boolean(current && current.inputs === inputs && varUrl === current.url);
+  if (unchanged && current!.version === code) {
+    say(`   payload sources unchanged (inputs ${inputs}): reusing ${current!.tag}`);
     return;
   }
-  const next = (current?.version ?? 0) + 1;
-  say(`   payload sources ${inputs} != ${current?.tag ?? "none"} (${current?.inputs ?? "unrecorded"}): building payload-v${next}`);
-  if (dryRun) return;
   const ark = join(root, "ark-render");
+  const out = join(root, "installer", "target", `release-bundle-v${code}`);
+  const zip = join(root, "installer", "target", `openark-bundle-v${code}.zip`);
+  const bundleTag = `payload-${nextTag}`;
+  const note = sh(["git", "log", "-1", "--format=%s"]).replace(/"/g, "'").slice(0, 100);
+  const signLocal = (dll: string) =>
+    stream(["bun", "tools/publish-client-dll.ts", "--sign-local", out, "--tag", nextTag, "--note", note,
+      "--dll", dll], ark);
+  const uploadBundle = () => {
+    rmSync(zip, { force: true });
+    const files = ["ark_symbols.bin", "d3d11.dll", `payload-v${code}.dll`, `payload-v${code}.manifest.json`];
+    sh(["powershell", "-NoProfile", "-Command", `Compress-Archive -Path ${files.join(",")} -DestinationPath '${zip}'`], out);
+    const sha = createHash("sha256").update(readFileSync(zip)).digest("hex");
+    sh(["gh", "release", "create", bundleTag, zip, "-R", REPO, "--target", "main", "--prerelease",
+      "--title", `Signed ASE payload ${nextTag} (release input)`,
+      "--notes", `Pre-signed client bundle consumed by the Release workflow. Not an app release.\ninputs: ${inputs}\nsha256: ${sha}`]);
+    const url = `https://github.com/${REPO}/releases/download/${bundleTag}/openark-bundle-v${code}.zip`;
+    sh(["gh", "variable", "set", "OPENARK_BUNDLE_URL", "-R", REPO, "--body", url]);
+    sh(["gh", "variable", "set", "OPENARK_BUNDLE_SHA256", "-R", REPO, "--body", sha]);
+    say(`   uploaded ${bundleTag} (${sha.slice(0, 12)})`);
+  };
+  if (unchanged) {
+    // Sources unchanged: the DLL bytes are identical, only the signed version code moves
+    // to this release's tag. Re-sign the previous bundle's DLL (~1 s, no rebuild).
+    say(`   payload sources unchanged (inputs ${inputs}): re-signing ${current!.tag} DLL bytes as ${versionLabel(code)} (code ${code})`);
+    if (dryRun) return;
+    const prevDir = join(root, "installer", "target", `resign-prev-v${current!.version}`);
+    const extracted = join(prevDir, "extracted");
+    rmSync(prevDir, { recursive: true, force: true });
+    mkdirSync(extracted, { recursive: true });
+    sh(["gh", "release", "download", current!.tag, "-R", REPO, "-p", "openark-bundle-*.zip", "-D", prevDir, "--clobber"]);
+    const prevZip = join(prevDir, `openark-bundle-v${current!.version}.zip`);
+    if (!existsSync(prevZip)) throw new Error(`previous bundle zip not found in ${prevDir}`);
+    sh(["powershell", "-NoProfile", "-Command", `Expand-Archive -Force -Path '${prevZip}' -DestinationPath '${extracted}'`]);
+    const prevDll = join(extracted, `payload-v${current!.version}.dll`);
+    if (!existsSync(prevDll)) throw new Error(`previous payload DLL not found at ${prevDll}`);
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    await signLocal(prevDll);
+    copyFileSync(join(extracted, "ark_symbols.bin"), join(out, "ark_symbols.bin"));
+    copyFileSync(join(extracted, "d3d11.dll"), join(out, "d3d11.dll"));
+    uploadBundle();
+    return;
+  }
+  say(`   payload sources ${inputs} != ${current?.tag ?? "none"} (${current?.inputs ?? "unrecorded"}): building ${nextTag} (code ${code})`);
+  if (dryRun) return;
   await stream(["cargo.exe", "build", "--release", "-p", "ark-render", "-p", "ark-loader", "--color", "never"], ark,
     /^\s*(Compiling (ark|game|helper)|Finished|error|warning)/);
-  const out = join(root, "installer", "target", `release-bundle-v${next}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const note = sh(["git", "log", "-1", "--format=%s"]).replace(/"/g, "'").slice(0, 100);
-  await stream(["bun", "tools/publish-client-dll.ts", "--sign-local", out, "--version", String(next), "--note", note,
-    "--dll", "target/release/ark_payload.dll"], ark);
+  await signLocal("target/release/ark_payload.dll");
   // Symbols come from the previous bundle: they change only when ShooterGame.exe does.
-  const prev = join(root, "installer", "target", `release-bundle-v${next - 1}`, "ark_symbols.bin");
-  const symbols = existsSync(prev) ? prev : join(root, "installer", "target", "preview16", "ark_symbols.bin");
-  if (!existsSync(symbols)) throw new Error(`missing ark_symbols.bin (looked in ${prev})`);
+  const prev = current ? join(root, "installer", "target", `release-bundle-v${current.version}`, "ark_symbols.bin") : "";
+  const symbols = prev && existsSync(prev) ? prev : join(root, "installer", "target", "preview16", "ark_symbols.bin");
+  if (!existsSync(symbols)) throw new Error(`missing ark_symbols.bin (looked in ${prev || "previous bundle"})`);
   copyFileSync(symbols, join(out, "ark_symbols.bin"));
   copyFileSync(join(ark, "target", "release", "d3d11.dll"), join(out, "d3d11.dll"));
-  const zip = join(root, "installer", "target", `openark-bundle-v${next}.zip`);
-  rmSync(zip, { force: true });
-  const files = ["ark_symbols.bin", "d3d11.dll", `payload-v${next}.dll`, `payload-v${next}.manifest.json`];
-  sh(["powershell", "-NoProfile", "-Command", `Compress-Archive -Path ${files.join(",")} -DestinationPath '${zip}'`], out);
-  const sha = createHash("sha256").update(readFileSync(zip)).digest("hex");
-  const tag = `payload-v${next}`;
-  sh(["gh", "release", "create", tag, zip, "-R", REPO, "--target", "main", "--prerelease",
-    "--title", `Signed ASE payload v${next} (release input)`,
-    "--notes", `Pre-signed client bundle consumed by the Release workflow. Not an app release.\ninputs: ${inputs}\nsha256: ${sha}`]);
-  const url = `https://github.com/${REPO}/releases/download/${tag}/openark-bundle-v${next}.zip`;
-  sh(["gh", "variable", "set", "OPENARK_BUNDLE_URL", "-R", REPO, "--body", url]);
-  sh(["gh", "variable", "set", "OPENARK_BUNDLE_SHA256", "-R", REPO, "--body", sha]);
-  say(`   uploaded ${tag} (${sha.slice(0, 12)})`);
+  uploadBundle();
 });
 
 if (dryRun) {

@@ -827,11 +827,10 @@ async function runLegacyShip(ctx: {
       console.log(`[ship] client payload ${sha.slice(0, 12)} is already live (v${payload.version}); not publishing`);
       timings.push(["client_publish", null]);
     } else {
-      const fullNote = `${note ?? `ship ${headSha.slice(0, 9)}`} git=${headSha.slice(0, 12)}`;
-      const c = await timed("client_publish", () =>
-        runPrefixed("publish", "bun", [join(REPO, "tools", "publish-client-dll.ts"), "--no-build", "--dll", payloadDll, "--note", fullNote]),
-      );
-      if (c) fail(`client publish failed (exit ${c})`);
+      // One version everywhere: a changed client payload ships as an app release (its tag is the payload version),
+      // never as a free-numbered hot publish from here.
+      console.log(`[ship] client payload ${sha.slice(0, 12)} differs from live v${payload.version}; ship it with: bun tools/openark.ts app-release --bump patch`);
+      timings.push(["client_publish", null]);
     }
   }
 

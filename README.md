@@ -2,7 +2,7 @@
 
 ## Play ARK: Survival Evolved on Windows
 
-Visit [openark.noisemakerjon.com](https://openark.noisemakerjon.com/) and choose **Download for Windows** to get [OpenARK.exe](https://openark.noisemakerjon.com/OpenARK.exe). Early build v0.1.0 (payload v16) has passed isolated installation and removal checks. Windows may show an unknown publisher warning. Gameplay verification is pending.
+Visit [openark.noisemakerjon.com](https://openark.noisemakerjon.com/) and choose **Download for Windows** to get [OpenARK.exe](https://openark.noisemakerjon.com/OpenARK.exe). Version v0.1.0 has passed isolated installation and removal checks. Windows may show an unknown publisher warning. Gameplay verification is pending.
 
 In the current checkout, choose **Home → Tiny Install → On**, then **Servers → Join**. The launcher finds the selected server’s advertised HTTPS source, checks its catalog and prepares a separate folder automatically. Without local startup files, Steam QR sign-in is required. Servers without a compatible source cannot use Tiny. Turning Tiny off keeps saved files.
 

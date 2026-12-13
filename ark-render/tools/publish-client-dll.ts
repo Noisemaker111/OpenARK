@@ -3,10 +3,13 @@
 /**
  *   bun tools/publish-client-dll.ts --init-key                       generate PC-only Ed25519 keypair + update signing-pubkey.txt
  *   bun tools/publish-client-dll.ts --loader [--no-build]            build on VPS + upload one-time d3d11.dll loader
- *   bun tools/publish-client-dll.ts [--note "..."] [--version N] [--tag "..."] [--no-build] [--dll|--payload <path>]
+ *   bun tools/publish-client-dll.ts --tag vX.Y.Z [--note "..."] [--no-build] [--dll|--payload <path>]
  *                                                                    build on VPS + sign + upload ark_payload.dll
- *   bun tools/publish-client-dll.ts --sign-local <dir> [--version N] [--note "..."] [--dll|--payload <path>]
+ *   bun tools/publish-client-dll.ts --sign-local <dir> --tag vX.Y.Z [--note "..."] [--dll|--payload <path>]
  *                                                                    sign local ark_payload.dll into <dir> (e.g. Win64/ark-payload)
+ * One version everywhere: --tag vX.Y.Z signs manifest version = versionCode(tag)
+ * (X*1_000_000 + Y*1_000 + Z, see tools/release-version.ts). Bare-integer --version is refused;
+ * a hot payload update between app releases is a patch release (bump the tag).
  *   bun tools/publish-client-dll.ts --remote-challenge <path|-|/srv/ark/.../ark_payload.dll> [--release-sha <sha>] [--note "..."] [--version N]
  *                                                                    0 MB WAN challenge-sign for v<N> + forward-rollback v<N+1>
  */
@@ -17,6 +20,7 @@ import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { REPO, shQuote, sshRun } from "./lib/ssh.ts";
 import { runBuild } from "./vps/build.ts";
+import { versionCode, versionLabel } from "../../tools/release-version.ts";
 
 const keyDir = join(homedir(), ".ark-render");
 const keyPath = join(keyDir, "signing-key.pem");
@@ -627,26 +631,44 @@ async function main() {
 
   const signLocalDir = opt("sign-local");
   if (signLocalDir) {
+    if (flag("version")) die(`--version is refused: one version everywhere, pass --tag vX.Y.Z (got --version ${opt("version")})`);
+    const tag = opt("tag");
+    if (!tag) die(`--tag vX.Y.Z is required to sign the payload (one version everywhere; bare integers refused)`);
+    let ver: number;
+    try {
+      ver = versionCode(tag);
+    } catch (e) {
+      die(`${(e as Error).message}; pass --tag vX.Y.Z`);
+    }
     const dll = resolveDllPath(opt("dll") || opt("payload"), "ark_payload.dll", true);
     if (!existsSync(dll)) die(`no payload DLL at ${dll}`);
     const { priv, pub } = loadSigningKey();
-    const ver = Number(opt("version", "1")) || 1;
-    const note = opt("note", "local signed payload");
+    const note = opt("note", `payload ${versionLabel(ver)}`);
     const bytes = readFileSync(dll);
     const manifest = buildSignedManifest(bytes, ver, note, priv, pub);
     const dstDir = resolve(signLocalDir);
     mkdirSync(dstDir, { recursive: true });
+    // Filenames on disk keep the numeric code (payload-v1001.dll); the tag label is the
+    // user-facing version (v0.1.1) and the loader keys off the manifest `version` code.
     copyFileSync(dll, join(dstDir, `payload-v${ver}.dll`));
     writeFileSync(join(dstDir, `payload-v${ver}.manifest.json`), `${JSON.stringify(manifest)}\n`);
     writeFileSync(
       join(dstDir, "state.json"),
       `${JSON.stringify({ highest_version: ver, active_version: ver, prev_version: 0, pending_probe: 0, failed_versions: [] })}\n`,
     );
-    console.log(`signed local payload v${ver} -> ${dstDir} (sha256 ${manifest.sha256.slice(0, 16)})`);
+    console.log(`signed local payload ${versionLabel(ver)} (code ${ver}) -> ${dstDir} (sha256 ${manifest.sha256.slice(0, 16)})`);
     process.exit(0);
   }
 
+  if (flag("version")) die(`--version is refused: one version everywhere, pass --tag vX.Y.Z (got --version ${opt("version")})`);
   const tag = opt("tag");
+  if (!tag) die(`--tag vX.Y.Z is required to publish the payload (one version everywhere; a hot update between app releases is a patch release)`);
+  let versionFromTag: number;
+  try {
+    versionFromTag = versionCode(tag);
+  } catch (e) {
+    die(`${(e as Error).message}; pass --tag vX.Y.Z`);
+  }
   const explicitPayload = opt("dll") || opt("payload");
   const effectiveNoBuild = noBuild || Boolean(opt("payload"));
   const dll = resolveDllPath(explicitPayload, "ark_payload.dll", effectiveNoBuild);
@@ -658,7 +680,7 @@ async function main() {
 
   const { priv, pub } = loadSigningKey();
 
-  let version = Number(opt("version", "0")) || 0;
+  const version = versionFromTag;
   let remoteCurrent = 0;
   {
     const q = await sshRun("if [ -f /srv/ark/client/payload-latest.json ]; then cat /srv/ark/client/payload-latest.json; fi", {
@@ -680,13 +702,11 @@ async function main() {
       remoteCurrent = v;
     }
   }
-  if (version === 0) {
-    version = remoteCurrent + 1;
-  } else if (version <= remoteCurrent && !flag("allow-same")) {
-    die(`refusing to publish payload v${version} <= current live v${remoteCurrent} (bump version or pass --allow-same)`);
+  if (version <= remoteCurrent && !flag("allow-same")) {
+    die(`refusing to publish payload ${versionLabel(version)} (code ${version}) <= current live code ${remoteCurrent} (bump --tag to the next patch release or pass --allow-same)`);
   }
 
-  const note = opt("note", tag ? `payload v${version} (${tag})` : `payload v${version}`);
+  const note = opt("note", `payload ${versionLabel(version)}`);
   const bytes = readFileSync(dll);
   const gzBytes = compressDllGzip9(bytes);
   const manifest = buildSignedManifest(bytes, version, note, priv, pub);
@@ -705,7 +725,7 @@ async function main() {
   );
   if (fin.status !== 0) process.exit(fin.status ?? 1);
   console.log(
-    `published signed payload v${version} (${formatGzipRatio(bytes.length, gzBytes.length)}, sha256 ${manifest.sha256.slice(0, 16)}, sig ${manifest.sig.slice(0, 16)}...)`,
+    `published signed payload ${versionLabel(version)} (code ${version}) (${formatGzipRatio(bytes.length, gzBytes.length)}, sha256 ${manifest.sha256.slice(0, 16)}, sig ${manifest.sig.slice(0, 16)}...)`,
   );
 }
 

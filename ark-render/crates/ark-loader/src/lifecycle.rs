@@ -554,3 +554,33 @@ pub(crate) fn init_loader_once() {
         diag_event("payload_none", "starting stock ARK without payload", "");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One version across OpenARK: `v0.1.1` encodes to payload code 1001
+    /// (`ark-contracts` `version_code`: X*1_000_000 + Y*1_000 + Z). A PC whose loader
+    /// state sits at legacy payload v17 must accept 1001 as an upgrade: it clears the
+    /// monotonic floor (`highest_version.max(active).max(MIN_PAYLOAD_VERSION)`, enforced
+    /// in `updater::fetch_remote_payload` via `verify_manifest`), is not failed, and is
+    /// not the already-active version.
+    #[test]
+    fn legacy_v17_state_accepts_v0_1_1_code_1001_upgrade() {
+        let state = LoaderState {
+            highest_version: 17,
+            active_version: 17,
+            prev_version: 0,
+            pending_probe: 0,
+            failed_versions: vec![],
+        };
+        let floor = state
+            .highest_version
+            .max(state.active_version)
+            .max(updater::MIN_PAYLOAD_VERSION);
+        let candidate: u64 = 1001; // v0.1.1
+        assert!(candidate >= floor, "code 1001 must clear the legacy v17 floor");
+        assert!(candidate > state.active_version, "1001 must read as an upgrade over active v17");
+        assert!(!state.is_failed(candidate));
+    }
+}
