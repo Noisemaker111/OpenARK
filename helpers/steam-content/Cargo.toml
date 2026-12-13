@@ -1,0 +1,25 @@
+[package]
+name = "steam-content"
+version = "0.1.0"
+edition = "2024"
+description = "Steam as Tiny's origin: local depot key + cached manifest discovery, SteamPipe manifest parsing, chunk decrypt/verify, and public CDN fetch"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "steam_content"
+path = "src/lib.rs"
+
+[dependencies]
+aes = { version = "0.8", features = ["zeroize"] }
+sha1 = "0.10"
+zeroize = "1"
+ruzstd = "0.9"
+lzma-rs = "0.3"
+miniz_oxide = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# native-tls (SChannel on Windows) matches installer/ and avoids a C build of ring.
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
