@@ -396,6 +396,8 @@ async function main(): Promise<void> {
       if (!serverTarget) throw new Error("no server to join (pass --server)");
     }
 
+    // The in-game browser is independent of joining (which uses the address), so a browser
+    // failure is recorded and the run continues.
     await step("browser search", async () => {
       const out = await game<{ servers?: { name: string; address: string }[] }>([
         "game",
@@ -407,7 +409,7 @@ async function main(): Promise<void> {
       ]);
       const rows = out.servers ?? [];
       return `${rows.length} row(s)${rows[0] ? `, first: ${rows[0].name} ${rows[0].address}` : ""}`;
-    });
+    }).catch(() => "");
 
     const envPassword = opts.passwordEnv ? process.env[opts.passwordEnv] : undefined;
     if (envPassword) secrets.push(envPassword);

@@ -23,10 +23,26 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, copyFileSy
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { versionCode, versionLabel } from "./release-version.ts";
+import { arkWin64Dir } from "../ark-render/tools/lib/env.ts";
 
 const REPO = "Noisemaker111/OpenARK";
 const SITE = "https://openark.noisemakerjon.com";
 const root = resolve(import.meta.dir, "..");
+
+/** `pdbscan export-symbols`: the compact table of every engine symbol the payload sources name. */
+async function exportSymbols(outBin: string): Promise<void> {
+  const win64 = arkWin64Dir();
+  const src = ["ark-render/crates/ark-render/src", "games/evolved", "ark-render/crates/ark-render/examples/benchcheck.rs"];
+  const p = Bun.spawnSync(
+    ["cargo.exe", "run", "-q", "--release", "--manifest-path", "games/evolved/arkpdb/Cargo.toml", "--bin", "pdbscan", "--",
+      join(win64, "ShooterGame.pdb"), "export-symbols", join(win64, "ShooterGame.exe"), outBin,
+      ...src.flatMap((d) => ["--src", join(root, d)])],
+    { cwd: root, stdout: "pipe", stderr: "pipe" },
+  );
+  const text = (p.stdout.toString() + p.stderr.toString()).trim();
+  if (p.exitCode !== 0 || !existsSync(outBin)) throw new Error(`symbol export failed:\n${text.slice(-1500)}`);
+  console.log(`   ${text.split("\n").at(-1)?.slice(0, 160)}`);
+}
 const PAYLOAD_INPUTS = [
   "ark-render/Cargo.toml",
   "ark-render/Cargo.lock",
@@ -223,11 +239,10 @@ await stage("payload", async () => {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   await signLocal(join(root, "target", "release", "ark_payload.dll"));
-  // Symbols come from the previous bundle: they change only when ShooterGame.exe does.
-  const prev = current ? join(root, "target", `release-bundle-v${current.version}`, "ark_symbols.bin") : "";
-  const symbols = prev && existsSync(prev) ? prev : join(root, "target", "preview16", "ark_symbols.bin");
-  if (!existsSync(symbols)) throw new Error(`missing ark_symbols.bin (looked in ${prev || "previous bundle"})`);
-  copyFileSync(symbols, join(out, "ark_symbols.bin"));
+  // Symbols change whenever ShooterGame.exe changes AND whenever the payload starts calling
+  // a new engine function, so they are re-exported from the PDB for every built payload.
+  // (Copying the previous bundle's table once shipped new features with their names missing.)
+  await exportSymbols(join(out, "ark_symbols.bin"));
   copyFileSync(join(root, "target", "release", "d3d11.dll"), join(out, "d3d11.dll"));
   uploadBundle();
 });
