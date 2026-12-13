@@ -10,6 +10,8 @@
 //       tools/hygiene-rails-baseline.json (ceilings only shrink via `--tighten`; new files must be zero).
 //   (f) No hand-built FString over Rust memory: an `FString { data: <non-null>, .. }` literal outside
 //       ark-render's `ue/` fails (the game frees by-value FStrings with FMemory::Free; see ue/fstring.rs).
+//   (f) README.md "What OpenARK does" map: every Code path exists and every `openark`/`vps`/`ark`/
+//       `OpenARK.exe`/`bun run` command in How is a real command (CAPABILITY_COMMAND_SOURCES).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -329,9 +331,166 @@ export function checkHygiene(root: string, opts: {
     }
   }
   add("fstring:scan", true, `${fstringFiles} .rs files: FString buffers only via ${FSTRING_HOME}fstring.rs`);
+  // 6. README "What OpenARK does" map: every owner path exists, every named command is real.
+  const mapProblems = checkCapabilityMap(root, { exists, readFile, walk });
+  add(
+    "capability-map",
+    mapProblems.length === 0,
+    mapProblems.length === 0 ? `README.md "${CAPABILITY_MAP_HEADING.slice(3)}" paths and commands are real` : mapProblems.join("; "),
+  );
 
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };
+}
+
+// ---------- README capability map ----------
+
+export const CAPABILITY_MAP_HEADING = "## What OpenARK does";
+export const CAPABILITY_SIDES = ["Client", "Server", "Both"] as const;
+
+/** Where each CLI named in the map keeps its real command list (read as text, so fixtures work). */
+export const CAPABILITY_COMMAND_SOURCES = {
+  openark: "tools/openark.ts", // REGISTRY `{ name: "x"` + INTERNAL `x: { blurb:`
+  vps: "ark-render/tools/vps.ts", // dispatch `case "x":`
+  ark: "ark-render/crates/panel/src/cli.rs", // HELP lines `ark <x> ...` (the server's own command)
+  exe: "installer/src/api", // `const NAME: &'static str = "x"` per OpenARK.exe API command
+  exeFlags: "installer/src/cli.rs", // `"--x"` global flags
+  scripts: "package.json", // `bun run <script>`
+} as const;
+type CommandKind = keyof typeof CAPABILITY_COMMAND_SOURCES;
+
+export interface CapabilityRow {
+  line: number;
+  side: string;
+  task: string;
+  how: string;
+  code: string;
+}
+
+/** Rows of the `| Side | Task | How | Code |` table under CAPABILITY_MAP_HEADING (header + separator skipped). */
+export function parseCapabilityMap(readme: string): { rows: CapabilityRow[]; error?: string } {
+  const lines = readme.split(/\r?\n/);
+  const start = lines.findIndex((l) => l.trim() === CAPABILITY_MAP_HEADING);
+  if (start < 0) return { rows: [], error: `README.md has no "${CAPABILITY_MAP_HEADING}" section` };
+  const rows: CapabilityRow[] = [];
+  let tableLine = 0;
+  for (let i = start + 1; i < lines.length && !lines[i]!.startsWith("## "); i++) {
+    const l = lines[i]!.trim();
+    if (!l.startsWith("|")) continue;
+    tableLine++;
+    if (tableLine <= 2) continue; // header + |---|
+    const cells = l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+    if (cells.length !== 4) return { rows, error: `README.md:${i + 1} map row needs 4 cells (Side | Task | How | Code), got ${cells.length}` };
+    const [side, task, how, code] = cells as [string, string, string, string];
+    rows.push({ line: i + 1, side, task, how, code });
+  }
+  if (!rows.length) return { rows, error: `README.md "${CAPABILITY_MAP_HEADING}" has no table rows` };
+  return { rows };
+}
+
+export const backticked = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.trim());
+
+/** Real command names per CLI, parsed from the source files named in CAPABILITY_COMMAND_SOURCES. */
+export function loadCommandSets(root: string, opts: {
+  exists?: (p: string) => boolean;
+  readFile?: (p: string) => string;
+  walk?: (dir: string) => string[];
+} = {}): Record<CommandKind, Set<string> | null> {
+  const exists = opts.exists ?? existsSync;
+  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const walk = opts.walk ?? walkFiles;
+  const read = (rel: string): string | null => {
+    const p = path.join(root, rel);
+    if (!exists(p)) return null;
+    try { return readFile(p); } catch { return null; }
+  };
+  const grab = (text: string | null, re: RegExp): Set<string> | null => (text === null ? null : new Set([...text.matchAll(re)].map((m) => m[1]!)));
+  const S = CAPABILITY_COMMAND_SOURCES;
+  const openarkText = read(S.openark);
+  const openark = grab(openarkText, /\{ name: "([a-z0-9-]+)"/g);
+  for (const n of grab(openarkText, /^\s+"?([a-z0-9-]+)"?: \{ blurb:/gm) ?? []) openark?.add(n);
+  const exeDir = path.join(root, S.exe);
+  let exe: Set<string> | null = null;
+  if (exists(exeDir)) {
+    exe = new Set(["mcp"]);
+    for (const f of walk(exeDir).filter((f) => f.endsWith(".rs"))) {
+      let text = "";
+      try { text = readFile(f); } catch { continue; }
+      for (const m of text.matchAll(/const NAME: &'static str = "([^"]+)"/g)) exe.add(m[1]!);
+    }
+  }
+  let scripts: Set<string> | null = null;
+  const pkg = read(S.scripts);
+  if (pkg !== null) {
+    try { scripts = new Set(Object.keys((JSON.parse(pkg) as { scripts?: Record<string, string> }).scripts ?? {})); } catch { scripts = new Set(); }
+  }
+  return {
+    openark,
+    vps: grab(read(S.vps), /case "([a-z0-9_-]+)":/g),
+    ark: grab(read(S.ark), /^ark ([a-z0-9-]+)/gm),
+    exe,
+    exeFlags: grab(read(S.exeFlags), /"(--[a-z0-9-]+)"/g),
+    scripts,
+  };
+}
+
+/** Error for one backticked How token, or null when it is real or not a command (e.g. `PUT /api/settings`). */
+export function checkCapabilityCommand(cmd: string, sets: Record<CommandKind, Set<string> | null>): string | null {
+  const w = cmd.split(/\s+/);
+  const need = (kind: CommandKind, name: string | undefined, label: string): string | null => {
+    const set = sets[kind];
+    if (set === null) return `\`${cmd}\`: ${CAPABILITY_COMMAND_SOURCES[kind]} is missing`;
+    if (!name || !set.has(name)) return `\`${cmd}\`: ${label} "${name ?? ""}" is not a command in ${CAPABILITY_COMMAND_SOURCES[kind]}`;
+    return null;
+  };
+  switch (w[0]) {
+    case "openark":
+      if (w[1] === "vps") return need("openark", "vps", "openark") ?? need("vps", w[2], "vps");
+      return need("openark", w[1], "openark");
+    case "vps":
+      return need("vps", w[1], "vps");
+    case "ark":
+      return w.length === 1 ? null : need("ark", w[1], "ark");
+    case "OpenARK.exe": {
+      if (w[1]?.startsWith("-")) return need("exeFlags", w[1], "OpenARK.exe flag");
+      const two = `${w[1] ?? ""} ${w[2] ?? ""}`;
+      if (sets.exe?.has(two) || sets.exe?.has(w[1] ?? "")) return null;
+      return need("exe", w[2] && /^[a-z]/.test(w[2]) ? two : w[1], "OpenARK.exe");
+    }
+    case "bun":
+      return w[1] === "run" ? need("scripts", w[2], "package.json script") : null;
+    default:
+      return null;
+  }
+}
+
+/** Problems in the README map: bad side, a Code cell without an existing repo path, or a How command that isn't real. */
+export function checkCapabilityMap(root: string, opts: {
+  exists?: (p: string) => boolean;
+  readFile?: (p: string) => string;
+  walk?: (dir: string) => string[];
+} = {}): string[] {
+  const exists = opts.exists ?? existsSync;
+  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  let readme = "";
+  try { readme = readFile(path.join(root, "README.md")); } catch { return ["README.md unreadable"]; }
+  const { rows, error } = parseCapabilityMap(readme);
+  if (error) return [error];
+  const sets = loadCommandSets(root, opts);
+  const problems: string[] = [];
+  for (const r of rows) {
+    const at = `README.md:${r.line}`;
+    if (!(CAPABILITY_SIDES as readonly string[]).includes(r.side)) problems.push(`${at} side "${r.side}" must be ${CAPABILITY_SIDES.join("|")}`);
+    if (!r.task || !r.how) problems.push(`${at} needs a task and a how`);
+    const paths = backticked(r.code);
+    if (!paths.length) problems.push(`${at} Code cell names no \`path\``);
+    for (const p of paths) if (!exists(path.join(root, p))) problems.push(`${at} path \`${p}\` does not exist`);
+    for (const cmd of backticked(r.how)) {
+      const e = checkCapabilityCommand(cmd, sets);
+      if (e) problems.push(`${at} ${e}`);
+    }
+  }
+  return problems;
 }
 
 function readBaseline(root: string, exists: (p: string) => boolean, readFile: (p: string) => string): Record<string, number> {
@@ -477,6 +636,15 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
         fix: `[fstring] ${at}: hand-built FString over Rust memory`,
         how: `Edit ${at} -> ${FSTRING_FIX}`,
       });
+      continue;
+    }
+    if (check.id === "capability-map") {
+      for (const problem of check.detail.split("; ")) {
+        actions.push({
+          fix: `[capability-map] ${problem}`,
+          how: `Edit README.md "${CAPABILITY_MAP_HEADING.slice(3)}" -> point the row at a real path/command (sources: ${Object.values(CAPABILITY_COMMAND_SOURCES).join(", ")})`,
+        });
+      }
       continue;
     }
     if (check.id === "ratchet:stale-rails-baseline") {
