@@ -44,6 +44,7 @@ mod loadfix;
 mod mallocfix;
 mod map;
 mod mod_disable;
+mod mod_panel;
 mod modsync;
 pub mod opt_registry;
 mod pings;
@@ -359,6 +360,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
                 tiny_overlay::start(&cfg.cache_dir);
             }
         }
+        mod_panel::start();
         if plan.install_bench_tick {
             bench::install(plan.install_bench_steam_join_hooks);
         }
@@ -412,6 +414,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
     let _ = std::panic::catch_unwind(|| {
         host::mark_deactivated();
         join_overlay::on_deactivate();
+        mod_panel::on_deactivate();
         tiny_overlay::on_deactivate();
         loadfix::on_deactivate();
         browserfix::on_deactivate();

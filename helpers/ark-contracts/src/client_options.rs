@@ -11,8 +11,10 @@ pub const OPTIONS: &[(&str, &[&str])] = &[
     ("Arrow registration", &["hitreg"]),
     ("Building fixes", &["buildfix"]),
     ("Skip splash screen", &[]),
+    ("Mod download panel", &[]),
 ];
 pub const SPLASH: usize = 7;
+pub const MOD_PANEL: usize = 8;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Options(pub [bool; OPTIONS.len()]);
