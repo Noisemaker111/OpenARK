@@ -20,7 +20,9 @@ mod tests;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-pub use sizes::{StageSize, StageSizes};
+pub use sizes::StageSizes;
+#[cfg(test)]
+pub use sizes::StageSize;
 
 /// How long the finished panel stays fully visible, then how long it fades.
 pub const HOLD_MS: u64 = 1_000;

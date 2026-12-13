@@ -194,6 +194,9 @@ unsafe extern "system" {
     fn GetClassNameW(hwnd: *mut c_void, buf: *mut u16, max: i32) -> i32;
     fn IsWindow(hwnd: *mut c_void) -> i32;
     fn IsIconic(hwnd: *mut c_void) -> i32;
+    fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+    fn GetWindow(hwnd: *mut c_void, cmd: u32) -> *mut c_void;
+    fn EnumWindows(cb: unsafe extern "system" fn(*mut c_void, isize) -> i32, lp: isize) -> i32;
     fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
 }
 
@@ -244,32 +247,76 @@ fn class_name(hwnd: *mut c_void) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
-/// Screen rect of the game window, or `None` when another app is in front or the game is
-/// minimised. A busy game thread (blocking map load) gets a DWM "Ghost" stand-in window:
-/// that counts as the game.
-fn game_rect(cached: &mut usize, own: *mut c_void) -> Option<Rect> {
-    let fg = unsafe { GetForegroundWindow() };
-    if fg.is_null() || fg == own {
-        return None;
+/// The game's main window: our process's visible `UnrealWindow` (largest wins).
+fn find_game_window(own: *mut c_void) -> *mut c_void {
+    struct Search {
+        own: *mut c_void,
+        best: *mut c_void,
+        area: i64,
     }
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(fg, &mut pid) };
-    let hwnd = if pid == std::process::id() {
-        *cached = fg as usize;
-        fg
-    } else if class_name(fg) == "Ghost" && *cached != 0 {
-        fg
-    } else {
-        return None;
-    };
-    if unsafe { IsWindow(hwnd) } == 0 || unsafe { IsIconic(hwnd) } != 0 {
+    unsafe extern "system" fn each(hwnd: *mut c_void, lp: isize) -> i32 {
+        let s = unsafe { &mut *std::ptr::with_exposed_provenance_mut::<Search>(lp as usize) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if hwnd != s.own && pid == std::process::id() && unsafe { IsWindowVisible(hwnd) } != 0 && class_name(hwnd) == "UnrealWindow" {
+            let mut r = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+            if unsafe { GetWindowRect(hwnd, &mut r) } != 0 {
+                let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+                if area > s.area {
+                    s.area = area;
+                    s.best = hwnd;
+                }
+            }
+        }
+        1
+    }
+    let mut s = Search { own, best: std::ptr::null_mut(), area: 0 };
+    let lp = (&raw mut s).expose_provenance() as isize;
+    unsafe { EnumWindows(each, lp) };
+    s.best
+}
+
+/// Where the panel goes and how it stacks.
+struct Placement {
+    rect: Rect,
+    /// `None` = topmost (the game, or its "Not responding" ghost, has focus); otherwise the
+    /// window to sit directly below (`HWND_TOP` when the game is the top window).
+    insert_after: Option<*mut c_void>,
+}
+
+/// The game window's rect and stacking, or `None` while it doesn't exist or is minimised.
+/// The panel sits directly above the game window in z-order, so other apps cover it like
+/// they cover the game. A game thread blocked in a map load gets a DWM "Ghost" stand-in;
+/// when that has focus the panel goes topmost so it stays over the ghost.
+fn placement(cached: &mut usize, own: *mut c_void) -> Option<Placement> {
+    let mut game: *mut c_void = std::ptr::with_exposed_provenance_mut(*cached);
+    if game.is_null() || unsafe { IsWindow(game) } == 0 {
+        game = find_game_window(own);
+        *cached = game.expose_provenance();
+    }
+    if game.is_null() || unsafe { IsIconic(game) } != 0 {
         return None;
     }
     let mut r = Rect { left: 0, top: 0, right: 0, bottom: 0 };
-    if unsafe { GetWindowRect(hwnd, &mut r) } == 0 || r.right - r.left < 200 || r.bottom - r.top < 150 {
+    if unsafe { GetWindowRect(game, &mut r) } == 0 || r.right - r.left < 200 || r.bottom - r.top < 150 {
         return None;
     }
-    Some(r)
+    let fg = unsafe { GetForegroundWindow() };
+    let mut pid = 0u32;
+    if !fg.is_null() {
+        unsafe { GetWindowThreadProcessId(fg, &mut pid) };
+    }
+    let focused = fg == game || (pid == std::process::id() && fg != own) || (!fg.is_null() && class_name(fg) == "Ghost");
+    if focused {
+        return Some(Placement { rect: r, insert_after: None });
+    }
+    const GW_HWNDPREV: u32 = 3;
+    let mut above = unsafe { GetWindow(game, GW_HWNDPREV) };
+    if above == own {
+        above = unsafe { GetWindow(own, GW_HWNDPREV) };
+    }
+    // Null = the game is the top non-topmost window: HWND_TOP (0).
+    Some(Placement { rect: r, insert_after: Some(above) })
 }
 
 // ---------------------------------------------------------------------------
@@ -583,6 +630,8 @@ fn thread_main(stop: *mut c_void) {
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOACTIVATE: u32 = 0x0010;
     const HWND_TOPMOST: *mut c_void = std::ptr::without_provenance_mut(usize::MAX);
+    const HWND_NOTOPMOST: *mut c_void = std::ptr::without_provenance_mut(usize::MAX - 1);
+    const SWP_NOMOVE: u32 = 0x0002;
     const ULW_ALPHA: u32 = 2;
     const QS_ALLINPUT: u32 = 0x04FF;
     const PM_REMOVE: u32 = 1;
@@ -631,6 +680,7 @@ fn thread_main(stop: *mut c_void) {
 
     let mut painter: Option<Painter> = None;
     let mut visible = false;
+    let mut topmost = true;
     let mut game: usize = 0;
     let t0 = std::time::Instant::now();
     loop {
@@ -646,14 +696,15 @@ fn thread_main(stop: *mut c_void) {
             }
         }
         let view = super::poll(crate::diag::elapsed_ms());
-        let rect = game_rect(&mut game, hwnd);
-        let (Some(v), Some(r)) = (view, rect) else {
+        let place = placement(&mut game, hwnd);
+        let (Some(v), Some(place)) = (view, place) else {
             if visible {
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
                 visible = false;
             }
             continue;
         };
+        let r = place.rect;
         let (gw, gh) = (r.right - r.left, r.bottom - r.top);
         let mut scale = scale_for(gh);
         while BASE_W as f32 * scale > gw as f32 - 16.0 && scale > 0.5 {
@@ -670,7 +721,19 @@ fn thread_main(stop: *mut c_void) {
         let blend = BlendFunction { blend_op: 0, blend_flags: 0, source_constant_alpha: (v.alpha * 255.0) as u8, alpha_format: 1 };
         unsafe {
             UpdateLayeredWindow(hwnd, std::ptr::null_mut(), &Point { x, y }, &Size { cx: pw, cy: ph }, p.surface.dc, &Point { x: 0, y: 0 }, 0, &blend, ULW_ALPHA);
-            SetWindowPos(hwnd, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE | SWP_NOSIZE);
+            match place.insert_after {
+                None => {
+                    SetWindowPos(hwnd, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE | SWP_NOSIZE);
+                    topmost = true;
+                }
+                Some(after) => {
+                    if topmost {
+                        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE);
+                        topmost = false;
+                    }
+                    SetWindowPos(hwnd, after, x, y, pw, ph, SWP_NOACTIVATE | SWP_NOSIZE);
+                }
+            }
             if !visible {
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 visible = true;
@@ -702,6 +765,96 @@ mod tests {
         let c = |px, py| super::rounded_box_sdf(px, py, 0.0, 0.0, 100.0, 20.0, 10.0);
         assert!(c(0.5, 0.5) > 0.0, "rounded corner pixel is outside");
         assert!(c(50.0, 0.5) < 0.0);
+    }
+
+    /// Offscreen frames of the real painter: `TINY_OVERLAY_RENDER_DIR=<dir> cargo test --lib -p ark-render
+    /// --profile fast render_panel_pngs -- --ignored`. Composited over a dark scene like a black load screen.
+    #[test]
+    #[ignore]
+    fn render_panel_pngs() {
+        use crate::tiny_overlay::{View, progress};
+        let dir = std::path::PathBuf::from(std::env::var("TINY_OVERLAY_RENDER_DIR").expect("set TINY_OVERLAY_RENDER_DIR"));
+        std::fs::create_dir_all(&dir).unwrap();
+        const MB: u64 = 1 << 20;
+        let island = Some("The Island".to_string());
+        let path = Some("Maps/TheIslandSubMaps/…/AB_A1_Near.umap".to_string());
+        let frames = [
+            ("1-boot-first-run", View { stage_index: 0, map_name: None, title: "Starting ARK".into(),
+                progress: progress(96 * MB, 70 * MB, None, 31.0 * MB as f64, false), elapsed_s: 3,
+                now_path: Some("PrimalEarth/CoreBlueprints/…/PrimalItem_Base.uasset".into()), finished: false, alpha: 1.0 }, 900),
+            ("2-menu-ready", View { stage_index: 1, map_name: None, title: "Main menu ready".into(),
+                progress: progress(223 * MB, 0, Some(223 * MB), 0.0, true), elapsed_s: 4, now_path: None, finished: true, alpha: 1.0 }, 0),
+            ("3-loading-island-known-size", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
+                progress: progress(412 * MB, 260 * MB, Some(870 * MB), 18.4 * MB as f64, false), elapsed_s: 23,
+                now_path: path.clone(), finished: false, alpha: 1.0 }, 700),
+            ("4-loading-island-first-run", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
+                progress: progress(412 * MB, 412 * MB, None, 18.4 * MB as f64, false), elapsed_s: 23,
+                now_path: path, finished: false, alpha: 1.0 }, 1500),
+            ("5-in-the-world", View { stage_index: 3, map_name: island, title: "Welcome to The Island".into(),
+                progress: progress(870 * MB, 300 * MB, Some(870 * MB), 0.0, true), elapsed_s: 48, now_path: None, finished: true, alpha: 1.0 }, 0),
+        ];
+        for scale in [1.0f32, 1.3] {
+            let mut p = super::Painter::new(scale).expect("GDI surfaces");
+            for (name, v, anim) in &frames {
+                p.paint(v, *anim);
+                let (w, h) = (p.surface.w as u32, p.surface.h as u32);
+                let (pad, ow, oh) = (32u32, w + 64, h + 64);
+                let mut rgb = Vec::with_capacity((ow * oh * 3) as usize);
+                let px = p.surface.px().to_vec();
+                for y in 0..oh {
+                    for x in 0..ow {
+                        // Scene: near-black with a faint vertical gradient.
+                        let bg = [6 + y * 10 / oh, 8 + y * 12 / oh, 12 + y * 16 / oh];
+                        let s = if (pad..pad + w).contains(&x) && (pad..pad + h).contains(&y) { px[((y - pad) * w + x - pad) as usize] } else { 0 };
+                        let a = s >> 24;
+                        let ch = [(s >> 16) & 0xff, (s >> 8) & 0xff, s & 0xff];
+                        for i in 0..3 {
+                            rgb.push((ch[i] + bg[i] * (255 - a) / 255).min(255) as u8);
+                        }
+                    }
+                }
+                let file = dir.join(format!("panel-{name}@{scale}x.png"));
+                std::fs::write(&file, png_rgb(ow, oh, &rgb)).unwrap();
+            }
+        }
+    }
+
+    fn png_rgb(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        fn crc32(data: &[u8]) -> u32 {
+            let mut c = !0u32;
+            for &b in data {
+                c ^= b as u32;
+                for _ in 0..8 {
+                    c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                }
+            }
+            !c
+        }
+        fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            let mut body = kind.to_vec();
+            body.extend_from_slice(data);
+            out.extend_from_slice(&body);
+            out.extend_from_slice(&crc32(&body).to_be_bytes());
+        }
+        let mut raw = Vec::with_capacity(rgb.len() + h as usize);
+        for row in rgb.chunks((w * 3) as usize) {
+            raw.push(0);
+            raw.extend_from_slice(row);
+        }
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(&raw).unwrap();
+        let idat = z.finish().unwrap();
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        chunk(&mut out, b"IHDR", &ihdr);
+        chunk(&mut out, b"IDAT", &idat);
+        chunk(&mut out, b"IEND", &[]);
+        out
     }
 
     #[test]
