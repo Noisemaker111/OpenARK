@@ -2,13 +2,14 @@
 //! Run with no arguments for the list of commands.
 use arkpdb::compact_symbols::{collect_referenced_symbols, extract_from_pdb};
 use arkpdb::filter::{DisasmFilter, LineSpec};
+use arkpdb::image::{self, resolve_pdb_arg};
 use arkpdb::{atlas, linux_bin_index, linux_index, out, outln, parity, query, sdk, types, win_index};
 use pdb::{FallibleIterator, PDB};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
+const USAGE: &str = "pdbscan <pdb|client|server|payload> <command> [args...]   (payload = ark_payload.pdb + .dll beside this pdbscan)
   index [exe] [--rebuild] [--linux]             build/verify persistent hash-keyed index (+ SDK type index)
   sdk dump [--class <Filter>] [--json] [--out <file>] [--direct] [--rebuild]
                                                 dump complete class layout(s) (fields, inheritance, vtable) from SDK index
@@ -46,48 +47,14 @@ const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
                                                 scan Content/Maps/ & WorldSettingsOverrides/ offline into target/pdbscan-index/ase-world-atlas.json
   gen                                           (build use) generated bindings";
 
-fn resolve_named_pdb(pdb_filename: &str, prefer_dir: &str) -> PathBuf {
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Ok(d) = std::env::var("ARK_DIR") {
-        if !d.is_empty() {
-            dirs.push(PathBuf::from(d));
-        }
-    }
-    for cand in [
-        prefer_dir,
-        "/srv/ark/winclient/game",
-        "/srv/ark/server",
-        r"C:\Program Files (x86)\Steam\steamapps\common\ARK",
-        r"D:\SteamLibrary\steamapps\common\ARK",
-        r"E:\SteamLibrary\steamapps\common\ARK",
-    ] {
-        dirs.push(PathBuf::from(cand));
-    }
-    for dir in &dirs {
-        let p = dir.join("ShooterGame").join("Binaries").join("Win64").join(pdb_filename);
-        if p.exists() {
-            return p;
-        }
-    }
-    dirs[0].join("ShooterGame").join("Binaries").join("Win64").join(pdb_filename)
-}
-
-fn resolve_pdb_arg(arg: &str) -> PathBuf {
-    match arg {
-        "client" => resolve_named_pdb("ShooterGame.pdb", "/srv/ark/winclient/game"),
-        "server" => resolve_named_pdb("ShooterGameServer.pdb", "/srv/ark/server"),
-        other => PathBuf::from(other),
-    }
-}
-
-/// If `rest[0]` looks like an `.exe` path, consume it; otherwise infer sibling `.exe` from `pdb_path`.
+/// If `rest[0]` names an `.exe`/`.dll`, consume it; otherwise the image beside `pdb_path` (`.exe`, else `.dll`).
 fn split_optional_exe<'a>(pdb_path: &Path, rest: &'a [String]) -> (PathBuf, &'a [String]) {
     if let Some(first) = rest.first() {
-        if first.to_ascii_lowercase().ends_with(".exe") && Path::new(first).exists() {
+        if image::is_image_path(first) {
             return (PathBuf::from(first), &rest[1..]);
         }
     }
-    (pdb_path.with_extension("exe"), rest)
+    (image::image_for_pdb(pdb_path), rest)
 }
 
 /// The text of a string literal at this RVA, UTF-16 or ANSI, if it looks like one.
@@ -553,7 +520,7 @@ fn main() -> pdb::Result<()> {
                 eprintln!("{USAGE}");
                 std::process::exit(2);
             };
-            let exe_path = pdb_path.with_extension("exe");
+            let exe_path = image::image_for_pdb(&pdb_path);
             // Indexed mode is always the default when the sibling exe exists (auto-builds once if missing).
             if exe_path.exists() {
                 if let Ok(widx) = win_index::load_or_build(&pdb_path, &exe_path, false) {

@@ -24,7 +24,7 @@ use crate::hud::widgets::{WorldHudSnapshot, draw_minimap_widgets};
 use crate::map::atlas::{LandmarkKind, MapAtlas};
 use crate::map::coords;
 use crate::map::protocol::{
-    DrawStroke, EntityPinKind, MAX_WIRE_DRAW_POINTS, MapEntityPin, ShareScope, Waypoint,
+    DrawStroke, MAX_WIRE_DRAW_POINTS, ShareScope, Waypoint,
     WaypointIcon, clip_segment_to_rect, encode_draw_cmd, encode_draw_del_cmd, encode_waypoint_cmd,
     encode_waypoint_del_cmd, point_to_stroke_dist_px, resample_stroke_capped,
     should_display_shared, simplify_stroke,
@@ -36,11 +36,13 @@ use crate::map::settings::{
     minimap_bounds_for_viewport, next_accent_hex,
     next_ping_vk, sanitize_fps_cap, slider_frac_to_fps_cap,
 };
+use crate::map::tames::MapTame;
 use crate::map::tiles::{self, TileMeta};
 use crate::pings::ActivePing;
 use std::collections::HashSet;
 
 mod settings_drawer;
+mod tame_pins;
 use settings_drawer::layout_settings_drawer;
 #[cfg(test)]
 use crate::map::settings::{FPS_CAP_PRESETS,fps_cap_to_slider_frac};
@@ -2153,7 +2155,7 @@ impl MapUiState {
         pings: &[ActivePing],
         waypoints: &[Waypoint],
         strokes: &[DrawStroke],
-        entities: &[MapEntityPin],
+        tames: &[MapTame],
         extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
@@ -2182,14 +2184,14 @@ impl MapUiState {
         }
 
         if cfg.minimap.enabled {
-            self.draw_minimap(list, snap, cfg, atlas, pings, waypoints, strokes, entities, extras, is_friend);
+            self.draw_minimap(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
         }
 
         if self.full_open {
             if self.glance_mode {
-                self.draw_glance_map(list, snap, cfg, atlas, pings, waypoints, strokes, entities, extras, is_friend);
+                self.draw_glance_map(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
             } else {
-                self.draw_full_map(list, snap, cfg, atlas, pings, waypoints, strokes, entities, extras, is_friend);
+                self.draw_full_map(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
             }
         }
 
@@ -2316,7 +2318,7 @@ impl MapUiState {
         pings: &[ActivePing],
         waypoints: &[Waypoint],
         strokes: &[DrawStroke],
-        entities: &[MapEntityPin],
+        tames: &[MapTame],
         extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
@@ -2501,15 +2503,13 @@ impl MapUiState {
             }
         }
 
-        // Legacy entity pins
-        for ent in entities {
-            if !entity_visible(ent, layers) {
-                continue;
-            }
-            let [u, v] = snap.gps.world_to_uv(ent.world[0], ent.world[1]);
-            if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 7.0) {
-                draw_entity_pin(ctx, sx, sy, ent, false);
-            }
+        // Tribe tames (ARK species icon + gender, merged when overlapping)
+        if layers.tames {
+            let project = |w: [f32; 3]| {
+                let [u, v] = snap.gps.world_to_uv(w[0], w[1]);
+                project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 9.0)
+            };
+            tame_pins::draw_tame_pins(ctx, tames, project, tame_pins::MINIMAP_PINS);
         }
 
         // Live players on minimap (per-player tribe/ally/friend filtering, rim edge pins, & names)
@@ -2842,7 +2842,7 @@ impl MapUiState {
         pings: &[ActivePing],
         waypoints: &[Waypoint],
         strokes: &[DrawStroke],
-        entities: &[MapEntityPin],
+        tames: &[MapTame],
         extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
@@ -2937,15 +2937,12 @@ impl MapUiState {
                 }
             }
         }
-        for ent in entities {
-            if !entity_visible(ent, layers) {
-                continue;
-            }
-            let [u, v] = snap.gps.world_to_uv(ent.world[0], ent.world[1]);
-            let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
-            if point_in_rect(sx, sy, map_x + 4.0, map_y + 4.0, side - 8.0, side - 8.0) {
-                draw_entity_pin(ctx, sx, sy, ent, false);
-            }
+        if layers.tames {
+            let project = |w: [f32; 3]| {
+                let [u, v] = snap.gps.world_to_uv(w[0], w[1]);
+                Some(uv_to_fullmap_screen(u, v, vp)).filter(|&[sx, sy]| point_in_rect(sx, sy, map_x + 8.0, map_y + 8.0, side - 16.0, side - 16.0))
+            };
+            tame_pins::draw_tame_pins(ctx, tames, project, tame_pins::GLANCE_PINS);
         }
         if show_players_on_map(extras.server_policy, cfg.player_overlay_mode) && (layers.players || layers.tribe) {
             for p in extras.live_players {
@@ -3047,7 +3044,7 @@ impl MapUiState {
         pings: &[ActivePing],
         waypoints: &[Waypoint],
         strokes: &[DrawStroke],
-        entities: &[MapEntityPin],
+        tames: &[MapTame],
         extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
@@ -3337,16 +3334,14 @@ impl MapUiState {
             }
         }
 
-        // Legacy entity pins
-        for ent in entities {
-            if !entity_visible(ent, layers) {
-                continue;
-            }
-            let [u, v] = snap.gps.world_to_uv(ent.world[0], ent.world[1]);
-            let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
-            if point_in_rect(sx, sy, map_x + 4.0, map_y + 4.0, map_w - 8.0, map_h - 8.0) {
-                draw_entity_pin(ctx, sx, sy, ent, true);
-            }
+        // Tribe tames: ARK species icon + gender, merged when overlapping, hover card with name/level/status
+        if layers.tames {
+            let project = |w: [f32; 3]| {
+                let [u, v] = snap.gps.world_to_uv(w[0], w[1]);
+                Some(uv_to_fullmap_screen(u, v, vp)).filter(|&[sx, sy]| point_in_rect(sx, sy, map_x + 10.0, map_y + 10.0, map_w - 20.0, map_h - 20.0))
+            };
+            let hover = self.interactive.then_some(self.cursor);
+            tame_pins::draw_tame_pins(ctx, tames, project, tame_pins::TamePinStyle { icon_px: 22.0, cluster_px: 18.0, hover });
         }
 
         // Live players on full map (right-clickable! per-player tribe/ally/friend coloring & filtering)
@@ -4244,49 +4239,6 @@ fn remap_tile_uv(u: f32, v: f32, uv_half: f32, meta: TileMeta) -> (f32, f32, f32
     let su = meta.uv_max[0] - meta.uv_min[0];
     let sv = meta.uv_max[1] - meta.uv_min[1];
     (tu, tv, uv_half * su, uv_half * sv)
-}
-
-fn entity_visible(ent: &MapEntityPin, layers: LayerFilter) -> bool {
-    match ent.kind {
-        EntityPinKind::TribeMember => layers.tribe || layers.players,
-        EntityPinKind::Player => {
-            if ent.is_tribe {
-                layers.tribe || layers.players
-            } else {
-                layers.players
-            }
-        }
-        EntityPinKind::Tame => layers.tames,
-        EntityPinKind::Bed => layers.beds,
-    }
-}
-
-fn draw_entity_pin(ctx: &mut DrawList, sx: f32, sy: f32, ent: &MapEntityPin, show_label: bool) {
-    match ent.kind {
-        EntityPinKind::Player | EntityPinKind::TribeMember => {
-            let col = if ent.is_tribe || ent.kind == EntityPinKind::TribeMember {
-                palette::TRIBE
-            } else {
-                palette::ALLY
-            };
-            ctx.draw_chevron(sx, sy, ent.yaw_deg.to_radians(), 5.5, col, palette::OUTLINE);
-            if show_label && !ent.name.is_empty() {
-                ctx.draw_text_centered(sx, sy - 11.0, &ent.name, FontKind::Small, 0.72, col, true, false);
-            }
-        }
-        EntityPinKind::Tame => {
-            ctx.draw_marker_shape(sx, sy, 4.5, MarkerShape::Tame, palette::TAME, palette::OUTLINE);
-            if show_label && !ent.name.is_empty() {
-                ctx.draw_text_centered(sx, sy + 9.0, &ent.name, FontKind::Small, 0.68, palette::TAME, true, false);
-            }
-        }
-        EntityPinKind::Bed => {
-            ctx.draw_marker_shape(sx, sy, 4.5, MarkerShape::Bed, palette::BED, palette::OUTLINE);
-            if show_label && !ent.name.is_empty() {
-                ctx.draw_text_centered(sx, sy + 9.0, &ent.name, FontKind::Small, 0.68, palette::BED, true, false);
-            }
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -128,6 +128,7 @@ fn crash_events_carry_frames_but_no_file_paths() {
         exe_base: Some(0x7ff7_0ac8_0000),
         frames: vec![Frame { module: "ShooterGame.exe".into(), addr: 0x7ff7_0cf2_45f8, rva: Some(0x22a_45f8), symbol: None, repeat: 9 }],
         symbolized: false,
+        fault: None,
     };
     let e = collect::crash_event(&c, 5);
     assert_eq!(e.summary, "access violation (0xC0000005) in ShooterGame.exe+0x22a45f8 x9");

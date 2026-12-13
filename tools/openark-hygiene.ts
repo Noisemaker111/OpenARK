@@ -12,6 +12,7 @@
 //       ark-render's `ue/` fails (the game frees by-value FStrings with FMemory::Free; see ue/fstring.rs).
 //   (f) README.md "What OpenARK does" map: every Code path exists and every `openark`/`vps`/`ark`/
 //       `OpenARK.exe`/`bun run` command in How is a real command (CAPABILITY_COMMAND_SOURCES).
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +51,36 @@ export const HYGIENE_ENFORCED_FILES = [
 
 export const HYGIENE_BASELINE_FILE = "tools/hygiene-oversize-baseline.json";
 export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";
+/** Every ceiling raise, written only by `hygiene-check --raise` (openark-hygiene-rules.ts). */
+export const HYGIENE_RAISES_FILE = "tools/hygiene-raises.json";
+export type RaiseLedger = Record<string, { from: number | null; to: number; why: string; date: string }[]>;
+
+export function readRaiseLedger(root: string, exists: (p: string) => boolean = existsSync, readFile: (p: string) => string = (p) => readFileSync(p, "utf8")): RaiseLedger {
+  const p = path.join(root, HYGIENE_RAISES_FILE);
+  try {
+    return exists(p) ? (JSON.parse(readFile(p)) as RaiseLedger) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The baseline on origin/main, or null outside a git checkout / without that ref (then raises are not checked). */
+export function mainBaseline(root: string): Record<string, number> | null {
+  if (!existsSync(path.join(root, ".git"))) return null;
+  const r = spawnSync("git", ["-C", root, "show", `origin/main:${HYGIENE_BASELINE_FILE}`], { encoding: "utf8" });
+  try {
+    return r.status === 0 ? (JSON.parse(r.stdout) as Record<string, number>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ceilings above origin/main's (or new entries) that `--raise` did not record: a hand edit of the baseline. */
+export function unrecordedRaises(baseline: Record<string, number>, main: Record<string, number>, ledger: RaiseLedger): string[] {
+  return Object.entries(baseline)
+    .filter(([r, ceiling]) => (main[r] === undefined || ceiling > main[r]!) && !(ledger[r] ?? []).some((x) => x.to >= ceiling))
+    .map(([r, ceiling]) => `${r}: ${main[r] ?? "new"} -> ${ceiling}`);
+}
 const RATCHET_ROOTS = ["ark-render", "tools", "games", "helpers"] as const;
 const RAILS_ROOTS = ["ark-render", "installer"] as const;
 
@@ -185,6 +216,8 @@ export function checkHygiene(root: string, opts: {
   exists?: (p: string) => boolean;
   readFile?: (p: string) => string;
   walk?: (dir: string) => string[];
+  /** origin/main's oversize baseline; null skips the unrecorded-raise check. Default: read via git. */
+  mainBaseline?: Record<string, number> | null;
 } = {}): HygieneReport {
   const exists = opts.exists ?? existsSync;
   const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
@@ -287,6 +320,9 @@ export function checkHygiene(root: string, opts: {
   const stale = Object.keys(baseline).filter((r) => !seen.has(r));
   if (stale.length) add("ratchet:stale-baseline", false, `baseline lists missing file(s): ${stale.join(", ")} (openark hygiene-check --tighten)`);
   add("ratchet:oversize-count", true, `${Object.keys(baseline).length} legacy oversize files in ${HYGIENE_BASELINE_FILE} (ceilings only shrink)`);
+  const main = opts.mainBaseline !== undefined ? opts.mainBaseline : mainBaseline(root);
+  const handRaised = main ? unrecordedRaises(baseline, main, readRaiseLedger(root, exists, readFile)) : [];
+  if (handRaised.length) add("ratchet:unrecorded-raise", false, `ceiling raised by hand (not via openark hygiene-check --raise <path> --to <N> --why "..."): ${handRaised.join(", ")}`);
 
   // 5. Rails ratchet (Stage 5.3b): raw transmute / pointer casts / validity literals may only shrink.
   const railsBaseline = readRailsBaseline(root, exists, readFile);
@@ -661,6 +697,13 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       });
       continue;
     }
+    if (check.id === "ratchet:unrecorded-raise") {
+      actions.push({
+        fix: `[${check.id}] ${check.detail}`,
+        how: `Restore ${HYGIENE_BASELINE_FILE} (git checkout origin/main -- ${HYGIENE_BASELINE_FILE}) and split the file; if it truly must grow: openark hygiene-check --raise <path> --to <N> --why "<reason>"`,
+      });
+      continue;
+    }
     actions.push({
       fix: `${check.id}: ${check.detail}`,
       how: `Edit the file named by ${check.id} -> fix: ${check.detail}`,
@@ -687,10 +730,14 @@ export function formatHygieneActionPlan(report: HygieneReport, maxItems = 5): st
 export async function cmdHygieneCheck(args: string[]): Promise<number> {
   const json = wantsJson(args);
   const tighten = args.includes("--tighten");
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  if (args.some((a) => /^--(rules|raise)(=|$)/.test(a))) {
+    const { cmdHygieneRules } = await import("./openark-hygiene-rules");
+    return cmdHygieneRules(root, args, json) ?? 2;
+  }
   for (const arg of args) {
     if (arg !== "--json" && arg !== "--tighten") return commandError(`hygiene-check: unexpected argument "${arg}"`, json);
   }
-  const root = fileURLToPath(new URL("../", import.meta.url));
   if (tighten) {
     const t = tightenBaseline(root);
     console.log(`tightened ${HYGIENE_BASELINE_FILE}: ${t.before} -> ${t.after} oversize files${t.removed.length ? ` (dropped ${t.removed.join(", ")})` : ""}`);

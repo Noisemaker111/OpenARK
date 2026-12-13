@@ -9,10 +9,15 @@
 //!
 //! Neither has RVAs, so frames are rebased with the minidump's module list (exact) or,
 //! before the dump is readable, the `exe_base` the payload logs in its diag `boot` event.
-//! Names come from `pdbscan <pdb> sym <rva...>` when a pdbscan.exe and a ShooterGame.pdb
-//! matching the crashed exe are on this PC (the dev PC); players get module+RVA.
+//! Names come from `pdbscan <pdb> sym <rva...>` for every module whose PDB (matched by the
+//! dump's CodeView GUID, see crash/symbols.rs) is on this PC, payload included; players get
+//! module+RVA. The dump also gives the faulting thread's registers and, for an access
+//! violation, whether it was a read, write or execute and of which address.
 //! Measured on the Dec 13 14:55 crash: exe base 0x7ff70ac80000, access violation at
 //! RVA 0x22a45f8, 27 frames (9 identical recursion frames).
+
+mod symbols;
+pub use symbols::{module_pdb, parse_sym_output, pdb_guid, symbolize_here, Symbolizer};
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -22,7 +27,7 @@ pub const CRASHSTACK_EXT: &str = "crashstack";
 pub const DUMP_EXT: &str = "dmp";
 /// Frames kept in a report (after collapsing identical recursion runs).
 pub const MAX_FRAMES: usize = 12;
-const EXE_NAME: &str = "ShooterGame.exe";
+pub(crate) const EXE_NAME: &str = "ShooterGame.exe";
 
 /// `<win64>/../../Saved/Logs`, where UE4 writes crash files.
 pub fn logs_dir(win64: &Path) -> Option<PathBuf> {
@@ -74,6 +79,37 @@ pub struct Crash {
     pub exe_base: Option<u64>,
     pub frames: Vec<Frame>,
     pub symbolized: bool,
+    /// Registers, access address and module PDB identities from the minidump.
+    #[serde(default)]
+    pub fault: Option<Fault>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fault {
+    /// `("read" | "write" | "execute", address)` for an access violation or in-page error.
+    pub access: Option<(String, u64)>,
+    /// Faulting thread's registers, `rip` first.
+    pub registers: Vec<(String, u64)>,
+    /// PDB identity of each module a frame lands in (for naming its frames).
+    pub modules: Vec<ModulePdb>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModulePdb {
+    pub module: String,
+    /// CodeView GUID, `XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`.
+    pub guid: String,
+    /// PDB file name the module was linked with (`ShooterGame.pdb`, `ark_payload.pdb`).
+    pub pdb_name: String,
+}
+
+/// Windows GUID text from its 16 raw bytes (Data1..3 little-endian).
+pub fn guid_string(g: [u8; 16]) -> String {
+    let d1 = u32::from_le_bytes([g[0], g[1], g[2], g[3]]);
+    let d2 = u16::from_le_bytes([g[4], g[5]]);
+    let d3 = u16::from_le_bytes([g[6], g[7]]);
+    let tail: String = g[10..].iter().map(|b| format!("{b:02X}")).collect();
+    format!("{d1:08X}-{d2:04X}-{d3:04X}-{:02X}{:02X}-{tail}", g[8], g[9])
 }
 
 impl Crash {
@@ -89,6 +125,24 @@ impl Crash {
     /// Frame lines for CLI text (`  #0 ...`).
     pub fn frame_lines(&self) -> Vec<String> {
         self.frames.iter().enumerate().map(|(i, f)| format!("  #{i} {}", f.label())).collect()
+    }
+
+    /// Frames, then the fault (`read of 0x10 at ...`) and registers, for `game crash`.
+    pub fn report_lines(&self) -> Vec<String> {
+        let mut lines = self.frame_lines();
+        if let Some(addr) = self.fault_addr {
+            let place = self.frames.iter().find(|f| f.addr == addr).map_or_else(|| format!("{addr:#x}"), Frame::label);
+            match self.fault.as_ref().and_then(|f| f.access.as_ref()) {
+                Some((kind, at)) => lines.push(format!("  fault: {kind} of {at:#x} at {place}")),
+                None => lines.push(format!("  fault: at {place}")),
+            }
+        }
+        let regs = self.fault.as_ref().map(|f| f.registers.as_slice()).unwrap_or_default();
+        for row in regs.chunks(6) {
+            let cells: Vec<String> = row.iter().map(|(n, v)| format!("{n}={v:016x}")).collect();
+            lines.push(format!("  regs: {}", cells.join(" ")));
+        }
+        lines
     }
 }
 
@@ -154,13 +208,25 @@ pub struct DumpModule {
     pub size: u32,
     /// File name only.
     pub name: String,
+    /// CodeView RSDS record: GUID + the PDB path the module was linked with.
+    pub cv: Option<([u8; 16], String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MiniDump {
     pub modules: Vec<DumpModule>,
     pub exception: Option<(u32, u64)>,
+    /// ExceptionInformation[0..2] of an access violation or in-page error: (0 read, 1 write, 8 execute; address).
+    pub access: Option<(u64, u64)>,
+    pub registers: Vec<(String, u64)>,
 }
+
+/// x64 CONTEXT register offsets, in report order.
+const CONTEXT_REGS: [(&str, usize); 17] = [
+    ("rip", 0xF8), ("rsp", 0x98), ("rbp", 0xA0), ("rax", 0x78), ("rbx", 0x90), ("rcx", 0x80),
+    ("rdx", 0x88), ("rsi", 0xA8), ("rdi", 0xB0), ("r8", 0xB8), ("r9", 0xC0), ("r10", 0xC8),
+    ("r11", 0xD0), ("r12", 0xD8), ("r13", 0xE0), ("r14", 0xE8), ("r15", 0xF0),
+];
 
 impl MiniDump {
     pub fn module_of(&self, addr: u64) -> Option<&DumpModule> {
@@ -197,12 +263,29 @@ pub fn parse_minidump(b: &[u8]) -> Option<MiniDump> {
                     let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                     let full = String::from_utf16_lossy(&units);
                     let name = full.rsplit(['\\', '/']).next().unwrap_or(&full).to_string();
-                    out.modules.push(DumpModule { base, size, name });
+                    // MINIDUMP_MODULE.CvRecord (size, rva) at +76: "RSDS", GUID, age, PDB path.
+                    let (cv_len, cv_rva) = (rd_u32(b, o + 76)? as usize, rd_u32(b, o + 80)? as usize);
+                    let cv = (cv_len > 24 && b.get(cv_rva..cv_rva + 4) == Some(b"RSDS")).then(|| {
+                        let guid: [u8; 16] = b.get(cv_rva + 4..cv_rva + 20)?.try_into().ok()?;
+                        let path = b.get(cv_rva + 24..cv_rva + cv_len)?;
+                        Some((guid, String::from_utf8_lossy(path).trim_end_matches('\0').to_string()))
+                    });
+                    out.modules.push(DumpModule { base, size, name, cv: cv.flatten() });
                 }
             }
             6 => {
                 // ThreadId, align, then MINIDUMP_EXCEPTION { code, flags, record, address, ... }.
-                out.exception = Some((rd_u32(b, rva + 8)?, rd_u64(b, rva + 24)?));
+                let code = rd_u32(b, rva + 8)?;
+                out.exception = Some((code, rd_u64(b, rva + 24)?));
+                if matches!(code, 0xC000_0005 | 0xC000_0006) && rd_u32(b, rva + 32).is_some_and(|n| n >= 2) {
+                    out.access = Some((rd_u64(b, rva + 40)?, rd_u64(b, rva + 48)?));
+                }
+                // ThreadContext (size, rva) follows the 152-byte MINIDUMP_EXCEPTION: an x64 CONTEXT.
+                let ctx_len = rd_u32(b, rva + 160).unwrap_or(0) as usize;
+                let ctx = rd_u32(b, rva + 164).unwrap_or(0) as usize;
+                if ctx_len >= 0x100 {
+                    out.registers = CONTEXT_REGS.iter().filter_map(|(n, off)| Some((n.to_string(), rd_u64(b, ctx + off)?))).collect();
+                }
             }
             _ => {}
         }
@@ -254,6 +337,24 @@ pub fn build_report(
         frames.push(Frame { module, addr, rva, symbol, repeat: 1 });
     }
     let code = md.as_ref().and_then(|m| m.exception).map(|(c, _)| c);
+    let fault = md.as_ref().map(|m| Fault {
+        access: m.access.map(|(kind, at)| {
+            let kind = match kind {
+                0 => "read",
+                1 => "write",
+                8 => "execute",
+                _ => "access",
+            };
+            (kind.to_string(), at)
+        }),
+        registers: m.registers.clone(),
+        modules: m
+            .modules
+            .iter()
+            .filter(|dm| frames.iter().any(|f| f.module == dm.name))
+            .filter_map(|dm| dm.cv.as_ref().map(|(g, p)| module_pdb(&dm.name, *g, p)))
+            .collect(),
+    });
     Crash {
         crashstack: crashstack.map(|(p, _)| p.to_path_buf()),
         dump: dump.map(|(p, _)| p.to_path_buf()),
@@ -263,6 +364,7 @@ pub fn build_report(
         exe_base,
         frames,
         symbolized: false,
+        fault,
     }
 }
 
@@ -319,132 +421,3 @@ pub fn read_latest(logs: &Path, exe_base: Option<u64>) -> Option<(Crash, SystemT
 /// Dump and crashstack of one crash land this close together (Dec 13 14:54:18 dump,
 /// 14:55:03 crashstack: 45 s, the stack walk is slow without symbols).
 pub const PAIR_WINDOW: Duration = Duration::from_secs(120);
-
-/// Name the frames when this PC can (dev PC); a no-op note otherwise.
-pub fn symbolize_here(crash: &mut Crash, win64: &Path, budget: Duration) -> Option<String> {
-    match Symbolizer::discover(win64) {
-        None => Some("frames are module+RVA (no pdbscan.exe + matching ShooterGame.pdb on this PC)".into()),
-        Some(s) => s.symbolize(crash, budget).err(),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Symbols (dev PC only): pdbscan.exe + a ShooterGame.pdb whose sibling exe matches
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Symbolizer {
-    pub pdbscan: PathBuf,
-    pub pdb: PathBuf,
-}
-
-impl Symbolizer {
-    /// `OPENARK_PDBSCAN` or a pdbscan.exe beside / in the cargo `target/` above this exe;
-    /// `OPENARK_PDB`, `<win64>/ShooterGame.pdb` or `~/.openark/ase-dev/ARK/...` whose
-    /// sibling ShooterGame.exe has the crashed exe's size (a stale PDB names the wrong code).
-    pub fn discover(win64: &Path) -> Option<Symbolizer> {
-        let pdbscan = find_pdbscan()?;
-        let exe_len = std::fs::metadata(win64.join(EXE_NAME)).ok()?.len();
-        let mut pdbs: Vec<PathBuf> = Vec::new();
-        if let Some(p) = std::env::var_os("OPENARK_PDB") {
-            pdbs.push(PathBuf::from(p));
-        }
-        pdbs.push(win64.join("ShooterGame.pdb"));
-        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-            pdbs.push(
-                PathBuf::from(home)
-                    .join(".openark/ase-dev/ARK/ShooterGame/Binaries/Win64/ShooterGame.pdb"),
-            );
-        }
-        let pdb = pdbs.into_iter().find(|p| {
-            p.is_file() && std::fs::metadata(p.with_extension("exe")).is_ok_and(|m| m.len() == exe_len)
-        })?;
-        Some(Symbolizer { pdbscan, pdb })
-    }
-
-    /// Name every exe frame in one pdbscan run (bounded by `budget`).
-    pub fn symbolize(&self, crash: &mut Crash, budget: Duration) -> Result<usize, String> {
-        let rvas: Vec<u64> = crash
-            .frames
-            .iter()
-            .filter(|f| f.module.eq_ignore_ascii_case(EXE_NAME) && f.symbol.is_none())
-            .filter_map(|f| f.rva)
-            .collect();
-        if rvas.is_empty() {
-            return Ok(0);
-        }
-        let mut cmd = std::process::Command::new(&self.pdbscan);
-        cmd.arg(&self.pdb).arg("sym").args(rvas.iter().map(|r| format!("{r:#x}")));
-        let out = run_bounded(cmd, budget)?;
-        let names = parse_sym_output(&out);
-        let mut named = 0;
-        for f in crash.frames.iter_mut().filter(|f| f.module.eq_ignore_ascii_case(EXE_NAME)) {
-            if let Some(name) = f.rva.and_then(|r| names.iter().find(|(rva, _)| *rva == r)).map(|(_, n)| n.clone()) {
-                f.symbol = Some(name);
-                named += 1;
-            }
-        }
-        crash.symbolized = named > 0;
-        Ok(named)
-    }
-}
-
-fn find_pdbscan() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("OPENARK_PDBSCAN").map(PathBuf::from).filter(|p| p.is_file()) {
-        return Some(p);
-    }
-    let exe = std::env::current_exe().ok()?;
-    if let Some(p) = exe.parent().map(|d| d.join("pdbscan.exe")).filter(|p| p.is_file()) {
-        return Some(p);
-    }
-    let target = exe.ancestors().find(|a| a.file_name().is_some_and(|n| n == "target"))?;
-    ["release", "fast", "debug"].iter().map(|p| target.join(p).join("pdbscan.exe")).find(|p| p.is_file())
-}
-
-/// `pdbscan sym` output: `<rva hex>\t<name>` per line (`?` when unknown).
-pub fn parse_sym_output(text: &str) -> Vec<(u64, String)> {
-    text.lines()
-        .filter_map(|l| {
-            let (rva, name) = l.trim().split_once('\t')?;
-            let rva = u64::from_str_radix(rva.trim().trim_start_matches("0x"), 16).ok()?;
-            let name = name.trim();
-            (!name.is_empty() && name != "?").then(|| (rva, name.to_string()))
-        })
-        .collect()
-}
-
-fn run_bounded(mut cmd: std::process::Command, budget: Duration) -> Result<String, String> {
-    use std::io::Read;
-    use std::process::Stdio;
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = cmd
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .stdin(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("pdbscan did not start: {e}"))?;
-    let mut stdout = child.stdout.take().ok_or("pdbscan has no stdout")?;
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = stdout.read_to_string(&mut s);
-        s
-    });
-    let deadline = std::time::Instant::now() + budget;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("pdbscan took over {} s (first run builds its index)", budget.as_secs()));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(format!("pdbscan: {e}")),
-        }
-    }
-    reader.join().map_err(|_| "pdbscan reader failed".to_string())
-}

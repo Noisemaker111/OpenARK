@@ -7,12 +7,13 @@ pub mod coords;
 pub mod protocol;
 pub mod regions;
 pub mod settings;
+pub mod species_icon;
+pub mod tames;
 pub mod tiles;
 pub mod ui;
 
 use crate::game::field::{
-    APlayerController_bShowMouseCursor, APlayerController_bShowMouseCursor_MASK,
-    UEngine_GameViewport,
+    APlayerController_bShowMouseCursor, APlayerController_bShowMouseCursor_MASK, UEngine_GameViewport,
 };
 use crate::hud::activity::{ActivityKind, ActivityState};
 use crate::hud::beacons::{
@@ -24,14 +25,12 @@ use crate::hud::draw_cmd::DrawList;
 use crate::hud::esp::{FriendEspTracker, ServerPlayerVisibility};
 use crate::hud::inspect::{InspectChunkAssembler, Preview3DHost, parse_inspect_response};
 use crate::hud::modals::{MapBedPin, MapBedsAssembler, read_cached_spawn_points};
-use crate::hud::widgets::{
-    WorldHudSnapshot, is_local_player_alive, read_camera_pov, read_world_snapshot,
-};
+use crate::hud::widgets::{WorldHudSnapshot, is_local_player_alive, read_camera_pov, read_world_snapshot};
 use crate::map::protocol::{
-    DrawStroke, MapEntityPin, ShareScope, Waypoint, WaypointIcon, decode_draw_msg,
-    decode_entities_msg, decode_waypoint_msg, is_steam_friend, load_local_map_data,
-    save_local_map_data,
+    DrawStroke, ShareScope, Waypoint, WaypointIcon, decode_draw_msg, decode_waypoint_msg,
+    is_steam_friend, load_local_map_data, save_local_map_data,
 };
+use crate::map::tames::TameRoster;
 use crate::map::ui::{MapDrawExtras, MapUiState, UiAction, UiEvent};
 use crate::ue::{read, sym};
 use core::ffi::c_void;
@@ -633,7 +632,7 @@ struct MapRuntime {
     has_server_sync: bool,
     hotswap_pill_shown: bool,
     last_loader_update_state: i32,
-    entities: Vec<MapEntityPin>,
+    tames: TameRoster,
     death_state: DeathWaypointState,
     beds: Vec<MapBedPin>,
     beds_assembler: MapBedsAssembler,
@@ -676,7 +675,7 @@ impl Default for MapRuntime {
             has_server_sync: false,
             hotswap_pill_shown: false,
             last_loader_update_state: crate::host::UPDATE_IDLE,
-            entities: Vec::new(),
+            tames: TameRoster::default(),
             death_state: DeathWaypointState::default(),
             beds: Vec::new(),
             beds_assembler: MapBedsAssembler::default(),
@@ -1364,8 +1363,8 @@ pub fn on_message(verb: &str, arg: &str) {
                 rt.sync_buf_strokes.retain(|s| s.id != id);
             }
         }
-        "allies" | "entities" => {
-            rt.entities = decode_entities_msg(arg);
+        "maptames" => {
+            rt.tames.on_message(arg);
         }
         "death_wp" => {
             if let Some((id, world, bag_id, exp)) = decode_death_wp_msg(arg) {
@@ -1704,7 +1703,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     let MapRuntime {
         ui,
         strokes,
-        entities,
+        tames,
         beds,
         esp,
         preview_3d,
@@ -1731,7 +1730,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         &pings,
         &render_waypoints,
         strokes,
-        entities,
+        tames.tames(),
         &extras,
         &is_steam_friend,
     );
@@ -1929,7 +1928,7 @@ unsafe fn tick_inspect_3d_preview(
 pub fn forget() {
     crate::hud::beacons::forget();
     if let Ok(mut rt) = runtime().lock() {
-        rt.entities.clear();
+        rt.tames = TameRoster::default();
         rt.beds.clear();
         rt.beds_assembler.reset();
         rt.has_server_beds = false;
@@ -2152,12 +2151,13 @@ mod tests {
     }
 
     #[test]
-    fn incoming_wire_messages_update_waypoints_drawings_entities_beds_esp_and_toasts() {
+    fn incoming_wire_messages_update_waypoints_drawings_tames_beds_esp_and_toasts() {
         let _guard = RUNTIME_TEST_LOCK.lock().unwrap();
         forget();
         on_message("mapwp_sync", "wp_test1|76561198000000009|Bob|tribe|metal|FFB020|1000.4|-2000.6|300.0|0|Metal Cave|50001");
         on_message("mapdraw_sync", "drw_test1|76561198000000009|Bob|all|52B788|3.0|1000,2000;3000,4000|50001");
-        on_message("entities", "Alice|100|200|45|0|tribe;Rex|400|500|0|0|tame;MainBed|0|0|0|0|bed");
+        on_message("maptames", "sp 0|/Game/Rex/Rex_Character_BP.Rex_Character_BP_C|Rex");
+        on_message("maptames", "up 7|0|150|1|400|500|0|Big Red;8|0|20|0|10|10|0|");
         on_message("mapbeds", "1/1 42|Main Base|1000|-2000|300|0|0|1");
         on_message("mapmeta", "all|1|1");
         on_message("mapplayers", "1/1 76561198000000002|11|50001|100|200|300|45|95|1|Shane");
@@ -2167,7 +2167,7 @@ mod tests {
             let rt = runtime().lock().unwrap();
             assert!(rt.waypoints.iter().any(|w| w.id == "wp_test1" && w.name == "Metal Cave"));
             assert!(rt.strokes.iter().any(|s| s.id == "drw_test1" && s.points.len() == 2));
-            assert_eq!(rt.entities.len(), 3);
+            assert_eq!(rt.tames.tames().iter().map(|t| t.display_name()).collect::<Vec<_>>(), ["Big Red", "Rex"]);
             assert_eq!(rt.beds.len(), 1);
             assert_eq!(rt.beds[0].name, "Main Base");
             assert!(rt.esp.server_admin() && rt.esp.bed_remote_wake());
