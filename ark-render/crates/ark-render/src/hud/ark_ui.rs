@@ -171,62 +171,6 @@ impl ArkUiTex {
         }
     }
 
-    /// Stable key matching the exported PNG asset bundle in offline HTML5 previews.
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::BigBackground => "big_background",
-            Self::BorderBg => "border_panel_bg",
-            Self::PanelBorderHighlight => "border_panel_highlight",
-            Self::BaseBorderNormal => "border_normal",
-            Self::BaseBorderBold => "border_bold",
-            Self::BaseBorderHighlight => "border_highlight",
-            Self::BaseBoxProgressbar => "border_progressbar",
-            Self::SplittingLine => "panel_divider",
-            Self::PanelTabTextGlow => "panel_tab_text_glow",
-            Self::ToolTipBg => "panel_bg_tooltip",
-            Self::StatTabSeparator => "stat_tab_separator",
-            Self::StatsBtnNormal => "button_normal",
-            Self::StatsBtnHover => "button_hover",
-            Self::StatsBtnPressed => "button_pressed",
-            Self::StatsBtnDangerNormal => "button_danger_normal",
-            Self::StatsBtnDangerHover => "button_danger_hover",
-            Self::StatsBtnDangerPressed => "button_danger_pressed",
-            Self::ItemNormalBox => "slot_normal",
-            Self::ItemHighlightBox => "slot_highlight",
-            Self::ItemSelectedBox => "slot_selected",
-            Self::ItemQualityOverlay => "slot_quality_overlay",
-            Self::SlotEquippedOverlay => "slot_equipped_overlay",
-            Self::WeaponSelectionBox => "weapon_selection_box",
-            Self::StatHealth => "stat_health",
-            Self::StatStamina => "stat_stamina",
-            Self::StatOxygen => "stat_oxygen",
-            Self::StatFood => "stat_food",
-            Self::StatWater => "stat_water",
-            Self::StatWeight => "stat_weight",
-            Self::StatMelee => "stat_melee",
-            Self::StatSpeed => "stat_speed",
-            Self::StatFortitude => "stat_fortitude",
-            Self::StatTorpor => "stat_torpor",
-            Self::StatCrafting => "stat_crafting",
-            Self::IconBedSelected => "map_bed_selected",
-            Self::IconBedUnselected => "map_bed_unselected",
-            Self::IconBedUnavailable => "map_bed_unavailable",
-            Self::IconPlayerCorpse => "map_death_corpse",
-            Self::SkullIcon => "skull_icon",
-            Self::IconMapMarker => "map_marker",
-            Self::PoiArrow => "poi_arrow",
-            Self::PoiLocation => "poi_location",
-            Self::CircleGlow => "circle_glow",
-            Self::GenderMale => "gender_male",
-            Self::GenderFemale => "gender_female",
-            Self::ExitIcon => "button_close",
-            Self::IconSettings => "icon_settings",
-            Self::IconSearch => "icon_search",
-            Self::DinoPteroHead => "dino_ptero_head",
-            Self::DinoOtterHead => "dino_otter_head",
-        }
-    }
-
     /// UV slice margin (0.0..0.48) matching each cooked 9-slice asset's corner pixels.
     pub const fn uv_border(self) -> f32 {
         match self {

@@ -33,7 +33,7 @@ One small Win32 app (`OpenARK.exe`, `installer/`) for **ARK: Survival Evolved (A
 | `ark-render/crates/ark-texwire` | Texture2D extraction, BCn transcoding, wire codec for streaming |
 | `ark-render/crates/{arkfix,arkhook,offpc,ark-net-fast,livemods,modharness}` | Server-side fixes, hooks, off-PC tooling, fast UDP, live Workshop mods + mod test harness |
 | `ark-render/crates/{arkrcon,arkswarm,panel}` | RCON, swarm/bench helpers, private server panel |
-| `ark-render/crates/{dxbc,vkrhi,vkcheck,difftest}` | ASE shader/validation helpers |
+| `ark-render/crates/dxbc` | DXBC→SPIR-V translation for the payload's Vulkan path |
 | `ark-render/tools/` | ASE ops: `vps.ts` (cluster ship/ops), `bench/`, `mod/`, `livemod/`, asset/SDK/map tooling, offline check (`tools/check.ts`) |
 | `games/evolved/` | ASE ground truth: `arkpdb` (`ShooterGame.pdb` queries, compact symbols, Linux map index) + `ark-server-abi` (Linux `ShooterGameServer` offsets/ABI) |
 | `helpers/ark-contracts` | Shared typed contracts across crates |
