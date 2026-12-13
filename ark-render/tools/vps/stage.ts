@@ -94,6 +94,13 @@ export function cmdDeploy(args: string[]) {
 }
 
 /**
+ * `ark testmap hold` options for a staging copy, the same as a resident `ark staging ensure` copy.
+ * `--lan` (bIsLanMatch) is what lets arkswarm's ticketless bots in: without it the server never
+ * answers their hello, and every library gate failed (Dec 13 2026, "handshake timeout at stage hello").
+ */
+export const STAGE_HOLD_ARGS = (map: string) => ["--owner", "staging", "--from-save", map, "--offpc-client", "--lan"];
+
+/**
  * Full staging gate from the PC: ensures a staging testmap cloned from `--map <Map>`'s save
  * is up, connects a real GPU-free headless client to it (unless `--no-client`), runs
  * `ark stage ... --wait-client` on the VPS, and tears down the headless client cleanly.
@@ -151,7 +158,7 @@ export async function runStage(args: string[]): Promise<number> {
   if (!warmReused) {
     console.log(`[stage] holding staging copy '${tmName}' of ${mapArg}'s save...`);
     try {
-      held = await holdTestmap(tmName, ["--from-save", mapArg, "--offpc-client"]);
+      held = await holdTestmap(tmName, STAGE_HOLD_ARGS(mapArg));
     } catch (e) {
       console.error(String(e));
       return 1;

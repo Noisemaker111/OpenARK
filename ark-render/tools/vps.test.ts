@@ -24,6 +24,7 @@ import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
 import { parseVpsEnvJson, resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles } from "./lib/ssh.ts";
 import { cmdShip } from "./vps/ship.ts";
+import { STAGE_HOLD_ARGS } from "./vps/stage.ts";
 
 /** Runs `vps.ts ship <args>` in-process and returns everything it printed. Throws if it tries to exit. */
 async function captureShip(args: string[]): Promise<string> {
@@ -547,6 +548,10 @@ describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("a held staging copy is a LAN match like a resident one (arkswarm bots carry no Steam ticket)", () => {
+    expect(STAGE_HOLD_ARGS("Extinction")).toEqual(["--owner", "staging", "--from-save", "Extinction", "--offpc-client", "--lan"]);
   });
 
   test("OPENARK_STEAMCMD_DIR is the SteamCMD root as a Wine Z: path", () => {
