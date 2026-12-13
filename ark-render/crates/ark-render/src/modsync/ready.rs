@@ -18,29 +18,53 @@
 //! `Emplace`s into `Items` only when `UGC_GetItemInstallInfo` succeeds.
 //!
 //! Fix: detour `UpdateItemInstall`. When `Content/Mods/<id>.mod` parses for this id
-//! and `Content/Mods/<id>/mod.info` exists, set `Installed` (clear `HasError`) and
-//! return false ("done"), exactly what stock does after its copy finishes. Anything
-//! not complete on disk goes straight to stock unchanged, so with ARK installed in
+//! and `Content/Mods/<id>/mod.info` exists, run stock's own
+//! `FinializeItemInstall` (0x3aab2b0) — the routine every stock done path calls
+//! just before `Installed = 1` at +0xba — so the entry's metadata (`Title`,
+//! `InstallPath`, `InfoFilePath`, `MapNames`, `Version`, `ModType`, `ModMetaInfo`)
+//! is loaded exactly as after a Steam copy. Then set `Installed`, clear
+//! `HasError`, set `RetrievedInfo` (+0xb8, as `LoadInstalledMods` at 0x3aa9f40
+//! does for every entry it Emplaces), and return false ("done"). Anything not
+//! complete on disk goes straight to stock unchanged, so with ARK installed in
 //! Steam the behaviour is stock: Steam delivers, the copy runs, `Installed` is set.
+//!
+//! The 2026-12-12 live crash (Dump779215408.dmp) was NOT this field logic: the
+//! exception context is RIP=0 with the return address at
+//! `FSteamWorkshop::Tick`+0x1bd (0x3aac00d, right after the `UpdateItemInstall`
+//! call at Tick+0x1b8) and R13 holding Tick's own start (0x4c08848 is the
+//! `__scrt` thunk below WinMainCRTStartup that Tick was called from). The call
+//! jumped to address 0 because `install()` passed
+//! `game_toolkit::call::fn_addr(update_item_install_hook)` — `fn_addr` returns 0
+//! for a bare fn-item type (its `size_of::<F>()` check fails; only fn-pointer
+//! types pass), so the loader stub's target slot was ARMED WITH 0 at hook time
+//! and the first Tick call through the detour dereferenced null. The fix is a
+//! typed fn-pointer value passed to `fn_addr` (never the bare fn item) plus
+//! an install-time assertion that the resolved hook/trampoline addresses are
+//! non-zero, so a null target can never be armed.
 
 use core::ffi::c_void;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use game_toolkit::call::{GameFn, OrigSlot, fn_addr};
+use game_toolkit::call::{GameFn, OrigSlot};
 use game_toolkit::ptr::GamePtr;
 
 const SYM_UPDATE_ITEM_INSTALL: &str = "?UpdateItemInstall@FSteamWorkshop@@AEAA_NAEAUFInstalledItemInfo@@@Z";
+const SYM_FINIALIZE_ITEM_INSTALL: &str = "?FinializeItemInstall@FSteamWorkshop@@AEAA_NAEAUFInstalledItemInfo@@@Z";
 /// `FInstalledItemInfo` is 224 bytes; flags follow `ModMetaInfo` (PDB `class FInstalledItemInfo`).
 const OFF_ID: usize = 0x00;
+const OFF_RETRIEVED_INFO: usize = 0xb8;
 const OFF_INSTALLED: usize = 0xba;
 const OFF_HAS_ERROR: usize = 0xbb;
 /// Detour target prologue: push rbp; push rbx; push rdi; push r13; lea rbp,[rsp-26e8h].
 const UPDATE_ITEM_INSTALL_PROLOGUE: [u8; 14] = [0x40, 0x55, 0x53, 0x57, 0x41, 0x55, 0x48, 0x8d, 0xac, 0x24, 0x18, 0xd9, 0xff, 0xff];
 
 type UpdateItemInstallFn = unsafe extern "system" fn(*mut c_void, *mut u8) -> bool;
+type FinializeItemInstallFn = unsafe extern "system" fn(*mut c_void, *mut u8) -> bool;
 
 static ORIG: OrigSlot<UpdateItemInstallFn> = OrigSlot::new();
+/// Stock `FinializeItemInstall` address (0 until `install()` resolves it).
+static FINIALIZE: AtomicUsize = AtomicUsize::new(0);
 static HOOKED: AtomicBool = AtomicBool::new(false);
 static LOGGED_READY: AtomicBool = AtomicBool::new(false);
 
@@ -84,12 +108,38 @@ fn complete_local_mod(id: u64) -> bool {
     super::mods_dir().is_some_and(|d| complete_local_mod_in(&d, id))
 }
 
+/// Live address handed to the loader stub. `fn_addr` over a typed fn-pointer
+/// value, never `fn_addr(hook_item)`: `fn_addr` returns 0 for a bare fn item
+/// (see module docs), which is what armed the 2026-12-12 null call.
+fn hook_addr() -> usize {
+    game_toolkit::call::fn_addr(update_item_install_hook as UpdateItemInstallFn)
+}
+
+/// Fields stock's done paths leave set, applied after `FinializeItemInstall`:
+/// the finalizer loaded the metadata from `<id>.mod`; `Installed` flips the
+/// gate (Tick's counter, `GetStatus` -> IS_Ready); `HasError` clears;
+/// `RetrievedInfo` records that the .mod was read, as `LoadInstalledMods` does.
+const READY_FLAG_WRITES: [(usize, u8); 3] = [(OFF_RETRIEVED_INFO, 1), (OFF_INSTALLED, 1), (OFF_HAS_ERROR, 0)];
+
 unsafe extern "system" fn update_item_install_hook(workshop: *mut c_void, info: *mut u8) -> bool {
     if let Some(gp) = GamePtr::<u8>::from_ptr(info) {
+        // Stock early-out: an already-installed entry is done (0x3aab860:
+        // `cmp [rbx+0BAh]` -> return false). Checking first also keeps the
+        // per-frame disk probe and the finalize call to once per mod.
+        if gp.read_at::<u8>(OFF_INSTALLED) == Some(1) {
+            return false;
+        }
         if let (Some(id), Some(has_error)) = (gp.read_at::<u64>(OFF_ID), gp.read_at::<u8>(OFF_HAS_ERROR)) {
             if decide(complete_local_mod(id), has_error != 0) == Action::MarkReady {
-                let _ = gp.write_at(OFF_INSTALLED, 1u8);
-                let _ = gp.write_at(OFF_HAS_ERROR, 0u8);
+                // Stock's own completion setup, exactly as its done paths call
+                // it immediately before `Installed = 1`. No-op (false) when
+                // InfoFilePath is empty/unreadable; the flags below still apply.
+                if let Some(f) = GameFn::<FinializeItemInstallFn>::from_addr(FINIALIZE.load(Ordering::Relaxed)) {
+                    let _ = unsafe { f.as_fn()(workshop, info) };
+                }
+                for (off, val) in READY_FLAG_WRITES {
+                    let _ = gp.write_at(off, val);
+                }
                 if LOGGED_READY.swap(true, Ordering::Relaxed) == false {
                     crate::log(&format!(
                         "modsync: mod {id} complete on disk; startup sync counts it ready (no Steam copy)"
@@ -127,18 +177,32 @@ pub fn install() {
         crate::log("modsync: UpdateItemInstall address invalid; startup sync stays stock");
         return;
     }
+    // A null replacement would make the loader stub jump to 0 on the first
+    // Tick call (the 2026-12-12 crash). Refuse to arm it.
+    let replacement = hook_addr();
+    if replacement == 0 {
+        crate::log("modsync: UpdateItemInstall hook address is null; startup sync stays stock");
+        HOOKED.store(false, Ordering::Release);
+        return;
+    }
+    FINIALIZE.store(
+        crate::ue::sym(SYM_FINIALIZE_ITEM_INSTALL).filter(|a| *a != 0).unwrap_or(0),
+        Ordering::Relaxed,
+    );
     match unsafe {
         crate::host::hook_detour(
             addr,
             &UPDATE_ITEM_INSTALL_PROLOGUE,
-            fn_addr(update_item_install_hook),
+            replacement,
             ORIG.slot(),
         )
     } {
-        Ok(_) => crate::log("modsync: UpdateItemInstall hooked (complete local mods count ready)"),
-        Err(e) => {
+        Ok(orig) if orig != 0 && ORIG.load().is_some() => {
+            crate::log("modsync: UpdateItemInstall hooked (complete local mods count ready)")
+        }
+        _ => {
             HOOKED.store(false, Ordering::Release);
-            crate::log(&format!("modsync: UpdateItemInstall hook failed ({e}); startup sync stays stock"));
+            crate::log("modsync: UpdateItemInstall hook gave no trampoline; startup sync stays stock");
         }
     }
 }
@@ -199,5 +263,32 @@ mod tests {
         assert_eq!(decide(true, true), Action::MarkReady, "past error flag clears once disk is complete");
         assert_eq!(decide(false, false), Action::Stock);
         assert_eq!(decide(false, true), Action::Stock);
+    }
+
+    /// Regression for the 2026-12-12 null call: `fn_addr(bare_fn_item)` is 0,
+    /// so the stub targeted address 0. The hook address must be a real
+    /// fn-pointer cast and never zero.
+    #[test]
+    fn hook_address_is_a_real_nonzero_pointer() {
+        assert_ne!(hook_addr(), 0, "loader stub must not be armed with a null target");
+        assert_eq!(hook_addr(), game_toolkit::call::fn_addr(update_item_install_hook as UpdateItemInstallFn));
+    }
+
+    /// Flag offsets/writes mirror PDB `FInstalledItemInfo` (224 bytes) and
+    /// stock's done paths: `LoadInstalledMods` sets RetrievedInfo (+0xb8) and
+    /// Installed (+0xba); every done path clears nothing else, and
+    /// `UpdateItemInstall`'s local branch sets only Installed (+0xba) with
+    /// HasError (+0xbb) already 0 on that path.
+    #[test]
+    fn ready_flag_writes_match_pdb_layout_and_stock_done_path() {
+        assert_eq!(OFF_ID, 0x00);
+        assert_eq!(OFF_RETRIEVED_INFO, 0xb8);
+        assert_eq!(OFF_INSTALLED, 0xba);
+        assert_eq!(OFF_HAS_ERROR, 0xbb);
+        assert_eq!(
+            READY_FLAG_WRITES,
+            [(0xb8, 1u8), (0xba, 1u8), (0xbb, 0u8)],
+            "RetrievedInfo=1, Installed=1, HasError=0 — stock's post-finish flags"
+        );
     }
 }
