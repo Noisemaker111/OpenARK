@@ -38,7 +38,7 @@ static QUEUE: Mutex<VecDeque<Job>> = Mutex::new(VecDeque::new());
 enum PendingKind {
     Join,
     Spawn { last_press: Option<Instant>, created: bool },
-    Browser { search: Option<String>, max_rows: Option<u32>, opened: bool, first_match: Option<Instant> },
+    Browser { search: Option<String>, max_rows: Option<u32>, search_type: i32, opened: bool, applied: bool },
     WaitFor { what: String },
     Move { input: MoveInput, until: Instant },
     Screenshot { path: String, since: SystemTime, dir: PathBuf },
@@ -290,11 +290,20 @@ fn start_job(job: Job, game: &mut GameSide) {
             game.pending = Some(Pending { kind: PendingKind::Spawn { last_press: None, created: false }, tx, deadline });
         }
         Route::PendingBrowser => {
-            let (search, max_rows) = match &req {
-                AgentRequest::BrowserList { search, max_rows, .. } => (search.clone(), *max_rows),
+            let (filter, search, max_rows) = match &req {
+                AgentRequest::BrowserList { filter, search, max_rows, .. } => (filter.clone(), search.clone(), *max_rows),
                 _ => unreachable!(),
             };
-            game.pending = Some(Pending { kind: PendingKind::Browser { search, max_rows, opened: false, first_match: None }, tx, deadline });
+            // Resolve now so a bad filter fails at once instead of after a full search.
+            let Some(search_type) = ark_contracts::agent::browser_search_type(filter.as_deref()) else {
+                let _ = tx.send(AgentResponse::err(format!(
+                    "unknown server-browser filter '{}'; use one of: {}",
+                    filter.as_deref().unwrap_or(""),
+                    ark_contracts::agent::BROWSER_FILTER_LIST
+                )));
+                return;
+            };
+            game.pending = Some(Pending { kind: PendingKind::Browser { search, max_rows, search_type, opened: false, applied: false }, tx, deadline });
         }
         Route::PendingWait => {
             let what = match &req {
@@ -343,6 +352,14 @@ fn start_job(job: Job, game: &mut GameSide) {
     }
 }
 
+/// Browser rows matching `search` (case-insensitive substring of name or map; empty matches all). Pure.
+pub fn filter_rows(rows: Vec<ark_contracts::agent::ServerRow>, search: &str) -> Vec<ark_contracts::agent::ServerRow> {
+    let needle = search.trim().to_ascii_lowercase();
+    rows.into_iter()
+        .filter(|r| needle.is_empty() || r.name.to_ascii_lowercase().contains(&needle) || r.map.to_ascii_lowercase().contains(&needle))
+        .collect()
+}
+
 fn wait_condition_met(what: &str, map: &str, mode: Option<i32>, loading: bool, has_pawn: bool, has_controller: bool) -> bool {
     match what {
         "world" => has_controller && !loading,
@@ -357,22 +374,23 @@ fn wait_condition_met(what: &str, map: &str, mode: Option<i32>, loading: bool, h
 fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
     if Instant::now() >= p.deadline {
         return Some(match &p.kind {
-            PendingKind::Browser { .. } => {
-                // BrowserList answers with whatever rows arrived by the deadline.
+            PendingKind::Browser { search, max_rows, .. } => {
+                // BrowserList answers with whatever matching rows arrived by the deadline.
                 let seen = agent_hooks::agent_browser_rows();
                 crate::log(&format!(
                     "agent: browser deadline: list ui {}, rows {}",
                     if seen.is_some() { "found" } else { "missing" },
                     seen.as_ref().map_or(0, Vec::len)
                 ));
-                match seen {
-                    Some(rows) if !rows.is_empty() => {
-                        let mut r = AgentResponse::ok();
-                        r.servers = Some(rows);
-                        r.text = Some("browser read timed out; returning rows so far".into());
-                        r
-                    }
-                    _ => AgentResponse::err("the server browser did not open in time; the game may not be at the main menu"),
+                let matching: Vec<ark_contracts::agent::ServerRow> = seen.map_or_else(Vec::new, |rows| filter_rows(rows, search.as_deref().unwrap_or("")));
+                if matching.is_empty() {
+                    AgentResponse::err("the server browser found no matching servers in time; check the search text and --filter (unofficial is the default), and that the game is at the main menu")
+                } else {
+                    let cap = (*max_rows).unwrap_or(100) as usize;
+                    let mut r = AgentResponse::ok();
+                    r.servers = Some(matching.into_iter().take(cap).collect());
+                    r.text = Some("browser read timed out; returning rows so far".into());
+                    r
                 }
             }
             PendingKind::Join => AgentResponse::err("join timed out (still connecting, loading mods, or the server is unreachable); check `state`"),
@@ -407,7 +425,7 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
             }
             None
         }
-        PendingKind::Browser { search, max_rows, opened, first_match } => {
+        PendingKind::Browser { search, max_rows, search_type, opened, applied } => {
             let rows = match agent_hooks::agent_browser_rows() {
                 Some(r) => r,
                 None => {
@@ -420,20 +438,24 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
                     return None;
                 }
             };
-            let needle = search.as_deref().unwrap_or("").to_ascii_lowercase();
-            let filtered: Vec<ark_contracts::agent::ServerRow> = rows
-                .into_iter()
-                .filter(|r| needle.is_empty() || r.name.to_ascii_lowercase().contains(&needle) || r.map.to_ascii_lowercase().contains(&needle))
-                .collect();
-            if filtered.is_empty() {
-                *first_match = None;
-                return None;
+            if !*applied {
+                // Set the session filter before the search runs: the widget defaults to
+                // Official, and FindSessions_Internal re-reads the combo when it starts.
+                match agent_hooks::agent_apply_browser_filter(*search_type) {
+                    Ok(true) => {
+                        *applied = true;
+                        crate::log(&format!("agent: browser filter applied (search type {search_type}); searching"));
+                    }
+                    Ok(false) => return None, // list widget not up yet; retry next tick
+                    Err(e) => return Some(AgentResponse::err(e)),
+                }
             }
             if agent_hooks::agent_browser_searching() {
-                let first = *first_match.get_or_insert_with(Instant::now);
-                if first.elapsed() < Duration::from_secs(8) {
-                    return None; // more of the list is still streaming in
-                }
+                return None; // bFindSessions still pending: Tick has not run our search yet
+            }
+            let filtered = filter_rows(rows, search.as_deref().unwrap_or(""));
+            if filtered.is_empty() {
+                return None; // the Steam search is streaming in; more rows may match
             }
             let cap = (*max_rows).unwrap_or(100) as usize;
             let mut r = AgentResponse::ok();
@@ -821,7 +843,7 @@ mod tests {
             (Action { name: "use".into() }, Route::ToPlay),
             (Join { address: "a".into(), password: None, timeout_ms: None }, Route::PendingJoin),
             (Spawn { timeout_ms: None }, Route::PendingSpawn),
-            (BrowserList { search: None, max_rows: None, timeout_ms: None }, Route::PendingBrowser),
+            (BrowserList { filter: None, search: None, max_rows: None, timeout_ms: None }, Route::PendingBrowser),
             (WaitFor { what: "pawn".into(), timeout_ms: None }, Route::PendingWait),
             (Screenshot { path: "x.png".into() }, Route::PendingScreenshot),
         ];
@@ -836,7 +858,7 @@ mod tests {
         assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: None }), Duration::from_secs(120));
         assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: Some(5_000) }), Duration::from_millis(5_000));
         assert_eq!(req_timeout(&AgentRequest::Spawn { timeout_ms: None }), Duration::from_secs(90));
-        assert_eq!(req_timeout(&AgentRequest::BrowserList { search: None, max_rows: None, timeout_ms: None }), Duration::from_secs(30));
+        assert_eq!(req_timeout(&AgentRequest::BrowserList { filter: None, search: None, max_rows: None, timeout_ms: None }), Duration::from_secs(30));
         assert_eq!(req_timeout(&AgentRequest::Move(MoveInput { ms: 500, ..MoveInput::default() })), Duration::from_millis(15_500));
     }
 
@@ -857,6 +879,19 @@ mod tests {
         assert!(wait_condition_met("loading_done", "M", Some(0), false, false, false));
         assert!(!wait_condition_met("loading_done", "M", Some(0), true, false, false));
         assert!(!wait_condition_met("bogus", "M", Some(0), false, false, false));
+    }
+
+    #[test]
+    fn browser_rows_filter_by_name_or_map_case_insensitively() {
+        use ark_contracts::agent::ServerRow;
+        let rows = vec![
+            ServerRow { name: "Noisemakerjon - TheIsland".into(), map: "TheIsland".into(), ..ServerRow::default() },
+            ServerRow { name: "Other - Ragnarok".into(), map: "Ragnarok".into(), ..ServerRow::default() },
+        ];
+        assert_eq!(filter_rows(rows.clone(), "noisemakerjon").len(), 1);
+        assert_eq!(filter_rows(rows.clone(), "RAGNAROK").len(), 1);
+        assert_eq!(filter_rows(rows.clone(), "").len(), 2);
+        assert_eq!(filter_rows(rows, "absent").len(), 0);
     }
 
     #[test]

@@ -9,6 +9,34 @@
 //! Long actions (join, wait-*) answer when done or when `timeout_ms` elapses, whichever first.
 //! Secrets (server passwords) must never be logged or echoed in a response.
 
+/// Server-browser filter names accepted by `BrowserList.filter` and `game browser --filter`,
+/// with their `EListSessionStatus` (ShooterGame.pdb `enum EListSessionStatus::Type`) codes.
+pub const BROWSER_FILTERS: [(&str, i32); 9] = [
+    ("official", 0),
+    ("unofficial", 1),
+    ("history", 2),
+    ("favorites", 3),
+    ("friends", 4),
+    ("lan", 5),
+    ("listen", 6),
+    ("unofficial-pc", 7),
+    ("official-legacy", 8),
+];
+
+/// The accepted filter names joined for error/help text.
+pub const BROWSER_FILTER_LIST: &str = "official, unofficial, history, favorites, friends, lan, listen, unofficial-pc, official-legacy";
+
+/// Resolves a browser filter name to its `EListSessionStatus` code. `None`/empty means
+/// `unofficial` (1); `_` and spaces count as `-`, case does not matter. Unknown names: `None`.
+pub fn browser_search_type(filter: Option<&str>) -> Option<i32> {
+    let raw = filter.unwrap_or("").trim();
+    if raw.is_empty() {
+        return Some(1);
+    }
+    let normalized: String = raw.chars().map(|c| if c == '_' || c == ' ' { '-' } else { c.to_ascii_lowercase() }).collect();
+    BROWSER_FILTERS.iter().find(|(name, _)| *name == normalized).map(|(_, code)| *code)
+}
+
 /// Pipe name for a game process.
 pub fn pipe_name(pid: u32) -> String {
     format!(r"\\.\pipe\openark-agent-{pid}")
@@ -50,7 +78,9 @@ pub enum AgentRequest {
     /// Change settings by key (keys as returned by `SettingsGet`); applied and saved.
     SettingsSet { values: Vec<(String, String)> },
     /// Main-menu server browser: open it, optionally search, return the listed rows.
-    BrowserList { search: Option<String>, max_rows: Option<u32>, timeout_ms: Option<u32> },
+    /// `filter` is a server type (see [`browser_search_type`]); `None` means unofficial,
+    /// because ASE's official servers are shut down and that list is always empty.
+    BrowserList { filter: Option<String>, search: Option<String>, max_rows: Option<u32>, timeout_ms: Option<u32> },
     /// Join `address` (`host:port`), password optional; answers once in the world or on failure.
     Join { address: String, password: Option<String>, timeout_ms: Option<u32> },
     /// Character creation: spawn a default character (first region) if not already in the world.
@@ -163,6 +193,7 @@ mod tests {
             AgentRequest::Move(MoveInput { forward: 1.0, ms: 500, ..MoveInput::default() }),
             AgentRequest::LearnEngram { name: "Stone Pick".into() },
             AgentRequest::SettingsSet { values: vec![("FOV".into(), "90".into())] },
+            AgentRequest::BrowserList { filter: Some("unofficial".into()), search: Some("Noisemakerjon".into()), max_rows: Some(10), timeout_ms: None },
         ];
         for r in reqs {
             let line = serde_json::to_string(&r).unwrap();
@@ -171,6 +202,27 @@ mod tests {
         }
         let parsed: AgentRequest = serde_json::from_str(r#"{"op":"move","forward":1,"ms":300}"#).unwrap();
         assert_eq!(parsed, AgentRequest::Move(MoveInput { forward: 1.0, ms: 300, ..MoveInput::default() }));
+    }
+
+    #[test]
+    fn browser_filter_names_map_to_pdb_search_types() {
+        // EListSessionStatus::Type in ShooterGame.pdb: 0 SearchingOfficial, 1 SearchingUnofficial,
+        // 2 History, 3 Favorites, 4 Friends, 5 LAN, 6 ListenServers, 7 UnOfficialPCServer, 8 OfficialLegacy.
+        for (name, code) in BROWSER_FILTERS {
+            assert_eq!(browser_search_type(Some(name)), Some(code), "{name}");
+        }
+        assert_eq!(browser_search_type(None), Some(1), "default is unofficial (official ASE is shut down)");
+        assert_eq!(browser_search_type(Some("  ")), Some(1));
+        assert_eq!(browser_search_type(Some("UNOFFICIAL_PC")), Some(7));
+        assert_eq!(browser_search_type(Some("official legacy")), Some(8));
+        assert_eq!(browser_search_type(Some("bogus")), None);
+    }
+
+    #[test]
+    fn browser_list_without_filter_field_still_parses() {
+        // Pre-filter payloads/clients: a missing `filter` field reads as None (= unofficial).
+        let req: AgentRequest = serde_json::from_str(r#"{"op":"browser_list","search":"x"}"#).unwrap();
+        assert_eq!(req, AgentRequest::BrowserList { filter: None, search: Some("x".into()), max_rows: None, timeout_ms: None });
     }
 
     #[test]
