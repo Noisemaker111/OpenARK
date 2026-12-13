@@ -1,4 +1,5 @@
 // Browser rows keep the original server index, even when filtered or sorted.
+use super::super::scroll::{filtered_servers, visible_range};
 use super::*;
 use windows_sys::Win32::Graphics::GdiPlus::{GdipDisposeImage, GdipDrawImageRectI, GdipLoadImageFromFile};
 
@@ -57,39 +58,23 @@ fn year(ts: u64) -> Option<u32> {
     None
 }
 
-fn servers(lib: &Library, rows: &[Server]) -> Vec<usize> {
-    let q = lib.search.trim().to_lowercase();
-    let mut indices: Vec<_> = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| {
-            let v = lib.info.get(&r.key());
-            let map = v
-                .map(|s| s.map.as_str())
-                .filter(|name| !name.is_empty())
-                .unwrap_or(&r.map);
-            let supports = v
-                .and_then(|s| s.origin.as_ref())
-                .is_some_and(|a| a.url.starts_with("https://"));
-            ((!lib.tiny_only || supports) && (r.name.to_lowercase().contains(&q) || map.to_lowercase().contains(&q)))
-                .then_some(i)
-        })
-        .collect();
-    if lib.server_sort != 0 {
-        indices.sort_by_key(|&i| {
-            lib.info
-                .get(&rows[i].key())
-                .map(|v| {
-                    if lib.server_sort == 1 {
-                        v.ping
-                    } else {
-                        255 - v.players as u128
-                    }
-                })
-                .unwrap_or(u128::MAX)
-        });
+/// Pixel offset of displayed row `i` (virtualized-range index), so only the
+/// viewport rows are painted and hit-tested no matter how long the list is.
+fn row_y(lib: &Library, i: usize) -> i32 {
+    LIST_TOP + i as i32 * ROW_H - lib.scroll_px
+}
+
+/// Scrollbar thumb (top, height in logical px) for `total` rows, or None
+/// when everything fits (no bar drawn then).
+pub(crate) fn scrollbar_thumb(scroll_px: i32, total: usize) -> Option<(i32, i32)> {
+    let content = total as i32 * ROW_H;
+    if content <= VIEW_H {
+        return None;
     }
-    indices
+    let thumb_h = (VIEW_H as i64 * VIEW_H as i64 / content as i64).clamp(18, VIEW_H as i64) as i32;
+    let max_scroll = (content - VIEW_H).max(1);
+    let top = LIST_TOP + (scroll_px as i64 * (VIEW_H - thumb_h) as i64 / max_scroll as i64) as i32;
+    Some((top, thumb_h))
 }
 
 fn icon(g: *mut GpGraphics, dpi: u32, x: i32, y: i32, name: &str) {
@@ -223,7 +208,11 @@ pub(super) fn paint(
         }
         return;
     }
-    let indices = servers(lib, rows);
+    let indices = if mods {
+        lib.filtered_mods()
+    } else {
+        filtered_servers(lib, rows)
+    };
     let active = if mods { lib.local_only } else { lib.tiny_only };
     let filter = if mods {
         if active {
@@ -294,7 +283,8 @@ pub(super) fn paint(
         1_000.. => format!("{},{:03}", n / 1000, n % 1000),
         _ => n.to_string(),
     };
-    let count = if mods { lib.mods.len() } else { indices.len() };
+    let count = indices.len();
+    let total_rows = count + usize::from(mods && lib.loading_more);
     let headers: &[(&str, i32)] = if mods {
         &[
             ("Mod", 229),
@@ -343,12 +333,38 @@ pub(super) fn paint(
         };
         cell(body, MUTED, 20, 540, 280, 34, msg);
     }
-    for i in 0..5 {
-        let y = 234 + i * 62;
-        let row = i as usize;
+    // Virtualized: only the rows intersecting the viewport, plus one above
+    // and below, are painted (and get hit rects), whatever the list length.
+    // The pixel offset can leave a partial row at each edge, so clip the
+    // loop to the viewport (header bar and footer stay outside the clip).
+    unsafe {
+        use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, ExtSelectClipRgn, RGN_COPY};
+        use windows_sys::Win32::Graphics::GdiPlus::GdipSetClipRect;
+        let clip = CreateRectRgn(s(16), s(LIST_TOP), s(BASE_W), s(LIST_BOTTOM));
+        ExtSelectClipRgn(hdc, clip, RGN_COPY);
+        GdipSetClipRect(
+            g,
+            s(16) as f32,
+            s(LIST_TOP) as f32,
+            (s(BASE_W) - s(16)) as f32,
+            s(VIEW_H) as f32,
+            0,
+        );
+    }
+    let (first, last) = visible_range(lib.scroll_px, total_rows);
+    for row in first..last {
+        if mods && row >= count && lib.loading_more {
+            // Trailing "Loading more…" row while the next Steam batch lands.
+            let y = row_y(lib, row);
+            text(small, MUTED, 83, y, 300, ROW_H, "Loading more…");
+            rule(18, y + ROW_H - 1, 524, 1);
+            continue;
+        }
+        let y = row_y(lib, row);
         if mods {
-            let Some(m) = lib.mods.get(row) else { break };
-            button(ControlId::Details(row), 18, y + 1, 443, 60, "", false, true);
+            let Some(&mod_index) = indices.get(row) else { break };
+            let Some(m) = lib.mods.get(mod_index) else { break };
+            button(ControlId::Details(mod_index), 18, y + 1, 443, 60, "", false, true);
             thumbnail(g, dpi, y + 7, 48, m);
             let label = &m.name;
             let status = if m.downloaded || m.installed || m.outdated {
@@ -378,7 +394,7 @@ pub(super) fn paint(
             cell(bold, CYAN, 365, 463, y, 62, &count_label(m.subscribers));
             button(ControlId::Workshop(m.id), 470, y + 15, 71, 32, "Steam ↗", false, true);
         } else {
-            let Some(&index) = indices.get(lib.page * 5 + row) else {
+            let Some(&index) = indices.get(row) else {
                 break;
             };
             let r = &rows[index];
@@ -448,14 +464,54 @@ pub(super) fn paint(
         }
         rule(18, y + 61, 524, 1);
     }
-    let visible = if mods {
-        count
-    } else {
-        count.saturating_sub(lib.page * 5)
+    unsafe {
+        use windows_sys::Win32::Graphics::Gdi::SelectClipRgn;
+        use windows_sys::Win32::Graphics::GdiPlus::GdipResetClip;
+        let _ = SelectClipRgn(hdc, std::ptr::null_mut());
+        let _ = GdipResetClip(g);
     }
-    .min(5);
+    let visible_h = (count as i32 * ROW_H).min(VIEW_H);
     for &(_, right) in headers.iter().take(headers.len() - 1) {
-        rule(right, 204, 1, 30 + visible as i32 * 62);
+        rule(right, 204, 1, 30 + visible_h);
+    }
+    if let Some((thumb_top, thumb_h)) = scrollbar_thumb(lib.scroll_px, total_rows) {
+        unsafe {
+            fill_rect(
+                g,
+                s(SCROLLBAR_X),
+                s(LIST_TOP),
+                s(SCROLLBAR_W),
+                s(VIEW_H),
+                0xff0d222b,
+            );
+            let (fill, _) = (
+                if hovered == Some(ControlId::Scrollbar) || lib.scroll_drag.is_some() {
+                    0xff4ea3ad
+                } else {
+                    0xff2b4d59
+                },
+                (),
+            );
+            fill_round_rect(
+                g,
+                s(SCROLLBAR_X + 1),
+                s(thumb_top),
+                s(SCROLLBAR_W - 2),
+                s(thumb_h),
+                s(3) as f32,
+                fill,
+            );
+        }
+        button(
+            ControlId::Scrollbar,
+            SCROLLBAR_X,
+            LIST_TOP,
+            SCROLLBAR_W,
+            VIEW_H,
+            "",
+            false,
+            true,
+        );
     }
     if mods {
         button(
@@ -468,11 +524,18 @@ pub(super) fn paint(
             false,
             true,
         );
-        if lib.loading {
-            text(small, MUTED, 172, 553, 180, 30, "Loading…");
+        let label = if lib.loading {
+            "Loading…".to_string()
+        } else if lib.loading_more {
+            "Loading more…".to_string()
+        } else if let Some(total) = lib.mod_total.filter(|_| !lib.local_only) {
+            format!("{} of {} mods", count_label_total(lib.mods.len() as u64), count_label_total(total))
         } else if !lib.search.trim().is_empty() {
-            text(small, MUTED, 172, 553, 180, 30, &format!("\"{}\"", lib.search.trim()));
-        }
+            format!("\"{}\"", lib.search.trim())
+        } else {
+            String::new()
+        };
+        text(small, MUTED, 172, 553, 280, 30, &label);
     } else {
         let known = indices.iter().filter(|&&i| lib.info.contains_key(&rows[i].key())).count();
         let label = if lib.pending > 0 && known < count {
@@ -482,28 +545,6 @@ pub(super) fn paint(
         };
         text(small, MUTED, 22, 553, 228, 30, &label);
     }
-    let next = if mods { lib.more } else { (lib.page + 1) * 5 < count };
-    button(
-        ControlId::Page(false),
-        362,
-        553,
-        44,
-        30,
-        "‹",
-        false,
-        lib.page > 0 && (!mods || !lib.loading),
-    );
-    text(bold, INK, 426, 553, 65, 30, &format!("Page {}", lib.page + 1));
-    button(
-        ControlId::Page(true),
-        496,
-        553,
-        44,
-        30,
-        "›",
-        false,
-        next && (!mods || !lib.loading),
-    );
 }
 
 #[cfg(test)]
@@ -529,13 +570,46 @@ mod tests {
         lib.info.insert(rows[0].key(), info(83, 8));
         lib.info.insert(rows[1].key(), info(34, 3));
         lib.server_sort = 1;
-        assert_eq!(servers(&lib, &rows)[0], 1);
+        assert_eq!(filtered_servers(&lib, &rows)[0], 1);
         lib.server_sort = 2;
-        assert_eq!(servers(&lib, &rows)[0], 0);
+        assert_eq!(filtered_servers(&lib, &rows)[0], 0);
         lib.search = "ragna".into();
-        assert_eq!(servers(&lib, &rows), vec![1]);
+        assert_eq!(filtered_servers(&lib, &rows), vec![1]);
         lib.tiny_only = true;
-        assert!(servers(&lib, &rows).is_empty());
+        assert!(filtered_servers(&lib, &rows).is_empty());
+    }
+    #[test]
+    fn visible_range_is_viewport_only_for_huge_lists() {
+        // 10,000 rows scrolled deep: only ~7 rows are ever painted.
+        let (first, last) = visible_range(62 * 5000 + 20, 10_000);
+        assert_eq!(first + 1, 5000);
+        // Misaligned viewport: up to 6 partial rows + 1 above + 1 below.
+        assert!(last - first <= 8, "range {first}..{last}");
+        assert_eq!(visible_range(0, 10_000), (0, 6));
+        assert_eq!(visible_range(0, 0), (0, 0));
+        assert_eq!(visible_range(999_999, 10_000).1, 10_000);
+    }
+    #[test]
+    fn scrollbar_thumb_shrinks_and_tracks_scroll() {
+        assert_eq!(scrollbar_thumb(0, 5), None);
+        let (top0, h0) = scrollbar_thumb(0, 10_000).unwrap();
+        assert_eq!(top0, LIST_TOP);
+        assert!(h0 >= 18 && h0 < VIEW_H);
+        let (top_end, _) = scrollbar_thumb(VIEW_H * 100, 10_000).unwrap();
+        assert!(top_end > top0);
+        assert!(top_end + h0 <= LIST_BOTTOM);
+        let (_, h_small) = scrollbar_thumb(0, 20).unwrap();
+        assert!(h_small > h0);
+    }
+    #[test]
+    fn mods_more_stops_at_total_and_on_empty_batch() {
+        use super::super::super::scroll::mods_more;
+        assert!(mods_more(30, Some(100), 30));
+        assert!(!mods_more(100, Some(100), 30));
+        assert!(!mods_more(30, Some(30), 30));
+        assert!(!mods_more(30, Some(100), 0));
+        assert!(mods_more(30, None, 30));
+        assert!(!mods_more(12, None, 12));
     }
     #[test]
     fn utc_year_boundaries() {

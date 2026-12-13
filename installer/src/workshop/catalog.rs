@@ -72,11 +72,10 @@ pub(super) fn steam_results(html: &str, local: &[Mod]) -> Option<(Vec<Mod>, Opti
     ))
 }
 
-// A Workshop response has 30 records. Reuse it while paging through the
-// five-row launcher view, in either direction: keep the last few public
-// pages in memory (never HTML on disk) instead of only the latest one, so
-// paging forward six pages and back does not refetch the first page.
-// Measured before: page 1 again after page 7 cost a fresh ~350 ms fetch.
+// A Workshop response has 30 records. Keep the last few public pages in
+// memory (never HTML on disk) instead of only the latest one, so scrolling
+// the long list back up does not refetch a batch already seen this session.
+// Measured before: re-reading page 1 after page 7 cost a fresh ~350 ms fetch.
 #[cfg(windows)]
 pub(super) fn page(url: &str) -> Result<String, String> {
     use std::sync::Mutex;
@@ -150,14 +149,14 @@ mod tests {
     #[ignore = "real public Steam Workshop network request"]
     fn workshop_live() {
         for query in ["", "structures"] {
-            // browse returns rows as soon as the catalog page is parsed;
-            // thumbnails fill in through fetch_thumbnails afterwards.
-            let (list, _) = browse(vec![], query, 1).unwrap();
+            // browse_steam returns rows as soon as the catalog page is
+            // parsed; thumbnails fill in through fetch_thumbnails afterwards.
+            let (list, _) = browse_steam(vec![], query, 1).unwrap();
             assert!(!list.is_empty());
             assert!(list
                 .iter()
                 .any(|m| m.published > 0 && m.download_bytes > 0 && m.preview_url.is_some()));
-            let (next, _) = browse(vec![], query, 2).unwrap();
+            let (next, _) = browse_steam(vec![], query, 2).unwrap();
             assert!(next.iter().all(|m| !list.iter().any(|a| a.id == m.id)));
             println!(
                 "{} mods with {} previews for {query:?}",

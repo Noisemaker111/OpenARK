@@ -79,6 +79,30 @@ fn read_clipboard_text(_hwnd: HWND) -> Option<String> {
     }
 }
 
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_MOUSEWHEEL: u32 = 0x020A;
+const VK_UP: usize = 0x26;
+const VK_DOWN: usize = 0x28;
+const VK_PRIOR: usize = 0x21; // PageUp
+const VK_NEXT: usize = 0x22; // PageDown
+const VK_HOME: usize = 0x24;
+const VK_END: usize = 0x23;
+const VK_LEFT: usize = 0x25;
+const VK_RIGHT: usize = 0x27;
+const VK_RETURN: usize = 0x0D;
+const VK_TAB: usize = 0x09;
+const VK_OEM_2: usize = 0xBF; // '/' focuses search
+
+/// Physical window px -> logical (96-DPI) px for y, for scrollbar drags.
+fn logical_y(hwnd: HWND, y: i32) -> i32 {
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if dpi == 0 {
+        y
+    } else {
+        (y as i64 * 96 / dpi as i64) as i32
+    }
+}
+
 fn hit_test(state: &AppState, x: i32, y: i32) -> Option<ControlId> {
     state
         .hit_rects
@@ -95,12 +119,29 @@ fn lparam_xy(lp: LPARAM) -> (i32, i32) {
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
-        windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER => {
-            if STATE.with(|c| {
+        WM_JOB_DONE => {
+            // A job thread finished: poll now instead of waiting for the
+            // 250 ms timer backstop. Handler shared with the timer below.
+            let changed = STATE.with(|c| {
                 c.try_borrow_mut()
                     .ok()
-                    .is_some_and(|mut b| b.as_mut().is_some_and(AppState::poll))
-            }) {
+                    .is_some_and(|mut b| b.as_mut().is_some_and(|s| s.poll() || s.check_search_debounce()))
+            });
+            if changed {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER => {
+            // Timer backstop (250 ms) for anything that missed its wake,
+            // plus the Workshop search debounce deadline.
+            let changed = STATE.with(|c| {
+                c.try_borrow_mut().ok().is_some_and(|mut b| {
+                    b.as_mut()
+                        .is_some_and(|s| s.poll() || s.check_search_debounce() || s.maybe_load_more())
+                })
+            });
+            if changed {
                 InvalidateRect(hwnd, std::ptr::null(), 0);
             }
             let pending_prompt = STATE.with(|c| {
@@ -175,6 +216,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_CREATE => {
+            STATE.with(|c| {
+                if let Some(s) = c.borrow_mut().as_mut() {
+                    s.lib.hwnd = hwnd as usize;
+                }
+            });
             windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(hwnd, 1, 250, None);
             // Use the native window caption instead of another navigation bar.
             let dark_mode: i32 = 1;
@@ -241,6 +287,29 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         }
         WM_MOUSEMOVE => {
             let (x, y) = lparam_xy(lparam);
+            // Scrollbar drag continues even off the thumb.
+            let dragging = STATE.with(|cell| {
+                let mut b = cell.borrow_mut();
+                let Some(st) = b.as_mut() else { return false };
+                let Some((_, grab)) = st.lib.scroll_drag else { return false };
+                let total = st.list_total();
+                let Some((thumb_top, thumb_h)) = super::paint::scrollbar_thumb(st.lib.scroll_px, total)
+                else {
+                    st.lib.scroll_drag = None;
+                    return false;
+                };
+                let _ = thumb_top;
+                let top_logical = logical_y(hwnd, y - grab);
+                let range = (VIEW_H - thumb_h).max(1);
+                let frac = ((top_logical - LIST_TOP) as i64 * 1000 / range as i64).clamp(0, 1000);
+                let max_scroll = st.lib.max_scroll(total) as i64;
+                let target = (frac * max_scroll / 1000) as i32;
+                st.scroll_to(target)
+            });
+            if dragging {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+                return 0;
+            }
             let mut need_track = false;
             let changed = STATE.with(|cell| {
                 let mut b = cell.borrow_mut();
@@ -288,6 +357,23 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let (x, y) = lparam_xy(lparam);
             STATE.with(|cell| {
                 if let Some(st) = cell.borrow_mut().as_mut() {
+                    if hit_test(st, x, y) == Some(ControlId::Scrollbar) {
+                        let total = st.list_total();
+                        if let Some((thumb_top, thumb_h)) = super::paint::scrollbar_thumb(st.lib.scroll_px, total) {
+                            let dpi = GetDpiForWindow(hwnd).max(1) as i32;
+                            let top_phys = thumb_top * dpi / 96;
+                            // Clicking the track centers the thumb there;
+                            // grabbing the thumb keeps the grab offset.
+                            let grab = if y < top_phys || y > top_phys + thumb_h * dpi / 96 {
+                                thumb_h * dpi / 96 / 2
+                            } else {
+                                y - top_phys
+                            };
+                            st.lib.scroll_drag = Some((y, grab));
+                            st.pressed = None;
+                            return;
+                        }
+                    }
                     st.pressed = hit_test(st, x, y);
                 }
             });
@@ -316,6 +402,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let clicked = STATE.with(|cell| {
                 let mut b = cell.borrow_mut();
                 let Some(st) = b.as_mut() else { return None };
+                if st.lib.scroll_drag.take().is_some() {
+                    return None;
+                }
                 st.lib.typing = false;
                 // Password prompt focus: box/Toggle/Join keep focus, anything
                 // else while the prompt is open drops it.
@@ -383,7 +472,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     ControlId::Play
                     | ControlId::Tab(_)
                     | ControlId::Refresh
-                    | ControlId::Page(_)
+                    | ControlId::Scrollbar
                     | ControlId::Details(_)
                     | ControlId::Back
                     | ControlId::Workshop(_)
@@ -412,19 +501,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 }
                                 ControlId::TinyAction => s.tiny_home_action(),
                                 ControlId::Refresh => {
+                                    s.lib.scroll_px = 0;
                                     s.refresh();
                                     s.load_browser()
                                 }
-                                ControlId::Page(next) => {
-                                    if next {
-                                        s.lib.page += 1
-                                    } else {
-                                        s.lib.page = s.lib.page.saturating_sub(1)
-                                    }
-                                    if s.lib.tab == 2 {
-                                        s.load_browser();
-                                    }
-                                }
+                                ControlId::Scrollbar => {}
                                 ControlId::Option(i) => {
                                     if s.lib.options.toggle(i).is_err() {
                                         s.error_message = Some("Could not save settings.".into())
@@ -472,16 +553,19 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 }
                                 ControlId::Search => s.lib.typing = true,
                                 ControlId::Submit => {
-                                    s.lib.page = 0;
+                                    s.lib.scroll_px = 0;
                                     s.lib.typing = false;
+                                    s.lib.search_due = None;
                                     if s.lib.tab == 2 {
                                         s.load_browser();
                                     }
                                 }
                                 ControlId::Filter => {
-                                    s.lib.page = 0;
+                                    s.lib.scroll_px = 0;
                                     if s.lib.tab == 2 {
                                         s.lib.local_only = !s.lib.local_only;
+                                        s.lib.search_due = None;
+                                        s.lib.workshop_pending = false;
                                         s.load_browser();
                                     } else {
                                         s.lib.tiny_only = !s.lib.tiny_only;
@@ -489,7 +573,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 }
                                 ControlId::Sort => {
                                     s.lib.server_sort = (s.lib.server_sort + 1) % 3;
-                                    s.lib.page = 0;
+                                    s.lib.scroll_px = 0;
                                 }
                                 ControlId::Recent(i) => {
                                     if let Some(server) = s.choices().get(i).cloned() {
@@ -556,6 +640,76 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             InvalidateRect(hwnd, std::ptr::null(), 0);
             0
         }
+        WM_MOUSEWHEEL => {
+            // Smooth pixel scrolling: ~54 logical px per notch (a high-res
+            // tick below one notch still moves a little).
+            let delta = ((wparam >> 16) & 0xFFFF) as i16 as i32;
+            let step = if delta == 0 {
+                0
+            } else if delta.unsigned_abs() >= 120 {
+                (delta / 120) * 54
+            } else {
+                delta.signum() * 12
+            };
+            if step != 0 {
+                let moved = STATE.with(|c| {
+                    c.borrow_mut()
+                        .as_mut()
+                        .is_some_and(|s| s.prompt.is_none() && s.lib.tab != 0 && s.scroll_by(-step))
+                });
+                if moved {
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            // List keys while no password prompt is open. Arrows move one
+            // row, PageUp/PageDown one viewport, Home/End the extremes;
+            // Enter opens the first visible mod; Tab/'/' focus search.
+            let handled = STATE.with(|c| {
+                let mut b = c.borrow_mut();
+                let Some(st) = b.as_mut() else { return false };
+                if st.prompt.is_some() || st.lib.tab == 0 {
+                    return false;
+                }
+                match wparam {
+                    VK_UP => st.scroll_by(-ROW_H),
+                    VK_DOWN => st.scroll_by(ROW_H),
+                    VK_PRIOR => st.scroll_by(-st.page_step()),
+                    VK_NEXT => st.scroll_by(st.page_step()),
+                    VK_HOME => st.scroll_to(0),
+                    VK_END => st.scroll_to(i32::MAX),
+                    VK_LEFT => st.scroll_by(-ROW_H * 5),
+                    VK_RIGHT => st.scroll_by(ROW_H * 5),
+                    VK_TAB | VK_OEM_2 if !st.lib.typing => {
+                        st.lib.typing = true;
+                        true
+                    }
+                    VK_RETURN if st.lib.tab == 2 && !st.lib.typing => {
+                        if st.lib.detail.is_some() {
+                            st.lib.detail = None;
+                            true
+                        } else if let Some(first) = st.lib.filtered_mods().first().copied() {
+                            if st.lib.loading {
+                                false
+                            } else {
+                                st.lib.detail = Some(first);
+                                st.queue_mod_extras();
+                                true
+                            }
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                }
+            });
+            if handled {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CHAR => {
             // Read the clipboard before borrowing state (Ctrl+V = code 22).
             let paste = if wparam == 22 {
@@ -569,21 +723,26 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     .as_mut()
                     .filter(|s| s.lib.typing && s.prompt.is_none() && s.busy_message.is_none())
                 {
-                    st.lib.page = 0;
                     match wparam {
                         8 => {
                             st.lib.search.pop();
+                            st.note_search_typed();
                         }
                         13 => {
+                            // Enter runs the Workshop Steam search at once.
                             st.lib.typing = false;
-                            if st.lib.tab == 2 {
+                            st.lib.search_due = None;
+                            st.lib.scroll_px = 0;
+                            if st.lib.tab == 2 && !st.lib.local_only {
                                 st.load_browser();
                             }
                         }
                         27 => {
                             st.lib.search.clear();
                             st.lib.typing = false;
-                            if st.lib.tab == 2 {
+                            st.lib.search_due = None;
+                            st.lib.scroll_px = 0;
+                            if st.lib.tab == 2 && !st.lib.local_only {
                                 st.load_browser();
                             }
                         }
@@ -595,11 +754,13 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                     }
                                     st.lib.search.push(ch);
                                 }
+                                st.note_search_typed();
                             }
                         }
                         n if n >= 32 && st.lib.search.chars().count() < 100 => {
                             if let Some(ch) = char::from_u32(n as u32).filter(|ch| !ch.is_control()) {
                                 st.lib.search.push(ch);
+                                st.note_search_typed();
                             }
                         }
                         _ => {}
@@ -617,9 +778,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     } else if wparam == 13 {
                         if st.lib.detail.is_some() {
                             st.lib.detail = None;
-                        } else if st.lib.mods.first().is_some() && !st.lib.loading {
-                            st.lib.detail = Some(0);
-                            st.queue_mod_extras();
+                        } else if let Some(first) = st.lib.filtered_mods().first().copied() {
+                            if !st.lib.loading {
+                                st.lib.detail = Some(first);
+                                st.queue_mod_extras();
+                            }
                         }
                     }
                     InvalidateRect(hwnd, std::ptr::null(), 0);
