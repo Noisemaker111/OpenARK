@@ -198,7 +198,9 @@ impl ActivationPlan {
         let install_rhi_device_hook = perf && in_shootergame;
         let install_boot_perf_hooks = perf;
         let install_perf_hooks = perf && in_shootergame;
-        let install_loadfix_perf_hooks = perf && has_exe && opt_loadfix;
+        // Streaming replaces loadfix's disk path: its file-index prewarm, stristr and fast paths read
+        // real files, so with the stream VFS active they would bypass it or pull every file over the wire.
+        let install_loadfix_perf_hooks = perf && !stream && has_exe && opt_loadfix;
         let install_file_index_prewarm = install_loadfix_perf_hooks;
         let install_stream_vfs = stream && has_exe && opt_loadfix && opt_stream_file;
         let install_diag = perf || stream || bench_requested;
@@ -614,8 +616,8 @@ mod tests {
         let plan = ActivationPlan::compute(&cfg, true, true, false, true, true);
         assert_eq!(plan.mode, PayloadMode::Both);
         assert!(plan.install_perf_hooks);
-        assert!(plan.install_loadfix_perf_hooks);
-        assert!(plan.install_file_index_prewarm);
+        assert!(!plan.install_loadfix_perf_hooks);
+        assert!(!plan.install_file_index_prewarm);
         assert!(plan.install_stream_vfs);
         assert!(plan.install_bench_tick);
         assert!(plan.install_bench_steam_join_hooks);

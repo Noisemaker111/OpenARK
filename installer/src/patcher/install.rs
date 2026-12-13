@@ -176,7 +176,9 @@ fn generate_stream_config_json(game: Game, origin_url: &str, ram_mb: u32) -> Vec
         "version": PATCHER_VERSION,
         "install_mode": "separate",
         "separate_install": true,
-        "perf_hooks_enabled": false,
+        // Tiny gets the same fixes as the full install (browser, FPS, HUD); only loadfix's disk
+        // path stays off because streaming replaces it (`ActivationPlan::compute`).
+        "perf_hooks_enabled": true,
         "origin_url": origin_url,
         "ram_mb": ram_mb,
         "symbols_file": "ark_symbols.bin",
