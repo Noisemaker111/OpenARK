@@ -6,6 +6,7 @@
 //! takes its password from `--password-stdin` (CLI), `--password` (MCP) or `--use-saved-password`
 //! (the DPAPI store the GUI fills); passwords are never put in output, errors or logs. `game
 //! settings` edits `GameUserSettings.ini` directly when ARK is closed (or `--ini` forces a file).
+//! `game screenshot` is the one exception: OpenARK captures the game window itself (`screenshot.rs`).
 
 use super::{process, servers, Arg, Command, Ctx};
 use ark_contracts::agent::{pipe_name, AgentRequest, AgentResponse, MoveInput};
@@ -14,6 +15,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+mod screenshot;
 mod settings_ini;
 
 const PID_ARG: Arg = Arg::number("pid", "Game process id (default: the running ShooterGame.exe)");
@@ -534,8 +536,16 @@ impl Command for Screenshot {
     const SUMMARY: &'static str = "Save a PNG screenshot of the game window to a path";
     const ARGS: &'static [Arg] = &[Arg::positional("path", "Where to save the PNG"), PID_ARG, TIMEOUT_ARG];
     fn run(ctx: &Ctx, a: ScreenshotArgs) -> Result<AgentResponse, String> {
+        // Captured by OpenARK from the game window itself: the payload's HighResShot
+        // path never produced a file in the live run (Stage 24.6 #4). `--timeout` is
+        // accepted for symmetry but the capture is local and immediate.
+        let _ = a.timeout;
         let path = non_empty("Screenshot path", &a.path)?;
-        call(ctx, a.pid, a.timeout, AgentRequest::Screenshot { path }, 30)
+        let pid = resolve_pid(ctx, a.pid)?;
+        let text = screenshot::capture(pid, &PathBuf::from(&path))?;
+        let mut r = AgentResponse::ok();
+        r.text = Some(text);
+        Ok(r)
     }
     fn text(v: &Value) -> String {
         resp_text(v)

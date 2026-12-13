@@ -143,6 +143,8 @@ pub fn validate_installed_loader_state(payload_dir: &Path) -> Result<u64, String
 }
 
 /// Candidate relative directories containing Ed25519-signed ASE `payload-v<N>.{dll,manifest.json}` pairs.
+/// The empty entry (last) lets an explicit payload dir point straight at an `ark-payload/`
+/// folder (or a downloaded bundle folder) whose pair sits directly inside it.
 const ASE_SIGNED_PAYLOAD_DIRS: &[&str] = &[
     "ase/ark-payload",
     "ark-payload",
@@ -150,7 +152,22 @@ const ASE_SIGNED_PAYLOAD_DIRS: &[&str] = &[
     "../ark-render/target/x86_64-pc-windows-msvc/release/ark-payload",
     "../ark-render/target/release/ark-payload",
     "../ark-render/dist/ark-payload",
+    "",
 ];
+
+/// What a missing signed bundle is called in errors/probes.
+const MISSING_SIGNED_PAYLOAD: &str = "ark-payload/payload-v<N>.dll + payload-v<N>.manifest.json";
+
+/// True when the caller explicitly named a payload dir (`--payload-dir` or the
+/// `ARK_PATCHER_PAYLOAD_DIR` env var the shipped exe sets to its extracted bundle).
+/// With an explicit dir a missing signed bundle is an error: staging the loader alone
+/// and reporting success would leave the old payload in place (Stage 24.6 #1). Without
+/// one, the dev fallback roots may legitimately find no bundle and the loader fetches
+/// the signed payload over HTTPS.
+fn payload_dir_is_explicit(override_dir: Option<&Path>) -> bool {
+    override_dir.is_some()
+        || std::env::var("ARK_PATCHER_PAYLOAD_DIR").is_ok_and(|v| !v.trim().is_empty())
+}
 
 /// Candidate relative search paths inside a payload bundle (`payloads/`) or dev workspace.
 fn candidate_rel_paths(_game: Game, dest_filename: &str) -> Vec<&'static str> {
@@ -479,24 +496,30 @@ pub fn resolve_module_payloads(
     // Both `Perf` and `Stream` run inside the Ed25519-signed `ark-payload/payload-vN.{dll,manifest.json}`
     // verified by `d3d11.dll` (`ark-loader`), gated by `ark-stream.json` (`perf_hooks_enabled` / `origin_url`).
     // Never stage a bare unsigned `Win64/ark_payload.dll`.
-    if let Some(signed) = find_signed_ase_payload_bundle(&roots)? {
-        out.push(ResolvedPayloadFile {
-            dest_filename: signed.dll_rel_dest,
-            source_path: signed.dll_source,
-            shared_loader: true,
-        });
-        out.push(ResolvedPayloadFile {
-            dest_filename: signed.manifest_rel_dest,
-            source_path: signed.manifest_source,
-            shared_loader: true,
-        });
-        if let Some(state_src) = signed.state_source {
+    match find_signed_ase_payload_bundle(&roots)? {
+        Some(signed) => {
             out.push(ResolvedPayloadFile {
-                dest_filename: "ark-payload/state.json".to_string(),
-                source_path: state_src,
+                dest_filename: signed.dll_rel_dest,
+                source_path: signed.dll_source,
                 shared_loader: true,
             });
+            out.push(ResolvedPayloadFile {
+                dest_filename: signed.manifest_rel_dest,
+                source_path: signed.manifest_source,
+                shared_loader: true,
+            });
+            if let Some(state_src) = signed.state_source {
+                out.push(ResolvedPayloadFile {
+                    dest_filename: "ark-payload/state.json".to_string(),
+                    source_path: state_src,
+                    shared_loader: true,
+                });
+            }
         }
+        // Explicit payload dir with no signed bundle: fail closed instead of staging
+        // the loader alone and reporting a repair that changed no payload.
+        None if payload_dir_is_explicit(override_dir) => missing.push(MISSING_SIGNED_PAYLOAD.to_string()),
+        None => {}
     }
 
     if module == PatchModule::Stream {
@@ -553,9 +576,16 @@ pub fn probe_payload_availability(game: Game, override_dir: Option<&Path>) -> Pa
         missing_perf.push(game.loader_dll_name().to_string());
         missing_stream.push(game.loader_dll_name().to_string());
     }
-    if let Err(err) = find_signed_ase_payload_bundle(&roots) {
-        missing_perf.push(err.clone());
-        missing_stream.push(err);
+    match find_signed_ase_payload_bundle(&roots) {
+        Err(err) => {
+            missing_perf.push(err.clone());
+            missing_stream.push(err);
+        }
+        Ok(None) if payload_dir_is_explicit(override_dir) => {
+            missing_perf.push(MISSING_SIGNED_PAYLOAD.to_string());
+            missing_stream.push(MISSING_SIGNED_PAYLOAD.to_string());
+        }
+        Ok(_) => {}
     }
     if let Some(sym_bin) = game.stream_symbols_bin_name() {
         if find_artifact(&roots, game, sym_bin).ok().flatten().is_none() {

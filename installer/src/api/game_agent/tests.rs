@@ -74,6 +74,11 @@ fn canned(req: &Value, settings: &FakeSettings) -> Value {
         "engrams" => json!({ "ok": true, "engrams": [{
             "name": "Stone Pick", "blueprint": "/Game/PrimalEarth/CoreBlueprints/Items/Tools/StonePick",
             "level": 1, "cost": 3, "learned": false, "learnable": true }] }),
+        "learn_engram" => json!({ "ok": true,
+            "text": "learned Stone Pick (/Game/PrimalEarth/CoreBlueprints/Items/Tools/StonePick): learned=true, engram points 8 -> 5",
+            "engrams": [{
+                "name": "Stone Pick", "blueprint": "/Game/PrimalEarth/CoreBlueprints/Items/Tools/StonePick",
+                "level": 1, "cost": 3, "learned": true, "learnable": false }] }),
         other => json!({ "ok": true, "text": format!("fake {other} ok") }),
     }
 }
@@ -182,6 +187,101 @@ fn fake() -> (Recorded, FakeSettings) {
 }
 
 #[cfg(windows)]
+unsafe extern "system" fn shot_wndproc(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows_sys::Win32::Foundation::WPARAM,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+) -> windows_sys::Win32::Foundation::LRESULT {
+    use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, PAINTSTRUCT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_PAINT};
+    const WM_PRINT: u32 = 0x0317;
+    unsafe fn fill(hwnd: windows_sys::Win32::Foundation::HWND, dc: HDC) {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect};
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+        let mut rc: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetClientRect(hwnd, &mut rc) };
+        let brush = unsafe { CreateSolidBrush(0x0000FF) }; // COLORREF red (0x00BBGGRR)
+        unsafe { FillRect(dc, &rc, brush) };
+        unsafe { DeleteObject(brush as _) };
+    }
+    unsafe {
+        match msg {
+            WM_PAINT => {
+                let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                let dc = BeginPaint(hwnd, &mut ps);
+                fill(hwnd, dc);
+                EndPaint(hwnd, &ps);
+                0
+            }
+            WM_PRINT => {
+                fill(hwnd, wparam as HDC);
+                0
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+}
+
+/// A real 320x240 popup window owned by this test process, painted solid red:
+/// `game screenshot --pid <own pid>` must capture it (Stage 24.6 #4: tested on any window).
+#[cfg(windows)]
+fn create_shot_window() -> windows_sys::Win32::Foundation::HWND {
+    use windows_sys::Win32::Graphics::Gdi::UpdateWindow;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, RegisterClassExW, ShowWindow, WNDCLASSEXW, SW_SHOWNOACTIVATE,
+    };
+    static REGISTERED: OnceLock<()> = OnceLock::new();
+    let hinst = unsafe { GetModuleHandleW(std::ptr::null()) };
+    REGISTERED.get_or_init(|| {
+        let class_name: Vec<u16> = "OpenArkShotTestWindow".encode_utf16().chain(std::iter::once(0)).collect();
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: 0,
+            lpfnWndProc: Some(shot_wndproc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinst,
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class_name.as_ptr(),
+            hIconSm: std::ptr::null_mut(),
+        };
+        unsafe { RegisterClassExW(&wc) };
+    });
+    let class_name: Vec<u16> = "OpenArkShotTestWindow".encode_utf16().chain(std::iter::once(0)).collect();
+    let title: Vec<u16> = "shot-test".encode_utf16().chain(std::iter::once(0)).collect();
+    const WS_POPUP: u32 = 0x8000_0000;
+    const WS_VISIBLE: u32 = 0x1000_0000;
+    let hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP | WS_VISIBLE,
+            100,
+            100,
+            320,
+            240,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            hinst,
+            std::ptr::null(),
+        )
+    };
+    assert!(!hwnd.is_null(), "shot test window creation failed");
+    unsafe {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        UpdateWindow(hwnd);
+    }
+    hwnd
+}
+
+#[cfg(windows)]
 fn last_request(requests: &Recorded) -> Value {
     let all = requests.lock().unwrap();
     serde_json::from_str(all.last().expect("fake server got a request")).unwrap()
@@ -266,8 +366,10 @@ fn every_game_command_talks_to_the_fake_pipe() {
     assert_eq!(last_request(&requests)["learnable_only"], true);
     assert_eq!(out["engrams"][0]["name"], "Stone Pick");
 
-    run(&ctx, "game learn", json!({ "pid": pid, "name": "Stone Pick" })).unwrap();
+    let out = run(&ctx, "game learn", json!({ "pid": pid, "name": "Stone Pick" })).unwrap();
     assert_eq!(last_request(&requests)["op"], "learn_engram");
+    assert!(out["text"].as_str().unwrap().contains("learned=true"), "{out}");
+    assert_eq!(out["engrams"][0]["learned"], true);
 
     run(&ctx, "game action", json!({ "pid": pid, "name": "inventory" })).unwrap();
     assert_eq!(last_request(&requests)["name"], "inventory");
@@ -277,8 +379,22 @@ fn every_game_command_talks_to_the_fake_pipe() {
     assert_eq!(req["op"], "wait_for");
     assert_eq!(req["timeout_ms"], 60_000);
 
-    run(&ctx, "game screenshot", json!({ "pid": pid, "path": "C:\\temp\\shot.png" })).unwrap();
-    assert_eq!(last_request(&requests)["path"], "C:\\temp\\shot.png");
+    // Screenshot is captured by OpenARK from the game window itself (no pipe op):
+    // a real dummy window owned by this process stands in for ShooterGame.
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
+        let shot_hwnd = create_shot_window();
+        let shot_path = dir.path().join("nested").join("shot.png");
+        let out = run(&ctx, "game screenshot", json!({ "pid": pid, "path": shot_path.to_string_lossy() })).unwrap();
+        assert_eq!(out["ok"], true, "{out}");
+        assert!(out["text"].as_str().unwrap().contains("320x240"), "{out}");
+        let png = std::fs::read(&shot_path).expect("screenshot file written");
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "PNG signature");
+        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 320);
+        assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 240);
+        assert!(png.len() > 100, "png too small: {} bytes", png.len());
+        unsafe { DestroyWindow(shot_hwnd) };
+    }
 
     run(&ctx, "game disconnect", json!({ "pid": pid })).unwrap();
     assert_eq!(last_request(&requests)["op"], "disconnect");
