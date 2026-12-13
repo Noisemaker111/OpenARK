@@ -89,11 +89,6 @@ pub const SYM_SET_RUNNING: &str = "?SetRunning@APrimalCharacter@@UEAAX_N@Z";
 pub const SYM_MOVE_FORWARD: &str = "?MoveForward@APrimalCharacter@@UEAAXM@Z";
 pub const SYM_ADD_MOVEMENT: &str = "?AddMovementInput@APawn@@UEAAXVFVector@@M_N@Z";
 pub const SYM_DROP_ALL_ITEMS: &str = "?ServerRequestDropAllItems@AShooterPlayerController@@QEAAXAEBVFString@@0@Z";
-/// `OnUseItemSlot<N>`: MSVC spells template value 0 as `$0A@` and N>0 as `$0<N-1>@`.
-fn sym_use_slot(i: u8) -> String {
-    let n = if i == 0 { "A".to_string() } else { (i - 1).to_string() };
-    format!("??$OnUseItemSlot@$0{n}@@AShooterPlayerController@@QEAAXXZ")
-}
 
 /// Room for `FPrimalPlayerCharacterConfigStructReplicated` (184 bytes in the client
 /// PDB): the name set at the offset the PDB gives, the rest (colors, bone sliders,
@@ -703,7 +698,7 @@ pub fn install(install_steam_join_hooks: bool) {
                 use_item_with_item: at("?ServerRequestInventoryUseItemWithItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@1H@Z")
                     .map(|a| std::mem::transmute::<usize, UseInventoryItemWithItem>(a)),
                 fname_to_string: at("?ToString@FName@@QEBAXAEAVFString@@@Z").map(|a| std::mem::transmute::<usize, FNameToString>(a)),
-                use_slot: std::array::from_fn(|i| at(&sym_use_slot(i as u8)).map(|a| std::mem::transmute::<usize, PlayerInput>(a))),
+                use_slot: crate::agent::play::SYMS_USE_SLOT.map(|name| at(name).map(|a| std::mem::transmute::<usize, PlayerInput>(a))),
                 start_reload: at("?StartReload@AShooterWeapon@@UEAAX_N@Z").map(|a| std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void, bool)>(a)),
                 item_broken: at("?IsBroken@UPrimalItem@@QEBA_NXZ").map(|a| std::mem::transmute::<usize, unsafe extern "system" fn(*const u8) -> bool>(a)),
                 bone_name: at("?GetBoneName@USkinnedMeshComponent@@QEBA?AVFName@@H@Z").map(|a| std::mem::transmute::<usize, GetBoneName>(a)),

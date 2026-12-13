@@ -55,11 +55,22 @@ const SYM_FNAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
 const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
 const SYM_GENGINE: &str = "?GEngine@@3PEAVUEngine@@EA";
 
-/// `AShooterPlayerController::OnUseItemSlot<N>`: MSVC spells template value 0 as `$0A@`.
-fn sym_use_slot(i: u8) -> String {
-    let n = if i == 0 { "A".to_string() } else { (i - 1).to_string() };
-    format!("??$OnUseItemSlot@$0{n}@@AShooterPlayerController@@QEAAXXZ")
-}
+/// `AShooterPlayerController::OnUseItemSlot<0..9>` (hotbar keys 1..0), as ShooterGame.pdb spells
+/// them: template value 0 is `$0A@`, N in 1..=10 is the single digit `$0<N-1>` with no `@`.
+/// Literals, not `format!`: `ark_symbols.bin` holds only the names written out in the source.
+// DEAD-END: format!("...$0{n}@@...") resolved slot 0 only (9 of 10 names were not in the PDB).
+pub(crate) const SYMS_USE_SLOT: [&str; 10] = [
+    "??$OnUseItemSlot@$0A@@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$00@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$01@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$02@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$03@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$04@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$05@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$06@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$07@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$08@AShooterPlayerController@@QEAAXXZ",
+];
 
 struct Fns {
     set_running: Option<SetRunningFn>,
@@ -96,7 +107,7 @@ fn fns() -> Option<&'static Fns> {
             use_item: at(SYM_USE_ITEM).and_then(GameFn::from_addr).map(GameFn::as_fn),
             fname_to_string: at(SYM_FNAME_TO_STRING).and_then(GameFn::from_addr).map(GameFn::as_fn),
             free: at(SYM_FREE).and_then(GameFn::from_addr).map(GameFn::as_fn),
-            hotbar: std::array::from_fn(|i| at(&sym_use_slot(i as u8)).and_then(GameFn::from_addr).map(GameFn::as_fn)),
+            hotbar: SYMS_USE_SLOT.map(|name| at(name).and_then(GameFn::from_addr).map(GameFn::as_fn)),
         })
     })
     .as_ref()

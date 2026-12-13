@@ -17,7 +17,8 @@
 //          Tiny's ark-stream.json version, non-dev manifests in ark-payload/), running ARK
 //   build  cargo.exe build --release -p ark-render -p ark-loader (local PC, fine while ARK runs)
 //   sign   Ed25519 manifest with the PC-only key (~/.ark-render/signing-key.pem), note "dev <sha>"
-//   stage  payload-v<N>.dll + manifest via tmp+rename, then swap-now.txt LAST (the trigger)
+//   symbols fresh Win64/ark_symbols.bin per target (pdbscan export-symbols, keyed to its exe)
+//   stage  ark_symbols.bin, payload-v<N>.dll + manifest via tmp+rename, then swap-now.txt LAST (the trigger)
 //   wait   tail ark-render.log from the pre-trigger offset: staged -> active | REFUSED | skipped | FAILED
 //   settle after LIVE, follow the game for --settle s (default 15, 0 skips): a UE4 crash file in
 //          Saved/Logs (named frames via the installer CLI `game crash`), a loader rollback or ARK
@@ -415,6 +416,22 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     const { priv, pub } = loadSigningKey();
     return buildSignedManifest(readFileSync(dll), plan.code, f.note, priv, pub);
   });
+  // The payload resolves engine names through Win64/ark_symbols.bin when there is no PDB (Tiny).
+  // A table from an older payload lacks the names newer code calls (chat and hotbar stayed off
+  // on Tiny, Dec 13), so every dev build stages a fresh one, keyed to each target's exe.
+  const tables = await step(leg, "symbols", async () => {
+    const { exportSymbols } = await import("../ark-render/tools/symbols.ts");
+    const { arkWin64Dir } = await import("../ark-render/tools/lib/env.ts");
+    const pdbDir = arkWin64Dir();
+    if (!existsSync(join(pdbDir, "ShooterGame.pdb"))) throw new Error(`no ShooterGame.pdb in ${pdbDir} (set ARK_DIR) to export ark_symbols.bin`);
+    const out = join(root, "target", "dev-symbols");
+    mkdirSync(out, { recursive: true });
+    return new Map(plan.targets.map((t) => {
+      const bin = join(out, `${t.name}.bin`);
+      say(`  ${t.name}: ${exportSymbols(bin, pdbDir, join(t.dir, "ShooterGame.exe"))}`);
+      return [t.dir, readFileSync(bin)];
+    }));
+  });
   const sha12 = manifest.sha256.slice(0, 12);
   const version = `${versionLabel(plan.code)} ${sha12}`;
   say(`  sha256 ${sha12}, ${(manifest.size / 1024 / 1024).toFixed(1)} MiB`);
@@ -427,6 +444,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     for (const { dir: t } of plan.targets) {
       const pdir = join(t, "ark-payload");
       mkdirSync(pdir, { recursive: true });
+      writeAtomic(join(t, "ark_symbols.bin"), tables.get(t)!);
       copyFileSync(dll, join(pdir, `payload-v${plan.code}.dll.dev-tmp`));
       renameSync(join(pdir, `payload-v${plan.code}.dll.dev-tmp`), join(pdir, `payload-v${plan.code}.dll`));
       writeAtomic(join(pdir, `payload-v${plan.code}.manifest.json`), `${JSON.stringify(manifest)}\n`);

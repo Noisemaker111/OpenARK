@@ -392,6 +392,19 @@ pub fn extract_from_pdb(
     Ok(CompactSymbolTable::new(pe, out))
 }
 
+/// The source names `table` cannot resolve: exact names it lacks and vtable prefixes that matched
+/// nothing. A payload that names one of these compiles but finds no address in the game
+/// (`ark-render/tools/symbols.ts` fails `bun run check` on any).
+pub fn unresolved(table: &CompactSymbolTable, exact: &BTreeSet<String>, prefixes: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = exact.iter().filter(|n| !table.symbols.contains_key(*n)).cloned().collect();
+    for p in prefixes {
+        if table.symbols.range(p.clone()..).next().is_none_or(|(n, _)| !n.starts_with(p.as_str())) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,5 +494,26 @@ mod tests {
         assert!(exact.contains("__imp_towupper"));
         assert!(!exact.contains("?hello world"));
         assert!(prefixes.contains("??_7UGameViewportClient@@"));
+    }
+
+    #[test]
+    fn unresolved_lists_missing_names_and_empty_prefixes() {
+        let pe = PeIdentity {
+            time_date_stamp: 1,
+            size_of_image: 0x1000,
+        };
+        let mut map = BTreeMap::new();
+        map.insert("?HideChatBox@AShooterHUD@@QEAAXXZ".to_string(), 0x10b9_4d0);
+        map.insert("??_7UGameViewportClient@@6B@".to_string(), 0x0400_0000);
+        let table = CompactSymbolTable::new(pe, map);
+        let exact: BTreeSet<String> = ["?HideChatBox@AShooterHUD@@QEAAXXZ", "?HideChatBox@AShooterHUD@@QEAAX_NXZ"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let prefixes = vec!["??_7UGameViewportClient@@".to_string(), "??_7UNoSuchClass@@".to_string()];
+        assert_eq!(
+            unresolved(&table, &exact, &prefixes),
+            vec!["?HideChatBox@AShooterHUD@@QEAAX_NXZ".to_string(), "??_7UNoSuchClass@@".to_string()]
+        );
     }
 }

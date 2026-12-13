@@ -159,7 +159,7 @@ mod tests {
             loaded.addr_of(0x1_4000_0000, "?GWorld@@3VUWorldProxy@@A"),
             Some(0x1_4501_2340)
         );
-        assert_eq!(loaded.rva("?DoesNotExist@@YAXXZ"), None);
+        assert_eq!(loaded.rva("?DoesNotExist@@YAXXZ"), None); // not-a-symbol
 
         // 2) Mismatched PE TimeDateStamp is rejected cleanly (never returns stale RVAs).
         let bad_ts = PeIdentity {

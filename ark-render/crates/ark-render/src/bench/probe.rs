@@ -157,7 +157,7 @@ pub(super) fn console(e: &Engine, pc: *mut c_void, cmd: &str) -> String {
 
 /// Whether this client hosts the game (`<map>?listen`) rather than joining a server.
 pub(super) fn hosting() -> bool {
-    crate::command_line().to_ascii_lowercase().contains("?listen")
+    crate::command_line().to_ascii_lowercase().contains("?listen") // not-a-symbol: URL option
 }
 
 /// A fresh save has no player data, and without it `PlayerCanRestart` refuses every
