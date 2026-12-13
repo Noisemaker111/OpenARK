@@ -5,12 +5,12 @@ mod diag;
 #[cfg(target_os = "linux")]
 mod retro;
 
-pub use expand::{expand_kv_for_engine, f32_of, format_bool, parse_bool};
+pub use expand::{expand_kv_for_engine, f32_of, format_bool, hidden_engram_change, parse_bool};
 
 #[cfg(target_os = "linux")]
 mod runtime {
     use super::diag::write_diag_snapshot;
-    use super::expand::expand_kv_for_engine;
+    use super::expand::{expand_kv_for_engine, hidden_engram_change};
     use super::retro::{RetroCounts, RetroPlan, force_net_update, run_actor_passes, unlock_player_engrams};
     use ark_contracts::kv::{atomic_write_logged, file_mtime, json_escape};
     use ark_contracts::paths::{LIVE_APPLIED_JSON, LIVE_DIAG_REQ, LIVE_RETRO_JSON, LIVE_SETTINGS_KV};
@@ -100,6 +100,7 @@ mod runtime {
         let (kv, effective) = expand_kv_for_engine(&raw);
         let mut applied = Vec::new();
         let mut retro = RetroCounts::default();
+        let mut engrams: Option<ark_server_abi::engrams::HideReport> = None;
 
         STATE.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -136,6 +137,17 @@ mod runtime {
             if plan.unlock_engrams {
                 unlock_player_engrams(gs, &mut retro);
             }
+            if gs != 0
+                && let Some((hide, unhide)) = hidden_engram_change(st.prev_raw.as_ref(), &raw)
+            {
+                match unsafe { ark_server_abi::engrams::apply_hidden_engrams(gs, &hide, &unhide) } {
+                    Ok(r) => {
+                        eprintln!("livemods: hidden engrams {r:?}");
+                        engrams = Some(r);
+                    }
+                    Err(e) => eprintln!("livemods: hidden engrams not applied: {e}"),
+                }
+            }
 
             st.prev_raw = Some(raw);
             st.prev_eff = Some(effective);
@@ -143,7 +155,7 @@ mod runtime {
 
         let list_json: Vec<String> = applied.iter().map(|s| format!("\"{}\"", json_escape(s))).collect();
         let receipt = format!(
-            "{{\"mtime_s\":{},\"mtime_ns\":{},\"count\":{},\"applied\":[{}],\"retro\":{{\"game_state_synced\":{},\"world_settings_synced\":{},\"players_rescaled\":{},\"tamed_dinos_rescaled\":{},\"wild_dinos_rescaled\":{},\"spoil_items_recalced\":{},\"stacks_updated\":{},\"stacks_split\":{},\"babies_rescaled\":{},\"mating_rescaled\":{},\"dropped_items_rescaled\":{},\"corpses_rescaled\":{},\"fuel_containers_rescaled\":{},\"spawners_scaled\":{},\"engrams_unlocked\":{},\"xp_caps_updated\":{}}}}}\n",
+            "{{\"mtime_s\":{},\"mtime_ns\":{},\"count\":{},\"applied\":[{}],\"retro\":{{\"game_state_synced\":{},\"world_settings_synced\":{},\"players_rescaled\":{},\"tamed_dinos_rescaled\":{},\"wild_dinos_rescaled\":{},\"spoil_items_recalced\":{},\"stacks_updated\":{},\"stacks_split\":{},\"babies_rescaled\":{},\"mating_rescaled\":{},\"dropped_items_rescaled\":{},\"corpses_rescaled\":{},\"fuel_containers_rescaled\":{},\"spawners_scaled\":{},\"engrams_unlocked\":{},\"xp_caps_updated\":{}}},\"hidden_engrams\":{}}}\n",
             mtime.0,
             mtime.1,
             applied.len(),
@@ -164,6 +176,13 @@ mod runtime {
             retro.spawners_scaled,
             retro.engrams_unlocked,
             retro.xp_caps_updated,
+            engrams.map_or_else(
+                || "null".to_string(),
+                |r| format!(
+                    "{{\"resolved\":{},\"missing\":{},\"hidden\":{},\"already\":{},\"unhidden\":{},\"prereqs_cleared\":{}}}",
+                    r.resolved, r.missing, r.hidden, r.already, r.unhidden, r.prereqs_cleared
+                ),
+            ),
         );
         for name in [LIVE_RETRO_JSON, LIVE_APPLIED_JSON] {
             atomic_write_logged("livemods", &dir.join(name), &receipt);

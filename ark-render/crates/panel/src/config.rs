@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+mod hidden_engrams;
+pub use hidden_engrams::*;
+
 /// Every official map a cluster can hold: (map name the server loads, name players see).
 /// Their order fixes each map's ports, so it only ever grows at the end; custom maps
 /// come after them.
@@ -121,6 +124,10 @@ pub struct Config {
     /// non-reusable engrams in `Game.ini` via `OverrideNamedEngramEntries`.
     #[serde(default = "default_true")]
     pub hide_vanilla_reusable_engrams: bool,
+    /// When true and Structures Plus (`731604991`) is active, hides every vanilla structure S+
+    /// replaces and ASE's integrated S+ duplicates, so players only see the S+ mod's pieces.
+    #[serde(default = "default_true")]
+    pub hide_vanilla_splus_engrams: bool,
     /// Steam ids with in-game admin rights (AllowedCheaterSteamIDs.txt).
     #[serde(default)]
     pub admins: Vec<String>,
@@ -151,66 +158,6 @@ fn default_maps() -> Vec<String> {
 
 fn default_true() -> bool {
     true
-}
-
-/// Steam Workshop ID for Lethal's Reusables.
-pub const LETHALS_REUSABLES_MOD_ID: &str = "1967741708";
-
-/// Exact vanilla `EngramEntry_*_C` class names replaced by Lethal's Reusables (`1967741708`).
-/// Every name is byte-verified against shipped ARK `ShooterGame/Content/.../EngramEntry_*.uasset`.
-/// (Note: Soap, Lasso, and Mindwipe Tonic have no vanilla `EngramEntry_*` blueprint in ARK —
-/// Soap/Mindwipe are Cooking Pot recipes and Lasso is crafted in an Equus saddle.)
-pub const LETHALS_REUSABLES_REPLACED_ENGRAMS: &[&str] = &[
-    "EngramEntry_Bola_C",
-    "EngramEntry_Parachute_C",
-    "EngramEntry_FlareLauncher_C",
-    "EngramEntry_Spear_C",
-    "EngramEntry_Boomerang_C",
-    "EngramEntry_GrapplingHook_C",
-    "EngramEntry_WeaponWhip_C",
-    "EngramEntry_Torch_C",
-    "EngramEntry_ClimbingPick_C",
-    "EngramEntry_Glider_C",
-    "EngramEntry_ScubaShirt_SuitWithTank_C",
-    "EngramEntry_GasMask_C",
-    "EngramEntry_HazardSuit_Boots_C",
-    "EngramEntry_HazardSuit_Chest_C",
-    "EngramEntry_HazardSuit_Gloves_C",
-    "EngramEntry_HazardSuit_Helmet_C",
-    "EngramEntry_HazardSuit_Pants_C",
-    "EngramEntry_Tent_C",
-    "EngramEntry_Glowstick_C",
-    "EngramEntry_BloodExtractor_C",
-    "EngramEntry_Scissors_C",
-    "EngramEntry_Fishbasket_C",
-    "EngramEntry_FishingNet_C",
-    "EngramEntry_MiracleGro_C",
-    "EngramEntry_TaxidermyTool_C",
-    "EngramEntry_Pliers_C",
-    "EngramEntry_Camera_C",
-    "EngramEntry_NightVisionGoggles_C",
-    "EngramEntry_MinersHelmet_C",
-    "EngramEntry_WaterTank_C",
-    "EngramEntry_StorageBox_Balloon_C",
-];
-
-/// Emits `OverrideNamedEngramEntries=(EngramClassName="...",EngramHidden=true)` lines when
-/// Lethal's Reusables (`1967741708`) is active and `hide_vanilla_reusable_engrams` is enabled,
-/// skipping any engram already explicitly overridden in `extra_ini["Game.ini"]`.
-pub fn lethals_reusables_hide_engram_lines(c: &Config) -> Vec<String> {
-    if !c.hide_vanilla_reusable_engrams || !c.mods.iter().any(|m| m == LETHALS_REUSABLES_MOD_ID) {
-        return Vec::new();
-    }
-    let extra_lower = c
-        .extra_ini
-        .get(GAME_INI)
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    LETHALS_REUSABLES_REPLACED_ENGRAMS
-        .iter()
-        .filter(|&&cls| !extra_lower.contains(&cls.to_ascii_lowercase()))
-        .map(|&cls| format!("OverrideNamedEngramEntries=(EngramClassName=\"{cls}\",EngramHidden=true)"))
-        .collect()
 }
 
 /// Settings the panel itself owns: how the cluster is reached and run.
@@ -651,7 +598,7 @@ pub fn ini_files(c: &Config, map: &str) -> Vec<(&'static str, String)> {
         game += &l;
         game.push('\n');
     }
-    for l in lethals_reusables_hide_engram_lines(c) {
+    for l in hide_engram_lines(c) {
         game += &l;
         game.push('\n');
     }
@@ -737,6 +684,7 @@ pub fn live_settings_kv(c: &Config, map: &str) -> String {
             out.push('\n');
         }
     }
+    out.push_str(&hidden_engrams_kv_line(c));
     out
 }
 
@@ -943,6 +891,7 @@ pub mod tests {
             custom_maps: vec![],
             mods: vec![],
             hide_vanilla_reusable_engrams: true,
+            hide_vanilla_splus_engrams: true,
             admins: vec![],
             ark_whitelist_enabled: false,
             ark_whitelist: vec![],
@@ -1130,10 +1079,10 @@ pub mod tests {
     #[test]
     fn lethals_reusables_hides_verified_vanilla_engrams_when_active() {
         let mut c = sample_config();
-        assert!(lethals_reusables_hide_engram_lines(&c).is_empty(), "should not emit when 1967741708 is inactive");
+        assert!(hide_engram_lines(&c).is_empty(), "should not emit when 1967741708 is inactive");
 
         c.mods.push(LETHALS_REUSABLES_MOD_ID.into());
-        let lines = lethals_reusables_hide_engram_lines(&c);
+        let lines = hide_engram_lines(&c);
         assert_eq!(lines.len(), LETHALS_REUSABLES_REPLACED_ENGRAMS.len());
         assert!(lines.iter().all(|l| l.starts_with("OverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_") && l.ends_with("_C\",EngramHidden=true)")));
 
@@ -1158,14 +1107,53 @@ pub mod tests {
 
         // Toggle off -> emits nothing
         c.hide_vanilla_reusable_engrams = false;
-        assert!(lethals_reusables_hide_engram_lines(&c).is_empty());
+        assert!(hide_engram_lines(&c).is_empty());
 
         // Owner raw extra_ini override wins without duplicating
         c.hide_vanilla_reusable_engrams = true;
         c.extra_ini.insert(GAME_INI.into(), "OverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_Bola_C\",EngramHidden=false)\n".into());
-        let filtered = lethals_reusables_hide_engram_lines(&c);
+        let filtered = hide_engram_lines(&c);
         assert!(!filtered.iter().any(|l| l.contains("EngramEntry_Bola_C")));
         assert_eq!(filtered.len(), LETHALS_REUSABLES_REPLACED_ENGRAMS.len() - 1);
+    }
+
+    #[test]
+    fn splus_hides_replaced_vanilla_and_integrated_engrams_in_game_ini_and_live_kv() {
+        let mut c = sample_config();
+        c.mods = vec![SPLUS_MOD_ID.into()];
+        let all: Vec<&str> = SPLUS_REPLACED_VANILLA_ENGRAMS.iter().chain(SPLUS_INTEGRATED_ENGRAMS).copied().collect();
+        assert_eq!((SPLUS_REPLACED_VANILLA_ENGRAMS.len(), SPLUS_INTEGRATED_ENGRAMS.len()), (225, 48));
+        let unique: std::collections::HashSet<&str> = all.iter().copied().collect();
+        assert_eq!(unique.len(), all.len(), "duplicate engram names");
+        assert!(all.iter().all(|n| n.starts_with("EngramEntry_") && n.ends_with("_C")));
+        assert_eq!(hidden_engram_classes(&c), all);
+
+        let game_ini = ini_files(&c, "TheIsland").into_iter().find(|(n, _)| *n == GAME_INI).unwrap().1;
+        let hides = |n: &str| game_ini.contains(&format!("OverrideNamedEngramEntries=(EngramClassName=\"{n}\",EngramHidden=true)"));
+        // Vanilla pieces S+ replaces, and ASE's integrated S+ duplicates, are hidden...
+        for n in ["EngramEntry_WoodWall_C", "EngramEntry_StorageBox_Huge_C", "EngramEntry_TekGenerator_C", "EngramEntry_DoubleDoor_Wood_C"] {
+            assert!(hides(n), "Game.ini missing {n}");
+        }
+        // ...while S+'s own pieces and vanilla pieces S+ has no version of stay visible.
+        for n in ["EngramEntry_Wall_Wood_C", "EngramEntry_DoubleDoor_WoodSP_C", "EngramEntry_WoodSign_C", "EngramEntry_PearlWall_C"] {
+            assert!(!game_ini.contains(n), "{n} must stay visible");
+        }
+
+        // The live line carries the same list, in order, for running maps.
+        let kv = live_settings_kv(&c, "TheIsland");
+        let line = kv.lines().find(|l| l.starts_with("OpenARKHiddenEngrams=")).expect("live hidden-engrams line");
+        assert_eq!(line.trim_start_matches("OpenARKHiddenEngrams=").split(',').collect::<Vec<_>>(), all);
+
+        // With Lethal's Reusables too, the shared WaterTank engram is listed once.
+        c.mods.push(LETHALS_REUSABLES_MOD_ID.into());
+        assert_eq!(hidden_engram_classes(&c).len(), LETHALS_REUSABLES_REPLACED_ENGRAMS.len() + all.len() - 1);
+
+        // Switched off: only Lethal's list remains; with no list at all the live line says `none`
+        // so running maps un-hide what an earlier live apply hid.
+        c.hide_vanilla_splus_engrams = false;
+        assert_eq!(hidden_engram_classes(&c), LETHALS_REUSABLES_REPLACED_ENGRAMS);
+        c.mods = vec![SPLUS_MOD_ID.into()];
+        assert!(live_settings_kv(&c, "TheIsland").contains("\nOpenARKHiddenEngrams=none\n"));
     }
 
     #[test]

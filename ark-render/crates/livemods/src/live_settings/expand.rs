@@ -134,9 +134,70 @@ pub fn expand_kv_for_engine(
     (kv, effective)
 }
 
+/// The hidden-engram list in a raw (lower-cased key) `live-settings.kv` map. `None` when the key
+/// is absent (a panel that predates it: leave the map as it is); `none` is the explicit empty list.
+fn hidden_engram_list(raw: &BTreeMap<String, String>) -> Option<Vec<String>> {
+    let key = ark_contracts::paths::LIVE_HIDDEN_ENGRAMS_KEY.to_ascii_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    for name in raw.get(&key)?.split(',') {
+        let name = name.trim();
+        if !name.is_empty() && !name.eq_ignore_ascii_case("none") && !out.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            out.push(name.to_string());
+        }
+    }
+    Some(out)
+}
+
+/// What a `live-settings.kv` change asks for: `(hide, unhide)`, or `None` when there is nothing to
+/// do. The first read after boot or a livemods swap re-asserts the whole list.
+pub fn hidden_engram_change(
+    prev: Option<&BTreeMap<String, String>>,
+    now: &BTreeMap<String, String>,
+) -> Option<(Vec<String>, Vec<String>)> {
+    let now_list = hidden_engram_list(now)?;
+    let prev_list = prev.and_then(hidden_engram_list).unwrap_or_default();
+    if prev.is_some_and(|p| hidden_engram_list(p).as_ref() == Some(&now_list)) || (prev_list.is_empty() && now_list.is_empty()) {
+        return None;
+    }
+    let unhide = prev_list.into_iter().filter(|p| !now_list.iter().any(|n| n.eq_ignore_ascii_case(p))).collect();
+    Some((now_list, unhide))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_engram_change_tracks_adds_and_removals() {
+        let key = ark_contracts::paths::LIVE_HIDDEN_ENGRAMS_KEY.to_ascii_lowercase();
+        let kv = |v: &str| BTreeMap::from([(key.clone(), v.to_string())]);
+        let empty = BTreeMap::new();
+
+        // Boot with nothing configured: no work.
+        assert_eq!(hidden_engram_change(None, &empty), None);
+        // Boot with a list: re-assert all of it (dedup, trims, keeps case).
+        let a = kv("EngramEntry_WoodWall_C, EngramEntry_StoneWall_C,engramentry_woodwall_c,");
+        let (hide, unhide) = hidden_engram_change(None, &a).unwrap();
+        assert_eq!(hide, vec!["EngramEntry_WoodWall_C", "EngramEntry_StoneWall_C"]);
+        assert!(unhide.is_empty());
+        // Unchanged list: no work.
+        assert_eq!(hidden_engram_change(Some(&a), &a), None);
+        // One removed: hide the rest, un-hide the removed one.
+        let b = kv("EngramEntry_StoneWall_C");
+        assert_eq!(
+            hidden_engram_change(Some(&a), &b),
+            Some((vec!["EngramEntry_StoneWall_C".to_string()], vec!["EngramEntry_WoodWall_C".to_string()]))
+        );
+        // Setting switched off (`none`): un-hide everything that was hidden live.
+        assert_eq!(
+            hidden_engram_change(Some(&b), &kv("none")),
+            Some((vec![], vec!["EngramEntry_StoneWall_C".to_string()]))
+        );
+        // Key gone (a panel that predates it rewrote the file): leave the map alone.
+        assert_eq!(hidden_engram_change(Some(&b), &empty), None);
+        // Gone, then back: re-assert the list (nothing to un-hide).
+        assert_eq!(hidden_engram_change(Some(&empty), &b), Some((vec!["EngramEntry_StoneWall_C".to_string()], vec![])));
+    }
 
     #[test]
     fn singleplayer_expansion_is_exact_and_reversible() {

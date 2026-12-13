@@ -42,6 +42,9 @@ pub const LIVE_MOD_RELOAD_RES: &str = "live-mod-reload.res";
 pub const LIVE_RECONNECT_TXT: &str = "live-reconnect.txt";
 pub const LIVE_RECONNECT_DONE: &str = "live-reconnect.done";
 pub const LIVE_SETTINGS_KV: &str = "live-settings.kv";
+/// `live-settings.kv` key: comma-separated `EngramEntry_*_C` class names hidden live on a
+/// running map (the in-memory twin of Game.ini `OverrideNamedEngramEntries=(...,EngramHidden=true)`).
+pub const LIVE_HIDDEN_ENGRAMS_KEY: &str = "OpenARKHiddenEngrams";
 pub const LIVE_APPLIED_JSON: &str = "live-applied.json";
 pub const LIVE_RETRO_JSON: &str = "live-retro.json";
 pub const LIVE_DIAG_REQ: &str = "live-diag.req";
