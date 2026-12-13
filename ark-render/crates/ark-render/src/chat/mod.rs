@@ -215,13 +215,13 @@ mod tests {
     }
 
     #[test]
-    fn chat_opt_is_registered_hot_toggle_and_on_by_default() {
+    fn chat_opt_is_registered_hot_toggle_and_off_by_default() {
         let d = crate::opt_registry::OPT_REGISTRY
             .iter()
             .find(|d| d.id == ids::CHAT)
             .expect("chat opt");
         assert_eq!(d.reload_scope, crate::opt_registry::ReloadScope::HotToggle);
-        assert!(d.default_enabled);
+        assert!(!d.default_enabled, "chat stays off until proven live (Dec 13: Enter opened no input)");
         assert!(d.deps.contains(&ids::HOOKS_ROOT));
     }
 }
