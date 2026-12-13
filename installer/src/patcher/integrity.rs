@@ -123,6 +123,7 @@ impl ManagedCheck<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn missing_and_modified_files_keep_their_gui_messages() {

@@ -156,6 +156,11 @@ pub fn inventory(game: Option<&Path>, steam: Option<&Path>) -> Vec<Mod> {
     list.sort_by_key(|m| (!m.outdated, m.name.to_lowercase()));
     list
 }
+/// Path A: copy complete Workshop mods full-install -> Tiny (see `workshop_install`).
+pub fn copy_mods_to_tiny(game_dir: &Path, tiny: &Path) -> Result<usize, String> {
+    crate::workshop_install::copy_mods_to_tiny(game_dir, tiny)
+}
+
 fn read_name(path: &Path, offset: usize) -> String {
     let mut bytes = vec![];
     if let Ok(f) = fs::File::open(path) {
