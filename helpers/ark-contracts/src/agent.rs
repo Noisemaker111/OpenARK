@@ -1,0 +1,180 @@
+//! Agent channel between OpenARK (CLI/MCP) and the in-game payload.
+//!
+//! Transport: the payload serves a Windows named pipe `\\.\pipe\openark-agent-<pid>` (one per
+//! ShooterGame process; `<pid>` lets OpenARK find the live game). Each message is one line of
+//! JSON (UTF-8, `\n`-terminated): the client writes an [`AgentRequest`], the payload answers
+//! one [`AgentResponse`] line. Requests run on the game thread (queued from the pipe thread,
+//! drained in the engine tick), never on the pipe thread.
+//!
+//! Long actions (join, wait-*) answer when done or when `timeout_ms` elapses, whichever first.
+//! Secrets (server passwords) must never be logged or echoed in a response.
+
+/// Pipe name for a game process.
+pub fn pipe_name(pid: u32) -> String {
+    format!(r"\\.\pipe\openark-agent-{pid}")
+}
+
+/// Bumped on any incompatible change to the request/response shapes.
+pub const AGENT_PROTOCOL: u32 = 1;
+
+/// Movement/look input held for `ms` milliseconds (client-side, as a player would press it).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct MoveInput {
+    /// -1..1 forward/back.
+    pub forward: f32,
+    /// -1..1 right/left.
+    pub right: f32,
+    /// Degrees added to yaw / pitch over the hold.
+    pub yaw: f32,
+    pub pitch: f32,
+    pub sprint: bool,
+    pub jump: bool,
+    pub crouch: bool,
+    pub ms: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(tag = "op", rename_all = "snake_case"))]
+pub enum AgentRequest {
+    /// Protocol version, payload version, pid.
+    Hello,
+    /// Snapshot: see [`GameState`].
+    State,
+    /// Run a console command as the local player controller (e.g. `stat fps`, `r.ScreenPercentage 80`).
+    Console { command: String },
+    /// Read game user settings (resolution, quality, FOV, sensitivity...) as key/value pairs.
+    SettingsGet,
+    /// Change settings by key (keys as returned by `SettingsGet`); applied and saved.
+    SettingsSet { values: Vec<(String, String)> },
+    /// Main-menu server browser: open it, optionally search, return the listed rows.
+    BrowserList { search: Option<String>, max_rows: Option<u32>, timeout_ms: Option<u32> },
+    /// Join `address` (`host:port`), password optional; answers once in the world or on failure.
+    Join { address: String, password: Option<String>, timeout_ms: Option<u32> },
+    /// Character creation: spawn a default character (first region) if not already in the world.
+    Spawn { timeout_ms: Option<u32> },
+    /// Return to the main menu.
+    Disconnect,
+    /// Hold movement/look input.
+    Move(MoveInput),
+    /// Look at an absolute rotation (degrees).
+    Look { yaw: f32, pitch: f32 },
+    /// Spend one level-up point on a stat (names as in [`PlayerStats`] keys, e.g. "health", "stamina", "weight").
+    LevelUp { stat: String },
+    /// Engrams: list (optionally only learnable now).
+    Engrams { learnable_only: bool },
+    /// Learn an engram by display name or blueprint path.
+    LearnEngram { name: String },
+    /// Named player action: "use", "reload", "fire", "inventory", "pickup", "eat", "drink",
+    /// "suicide", "emote:<n>", "hotbar:<0-9>" ... Unknown names answer an error listing known ones.
+    Action { name: String },
+    /// Wait until a condition: "world", "menu", "pawn", "loading_done".
+    WaitFor { what: String, timeout_ms: Option<u32> },
+    /// Save a screenshot (PNG) of the game window to `path`.
+    Screenshot { path: String },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct PlayerStats {
+    pub level: u32,
+    pub xp: f32,
+    pub unspent_points: u32,
+    pub engram_points: u32,
+    /// Current / max per stat ("health", "stamina", "oxygen", "food", "water", "weight", "melee", "speed", "fortitude", "torpidity").
+    pub stats: Vec<(String, f32, f32)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct GameState {
+    /// "main_menu" | "loading" | "character_creation" | "in_world" | "dead".
+    pub phase: String,
+    pub map: String,
+    pub server: Option<String>,
+    pub location: Option<[f32; 3]>,
+    pub rotation: Option<[f32; 3]>,
+    pub player: Option<PlayerStats>,
+    pub fps: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct ServerRow {
+    pub name: String,
+    pub address: String,
+    pub map: String,
+    pub players: u32,
+    pub max_players: u32,
+    pub ping: u32,
+    pub password: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct EngramRow {
+    pub name: String,
+    pub blueprint: String,
+    pub level: u32,
+    pub cost: u32,
+    pub learned: bool,
+    pub learnable: bool,
+}
+
+/// One response line. `ok=false` carries `error` (plain words + next step).
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct AgentResponse {
+    pub ok: bool,
+    pub error: Option<String>,
+    /// Free text: console output, action result, hello info.
+    pub text: Option<String>,
+    pub state: Option<GameState>,
+    pub settings: Option<Vec<(String, String)>>,
+    pub servers: Option<Vec<ServerRow>>,
+    pub engrams: Option<Vec<EngramRow>>,
+}
+
+impl AgentResponse {
+    pub fn ok() -> Self {
+        Self { ok: true, ..Self::default() }
+    }
+    pub fn err(msg: impl Into<String>) -> Self {
+        Self { ok: false, error: Some(msg.into()), ..Self::default() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_round_trip_as_one_json_line() {
+        let reqs = [
+            AgentRequest::State,
+            AgentRequest::Console { command: "stat fps".into() },
+            AgentRequest::Move(MoveInput { forward: 1.0, ms: 500, ..MoveInput::default() }),
+            AgentRequest::LearnEngram { name: "Stone Pick".into() },
+            AgentRequest::SettingsSet { values: vec![("FOV".into(), "90".into())] },
+        ];
+        for r in reqs {
+            let line = serde_json::to_string(&r).unwrap();
+            assert!(!line.contains('\n'));
+            assert_eq!(serde_json::from_str::<AgentRequest>(&line).unwrap(), r);
+        }
+        let parsed: AgentRequest = serde_json::from_str(r#"{"op":"move","forward":1,"ms":300}"#).unwrap();
+        assert_eq!(parsed, AgentRequest::Move(MoveInput { forward: 1.0, ms: 300, ..MoveInput::default() }));
+    }
+
+    #[test]
+    fn pipe_is_per_process() {
+        assert_eq!(pipe_name(42), r"\\.\pipe\openark-agent-42");
+    }
+}
