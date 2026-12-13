@@ -3,6 +3,7 @@ pub mod abi;
 pub mod engrams;
 pub mod hash;
 pub mod offsets;
+pub mod sockets;
 pub mod ue;
 pub mod watch;
 
