@@ -12,7 +12,7 @@ mod browser;
 pub mod play;
 mod settings;
 
-use browser::{drop_passworded, filter_rows, merge_rows, needs_password_phase};
+use browser::{drop_passworded, enough_rows, filter_rows, needs_password_phase};
 
 use crate::bench::agent_hooks;
 
@@ -36,6 +36,8 @@ struct Job {
 }
 
 static QUEUE: Mutex<VecDeque<Job>> = Mutex::new(VecDeque::new());
+/// The (browser widget, search type, passworded) the last browser request searched with.
+static LAST_BROWSER_FILTER: Mutex<Option<(usize, i32, bool)>> = Mutex::new(None);
 
 /// Long-running work polled on the game thread, one at a time (strict FIFO with the queue).
 enum PendingKind {
@@ -46,9 +48,6 @@ enum PendingKind {
         max_rows: Option<u32>,
         search_type: i32,
         show_password: bool,
-        // 0 = first (or only) search, 1 = the password-protected second search (see poll).
-        phase: u8,
-        collected: Vec<ark_contracts::agent::ServerRow>,
         opened: bool,
         applied: bool,
     },
@@ -320,7 +319,9 @@ fn start_job(job: Job, game: &mut GameSide) {
             // cluster is findable without the caller remembering a flag.
             let show_password = show_password.unwrap_or(true);
             game.pending = Some(Pending {
-                kind: PendingKind::Browser { search, max_rows, search_type, show_password, phase: 0, collected: Vec::new(), opened: false, applied: false },
+                kind: PendingKind::Browser {
+                    search, max_rows, search_type, show_password, opened: false, applied: false,
+                },
                 tx,
                 deadline,
             });
@@ -386,7 +387,7 @@ fn wait_condition_met(what: &str, map: &str, mode: Option<i32>, loading: bool, h
 fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
     if Instant::now() >= p.deadline {
         return Some(match &p.kind {
-            PendingKind::Browser { search, max_rows, show_password, collected, .. } => {
+            PendingKind::Browser { search, max_rows, show_password, .. } => {
                 // BrowserList answers with whatever matching rows arrived by the deadline,
                 // including any first-search rows kept for the password phase.
                 let seen = agent_hooks::agent_browser_rows();
@@ -397,9 +398,9 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
                 ));
                 let now: Vec<ark_contracts::agent::ServerRow> =
                     seen.map_or_else(Vec::new, |rows| drop_passworded(filter_rows(rows, search.as_deref().unwrap_or("")), *show_password));
-                let matching = merge_rows(collected.clone(), now);
+                let matching = now;
                 if matching.is_empty() {
-                    AgentResponse::err("the server browser found no matching servers in time; check the search text and --filter (unofficial is the default; password-protected servers are included unless --no-password-servers), and that the game is at the main menu")
+                    AgentResponse::err("the server browser found no matching servers in time; check the search text and --filter (unofficial is the default; password-protected servers are included unless --no-password-servers), and that the game is at the main menu. Steam lists only part of the unofficial servers, so join a known server by address (game join <host:port>)")
                 } else {
                     let cap = (*max_rows).unwrap_or(100) as usize;
                     let mut r = AgentResponse::ok();
@@ -440,7 +441,7 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
             }
             None
         }
-        PendingKind::Browser { search, max_rows, search_type, show_password, phase, collected, opened, applied } => {
+        PendingKind::Browser { search, max_rows, search_type, show_password, opened, applied } => {
             let rows = match agent_hooks::agent_browser_rows() {
                 Some(r) => r,
                 None => {
@@ -454,40 +455,45 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
                 }
             };
             if !*applied {
-                // Set the session filter (+ password checkbox, name box) before the search
-                // runs: the widget defaults to Official, and FindSessions_Internal re-reads
-                // the combo/checkboxes when it starts. Phase 1 (passworded search) checks
-                // the box; phase 0 leaves it unchecked. The checkbox is strict for the
-                // unofficial types, so one checked/unchecked search can never return both
-                // kinds — showing passworded servers takes the second search.
-                let checked = *phase == 1;
-                match agent_hooks::agent_apply_browser_filter(*search_type, checked, search.as_deref().unwrap_or("")) {
-                    Ok(true) => {
-                        *applied = true;
-                        crate::log(&format!("agent: browser filter applied (search type {search_type}, phase {phase}); searching"));
+                // Set the session filter (type + password checkbox) before the search runs:
+                // the widget defaults to Official, and FindSessions_Internal re-reads the
+                // combo/checkbox when it starts. A later request with the same filter on the
+                // same open list reuses that search instead of restarting it.
+                let checked = needs_password_phase(*search_type, *show_password);
+                let key = (agent_hooks::agent_browser_ui(), *search_type, checked);
+                let mut last = LAST_BROWSER_FILTER.lock().unwrap_or_else(|p| p.into_inner());
+                if *last == Some(key) {
+                    *applied = true;
+                    crate::log(&format!("agent: browser filter already applied (search type {search_type}, passworded {checked}); reusing the search"));
+                } else {
+                    match agent_hooks::agent_apply_browser_filter(*search_type, checked) {
+                        Ok(true) => {
+                            *applied = true;
+                            *last = Some(key);
+                            crate::log(&format!("agent: browser filter applied (search type {search_type}, passworded {checked}); searching"));
+                        }
+                        Ok(false) => return None, // list widget not up yet; retry next tick
+                        Err(e) => return Some(AgentResponse::err(e)),
                     }
-                    Ok(false) => return None, // list widget not up yet; retry next tick
-                    Err(e) => return Some(AgentResponse::err(e)),
                 }
             }
             if agent_hooks::agent_browser_searching() {
                 return None; // bFindSessions still pending: Tick has not run our search yet
             }
             let filtered = drop_passworded(filter_rows(rows, search.as_deref().unwrap_or("")), *show_password);
-            if filtered.is_empty() {
+            // One search per filter. Re-triggering a search while ASE's Steam search is still
+            // streaming crashed the game in FMallocBinned::FreeInternal on a worker thread
+            // (live 2026-12-13, at the old half-budget phase switch), so there is no second pass:
+            // the checkbox is strict, so a request shows passworded servers OR open ones.
+            // ASE's search never sends the name to Steam (DoFindSessions -> FindSessions takes no
+            // text); Steam returned ~3,100 passworded unofficial rows in 6 min live, which may
+            // not include a given server, so join by address when the name is not listed.
+            let cap = (*max_rows).unwrap_or(100) as usize;
+            if !enough_rows(filtered.len(), cap, search.as_deref().unwrap_or("")) {
                 return None; // the Steam search is streaming in; more rows may match
             }
-            if *phase == 0 && needs_password_phase(*search_type, *show_password) {
-                // Keep the non-passworded rows, then re-search with the checkbox ticked.
-                *collected = filtered;
-                *phase = 1;
-                *applied = false;
-                return None;
-            }
-            let merged = merge_rows(std::mem::take(collected), filtered);
-            let cap = (*max_rows).unwrap_or(100) as usize;
             let mut r = AgentResponse::ok();
-            r.servers = Some(merged.into_iter().take(cap).collect());
+            r.servers = Some(filtered.into_iter().take(cap).collect());
             Some(r)
         }
         PendingKind::WaitFor { what } => {
