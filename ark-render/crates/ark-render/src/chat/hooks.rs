@@ -125,7 +125,12 @@ pub fn install() {
         return;
     }
     if calls().is_none() {
-        crate::log("chat: ShowChatBox/HideChatBox/ServerSendChatMessage symbols missing; ARK's chat stays");
+        // Every name is checked against ShooterGame.pdb by `bun run check`; a miss here means the
+        // symbol source (ark_symbols.bin on Tiny) is older than this payload.
+        let missing: Vec<&str> = [SYM_IS_VISIBLE, SYM_HIDE, SYM_SEND].into_iter().filter(|n| sym(n).is_none()).collect();
+        crate::log(&format!(
+            "chat: not resolved {missing:?} (stale ark_symbols.bin?); ARK's chat stays"
+        ));
         return;
     }
     let typing = detour(

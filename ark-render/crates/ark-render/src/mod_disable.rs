@@ -38,29 +38,11 @@ const SYM_ASSIGN_MODS: &str =
 const SYM_FREE_MODS: &str =
     "??1?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAA@XZ";
 
-const SYMS_SET_VISIBILITY: &[&str] = &[
-    "?SetVisibility@UWidget@@UEAAXW4ESlateVisibility@@@Z",
-    "?SetVisibility@UWidget@@QEAAXW4ESlateVisibility@@@Z",
-    "?SetVisibility@UWidget@@UEAAXW4Type@ESlateVisibility@@@Z",
-    "?SetVisibility@UWidget@@QEAAXW4Type@ESlateVisibility@@@Z",
-    "?SetVisibility@UWidget@@UEAAXV?$TEnumAsByte@W4Type@ESlateVisibility@@@@@Z",
-    "?SetVisibility@UWidget@@QEAAXV?$TEnumAsByte@W4Type@ESlateVisibility@@@@@Z",
-];
-
-const SYMS_REMOVE_FROM_PARENT: &[&str] = &[
-    "?RemoveFromParent@UWidget@@UEAAXXZ",
-    "?RemoveFromParent@UWidget@@QEAAXXZ",
-];
-
-const SYMS_SET_ACTOR_TICK_ENABLED: &[&str] = &[
-    "?SetActorTickEnabled@AActor@@QEAAX_N@Z",
-    "?SetActorTickEnabled@AActor@@UEAAX_N@Z",
-];
-
-const SYMS_PRIMAL_BUFF_VT: &[&str] = &[
-    "??_7APrimalBuff@@6B@",
-    "??_7APrimalBuff@@6BAActor@@@",
-];
+// The one name each has in ShooterGame.pdb (`ark-render/tools/symbols.ts` checks every name).
+const SYM_SET_VISIBILITY: &str = "?SetVisibility@UWidget@@QEAAXV?$TEnumAsByte@W4Type@ESlateVisibility@@@@@Z";
+const SYM_REMOVE_FROM_PARENT: &str = "?RemoveFromParent@UWidget@@QEAAXXZ";
+const SYM_SET_ACTOR_TICK_ENABLED: &str = "?SetActorTickEnabled@AActor@@UEAAX_N@Z";
+const SYM_PRIMAL_BUFF_VT: &str = "??_7APrimalBuff@@6B@";
 
 /// Verified Windows client vtable slot for `UUserWidget::RemoveFromViewport` (`+0x358`).
 const FALLBACK_SLOT_REMOVE_FROM_VIEWPORT: usize = 107;
@@ -567,10 +549,6 @@ pub fn forget() {
 // PDB symbol resolution & safe game-thread UE4 helpers
 // ---------------------------------------------------------------------------
 
-fn sym_any(candidates: &[&str]) -> Option<usize> {
-    candidates.iter().find_map(|&name| sym(name))
-}
-
 fn find_vtable_slot(vt_addr: usize, target_fn: usize, max_slots: usize) -> Option<usize> {
     if !is_canonical_ptr(vt_addr) || target_fn == 0 {
         return None;
@@ -601,7 +579,7 @@ fn resolve_fns() -> Option<&'static Fns> {
             .and_then(|(vt, target)| find_vtable_slot(vt, target, 256))
             .unwrap_or(FALLBACK_SLOT_REMOVE_FROM_VIEWPORT);
 
-        let primal_buff_deactivate_slot = sym_any(SYMS_PRIMAL_BUFF_VT)
+        let primal_buff_deactivate_slot = sym(SYM_PRIMAL_BUFF_VT)
             .zip(sym(SYM_PRIMAL_BUFF_DEACTIVATE))
             .and_then(|(vt, target)| find_vtable_slot(vt, target, 512))
             .unwrap_or(FALLBACK_SLOT_PRIMAL_BUFF_DEACTIVATE);
@@ -617,13 +595,13 @@ fn resolve_fns() -> Option<&'static Fns> {
             user_widget_class,
             primal_buff_class: sym(SYM_PRIMAL_BUFF_STATIC_CLASS)
                 .map(|a| unsafe { std::mem::transmute::<usize, StaticClassFn>(a) }),
-            set_visibility: sym_any(SYMS_SET_VISIBILITY)
+            set_visibility: sym(SYM_SET_VISIBILITY)
                 .map(|a| unsafe { std::mem::transmute::<usize, SetVisibilityFn>(a) }),
-            remove_from_parent: sym_any(SYMS_REMOVE_FROM_PARENT)
+            remove_from_parent: sym(SYM_REMOVE_FROM_PARENT)
                 .map(|a| unsafe { std::mem::transmute::<usize, VoidMethodFn>(a) }),
             is_visible: sym(SYM_WIDGET_IS_VISIBLE)
                 .map(|a| unsafe { std::mem::transmute::<usize, IsVisibleFn>(a) }),
-            set_actor_tick_enabled: sym_any(SYMS_SET_ACTOR_TICK_ENABLED)
+            set_actor_tick_enabled: sym(SYM_SET_ACTOR_TICK_ENABLED)
                 .map(|a| unsafe { std::mem::transmute::<usize, SetActorTickFn>(a) }),
             remove_from_viewport_slot,
             primal_buff_deactivate_slot,

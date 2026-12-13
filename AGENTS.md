@@ -30,4 +30,4 @@ Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is *
 - Tiny runs with ARK uninstalled in Steam, so Steam UGC returns nothing (subscribed list, install info, ConvertIdToModInfo) and Steam never downloads Workshop items. Mods come from anonymous steamcmd. Mod identity comes from the local `.mod` (`modsync/modinfo.rs`).
 - UE4 frees a by-value FString it receives. Pass `ue::OwnedFString`, never a static or Rust-owned buffer. Hook prologues must match the shipping exe; `bun run check` verifies both.
 - `game join` takes `host:query_port`. The game port is separate (query 27015 is not a game port).
-- Before `openark land`, run `bun run check` locally with `set -o pipefail` (a `| tail` hides failures). Use `cargo.exe` / `bun.exe` on this PC; compute's Linux boxes have no `ShooterGame.pdb`.
+- Before `openark land`, run `bun.exe tools/check.ts` locally with `set -o pipefail` (a `| tail` hides failures). A plain `bun run check` from an agent shell can be routed to a Linux box with no PDB, which silently skips the prologue and symbol checks. Use `cargo.exe` / `bun.exe` on this PC; compute's Linux boxes have no `ShooterGame.pdb`.
