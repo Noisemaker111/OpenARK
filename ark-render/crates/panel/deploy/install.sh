@@ -77,6 +77,8 @@ polkit.addRule(function (action, subject) {
 });
 EOF
 systemctl daemon-reload
+# Live maps win the CPU over logins, builds and test copies (weights only; see the script).
+bash "$HERE/cpu-priority.sh"
 systemctl enable ark-panel >/dev/null 2>&1
 [ -x "$A/bin/ark" ] && systemctl restart ark-panel
 
