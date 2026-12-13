@@ -576,11 +576,17 @@ impl StreamBootstrap {
                 .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
             {
                 Some(v) => {
+                    // Steam origin: the depot manifest copy must be present in the Tiny folder.
+                    let origin_ok = |u: &str| match crate::patcher::parse_steam_origin(u) {
+                        Some((depot, gid)) => stream_root
+                            .join(crate::patcher::STEAM_MANIFEST_DIR)
+                            .join(crate::patcher::steam_manifest_file_name(depot, gid))
+                            .is_file(),
+                        None => u.starts_with("http://") || u.starts_with("https://"),
+                    };
                     let ok = v["schema_version"] == 1
                         && v["separate_install"] == true
-                        && v["origin_url"]
-                            .as_str()
-                            .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
+                        && v["origin_url"].as_str().is_some_and(origin_ok);
                     if !ok {
                         missing_items.push(format!("{cfg_rel} failed required field check"));
                     }
