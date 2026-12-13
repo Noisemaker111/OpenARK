@@ -241,7 +241,9 @@ pub(crate) fn perform_hotswap_between_frames() {
     }
     ACTIVE_ENGINE_TICK.store(0, Ordering::Release);
     ON_DEVICE_CB.store(0, Ordering::Release);
-    hook_registry::detach_all();
+    // Gapless: hooks stay on the outgoing generation until the new one re-hooks them (UE4's
+    // async IO thread reads packages through the stream VFS hooks during the whole activation).
+    hook_registry::begin_handover();
 
     {
         let mut rt = runtime().lock().unwrap();
@@ -251,6 +253,7 @@ pub(crate) fn perform_hotswap_between_frames() {
 
     match load_and_activate_dll(&candidate, true) {
         Ok(act) => {
+            hook_registry::finish_handover();
             let swap_ms = t0.elapsed().as_secs_f64() * 1000.0;
             let tag = tag_str(&act.info);
             ACTIVE_VERSION.store(new_ver, Ordering::Release);
@@ -326,6 +329,7 @@ pub(crate) fn perform_hotswap_between_frames() {
                 "rollback",
                 format!("v{new_ver} failed hot-swap ({why}); rolled back to v{old_ver}"),
             );
+            let mut rolled_back = false;
             if let Some(mut prev) = old_payload {
                 // Reload the bytes that were running, not `payload-v<N>.dll` (a same-version
                 // local swap has already overwritten it with the build that just failed).
@@ -333,6 +337,8 @@ pub(crate) fn perform_hotswap_between_frames() {
                     prev.dll_path = rc;
                 }
                 if let Ok(act) = load_and_activate_dll(&prev, true) {
+                    rolled_back = true;
+                    hook_registry::finish_handover();
                     ACTIVE_VERSION.store(prev.manifest.version, Ordering::Release);
                     let mut rt = runtime().lock().unwrap();
                     rt.active_payload = Some(prev);
@@ -340,6 +346,10 @@ pub(crate) fn perform_hotswap_between_frames() {
                     rt.active_run_copy = Some(act.run_copy);
                     log(&format!("loader: rollback to payload v{old_ver} succeeded"));
                 }
+            }
+            if !rolled_back {
+                // No generation took the hooks over: back to the game's original code.
+                hook_registry::detach_all();
             }
             UPDATE_STATE.store(UPDATE_FAILED, Ordering::Release);
         }
