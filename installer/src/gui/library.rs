@@ -2,10 +2,6 @@ use super::*;
 use crate::{server_info::Info, workshop::Mod};
 use std::{
     collections::HashMap,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
     thread::JoinHandle,
 };
 pub(super) struct Library {
@@ -61,7 +57,6 @@ pub(super) struct Library {
     pub thumb_pending: std::collections::HashSet<u64>,
     pub selected_server: Option<String>,
     pub jobs: Vec<JoinHandle<Event>>,
-    pub enabled: Arc<AtomicBool>,
     pub checking: bool,
     pub updating: bool,
 }
@@ -99,7 +94,6 @@ impl Default for Library {
             thumb_pending: std::collections::HashSet::new(),
             selected_server: None,
             jobs: Vec::new(),
-            enabled: Arc::new(AtomicBool::new(false)),
             checking: false,
             updating: false,
         }
@@ -311,7 +305,6 @@ impl AppState {
         }
     }
     pub(super) fn check_updates(&mut self, user_initiated: bool) {
-        self.lib.enabled.store(self.prefs.auto_update, Ordering::Release);
         self.last_update_check = std::time::Instant::now();
         if !self.lib.checking && !self.lib.updating {
             self.lib.checking = true;
@@ -448,8 +441,6 @@ impl AppState {
                             let blocked = self.blocked_update_tag.as_deref() == Some(cand.tag.as_str());
                             if blocked && !user_initiated {
                                 // Installing it again would restart into the same version: loop.
-                            } else if self.prefs.auto_update && self.busy_message.is_none() && !blocked {
-                                self.start_app_update(cand);
                             } else {
                                 if self.prompt.is_none()
                                     && (self.prompted_update_tag.as_deref() != Some(cand.tag.as_str())
