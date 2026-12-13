@@ -373,7 +373,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             h: s(height),
             enabled,
         };
-        if matches!(id, ControlId::Tiny | ControlId::Option(_)) {
+        if matches!(id, ControlId::Tiny | ControlId::Option(_) | ControlId::Diagnostics) {
             let compact = false;
             let (tw, th) = if compact { (32, 18) } else { (40, 22) };
             let left = x + width - tw;
@@ -780,6 +780,11 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             label(body, INK, x, y, 189, 38, name);
             button(ControlId::Option(i), x, y, 239, 38, "", lib.options.0[i], true);
         }
+        // Next free grid cell after the options (9 options -> row 5, right column).
+        let n = ark_contracts::client_options::OPTIONS.len();
+        let (dx, dy) = (26 + (n % 2) as i32 * 268, 339 + (n / 2) as i32 * 47);
+        label(body, INK, dx, dy, 189, 38, "Send diagnostics");
+        button(ControlId::Diagnostics, dx, dy, 239, 38, "", lib.diagnostics, true);
         unsafe {
             fill_rect(g, s(24), s(576), s(512), s(1), 0xff223b46);
         }

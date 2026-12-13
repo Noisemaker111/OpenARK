@@ -182,9 +182,12 @@ pub async fn collect_maps_status(c: &Config) -> Vec<Value> {
 
 pub fn spawn_status_poller(app: Shared) {
     tokio::spawn(async move {
+        let mut prev_states = HashMap::new();
         loop {
             let c = app.cfg();
             let maps = collect_maps_status(&c).await;
+            // A map that left `online` unasked becomes a server diagnostics report.
+            crate::routes::diag_reports::note_map_states(&c, &mut prev_states, &maps);
             *app.live_maps.write().unwrap() = maps;
             let _ = app.events.send("status");
             tokio::select! {

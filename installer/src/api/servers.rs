@@ -46,6 +46,15 @@ pub fn target_of(s: &Server) -> String {
     format!("{host}:{}", s.query)
 }
 
+/// What `game join` sends the payload: the game address and the query port. The game
+/// connects to the game port only (the listed `address`); `host:0` when only the query port
+/// is known, so the payload reads the game port from A2S_INFO. Sending `host:query_port` as
+/// the game address connected to 27015 and timed out at 65 s (2026-12-13).
+pub fn join_target(s: &Server) -> (String, u16) {
+    let (host, port) = s.address.rsplit_once(':').map_or((s.address.as_str(), 0), |(h, p)| (h, p.parse::<u16>().unwrap_or(0)));
+    (format!("{host}:{port}"), s.query)
+}
+
 /// Resolve `join`'s target: a map or server name, `Name - Map`, a listed address, or any
 /// `host:query_port` (the payload finds the game port from A2S).
 pub fn resolve(ctx: &Ctx, raw: &str) -> Result<Server, String> {
