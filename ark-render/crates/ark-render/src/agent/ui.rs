@@ -522,7 +522,8 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for p in PANELS {
             assert!(seen.insert(p.native), "duplicate panel {}", p.native);
-            assert!(p.click.starts_with(&format!("?ClickedButton@U{}@@", p.native)), "{}", p.click);
+            let class = p.click.strip_prefix("?ClickedButton@U").and_then(|r| r.split_once("@@")); // not-a-symbol
+            assert_eq!(class.map(|c| c.0), Some(p.native), "{}", p.click);
             for up in [false, true] {
                 let names: Vec<_> = active(p, up).map(|c| (c.name, c.kind == Kind::Button)).collect();
                 let mut uniq = names.clone();

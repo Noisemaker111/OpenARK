@@ -144,3 +144,13 @@ fn null_pc_is_an_error_not_a_crash() {
     assert!(player_stats(std::ptr::null_mut()).is_none());
     tick(std::ptr::null_mut(), 0.016);
 }
+
+#[test]
+fn hotbar_names_follow_msvc_template_spelling() {
+    // pdbscan find OnUseItemSlot: <0> is `$0A@`, <N> is `$0<N-1>` (one digit, no `@`).
+    for (i, name) in SYMS_USE_SLOT.iter().enumerate() {
+        let arg = if i == 0 { "A@".to_string() } else { (i - 1).to_string() };
+        let want = ["??$OnUseItemSlot@$0", &arg, "@AShooterPlayerController@@QEAAXXZ"].concat(); // not-a-symbol
+        assert_eq!(*name, want);
+    }
+}
