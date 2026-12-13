@@ -181,11 +181,17 @@ fn query_origin(sock: &UdpSocket, timeout: Duration) -> Option<StreamOriginAdver
     }
 }
 
-pub fn query(server: &Server) -> Option<Info> {
+fn connect(server: &Server) -> Option<UdpSocket> {
     let (host, _) = server.address.rsplit_once(':')?;
     let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
     sock.set_read_timeout(Some(Duration::from_millis(1600))).ok()?;
     sock.connect((host, server.query)).ok()?;
+    Some(sock)
+}
+
+/// A2S_INFO only. Returns as soon as map/players/ping are known, without
+/// waiting for the slower A2S_RULES round trip, so a row can be drawn at once.
+fn info_on(sock: &UdpSocket) -> Option<Info> {
     let mut request = b"\xff\xff\xff\xffTSource Engine Query\0".to_vec();
     let mut buf = [0u8; 4096];
     for round in 0..2 {
@@ -196,13 +202,29 @@ pub fn query(server: &Server) -> Option<Info> {
             request.extend_from_slice(&buf[5..9]);
             continue;
         }
-        let mut info = parse(&buf[..n], start.elapsed().as_millis())?;
-        // Best-effort origin discovery: a rules timeout or missing advertisement
-        // leaves the successful info untouched.
-        info.origin = query_origin(&sock, RULES_TIMEOUT);
-        return Some(info);
+        return parse(&buf[..n], start.elapsed().as_millis());
     }
     None
+}
+
+/// A2S_INFO only (see `info_on`); `origin` is always `None` in the result.
+pub fn query_info(server: &Server) -> Option<Info> {
+    info_on(&connect(server)?)
+}
+
+/// A2S_RULES on its own socket, for running beside `query_info` in parallel
+/// instead of after it. `None` when the server advertises no origin.
+pub fn query_stream_origin(server: &Server) -> Option<StreamOriginAdvertisement> {
+    query_origin(&connect(server)?, RULES_TIMEOUT)
+}
+
+pub fn query(server: &Server) -> Option<Info> {
+    let sock = connect(server)?;
+    let mut info = info_on(&sock)?;
+    // Best-effort origin discovery: a rules timeout or missing advertisement
+    // leaves the successful info untouched.
+    info.origin = query_origin(&sock, RULES_TIMEOUT);
+    Some(info)
 }
 pub fn age(when: u64) -> String {
     let now = SystemTime::now()
@@ -390,6 +412,17 @@ mod tests {
         let info = query(&run_mock(MockRules::NoOrigin)).unwrap();
         assert_eq!((info.players, info.max), (3, 50));
         assert_eq!(info.origin, None);
+    }
+
+    #[test]
+    fn query_info_returns_without_waiting_for_rules() {
+        // The mock still answers RULES, but query_info must not need that
+        // round trip: it returns A2S_INFO with origin left for the
+        // parallel query_stream_origin call.
+        let server = run_mock(MockRules::Single);
+        let info = query_info(&server).unwrap();
+        assert_eq!((info.map.as_str(), info.players, info.origin), ("The Island", 3, None));
+        assert_eq!(query_stream_origin(&server), Some(sample_origin()));
     }
 
     #[test]
