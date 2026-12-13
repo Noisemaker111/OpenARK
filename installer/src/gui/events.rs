@@ -390,6 +390,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::Auto
                     | ControlId::Option(_)
                     | ControlId::Tiny
+                    | ControlId::TinyAction
                     | ControlId::Search
                     | ControlId::Submit
                     | ControlId::Filter
@@ -409,6 +410,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                     s.prefs.tiny_install = !s.prefs.tiny_install;
                                     s.save_preferences();
                                 }
+                                ControlId::TinyAction => s.tiny_home_action(),
                                 ControlId::Refresh => {
                                     s.refresh();
                                     s.load_browser()

@@ -286,6 +286,18 @@ fn tail_fit(hdc: HDC, font: HFONT, text: &str, max_width: i32) -> String {
     "…".to_string()
 }
 
+/// Home Tiny-row button label: install from a server-advertised origin while
+/// nothing runnable exists, then start the installed Tiny folder.
+fn tiny_button_label(ready: bool, installing: bool) -> &'static str {
+    if installing && !ready {
+        "Installing…"
+    } else if ready {
+        "Start"
+    } else {
+        "Install"
+    }
+}
+
 fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bool, bits: *mut u8, header_len: usize) {
     use windows_sys::Win32::Graphics::GdiPlus::{GdipDisposeImage, GdipDrawImageRectI, GdipLoadImageFromFile};
     let s = |v| sc(v, dpi);
@@ -331,6 +343,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         draw_text_line(hdc, font, color, text, s(x), s(y), s(width), s(height), false)
     };
     let tiny = state.prefs.tiny_install;
+    let tiny_busy = state.busy_message.as_deref().is_some_and(|m| m.contains("Tiny"));
     let rows = state.choices();
     let tab = state.lib.tab;
     let busy = state.busy_message.is_some();
@@ -696,7 +709,18 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             fill_round_rect(g, s(24), s(277), s(512), s(48), s(9) as f32, 0xff112b35);
         }
         label(bold, INK, 38, 277, 260, 48, "Tiny Install");
-        button(ControlId::Tiny, 24, 277, 498, 48, "", tiny, true);
+        button(ControlId::Tiny, 462, 277, 60, 48, "", tiny, true);
+        let tiny_ready = st.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);
+        button(
+            ControlId::TinyAction,
+            332,
+            283,
+            118,
+            36,
+            tiny_button_label(tiny_ready, tiny_busy),
+            true,
+            true,
+        );
         for (i, (name, _)) in ark_contracts::client_options::OPTIONS.iter().enumerate() {
             let x = 26 + (i % 2) as i32 * 268;
             let y = 339 + (i / 2) as i32 * 47;
@@ -797,5 +821,18 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         for f in [large, section, bold, body, small] {
             DeleteObject(f as HGDIOBJ);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tiny_button_label;
+
+    #[test]
+    fn tiny_button_label_follows_install_state() {
+        assert_eq!(tiny_button_label(false, false), "Install");
+        assert_eq!(tiny_button_label(false, true), "Installing…");
+        assert_eq!(tiny_button_label(true, false), "Start");
+        assert_eq!(tiny_button_label(true, true), "Start");
     }
 }
