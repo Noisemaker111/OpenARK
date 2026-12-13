@@ -297,15 +297,28 @@ impl AppState {
         }
     }
 
+    /// Also replaces a same-version payload with other bytes: `openark dev` signs local builds
+    /// as the next release's code, so the real release N must still replace dev build N.
     fn sync_tiny_payload(&mut self) {
         if !self.status.stream_installed || crate::steam::process_running("ShooterGame.exe") {
             return;
         }
-        let bundled = crate::payloads::bundled_payload_version(self.payload_dir_override.as_deref());
-        let installed = crate::api::paths::tiny_win64(&self.status)
-            .and_then(|w| crate::api::paths::active_payload_version(&w));
+        let manifest_sha = |path: &Path| {
+            let raw = std::fs::read(path).ok()?;
+            let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+            v["sha256"].as_str().map(|s| s.trim().to_ascii_lowercase())
+        };
+        let roots = crate::payloads::payload_search_roots(self.payload_dir_override.as_deref());
+        let bundled = crate::payloads::find_signed_ase_payload_bundle(&roots)
+            .ok()
+            .flatten()
+            .map(|b| (b.version, manifest_sha(&b.manifest_source)));
+        let installed = crate::api::paths::tiny_win64(&self.status).and_then(|w| {
+            let v = crate::api::paths::active_payload_version(&w)?;
+            Some((v, manifest_sha(&w.join("ark-payload").join(format!("payload-v{v}.manifest.json")))))
+        });
         if let (Some(bundled), Some(installed)) = (bundled, installed) {
-            if bundled > installed {
+            if tiny_payload_behind(&bundled, &installed) {
                 let mut cfg = self.current_config();
                 cfg.stream_dir_override = self.status.stream_dir.clone();
                 cfg.stream_origin_url = crate::api::paths::tiny_origin(&self.status);
@@ -515,9 +528,26 @@ fn sc(px: i32, dpi: u32) -> i32 {
     ((px as i64 * dpi as i64) + 48) as i32 / 96
 }
 
+/// `(version, manifest sha256)` of the bundled vs installed Tiny payload: behind when the
+/// bundle is newer, or the same version with different signed bytes (a dev build).
+fn tiny_payload_behind(bundled: &(u64, Option<String>), installed: &(u64, Option<String>)) -> bool {
+    bundled.0 > installed.0 || (bundled.0 == installed.0 && bundled.1.is_some() && bundled.1 != installed.1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiny_sync_moves_dev_build_n_to_release_n() {
+        let s = |x: &str| Some(x.to_string());
+        assert!(tiny_payload_behind(&(1012, s("rel")), &(1011, s("old"))));
+        assert!(tiny_payload_behind(&(1012, s("rel")), &(1012, s("dev"))), "dev N -> release N");
+        assert!(tiny_payload_behind(&(1012, s("rel")), &(1012, None)), "unreadable installed manifest");
+        assert!(!tiny_payload_behind(&(1012, s("rel")), &(1012, s("rel"))));
+        assert!(!tiny_payload_behind(&(1012, None), &(1012, s("dev"))), "unreadable bundle never forces a reinstall");
+        assert!(!tiny_payload_behind(&(1011, s("rel")), &(1012, s("dev"))), "dev N+1 is never downgraded");
+    }
 
     #[test]
     fn gui_dimensions_and_copy_have_zero_dev_jargon() {

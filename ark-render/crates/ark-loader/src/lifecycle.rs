@@ -1,10 +1,11 @@
 //! Boot candidate selection, DLL load/self-check/cleanup, between-frame hot-swap, VEH crash probe, and rollback.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use ark_loader_abi::shared::{json_escape, pe_image_size, wide};
+use ark_loader_abi::shared::{Exe, json_escape, pe_image_size, wide};
 use ark_loader_abi::{
     LOADER_ABI_V1, LOADER_VERSION, PayloadActivateFn, PayloadDeactivateFn, PayloadInfoV1,
     PayloadSelfCheckFn, SYM_PAYLOAD_ACTIVATE, SYM_PAYLOAD_DEACTIVATE, SYM_PAYLOAD_SELF_CHECK,
@@ -21,7 +22,7 @@ use crate::host_abi::{
     TICKS_SINCE_ACTIVATION, UPDATE_COORD, UPDATE_STATE, host_request_update, prepare_host,
 };
 use crate::updater::{FetchOutcome, LoaderState, VerifiedPayload};
-use crate::{BOOT, diag_event, exe, exe_dir, hook_registry, log, updater, verify};
+use crate::{BOOT, diag_event, exe, exe_dir, hook_registry, local_swap, log, updater, verify};
 
 static ACTIVE_GEN: AtomicU32 = AtomicU32::new(0);
 
@@ -35,6 +36,9 @@ pub(crate) struct Runtime {
     pub(crate) active_deactivate: Option<PayloadDeactivateFn>,
     pub(crate) prev_payload: Option<VerifiedPayload>,
     pub(crate) staged_swap: Option<VerifiedPayload>,
+    /// `run-v<N>-g<G>-<pid>.dll` copy the active payload was loaded from. A same-version
+    /// local swap overwrites `payload-v<N>.dll`, so rollback reloads these exact bytes.
+    pub(crate) active_run_copy: Option<PathBuf>,
     pub(crate) player_name: String,
     pub(crate) carryover_join: Option<String>,
 }
@@ -49,6 +53,7 @@ pub(crate) fn runtime() -> &'static Mutex<Runtime> {
             active_deactivate: None,
             prev_payload: None,
             staged_swap: None,
+            active_run_copy: None,
             player_name: String::new(),
             carryover_join: None,
         })
@@ -91,6 +96,7 @@ fn tag_str(info: &PayloadInfoV1) -> String {
 struct Activated {
     deactivate: PayloadDeactivateFn,
     info: PayloadInfoV1,
+    run_copy: PathBuf,
 }
 
 fn load_and_activate_dll(payload: &VerifiedPayload, is_hotswap: bool) -> Result<Activated, String> {
@@ -156,7 +162,7 @@ fn load_and_activate_dll(payload: &VerifiedPayload, is_hotswap: bool) -> Result<
         return Err(format!("ark_payload_self_check_v1 failed ({chk})"));
     }
 
-    Ok(Activated { deactivate, info })
+    Ok(Activated { deactivate, info, run_copy })
 }
 
 pub(crate) fn check_remote_for_hotswap(wanted_version: u64) -> i32 {
@@ -220,12 +226,12 @@ pub(crate) fn perform_hotswap_between_frames() {
     }
     let t0 = Instant::now();
     let pdir = updater::payload_dir(&exe_dir());
-    let (candidate, old_payload, old_deactivate, player) = {
+    let (candidate, old_payload, old_deactivate, old_run_copy, player) = {
         let mut rt = runtime().lock().unwrap();
         let Some(cand) = rt.staged_swap.take() else {
             return;
         };
-        (cand, rt.active_payload.clone(), rt.active_deactivate.take(), rt.player_name.clone())
+        (cand, rt.active_payload.clone(), rt.active_deactivate.take(), rt.active_run_copy.clone(), rt.player_name.clone())
     };
     let old_ver = old_payload.as_ref().map_or(0, |p| p.manifest.version);
     let new_ver = candidate.manifest.version;
@@ -263,11 +269,13 @@ pub(crate) fn perform_hotswap_between_frames() {
                 rt.state.save(&pdir);
                 rt.active_payload = Some(candidate.clone());
                 rt.active_deactivate = Some(act.deactivate);
+                rt.active_run_copy = Some(act.run_copy);
             }
+            // `tools/dev.ts` reads this note to say "restart needed".
             let startup_note = if act.info.startup_only_skipped > 0 {
-                "; startup-only renderer/allocator changes apply on next launch"
+                format!("; {} startup-only renderer/allocator changes apply on next launch", act.info.startup_only_skipped)
             } else {
-                ""
+                String::new()
             };
             log(&format!(
                 "loader: hot-swapped payload v{old_ver} -> v{new_ver} (sha256 {}, {} hooks, tag={tag}) in {swap_ms:.2} ms{startup_note}",
@@ -318,12 +326,18 @@ pub(crate) fn perform_hotswap_between_frames() {
                 "rollback",
                 format!("v{new_ver} failed hot-swap ({why}); rolled back to v{old_ver}"),
             );
-            if let Some(prev) = old_payload {
+            if let Some(mut prev) = old_payload {
+                // Reload the bytes that were running, not `payload-v<N>.dll` (a same-version
+                // local swap has already overwritten it with the build that just failed).
+                if let Some(rc) = old_run_copy.filter(|p| p.is_file()) {
+                    prev.dll_path = rc;
+                }
                 if let Ok(act) = load_and_activate_dll(&prev, true) {
                     ACTIVE_VERSION.store(prev.manifest.version, Ordering::Release);
                     let mut rt = runtime().lock().unwrap();
                     rt.active_payload = Some(prev);
                     rt.active_deactivate = Some(act.deactivate);
+                    rt.active_run_copy = Some(act.run_copy);
                     log(&format!("loader: rollback to payload v{old_ver} succeeded"));
                 }
             }
@@ -490,6 +504,7 @@ pub(crate) fn init_loader_once() {
                     rt.state = state.clone();
                     rt.active_payload = Some(cand.clone());
                     rt.active_deactivate = Some(act.deactivate);
+                    rt.active_run_copy = Some(act.run_copy);
                     if state.prev_version > 0 && state.prev_version != ver {
                         rt.prev_payload = updater::load_local_verified(
                             &pdir,
@@ -552,6 +567,11 @@ pub(crate) fn init_loader_once() {
         state.save(&pdir);
         log("loader: no verified payload available; starting stock ARK cleanly");
         diag_event("payload_none", "starting stock ARK without payload", "");
+    }
+
+    // `openark dev` live swaps: the client only (servers update through their own deploy).
+    if exe() == Some(Exe::Client) {
+        local_swap::start(&pdir);
     }
 }
 
