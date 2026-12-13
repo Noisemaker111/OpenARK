@@ -397,6 +397,28 @@ fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
 }
 
+/// Re-read verdict for a learn attempt: did the row for `blueprint` flip to learned?
+fn learned_now(rows: &[EngramRow], blueprint: &str) -> bool {
+    rows.iter()
+        .find(|r| !blueprint.is_empty() && r.blueprint.eq_ignore_ascii_case(blueprint))
+        .is_some_and(|r| r.learned)
+}
+
+/// The honest one-line result of a learn attempt, with the engram-point delta.
+fn learn_outcome_text(row: &EngramRow, learned: bool, points_before: u32, points_after: u32) -> String {
+    if learned {
+        format!(
+            "learned {} ({}): learned=true, engram points {points_before} -> {points_after}",
+            row.name, row.blueprint
+        )
+    } else {
+        format!(
+            "learn did not take for {} ({}): learned=false, engram points {points_before} -> {points_after}",
+            row.name, row.blueprint
+        )
+    }
+}
+
 /// Exact (case-insensitive) match on display name or blueprint first, then substring.
 fn find_engram<'a>(rows: &'a [EngramRow], query: &str) -> Option<&'a EngramRow> {
     let q = query.trim().to_ascii_lowercase();
@@ -697,6 +719,22 @@ fn learn_engram(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
     if row.learned {
         return AgentResponse::err(format!("{:?} is already learned", row.name));
     }
+    let stats_before = player_stats(pc);
+    let (level_before, points_before) = stats_before
+        .as_ref()
+        .map_or((0, 0), |s| (s.level, s.engram_points));
+    if !row.learnable {
+        // The server would reject the RPC anyway; say so instead of claiming success.
+        return AgentResponse::err(format!(
+            "{} (not learnable now: needs level {} and {} engram points, player level {} with {} points; \
+             it may not be manually unlockable) — run `game level-up`, then `game engrams --learnable`",
+            learn_outcome_text(row, false, points_before, points_before),
+            row.level,
+            row.cost,
+            level_before,
+            points_before
+        ));
+    }
     let Some(call) = f.apply_engram else {
         return AgentResponse::err("ServerRequestApplyEngramPoints not in this build's symbols");
     };
@@ -720,7 +758,11 @@ fn learn_engram(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
                 learned: false,
                 learnable: false,
             };
-            if find_engram(std::slice::from_ref(&row2), name).is_some() {
+            // Match the exact row resolved above (blueprint, else display name), not a
+            // substring of some other candidate encountered first.
+            if (!row.blueprint.is_empty() && row2.blueprint.eq_ignore_ascii_case(&row.blueprint))
+                || row2.name.eq_ignore_ascii_case(&row.name)
+            {
                 bp = cand;
                 break;
             }
@@ -734,9 +776,39 @@ fn learn_engram(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
         return AgentResponse::err("player state not ready yet; try again in the world");
     }
     unsafe { call(ps, bp) };
-    let mut r = AgentResponse::ok();
-    r.text = Some(format!("learn requested for {} ({})", row.name, row.blueprint));
-    r
+
+    // Re-read state before answering: the RPC may be rejected by the server (or its
+    // replication may not have landed yet), so "requested" is not "learned". Report
+    // the verified outcome — learned=true only when the row now reads learned.
+    let stats_after = player_stats(pc);
+    let points_after = stats_after.as_ref().map_or(points_before, |s| s.engram_points);
+    let after_rows = engram_rows(pc).unwrap_or_default();
+    let learned = learned_now(&after_rows, &row.blueprint);
+    let after_row = after_rows.iter().find(|r| r.blueprint.eq_ignore_ascii_case(&row.blueprint)).cloned();
+    if learned {
+        let mut r = AgentResponse::ok();
+        r.text = Some(learn_outcome_text(row, true, points_before, points_after));
+        if let Some(s) = stats_after {
+            r.state = Some(ark_contracts::agent::GameState { player: Some(s), ..Default::default() });
+        }
+        if let Some(a) = after_row {
+            r.engrams = Some(vec![a]);
+        }
+        r
+    } else {
+        let mut r = AgentResponse::err(format!(
+            "{} — the server did not apply it (check level/cost with `game engrams --learnable`, \
+             or run `game engrams` again in case replication is still landing)",
+            learn_outcome_text(row, false, points_before, points_after)
+        ));
+        if let Some(s) = stats_after {
+            r.state = Some(ark_contracts::agent::GameState { player: Some(s), ..Default::default() });
+        }
+        if let Some(a) = after_row {
+            r.engrams = Some(vec![a]);
+        }
+        r
+    }
 }
 
 fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {

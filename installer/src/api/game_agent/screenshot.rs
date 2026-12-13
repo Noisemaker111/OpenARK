@@ -1,0 +1,245 @@
+//! `game screenshot`: capture the game window from OpenARK itself.
+//!
+//! The payload's HighResShot path never landed a file in the live run (Stage 24.6 #4), so
+//! OpenARK grabs the pid's main window directly: `PrintWindow(PW_RENDERFULLCONTENT)` into a
+//! compatible DC first, and if that yields a blank frame (DXGI flip-model windows such as
+//! ShooterGame's often render black through PrintWindow) a `BitBlt` of the window's screen
+//! rect as fallback. The result is encoded as PNG and verified on disk before reporting.
+
+use std::path::Path;
+
+/// Capture `pid`'s main window to `dest` (PNG). Returns the one-line result text.
+pub(super) fn capture(pid: u32, dest: &Path) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        win::capture(pid, dest)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pid, dest);
+        Err("Game screenshots need Windows.".into())
+    }
+}
+
+/// BGRA (DIB order, top-down) -> RGBA8 for the PNG encoder.
+fn bgra_to_rgba(bgra: &[u8]) -> Vec<u8> {
+    let mut rgba = Vec::with_capacity(bgra.len());
+    for px in bgra.chunks_exact(4) {
+        rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+    }
+    rgba
+}
+
+/// True when every pixel is black — the PrintWindow failure mode for DXGI windows.
+fn is_blank_rgba(rgba: &[u8]) -> bool {
+    rgba.chunks_exact(4).all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0)
+}
+
+/// Encode RGBA8 pixels as a PNG (same writer shape as the GUI screenshot export).
+fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, width, height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().map_err(|e| format!("PNG header failed: {e}"))?;
+    writer.write_image_data(rgba).map_err(|e| format!("PNG write failed: {e}"))?;
+    drop(writer);
+    Ok(out)
+}
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::ffi::c_void;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
+        BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC, HGDIOBJ, SRCCOPY,
+    };
+
+    // Not bound in windows-sys 0.59's enabled modules; declare it directly (user32).
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn PrintWindow(hwnd: HWND, hdc: HDC, flags: u32) -> i32;
+    }
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible};
+
+    const PW_RENDERFULLCONTENT: u32 = 2;
+
+    struct WindowSearch {
+        pid: u32,
+        best: Option<(HWND, u64)>,
+    }
+
+    // EnumWindows runs the callback synchronously on this thread, so the search
+    // state can live in a thread-local instead of a pointer round-trip.
+    thread_local! {
+        static WINDOW_SEARCH: std::cell::RefCell<Option<WindowSearch>> = const { std::cell::RefCell::new(None) };
+    }
+
+    unsafe extern "system" fn each_window(hwnd: HWND, _lp: LPARAM) -> i32 {
+        WINDOW_SEARCH.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let Some(search) = guard.as_mut() else { return 1 };
+            let mut owner = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, &mut owner) };
+            if owner != search.pid || unsafe { IsWindowVisible(hwnd) } == 0 {
+                return 1;
+            }
+            let mut rect: RECT = unsafe { std::mem::zeroed() };
+            if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+                return 1;
+            }
+            let (w, h) = ((rect.right - rect.left).max(0) as u64, (rect.bottom - rect.top).max(0) as u64);
+            if w < 200 || h < 150 {
+                return 1;
+            }
+            let area = w * h;
+            if search.best.is_none_or(|(_, a)| area > a) {
+                search.best = Some((hwnd, area));
+            }
+            1
+        })
+    }
+
+    /// The pid's largest visible top-level window (the game surface, not a helper window).
+    fn main_window(pid: u32) -> Option<HWND> {
+        WINDOW_SEARCH.with(|cell| *cell.borrow_mut() = Some(WindowSearch { pid, best: None }));
+        unsafe { EnumWindows(Some(each_window), 0) };
+        WINDOW_SEARCH.with(|cell| cell.borrow_mut().take()).and_then(|s| s.best.map(|(hwnd, _)| hwnd))
+    }
+
+    fn window_dims(hwnd: HWND) -> Result<(i32, i32, RECT), String> {
+        let mut rect: RECT = unsafe { std::mem::zeroed() };
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return Err(format!(
+                "Could not read the game window size (error {}).",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok((rect.right - rect.left, rect.bottom - rect.top, rect))
+    }
+
+    /// One capture attempt into a fresh top-down DIB: `print_window` renders the window
+    /// off-screen; otherwise BitBlt copies the window's current screen pixels.
+    unsafe fn grab(hwnd: HWND, width: i32, height: i32, screen_rect: RECT, print_window: bool) -> Option<Vec<u8>> {
+        unsafe {
+            let screen_dc = GetDC(std::ptr::null_mut());
+            if screen_dc.is_null() {
+                return None;
+            }
+            let mem_dc = CreateCompatibleDC(screen_dc);
+            if mem_dc.is_null() {
+                ReleaseDC(std::ptr::null_mut(), screen_dc);
+                return None;
+            }
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: width,
+                    biHeight: -height,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    biSizeImage: 0,
+                    biXPelsPerMeter: 0,
+                    biYPelsPerMeter: 0,
+                    biClrUsed: 0,
+                    biClrImportant: 0,
+                },
+                bmiColors: [std::mem::zeroed()],
+            };
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let dib = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+            if dib.is_null() || bits.is_null() {
+                DeleteDC(mem_dc);
+                ReleaseDC(std::ptr::null_mut(), screen_dc);
+                return None;
+            }
+            let old = SelectObject(mem_dc, dib as HGDIOBJ);
+            let ok = if print_window {
+                PrintWindow(hwnd, mem_dc, PW_RENDERFULLCONTENT) != 0
+            } else {
+                BitBlt(mem_dc, 0, 0, width, height, screen_dc, screen_rect.left, screen_rect.top, SRCCOPY) != 0
+            };
+            let rgba = if ok && !bits.is_null() {
+                let bgra = std::slice::from_raw_parts(bits.cast::<u8>(), (width as usize) * (height as usize) * 4);
+                Some(bgra_to_rgba(bgra))
+            } else {
+                None
+            };
+            SelectObject(mem_dc, old);
+            DeleteObject(dib as HGDIOBJ);
+            DeleteDC(mem_dc);
+            ReleaseDC(std::ptr::null_mut(), screen_dc);
+            rgba
+        }
+    }
+
+    pub(super) fn capture(pid: u32, dest: &Path) -> Result<String, String> {
+        let hwnd = main_window(pid).ok_or_else(|| {
+            format!("Found no visible game window for pid {pid}. Is ARK running and not minimized?")
+        })?;
+        let (width, height, rect) = window_dims(hwnd)?;
+        if width <= 0 || height <= 0 {
+            return Err(format!("The game window for pid {pid} has no size to capture."));
+        }
+        let (w, h) = (width as u32, height as u32);
+
+        let printed = unsafe { grab(hwnd, width, height, rect, true) };
+        let rgba = match printed {
+            Some(rgba) if !is_blank_rgba(&rgba) => rgba,
+            printed_or_blank => {
+                // PrintWindow failed or came back black: copy the on-screen pixels.
+                let fallback = unsafe { grab(hwnd, width, height, rect, false) };
+                match (printed_or_blank, fallback) {
+                    (_, Some(rgba)) if !is_blank_rgba(&rgba) => rgba,
+                    (Some(rgba), _) => rgba,
+                    _ => return Err("Capturing the game window produced a blank image.".into()),
+                }
+            }
+        };
+
+        let png = encode_png(w, h, &rgba)?;
+        if let Some(parent) = dest.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+            }
+        }
+        std::fs::write(dest, &png).map_err(|e| format!("Failed writing {}: {e}", dest.display()))?;
+        let meta = std::fs::metadata(dest).map_err(|e| format!("Failed verifying {}: {e}", dest.display()))?;
+        if meta.len() <= 8 {
+            return Err(format!("Screenshot {} is empty.", dest.display()));
+        }
+        Ok(format!("{} ({w}x{h}, {} bytes)", dest.display(), meta.len()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bgra_to_rgba, encode_png, is_blank_rgba};
+
+    #[test]
+    fn bgra_swaps_to_rgba_with_opaque_alpha() {
+        assert_eq!(bgra_to_rgba(&[10, 20, 30, 0, 40, 50, 60, 128]), vec![30, 20, 10, 255, 60, 50, 40, 255]);
+        assert!(bgra_to_rgba(&[]).is_empty());
+    }
+
+    #[test]
+    fn blank_detection_ignores_alpha() {
+        assert!(is_blank_rgba(&[0, 0, 0, 0, 0, 0, 0, 255]));
+        assert!(!is_blank_rgba(&[0, 0, 0, 255, 1, 0, 0, 255]));
+        assert!(is_blank_rgba(&[]));
+    }
+
+    #[test]
+    fn png_encoding_has_signature_and_ihdr_dims() {
+        let rgba = vec![255u8, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 9, 9, 9, 255];
+        let png = encode_png(2, 2, &rgba).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 2);
+        assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 2);
+        assert!(png.len() > 40);
+    }
+}

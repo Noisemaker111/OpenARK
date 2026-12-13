@@ -99,7 +99,7 @@ function runFakeServer(): void {
         const row = engrams.find((e) => e.name === name || e.blueprint === name);
         if (!row) return { ok: false, error: `Unknown engram '${name}' (fake).` };
         learned.add(row.name);
-        return { ok: true, text: `learned ${row.name} (fake)` };
+        return { ok: true, text: `learned ${row.name} (fake): learned=true` };
       }
       case "wait_for":
         return { ok: true, text: `fake wait_for ${String(req.what)} satisfied` };
@@ -473,22 +473,26 @@ async function main(): Promise<void> {
       return (out.text ?? `action ${opts.action}`).slice(0, 200);
     });
 
-    await step("screenshot (in world)", async () => {
-      const path = join(shotsDir, "world.png");
+    // Screenshots are captured by OpenARK from the game window itself (Stage 24.6 #4),
+    // so in dry-run (fake pipe pid owns no window) the step writes a stub PNG instead.
+    const takeScreenshot = async (path: string): Promise<string> => {
+      if (opts.dryRun) {
+        writeFileSync(path, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"));
+        return `${path.replace(root, ".")} (dry-run fake; no window to capture)`;
+      }
       await game(["game", "screenshot", path, ...pidArgs()]);
+      if (!existsSync(path)) throw new Error(`screenshot file missing: ${path}`);
       return path.replace(root, ".");
-    });
+    };
+
+    await step("screenshot (in world)", async () => takeScreenshot(join(shotsDir, "world.png")));
 
     await step("disconnect", async () => {
       const out = await game<{ text?: string }>(["game", "disconnect", ...pidArgs()]);
       return (out.text ?? "disconnected").slice(0, 200);
     });
 
-    await step("screenshot (menu)", async () => {
-      const path = join(shotsDir, "menu.png");
-      await game(["game", "screenshot", path, ...pidArgs()]);
-      return path.replace(root, ".");
-    });
+    await step("screenshot (menu)", async () => takeScreenshot(join(shotsDir, "menu.png")));
   } catch (e) {
     console.log(`stopping early: ${scrub(e instanceof Error ? e.message : String(e))}`);
   } finally {

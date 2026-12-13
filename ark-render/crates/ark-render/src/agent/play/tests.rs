@@ -112,6 +112,32 @@ fn action_parsing() {
 }
 
 #[test]
+fn learn_outcome_reports_the_verified_reread() {
+    let before = row("Stone Pick", "PrimalItem_StonePick_C", true);
+    let mut learned_row = before.clone();
+    learned_row.learned = true;
+
+    // Re-read still shows not learned (points unchanged): honest learned=false.
+    let rows = vec![before.clone()];
+    assert!(!learned_now(&rows, "PrimalItem_StonePick_C"));
+    assert!(!learned_now(&rows, "primalitem_stonepick_c"));
+    let text = learn_outcome_text(&before, learned_now(&rows, &before.blueprint), 8, 8);
+    assert!(text.contains("learned=false"), "{text}");
+    assert!(text.contains("8 -> 8"), "{text}");
+
+    // Re-read flipped to learned (points spent): learned=true with the delta.
+    let rows = vec![learned_row];
+    assert!(learned_now(&rows, "PrimalItem_StonePick_C"));
+    let text = learn_outcome_text(&before, learned_now(&rows, &before.blueprint), 8, 5);
+    assert!(text.contains("learned=true"), "{text}");
+    assert!(text.contains("8 -> 5"), "{text}");
+
+    // Row vanished / empty blueprint: never claim learned.
+    assert!(!learned_now(&[], "PrimalItem_StonePick_C"));
+    assert!(!learned_now(&rows, ""));
+}
+
+#[test]
 fn null_pc_is_an_error_not_a_crash() {
     let r = handle(std::ptr::null_mut(), &AgentRequest::Move(MoveInput { ms: 100, ..MoveInput::default() }));
     assert!(!r.ok);
