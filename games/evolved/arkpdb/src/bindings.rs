@@ -1940,17 +1940,12 @@ mod tests {
             std::env::var("ARK_DIR").ok(),
             Some("/srv/ark/winclient/game".to_string()),
             Some(r"C:\Program Files (x86)\Steam\steamapps\common\ARK".to_string()),
+            std::env::var("USERPROFILE").ok().map(|h| format!(r"{h}\.openark\ase-dev\ARK")), // Steam-CDN dev copy
         ];
         let pdb_path = candidates
             .into_iter()
             .flatten()
-            .map(|root| {
-                std::path::PathBuf::from(root)
-                    .join("ShooterGame")
-                    .join("Binaries")
-                    .join("Win64")
-                    .join("ShooterGame.pdb")
-            })
+            .map(|root| std::path::PathBuf::from(root).join("ShooterGame/Binaries/Win64/ShooterGame.pdb"))
             .find(|p| p.is_file());
         let Some(pdb_path) = pdb_path else {
             eprintln!("skipping ShooterGame.pdb verification: PDB not present in this environment");
@@ -1958,8 +1953,9 @@ mod tests {
         };
         let file = std::fs::File::open(&pdb_path).expect("open ShooterGame.pdb");
         let mut pdb = pdb::PDB::open(file).expect("parse ShooterGame.pdb");
+        let raw_tpi = crate::types::read_raw_tpi(&mut pdb).expect("raw TPI stream");
         let info = pdb.type_information().expect("type stream");
-        let types = Types::new(&info).expect("build Types");
+        let types = Types::new(&info, raw_tpi).expect("build Types");
         let generated = generate_renderer_bridge(&types, &mut pdb)
             .expect("every ASE renderer class, field, virtual slot, and symbol RVA must resolve");
         assert!(generated.contains(&format!("pub const GENERATED_CLASS_COUNT: usize = {};", RENDERER_SIZES.len())));

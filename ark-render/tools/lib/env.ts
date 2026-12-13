@@ -23,7 +23,13 @@ export function resolveArkDir(): string {
     process.env.ARK_DIR,
     DEFAULT_ARK_DIR,
     "D:\\SteamLibrary\\steamapps\\common\\ARK",
+    // Tiny-only PCs: dev copy of ShooterGame.pdb/.exe fetched from Steam's CDN (steam-content example fetch_files).
+    `${process.env.USERPROFILE ?? ""}\\.openark\\ase-dev\\ARK`,
   ];
+  // Prefer a folder that actually has the PDB (an uninstalled game can leave an empty ARK folder behind).
+  for (const c of candidates) {
+    if (c && existsSync(`${c}\\ShooterGame\\Binaries\\Win64\\ShooterGame.pdb`)) return c;
+  }
   for (const c of candidates) {
     if (c && existsSync(c)) return c;
   }

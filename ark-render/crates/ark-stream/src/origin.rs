@@ -226,6 +226,19 @@ pub(crate) fn decode_file_table(raw: &[u8]) -> io::Result<Vec<OriginFileMeta>> {
 // Server side: Live read-only directory OriginServer
 // ===========================================================================
 
+/// The game subtrees every origin catalog covers (directory scan and Steam manifest alike).
+pub const ORIGIN_SCAN_SUBTREES: [&str; 6] = [
+    "ShooterGame/Content",
+    "ShooterGame/SeekFreeContent",
+    "ShooterGame/Plugins",
+    "Engine/Content",
+    "Engine/SeekFreeContent",
+    "Engine/Plugins",
+];
+
+/// `mtime_ticks` for catalog entries whose origin has no file times (fallback in `scan`, Steam manifests).
+pub const DEFAULT_MTIME_TICKS: i64 = 638_700_000_000_000_000;
+
 #[derive(Clone, Debug)]
 pub struct OriginIndex {
     pub ark_root: PathBuf,
@@ -235,24 +248,13 @@ pub struct OriginIndex {
 }
 
 impl OriginIndex {
-    /// Strictly read-only metadata scan of the ARK root directory.
-    /// Indexes `ShooterGame/Content`, `ShooterGame/SeekFreeContent`, `Engine/Content`,
-    /// `Engine/SeekFreeContent`, `ShooterGame/Plugins`, and `Engine/Plugins`.
+    /// Strictly read-only metadata scan of the ARK root directory over [`ORIGIN_SCAN_SUBTREES`].
     pub fn scan(ark_root: &Path, skip_sm4: bool) -> io::Result<Self> {
         let t0 = Instant::now();
-        let subtrees = [
-            "ShooterGame/Content",
-            "ShooterGame/SeekFreeContent",
-            "ShooterGame/Plugins",
-            "Engine/Content",
-            "Engine/SeekFreeContent",
-            "Engine/Plugins",
-        ];
-
         let mut files: Vec<OriginFileMeta> = Vec::with_capacity(140_000);
         let mut total_raw_bytes = 0u64;
 
-        for sub in subtrees {
+        for sub in ORIGIN_SCAN_SUBTREES {
             let root = ark_root.join(sub);
             if !root.is_dir() {
                 continue;
@@ -282,7 +284,7 @@ impl OriginIndex {
                                     + (d.as_secs() as i64) * 10_000_000
                                     + (d.subsec_nanos() / 100) as i64
                             })
-                            .unwrap_or(638_700_000_000_000_000);
+                            .unwrap_or(DEFAULT_MTIME_TICKS);
                         let world_xy = infer_world_xy(&lower_path);
                         let file_id = files.len() as u32;
                         total_raw_bytes += size;
@@ -860,6 +862,41 @@ pub struct OriginClientMetrics {
     pub p95_us: u64,
     pub p99_us: u64,
     pub max_us: u64,
+    /// Chunk-layer counters when the origin is an [`OriginSource`] such as the Steam CDN.
+    pub chunk: Option<ChunkOriginStats>,
+}
+
+/// Chunk-origin telemetry (Steam CDN): whole-chunk GETs under the 64 KiB block cache.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ChunkOriginStats {
+    pub chunk_gets: u64,
+    pub chunk_get_failures: u64,
+    /// Bytes on the wire (encrypted chunk bodies).
+    pub network_bytes: u64,
+    /// Bytes the block cache asked the origin for.
+    pub requested_bytes: u64,
+    pub memo_hits: u64,
+    pub memo_misses: u64,
+    /// Reads that waited on another thread's in-flight GET of the same chunk.
+    pub single_flight_waits: u64,
+    pub fetch_p50_ms: f64,
+    pub fetch_p95_ms: f64,
+}
+
+impl ChunkOriginStats {
+    /// Network bytes per requested byte (first-touch amplification of whole-chunk GETs).
+    pub fn amplification(&self) -> f64 {
+        if self.requested_bytes == 0 {
+            0.0
+        } else {
+            self.network_bytes as f64 / self.requested_bytes as f64
+        }
+    }
+
+    pub fn memo_hit_rate_pct(&self) -> f64 {
+        let tot = self.memo_hits + self.memo_misses;
+        if tot == 0 { 0.0 } else { self.memo_hits as f64 * 100.0 / tot as f64 }
+    }
 }
 
 impl OriginClientMetrics {
@@ -1717,6 +1754,74 @@ pub struct OriginClientConfig {
     pub http_transport: Option<Arc<dyn HttpRangeTransport>>,
     /// Optional `ark-texwire` decoder hook for AV1/Hybrid-VL/BCn-RDO texture chunk envelopes.
     pub texwire_decoder: Option<Arc<dyn TexWireDecoder>>,
+    /// In-process origin (e.g. `steam_origin::SteamOrigin`). When set it supplies the catalog
+    /// and every byte; `server_addr` is then only a label.
+    pub source: Option<Arc<dyn OriginSource>>,
+}
+
+/// An origin that lives inside the client: it owns its catalog and serves raw byte ranges.
+/// `OriginClient` keeps its block cache, single-flight, read-ahead and prefetch on top.
+pub trait OriginSource: Send + Sync {
+    /// Catalog with `file_id == index`, sorted by `lower_path`.
+    fn files(&self) -> Vec<OriginFileMeta>;
+    /// Persistent-cache fingerprint; must change whenever any served byte can change.
+    fn fingerprint(&self) -> u64;
+    /// Exactly `[offset, offset + len)` of `file_id` (callers clamp to the file size).
+    fn read(&self, file_id: u32, offset: u64, len: u64) -> io::Result<Vec<u8>>;
+    fn chunk_stats(&self) -> Option<ChunkOriginStats> {
+        None
+    }
+}
+
+/// One contiguous block run from an [`OriginSource`], split into LZ4 64 KiB wire blocks.
+fn fetch_source_run(
+    src: &dyn OriginSource,
+    meta: &OriginFileMeta,
+    first_blk: u32,
+    last_blk: u32,
+) -> io::Result<Vec<WireBlock>> {
+    let start = first_blk as u64 * ORIGIN_BLOCK_SIZE as u64;
+    let end = ((last_blk as u64 + 1) * ORIGIN_BLOCK_SIZE as u64).min(meta.size);
+    if start >= end {
+        return Ok(Vec::new());
+    }
+    let raw = src.read(meta.file_id, start, end - start)?;
+    if raw.len() as u64 != end - start {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            format!("origin source returned {} of {} B for {}", raw.len(), end - start, meta.rel_path),
+        ));
+    }
+    raw_run_to_wire_blocks(meta.file_id, first_blk, last_blk, &raw)
+}
+
+/// Splits raw bytes starting at block `first_blk` into LZ4 wire blocks (what L2 stores).
+fn raw_run_to_wire_blocks(file_id: u32, first_blk: u32, last_blk: u32, raw: &[u8]) -> io::Result<Vec<WireBlock>> {
+    let mut out = Vec::with_capacity((last_blk - first_blk + 1) as usize);
+    for (i, block) in raw.chunks(ORIGIN_BLOCK_SIZE).enumerate() {
+        let (wire, codec) = compress_block_with(block, WireCodec::Lz4)?;
+        out.push(WireBlock {
+            file_id,
+            block_idx: first_blk + i as u32,
+            raw_len: block.len() as u32,
+            codec,
+            texwire: None,
+            wire_bytes: wire,
+        });
+    }
+    Ok(out)
+}
+
+/// Contiguous `(file_id, first_blk, last_blk)` runs of a claimed block list.
+fn block_runs(blocks: &[(u32, u32)]) -> Vec<(u32, u32, u32)> {
+    let mut runs: Vec<(u32, u32, u32)> = Vec::new();
+    for &(fid, b) in blocks {
+        match runs.last_mut() {
+            Some(r) if r.0 == fid && r.2.checked_add(1) == Some(b) => r.2 = b,
+            _ => runs.push((fid, b, b)),
+        }
+    }
+    runs
 }
 
 impl std::fmt::Debug for OriginClientConfig {
@@ -1732,6 +1837,7 @@ impl std::fmt::Debug for OriginClientConfig {
             .field("retry_policy", &self.retry_policy)
             .field("has_http_transport", &self.http_transport.is_some())
             .field("has_texwire_decoder", &self.texwire_decoder.is_some())
+            .field("has_source", &self.source.is_some())
             .finish()
     }
 }
@@ -1749,6 +1855,7 @@ impl Default for OriginClientConfig {
             retry_policy: RetryPolicy::default(),
             http_transport: None,
             texwire_decoder: None,
+            source: None,
         }
     }
 }
@@ -1760,9 +1867,11 @@ enum OriginTransport {
         transport: Arc<dyn HttpRangeTransport>,
         blocks: Option<BlocksCaps>,
     },
+    Source(Arc<dyn OriginSource>),
 }
 
 enum BgTransport {
+    Source(Arc<dyn OriginSource>, Arc<Vec<OriginFileMeta>>),
     Tcp(OriginRpcConn),
     Http {
         url: HttpOriginUrl,
@@ -1963,27 +2072,7 @@ fn fetch_http_block_run(
         }
         &resp.body[s..e]
     };
-
-    let mut out = Vec::with_capacity((last_blk - first_blk + 1) as usize);
-    let mut off = 0usize;
-    for bidx in first_blk..=last_blk {
-        if off >= slice.len() {
-            break;
-        }
-        let take = ORIGIN_BLOCK_SIZE.min(slice.len() - off);
-        let raw_chunk = &slice[off..off + take];
-        let (wire, codec) = compress_block_with(raw_chunk, WireCodec::Lz4)?;
-        out.push(WireBlock {
-            file_id: meta.file_id,
-            block_idx: bidx,
-            raw_len: take as u32,
-            codec,
-            texwire: None,
-            wire_bytes: wire,
-        });
-        off += take;
-    }
-    Ok(out)
+    raw_run_to_wire_blocks(meta.file_id, first_blk, last_blk, slice)
 }
 
 mod flights;
@@ -2038,7 +2127,9 @@ impl OriginClient {
             Vec<OriginFileMeta>,
             usize,
             Option<SocketAddr>,
-        ) = if let Some(http_url) = HttpOriginUrl::parse(&cfg.server_addr) {
+        ) = if let Some(src) = cfg.source.clone() {
+            (OriginTransport::Source(Arc::clone(&src)), src.files(), 0, None)
+        } else if let Some(http_url) = HttpOriginUrl::parse(&cfg.server_addr) {
             let http_t: Arc<dyn HttpRangeTransport> = cfg.http_transport.clone().unwrap_or_else(|| {
                 Arc::new(Http1KeepAliveTransport::new(
                     cfg.retry_policy,
@@ -2087,7 +2178,10 @@ impl OriginClient {
             )
         };
 
-        let fp = catalog_fingerprint(&files_vec);
+        let fp = match &cfg.source {
+            Some(src) => src.fingerprint(),
+            None => catalog_fingerprint(&files_vec),
+        };
         let mut by_lower = HashMap::with_capacity(files_vec.len());
         let mut dirs: HashSet<String> = HashSet::with_capacity(16_384);
         let mut dir_sets: HashMap<String, HashMap<String, DirChild>> = HashMap::with_capacity(16_384);
@@ -2163,7 +2257,9 @@ impl OriginClient {
                 .unwrap_or_else(|| Arc::new(crate::texwire_codec::BuiltinTexWireDecoder)),
         );
         if cfg.enable_bg_prefetch {
-            let bg_t = if let Some(addr) = bg_kind {
+            let bg_t = if let OriginTransport::Source(ref src) = transport {
+                Some(BgTransport::Source(Arc::clone(src), Arc::clone(&files)))
+            } else if let Some(addr) = bg_kind {
                 OriginRpcConn::connect(addr, cfg.retry_policy, Arc::clone(&shutdown_flag))
                     .ok()
                     .map(BgTransport::Tcp)
@@ -2538,34 +2634,28 @@ impl OriginClient {
                     self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
                     Ok(rpc.read_blocks(missing)?)
                 }
-                OriginTransport::Http { url, transport, blocks } => {
-                    let file_id = missing.first().map(|&(fid, _)| fid).unwrap_or(0);
-                    let meta = self
-                        .files
-                        .get(file_id as usize)
-                        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "invalid file_id"))?;
-                    // Coalesce contiguous missing block indices into minimal HTTP 206 Range GETs.
+                OriginTransport::Http { .. } | OriginTransport::Source(_) => {
+                    // Coalesce contiguous missing block indices into one request per run.
                     let mut all = Vec::with_capacity(missing.len());
-                    let mut i = 0;
-                    while i < missing.len() {
-                        let run_start = missing[i].1;
-                        let mut run_end = run_start;
-                        while i + 1 < missing.len() && missing[i + 1].1 == run_end + 1 {
-                            i += 1;
-                            run_end = missing[i].1;
-                        }
+                    for (fid, run_start, run_end) in block_runs(missing) {
+                        let meta = self
+                            .files
+                            .get(fid as usize)
+                            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "invalid file_id"))?;
                         self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
-                        let fetched = fetch_http_run(
-                            url,
-                            transport.as_ref(),
-                            *blocks,
-                            meta,
-                            run_start,
-                            run_end,
-                            &self.http_range_requests,
-                        )?;
-                        all.extend(fetched);
-                        i += 1;
+                        all.extend(match &self.transport {
+                            OriginTransport::Source(src) => fetch_source_run(src.as_ref(), meta, run_start, run_end)?,
+                            OriginTransport::Http { url, transport, blocks } => fetch_http_run(
+                                url,
+                                transport.as_ref(),
+                                *blocks,
+                                meta,
+                                run_start,
+                                run_end,
+                                &self.http_range_requests,
+                            )?,
+                            OriginTransport::Tcp(_) => unreachable!(),
+                        });
                     }
                     Ok(all)
                 }
@@ -2633,6 +2723,11 @@ impl OriginClient {
         let fg_reconnects = match &self.transport {
             OriginTransport::Tcp(rpc) => rpc.lock().map(|r| r.reconnects).unwrap_or(0),
             OriginTransport::Http { transport, .. } => transport.reconnect_count(),
+            OriginTransport::Source(_) => 0,
+        };
+        let chunk = match &self.transport {
+            OriginTransport::Source(src) => src.chunk_stats(),
+            _ => None,
         };
         OriginClientMetrics {
             catalog_files: self.files.len(),
@@ -2664,6 +2759,7 @@ impl OriginClient {
             p95_us: p95,
             p99_us: p99,
             max_us: max,
+            chunk,
         }
     }
 
@@ -2793,15 +2889,7 @@ fn bg_prefetch_loop(
                     }
                 }
             }
-            (
-                BgTransport::Http {
-                    url,
-                    transport: ht,
-                    files,
-                    blocks,
-                },
-                PrefetchTask::Blocks(reqs),
-            ) => {
+            (bg @ (BgTransport::Http { .. } | BgTransport::Source(..)), PrefetchTask::Blocks(reqs)) => {
                 let claim = {
                     let Ok(c) = cache.lock() else { return };
                     let keys: Vec<_> = reqs.into_iter()
@@ -2818,26 +2906,24 @@ fn bg_prefetch_loop(
                 let owned: Vec<(u32, u32)> = claim.owned_keys().iter().map(|&k| split_block_key(k)).collect();
                 // Coalesce contiguous same-file blocks into one request per run.
                 let mut out = Vec::new();
-                let mut i = 0;
-                while i < owned.len() {
-                    let (fid, start) = owned[i];
-                    let mut end = start;
-                    while i + 1 < owned.len() && owned[i + 1] == (fid, end + 1) {
-                        i += 1;
-                        end += 1;
-                    }
-                    i += 1;
-                    if let Some(meta) = files.get(fid as usize) {
-                        if let Ok(v) = fetch_http_run(url, ht.as_ref(), *blocks, meta, start, end, &http_range_requests)
-                        {
-                            out.extend(v);
-                        }
+                for (fid, start, end) in block_runs(&owned) {
+                    let fetched = match &*bg {
+                        BgTransport::Http { url, transport: ht, files, blocks } => files
+                            .get(fid as usize)
+                            .map(|meta| fetch_http_run(url, ht.as_ref(), *blocks, meta, start, end, &http_range_requests)),
+                        BgTransport::Source(src, files) => files
+                            .get(fid as usize)
+                            .map(|meta| fetch_source_run(src.as_ref(), meta, start, end)),
+                        BgTransport::Tcp(_) => None,
+                    };
+                    if let Some(Ok(v)) = fetched {
+                        out.extend(v);
                     }
                 }
                 (out, claim)
             }
-            (BgTransport::Http { .. }, PrefetchTask::SpatialHint { .. }) => {
-                // HTTP origins rank sublevels client-side via `sublevel_candidates` -> `Blocks`.
+            (BgTransport::Http { .. } | BgTransport::Source(..), PrefetchTask::SpatialHint { .. }) => {
+                // HTTP/source origins rank sublevels client-side via `sublevel_candidates` -> `Blocks`.
                 continue;
             }
         };

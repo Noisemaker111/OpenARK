@@ -16,6 +16,8 @@ pub mod pack;
 pub mod prefetch;
 pub mod protocol;
 pub mod server;
+#[cfg(windows)]
+pub mod steam_origin;
 pub mod texwire_codec;
 pub mod texwire_meta;
 pub mod vfs;

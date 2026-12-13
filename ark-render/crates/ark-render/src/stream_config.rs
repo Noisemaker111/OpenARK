@@ -322,7 +322,15 @@ pub fn parse_stream_config_json(raw: &str) -> Result<StreamFileConfig, String> {
                     "ark-stream.json origin_url contains whitespace: {trimmed:?}"
                 ));
             }
-            Some(trimmed.to_string())
+            // Steam-CDN origin (Stage 23.3): only the exact `steam://depot/<depot>/<gid>` form.
+            if trimmed.starts_with("steam://") {
+                let o = ark_contracts::stream_origin::SteamDepotOrigin::parse(trimmed).ok_or_else(|| {
+                    format!("ark-stream.json origin_url {trimmed:?} is not steam://depot/<depot>/<gid>")
+                })?;
+                Some(o.url())
+            } else {
+                Some(trimmed.to_string())
+            }
         }
         None => None,
     };
@@ -885,5 +893,22 @@ mod tests {
             no_env,
         );
         assert!(malformed.summary_line().contains("fail-closed"));
+    }
+
+    #[test]
+    fn steam_depot_origin_is_accepted_strictly() {
+        let ok = parse_stream_config_json(
+            r#"{"schema_version": 1, "game": "ase", "origin_url": "steam://depot/346111/6154025194991279746/"}"#,
+        )
+        .unwrap();
+        assert_eq!(ok.origin_url.as_deref(), Some("steam://depot/346111/6154025194991279746"));
+        assert!(ok.streaming_enabled);
+        let exe_dir = Path::new(r"C:\Tiny\ShooterGame\Binaries\Win64");
+        let cfg = resolve_runtime_config(&ConfigLoadOutcome::Loaded(ok), "ShooterGame.exe", exe_dir, no_env);
+        assert_eq!(cfg.stream.unwrap().origin_url, "steam://depot/346111/6154025194991279746");
+        for bad in ["steam://depot/346111", "steam://depot/346111/abc", "steam://app/346110/1"] {
+            let raw = format!(r#"{{"origin_url": "{bad}"}}"#);
+            assert!(parse_stream_config_json(&raw).is_err(), "{bad}");
+        }
     }
 }

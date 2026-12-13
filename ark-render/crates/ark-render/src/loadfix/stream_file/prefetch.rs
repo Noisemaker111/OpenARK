@@ -183,6 +183,25 @@ fn format_metrics_json(tag: &str, map: &str, m: &OriginClientMetrics, disk_fs_by
         m.p99_us,
         m.max_us,
         SPATIAL_HINTS_SENT.load(Ordering::Relaxed),
+    ) + &chunk_metrics_json(m)
+}
+
+/// Steam-CDN chunk telemetry (empty for HTTP/TCP origins).
+fn chunk_metrics_json(m: &OriginClientMetrics) -> String {
+    let Some(c) = m.chunk else { return String::new() };
+    format!(
+        ",\"chunk_gets\":{},\"chunk_get_failures\":{},\"chunk_net_bytes\":{},\"chunk_requested_bytes\":{},\"chunk_amplification\":{:.2},\"chunk_memo_hits\":{},\"chunk_memo_misses\":{},\"chunk_memo_hit_pct\":{:.1},\"chunk_flight_waits\":{},\"chunk_p50_ms\":{:.1},\"chunk_p95_ms\":{:.1}",
+        c.chunk_gets,
+        c.chunk_get_failures,
+        c.network_bytes,
+        c.requested_bytes,
+        c.amplification(),
+        c.memo_hits,
+        c.memo_misses,
+        c.memo_hit_rate_pct(),
+        c.single_flight_waits,
+        c.fetch_p50_ms,
+        c.fetch_p95_ms,
     )
 }
 
@@ -214,6 +233,22 @@ pub(super) fn log_milestone(tag: &str, map: &str) {
         m.p99_us,
         m.max_us,
     ));
+    if let Some(c) = m.chunk {
+        crate::log(&format!(
+            "ark-stream [{tag} map={map}] steam: chunk GETs={} (fail {}) | net {:.2} MiB / requested {:.2} MiB = {:.2}x | memo hit={:.1}% ({} hit, {} miss, {} waited) | GET p50={:.0} ms p95={:.0} ms",
+            c.chunk_gets,
+            c.chunk_get_failures,
+            c.network_bytes as f64 / 1_048_576.0,
+            c.requested_bytes as f64 / 1_048_576.0,
+            c.amplification(),
+            c.memo_hit_rate_pct(),
+            c.memo_hits,
+            c.memo_misses,
+            c.single_flight_waits,
+            c.fetch_p50_ms,
+            c.fetch_p95_ms,
+        ));
+    }
     let extra = format_metrics_json(tag, map, &m, fs_bytes);
     crate::diag::event("stream_stats", &format!("stream milestone {tag}"), &extra);
 }

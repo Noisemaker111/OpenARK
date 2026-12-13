@@ -100,8 +100,9 @@ impl Symbols {
 /// the server exe the game install ships); takes a few seconds, so call it once.
 pub fn field_offsets(path: &Path, wanted: &[(&str, &str)]) -> Result<Vec<usize>, String> {
     let mut pdb = pdb::PDB::open(std::fs::File::open(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let raw_tpi = arkpdb::types::read_raw_tpi(&mut pdb).map_err(|e| e.to_string())?;
     let info = pdb.type_information().map_err(|e| e.to_string())?;
-    let types = arkpdb::types::Types::new(&info).map_err(|e| e.to_string())?;
+    let types = arkpdb::types::Types::new(&info, raw_tpi).map_err(|e| e.to_string())?;
     wanted
         .iter()
         .map(|(class, field)| {
