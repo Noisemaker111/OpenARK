@@ -24,6 +24,7 @@ Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is *
 - **Public Repo & Releases:** GitHub `main` is PR-only (ruleset: squash merge, `check` must pass); commit locally, then land through one squash PR and keep local `main` equal to `origin/main` afterwards. Keep game binaries, assets, dumps, saves, and secrets (`~/.openark/secrets/`) out of Git. Cut public releases only on Jon's Go via `bun tools/openark.ts release --bump minor` (`.github/workflows/release.yml` publishes `OpenARK.exe` + `OpenARK.exe.sha256`).
 
 **Things Agents Keep Missing (read before acting):**
+- Performance means the same game, faster (Jon, Dec 13): never skip, park, dehydrate, throttle or freeze game behavior (dino AI/movement/animation, ticks, stasis) to save CPU or RAM. Only identical work done faster counts.
 - OpenARK is client **and** server. README "What OpenARK does" names the file and command for each capability; `repo-map <words>` finds the rest. Look there before grepping.
 - Test client changes with `openark dev` (live swap into Tiny, ~30 s), not a release. Server mods hot-reload too (`livemods`, panel `live-mods.txt` per map, cluster-wide by design). Server `.so` changes go through `openark vps`.
 - When the game misbehaves, read: `Win64/ark-render.log`, `Win64/ark-render-diag.jsonl`, `crash-breadcrumb.txt`, `Saved/Logs/*.crashstack`, or run `OpenARK.exe game status|crash|screenshot`. Wait on events (`watch-run wait --log ... --from-end`), never sleep or poll.
