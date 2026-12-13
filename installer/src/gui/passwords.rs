@@ -126,7 +126,7 @@ pub(crate) fn get(path: &Path, key: &str) -> Option<String> {
 }
 
 /// Save (or replace) the password for `key`. `false` when it could not be written.
-pub(super) fn set(path: &Path, key: &str, password: &str) -> bool {
+pub(crate) fn set(path: &Path, key: &str, password: &str) -> bool {
     let mut map = load(path);
     if let Some(mut old) = map.insert(key.to_string(), password.to_string()) {
         wipe(&mut old);

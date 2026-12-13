@@ -26,6 +26,8 @@ ark dinos <map> [--all|--json]  wild dino census (species, levels, aggression, s
 ark say <message>            message everyone on every map
 ark run <map>|all <command>  admin command with real output (cluster maps & testmaps)
 ark logs <map>               follow a map or testmap's server log
+ark diag-reports [--since 24h|7d|<unix>] [--crash] [--limit N] [--json]
+                             opt-in client diagnostics + this server's crash/restart reports
 ark testmap hold <name> [up options]   up while this command's input stays open (ssh session, tool run)
 ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <ids>] [--livemods <so>] [--no-dinos] [--offpc-client] [--supervised] [--prod-gate] [--wait]
 ark testmap down <name> [--purge]
@@ -356,6 +358,7 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
     // Commands that operate directly on local state / systemd / RCON (work even if ark-panel is down).
     match a[..] {
         ["env", ref rest @ ..] => return crate::env::cmd_env(&c, rest),
+        ["diag-reports", ref rest @ ..] => return crate::routes::diag_reports::cmd(&c, rest),
         ["wait", ref rest @ ..] => return crate::wait::cmd_wait(&c, rest),
         ["testmap", ref rest @ ..] => return crate::testmap::cmd(&c, rest),
         ["staging", ref rest @ ..] => return crate::testmap::cmd_staging(&c, rest),

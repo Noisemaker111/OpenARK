@@ -148,6 +148,11 @@ pub static COMMANDS: &[Entry] = &[
     entry::<game::GameCrash>(),
     entry::<game_agent::Hello>(),
     entry::<game_agent::State>(),
+    entry::<game_agent::Ui>(),
+    entry::<game_agent::Click>(),
+    entry::<game_agent::Fill>(),
+    entry::<game_agent::Close>(),
+    entry::<game_agent::Events>(),
     entry::<game_agent::Console>(),
     entry::<game_agent::Settings>(),
     entry::<game_agent::Browser>(),
@@ -168,6 +173,10 @@ pub static COMMANDS: &[Entry] = &[
     entry::<install::Uninstall>(),
     entry::<update::UpdateCheck>(),
     entry::<update::UpdateInstall>(),
+    entry::<crate::diagnostics::api::DiagStatus>(),
+    entry::<crate::diagnostics::api::DiagOn>(),
+    entry::<crate::diagnostics::api::DiagOff>(),
+    entry::<crate::diagnostics::api::DiagSendNow>(),
 ];
 
 pub fn find(name: &str) -> Option<&'static Entry> {

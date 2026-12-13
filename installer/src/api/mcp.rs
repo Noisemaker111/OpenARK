@@ -51,7 +51,7 @@ pub fn handle(ctx: &Ctx, msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "openark", "version": crate::releases::VERSION },
-            "instructions": "Drive OpenARK (ARK: Survival Evolved launcher): status, servers, join, launch (detached), stop, game status (live launch progress/errors), tiny status/install, logs, stream_stats, verify, repair.",
+            "instructions": "Drive OpenARK (ARK: Survival Evolved launcher): status, servers, join, launch (detached), stop, game status (live launch progress/errors), tiny status/install, logs, stream_stats, verify, repair. In a running game: game_ui shows the screen (menus, server browser, password/error/mod dialogs, loading, spawn, world, inventory, map, pause) with its buttons and fields; game_click / game_fill / game_close act on it; game_events (until=kind[:value]) waits for the next screen, dialog, join stage, connect/disconnect, death, chat, mods, swap or crash instead of polling.",
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(tools_list()),

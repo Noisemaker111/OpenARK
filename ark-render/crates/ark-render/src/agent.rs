@@ -9,8 +9,11 @@
 //! `play`. Passwords are never logged: log lines carry the op name only.
 
 mod browser;
+pub mod events;
+mod pipe;
 pub mod play;
 mod settings;
+pub mod ui;
 
 use browser::{drop_passworded, enough_rows, filter_rows, needs_password_phase};
 
@@ -25,7 +28,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
-const MAX_LINE: usize = 1 << 20;
 const MAX_QUEUE: usize = 64;
 
 /// One queued request: the game thread answers on the channel, the pipe thread formats it.
@@ -81,7 +83,7 @@ pub fn start() {
     if STARTED.swap(true, Ordering::AcqRel) || !crate::in_shootergame() {
         return;
     }
-    if std::thread::Builder::new().name("ark-agent-pipe".into()).spawn(serve_loop).is_err() {
+    if std::thread::Builder::new().name("ark-agent-pipe".into()).spawn(pipe::serve_loop).is_err() {
         STARTED.store(false, Ordering::Release);
         crate::log("agent: pipe thread failed to start");
         return;
@@ -89,9 +91,25 @@ pub fn start() {
     crate::log(&format!("agent: pipe {} serving (protocol {AGENT_PROTOCOL})", pipe_name(pid())));
 }
 
-/// Hot-swap: the serve loop notices `host::is_deactivated()` and exits on its own.
+/// Hot-swap: the serve loop notices `host::is_deactivated()` and exits on its own. Queued and
+/// running requests are dropped here so their pipe waits end at once with a retry error
+/// (`pipe::swapped`); the new payload's game tick never polls this payload's queue.
 pub fn on_deactivate() {
-    crate::log("agent: deactivating for hot-swap");
+    let dropped_queue = QUEUE.try_lock().map(|mut q| std::mem::take(&mut *q).len()).unwrap_or(0);
+    let dropped_pending = game_side().try_lock().map(|mut g| g.pending.take().is_some()).unwrap_or(false);
+    crate::log(&format!("agent: deactivating for hot-swap (dropped {dropped_queue} queued, running request: {dropped_pending})"));
+}
+
+/// Queues `req` for the game thread; the receiver gets its one answer.
+fn enqueue_job(req: AgentRequest) -> io::Result<mpsc::Receiver<AgentResponse>> {
+    let (tx, rx) = mpsc::channel();
+    let deadline = Instant::now() + req_timeout(&req);
+    let mut q = QUEUE.lock().map_err(|_| io::Error::other("queue poisoned"))?;
+    if q.len() >= MAX_QUEUE {
+        return Err(io::Error::other("agent queue full"));
+    }
+    q.push_back(Job { req, tx, deadline });
+    Ok(rx)
 }
 
 fn pc_ptr(pc: usize) -> *mut c_void {
@@ -122,6 +140,10 @@ pub fn op_name(req: &AgentRequest) -> &'static str {
         AgentRequest::Action { .. } => "action",
         AgentRequest::WaitFor { .. } => "wait_for",
         AgentRequest::Screenshot { .. } => "screenshot",
+        AgentRequest::Ui => "ui",
+        AgentRequest::UiClick { .. } => "ui_click",
+        AgentRequest::UiFill { .. } => "ui_fill",
+        AgentRequest::UiClose => "ui_close",
     }
 }
 
@@ -143,6 +165,7 @@ pub fn route(req: &AgentRequest) -> Route {
     match req {
         AgentRequest::Hello => Route::PipeHello,
         AgentRequest::State | AgentRequest::Console { .. } | AgentRequest::SettingsGet | AgentRequest::SettingsSet { .. } | AgentRequest::Disconnect => Route::Immediate,
+        AgentRequest::Ui | AgentRequest::UiClick { .. } | AgentRequest::UiFill { .. } | AgentRequest::UiClose => Route::Immediate,
         AgentRequest::Move(_) => Route::PendingMove,
         AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::LearnEngram { .. } | AgentRequest::Action { .. } => Route::ToPlay,
         AgentRequest::Join { .. } => Route::PendingJoin,
@@ -264,7 +287,21 @@ fn execute_immediate(req: &AgentRequest, fps: f32) -> AgentResponse {
         AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::LearnEngram { .. } | AgentRequest::Action { .. } => {
             play::handle(pc_ptr(agent_hooks::agent_controller()), req)
         }
+        AgentRequest::Ui => ui_response(Ok(None)),
+        AgentRequest::UiClick { target } => ui_response(ui::click(target.trim()).map(Some)),
+        AgentRequest::UiFill { field, text } => ui_response(ui::fill(field.trim(), text).map(Some)),
+        AgentRequest::UiClose => ui_response(ui::close().map(Some)),
         _ => AgentResponse::err(format!("{} is a long-running operation", op_name(req))),
+    }
+}
+
+/// A `Ui*` answer: the action's text (or error) plus what is on screen now.
+fn ui_response(done: Result<Option<String>, String>) -> AgentResponse {
+    let (map, mode, loading, has_pawn, has_controller) = agent_hooks::agent_view();
+    let ui = Some(ui::snapshot(phase_of(&map, mode, loading, has_pawn, has_controller), agent_hooks::agent_any_controller()));
+    match done {
+        Ok(text) => AgentResponse { text, ui, ..AgentResponse::ok() },
+        Err(e) => AgentResponse { ui, ..AgentResponse::err(e) },
     }
 }
 
@@ -286,16 +323,11 @@ fn start_job(job: Job, game: &mut GameSide) {
                 let _ = tx.send(no_controller());
                 return;
             }
-            let (addr, pw) = split_address_password(match &req {
-                AgentRequest::Join { address, .. } => address,
-                _ => unreachable!(),
-            });
-            let pw = match &req {
-                AgentRequest::Join { password: Some(p), .. } => p.clone(),
-                _ => pw,
-            };
-            crate::log(&format!("agent: join queued -> {addr} (pw={} chars)", pw.len()));
-            agent_hooks::agent_join(&addr, &pw);
+            let AgentRequest::Join { address, password, query_port, .. } = &req else { unreachable!() };
+            let (addr, pw) = split_address_password(address);
+            let pw = password.clone().unwrap_or(pw);
+            crate::log(&format!("agent: join queued -> {addr} (query port {query_port:?}, pw={} chars)", pw.len()));
+            agent_hooks::agent_join(&addr, *query_port, &pw);
             game.pending = Some(Pending { kind: PendingKind::Join, tx, deadline });
         }
         Route::PendingSpawn => {
@@ -585,6 +617,10 @@ pub fn on_game_tick(dt_secs: f32) {
         return;
     }
     play::tick(pc_ptr_of_controller(), dt_secs);
+    events::on_tick(|| {
+        let (map, mode, loading, has_pawn, has_controller) = agent_hooks::agent_view();
+        (phase_of(&map, mode, loading, has_pawn, has_controller), map, has_pawn, agent_hooks::agent_any_controller())
+    });
     let Ok(mut game) = game_side().lock() else { return };
     game.window_ticks += 1;
     let elapsed = game.window_start.elapsed();
@@ -611,237 +647,13 @@ pub fn on_game_tick(dt_secs: f32) {
     }
 }
 
-fn enqueue(req: AgentRequest) -> io::Result<mpsc::Receiver<AgentResponse>> {
-    let (tx, rx) = mpsc::channel();
-    let deadline = Instant::now() + req_timeout(&req);
-    let mut q = QUEUE.lock().map_err(|_| io::Error::new(io::ErrorKind::Other, "queue poisoned"))?;
-    if q.len() >= MAX_QUEUE {
-        return Err(io::Error::new(io::ErrorKind::Other, "agent queue full"));
-    }
-    q.push_back(Job { req, tx, deadline });
-    Ok(rx)
-}
-
-/// Splits a byte buffer into complete `\n`-terminated lines (keeps any partial tail).
-pub fn split_lines(buf: &mut Vec<u8>) -> Vec<String> {
-    let mut out = Vec::new();
-    while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
-        let mut line: Vec<u8> = buf.drain(..=pos).collect();
-        line.pop(); // \n
-        if line.last() == Some(&b'\r') {
-            line.pop();
-        }
-        out.push(String::from_utf8_lossy(&line).into_owned());
-    }
-    out
-}
-
-fn handle_line(line: &str) -> AgentResponse {
-    let req: AgentRequest = match serde_json::from_str(line) {
-        Ok(r) => r,
-        Err(e) => return AgentResponse::err(format!("bad request JSON ({e}); expected one {{\"op\":...}} line")),
-    };
-    if matches!(route(&req), Route::PipeHello) {
-        // Transport-level probe: answered here so liveness works even mid-load.
-        return hello_response();
-    }
-    let op = op_name(&req);
-    let wait = req_timeout(&req);
-    let rx = match enqueue(req) {
-        Ok(rx) => rx,
-        Err(e) => return AgentResponse::err(format!("{op} was not queued ({e}); retry in a moment")),
-    };
-    // The game thread answers at the request deadline itself; wait a little longer so its
-    // own (more specific) timeout reply wins the race.
-    match rx.recv_timeout(wait + Duration::from_secs(5)) {
-        Ok(resp) => resp,
-        Err(_) => AgentResponse::err(format!(
-            "timed out after {} ms waiting for the game thread (op {op}); the game may be loading — retry",
-            wait.as_millis()
-        )),
-    }
-}
-
-// ---- Named pipe server (kernel32 FFI declared locally, as in bench/autojoin.rs) ----
-
-#[repr(C)]
-struct Overlapped {
-    internal: usize,
-    internal_high: usize,
-    offset: u32,
-    offset_high: u32,
-    event: *mut c_void,
-}
-
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn CreateNamedPipeW(name: *const u16, mode: u32, pipe_mode: u32, max_instances: u32, out_buf: u32, in_buf: u32, timeout: u32, security: *const c_void) -> *mut c_void;
-    fn ConnectNamedPipe(pipe: *mut c_void, overlapped: *mut Overlapped) -> i32;
-    fn DisconnectNamedPipe(pipe: *mut c_void) -> i32;
-    #[link_name = "ReadFile"]
-    fn AgentReadFile(file: *mut c_void, buf: *mut u8, to_read: u32, read: *mut u32, overlapped: *mut c_void) -> i32; // LPOVERLAPPED; same shape as loadfix/file_index.rs ReadFile
-    #[link_name = "WriteFile"]
-    fn AgentWriteFile(file: *mut c_void, buf: *const u8, to_write: u32, written: *mut u32, overlapped: *mut Overlapped) -> i32;
-    fn CreateEventW(sec: *const c_void, manual_reset: i32, initial: i32, name: *const u16) -> *mut c_void;
-    fn CancelIoEx(file: *mut c_void, overlapped: *mut Overlapped) -> i32;
-    fn GetOverlappedResult(file: *mut c_void, overlapped: *mut Overlapped, transfer: *mut u32, wait: i32) -> i32;
-    fn CloseHandle(handle: *mut c_void) -> i32;
-}
-
-fn wait_op(event: *mut c_void) -> bool {
-    // 250 ms slices so a hot-swap deactivation is noticed promptly.
-    loop {
-        if crate::host::is_deactivated() {
-            return false;
-        }
-        let r = unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(event, 250) };
-        if r == 0 {
-            return true;
-        }
-        if r != 258 {
-            return false; // WAIT_TIMEOUT is 258; anything else is a failure/abandon
-        }
-    }
-}
-
-fn finish_op(pipe: *mut c_void, ov: &mut Overlapped) -> Option<u32> {
-    let mut done = 0u32;
-    if unsafe { GetOverlappedResult(pipe, ov, &mut done, 0) } != 0 {
-        Some(done)
-    } else {
-        None
-    }
-}
-
-fn last_error() -> u32 {
-    unsafe { windows_sys::Win32::Foundation::GetLastError() }
-}
-
-/// Waits an overlapped op to completion; None on failure, disconnect, or deactivation.
-fn op_result(pipe: *mut c_void, ov: &mut Overlapped, event: *mut c_void, started: i32) -> Option<u32> {
-    if started != 0 {
-        return finish_op(pipe, ov);
-    }
-    if last_error() != 997 {
-        // ERROR_IO_PENDING
-        return None;
-    }
-    if !wait_op(event) {
-        unsafe { CancelIoEx(pipe, ov) };
-        return None;
-    }
-    finish_op(pipe, ov)
-}
-
-fn serve_loop() {
-    let name = pipe_name(pid());
-    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-    while !crate::host::is_deactivated() {
-        let pipe = unsafe {
-            CreateNamedPipeW(
-                wide.as_ptr(),
-                0x4000_0000 | 3, // FILE_FLAG_OVERLAPPED | PIPE_ACCESS_DUPLEX
-                0,               // PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT
-                4,               // max instances
-                64 * 1024,
-                64 * 1024,
-                5000,
-                std::ptr::null(),
-            )
-        };
-        if pipe.is_null() || pipe as usize == usize::MAX {
-            crate::log("agent: CreateNamedPipeW failed; pipe thread exiting");
-            return;
-        }
-        let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
-        let mut ov = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event };
-        let connected = unsafe { ConnectNamedPipe(pipe, &mut ov) };
-        let ok = if connected != 0 {
-            true
-        } else {
-            match last_error() {
-                535 => true, // ERROR_PIPE_CONNECTED: a client beat us to it
-                997 => wait_op(event) && finish_op(pipe, &mut ov).is_some(), // ERROR_IO_PENDING
-                _ => false,
-            }
-        };
-        if !ok {
-            unsafe {
-                CancelIoEx(pipe, &mut ov);
-                CloseHandle(pipe);
-                CloseHandle(event);
-            }
-            if crate::host::is_deactivated() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-            continue;
-        }
-        serve_client(pipe, event);
-        unsafe {
-            DisconnectNamedPipe(pipe);
-            CloseHandle(pipe);
-            CloseHandle(event);
-        }
-    }
-}
-
-fn serve_client(pipe: *mut c_void, event: *mut c_void) {
-    let mut pending: Vec<u8> = Vec::new();
-    let mut chunk = [0u8; 8192];
-    loop {
-        let mut ov = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event };
-        let started = unsafe { AgentReadFile(pipe, chunk.as_mut_ptr(), chunk.len() as u32, std::ptr::null_mut(), std::ptr::from_mut(&mut ov).cast()) };
-        let n = match op_result(pipe, &mut ov, event, started) {
-            Some(n) => n as usize,
-            None => return,
-        };
-        if n == 0 {
-            return; // EOF: client closed the pipe
-        }
-        pending.extend_from_slice(&chunk[..n]);
-        if pending.len() > MAX_LINE {
-            write_line(pipe, event, &AgentResponse::err("request line too large"));
-            return;
-        }
-        for line in split_lines(&mut pending) {
-            if line.trim().is_empty() {
-                continue;
-            }
-            let resp = handle_line(&line);
-            if !write_line(pipe, event, &resp) {
-                return;
-            }
-        }
-    }
-}
-
-fn write_line(pipe: *mut c_void, event: *mut c_void, resp: &AgentResponse) -> bool {
-    let mut text = serde_json::to_string(resp).unwrap_or_else(|_| "{}".into());
-    text.push('\n');
-    let bytes = text.as_bytes();
-    let mut written_total = 0usize;
-    while written_total < bytes.len() {
-        let mut ov = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event };
-        let started = unsafe { AgentWriteFile(pipe, bytes[written_total..].as_ptr(), (bytes.len() - written_total) as u32, std::ptr::null_mut(), &mut ov) };
-        let n = match op_result(pipe, &mut ov, event, started) {
-            Some(n) => n as usize,
-            None => return false,
-        };
-        if n == 0 {
-            return false;
-        }
-        written_total += n;
-    }
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn framing_splits_lines_and_keeps_partial_tail() {
+        use pipe::split_lines;
         let mut buf: Vec<u8> = b"{\"op\":\"state\"}\n{\"op\":\"con".to_vec();
         assert_eq!(split_lines(&mut buf), vec!["{\"op\":\"state\"}"]);
         assert_eq!(buf, b"{\"op\":\"con".to_vec());
@@ -850,6 +662,26 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert!(lines[0].ends_with("\"stat fps\"}"));
         assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn a_hot_swap_ends_the_pipe_wait_instead_of_the_full_budget() {
+        // Live 2026-12-13: a swap mid-join left the pipe waiting 296 s for a dead game tick.
+        let (tx, rx) = mpsc::channel::<AgentResponse>();
+        let t0 = Instant::now();
+        let r = pipe::await_answer(&rx, "join", Duration::from_secs(300), || true);
+        assert!(!r.ok && r.error.as_deref().unwrap_or("").contains("swapped while join"), "{r:?}");
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        // Dropped work (on_deactivate takes the queue/pending) disconnects the channel.
+        drop(tx);
+        let r = pipe::await_answer(&rx, "spawn", Duration::from_secs(300), || false);
+        assert!(r.error.as_deref().unwrap_or("").contains("swapped while spawn"));
+        // A normal answer still wins.
+        let (tx, rx) = mpsc::channel::<AgentResponse>();
+        tx.send(AgentResponse::ok()).unwrap();
+        assert!(pipe::await_answer(&rx, "state", Duration::from_secs(5), || false).ok);
+        let r = pipe::await_answer(&mpsc::channel::<AgentResponse>().1, "state", Duration::from_millis(5_300), || false);
+        assert!(r.error.unwrap().contains("timed out after 300 ms"));
     }
 
     #[test]
@@ -875,11 +707,15 @@ mod tests {
             (Engrams { learnable_only: false }, Route::ToPlay),
             (LearnEngram { name: "x".into() }, Route::ToPlay),
             (Action { name: "use".into() }, Route::ToPlay),
-            (Join { address: "a".into(), password: None, timeout_ms: None }, Route::PendingJoin),
+            (Join { address: "a".into(), password: None, timeout_ms: None, query_port: None }, Route::PendingJoin),
             (Spawn { timeout_ms: None }, Route::PendingSpawn),
             (BrowserList { filter: None, search: None, max_rows: None, show_password: None, timeout_ms: None }, Route::PendingBrowser),
             (WaitFor { what: "pawn".into(), timeout_ms: None }, Route::PendingWait),
             (Screenshot { path: "x.png".into() }, Route::PendingScreenshot),
+            (Ui, Route::Immediate),
+            (UiClick { target: "accept".into() }, Route::Immediate),
+            (UiFill { field: "password".into(), text: "x".into() }, Route::Immediate),
+            (UiClose, Route::Immediate),
         ];
         for (req, want) in cases {
             assert_eq!(route(req), *want, "op {}", op_name(req));
@@ -889,8 +725,8 @@ mod tests {
 
     #[test]
     fn timeouts_use_contract_defaults() {
-        assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: None }), Duration::from_secs(120));
-        assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: Some(5_000) }), Duration::from_millis(5_000));
+        assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: None, query_port: None }), Duration::from_secs(120));
+        assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: Some(5_000), query_port: Some(27015) }), Duration::from_millis(5_000));
         assert_eq!(req_timeout(&AgentRequest::Spawn { timeout_ms: None }), Duration::from_secs(90));
         assert_eq!(req_timeout(&AgentRequest::BrowserList { filter: None, search: None, max_rows: None, show_password: None, timeout_ms: None }), Duration::from_secs(30));
         assert_eq!(req_timeout(&AgentRequest::Move(MoveInput { ms: 500, ..MoveInput::default() })), Duration::from_millis(15_500));
@@ -964,6 +800,6 @@ mod tests {
     fn hello_names_protocol_without_game_thread() {
         let r = hello_response();
         assert!(r.ok);
-        assert!(r.text.unwrap().contains("protocol=1"));
+        assert!(r.text.unwrap().contains(&format!("protocol={AGENT_PROTOCOL}")));
     }
 }

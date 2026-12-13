@@ -508,6 +508,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::Back
                     | ControlId::Workshop(_)
                     | ControlId::Option(_)
+                    | ControlId::Diagnostics
                     | ControlId::Tiny
                     | ControlId::TinyAction
                     | ControlId::Search
@@ -546,6 +547,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                         s.error_message = Some("Could not save settings.".into())
                                     }
                                 }
+                                ControlId::Diagnostics => match crate::diagnostics::toggle(&s.current_config(), s.game) {
+                                    Ok((on, line)) => (s.lib.diagnostics, s.notice) = (on, Some(line.into())),
+                                    Err(e) => s.error_message = Some(e),
+                                },
                                 ControlId::AppUpdate => {
                                     if let Some(cand) = s.available_update.clone() {
                                         s.start_app_update(cand);
@@ -879,7 +884,11 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
         let is_screenshot = args.screenshot_path.is_some();
 
         STATE.with(|cell| {
-            *cell.borrow_mut() = Some(AppState::new(args));
+            let state = AppState::new(args);
+            if !is_screenshot {
+                crate::diagnostics::spawn_background(state.current_config(), state.game); // idle until Home switch is on
+            }
+            *cell.borrow_mut() = Some(state);
         });
 
         let hinst = GetModuleHandleW(std::ptr::null());
