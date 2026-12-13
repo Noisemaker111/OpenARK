@@ -19,3 +19,16 @@ export function acceptGate(): string {
   if (p.exitCode !== 0) throw new Error(`${out}\nProve them: accept run   (the rig: bun tools/accept/rig.ts status)`);
   return out;
 }
+
+/**
+ * `land` integrates code; it must keep working while Jon plays (AGENTS.md "Build while gaming"), and the join
+ * scenarios cannot pass then (the rig shares his Steam account). So land prints the gate's verdict as a warning;
+ * `app-release` (what reaches players) stays hard-gated by acceptGate().
+ */
+export function acceptWarn(): string {
+  try {
+    return acceptGate();
+  } catch (e) {
+    return `WARNING real-use gate not green (app-release will refuse):\n${(e as Error).message}`;
+  }
+}
