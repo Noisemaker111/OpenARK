@@ -217,6 +217,11 @@ function readFrom(path: string, from: number, maxBytes = 4 << 20): string {
  * so Join's integrity check accepts it instead of refusing "Modified stream file on disk".
  */
 export function recordLoaderInReceipt(win64: string, bytes: Buffer): string {
+  return recordInReceipt(win64, "d3d11.dll", bytes);
+}
+
+/** Record any Win64 file dev writes (d3d11.dll, ark_symbols.bin) so Join's integrity check accepts it. */
+export function recordInReceipt(win64: string, fileName: string, bytes: Buffer): string {
   const root = resolve(win64, "..", "..", "..");
   const hash = createHash("sha256").update(bytes).digest("hex");
   for (const name of [".ark-patcher-stream.json", ".ark-patcher-state.json"]) {
@@ -225,7 +230,7 @@ export function recordLoaderInReceipt(win64: string, bytes: Buffer): string {
     const receipt = JSON.parse(readFileSync(file, "utf8"));
     const files = receipt.files;
     const key = files && typeof files === "object" && !Array.isArray(files)
-      ? Object.keys(files).find((k) => k.toLowerCase().endsWith("binaries/win64/d3d11.dll"))
+      ? Object.keys(files).find((k) => k.toLowerCase().endsWith(`binaries/win64/${fileName.toLowerCase()}`))
       : undefined;
     if (!key) continue;
     files[key].sha256 = hash;
@@ -233,7 +238,7 @@ export function recordLoaderInReceipt(win64: string, bytes: Buffer): string {
     writeAtomic(file, `${JSON.stringify(receipt, null, 2)}\n`);
     return `receipt ${name} updated (sha ${hash.slice(0, 12)})`;
   }
-  return "no receipt entry found; OpenARK shows it as modified until the next Update/Repair";
+  return `no receipt entry for ${fileName}`;
 }
 
 function writeAtomic(dst: string, data: Buffer | string) {
@@ -445,6 +450,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       const pdir = join(t, "ark-payload");
       mkdirSync(pdir, { recursive: true });
       writeAtomic(join(t, "ark_symbols.bin"), tables.get(t)!);
+      recordInReceipt(t, "ark_symbols.bin", tables.get(t)!);
       copyFileSync(dll, join(pdir, `payload-v${plan.code}.dll.dev-tmp`));
       renameSync(join(pdir, `payload-v${plan.code}.dll.dev-tmp`), join(pdir, `payload-v${plan.code}.dll`));
       writeAtomic(join(pdir, `payload-v${plan.code}.manifest.json`), `${JSON.stringify(manifest)}\n`);
