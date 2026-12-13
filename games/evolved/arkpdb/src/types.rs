@@ -1,18 +1,17 @@
 //! Reads class layouts and virtual method signatures from the PDB's type stream.
 use pdb::{FallibleIterator, TypeData, TypeIndex};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::OnceLock;
 
 pub struct Types<'s> {
     finder: pdb::TypeFinder<'s>,
     /// Full (non-forward) definition of each class/struct/enum by name.
     defs: HashMap<String, TypeIndex>,
-    /// Expected number of records in the TPI stream, used to validate lazy fallback reads.
-    tpi_len: usize,
-    /// Optional raw TPI stream (Stream 2) for fallback parsing of `LF_FIELDLIST` records
-    /// that use `LF_INDEX` continuations (which `pdb 0.8` misparses by missing the 2-byte `pad0`).
-    raw_tpi: OnceLock<Option<RawTpi>>,
+    /// Raw TPI stream (Stream 2) of the same PDB, for parsing `LF_FIELDLIST` records that use
+    /// `LF_INDEX` continuations (which `pdb 0.8` misparses by missing the 2-byte `pad0`).
+    /// Required, never searched for: a fallback that probed fixed Steam paths silently dropped
+    /// every field past the first continuation (e.g. 15 `APrimalDinoCharacter` fields) once
+    /// that install was gone.
+    raw_tpi: RawTpi,
 }
 
 struct RawTpi {
@@ -54,18 +53,9 @@ pub struct InheritedField {
 }
 
 impl<'s> Types<'s> {
-    pub fn new(info: &'s pdb::TypeInformation<'_>) -> pdb::Result<Self> {
-        Self::build(info, None)
-    }
-
-    /// Construct from `info` plus the raw TPI stream (MSF Stream 2) bytes so classes with
-    /// `LF_INDEX`-chained `LF_FIELDLIST` records (e.g. `APrimalDinoCharacter`) parse without
-    /// hitting `pdb 0.8`'s missing `pad0` bug.
-    pub fn with_raw_tpi(info: &'s pdb::TypeInformation<'_>, raw_tpi: Vec<u8>) -> pdb::Result<Self> {
-        Self::build(info, Some(raw_tpi))
-    }
-
-    fn build(info: &'s pdb::TypeInformation<'_>, raw_bytes: Option<Vec<u8>>) -> pdb::Result<Self> {
+    /// `raw_tpi` must be [`read_raw_tpi`] of the PDB `info` came from; classes with
+    /// `LF_INDEX`-chained `LF_FIELDLIST` records (e.g. `APrimalDinoCharacter`) need it.
+    pub fn new(info: &'s pdb::TypeInformation<'_>, raw_tpi: Vec<u8>) -> pdb::Result<Self> {
         let mut finder = info.finder();
         let mut defs = HashMap::new();
         let mut it = info.iter();
@@ -84,23 +74,15 @@ impl<'s> Types<'s> {
                 _ => {}
             }
         }
-        let tpi_len = info.len();
-        let raw_tpi = OnceLock::new();
-        if let Some(bytes) = raw_bytes {
-            let _ = raw_tpi.set(RawTpi::parse(bytes, Some(tpi_len)));
-        }
-        Ok(Self { finder, defs, tpi_len, raw_tpi })
+        let raw_tpi = RawTpi::parse(raw_tpi, info.len()).ok_or(pdb::Error::InvalidTypeInformationHeader(
+            "raw TPI stream does not match the type information (pass read_raw_tpi of the same PDB)",
+        ))?;
+        Ok(Self { finder, defs, raw_tpi })
     }
 
     /// All full (non-forward) class, union, and enum definitions keyed by name.
     pub fn defs(&self) -> &HashMap<String, TypeIndex> {
         &self.defs
-    }
-
-    fn raw_tpi(&self) -> Option<&RawTpi> {
-        self.raw_tpi
-            .get_or_init(|| load_fallback_raw_tpi(self.tpi_len))
-            .as_ref()
     }
 
     pub fn get(&self, i: TypeIndex) -> Option<TypeData<'s>> {
@@ -261,7 +243,7 @@ impl<'s> Types<'s> {
                     // continuations because it omits the 2-byte `pad0` field in `lfIndex`.
                     // Fall back to our raw CodeView parser on Stream 2 for those records.
                     if let Some((entries, cont)) =
-                        self.raw_tpi().and_then(|rt| rt.parse_field_list(i))
+                        self.raw_tpi.parse_field_list(i)
                     {
                         out.extend(entries);
                         idx = cont;
@@ -449,48 +431,15 @@ impl<'s> Types<'s> {
     }
 }
 
-/// Read the raw TPI stream (MSF Stream 2) from an open PDB for use with [`Types::with_raw_tpi`].
-pub fn read_raw_tpi<'s, S: pdb::Source<'s> + 's>(pdb: &mut pdb::PDB<'s, S>) -> Option<Vec<u8>> {
-    pdb.raw_stream(pdb::StreamIndex(2))
-        .ok()
-        .flatten()
+/// Read the raw TPI stream (MSF Stream 2) from an open PDB for [`Types::new`].
+pub fn read_raw_tpi<'s, S: pdb::Source<'s> + 's>(pdb: &mut pdb::PDB<'s, S>) -> pdb::Result<Vec<u8>> {
+    pdb.raw_stream(pdb::StreamIndex(2))?
         .map(|s| s.as_slice().to_vec())
-}
-
-/// Lazy fallback when [`Types::new`] encounters a `LF_INDEX`-chained `LF_FIELDLIST` without
-/// having received the raw TPI stream from the caller (e.g. `ark-render/build.rs`).
-fn load_fallback_raw_tpi(expected_len: usize) -> Option<RawTpi> {
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Ok(d) = std::env::var("ARK_DIR") {
-        if !d.is_empty() {
-            dirs.push(PathBuf::from(d));
-        }
-    }
-    for cand in [
-        "/srv/ark/winclient/game",
-        "/srv/ark/server",
-        r"C:\Program Files (x86)\Steam\steamapps\common\ARK",
-        r"D:\SteamLibrary\steamapps\common\ARK",
-        r"E:\SteamLibrary\steamapps\common\ARK",
-    ] {
-        dirs.push(PathBuf::from(cand));
-    }
-    for dir in dirs {
-        for pdb_name in ["ShooterGame.pdb", "ShooterGameServer.pdb"] {
-            let p = dir.join("ShooterGame").join("Binaries").join("Win64").join(pdb_name);
-            let Ok(file) = std::fs::File::open(&p) else { continue };
-            let Ok(mut pdb) = pdb::PDB::open(file) else { continue };
-            let Some(bytes) = read_raw_tpi(&mut pdb) else { continue };
-            if let Some(rt) = RawTpi::parse(bytes, Some(expected_len)) {
-                return Some(rt);
-            }
-        }
-    }
-    None
+        .ok_or(pdb::Error::StreamNotFound(2))
 }
 
 impl RawTpi {
-    fn parse(data: Vec<u8>, expected_count: Option<usize>) -> Option<Self> {
+    fn parse(data: Vec<u8>, expected_count: usize) -> Option<Self> {
         if data.len() < 16 {
             return None;
         }
@@ -501,10 +450,8 @@ impl RawTpi {
             return None;
         }
         let count = (max_idx - min_idx) as usize;
-        if let Some(exp) = expected_count {
-            if count != exp {
-                return None;
-            }
+        if count != expected_count {
+            return None;
         }
         let mut field_lists = HashMap::new();
         let mut pos = header_size;

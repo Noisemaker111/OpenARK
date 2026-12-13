@@ -105,17 +105,14 @@ fn string_at(pe: &object::read::pe::PeFile64, base: u64, rva: u32) -> Option<Str
     arkpdb::scan::read_text_unit(b, 1, 3, 200).map(|s| format!("\"{s}\""))
 }
 
-fn load_types_from_pdb(pdb_path: &Path) -> pdb::Result<(pdb::PDB<'static, File>, Option<Vec<u8>>)> {
+fn load_types_from_pdb(pdb_path: &Path) -> pdb::Result<(pdb::PDB<'static, File>, Vec<u8>)> {
     let mut pdb = PDB::open(File::open(pdb_path)?)?;
-    let raw_tpi = types::read_raw_tpi(&mut pdb);
+    let raw_tpi = types::read_raw_tpi(&mut pdb)?;
     Ok((pdb, raw_tpi))
 }
 
-fn build_types<'s>(info: &'s pdb::TypeInformation<'_>, raw_tpi: Option<Vec<u8>>) -> pdb::Result<types::Types<'s>> {
-    match raw_tpi {
-        Some(bytes) => types::Types::with_raw_tpi(info, bytes),
-        None => types::Types::new(info),
-    }
+fn build_types<'s>(info: &'s pdb::TypeInformation<'_>, raw_tpi: Vec<u8>) -> pdb::Result<types::Types<'s>> {
+    types::Types::new(info, raw_tpi)
 }
 
 fn parse_filter_flag(args: &[String], i: &mut usize, filter: &mut DisasmFilter) -> Result<bool, String> {
@@ -767,9 +764,9 @@ fn main() -> pdb::Result<()> {
                 eprintln!("{USAGE}");
                 std::process::exit(2);
             }
-            let mut pdb = PDB::open(File::open(&pdb_path)?)?;
+            let (mut pdb, raw_tpi) = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
-            let t = types::Types::new(&info)?;
+            let t = build_types(&info, raw_tpi)?;
             match t.def(&rest[0]) {
                 Some(e) => t.enumerators(e).iter().for_each(|(n, v)| outln!("{v:6} {n}")),
                 None => eprintln!("no enum {}", rest[0]),
