@@ -27,8 +27,12 @@ export function shouldRetryClientLaunch(params: { exitCode: number | null; elaps
   return true;
 }
 
-/** Syncs `tools/bench/winclient.ts` (and the 2-line `winclient.sh` shim) onto the VPS. */
+/** Syncs `tools/bench/winclient.ts`, the `goldberg.ts` it imports, and the 2-line `winclient.sh` shim onto the VPS. */
 export async function syncWinclient(): Promise<number> {
+  const g = await sshRun(`cat > ${WINCLIENT}/goldberg.ts.new && mv ${WINCLIENT}/goldberg.ts.new ${WINCLIENT}/goldberg.ts`, {
+    input: readFileSync(join(REPO, "tools", "bench", "goldberg.ts"), "utf8").replace(/\r\n/g, "\n"),
+  });
+  if (g.status !== 0) return g.status ?? 1;
   const clean = readFileSync(join(REPO, "tools", "bench", "winclient.ts"), "utf8").replace(/\r\n/g, "\n");
   const shim = '#!/usr/bin/env bash\n# Compatibility shim forwarding to the typed Bun runtime (tools/bench/winclient.ts).\nexec bun "$(dirname "$0")/winclient.ts" "$@"\n';
   const r = await sshRun(
@@ -94,11 +98,20 @@ export function cmdDeploy(args: string[]) {
 }
 
 /**
- * `ark testmap hold` options for a staging copy, the same as a resident `ark staging ensure` copy.
- * `--lan` (bIsLanMatch) is what lets arkswarm's ticketless bots in: without it the server never
- * answers their hello, and every library gate failed (Dec 13 2026, "handshake timeout at stage hello").
+ * `ark testmap hold` options for a staging copy. Who checks the change decides `--lan`
+ * (bIsLanMatch), measured Dec 13 2026:
+ * - arkswarm (`--no-client`) needs it: its ticketless bots get no reply to hello without it.
+ * - a real client must not have it: a LAN copy never reads its query port, so the payload's
+ *   modsync gets no A2S mod list and waits at the main menu.
  */
-export const STAGE_HOLD_ARGS = (map: string) => ["--owner", "staging", "--from-save", map, "--offpc-client", "--lan"];
+export function stageHoldArgs(map: string, swarm: boolean): string[] {
+  return ["--owner", "staging", "--from-save", map, "--offpc-client", ...(swarm ? ["--lan"] : [])];
+}
+
+/** With a client attached the gate's verdict is that client (`--client-mode warm`), unless the caller chose. */
+export function stageClientModeArgs(noClient: boolean, forwardArgs: string[]): string[] {
+  return noClient || forwardArgs.includes("--client-mode") ? [] : ["--client-mode", "warm"];
+}
 
 /**
  * Full staging gate from the PC: ensures a staging testmap cloned from `--map <Map>`'s save
@@ -158,7 +171,7 @@ export async function runStage(args: string[]): Promise<number> {
   if (!warmReused) {
     console.log(`[stage] holding staging copy '${tmName}' of ${mapArg}'s save...`);
     try {
-      held = await holdTestmap(tmName, STAGE_HOLD_ARGS(mapArg));
+      held = await holdTestmap(tmName, stageHoldArgs(mapArg, noClient));
     } catch (e) {
       console.error(String(e));
       return 1;
@@ -245,7 +258,7 @@ export async function runStage(args: string[]): Promise<number> {
   let code: number | null = 0;
   try {
     for (const [kind, artifact] of changes) {
-      const stageCmd = [ARK_BIN, "stage", kind, ...(artifact === null ? [] : [artifact]), ...forwardArgs, "--testmap", tmName];
+      const stageCmd = [ARK_BIN, "stage", kind, ...(artifact === null ? [] : [artifact]), ...forwardArgs, ...stageClientModeArgs(noClient, forwardArgs), "--testmap", tmName];
       if (needClient && !forwardArgs.includes("--wait-client")) stageCmd.push("--wait-client");
       console.log(`[stage] ${kind} ${artifact ?? "(staged libraries)"} on ${tmName}`);
       const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });

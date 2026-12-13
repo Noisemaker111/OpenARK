@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+import { extractSteamInterfaces, goldbergModsDir, linkWorkshopMods, symlinkForce, wineSteamcmdDir } from "./goldberg.ts";
 
 // ---------------------------------------------------------------------------
 // Configuration & constants
@@ -76,40 +77,6 @@ function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
     ramLimit: env.WINCLIENT_RAM || DEFAULT_CLIENT_RAM,
     arkBin: env.ARK_BIN || "/srv/ark/bin/ark",
   };
-}
-
-/** Goldberg's Workshop folder inside a client game tree (what its UGC reports as installed). */
-export function goldbergModsDir(gameDir: string): string {
-  return join(gameDir, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_settings", "mods");
-}
-
-/**
- * The SteamCMD folder that holds `workshop` (`<dir>/steamapps/workshop/content/346110`), as a
- * Wine `Z:` path for the payload's `OPENARK_STEAMCMD_DIR`: its anonymous fallback then finds
- * every tree the server already downloaded and unpacks it without running steamcmd.exe.
- */
-export function wineSteamcmdDir(workshop: string): string {
-  const root = workshop.replace(/\/steamapps\/workshop\/content\/346110\/?$/, "");
-  return `Z:${root.replace(/\//g, "\\")}`;
-}
-
-/**
- * Mirrors the shared anonymous-SteamCMD Workshop folder into goldberg's `steam_settings/mods`:
- * one link per item, stale links removed. Runs on every slot copy, not just at setup: a mod
- * the server gained after setup (569786012, Dec 13 2026) otherwise reads "Steam failed to
- * install" and the staging client never joins. Returns the linked ids.
- */
-export function linkWorkshopMods(steamMods: string, workshop: string): string[] {
-  mkdirSync(steamMods, { recursive: true });
-  const ids = safeIsDir(workshop) ? safeReaddir(workshop).filter((n) => /^\d+$/.test(n) && safeIsDir(join(workshop, n))) : [];
-  for (const name of safeReaddir(steamMods)) {
-    const p = join(steamMods, name);
-    try {
-      if (lstatSync(p).isSymbolicLink() && !ids.includes(name)) unlinkSync(p);
-    } catch {}
-  }
-  for (const id of ids) symlinkForce(join(workshop, id), join(steamMods, id));
-  return ids.sort(asciiSort);
 }
 
 function asciiSort(a: string, b: string): number {
@@ -841,30 +808,6 @@ export function patchEngineIniTimeouts(content: string): string {
   return out.join("\n").replace(/\n*$/, "\n");
 }
 
-/** Extracts Steamworks interface version strings (Steamworks 1.32) from the original DLL bytes. */
-export function extractSteamInterfaces(dllBytes: Uint8Array): string[] {
-  const found = new Set<string>();
-  const re = /_INTERFACE_VERSION[_0-9]+$|^Steam[A-Za-z]+[0-9]{3}$/;
-  let runStart = -1;
-  const flush = (end: number) => {
-    if (runStart >= 0 && end - runStart >= 8) {
-      const s = Buffer.from(dllBytes.subarray(runStart, end)).toString("ascii");
-      if (re.test(s)) found.add(s);
-    }
-    runStart = -1;
-  };
-  for (let i = 0; i < dllBytes.length; i++) {
-    const b = dllBytes[i];
-    if (b >= 0x20 && b <= 0x7e) {
-      if (runStart < 0) runStart = i;
-    } else {
-      flush(i);
-    }
-  }
-  flush(dllBytes.length);
-  return [...found].sort(asciiSort);
-}
-
 export function slotOf(unit: string): string {
   const rest = unit.startsWith("winclient-") ? unit.slice("winclient-".length) : unit;
   const dash = rest.indexOf("-");
@@ -911,15 +854,6 @@ function execSyncChecked(
     throw new Error(`${cmd.join(" ")} exited ${proc.exitCode}: ${stderr.trim() || stdout.trim()}`);
   }
   return { exitCode: proc.exitCode, stdout, stderr };
-}
-
-function symlinkForce(target: string, linkPath: string): void {
-  try {
-    const st = lstatSync(linkPath);
-    if (st.isSymbolicLink() || st.isFile()) unlinkSync(linkPath);
-    else rmSync(linkPath, { recursive: true, force: true });
-  } catch {}
-  symlinkSync(target, linkPath);
 }
 
 function isUnitActive(unit: string): boolean {
