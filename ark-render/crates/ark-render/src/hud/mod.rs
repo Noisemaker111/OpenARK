@@ -124,6 +124,7 @@ unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
             crate::map::draw_on_hud(&ctx, pc);
         }
     }
+    crate::chat::draw_on_hud(&ctx);
 }
 
 #[cfg(test)]

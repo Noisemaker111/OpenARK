@@ -1,0 +1,276 @@
+//! Game side of the chat: three detours and three plain calls, all from ShooterGame.pdb.
+//!
+//! Path (pdbscan, 2026-12-13): `AShooterPlayerController::ClientChatMessage_Implementation` ->
+//! `AShooterHUD::ReceivedChatMessage(FChatMessage)` -> `ShowChatBox` + `UUI_ChatBox::ReceivedNewChatMessage`.
+//! Server broadcasts arrive in `AShooterHUD::ReceivedServerChatMessage(FString, FLinearColor, bool)`.
+//! Enter / tribe / alliance / local keys run `AShooterHUD::Show*Chat` -> `ShowChatBox` +
+//! `UUI_ChatBox::StartNewChatMessage(EChatSendMode)`, which focuses ARK's edit box.
+//!
+//! With the `chat` opt on: both receive hooks copy the line, then run stock (it frees the by-value
+//! struct, keeps floating chat bubbles), then `HideChatBox`. `StartNewChatMessage` opens our input
+//! instead of ARK's. Sending calls `AShooterPlayerController::ServerSendChatMessage(const FString&,
+//! EChatSendMode)`, the same RPC ARK's `HandleChatTextCommitted` calls. Nothing is written into
+//! game memory, so turning the opt off (or a payload without it) gives ARK's chat back as it was.
+
+use core::ffi::c_void;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use game_toolkit::call::{GameFn, OrigSlot, fn_addr};
+use game_toolkit::ptr::GamePtr;
+
+use super::model::{Channel, ChatLine};
+use super::state::Outgoing;
+use crate::game::field::{
+    AHUD_PlayerOwner, FChatMessage_ChatType, FChatMessage_Message, FChatMessage_SenderName,
+    FChatMessage_SenderSteamName,
+};
+use crate::hud::canvas::Color;
+use crate::ue::{FString, OwnedFString, read_fstring, sym};
+
+const SYM_RECEIVED: &str = "?ReceivedChatMessage@AShooterHUD@@QEAAXUFChatMessage@@@Z";
+/// mov [rsp+10h],rdx; mov [rsp+8],rcx; sub rsp,118h - shipping exe at 0x10b8de0.
+const PROLOGUE_RECEIVED: [u8; 17] = [
+    0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0x18, 0x01, 0x00, 0x00,
+];
+
+const SYM_SERVER: &str = "?ReceivedServerChatMessage@AShooterHUD@@QEAAXVFString@@UFLinearColor@@_N@Z";
+/// mov [rsp+20h],r9b; mov [rsp+18h],r8; mov [rsp+10h],rdx; mov [rsp+8],rcx - shipping exe at 0x10b9530.
+const PROLOGUE_SERVER: [u8; 20] = [
+    0x44, 0x88, 0x4c, 0x24, 0x20, 0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24,
+    0x08,
+];
+
+const SYM_START: &str = "?StartNewChatMessage@UUI_ChatBox@@QEAAXW4Type@EChatSendMode@@@Z";
+/// mov [rsp+10h],edx; mov [rsp+8],rcx; sub rsp,0A8h - shipping exe at 0x1389430.
+const PROLOGUE_START: [u8; 16] = [
+    0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0xa8, 0x00, 0x00, 0x00,
+];
+
+/// The game window's WndProc; its only callee is `ProcessMessage` (map module's detour), and it
+/// runs on the game thread (ensure `IsInGameThread()` at +0x14). Typing is taken here, first.
+const SYM_WNDPROC: &str = "?AppWndProc@FWindowsApplication@@KA_JPEAUHWND__@@I_K_J@Z";
+/// mov [rsp+8],rbx; mov [rsp+10h],rbp; mov [rsp+18h],rsi; push rdi; sub rsp,30h - shipping exe at 0x2299800.
+const PROLOGUE_WNDPROC: [u8; 20] = [
+    0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec,
+    0x30,
+];
+
+const SYM_IS_VISIBLE: &str = "?IsChatBoxVisible@AShooterHUD@@QEAA_NXZ";
+const SYM_HIDE: &str = "?HideChatBox@AShooterHUD@@QEAAXXZ";
+const SYM_SEND: &str = "?ServerSendChatMessage@AShooterPlayerController@@QEAAXAEBVFString@@W4Type@EChatSendMode@@@Z";
+
+/// `FChatMessage` is passed by value: a pointer to a caller copy that the callee destroys.
+type ReceivedFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
+/// By-value `FString` and 16-byte `FLinearColor` both arrive as pointers; the bool in r9b.
+type ServerFn = unsafe extern "system" fn(*mut c_void, *mut FString, *const [f32; 4], u8);
+type StartFn = unsafe extern "system" fn(*mut c_void, u32);
+type IsVisibleFn = unsafe extern "system" fn(*mut c_void) -> u8;
+type HideFn = unsafe extern "system" fn(*mut c_void);
+type SendFn = unsafe extern "system" fn(*mut c_void, *const FString, u32);
+type WndProcFn = unsafe extern "system" fn(*mut c_void, u32, usize, isize) -> isize;
+
+static ORIG_WNDPROC: OrigSlot<WndProcFn> = OrigSlot::new();
+static ORIG_RECEIVED: OrigSlot<ReceivedFn> = OrigSlot::new();
+static ORIG_SERVER: OrigSlot<ServerFn> = OrigSlot::new();
+static ORIG_START: OrigSlot<StartFn> = OrigSlot::new();
+static INSTALLED: AtomicBool = AtomicBool::new(false);
+
+struct Calls {
+    is_visible: IsVisibleFn,
+    hide: HideFn,
+    send: SendFn,
+}
+
+fn calls() -> Option<&'static Calls> {
+    static C: OnceLock<Option<Calls>> = OnceLock::new();
+    C.get_or_init(|| {
+        let f = |name: &str| sym(name).filter(|a| GameFn::<HideFn>::from_addr(*a).is_some());
+        Some(Calls {
+            is_visible: GameFn::<IsVisibleFn>::from_addr(f(SYM_IS_VISIBLE)?)?.as_fn(),
+            hide: GameFn::<HideFn>::from_addr(f(SYM_HIDE)?)?.as_fn(),
+            send: GameFn::<SendFn>::from_addr(f(SYM_SEND)?)?.as_fn(),
+        })
+    })
+    .as_ref()
+}
+
+/// True while the chat replaces ARK's: opt on and every required hook in place.
+pub fn active() -> bool {
+    INSTALLED.load(Ordering::Acquire) && super::enabled()
+}
+
+fn detour(
+    name: &str,
+    sym_name: &str,
+    prologue: &[u8],
+    replacement: usize,
+    slot: &std::sync::atomic::AtomicUsize,
+) -> bool {
+    let Some(addr) = sym(sym_name) else {
+        crate::log(&format!("chat: {name} symbol missing"));
+        return false;
+    };
+    match unsafe { crate::host::hook_detour(addr, prologue, replacement, slot) } {
+        Ok(orig) if orig != 0 => true,
+        Ok(_) | Err(_) => {
+            crate::log(&format!("chat: {name} hook failed; ARK's chat stays"));
+            false
+        }
+    }
+}
+
+pub fn install() {
+    if !crate::in_shootergame() || crate::headless::requested() || crate::bench::is_bench_mode() {
+        return;
+    }
+    if calls().is_none() {
+        crate::log("chat: ShowChatBox/HideChatBox/ServerSendChatMessage symbols missing; ARK's chat stays");
+        return;
+    }
+    let typing = detour(
+        "AppWndProc",
+        SYM_WNDPROC,
+        &PROLOGUE_WNDPROC,
+        fn_addr(wndproc_hook as WndProcFn),
+        ORIG_WNDPROC.slot(),
+    );
+    let received = detour(
+        "ReceivedChatMessage",
+        SYM_RECEIVED,
+        &PROLOGUE_RECEIVED,
+        fn_addr(received_hook as ReceivedFn),
+        ORIG_RECEIVED.slot(),
+    );
+    let start = detour(
+        "StartNewChatMessage",
+        SYM_START,
+        &PROLOGUE_START,
+        fn_addr(start_hook as StartFn),
+        ORIG_START.slot(),
+    );
+    let server = detour(
+        "ReceivedServerChatMessage",
+        SYM_SERVER,
+        &PROLOGUE_SERVER,
+        fn_addr(server_hook as ServerFn),
+        ORIG_SERVER.slot(),
+    );
+    let ok = typing && received && start;
+    INSTALLED.store(ok, Ordering::Release);
+    crate::log(&format!(
+        "chat: {} (typing={typing} receive={received} start={start} server={server})",
+        if ok {
+            "OpenARK chat replaces ARK's chat box"
+        } else {
+            "not active; ARK's chat stays"
+        }
+    ));
+}
+
+pub fn on_deactivate() {
+    INSTALLED.store(false, Ordering::Release);
+}
+
+fn fstring_at(base: usize, off: usize) -> String {
+    GamePtr::<FString>::new(base + off)
+        .map(|p| read_fstring(p.as_ptr()))
+        .unwrap_or_default()
+}
+
+/// Copies the fields the chat shows out of an `FChatMessage` (layout from the PDB).
+fn read_message(msg: *mut c_void) -> Option<ChatLine> {
+    let gp = GamePtr::<u8>::from_ptr(msg.cast())?;
+    let base = gp.addr();
+    let chat_type: u8 = gp.read_at(FChatMessage_ChatType)?;
+    Some(ChatLine {
+        channel: Channel::from_chat_type(chat_type),
+        sender: fstring_at(base, FChatMessage_SenderName),
+        steam_name: fstring_at(base, FChatMessage_SenderSteamName),
+        body: fstring_at(base, FChatMessage_Message),
+        color: None,
+    })
+}
+
+/// Hides ARK's chat box when something showed it (new message, chat key, ARK's own timers).
+pub fn hide_ark_chat_box(hud: *mut c_void) {
+    let (Some(c), Some(h)) = (calls(), GamePtr::<c_void>::from_ptr(hud)) else {
+        return;
+    };
+    unsafe {
+        if (c.is_visible)(h.as_mut_ptr()) != 0 {
+            (c.hide)(h.as_mut_ptr());
+        }
+    }
+}
+
+/// Sends one line through the player controller's chat RPC.
+pub fn send(hud: *mut c_void, msg: &Outgoing) {
+    let (Some(c), Some(h)) = (calls(), GamePtr::<u8>::from_ptr(hud.cast())) else {
+        return;
+    };
+    let Some(pc) = h.read_at::<usize>(AHUD_PlayerOwner).and_then(GamePtr::<c_void>::new) else {
+        return;
+    };
+    let text = OwnedFString::new(&msg.text);
+    unsafe { (c.send)(pc.as_mut_ptr(), text.as_ptr(), msg.channel.send_mode()) };
+}
+
+/// Window messages: while the chat is open ARK sees none of the keys typed into it.
+unsafe extern "system" fn wndproc_hook(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if super::on_window_message(msg, wparam) {
+        return 0;
+    }
+    match ORIG_WNDPROC.load() {
+        Some(orig) => unsafe { orig(hwnd, msg, wparam, lparam) },
+        None => 0,
+    }
+}
+
+unsafe extern "system" fn received_hook(hud: *mut c_void, msg: *mut c_void) {
+    let on = active();
+    if on && let Some(line) = read_message(msg) {
+        super::push_line(line);
+    }
+    if let Some(orig) = ORIG_RECEIVED.load() {
+        unsafe { orig(hud, msg) };
+    }
+    if on {
+        hide_ark_chat_box(hud);
+    }
+}
+
+unsafe extern "system" fn server_hook(hud: *mut c_void, text: *mut FString, color: *const [f32; 4], flag: u8) {
+    let on = active();
+    if on {
+        let body = read_fstring(text);
+        let tint = GamePtr::<[f32; 4]>::from_ptr(color)
+            .and_then(|p| p.read_at::<[f32; 4]>(0))
+            .filter(|c| c.iter().all(|v| v.is_finite()) && c[0] + c[1] + c[2] > 0.05)
+            .map(|c| Color::rgba(c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), 1.0));
+        super::push_line(ChatLine {
+            channel: Channel::Server,
+            sender: String::new(),
+            steam_name: String::new(),
+            body,
+            color: tint,
+        });
+    }
+    if let Some(orig) = ORIG_SERVER.load() {
+        unsafe { orig(hud, text, color, flag) };
+    }
+    if on {
+        hide_ark_chat_box(hud);
+    }
+}
+
+unsafe extern "system" fn start_hook(chat_box: *mut c_void, mode: u32) {
+    if active() {
+        super::open_input(Channel::from_send_mode(mode as u8));
+        hide_ark_chat_box(super::last_hud());
+        return;
+    }
+    if let Some(orig) = ORIG_START.load() {
+        unsafe { orig(chat_box, mode) };
+    }
+}
