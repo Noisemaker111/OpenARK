@@ -98,12 +98,9 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                             }
                         }
                     } else if rec.origin == StreamFileOrigin::HydratedCore {
-                        // Fast metadata check for hydrated core files (up to ~370 MiB) so UI status stays <5 ms.
-                        if let Ok(meta) = fs::metadata(&full) {
-                            if meta.len() != rec.bytes {
-                                integrity_warnings.push(format!("Modified stream file on disk: {}", rec.rel_path));
-                            }
-                        }
+                        // ARK's own core files belong to the game, which rewrites some of them while it
+                        // runs (officialservers.ini / officialserverstatus.ini on every launch). Only
+                        // OpenARK's own files are integrity-checked; a changed game file never blocks Play.
                     } else if let Ok((actual, _)) = sha256_file(&full) {
                         if actual != rec.sha256 {
                             integrity_warnings.push(format!("Modified stream file on disk: {}", rec.rel_path));
