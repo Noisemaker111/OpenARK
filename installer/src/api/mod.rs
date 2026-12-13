@@ -6,6 +6,7 @@
 //! below. Help text, CLI parsing, MCP tool names and input schemas all come from that row.
 
 mod args;
+mod game;
 mod install;
 mod launch;
 mod logs;
@@ -142,6 +143,7 @@ pub static COMMANDS: &[Entry] = &[
     entry::<mods::ModsInstall>(),
     entry::<logs::Logs>(),
     entry::<logs::StreamStats>(),
+    entry::<game::GameStatus>(),
     entry::<install::Verify>(),
     entry::<install::Repair>(),
     entry::<install::Install>(),

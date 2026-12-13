@@ -490,7 +490,7 @@ impl AppState {
                     });
                     super::passwords::wipe(&mut password);
                     match launched {
-                        Ok(m) => self.launched(server.as_ref(), m),
+                        Ok(l) => self.launched_with(server.as_ref(), l),
                         Err(e) => {
                             // Keep the prompt and password so the user can retry.
                             if self.prompt.is_none() {

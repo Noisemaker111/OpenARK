@@ -834,10 +834,20 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     } else {
         ""
     };
+    let watch_msg = state
+        .game_status
+        .as_ref()
+        .filter(|s| s.stage != crate::game_watch::Stage::Idle)
+        .map(|s| s.display_line());
+    let watch_is_error = matches!(
+        state.game_status.as_ref().map(|s| s.stage),
+        Some(crate::game_watch::Stage::Error)
+    );
     let msg = state
         .busy_message
         .as_deref()
         .or(state.error_message.as_deref())
+        .or(watch_msg.as_deref())
         .or(state.notice.as_deref())
         .unwrap_or(if !footer_hint.is_empty() {
             footer_hint
@@ -857,7 +867,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         draw_text_wrapped(
             hdc,
             small,
-            if state.error_message.is_some() || !footer_hint.is_empty() {
+            if state.error_message.is_some() || watch_is_error || !footer_hint.is_empty() {
                 GOLD
             } else {
                 CYAN

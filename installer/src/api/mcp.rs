@@ -51,7 +51,7 @@ pub fn handle(ctx: &Ctx, msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "openark", "version": crate::releases::VERSION },
-            "instructions": "Drive OpenARK (ARK: Survival Evolved launcher): status, servers, join, launch (detached), stop, tiny status/install, logs, stream_stats, verify, repair.",
+            "instructions": "Drive OpenARK (ARK: Survival Evolved launcher): status, servers, join, launch (detached), stop, game status (live launch progress/errors), tiny status/install, logs, stream_stats, verify, repair.",
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(tools_list()),

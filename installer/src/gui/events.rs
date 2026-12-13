@@ -125,7 +125,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let changed = STATE.with(|c| {
                 c.try_borrow_mut()
                     .ok()
-                    .is_some_and(|mut b| b.as_mut().is_some_and(|s| s.poll() || s.check_search_debounce()))
+                    .is_some_and(|mut b| b.as_mut().is_some_and(|s| s.poll() || s.tick_game_watch() || s.check_search_debounce()))
             });
             if changed {
                 InvalidateRect(hwnd, std::ptr::null(), 0);
@@ -138,7 +138,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let changed = STATE.with(|c| {
                 c.try_borrow_mut().ok().is_some_and(|mut b| {
                     b.as_mut()
-                        .is_some_and(|s| s.poll() | s.tick_tiny_walkthrough() || s.check_search_debounce() || s.maybe_load_more())
+                        .is_some_and(|s| s.poll() | s.tick_game_watch() | s.tick_tiny_walkthrough() || s.check_search_debounce() || s.maybe_load_more())
                 })
             });
             if changed {

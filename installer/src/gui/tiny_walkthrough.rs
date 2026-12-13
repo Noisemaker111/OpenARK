@@ -712,10 +712,7 @@ impl AppState {
                         self.tiny_walk = None;
                         let password = self.password.clone();
                         match self.launch(Some(&server), &password, Some(&url)) {
-                            Ok(m) => {
-                                self.close_prompt();
-                                self.notice = Some(m);
-                            }
+                            Ok(l) => self.launched_with(Some(&server), l),
                             Err(e) => self.error_message = Some(e),
                         }
                     }
