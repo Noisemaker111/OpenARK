@@ -10,7 +10,7 @@ name = "ark_payload"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ark-contracts = { path = "../../../helpers/ark-contracts" }
+ark-contracts = { path = "../../../helpers/ark-contracts", features = ["serde"] }
 ark-loader-abi = { path = "../ark-loader-abi" }
 ark-stream = { path = "../ark-stream" }
 arkpdb = { path = "../../../games/evolved/arkpdb" }
