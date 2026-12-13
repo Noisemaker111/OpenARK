@@ -9,6 +9,9 @@
 //! (`OPENARK_STEAMCMD_DIR` overrides the folder) on first need, one SteamCMD
 //! process serves a whole batch, and each `Success. Downloaded item` line is
 //! progress for one mod.
+//!
+//! Shared by the installer (join-time `mods install`) and the in-game payload
+//! (`modsync`'s live-add fallback when Steam itself will not download).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -192,9 +195,17 @@ pub fn download_batch(dir: &Path, ids: &[u64], on_progress: &dyn Fn(u64)) -> Res
     let exe = ensure_steamcmd(dir)?;
     let mut cmd = Command::new(&exe);
     cmd.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // SteamCMD is a console program: without this, a run from the game or the GUI app
+    // opens a console window over it.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     cmd.arg("+login").arg("anonymous");
     for id in &missing {
-        cmd.arg("+workshop_download_item").arg(steam_content::ASE_APP_ID.to_string()).arg(id.to_string());
+        cmd.arg("+workshop_download_item").arg(crate::ASE_APP_ID.to_string()).arg(id.to_string());
     }
     cmd.arg("+quit");
     let mut child = cmd.spawn().map_err(|e| format!("Could not start SteamCMD ({}): {e}", exe.display()))?;
@@ -261,9 +272,10 @@ Downloaded item 42 without the success prefix\r\n";
     fn dir_override_and_content_layout_match_steamcmd() {
         let dir = Path::new("C:/sc");
         assert_eq!(content_dir(dir, 42), PathBuf::from("C:/sc/steamapps/workshop/content/346110/42"));
-        std::env::set_var("OPENARK_STEAMCMD_DIR", "C:/sc-env");
+        // SAFETY: only this test touches OPENARK_STEAMCMD_DIR.
+        unsafe { std::env::set_var("OPENARK_STEAMCMD_DIR", "C:/sc-env") };
         assert_eq!(steamcmd_dir(), PathBuf::from("C:/sc-env"));
-        std::env::remove_var("OPENARK_STEAMCMD_DIR");
+        unsafe { std::env::remove_var("OPENARK_STEAMCMD_DIR") };
     }
 
     /// Hand-built stored-entry zip: extraction keeps names inside the folder.
