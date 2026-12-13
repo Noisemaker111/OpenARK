@@ -7,8 +7,9 @@
 //! subscriptions Steam already recorded (`appworkshop_346110.acf`, manifest
 //! gids included), sizes each item from Steam's public published-file API,
 //! and installs the bytes from whichever source already has them:
-//! the full install (Path A copy), a Steam-downloaded tree, or Steam's CDN
-//! via the cached item manifest + depot key (Path B). Progress goes to stderr.
+//! the full install (Path A copy), a Steam-downloaded tree, anonymous
+//! SteamCMD in one batch (Path B, no login), or Steam's CDN via the cached
+//! item manifest + depot key. Progress goes to stderr.
 
 use super::{Arg, Command, Ctx};
 use crate::patcher::inspect_status;
@@ -29,6 +30,8 @@ pub struct ModsArgs {
     pub full: bool,
     /// Skip the Steam web API size lookup (local data only).
     pub offline: bool,
+    /// Also install the mods this server requires (map/server name or host:query_port).
+    pub server: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -145,8 +148,10 @@ fn state_of(m: &ModStatus) -> String {
         "installed".into()
     } else if m.pending_reason.is_some() {
         "pending".into()
-    } else {
+    } else if m.downloaded {
         "downloaded in Steam, not installed here".into()
+    } else {
+        "not installed here — downloads anonymously on install".into()
     }
 }
 
@@ -317,12 +322,7 @@ impl Command for ModsStatus {
 }
 
 fn source_label(source: &PlanSource) -> String {
-    match source {
-        PlanSource::CopyFrom(_) => "copied from the other install".into(),
-        PlanSource::UnpackSteam(_) => "unpacked from Steam's download".into(),
-        PlanSource::SteamPipe => "downloaded from Steam".into(),
-        PlanSource::Pending(_) => "pending".into(),
-    }
+    workshop_install::source_label(source)
 }
 
 pub struct ModsInstall;
@@ -334,6 +334,7 @@ impl Command for ModsInstall {
     const ARGS: &'static [Arg] = &[
         Arg::flag("full", "Install into the full Steam install instead of Tiny"),
         Arg::flag("offline", "Skip the Steam web API size lookup (downloads still use Steam's CDN)"),
+        Arg::text("server", "Also install the mods this server requires (name from `servers` or host:query_port)"),
     ];
     fn run(ctx: &Ctx, args: ModsArgs) -> Result<ModsInstallOut, String> {
         if crate::steam::process_running(ctx.game.exe_name()) {
@@ -343,33 +344,40 @@ impl Command for ModsInstall {
         let target_mods = mods_dir_of(&r.target_dir);
         std::fs::create_dir_all(&target_mods).map_err(|e| format!("Could not create {}: {e}", target_mods.display()))?;
         let sizes = sizes_for(&r.steam, args.offline);
-        let plans = workshop_install::plan(&r.steam, &target_mods, &r.copies, &sizes);
-        let mut installed = Vec::new();
-        let mut already = Vec::new();
-        let mut pending = Vec::new();
-        let mut errors = Vec::new();
-        let mut downloaded_bytes = 0u64;
-        for plan in &plans {
-            match &plan.source {
-                PlanSource::Pending(reason) => pending.push(PendingRow { id: plan.id, title: plan.title.clone(), reason: reason.clone() }),
-                PlanSource::CopyFrom(dir) if dir == &target_mods => already.push(plan.id),
-                source => {
-                    let label = source_label(source);
-                    let expected = if plan.download_bytes > 0 { format!(" ({})", fmt_mb(plan.download_bytes)) } else { String::new() };
-                    eprintln!("mods install: {} {}{}...", plan.id, plan.title, expected);
-                    let last = std::sync::atomic::AtomicU64::new(0);
-                    let result = workshop_install::install_one(plan, &r.steam, &target_mods, &|done: u64| {
-                        last.store(done, std::sync::atomic::Ordering::Relaxed);
-                        eprintln!("mods install: {} {} / {} MB", plan.id, done >> 20, plan.download_bytes >> 20);
-                    });
-                    downloaded_bytes = downloaded_bytes.saturating_add(last.load(std::sync::atomic::Ordering::Relaxed));
-                    match result {
-                        Ok(bytes) => installed.push(InstalledRow { id: plan.id, title: plan.title.clone(), bytes, source: label }),
-                        Err(e) => errors.push(ErrorRow { id: plan.id, title: plan.title.clone(), error: e }),
-                    }
+        let server_mods = match &args.server {
+            Some(raw) => crate::server_info::query_server_mods(&super::servers::resolve(ctx, raw)?),
+            None => Vec::new(),
+        };
+        let outcome = workshop_install::install_missing(&r.steam, &target_mods, &r.copies, &sizes, &server_mods, &|msg| {
+            eprintln!("mods install: {msg}");
+        });
+        let mut downloaded_bytes = outcome.downloaded_bytes;
+        // SteamCMD rows report the published size downloaded, not unpacked bytes.
+        for (id, _, _) in &outcome.installed {
+            if let Some((_, size)) = sizes.get(id) {
+                if outcome.installed.iter().any(|(i, _, s)| i == id && s.contains("anonymously")) {
+                    downloaded_bytes = downloaded_bytes.saturating_add(*size);
                 }
             }
         }
+        let title_of = |id: u64| sizes.get(&id).map(|(t, _)| t.clone()).unwrap_or_default();
+        let installed: Vec<InstalledRow> = outcome
+            .installed
+            .iter()
+            .map(|(id, bytes, source)| InstalledRow { id: *id, title: title_of(*id), bytes: *bytes, source: source.clone() })
+            .collect();
+        let _ = source_label;
+        let already = outcome.already_installed;
+        let pending: Vec<PendingRow> = outcome
+            .pending
+            .iter()
+            .map(|(id, reason)| PendingRow { id: *id, title: title_of(*id), reason: reason.clone() })
+            .collect();
+        let errors: Vec<ErrorRow> = outcome
+            .errors
+            .iter()
+            .map(|(id, error)| ErrorRow { id: *id, title: title_of(*id), error: error.clone() })
+            .collect();
         Ok(ModsInstallOut {
             target_dir: r.target_dir,
             target_kind: r.target_kind,
@@ -468,24 +476,26 @@ mod tests {
     }
 
     #[test]
-    fn status_lists_subscribed_mods_with_pending_reason_offline() {
+    fn status_lists_subscribed_mods_anonymously_downloadable_offline() {
         let (root, ctx, _game, tiny) = fixture();
-        let out = ModsStatus::run(&ctx, ModsArgs { full: false, offline: true }).unwrap();
+        let out = ModsStatus::run(&ctx, ModsArgs { full: false, offline: true, server: None }).unwrap();
         assert_eq!(out.target_kind, "tiny");
         assert_eq!(out.target_dir.as_deref(), Some(tiny.as_path()));
         assert_eq!(out.mods.len(), 1);
         assert_eq!(out.mods[0].id, 562_231_559);
         assert_eq!(out.mods[0].manifest_gid, 2_695_186_346_546_327_458);
         assert!(!out.mods[0].installed_locally);
-        assert!(out.mods[0].pending_reason.is_some());
-        assert_eq!(out.pending_count, 1);
+        // Not pending: Path B (anonymous SteamCMD) can fetch it with no login.
+        assert!(out.mods[0].pending_reason.is_none());
+        assert!(out.mods[0].state.contains("anonymously"), "{}", out.mods[0].state);
+        assert_eq!(out.pending_count, 0);
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn install_copies_from_full_install_into_scratch_tiny() {
         let (root, ctx, _game, tiny) = fixture();
-        let out = ModsInstall::run(&ctx, ModsArgs { full: false, offline: true }).unwrap();
+        let out = ModsInstall::run(&ctx, ModsArgs { full: false, offline: true, server: None }).unwrap();
         assert_eq!(out.errors.len(), 0, "{:?}", out.errors.iter().map(|e| &e.error).collect::<Vec<_>>());
         assert_eq!(out.installed.len(), 1, "pending: {:?}", out.pending.iter().map(|p| &p.reason).collect::<Vec<_>>());
         assert_eq!(out.installed[0].id, 562_231_559);
@@ -494,7 +504,7 @@ mod tests {
         assert_eq!(std::fs::read(target_mods.join("562231559/data.bin")).unwrap(), b"payload");
         assert!(workshop_install::local_mod_installed(&target_mods, 562_231_559));
         // Second run reports it already installed.
-        let out2 = ModsInstall::run(&ctx, ModsArgs { full: false, offline: true }).unwrap();
+        let out2 = ModsInstall::run(&ctx, ModsArgs { full: false, offline: true, server: None }).unwrap();
         assert_eq!(out2.already_installed, vec![562_231_559]);
         assert!(out2.installed.is_empty());
         let _ = std::fs::remove_dir_all(root);

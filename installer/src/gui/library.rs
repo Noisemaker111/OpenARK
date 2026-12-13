@@ -114,7 +114,7 @@ pub(super) enum Event {
     UpdateAvailable(Result<Option<crate::releases::ReleaseCandidate>, String>, bool),
     AppUpdated(Result<String, String>),
     Mods(u64, ModPageKey, Result<(Vec<Mod>, Option<u64>), String>),
-    Prepared(Option<Server>, Result<String, String>),
+    Prepared(Option<Server>, Result<(String, Option<String>), String>),
     TinyInstalled(Result<String, String>),
 }
 use super::scroll::{mods_more, visible_range, ModPageKey};
@@ -484,13 +484,20 @@ impl AppState {
                     self.busy_message = None;
                     self.refresh();
                     let mut password = self.password.clone();
-                    let launched = result.and_then(|url| {
+                    let mut mods_note: Option<String> = None;
+                    let launched = result.and_then(|(url, note)| {
+                        mods_note = note;
                         self.remember_tiny_folder();
                         self.launch(server.as_ref(), &password, Some(&url))
                     });
                     super::passwords::wipe(&mut password);
                     match launched {
-                        Ok(l) => self.launched_with(server.as_ref(), l),
+                        Ok(l) => {
+                            self.launched_with(server.as_ref(), l);
+                            if let Some(note) = mods_note {
+                                self.notice = Some(note);
+                            }
+                        }
                         Err(e) => {
                             // Keep the prompt and password so the user can retry.
                             if self.prompt.is_none() {
@@ -553,8 +560,23 @@ impl AppState {
             return;
         };
         let game = self.game;
+        let cfg = self.current_config();
+        let copies: Vec<PathBuf> = self
+            .status
+            .game_dir
+            .as_ref()
+            .filter(|_| self.status.game_dir_valid)
+            .map(|d| d.join("ShooterGame/Content/Mods"))
+            .filter(|m| m.is_dir())
+            .into_iter()
+            .collect();
         self.busy_message = Some(if server.is_some() { "Joining with Tiny…" } else { "Opening Tiny…" }.into());
         self.push_job(move || {
+            // Before launch: the server's required mods (its MOD<n>_s rules) plus subscribed
+            // mods land in Tiny; anything missing comes from one anonymous SteamCMD batch.
+            // A mod failure is reported after launch instead of blocking Join.
+            let server_mods = server.as_ref().map(crate::server_info::query_server_mods).unwrap_or_default();
+            let mods_note = crate::gui::play::ensure_tiny_mods(&cfg, &root, &copies, &server_mods);
             let result = crate::manifest::StreamInstallReceipt::load(game, &root).and_then(|r| {
                 let url = r.ok_or("Tiny installation unavailable.")?.stream_origin_url;
                 if !url.starts_with("https://") && crate::patcher::parse_steam_origin(&url).is_none() {
@@ -562,7 +584,7 @@ impl AppState {
                 }
                 Ok(url)
             });
-            Event::Prepared(server, result)
+            Event::Prepared(server, result.map(|url| (url, mods_note)))
         });
     }
     /// Home Tiny-row button when Tiny is not installed yet: open the Tiny Install walkthrough.

@@ -15,9 +15,13 @@
 //! 1. already-unpacked mods in another install (full ARK or Tiny): copy, never trust
 //!    a half-copied tree — verified by the `<id>/<id>.mod` pair existing;
 //! 2. a downloaded-but-unpacked Steam Workshop tree: unpack here;
-//! 3. Steam's cached item manifest + the public SteamPipe CDN: decrypt and unpack
-//!    without Steam's client ever scheduling the download (works while ARK is
-//!    uninstalled, when Steam's own workshop graph drops items).
+//! 3. anonymous SteamCMD (`crate::steamcmd`, Path B): one batched
+//!    `steamcmd +login anonymous +workshop_download_item 346110 ...` run fetches
+//!    every missing mod with no Steam login at all — the path that works for
+//!    Tiny players who never downloaded ARK (Steam skips their Workshop
+//!    downloads while the app is uninstalled);
+//! 4. Steam's cached item manifest + the public SteamPipe CDN: decrypt and unpack
+//!    without Steam's client ever scheduling the download.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -45,6 +49,9 @@ pub enum PlanSource {
     CopyFrom(PathBuf),
     /// Steam downloaded tree in `path`, not yet unpacked into a game folder.
     UnpackSteam(PathBuf),
+    /// Fetch anonymously via SteamCMD into the SteamCMD folder in `path`
+    /// (the tree may not exist yet; one batch run serves every such plan).
+    SteamCmd(PathBuf),
     /// Steam cached the item manifest in depotcache; fetch chunks from the CDN.
     SteamPipe,
     /// No way to fetch yet (reported to the player as the Steam step needed).
@@ -516,34 +523,34 @@ pub fn plan(
     target_mods: &Path,
     copies: &[PathBuf],
     sizes: &BTreeMap<u64, (String, u64)>,
+    server_mods: &[u64],
 ) -> Vec<Plan> {
     let items = steam.workshop_items(steam_content::ASE_APP_ID).unwrap_or_default();
-    items
-        .iter()
-        .map(|item| {
-            let (title, download_bytes) = sizes.get(&item.id).cloned().unwrap_or_default();
-            let gid = item.current_gid();
-            let source = if local_mod_installed(target_mods, item.id) {
+    // Subscribed items plus the joined server's required mods (a friend need not subscribe;
+    // gid 0 = unknown manifest, which only the CDN source needs).
+    let mut wanted: Vec<(u64, u64)> = items.iter().map(|i| (i.id, i.current_gid())).collect();
+    for &id in server_mods {
+        if !wanted.iter().any(|(w, _)| *w == id) {
+            wanted.push((id, 0));
+        }
+    }
+    wanted
+        .into_iter()
+        .map(|(id, gid)| {
+            let (title, download_bytes) = sizes.get(&id).cloned().unwrap_or_default();
+            let source = if local_mod_installed(target_mods, id) {
                 PlanSource::CopyFrom(target_mods.to_path_buf())
-            } else if let Some(src) = copies.iter().find(|c| local_mod_installed(c, item.id)) {
+            } else if let Some(src) = copies.iter().find(|c| local_mod_installed(c, id)) {
                 PlanSource::CopyFrom(src.clone())
-            } else if let Some(dir) = steam.workshop_content_dir(steam_content::ASE_APP_ID, item.id) {
+            } else if let Some(dir) = steam.workshop_content_dir(steam_content::ASE_APP_ID, id) {
                 PlanSource::UnpackSteam(dir)
-            } else if gid != 0
-                && steam.cached_workshop_manifest(WORKSHOP_DEPOT_ID, gid).is_ok()
-                && steam.has_key(WORKSHOP_DEPOT_ID)
-            {
-                PlanSource::SteamPipe
-            } else if gid == 0 {
-                PlanSource::Pending("Steam has no file list for this mod yet (never downloaded).".into())
             } else {
-                PlanSource::Pending(
-                    "Steam must cache this mod's file list first: start ARK's download in Steam \
-                     (steam://install/346110) until it begins, then run `OpenARK.exe mods install` again."
-                        .into(),
-                )
+                // Path B: anonymous SteamCMD needs no subscription, no cached
+                // manifest and no depot key, so it precedes the CDN source and
+                // leaves nothing pending for subscribed items.
+                PlanSource::SteamCmd(crate::steamcmd::steamcmd_dir())
             };
-            Plan { id: item.id, gid, title, download_bytes, source }
+            Plan { id: id, gid, title, download_bytes, source }
         })
         .collect()
 }
@@ -589,18 +596,11 @@ pub fn statuses(
                 format!("Workshop item {id}")
             };
             let installed_in_steam = item.map(|i| i.downloaded()).unwrap_or(false);
-            let pending_reason = match &item {
-                Some(i) if i.downloaded() => None,
-                Some(i) if i.current_gid() == 0 => Some("Steam has no file list for this mod yet (never downloaded).".into()),
-                Some(_) => Some(
-                    "Not downloaded by Steam yet. In Steam, start installing ARK \
-                     (steam://install/346110) until its download begins, then \
-                     `OpenARK.exe mods install` fetches it straight from Steam's servers — \
-                     or let Steam finish the mod download with ARK installed."
-                        .into(),
-                ),
-                None => None,
-            };
+            // Anonymous SteamCMD (Path B) can fetch any subscribed item, so a
+            // mod Steam never downloaded is no longer pending: it downloads
+            // on `mods install` / Join with no login and no ARK install.
+            let pending_reason = None;
+            let _ = &item;
             ModStatus {
                 id,
                 title,
@@ -637,12 +637,125 @@ pub fn install_one(
             unpack_tree(dir, target_mods, plan.id)?;
             Ok(local_mod_bytes(target_mods, plan.id))
         }
+        PlanSource::SteamCmd(dir) => {
+            let trees = crate::steamcmd::download_batch(dir, &[plan.id], &|_| {}).map_err(|e| format!("mod {}: {e}", plan.id))?;
+            let tree = trees.get(&plan.id).ok_or_else(|| format!("SteamCMD did not download mod {} (no Success line).", plan.id))?;
+            unpack_tree(tree, target_mods, plan.id)?;
+            Ok(local_mod_bytes(target_mods, plan.id))
+        }
         PlanSource::SteamPipe => {
             let cdn = steam_content::Cdn::discover().map_err(|e| format!("Steam's download servers are unreachable ({e})."))?;
             install_from_cdn(&cdn, steam, target_mods, plan.id, plan.gid, on_progress)
         }
         PlanSource::Pending(reason) => Err(reason.clone()),
     }
+}
+
+/// Result of one `install_missing` run, shared by `mods install` and GUI Join.
+#[derive(Debug, Default)]
+pub struct InstallOutcome {
+    /// (id, installed local bytes, source label)
+    pub installed: Vec<(u64, u64, String)>,
+    pub already_installed: Vec<u64>,
+    /// (id, reason)
+    pub pending: Vec<(u64, String)>,
+    /// (id, error)
+    pub errors: Vec<(u64, String)>,
+    /// Bytes the SteamPipe path reported downloading (SteamCMD reports per-mod
+    /// completion instead; its published sizes ride in the outcome rows).
+    pub downloaded_bytes: u64,
+}
+
+pub fn source_label(source: &PlanSource) -> String {
+    match source {
+        PlanSource::CopyFrom(_) => "copied from the other install".into(),
+        PlanSource::UnpackSteam(_) => "unpacked from Steam's download".into(),
+        PlanSource::SteamCmd(_) => "downloaded anonymously from Steam Workshop".into(),
+        PlanSource::SteamPipe => "downloaded from Steam".into(),
+        PlanSource::Pending(_) => "pending".into(),
+    }
+}
+
+/// Install every subscribed mod that is missing from `target_mods`: copy /
+/// unpack / CDN per mod, and one batched anonymous SteamCMD run for all
+/// Path B mods first (one `Success.` line of progress per mod via `on_event`).
+pub fn install_missing(
+    steam: &SteamRoot,
+    target_mods: &Path,
+    copies: &[PathBuf],
+    sizes: &BTreeMap<u64, (String, u64)>,
+    server_mods: &[u64],
+    on_event: &dyn Fn(String),
+) -> InstallOutcome {
+    let mut out = InstallOutcome::default();
+    let plans = plan(steam, target_mods, copies, sizes, server_mods);
+    // Path B batch: a single SteamCMD process for every missing anonymous mod.
+    let mut batch_error: Option<String> = None;
+    let mut batch_trees: BTreeMap<u64, PathBuf> = BTreeMap::new();
+    let steamcmd_plans: Vec<&Plan> = plans.iter().filter(|p| matches!(p.source, PlanSource::SteamCmd(_))).collect();
+    if !steamcmd_plans.is_empty() {
+        let dir = match &steamcmd_plans[0].source {
+            PlanSource::SteamCmd(d) => d.clone(),
+            _ => unreachable!(),
+        };
+        let ids: Vec<u64> = steamcmd_plans.iter().map(|p| p.id).collect();
+        let total: u64 = steamcmd_plans.iter().map(|p| p.download_bytes).sum();
+        on_event(format!(
+            "Downloading {} mod{} anonymously from Steam Workshop{}...",
+            ids.len(),
+            if ids.len() == 1 { "" } else { "s" },
+            if total > 0 { format!(" ({:.1} MB)", total as f64 / 1_000_000.0) } else { String::new() }
+        ));
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        match crate::steamcmd::download_batch(&dir, &ids, &|id| {
+            let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            on_event(format!("downloaded mod {id} ({n}/{})", ids.len()));
+        }) {
+            Ok(trees) => batch_trees = trees,
+            Err(e) => batch_error = Some(e),
+        }
+    }
+    for plan in &plans {
+        match &plan.source {
+            PlanSource::Pending(reason) => out.pending.push((plan.id, reason.clone())),
+            PlanSource::CopyFrom(dir) if dir == target_mods => out.already_installed.push(plan.id),
+            PlanSource::SteamCmd(dir) => {
+                let label = source_label(&plan.source);
+                match batch_trees.get(&plan.id) {
+                    Some(tree) => match unpack_tree(tree, target_mods, plan.id) {
+                        Ok(_) => out.installed.push((plan.id, local_mod_bytes(target_mods, plan.id), label)),
+                        Err(e) => out.errors.push((plan.id, e)),
+                    },
+                    None => {
+                        let _ = dir;
+                        let reason = batch_error
+                            .clone()
+                            .unwrap_or_else(|| format!("SteamCMD did not download mod {} (no Success line).", plan.id));
+                        out.errors.push((plan.id, reason));
+                    }
+                }
+            }
+            source => {
+                let label = source_label(source);
+                let expected = if plan.download_bytes > 0 {
+                    format!(" ({:.1} MB)", plan.download_bytes as f64 / 1_000_000.0)
+                } else {
+                    String::new()
+                };
+                on_event(format!("Installing mod {} {}{}...", plan.id, plan.title, expected));
+                let last = std::sync::atomic::AtomicU64::new(0);
+                let result = install_one(plan, steam, target_mods, &|done: u64| {
+                    last.store(done, std::sync::atomic::Ordering::Relaxed);
+                });
+                out.downloaded_bytes = out.downloaded_bytes.saturating_add(last.load(std::sync::atomic::Ordering::Relaxed));
+                match result {
+                    Ok(bytes) => out.installed.push((plan.id, bytes, label)),
+                    Err(e) => out.errors.push((plan.id, e)),
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
