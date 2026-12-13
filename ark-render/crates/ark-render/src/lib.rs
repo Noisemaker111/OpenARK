@@ -271,9 +271,15 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
 
         let risky = has_switch("-arkriskyfixes");
         let mut startup_skipped = 0u32;
-        // Layer 4: every activation (launch and hot-swap) re-reads env + `ark_opt_override.env`.
-        opt_registry::init(Some(&opt_registry::override_file_path(&dir)), runtime_cfg.streaming_enabled);
+        // Layer 4: every activation (launch and hot-swap) re-reads env + `ark_opt_override.env`,
+        // then a watcher applies live-capable opts when the file changes.
+        let override_path = opt_registry::override_file_path(&dir);
+        let override_sig = opt_registry::override_signature(&override_path);
+        opt_registry::init(Some(&override_path), runtime_cfg.streaming_enabled);
         log(&opt_registry::summary_line());
+        if in_shootergame() {
+            start_opt_watch(override_path, override_sig, runtime_cfg.streaming_enabled);
+        }
         invariants::on_activate();
 
         let plan = stream_config::ActivationPlan::compute(
@@ -399,6 +405,31 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
         0
     });
     res.unwrap_or(-3)
+}
+
+/// Watches `ark_opt_override.env` twice a second and applies `opt_registry::LIVE_APPLY` opts when
+/// it changes (edit or delete), so toggling chat needs no swap or restart. One thread per payload;
+/// it exits after this payload deactivates (old payloads stay loaded, like the agent pipe).
+fn start_opt_watch(path: std::path::PathBuf, mut last: Option<(u64, std::time::SystemTime)>, streaming: bool) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("ark-opt-watch".into()).spawn(move || {
+        while !host::is_deactivated() {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let sig = opt_registry::override_signature(&path);
+            if sig == last || host::is_deactivated() {
+                continue;
+            }
+            last = sig;
+            let states = opt_registry::evaluate(Some(&path), streaming);
+            log(&opt_registry::apply_live(&opt_registry::OPT_REGISTRY, &states).summary_line());
+        }
+    });
+    if spawned.is_err() {
+        log("opt_registry: watcher thread failed to start; opts change on the next swap");
+    }
 }
 
 /// Self-check called by `d3d11.dll` immediately after `ark_payload_activate_v1`.

@@ -7,8 +7,9 @@
 //! recall sent lines; Tab cycles global/tribe/alliance/local; Ctrl+V pastes. Lines render ARK
 //! `<RichColor>` tags and markdown (`markup.rs`), with per-channel colours (`model.rs`).
 //!
-//! Opt `chat` (HotToggle). Off, or a payload without it: every hook runs stock and ARK's chat is
-//! back. Game calls live in `hooks.rs`; everything else is pure and tested offline.
+//! Opt `chat` (HotToggle, applied live: editing `ark_opt_override.env` turns it on or off within a
+//! second, no swap). Off, or a payload without it: every hook runs stock and ARK's chat is back.
+//! Game calls live in `hooks.rs`; everything else is pure and tested offline.
 
 mod hooks;
 pub mod input;
@@ -20,21 +21,18 @@ pub mod state;
 pub mod wrap;
 
 use core::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
-
-use game_toolkit::ptr::GamePtr;
 
 use crate::hud::canvas::{CanvasCtx, FontKind};
 use crate::hud::draw_cmd::DrawList;
 use crate::opt_registry::{ids, is_enabled};
+use input::KeyAction;
 use markup::SpanStyle;
 use model::{Channel, ChatLine};
 use state::ChatState;
 
 static STATE: Mutex<Option<ChatState>> = Mutex::new(None);
-static LAST_HUD: AtomicUsize = AtomicUsize::new(0);
 
 pub fn enabled() -> bool {
     is_enabled(ids::CHAT)
@@ -59,11 +57,6 @@ fn with_state<R>(f: impl FnOnce(&mut ChatState) -> R) -> Option<R> {
     Some(f(g.get_or_insert_with(ChatState::default)))
 }
 
-/// The HUD the chat last drew on (for hiding ARK's box when the chat key opens ours).
-fn last_hud() -> *mut c_void {
-    GamePtr::<c_void>::new(LAST_HUD.load(Ordering::Acquire)).map_or(std::ptr::null_mut(), |p| p.as_mut_ptr())
-}
-
 fn push_line(line: ChatLine) {
     let t = now();
     with_state(|st| st.push(line, t));
@@ -71,7 +64,14 @@ fn push_line(line: ChatLine) {
 
 fn open_input(channel: Channel) {
     let t = now();
-    with_state(|st| st.open(channel, t));
+    let opened = with_state(|st| {
+        let was = st.open;
+        st.open(channel, t);
+        !was
+    });
+    if opened == Some(true) {
+        crate::log(&format!("chat: input opened ({channel:?})"));
+    }
 }
 
 const VK_CONTROL: i32 = 0x11;
@@ -89,7 +89,8 @@ pub fn on_window_message(msg: u32, wparam: usize) -> bool {
     let on = hooks::active();
     let ctrl = crate::ue::is_key_down(VK_CONTROL);
     let t = now();
-    with_state(|st| {
+    let (consume, closed) = with_state(|st| {
+        let was_open = st.open;
         if !on && st.open {
             st.close();
         }
@@ -99,21 +100,38 @@ pub fn on_window_message(msg: u32, wparam: usize) -> bool {
         } else {
             None
         };
+        let sent = st.outbox.len();
         st.apply(r.action, t, paste.as_deref());
-        r.consume
+        let closed = (was_open && !st.open).then(|| close_reason(on, r.action, st.outbox.len() > sent));
+        (r.consume, closed)
     })
-    .unwrap_or(false)
+    .unwrap_or((false, None));
+    if let Some(reason) = closed {
+        crate::log(&format!("chat: input closed ({reason})"));
+    }
+    consume
+}
+
+/// Why the input closed, for the log (never the text).
+fn close_reason(on: bool, action: KeyAction, queued: bool) -> &'static str {
+    match action {
+        _ if !on => "chat turned off",
+        KeyAction::Submit if queued => "sent",
+        KeyAction::Submit => "empty or /clear",
+        KeyAction::Cancel => "cancelled",
+        _ => "closed",
+    }
 }
 
 /// Draws the chat inside `AShooterHUD::DrawHUD` and sends queued lines (game thread).
 pub fn draw_on_hud(ctx: &CanvasCtx) {
     if !hooks::active() {
+        if enabled() {
+            // Turned on live (`ark_opt_override.env`): hook on this game-thread frame.
+            hooks::ensure_installed();
+        }
         return;
     }
-    LAST_HUD.store(
-        GamePtr::<c_void>::from_ptr(ctx.hud).map_or(0, |p| p.addr()),
-        Ordering::Release,
-    );
     hooks::hide_ark_chat_box(ctx.hud);
     let p = render::panel(ctx.clip_x, ctx.clip_y);
     let measure = |t: &str, s: &SpanStyle| {
@@ -140,6 +158,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
     }
     for msg in &outbox {
         hooks::send(ctx.hud, msg);
+        crate::log(&format!("chat: sent {} chars ({:?})", msg.text.chars().count(), msg.channel));
     }
 }
 
@@ -213,6 +232,70 @@ mod tests {
         assert_eq!(st.outbox[0].text, "g");
         assert_eq!(st.outbox[0].channel, Channel::Global);
     }
+
+    /// A real `FChatMessage` (PDB layout) through the receive hook's own code, then drawn.
+    #[test]
+    fn received_message_reaches_the_screen() {
+        use crate::game::field::{
+            FChatMessage_ChatType, FChatMessage_Message, FChatMessage_SenderName, FChatMessage_SenderSteamName,
+        };
+        use crate::ue::FString;
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (name, steam, body) = (wide("Rex"), wide("Jon"), wide("hello **tribe** <RichColor Color=\"1,0.5,0,1\">orange</>"));
+        let size = [FChatMessage_SenderName, FChatMessage_SenderSteamName, FChatMessage_Message, FChatMessage_ChatType]
+            .into_iter()
+            .max()
+            .unwrap()
+            + 16;
+        let mut msg = vec![0u64; size.div_ceil(8)];
+        let base = msg.as_mut_ptr().cast::<u8>();
+        unsafe {
+            for (off, s) in [(FChatMessage_SenderName, &name), (FChatMessage_SenderSteamName, &steam), (FChatMessage_Message, &body)] {
+                // Read-only here (the hook reads, the stock function frees in game).
+                base.add(off).cast::<FString>().write_unaligned(FString::borrowed(s));
+            }
+            *base.add(FChatMessage_ChatType) = 3; // EChatType::TribeChat
+        }
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        STATE.lock().unwrap().take();
+        assert!(hooks::capture_received(base.cast()));
+        let mut st = STATE.lock().unwrap().take().expect("line stored");
+        assert_eq!(st.entries.len(), 1);
+        assert_eq!(st.entries[0].line.channel, Channel::Tribe);
+        assert_eq!(st.entries[0].line.sender, "Rex");
+
+        let p = render::panel(1920.0, 1080.0);
+        // Half a second of 60 fps HUD frames, as `draw_on_hud` runs them (the line slides in).
+        for _ in 0..30 {
+            st.layout(p.text_w, p.scale, p.row_h, p.hist_bottom - p.hist_top, &wrap::fixed_measure);
+            st.scroll.tick(1.0 / 60.0);
+        }
+        let mut list = DrawList::new(1920.0, 1080.0);
+        render::draw(&mut list, &st, &p, st.entries[0].at + 0.5, &wrap::fixed_measure);
+        let texts: Vec<&str> = list
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                crate::hud::draw_cmd::DrawCmd::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        for want in ["tribe", "orange"] {
+            assert!(texts.iter().any(|t| t.contains(want)), "{want} not drawn in {texts:?}");
+        }
+        assert!(texts.iter().any(|t| t.contains("Rex")), "sender drawn: {texts:?}");
+        assert!(!texts.iter().any(|t| t.contains("RichColor") || t.contains("**")), "markup is styled, not shown");
+    }
+
+    #[test]
+    fn close_reasons_name_what_happened() {
+        assert_eq!(close_reason(true, KeyAction::Submit, true), "sent");
+        assert_eq!(close_reason(true, KeyAction::Submit, false), "empty or /clear");
+        assert_eq!(close_reason(true, KeyAction::Cancel, false), "cancelled");
+        assert_eq!(close_reason(false, KeyAction::Char('a'), false), "chat turned off");
+    }
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn chat_opt_is_registered_hot_toggle_and_off_by_default() {
