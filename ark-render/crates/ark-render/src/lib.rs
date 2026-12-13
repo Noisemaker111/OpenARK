@@ -60,6 +60,7 @@ pub mod stream_config;
 mod symbols;
 mod tickfix;
 mod timeline;
+mod tiny_overlay;
 pub(crate) mod ue;
 pub mod vis_oracle;
 pub mod visfix;
@@ -353,6 +354,11 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
         if plan.install_loadfix_perf_hooks || plan.install_stream_vfs {
             loadfix::install(&plan, runtime_cfg.stream.as_ref());
         }
+        if plan.install_stream_vfs {
+            if let Some(cfg) = runtime_cfg.stream.as_ref() {
+                tiny_overlay::start(&cfg.cache_dir);
+            }
+        }
         if plan.install_bench_tick {
             bench::install(plan.install_bench_steam_join_hooks);
         }
@@ -406,6 +412,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
     let _ = std::panic::catch_unwind(|| {
         host::mark_deactivated();
         join_overlay::on_deactivate();
+        tiny_overlay::on_deactivate();
         loadfix::on_deactivate();
         browserfix::on_deactivate();
         mod_disable::forget();

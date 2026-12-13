@@ -302,6 +302,10 @@ impl OriginSource for SteamOrigin {
         Ok(out)
     }
 
+    fn network_bytes(&self) -> Option<u64> {
+        Some(self.stats.net_bytes.load(Ordering::Relaxed))
+    }
+
     fn chunk_stats(&self) -> Option<ChunkOriginStats> {
         let s = &self.stats;
         let (p50, p95) = match s.lat_us.lock() {

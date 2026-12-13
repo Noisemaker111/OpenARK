@@ -216,6 +216,22 @@ pub(crate) fn open_read(norm_path: &str) -> *mut c_void {
     }
 }
 
+/// Live counters + what the game opened last, for the Tiny loading panel (any thread, non-blocking).
+pub(crate) struct LiveSnapshot {
+    pub counters: ark_stream::origin::LiveStreamCounters,
+    pub last_path: Option<String>,
+    pub last_umap: Option<String>,
+}
+
+pub(crate) fn live_snapshot() -> Option<LiveSnapshot> {
+    let c = client()?;
+    Some(LiveSnapshot {
+        counters: c.live_counters(),
+        last_path: c.last_opened_path().map(str::to_string),
+        last_umap: c.last_opened_umap().map(str::to_string),
+    })
+}
+
 #[allow(dead_code)]
 pub fn metrics() -> Option<OriginClientMetrics> {
     client().map(|c| c.metrics())
