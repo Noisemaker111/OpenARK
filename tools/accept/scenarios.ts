@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // accept.json scenarios: each one builds this checkout into the rig (tools/accept/rig.ts), starts the rig's
 // own ARK the way Jon's app does, and passes only on what the game itself reports (its log, its events, its
-// screens). Jon's ARK is never started, stopped, clicked or joined; joins go to a map he is not on.
+// screens). Jon's ARK is never started, stopped, clicked or joined. Join scenarios need his Steam account, so
+// they defer (exit 3, "deferred: Steam account in use") while his ARK runs; watch.ts runs them when it closes.
 //
 //   bun tools/accept/scenarios.ts <id>        run one scenario (accept runs them: `accept run <id>`)
 //   bun tools/accept/scenarios.ts list
@@ -10,6 +11,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rig from "./rig.ts";
+import { arkStarts, jonArk, steamInUse } from "./jon.ts";
 
 const { say } = rig;
 
@@ -85,6 +87,10 @@ export function travelPorts(ueLog: string): number[] {
 const evidenceDir = (id: string) => join(rig.root, "target", "accept", id);
 
 class Fail extends Error {}
+/** The scenario cannot run now (Jon's ARK holds the Steam account); not a product failure. */
+class Deferred extends Error {}
+/** Exit code of a deferred scenario. accept records it as not passed; watch.ts and the gate know it waits for Jon. */
+export const DEFERRED_EXIT = 3;
 function expect(ok: unknown, what: string): void {
   if (!ok) throw new Fail(what);
   say(`ok  ${what}`);
@@ -120,30 +126,17 @@ function bootChecks(built: rig.Built): BootFacts {
   return f;
 }
 
-/** Jon's ARK: pid, and the map he is on (read over his agent pipe, never driven). */
-function jonGame(): { pid: number; map: string | null } | null {
-  const pid = rig.jonPids()[0];
-  if (!pid) return null;
-  try {
-    const st = JSON.parse(rig.openark(["game", "state", "--pid", String(pid), "--timeout", "5", "--json"])) as { state?: { map?: string; server?: string } };
-    return { pid, map: st.state?.map ?? st.state?.server ?? null };
-  } catch {
-    return { pid, map: null };
-  }
-}
-
 type Server = { name: string; target: string; players: number | null };
 const squash = (s: string) => s.toLowerCase().replace(/[\s_]/g, "").replace(/p$/, "");
 
-/** A cluster map with nobody on it and not the map Jon plays: the rig joins with Jon's Steam account. */
+/** A cluster map with nobody on it (the rig joins with Jon's Steam account; his ARK is closed, see main). */
 function pickServer(prefer: string[]): Server {
   const out = JSON.parse(rig.openark(["servers", "--json"])) as { name?: string; map?: string; target?: string; players?: number | null }[];
   const list: Server[] = out.map((s) => ({ name: s.map ?? s.name ?? "?", target: s.target ?? "", players: s.players ?? null }));
-  const jon = jonGame();
-  const free = list.filter((s) => s.target && s.players === 0 && (!jon?.map || squash(s.name) !== squash(jon.map)));
+  const free = list.filter((s) => s.target && s.players === 0);
   const pick = prefer.map((p) => free.find((s) => squash(s.name) === squash(p))).find(Boolean) ?? free[0];
-  if (!pick) throw new Fail(`no empty cluster map to join next to Jon (servers: ${list.map((s) => `${s.name} ${s.players}`).join(", ")})`);
-  say(`target ${pick.name} (${pick.target}, ${pick.players} players); Jon's ARK ${jon ? `pid ${jon.pid} on ${jon.map ?? "?"}` : "not running"}`);
+  if (!pick) throw new Fail(`no empty cluster map to join (servers: ${list.map((s) => `${s.name} ${s.players}`).join(", ")})`);
+  say(`target ${pick.name} (${pick.target}, ${pick.players} players)`);
   return pick;
 }
 
@@ -177,24 +170,37 @@ const evLine = (e: Ev) =>
 /**
  * Join `server` the way the app's Join button does (`OpenARK.exe join`: same checks, args and saved
  * password), on the hidden desktop, and follow the rig's events to the world or the first failure.
- * Jon's ARK is followed at the same time: any disconnect on his side stops the rig at once.
+ * If Jon starts his ARK meanwhile, the join defers at once and main() closes the rig (his session wins).
  */
 async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise<{ pid: number; events: Ev[] }> {
-  const jon = jonGame();
+  // Subscribe first, then look: a launch between the two is never missed.
+  const starts = arkStarts();
+  await starts.ready;
+  const busy = steamInUse(jonArk());
+  if (busy) {
+    starts.stop();
+    throw new Deferred(busy);
+  }
   // The app's Join uses the password saved for that map; the rig has Jon's saved ones plus the agents' cluster password.
   const pw = rig.joinPassword();
   const joinArgs = ["join", server.target, "--tiny", "--desktop", rig.DESKTOP, "--json", ...(pw ? ["--password-stdin"] : [])];
-  const started = JSON.parse(rig.openark(joinArgs, [0], pw ? `${pw}\n` : undefined)) as { pid: number; args: string[] };
+  let started: { pid: number; args: string[] };
+  try {
+    started = JSON.parse(rig.openark(joinArgs, [0], pw ? `${pw}\n` : undefined)) as { pid: number; args: string[] };
+  } catch (e) {
+    starts.stop();
+    throw e;
+  }
   say(`rig ARK pid ${started.pid} joining ${server.target}: ${started.args.join(" ")}`);
   const events: Ev[] = [];
   const t0 = Date.now();
   let settle: (v: { ok: boolean; why: string }) => void = () => {};
   const verdict = new Promise<{ ok: boolean; why: string }>((r) => (settle = r));
-  const jonWatch = jon
-    ? follow(jon.pid, timeoutS, (e) => {
-        if (e.kind === "disconnected" || e.kind === "crash" || e.kind === "closed") settle({ ok: false, why: `Jon's game reported ${evLine(e)} during the rig join; rig stopped` });
-      })
-    : null;
+  let jonStarted: number | null = null;
+  void starts.nextJon().then((jp) => {
+    jonStarted = jp;
+    settle({ ok: false, why: `Jon started ARK (pid ${jp})` });
+  });
   const w = follow(started.pid, timeoutS, (e) => {
     events.push(e);
     say(`  rig ${evLine(e)}`);
@@ -205,14 +211,12 @@ async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise
   try {
     const v = await verdict;
     writeFileSync(join(evidenceDir(id), "events.jsonl"), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
-    // Seen Dec 13 2026: password accepted, then ConnectionTimeout with "PC: NoPC" while Jon was in the world on the
-    // same Steam account. Likely Steam refuses a second game session per account; a second account would settle it.
-    const shared = !v.ok && /NoPC/.test(v.why) && jon?.map ? ` (the rig logs in with Jon's Steam account and Jon is in the world on ${jon.map})` : "";
-    expect(v.ok, `join ${server.name}: ${v.why}${shared} after ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    if (jonStarted) throw new Deferred(`deferred: Jon started ARK (pid ${jonStarted}) during the rig join; the rig closes now and watch.ts reruns it when his game closes`);
+    expect(v.ok, `join ${server.name}: ${v.why} after ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     return { pid: started.pid, events };
   } finally {
     w.stop();
-    jonWatch?.stop();
+    starts.stop();
   }
 }
 
@@ -243,7 +247,8 @@ function ueLog(): string {
   return existsSync(f) ? readFileSync(f, "utf8") : "";
 }
 
-type Scenario = { says: string; run: () => Promise<void> | void };
+/** `steam`: the scenario joins a server with Jon's Steam account, so it only runs while his ARK is closed. */
+type Scenario = { says: string; steam?: true; run: () => Promise<void> | void };
 
 const SCENARIOS: Record<string, Scenario> = {
   "hooks-match-shipping-exe": {
@@ -291,6 +296,7 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   "join-uses-game-port": {
     says: "Jon 12/13: join went to the query port 27015 and sat on a timeout",
+    steam: true,
     async run() {
       rig.install();
       enableChat();
@@ -304,6 +310,7 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   "modded-join-no-mismatch": {
     says: "Jon 12/13: joining the modded server from Tiny ended on a mod mismatch",
+    steam: true,
     async run() {
       rig.install();
       enableChat();
@@ -314,6 +321,7 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   "live-added-mod-reaches-tiny": {
     says: "Jon 12/13: a mod added live to the server (Structures Plus 731604991) must reach Tiny before the join",
+    steam: true,
     async run() {
       const mod = process.env.ACCEPT_LIVE_MOD ?? "731604991";
       rig.install();
@@ -349,6 +357,8 @@ const SCENARIOS: Record<string, Scenario> = {
 };
 
 export const ids = Object.keys(SCENARIOS);
+/** Scenarios that wait for Jon's ARK to close (they log in with his Steam account). */
+export const steamIds = ids.filter((id) => SCENARIOS[id]!.steam);
 
 async function main(argv: string[]): Promise<number> {
   const id = argv[0];
@@ -364,16 +374,24 @@ async function main(argv: string[]): Promise<number> {
   const ev = evidenceDir(id);
   rmSync(ev, { recursive: true, force: true });
   mkdirSync(ev, { recursive: true });
-  const release = rig.lock(id);
-  let result = { id, ok: false, why: "" };
   say(`scenario ${id}: ${s.says}`);
+  // Checked before the build and the rig: with Jon's ARK open this answers in about a second, not a 65 s timeout.
+  const busy = s.steam ? steamInUse(jonArk()) : null;
+  if (busy) {
+    writeFileSync(join(ev, "result.json"), JSON.stringify({ id, ok: false, deferred: true, why: busy }, null, 2));
+    say(`DEFERRED ${id}: ${busy}`);
+    return DEFERRED_EXIT;
+  }
+  const release = rig.lock(id);
+  let result: { id: string; ok: boolean; deferred?: true; why: string } = { id, ok: false, why: "" };
   try {
     await s.run();
     result = { id, ok: true, why: "passed" };
   } catch (e) {
-    result = { id, ok: false, why: e instanceof Error ? e.message : String(e) };
-    console.error(`FAIL ${result.why}`);
-    if (!(e instanceof Fail) && e instanceof Error && e.stack) console.error(e.stack);
+    const deferred = e instanceof Deferred;
+    result = { id, ok: false, ...(deferred ? { deferred: true as const } : {}), why: e instanceof Error ? e.message : String(e) };
+    console.error(`${deferred ? "DEFERRED" : "FAIL"} ${result.why}`);
+    if (!(e instanceof Fail) && !deferred && e instanceof Error && e.stack) console.error(e.stack);
   } finally {
     try {
       rig.down();
@@ -384,8 +402,8 @@ async function main(argv: string[]): Promise<number> {
     writeFileSync(join(ev, "result.json"), JSON.stringify(result, null, 2));
     release();
   }
-  say(`${result.ok ? "PASS" : "FAIL"} ${id}; evidence ${ev}`);
-  return result.ok ? 0 : 1;
+  say(`${result.ok ? "PASS" : result.deferred ? "DEFERRED" : "FAIL"} ${id}; evidence ${ev}`);
+  return result.ok ? 0 : result.deferred ? DEFERRED_EXIT : 1;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));
