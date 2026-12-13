@@ -8,6 +8,7 @@ use ark_contracts::paths::LIVE_SETTINGS_KV;
 use ark_server_abi::offsets::WILD_TEAM_MAX;
 use ark_server_abi::ue::to_world;
 use std::path::Path;
+pub mod tames;
 
 pub const MAP_POLICY_TXT: &str = "map-policy.txt";
 pub const SUICIDE_COOLDOWN_MS: u64 = 5_000;
@@ -1395,8 +1396,7 @@ mod live {
         }
     }
 
-    /// Immediately sends policy metadata, visible player positions, and ALL active death bags
-    /// to a newly capable client on `hello` / rejoin.
+    /// Sends a newly capable client (`hello` / rejoin) policy, visible players, ALL death bags, and its tribe's tames.
     pub fn sync_player(dir: &Path, gm: usize, p: Player, on: &[Player]) {
         let all = collect_snapshots(on);
         let now = Instant::now();
@@ -1406,6 +1406,7 @@ mod live {
             ensure_policy(&mut l, dir, false);
             push_players_to(&mut l, p, &all, true, now);
             sync_player_deaths(&mut l, world, p);
+            super::tames::sync_player(p);
         });
     }
 
@@ -1417,15 +1418,14 @@ mod live {
             let mut l = cell.borrow_mut();
             let policy_changed = ensure_policy(&mut l, dir, reload_policy);
             if capable.is_empty() || on.is_empty() {
-                if !l.viewers.is_empty() {
-                    l.viewers.clear();
-                }
+                l.viewers.clear();
                 return;
             }
             l.viewers.retain(|p, _| capable.contains(p));
             l.suicide_last_ms.retain(|pc, _| on.iter().any(|p| p.pc == *pc));
 
             poll_deaths(&mut l, gm, capable, now);
+            super::tames::tick(gm, capable, now);
 
             if !policy_changed && l.last_stream.is_some_and(|t| now.duration_since(t) < STREAM_INTERVAL) {
                 return;

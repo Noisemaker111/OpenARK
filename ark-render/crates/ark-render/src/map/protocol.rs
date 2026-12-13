@@ -158,24 +158,6 @@ pub struct DrawStroke {
     pub points: Vec<[u16; 2]>,
 }
 
-/// Live teammate / ally / tame / bed map pin synced from the server.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MapEntityPin {
-    pub kind: EntityPinKind,
-    pub name: String,
-    pub world: [f32; 3],
-    pub yaw_deg: f32,
-    pub is_tribe: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EntityPinKind {
-    Player,
-    TribeMember,
-    Tame,
-    Bed,
-}
-
 /// Pure share-scope visibility rule verified offline and enforced locally in addition to server filtering.
 pub fn should_display_shared(
     scope: ShareScope,
@@ -628,41 +610,6 @@ pub fn decode_draw_msg(arg: &str) -> Option<DrawStroke> {
         width_px,
         points,
     })
-}
-
-/// Decodes server ally/tribe/tame/bed position update:
-/// `kind:name:x:y:z:yaw:tribe;...` (or legacy `name|x|y|yaw|riding;...`).
-pub fn decode_entities_msg(arg: &str) -> Vec<MapEntityPin> {
-    let mut out = Vec::new();
-    for entry in arg.split(';') {
-        let e = entry.trim();
-        if e.is_empty() {
-            continue;
-        }
-        let cols: Vec<&str> = e.split('|').collect();
-        if cols.len() >= 5 {
-            if let (Ok(x), Ok(y), Ok(yaw)) = (
-                cols[1].parse::<f32>(),
-                cols[2].parse::<f32>(),
-                cols[3].parse::<f32>(),
-            ) {
-                let kind = match cols.get(5).copied().unwrap_or("tribe") {
-                    "tame" => EntityPinKind::Tame,
-                    "bed" => EntityPinKind::Bed,
-                    "player" => EntityPinKind::Player,
-                    _ => EntityPinKind::TribeMember,
-                };
-                out.push(MapEntityPin {
-                    kind,
-                    name: cols[0].to_string(),
-                    world: [x, y, 0.0],
-                    yaw_deg: yaw,
-                    is_tribe: kind != EntityPinKind::Player,
-                });
-            }
-        }
-    }
-    out
 }
 
 fn is_hex_color(s: &str) -> bool {

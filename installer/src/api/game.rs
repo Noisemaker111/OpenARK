@@ -136,7 +136,7 @@ impl Command for GameStatus {
 fn crash_lines(c: &Value) -> Vec<String> {
     let Ok(crash) = serde_json::from_value::<game_watch::Crash>(c.clone()) else { return Vec::new() };
     let mut lines = vec![format!("  crash: {}", crash.headline())];
-    lines.extend(crash.frame_lines().into_iter().map(|l| format!("  {l}")));
+    lines.extend(crash.report_lines().into_iter().map(|l| format!("  {l}")));
     for f in [&crash.dump, &crash.crashstack].into_iter().flatten() {
         lines.push(format!("  file: {}", f.display()));
     }

@@ -315,7 +315,7 @@ pub fn build_linux_bin_index(
 
     // Enrich with Windows PDB RVA + signature if cached `.winidx` exists (or `--with-win` requested).
     if let Some(pdb) = win_pdb {
-        let exe = pdb.with_extension("exe");
+        let exe = crate::image::image_for_pdb(pdb);
         if pdb.exists() && exe.exists() && (force_win || has_cached_winidx(&exe)) {
             if let Ok(widx) = win_index::load_or_build(pdb, &exe, false) {
                 let mut by_pretty: HashMap<&str, usize> = HashMap::with_capacity(widx.funcs.len());

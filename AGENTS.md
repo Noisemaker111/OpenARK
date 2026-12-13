@@ -33,3 +33,8 @@ Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is *
 - UE4 frees a by-value FString it receives. Pass `ue::OwnedFString`, never a static or Rust-owned buffer. Hook prologues must match the shipping exe; `bun run check` verifies both.
 - `game join` takes `host:query_port`. The game port is separate (query 27015 is not a game port).
 - Before `openark land`, run `bun.exe tools/check.ts` locally with `set -o pipefail` (a `| tail` hides failures). A plain `bun run check` from an agent shell can be routed to a Linux box with no PDB, which silently skips the prologue and symbol checks. Use `cargo.exe` / `bun.exe` on this PC; compute's Linux boxes have no `ShooterGame.pdb`.
+- Symbols: `openark pdb <client|server|payload> <sym|disasm|fields|search> <arg> [--out file]` (`openark pdb where` shows what it found). It finds pdbscan, ARK_DIR, the payload `.dll` and the server PDB on the host itself; never set ARK_DIR by hand or copy `ark_payload.dll` to `.exe`.
+- Crashes: `OpenARK.exe game crash [--win64 <dir>]` names exe and payload frames (PDBs matched by the dump's GUID) and prints the fault address and registers. Don't write minidump parsers.
+- Line caps: `openark hygiene-check --rules <path>` shows a file's cap, ceiling, headroom and banned patterns. `--raise <path> --to <N> --why "..."` is the only way to lift a ceiling; a hand-edited baseline fails the check.
+- Game host: `openark vps` lists every verb with an example (`openark vps help <verb>` for flags). Never raw `ssh` to the game host; use `openark vps sh|cmd|exec`.
+- Fresh worktree: `bun.exe tools/check.ts` runs `bun install` where `node_modules` is missing and runs every `tools/**/*.test.ts`.

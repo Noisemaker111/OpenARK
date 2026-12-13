@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
+import { vpsHelp } from "./vps/help.ts";
 import { ARK_BIN, cmdMux, holdTestmap, runMuxDaemon, shQuote, sshExec, sshRun, stripMsysPrefix, withCargoPath } from "./lib/ssh.ts";
 import {
   buildWineTestRunnerSnippet,
@@ -195,49 +196,15 @@ export {
   statusVerdict,
 };
 
-function usage(): never {
-  console.log(`Usage:
-  bun tools/vps.ts info [--json] [--offline]
-  bun tools/vps.ts cpu-priority <status|apply|bench> [--json]   (live maps win the CPU over builds, test copies and other projects; --help)
-  bun tools/vps.ts sh [--dll] [--workspace <dir>] [--cmd "<script>"] [-- <args...>]
-  bun tools/vps.ts exec <script-file|-> [args...]
-  bun tools/vps.ts cmd <program> [args...]
-  bun tools/vps.ts sync [<crate|dll|all>...] [--workspace <dir>]
-  bun tools/vps.ts pull [--dll] [--workspace <dir>] <remote-path> <local-path>
-  bun tools/vps.ts prune [--hours <N>] [--all] [--dry-run]
-  bun tools/vps.ts web <check|build|dev|install>
-  bun tools/vps.ts context <words...>
-  bun tools/vps.ts build [<crate|ark-payload|dll|all>] [--fast|--release|--shrink] [--payload-only] [--no-download] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
-  bun tools/vps.ts check [<crate|dll>...] [--workspace <dir>] [--release] [--no-tests]
-  bun tools/vps.ts test [<crate|dll>...] [--workspace <dir>] [--release] [--win] [-- <cargo-test-args...>]
-  bun tools/vps.ts deploy [--dry-run]
-  bun tools/vps.ts ship [--dry-run [--offline]] [--skip-client] [--with-client] [--client-mode <swarm|warm|none>] [--keep-warm] [--maps <list>|all] [--stage-map <Map>] [--note "..."]
-  bun tools/vps.ts ship rollback [--to <sha>] [--from <sha>] [--dry-run]
-  bun tools/vps.ts live [--maps <m1,m2>|all] [--stage-map <Map>] [--with-players] [--dry-run]   (this checkout's arkfix + livemods: build, gate, hot-swap; never restarts a map)
-  bun tools/vps.ts release <prepare|start|execute|status|watch|rollback> [args...]
-  bun tools/vps.ts staging <up|status|refresh> [--map <Map>] [--json]
-  bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] | all --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
-  bun tools/vps.ts warm <up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
-  bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
-  bun tools/vps.ts bench-testmap --map <name> [--testmap <alias>] [--cpu] [--ram] [--perf] [--dwell <sec>] [--json] [--dry-run]
-  bun tools/vps.ts testmap-udp <alias> [--inspect | <off|mmsg|uring-gso> <VPS-libarkfix.so>]
-  bun tools/vps.ts stream-origin <plan|status|smoke|advertise> [--port 8792] [--json] [--dry-run]   (ASE thin-client HTTP origin; advertise --url <https> | --off is dry-run unless --apply; --help for all)
-  bun tools/vps.ts stream-service <plan|install|status|uninstall|prove> [--port 18792] [--json] [--dry-run]   (reversible loopback-only staging origin, synthetic fixture; install/uninstall need --apply; --help for all)
-  bun tools/vps.ts mux <start|status|stop>
-  bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
-  bun tools/vps.ts client-sync
-  bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> | all [args...]
-  bun tools/vps.ts rollback <web|map>
-  bun tools/vps.ts gate [status|log|unblock|reset-breaker]
-  bun tools/vps.ts testmap <up|down|list|status> [args...]
-  bun tools/vps.ts wait <map-or-testmap> <ready|stopped|players>
-  bun tools/vps.ts run <map-or-testmap> <command...>`);
-  process.exit(1);
+/** Full verb table (tools/vps/help.ts). Exit 0 when asked for, 1 after a usage error. */
+function usage(code = 1, verb?: string): never {
+  console.log(vpsHelp(verb));
+  process.exit(code);
 }
 
 async function cmdExec(args: string[]) {
   const file = args[0];
-  if (!file) usage();
+  if (!file) usage(1, "exec");
   const scriptArgs = args.slice(1);
   const raw = file === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(file), "utf8");
   const clean = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
@@ -248,7 +215,7 @@ async function cmdExec(args: string[]) {
 }
 
 async function cmdRunOne(args: string[]) {
-  if (args.length === 0) usage();
+  if (args.length === 0) usage(1, "cmd");
   if (args.length === 1 && /[\s|;&<>]/.test(args[0])) {
     console.error(
       `[vps.ts] hint: 'vps.ts cmd' executes a single program + args directly (no shell). ` +
@@ -270,7 +237,7 @@ async function cmdArkForward(sub: string, args: string[]) {
 
 if (import.meta.main) {
   const [sub, ...rest] = process.argv.slice(2).map(stripMsysPrefix);
-  if (!sub || sub === "-h" || sub === "--help" || sub === "help") usage();
+  if (!sub || sub === "-h" || sub === "--help" || sub === "help") usage(0, sub === "help" ? rest[0] : undefined);
 
   switch (sub) {
     case "_mux-daemon":
@@ -341,7 +308,7 @@ if (import.meta.main) {
       await cmdBenchTestmap(rest);
       break;
     case "testmap-udp": {
-      if (rest.length === 0 || rest.includes("--help")) usage();
+      if (rest.length === 0 || rest.includes("--help")) usage(rest.length ? 0 : 1, "testmap-udp");
       const script = readFileSync(new URL("./vps/testmap-udp.ts", import.meta.url), "utf8");
       const result = await sshRun(["bun", "run", "-", ...rest].map(shQuote).join(" "), { input: script });
       process.exit(result.status ?? 1);

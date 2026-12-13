@@ -191,7 +191,7 @@ describe("diff math, gap evaluation & pending cells", () => {
 
 describe("real ASE seed collector & tier command builders", () => {
   test("collectSeedRecords ingests real measured ASE docs with client:idle honestly pending", () => {
-    const records = collectSeedRecords({ repoRoot: REPO_ROOT });
+    const records = collectSeedRecords();
     expect(records.length).toBeGreaterThanOrEqual(10);
     for (const r of records) {
       expect(validateGrindRecord(r).ok).toBe(true);
@@ -242,7 +242,7 @@ describe("real ASE seed collector & tier command builders", () => {
 describe("CLI end-to-end offline & dry-run verification", () => {
   test("bun tools/grind.ts report --diff --json returns valid 6-cell matrix", () => {
     const tmpLedger = path.join(tmpRoot, "cli-ledger.jsonl");
-    appendLedgerRecords(tmpLedger, collectSeedRecords({ repoRoot: REPO_ROOT }), { dedup: true });
+    appendLedgerRecords(tmpLedger, collectSeedRecords(), { dedup: true });
     const res = Bun.spawnSync(["bun", "tools/grind.ts", "report", "--diff", "--json", "--ledger", tmpLedger], {
       cwd: REPO_ROOT,
     });

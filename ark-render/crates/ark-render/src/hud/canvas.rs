@@ -208,7 +208,6 @@ pub enum MarkerShape {
     Tame,
     Danger,
     Skull,
-    Bed,
 }
 
 pub(crate) type DrawTextCenteredFn = unsafe extern "system" fn(
@@ -1097,29 +1096,6 @@ pub fn marker_shape_tris(
                 1.0,
                 outline,
             ));
-        }
-        MarkerShape::Bed => {
-            // Crisp side-profile bed: headboard + mattress + pillow + legs.
-            let bw = s * 1.75;
-            let bh = s * 1.1;
-            let bx = cx - bw * 0.5;
-            let by = cy - bh * 0.45;
-            // Outline backdrop
-            out.extend_from_slice(&quad_tris(bx - 1.2, by - 1.2, bw + 2.4, bh + 2.4, 0.0, 0.0, 1.0, 1.0, outline));
-            // Mattress bar
-            out.extend_from_slice(&quad_tris(bx, by + bh * 0.42, bw, bh * 0.42, 0.0, 0.0, 1.0, 1.0, fill));
-            // Headboard (left)
-            out.extend_from_slice(&quad_tris(bx, by, bw * 0.18, bh, 0.0, 0.0, 1.0, 1.0, fill));
-            // Footboard leg (right)
-            out.extend_from_slice(&quad_tris(bx + bw * 0.86, by + bh * 0.42, bw * 0.14, bh * 0.58, 0.0, 0.0, 1.0, 1.0, fill));
-            // Pillow highlight
-            let pillow = Color::rgba(
-                (fill.r * 0.5 + 0.5).min(1.0),
-                (fill.g * 0.5 + 0.5).min(1.0),
-                (fill.b * 0.5 + 0.5).min(1.0),
-                fill.a,
-            );
-            out.extend_from_slice(&quad_tris(bx + bw * 0.22, by + bh * 0.16, bw * 0.28, bh * 0.24, 0.0, 0.0, 1.0, 1.0, pillow));
         }
     }
     out

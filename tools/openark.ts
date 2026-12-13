@@ -411,7 +411,7 @@ export const REGISTRY: Delegation[] = [
   { name: "agent-e2e", group: "run", blurb: "end-to-end in-game agent driver: launch -> settings/console/browser/join/play steps with timed JSON report (--dry-run uses a fake pipe)", script: { ark: "../tools/agent-e2e.ts" }, ownsFlags: true },
   // server & live
   { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
-  { name: "vps", group: "server", blurb: "ASE cluster/host operations (build/test/ship/...)", script: { ark: "tools/vps.ts" } },
+  { name: "vps", group: "server", blurb: "ASE cluster/host operations; no args lists every verb with an example (never raw ssh to the game host)", script: { ark: "tools/vps.ts" }, ownsFlags: true },
   { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
   { name: "diag-reports", group: "server", blurb: "opt-in client diagnostics + server crash/restart reports (--since 24h|7d, --crash, --json, --file)", script: { ark: "../tools/diag-reports.ts" } },
@@ -424,7 +424,6 @@ export const REGISTRY: Delegation[] = [
   { name: "sdk", group: "data", blurb: "ARK SDK/binary index CLI (client+server+linux)", script: { ark: "tools/ark-sdk.ts" } },
   { name: "maps", group: "data", blurb: "rectified map PNG art generation/upload", script: { ark: "tools/gen-map-art.ts" } },
   { name: "panel-data", group: "data", blurb: "panel settings audit (game exe vs settings.json)", script: { ark: "tools/gen-panel-data.ts" } },
-  { name: "pdb", group: "data", blurb: "pdbscan: symbol/class/vtable/xref queries", bin: { repo: "ark", path: "../target/release/pdbscan" } },
   // meta & setup
   { name: "setup-worktree", group: "meta", blurb: "worktree bootstrap (links, junctions, cache)", script: { ark: "tools/worktree-setup.ts" } },
   { name: "timeacct", group: "meta", blurb: "agent wall-time accounting from transcripts", script: { ark: "tools/timeacct.ts" } },
@@ -445,7 +444,8 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
-  "hygiene-check": { blurb: "fail-closed doc-drift + <=1,000-line module gate (banned stale phrases, enforced dirs/files)", usage: "openark hygiene-check [--json]" },
+  "hygiene-check": { blurb: "fail-closed doc-drift + <=1,000-line module gate (banned stale phrases, enforced dirs/files)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (cap, ceiling, headroom, rails, banned patterns for one file) | --raise <path> --to <N> --why \"<reason>\" (the only way to lift a ceiling)" },
+  pdb: { blurb: "pdbscan for client|server|payload: sym, disasm, fields, search (finds pdbscan, ARK_DIR and the payload dll itself)", usage: "openark pdb <client|server|payload> <sym|disasm|fields|search> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -757,7 +757,7 @@ const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   release: ["--bump", "--rehearsal", "--dry-run"],
-  "hygiene-check": ["--tighten"],
+  "hygiene-check": ["--tighten", "--rules", "--raise", "--to", "--why"],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -806,7 +806,7 @@ export async function main(argv: string[]): Promise<number> {
   if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
-  if (cmd !== "handoff") {
+  if (cmd !== "handoff" && cmd !== "pdb") {
     for (const arg of rest) {
       if (!arg.startsWith("--") || arg === "--json") continue;
       const max = /^--max=[1-9]\d*$/.test(arg) && internalFlags[cmd]?.includes("--max");
@@ -855,6 +855,8 @@ export async function main(argv: string[]): Promise<number> {
       return cmdRelease(rest);
     case "hygiene-check":
       return cmdHygieneCheck(rest);
+    case "pdb":
+      return (await import("./openark-pdb")).cmdPdb(rest);
   }
   return commandError(`missing command handler for ${cmd}`, json);
 }
