@@ -9,8 +9,8 @@
 //! `IOnlineSubsystem`; their slots are found by matching the PDB's function addresses
 //! in the live object's vtable, so a patch that moves them changes nothing here.
 //!
-//! Everything that touches the network (DNS, the rules and info queries) runs on a
-//! background thread through [`lookup`]; the game thread only reads its result.
+//! Everything that touches the network (DNS, the rules and info queries) runs on a background thread through [`lookup`]; the game thread only reads its result.
+pub mod ready;
 use core::ffi::c_void;
 use std::collections::HashMap;
 use std::io::Read;
