@@ -22,7 +22,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let file = m.file(&rel).ok_or_else(|| format!("{rel} is not in depot {ASE_DEPOT_ID}"))?;
         let out = PathBuf::from(&dest).join(&rel);
         let t = std::time::Instant::now();
-        let n = cdn.download_file(ASE_DEPOT_ID, &key, file, &out, 16)?;
+        let threads = std::env::var("THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(16);
+        let n = cdn.download_file(ASE_DEPOT_ID, &key, file, &out, threads)?;
         println!("{rel}: {n} B in {:.1} s -> {}", t.elapsed().as_secs_f64(), out.display());
     }
     Ok(())

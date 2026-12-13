@@ -11,9 +11,12 @@ use serde::Deserialize;
 
 use crate::{Chunk, DepotKey, Error, ManifestFile, Result, decrypt_chunk, io_err};
 
-/// Public server directory (no auth). `cell_id=0` lets Valve pick by geo-IP.
-const DIRECTORY_URL: &str =
-    "https://api.steampowered.com/IContentServerDirectoryService/GetServersForSteamPipe/v1/?cell_id=0";
+/// Public server directory (no auth). The player's Steam cell id (from Steam's config) gets the
+/// same nearby caches the Steam client uses; `0` falls back to Valve's geo-IP pick.
+const DIRECTORY_URL: &str = "https://api.steampowered.com/IContentServerDirectoryService/GetServersForSteamPipe/v1/?cell_id=";
+/// Only the best few hosts are used, so keep-alive connections stay warm instead of a fresh
+/// TLS handshake per chunk across ~25 hosts (measured in-game: ~150 KB/s with per-chunk rotation).
+const PREFERRED_HOSTS: usize = 4;
 
 /// Used when the directory is unreachable or returns nothing usable.
 pub const FALLBACK_HOSTS: [&str; 2] = [
@@ -54,6 +57,10 @@ struct Server {
     https_support: String,
     #[serde(default)]
     usetokenauth: u32,
+    #[serde(default)]
+    priority_class: i64,
+    #[serde(default)]
+    weighted_load: f64,
 }
 
 /// Usable base URLs from a directory reply: CDN/SteamCache entries without token auth.
@@ -61,11 +68,21 @@ fn hosts_from_directory(json: &str) -> Vec<String> {
     let Ok(dir) = serde_json::from_str::<Directory>(json) else {
         return Vec::new();
     };
-    dir.response
+    let mut servers: Vec<Server> = dir
+        .response
         .map(|r| r.servers)
         .unwrap_or_default()
         .into_iter()
         .filter(|s| (s.kind == "CDN" || s.kind == "SteamCache") && s.usetokenauth != 1 && !s.host.is_empty())
+        .collect();
+    // Steam's own order of preference: highest priority class (local caches), then least loaded.
+    servers.sort_by(|a, b| {
+        b.priority_class
+            .cmp(&a.priority_class)
+            .then(a.weighted_load.partial_cmp(&b.weighted_load).unwrap_or(std::cmp::Ordering::Equal))
+    });
+    servers
+        .into_iter()
         .map(|s| {
             let scheme = if matches!(s.https_support.as_str(), "mandatory" | "optional") {
                 "https"
@@ -80,9 +97,15 @@ fn hosts_from_directory(json: &str) -> Vec<String> {
 impl Cdn {
     /// Query the public server directory; fall back to [`FALLBACK_HOSTS`] if it fails.
     pub fn discover() -> Result<Cdn> {
+        let cell = crate::SteamRoot::discover().ok().and_then(|s| s.cell_id()).unwrap_or(0);
+        Self::discover_cell(cell)
+    }
+
+    /// Like [`Cdn::discover`] for an explicit Steam cell id.
+    pub fn discover_cell(cell: u32) -> Result<Cdn> {
         let agent = agent();
         let hosts = agent
-            .get(DIRECTORY_URL)
+            .get(&format!("{DIRECTORY_URL}{cell}"))
             .call()
             .ok()
             .and_then(|mut r| r.body_mut().with_config().limit(1 << 20).read_to_string().ok())
@@ -135,13 +158,33 @@ impl Cdn {
         Ok(body)
     }
 
-    /// Run `f` against up to [`MAX_ATTEMPTS`] hosts, rotating the start host per call.
+    /// Run `f` against up to [`MAX_ATTEMPTS`] hosts. Each thread sticks to one of the
+    /// [`PREFERRED_HOSTS`] best hosts (so its keep-alive connection is reused) and only moves on
+    /// when that host fails.
     fn with_failover<T>(&self, chunk: &Chunk, mut f: impl FnMut(&str) -> std::result::Result<T, String>) -> Result<T> {
-        let start = self.next.fetch_add(1, Ordering::Relaxed);
+        thread_local! {
+            static SLOT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+        }
+        let preferred = self.hosts.len().min(PREFERRED_HOSTS).max(1);
+        let start = SLOT.with(|slot| match slot.get() {
+            Some(i) => i,
+            None => {
+                let i = self.next.fetch_add(1, Ordering::Relaxed) % preferred;
+                slot.set(Some(i));
+                i
+            }
+        });
         let mut errors = Vec::new();
         for i in 0..self.hosts.len().min(MAX_ATTEMPTS) {
-            match f(&self.hosts[(start + i) % self.hosts.len()]) {
-                Ok(v) => return Ok(v),
+            let host = (start + i) % self.hosts.len();
+            match f(&self.hosts[host]) {
+                Ok(v) => {
+                    if i > 0 {
+                        // That host worked: stay on it next time.
+                        SLOT.with(|slot| slot.set(Some(host % preferred)));
+                    }
+                    return Ok(v);
+                }
                 Err(e) => errors.push(e),
             }
         }
