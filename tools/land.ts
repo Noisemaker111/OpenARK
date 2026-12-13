@@ -85,12 +85,12 @@ const pr = await stage("push+pr", () => {
 await stage("check", async () => {
   // gh pr checks --watch exits when every check finishes; its output shows progress.
   // GitHub registers the PR's checks a few seconds after the PR opens and emits nothing we can
-  // wait on, so "no checks reported" is retried for up to 30 s. Any other exit is the real result.
+  // wait on, so "no checks reported" is retried for up to 120 s (PR #52 took ~40 s on Dec 13). Any other exit is the real result.
   for (let attempt = 0; ; attempt++) {
     const p = Bun.spawn(["gh", "pr", "checks", pr, "-R", REPO, "--watch", "--fail-fast", "--interval", "5"], { cwd: root, stdout: "pipe", stderr: "pipe" });
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
     const code = await p.exited;
-    if (code !== 0 && /no checks reported/i.test(out + err) && attempt < 15) {
+    if (code !== 0 && /no checks reported/i.test(out + err) && attempt < 60) {
       if (attempt === 0) say("   waiting for GitHub to register the check");
       await Bun.sleep(2_000); // watch-run: ok (GitHub check registration settle, no event exists)
       continue;
