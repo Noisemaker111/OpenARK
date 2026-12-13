@@ -364,6 +364,8 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
         mod_panel::start();
         // Outside Own (Stage 24.4 wiring): startup sync must finish for complete local mods.
         modsync::ready::install();
+        // Joining a modded server from Tiny: local .mod answers ConvertIdToModInfo (ModMisMatch fix).
+        modsync::modinfo::install();
         if plan.install_bench_tick {
             bench::install(plan.install_bench_steam_join_hooks);
         }
@@ -422,6 +424,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         join_overlay::on_deactivate();
         mod_panel::on_deactivate();
         modsync::ready::on_deactivate();
+        modsync::modinfo::on_deactivate();
         tiny_overlay::on_deactivate();
         loadfix::on_deactivate();
         browserfix::on_deactivate();
