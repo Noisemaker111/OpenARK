@@ -24,12 +24,14 @@ mod key;
 mod manifest;
 mod steam;
 mod vdf;
+mod workshop;
 
 pub use cdn::{Cdn, FALLBACK_HOSTS};
 pub use chunk::{decrypt_chunk, steam_adler32};
 pub use key::DepotKey;
 pub use manifest::{Chunk, Manifest, ManifestFile, chunks_for_range};
 pub use steam::{AppState, SteamRoot};
+pub use workshop::{parse_appworkshop, WorkshopItem, WORKSHOP_DEPOT_ID};
 
 /// ARK: Survival Evolved app id and its single content depot.
 pub const ASE_APP_ID: u32 = 346_110;

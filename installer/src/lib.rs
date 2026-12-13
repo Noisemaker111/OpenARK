@@ -11,6 +11,7 @@ pub mod payloads;
 pub mod steam;
 pub mod vdf;
 pub mod workshop;
+pub mod workshop_install;
 pub mod server_info;
 pub mod releases;
 

@@ -9,6 +9,7 @@ mod args;
 mod install;
 mod launch;
 mod logs;
+mod mods;
 pub mod mcp;
 pub(crate) mod paths;
 pub mod process;
@@ -137,6 +138,8 @@ pub static COMMANDS: &[Entry] = &[
     entry::<launch::Stop>(),
     entry::<tiny::TinyStatus>(),
     entry::<tiny::TinyInstall>(),
+    entry::<mods::ModsStatus>(),
+    entry::<mods::ModsInstall>(),
     entry::<logs::Logs>(),
     entry::<logs::StreamStats>(),
     entry::<install::Verify>(),

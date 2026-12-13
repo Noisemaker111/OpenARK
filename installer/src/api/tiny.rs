@@ -374,6 +374,7 @@ impl Command for TinyInstall {
         if from_full {
             if let Ok(app) = steam.app_state(ASE_APP_ID) {
                 copy_player_settings(&app.install_dir, &tiny)?;
+                crate::workshop::copy_mods_to_tiny(&app.install_dir, &tiny)?;
             }
         }
         let mut prefs = paths::read_prefs();
