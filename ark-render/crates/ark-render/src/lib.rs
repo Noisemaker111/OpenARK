@@ -16,6 +16,7 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHan
 
 use opt_registry::{ids, is_enabled as opt_on};
 
+mod agent;
 mod bench;
 mod bench_script;
 mod browserfix;
