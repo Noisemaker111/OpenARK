@@ -522,6 +522,7 @@ fn install_job(
         // what the optional uninstall would free.
         if let Ok(st) = steam.app_state(ASE_APP_ID) {
             copy_player_settings(&st.install_dir, &tiny)?;
+            crate::workshop::copy_mods_to_tiny(&st.install_dir, &tiny)?;
             let size_on_disk = steam
                 .app_manifest_path(ASE_APP_ID)
                 .ok()
