@@ -81,13 +81,22 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
     let server_url = settings.origin_url.clone();
     let cache_dir = settings.cache_dir.clone();
     let max_ram_mb = settings.max_ram_mb;
-    let base_dir = crate::exe_dir().to_string_lossy().replace('/', "\\");
+    let exe_dir = crate::exe_dir();
+    let base_dir = exe_dir.to_string_lossy().replace('/', "\\");
     let http_transport: Option<Arc<dyn HttpRangeTransport>> =
         if server_url.trim().starts_with("https://") {
             Some(Arc::new(WinHttpRangeTransport::new()))
         } else {
             None
         };
+    let source = match steam_source(&server_url, &exe_dir) {
+        Ok(s) => s,
+        Err(msg) => {
+            crate::log(&format!("ark-stream: {msg}"));
+            crate::diag::event("stream_failed", &msg, "\"origin\":\"steam\"");
+            return;
+        }
+    };
 
     let cfg = OriginClientConfig {
         server_addr: server_url.clone(),
@@ -97,6 +106,7 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
         read_ahead_blocks: 8,
         enable_bg_prefetch: true,
         http_transport,
+        source,
         ..Default::default()
     };
 
@@ -131,6 +141,33 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
             ));
         }
     }
+}
+
+/// `steam://depot/<depot>/<gid>` -> the Steam-CDN source (key read from the local Steam client,
+/// held in memory only). Other URLs -> `None` (HTTP/TCP origin). Errors are the plain player
+/// message and fail closed: streaming stays off.
+fn steam_source(
+    url: &str,
+    exe_dir: &std::path::Path,
+) -> Result<Option<Arc<dyn ark_stream::origin::OriginSource>>, String> {
+    use ark_contracts::stream_origin::SteamDepotOrigin;
+    use ark_stream::steam_origin::{SteamOrigin, TINY_STEAM_KEY_MESSAGE, tiny_root_from_exe_dir};
+    if !url.trim().starts_with("steam://") {
+        return Ok(None);
+    }
+    let origin = SteamDepotOrigin::parse(url)
+        .ok_or_else(|| format!("{TINY_STEAM_KEY_MESSAGE} (bad origin {url:?})"))?;
+    let root = tiny_root_from_exe_dir(exe_dir)
+        .ok_or_else(|| format!("{TINY_STEAM_KEY_MESSAGE} (no Tiny folder above {})", exe_dir.display()))?;
+    let t0 = std::time::Instant::now();
+    let src = SteamOrigin::open(&root, origin)?;
+    crate::log(&format!(
+        "ark-stream: Steam origin {} ready in {:.0} ms (depots {:?})",
+        origin.url(),
+        t0.elapsed().as_secs_f64() * 1000.0,
+        src.depots()
+    ));
+    Ok(Some(Arc::new(src)))
 }
 
 #[inline]

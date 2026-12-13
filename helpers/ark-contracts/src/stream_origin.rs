@@ -27,11 +27,62 @@ pub const ENV_STREAM_PREPACKED: &str = "ARK_STREAM_PREPACKED";
 
 pub const MAX_ORIGIN_URL_LEN: usize = 200;
 
+/// Scheme prefix of a Steam-CDN origin: `steam://depot/<depot>/<gid>`.
+pub const STEAM_ORIGIN_PREFIX: &str = "steam://depot/";
+
+/// Folder under the Tiny install root where the installer copies Steam depot manifests
+/// (`<depot>_<gid>.manifest`, Steam's `depotcache` naming) before Steam uninstalls ARK.
+pub const STEAM_MANIFEST_DIR: &str = "OpenARK/steam";
+
+/// A Steam-CDN origin: Tiny reads chunks of `depot` at manifest `gid` straight from Valve's CDN
+/// with the player's own cached depot key. Fixed contract with the installer (Stage 23.2/23.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SteamDepotOrigin {
+    pub depot: u32,
+    pub gid: u64,
+}
+
+impl SteamDepotOrigin {
+    /// Parses `steam://depot/<depot>/<gid>` (decimal, both non-zero, optional trailing `/`).
+    pub fn parse(raw: &str) -> Option<Self> {
+        let rest = raw.trim().trim_end_matches('/').strip_prefix(STEAM_ORIGIN_PREFIX)?;
+        let (depot, gid) = rest.split_once('/')?;
+        Self::from_parts(depot, gid)
+    }
+
+    /// Parses a manifest file name `<depot>_<gid>.manifest`.
+    pub fn from_manifest_file_name(name: &str) -> Option<Self> {
+        let stem = name.strip_suffix(".manifest")?;
+        let (depot, gid) = stem.split_once('_')?;
+        Self::from_parts(depot, gid)
+    }
+
+    fn from_parts(depot: &str, gid: &str) -> Option<Self> {
+        let digits = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit());
+        if !digits(depot) || !digits(gid) {
+            return None;
+        }
+        let depot = depot.parse::<u32>().ok().filter(|&d| d != 0)?;
+        let gid = gid.parse::<u64>().ok().filter(|&g| g != 0)?;
+        Some(Self { depot, gid })
+    }
+
+    pub fn url(&self) -> String {
+        format!("{STEAM_ORIGIN_PREFIX}{}/{}", self.depot, self.gid)
+    }
+
+    /// `<depot>_<gid>.manifest`, the same name Steam uses in `depotcache`.
+    pub fn manifest_file_name(&self) -> String {
+        format!("{}_{}.manifest", self.depot, self.gid)
+    }
+}
+
 /// Validated stream-origin advertisement carried over `A2S_RULES`, `arkmods stream_origin`, and JSON status.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct StreamOriginAdvertisement {
-    /// Origin base URL (`https://...`, `http://...`, or `tcp://...`), trimmed with no trailing `/`.
+    /// Origin base URL (`https://...`, `http://...`, `tcp://...`, or `steam://depot/<depot>/<gid>`),
+    /// trimmed with no trailing `/`.
     pub url: String,
     /// 64-bit FNV-1a catalog fingerprint (`0` = unknown, client probes `/healthz`).
     pub catalog_fingerprint: u64,
@@ -158,12 +209,16 @@ impl StreamOriginAdvertisement {
     }
 }
 
-/// Validates and sanitizes an origin URL (`http://`, `https://`, or `tcp://`).
-/// Rejects whitespace, control chars, wire delimiters (`|`, `;`, `"`, `\`), or oversized URLs.
+/// Validates and sanitizes an origin URL (`http://`, `https://`, `tcp://`, or the strict
+/// `steam://depot/<depot>/<gid>` form). Rejects whitespace, control chars, wire delimiters
+/// (`|`, `;`, `"`, `\`), or oversized URLs.
 pub fn sanitize_origin_url(raw: &str) -> Option<String> {
     let s = raw.trim().trim_end_matches('/');
     if s.is_empty() || s.len() > MAX_ORIGIN_URL_LEN {
         return None;
+    }
+    if s.starts_with("steam://") {
+        return SteamDepotOrigin::parse(s).map(|o| o.url());
     }
     let after_scheme = s
         .strip_prefix("https://")
@@ -249,6 +304,36 @@ mod tests {
             sanitize_origin_url("tcp://147.135.6.166:17780/"),
             Some("tcp://147.135.6.166:17780".into())
         );
+    }
+
+    #[test]
+    fn steam_depot_origin_parses_and_roundtrips() {
+        let o = SteamDepotOrigin::parse("steam://depot/346111/6154025194991279746/").unwrap();
+        assert_eq!(o, SteamDepotOrigin { depot: 346_111, gid: 6_154_025_194_991_279_746 });
+        assert_eq!(o.url(), "steam://depot/346111/6154025194991279746");
+        assert_eq!(o.manifest_file_name(), "346111_6154025194991279746.manifest");
+        assert_eq!(SteamDepotOrigin::from_manifest_file_name(&o.manifest_file_name()), Some(o));
+        for bad in [
+            "steam://depot/346111",
+            "steam://depot/346111/",
+            "steam://depot/0/5",
+            "steam://depot/346111/0",
+            "steam://depot/346111/12/3",
+            "steam://depot/-1/5",
+            "steam://depot/346111/x5",
+            "steam://depot/346111/99999999999999999999",
+            "steam://app/346110/5",
+        ] {
+            assert_eq!(SteamDepotOrigin::parse(bad), None, "{bad}");
+        }
+        assert_eq!(SteamDepotOrigin::from_manifest_file_name("346111_5.manifest.part"), None);
+        assert_eq!(
+            sanitize_origin_url("steam://depot/346111/6154025194991279746"),
+            Some("steam://depot/346111/6154025194991279746".into())
+        );
+        assert_eq!(sanitize_origin_url("steam://depot/346111/6154|x"), None);
+        let adv = StreamOriginAdvertisement::new("steam://depot/346111/42", 0, &["zstd"], false).unwrap();
+        assert_eq!(StreamOriginAdvertisement::decode_payload(&adv.encode_payload()), Some(adv));
     }
 
     #[test]
