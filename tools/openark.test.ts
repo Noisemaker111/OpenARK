@@ -828,3 +828,52 @@ describe("dev (live payload hot-swap)", async () => {
     expect(newCrashFiles(files, 5000)).toEqual([]);
   });
 });
+
+describe("dev --server (live server hot-swap)", async () => {
+  const { formatLiveTable, liveMembers, parseMapFacts, parsePromoteOutput, splitHotSwap } = await import("../ark-render/tools/vps/live.ts");
+
+  test("only maps whose running host can hot-swap are promoted; the rest need a restart", () => {
+    const facts = parseMapFacts([
+      '{"map":"Aberration_P","pid":41,"alive":true,"receipt":{"hot_swap":true,"pid":41}}',
+      '{"map":"Gen2","pid":42,"alive":true,"receipt":{"hot_swap":false,"pid":42}}',
+      '{"map":"Ragnarok","pid":43,"alive":true,"receipt":{"hot_swap":true,"pid":7}}',
+      '{"map":"Genesis","pid":44,"alive":true,"receipt":null}',
+      "noise",
+    ].join("\n"));
+    expect(facts.map((f) => f.hotSwap)).toEqual([true, false, false, false]);
+    const { swap, restart } = splitHotSwap(["Aberration_P", "Gen2", "Ragnarok", "Genesis", "Extinction"], facts);
+    expect(swap).toEqual(["Aberration_P"]);
+    expect(restart.map((r) => r.map)).toEqual(["Gen2", "Ragnarok", "Genesis", "Extinction"]);
+    expect(restart[1]!.why).toContain("pid 7");
+  });
+
+  test("promote output becomes one result per map; a halted rollout fails the rest", () => {
+    const ok = [
+      "[promote] Aberration_P: livemods 8a37a0b585ea live in gen 2 after 2729 ms (0 restart)",
+      "[promote] Aberration_P: arkfix 123602157047 live in gen 2 after 0 ms (0 restart)",
+      "[promote] Aberration_P: canary_ok (empty map)",
+      "[promote] TheIsland: skipped, players on (--empty-only); promote it again once empty",
+    ].join("\n");
+    const r = parsePromoteOutput(ok, ["Aberration_P", "TheIsland"]);
+    expect(r.get("Aberration_P")).toEqual({ state: "live", reason: "livemods gen 2 in 2729 ms, arkfix gen 2 in 0 ms; canary check passed" });
+    expect(r.get("TheIsland")!.state).toBe("skipped");
+    const halted = "error: PROMOTE HALTED on Ragnarok (CANARY): RCON stopped answering — rolled back & blocked: 123602157047";
+    const h = parsePromoteOutput(halted, ["Ragnarok", "Gen2"]);
+    expect(h.get("Ragnarok")).toEqual({ state: "failed", reason: "RCON stopped answering — rolled back & blocked: 123602157047" });
+    expect(h.get("Gen2")!.reason).toContain("halted");
+  });
+
+  test("the live workspace keeps repo-root crates out of the ark-render members", () => {
+    expect(liveMembers(["crates/arkfix", "../helpers/game-toolkit", "..\\games/evolved/ark-server-abi", "crates/arkfix"])).toEqual(["crates/arkfix"]);
+  });
+
+  test("final table lines up target | version | state | at | reason", () => {
+    const t = formatLiveTable([
+      { target: "client tiny", version: "v0.1.14 2afbcabecfe6", state: "live", reason: "swapped", at: 4.1 },
+      { target: "server Gen2", version: "arkfix 1", state: "restart-needed", reason: "no receipt" },
+    ]).split("\n");
+    expect(t[0]).toBe("  target      | version              | state          | at   | reason");
+    expect(t[1]).toBe("  client tiny | v0.1.14 2afbcabecfe6 | live           | 4.1s | swapped");
+    expect(t[2]).toBe("  server Gen2 | arkfix 1             | restart-needed | -    | no receipt");
+  });
+});

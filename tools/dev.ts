@@ -1,10 +1,18 @@
 #!/usr/bin/env bun
-// openark dev: put the current ark-render source live in the running ARK (Tiny) in ~30 s.
-// No release, no Update, no restart.
+// openark dev: put the current source live everywhere it runs, with no release and no restart.
 //
 //   bun tools/openark.ts dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]
+//                            [--server [<m1,m2>|all]] [--stage-map <Map>] [--with-players] [--no-client]
 //
-// Steps, each timed (also appended to target/dev-runs.jsonl):
+// Targets: tiny (default), full (only with --full: Jon's playable Steam install), server maps (--server).
+// The client and server legs run at once; each step prints one timed line, and the run ends with
+// a target | version | state | at | reason table (state: live, pending, restart-needed, skipped, failed;
+// `at` = seconds from start to that result). Exit 1 when any target failed.
+//
+// Server leg: ark-render/tools/vps/live.ts (build arkfix + livemods on the VPS, gate on a staging
+// copy, hot-swap per map; maps that would need a restart are reported, never restarted).
+//
+// Client steps, each timed (also appended to target/dev-runs.jsonl):
 //   plan   Tiny Win64 folder, version code = highest released code + 1 (local vX.Y.Z tags,
 //          Tiny's ark-stream.json version, non-dev manifests in ark-payload/), running ARK
 //   build  cargo.exe build --release -p ark-render -p ark-loader (local PC, fine while ARK runs)
@@ -118,27 +126,31 @@ export function bootFacts(text: string): { mode: string | null; watcher: boolean
 
 const t0 = performance.now();
 const run = new Date().toISOString().replace(/[:.]/g, "-");
-const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(5)}s] ${s}`);
+const elapsed = () => (performance.now() - t0) / 1000;
+const say = (s: string) => console.log(`[${elapsed().toFixed(1).padStart(5)}s] ${s}`);
 
-async function step<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
+/** One timed line per step (`<leg> <step> 12.3s`), also appended to target/dev-runs.jsonl; rethrows failures. */
+async function step<T>(leg: string, name: string, fn: () => Promise<T> | T): Promise<T> {
   const start = performance.now();
   const done = (ok: boolean) => {
     const ms = Math.round(performance.now() - start);
     try {
       mkdirSync(join(root, "target"), { recursive: true });
-      appendFileSync(join(root, "target", "dev-runs.jsonl"), JSON.stringify({ run, step: name, ms, ok }) + "\n");
+      appendFileSync(join(root, "target", "dev-runs.jsonl"), JSON.stringify({ run, leg, step: name, ms, ok }) + "\n");
     } catch {}
     return (ms / 1000).toFixed(1);
   };
   try {
     const r = await fn();
-    say(`${name} ${done(true)}s`);
+    say(`${leg} ${name} ${done(true)}s`);
     return r;
   } catch (e) {
-    console.error(`${name} FAILED after ${done(false)}s: ${(e as Error).message}`);
-    process.exit(1);
+    say(`${leg} ${name} FAILED after ${done(false)}s`);
+    throw e;
   }
 }
+
+type Row = import("../ark-render/tools/vps/live.ts").LiveRow;
 
 function sh(cmd: string[], cwd = root): { code: number; out: string } {
   const p = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -306,64 +318,64 @@ export async function settle(win64: string, diagOffset: number, sinceMs: number,
   });
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const has = (f: string) => args.includes(f);
-  const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
-  if (has("-h") || has("--help")) {
-    console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]");
-    return;
-  }
-  const dryRun = has("--dry-run");
-  const timeoutS = Number(opt("--timeout") ?? 30);
-  const settleS = Number(opt("--settle") ?? 15);
+interface Flags {
+  has: (f: string) => boolean;
+  opt: (f: string) => string | undefined;
+  dryRun: boolean;
+  timeoutS: number;
+  settleS: number;
+  note: string;
+}
 
-  const plan = await step("plan", () => {
+/** Client leg: build, sign, stage into Tiny (and the full install with --full), follow each running ARK. */
+async function clientLeg(f: Flags): Promise<Row[]> {
+  const { has, opt } = f;
+  const leg = "client";
+  const plan = await step(leg, "plan", () => {
     if (process.platform !== "win32") throw new Error("run on the Windows PC (local cargo.exe build and the game folder)");
     const win64 = tinyWin64(opt("--tiny"));
-    if (!existsSync(join(win64, "ShooterGame.exe"))) throw new Error(`no Tiny ShooterGame.exe in ${win64} (pass --tiny <dir>)`);
-    const targets = [win64, ...(has("--full") ? [fullWin64()] : [])];
+    const tinyOk = existsSync(join(win64, "ShooterGame.exe"));
+    if (!tinyOk && !has("--full")) throw new Error(`no Tiny ShooterGame.exe in ${win64} (pass --tiny <dir>)`);
+    const targets = [...(tinyOk ? [{ name: "tiny", dir: win64 }] : []), ...(has("--full") ? [{ name: "full", dir: fullWin64() }] : [])];
     let tinyTag: string | null = null;
     try {
       tinyTag = (JSON.parse(readFileSync(join(win64, "ark-stream.json"), "utf8")) as { version?: string }).version ?? null;
     } catch {}
     const tags = sh(["git", "tag", "--list", "v*"]).out.split(/\s+/).filter(Boolean);
-    const released = releasedCode([...tags, ...(tinyTag ? [tinyTag] : [])], targets.flatMap((t) => manifestsIn(join(t, "ark-payload"))));
+    const released = releasedCode([...tags, ...(tinyTag ? [tinyTag] : [])], targets.flatMap((t) => manifestsIn(join(t.dir, "ark-payload"))));
     if (!released) throw new Error("no released version found (no vX.Y.Z tags or installed manifests)");
     const code = released + 1;
-    const head = sh(["git", "rev-parse", "--short", "HEAD"]).out;
-    const dirty = sh(["git", "status", "--porcelain", "--", "ark-render", "helpers", "games"]).out ? "+dirty" : "";
     const running = runningArk();
-    const live = targets.filter((t) => running.includes(join(t, "ShooterGame.exe").toLowerCase()));
-    say(`target ${targets.join(" + ")}`);
-    say(`code ${code} (${versionLabel(code)}; released ${versionLabel(released)}), source ${head}${dirty}`);
-    say(running.length ? `ARK running: ${live.length ? "live swap" : "other folder; files go live at next launch"}` : "ARK closed: files go live at next launch");
-    return { win64, targets, live, tinyTag, code, note: `dev ${head}${dirty}` };
+    const live = targets.filter((t) => running.includes(join(t.dir, "ShooterGame.exe").toLowerCase())).map((t) => t.dir);
+    if (has("--loader") && live.length) throw new Error("--loader needs ARK closed (d3d11.dll is loaded). Close it, then rerun.");
+    say(`  client ${targets.map((t) => `${t.name} ${t.dir}`).join(" + ")}`);
+    say(`  code ${code} (${versionLabel(code)}; released ${versionLabel(released)}), source ${f.note}`);
+    say(`  ${running.length ? `ARK running: ${live.length ? "live swap" : "other folder; files go live at next launch"}` : "ARK closed: files go live at next launch"}`);
+    return { win64, targets, live, tinyTag, code };
   });
-
-  if (has("--loader") && plan.live.length) {
-    console.error("--loader needs ARK closed (d3d11.dll is loaded). Close it, then rerun.");
-    process.exit(1);
-  }
-  const logs = plan.live.map((t) => {
-    const log = join(t, "ark-render.log");
-    const facts = bootFacts(readFrom(log, -1));
-    return { dir: t, log, facts };
-  });
-  for (const l of logs) {
-    if (!l.facts.watcher) say(`restart needed: the running loader in ${l.dir} has no live swap watcher (close ARK, run 'openark dev --loader')`);
-  }
-  if (dryRun) {
+  const label = (t: { name: string }) => `client ${t.name}`;
+  const logs = new Map(plan.live.map((d) => {
+    const log = join(d, "ark-render.log");
+    return [d, { log, facts: bootFacts(readFrom(log, -1)) }];
+  }));
+  if (f.dryRun) {
     const key = existsSync(join(process.env.USERPROFILE ?? "", ".ark-render", "signing-key.pem"));
-    say(`dry run: would build, sign ${versionLabel(plan.code)} (code ${plan.code}, note "${plan.note}"), stage into ${plan.targets.length} folder(s)${has("--loader") ? " + d3d11.dll" : ""}; signing key ${key ? "present" : "MISSING"}`);
-    return;
+    say(`  dry run: would build, sign ${versionLabel(plan.code)} (code ${plan.code}, note "${f.note}"), stage into ${plan.targets.length} folder(s)${has("--loader") ? " + d3d11.dll" : ""}; signing key ${key ? "present" : "MISSING"}`);
+    return plan.targets.map((t) => {
+      const l = logs.get(t.dir);
+      const [state, reason]: [Row["state"], string] = !l
+        ? ["restart-needed", "ARK not running here: would load at next launch"]
+        : l.facts.watcher
+          ? ["planned", "would swap between frames"]
+          : ["restart-needed", "running loader has no live swap watcher (close ARK, run 'openark dev --loader')"];
+      return { target: label(t), version: versionLabel(plan.code), state, reason, at: elapsed() };
+    });
   }
 
-  const ark = join(root, "ark-render");
   const relDir = join(root, "target", "release");
   if (!has("--no-build")) {
-    await step("build", async () => {
-      const p = Bun.spawn(["cargo.exe", "build", "--release", "-p", "ark-render", "-p", "ark-loader", "--color", "never"], { cwd: ark, stdout: "pipe", stderr: "pipe" });
+    await step(leg, "build", async () => {
+      const p = Bun.spawn(["cargo.exe", "build", "--release", "-p", "ark-render", "-p", "ark-loader", "--color", "never"], { cwd: join(root, "ark-render"), stdout: "pipe", stderr: "pipe" });
       const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
       if ((await p.exited) !== 0) throw new Error(`cargo build failed:\n${(out + err).trim().split("\n").slice(-25).join("\n")}`);
       const compiled = (err.match(/Compiling (ark|game|helper)[^\s]*/g) ?? []).map((s) => s.replace("Compiling ", ""));
@@ -373,22 +385,21 @@ async function main() {
   const dll = join(relDir, "ark_payload.dll");
   if (!existsSync(dll)) throw new Error(`no ${dll}; run without --no-build`);
 
-  const manifest = await step("sign", async () => {
+  const manifest = await step(leg, "sign", async () => {
     const { loadSigningKey, buildSignedManifest } = await import("../ark-render/tools/publish-client-dll.ts");
     const { priv, pub } = loadSigningKey();
-    return buildSignedManifest(readFileSync(dll), plan.code, plan.note, priv, pub);
+    return buildSignedManifest(readFileSync(dll), plan.code, f.note, priv, pub);
   });
   const sha12 = manifest.sha256.slice(0, 12);
+  const version = `${versionLabel(plan.code)} ${sha12}`;
   say(`  sha256 ${sha12}, ${(manifest.size / 1024 / 1024).toFixed(1)} MiB`);
 
-  const offsets = new Map(logs.map((l) => [l.dir, existsSync(l.log) ? statSync(l.log).size : 0]));
-  const diagOffsets = new Map(logs.map((l) => {
-    const d = join(l.dir, "ark-render-diag.jsonl");
-    return [l.dir, existsSync(d) ? statSync(d).size : 0];
-  }));
+  const sizeOf = (p: string) => (existsSync(p) ? statSync(p).size : 0);
+  const offsets = new Map(plan.live.map((d) => [d, sizeOf(join(d, "ark-render.log"))]));
+  const diagOffsets = new Map(plan.live.map((d) => [d, sizeOf(join(d, "ark-render-diag.jsonl"))]));
   const stagedAtMs = Date.now();
-  await step("stage", () => {
-    for (const t of plan.targets) {
+  await step(leg, "stage", () => {
+    for (const { dir: t } of plan.targets) {
       const pdir = join(t, "ark-payload");
       mkdirSync(pdir, { recursive: true });
       copyFileSync(dll, join(pdir, `payload-v${plan.code}.dll.dev-tmp`));
@@ -402,52 +413,113 @@ async function main() {
     }
   });
 
-  // Restart-needed checks that do not depend on the swap itself.
+  // A running loader that differs from the built one only matters when loader sources changed.
   const builtLoader = join(relDir, "d3d11.dll");
-  const installedLoader = join(plan.win64, "d3d11.dll");
-  if (!has("--loader") && existsSync(builtLoader) && existsSync(installedLoader) && sha256(builtLoader) !== sha256(installedLoader)) {
-    if (loaderSourcesChanged(plan.tinyTag)) say(`restart needed: loader sources changed since ${plan.tinyTag}; close ARK, run 'openark dev --loader'`);
-  }
+  const loaderDiffers = plan.live.some((d) => !has("--loader") && existsSync(builtLoader) && existsSync(join(d, "d3d11.dll")) && sha256(builtLoader) !== sha256(join(d, "d3d11.dll")));
+  const loaderChanged = loaderDiffers && loaderSourcesChanged(plan.tinyTag) === true;
 
-  let failed = false;
-  for (const l of logs) {
-    if (!l.facts.watcher) continue;
-    const p = await step("wait", () => waitForSwap(l.log, offsets.get(l.dir) ?? 0, plan.code, sha12, timeoutS));
+  const rows: Row[] = [];
+  for (const t of plan.targets) {
+    const row = (state: Row["state"], reason: string): Row => ({ target: label(t), version, state, reason, at: elapsed() });
+    const l = logs.get(t.dir);
+    if (!l) {
+      rows.push(row("restart-needed", `ARK not running here: ${versionLabel(plan.code)} loads at next launch`));
+      continue;
+    }
+    if (!l.facts.watcher) {
+      rows.push(row("restart-needed", "running loader has no live swap watcher (close ARK, run 'openark dev --loader')"));
+      continue;
+    }
+    const p = await step(leg, `wait ${t.name}`, () => waitForSwap(l.log, offsets.get(t.dir) ?? 0, plan.code, sha12, f.timeoutS));
     const r = p.result;
     if (!r) {
-      failed = true;
-      const crashed = crashFilesSince(l.dir, stagedAtMs);
+      const crashed = crashFilesSince(t.dir, stagedAtMs);
       if (crashed.length) {
-        say(`CRASH during the swap: ${crashed.map((f) => join(logsDir(l.dir), f)).join(", ")}`);
-        console.log((crashReport(l.dir) ?? "(no installer CLI build for named frames)").replace(/^/gm, "    "));
+        console.log((crashReport(t.dir) ?? "(no installer CLI build for named frames)").replace(/^/gm, "    "));
+        rows.push(row("failed", `CRASH during the swap: ${crashed.map((c) => join(logsDir(t.dir), c)).join(", ")}`));
+      } else if (p.staged) {
+        // Verified and queued: the loader swaps at the next frame (a map load or a paused game ticks none).
+        rows.push(row("pending", `staged and signature-checked; swaps at the next frame (none in ${f.timeoutS}s: loading or paused?); see ${l.log}`));
+      } else {
+        rows.push(row("failed", `never staged in ${f.timeoutS}s: is this loader's watcher running? see ${l.log}`));
+      }
+      continue;
+    }
+    if (r.kind !== "active") {
+      rows.push(row(r.kind === "skipped" ? "skipped" : "failed", `${r.kind.toUpperCase()}: ${r.why}`));
+      continue;
+    }
+    say(`  LIVE: ${version} active in ${t.dir} (swap ${r.ms} ms, ${r.hooks} hooks)`);
+    const liveAt = elapsed();
+    let settled = "";
+    if (f.settleS > 0) {
+      const s = await step(leg, `settle ${t.name}`, () => settle(t.dir, diagOffsets.get(t.dir) ?? 0, stagedAtMs, f.settleS));
+      if (s.kind === "rollback") { rows.push(row("failed", `ROLLBACK after the swap: ${s.why}`)); continue; }
+      if (s.kind === "closed") { rows.push(row("failed", "ARK closed after the swap (no crash files); see ark-render.log")); continue; }
+      if (s.kind === "crash") {
+        const report = crashReport(t.dir);
+        console.log(report ? report.replace(/^/gm, "    ") : "    (build the installer CLI for named frames: cd installer && cargo.exe build --profile fast)");
+        rows.push(row("failed", `CRASH after the swap: ${s.files.map((c) => join(logsDir(t.dir), c)).join(", ")}`));
         continue;
       }
-      say(`no result after ${timeoutS}s (${p.staged ? "staged, never swapped: is the game ticking?" : "never staged: is this loader's watcher running?"}); see ${l.log}`);
-    } else if (r.kind === "active") {
-      say(`LIVE: ${versionLabel(plan.code)} sha ${sha12} active in ${l.dir} (swap ${r.ms} ms, ${r.hooks} hooks)`);
-      if (r.startupOnly) say(`restart needed: ${r.startupOnly} startup-only renderer/allocator change(s) apply on next launch`);
-      if (r.mode && l.facts.mode && r.mode !== l.facts.mode) say(`restart needed: payload mode ${r.mode} != boot mode ${l.facts.mode} (ark-stream.json)`);
-      if (settleS > 0) {
-        const s = await step("settle", () => settle(l.dir, diagOffsets.get(l.dir) ?? 0, stagedAtMs, settleS));
-        if (s.kind === "ok") say(`settled: no crash or rollback in ${settleS}s`);
-        else {
-          failed = true;
-          if (s.kind === "rollback") say(`ROLLBACK after the swap: ${s.why}`);
-          if (s.kind === "closed") say("ARK closed after the swap (no crash files); see ark-render.log");
-          if (s.kind === "crash") {
-            say(`CRASH after the swap: ${s.files.map((f) => join(logsDir(l.dir), f)).join(", ")}`);
-            const report = crashReport(l.dir);
-            console.log(report ? report.replace(/^/gm, "    ") : "    (build the installer CLI for named frames: cd installer && cargo.exe build --profile fast)");
-          }
-        }
-      }
-    } else {
-      failed = r.kind !== "skipped";
-      say(`${r.kind.toUpperCase()}: ${r.why}`);
+      settled = `; no crash or rollback in ${f.settleS}s`;
     }
+    const restart: string[] = [];
+    if (r.startupOnly) restart.push(`${r.startupOnly} startup-only renderer/allocator change(s) apply on next launch`);
+    if (r.mode && l.facts.mode && r.mode !== l.facts.mode) restart.push(`payload mode ${r.mode} != boot mode ${l.facts.mode} (ark-stream.json)`);
+    if (loaderChanged) restart.push(`loader sources changed since ${plan.tinyTag}: close ARK, run 'openark dev --loader'`);
+    const swapped = `swapped in ${r.ms} ms (${r.hooks} hooks)${settled}`;
+    rows.push({ ...row(restart.length ? "restart-needed" : "live", restart.length ? `${swapped}; but ${restart.join("; ")}` : swapped), at: liveAt });
   }
-  say(`done in ${((performance.now() - t0) / 1000).toFixed(1)}s${logs.length ? "" : `; ${versionLabel(plan.code)} goes live at next launch`}`);
-  if (failed) process.exit(1);
+  return rows;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const has = (f: string) => args.includes(f);
+  const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
+  if (has("-h") || has("--help")) {
+    console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]\n" +
+      "                   [--server [<m1,m2>|all]] [--stage-map <Map>] [--with-players] [--no-client]");
+    return;
+  }
+  const serverMaps = has("--server") ? (opt("--server") && !opt("--server")!.startsWith("--") ? opt("--server")! : "all") : null;
+  const wantClient = !has("--no-client");
+  if (!wantClient && !serverMaps) throw new Error("--no-client needs --server");
+  const head = sh(["git", "rev-parse", "--short", "HEAD"]).out;
+  const dirty = sh(["git", "status", "--porcelain", "--", "ark-render", "helpers", "games"]).out ? "+dirty" : "";
+  const f: Flags = {
+    has,
+    opt,
+    dryRun: has("--dry-run"),
+    timeoutS: Number(opt("--timeout") ?? 30),
+    settleS: Number(opt("--settle") ?? 15),
+    note: `dev ${head}${dirty}`,
+  };
+  const failedRow = (target: string) => (e: unknown): Row[] => [{ target, version: "-", state: "failed", reason: (e as Error).message, at: elapsed() }];
+  const live = await import("../ark-render/tools/vps/live.ts");
+  const legs: Promise<Row[]>[] = [];
+  if (wantClient) legs.push(clientLeg(f).catch(failedRow("client")));
+  if (serverMaps) {
+    legs.push(
+      live
+        .runServerLive({
+          maps: serverMaps,
+          stageMap: opt("--stage-map") ?? "TheIsland",
+          withPlayers: has("--with-players"),
+          dryRun: f.dryRun,
+          note: f.note,
+          step: (name, fn) => step("server", name, fn),
+          say,
+        })
+        .then((rows) => rows.map((r) => ({ ...r, at: r.at ?? elapsed() })))
+        .catch(failedRow("server")),
+    );
+  }
+  const rows = (await Promise.all(legs)).flat();
+  say(`done in ${elapsed().toFixed(1)}s`);
+  console.log(live.formatLiveTable(rows));
+  if (rows.some((r) => r.state === "failed")) process.exit(1);
 }
 
 if (import.meta.main) {
