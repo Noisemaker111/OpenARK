@@ -147,21 +147,24 @@ unsafe extern "system" fn on_exit_breakpoint(info: *mut windows_sys::Win32::Syst
     -1 // EXCEPTION_CONTINUE_EXECUTION
 }
 
-/// The exe's functions on the stack of `ctx`, innermost first (up to 16), unwound with
-/// the exe's own tables on a copy of the context.
-fn stack_of(ctx: &windows_sys::Win32::System::Diagnostics::Debug::CONTEXT) -> String {
+/// The exe's functions and this payload's RVAs (`ark_payload+0x..`) on the stack of `ctx`,
+/// innermost first (up to 16), unwound with each module's own tables on a copy of the context.
+pub(super) fn stack_of(ctx: &windows_sys::Win32::System::Diagnostics::Debug::CONTEXT) -> String {
     use windows_sys::Win32::System::Diagnostics::Debug::{RtlLookupFunctionEntry, RtlVirtualUnwind, UNW_FLAG_NHANDLER};
     #[repr(C, align(16))]
     struct Aligned(windows_sys::Win32::System::Diagnostics::Debug::CONTEXT);
     let mut c = Aligned(unsafe { std::ptr::read(ctx) });
     let base = crate::exe_base();
+    let (own, own_end) = super::crash::own_range();
     let mut out = vec![];
     for _ in 0..64 {
         let pc = c.0.Rip;
         if pc == 0 || out.len() == 16 {
             break;
         }
-        if let Some(r) = (pc as usize).checked_sub(base).filter(|&r| r < 0x1000_0000) {
+        if own != 0 && (own..own_end).contains(&(pc as usize)) {
+            out.push(format!("ark_payload+{:#x}", pc as usize - own));
+        } else if let Some(r) = (pc as usize).checked_sub(base).filter(|&r| r < 0x1000_0000) {
             out.push(function_name(r as u32));
         } else if out.is_empty() {
             out.push(format!("{pc:#x}"));
