@@ -187,7 +187,7 @@ function grindRecord(tag = "t1"): GrindRecord {
     ram: { wsMb: 2048, privMb: 1024, peakWsMb: 2048 },
     cpu: { pct: null, cores: 8, gtMs: 2, rtMs: 1, rhiMs: null, gtCpuPct: null },
     fps: { mean: 120, p50Ms: 8, p95Ms: 10, low1Pct: 100, maxMs: 12, hitches25: 0, stalls: 0 },
-    latency: { frameP50Ms: 8, streamP50Us: null, streamMbS: null, wanRttMs: null, saveWorldMs: null, rconMs: null },
+    latency: { frameP50Ms: 8, streamP50Us: null, streamP95Us: null, streamMbS: null, wanRttMs: null, saveWorldMs: null, rconMs: null },
   };
 }
 
