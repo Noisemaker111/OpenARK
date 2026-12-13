@@ -945,7 +945,6 @@ pub struct PingGateState {
     pub show_mouse_cursor: bool,
     pub opened_inventory: bool,
     pub opened_hub_ui: bool,
-    pub chat_visible: bool,
     pub radial_selector: bool,
     pub ui_consuming_input: bool,
     pub map_interactive_open: bool,
@@ -972,9 +971,6 @@ pub fn is_ping_blocked(g: PingGateState) -> Option<&'static str> {
     }
     if g.opened_hub_ui {
         return Some("hub UI is open");
-    }
-    if g.chat_visible {
-        return Some("chat input is open");
     }
     if g.radial_selector {
         return Some("radial menu is open");
@@ -2119,11 +2115,9 @@ unsafe fn read_gate_state(f: &TraceFns, pc: *mut c_void, enabled: bool) -> PingG
         if (hud as usize) >= 0x10000 {
             let inv: usize = unsafe { read(hud, AShooterHUD_CurrentOpenedInventory) };
             let hub: usize = unsafe { read(hud, AShooterHUD_CurrentlyOpenedHubUI) };
-            let chat: u8 = unsafe { read(hud, AShooterHUD_bChatVisible) };
             let radial: usize = unsafe { read(hud, AShooterHUD_CurrentRadialSelector) };
             state.opened_inventory = inv >= 0x10000;
             state.opened_hub_ui = hub >= 0x10000;
-            state.chat_visible = chat != 0;
             state.radial_selector = radial >= 0x10000;
         }
     }
@@ -2770,7 +2764,8 @@ mod tests {
         };
         assert_eq!(is_ping_blocked(riding_ok), None);
         assert!(is_ping_blocked(PingGateState { opened_inventory: true, ..riding_ok }).is_some());
-        assert!(is_ping_blocked(PingGateState { chat_visible: true, ..riding_ok }).is_some());
+        // DEAD-END: AShooterHUD::bChatVisible is true whenever the chat box shows history, not only while typing;
+        // gating on it dropped every middle-mouse ping live (Dec 13). Typing is caught by ui_consuming_input.
         assert!(is_ping_blocked(PingGateState { map_interactive_open: true, ..riding_ok }).is_some());
         assert!(is_ping_blocked(PingGateState { radial_selector: true, ..riding_ok }).is_some());
         assert!(is_ping_blocked(PingGateState { ui_consuming_input: true, ..riding_ok }).is_some());
