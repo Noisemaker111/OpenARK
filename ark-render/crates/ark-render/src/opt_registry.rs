@@ -6,7 +6,8 @@
 //! How a state takes effect in ASE: `lib.rs` evaluates the registry on every payload activation and
 //! skips the `install()` of each disabled module-level opt. So:
 //! - `HotToggle` opts follow the sidecar `ark_opt_override.env` (next to the exe, or
-//!   `ARK_OPT_OVERRIDE_FILE`) and change on the next signed payload hot-swap (~1–5 s, no relaunch).
+//!   `ARK_OPT_OVERRIDE_FILE`). The payload watches it: [`LIVE_APPLY`] opts change within a second,
+//!   the rest on the next signed payload hot-swap (~1–5 s, no relaunch).
 //! - `BootOnly` opts read the process environment only, so a hot-swap never flips them mid-session.
 //! - Leaf opts inside one module (`vis_oracle.*` domains, `cpufix.gc_incremental_purge`,
 //!   `loadfix.stream_file`) follow their parent's install gate AND check [`is_enabled`] directly
@@ -305,17 +306,85 @@ pub fn apply_states(states: &[bool]) {
     }
 }
 
-/// Evaluate the process env + sidecar at `override_path` into `OPT_REGISTRY`; called on every
-/// payload activation. Returns the number of opts left enabled.
-pub fn init(override_path: Option<&Path>, streaming: bool) -> usize {
+/// States from the process env + sidecar at `override_path` + the player's disabled hooks.
+pub fn evaluate(override_path: Option<&Path>, streaming: bool) -> Vec<bool> {
     let mut hot = OptOverrideConfig::from_env_with_override_file(override_path);
     let mut boot = OptOverrideConfig::from_process_env();
     let user = ark_contracts::client_options::Options::load();
     hot.disable_patterns.extend(user.disabled_hooks().filter(|id| !streaming || id != ids::LOADFIX));
     boot.disable_patterns.extend(user.disabled_hooks().filter(|id| !streaming || id != ids::LOADFIX));
-    let states = evaluate_opt_states_scoped(&OPT_REGISTRY, &hot, &boot);
+    evaluate_opt_states_scoped(&OPT_REGISTRY, &hot, &boot)
+}
+
+/// Evaluate into `OPT_REGISTRY`; called on every payload activation. Returns the number of opts
+/// left enabled.
+pub fn init(override_path: Option<&Path>, streaming: bool) -> usize {
+    let states = evaluate(override_path, streaming);
     apply_states(&states);
     states.iter().filter(|&&on| on).count()
+}
+
+/// `HotToggle` opts whose code reads its flag on every use, so a sidecar edit applies within a
+/// second without a swap (`lib.rs` watches the file). Every other opt gates its `install()` and
+/// changes on the next payload swap or launch. Add an id here only when its module both checks
+/// [`is_enabled`] at run time and can install late (chat hooks on its first HUD frame).
+pub const LIVE_APPLY: [&str; 6] = [
+    ids::CHAT,
+    ids::VIS_ORACLE_ANIMATIONS,
+    ids::VIS_ORACLE_POSITION,
+    ids::VIS_ORACLE_COMPUTATIONS,
+    ids::VIS_ORACLE_GRAPHICS,
+    ids::VIS_ORACLE_DATA,
+];
+
+/// What one sidecar re-read changed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct LiveChange {
+    /// Flipped now.
+    pub applied: Vec<(&'static str, bool)>,
+    /// Differs, but waits for the next swap or launch (install-time opts).
+    pub deferred: Vec<(&'static str, bool)>,
+}
+
+impl LiveChange {
+    pub fn summary_line(&self) -> String {
+        let list = |v: &[(&str, bool)]| {
+            v.iter().map(|(id, on)| format!("{id}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>().join(",")
+        };
+        match (self.applied.is_empty(), self.deferred.is_empty()) {
+            (true, true) => format!("opt_registry: {OVERRIDE_FILE_NAME} changed; nothing to apply"),
+            (false, true) => format!("opt_registry: live [{}]", list(&self.applied)),
+            (true, false) => format!("opt_registry: next swap [{}]", list(&self.deferred)),
+            (false, false) => {
+                format!("opt_registry: live [{}], next swap [{}]", list(&self.applied), list(&self.deferred))
+            }
+        }
+    }
+}
+
+/// Applies freshly evaluated `states` to `descriptors`: [`LIVE_APPLY`] opts flip now, other
+/// `HotToggle` differences are reported as deferred and left alone (their hooks follow the
+/// state they were installed with). `BootOnly` opts never change here.
+pub fn apply_live(descriptors: &[OptDescriptor], states: &[bool]) -> LiveChange {
+    let mut out = LiveChange::default();
+    for (d, &on) in descriptors.iter().zip(states) {
+        if d.reload_scope != ReloadScope::HotToggle || d.enabled.load(Ordering::Acquire) == on {
+            continue;
+        }
+        if LIVE_APPLY.contains(&d.id) {
+            d.enabled.store(on, Ordering::Release);
+            out.applied.push((d.id, on));
+        } else {
+            out.deferred.push((d.id, on));
+        }
+    }
+    out
+}
+
+/// Cheap change marker for the sidecar (size + mtime; `None` when absent).
+pub fn override_signature(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()?))
 }
 
 /// One log line naming every disabled opt (empty list when all defaults hold).
@@ -524,6 +593,46 @@ mod tests {
             override_file_path_with(&dir, |k| (k == "ARK_OPT_OVERRIDE_FILE").then(|| " C:/x/o.env ".into())),
             PathBuf::from("C:/x/o.env")
         );
+    }
+
+    #[test]
+    fn sidecar_edit_flips_live_opts_now_and_defers_install_time_ones() {
+        let local: [OptDescriptor; 4] = [
+            OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["x"], &[], true),
+            OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["x"], &[ids::HOOKS_ROOT], true),
+            OptDescriptor::new(ids::LOADFIX, OptTier::Tier0, ReloadScope::BootOnly, &["x"], &[], true),
+            OptDescriptor::new(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["x"], &[ids::HOOKS_ROOT], false),
+        ];
+        // ARK_OPT_ENABLE=chat + ARK_OPT_DISABLE=visfix, and a BootOnly difference that must not move.
+        let c = apply_live(&local, &[true, false, false, true]);
+        assert_eq!(c.applied, vec![(ids::CHAT, true)]);
+        assert_eq!(c.deferred, vec![(ids::VISFIX, false)]);
+        assert!(local[3].enabled.load(Ordering::Acquire), "chat on without a swap");
+        assert!(local[1].enabled.load(Ordering::Acquire), "visfix keeps its installed state");
+        assert!(local[2].enabled.load(Ordering::Acquire), "BootOnly untouched");
+        assert_eq!(c.summary_line(), "opt_registry: live [chat=on], next swap [visfix=off]");
+        // File deleted -> defaults: chat goes back off live; nothing else differs any more.
+        let c = apply_live(&local, &[true, true, true, false]);
+        assert_eq!(c, LiveChange { applied: vec![(ids::CHAT, false)], deferred: vec![] });
+        assert_eq!(apply_live(&local, &[true, true, true, false]), LiveChange::default());
+        for id in LIVE_APPLY {
+            let d = OPT_REGISTRY.iter().find(|d| d.id == id).unwrap();
+            assert_eq!(d.reload_scope, ReloadScope::HotToggle, "{id} live but BootOnly");
+        }
+    }
+
+    #[test]
+    fn override_signature_tracks_edits_and_deletion() {
+        let tmp = std::env::temp_dir().join(format!("ark-opt-sig-{}.env", std::process::id()));
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(override_signature(&tmp), None);
+        std::fs::write(&tmp, "ARK_OPT_ENABLE=chat\n").unwrap();
+        let a = override_signature(&tmp);
+        std::fs::write(&tmp, "ARK_OPT_ENABLE=chat,visfix\n").unwrap();
+        let b = override_signature(&tmp);
+        let _ = std::fs::remove_file(&tmp);
+        assert!(a.is_some() && b.is_some() && a != b, "size change shows even within one mtime tick");
+        assert_eq!(override_signature(&tmp), None);
     }
 
     #[test]

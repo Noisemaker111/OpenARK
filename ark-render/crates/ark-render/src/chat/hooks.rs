@@ -1,16 +1,19 @@
-//! Game side of the chat: three detours and three plain calls, all from ShooterGame.pdb.
+//! Game side of the chat: six detours and three plain calls, all from ShooterGame.pdb.
 //!
 //! Path (pdbscan, 2026-12-13): `AShooterPlayerController::ClientChatMessage_Implementation` ->
 //! `AShooterHUD::ReceivedChatMessage(FChatMessage)` -> `ShowChatBox` + `UUI_ChatBox::ReceivedNewChatMessage`.
 //! Server broadcasts arrive in `AShooterHUD::ReceivedServerChatMessage(FString, FLinearColor, bool)`.
-//! Enter / tribe / alliance / local keys run `AShooterHUD::Show*Chat` -> `ShowChatBox` +
-//! `UUI_ChatBox::StartNewChatMessage(EChatSendMode)`, which focuses ARK's edit box.
+//! Enter / Slash / Home / Insert are input actions (`SetupInputComponent`, IE_Pressed) bound to
+//! `AShooterPlayerController::Show*Chat` -> `AShooterHUD::Show{Global,Tribe,Local,Alliance}Chat`.
 //!
 //! With the `chat` opt on: both receive hooks copy the line, then run stock (it frees the by-value
-//! struct, keeps floating chat bubbles), then `HideChatBox`. `StartNewChatMessage` opens our input
-//! instead of ARK's. Sending calls `AShooterPlayerController::ServerSendChatMessage(const FString&,
-//! EChatSendMode)`, the same RPC ARK's `HandleChatTextCommitted` calls. Nothing is written into
-//! game memory, so turning the opt off (or a payload without it) gives ARK's chat back as it was.
+//! struct, keeps floating chat bubbles), then `HideChatBox`. The four `AShooterHUD::Show*Chat`
+//! hooks open our input and skip ARK's (stock only reaches `UUI_ChatBox::StartNewChatMessage`
+//! when `ChatBoxUI` already exists, so hooking that one left Enter dead whenever it did not).
+//! Sending calls `AShooterPlayerController::ServerSendChatMessage(const FString&, EChatSendMode)`,
+//! the same RPC ARK's `HandleChatTextCommitted` calls. Nothing is written into game memory, so
+//! turning the opt off (live, or a payload without it) gives ARK's chat back as it was.
+//! ARK's console `say` is an empty stub (`ABasePlayerController::Say`, 0x10 bytes): it sends nothing.
 
 use core::ffi::c_void;
 use std::sync::OnceLock;
@@ -41,11 +44,21 @@ const PROLOGUE_SERVER: [u8; 20] = [
     0x08,
 ];
 
-const SYM_START: &str = "?StartNewChatMessage@UUI_ChatBox@@QEAAXW4Type@EChatSendMode@@@Z";
-/// mov [rsp+10h],edx; mov [rsp+8],rcx; sub rsp,0A8h - shipping exe at 0x1389430.
-const PROLOGUE_START: [u8; 16] = [
-    0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0xa8, 0x00, 0x00, 0x00,
-];
+const SYM_SHOW_GLOBAL: &str = "?ShowGlobalChat@AShooterHUD@@QEAAXXZ";
+/// mov [rsp+8],rcx; sub rsp,68h; mov rcx,[rsp+70h] - shipping exe at 0x10b9030.
+const PROLOGUE_SHOW_GLOBAL: [u8; 14] = [0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x68, 0x48, 0x8b, 0x4c, 0x24, 0x70];
+
+const SYM_SHOW_TRIBE: &str = "?ShowTribeChat@AShooterHUD@@QEAAXXZ";
+/// mov [rsp+8],rcx; sub rsp,28h; mov rcx,[rsp+30h] - shipping exe at 0x10b90f0.
+const PROLOGUE_SHOW_TRIBE: [u8; 14] = [0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x4c, 0x24, 0x30];
+
+const SYM_SHOW_LOCAL: &str = "?ShowLocalChat@AShooterHUD@@QEAAXXZ";
+/// Same shape as ShowTribeChat - shipping exe at 0x10b9150.
+const PROLOGUE_SHOW_LOCAL: [u8; 14] = [0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x4c, 0x24, 0x30];
+
+const SYM_SHOW_ALLIANCE: &str = "?ShowAllianceChat@AShooterHUD@@QEAAXXZ";
+/// Same shape as ShowTribeChat - shipping exe at 0x10b91b0.
+const PROLOGUE_SHOW_ALLIANCE: [u8; 14] = [0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x4c, 0x24, 0x30];
 
 /// The game window's WndProc; its only callee is `ProcessMessage` (map module's detour), and it
 /// runs on the game thread (ensure `IsInGameThread()` at +0x14). Typing is taken here, first.
@@ -64,7 +77,7 @@ const SYM_SEND: &str = "?ServerSendChatMessage@AShooterPlayerController@@QEAAXAE
 type ReceivedFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
 /// By-value `FString` and 16-byte `FLinearColor` both arrive as pointers; the bool in r9b.
 type ServerFn = unsafe extern "system" fn(*mut c_void, *mut FString, *const [f32; 4], u8);
-type StartFn = unsafe extern "system" fn(*mut c_void, u32);
+type ShowFn = unsafe extern "system" fn(*mut c_void);
 type IsVisibleFn = unsafe extern "system" fn(*mut c_void) -> u8;
 type HideFn = unsafe extern "system" fn(*mut c_void);
 type SendFn = unsafe extern "system" fn(*mut c_void, *const FString, u32);
@@ -73,8 +86,21 @@ type WndProcFn = unsafe extern "system" fn(*mut c_void, u32, usize, isize) -> is
 static ORIG_WNDPROC: OrigSlot<WndProcFn> = OrigSlot::new();
 static ORIG_RECEIVED: OrigSlot<ReceivedFn> = OrigSlot::new();
 static ORIG_SERVER: OrigSlot<ServerFn> = OrigSlot::new();
-static ORIG_START: OrigSlot<StartFn> = OrigSlot::new();
+static ORIG_SHOW: [OrigSlot<ShowFn>; 4] = [OrigSlot::new(), OrigSlot::new(), OrigSlot::new(), OrigSlot::new()];
 static INSTALLED: AtomicBool = AtomicBool::new(false);
+/// One install attempt per payload: at activation when the opt is on, else on the first HUD
+/// frame after the opt turns on live.
+static ATTEMPTED: AtomicBool = AtomicBool::new(false);
+static SAW_KEYS: AtomicBool = AtomicBool::new(false);
+static SAW_LINE: AtomicBool = AtomicBool::new(false);
+
+/// The chat keys ARK binds, in `EChatSendMode` order (Global, Tribe, Local, Alliance).
+const SHOW_HOOKS: [(&str, &str, &[u8], ShowFn); 4] = [
+    ("ShowGlobalChat", SYM_SHOW_GLOBAL, &PROLOGUE_SHOW_GLOBAL, show_global_hook),
+    ("ShowTribeChat", SYM_SHOW_TRIBE, &PROLOGUE_SHOW_TRIBE, show_tribe_hook),
+    ("ShowLocalChat", SYM_SHOW_LOCAL, &PROLOGUE_SHOW_LOCAL, show_local_hook),
+    ("ShowAllianceChat", SYM_SHOW_ALLIANCE, &PROLOGUE_SHOW_ALLIANCE, show_alliance_hook),
+];
 
 struct Calls {
     is_visible: IsVisibleFn,
@@ -120,7 +146,11 @@ fn detour(
     }
 }
 
+/// Installs the hooks once per payload (game thread: payload activation or a HUD frame).
 pub fn install() {
+    if ATTEMPTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     if !crate::in_shootergame() || crate::headless::requested() || crate::bench::is_bench_mode() {
         return;
     }
@@ -147,13 +177,11 @@ pub fn install() {
         fn_addr(received_hook as ReceivedFn),
         ORIG_RECEIVED.slot(),
     );
-    let start = detour(
-        "StartNewChatMessage",
-        SYM_START,
-        &PROLOGUE_START,
-        fn_addr(start_hook as StartFn),
-        ORIG_START.slot(),
-    );
+    let keys = SHOW_HOOKS
+        .iter()
+        .zip(&ORIG_SHOW)
+        .filter(|((name, sym_name, prologue, hook), slot)| detour(name, sym_name, prologue, fn_addr(*hook), slot.slot()))
+        .count();
     let server = detour(
         "ReceivedServerChatMessage",
         SYM_SERVER,
@@ -161,16 +189,24 @@ pub fn install() {
         fn_addr(server_hook as ServerFn),
         ORIG_SERVER.slot(),
     );
-    let ok = typing && received && start;
+    // Enter (global) must open ours; a missing tribe/local/alliance key falls back to ARK's box.
+    let ok = typing && received && ORIG_SHOW[0].load().is_some();
     INSTALLED.store(ok, Ordering::Release);
     crate::log(&format!(
-        "chat: {} (typing={typing} receive={received} start={start} server={server})",
+        "chat: {} (typing={typing} receive={received} keys={keys}/4 server={server})",
         if ok {
             "OpenARK chat replaces ARK's chat box"
         } else {
             "not active; ARK's chat stays"
         }
     ));
+}
+
+/// Installs on the first HUD frame after the opt turns on without a payload swap.
+pub fn ensure_installed() {
+    if !ATTEMPTED.load(Ordering::Acquire) {
+        install();
+    }
 }
 
 pub fn on_deactivate() {
@@ -195,6 +231,18 @@ fn read_message(msg: *mut c_void) -> Option<ChatLine> {
         body: fstring_at(base, FChatMessage_Message),
         color: None,
     })
+}
+
+/// The receive hook's own work: copies one `FChatMessage` into the chat. False when unreadable.
+pub(super) fn capture_received(msg: *mut c_void) -> bool {
+    let Some(line) = read_message(msg) else {
+        return false;
+    };
+    if !SAW_LINE.swap(true, Ordering::AcqRel) {
+        crate::log(&format!("chat: first line received ({:?})", line.channel));
+    }
+    super::push_line(line);
+    true
 }
 
 /// Hides ARK's chat box when something showed it (new message, chat key, ARK's own timers).
@@ -223,6 +271,9 @@ pub fn send(hud: *mut c_void, msg: &Outgoing) {
 
 /// Window messages: while the chat is open ARK sees none of the keys typed into it.
 unsafe extern "system" fn wndproc_hook(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if msg == super::input::WM_KEYDOWN && !SAW_KEYS.load(Ordering::Relaxed) && !SAW_KEYS.swap(true, Ordering::AcqRel) {
+        crate::log("chat: window keys reach the typing hook");
+    }
     if super::on_window_message(msg, wparam) {
         return 0;
     }
@@ -234,8 +285,8 @@ unsafe extern "system" fn wndproc_hook(hwnd: *mut c_void, msg: u32, wparam: usiz
 
 unsafe extern "system" fn received_hook(hud: *mut c_void, msg: *mut c_void) {
     let on = active();
-    if on && let Some(line) = read_message(msg) {
-        super::push_line(line);
+    if on {
+        capture_received(msg);
     }
     if let Some(orig) = ORIG_RECEIVED.load() {
         unsafe { orig(hud, msg) };
@@ -269,13 +320,30 @@ unsafe extern "system" fn server_hook(hud: *mut c_void, text: *mut FString, colo
     }
 }
 
-unsafe extern "system" fn start_hook(chat_box: *mut c_void, mode: u32) {
+/// ARK's chat key (any channel): ours opens instead of ARK's box; stock when the opt is off.
+fn show_chat(hud: *mut c_void, mode: u8) {
     if active() {
-        super::open_input(Channel::from_send_mode(mode as u8));
-        hide_ark_chat_box(super::last_hud());
+        super::open_input(Channel::from_send_mode(mode));
+        hide_ark_chat_box(hud);
         return;
     }
-    if let Some(orig) = ORIG_START.load() {
-        unsafe { orig(chat_box, mode) };
+    if let Some(orig) = ORIG_SHOW[mode as usize].load() {
+        unsafe { orig(hud) };
     }
+}
+
+unsafe extern "system" fn show_global_hook(hud: *mut c_void) {
+    show_chat(hud, 0);
+}
+
+unsafe extern "system" fn show_tribe_hook(hud: *mut c_void) {
+    show_chat(hud, 1);
+}
+
+unsafe extern "system" fn show_local_hook(hud: *mut c_void) {
+    show_chat(hud, 2);
+}
+
+unsafe extern "system" fn show_alliance_hook(hud: *mut c_void) {
+    show_chat(hud, 3);
 }
