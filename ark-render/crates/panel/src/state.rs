@@ -139,6 +139,9 @@ pub async fn collect_maps_status(c: &Config) -> Vec<Value> {
         let c2 = c.clone();
         set.spawn(async move {
             let unit = c2.unit(&m.map);
+            // Enabled = systemd starts it at boot, so a stopped-but_enabled map is one a reboot
+            // (or `ark start`) brings back, while stopped-and-not-enabled would stay down.
+            let enabled = crate::bootsync::is_enabled(&unit).await;
             let active = server::is_active(&unit).await;
             let (stats, state, players) = if !active {
                 (None, "stopped", vec![])
@@ -165,6 +168,7 @@ pub async fn collect_maps_status(c: &Config) -> Vec<Value> {
                     "title": m.title,
                     "custom": m.mod_id.is_some(),
                     "state": state,
+                    "enabled": enabled,
                     "stats": stats,
                     "players": players.iter().map(|(n, id)| json!({ "name": n, "id": id })).collect::<Vec<_>>(),
                     "address": format!("{}:{query}", c2.public_host),

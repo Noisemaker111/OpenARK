@@ -6,6 +6,7 @@ mod arksplit;
 mod auth;
 mod bob;
 mod bob_kb;
+mod bootsync;
 mod config;
 mod dinos;
 mod env;
@@ -184,6 +185,14 @@ async fn main() {
                 poll_nudge: tokio::sync::Notify::new(),
                 shutdown: tokio::sync::watch::channel(false).0,
             });
+            // Every live (cluster) map must come back after a reboot: sync the enabled set
+            // with the panel's map list, in the background so boot of the website never waits.
+            {
+                let boot_cfg = app.cfg();
+                tokio::spawn(async move {
+                    bootsync::sync_enabled_maps(&boot_cfg).await;
+                });
+            }
             spawn_status_poller(app.clone());
             spawn_bob_chat_watcher(app.clone());
             let shutdown_tx = app.shutdown.clone();
