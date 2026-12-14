@@ -888,10 +888,10 @@ mod tests {
 
     #[test]
     fn pinned_query_retries_cleanly_after_zero_server_response_during_restart() {
-        let (pin_filters, pin_filter_count) = build_pin_filters("77.216.152.253", &[]);
+        let (pin_filters, pin_filter_count) = build_pin_filters("147.135.6.166", &[]);
         assert_eq!(pin_filter_count, 1);
         assert_eq!(&pin_filters[..8], b"gameaddr");
-        assert_eq!(&pin_filters[MM_KV_LEN..MM_KV_LEN + 14], b"77.216.152.253");
+        assert_eq!(&pin_filters[MM_KV_LEN..MM_KV_LEN + 13], b"147.135.6.166");
 
         let mut feed = Feed {
             paused: true,

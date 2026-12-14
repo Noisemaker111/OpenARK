@@ -210,7 +210,7 @@ pub(crate) fn on_deactivate() {
 pub(super) static JOIN_PAYLOAD_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// Checks if the server we are about to join wants a newer signed payload (either via
-/// A2S_RULES `ARKPAYLOAD_i` or because it is our cluster host `77.216.152.253`).
+/// A2S_RULES `ARKPAYLOAD_i` or because it is our cluster host `147.135.6.166`).
 /// Returns `false` while an update check/download/hot-swap is still in flight (bounded
 /// at 10 s so offline/failure never blocks joining).
 pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {

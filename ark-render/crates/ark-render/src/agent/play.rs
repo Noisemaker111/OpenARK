@@ -409,14 +409,14 @@ fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
 }
 
 /// Re-read verdict for a learn attempt: did the row for `blueprint` flip to learned?
-fn learned_now(rows: &[EngramRow], blueprint: &str) -> bool {
+pub(crate) fn learned_now(rows: &[EngramRow], blueprint: &str) -> bool {
     rows.iter()
         .find(|r| !blueprint.is_empty() && r.blueprint.eq_ignore_ascii_case(blueprint))
         .is_some_and(|r| r.learned)
 }
 
 /// The honest one-line result of a learn attempt, with the engram-point delta.
-fn learn_outcome_text(row: &EngramRow, learned: bool, points_before: u32, points_after: u32) -> String {
+pub(crate) fn learn_outcome_text(row: &EngramRow, learned: bool, points_before: u32, points_after: u32) -> String {
     if learned {
         format!(
             "learned {} ({}): learned=true, engram points {points_before} -> {points_after}",
@@ -630,7 +630,7 @@ pub fn handle(pc: *mut c_void, req: &AgentRequest) -> AgentResponse {
             }
             Err(e) => AgentResponse::err(e),
         },
-        AgentRequest::LearnEngram { name } => learn_engram(f, pc, name),
+        AgentRequest::LearnEngram { name } => learn_once(pc, name),
         AgentRequest::Action { name } => action(f, pc, name),
         _ => AgentResponse::err(format!("{req:?}: not a play request")),
     }
@@ -662,7 +662,7 @@ fn level_up(f: &Fns, pc: *mut c_void, stat: &str) -> AgentResponse {
     r
 }
 
-fn engram_rows(pc: *mut c_void) -> Result<Vec<EngramRow>, String> {
+pub(crate) fn engram_rows(pc: *mut c_void) -> Result<Vec<EngramRow>, String> {
     let gd = game_data();
     if !valid(gd.cast_const()) {
         return Err("game data not loaded yet; join a world first".into());
@@ -719,41 +719,41 @@ fn engram_rows(pc: *mut c_void) -> Result<Vec<EngramRow>, String> {
     Ok(rows)
 }
 
-fn learn_engram(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
-    let rows = match engram_rows(pc) {
-        Ok(r) => r,
-        Err(e) => return AgentResponse::err(e),
+/// A learn RPC has been issued; the caller verifies by re-reading until the row flips
+/// to learned (replication of the unlock lags the RPC, so an instant re-read lies).
+pub(crate) struct LearnBegin {
+    pub row: EngramRow,
+    pub points_before: u32,
+}
+
+/// Resolve `name`, refuse only what is certainly refused (already learned, or not
+/// manually unlockable — the server's `ServerRequestApplyEngramPoints` checks the same
+/// flag), and issue the RPC once. Client-side level/points are deliberately not a
+/// refusal reason: at a fresh spawn their replicated values lag the server, which is
+/// authoritative, and refusing on them is why "Stone Pick doesn't learn" failed even
+/// though the server had points to spend. Level/cost/prerequisite rejection happens
+/// server-side; the caller then verifies the outcome by re-reading.
+pub(crate) fn begin_learn(pc: *mut c_void, name: &str) -> Result<LearnBegin, AgentResponse> {
+    let Some(f) = fns() else {
+        return Err(AgentResponse::err("game symbols unavailable in this process"));
     };
-    let Some(row) = find_engram(&rows, name) else {
-        return AgentResponse::err(format!("no engram matching {name:?} among {} engrams; list with Engrams first", rows.len()));
+    let rows = engram_rows(pc).map_err(AgentResponse::err)?;
+    let Some(row) = find_engram(&rows, name).cloned() else {
+        return Err(AgentResponse::err(format!("no engram matching {name:?} among {} engrams; list with Engrams first", rows.len())));
     };
     if row.learned {
-        return AgentResponse::err(format!("{:?} is already learned", row.name));
+        return Err(AgentResponse::err(format!("{:?} is already learned", row.name)));
     }
-    let stats_before = player_stats(pc);
-    let (level_before, points_before) = stats_before
-        .as_ref()
-        .map_or((0, 0), |s| (s.level, s.engram_points));
-    if !row.learnable {
-        // The server would reject the RPC anyway; say so instead of claiming success.
-        return AgentResponse::err(format!(
-            "{} (not learnable now: needs level {} and {} engram points, player level {} with {} points; \
-             it may not be manually unlockable) — run `game level-up`, then `game engrams --learnable`",
-            learn_outcome_text(row, false, points_before, points_before),
-            row.level,
-            row.cost,
-            level_before,
-            points_before
-        ));
-    }
+    let points_before = player_stats(pc).map_or(0, |s| s.engram_points);
     let Some(call) = f.apply_engram else {
-        return AgentResponse::err("ServerRequestApplyEngramPoints not in this build's symbols");
+        return Err(AgentResponse::err("ServerRequestApplyEngramPoints not in this build's symbols"));
     };
-    // Re-resolve the blueprint class pointer from the matched name via the entry list so the
-    // RPC gets the exact TSubclassOf the game published (row only carries display strings).
+    // Re-resolve the blueprint class pointer (and the manual flag) from the entry list so
+    // the RPC gets the exact TSubclassOf the game published (row only carries strings).
     let gd = game_data();
     let entries = arr_at(gd.cast_const(), UPrimalGameData_EngramBlueprintEntries);
     let mut bp: *mut c_void = std::ptr::null_mut();
+    let mut manual = false;
     for i in 0..(entries.num.max(0) as usize).min(10_000) {
         let entry = unsafe { *entries.data.add(i) };
         if !valid(entry.cast_const()) {
@@ -775,51 +775,61 @@ fn learn_engram(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
                 || row2.name.eq_ignore_ascii_case(&row.name)
             {
                 bp = cand;
+                let flags: u32 = read_or(entry.cast_const(), UPrimalEngramEntry_bCanBeManuallyUnlocked);
+                manual = flags & UPrimalEngramEntry_bCanBeManuallyUnlocked_MASK != 0;
                 break;
             }
         }
     }
     if !valid(bp.cast_const()) {
-        return AgentResponse::err(format!("engram {name:?} vanished from the entry list; list Engrams again"));
+        return Err(AgentResponse::err(format!("engram {name:?} vanished from the entry list; list Engrams again")));
+    }
+    if !manual {
+        return Err(AgentResponse::err(format!(
+            "{} ({}) is not manually unlockable; it is granted another way, so there is nothing to learn",
+            row.name, row.blueprint
+        )));
     }
     let ps = player_state(pc);
     if !valid(ps.cast_const()) {
-        return AgentResponse::err("player state not ready yet; try again in the world");
+        return Err(AgentResponse::err("player state not ready yet; try again in the world"));
     }
     unsafe { call(ps, bp) };
+    Ok(LearnBegin { row, points_before })
+}
 
-    // Re-read state before answering: the RPC may be rejected by the server (or its
-    // replication may not have landed yet), so "requested" is not "learned". Report
-    // the verified outcome — learned=true only when the row now reads learned.
-    let stats_after = player_stats(pc);
-    let points_after = stats_after.as_ref().map_or(points_before, |s| s.engram_points);
-    let after_rows = engram_rows(pc).unwrap_or_default();
-    let learned = learned_now(&after_rows, &row.blueprint);
-    let after_row = after_rows.iter().find(|r| r.blueprint.eq_ignore_ascii_case(&row.blueprint)).cloned();
-    if learned {
-        let mut r = AgentResponse::ok();
-        r.text = Some(learn_outcome_text(row, true, points_before, points_after));
-        if let Some(s) = stats_after {
-            r.state = Some(ark_contracts::agent::GameState { player: Some(s), ..Default::default() });
-        }
-        if let Some(a) = after_row {
-            r.engrams = Some(vec![a]);
-        }
-        r
+/// The verified-outcome response for a learn attempt (immediate and pending paths share it):
+/// `learned=true` only when the re-read row now reads learned.
+pub(crate) fn learn_response(begin: &LearnBegin, rows: &[EngramRow], learned: bool, points_after: u32) -> AgentResponse {
+    let after_row = rows.iter().find(|r| r.blueprint.eq_ignore_ascii_case(&begin.row.blueprint)).cloned();
+    let shown = after_row.as_ref().unwrap_or(&begin.row);
+    let text = learn_outcome_text(shown, learned, begin.points_before, points_after);
+    let mut r = if learned {
+        let mut ok = AgentResponse::ok();
+        ok.text = Some(text);
+        ok
     } else {
-        let mut r = AgentResponse::err(format!(
-            "{} — the server did not apply it (check level/cost with `game engrams --learnable`, \
-             or run `game engrams` again in case replication is still landing)",
-            learn_outcome_text(row, false, points_before, points_after)
-        ));
-        if let Some(s) = stats_after {
-            r.state = Some(ark_contracts::agent::GameState { player: Some(s), ..Default::default() });
-        }
-        if let Some(a) = after_row {
-            r.engrams = Some(vec![a]);
-        }
-        r
+        AgentResponse::err(format!(
+            "{text} — the server did not apply it (check level/cost/prerequisites with `game engrams --learnable`)"
+        ))
+    };
+    if let Some(a) = after_row {
+        r.engrams = Some(vec![a]);
     }
+    r
+}
+
+/// Immediate-verify learn for direct callers: issue once, re-read once, report honestly.
+/// (The agent core's pending path re-reads until the unlock replicates instead.)
+fn learn_once(pc: *mut c_void, name: &str) -> AgentResponse {
+    let begin = match begin_learn(pc, name) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let points_after = player_stats(pc).map_or(begin.points_before, |s| s.engram_points);
+    let rows = engram_rows(pc).unwrap_or_default();
+    let learned = learned_now(&rows, &begin.row.blueprint);
+    learn_response(&begin, &rows, learned, points_after)
 }
 
 fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {

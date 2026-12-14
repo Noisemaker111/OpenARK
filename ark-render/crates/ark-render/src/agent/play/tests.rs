@@ -138,6 +138,25 @@ fn learn_outcome_reports_the_verified_reread() {
 }
 
 #[test]
+fn learn_response_reports_only_the_reread_outcome() {
+    let begin = LearnBegin { row: row("Stone Pick", "PrimalItem_StonePick_C", true), points_before: 8 };
+    let mut learned_row = begin.row.clone();
+    learned_row.learned = true;
+
+    // Replication not landed yet: an error, never a claimed success.
+    let r = learn_response(&begin, std::slice::from_ref(&begin.row), false, 8);
+    assert!(!r.ok, "{r:?}");
+    assert!(r.error.as_deref().unwrap_or("").contains("learned=false"), "{:?}", r.error);
+
+    // The row flipped (points spent): ok with the verified delta and the row attached.
+    let r = learn_response(&begin, std::slice::from_ref(&learned_row), true, 5);
+    assert!(r.ok, "{r:?}");
+    assert!(r.text.as_deref().unwrap_or("").contains("learned=true"), "{:?}", r.text);
+    assert!(r.text.as_deref().unwrap_or("").contains("8 -> 5"), "{:?}", r.text);
+    assert_eq!(r.engrams.as_ref().map(Vec::len), Some(1));
+}
+
+#[test]
 fn null_pc_is_an_error_not_a_crash() {
     let r = handle(std::ptr::null_mut(), &AgentRequest::Move(MoveInput { ms: 100, ..MoveInput::default() }));
     assert!(!r.ok);
