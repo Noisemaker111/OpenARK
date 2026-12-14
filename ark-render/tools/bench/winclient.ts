@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import { extractSteamInterfaces, goldbergModsDir, installServerMods, linkWorkshopMods, parseModIds, symlinkForce, wineSteamcmdDir, withholdMods } from "./goldberg.ts";
+import { extractSteamInterfaces, goldbergModsDir, installServerMods, linkWorkshopMods, parseModIds, symlinkForce, waitsForLiveMount, wineSteamcmdDir, withholdMods, withLiveAdds } from "./goldberg.ts";
 
 // ---------------------------------------------------------------------------
 // Configuration & constants
@@ -1066,12 +1066,7 @@ function startUnit(cfg: RuntimeConfig, unit: string, gameArgs: string[]): void {
   const slot = slotOf(unit);
   const d = slotDir(cfg, slot);
   if (!existsSync(join(d, "game"))) slotReady(cfg, slot);
-  // Tiny mode: the withheld mods are gone from the slot, so a live add runs the payload's own
-  // anonymous-SteamCMD job and unpacks into the slot's empty Content/Mods before mounting.
-  // DEAD-END: a fresh per-slot SteamCMD folder: 32-bit steamcmd.exe crashes at start in the
-  // slots' wow64 Wine (unimplemented advapi32.SystemFunction036, exit 0x80000100, Dec 14 2026),
-  // so the job reads the shared SteamCMD tree; the network half is proven on Windows
-  // (modsync::anon live_steamcmd_job_installs_structures_plus).
+  // Tiny mode: the withheld mods are gone, so a live add runs the payload's own SteamCMD job (see withholdMods).
   const steamcmdDir = wineSteamcmdDir(cfg.workshop);
   if (cfg.tinyMods.length) {
     const gone = withholdMods(join(d, "game"), cfg.tinyMods);
@@ -1253,18 +1248,6 @@ async function streamUnitDiag(
     drain();
     armDeadline();
   });
-}
-
-/** The client is in-world and its script now waits for a live mount: time to add the mods. */
-export function waitsForLiveMount(line: string): boolean {
-  // The runner sees raw ark-render-diag.jsonl lines, where the quotes are escaped.
-  return /waiting on step \d+: WaitEvent \{ ok: \\?"livemods_mounted/.test(line);
-}
-
-/** `live-mods.txt` after a live add: the current list (load order kept) plus `ids` at the end. */
-export function withLiveAdds(current: string, ids: string[]): string {
-  const have = parseModIds(current);
-  return [...have, ...ids.filter((id) => !have.includes(id))].map((id) => `${id}\n`).join("");
 }
 
 async function watchClientUnit(

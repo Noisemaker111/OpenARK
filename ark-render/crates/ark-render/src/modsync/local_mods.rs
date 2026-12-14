@@ -16,6 +16,8 @@
 //! line (`FCommandLine::Set(Get() + " -ForceModLoading")`). `FParse::Param` reads it per call.
 //! A Steam install keeps the stock path.
 use crate::ue::{sym, wide, wide_ptr_to_string};
+use game_toolkit::call::GameFn;
+use game_toolkit::ptr::GamePtr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const SYM_GET: &str = "?Get@FCommandLine@@SAPEB_WXZ";
@@ -47,19 +49,21 @@ pub fn on_game_tick() {
         crate::log("modsync: FCommandLine symbols missing; Tiny mods still need Steam to list them");
         return;
     };
-    if unsafe { *(ready as *const u8) } == 0 {
+    if GamePtr::<u8>::new(ready).and_then(|p| p.read_at::<u8>(0)).unwrap_or(0) == 0 {
         return;
     }
     DONE.store(true, Ordering::Relaxed);
     if super::anon::ark_installed_in_steam() {
         return;
     }
-    let (Some(get), Some(set)) = (sym(SYM_GET), sym(SYM_SET)) else {
+    type GetFn = unsafe extern "system" fn() -> *const u16;
+    type SetFn = unsafe extern "system" fn(*const u16) -> bool;
+    let get = sym(SYM_GET).and_then(GameFn::<GetFn>::from_addr).map(GameFn::as_fn);
+    let set = sym(SYM_SET).and_then(GameFn::<SetFn>::from_addr).map(GameFn::as_fn);
+    let (Some(get), Some(set)) = (get, set) else {
         crate::log("modsync: FCommandLine symbols missing; Tiny mods still need Steam to list them");
         return;
     };
-    let get: unsafe extern "system" fn() -> *const u16 = unsafe { std::mem::transmute(get) };
-    let set: unsafe extern "system" fn(*const u16) -> bool = unsafe { std::mem::transmute(set) };
     let Some(cmd) = wide_ptr_to_string(unsafe { get() }, MAX_CHARS) else { return };
     let Some(next) = with_switch(&cmd) else { return };
     let buf = wide(&next);

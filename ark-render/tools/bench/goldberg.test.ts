@@ -4,8 +4,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stageClientModeArgs, stageHoldArgs } from "../vps/stage.ts";
-import { waitsForLiveMount, withLiveAdds } from "./winclient.ts";
-import { goldbergModsDir, installServerMods, linkWorkshopMods, parseModIds, wineSteamcmdDir, withholdMods } from "./goldberg.ts";
+import { goldbergModsDir, installServerMods, linkWorkshopMods, parseModIds, waitsForLiveMount, wineSteamcmdDir, withholdMods, withLiveAdds } from "./goldberg.ts";
 
 /** Symlinks need Developer Mode or admin on Windows; the winclient slots run on Linux, where CI runs these for real. */
 const canSymlink = (() => {
