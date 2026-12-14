@@ -15,7 +15,9 @@ pub struct OriginFileHandle {
     pub(super) last_end_blk: Option<u32>,
     pub(super) seq_streak: u32,
     /// Opened by [`OriginClient::open_read_background`]: reads stay out of the game's counters.
-    background: bool,
+    pub(super) background: bool,
+    /// Opened by [`OriginClient::open_read_cached`]: a read needing an uncached block fails.
+    pub(super) no_fetch: bool,
 }
 
 impl OriginClient {
@@ -31,7 +33,8 @@ impl OriginClient {
 
 impl OriginFileHandle {
     pub(super) fn new(client: &Arc<OriginClient>, meta: &OriginFileMeta, background: bool) -> Self {
-        Self { client: Arc::clone(client), file_id: meta.file_id, file_size: meta.size, pos: 0, last_end_blk: None, seq_streak: 0, background }
+        client.handle_opened(meta.file_id);
+        Self { client: Arc::clone(client), file_id: meta.file_id, file_size: meta.size, pos: 0, last_end_blk: None, seq_streak: 0, background, no_fetch: false }
     }
 
     #[inline]
@@ -140,6 +143,9 @@ impl OriginFileHandle {
         OriginClient::add_stage_ns(&self.client.read_lock_ns, snap_start);
 
         if snaps.iter().any(Option::is_none) {
+            if self.no_fetch {
+                return false;
+            }
             let net_start = Instant::now();
             let fetched = self
                 .client

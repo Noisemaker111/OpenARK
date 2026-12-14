@@ -766,6 +766,10 @@ fn run_lint(ark_root: &Path, json_out: bool) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("bench");
+    #[cfg(windows)]
+    if cmd == "tiny-disk" {
+        return ark_stream::tiny_disk::run_cli(&args[2..]);
+    }
     let mut ark_root = PathBuf::from(DEFAULT_ARK_ROOT);
     let mut max_mib = 160usize;
     let mut cache_mib = 24usize;
