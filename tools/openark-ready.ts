@@ -86,6 +86,7 @@ export function planReady(facts: ReadyFacts, args: ReadyArgs): ReadyPlan {
         ? "git rebase origin/main"
         : "already on top of origin/main (no rebase needed)",
   );
+  if (!args.skipChecks) steps.push("openark parity run <case> for each perf default this branch changed with no current record (tools/parity/needs.ts); the record is committed");
   steps.push(args.skipChecks ? "checks skipped (--skip-checks)" : "bun tools/check.ts (fast offline gate), unless it already passed on this exact tree");
   steps.push("print HEAD SHA");
   return { blockers, needsRebase, steps };
@@ -127,6 +128,30 @@ export function probeReadyFacts(root: string): ReadyFacts {
     clean: status.code === 0 && status.out === "",
     inRebase: Boolean(inRebase),
   };
+}
+
+/** Parity cases this branch must run (it changed what they cover) and the ones main owes; null when the repo has no parity tool. */
+export function branchParityNeeds(root: string): { run: string[]; mainOwes: string[] } | null {
+  const tool = path.join(root, "tools", "parity", "needs.ts");
+  if (!existsSync(tool)) return null;
+  const changed = git(root, ["diff", "--name-only", "origin/main...HEAD"]).out.split("\n").filter(Boolean);
+  const r = spawnSync(process.execPath, [tool, ...changed], { cwd: root, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`tools/parity/needs.ts failed: ${(r.stderr ?? "").trim().slice(-500)}`);
+  return JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "{}");
+}
+
+/** Runs the branch's parity cases on the box and commits their record files; an error text or null. */
+async function runBranchParity(root: string, cases: string[], json: boolean): Promise<string | null> {
+  const argv = [process.execPath, path.join(root, "tools", "openark.ts"), "parity", "run", ...cases];
+  if (!json) console.log(`$ openark parity run ${cases.join(" ")}   (this branch changed what they cover; ~10 min on the box)`);
+  const p = Bun.spawn(argv, { cwd: root, stdout: json ? "pipe" : "inherit", stderr: json ? "pipe" : "inherit", stdin: "ignore" });
+  const code = await p.exited;
+  const records = git(root, ["status", "--porcelain", "--untracked-files=all", "--", "tools/parity/records"]).out;
+  if (records) {
+    git(root, ["add", "--", "tools/parity/records"]);
+    git(root, ["commit", "-q", "-m", `Parity record: ${cases.join(", ")}`, "--", "tools/parity/records"]);
+  }
+  return code === 0 ? null : `openark parity run ${cases.join(" ")} exited ${code}${records ? " (its record is committed)" : ""}`;
 }
 
 export async function cmdReady(args: string[], cwd: string = process.cwd()): Promise<number> {
@@ -194,6 +219,20 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
       return fail("rebase on origin/main stopped (conflicts?): resolve them, `git add` the files, run `git rebase --continue`, then re-run `openark ready` — or `git rebase --abort` to back out", 1);
     }
     rebased = true;
+  }
+
+  if (!parsed.skipChecks) {
+    let needs: ReturnType<typeof branchParityNeeds>;
+    try {
+      needs = branchParityNeeds(root);
+    } catch (e) {
+      return fail((e as Error).message, 1);
+    }
+    if (needs?.mainOwes.length && !json) console.log(`parity: main has no current record for ${needs.mainOwes.join(", ")}; this branch did not change what they cover, so it does not run them (whoever changed main does)`);
+    if (needs?.run.length) {
+      const err = await runBranchParity(root, needs.run, json);
+      if (err) return fail(`${err}; fix it (or the box), then re-run ready`, 1);
+    }
   }
 
   let checks: "pass" | "skipped" = "skipped";

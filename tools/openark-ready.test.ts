@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { contentTree, passFile, recordPass } from "./gate/pass.ts";
+import { contentTree, passFile, passFor, recordPass } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
 import { parseReadyArgs, planReady, readyBlockers, remoteJobBlocker, type ReadyFacts } from "./openark-ready.ts";
 
@@ -186,6 +186,34 @@ describe("openark ready CLI on a real git repo", () => {
       expect(readFileSync(marker, "utf8")).toBe("ran");
       // The pass record sits in the git dir: it never changes the tree it describes.
       expect(passFile(root)!.replace(/\\/g, "/")).toContain("/.git/");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, REAL_GIT_MS);
+
+  test("a pass recorded in a worker's worktree is reused by main once main has the same tree (land after a fast-forward)", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-pass-wt-"));
+    try {
+      gitOk(root, ["init", "-q", "-b", "main"]);
+      gitOk(root, ["config", "user.email", "t@t"]);
+      gitOk(root, ["config", "user.name", "t"]);
+      writeFileSync(path.join(root, "f.txt"), "base\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "base"]);
+      const wt = path.join(root, "..", `${path.basename(root)}-wt`);
+      gitOk(root, ["worktree", "add", "-q", "-b", "t3/worker", wt]);
+      try {
+        writeFileSync(path.join(wt, "g.txt"), "worker\n");
+        gitOk(wt, ["add", "-A"]);
+        gitOk(wt, ["commit", "-qm", "worker"]);
+        recordPass(wt, { tree: contentTree(wt)!, os: gateOs(), head: "", at: "2026-12-14T05:00:00Z", wallS: 114 });
+        expect(passFor(root, contentTree(root), gateOs())).toBeNull(); // main is not there yet
+        gitOk(root, ["merge", "-q", "--ff-only", "t3/worker"]);
+        expect(passFor(root, contentTree(root), gateOs())?.wallS).toBe(114);
+        expect(passFile(wt)).toBe(passFile(root));
+      } finally {
+        rmSync(wt, { recursive: true, force: true });
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
