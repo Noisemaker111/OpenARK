@@ -124,7 +124,7 @@ pub static OPT_REGISTRY: [OptDescriptor; 17] = [
     OptDescriptor::new(ids::BOOT_TICKFIX, OptTier::Tier0, ReloadScope::BootOnly, &["computations", "boot"], &[], true),
     OptDescriptor::new(ids::BOOT_CHUNKMERGE, OptTier::Tier1, ReloadScope::BootOnly, &["graphics", "boot"], &[], true),
     OptDescriptor::new(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "chat"], &[ids::HOOKS_ROOT], false),
-    OptDescriptor::new(ids::WHEEL, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "input"], &[ids::HOOKS_ROOT], false),
+    OptDescriptor::new(ids::WHEEL, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "input"], &[ids::HOOKS_ROOT], true),
 ];
 
 /// Parsed override spec (`ARK_ALL_OPTS`, `ARK_OPT_DISABLE`, `ARK_OPT_ENABLE`, `ARK_OPT_BISECT_*`).
@@ -489,7 +489,7 @@ mod tests {
     }
 
     /// Opts that ship off until proven in the real game; everything else defaults on.
-    const OFF_BY_DEFAULT: [&str; 2] = [ids::CHAT, ids::WHEEL];
+    const OFF_BY_DEFAULT: [&str; 1] = [ids::CHAT];
 
     #[test]
     fn defaults_keep_everything_on_and_all_opts_zero_is_stock() {

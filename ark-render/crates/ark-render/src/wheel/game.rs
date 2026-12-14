@@ -1,14 +1,16 @@
 //! The game calls behind the wheels. Every order goes through the same client function ARK's own
-//! whistle keys and radial use, which sends ARK's server RPC; the server checks it as usual.
+//! keys and radials use, which sends ARK's server RPC; the server checks it as usual.
 //!
 //! `AShooterPlayerController::TriggerPlayerAction(int)` (pdbscan disasm, 2026-12-13): 1 Follow all
 //! (`ServerCallFollow`), 2 follow the dino you look at (`TryCallFollowOne`), 3 Stay all, 4 stay one,
 //! 5 Aggressive, 6 Neutral, 7 Passive, 8 Passive flee, 9 attack the target you look at
 //! (`TryCallAttackTarget`), 10 flyer land. "Move here" is `APrimalCharacter::TryCallMoveTo`
 //! (ARK binds it to the gamepad d-pad): it traces the crosshair and calls `ServerCallMoveTo`.
-//! Ammo switches with the ammo item's `UPrimalItem::LocalUseItemOntoItem(pc, weaponItem)`, the
-//! call ARK's inventory makes when you drop ammo on a weapon
-//! (`ServerRequestInventoryUseItemWithItem`).
+//! The player side calls the controller's own key handlers (`ToggleMap`, `ToggleWeaponAccessory`,
+//! `ToggleDinoNameTags`). Ammo switches with the ammo item's `UPrimalItem::LocalUseItemOntoItem(pc,
+//! weaponItem)`, the call ARK's inventory makes when you drop ammo on a weapon
+//! (`ServerRequestInventoryUseItemWithItem`); `reequip.rs` has what follows. The tame wheel's
+//! calls are described in `tame.rs`.
 
 use core::ffi::c_void;
 use std::sync::OnceLock;
@@ -17,72 +19,110 @@ use game_toolkit::call::GameFn;
 use game_toolkit::ptr::GamePtr;
 
 use super::ammo::StackFacts;
+use super::hold::Ring;
+use super::reequip::Seen;
+use super::tame::Command;
 use crate::game::field::{
-    AShooterCharacter_CurrentWeapon, AShooterCharacter_MyInventoryComponent, AShooterWeapon_AssociatedPrimalItem,
-    AShooterWeapon_WeaponAmmoItemTemplate, UObjectBase_Class, UPrimalInventoryComponent_InventoryItems,
-    UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplate, UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplates,
-    UPrimalItem_DescriptiveNameBase, UPrimalItem_ItemIcon, UPrimalItem_ItemQuantity, UPrimalItem_SupportDragOntoItemClasses,
-    UPrimalItem_bIsEngram, UPrimalItem_bIsEngram_MASK, UTexture_Resource,
+    AActor_TargetingTeam, APrimalCharacter_DescriptiveName, APrimalDinoCharacter_TamedName, AShooterCharacter_CurrentWeapon,
+    AShooterCharacter_MyInventoryComponent, AShooterPlayerController_ViewingWheelCategory, AShooterWeapon_AssociatedPrimalItem,
+    AShooterWeapon_CurrentAmmoInClip, AShooterWeapon_CurrentState, AShooterWeapon_WeaponAmmoItemTemplate,
+    AShooterWeapon_bPendingReload, AShooterWeapon_bPendingReload_MASK, FMultiUseEntry_DefaultEntryActivationTimer,
+    FMultiUseEntry_ForComponent, FMultiUseEntry_Priority, FMultiUseEntry_UseIndex, FMultiUseEntry_UseString,
+    FMultiUseEntry_WheelCategory, FMultiUseEntry_bClientSideOnly, FMultiUseEntry_bClientSideOnly_MASK, FMultiUseEntry_bDisableUse,
+    FMultiUseEntry_bDisableUse_MASK, FMultiUseEntry_bHideFromUI, FMultiUseEntry_bHideFromUI_MASK, UObjectBase_Class,
+    UPrimalInventoryComponent_InventoryItems, UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplate,
+    UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplates, UPrimalItem_DescriptiveNameBase, UPrimalItem_ItemIcon,
+    UPrimalItem_ItemQuantity, UPrimalItem_SupportDragOntoItemClasses, UPrimalItem_bIsEngram, UPrimalItem_bIsEngram_MASK,
+    UTexture_Resource,
 };
-use crate::game::slot::UPrimalItem_LocalUseItemOntoItem;
-use crate::ue::{FString, read_fstring, sym};
+use crate::game::size::FMultiUseEntry as MULTI_USE_ENTRY_SIZE;
+use crate::game::slot::{
+    AActor_GetMultiUseEntries, AShooterWeapon_StartReload, APlayerController_GetAimedUseActor,
+    APlayerController_GetCurrentMultiUseWheelCategory, UPrimalItem_LocalUse, UPrimalItem_LocalUseItemOntoItem,
+};
+use crate::ue::{FString, TArray, read_fstring, sym};
 
 const SYM_TRIGGER_ACTION: &str = "?TriggerPlayerAction@AShooterPlayerController@@QEAAXH@Z";
 const SYM_TRY_MOVE_TO: &str = "?TryCallMoveTo@APrimalCharacter@@QEAAXXZ";
 const SYM_GET_PLAYER_CHAR: &str = "?GetPlayerCharacter@AShooterPlayerController@@QEBAPEAVAShooterCharacter@@XZ";
+const SYM_TOGGLE_MAP: &str = "?ToggleMap@AShooterPlayerController@@QEAAXXZ";
+const SYM_TOGGLE_ACCESSORY: &str = "?ToggleWeaponAccessory@AShooterPlayerController@@QEAAXXZ";
+const SYM_TOGGLE_NAME_TAGS: &str = "?ToggleDinoNameTags@AShooterPlayerController@@QEAAXXZ";
+const SYM_SERVER_MULTI_USE: &str = "?ServerMultiUse@AShooterPlayerController@@QEAAXPEAVUObject@@H@Z";
+const SYM_CLIENT_DO_MULTI_USE: &str = "?ClientDoMultiUse@AShooterPlayerController@@QEAAXPEAVUObject@@H@Z";
+const SYM_DINO_STATIC_CLASS: &str = "?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@XZ";
+const SYM_IS_A: &str = "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z";
+const SYM_DINO_ENTRY_ICON: &str = "?GetDinoEntryIcon@APrimalDinoCharacter@@QEAAPEAVUTexture@@XZ";
+const SYM_FMEMORY_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
 
 type TriggerActionFn = unsafe extern "system" fn(*mut c_void, i32);
-type TryMoveToFn = unsafe extern "system" fn(*mut c_void);
+type ObjFn = unsafe extern "system" fn(*mut c_void);
 type UseOntoFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void);
+type LocalUseFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
+type StartReloadFn = unsafe extern "system" fn(*mut c_void, bool);
+type MultiUseFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32);
+type StaticClassFn = unsafe extern "system" fn() -> *mut c_void;
+type IsAFn = unsafe extern "system" fn(*const c_void, *const c_void) -> bool;
+type GetEntriesFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut TArray<u8>);
+type AimedUseActorFn = unsafe extern "system" fn(*mut c_void, *mut *mut c_void, *mut i32, bool, bool) -> *mut c_void;
+type CategoryFn = unsafe extern "system" fn(*mut c_void) -> i32;
+type DinoEntryIconFn = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
+type FreeFn = unsafe extern "system" fn(*mut c_void);
 
-/// Biggest inventory we walk (ARK's cap is 300 slots plus engrams).
-const MAX_ITEMS: i32 = 2048;
-const MAX_DRAG_CLASSES: i32 = 64;
+/// Tames belong to a tribe or player id; wild dinos sit below this team.
+const WILD_TEAM_MAX: i32 = 50_000;
+/// `EWeaponState::Reloading` (`AShooterWeapon::CurrentState`).
+const WEAPON_STATE_RELOADING: i32 = 2;
+/// Most stock commands read from one dino.
+const MAX_COMMANDS: i32 = 128;
 
 /// One middle-wheel choice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
     Ping,
-    MoveTo,
-    Attack,
+    Map,
+    WeaponLight,
+    NameTags,
     FollowAll,
     StayAll,
+    MoveTo,
+    Attack,
     Aggressive,
     Neutral,
     Passive,
 }
 
 impl Order {
-    /// Clockwise from the top.
-    pub const WHEEL: [Order; 8] = [
-        Order::Ping,
-        Order::MoveTo,
-        Order::Attack,
+    /// Right half, the dino side, top to bottom; then the left half, the player side, bottom to
+    /// top (Ping sits top left).
+    pub const WHEEL: [Order; 11] = [
         Order::FollowAll,
         Order::StayAll,
+        Order::MoveTo,
+        Order::Attack,
         Order::Aggressive,
         Order::Neutral,
         Order::Passive,
+        Order::NameTags,
+        Order::WeaponLight,
+        Order::Map,
+        Order::Ping,
     ];
+    pub const RING: Ring = Ring::Halves { right: 7, left: 4 };
 
     pub fn label(self) -> &'static str {
         match self {
             Order::Ping => "Ping",
+            Order::Map => "Map",
+            Order::WeaponLight => "Weapon Light",
+            Order::NameTags => "Name Tags",
+            Order::FollowAll => "Follow Me",
+            Order::StayAll => "Stop & Stay",
             Order::MoveTo => "Move Here",
             Order::Attack => "Attack Target",
-            Order::FollowAll => "Follow Me",
-            Order::StayAll => "Stay",
             Order::Aggressive => "Aggressive",
             Order::Neutral => "Neutral",
             Order::Passive => "Passive",
-        }
-    }
-
-    pub fn hint(self) -> &'static str {
-        match self {
-            Order::Ping => "mark the spot",
-            Order::MoveTo | Order::Attack => "looked-at dino",
-            _ => "whistle",
         }
     }
 
@@ -95,35 +135,69 @@ impl Order {
             Order::Neutral => Some(6),
             Order::Passive => Some(7),
             Order::Attack => Some(9),
-            Order::Ping | Order::MoveTo => None,
+            _ => None,
         }
     }
 }
 
 struct Fns {
     trigger_action: TriggerActionFn,
-    try_move_to: TryMoveToFn,
+    try_move_to: ObjFn,
+    toggle_map: ObjFn,
+    toggle_accessory: ObjFn,
+    toggle_name_tags: ObjFn,
+    server_multi_use: MultiUseFn,
+    client_do_multi_use: MultiUseFn,
+    dino_class: StaticClassFn,
+    is_a: IsAFn,
+    free: FreeFn,
+    dino_entry_icon: Option<DinoEntryIconFn>,
+}
+
+fn f<F: Copy>(name: &str) -> Option<F> {
+    GameFn::<F>::from_addr(sym(name)?).map(GameFn::as_fn)
 }
 
 fn fns() -> Option<&'static Fns> {
     static F: OnceLock<Option<Fns>> = OnceLock::new();
     F.get_or_init(|| {
         Some(Fns {
-            trigger_action: GameFn::<TriggerActionFn>::from_addr(sym(SYM_TRIGGER_ACTION)?)?.as_fn(),
-            try_move_to: GameFn::<TryMoveToFn>::from_addr(sym(SYM_TRY_MOVE_TO)?)?.as_fn(),
+            trigger_action: f(SYM_TRIGGER_ACTION)?,
+            try_move_to: f(SYM_TRY_MOVE_TO)?,
+            toggle_map: f(SYM_TOGGLE_MAP)?,
+            toggle_accessory: f(SYM_TOGGLE_ACCESSORY)?,
+            toggle_name_tags: f(SYM_TOGGLE_NAME_TAGS)?,
+            server_multi_use: f(SYM_SERVER_MULTI_USE)?,
+            client_do_multi_use: f(SYM_CLIENT_DO_MULTI_USE)?,
+            dino_class: f(SYM_DINO_STATIC_CLASS)?,
+            is_a: f(SYM_IS_A)?,
+            free: f(SYM_FMEMORY_FREE)?,
+            dino_entry_icon: f(SYM_DINO_ENTRY_ICON),
         })
     })
     .as_ref()
 }
 
+const REQUIRED: [&str; 12] = [
+    SYM_TRIGGER_ACTION,
+    SYM_TRY_MOVE_TO,
+    SYM_GET_PLAYER_CHAR,
+    SYM_TOGGLE_MAP,
+    SYM_TOGGLE_ACCESSORY,
+    SYM_TOGGLE_NAME_TAGS,
+    SYM_SERVER_MULTI_USE,
+    SYM_CLIENT_DO_MULTI_USE,
+    SYM_DINO_STATIC_CLASS,
+    SYM_IS_A,
+    SYM_FMEMORY_FREE,
+    SYM_DINO_ENTRY_ICON,
+];
+
 /// Resolves the calls once at activation; false (and a log line) when a symbol is missing.
 pub fn resolve() -> bool {
     let ok = fns().is_some();
     if !ok {
-        let missing: Vec<&str> = [SYM_TRIGGER_ACTION, SYM_TRY_MOVE_TO, SYM_GET_PLAYER_CHAR]
-            .into_iter()
-            .filter(|n| sym(n).is_none())
-            .collect();
+        let missing: Vec<&str> = REQUIRED.into_iter().filter(|n| sym(n).is_none()).collect();
         crate::log(&format!("wheel: not resolved {missing:?} (stale ark_symbols.bin?); wheels stay off"));
     }
     ok
@@ -140,24 +214,34 @@ fn player_character(pc: *mut c_void) -> Option<GamePtr<u8>> {
     obj(survivor.ptr() as usize)
 }
 
-/// Runs one dino order on the game thread. Returns false when there is no player character.
+/// Runs one wheel order on the game thread. Returns false when there is no player character.
 pub fn run_order(pc: *mut c_void, order: Order) -> bool {
     let (Some(f), Some(pcp)) = (fns(), GamePtr::<c_void>::from_ptr(pc)) else {
         return false;
     };
+    let pc = pcp.as_mut_ptr();
     if let Some(index) = order.player_action() {
-        unsafe { (f.trigger_action)(pcp.as_mut_ptr(), index) };
+        unsafe { (f.trigger_action)(pc, index) };
         return true;
     }
-    if order == Order::MoveTo {
-        let Some(ch) = player_character(pc) else {
-            return false;
-        };
-        unsafe { (f.try_move_to)(ch.as_mut_ptr().cast()) };
-        return true;
+    match order {
+        Order::MoveTo => {
+            let Some(ch) = player_character(pc) else {
+                return false;
+            };
+            unsafe { (f.try_move_to)(ch.as_mut_ptr().cast()) };
+        }
+        Order::Map => unsafe { (f.toggle_map)(pc) },
+        Order::WeaponLight => unsafe { (f.toggle_accessory)(pc) },
+        Order::NameTags => unsafe { (f.toggle_name_tags)(pc) },
+        _ => return false,
     }
-    false
+    true
 }
+
+/// Biggest inventory we walk (ARK's cap is 300 slots plus engrams).
+const MAX_ITEMS: i32 = 2048;
+const MAX_DRAG_CLASSES: i32 = 64;
 
 fn read_tarray(base: GamePtr<u8>, off: usize, max: i32) -> Option<(usize, i32)> {
     let data: usize = base.read_at(off)?;
@@ -262,18 +346,190 @@ pub fn switch_ammo(pc: *mut c_void, ammo_item: usize, weapon_item: usize) -> boo
     true
 }
 
+/// What the re-equip watcher needs this frame about `weapon_item`.
+pub fn weapon_seen(pc: *mut c_void, weapon_item: usize) -> Seen {
+    let Some(ch) = player_character(pc) else {
+        return Seen::default();
+    };
+    let weapon = ch.read_at::<usize>(AShooterCharacter_CurrentWeapon).and_then(obj);
+    let equipped_item = weapon.and_then(|w| w.read_at::<usize>(AShooterWeapon_AssociatedPrimalItem)).unwrap_or(0);
+    let clip = weapon.and_then(|w| w.read_at::<i32>(AShooterWeapon_CurrentAmmoInClip)).unwrap_or(0);
+    let reloading = weapon.is_some_and(|w| {
+        w.read_at::<i32>(AShooterWeapon_CurrentState) == Some(WEAPON_STATE_RELOADING)
+            || w.read_at::<u32>(AShooterWeapon_bPendingReload).is_some_and(|b| b & AShooterWeapon_bPendingReload_MASK != 0)
+    });
+    let in_inventory = inventory_items(ch).is_some_and(|items| items.contains(&weapon_item));
+    Seen { equipped_item, in_inventory, clip, reloading }
+}
+
+fn inventory_items(ch: GamePtr<u8>) -> Option<Vec<usize>> {
+    let inv = obj(ch.read_at::<usize>(AShooterCharacter_MyInventoryComponent)?)?;
+    let (data, num) = read_tarray(inv, UPrimalInventoryComponent_InventoryItems, MAX_ITEMS)?;
+    Some((0..num as usize).filter_map(|i| obj(data + i * 8).and_then(|p| p.read_at::<usize>(0))).collect())
+}
+
+/// Inventory items whose name holds `needle` (case-insensitive), as `(item, name)`; for the rig's
+/// `wheel:equip` and `wheel:status`.
+pub fn find_items(pc: *mut c_void, needle: &str) -> Vec<(usize, String)> {
+    let want = needle.to_ascii_lowercase();
+    let Some(items) = player_character(pc).and_then(inventory_items) else {
+        return Vec::new();
+    };
+    items.into_iter().map(|i| (i, item_name(i))).filter(|(_, n)| n.to_ascii_lowercase().contains(&want)).collect()
+}
+
+pub fn item_name(item: usize) -> String {
+    GamePtr::<FString>::new(item + UPrimalItem_DescriptiveNameBase).map(|p| read_fstring(p.as_ptr())).unwrap_or_default()
+}
+
+/// Equips `item` the way its hotbar key does (`UPrimalItem::LocalUse` -> `ServerRequestInventoryUseItem`).
+pub fn equip_item(pc: *mut c_void, item: usize) -> bool {
+    let (Some(pcp), Some(it)) = (GamePtr::<c_void>::from_ptr(pc), obj(item)) else {
+        return false;
+    };
+    let Some(local_use) = it.vcall::<usize>(UPrimalItem_LocalUse * 8).and_then(GameFn::<LocalUseFn>::from_addr).map(GameFn::as_fn)
+    else {
+        return false;
+    };
+    unsafe { local_use(it.as_mut_ptr().cast(), pcp.as_mut_ptr()) };
+    true
+}
+
+/// Presses reload on the weapon in hand (`AShooterWeapon::StartReload(false)`, what R does).
+pub fn press_reload(pc: *mut c_void) -> bool {
+    let Some(weapon) = player_character(pc).and_then(|ch| ch.read_at::<usize>(AShooterCharacter_CurrentWeapon)).and_then(obj) else {
+        return false;
+    };
+    let Some(start) = weapon.vcall::<usize>(AShooterWeapon_StartReload * 8).and_then(GameFn::<StartReloadFn>::from_addr).map(GameFn::as_fn)
+    else {
+        return false;
+    };
+    unsafe { start(weapon.as_mut_ptr().cast(), false) };
+    true
+}
+
+/// The tame under the crosshair, when it is one of the player's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TameTarget {
+    pub actor: usize,
+    pub tamed_name: String,
+    pub species: String,
+    /// `FTexture*` of the species icon ARK's tame lists use, 0 for none.
+    pub icon_res: usize,
+}
+
+/// ARK's own use target (`GetAimedUseActor`, what E acts on), when it is a dino of the player's team.
+pub fn aimed_own_tame(pc: *mut c_void) -> Option<TameTarget> {
+    let f = fns()?;
+    let pcp = GamePtr::<u8>::from_ptr(pc.cast())?;
+    let aimed = pcp.vcall::<usize>(APlayerController_GetAimedUseActor * 8).and_then(GameFn::<AimedUseActorFn>::from_addr)?.as_fn();
+    let mut comp: *mut c_void = std::ptr::null_mut();
+    let mut body: i32 = 0;
+    let actor = obj(unsafe { aimed(pc, &mut comp, &mut body, false, false) } as usize)?;
+    if !unsafe { (f.is_a)(actor.as_ptr().cast(), (f.dino_class)()) } {
+        return None;
+    }
+    let team = actor.read_at::<i32>(AActor_TargetingTeam)?;
+    let my_team = player_character(pc)?.read_at::<i32>(AActor_TargetingTeam)?;
+    if team < WILD_TEAM_MAX || team != my_team {
+        return None;
+    }
+    let fstr = |off: usize| GamePtr::<FString>::new(actor.addr() + off).map(|p| read_fstring(p.as_ptr())).unwrap_or_default();
+    let icon_res = f
+        .dino_entry_icon
+        .and_then(|icon| obj(unsafe { icon(actor.as_mut_ptr().cast()) } as usize))
+        .and_then(|tex| tex.read_at::<usize>(UTexture_Resource))
+        .filter(|r| obj(*r).is_some())
+        .unwrap_or(0);
+    Some(TameTarget {
+        actor: actor.addr(),
+        tamed_name: fstr(APrimalDinoCharacter_TamedName),
+        species: fstr(APrimalCharacter_DescriptiveName),
+        icon_res,
+    })
+}
+
+/// The radial category ARK shows (`ViewingWheelCategory`; -1 off the local controller).
+pub fn wheel_category(pc: *mut c_void) -> i32 {
+    GamePtr::<u8>::from_ptr(pc.cast())
+        .and_then(|p| p.vcall::<usize>(APlayerController_GetCurrentMultiUseWheelCategory * 8))
+        .and_then(GameFn::<CategoryFn>::from_addr)
+        .map_or(-1, |get| unsafe { get.as_fn()(pc) })
+}
+
+/// Puts the radial category back (the tame wheel restores what it found when it closes).
+pub fn set_wheel_category(pc: *mut c_void, category: i32) {
+    if let Some(p) = GamePtr::<u8>::from_ptr(pc.cast()) {
+        p.write_at(AShooterPlayerController_ViewingWheelCategory, category);
+    }
+}
+
+/// Every stock command the dino offers this player (all categories), read from ARK's own
+/// `GetMultiUseEntries`. The array and its strings come from the game's allocator and go back to it.
+pub fn tame_commands(pc: *mut c_void, actor: usize) -> Vec<Command> {
+    let (Some(f), Some(a)) = (fns(), obj(actor)) else {
+        return Vec::new();
+    };
+    let Some(get) = a.vcall::<usize>(AActor_GetMultiUseEntries * 8).and_then(GameFn::<GetEntriesFn>::from_addr).map(GameFn::as_fn) else {
+        return Vec::new();
+    };
+    let mut arr: TArray<u8> = TArray::empty();
+    unsafe { get(a.as_mut_ptr().cast(), pc, &mut arr) };
+    let mut out = Vec::new();
+    let num = arr.num.clamp(0, MAX_COMMANDS) as usize;
+    for i in 0..arr.num.max(0) as usize {
+        let Some(e) = obj(arr.data as usize + i * MULTI_USE_ENTRY_SIZE) else { continue };
+        let string = GamePtr::<FString>::new(e.addr() + FMultiUseEntry_UseString);
+        if i < num {
+            let flag = |off: usize, mask: u32| e.read_at::<u32>(off).is_some_and(|b| b & mask != 0);
+            out.push(Command {
+                use_index: e.read_at(FMultiUseEntry_UseIndex).unwrap_or(-1),
+                label: string.map(|p| read_fstring(p.as_ptr())).unwrap_or_default(),
+                priority: e.read_at(FMultiUseEntry_Priority).unwrap_or(0),
+                category: e.read_at(FMultiUseEntry_WheelCategory).unwrap_or(0),
+                hidden: flag(FMultiUseEntry_bHideFromUI, FMultiUseEntry_bHideFromUI_MASK),
+                disabled: flag(FMultiUseEntry_bDisableUse, FMultiUseEntry_bDisableUse_MASK),
+                client_only: flag(FMultiUseEntry_bClientSideOnly, FMultiUseEntry_bClientSideOnly_MASK),
+                hold_to_confirm: e.read_at::<f32>(FMultiUseEntry_DefaultEntryActivationTimer).is_some_and(|t| t > 0.0),
+                component: e.read_at::<usize>(FMultiUseEntry_ForComponent).unwrap_or(0),
+            });
+        }
+        if let Some(buf) = string.and_then(|p| p.read_at::<usize>(0)).and_then(obj) {
+            unsafe { (f.free)(buf.as_mut_ptr().cast()) };
+        }
+    }
+    if let Some(data) = obj(arr.data as usize) {
+        unsafe { (f.free)(data.as_mut_ptr().cast()) };
+    }
+    out
+}
+
+/// Runs one stock command the way ARK's radial does (`ActivateMultiUseSelection`).
+pub fn run_command(pc: *mut c_void, actor: usize, cmd: &Command) -> bool {
+    let (Some(f), Some(pcp)) = (fns(), GamePtr::<c_void>::from_ptr(pc)) else {
+        return false;
+    };
+    let Some(target) = obj(if cmd.component != 0 { cmd.component } else { actor }) else {
+        return false;
+    };
+    let call = if cmd.client_only { f.client_do_multi_use } else { f.server_multi_use };
+    unsafe { call(pcp.as_mut_ptr(), target.as_mut_ptr().cast(), cmd.use_index) };
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn wheel_orders_map_to_arks_whistle_actions() {
-        assert_eq!(Order::WHEEL.len(), 8);
-        assert_eq!(Order::WHEEL[0], Order::Ping, "ping sits at the top");
-        let indices: Vec<Option<i32>> = Order::WHEEL.iter().map(|o| o.player_action()).collect();
-        assert_eq!(indices, vec![None, None, Some(9), Some(1), Some(3), Some(5), Some(6), Some(7)]);
+    fn wheel_orders_split_into_a_dino_side_and_a_player_side() {
+        assert_eq!(Order::WHEEL.len(), Order::RING.count());
+        let indices: Vec<Option<i32>> = Order::WHEEL[..7].iter().map(|o| o.player_action()).collect();
+        assert_eq!(indices, vec![Some(1), Some(3), None, Some(9), Some(5), Some(6), Some(7)], "dino side runs ARK's whistles");
+        assert!(Order::WHEEL[7..].iter().all(|o| o.player_action().is_none()), "player side sends no whistle");
+        assert_eq!(Order::WHEEL[10], Order::Ping, "ping sits top left");
         for o in Order::WHEEL {
-            assert!(!o.label().is_empty() && !o.hint().is_empty());
+            assert!(!o.label().is_empty());
         }
     }
 }
