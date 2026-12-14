@@ -110,6 +110,8 @@ import { cmdCpuPriority } from "./vps/cpu-priority.ts";
 import { cmdLive } from "./vps/live.ts";
 import { cmdPanel } from "./vps/panel.ts";
 import { cmdWarm, cmdProve } from "./vps/warm.ts";
+import { cmdCoverage } from "./vps/coverage.ts";
+import { cmdProfile } from "./vps/profile.ts";
 import { cmdContext, cmdWeb, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
 export {
@@ -310,6 +312,12 @@ if (import.meta.main) {
       break;
     case "bench-testmap":
       await cmdBenchTestmap(rest);
+      break;
+    case "profile":
+      await cmdProfile(rest);
+      break;
+    case "coverage":
+      await cmdCoverage(rest);
       break;
     case "testmap-udp": {
       if (rest.length === 0 || rest.includes("--help")) usage(rest.length ? 0 : 1, "testmap-udp");

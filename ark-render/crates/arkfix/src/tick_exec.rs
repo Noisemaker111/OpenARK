@@ -141,9 +141,13 @@ unsafe fn exec_batch(
 ) -> bool {
     let n = batch.len();
     let mut ran_any = false;
+    let pf = crate::prefetch::on();
     for i in 0..n {
         if i + 8 < n {
             unsafe { prefetch_t0(batch[i + 8] as *const u8) };
+        }
+        if pf {
+            crate::prefetch::ticks_ahead(batch, i);
         }
         if unsafe { exec_tick_fn(batch[i], delta, tick_type, Some((frame, group_opt)), check_parent, skip_vis) } {
             ran_any = true;
@@ -558,9 +562,13 @@ fn run_tick_group_inner(mgr: usize, group: i32, block: u8) {
         let mut batch = with_direct(|st| std::mem::take(&mut st.groups[g]));
         let n = batch.len();
         if n > 0 {
+            let pf = crate::prefetch::on();
             for i in 0..n {
                 if i + 8 < n {
                     unsafe { prefetch_t0(batch[i + 8].func as *const u8) };
+                }
+                if pf {
+                    crate::prefetch::direct_ahead(&batch, i);
                 }
                 let item = &batch[i];
                 unsafe { exec_tick_fn(item.func, item.delta, item.tick_type, None, true, false) };

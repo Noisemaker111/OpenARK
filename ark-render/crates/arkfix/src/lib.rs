@@ -22,6 +22,7 @@ mod loadfix;
 mod netfast;
 mod physx;
 mod platform;
+mod prefetch;
 mod ram;
 mod rejoin;
 mod save;
@@ -130,6 +131,9 @@ pub(crate) const BIT_RAM_CAS: u64 = 1 << 48;
 pub(crate) const BIT_RAM_COLD: u64 = 1 << 49;
 /// Off by default (in BEHAVIOR_SHORTCUTS): only for draining a save with Wave-9 parked dinos.
 pub(crate) const BIT_RAM_HIBERNATION_COMPAT: u64 = 1 << 50;
+/// Software prefetch of tick targets and due timers (prefetch.rs): same work, same order, only
+/// earlier memory. Stage 88.
+pub(crate) const BIT_PREFETCH: u64 = 1 << 51;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -191,6 +195,7 @@ extern "C" fn world_load_from_file(world: usize, map_file: usize) -> bool {
 
 extern "C" fn game_mode_load_world(gm: usize) -> bool {
     bootprof::set_phase(bootprof::PHASE_LOAD_WORLD);
+    ark_server_abi::coverage::mark_load_world();
     let timing = handover::boot_timing();
     if timing {
         eprintln!("arkfix: boot +{:.0} ms: LoadWorld enter", handover::since_boot_ms());
@@ -244,6 +249,7 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         loadfix::on_boot_complete();
         ram::on_boot_complete(gm);
         bootprof::finish_and_dump();
+        ark_server_abi::coverage::mark_first_tick();
         handover::wait_at_first_tick();
         if handover::boot_timing() {
             eprintln!("arkfix: boot +{:.0} ms: first GameMode::Tick (live)", handover::since_boot_ms());
@@ -817,6 +823,8 @@ extern "C" fn install() {
     bootprof::start_if_enabled();
     handover::init();
     hotswap::init_host_and_activate();
+    // Last: every hook is in, so a function arkfix patched is never given an INT3 (testmaps only).
+    ark_server_abi::coverage::arm_if_requested(crashlog::real_sigaction());
 }
 
 #[used]

@@ -9,6 +9,7 @@ pub mod image;
 pub mod linux_bin_index;
 pub mod linux_index;
 pub mod matcher;
+pub mod modules;
 pub mod out;
 pub mod parity;
 pub mod query;

@@ -12,7 +12,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::time::Instant;
 
-const DEPTH: usize = 16;
+/// Frames kept per sample: 32 reaches from a movement or PhysX leaf back to the tick that ran it
+/// (16 cut most game-thread stacks off below their owner, Dec 14). 65,536 x 272 B = 17.8 MB while a
+/// profile runs; a runtime profile frees it once its samples are copied.
+const DEPTH: usize = 32;
 const CAP: usize = 65_536; // 327 s at 200 Hz
 const PERIOD_NS: libc::c_long = 5_000_000; // 5 ms (200 Hz)
 
@@ -144,6 +147,16 @@ pub fn start_if_enabled() {
         out_dir: dir,
     });
     eprintln!("arkfix: boot profiler active (200 Hz CLOCK_MONOTONIC)");
+}
+
+/// Drops the sample buffer once the sampler is disarmed (the handler checks ACTIVE first and the
+/// signal is ignored), so a live map keeps no 17.8 MB after a profile.
+fn free_sample_buffer() {
+    let addr = SAMPLES_PTR.swap(0, Ordering::AcqRel);
+    if addr != 0 {
+        let p: *mut Sample = std::ptr::with_exposed_provenance_mut(addr);
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, CAP)) });
+    }
 }
 
 fn ensure_sample_buffer() {
@@ -329,6 +342,7 @@ fn finish_runtime(force: bool) {
     // never stalls a tick. Hot-swap never unloads an old generation (no dlclose), so the thread's
     // code stays mapped even if this generation is swapped out meanwhile.
     let raw: Vec<Sample> = unsafe { std::slice::from_raw_parts(ptr, count) }.to_vec();
+    free_sample_buffer();
     let _ = std::thread::Builder::new()
         .name("arkfix-tickprof".into())
         .spawn(move || write_runtime_report(&raw, &rp, wall_s, force));
