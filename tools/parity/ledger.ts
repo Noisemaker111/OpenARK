@@ -9,6 +9,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from "node:path";
 import { ROOT, type Case, hex } from "./cases.ts";
 import type { MetricDiff } from "./diff.ts";
+import { normalizeSource } from "./normalize.ts";
+import type { Exercised } from "./floor.ts";
+import type { HostSnap } from "./steps.ts";
 
 export const LEDGER = resolve(import.meta.dir, "ledger.json");
 export const RECORDS = resolve(import.meta.dir, "records");
@@ -33,6 +36,8 @@ export interface ParityRecord {
   at: string;
   commit: string;
   code_hash: string;
+  /** How code_hash read the files: 2 = code only (normalize.ts); absent = version 1, every byte. */
+  hash_v?: HashVersion;
   pass: boolean;
   expect: Case["expect"];
   a: { mask: string; idle: number; tick?: number };
@@ -42,6 +47,11 @@ export interface ParityRecord {
   save_sha256: string;
   seconds: { empty: number; route: number };
   resources: { a: Resources; b: Resources };
+  /** The host as the wave started and ended (load, swap, paging, every testmap up): numbers from a
+   *  crowded host are read as such (records from before Dec 14 evening have none). */
+  host?: { start: HostSnap; end: HostSnap | null };
+  /** Whether stock's route moved enough dinos to judge movement at all (floor.ts). */
+  exercised?: Exercised | null;
   problems: string[];
   failed: MetricDiff[];
   metrics: MetricDiff[];
@@ -75,20 +85,26 @@ export function writeRecord(r: ParityRecord, dir = RECORDS): string {
   return f;
 }
 
-/** sha256 over the tracked and new files under `covers` (CRLF folded so Windows and Linux agree). */
-export function codeHash(covers: string[]): string {
-  const p = Bun.spawnSync(["git", "ls-files", "-co", "--exclude-standard", "--", ...covers], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+export type HashVersion = 1 | 2;
+/** The version new records are written with. */
+export const HASH_V: HashVersion = 2;
+
+/** sha256 over the tracked and new files under `covers`. Version 2 hashes code only (comments,
+ *  whitespace, Cargo [lints]/metadata out: normalize.ts), so a comment fix never stales a record;
+ *  version 1 (records from before Dec 14 evening) hashed every byte with CRLF folded. */
+export function codeHash(covers: string[], v: HashVersion = HASH_V, root = ROOT): string {
+  const p = Bun.spawnSync(["git", "ls-files", "-co", "--exclude-standard", "--", ...covers], { cwd: root, stdout: "pipe", stderr: "pipe" });
   if (p.exitCode !== 0) throw new Error(`git ls-files failed: ${p.stderr.toString()}`);
   const files = p.stdout.toString().split("\n").map((f) => f.trim()).filter(Boolean).sort();
   const h = createHash("sha256");
   for (const f of files) {
     let body: string;
     try {
-      body = readFileSync(resolve(ROOT, f), "utf8");
+      body = readFileSync(resolve(root, f), "utf8");
     } catch {
       continue; // deleted in the working tree
     }
-    h.update(`${f}\0${body.replace(/\r\n/g, "\n")}\0`);
+    h.update(`${f}\0${v === 1 ? body.replace(/\r\n/g, "\n") : normalizeSource(f, body)}\0`);
   }
   return h.digest("hex").slice(0, 16);
 }

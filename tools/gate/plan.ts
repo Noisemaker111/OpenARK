@@ -127,3 +127,40 @@ export function cargoTestArgs(ws: CargoWorkspace): string[] {
     ...ws.excluded.flatMap((e) => ["--exclude", e.name]),
   ];
 }
+
+/**
+ * Linux-only crates (a Cargo.toml under ark-render/crates saying `test-os = ["linux"]`): a Windows
+ * gate can't build them, so its Linux lane runs them on the box (gate/linux.ts).
+ */
+export function linuxCrates(root: string): { name: string; dir: string }[] {
+  const r = Bun.spawnSync(["git", "ls-files", "ark-render/crates/*/Cargo.toml"], { cwd: root });
+  const out: { name: string; dir: string }[] = [];
+  for (const file of r.stdout.toString().split("\n").filter(Boolean)) {
+    const toml = readFileSync(path.join(root, file), "utf8");
+    if (!/test-os\s*=\s*\[\s*"linux"\s*\]/.test(toml)) continue;
+    const dir = file.replace(/\/Cargo\.toml$/, "");
+    out.push({ name: /^name\s*=\s*"([^"]+)"/m.exec(toml)?.[1] ?? dir.split("/").pop()!, dir });
+  }
+  return out;
+}
+
+/** Shared code the Linux crates build from: a change there needs them run too. */
+export const LINUX_SHARED = ["helpers/", "games/", "Cargo.lock", "ark-render/Cargo.lock", "ark-render/Cargo.toml", "rust-toolchain"];
+
+/** The Linux-only crates a change to `changed` (repo-relative paths) needs run. */
+export function linuxCratesTouched(crates: { name: string; dir: string }[], changed: string[]): { name: string; dir: string }[] {
+  const shared = changed.some((f) => LINUX_SHARED.some((s) => f.startsWith(s)));
+  return crates.filter((c) => shared || changed.some((f) => f.startsWith(`${c.dir}/`)));
+}
+
+/** Files this checkout changes against origin/main: its commits since the merge base, plus anything
+ *  uncommitted or new. Empty when there is no origin/main (a fresh clone with no remote). */
+export function changedSinceMain(root: string): string[] {
+  const git = (...a: string[]) => {
+    const r = Bun.spawnSync(["git", ...a], { cwd: root });
+    return r.exitCode === 0 ? r.stdout.toString().split("\n").map((l) => l.trim()).filter(Boolean) : null;
+  };
+  const committed = git("diff", "--name-only", "origin/main...HEAD");
+  if (!committed) return [];
+  return [...new Set([...committed, ...(git("diff", "--name-only", "HEAD") ?? []), ...(git("ls-files", "-o", "--exclude-standard") ?? [])])].sort();
+}

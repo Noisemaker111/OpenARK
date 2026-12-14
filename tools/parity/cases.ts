@@ -68,20 +68,23 @@ export function lowTickDefault(text = src(PANEL_CONFIG)): boolean {
   return m[1] === "true";
 }
 
-/** `tags`: the registry's area tags; a `ui` opt adds screens, not work, so parity does not gate it. */
-export interface ClientOpt { id: string; tier: string; on: boolean; tags: string[] }
+/** `kind`: `perf` claims the same game faster (the parity gate gates it); `feature` changes the game on
+ *  purpose (`OptDescriptor::feature`, `OptKind` in the registry), which no stock A/B can prove equal. */
+export interface ClientOpt { id: string; kind: "perf" | "feature"; tier: string; on: boolean; tags: string[] }
 
-/** Every `OptDescriptor::new(ids::X, OptTier::T, ..., default)` in the client opt registry. */
+/** Every `OptDescriptor::new|feature(ids::X, OptTier::T, ..., default)` in the client opt registry; the
+ *  row count must match the array length Rust declares, so a row this misses fails here. */
 export function clientOpts(text = src(OPT_REGISTRY)): ClientOpt[] {
   const ids = new Map([...text.matchAll(/pub const ([A-Z0-9_]+): &str = "([^"]+)";/g)].map((m) => [m[1]!, m[2]!]));
-  const table = /pub static OPT_REGISTRY: \[OptDescriptor; \d+\] = \[([\s\S]*?)\n\];/.exec(text)?.[1];
+  const head = /pub static OPT_REGISTRY: \[OptDescriptor; (\d+)\] = \[([\s\S]*?)\n\];/.exec(text);
+  const table = head?.[2];
   if (!table) throw new Error(`${OPT_REGISTRY}: OPT_REGISTRY table not found`);
   const out: ClientOpt[] = [];
-  for (const m of table.matchAll(/OptDescriptor::new\(ids::([A-Z0-9_]+), OptTier::(\w+), ReloadScope::\w+, &\[([^\]]*)\],[^\n]*?, (true|false)\),/g)) {
-    const tags = [...m[3]!.matchAll(/"([^"]+)"/g)].map((t) => t[1]!);
-    out.push({ id: ids.get(m[1]!) ?? m[1]!, tier: m[2]!, on: m[4] === "true", tags });
+  for (const m of table.matchAll(/OptDescriptor::(new|feature)\(ids::([A-Z0-9_]+), OptTier::(\w+), ReloadScope::\w+, &\[([^\]]*)\],[^\n]*?, (true|false)\),/g)) {
+    const tags = [...m[4]!.matchAll(/"([^"]+)"/g)].map((t) => t[1]!);
+    out.push({ id: ids.get(m[2]!) ?? m[2]!, kind: m[1] === "feature" ? "feature" : "perf", tier: m[3]!, on: m[5] === "true", tags });
   }
-  if (!out.length) throw new Error(`${OPT_REGISTRY}: no OptDescriptor::new rows found`);
+  if (out.length !== Number(head![1])) throw new Error(`${OPT_REGISTRY}: read ${out.length} OptDescriptor rows, Rust declares ${head![1]}; teach clientOpts the new row shape`);
   return out;
 }
 

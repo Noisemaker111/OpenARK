@@ -9,13 +9,15 @@
 //     `cargo test --no-run --profile fast` + its `test-features`), plus each workspace's doctests;
 //     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates in
 //     CI, Windows-only payload/installer on this PC), and the skip is printed by name;
-//   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check.
+//   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
+//   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
+//     are tested and fast-built on the box (gate/linux.ts), so a Linux-only bug never waits for CI.
 // Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cargoTestArgs, cargoWorkspaces, gateOs, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { cargoTestArgs, cargoWorkspaces, changedSinceMain, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { contentTree, recordPass } from "./gate/pass.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
@@ -106,6 +108,14 @@ export function staticSuites(root: string): Suite[] {
   return suites;
 }
 
+/** `vps test` plus one fast build per crate on a shared box; a cold box workspace builds from scratch. */
+const LINUX_LANE_TIMEOUT_MS = 20 * 60_000;
+
+/** The Linux lane as a suite (gate/linux.ts), for the crates a Windows gate can't build. */
+export function linuxSuite(root: string, crates: string[]): Suite {
+  return { name: `linux ${crates.join(" ")} on the box (vps test + fast build)`, cmd: [process.execPath, "tools/gate/linux.ts", ...crates], cwd: root, timeoutMs: LINUX_LANE_TIMEOUT_MS };
+}
+
 interface CargoArtifact {
   reason: string;
   manifest_path?: string;
@@ -194,6 +204,11 @@ if (import.meta.main) {
   mkdirSync(junitDir, { recursive: true });
   const ts = tsSuites(cwd, env, junitDir);
   const lints = staticSuites(cwd);
+  if (os === "windows") {
+    const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd)).map((c) => c.name);
+    if (linux.length) lints.push(linuxSuite(cwd, linux));
+    else console.log("skip linux lane (no Linux-only crate, nor the code they share, changed since origin/main)");
+  }
   if (process.argv.includes("--list")) {
     for (const s of [...lints, ...ts]) console.log(`${s.name}: ${s.cmd.join(" ")}  (cwd ${path.relative(cwd, s.cwd) || "."})`);
     for (const ws of workspaces) {

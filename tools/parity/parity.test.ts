@@ -5,7 +5,7 @@ import { shQuote } from "../../ark-render/tools/lib/ssh.ts";
 import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault, maskOf, panelTickRate, sameTickBits, STOCK_TICK, TICK_COMPANIONS } from "./cases.ts";
 import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
-import { codeHash, type Ledger, type ParityRecord } from "./ledger.ts";
+import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
 import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, parseSettle, peekScript, planStart, PROGRESS_LINE, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
 
@@ -102,7 +102,8 @@ describe("cases read today's defaults from the code", () => {
     const ids = clientOpts().map((o) => o.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(clientOpts().find((o) => o.id === "chat")?.on).toBe(false);
-    expect(clientOpts().find((o) => o.id === "wheel")?.tags).toEqual(["ui", "input"]);
+    expect(clientOpts().find((o) => o.id === "wheel")).toMatchObject({ kind: "feature", on: true });
+    expect(clientOpts().find((o) => o.id === "cpufix")?.kind).toBe("perf");
   });
   test("tick companions are judged against stock at 30, not against stock at the same tick", () => {
     const b = arkfixBits();
@@ -124,13 +125,13 @@ describe("cases read today's defaults from the code", () => {
 
 function rec(c: string, pass: boolean, extra: Partial<ParityRecord> = {}): ParityRecord {
   const k = findCase(c);
-  return { case: c, at: "2026-12-13T00:00:00Z", commit: "x", code_hash: codeHash(k.covers), pass, expect: k.expect, a: { mask: "0", idle: 1 }, b: { mask: "0", idle: 1 }, ...(k.bits ? { bits: k.bits } : {}), map: "TheIsland", save_sha256: "", seconds: { empty: 1, route: 1 }, resources: { a: {} as never, b: {} as never }, problems: [], failed: [], metrics: [], ...extra };
+  return { case: c, at: "2026-12-13T00:00:00Z", commit: "x", code_hash: codeHash(k.covers), hash_v: HASH_V, pass, expect: k.expect, a: { mask: "0", idle: 1 }, b: { mask: "0", idle: 1 }, ...(k.bits ? { bits: k.bits } : {}), map: "TheIsland", save_sha256: "", seconds: { empty: 1, route: 1 }, resources: { a: {} as never, b: {} as never }, problems: [], failed: [], metrics: [], ...extra };
 }
 
 describe("gate", () => {
   const opts = clientOpts().filter((o) => o.on).map((o) => o.id);
   const good: Ledger = { client_opts_unproven: { why: "", opts }, records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true), rec("tick-vs-stock-30", true)] };
-  test("a ui opt on by default needs no parity record; a perf opt does", { timeout: 30_000 }, () => {
+  test("a feature opt (the ammo wheel) on by default needs no parity record; a perf opt does", { timeout: 30_000 }, () => {
     const l: Ledger = { ...good, client_opts_unproven: { why: "", opts: opts.filter((o) => o !== "wheel" && o !== "cpufix") } };
     const errs = parityGate(true, l).errors.join();
     expect(errs).toMatch(/'cpufix'/);
@@ -156,6 +157,10 @@ describe("gate", () => {
     expect(parityGate(false, l).errors).toEqual([]);
     expect(parityGate(false, l).warnings.join()).toMatch(/arkfix-defaults/);
     expect(parityGate(true, l).errors.join()).toMatch(/arkfix-defaults/);
+  });
+  test("an INVALID stock-vs-stock run neither calibrates nor fails the tolerances", { timeout: 30_000 }, () => {
+    const l = { ...good, records: [...good.records, rec("stock-vs-stock", false, { at: "2026-12-15T00:00:00Z", problems: ["route moved 0 dino-seconds on stock"] })] };
+    expect(parityGate(false, l).errors).toEqual([]);
   });
   test("a blind harness (shortcuts passed) closes it", { timeout: 30_000 }, () => {
     const l = { ...good, records: [...good.records, rec("behavior-shortcuts", true)] };
@@ -243,22 +248,33 @@ describe("what a wave booted", () => {
     expect(s).toContain("/srv/ark/testmaps/par-x-a/state/child.pid");
     expect(s).toContain("/proc/$p/environ");
     expect(s).toContain("sha256sum /srv/ark/testmaps/par-x-a/libarkfix.so");
+    expect(s).toContain("journalctl --user -u ark-test-par-x-a.service");
+    expect(s).toContain("arkfix: ARKFIX_MASK=");
   });
 
   test("matching libraries and masks pass and are printed (host output from Dec 14)", () => {
-    const v = bootVerdict(`BOOT par-x-a ${ark} ${lm} 0\nBOOT par-x-b ${ark} ${lm} fffbdef76f5acf7f\n`, sides, { arkfix: ark, livemods: lm });
+    const v = bootVerdict(`BOOT par-x-a ${ark} ${lm} 0 0\nBOOT par-x-b ${ark} ${lm} fffbdef76f5acf7f fffbdef76f5acf7f\n`, sides, { arkfix: ark, livemods: lm });
     expect(v.errors).toEqual([]);
     expect(v.lines[1]).toBe("B par-x-b: arkfix 7bf03eff9366 livemods 598d96fa6c76 mask fffbdef76f5acf7f");
   });
 
   test("a stale library or a missing mask aborts the wave before anything is measured", () => {
     const stale = "f14a04717b0d".padEnd(64, "0");
-    const v = bootVerdict(`BOOT par-x-a ${stale} ${lm} 0\nBOOT par-x-b ${ark} ${lm} none\n`, sides, { arkfix: ark, livemods: lm });
+    const v = bootVerdict(`BOOT par-x-a ${stale} ${lm} 0 0\nBOOT par-x-b ${ark} ${lm} none none\n`, sides, { arkfix: ark, livemods: lm });
     expect(v.errors).toEqual([
       "A par-x-a: arkfix f14a04717b0d is not the build 7bf03eff9366",
       "B par-x-b: ARKFIX_MASK none, asked fffbdef76f5acf7f",
     ]);
     expect(bootVerdict("", sides.slice(0, 1), { arkfix: ark, livemods: lm }).errors).toEqual(["A par-x-a: no boot report"]);
+  });
+
+  test("a wrong booted mask fails the run: asked one, the game got or applied another (E22)", () => {
+    const want = { arkfix: ark, livemods: lm };
+    // The host CLI dropped --arkfix-mask and the side booted with the default mask in its env.
+    expect(bootVerdict(`BOOT par-x-b ${ark} ${lm} ffffffffffffffff ffffffffffffffff\n`, sides.slice(1), want).errors).toEqual(["B par-x-b: ARKFIX_MASK ffffffffffffffff, asked fffbdef76f5acf7f"]);
+    // The env had it but arkfix applied something else, or never read it.
+    expect(bootVerdict(`BOOT par-x-b ${ark} ${lm} fffbdef76f5acf7f 0\n`, sides.slice(1), want).errors).toEqual(["B par-x-b: arkfix applied mask 0, asked fffbdef76f5acf7f"]);
+    expect(bootVerdict(`BOOT par-x-b ${ark} ${lm} 0x0fffbdef76f5acf7f none\n`, sides.slice(1), want).errors).toEqual(["B par-x-b: arkfix never logged applying ARKFIX_MASK=fffbdef76f5acf7f (its env had it)"]);
   });
 
   test("progress lines from the box are shown, noise is not", () => {
