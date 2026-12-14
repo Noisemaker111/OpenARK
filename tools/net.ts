@@ -8,13 +8,13 @@
 //       (they hold player and tribe names: never in Git). The rig slot is leased for the whole
 //       session and gets this checkout's client first (rig.ts install).
 //   openark net pull <kept recording>   copies a kept recording and its layouts to target/net/ on this PC
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { defaultWorkspace } from "../ark-render/tools/vps/build.ts";
 import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
 import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
 import { DEFAULT_VPS_IP } from "../ark-render/tools/lib/env.ts";
-import { shQuote, sshExec, sshRun } from "../ark-render/tools/lib/ssh.ts";
+import { shQuote, sshPullFile, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { acquireOrWait, down, install, openarkArgs, up } from "./accept/rig.ts";
 import { assertJoinable } from "./accept/identity.ts";
 import { RIG_SLOTS, type RigSlotName } from "./accept/lease.ts";
@@ -42,7 +42,8 @@ function flag(args: string[], name: string, dflt: string): string {
   return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
 }
 
-async function remote(cmd: string, echo = true): Promise<{ status: number; out: string }> {
+/** Bash on the box, its output echoed unless `echo` is false. */
+export async function remote(cmd: string, echo = true): Promise<{ status: number; out: string }> {
   const r = await sshRun(`bash -c ${shQuote(cmd)} 2>&1`, { capture: true, onOutput: echo ? (c) => process.stdout.write(c) : undefined });
   return { status: r.status ?? 1, out: String(r.stdout) };
 }
@@ -157,7 +158,7 @@ async function record(args: string[]): Promise<number> {
   }
 }
 
-function pull(file: string | undefined): number {
+async function pull(file: string | undefined): Promise<number> {
   if (!file?.startsWith("/")) {
     console.error("usage: openark net pull <kept recording path on the box>");
     return 2;
@@ -165,14 +166,8 @@ function pull(file: string | undefined): number {
   const dir = join(ROOT, "target", "net");
   mkdirSync(dir, { recursive: true });
   for (const f of [file, layoutOf(file)]) {
-    const r = sshExec(`cat ${shQuote(f)}`, { capture: true, binary: true });
-    if (r.status !== 0) {
-      console.error(`could not read ${f} (exit ${r.status})`);
-      return 1;
-    }
     const out = join(dir, basename(f));
-    writeFileSync(out, r.stdout as Buffer);
-    console.log(`${out} (${(r.stdout as Buffer).length} bytes)`);
+    console.log(`${out} (${await sshPullFile(f, out)} bytes)`);
   }
   return 0;
 }

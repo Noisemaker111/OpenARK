@@ -430,6 +430,7 @@ export const REGISTRY: Delegation[] = [
   { name: "assets", group: "data", blurb: "cooked asset catalog/search/export", script: { ark: "tools/ark-assets.ts" } },
   { name: "sdk", group: "data", blurb: "ARK SDK/binary index CLI (client+server+linux)", script: { ark: "tools/ark-sdk.ts" } },
   { name: "pkg", group: "data", blurb: "ASE cooked packages through arkpkg on the game host's Content, byte for byte (roundtrip | props | fields | show <file>) and class defaults against a stock testmap (defaults)", script: { ark: "../tools/pkg.ts" }, ownsFlags: true },
+  { name: "map", group: "data", blurb: "the generated PDB map: every type, field offset, enum, vtable slot, function and global of the client and server PDBs as Rust crates in the private openark-engine repo (gen [client|server|all] | where)", script: { ark: "../tools/map.ts" }, ownsFlags: true },
   { name: "net", group: "data", blurb: "ASE net protocol (module 3 of the native server): record a stock testmap session with the rig player (record), every datagram decoded and written back byte for byte (roundtrip)", script: { ark: "../tools/net.ts" }, ownsFlags: true },
   { name: "maps", group: "data", blurb: "rectified map PNG art generation/upload", script: { ark: "tools/gen-map-art.ts" } },
   { name: "panel-data", group: "data", blurb: "panel settings audit (game exe vs settings.json)", script: { ark: "tools/gen-panel-data.ts" } },

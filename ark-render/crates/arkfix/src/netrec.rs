@@ -8,9 +8,12 @@
 //! goes back first. Between requests it costs one failed `rename` every 2 s on the game thread.
 //! `net-layout.req` writes `net-layout.txt` (`ark_server_abi::netlayout`): the class net caches,
 //! rep layouts and NetGUIDs that decode the recording's payloads, taken while the player is still
-//! connected (a connection's class caches go with it).
+//! connected (a connection's class caches go with it). `type-layout.req` writes `type-layout.txt`
+//! (`ark_server_abi::typelayout`): every native class's and struct's Linux layout, for the
+//! generated PDB map (`openark map linux`).
 use ark_contracts::kv::atomic_write;
 use ark_contracts::net_layout::{NET_LAYOUT_DONE, NET_LAYOUT_REQ, NET_LAYOUT_TXT};
+use ark_contracts::type_layout::{TYPE_LAYOUT_DONE, TYPE_LAYOUT_REQ, TYPE_LAYOUT_TXT};
 use ark_contracts::net_record::{header, push_record, IN, NET_RECORD_BIN, NET_RECORD_DONE, NET_RECORD_REQ, NET_RECORD_STOP, OUT};
 use ark_contracts::paths::resolve_state_dir;
 use game_toolkit::call::fn_addr;
@@ -172,6 +175,28 @@ pub fn on_tick() {
     }
     if take(&dir, NET_LAYOUT_REQ).is_some() {
         layout(&dir);
+    }
+    if take(&dir, TYPE_LAYOUT_REQ).is_some() {
+        types(&dir);
+    }
+}
+
+/// Writes every native class's and struct's Linux layout (`ark_server_abi::typelayout`), which the
+/// generated PDB map (`openark map linux`) takes its Linux offsets from.
+fn types(dir: &Path) {
+    let t0 = Instant::now();
+    let w = unsafe { ark_server_abi::typelayout::dump_server() };
+    let out = dir.join(TYPE_LAYOUT_TXT);
+    match atomic_write(&out, &w.text) {
+        Ok(()) => eprintln!(
+            "{TYPE_LAYOUT_DONE}{} classes and structs, {} properties, {:.1} MB in {} ms -> {}",
+            w.structs,
+            w.props,
+            w.text.len() as f64 / 1e6,
+            t0.elapsed().as_millis(),
+            out.display()
+        ),
+        Err(e) => eprintln!("{TYPE_LAYOUT_DONE}not written: {e}"),
     }
 }
 

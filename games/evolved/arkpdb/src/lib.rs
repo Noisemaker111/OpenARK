@@ -8,6 +8,8 @@ pub mod filter;
 pub mod image;
 pub mod linux_bin_index;
 pub mod linux_index;
+pub mod linux_layout;
+pub mod map;
 pub mod matcher;
 pub mod modules;
 pub mod out;
