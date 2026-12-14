@@ -208,6 +208,15 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
   throw new Error(`Unknown build target '${name}'. Discovered workspace targets: ${known.join(", ")}`);
 }
 
+/** Files a remote workspace build sends: the target's own paths plus every workspace member. The
+ *  manifest lists every member, so a member not sent kept a stale Cargo.toml on the box (Dec 14:
+ *  `vps test arkfix` failed on livemods' and panel's pre-helpers `../ark-contracts` paths). */
+export function workspaceFiles(paths: Iterable<string>, members: Iterable<string>, repoDir = REPO): string[] {
+  const out: string[] = [];
+  for (const p of new Set([...paths, ...[...members].filter((m) => !m.startsWith("../"))])) collectFiles(p, out, repoDir);
+  return [...new Set(out)];
+}
+
 export function collectFiles(relPath: string, out: string[], repoDir = REPO) {
   const full = join(repoDir, relPath);
   if (!existsSync(full)) return;
@@ -401,12 +410,11 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
   // Client DLLs default to fast release (parallel CGUs, no LTO -> ~18-22s); pass --release/--shrink for size-shrunk LTO builds.
   profile ||= spec.triple ? "release" : "fast";
   workspace ||= defaultWorkspace(spec.triple ? "dll" : "");
-  const files: string[] = [];
-  for (const p of new Set(spec.paths)) collectFiles(p, files);
+  const wsMembers = spec.triple ? [...new Set([...dllMembers(), ...spec.members])] : [...new Set([...linuxMembers(), ...spec.members])];
+  const files = workspaceFiles(spec.paths, wsMembers);
   const { buf, rawBytes, wireBytes } = packWorkspaceFiles(files);
   const tPack = performance.now();
 
-  const wsMembers = spec.triple ? [...new Set([...dllMembers(), ...spec.members])] : [...new Set([...linuxMembers(), ...spec.members])];
   const pkgFlags = spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
   const profileDir = (spec.triple ? `${spec.triple}/` : "") + (profile === "release" ? "release" : "fast");
   const profileFlag = (profile === "release" ? "--release" : "--profile fast") + (spec.triple ? ` --target ${spec.triple}` : "");
@@ -608,13 +616,11 @@ async function runTestGroup(
 ): Promise<{ ok: boolean; status: number }> {
   const ws = opts.workspace || defaultWorkspace(opts.isWin ? "dll" : "");
   const packages = [...new Set(specs.flatMap((s) => s.packages))];
-  const files: string[] = [];
-  for (const p of new Set(specs.flatMap((s) => s.paths))) collectFiles(p, files);
-  const { buf, wireBytes } = packWorkspaceFiles(files);
-
   const wsMembers = opts.isWin
     ? [...new Set([...dllMembers(), ...specs.flatMap((s) => s.members)])]
     : [...new Set([...linuxMembers(), ...specs.flatMap((s) => s.members)])];
+  const { buf, wireBytes } = packWorkspaceFiles(workspaceFiles(specs.flatMap((s) => s.paths), wsMembers));
+
   const env = cargoEnv(
     {
       triple: opts.isWin ? "x86_64-pc-windows-msvc" : undefined,
@@ -673,9 +679,7 @@ async function runStandaloneTest(
   opts: { workspace: string; profile: "fast" | "release"; cargoTestExtra: string[] },
 ): Promise<{ ok: boolean; status: number }> {
   const ws = opts.workspace || defaultWorkspace("");
-  const files: string[] = [];
-  for (const p of spec.paths) collectFiles(p, files);
-  const { buf, wireBytes } = packWorkspaceFiles(files);
+  const { buf, wireBytes } = packWorkspaceFiles(workspaceFiles(spec.paths, linuxMembers()));
   const pkg = spec.packages[0];
   const remoteScript = `${syncPrelude(ws, linuxMembers(), "vps")}echo "[vps] ${ws}: sync ${(wireBytes / 1024).toFixed(0)} KB in $t_sync ms"
 t0=$(date +%s%3N)
@@ -815,12 +819,10 @@ export async function cmdCheck(args: string[]) {
   for (const g of groups) {
     const ws = workspace || defaultWorkspace(g.isWin ? "dll" : "");
     const packages = [...new Set(g.specs.flatMap((s) => s.packages))];
-    const files: string[] = [];
-    for (const p of new Set(g.specs.flatMap((s) => s.paths))) collectFiles(p, files);
-    const { buf, wireBytes } = packWorkspaceFiles(files);
     const wsMembers = g.isWin
       ? [...new Set([...dllMembers(), ...g.specs.flatMap((s) => s.members)])]
       : [...new Set([...linuxMembers(), ...g.specs.flatMap((s) => s.members)])];
+    const { buf, wireBytes } = packWorkspaceFiles(workspaceFiles(g.specs.flatMap((s) => s.paths), wsMembers));
     const env = cargoEnv({ triple: g.isWin ? "x86_64-pc-windows-msvc" : undefined, framePointers: !g.isWin }, profile);
     const profileFlag = profile === "release" ? "--release" : "--profile fast";
     const targetFlag = g.isWin ? " --target x86_64-pc-windows-msvc" : "";
@@ -876,12 +878,11 @@ export async function cmdSync(args: string[]) {
 
   for (const g of groups) {
     const ws = workspace || defaultWorkspace(g.isWin ? "dll" : "");
-    const files: string[] = [];
-    for (const p of new Set(g.specs.flatMap((s) => s.paths))) collectFiles(p, files);
-    const { buf, rawBytes, wireBytes } = packWorkspaceFiles(files);
     const wsMembers = g.isWin
       ? [...new Set([...dllMembers(), ...g.specs.flatMap((s) => s.members)])]
       : [...new Set([...linuxMembers(), ...g.specs.flatMap((s) => s.members)])];
+    const files = workspaceFiles(g.specs.flatMap((s) => s.paths), wsMembers);
+    const { buf, rawBytes, wireBytes } = packWorkspaceFiles(files);
     const remoteScript = `${syncPrelude(ws, wsMembers, "vps")}echo "[vps] synced ${ws} (${files.length} files, raw ${(rawBytes / 1024).toFixed(1)} KB -> wire ${(wireBytes / 1024).toFixed(1)} KB) in $t_sync ms"\n`;
     const r = await sshRun(`bash -c ${shQuote(remoteScript)}`, { input: buf });
     if (r.status !== 0) process.exit(r.status ?? 1);
