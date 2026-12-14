@@ -275,7 +275,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             std::process::exit(1);
         }
     };
-    let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
+    let _ = ark_contracts::kv::atomic_write(&child_pid_file, &format!("{}\n", active.id()));
     // When the running server process started, so a pending change counts from when it ran.
     let mut active_since = gate::now_unix();
     let mut standby: Option<Child> = None;
@@ -442,7 +442,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                     Ok(ch) => {
                         active = ch;
                         active_since = gate::now_unix();
-                        let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
+                        let _ = ark_contracts::kv::atomic_write(&child_pid_file, &format!("{}\n", active.id()));
                         eprintln!("ark supervise {map}: brought map back on last known-good (pid {})", active.id());
                         continue;
                     }
@@ -494,7 +494,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 Ok(ch) => {
                     active = ch;
                     active_since = gate::now_unix();
-                    let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
+                    let _ = ark_contracts::kv::atomic_write(&child_pid_file, &format!("{}\n", active.id()));
                     continue;
                 }
                 Err(e) => {
@@ -550,7 +550,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 let initial_nice = current_standby_nice();
                 match spawn_server(Some((mode, warm.as_deref(), delta.as_deref(), initial_nice))) {
                     Ok(sb) => {
-                        let _ = std::fs::write(hdir.join("standby.pid"), format!("{}\n", sb.id()));
+                        let _ = ark_contracts::kv::atomic_write(&hdir.join("standby.pid"), &format!("{}\n", sb.id()));
                         standby_nice = initial_nice;
                         last_nice_check = Instant::now();
                         standby = Some(sb);
@@ -579,7 +579,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 active_since = gate::now_unix();
                 reaping.push((old, Instant::now()));
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
-                let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
+                let _ = ark_contracts::kv::atomic_write(&child_pid_file, &format!("{}\n", active.id()));
                 let _ = std::fs::write(hdir.join("swapped"), format!("{}\n", active.id()));
             }
         }
