@@ -94,6 +94,7 @@ bun tools/openark.ts hygiene-check  # Verify 3-file root docs & <=1,000-line mod
 bun tools/openark.ts dev            # Live-swap the payload into the running Tiny ARK (--server <maps>: also hot-swap server maps)
 bun run check                       # Fast offline root gate (tools tests + tsc + repo-check)
 cd ark-render && bun tools/check.ts # ASE offline check suite
+bun tools/offsite-backup.ts install # Put the 3-hourly world copy to Google Cloud Storage on the server host (run, list, restore on the host)
 ```
 
 See [STATE.md](STATE.md) for current status and open items, and [AGENTS.md](AGENTS.md) for contributor/agent rules.
