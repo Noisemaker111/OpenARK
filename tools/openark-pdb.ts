@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { mainCheckout, resolveArkDir, resolvePdbscanPath } from "../ark-render/tools/lib/env.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
+import { printSource } from "./decompile.ts";
 import { commandError, wantsJson } from "./openark-shared.ts";
 
 export const PDB_TARGETS = ["client", "server", "payload", "server-linux"] as const;
@@ -52,6 +53,7 @@ export const LINUX_VERBS: Record<string, { what: string; example: string }> = {
 export const PDB_USAGE = [
   "openark pdb <client|server|payload> <verb> <arg...> [--out <file>]",
   ...Object.entries(PDB_VERBS).map(([v, m]) => `  ${v.padEnd(8)} ${m.what}\n           e.g. ${m.example}`),
+  "  src      a function's pseudo-C from the Ghidra decompile in the private engine repo (openark decompile gen)\n           e.g. openark pdb server src UNetDriver::TickFlush",
   "  other    any pdbscan command passes through (cg, field, summary, ini, enum, linux, sdk, ...)",
   "openark pdb server-linux <verb> <arg...>   the Linux server (addresses and offsets differ from `server`)",
   ...Object.entries(LINUX_VERBS).map(([v, m]) => `  ${v.padEnd(8)} ${m.what}\n           e.g. ${m.example}`),
@@ -321,6 +323,11 @@ export async function cmdPdb(args: string[]): Promise<number> {
     return commandError(`pdb: first word is client, server, payload or server-linux (got "${target}")\n${PDB_USAGE}`, json);
   }
   if (target === "server-linux") return runLinux(rest, json);
+  if (rest[0] === "src") {
+    if (target === "payload") return commandError("pdb payload src: only client and server are decompiled", json);
+    if (rest.length < 2) return commandError(`pdb ${target} src: name a function\n${PDB_USAGE}`, json);
+    return printSource(target as "client" | "server", rest.slice(1).join(" "));
+  }
   const parsed = pdbscanArgs(rest);
   if (!parsed.args.length) return commandError(`pdb ${target}: missing verb\n${PDB_USAGE}`, json);
   const plan = planPdb(target as WinTarget, parsed.args);
