@@ -116,6 +116,22 @@ export function cases(b = arkfixBits()): Case[] {
     },
   ];
   // Bisect halves for when arkfix-defaults fails and the culprit is a combination, not a single bit.
+  const byBit = [...defaults].sort((x, y) => b.bits.get(x)! - b.bits.get(y)!);
+  const mid = Math.ceil(byBit.length / 2);
+  for (const [id, half] of [
+    ["arkfix-defaults-lo", byBit.slice(0, mid)],
+    ["arkfix-defaults-hi", byBit.slice(mid)],
+  ] as const) {
+    list.push({
+      id,
+      says: `default bits ${half[0]}..${half.at(-1)} together (bisect half of arkfix-defaults)`,
+      a: stock,
+      b: { mask: maskOf(half, b), idle: 1 },
+      expect: "measure",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: half,
+    });
+  }
   const waves = defaults.filter((n) => n.startsWith("BIT_WAVE"));
   if (waves.length) {
     list.push({
