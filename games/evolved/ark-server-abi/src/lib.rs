@@ -20,6 +20,7 @@ pub mod removal;
 pub mod sockets;
 pub mod steam;
 pub mod structures;
+pub mod typelayout;
 pub mod core_ticker;
 pub mod symbols;
 pub mod ue;

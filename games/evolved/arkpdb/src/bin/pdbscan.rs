@@ -754,6 +754,13 @@ fn main() -> pdb::Result<()> {
                 None => eprintln!("no enum {}", rest[0]),
             }
         }
+        "map" => match arkpdb::map::command(&pdb_path, rest) {
+            Ok(summary) => outln!("{summary}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(if e.starts_with("usage") { 2 } else { 1 });
+            }
+        },
         "gen" => {
             let (mut pdb, raw_tpi) = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
