@@ -20,6 +20,12 @@ pub use mem_file::set_enabled as set_mem_cache_enabled;
 const SYM_CREATE_EXPORT: &str = "?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z";
 const SYM_OBJ_LOADED: &str = "?GObjLoaded@@3V?$TArray@PEAVUObject@@V?$TSizedDefaultAllocator@$0CA@@@@@A";
 const SYM_STRISTR: &str = "?Stristr@?$TCString@_W@@SAPEB_WPEB_W0@Z";
+// The two GObjLoaded add instantiations inside CreateExport are ICF-folded template
+// bodies the PDB names for other element types; either alias resolves to the same code
+// the game calls on GObjLoaded (measured Dec 13 2026: the AddUnique body was 55% of the
+// 239 s load_game_mods stage, linear-scanning GObjLoaded per created object).
+const SYM_GOBJ_ADD_UNIQUE: &str = "??$AddUniqueImpl@AEBQEAVUBeamWeaponComponent@@@?$TArray@PEAVUBeamWeaponComponent@@V?$TSizedDefaultAllocator@$0CA@@@@@AEAAHAEBQEAVUBeamWeaponComponent@@@Z";
+const SYM_GOBJ_EMPLACE: &str = "??$Emplace@PEAVAPrimalDinoAIController@@@?$TArray@PEAVAPrimalDinoAIController@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAAH$$QEAPEAVAPrimalDinoAIController@@@Z";
 
 pub fn install(
     plan: &crate::stream_config::ActivationPlan,
@@ -71,18 +77,25 @@ fn install_create_export() {
     let len = s.iter().map(|(_, r)| r).filter(|&r| r > f).min().map_or(0x1000, |r| (r - f) as usize).min(0x4000);
     let code = unsafe { std::slice::from_raw_parts(start as *const u8, len) };
     let adds = adds_to(code, start, base + list as usize);
-    let name = |target: usize| s.iter().find(|(_, r)| base + *r as usize == target).map(|(n, _)| n.to_string()).unwrap_or_default();
-    let unique: Vec<&Add> = adds.iter().filter(|a| name(a.target).contains("AddUniqueImpl")).collect();
-    let Some(emplace) = adds.iter().map(|a| a.target).find(|&t| name(t).contains("Emplace")) else {
-        crate::log(&format!("loadfix: no plain add to GObjLoaded in CreateExport ({} adds); left as is", adds.len()));
+    let (Some(add_unique), Some(emplace)) = (s.rva(SYM_GOBJ_ADD_UNIQUE), s.rva(SYM_GOBJ_EMPLACE)) else {
+        crate::log("loadfix: GObjLoaded AddUnique/Emplace bodies not in the PDB; left as is");
         return;
     };
-    let [site] = unique[..] else {
-        if unique.is_empty() && crate::host::is_hotswap() {
+    let (add_unique, emplace) = (base + add_unique as usize, base + emplace as usize);
+    // The other GObjLoaded add in CreateExport already calls the plain Emplace body;
+    // redirecting the AddUnique call to it appends the just-constructed object without
+    // the linear search (it cannot already be in the list; the result index is unused).
+    let sites: Vec<&Add> = adds.iter().filter(|a| a.target == add_unique).collect();
+    let [site] = sites[..] else {
+        if sites.is_empty() && adds.iter().any(|a| a.target == emplace) && crate::host::is_hotswap() {
             crate::log("loadfix: CreateExport already patched");
             return;
         }
-        crate::log(&format!("loadfix: {} AddUnique calls to GObjLoaded in CreateExport, expected 1; left as is", unique.len()));
+        crate::log(&format!(
+            "loadfix: {} AddUnique calls to GObjLoaded in CreateExport ({} adds), expected 1; left as is",
+            sites.len(),
+            adds.len()
+        ));
         return;
     };
     let call = start + site.at;
