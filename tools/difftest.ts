@@ -1,24 +1,22 @@
 // `openark difftest`: a Rust port of one server function against the stock function, on real calls
 // in a running testmap (Stage 88, addendum 7 step 3: every module port is translate -> diff -> fix).
-//   openark difftest <port crate dir> [--symbol port] [--calls 20] [--every 1] [--secs 300]
-//                    [--map TheIsland] [--from-save] [--on <testmap>] [--keep] [--trigger "<admin command>"] [--build-only]
-// The port is a cdylib in the private openark-engine repo (ports/<name>/) exporting
-// `extern "C" fn <symbol>` with the stock function's signature; its Cargo.toml says what it ports:
-//   [package.metadata.difftest]  function = "Class::Fn"  ret = "f64"  classes = ["Class", ...]
-// From the generated map (openark-engine/map/server/index) come the function's Linux address and
-// the Linux size of its class (the bytes of `*this` compared); `pdbscan prologue` reads the bytes
-// the hook takes over from the Linux binary. The port builds on the box against a slim copy of the
-// map crate (only the `classes` modules, same paths as `ase_map_server::types::...`), so its offsets
-// are the generated ones. Then a stock testmap (arkfix mask 0; `--on` reuses one, which turns a fix
-// into a ~30 s loop) gets `difftest.req` (ark_contracts::difftest; arkfix difftest.rs forks the
-// server per compared call and runs the port in the child), and its `difftest.txt` comes back to
-// target/difftest/<port>-<stamp>/ (game data: never in Git) with differing bytes named by field.
+//   openark difftest <port> [--symbol port] [--calls 20] [--every 1] [--secs 300]
+//                    [--map TheIsland] [--from-save] [--on <testmap>] [--keep] [--trigger "<admin>"] [--build-only]
+//   openark difftest record <port> [--calls 20] [--every 1] [--secs 300]
+//                    [--map TheIsland] [--from-save] [--on <testmap>] [--keep] [--trigger "<admin>"] [--out <file>]
+//   openark difftest replay <port> [--rec <file>] [--symbol port] [--no-build] [--rebuild-runner] [--timeout-ms 2000]
+// Record captures real calls (arguments, `*this` before/after, stock return) once into
+// target/difftest/recordings/<crate>.bin (game data: never in Git); replay runs the compiled port
+// `.so` against those captured calls on the box via `difftest_replay` in ~1 s instead of booting a
+// testmap (2-4 min). Live mode forks the running server per compared call. Both produce the exact
+// same `difftest.txt` format with differing bytes named by field from openark-engine/map/server.
 // Exit 0 only when every compared call matched.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { shQuote, sshPullFile, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { defaultWorkspace } from "../ark-render/tools/vps/build.ts";
-import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
+import { buildServerLibs, liveWorkspace } from "../ark-render/tools/vps/live.ts";
 import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
 import { engineRepo } from "./map.ts";
 import { placeScript, remote } from "./net.ts";
@@ -32,7 +30,13 @@ const say = (msg: string) => console.log(`  [${((performance.now() - t0) / 1000)
 /** ark_contracts::difftest */
 export const DIFFTEST_REQ = "difftest.req";
 export const DIFFTEST_TXT = "difftest.txt";
+export const DIFFTEST_REC_BIN = "difftest-rec.bin";
 export const DIFFTEST_DONE = "arkfix: difftest: ";
+
+/** Default local path for a port's captured call recording (under target/: never in Git). */
+export function recordingPath(crate: string, root = ROOT): string {
+  return join(root, "target", "difftest", "recordings", `${crate}.bin`);
+}
 
 export interface PortMeta {
   crate: string;
@@ -129,17 +133,48 @@ function portFiles(dir: string): Record<string, string> {
   return out;
 }
 
-/** Bash (fed on stdin) that writes the build workspace under `dir` and builds the port; prints `PORT_SO <path>`. */
+/** Bash (fed on stdin) that writes changed workspace files under `dir` and builds the port; prints `PORT_SO <path>`. */
 export function buildScript(dir: string, files: Record<string, string>, crate: string): string {
-  const writes = Object.entries(files).map(([p, body]) => `mkdir -p "$(dirname ${shQuote(`${dir}/${p}`)})" && printf '%s' ${shQuote(Buffer.from(body).toString("base64"))} | base64 -d > ${shQuote(`${dir}/${p}`)}`);
+  const writes = Object.entries(files).map(([p, body]) => `_w ${shQuote(`${dir}/${p}`)} ${shQuote(Buffer.from(body).toString("base64"))}`);
   const so = `${dir}/target/release/lib${crate.replace(/-/g, "_")}.so`;
   return `set -e
 . "$HOME/.cargo/env" 2>/dev/null || true
+_w() { mkdir -p "$(dirname "$1")"; printf '%s' "$2" | base64 -d > "$1.new"; if cmp -s "$1.new" "$1" 2>/dev/null; then rm -f "$1.new"; else mv "$1.new" "$1"; fi; }
 ${writes.join("\n")}
 cd ${shQuote(dir)}
-rm -f ${shQuote(so)}
 if ! nice -n 5 cargo build --release -q > build.log 2>&1; then tail -30 build.log; exit 1; fi
 echo "PORT_SO ${so}"
+`;
+}
+
+/** Bash (fed on stdin) that optionally builds the port, checks the replay runner and recording, and runs replay. */
+export function replayScript(opts: {
+  dir: string;
+  files?: Record<string, string>;
+  crate: string;
+  runner: string;
+  remoteRec: string;
+  recBase64?: string;
+  symbol: string;
+  timeoutMs: number;
+}): string {
+  const so = `${opts.dir}/target/release/lib${opts.crate.replace(/-/g, "_")}.so`;
+  const build = opts.files
+    ? `
+_w() { mkdir -p "$(dirname "$1")"; printf '%s' "$2" | base64 -d > "$1.new"; if cmp -s "$1.new" "$1" 2>/dev/null; then rm -f "$1.new"; else mv "$1.new" "$1"; fi; }
+${Object.entries(opts.files).map(([p, body]) => `_w ${shQuote(`${opts.dir}/${p}`)} ${shQuote(Buffer.from(body).toString("base64"))}`).join("\n")}
+cd ${shQuote(opts.dir)}
+if ! nice -n 5 cargo build --release -q > build.log 2>&1; then tail -30 build.log; exit 1; fi`
+    : `[ -f ${shQuote(so)} ] || { echo "missing ${so} (drop --no-build)"; exit 1; }`;
+  const writeRec = opts.recBase64
+    ? `mkdir -p "$(dirname ${shQuote(opts.remoteRec)})" && printf '%s' ${shQuote(opts.recBase64)} | base64 -d > ${shQuote(`${opts.remoteRec}.tmp`)} && mv ${shQuote(`${opts.remoteRec}.tmp`)} ${shQuote(opts.remoteRec)}`
+    : `[ -f ${shQuote(opts.remoteRec)} ] || exit 43`;
+  return `set -e
+. "$HOME/.cargo/env" 2>/dev/null || true
+[ -x ${shQuote(opts.runner)} ] || exit 42
+${writeRec}${build}
+echo "REPLAY_BEGIN"
+${shQuote(opts.runner)} ${shQuote(opts.remoteRec)} ${shQuote(so)} ${shQuote(opts.symbol)} --timeout-ms ${opts.timeoutMs} || true
 `;
 }
 
@@ -208,31 +243,174 @@ function flag(args: string[], name: string, dflt: string): string {
   return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
 }
 
-const USAGE = "usage: openark difftest <port crate dir> [--symbol port] [--calls 20] [--every 1] [--secs 300] [--map TheIsland] [--from-save] [--on <testmap>] [--keep] [--trigger <admin command>] [--build-only]";
+const USAGE = [
+  "usage:",
+  "  openark difftest <port> [--symbol port] [--calls 20] [--every 1] [--secs 300] [--map TheIsland] [--from-save] [--on <testmap>] [--keep] [--trigger <admin>] [--build-only]",
+  "  openark difftest record <port> [--calls 20] [--every 1] [--secs 300] [--map TheIsland] [--from-save] [--on <testmap>] [--keep] [--trigger <admin>] [--out <file>]",
+  "  openark difftest replay <port> [--rec <file>] [--symbol port] [--no-build] [--rebuild-runner] [--timeout-ms 2000]",
+].join("\n");
 
-async function run(args: string[]): Promise<number> {
-  const dirArg = args[0];
-  if (!dirArg || dirArg.startsWith("--")) {
-    console.error(USAGE);
-    return 2;
-  }
+function resolvePort(dirArg: string) {
   const engine = engineRepo();
   const portDir = existsSync(dirArg) ? resolve(dirArg) : join(engine, "ports", dirArg);
   const meta = portMeta(readFileSync(join(portDir, "Cargo.toml"), "utf8"));
   const index = join(engine, "map", "server", "index");
   const facts = mapFacts(readFileSync(join(index, "types.tsv"), "utf8"), readFileSync(join(index, "symbols.tsv"), "utf8"), meta.fn);
-  const symbol = flag(args, "--symbol", "port");
-  say(`${meta.fn} at Linux 0x${facts.addr.toString(16)}, this ${facts.thisSize ? `0x${facts.thisSize.toString(16)} bytes` : "not compared"}, ret ${meta.ret}`);
-  const pro = Bun.spawnSync(["bun", join(ROOT, "tools", "openark.ts"), "pdb", "server", "prologue", `0x${facts.addr.toString(16)}`], { stdout: "pipe", stderr: "pipe" });
-  const prologue = String(pro.stdout).trim().split("\n").pop() ?? "";
-  if (pro.exitCode || !/^([0-9a-f]{2} ){4,}[0-9a-f]{2}$/.test(prologue)) throw new Error(`no hookable prologue: ${String(pro.stderr).trim() || prologue}`);
-  say(`prologue ${prologue}`);
+  return { engine, portDir, meta, facts };
+}
 
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
+function portWorkspaceFiles(engine: string, portDir: string, meta: PortMeta): Record<string, string> {
   const files = Object.fromEntries(Object.entries(portFiles(portDir)).map(([p, b]) => [`port/${p}`, p === "Cargo.toml" ? b.replace(/path\s*=\s*"[^"]*map\/server"/, 'path = "../map"') : b]));
   files["map/Cargo.toml"] = `[package]\nname = "ase-map-server"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n`;
   files["map/src/lib.rs"] = slimMap(join(engine, "map", "server", "src", "types"), [...new Set([meta.fn.split("::")[0]!, ...meta.classes])]);
   files["Cargo.toml"] = `[workspace]\nresolver = "2"\nmembers = ["port", "map"]\n`;
+  return files;
+}
+
+function readPrologue(addr: number): string {
+  const pro = Bun.spawnSync([process.execPath, join(ROOT, "tools", "openark.ts"), "pdb", "server", "prologue", `0x${addr.toString(16)}`], { stdout: "pipe", stderr: "pipe" });
+  const prologue = String(pro.stdout).trim().split("\n").pop() ?? "";
+  if (pro.exitCode || !/^([0-9a-f]{2} ){4,}[0-9a-f]{2}$/.test(prologue)) throw new Error(`no hookable prologue: ${String(pro.stderr).trim() || prologue}`);
+  return prologue;
+}
+
+async function ensureStockTestmap(args: string[]): Promise<{ name: string; keep: boolean }> {
+  const on = flag(args, "--on", "");
+  const name = on || `difftest-${Math.random().toString(36).slice(2, 8)}`;
+  const keep = !!on || args.includes("--keep");
+  if (!on) {
+    const map = flag(args, "--map", "TheIsland");
+    say("building arkfix + livemods (release) on the box");
+    const build = await buildServerLibs();
+    const mask = hex(0n);
+    const fromSave = args.includes("--from-save");
+    say(`starting ${name} (${map}, ${fromSave ? "the live save" : "fresh world"}, arkfix mask ${mask}: stock)`);
+    const libs = `--arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)}`;
+    if ((await remote(upWithMask(name, `--owner difftest --map ${map} ${fromSave ? `--from-save ${map}` : ""} ${libs}`, mask), false)).status) throw new Error(`${name} did not start`);
+    if ((await remote(`ark wait ${name} ready`, false)).status) throw new Error(`${name} never got ready`);
+    const boot = bootVerdict((await remote(bootScript([name]), false)).out, [{ name, label: "stock", mask }], build.hashes);
+    boot.lines.forEach(say);
+    if (boot.errors.length) throw new Error(`${name} did not boot this checkout's build:\n  ${boot.errors.join("\n  ")}`);
+  }
+  return { name, keep };
+}
+
+async function record(args: string[]): Promise<number> {
+  const dirArg = args[0];
+  if (!dirArg || dirArg.startsWith("--")) {
+    console.error(USAGE);
+    return 2;
+  }
+  const { meta, facts } = resolvePort(dirArg);
+  say(`${meta.fn} at Linux 0x${facts.addr.toString(16)}, this ${facts.thisSize ? `0x${facts.thisSize.toString(16)} bytes` : "not captured"}, ret ${meta.ret}`);
+  const prologue = readPrologue(facts.addr);
+  say(`prologue ${prologue}`);
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
+  const tag = `record-${meta.crate}-${stamp}`;
+  const outFile = resolve(flag(args, "--out", recordingPath(meta.crate)));
+  const { name, keep } = await ensureStockTestmap(args);
+  try {
+    const state = `/srv/ark/testmaps/${name}/state`;
+    const req = [`addr 0x${facts.addr.toString(16)}`, `prologue ${prologue}`, `port ${tag}`, `this 0x${facts.thisSize.toString(16)}`, `ret ${meta.ret}`];
+    req.push(`calls ${flag(args, "--calls", "20")}`, `every ${flag(args, "--every", "1")}`, `secs ${flag(args, "--secs", "300")}`, `record 1`);
+    if ((await remote(`rm -f ${state}/${DIFFTEST_REC_BIN} && ${placeScript(name, DIFFTEST_REQ, req.join("\n"))}`, false)).status) throw new Error("the record request was not placed");
+    say(`recording ${meta.fn} on ${name}`);
+    const trigger = flag(args, "--trigger", "");
+    if (trigger) {
+      if ((await remote(testmapLineScript(name, `difftest started, ${tag}:`, 60), false)).status) throw new Error("the record hook never went live");
+      say(`trigger: ${(await remote(`ark run ${name} ${trigger}`, false)).out.trim().split("\n").pop()}`);
+    }
+    const secs = Number(flag(args, "--secs", "300")) + 30;
+    const done = await remote(testmapLineScript(name, `${DIFFTEST_DONE}${tag}: `, secs), false);
+    if (done.status) throw new Error(`${name} never answered in ${secs} s`);
+    say(done.out.trim());
+    if (/: refused, /.test(done.out)) return 1;
+    mkdirSync(dirname(outFile), { recursive: true });
+    const n = await sshPullFile(`${state}/${DIFFTEST_REC_BIN}`, outFile);
+    const sha12 = createHash("sha256").update(readFileSync(outFile)).digest("hex").slice(0, 12);
+    const remoteRec = `${defaultWorkspace("")}-ports/recordings/${meta.crate}-${sha12}.bin`;
+    await remote(`mkdir -p "$(dirname ${shQuote(remoteRec)})" && cp ${shQuote(`${state}/${DIFFTEST_REC_BIN}`)} ${shQuote(remoteRec)}`, false);
+    console.log(`recorded ${outFile} (${n} bytes, sha ${sha12})`);
+    console.log(`replay in ~1 s: openark difftest replay ${dirArg}`);
+    return 0;
+  } finally {
+    if (keep) say(`kept ${name}: ark testmap down ${name} --purge when done`);
+    else await remote(`ark testmap down ${name} --purge`, false);
+  }
+}
+
+async function replay(args: string[]): Promise<number> {
+  const dirArg = args[0];
+  if (!dirArg || dirArg.startsWith("--")) {
+    console.error(USAGE);
+    return 2;
+  }
+  const { engine, portDir, meta, facts } = resolvePort(dirArg);
+  const recFile = resolve(flag(args, "--rec", recordingPath(meta.crate)));
+  if (!existsSync(recFile)) {
+    console.error(`no recording at ${recFile}: run \`openark difftest record ${dirArg}\` first`);
+    return 1;
+  }
+  const recBuf = readFileSync(recFile);
+  const sha12 = createHash("sha256").update(recBuf).digest("hex").slice(0, 12);
+  const symbol = flag(args, "--symbol", "port");
+  const timeoutMs = Number(flag(args, "--timeout-ms", "2000"));
+  const noBuild = args.includes("--no-build");
+  const remoteDir = `${defaultWorkspace("")}-ports/${meta.crate}`;
+  const remoteRec = `${defaultWorkspace("")}-ports/recordings/${meta.crate}-${sha12}.bin`;
+  const runner = `${liveWorkspace().ws}/target/release/difftest_replay`;
+  const files = noBuild ? undefined : portWorkspaceFiles(engine, portDir, meta);
+
+  if (args.includes("--rebuild-runner")) {
+    say("building difftest_replay on the box");
+    await buildServerLibs();
+  }
+  const runOnce = (recBase64?: string) =>
+    sshRun("bash -s", { input: Buffer.from(replayScript({ dir: remoteDir, files, crate: meta.crate, runner, remoteRec, recBase64, symbol, timeoutMs })), capture: true });
+
+  let r = await runOnce();
+  if (r.status === 42) {
+    say("difftest_replay not built on the box yet; building arkfix (release) once");
+    await buildServerLibs();
+    r = await runOnce();
+  }
+  if (r.status === 43) {
+    say(`uploading recording (${(recBuf.length / 1024).toFixed(1)} KB, sha ${sha12})`);
+    r = await runOnce(recBuf.toString("base64"));
+  }
+  const stdout = String(r.stdout);
+  const mark = stdout.indexOf("REPLAY_BEGIN\n");
+  if (r.status !== 0 || mark < 0) throw new Error(`replay failed (exit ${r.status}):\n${stdout.trim()}\n${String(r.stderr).trim()}`);
+  const txt = stdout.slice(mark + "REPLAY_BEGIN\n".length);
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
+  const out = join(ROOT, "target", "difftest", `${meta.crate}-replay-${stamp}`);
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, DIFFTEST_TXT), txt);
+  const { calls } = parseResults(txt);
+  const lines = summarize(calls, facts.fields);
+  writeFileSync(join(out, "summary.txt"), `${lines.join("\n")}\n`);
+  say(`replayed ${calls.length} calls against ${meta.crate}::${symbol}`);
+  lines.forEach((l) => console.log(l));
+  console.log(`kept ${out}`);
+  return calls.length && calls.every((c) => c.kind === "same") ? 0 : 1;
+}
+
+async function run(args: string[]): Promise<number> {
+  if (args[0] === "record") return record(args.slice(1));
+  if (args[0] === "replay") return replay(args.slice(1));
+  const dirArg = args[0];
+  if (!dirArg || dirArg.startsWith("--")) {
+    console.error(USAGE);
+    return 2;
+  }
+  const { engine, portDir, meta, facts } = resolvePort(dirArg);
+  const symbol = flag(args, "--symbol", "port");
+  say(`${meta.fn} at Linux 0x${facts.addr.toString(16)}, this ${facts.thisSize ? `0x${facts.thisSize.toString(16)} bytes` : "not compared"}, ret ${meta.ret}`);
+  const prologue = readPrologue(facts.addr);
+  say(`prologue ${prologue}`);
+
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
+  const files = portWorkspaceFiles(engine, portDir, meta);
   const remoteDir = `${defaultWorkspace("")}-ports/${meta.crate}`;
   say(`building ${meta.crate} on the box (${remoteDir})`);
   const b = await sshRun("bash -s", { input: Buffer.from(buildScript(remoteDir, files, meta.crate)), capture: true });
@@ -241,24 +419,8 @@ async function run(args: string[]): Promise<number> {
   say(`built ${so}`);
   if (args.includes("--build-only")) return 0;
 
-  const on = flag(args, "--on", "");
-  const name = on || `difftest-${Math.random().toString(36).slice(2, 8)}`;
-  const keep = !!on || args.includes("--keep");
+  const { name, keep } = await ensureStockTestmap(args);
   try {
-    if (!on) {
-      const map = flag(args, "--map", "TheIsland");
-      say("building arkfix + livemods (release) on the box");
-      const build = await buildServerLibs();
-      const mask = hex(0n);
-      const fromSave = args.includes("--from-save");
-      say(`starting ${name} (${map}, ${fromSave ? "the live save" : "fresh world"}, arkfix mask ${mask}: stock)`);
-      const libs = `--arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)}`;
-      if ((await remote(upWithMask(name, `--owner difftest --map ${map} ${fromSave ? `--from-save ${map}` : ""} ${libs}`, mask), false)).status) throw new Error(`${name} did not start`);
-      if ((await remote(`ark wait ${name} ready`, false)).status) throw new Error(`${name} never got ready`);
-      const boot = bootVerdict((await remote(bootScript([name]), false)).out, [{ name, label: "stock", mask }], build.hashes);
-      boot.lines.forEach(say);
-      if (boot.errors.length) throw new Error(`${name} did not boot this checkout's build:\n  ${boot.errors.join("\n  ")}`);
-    }
     const state = `/srv/ark/testmaps/${name}/state`;
     const port = `${state}/port-${stamp}.so`;
     const req = [`addr 0x${facts.addr.toString(16)}`, `prologue ${prologue}`, `port ${port}`, `symbol ${symbol}`, `this 0x${facts.thisSize.toString(16)}`, `ret ${meta.ret}`];

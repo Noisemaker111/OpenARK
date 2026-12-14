@@ -82,7 +82,7 @@ pub fn json_get_str(json: &str, key: &str) -> Option<String> {
     None
 }
 
-pub fn atomic_write(path: &Path, body: &str) -> Result<(), String> {
+pub fn atomic_write_bytes(path: &Path, body: &[u8]) -> Result<(), String> {
     if let Some(p) = path.parent()
         && !p.as_os_str().is_empty()
     {
@@ -95,6 +95,10 @@ pub fn atomic_write(path: &Path, body: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
         format!("rename {} -> {}: {e}", tmp.display(), path.display())
     })
+}
+
+pub fn atomic_write(path: &Path, body: &str) -> Result<(), String> {
+    atomic_write_bytes(path, body.as_bytes())
 }
 
 pub fn atomic_write_logged(tag: &str, path: &Path, body: &str) {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildScript, extractModule, mapFacts, nameOffset, parseResults, portMeta, slimMap, summarize } from "./difftest.ts";
+import { buildScript, extractModule, mapFacts, nameOffset, parseResults, portMeta, recordingPath, replayScript, slimMap, summarize } from "./difftest.ts";
 
 const TYPES = [
   "S\tAShooterGameState\t0xb90\tAGameState@0x0,IHUDInterface@0x540",
@@ -68,5 +68,35 @@ describe("difftest", () => {
     expect(lines[1]).toBe("median per compared call: fork 1000 µs, stock 1 µs, port 2 µs");
     expect(lines[2]).toBe("fields that differ: NetworkTime (1 calls), NetworkTime+0x8 (1 calls)");
     expect(lines[3]).toContain("returned 2 stock vs 0 port");
+  });
+
+  test("replay script checks runner, recording, optional build, and runs difftest_replay", () => {
+    expect(recordingPath("port-x", "/repo").replace(/\\/g, "/")).toBe("/repo/target/difftest/recordings/port-x.bin");
+    const withBuild = replayScript({
+      dir: "/w/ports/port-x",
+      files: { "port/src/lib.rs": "fn x() {}\n" },
+      crate: "port-x",
+      runner: "/w/target/release/difftest_replay",
+      remoteRec: "/w/ports/recordings/port-x-abc.bin",
+      symbol: "port",
+      timeoutMs: 1500,
+    });
+    expect(withBuild).toContain("[ -x '/w/target/release/difftest_replay' ] || exit 42");
+    expect(withBuild).toContain("[ -f '/w/ports/recordings/port-x-abc.bin' ] || exit 43");
+    expect(withBuild).toContain("cargo build --release -q");
+    expect(withBuild).toContain("'/w/target/release/difftest_replay' '/w/ports/recordings/port-x-abc.bin' '/w/ports/port-x/target/release/libport_x.so' 'port' --timeout-ms 1500");
+
+    const noBuildWithUpload = replayScript({
+      dir: "/w/ports/port-x",
+      crate: "port-x",
+      runner: "/w/target/release/difftest_replay",
+      remoteRec: "/w/ports/recordings/port-x-abc.bin",
+      recBase64: "T0FESUZGMDE=",
+      symbol: "port_windows_offset",
+      timeoutMs: 2000,
+    });
+    expect(noBuildWithUpload).not.toContain("cargo build");
+    expect(noBuildWithUpload).toContain("T0FESUZGMDE=");
+    expect(noBuildWithUpload).toContain("'port_windows_offset'");
   });
 });

@@ -1,11 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROF, floorModel, parseMeasured, profScript, settleScript, smapsScript } from "./floor.ts";
 
+function findBash(): string {
+  const inPath = Bun.which("bash");
+  if (inPath) return inPath;
+  for (const p of ["C:\\Program Files\\Git\\bin\\bash.exe", "C:\\Program Files\\Git\\usr\\bin\\bash.exe"]) {
+    if (existsSync(p)) return p;
+  }
+  return "bash";
+}
+
 async function bash(script: string): Promise<{ code: number; out: string }> {
-  const p = Bun.spawn(["bash", "-c", script], { stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([findBash(), "-c", script], { stdout: "pipe", stderr: "pipe" });
   const out = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
   return { code: await p.exited, out };
 }

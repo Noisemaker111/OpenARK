@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { find, jobArgs, NEED, parseIndex, printSource } from "./decompile.ts";
+import { decompileFromProject, find, jobArgs, NEED, oneArgs, parseIndex, printSource, sha256File } from "./decompile.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const INDEX = [
@@ -45,5 +45,15 @@ describe("openark decompile", () => {
     expect(run).toContain("temurin25-binaries");
     expect(run).toContain("-postScript ExportDecompiled.java");
     expect(run).toContain('out="$repo/decompile/$target"');
+    expect(run).toContain('mv "$proj" "$out/project"');
+    const one = oneArgs("/p", "ShooterGameServer.exe", "UNetDriver::TickFlush", "/tmp/out.c");
+    expect(one).toContain("-noanalysis");
+    expect(one).toContain("-readOnly");
+    expect(one).toContain("DecompileOne.java");
+    const tmp = mkdtempSync(join(tmpdir(), "sha-"));
+    const f = join(tmp, "x.bin");
+    writeFileSync(f, "hello");
+    expect(sha256File(f)).toBe("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    expect(decompileFromProject(tmp, "ShooterGameServer.exe", "foo", "server")).toBeUndefined();
   });
 });
