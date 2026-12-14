@@ -250,7 +250,7 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         ram::on_boot_complete(gm);
         bootprof::finish_and_dump();
         ark_server_abi::coverage::mark_first_tick();
-        handover::wait_at_first_tick();
+        handover::wait_at_first_tick(gm);
         if handover::boot_timing() {
             eprintln!("arkfix: boot +{:.0} ms: first GameMode::Tick (live)", handover::since_boot_ms());
         }

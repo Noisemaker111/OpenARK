@@ -22,16 +22,12 @@ use ark_contracts::stream_origin::STEAM_A2S_STREAM_ORIGIN_KEY;
 #[cfg(target_os = "linux")]
 use ark_server_abi::watch::Changed;
 use std::collections::HashSet;
-#[cfg(target_os = "linux")]
-use std::ffi::{CString, c_char, c_void};
 use std::hash::Hash;
 use std::path::Path;
 use std::sync::Mutex;
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
-#[cfg(target_os = "linux")]
-const SET_KEY_VALUE_SLOT: usize = 0xA0 / 8; // ISteamGameServer012::SetKeyValue slot 20
 #[cfg(target_os = "linux")]
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
 
@@ -152,32 +148,7 @@ fn write_status_file(state_dir: &Path, adv: Option<&StreamOriginAdvertisement>) 
 
 #[cfg(target_os = "linux")]
 unsafe fn set_steam_key_value(key: &str, val: &str) -> bool {
-    type SteamGameServerFn = unsafe extern "C" fn() -> *mut c_void;
-    type SetKeyValueFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char);
-
-    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"SteamGameServer".as_ptr()) };
-    if sym.is_null() {
-        return false;
-    }
-    let get_gs: SteamGameServerFn = unsafe { std::mem::transmute(sym) };
-    let gs = unsafe { get_gs() };
-    if gs.is_null() {
-        return false;
-    }
-    let vt = unsafe { *(gs as *const *const usize) };
-    if vt.is_null() {
-        return false;
-    }
-    let fn_ptr = unsafe { *vt.add(SET_KEY_VALUE_SLOT) };
-    if fn_ptr == 0 {
-        return false;
-    }
-    let set_kv: SetKeyValueFn = unsafe { std::mem::transmute(fn_ptr) };
-    let (Ok(k), Ok(v)) = (CString::new(key), CString::new(val)) else {
-        return false;
-    };
-    unsafe { set_kv(gs, k.as_ptr(), v.as_ptr()) };
-    true
+    ark_server_abi::steam::set_key_value(key, val)
 }
 
 /// Re-asserts `ARKSTREAM_s` in Steam `A2S_RULES` after `UpdatePublishedSession` / `ClearAllKeyValues`.
