@@ -1,0 +1,71 @@
+// The parity ledger (tools/parity/ledger.json, in Git so check.ts and CI read it): one record per
+// A/B run, keyed by a hash of the files the case covers, with the world diff and the speed/RAM/disk
+// numbers from the same run.
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { ROOT, type Case, hex } from "./cases.ts";
+import type { MetricDiff } from "./diff.ts";
+
+export const LEDGER = resolve(import.meta.dir, "ledger.json");
+
+export interface Resources { cpu_pct_empty: number | null; cpu_pct_route: number | null; rss_mb: number | null; pss_mb: number | null; save_mb: number | null }
+
+export interface ParityRecord {
+  case: string;
+  at: string;
+  commit: string;
+  code_hash: string;
+  pass: boolean;
+  expect: Case["expect"];
+  a: { mask: string; idle: number };
+  b: { mask: string; idle: number };
+  bits?: string[];
+  map: string;
+  save_sha256: string;
+  seconds: { empty: number; route: number };
+  resources: { a: Resources; b: Resources };
+  problems: string[];
+  failed: MetricDiff[];
+  metrics: MetricDiff[];
+}
+
+export interface Ledger {
+  /** Client opts on by default before the client view check existed; a new one needs a record. */
+  client_opts_unproven: { why: string; opts: string[] };
+  records: ParityRecord[];
+}
+
+export function readLedger(path = LEDGER): Ledger {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+export function writeLedger(l: Ledger, path = LEDGER) {
+  writeFileSync(path, JSON.stringify(l, null, 2) + "\n");
+}
+
+/** sha256 over the tracked and new files under `covers` (CRLF folded so Windows and Linux agree). */
+export function codeHash(covers: string[]): string {
+  const p = Bun.spawnSync(["git", "ls-files", "-co", "--exclude-standard", "--", ...covers], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+  if (p.exitCode !== 0) throw new Error(`git ls-files failed: ${p.stderr.toString()}`);
+  const files = p.stdout.toString().split("\n").map((f) => f.trim()).filter(Boolean).sort();
+  const h = createHash("sha256");
+  for (const f of files) {
+    let body: string;
+    try {
+      body = readFileSync(resolve(ROOT, f), "utf8");
+    } catch {
+      continue; // deleted in the working tree
+    }
+    h.update(`${f}\0${body.replace(/\r\n/g, "\n")}\0`);
+  }
+  return h.digest("hex").slice(0, 16);
+}
+
+export function latest(l: Ledger, caseId: string, pred: (r: ParityRecord) => boolean = () => true): ParityRecord | undefined {
+  return l.records.filter((r) => r.case === caseId && pred(r)).at(-1);
+}
+
+export function sideOf(s: Case["a"]) {
+  return { mask: hex(s.mask), idle: s.idle };
+}

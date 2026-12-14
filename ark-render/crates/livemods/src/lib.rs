@@ -14,6 +14,7 @@ pub mod map_sync;
 pub mod mod_disable;
 pub mod mod_rules;
 pub mod netrate;
+pub mod parity_probe;
 pub mod payload_ver;
 pub mod pings;
 pub mod plan;
@@ -478,6 +479,7 @@ mod tick {
         crate::hitreg::settle_if_waiting();
         crate::weapons::frame();
         crate::probe::step(&st.dir);
+        crate::parity_probe::on_tick(&st.dir);
         crate::spawns::kill_test_step(&st.dir);
         let now = Instant::now();
         crate::telemetry::on_tick(now);

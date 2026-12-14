@@ -47,6 +47,8 @@ if (import.meta.main) {
     [process.execPath, "ark-render/tools/prologues.ts"],
     // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).
     [process.execPath, "ark-render/tools/symbols.ts"],
+    // No perf change on by default without a recorded A/B showing the world behaves like stock (Stage 55).
+    [process.execPath, "tools/parity/gate.ts"],
   ];
   const repoCheck = Bun.which("repo-check");
   if (repoCheck) commands.push([repoCheck, "--no-lost-work", "."]);
