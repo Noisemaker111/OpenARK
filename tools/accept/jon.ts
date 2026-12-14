@@ -51,13 +51,15 @@ export function steamInUse(jon: JonArk | null): string | null {
   return `deferred: Steam account in use (${where}${jon.map ? ` on ${jon.map}` : ""}); it runs when his game closes (bun tools/accept/watch.ts start)`;
 }
 
-/** Parse one `pid|path` line from the start watcher: Jon's start, the rig's own start (ignored), or noise. */
-export function parseStart(line: string, rigExe: string): { pid: number; jon: boolean } | null {
+/** Parse one `pid|path` line from the start watcher: Jon's start, any rig slot's start (ignored), or noise. */
+export function parseStart(line: string, rigExe: string | string[]): { pid: number; jon: boolean } | null {
   const m = line.trim().match(/^(\d+)\|(.*)$/);
   if (!m) return null;
   const path = m[2]!.trim().toLowerCase();
+  const rigPaths = (Array.isArray(rigExe) ? rigExe : [rigExe]).map((p) => p.toLowerCase());
   // An unreadable path (elevated process) counts as Jon's: stopping the rig for nothing is the safe mistake.
-  return { pid: Number(m[1]), jon: path !== rigExe.toLowerCase() };
+  const isRig = Boolean(path) && rigPaths.some((rp) => path === rp || path.startsWith(`${rp}\\`));
+  return { pid: Number(m[1]), jon: !isRig };
 }
 
 const START_PS = `
@@ -92,9 +94,9 @@ export type ArkStarts = {
   stop: () => void;
 };
 
-/** Subscribe to ShooterGame.exe starts. The rig's own starts (its Win64 exe) are dropped. */
+/** Subscribe to ShooterGame.exe starts. Any rig slot's starts (under rigHome) are dropped. */
 export function arkStarts(): ArkStarts {
-  const rigExe = join(rig.rigWin64, "ShooterGame.exe");
+  const rigExes = [rig.rigHome, ...rig.allSlotPaths().map((sp) => join(sp.win64, "ShooterGame.exe"))];
   const p = Bun.spawn(["powershell", "-NoProfile", "-NonInteractive", "-Command", START_PS], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   let waiters: ((pid: number) => void)[] = [];
   let isReady: () => void = () => {};
@@ -110,7 +112,7 @@ export function arkStarts(): ArkStarts {
         const line = buf.slice(0, i);
         buf = buf.slice(i + 1);
         if (line.trim() === "ready") isReady();
-        const s = parseStart(line, rigExe);
+        const s = parseStart(line, rigExes);
         if (!s?.jon) continue;
         const w = waiters;
         waiters = [];

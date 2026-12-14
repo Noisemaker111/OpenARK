@@ -34,7 +34,7 @@ export const VPS_VERBS: VpsVerb[] = [
   { verb: "staging", group: "ship", args: "<up|status|refresh> [--map <Map>] [--json]", what: "the staging server the gate tests on", example: "openark vps staging status --json" },
   { verb: "stage", group: "ship", args: "<kind> <artifact> [<kind> <artifact>...] | all --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra \"<switches>\"]", what: "stage artifacts on a testmap and run the client check", example: "openark vps stage all --map TheIsland" },
   // servers
-  { verb: "testmap", group: "servers", args: "<up|down|list|status> [args...]", what: "isolated test servers (own save, own ports)", example: "openark vps testmap up bench1" },
+  { verb: "testmap", group: "servers", args: "<up <name> --owner <who> [--ttl <sec>]|down|list|status|install-reaper> [args...]", what: "leased isolated test servers (own save, own ports, 2h default/max TTL, host expiry timer)", example: "openark vps testmap up bench1 --owner my-task --ttl 7200" },
   { verb: "run", group: "servers", args: "<map-or-testmap> <command...>", what: "run an admin command on a map and print its output (ark run)", example: "openark vps run TheIsland listplayers" },
   { verb: "warm", group: "servers", args: "<up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra \"<switches>\"]", what: "warm testmap plus a serving client, kept up between proofs", example: "openark vps warm status --map TheIsland" },
   { verb: "prove", group: "servers", args: "<livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]", what: "end-to-end proof of one server artifact on a testmap", example: "openark vps prove livemods --map TheIsland --soak 60" },

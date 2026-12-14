@@ -128,13 +128,13 @@ function expect(ok: unknown, what: string): void {
   say(`ok  ${what}`);
 }
 
-function rigBoot(): string {
-  return lastBoot(existsSync(rig.rigLog()) ? readFileSync(rig.rigLog(), "utf8") : "");
+function rigBoot(lease: rig.RigLease): string {
+  return lastBoot(existsSync(lease.paths.logFile) ? readFileSync(lease.paths.logFile, "utf8") : "");
 }
 
 /** OpenARK chat is opt-in (`chat` opt); the rig turns it on so its hooks are checked on every boot. */
-function enableChat(): void {
-  const env = join(rig.rigWin64, "ark_opt_override.env");
+function enableChat(lease: rig.RigLease): void {
+  const env = join(lease.paths.win64, "ark_opt_override.env");
   const text = existsSync(env) ? readFileSync(env, "utf8") : "";
   if (/^ARK_OPT_ENABLE=.*\bchat\b/m.test(text)) return;
   const line = text.match(/^ARK_OPT_ENABLE=(.*)$/m);
@@ -142,8 +142,8 @@ function enableChat(): void {
 }
 
 /** The hold-for-wheel opt (`wheel`), on for the rig so the wheel-pick proof exercises the live code path. */
-function enableWheel(): void {
-  const env = join(rig.rigWin64, "ark_opt_override.env");
+function enableWheel(lease: rig.RigLease): void {
+  const env = join(lease.paths.win64, "ark_opt_override.env");
   const text = existsSync(env) ? readFileSync(env, "utf8") : "";
   if (/^ARK_OPT_ENABLE=.*\bwheel\b/.test(text)) return;
   const line = text.match(/^ARK_OPT_ENABLE=(.*)$/m);
@@ -156,8 +156,8 @@ function enableWheel(): void {
  * carries goto's own refusal/timeout so a stuck character-creation screen fails in
  * `timeoutS` with the reason instead of sitting until the join's outer deadline.
  */
-function gotoInWorld(pid: number, timeoutS = 300): Promise<{ ok: boolean; text: string }> {
-  const { cmd, env } = rig.openarkArgs(["game", "goto", "in-world", "--pid", String(pid), "--timeout", String(timeoutS), "--json"]);
+function gotoInWorld(lease: rig.RigLease, pid: number, timeoutS = 300): Promise<{ ok: boolean; text: string }> {
+  const { cmd, env } = rig.openarkArgs(["game", "goto", "in-world", "--pid", String(pid), "--timeout", String(timeoutS), "--json"], lease);
   const p = Bun.spawn(cmd, { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
   return (async () => {
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
@@ -170,15 +170,15 @@ function gotoInWorld(pid: number, timeoutS = 300): Promise<{ ok: boolean; text: 
 }
 
 /** Fresh build in the rig, fresh rig ARK at the main menu. */
-function bootToMenu(): { built: rig.Built; pid: number } {
-  const built = rig.install();
-  enableChat();
-  const pid = rig.up();
+function bootToMenu(lease: rig.RigLease): { built: rig.Built; pid: number } {
+  const built = rig.install(lease);
+  enableChat(lease);
+  const pid = rig.up(lease);
   return { built, pid };
 }
 
-function bootChecks(built: rig.Built): BootFacts {
-  const boot = rigBoot();
+function bootChecks(lease: rig.RigLease, built: rig.Built): BootFacts {
+  const boot = rigBoot(lease);
   const f = bootFacts(boot);
   expect(f.version === payloadLabel(built.version) && f.sha12 === built.sha12, `the rig ARK runs this build: ${f.version} ${f.sha12} (built ${payloadLabel(built.version)} ${built.sha12})`);
   const failed = hookFailures(boot);
@@ -190,8 +190,8 @@ type Server = { name: string; target: string; players: number | null };
 const squash = (s: string) => s.toLowerCase().replace(/[\s_]/g, "").replace(/p$/, "");
 
 /** A cluster map with nobody on it (the rig joins with Jon's Steam account; his ARK is closed, see main). */
-function pickServer(prefer: string[]): Server {
-  const out = JSON.parse(rig.openark(["servers", "--json"])) as { name?: string; map?: string; target?: string; players?: number | null }[];
+function pickServer(lease: rig.RigLease, prefer: string[]): Server {
+  const out = JSON.parse(rig.openark(["servers", "--json"], [0], undefined, lease)) as { name?: string; map?: string; target?: string; players?: number | null }[];
   const list: Server[] = out.map((s) => ({ name: s.map ?? s.name ?? "?", target: s.target ?? "", players: s.players ?? null }));
   // players:null means the A2S query failed (seen live Dec 13: every map null, joinable ones
   // included). Prefer a confirmed-empty map; fall back to an unqueried one rather than fail a
@@ -207,8 +207,8 @@ function pickServer(prefer: string[]): Server {
 }
 
 /** Follow a game's events (CLI `game events --follow`), calling `on` for each one as the game writes it. */
-function follow(pid: number, timeoutS: number, on: (e: Ev) => void) {
-  const { cmd, env } = rig.openarkArgs(["game", "events", "--follow", "--pid", String(pid), "--timeout", String(timeoutS), "--json"]);
+function follow(lease: rig.RigLease, pid: number, timeoutS: number, on: (e: Ev) => void) {
+  const { cmd, env } = rig.openarkArgs(["game", "events", "--follow", "--pid", String(pid), "--timeout", String(timeoutS), "--json"], lease);
   const p = Bun.spawn(cmd, { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
   const ended = (async () => {
     const dec = new TextDecoder();
@@ -238,7 +238,8 @@ const evLine = (e: Ev) =>
  * password), on the hidden desktop, and follow the rig's events to the world or the first failure.
  * If Jon starts his ARK meanwhile, the join defers at once and main() closes the rig (his session wins).
  */
-async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise<{ pid: number; events: Ev[]; seconds: number; timings: ReturnType<typeof joinTimings> }> {
+async function joinFromApp(lease: rig.RigLease, server: Server, id: string, timeoutS = 1200): Promise<{ pid: number; events: Ev[]; seconds: number; timings: ReturnType<typeof joinTimings> }> {
+  lease.assertValid();
   // Subscribe first, then look: a launch between the two is never missed.
   const starts = arkStarts();
   await starts.ready;
@@ -249,15 +250,15 @@ async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise
   }
   // The app's Join uses the password saved for that map; the rig has Jon's saved ones plus the agents' cluster password.
   const pw = rig.joinPassword();
-  const joinArgs = ["join", server.target, "--tiny", "--desktop", rig.DESKTOP, "--json", ...(pw ? ["--password-stdin"] : [])];
+  const joinArgs = ["join", server.target, "--tiny", "--desktop", lease.paths.desktop, "--json", ...(pw ? ["--password-stdin"] : [])];
   let started: { pid: number; args: string[] };
   try {
-    started = JSON.parse(rig.openark(joinArgs, [0], pw ? `${pw}\n` : undefined)) as { pid: number; args: string[] };
+    started = JSON.parse(rig.openark(joinArgs, [0], pw ? `${pw}\n` : undefined, lease)) as { pid: number; args: string[] };
   } catch (e) {
     starts.stop();
     throw e;
   }
-  say(`rig ARK pid ${started.pid} joining ${server.target}: ${started.args.join(" ")}`);
+  say(`[${lease.slot}] rig ARK pid ${started.pid} joining ${server.target}: ${started.args.join(" ")}`);
   const events: Ev[] = [];
   const t0 = Date.now();
   let settle: (v: { ok: boolean; why: string }) => void = () => {};
@@ -267,15 +268,8 @@ async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise
     jonStarted = jp;
     settle({ ok: false, why: `Jon started ARK (pid ${jp})` });
   });
-  // Screen-stuck guard (Dec 13, pid 15960): a fresh survivor lands on character_creation and
-  // no `connected` ever comes, so the old join sat 1032 s and timed out. On a
-  // character_creation/dead screen, drive `game goto in-world` (its spawn edge creates and
-  // spawns the default character). An early goto can bounce off a busy game thread
-  // ("timed out after 10000 ms waiting for the game thread (op ui)"): retry it on the next
-  // screen event instead of failing the join, up to 3 attempts; the last refusal text
-  // becomes the failure reason. `connected` usually beats goto's reply; either settles once.
   let gotoAttempts = 0;
-  const w = follow(started.pid, timeoutS, (e) => {
+  const w = follow(lease, started.pid, timeoutS, (e) => {
     events.push(e);
     say(`  rig ${evLine(e)}`);
     const v = joinVerdict(e);
@@ -283,7 +277,7 @@ async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise
     if (e.kind === "screen" && (e.value === "character_creation" || e.value === "dead") && gotoAttempts < 3) {
       const attempt = ++gotoAttempts;
       say(`  rig screen ${e.value}: driving game goto in-world (spawn), attempt ${attempt}`);
-      void gotoInWorld(started.pid).then((g) => {
+      void gotoInWorld(lease, started.pid).then((g) => {
         if (g.ok) settle({ ok: true, why: `in the world via game goto in-world after ${e.value}` });
         else if (attempt >= 3) settle({ ok: false, why: `${e.value} screen stuck: game goto in-world failed 3 times: ${g.text.replace(/\s+/g, " ").slice(-300)}` });
         else say(`  goto attempt ${attempt} did not land (${g.text.replace(/\s+/g, " ").slice(-160)}); will retry on the next screen event`);
@@ -307,49 +301,49 @@ async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise
 }
 
 type Timed = Ev & { t_ms?: number };
-const recentEvents = (pid: number): Timed[] =>
-  (JSON.parse(rig.openark(["game", "events", "--recent", "200", "--pid", String(pid), "--json"])) as { events: Timed[] }).events;
+const recentEvents = (lease: rig.RigLease, pid: number): Timed[] =>
+  (JSON.parse(rig.openark(["game", "events", "--recent", "200", "--pid", String(pid), "--json"], [0], undefined, lease)) as { events: Timed[] }).events;
 
 /**
  * Act, then the first `spec` event the game wrote after the action (null after `timeoutS`). The game may
  * write it before a waiter starts reading, so: this session's events after the mark, else `--until`, else
  * the events after the mark once more (covers an event written between the two).
  */
-function afterAction(pid: number, spec: string, act: () => unknown, timeoutS = 30): Timed | null {
+function afterAction(lease: rig.RigLease, pid: number, spec: string, act: () => unknown, timeoutS = 30): Timed | null {
   const [kind, value] = spec.split(":");
   const want = (e: Ev) => e.kind === kind && (!value || e.value === value);
-  const mark = Math.max(0, ...recentEvents(pid).map((e) => e.t_ms ?? 0));
+  const mark = Math.max(0, ...recentEvents(lease, pid).map((e) => e.t_ms ?? 0));
   act();
-  const since = () => recentEvents(pid).find((e) => (e.t_ms ?? 0) > mark && want(e)) ?? null;
+  const since = () => recentEvents(lease, pid).find((e) => (e.t_ms ?? 0) > mark && want(e)) ?? null;
   const early = since();
   if (early) return early;
-  const r = JSON.parse(rig.openark(["game", "events", "--until", spec, "--pid", String(pid), "--timeout", String(timeoutS), "--json"], [0, 1]) || "{}") as { matched?: Timed };
+  const r = JSON.parse(rig.openark(["game", "events", "--until", spec, "--pid", String(pid), "--timeout", String(timeoutS), "--json"], [0, 1], undefined, lease) || "{}") as { matched?: Timed };
   return r.matched ?? since();
 }
 
 /** The rig ARK's UE4 log (ShooterGame.log, rewritten each launch). */
-function ueLog(): string {
-  const f = join(rig.rigDir, "ShooterGame", "Saved", "Logs", "ShooterGame.log");
+function ueLog(lease: rig.RigLease): string {
+  const f = join(lease.paths.dir, "ShooterGame", "Saved", "Logs", "ShooterGame.log");
   return existsSync(f) ? readFileSync(f, "utf8") : "";
 }
 
 /** `steam`: the scenario joins a server with Jon's Steam account, so it only runs while his ARK is closed. */
-type Scenario = { says: string; steam?: true; run: () => Promise<void> | void };
+type Scenario = { says: string; steam?: true; run: (lease: rig.RigLease) => Promise<void> | void };
 
 const SCENARIOS: Record<string, Scenario> = {
   "hooks-match-shipping-exe": {
     says: "v0.1.10 shipped the mod panel hook with the wrong prologue bytes; Jon found it by playing (Dec 13 2026)",
-    run() {
-      const { built } = bootToMenu();
-      const f = bootChecks(built);
+    run(lease) {
+      const { built } = bootToMenu(lease);
+      const f = bootChecks(lease, built);
       expect(f.modPanel, "mod panel hooked GetModDownloadStatus in the real exe");
     },
   },
   "tiny-runs-with-fixes": {
     says: "Jon 12/13: Tiny had the fixes off since Dec 10",
-    run() {
-      const { built } = bootToMenu();
-      const f = bootChecks(built);
+    run(lease) {
+      const { built } = bootToMenu(lease);
+      const f = bootChecks(lease, built);
       expect(f.mode === "both" && f.perfHooks, `Tiny boots with perf hooks and streaming (mode=${f.mode}, perf_hooks=${f.perfHooks})`);
       expect(f.hooks >= 90, `payload activated with ${f.hooks} hooks (>= 90)`);
       expect(f.loadfix >= 4, `${f.loadfix} loadfix CPU fixes active (>= 4)`);
@@ -357,94 +351,94 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   "tiny-not-stale": {
     says: "Jon 12/13: Tiny ran a stale copy, not the build that was released",
-    run() {
-      const { built, pid } = bootToMenu();
-      bootChecks(built);
-      const hello = rig.openark(["game", "hello", "--pid", String(pid), "--json"]);
+    run(lease) {
+      const { built, pid } = bootToMenu(lease);
+      bootChecks(lease, built);
+      const hello = rig.openark(["game", "hello", "--pid", String(pid), "--json"], [0], undefined, lease);
       expect(hello.includes(payloadLabel(built.version).slice(1)), `the game's agent pipe answers with payload ${payloadLabel(built.version)}: ${hello.replace(/\s+/g, " ").slice(0, 160)}`);
-      const symbols = readFileSync(join(rig.rigWin64, "ark_symbols.bin"));
+      const symbols = readFileSync(join(lease.paths.win64, "ark_symbols.bin"));
       const fresh = readFileSync(join(rig.root, "target", "dev-symbols", "tiny.bin"));
       expect(symbols.equals(fresh), "the rig's ark_symbols.bin is the one exported for this build");
     },
   },
   "chat-and-click-real-exe": {
     says: "Lead 12/13: OpenARK chat and agent clicks must resolve in the real exe (chat logged 'symbols missing' in Jon's game)",
-    run() {
-      const { built, pid } = bootToMenu();
-      const f = bootChecks(built);
+    run(lease) {
+      const { built, pid } = bootToMenu(lease);
+      const f = bootChecks(lease, built);
       expect(f.chat, "OpenARK chat replaces ARK's chat box (every chat hook and engine call resolved)");
       const p = String(pid);
-      const browser = afterAction(pid, "screen:server_browser", () => rig.openark(["game", "click", "servers", "--pid", p]));
+      const browser = afterAction(lease, pid, "screen:server_browser", () => rig.openark(["game", "click", "servers", "--pid", p], [0], undefined, lease));
       expect(browser, `click 'servers' opened the server browser (screen event: ${browser ? evLine(browser) : "none in 30 s"})`);
-      const menu = afterAction(pid, "screen:main_menu", () => rig.openark(["game", "close", "--pid", p]));
+      const menu = afterAction(lease, pid, "screen:main_menu", () => rig.openark(["game", "close", "--pid", p], [0], undefined, lease));
       expect(menu, `close returned to the main menu (screen event: ${menu ? evLine(menu) : "none in 30 s"})`);
     },
   },
   "join-uses-game-port": {
     says: "Jon 12/13: join went to the query port 27015 and sat on a timeout",
     steam: true,
-    async run() {
-      rig.install();
-      enableChat();
-      const server = pickServer(["Ragnarok", "Aberration", "Extinction"]);
-      const { pid } = await joinFromApp(server, "join-uses-game-port");
-      const ports = travelPorts(ueLog());
+    async run(lease) {
+      rig.install(lease);
+      enableChat(lease);
+      const server = pickServer(lease, ["Ragnarok", "Aberration", "Extinction"]);
+      const { pid } = await joinFromApp(lease, server, "join-uses-game-port");
+      const ports = travelPorts(ueLog(lease));
       say(`  travelled to ports: ${ports.join(", ") || "-"}`);
       expect(!ports.includes(Number(server.target.split(":")[1])), `the client never travelled to the query port ${server.target.split(":")[1]}`);
-      rig.openark(["game", "disconnect", "--pid", String(pid)]);
+      rig.openark(["game", "disconnect", "--pid", String(pid)], [0], undefined, lease);
     },
   },
   "modded-join-no-mismatch": {
     says: "Jon 12/13: joining the modded server from Tiny ended on a mod mismatch",
     steam: true,
-    async run() {
-      rig.install();
-      enableChat();
-      const server = pickServer(["Aberration", "Ragnarok", "Extinction"]);
-      const { events } = await joinFromApp(server, "modded-join-no-mismatch");
+    async run(lease) {
+      rig.install(lease);
+      enableChat(lease);
+      const server = pickServer(lease, ["Aberration", "Ragnarok", "Extinction"]);
+      const { events } = await joinFromApp(lease, server, "modded-join-no-mismatch");
       expect(!events.some((e) => e.dialog?.kind === "mod_mismatch"), "no mod mismatch dialog on the way in");
     },
   },
   "app-join-theisland-7-mods": {
     says: "Jon 12/13: launch from the app and join TheIsland with all 7 cluster mods: no Mod Version Mismatch, every launch",
     steam: true,
-    async run() {
-      rig.install();
-      enableChat();
-      const server = pickServer(["TheIsland"]);
+    async run(lease) {
+      rig.install(lease);
+      enableChat(lease);
+      const server = pickServer(lease, ["TheIsland"]);
       expect(squash(server.name) === "theisland", `TheIsland is free to join (picked ${server.name})`);
       // First join, then a repeat join in a fresh rig ARK: the repeat must not re-download
       // the mods (Stage 59 cache) and must reach the world again with no mismatch.
-      const first = await joinFromApp(server, "app-join-theisland-7-mods");
+      const first = await joinFromApp(lease, server, "app-join-theisland-7-mods");
       expect(!first.events.some((e) => e.dialog?.kind === "mod_mismatch"), "no mod mismatch dialog on the way in (first join)");
-      const c1 = modCheck(rigBoot());
+      const c1 = modCheck(rigBoot(lease));
       expect(c1.required.length >= 7, `TheIsland lists ${c1.required.length} mods (>= 7): ${c1.required.join(",")}`);
       expect(!c1.unasked.length && !c1.mismatched.length, `every mod answered the join check with a GUID (unasked ${c1.unasked.join(",") || "-"}, zero GUID ${c1.mismatched.join(",") || "-"})`);
       say(`first join: wall ${first.seconds.toFixed(1)} s, mods ready ${first.timings.modsSeconds ?? "?"} s, mod MB ${first.timings.modMb ?? "?"}`);
-      rig.openark(["game", "disconnect", "--pid", String(first.pid)], [0, 1]);
-      rig.down();
-      const second = await joinFromApp(server, "app-join-theisland-7-mods");
+      rig.openark(["game", "disconnect", "--pid", String(first.pid)], [0, 1], undefined, lease);
+      rig.down(lease);
+      const second = await joinFromApp(lease, server, "app-join-theisland-7-mods");
       expect(!second.events.some((e) => e.dialog?.kind === "mod_mismatch"), "no mod mismatch dialog on the way in (repeat join)");
-      const c2 = modCheck(rigBoot());
+      const c2 = modCheck(rigBoot(lease));
       expect(!c2.unasked.length && !c2.mismatched.length, `repeat join: every mod answered with a GUID (unasked ${c2.unasked.join(",") || "-"}, zero GUID ${c2.mismatched.join(",") || "-"})`);
       say(`repeat join: wall ${second.seconds.toFixed(1)} s, mods ready ${second.timings.modsSeconds ?? "?"} s, mod MB ${second.timings.modMb ?? "?"}`);
       expect(second.timings.modMb === 0 || second.timings.modMb === null, `repeat join downloaded no mod bytes (reported ${second.timings.modMb ?? "unknown"} MB; first join ${first.timings.modMb ?? "?"} MB)`);
-      rig.openark(["game", "disconnect", "--pid", String(second.pid)], [0, 1]);
+      rig.openark(["game", "disconnect", "--pid", String(second.pid)], [0, 1], undefined, lease);
     },
   },
   "live-added-mod-reaches-tiny": {
     says: "Jon 12/13: a mod added live to the server (Structures Plus 731604991) must reach Tiny before the join",
     steam: true,
-    async run() {
+    async run(lease) {
       const mod = process.env.ACCEPT_LIVE_MOD ?? "731604991";
-      rig.install();
-      enableChat();
-      const mods = join(rig.rigDir, "ShooterGame", "Content", "Mods");
+      rig.install(lease);
+      enableChat(lease);
+      const mods = join(lease.paths.dir, "ShooterGame", "Content", "Mods");
       rmSync(join(mods, mod), { recursive: true, force: true });
       rmSync(join(mods, `${mod}.mod`), { force: true });
       say(`removed mod ${mod} from the rig's Tiny: the join must fetch it`);
-      const server = pickServer(["Ragnarok", "Extinction", "Genesis"]);
-      const { events } = await joinFromApp(server, "live-added-mod-reaches-tiny");
+      const server = pickServer(lease, ["Ragnarok", "Extinction", "Genesis"]);
+      const { events } = await joinFromApp(lease, server, "live-added-mod-reaches-tiny");
       const listed = events.find((e) => e.kind === "mods")?.text ?? "";
       expect(listed.includes(mod), `${server.name} requires mod ${mod} (its list: ${listed || "-"})`);
       expect(existsSync(join(mods, `${mod}.mod`)) && existsSync(join(mods, mod)), `mod ${mod} is on disk in Tiny after the join (${readdirSync(mods).filter((n) => n.endsWith(".mod")).join(", ")})`);
@@ -453,16 +447,16 @@ const SCENARIOS: Record<string, Scenario> = {
   "goto-from-main-menu": {
     says: "Stage 65: game goto server:<target> from the main menu joins and spawns in-world (no character_creation sit)",
     steam: true,
-    async run() {
-      const built = rig.install();
-      enableChat(); enableWheel();
-      const server = pickServer(["Ragnarok", "TheIsland", "Aberration"]);
-      const pid = rig.up();
-      bootChecks(built);
+    async run(lease) {
+      const built = rig.install(lease);
+      enableChat(lease); enableWheel(lease);
+      const server = pickServer(lease, ["Ragnarok", "TheIsland", "Aberration"]);
+      const pid = rig.up(lease);
+      bootChecks(lease, built);
       const pw = rig.joinPassword();
       const t0 = Date.now();
       const gotoArgs = ["game", "goto", `server:${server.target}`, "--pid", String(pid), "--timeout", "900", ...(pw ? ["--password-stdin"] : ["--use-saved-password"]), "--json"];
-      const { cmd, env } = rig.openarkArgs(gotoArgs);
+      const { cmd, env } = rig.openarkArgs(gotoArgs, lease);
       const out = rig.sh(cmd, { env, ok: [0, 1], stdin: pw ? `${pw}\n` : undefined });
       const secs = ((Date.now() - t0) / 1000).toFixed(1);
       let screen: string | null = null;
@@ -474,44 +468,42 @@ const SCENARIOS: Record<string, Scenario> = {
       } catch {}
       say(`goto server:${server.target} -> screen ${screen ?? "?"} in ${secs} s; steps: ${steps || out.replace(/\s+/g, " ").slice(0, 300)}`);
       expect(screen === "in-world", `game goto from the main menu reached in-world (${secs} s; steps: ${steps || "-"})`);
-      rig.openark(["game", "goto", "main-menu", "--pid", String(pid), "--timeout", "120"], [0, 1]);
+      rig.openark(["game", "goto", "main-menu", "--pid", String(pid), "--timeout", "120"], [0, 1], undefined, lease);
     },
   },
   "inworld-wheel-tames-craft": {
     says: "Stage 65: in-world proofs on TheIsland — radial wheel pick, tribe tames on the map, craft from player inventory at a station",
     steam: true,
-    async run() {
-      rig.install();
-      enableChat(); enableWheel();
-      const server = pickServer(["TheIsland"]);
-      const { pid } = await joinFromApp(server, "inworld-wheel-tames-craft");
+    async run(lease) {
+      rig.install(lease);
+      enableChat(lease); enableWheel(lease);
+      const server = pickServer(lease, ["TheIsland"]);
+      const { pid } = await joinFromApp(lease, server, "inworld-wheel-tames-craft");
       const ev = evidenceDir("inworld-wheel-tames-craft");
       const verdicts: Record<string, { ok: boolean; why: string }> = {};
       let phase = "?";
       try {
-        const st = JSON.parse(rig.openark(["game", "state", "--pid", String(pid), "--json"])) as { state?: { phase?: string } };
+        const st = JSON.parse(rig.openark(["game", "state", "--pid", String(pid), "--json"], [0], undefined, lease)) as { state?: { phase?: string } };
         phase = st.state?.phase ?? "?";
       } catch {}
       const shot = join(ev, "inworld.png");
       let shotOk = false;
       try {
-        rig.openark(["game", "screenshot", shot, "--pid", String(pid)], [0, 1]);
+        rig.openark(["game", "screenshot", shot, "--pid", String(pid)], [0, 1], undefined, lease);
         shotOk = existsSync(shot);
       } catch {}
       say(`in-world: phase=${phase}, screenshot=${shotOk ? shot : "failed"}`);
-      // Wheel: post the hold inputs to the rig window (R = ammo wheel, middle mouse = dino
-      // orders) and wait on the payload's own `wheel:` log line via watch-run, not a timer.
-      const beforeWheel = rigBoot();
+      const beforeWheel = rigBoot(lease);
       const post = (script: string) => rig.sh(["powershell", "-NoProfile", "-Command", script], { ok: [0, 1] });
       const hwnd = post(`(Get-Process -Id ${pid}).MainWindowHandle`).trim();
       say(`rig window handle: ${hwnd || "-"}`);
       if (hwnd && /^\d+$/.test(hwnd)) {
         post(`Add-Type -Namespace W32 -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l); $h=[IntPtr]${hwnd}; [W32.U]::PostMessage($h,0x0100,[IntPtr]0x52,[IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 700; [W32.U]::PostMessage($h,0x0101,[IntPtr]0x52,[IntPtr]0) | Out-Null`);
         post(`Add-Type -Namespace W32 -Name U2 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l); $h=[IntPtr]${hwnd}; [W32.U]::PostMessage($h,0x0207,[IntPtr]0x0010,[IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 700; [W32.U]::PostMessage($h,0x0208,[IntPtr]0x0010,[IntPtr]0) | Out-Null`);
-        const wp = Bun.spawn(["watch-run", "wait", "--log", rig.rigLog(), "--from-end", "--until", "wheel:", "--pid", String(pid), "--timeout", "20s"], { stdout: "pipe", stderr: "pipe" });
+        const wp = Bun.spawn(["watch-run", "wait", "--log", lease.paths.logFile, "--from-end", "--until", "wheel:", "--pid", String(pid), "--timeout", "20s"], { stdout: "pipe", stderr: "pipe" });
         await wp.exited;
       }
-      const wheel = rigBoot().slice(beforeWheel.length).split("\n").filter((l) => /wheel:/.test(l));
+      const wheel = rigBoot(lease).slice(beforeWheel.length).split("\n").filter((l) => /wheel:/.test(l));
       const sent = wheel.filter((l) => /\(sent\)/.test(l));
       verdicts.wheel = sent.length
         ? { ok: true, why: sent.join("; ") }
@@ -519,12 +511,12 @@ const SCENARIOS: Record<string, Scenario> = {
       say(`wheel: ${verdicts.wheel.why}`);
       let uiText = "";
       try {
-        uiText = rig.openark(["game", "ui", "--pid", String(pid)]);
+        uiText = rig.openark(["game", "ui", "--pid", String(pid)], [0], undefined, lease);
       } catch (e) {
         uiText = String(e);
       }
       const mapBtn = /map/i.test(uiText);
-      const diag = join(rig.rigWin64, "ark-render-diag.jsonl");
+      const diag = join(lease.paths.win64, "ark-render-diag.jsonl");
       const maptames = existsSync(diag) ? (readFileSync(diag, "utf8").match(/maptames/g) ?? []).length : 0;
       verdicts.tames = mapBtn || maptames > 0
         ? { ok: true, why: `map control present=${mapBtn}, maptames mentions in diag=${maptames}, screenshot ${shotOk ? "saved" : "missing"}` }
@@ -532,7 +524,7 @@ const SCENARIOS: Record<string, Scenario> = {
       say(`tames: ${verdicts.tames.why}`);
       let craftWhy = "";
       try {
-        craftWhy = rig.openark(["game", "action", "inventory", "--pid", String(pid)], [0, 1]).replace(/\s+/g, " ").slice(0, 200);
+        craftWhy = rig.openark(["game", "action", "inventory", "--pid", String(pid)], [0, 1], undefined, lease).replace(/\s+/g, " ").slice(0, 200);
       } catch (e) {
         craftWhy = String(e).replace(/\s+/g, " ").slice(0, 200);
       }
@@ -540,19 +532,19 @@ const SCENARIOS: Record<string, Scenario> = {
       say(`craft: ${verdicts.craft.why}`);
       writeFileSync(join(ev, "inworld.json"), JSON.stringify({ phase, screenshot: shotOk ? shot : null, wheelLog: wheel, verdicts }, null, 2));
       expect(Object.values(verdicts).every((v) => v.ok), `in-world proofs: ${JSON.stringify(verdicts)}`);
-      rig.openark(["game", "disconnect", "--pid", String(pid)], [0, 1]);
+      rig.openark(["game", "disconnect", "--pid", String(pid)], [0, 1], undefined, lease);
     },
   },
   "update-button-offers-latest": {
     says: "Jon 12/13: the app showed no Update button when a newer OpenARK was out",
-    run() {
+    run(lease) {
       // An OpenARK.exe stamped with an old tag must find the newest public release, through the same
       // releases::check_available the app's Update button reads. Its own target dir keeps the real build.
       const dir = join(rig.root, "target", "accept-old-app");
       say("build OpenARK.exe stamped v0.1.0 (target/accept-old-app)");
       rig.sh(["cargo.exe", "build", "-q", "--profile", "fast", "--bin", "ark-patcher", "--target-dir", dir], { cwd: join(rig.root, "installer"), env: { OPENARK_RELEASE_TAG: "v0.1.0" } });
       const exe = join(dir, "fast", "ark-patcher.exe");
-      const out = JSON.parse(rig.sh([exe, "update", "check", "--json"], { env: { LOCALAPPDATA: rig.rigAppData } })) as { current_version: string; update_available: boolean; latest?: { tag: string; kind: string } };
+      const out = JSON.parse(rig.sh([exe, "update", "check", "--json"], { env: { LOCALAPPDATA: lease.paths.appData } })) as { current_version: string; update_available: boolean; latest?: { tag: string; kind: string } };
       const latest = rig.sh(["gh", "release", "list", "--repo", "Noisemaker111/OpenARK", "--exclude-pre-releases", "--limit", "1", "--json", "tagName", "--jq", ".[0].tagName"]).trim();
       expect(out.current_version.startsWith("v0.1.0"), `the old app reports ${out.current_version}`);
       expect(out.update_available && out.latest, `the old app offers an update (${out.latest?.kind} ${out.latest?.tag})`);
@@ -588,10 +580,10 @@ async function main(argv: string[]): Promise<number> {
     say(`DEFERRED ${id}: ${busy}`);
     return DEFERRED_EXIT;
   }
-  const release = rig.lock(id);
+  const lease = await rig.acquireOrWait(`accept:${id}`, rig.DEFAULT_LEASE_TTL_S, { wait: true });
   let result: { id: string; ok: boolean; deferred?: true; why: string } = { id, ok: false, why: "" };
   try {
-    await s.run();
+    await s.run(lease);
     result = { id, ok: true, why: "passed" };
   } catch (e) {
     const deferred = e instanceof Deferred;
@@ -600,13 +592,13 @@ async function main(argv: string[]): Promise<number> {
     if (!(e instanceof Fail) && !deferred && e instanceof Error && e.stack) console.error(e.stack);
   } finally {
     try {
-      rig.down();
+      rig.down(lease);
     } catch (e) {
       console.error(`rig down failed: ${e}`);
     }
-    if (existsSync(rig.rigLog())) copyFileSync(rig.rigLog(), join(ev, "ark-render.log"));
+    if (existsSync(lease.paths.logFile)) copyFileSync(lease.paths.logFile, join(ev, "ark-render.log"));
     writeFileSync(join(ev, "result.json"), JSON.stringify(result, null, 2));
-    release();
+    lease.release();
   }
   say(`${result.ok ? "PASS" : result.deferred ? "DEFERRED" : "FAIL"} ${id}; evidence ${ev}`);
   return result.ok ? 0 : result.deferred ? DEFERRED_EXIT : 1;
