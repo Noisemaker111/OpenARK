@@ -127,7 +127,8 @@ if (process.platform === "win32") {
   if (reused) say(`   check: this tree already passed at ${reused.at} (${reused.wallS}s); not run again`);
   else proofs.push(proof("check", [bun, "tools/check.ts"]));
 }
-for (const c of linux) proofs.push(proof(`linux-${c.name}`, [bun, "tools/openark.ts", "vps", "test", c.name]));
+// One `vps test` for all of them: they share the box's workspace and its build lock.
+if (linux.length) proofs.push(proof("linux", [bun, "tools/openark.ts", "vps", "test", ...linux.map((c) => c.name)]));
 if (acceptOpen) proofs.push(proof("accept", ["accept", "run", "--repo", root]));
 const rerun = [...new Set(parity.rerun)];
 if (rerun.length) proofs.push(proof("parity", [bun, "tools/openark.ts", "parity", "run", ...rerun]));
