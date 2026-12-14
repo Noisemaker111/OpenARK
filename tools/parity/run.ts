@@ -269,7 +269,10 @@ async function run(list: Case[], args: string[]) {
       console.log(`  CPU % empty/route  A ${ra.cpu_pct_empty}/${ra.cpu_pct_route}  B ${rb.cpu_pct_empty}/${rb.cpu_pct_route}`);
       console.log(`  RSS MB A ${ra.rss_mb} B ${rb.rss_mb} | save MB A ${ra.save_mb} B ${rb.save_mb}`);
       const unexpected = c.expect !== "measure" && (c.expect === "pass") !== v.pass;
-      if (unexpected) console.log(`  UNEXPECTED: ${c.id} should ${c.expect}`);
+      if (unexpected) {
+        console.log(`  UNEXPECTED: ${c.id} should ${c.expect}`);
+        process.exitCode = 1;
+      }
       const fails = rec.failed.map((x) => `${x.phase} ${x.metric} ${+x.a.toFixed(2)}->${+x.b.toFixed(2)}`);
       summary.push(`${v.pass ? "PASS" : "FAIL"} ${c.id}${unexpected ? " (UNEXPECTED)" : ""}${fails.length || v.problems.length ? `: ${[...v.problems, ...fails].join(", ")}` : ""} | CPU B ${rb.cpu_pct_empty}/${rb.cpu_pct_route} RSS ${rb.rss_mb}`);
     }

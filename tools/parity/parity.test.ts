@@ -239,3 +239,10 @@ describe("what a wave booted", () => {
     for (const l of ["{\"kind\":\"sample\"}", "compiling arkfix"]) expect(PROGRESS_LINE.test(l)).toBe(false);
   });
 });
+
+test("world_rate fails only when the change runs slower, not when stock stalls", () => {
+  const { within, TOLERANCE } = require("./diff");
+  expect(within(0.98, 1.01, TOLERANCE.world_rate)).toBe(true);
+  expect(within(1.0, 0.97, TOLERANCE.world_rate)).toBe(false);
+  expect(within(1.0, 0.99, TOLERANCE.world_rate)).toBe(true);
+});
