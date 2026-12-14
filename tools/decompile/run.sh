@@ -26,7 +26,12 @@ fi
 if [ ! -x "$cache/ghidra_${ghidra_ver}_PUBLIC/support/analyzeHeadless" ]; then
   echo "decompile: fetching Ghidra $ghidra_ver"
   curl -fsSL -o "$cache/$ghidra_zip" "$ghidra_url"
-  (cd "$cache" && unzip -q -o "$ghidra_zip" && rm -f "$ghidra_zip")
+  echo "decompile: unpacking Ghidra $ghidra_ver"
+  if command -v unzip >/dev/null; then
+    (cd "$cache" && unzip -q -o "$ghidra_zip" && rm -f "$ghidra_zip")
+  else
+    (cd "$cache" && python3 -m zipfile -e "$ghidra_zip" . && rm -f "$ghidra_zip")
+  fi
 fi
 mem_gb=$(( $(awk '/MemAvailable/{print $2}' /proc/meminfo) / 1048576 - 2 ))
 [ "$mem_gb" -ge 8 ] || { echo "decompile: only ${mem_gb} GB available, need 8+"; exit 1; }
@@ -45,21 +50,22 @@ log="$out/ghidra.log"
 # watcher always sees the job moving (Dec 14: the old filter hid every line but ERROR/REPORT for 80+ min).
 (
   while sleep 30; do # watch-run: ok (a progress reporter on a timer, not a wait on any event)
-    pid=$(pgrep -f 'ghidra.Ghidra|GhidraLauncher' | head -1 || true)
+    pid=$(pgrep -f 'ghidra\.Ghidra|GhidraLauncher' | head -1 || true)
     stat=$( [ -n "$pid" ] && ps -o rss=,pcpu= -p "$pid" 2>/dev/null | awk '{printf "java %.1f GB RSS, %s%% CPU", $1/1048576, $2}' || echo "java not running")
-    last=$(grep -vE '^\s*$' "$log" | tail -1 | cut -c1-160)
-    echo "decompile heartbeat: $(( $(date +%s) - t0 )) s, $stat, log $(wc -l < "$log") lines | $last"
+    last=$(grep -vE '^\s*$' "$log" 2>/dev/null | tail -1 | cut -c1-160 || true)
+    lines=$(wc -l < "$log" 2>/dev/null || echo 0)
+    echo "decompile heartbeat: $(( $(date +%s) - t0 )) s, $stat, log $lines lines | $last"
   done
 ) &
 beat=$!
 trap 'kill $beat 2>/dev/null || true' EXIT
-# Every analyzer step, import and PDB step, the export's progress lines, warnings and errors stream live;
+# Every analyzer step, import and PDB step, the export's progress lines and errors stream live;
 # the full log stays in $log.
 GHIDRA_MAXMEM="${mem_gb}G" "$cache/ghidra_${ghidra_ver}_PUBLIC/support/analyzeHeadless" "$proj" job \
   -import "$here/in/$exe" -max-cpu "$cpus" -analysisTimeoutPerFile 43200 \
   -scriptPath "$here" -postScript ExportDecompiled.java "$out" 120 2>&1 \
   | grep --line-buffered -vE '^\s+/|Could not nest one or more instances' | tee "$log" \
-  | grep --line-buffered -E 'ERROR|WARN|REPORT|Total Time|ExportDecompiled|decompile progress|Analy[sz]|Import|PDB|Pdb|Loading|Processing|Applying|Decompil'
+  | grep --line-buffered -E 'ERROR|REPORT|Total Time|ExportDecompiled|decompile progress|ANALYZING|IMPORTING|Loading|PDB|Pdb|Applying'
 echo "decompile: done in $(( $(date +%s) - t0 )) s"
 test -s "$out/index.tsv"
 mv "$proj" "$out/project"

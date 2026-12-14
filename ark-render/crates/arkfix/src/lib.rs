@@ -829,8 +829,8 @@ pub unsafe extern "C" fn arkfix_activate_v1(host_ptr: *const ArkfixHostV1, out_h
 pub unsafe extern "C" fn arkfix_deactivate_v1() {
     // First: the exe's recvfrom/sendto GOT slots must stop pointing into this generation.
     netrec::deactivate();
-    difftest::deactivate();
     netfast::deactivate();
+    difftest::deactivate();
     bootprof::deactivate_runtime();
     stasis_timers::flush_parked_timers();
     save::deactivate();
