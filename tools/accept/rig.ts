@@ -217,7 +217,7 @@ export function jonPids(): number[] {
   return [...runningArk()].filter(([, p]) => p !== exe).map(([pid]) => pid);
 }
 
-function freeVramMiB(): number | null {
+export function freeVramMiB(): number | null {
   try {
     const out = sh(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"]);
     return Number(out.trim().split(/\r?\n/)[0]);
@@ -226,7 +226,7 @@ function freeVramMiB(): number | null {
   }
 }
 
-function freeRamGiB(): number {
+export function freeRamGiB(): number {
   const out = sh(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"]);
   return Number(out.trim()) / 1024 / 1024;
 }

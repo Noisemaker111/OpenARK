@@ -243,14 +243,31 @@ export function gameUiScreen(pid: number): string | null {
   return j?.ui?.screen ?? j?.screen ?? null;
 }
 
+/**
+ * Screenshot for a test game. The exe's window capture enumerates only the
+ * current desktop, and its HighResShot path is known-dead (Stage 24.6), so a
+ * hidden-desktop rig window cannot be captured short of an exe fix. We still
+ * try the exe capture (it works if the game is visible), then HighResShot,
+ * and return null honestly when neither lands — callers report the phase
+ * from `game state` (the game's own answer) instead of a fake PNG path.
+ */
 export function takeScreenshot(pid: number, path: string): string | null {
   mkdirSync(dirname(path), { recursive: true });
   try {
-    rig.openark(["game", "screenshot", path, "--pid", String(pid), "--timeout", "60"], [0, 1]);
+    rig.openark(["game", "screenshot", path, "--pid", String(pid), "--timeout", "20"], [0, 1]);
+  } catch {}
+  if (existsSync(path)) return path;
+  try {
+    rig.openark(["game", "console", `HighResShot ${path}`, "--pid", String(pid), "--timeout", "20"], [0, 1]);
   } catch {
     return null;
   }
-  return existsSync(path) ? path : null;
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (existsSync(path)) return path;
+    Bun.sleepSync(500); // watch-run: ok — bounded file-arrival wait for HighResShot's PNG
+  }
+  return null;
 }
 
 /**

@@ -115,10 +115,25 @@ function jonResolution(): { w: number; h: number } | null {
   }
 }
 
-function gotoServer(pid: number, server: string, password: string | null, timeoutS: number): void {
-  const args = ["game", "goto", `server:${server}`, "--pid", String(pid), "--timeout", String(timeoutS)];
-  if (password) rigGame([...args, "--password-stdin"], `${password}\n`);
-  else rigGame([...args, "--use-saved-password"]);
+/**
+ * One `game goto` drive with its output kept: a refusal names the screen and
+ * carries goto's own reason (exit codes alone hide both).
+ */
+function gotoDrive(pid: number, goal: string, timeoutS: number, password?: string | null): { screen: string | null; detail: string } {
+  const args = ["game", "goto", goal, "--pid", String(pid), "--timeout", String(timeoutS), "--json"];
+  if (password) args.push("--password-stdin");
+  else if (goal.startsWith("server:")) args.push("--use-saved-password");
+  let cmd: string[];
+  let env: Record<string, string>;
+  try {
+    ({ cmd, env } = rig.openarkArgs(args));
+  } catch (e) {
+    throw new PlayError(`rig OpenARK.exe unavailable: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`, "bun tools/accept/rig.ts install");
+  }
+  const r = runCaptureSync(cmd, { env, stdin: password ? `${password}\n` : undefined, timeoutMs: (timeoutS + 60) * 1000 });
+  const j = extractJson<{ screen?: string; error?: string }>(r.out);
+  const detail = (j?.error ?? `${r.err}\n${r.out}`.trim().replace(/\s+/g, " ")).slice(-400);
+  return { screen: j?.screen ?? null, detail };
 }
 
 async function launchTestClient(opts: ClientOpts, t0: number): Promise<number> {
@@ -232,26 +247,30 @@ async function launchTestClient(opts: ClientOpts, t0: number): Promise<number> {
         `test game at menu: pid ${pid} phase ${phase} in ${secsSince(t0)}s`);
     }
 
-    // world: drive through the menus, then verify on the game's own state.
-    let st = gameState(pid);
-    if (!(st?.phase === "in_world" && mapMatches(st))) {
-      gotoServer(pid, server!, password, remaining());
+    // world: drive through the screens, then verify on the game's own state.
+    // Fresh boots are at the menu by construction (up() waited for it): drive
+    // server-first at once. A reused game may be travelling or parked, so its
+    // phase picks the drive order.
+    let st = existing ? gameState(pid) : null;
+    let drv: { screen: string | null; detail: string } | null = null;
+    const drives = !existing || st?.phase === "main_menu" ? [`server:${server!}`, "in-world"] : ["in-world", `server:${server!}`];
+    for (const goal of drives) {
+      if (st?.phase === "in_world" && mapMatches(st)) break;
+      if (goal.startsWith("server:") && !server) continue;
+      drv = gotoDrive(pid, goal, remaining(), goal.startsWith("server:") ? password : undefined);
       st = gameState(pid);
+      if (st?.phase === "in_world") break;
     }
     if (st?.phase !== "in_world") {
-      rigGame(["game", "goto", "in-world", "--pid", String(pid), "--timeout", String(remaining())]);
-      st = gameState(pid);
-    }
-    if (st?.phase !== "in_world") {
-      const screen = gameUiScreen(pid) ?? st?.phase ?? "unknown";
-      throw new PlayError(`game stuck at screen ${screen} (map ${st?.map ?? "-"}); goto could not drive it in-world`, `openark ps; tail ${rig.rigLog()}`);
+      const screen = gameUiScreen(pid) ?? drv?.screen ?? st?.phase ?? "unknown";
+      throw new PlayError(`game stuck at screen ${screen} (map ${st?.map ?? "-"}); goto could not drive it in-world${drv?.detail ? `: ${drv.detail}` : ""}`, `openark ps; tail ${rig.rigLog()}`);
     }
     const shot = takeScreenshot(pid, join(root, "target", "play", `test-${stamp()}.png`));
     writeSession({ pid, testmap: tm?.name ?? null, map, server, fpsCap: desiredFps, startedAt: new Date().toISOString() });
     const secs = secsSince(t0);
     return outOk(opts.json,
       { pid, map, server, phase: "world", secs, screenshot: shot, testmap: tm?.name ?? null, fpsCap: desiredFps, fpsCapSource, reused: Boolean(existing), ...(notes.length ? { note: notes.join("; ") } : {}) },
-      `test world up: pid ${pid} map ${map} server ${server} phase world in ${secs}s cap ${desiredFps}fps${shot ? ` screenshot ${shot}` : ""}${notes.length ? ` (${notes.join("; ")})` : ""}`);
+      `test world up: pid ${pid} map ${map} server ${server} phase world in ${secs}s cap ${desiredFps}fps${shot ? ` screenshot ${shot}` : " (state-verified; hidden-desktop capture unavailable)"}${notes.length ? ` (${notes.join("; ")})` : ""}`);
   } finally {
     release();
   }
