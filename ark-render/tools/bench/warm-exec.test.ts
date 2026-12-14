@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { estimateScriptSeconds, hostPortOf, prepareWarmScript, sameHostPort } from "./warm-exec.ts";
+import { estimateScriptSeconds, hostPortOf, prepareWarmScript, resultHasFpsNumbers, sameHostPort } from "./warm-exec.ts";
 
 describe("warm-exec script preparation", () => {
   test("substitutes admin-password and strips quit by default", () => {
@@ -53,5 +53,10 @@ describe("warm-exec script preparation", () => {
     const attacks = "attack 10 100 0.35\nshoot-reload 10 400 0.08 0.05\nmeasure idle 5\n";
     const estMix = estimateScriptSeconds(attacks);
     expect(estMix.totalSecs).toBeCloseTo(10 + 6.8 + 5, 3);
+  });
+
+  test("Stage 70: fps/frame-time result rows are detected (capped runs withhold them)", () => {
+    expect(resultHasFpsNumbers("result name=base-0 fps_median=29.9 ms_p95=33.1")).toBe(true);
+    expect(resultHasFpsNumbers("result name=shoot_reload stuck=0 rounds=25")).toBe(false);
   });
 });

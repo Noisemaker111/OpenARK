@@ -259,7 +259,9 @@ export function up(timeoutS = 300): number {
   const ram = freeRamGiB();
   if (ram < RIG_MIN_RAM_GIB) throw new Error(`only ${ram.toFixed(1)} GiB RAM free (< ${RIG_MIN_RAM_GIB}); not starting the rig`);
   say(`guards ok: VRAM free ${vram ?? "?"} MiB, RAM free ${ram.toFixed(1)} GiB, Jon's ARK pids [${jonPids().join(", ")}] untouched`);
-  const started = openarkJson<{ pid: number; args: string[] }>(["launch", "--tiny", "--desktop", DESKTOP]);
+  // `--fps 30`: the agent-launch cap (Stage 70). It is also the CLI default; spelled out here
+  // so the rig's launch args always show the cap the payload enforces for this process only.
+  const started = openarkJson<{ pid: number; args: string[] }>(["launch", "--tiny", "--desktop", DESKTOP, "--fps", "30"]);
   writeFileSync(STATE, JSON.stringify({ pid: started.pid, startedAt: new Date().toISOString() } satisfies RigState));
   say(`launched rig ARK pid ${started.pid}: ${started.args.join(" ")}`);
   const ev = openarkJson<{ matched?: { kind: string; value?: string }; stopped: string }>(

@@ -24,6 +24,14 @@ import {
 import { arkWin64Dir } from "../lib/env.ts";
 import { REPO, TARGET_DIR } from "../lib/ssh.ts";
 
+/** Fps/frame-time fields a `result` row carries when the script measures frames. */
+export const FPS_RESULT_FIELDS = ["fps_median", "ms_p95", "ms_p99", "game_ms", "render_ms", "gpu_ms"];
+
+/** True when a result line reports fps/frame-time numbers (a `measure` row). */
+export function resultHasFpsNumbers(line: string): boolean {
+  return FPS_RESULT_FIELDS.some((f) => new RegExp(`(^| )${f}=`).test(line));
+}
+
 export function hostPortOf(connect: string): string {
   return connect.trim().split("?")[0].toLowerCase();
 }
@@ -257,6 +265,14 @@ if (import.meta.main) {
     }
 
     const res = outcome.res;
+    if (existsSync(resultsTxt)) {
+      const fresh = readFileSync(resultsTxt).subarray(resTxtOffset).toString("utf8");
+      const fpsRows = fresh.split("\n").filter((l) => l.startsWith("result ") && resultHasFpsNumbers(l));
+      if (fpsRows.length) {
+        console.log(`[warm-exec] fps/frame-time withheld: the warm client is a capped agent launch (30 fps default, Stage 70); rerun with --perf/--fps max to measure performance`);
+        process.exit(1);
+      }
+    }
     if (prep.switchedTarget && res.ok) {
       writeFileSync(
         targetPath,

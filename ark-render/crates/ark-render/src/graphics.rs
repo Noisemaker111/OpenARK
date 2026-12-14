@@ -13,6 +13,9 @@
 //!    - Durable in-game Frame Rate Cap (`ark-map-settings.json` -> `fps_cap`) is enforced live
 //!      via `t.MaxFPS` on startup, payload hot-reload, slider/preset changes, `ApplySettings`,
 //!      and map transitions (`GWorld` change), without touching `GameUserSettings.ini`.
+//!      A per-process `-arkfpscap=<N>` launch switch (`0` = unlimited) overrides the durable
+//!      cap for this process only (Stage 70: agent launches default to 30); it is never
+//!      persisted and never written to `ark-map-settings.json`.
 //!      (PDB-verified: ARK's 4.5-era `UGameUserSettings` has no `FrameRateLimit` field and
 //!      `UEngine::GetMaxTickRate` reads solely `t.MaxFPS`.)
 //! Never overwrites `GameUserSettings.ini` or silently changes user-chosen presets.
@@ -84,6 +87,28 @@ static LAST_GWORLD: AtomicUsize = AtomicUsize::new(0);
 #[inline]
 pub fn fps_cap_to_cvar_value(cap: Option<u32>) -> Option<f32> {
     cap.map(|v| settings::sanitize_fps_cap(v) as f32)
+}
+
+/// Parses the per-process `-arkfpscap=<N>` launch switch (`0` = unlimited) from a command line.
+/// Absent or non-numeric values yield `None` (no override); numeric values clamp like the
+/// durable cap (`0` stays unlimited, otherwise `30..=360`).
+pub fn parse_ark_fps_cap(cmd_line: &str) -> Option<u32> {
+    ark_loader_abi::shared::switch_value_in(cmd_line, "-arkfpscap=")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .map(settings::sanitize_fps_cap)
+}
+
+/// The cap this process must enforce: a `-arkfpscap` launch override wins over the durable
+/// `fps_cap`; without either, ARK's own `t.MaxFPS` is left untouched.
+#[inline]
+pub fn effective_fps_cap(launch_override: Option<u32>, durable: Option<u32>) -> Option<u32> {
+    launch_override.or(durable)
+}
+
+/// This process's `-arkfpscap` override, parsed once from the real command line.
+fn launch_fps_cap() -> Option<u32> {
+    static CAP: OnceLock<Option<u32>> = OnceLock::new();
+    *CAP.get_or_init(|| parse_ark_fps_cap(&crate::command_line()))
 }
 
 /// Signals `graphics::on_game_tick()` to apply the updated `fps_cap` on the very next Game Thread tick.
@@ -263,11 +288,15 @@ unsafe fn set_float_cvar(f: &GraphicsFns, name: &str, value: f32) -> bool {
     true
 }
 
-/// Applies the user's durable `fps_cap` to `t.MaxFPS` on the Game Thread.
+/// Applies the effective FPS cap to `t.MaxFPS` on the Game Thread: the per-process
+/// `-arkfpscap` launch override (`launch`) wins over the durable `fps_cap` (`durable`)
+/// and is what gets logged, so a capped agent run reads back as a launch cap, not Jon's setting.
 /// Returns `true` when no cap is set (`None`) or when `t.MaxFPS` was written successfully;
 /// returns `false` if `IConsoleManager` is not yet initialized (caller retries on the next tick).
 unsafe fn apply_fps_cap(f: &GraphicsFns, reason: &str, log_if_set: bool) -> bool {
-    let cap = settings::snapshot().fps_cap;
+    let durable = settings::snapshot().fps_cap;
+    let launch = launch_fps_cap();
+    let cap = effective_fps_cap(launch, durable);
     let Some(target) = fps_cap_to_cvar_value(cap) else {
         return true;
     };
@@ -276,17 +305,18 @@ unsafe fn apply_fps_cap(f: &GraphicsFns, reason: &str, log_if_set: bool) -> bool
     }
     let readback = unsafe { get_float_cvar(f, "t.MaxFPS") }.unwrap_or(target);
     let sanitized = cap.map(settings::sanitize_fps_cap).unwrap_or(0);
+    let source = if launch.is_some() { "launch" } else { "durable" };
     let prev_logged = LAST_LOGGED_FPS_CAP.load(Ordering::Relaxed);
     let should_log = log_if_set && (reason != "settings_saved" || prev_logged != sanitized);
     if should_log {
         LAST_LOGGED_FPS_CAP.store(sanitized, Ordering::Relaxed);
         crate::log(&format!(
-            "graphics: applied durable t.MaxFPS={target:.0} (readback={readback:.1}, reason={reason})"
+            "graphics: applied {source} t.MaxFPS={target:.0} (readback={readback:.1}, reason={reason})"
         ));
         crate::diag::event(
             "graphics",
             &format!("t.MaxFPS={target:.0}"),
-            &format!("\"fps_cap\":{sanitized},\"readback\":{readback:.1},\"reason\":\"{reason}\""),
+            &format!("\"fps_cap\":{sanitized},\"source\":\"{source}\",\"readback\":{readback:.1},\"reason\":\"{reason}\""),
         );
     }
     true
@@ -334,8 +364,9 @@ unsafe extern "system" fn apply_settings_hook(gus: *mut c_void, check_cmd_overri
 
 /// Runs on the Game Thread each tick:
 /// 1. Ensures 16x AF / VRAM texture pool apply once even after mid-game payload hot-swap.
-/// 2. Enforces durable `fps_cap` -> `t.MaxFPS` on first tick (boot / hot-swap), immediately on
-///    slider/preset changes, and after every map travel (`GWorld` change).
+/// 2. Enforces the effective cap (`-arkfpscap` launch override, else durable `fps_cap`) ->
+///    `t.MaxFPS` on first tick (boot / hot-swap), immediately on slider/preset changes, and
+///    after every map travel (`GWorld` change).
 pub fn on_game_tick() {
     if crate::host::is_deactivated() {
         return;
@@ -499,6 +530,26 @@ mod tests {
         assert_eq!(fps_cap_to_cvar_value(Some(144)), Some(144.0));
         assert_eq!(fps_cap_to_cvar_value(Some(360)), Some(360.0));
         assert_eq!(fps_cap_to_cvar_value(Some(999)), Some(360.0));
+    }
+
+    #[test]
+    fn arkfpscap_launch_override_parses_clamps_and_wins_over_durable() {
+        // Absent, empty and non-numeric switches leave the durable cap in charge.
+        assert_eq!(parse_ark_fps_cap("ShooterGame.exe -NoBattlEye"), None);
+        assert_eq!(parse_ark_fps_cap("ShooterGame.exe -arkfpscap="), None);
+        assert_eq!(parse_ark_fps_cap("ShooterGame.exe -arkfpscap=max"), None);
+        // `0` = unlimited for this process only; other values clamp like the durable cap.
+        assert_eq!(parse_ark_fps_cap("ShooterGame.exe -ARKFPSCAP=0"), Some(0));
+        assert_eq!(parse_ark_fps_cap("ShooterGame.exe -arkfpscap=30"), Some(30));
+        assert_eq!(parse_ark_fps_cap("ShooterGame.exe -arkfpscap=10"), Some(30));
+        assert_eq!(parse_ark_fps_cap("ShooterGame.exe -arkfpscap=144"), Some(144));
+        assert_eq!(parse_ark_fps_cap("ShooterGame.exe -arkfpscap=9999"), Some(360));
+        // Precedence: launch override > durable fps_cap > untouched.
+        assert_eq!(effective_fps_cap(Some(30), Some(144)), Some(30));
+        assert_eq!(effective_fps_cap(Some(0), Some(144)), Some(0));
+        assert_eq!(effective_fps_cap(None, Some(144)), Some(144));
+        assert_eq!(effective_fps_cap(None, None), None);
+        assert_eq!(fps_cap_to_cvar_value(effective_fps_cap(Some(30), Some(144))), Some(30.0));
     }
 
     #[test]

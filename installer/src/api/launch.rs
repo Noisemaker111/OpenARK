@@ -55,12 +55,38 @@ fn pick_install(st: &GameStatus, tiny: bool, full: bool) -> Result<Install, Stri
     }
 }
 
+/// Agent-launched ARK runs at 30 fps unless explicitly lifted (Stage 70, Jon 2026-12-13):
+/// `launch`/`join` from this CLI are agent paths, so they default to a per-process
+/// `-arkfpscap=30` the payload enforces for that process only. `--fps max` (or an explicit
+/// number) is the only lift; Jon's GUI launches never get the switch, so his own durable
+/// `fps_cap` setting there is untouched.
+pub const DEFAULT_AGENT_FPS: u32 = 30;
+
+/// Parses `--fps <N|max>`: absent means the 30 fps agent default, `max` means no cap arg
+/// (Jon's own setting applies), `0` means unlimited for this process, otherwise `30..=360`.
+pub fn parse_fps_arg(value: Option<&str>) -> Result<Option<u32>, String> {
+    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(Some(DEFAULT_AGENT_FPS));
+    };
+    if v.eq_ignore_ascii_case("max") {
+        return Ok(None);
+    }
+    let n: u32 = v.parse().map_err(|_| format!("Bad --fps '{v}' (a number or `max`, e.g. --fps 60 or --fps max)."))?;
+    if n != 0 && !(30..=360).contains(&n) {
+        return Err(format!("Bad --fps '{v}' (0 for unlimited, or 30..=360)."));
+    }
+    Ok(Some(n))
+}
+
 /// The exact ShooterGame.exe arguments (no password; that travels in the join ticket).
+/// `fps_cap` is the already-parsed `--fps` result (`Some(n)` adds the per-process
+/// `-arkfpscap=<n>`, `None` adds nothing).
 pub fn game_args(
     prefs: launcher::Preferences,
     origin: Option<&str>,
     map: Option<&str>,
     server: Option<&Server>,
+    fps_cap: Option<u32>,
 ) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(m) = map {
@@ -68,6 +94,9 @@ pub fn game_args(
     }
     // Payload self-updates are off: OpenARK.exe ships (and `repair` installs) the payload it expects.
     args.push("-arkoffline".into());
+    if let Some(cap) = fps_cap {
+        args.push(format!("-arkfpscap={cap}"));
+    }
     if let Some(url) = origin {
         args.push(format!("-arkstream={url}"));
     }
@@ -81,7 +110,7 @@ fn valid_desktop(name: &str) -> Result<&str, String> {
     ok.then_some(name).ok_or_else(|| format!("Bad desktop name '{name}' (example: openark-accept)."))
 }
 
-fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>) -> Result<Started, String> {
+fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>, fps_cap: Option<u32>) -> Result<Started, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
     if !st.integrity_issues.is_empty() {
         return Err(format!(
@@ -131,7 +160,7 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         Some(s) => Some(write_ticket(&dir, s, password)?),
         None => None,
     };
-    let args = game_args(prefs, origin.as_deref(), map, server.filter(|_| ticket.is_none()));
+    let args = game_args(prefs, origin.as_deref(), map, server.filter(|_| ticket.is_none()), fps_cap);
     let spawned = process::spawn_detached_on(&exe, &args, &dir, desktop)?;
     if let Some(file) = ticket {
         hold_ticket(file, &dir, spawned.pid);
@@ -202,6 +231,7 @@ pub struct JoinArgs {
     pub tiny: bool,
     pub full: bool,
     pub desktop: Option<String>,
+    pub fps: Option<String>,
 }
 
 pub struct Join;
@@ -216,13 +246,15 @@ impl Command for Join {
         Arg::flag("tiny", "Use the Tiny install"),
         Arg::flag("full", "Use the full Steam install"),
         Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
+        Arg::text("fps", "Per-process fps cap for this start only (default 30 for agent launches; `max` = no cap arg, your own setting applies)"),
     ];
     fn run(ctx: &Ctx, a: JoinArgs) -> Result<Started, String> {
         let server = servers::resolve(ctx, &a.server)?;
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
+        let fps_cap = parse_fps_arg(a.fps.as_deref())?;
         let mut password = if a.password_stdin { read_password_line(ctx)? } else { saved_password(&server) };
         let st = inspect_status(&ctx.cfg, ctx.game);
-        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop);
+        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop, fps_cap);
         crate::gui::passwords::wipe(&mut password);
         started
     }
@@ -253,6 +285,7 @@ pub struct LaunchArgs {
     pub full: bool,
     pub map: Option<String>,
     pub desktop: Option<String>,
+    pub fps: Option<String>,
 }
 
 pub struct Launch;
@@ -266,12 +299,14 @@ impl Command for Launch {
         Arg::flag("full", "Use the full Steam install"),
         Arg::text("map", "Start a local game on this map (TheIsland, Ragnarok, ...)"),
         Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
+        Arg::text("fps", "Per-process fps cap for this start only (default 30 for agent launches; `max` = no cap arg, your own setting applies)"),
     ];
     fn run(ctx: &Ctx, a: LaunchArgs) -> Result<Started, String> {
         let map = a.map.as_deref().map(valid_map).transpose()?;
         let st = inspect_status(&ctx.cfg, ctx.game);
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
-        start(ctx, pick_install(&st, a.tiny, a.full)?, map, None, "", desktop)
+        let fps_cap = parse_fps_arg(a.fps.as_deref())?;
+        start(ctx, pick_install(&st, a.tiny, a.full)?, map, None, "", desktop, fps_cap)
     }
 }
 
@@ -345,7 +380,7 @@ mod tests {
         prefs.skip_intro = true;
         let server = &launcher::cluster()[1];
         assert_eq!(
-            game_args(prefs, Some("steam://depot/346111/7"), None, Some(server)),
+            game_args(prefs, Some("steam://depot/346111/7"), None, Some(server), None),
             [
                 "-arkoffline",
                 "-arkstream=steam://depot/346111/7",
@@ -355,9 +390,33 @@ mod tests {
                 "-arkqport=27018"
             ]
         );
-        assert_eq!(game_args(prefs, None, Some("TheIsland"), None), ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]);
+        assert_eq!(game_args(prefs, None, Some("TheIsland"), None, None), ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]);
         assert!(valid_map("TheIsland").is_ok());
         assert!(valid_map("The Island?x").is_err());
+    }
+
+    #[test]
+    fn fps_arg_defaults_to_30_max_adds_nothing_and_badges_nothing_else() {
+        // Agent default: capped at 30 for this process only.
+        assert_eq!(parse_fps_arg(None), Ok(Some(30)));
+        assert_eq!(parse_fps_arg(Some("30")), Ok(Some(30)));
+        assert_eq!(parse_fps_arg(Some("60")), Ok(Some(60)));
+        assert_eq!(parse_fps_arg(Some("0")), Ok(Some(0)));
+        // `max` lifts the cap entirely: no -arkfpscap arg, Jon's own setting applies.
+        assert_eq!(parse_fps_arg(Some("max")), Ok(None));
+        assert_eq!(parse_fps_arg(Some("MAX")), Ok(None));
+        assert!(parse_fps_arg(Some("29")).is_err());
+        assert!(parse_fps_arg(Some("361")).is_err());
+        assert!(parse_fps_arg(Some("fast")).is_err());
+        let mut prefs = launcher::Preferences::default();
+        prefs.skip_intro = true;
+        let capped = game_args(prefs, None, Some("TheIsland"), None, parse_fps_arg(None).unwrap());
+        assert!(capped.contains(&"-arkfpscap=30".to_string()), "default launch args: {capped:?}");
+        let maxed = game_args(prefs, None, Some("TheIsland"), None, parse_fps_arg(Some("max")).unwrap());
+        assert!(!maxed.iter().any(|a| a.starts_with("-arkfpscap")), "--fps max must add no cap arg: {maxed:?}");
+        assert_eq!(maxed, ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]);
+        // Jon's GUI path is launcher::launch_args: never a fps cap there.
+        assert!(!launcher::launch_args(prefs, None).iter().any(|a| a.starts_with("-ark")));
     }
 
     #[cfg(windows)]

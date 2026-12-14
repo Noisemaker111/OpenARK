@@ -28,6 +28,9 @@
  *            --udp-probe: once a second, a fresh UDP socket to 8.8.8.8 DNS and to the --connect/VPS
  *                         server's query port, plus one kept socket; lost replies go in summary.json
  *                         (the server list's query flood used to break new UDP routes on this PC)
+ *            every agent/launched client run is capped at 30 fps (-arkfpscap=30, Stage 70);
+ *             --perf lifts the cap (adds nothing) for performance measurement — a capped run
+ *             refuses to report fps/frame-time numbers instead of silently measuring a capped game
  *
  * Watching: the DLL writes every step to ark-render-diag.jsonl (bench lines, mod
  * downloads, joins) plus, from its own thread every 5 s, `alive` while the game ticks or
@@ -56,8 +59,8 @@ const opt = (n: string, d = "") => {
   const i = args.indexOf(`--${n}`);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
-const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--admin-password", "--map", "--extra", "--extra-args", "--quiet-after", "--dll", "--script"];
-const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--visible", "--hidden", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup", "--remote-payload", "--keep-payload"];
+const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--admin-password", "--map", "--extra", "--extra-args", "--quiet-after", "--dll", "--script", "--fps"];
+const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--visible", "--hidden", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup", "--remote-payload", "--keep-payload", "--perf"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
   const head = readFileSync(import.meta.path, "utf8").split("*/")[0];
@@ -99,6 +102,18 @@ function die(msg: string): never {
   console.error(`\x1b[31m${msg}\x1b[0m`);
   process.exit(1);
 }
+/** Stage 70: agent-launched clients default to a 30 fps per-process cap; `--perf` (or `--fps max`) lifts it. */
+const fpsOpt = opt("fps");
+if (flag("perf") && fpsOpt) die("--perf and --fps conflict: pass one (or neither for the 30 fps default)");
+const fpsCap: number | null = (() => {
+  if (flag("perf") || fpsOpt.toLowerCase() === "max") return null;
+  if (!fpsOpt) return 30;
+  const n = Number(fpsOpt);
+  if (!Number.isInteger(n) || (n !== 0 && (n < 30 || n > 360))) die(`bad --fps '${fpsOpt}' (0 for unlimited, 30..=360, or max)`);
+  return n;
+})();
+const fpsCapArgs = fpsCap === null ? [] : [`-arkfpscap=${fpsCap}`];
+
 const secret = () => Array.from({ length: 16 }, () => "0123456789abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 36)]).join("");
 const redact = (s: string) => s.replace(/(Password=)[^?\s&"']+/gi, "$1***");
 const ps = (cmd: string) => spawnSync("powershell", ["-NoProfile", "-Command", cmd], { encoding: "utf8" });
@@ -350,7 +365,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     const mode = { vulkan: ["-vulkan", "-savevulkanpsocacheonexit"], headless: ["-arkheadless", "-unattended", "-nosound", "-ResX=320", "-ResY=180", "-windowed"], d3d11: [], both: [] }[r] || [];
     // While the owner plays, the test game stays hidden: no window, no focus, small and windowed.
     const quiet = whileGaming ? ["-arkhidden", ...(mode.includes("-windowed") ? [] : ["-windowed", "-ResX=640", "-ResY=360"])] : [];
-    launch = [...target, "-arkbench", "-nosplash", "-NoBattlEye", ...mode, ...quiet, ...extra.split(/\s+/).filter(Boolean)];
+    launch = [...target, "-arkbench", "-nosplash", "-NoBattlEye", ...mode, ...quiet, ...fpsCapArgs, ...extra.split(/\s+/).filter(Boolean)];
   }
   // `{admin-password}` in a script is the server's, given with --admin-password, so it
   // stays out of the script file.
@@ -558,6 +573,14 @@ const rows = runs
   .flatMap((f) => readFileSync(f, "utf8").split(/\r?\n/))
   .filter((l) => l.startsWith("result "))
   .map((l) => Object.fromEntries(l.slice(7).split(" ").map((kv) => kv.split(/=(.*)/s).slice(0, 2))));
+// A capped run must not report fps/frame-time as if it measured the uncapped game (Stage 70).
+const FPS_COLS = ["fps_median", "ms_p95", "ms_p99", "game_ms", "render_ms", "gpu_ms"];
+if (fpsCap !== null && fpsCap !== 0) {
+  for (const row of rows) for (const c of FPS_COLS) delete row[c];
+  if (rows.some((r) => Object.keys(r).length)) {
+    console.log(`[bench] fps/frame-time withheld: this run was capped at ${fpsCap} fps (-arkfpscap=${fpsCap}); rerun with --perf to measure performance`);
+  }
+}
 const cols = asServer
   ? ["name", "tick_hz", "tick_ms_mean", "tick_ms_p99", "tick_ms_max", "cpu_cores", "ram_mb", "private_mb"]
   : renderer === "headless"

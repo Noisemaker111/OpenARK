@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // The Windows ARK client on the VPS (Wine, headless): setup, millisecond preflight, phase-progress watchdog, warm-client lifecycle, and slot management.
-import { cleanWin64Artifacts, keepArtifacts, stagePayload } from "./winclient-payload.ts";
+import { cleanWin64Artifacts, fpsCapFromArgs, keepArtifacts, stagePayload, withDefaultFpsCap } from "./winclient-payload.ts";
 import {
   closeSync,
   copyFileSync,
@@ -1401,11 +1401,12 @@ function cmdPreflight(cfg: RuntimeConfig, args: string[]): number {
 }
 
 async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
-  const [scriptPath, tm, ...extraArgs] = args;
+  const [scriptPath, tm, ...rawExtra] = args;
   if (!scriptPath || !tm) {
-    console.error("Usage: winclient.ts run <script.txt> <testmap> [switches...]");
+    console.error("Usage: winclient.ts run <script.txt> <testmap> [switches...] [--perf]");
     return 1;
   }
+  const extraArgs = withDefaultFpsCap(rawExtra);
   const st = queryTestmapStatus(cfg, tm);
   if (st.map) {
     const pfCode = cmdPreflight(cfg, [st.map]);
@@ -1481,8 +1482,14 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
 
     const resTxt = join(outDir, "ark-bench-results.txt");
     if (existsSync(resTxt)) {
+      const cap = fpsCapFromArgs(extraArgs);
       for (const line of readFileSync(resTxt, "utf8").split(/\r?\n/)) {
-        if (line.startsWith("result ")) console.log(line);
+        if (!line.startsWith("result ")) continue;
+        if (cap !== null && cap !== 0 && /\b(fps_median|ms_p95|ms_p99|game_ms|render_ms|gpu_ms)=/.test(line)) {
+          console.log(`[run] fps/frame-time withheld: capped at ${cap} fps (-arkfpscap=${cap}); rerun with --perf to measure performance`);
+          continue;
+        }
+        console.log(line);
       }
     }
     console.log(`results: ${outDir}`);
@@ -1501,11 +1508,12 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
 }
 
 async function cmdWarmUp(cfg: RuntimeConfig, args: string[]): Promise<number> {
-  const [tm, ...rawExtra] = args;
+  const [tm, ...suffix] = args;
   if (!tm) {
-    console.error("Usage: winclient.ts warm-up <testmap> [switches...]");
+    console.error("Usage: winclient.ts warm-up <testmap> [switches...] [--perf]");
     return 1;
   }
+  const rawExtra = withDefaultFpsCap(suffix);
   mkdirSync(join(cfg.root, "warm"), { recursive: true });
   mkdirSync(join(cfg.root, "slots"), { recursive: true });
 
@@ -1823,15 +1831,15 @@ function usage(): void {
   console.log(`Usage: bun winclient.ts <subcommand> [args...]
   setup                                 build /srv/ark/winclient/game from server + upload
   preflight <map> [testmap]             millisecond preflight (exit 2 with PREFLIGHT_FAIL on failure)
-  run <script.txt> <testmap> [switches] run bench script against an online --offpc-client testmap
-  warm-up <testmap> [switches]          start/reuse a serving warm client on <testmap>
+  run <script.txt> <testmap> [switches] run bench script against an online --offpc-client testmap (default -arkfpscap=30; --perf lifts it)
+  warm-up <testmap> [switches]          start/reuse a serving warm client on <testmap> (default -arkfpscap=30; --perf lifts it)
   warm-status <testmap>                 print JSON status of warm client on <testmap>
   warm-down <testmap>                   gracefully stop and clean up warm client on <testmap>
   status [--json]                       show RAM, installed maps, slots, and warm clients
   clean [--all]                         clean stale warm metadata/slots (--all stops active units)
   logs <unit|testmap> [--diag|--follow] show journalctl + ark-render-diag.jsonl logs
   env                                   print WINEPREFIX and ARK_DIR
-  start <unit> <args...>                start a systemd-run Wine unit in unit's slot
+  start <unit> <args...>                start a systemd-run Wine unit in unit's slot (defaults to -arkfpscap=30; --perf lifts it)
   follow <unit>                         stream ark-render-diag.jsonl until unit exits
   stop <unit>                           stop a winclient systemd unit and its wineserver`);
 }
@@ -1858,7 +1866,7 @@ async function main(): Promise<void> {
         code = 1;
         break;
       }
-      startUnit(cfg, unit, gameArgs);
+      startUnit(cfg, unit, withDefaultFpsCap(gameArgs));
       console.log(unit);
       break;
     }
