@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
-import { parityGate } from "./parity/gate.ts";
+import { PARITY_PENDING_ENV, parityGate } from "./parity/gate.ts";
 
 const root = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
@@ -49,12 +49,12 @@ function record(stage: string, start: number, ok: boolean): string {
 }
 
 /** Runs one proof with its output in target/land/<name>.log; resolves to an error text or null. */
-async function proof(name: string, cmd: string[]): Promise<string | null> {
+async function proof(name: string, cmd: string[], env: Record<string, string> = {}): Promise<string | null> {
   const start = performance.now();
   const log = join(logDir, `${name}.log`);
   const out = createWriteStream(log);
   say(`   ${name}: ${cmd.slice(cmd[0] === bun ? 1 : 0).join(" ")}`);
-  const p = Bun.spawn(cmd, { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(cmd, { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, ...env } });
   const pump = async (s: ReadableStream<Uint8Array>) => {
     for await (const chunk of s) out.write(chunk);
   };
@@ -120,17 +120,17 @@ try {
   acceptOpen = true;
 }
 
+const rerun = [...new Set(parity.rerun)];
 const proofs: Promise<string | null>[] = [];
 say("── gate");
 if (process.platform === "win32") {
   const reused = passFor(root, contentTree(root), gateOs());
   if (reused) say(`   check: this tree already passed at ${reused.at} (${reused.wallS}s); not run again`);
-  else proofs.push(proof("check", [bun, "tools/check.ts"]));
+  else proofs.push(proof("check", [bun, "tools/check.ts"], { [PARITY_PENDING_ENV]: rerun.join(",") }));
 }
 // One `vps test` for all of them: they share the box's workspace and its build lock.
 if (linux.length) proofs.push(proof("linux", [bun, "tools/openark.ts", "vps", "test", ...linux.map((c) => c.name)]));
 if (acceptOpen) proofs.push(proof("accept", ["accept", "run", "--repo", root]));
-const rerun = [...new Set(parity.rerun)];
 if (rerun.length) proofs.push(proof("parity", [bun, "tools/openark.ts", "parity", "run", ...rerun]));
 const failures = (await Promise.all(proofs)).filter((x): x is string => x !== null);
 if (failures.length) fail(`gate FAILED; nothing pushed:\n\n${failures.join("\n\n")}`);
