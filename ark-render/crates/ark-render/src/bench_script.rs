@@ -37,6 +37,9 @@
 //!                        with `Trike`, if given), face it, fire once (a melee swing or a shot;
 //!                        fire held 1.0 s, default 0.15, so a bow is drawn), then read its health as the
 //!                        server replicated it; logs how many attacks the server applied (client)
+//! open Spoiler 60         face the nearest storage structure named like `Spoiler` and tap E,
+//!                        as a player does, until its inventory opens with a remote side;
+//!                        fails after 60 s (default 30) (client)
 //! drop-all               drop all items from the player's inventory so weight never accumulates (client)
 //! reload                 press Reload on the local pawn (`AShooterCharacter::OnReload`) (client)
 //! weapon-state           log the held weapon's clip, reserve ammo, state and reload flags (client)
@@ -86,6 +89,7 @@ pub enum Step {
     Equip(String),
     AttachAmmo { ammo: String, weapon: String },
     DropAll,
+    Open { name: String, secs: f64 },
     Attack { count: u32, range_cm: f32, hold_s: f32, target: String },
     Reload,
     WeaponState,
@@ -103,7 +107,7 @@ impl Step {
     pub fn needs_local_player(&self) -> bool {
         matches!(
             self,
-            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. }
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Open { .. } | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. }
         )
     }
 }
@@ -158,6 +162,15 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 Ok(i) if i < 10 => steps.push(Step::UseSlot(i)),
                 _ => return Err(err("use-slot takes a hotbar slot 0..9")),
             },
+            "open" if !rest.is_empty() => {
+                let mut it = rest.split_whitespace();
+                let name = it.next().unwrap_or_default().to_string();
+                let secs = match it.next() {
+                    Some(s) => num(s)?,
+                    None => 30.0,
+                };
+                steps.push(Step::Open { name, secs });
+            }
             "equip" if !rest.is_empty() => steps.push(Step::Equip(rest.to_string())),
             "attach-ammo" => {
                 let v: Vec<&str> = rest.split_whitespace().collect();
@@ -283,6 +296,7 @@ impl Step {
             Step::Equip(_) => "equip",
             Step::AttachAmmo { .. } => "attach-ammo",
             Step::DropAll => "drop-all",
+            Step::Open { .. } => "open",
             Step::Attack { .. } => "attack",
             Step::Reload => "reload",
             Step::WeaponState => "weapon-state",
@@ -324,5 +338,13 @@ mod tests {
         assert!((remaining_est_secs(&steps, 0, 5.0) - 55.0).abs() < 1e-6);
         assert!((remaining_est_secs(&steps, 1, 10.0) - 38.0).abs() < 1e-6);
         assert!((remaining_est_secs(&steps, 4, 0.0) - 0.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn open_takes_a_name_and_optional_seconds() {
+        assert_eq!(parse("open Spoiler 45").unwrap(), vec![Step::Open { name: "Spoiler".into(), secs: 45.0 }]);
+        assert_eq!(parse("open StorageBox").unwrap(), vec![Step::Open { name: "StorageBox".into(), secs: 30.0 }]);
+        assert!(parse("open").is_err());
+        assert!(parse(include_str!("../../../tools/bench/live-mod-open.txt")).is_ok());
     }
 }

@@ -7,6 +7,7 @@ pub mod stage;
 pub mod status;
 pub mod store;
 pub mod swarm;
+mod target;
 
 pub use ark_contracts::paths::{good_dir, staging_dir};
 pub use ark_contracts::sha256::{hash_mod, sha256_bytes as hash_bytes, sha256_file as hash_file, short_hash};

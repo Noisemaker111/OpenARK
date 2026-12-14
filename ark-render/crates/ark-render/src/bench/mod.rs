@@ -1,4 +1,5 @@
 //! Central UGameEngine::Tick owner, Engine/Fields setup, install(), and -arkbench step runner.
+mod access;
 mod autojoin;
 pub(crate) mod agent_hooks;
 mod combat;
@@ -8,6 +9,7 @@ mod record;
 pub(crate) use autojoin::{has_pending_ipc_join, on_deactivate, queue_reconnect};
 pub use combat::note_impact;
 pub(crate) use crate::ue::switch_value;
+use access::*;
 use autojoin::*;
 use combat::*;
 use probe::*;
@@ -1226,14 +1228,7 @@ fn step(e: &Engine, r: &mut Run) {
                         None => false,
                     },
                 },
-                Step::Look { pitch, yaw } => match pc {
-                    Some(pc) => {
-                        let f: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
-                        unsafe { f(pc, &[*pitch, *yaw, 0.0]) };
-                        true
-                    }
-                    None => false,
-                },
+                Step::Look { pitch, yaw } => pc.map(|pc| set_view(pc, [*pitch, *yaw, 0.0])).is_some(),
                 Step::Where => match (pc, fields()) {
                     (Some(pc), Some(f)) => {
                         let read = |p: *const u8, off: usize| unsafe { *(p.add(off) as *const usize) } as *const u8;
@@ -1323,6 +1318,7 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     _ => false,
                 },
+                Step::Open { name, secs } => pc.filter(|&pc| pawn(pc)).is_some_and(|pc| open_tick(e, r, pc, name, *secs, elapsed)),
                 Step::Attack { count, range_cm, hold_s, target } => match pc {
                     Some(pc) if pawn(pc) => attack_tick(e, r, pc, *count, *range_cm, *hold_s, target),
                     _ => false,

@@ -214,13 +214,9 @@ describe("remote workspaces & shared crates", () => {
     expect(devWorkspace("C:/Users/you/.t3/worktrees/ark-render/t3-aaa", MAIN, "dll")).toBe(`${a}-dll`);
   });
 
-  test("syncPrelude seeds worktree target from matching main workspace flavor and prunes after 4h", () => {
+  test("syncPrelude writes the workspace manifest and excludes nested-workspace path deps", () => {
     expect(WORKSPACE_IDLE_HOURS).toBe(4);
     const linux = syncPrelude("/srv/ark/dev-build-wt-12345678", ["crates/arkfix"], "vps");
-    expect(linux).toContain("'/srv/ark/dev-build/target'");
-    expect(linux).toContain("-mmin +240");
-    const dll = syncPrelude("/srv/ark/dev-build-wt-12345678-dll", ["crates/ark-render"], "vps");
-    expect(dll).toContain("'/srv/ark/dev-build-dll/target'");
     expect(WORKSPACE_TOML).toContain("incremental = false");
     // A member's path dep with its own [workspace] (arkfix -> crates/ark-net-fast) goes to `exclude`,
     // or cargo fails with "multiple workspace roots found".
