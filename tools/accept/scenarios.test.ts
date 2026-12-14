@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { bootFacts, hookFailures, joinTimings, joinVerdict, lastBoot, modCheck, payloadLabel, steamIds } from "./scenarios.ts";
+import { bootFacts, hookFailures, ids, lastBoot, payloadLabel } from "./scenarios.ts";
 import { setIni } from "./rig.ts";
-import { parseStart, steamInUse } from "./jon.ts";
-import { loop, waiting, type LoopIo } from "./watch.ts";
 import { recordInReceipt } from "../dev.ts";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
 // Lines as the rig's ark-render.log wrote them on Dec 13 2026 (v1014).
@@ -43,28 +41,6 @@ describe("boot log checks", () => {
   });
 });
 
-describe("join timings from events", () => {
-  test("mods seconds, last MB and total come from the mod events (Dec 13 stuck run shape)", () => {
-    const evs = [
-      { kind: "mods", ready: 0, total: 7, text: "1404697612,1967741708" },
-      { kind: "mods", ready: 6, total: 7, text: "6/7 ready, 0 MB" },
-      { kind: "mods_ready", text: "all 7 server mods ready in 87.4 s" },
-    ];
-    expect(joinTimings(evs)).toEqual({ modsSeconds: 87.4, modMb: 0, modsTotal: 7 });
-    expect(joinTimings([])).toEqual({ modsSeconds: null, modMb: null, modsTotal: null });
-  });
-});
-
-describe("join verdict comes from the game's own events", () => {
-  test("in the world passes; dialogs and disconnects fail; progress waits", () => {
-    expect(joinVerdict({ kind: "connected", value: "Ragnarok" })).toEqual({ ok: true, why: "in the world (Ragnarok)" });
-    expect(joinVerdict({ kind: "dialog", dialog: { kind: "mod_mismatch", title: "Mod Mismatch" } })?.ok).toBe(false);
-    expect(joinVerdict({ kind: "disconnected", text: "Invalid Server Password(Empty Password Field)." })?.ok).toBe(false);
-    expect(joinVerdict({ kind: "mods", ready: 0, total: 4 })).toBeNull();
-    expect(joinVerdict({ kind: "dialog", dialog: { kind: "notice" } })).toBeNull();
-  });
-});
-
 describe("rig settings", () => {
   test("setIni replaces keys in place and appends missing ones under their section", () => {
     const out = setIni("[/Script/ShooterGame.ShooterGameUserSettings]\r\nMasterAudioVolume=1.000000\r\n[ScalabilityGroups]\r\nsg.ShadowQuality=3", {
@@ -98,110 +74,20 @@ describe("dev records what it stages in the install receipt", () => {
   });
 });
 
-describe("join scenarios wait for Jon's ARK to close (they share his Steam account)", () => {
-  test("the join scenarios are the Steam ones", () => {
-    expect(steamIds).toEqual(["join-uses-game-port", "modded-join-no-mismatch", "app-join-theisland-7-mods", "live-added-mod-reaches-tiny", "goto-from-main-menu", "inworld-wheel-tames-craft"]);
-  });
-  test("deferral reason names his pid and map; free account gives none", () => {
-    expect(steamInUse(null)).toBeNull();
-    expect(steamInUse({ pids: [6872], map: "TheIsland" })).toStartWith("deferred: Steam account in use (Jon's ARK open but not foreground (pid 6872) on TheIsland)");
-    expect(steamInUse({ pids: [1, 2], map: null })).toContain("pid 1, 2)");
-  });
-  test("presence says whether Jon is at his ARK or it is merely open (Dec 13: the open pid was the rig's own)", () => {
-    expect(steamInUse({ pids: [6872], map: "TheIsland", presence: "active" })).toContain("Jon is at it (pid 6872) on TheIsland");
-    expect(steamInUse({ pids: [6872], map: null, presence: "idle-open" })).toContain("open but not foreground (pid 6872)");
-  });
-  test("a ShooterGame start from the rig is ignored; any other start (or an unreadable path) is Jon's", () => {
-    const rigExe = "C:\\Rig\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe";
-    expect(parseStart("41|c:\\rig\\shootergame\\binaries\\win64\\shootergame.exe\r", rigExe)).toEqual({ pid: 41, jon: false });
-    expect(parseStart("43|<exited>", rigExe)).toEqual({ pid: 43, jon: false });
-    expect(parseStart("42|D:\\Tiny\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe", rigExe)).toEqual({ pid: 42, jon: true });
-    expect(parseStart("43|", rigExe)).toEqual({ pid: 43, jon: true });
-    expect(parseStart("ready", rigExe)).toBeNull();
-  });
-  test("join scenarios neither PROVEN nor FAILED on these files wait for a window", () => {
-    const rows = [
-      { id: "join-uses-game-port", state: "PROVEN" },
-      { id: "modded-join-no-mismatch", state: "FAILED" },
-      { id: "tiny-not-stale", state: "STALE" },
-    ];
-    expect(waiting(rows)).toEqual(steamIds.filter((id) => id !== "join-uses-game-port" && id !== "modded-join-no-mismatch"));
-  });
-});
-
-/** A scripted PC: Jon's pids over time, launches, and what each `accept run` returns. */
-function model(script: { jon: number[][]; runs: (number | "jon-launches")[]; rows: { id: string; state: string }[][] }) {
-  const seen: string[] = [];
-  let jonAt = 0;
-  let launch: ((pid: number) => void)[] = [];
-  const io: LoopIo = {
-    nextJon: () => new Promise<number>((r) => launch.push(r)),
-    jonPids: () => script.jon[Math.min(jonAt, script.jon.length - 1)]!,
-    waitExit: async (pids) => {
-      seen.push(`wait-exit ${pids.join(",")}`);
-      jonAt++;
-    },
-    rows: () => script.rows.shift() ?? [],
-    runWindow: async (ids, nextJon) => {
-      const r = script.runs.shift();
-      seen.push(`run ${ids.join(",")}`);
-      if (r === "jon-launches") {
-        jonAt++;
-        const w = launch;
-        launch = [];
-        w.forEach((f) => f(99));
-        await nextJon;
-        seen.push("killed run, rig down");
-        return null;
-      }
-      return r ?? 0;
-    },
-    log: () => {},
+describe("nothing in the release gate waits on Jon's game (Stage 82)", () => {
+  const accept = JSON.parse(readFileSync(resolve(import.meta.dir, "../../accept.json"), "utf8")) as {
+    scenarios: { id: string; run: string[] }[];
+    retired: { id: string }[];
   };
-  return { io, seen };
-}
-
-describe("watch loop (event model)", () => {
-  const allJoins = `run ${steamIds.join(",")}`;
-  const notProven = [{ id: "join-uses-game-port", state: "STALE" }];
-  test("Jon open -> wait for exit -> run the waiting joins once", async () => {
-    const { io, seen } = model({ jon: [[6872], []], runs: [0], rows: [notProven] });
-    expect(await loop(true, io)).toBe(0);
-    expect(seen).toEqual(["wait-exit 6872", allJoins]);
+  test("every gated scenario runs in a rig slot at the main menu; none logs in to a server", () => {
+    expect(ids).toEqual(["hooks-match-shipping-exe", "tiny-runs-with-fixes", "tiny-not-stale", "chat-and-click-real-exe", "update-button-offers-latest"]);
+    for (const s of accept.scenarios) expect(ids).toContain(s.run.at(-1)!);
   });
-  test("Jon launches mid-run -> run killed, wait for his exit, run again", async () => {
-    const { io, seen } = model({ jon: [[], [99], []], runs: ["jon-launches", 1], rows: [notProven, notProven] });
-    expect(await loop(true, io)).toBe(1);
-    expect(seen).toEqual([allJoins, "killed run, rig down", "wait-exit 99", allJoins]);
-  });
-  test("nothing waits -> no run", async () => {
-    const proven = steamIds.map((id) => ({ id, state: "PROVEN" }));
-    const { io, seen } = model({ jon: [[]], runs: [], rows: [proven] });
-    expect(await loop(true, io)).toBe(0);
-    expect(seen).toEqual([]);
-  });
-});
-
-// Jon's Tiny log, Dec 13 2026: v1013 (crash rollback) logged no lookups and hit ModMisMatch; v1014 filled all 7.
-const SEVEN = "1404697612,1967741708,1428596566,569786012,761535755,562231559,731604991";
-const V1013 = `[+  12662ms] modsync: 147.135.6.166:7777 runs 7 mods [${SEVEN}]; making sure they are installed
-[+  17883ms] diag: NET_FAILURE ModMisMatch: Title: `;
-const V1014 = `[+  10085ms] modsync: 147.135.6.166:7777 runs 7 mods [${SEVEN}]; making sure they are installed
-${SEVEN.split(",")
-  .map((id) => `[+  10097ms] modsync: ConvertIdToModInfo(${id}) stock=true stock v0 00000000000000000000000000000000 local_fill=true -> v1 E3E2E41644CFFFCC8E42AA8B8D748948 [local .mod, payload v1014]`)
-  .join("\n")}`;
-
-describe("join mod check", () => {
-  test("an old payload that never answers the lookup fails every mod", () => {
-    const c = modCheck(V1013);
-    expect(c.required.length).toBe(7);
-    expect(c.unasked).toEqual(SEVEN.split(","));
-  });
-  test("v1014 answers all 7 with a GUID", () => {
-    expect(modCheck(V1014)).toEqual({ required: SEVEN.split(","), unasked: [], mismatched: [] });
-  });
-  test("a zero client GUID counts as a mismatch, and only the last join counts", () => {
-    const zero = `${V1014}\n[+  99999ms] modsync: 1.2.3.4:7777 runs 1 mods [731604991]; x\n[+  99999ms] modsync: ConvertIdToModInfo(731604991) stock=true stock v0 00000000000000000000000000000000 local_fill=false -> v0 00000000000000000000000000000000 [MISMATCH (client GUID zero), payload v1013]`;
-    expect(modCheck(zero)).toEqual({ required: ["731604991"], unasked: [], mismatched: ["731604991"] });
+  test("the Steam join scenarios are retired, not silently dropped", () => {
+    const retired = accept.retired.map((r) => r.id);
+    for (const id of ["join-uses-game-port", "modded-join-no-mismatch", "app-join-theisland-7-mods", "live-added-mod-reaches-tiny"]) {
+      expect(retired).toContain(id);
+      expect(accept.scenarios.map((s) => s.id)).not.toContain(id);
+    }
   });
 });

@@ -139,6 +139,9 @@ pub fn on_deactivate() {
 
 struct LoadProfileState {
     labels: Vec<String>,
+    /// Per nested scope: (label, entered ms, ms it lasted once it ended). A local modded game
+    /// runs LoadGameMods inside Browse/LoadMap, so the outer total alone hides it.
+    parts: Vec<(String, u64, Option<u64>)>,
     started_ms: u64,
     gt0: Counts,
     assets0: u64,
@@ -154,15 +157,20 @@ static LOAD_PROFILE: Mutex<Option<LoadProfileState>> = Mutex::new(None);
 /// only extend the label list. Loads shorter than 250 ms emit nothing.
 pub struct LoadProfileScope {
     outermost: bool,
+    /// Index into `parts` for a nested scope.
+    part: Option<usize>,
 }
 
 impl LoadProfileScope {
     pub fn enter(label: &str) -> Self {
+        let mut part = None;
         let outermost = {
-            let Ok(mut g) = LOAD_PROFILE.lock() else { return Self { outermost: false } };
+            let Ok(mut g) = LOAD_PROFILE.lock() else { return Self { outermost: false, part: None } };
             match g.as_mut() {
                 Some(st) => {
                     st.labels.push(label.to_string());
+                    part = Some(st.parts.len());
+                    st.parts.push((label.to_string(), super::elapsed_ms(), None));
                     false
                 }
                 None => {
@@ -177,6 +185,7 @@ impl LoadProfileScope {
                     let lf = crate::loadfix::file_index_stats();
                     *g = Some(LoadProfileState {
                         labels: vec![label.to_string()],
+                        parts: Vec::new(),
                         started_ms: super::elapsed_ms(),
                         gt0: live_counts().into_iter().next().unwrap_or_default(),
                         assets0: lf.assets_opened,
@@ -190,12 +199,24 @@ impl LoadProfileScope {
         if outermost {
             load_gate().store(true, Relaxed);
         }
-        Self { outermost }
+        Self { outermost, part }
     }
+}
+
+/// `load_game_mods=47386ms` per nested scope that ended (empty when none).
+fn parts_text(parts: &[(String, u64, Option<u64>)]) -> String {
+    parts.iter().filter_map(|(l, _, d)| d.map(|d| format!("{l}={d}ms"))).collect::<Vec<_>>().join(" ")
 }
 
 impl Drop for LoadProfileScope {
     fn drop(&mut self) {
+        if let Some(i) = self.part {
+            if let Ok(mut g) = LOAD_PROFILE.lock() {
+                if let Some(p) = g.as_mut().and_then(|st| st.parts.get_mut(i)) {
+                    p.2 = Some(super::elapsed_ms().saturating_sub(p.1));
+                }
+            }
+        }
         if !self.outermost {
             return;
         }
@@ -249,5 +270,19 @@ impl Drop for LoadProfileScope {
             incl.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
             top.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
         ));
+        let parts = parts_text(&st.parts);
+        if !parts.is_empty() {
+            crate::log(&format!("diag: LOAD_PARTS {label} {parts}"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn nested_parts_report_their_own_durations() {
+        let parts = vec![("load_map:/Game/Maps/TheIsland".to_string(), 10, Some(52_000)), ("load_game_mods".to_string(), 20, Some(47_386)), ("open".to_string(), 30, None)];
+        assert_eq!(super::parts_text(&parts), "load_map:/Game/Maps/TheIsland=52000ms load_game_mods=47386ms");
+        assert_eq!(super::parts_text(&[]), "");
     }
 }

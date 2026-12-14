@@ -40,6 +40,18 @@ fn valid_map(map: &str) -> Result<&str, String> {
     ok.then_some(map).ok_or_else(|| format!("Bad map name '{map}' (example: TheIsland)."))
 }
 
+/// The local game URL head: `<Map>` or `<Map>?GameModIds=<ids>` (mods already in Content/Mods load
+/// through UShooterEngine::LoadGameMods exactly like a modded join, with no Steam session).
+fn local_game(map: &str, mods: Option<&str>) -> Result<String, String> {
+    let map = valid_map(map)?;
+    let Some(ids) = mods.map(str::trim).filter(|m| !m.is_empty()) else { return Ok(map.to_string()) };
+    let ok = ids.split(',').all(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()));
+    if !ok {
+        return Err(format!("Bad mod list '{ids}' (example: 1404697612,731604991)."));
+    }
+    Ok(format!("{map}?GameModIds={ids}"))
+}
+
 /// Which install to start: explicit flags first, then the GUI's Tiny setting, then whatever is ready.
 fn pick_install(st: &GameStatus, tiny: bool, full: bool) -> Result<Install, String> {
     let tiny_ready = st.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);
@@ -252,6 +264,7 @@ pub struct LaunchArgs {
     pub tiny: bool,
     pub full: bool,
     pub map: Option<String>,
+    pub mods: Option<String>,
     pub desktop: Option<String>,
 }
 
@@ -265,13 +278,17 @@ impl Command for Launch {
         Arg::flag("tiny", "Use the Tiny install"),
         Arg::flag("full", "Use the full Steam install"),
         Arg::text("map", "Start a local game on this map (TheIsland, Ragnarok, ...)"),
+        Arg::text("mods", "With --map: load these installed mods (comma-separated Workshop ids, ?GameModIds=)"),
         Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
     ];
     fn run(ctx: &Ctx, a: LaunchArgs) -> Result<Started, String> {
-        let map = a.map.as_deref().map(valid_map).transpose()?;
+        if a.mods.is_some() && a.map.is_none() {
+            return Err("--mods needs --map (a local game).".into());
+        }
+        let local = a.map.as_deref().map(|m| local_game(m, a.mods.as_deref())).transpose()?;
         let st = inspect_status(&ctx.cfg, ctx.game);
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
-        start(ctx, pick_install(&st, a.tiny, a.full)?, map, None, "", desktop)
+        start(ctx, pick_install(&st, a.tiny, a.full)?, local.as_deref(), None, "", desktop)
     }
 }
 
@@ -358,6 +375,10 @@ mod tests {
         assert_eq!(game_args(prefs, None, Some("TheIsland"), None), ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]);
         assert!(valid_map("TheIsland").is_ok());
         assert!(valid_map("The Island?x").is_err());
+        let local = local_game("TheIsland", Some("1404697612,731604991")).unwrap();
+        assert_eq!(game_args(prefs, None, Some(&local), None)[0], "TheIsland?GameModIds=1404697612,731604991?listen");
+        assert_eq!(local_game("TheIsland", None).unwrap(), "TheIsland");
+        assert!(local_game("TheIsland", Some("1,x")).is_err() && local_game("TheIsland", Some("1,,2")).is_err());
     }
 
     #[cfg(windows)]

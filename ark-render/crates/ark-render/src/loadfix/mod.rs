@@ -1,16 +1,17 @@
-//! Map-load & mod-load fix installer: `ULinkerLoad::CreateExport` Emplace patch, inline ASCII
+//! Map-load & mod-load fix installer: exact O(1) `GObjLoaded.AddUnique` (`gobj_index`), inline ASCII
 //! `TCString::Stristr` & `FString::EndsWith`, `UMaterialFunction::GetDependentFunctions` O(V+E)
 //! DAG fix, `FAsyncPackage::FinishObjects` O(K) incremental clear, same-mod-list cache, and
 //! 12-thread bulk pre-reader with zero-syscall `FMemFileHandle` (`IFileHandle`).
 
 pub mod fast_paths;
 pub mod file_index;
+mod gobj_index;
 pub mod mem_file;
 pub mod mod_cache;
 pub mod stream_file;
 
 use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Release}};
-use crate::call_sites::{Add, adds_to};
+use crate::call_sites::adds_to;
 
 pub use file_index::{
     invalidate_file_index, stats as file_index_stats, trigger_menu_prewarm, trigger_mod_prewarm,
@@ -18,14 +19,7 @@ pub use file_index::{
 pub use mem_file::set_enabled as set_mem_cache_enabled;
 
 const SYM_CREATE_EXPORT: &str = "?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z";
-const SYM_OBJ_LOADED: &str = "?GObjLoaded@@3V?$TArray@PEAVUObject@@V?$TSizedDefaultAllocator@$0CA@@@@@A";
 const SYM_STRISTR: &str = "?Stristr@?$TCString@_W@@SAPEB_WPEB_W0@Z";
-// The two GObjLoaded add instantiations inside CreateExport are ICF-folded template
-// bodies the PDB names for other element types; either alias resolves to the same code
-// the game calls on GObjLoaded (measured Dec 13 2026: the AddUnique body was 55% of the
-// 239 s load_game_mods stage, linear-scanning GObjLoaded per created object).
-const SYM_GOBJ_ADD_UNIQUE: &str = "??$AddUniqueImpl@AEBQEAVUBeamWeaponComponent@@@?$TArray@PEAVUBeamWeaponComponent@@V?$TSizedDefaultAllocator@$0CA@@@@@AEAAHAEBQEAVUBeamWeaponComponent@@@Z";
-const SYM_GOBJ_EMPLACE: &str = "??$Emplace@PEAVAPrimalDinoAIController@@@?$TArray@PEAVAPrimalDinoAIController@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAAH$$QEAPEAVAPrimalDinoAIController@@@Z";
 
 pub fn install(
     plan: &crate::stream_config::ActivationPlan,
@@ -54,7 +48,8 @@ pub fn install(
     }
     if plan.install_loadfix_perf_hooks {
         fast_paths::install();
-        install_create_export();
+        restore_create_export_add_unique();
+        gobj_index::install();
     }
 }
 
@@ -64,48 +59,46 @@ pub fn on_deactivate() {
     file_index::on_deactivate();
     mod_cache::invalidate();
     fast_paths::on_deactivate();
+    gobj_index::on_deactivate();
 }
 
-fn install_create_export() {
+// DEAD-END: Stage 67 (#91) redirected CreateExport's `GObjLoaded.AddUnique` call to `Emplace`
+// (local 7-mod TheIsland 172 s -> 64 s), but that call adds an export found already in memory,
+// which can already be listed: duplicates, rig loads crashing in the package loader. Replaced by
+// the exact index in gobj_index.rs. A game that took that patch (hot-swap from a payload with
+// #91) gets the original call back here, so the index sees every AddUnique.
+fn restore_create_export_add_unique() {
     let Some(s) = crate::symbols() else { return };
     let base = crate::exe_base();
-    let (Some(f), Some(list)) = (s.rva(SYM_CREATE_EXPORT), s.rva(SYM_OBJ_LOADED)) else {
-        crate::log("loadfix: CreateExport or GObjLoaded not in the PDB");
+    let (Some(f), Some(list), Some(add_unique), Some(emplace)) = (
+        s.rva(SYM_CREATE_EXPORT),
+        s.rva(gobj_index::SYM_GOBJ_LOADED),
+        s.rva(gobj_index::SYM_GOBJ_ADD_UNIQUE),
+        s.rva(gobj_index::SYM_GOBJ_EMPLACE),
+    ) else {
         return;
     };
     let start = base + f as usize;
     let len = s.iter().map(|(_, r)| r).filter(|&r| r > f).min().map_or(0x1000, |r| (r - f) as usize).min(0x4000);
     let code = unsafe { std::slice::from_raw_parts(start as *const u8, len) };
     let adds = adds_to(code, start, base + list as usize);
-    let (Some(add_unique), Some(emplace)) = (s.rva(SYM_GOBJ_ADD_UNIQUE), s.rva(SYM_GOBJ_EMPLACE)) else {
-        crate::log("loadfix: GObjLoaded AddUnique/Emplace bodies not in the PDB; left as is");
-        return;
-    };
     let (add_unique, emplace) = (base + add_unique as usize, base + emplace as usize);
-    // The other GObjLoaded add in CreateExport already calls the plain Emplace body;
-    // redirecting the AddUnique call to it appends the just-constructed object without
-    // the linear search (it cannot already be in the list; the result index is unused).
-    let sites: Vec<&Add> = adds.iter().filter(|a| a.target == add_unique).collect();
-    let [site] = sites[..] else {
-        if sites.is_empty() && adds.iter().any(|a| a.target == emplace) && crate::host::is_hotswap() {
-            crate::log("loadfix: CreateExport already patched");
-            return;
-        }
-        crate::log(&format!(
-            "loadfix: {} AddUnique calls to GObjLoaded in CreateExport ({} adds), expected 1; left as is",
-            sites.len(),
-            adds.len()
-        ));
-        return;
-    };
-    let call = start + site.at;
-    let rel = (emplace as isize - (call + 5) as isize) as i32;
-    let expected = unsafe { std::slice::from_raw_parts((call + 1) as *const u8, 4) };
-    if unsafe { crate::host::patch_bytes_once(call + 1, expected, &rel.to_le_bytes()) }.is_err() {
-        crate::log("loadfix: patch_bytes_once failed on CreateExport");
-        return;
+    // Stock order: the AddUnique (found-existing path) comes first, the Emplace second.
+    let [first, second] = &adds[..] else { return };
+    if first.target != emplace || second.target != emplace {
+        return; // stock code, nothing to restore
     }
-    crate::log("loadfix: CreateExport adds to GObjLoaded without searching it");
+    let call = start + first.at;
+    let stock = ((add_unique as isize - (call + 5) as isize) as i32).to_le_bytes();
+    let current = code[first.at + 1..first.at + 5].to_vec();
+    // The loader registry knows the stock bytes when this process applied #91's patch.
+    let ok = unsafe { crate::host::patch_bytes_once(call + 1, &stock, &stock) }.is_ok()
+        || unsafe { crate::host::patch_bytes_once(call + 1, &current, &stock) }.is_ok();
+    crate::log(if ok {
+        "loadfix: CreateExport calls GObjLoaded.AddUnique again (Stage 67 Emplace redirect undone)"
+    } else {
+        "loadfix: could not undo the Stage 67 Emplace redirect in CreateExport"
+    });
 }
 
 pub(super) static TOWUPPER: AtomicUsize = AtomicUsize::new(0);

@@ -77,6 +77,8 @@ export function parseLoadProfileEvents(jsonlText: string): LoadProfile[] {
 
 /** Load-stage buckets, matched on the PDB function name (substring, case-insensitive). */
 export const STAGES: { name: string; needles: string[] }[] = [
+  // Opens and reads (exclusive time here includes the payload's VFS hooks and the OS calls).
+  { name: "file_io", needles: ["OpenRead", "InnerRead", "FArchiveAsync", "::Precache", "FindPackageFile", "FCachedFileHandle", "FFileHandleWindows", "GetCopy"] },
   { name: "package_load", needles: ["ULinkerLoad", "FAsyncPackage", "FPackage", "LoadPackage", "CreateExport", "CreateImport"] },
   { name: "async_flush", needles: ["FlushAsyncLoading", "FinishObjects", "SyncLoad", "PreLoad"] },
   { name: "actor_spawn", needles: ["SpawnActor", "PostLoad", "BeginPlay", "ActorConstruction", "FinishSpawning"] },
@@ -127,20 +129,35 @@ function selfTest(): number {
   assert(ev.length === 1 && ev[0]!.topGt[0] === "Foo (50%)", "jsonl row parses");
   const totals = stageTotals([{ name: "?CreateExport@ULinkerLoad@@", pct: 41 }, { name: "Other", pct: 3 }]);
   assert(totals.get("package_load") === 41 && totals.get("other_load") === 3, "stage totals sum");
+  const syms = parseSymLines("0x22e2e30\tFAsyncPackage::Tick+0x0\r\n0x230c6a7\tULinkerLoad::Precache+0x7\n");
+  assert(syms.get("0x22e2e30") === "FAsyncPackage::Tick" && syms.get("0x230c6a7") === "ULinkerLoad::Precache+0x7", "pdb sym lines parse");
+  assert(nameTokens("0x22E2E30 > 0x230c6a7 (74%)", syms) === "FAsyncPackage::Tick > ULinkerLoad::Precache+0x7 (74%)", "chains get PDB names");
   console.log("load-profile self-test ok");
   return 0;
 }
 
-async function symbolize(names: string[]): Promise<Map<string, string>> {
+/** `pdb client sym` output (`0xRVA<TAB>Owner+0xoff` per line) -> RVA -> containing function. */
+export function parseSymLines(text: string): Map<string, string> {
   const out = new Map<string, string>();
-  const rvas = names.filter((n) => /^0x[0-9a-f]+$/i.test(n));
-  for (const rva of rvas) {
-    const p = Bun.spawnSync(["bun.exe", "tools/openark.ts", "pdb", "client", "sym", rva], { stdout: "pipe", stderr: "pipe" });
-    const text = p.stdout.toString() + p.stderr.toString();
-    const m = text.match(/^0x[0-9a-f]+: (\S+)/im) ?? text.match(/(\?[A-Za-z0-9_@$?\[\]]+@@\S+)/);
-    out.set(rva, m?.[1] ?? rva);
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^(0x[0-9a-f]+)\s+(\S.*?)\s*$/i);
+    if (m) out.set(m[1]!.toLowerCase(), m[2]!.replace(/\+0x0$/, ""));
   }
   return out;
+}
+
+/** The payload logs bare `0x..` RVAs wherever its small symbol table has no symbol at the
+ *  containing function's start (`ue::function_name`); the full PDB names them here, one call. */
+async function symbolize(names: string[]): Promise<Map<string, string>> {
+  const rvas = [...new Set(names.filter((n) => /^0x[0-9a-f]+$/i.test(n)).map((n) => n.toLowerCase()))];
+  if (!rvas.length) return new Map();
+  const p = Bun.spawnSync(["bun.exe", "tools/openark.ts", "pdb", "client", "sym", ...rvas], { stdout: "pipe", stderr: "pipe" });
+  return parseSymLines(p.stdout.toString());
+}
+
+/** Replaces every bare `0x..` token in a row or chain with its PDB name. */
+export function nameTokens(text: string, names: Map<string, string>): string {
+  return text.replace(/\b0x[0-9a-f]+\b/gi, (t) => names.get(t.toLowerCase()) ?? t);
 }
 
 function render(profiles: LoadProfile[], names: Map<string, string>, json: boolean): string {
@@ -148,9 +165,9 @@ function render(profiles: LoadProfile[], names: Map<string, string>, json: boole
     rows.map((r) => {
       const p = parseRow(r);
       if (!p) return { row: r, name: r, pct: 0 };
-      return { row: r, name: names.get(p.name) ?? p.name, pct: p.pct };
+      return { row: r, name: nameTokens(p.name, names), pct: p.pct };
     });
-  if (json) return JSON.stringify(profiles.map((p) => ({ ...p, top_gt: withNames(p.topGt), top_gt_incl: withNames(p.topGtIncl) })), null, 1);
+  if (json) return JSON.stringify(profiles.map((p) => ({ ...p, top_gt: withNames(p.topGt), top_gt_incl: withNames(p.topGtIncl), gt_chains: p.gtChains.map((c) => nameTokens(c, names)) })), null, 1);
   const lines: string[] = [];
   for (const p of profiles) {
     lines.push(`LOAD ${p.label}  ${(p.durMs / 1000).toFixed(1)} s  samples=${p.gtSamples} assets=${p.assetsOpened} bytes=${(p.bytesRead / 1048576).toFixed(0)} MiB suspended=${p.suspendedMs} ms`);
@@ -167,7 +184,7 @@ function render(profiles: LoadProfile[], names: Map<string, string>, json: boole
       lines.push("  exclusive leaves:");
       for (const r of leaves.slice(0, 10)) lines.push(`    ${r.pct.toFixed(0).padStart(3)}%  ${r.name}`);
     }
-    for (const c of p.gtChains.slice(0, 5)) lines.push(`  chain: ${c}`);
+    for (const c of p.gtChains.slice(0, 5)) lines.push(`  chain: ${nameTokens(c, names)}`);
   }
   return lines.join("\n") + "\n";
 }
@@ -194,8 +211,8 @@ async function main(argv: string[]): Promise<number> {
     if (json) console.log("[]");
     return 1;
   }
-  const rvas = profiles.flatMap((p) => [...p.topGt, ...p.topGtIncl].map((r) => parseRow(r)?.name).filter((n): n is string => !!n && /^0x/.test(n)));
-  const names = await symbolize([...new Set(rvas)]);
+  const rvas = profiles.flatMap((p) => [...p.topGt, ...p.topGtIncl, ...p.gtChains].flatMap((r) => r.match(/\b0x[0-9a-f]+\b/gi) ?? []));
+  const names = await symbolize(rvas);
   const text = render(profiles, names, json);
   const outFile = arg("--out");
   if (outFile) writeFileSync(outFile, text);

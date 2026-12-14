@@ -1,7 +1,9 @@
-//! `update check` and `update install`: the GUI's Update button without a window
+//! `update check`, `update install` and `update live`: the GUI's Update button without a window
 //! (`releases::check_available` + `releases::install_update`: size + SHA-256 pinned download,
 //! then self-replace; or a payload-only release via `payload_release::install`, then a repair
-//! from it when ARK is closed). Headless installs never relaunch anything.
+//! from it when ARK is closed). Headless installs never relaunch the app. A new OpenARK.exe
+//! installed while ARK runs is asked once (`update live`) to send its payload to the running
+//! game, so an update reaches a player mid-session by live swap, with no restart or rejoin.
 
 use super::{Arg, Command, Ctx};
 use crate::releases::{self, ReleaseCandidate};
@@ -50,9 +52,11 @@ fn check(_: &Ctx) -> Result<Option<ReleaseCandidate>, String> {
     Err("Updates require Windows.".into())
 }
 #[cfg(windows)]
-fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<String, String> {
+fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<(String, Vec<String>), String> {
     if c.payload.is_none() {
-        return releases::install_update(c);
+        let tag = releases::install_update(c)?;
+        let live = if crate::steam::process_running(ctx.game.exe_name()) { live_from_new_exe(ctx) } else { Vec::new() };
+        return Ok((tag, live));
     }
     let st = crate::patcher::inspect_status(&ctx.cfg, ctx.game);
     let targets = crate::payload_release::install_targets(&st);
@@ -62,11 +66,44 @@ fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<String, String> {
     if !targets.is_empty() && !crate::steam::process_running(ctx.game.exe_name()) {
         super::install::Repair::run(ctx, Default::default())?;
     }
-    Ok(c.tag.clone())
+    Ok((c.tag.clone(), Vec::new()))
 }
 #[cfg(not(windows))]
-fn install(_: &Ctx, _: &ReleaseCandidate) -> Result<String, String> {
+fn install(_: &Ctx, _: &ReleaseCandidate) -> Result<(String, Vec<String>), String> {
     Err("Updates require Windows.".into())
+}
+
+/// The new OpenARK.exe (self-replaced at this path) carries the new payload; this process still
+/// holds the old one. Run the new exe's `update live` with this call's folders and report its lines.
+#[cfg(windows)]
+fn live_from_new_exe(ctx: &Ctx) -> Vec<String> {
+    let Ok(exe) = std::env::current_exe() else { return vec!["live swap skipped: own path unknown".into()] };
+    let out = std::process::Command::new(&exe).args(forwarded_folders(&ctx.cfg)).args(["update", "live", "--json"]).output();
+    match out {
+        Ok(o) if o.status.success() => serde_json::from_slice::<UpdateLiveOut>(&o.stdout)
+            .map(|l| l.installs)
+            .unwrap_or_else(|_| vec![format!("live swap: {}", String::from_utf8_lossy(&o.stdout).trim())]),
+        // An exe from before `update live` existed: the GUI's startup sync sends it on next open.
+        Ok(o) => vec![format!("live swap not sent by the new exe: {}", String::from_utf8_lossy(&o.stderr).trim())],
+        Err(e) => vec![format!("live swap not sent: could not start {}: {e}", exe.display())],
+    }
+}
+
+/// The global folder flags this call ran with, for a child OpenARK.exe acting on the same installs.
+pub fn forwarded_folders(cfg: &crate::patcher::PatcherConfig) -> Vec<std::ffi::OsString> {
+    let mut a = Vec::new();
+    for (flag, v) in [
+        ("--steam-root", &cfg.steam_root_override),
+        ("--game-dir", &cfg.game_dir_override),
+        ("--stream-dir", &cfg.stream_dir_override),
+        ("--payload-dir", &cfg.payload_dir_override),
+    ] {
+        if let Some(p) = v {
+            a.push(flag.into());
+            a.push(p.clone().into_os_string());
+        }
+    }
+    a
 }
 
 #[derive(Deserialize, Default)]
@@ -98,6 +135,8 @@ pub struct UpdateInstallOut {
     pub exe: Option<std::path::PathBuf>,
     /// The running process keeps the old version; the next start runs the new one.
     pub relaunched: bool,
+    /// One line per installed game copy when ARK was running: sent for a live swap, or why not.
+    pub live_swap: Vec<String>,
 }
 
 pub struct UpdateInstall;
@@ -105,19 +144,59 @@ impl Command for UpdateInstall {
     type Args = NoArgs;
     type Output = UpdateInstallOut;
     const NAME: &'static str = "update install";
-    const SUMMARY: &'static str = "Download, verify and install the latest release: a new OpenARK.exe (size + SHA-256, self-replace) or signed game fixes (Ed25519, live swap if ARK runs); relaunches nothing";
+    const SUMMARY: &'static str = "Download, verify and install the latest release: a new OpenARK.exe (size + SHA-256, self-replace) or signed game fixes (Ed25519); a running ARK swaps the new payload in live; relaunches nothing";
     const ARGS: &'static [Arg] = &[];
     fn run(ctx: &Ctx, _: NoArgs) -> Result<UpdateInstallOut, String> {
-        let installed = match check(ctx)? {
-            Some(c) => Some(install(ctx, &c)?),
-            None => None,
+        let (installed, live_swap) = match check(ctx)? {
+            Some(c) => install(ctx, &c).map(|(t, l)| (Some(t), l))?,
+            None => (None, Vec::new()),
         };
         Ok(UpdateInstallOut {
             previous_version: releases::VERSION.to_string(),
             installed,
             exe: std::env::current_exe().ok(),
             relaunched: false,
+            live_swap,
         })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct UpdateLiveOut {
+    pub payload: String,
+    /// True when ARK was running (nothing is sent to a closed game; its next start loads the payload).
+    pub ark_running: bool,
+    pub installs: Vec<String>,
+}
+
+/// Send this exe's payload to the running game: what a just-installed OpenARK.exe does for the
+/// old one (`update install`), and what the GUI does at startup while ARK runs.
+#[cfg(windows)]
+pub fn live(ctx: &Ctx) -> Result<UpdateLiveOut, String> {
+    let (src, code, sha) = crate::payload_release::bundled_for_live(ctx.cfg.payload_dir_override.as_deref())?;
+    let payload = ark_contracts::release::version_label(code);
+    if !crate::steam::process_running(ctx.game.exe_name()) {
+        return Ok(UpdateLiveOut { payload, ark_running: false, installs: Vec::new() });
+    }
+    let st = crate::patcher::inspect_status(&ctx.cfg, ctx.game);
+    let targets = crate::payload_release::install_targets(&st);
+    let installs = crate::payload_release::live_drop(&src, code, &sha, &targets).into_iter().map(|d| d.line).collect();
+    Ok(UpdateLiveOut { payload, ark_running: true, installs })
+}
+#[cfg(not(windows))]
+pub fn live(_: &Ctx) -> Result<UpdateLiveOut, String> {
+    Err("Updates require Windows.".into())
+}
+
+pub struct UpdateLive;
+impl Command for UpdateLive {
+    type Args = NoArgs;
+    type Output = UpdateLiveOut;
+    const NAME: &'static str = "update live";
+    const SUMMARY: &'static str = "Send this OpenARK.exe's signed payload to a running ARK (every installed copy behind it swaps it in live; no restart)";
+    const ARGS: &'static [Arg] = &[];
+    fn run(ctx: &Ctx, _: NoArgs) -> Result<UpdateLiveOut, String> {
+        live(ctx)
     }
 }
 
@@ -136,5 +215,18 @@ mod tests {
         };
         let l = Latest::from(&c);
         assert_eq!((l.tag.as_str(), l.asset.as_str(), l.size), ("v1.2.0", "OpenARK-v1.2.0.exe", 5));
+    }
+
+    /// The new exe's `update live` must act on the same installs as the `update install` that ran it.
+    #[test]
+    fn new_exe_gets_this_calls_folders() {
+        let cfg = crate::patcher::PatcherConfig {
+            stream_dir_override: Some("D:/Tiny".into()),
+            game_dir_override: Some("C:/ARK".into()),
+            ..Default::default()
+        };
+        let a: Vec<String> = forwarded_folders(&cfg).into_iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        assert_eq!(a, ["--game-dir", "C:/ARK", "--stream-dir", "D:/Tiny"]);
+        assert!(forwarded_folders(&Default::default()).is_empty());
     }
 }

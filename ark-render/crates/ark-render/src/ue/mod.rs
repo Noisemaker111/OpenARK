@@ -20,7 +20,11 @@ pub fn sym(name: &str) -> Option<usize> {
     crate::symbols()?.addr_of(crate::exe_base(), name)
 }
 
-/// Demangled public symbol name for an RVA in the current exe's PDB.
+/// Name of the exe function containing `rva`: `Name` / `Name+0x..` when the loaded symbol
+/// table has a symbol exactly at that function's start (from the exe's `.pdata`), else the
+/// bare `0x..` RVA, which `openark pdb client sym` / `openark load-profile` name from the full
+/// PDB. Never the nearest symbol below: Tiny ships a ~450-symbol table, and nearest-below
+/// named `FAsyncPackage::Tick` "FName::InitInternal_FindOrAddNameEntry+0x2e210" (Dec 2026).
 pub fn function_name(rva: u32) -> String {
     static BY_RVA: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
     let table = BY_RVA.get_or_init(|| {
@@ -30,17 +34,31 @@ pub fn function_name(rva: u32) -> String {
         v.sort_unstable();
         v
     });
-    let i = table.partition_point(|(r, _)| *r <= rva);
-    let Some((start, name)) = i.checked_sub(1).map(|i| table[i]) else {
+    name_in(table, function_start(rva), rva)
+}
+
+/// Start RVA of the exe function containing `rva` (its `.pdata` entry), or `rva` itself
+/// when it has none (leaf code or outside the image).
+fn function_start(rva: u32) -> u32 {
+    use windows_sys::Win32::System::Diagnostics::Debug::RtlLookupFunctionEntry;
+    let base = crate::exe_base();
+    let mut image = 0u64;
+    let f = unsafe { RtlLookupFunctionEntry((base + rva as usize) as u64, &mut image, std::ptr::null_mut()) };
+    if f.is_null() || image != base as u64 {
+        return rva;
+    }
+    unsafe { (*f).BeginAddress }
+}
+
+/// Pure naming rule behind [`function_name`]: `table` sorted by RVA; `start` is the
+/// containing function's first byte.
+fn name_in(table: &[(u32, &str)], start: u32, rva: u32) -> String {
+    let Ok(i) = table.binary_search_by_key(&start, |&(r, _)| r) else {
         return format!("{rva:#x}");
     };
-    let pretty = msvc_demangler::demangle(name, msvc_demangler::DemangleFlags::NAME_ONLY)
-        .unwrap_or_else(|_| name.to_string());
-    if start == rva {
-        pretty
-    } else {
-        format!("{pretty}+{:#x}", rva - start)
-    }
+    let name = table[i].1;
+    let pretty = msvc_demangler::demangle(name, msvc_demangler::DemangleFlags::NAME_ONLY).unwrap_or_else(|_| name.to_string());
+    if start == rva { pretty } else { format!("{pretty}+{:#x}", rva - start) }
 }
 
 static GFRAME_COUNTER_ADDR: OnceLock<usize> = OnceLock::new();
@@ -233,5 +251,18 @@ mod tests {
             "-ArkPw=*** ?pAsSwOrD=*** enablecheats ***"
         );
         assert_eq!(redact_secrets("cheat God"), "cheat God");
+    }
+
+    #[test]
+    fn function_names_only_from_a_symbol_at_the_containing_function_start() {
+        // Tiny's small table: FinishObjects is known, FAsyncPackage::Tick (0x22e2e30) is not.
+        // Sorted by RVA, like the runtime table.
+        let table = [(0x022a_3320u32, "?OpenRead@FWindowsPlatformFile@@UEAAPEAVIFileHandle@@PEB_W@Z"), (0x022e_4d80, "?FinishObjects@FAsyncPackage@@AEAA?AW4Type@EAsyncPackageState@@XZ")];
+        assert_eq!(name_in(&table, 0x022e_4d80, 0x022e_4d80), "FAsyncPackage::FinishObjects");
+        assert_eq!(name_in(&table, 0x022a_3320, 0x022a_3345), "FWindowsPlatformFile::OpenRead+0x25");
+        // Was "FinishObjects+0xd00"-style garbage from the nearest symbol below; now the raw RVA.
+        assert_eq!(name_in(&table, 0x022e_5a80, 0x022e_5a80), "0x22e5a80");
+        assert_eq!(name_in(&table, 0x0230_c6a0, 0x0230_c6a7), "0x230c6a7");
+        assert_eq!(name_in(&[], 0x1000, 0x1000), "0x1000");
     }
 }
