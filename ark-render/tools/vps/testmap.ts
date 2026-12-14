@@ -566,6 +566,18 @@ function reapLocalDeadOrExpiredNames(home: string = defaultRigHome()): string[] 
 }
 
 /** Run `openark vps testmap <up|down|list|status|hold|install-reaper> ...` with lease enforcement and reaping. */
+/**
+ * Why `renew` must refuse, or null: a lease lives as long as its testmap's test, so only its own
+ * owner extends it (2 h at most from now), and only while the testmap is still leased.
+ */
+export function renewRefusal(host: TestmapLeaseRecord | null, owner: string | undefined, nowMs: number): string | null {
+  if (!owner) return "renew needs --owner <who>";
+  if (!host) return "no host lease (testmap down or never leased)";
+  if (host.owner !== owner) return `leased by ${host.owner}, not ${owner}`;
+  if (Date.parse(host.expires) <= nowMs) return `lease already expired at ${host.expires}`;
+  return null;
+}
+
 export async function cmdTestmap(args: string[]): Promise<void> {
   const sub = args[0] ?? "list";
   const home = defaultRigHome();
@@ -575,6 +587,7 @@ export async function cmdTestmap(args: string[]): Promise<void> {
       "usage:\n" +
       "  openark vps testmap up <name> --owner <who> [--ttl <sec, default 7200, max 7200>] [--holder-pid <pid>] [--map <Map>] [--wait] [--force]\n" +
       "  openark vps testmap down <name> [--owner <who>] [--purge] [--force]\n" +
+      "  openark vps testmap renew <name> --owner <who> [--ttl <sec, default and max 7200>]\n" +
       "  openark vps testmap list [--json]\n" +
       "  openark vps testmap status <name> [--json]\n" +
       "  openark vps testmap hold <name> [up options]\n" +
@@ -678,6 +691,29 @@ export async function cmdTestmap(args: string[]): Promise<void> {
     } else {
       console.log(`[testmap-lease] ${plan.name} leased by ${lease.owner} (${lease.branch}) until ${lease.expires} (host timer armed for ${plan.ttlS}s)`);
     }
+    return;
+  }
+
+  if (sub === "renew") {
+    const name = assertTestmapName(args[1] ?? "");
+    const flagOf = (f: string) => {
+      const i = args.indexOf(f);
+      return i >= 0 ? args[i + 1] : args.find((a) => a.startsWith(`${f}=`))?.slice(f.length + 1);
+    };
+    const owner = flagOf("--owner");
+    const ttlS = Number(flagOf("--ttl") ?? TESTMAP_MAX_TTL_S);
+    let host: TestmapLeaseRecord | null = null;
+    try {
+      host = JSON.parse(String(sshExec(`cat /srv/ark/testmaps/${name}/lease.json`, { capture: true }).stdout ?? "")) as TestmapLeaseRecord;
+    } catch {
+      host = null;
+    }
+    const refusal = renewRefusal(host, owner, Date.now());
+    if (refusal) throw new Error(`testmap renew ${name} refused: ${refusal}`);
+    const lease = recordTestmapLease({ name, owner: owner!, branch: host!.branch, ttlS, map: host!.map, holderPid: host!.pid }, home);
+    const arm = await sshRun(buildRemoteLeaseArmScript(lease, ttlS));
+    if ((arm.status ?? 1) !== 0) throw new Error(`testmap renew ${name}: host expiry timer not re-armed`);
+    console.log(`[testmap-lease] ${name} renewed for ${lease.owner} until ${lease.expires}`);
     return;
   }
 

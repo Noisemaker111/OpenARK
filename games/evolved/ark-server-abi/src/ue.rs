@@ -308,6 +308,40 @@ pub unsafe fn free_ue_fstring(addr: usize) {
     }
 }
 
+/// Appends `obj` to the game-owned `TArray<UObject*>` at `addr`, growing it through
+/// `FMemory::Realloc` the way `TArray::Add` does. False (and nothing written) when the header
+/// looks wrong or the allocator's prologue does not match. Game thread only.
+#[cfg(target_os = "linux")]
+pub fn tarray_push_obj(addr: usize, obj: usize) -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ok = *OK.get_or_init(|| unsafe { prologue_ok(FMEMORY_REALLOC, FMEMORY_REALLOC_PROLOGUE) });
+    if !ok || !is_canonical_ptr(addr) || !is_canonical_ptr(obj) {
+        return false;
+    }
+    let arr = addr as *mut TArray<usize>;
+    let (num, max) = unsafe { ((*arr).num, (*arr).max) };
+    if num < 0 || max < num || max > 1_000_000 {
+        return false;
+    }
+    if num == max {
+        let grown = (max + max / 2).max(max + 4);
+        let realloc_fn: extern "C" fn(usize, usize, u32) -> usize = unsafe { std::mem::transmute(FMEMORY_REALLOC) };
+        let buf = realloc_fn(unsafe { (*arr).data } as usize, grown as usize * std::mem::size_of::<usize>(), 0);
+        if buf == 0 {
+            return false;
+        }
+        unsafe {
+            (*arr).data = buf as *mut usize;
+            (*arr).max = grown;
+        }
+    }
+    unsafe {
+        *(*arr).data.add(num as usize) = obj;
+        (*arr).num = num + 1;
+    }
+    true
+}
+
 /// Constructs an `FWeakObjectPtr` to `obj` via `FWeakObjectPtr::operator=(const UObject*)`.
 #[cfg(target_os = "linux")]
 pub fn weak_of(obj: usize) -> WeakPtr {

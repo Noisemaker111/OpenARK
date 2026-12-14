@@ -695,12 +695,18 @@ fn apply_delta_save() -> Result<(), String> {
     let live_flags = unsafe { *flags_ptr };
     let warm_flags = LOAD_WORLD_FLAGS.load(Ordering::Acquire);
 
+    let tc = Instant::now();
+    let carry = crate::handover_carry::before_delta_load(world, &delta);
+    let carry_ms = tc.elapsed().as_secs_f64() * 1000.0;
     let faults0 = ark_server_abi::faults::thread_faults();
     let t0 = Instant::now();
     unsafe { *flags_ptr = warm_flags };
     let (_buf, fs) = make_fstring(&delta);
     let ok = load_fn(world, &fs as *const FString as usize);
     let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    if ok && carry {
+        crate::handover_carry::after_delta_read(world, &delta);
+    }
 
     let t1 = Instant::now();
     let (delta_in, extra_spawned) = if ok && !actors_ptr.is_null() {
@@ -728,6 +734,11 @@ fn apply_delta_save() -> Result<(), String> {
         sort_fn(persistent_level);
     }
     let sort_ms = t2.elapsed().as_secs_f64() * 1000.0;
+    if ok && carry {
+        let tl = Instant::now();
+        crate::handover_carry::after_delta_load(world, &delta);
+        eprintln!("arkfix: handover carry: {carry_ms:.1} ms before the load, {:.1} ms after", tl.elapsed().as_secs_f64() * 1000.0);
+    }
 
     crate::invalidate_tick_caches();
     eprintln!(

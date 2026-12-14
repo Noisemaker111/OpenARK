@@ -232,6 +232,7 @@ fn build_state(fps: f32) -> GameState {
         rotation,
         player,
         fps,
+        clock: (mode == Some(3)).then(agent_hooks::agent_clock).flatten(),
     }
 }
 
