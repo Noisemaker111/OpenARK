@@ -106,11 +106,13 @@ export function linkPdbscanIndex(repoDir: string, mainDir: string, opts?: { chec
 }
 
 /**
- * Shared, untracked dirs a worktree borrows from the main checkout: the engine's
- * Bun dependencies. Paths are relative to the ASE engine directory (`ark-render`).
+ * Shared, untracked dirs a worktree borrows from the main checkout: the engine's and the repo root's
+ * Bun dependencies. Paths are relative to the ASE engine directory (`ark-render`). The root one was
+ * missing after the monorepo move: every worker's tsc failed until it ran `bun install` (Dec 14 trace).
  */
 export const SHARED_ENGINE_DIRS: readonly (readonly string[])[] = [
   ["node_modules"],
+  ["..", "node_modules"],
 ];
 
 /** Junctions/symlinks `<repoDir>/<rel>` in a worktree to the same directory in the main checkout. */

@@ -427,7 +427,7 @@ mod tests {
             tmp.display(),
             tmp.display()
         );
-        let out = std::process::Command::new("powershell")
+        let out = std::process::Command::new("powershell").env_remove("PSModulePath")
             .args(["-NoProfile", "-Command", &script])
             .output()
             .expect("powershell");
@@ -501,7 +501,7 @@ Get-Content (Join-Path $WorkDir 'jonspatch-join.log')
 "#;
         let harness_path = tmp.join("harness.ps1");
         std::fs::write(&harness_path, harness).unwrap();
-        let out = std::process::Command::new("powershell")
+        let out = std::process::Command::new("powershell").env_remove("PSModulePath")
             .args([
                 "-NoProfile",
                 "-ExecutionPolicy",
