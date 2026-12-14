@@ -37,6 +37,8 @@ import {
   detectRigSlot,
   formatDuration,
   formatHeldMessage,
+  goldbergJoinNote,
+  goldbergSteamId,
   isPidAlive,
   isRigExe,
   LEASE_ENV_VAR,
@@ -454,6 +456,8 @@ export function up(
   );
   writeFileSync(lease.paths.stateFile, JSON.stringify({ pid: started.pid, startedAt: new Date().toISOString(), slot: lease.slot } satisfies RigState));
   say(`[${lease.slot}] launched rig ARK pid ${started.pid}: ${started.args.join(" ")}`);
+  const gb = goldbergSteamId(lease.paths.dir);
+  if (gb) say(`[${lease.slot}] Steam: Goldberg identity ${gb}; joins only --offpc-client testmaps`);
   if (!waitForMenu) return started.pid;
   const boundedWait = Math.max(1, Math.min(timeoutS, lease.remainingS()));
   const ev = openarkJson<{ matched?: { kind: string; value?: string }; stopped: string }>(
@@ -597,6 +601,8 @@ async function main(argv: string[]): Promise<number> {
         slot = s;
         pass.splice(idx, 2);
       }
+      const note = goldbergJoinNote(slotPaths(slot, rigHome).dir, pass);
+      if (note) say(`[${slot}] ${note}`);
       const { cmd, env } = openarkArgs(pass, slot);
       const p = Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
       return p.exitCode ?? 1;

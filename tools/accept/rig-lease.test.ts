@@ -15,6 +15,8 @@ import {
   detectRigSlot,
   findReapableTestmaps,
   formatHeldMessage,
+  goldbergJoinNote,
+  goldbergSteamId,
   isRigExe,
   LEASE_ENV_VAR,
   leaseEnvToken,
@@ -612,6 +614,24 @@ describe("Stage 73: testmap leases, reaping, host timer and openark ps", () => {
       lease.release();
     } finally {
       cleanup();
+    }
+  });
+});
+
+describe("Goldberg rig slots", () => {
+  test("a slot with a forced Goldberg Steam ID is told it joins only --offpc-client testmaps", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rig-gb-"));
+    try {
+      expect(goldbergSteamId(dir)).toBeNull();
+      expect(goldbergJoinNote(dir, ["game", "join", "147.135.6.166:27042"])).toBeNull();
+      const settings = join(dir, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_settings");
+      mkdirSync(settings, { recursive: true });
+      writeFileSync(join(settings, "force_steamid.txt"), "76561198999000002\n");
+      expect(goldbergSteamId(dir)).toBe("76561198999000002");
+      expect(goldbergJoinNote(dir, ["game", "join", "147.135.6.166:27042"])).toContain("--offpc-client");
+      expect(goldbergJoinNote(dir, ["game", "state"])).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
