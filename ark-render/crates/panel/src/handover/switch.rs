@@ -26,7 +26,7 @@ use ark_contracts::handover::{
 };
 use ark_contracts::kv::{atomic_write, kv_get};
 use ark_contracts::paths::{
-    ARKFIX_LOADED_JSON, HANDOVER_ABORT, HANDOVER_ERROR, HANDOVER_GO, HANDOVER_READY, LIVE_RECONNECT_DONE,
+    ARKFIX_LOADED_JSON, HANDOVER_ABORT, HANDOVER_ERROR, HANDOVER_GO, HANDOVER_READY, LIVE_MODS_JSON, LIVE_RECONNECT_DONE,
     LIVE_RECONNECT_TXT,
 };
 use serde::Serialize;
@@ -116,12 +116,21 @@ impl Site {
     }
 
     /// Steam IDs of the players online (`ListPlayers`, 3 tries). An error is never "nobody on":
-    /// an empty-map handover skips the pause and the save.
+    /// an empty-map handover skips the pause and the save. ARK leaves a player whose Steam ticket
+    /// failed (offpc keeps them on) out of `ListPlayers`; when it lists nobody, the players
+    /// livemods sees connected count instead (wd1, Dec 14 2026: an in-world player read as an
+    /// empty map, and the empty-map handover dropped them).
     async fn player_ids(&self) -> Result<Vec<String>, String> {
         let mut last = String::new();
         for i in 0..3 {
             match self.rcon("ListPlayers", Duration::from_secs(5)).await {
-                Ok(r) => return Ok(arkrcon::parse_players(&r).into_iter().map(|(_, id)| id).collect()),
+                Ok(r) => {
+                    let ids: Vec<String> = arkrcon::parse_players(&r).into_iter().map(|(_, id)| id).collect();
+                    if ids.is_empty() {
+                        return Ok(livemods_player_ids(&std::fs::read_to_string(self.state_dir.join(LIVE_MODS_JSON)).unwrap_or_default()));
+                    }
+                    return Ok(ids);
+                }
                 Err(e) => last = e,
             }
             if i < 2 {
@@ -130,6 +139,12 @@ impl Site {
         }
         Err(format!("{}: ListPlayers failed 3 times ({last})", self.label))
     }
+}
+
+/// The players livemods counts as connected (`live-mods.json` `players[].name`), as `player:<name>`.
+fn livemods_player_ids(json: &str) -> Vec<String> {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    v["players"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).filter(|n| !n.is_empty()).map(|n| format!("player:{n}")).collect()
 }
 
 /// Every stage's time for one handover (ms unless named otherwise).
@@ -212,19 +227,62 @@ const SAVE_ON_DISK_LIMIT: Duration = Duration::from_secs(60);
 /// answers once the world is serialised, while UE still writes the file on a task thread (temp
 /// file, then rename), and retiring the old process ends that write, so nothing swaps until the
 /// new save is complete on disk.
-async fn save_world(site: &Site, players: usize) -> Result<String, String> {
+/// With an arkfix that writes the handover's save to its own file (`file=` in its done receipt),
+/// that file is the one to split, and the map's save is left as the last whole-world autosave.
+async fn save_world(site: &Site, players: usize) -> Result<(String, Option<PathBuf>), String> {
     let before = crate::wait::snapshot_save_files(&site.save_paths);
-    let how = request_save(site, players).await?;
+    let (how, file) = request_save(site, players).await?;
+    if let Some(f) = file {
+        let (dir, name, f2) = (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), f.clone());
+        let on_disk = tokio::task::spawn_blocking(move || wait_until_in_dir(&dir, &[name.as_str()], SAVE_ON_DISK_LIMIT, || f2.exists().then_some(()))).await.ok().flatten();
+        return match on_disk {
+            Some(()) => Ok((how, Some(f))),
+            None => Err(format!("{} was not on disk within {} s ({how})", f.display(), SAVE_ON_DISK_LIMIT.as_secs())),
+        };
+    }
     let b = before.clone();
     let on_disk = tokio::task::spawn_blocking(move || crate::wait::wait_save_file_advanced(&b, SAVE_ON_DISK_LIMIT)).await.unwrap_or(false);
     if !on_disk {
         return Err(format!("the save was not on disk within {} s ({how})", SAVE_ON_DISK_LIMIT.as_secs()));
     }
-    Ok(how)
+    Ok((how, None))
+}
+
+/// A forked whole-world save through arkfix (`handover-save.req` `<id>\nfork`), done once the map's
+/// save file on disk is newer than before.
+async fn fresh_world_save(site: &Site) -> Result<String, String> {
+    let dir = site.state_dir.clone();
+    if !dir.join(ARKFIX_LOADED_JSON).exists() {
+        return Err("arkfix not loaded".into());
+    }
+    let before = crate::wait::snapshot_save_files(&site.save_paths);
+    let req_id = format!("ws-{}-{}", std::process::id(), gate::now_unix());
+    let (req, done) = (dir.join(HANDOVER_SAVE_REQ), dir.join(HANDOVER_SAVE_DONE));
+    let _ = std::fs::remove_file(&done);
+    atomic_write(&req, &format!("{req_id}\nfork\n"))?;
+    let t0 = Instant::now();
+    let got = tokio::task::spawn_blocking(move || {
+        wait_until_in_dir(&dir, &[HANDOVER_SAVE_DONE], SAVE_ON_DISK_LIMIT, || {
+            let raw = std::fs::read_to_string(&done).ok()?;
+            (kv_get(&raw, "id") == Some(req_id.as_str())).then_some(raw)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| format!("no answer within {} s", SAVE_ON_DISK_LIMIT.as_secs()))?;
+    let _ = std::fs::remove_file(site.state_dir.join(HANDOVER_SAVE_DONE));
+    if kv_get(&got, "ok") != Some("true") {
+        return Err(format!("forked save failed: {}", kv_get(&got, "reason").unwrap_or("?")));
+    }
+    let b = before.clone();
+    if !tokio::task::spawn_blocking(move || crate::wait::wait_save_file_advanced(&b, SAVE_ON_DISK_LIMIT)).await.unwrap_or(false) {
+        return Err("the save file did not advance".into());
+    }
+    Ok(format!("forked, {} ms, {} ms game-thread pause", ms(t0), kv_get(&got, "fork_ms").unwrap_or("?")))
 }
 
 /// SaveWorld via arkfix's `handover-save.req` (on the game thread, no fork), else RCON SaveWorld.
-async fn request_save(site: &Site, players: usize) -> Result<String, String> {
+async fn request_save(site: &Site, players: usize) -> Result<(String, Option<PathBuf>), String> {
     let dir = &site.state_dir;
     if dir.join(ARKFIX_LOADED_JSON).exists() {
         let req_id = format!("hs-{}-{}", std::process::id(), gate::now_unix());
@@ -245,7 +303,8 @@ async fn request_save(site: &Site, players: usize) -> Result<String, String> {
             match got {
                 Some(raw) if kv_get(&raw, "ok") == Some("true") => {
                     let _ = std::fs::remove_file(&done);
-                    return Ok(format!("{} save, {} ms on the game thread", kv_get(&raw, "mode").unwrap_or("fork"), kv_get(&raw, "fork_ms").unwrap_or("?")));
+                    let how = format!("{} save, {} ms on the game thread", kv_get(&raw, "mode").unwrap_or("fork"), kv_get(&raw, "fork_ms").unwrap_or("?"));
+                    return Ok((how, kv_get(&raw, "file").filter(|f| !f.is_empty()).map(PathBuf::from)));
                 }
                 Some(_) => {
                     let _ = std::fs::remove_file(&done);
@@ -257,12 +316,12 @@ async fn request_save(site: &Site, players: usize) -> Result<String, String> {
         }
     }
     let reply = site.rcon("SaveWorld", Duration::from_secs(45)).await.map_err(|e| format!("SaveWorld failed with {players} player(s) on: {e}"))?;
-    Ok(format!("RCON SaveWorld: {}", reply.trim()))
+    Ok((format!("RCON SaveWorld: {}", reply.trim()), None))
 }
 
 /// Ends a handover that stopped before the swap: the standby goes, the old server takes input again.
 fn cancel(site: &Site) {
-    let _ = std::fs::write(site.hdir.join(HANDOVER_ABORT), "abort\n");
+    let _ = ark_contracts::kv::atomic_write(&site.hdir.join(HANDOVER_ABORT), "abort\n");
     let _ = atomic_write(&site.state_dir.join(HANDOVER_THAW_REQ), "thaw\n");
 }
 
@@ -353,7 +412,7 @@ pub async fn run(c: &Config, site: &Site, wait_players: Duration) -> Result<Timi
     let sp = hdir.join("standby.pid");
     if read_live_pid(&sp).is_some() {
         say(format!("{}: a standby from an earlier handover is still up; stopping it first", site.label));
-        let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
+        let _ = ark_contracts::kv::atomic_write(&hdir.join(HANDOVER_ABORT), "abort\n");
         let sp2 = sp.clone();
         if !wait_in(hdir, &["standby.pid"], Duration::from_secs(15), move || !sp2.exists()).await {
             return Err(format!("{}: the earlier standby did not stop within 15 s", site.label));
@@ -396,6 +455,15 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     // objects) and at the switch loads everything else from the fresh save (players, tames,
     // structures, items, clock: ~1-2 MB); an empty map boots straight from the live save.
     // DEAD-END: a full warm copy + binary diff: 31,703 of 46,383 objects changed in a 53 s warm-up (wild dinos move), 29 MB, 20.5 s to apply (non-wild split: 0.9 MB in 78 ms).
+    // The standby's wild creatures come from the map's save: with players on, a forked save of the
+    // whole world first (players keep playing), else warm.ark is as old as the last autosave (wd1,
+    // Dec 14 2026: Moschops 164 -> 2 after a handover whose warm-up split a 12-minute-old save).
+    if !site.player_ids().await?.is_empty() {
+        match fresh_world_save(site).await {
+            Ok(how) => say(format!("{label}: whole-world save for the warm-up ({how})")),
+            Err(e) => say(format!("{label}: no fresh save for the warm-up ({e}); using the last autosave")),
+        }
+    }
     let save = site.save_file();
     let save_sig = |p: &Option<PathBuf>| p.as_ref().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| Some((m.len(), m.modified().ok()?)));
     let sig_before = save_sig(&save);
@@ -412,7 +480,7 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     tm.mode = if diff_mode { "split" } else if had_players { "loadworld" } else { "empty" }.into();
     let mode = if had_players && !diff_mode { "loadworld" } else { "tick" };
     let req = if diff_mode { format!("tick\nwarm={}\ndelta={}\n", warm.display(), delta.display()) } else { format!("{mode}\n") };
-    std::fs::write(hdir.join("request"), req).map_err(|e| e.to_string())?;
+    ark_contracts::kv::atomic_write(&hdir.join("request"), &req).map_err(|e| e.to_string())?;
     say(format!("{label}: new server warming up in the background ({}); players keep playing", tm.mode));
 
     let t_warm = Instant::now();
@@ -460,13 +528,13 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     let before_ids = match site.player_ids().await {
         Ok(ids) => ids,
         Err(e) => {
-            let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
+            let _ = ark_contracts::kv::atomic_write(&hdir.join(HANDOVER_ABORT), "abort\n");
             return Err(format!("{e}; handover cancelled before anything changed"));
         }
     };
     if !diff_mode && mode == "tick" && (!before_ids.is_empty() || save_sig(&site.save_file()) != sig_before) {
         say(format!("{label}: someone joined during the empty-map warm-up; starting over with a players-on handover"));
-        let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
+        let _ = ark_contracts::kv::atomic_write(&hdir.join(HANDOVER_ABORT), "abort\n");
         let sp = hdir.join("standby.pid");
         wait_in(hdir, &["standby.pid"], Duration::from_secs(10), move || !sp.exists()).await;
         return Box::pin(run_locked(c, site, wait_players)).await;
@@ -492,9 +560,13 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     }
 
     let t_save = Instant::now();
+    let mut saved_to: Option<PathBuf> = None;
     if tm.players > 0 || diff_mode {
         match save_world(site, tm.players).await {
-            Ok(how) => say(format!("{label}: saved in {} ms ({how})", ms(t_save))),
+            Ok((how, file)) => {
+                say(format!("{label}: saved in {} ms ({how}{})", ms(t_save), file.as_ref().map_or(String::new(), |f| format!(", to {}", f.display()))));
+                saved_to = file;
+            }
             Err(e) => {
                 cancel(site);
                 return Err(format!("{label}: handover cancelled, the save failed: {e}"));
@@ -505,7 +577,7 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
 
     let t_delta = Instant::now();
     if diff_mode {
-        let Some(src) = site.save_file() else {
+        let Some(src) = saved_to.clone().or_else(|| site.save_file()) else {
             cancel(site);
             return Err(format!("{label}: save file vanished after SaveWorld"));
         };
@@ -523,7 +595,7 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     // arkfix rewrites `ready` once the parked standby's Steam logon finishes.
     tm.steam_id_before_swap = std::fs::read_to_string(hdir.join(HANDOVER_READY)).is_ok_and(|raw| parse_handover_ready(&raw).owning_id.is_some());
     let t_swap = Instant::now();
-    std::fs::write(hdir.join("swap"), "swap\n").map_err(|e| e.to_string())?;
+    ark_contracts::kv::atomic_write(&hdir.join("swap"), "swap\n").map_err(|e| e.to_string())?;
     let sf = hdir.join("swapped");
     if !wait_in(hdir, &["swapped"], Duration::from_secs(10), move || sf.exists()).await {
         cancel(site);
@@ -645,7 +717,15 @@ mod lock_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::Timings;
+    use super::{Timings, livemods_player_ids};
+
+    #[test]
+    fn players_livemods_sees_count_when_list_players_names_nobody() {
+        let j = r#"{"phase":"done","players":[{"name":"openark-rig-1","status":"ready","payload_version":1018}]}"#;
+        assert_eq!(livemods_player_ids(j), vec!["player:openark-rig-1".to_string()]);
+        assert!(livemods_player_ids(r#"{"players":[]}"#).is_empty());
+        assert!(livemods_player_ids("").is_empty());
+    }
 
     #[test]
     fn summary_says_whether_the_standby_had_its_steam_id_before_the_swap() {
