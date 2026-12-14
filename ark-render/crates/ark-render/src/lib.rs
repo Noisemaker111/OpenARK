@@ -146,7 +146,9 @@ pub(crate) fn pdb_path() -> Option<PathBuf> {
 }
 
 /// Compact pre-extracted symbol table (`ark_symbols.bin`, ~20–50 KB) used when the
-/// 336 MB `ShooterGame.pdb` is absent in thin-client installs.
+/// 336 MB `ShooterGame.pdb` is absent in thin-client installs. A client payload prefers its own
+/// table, `ark-payload/ark_symbols-<sha12>.bin` (written by a live update, or kept by
+/// [`keep_own_symbols`]), so a swap or a rollback never runs against another payload's names.
 pub(crate) fn compact_symbols_path() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("ARK_SYMBOLS_PATH") {
         let t = p.trim();
@@ -154,10 +156,30 @@ pub(crate) fn compact_symbols_path() -> Option<PathBuf> {
             return Some(PathBuf::from(t));
         }
     }
+    if exe()? == Exe::Client {
+        if let Some(own) = host::payload_sha12().map(|s| self_update::symbols_for(&exe_dir().join("ark-payload"), &s)) {
+            if own.is_file() {
+                return Some(own);
+            }
+        }
+    }
     Some(exe_dir().join(match exe()? {
         Exe::Client => "ark_symbols.bin",
         Exe::Server => "ark_symbols_server.bin",
     }))
+}
+
+/// After a client payload loaded the shared `Win64/ark_symbols.bin`, keep a copy as its own
+/// table so a later live update (which rewrites the shared file) can still roll back to it.
+fn keep_own_symbols(loaded: &std::path::Path) {
+    let (Some(sha12), Some(Exe::Client)) = (host::payload_sha12(), exe()) else { return };
+    let own = self_update::symbols_for(&exe_dir().join("ark-payload"), &sha12);
+    if own == loaded || own.is_file() {
+        return;
+    }
+    if let Err(e) = std::fs::create_dir_all(exe_dir().join("ark-payload")).and_then(|_| std::fs::copy(loaded, &own)) {
+        log(&format!("symbols: could not keep {}: {e}", own.display()));
+    }
 }
 
 fn symbols() -> Option<&'static symbols::Symbols> {
@@ -173,6 +195,9 @@ fn symbols() -> Option<&'static symbols::Symbols> {
                 Some(s)
             }
             Ok((s, symbols::SymbolSource::CompactTable(pe))) => {
+                if let Some(c) = compact.as_deref() {
+                    keep_own_symbols(c);
+                }
                 log(&format!(
                     "compact ark_symbols.bin loaded in {:?}, {} publics (PE ts={:#010x} img={:#010x})",
                     t.elapsed(),
@@ -408,6 +433,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
         }
         if in_shootergame() {
             agent::start();
+            self_update::start();
         }
 
         if !out_info.is_null() {

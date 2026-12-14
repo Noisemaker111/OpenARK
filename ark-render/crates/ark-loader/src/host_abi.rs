@@ -19,8 +19,24 @@ static ENGINE_TICK_HOOKED: AtomicBool = AtomicBool::new(false);
 pub(crate) static ON_DEVICE_CB: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) static ACTIVE_VERSION: AtomicU64 = AtomicU64::new(0);
-pub(crate) static TICKS_SINCE_ACTIVATION: AtomicU64 = AtomicU64::new(0);
+static TICKS_SINCE_ACTIVATION: AtomicU64 = AtomicU64::new(0);
+static ACTIVATED_AT_MS: AtomicU64 = AtomicU64::new(0);
 pub(crate) static PROBE_CONFIRMED: AtomicBool = AtomicBool::new(true);
+
+/// A new payload is confirmed healthy after this many frames and this much time: a crash the
+/// swap causes a few seconds later (Stage 86's first RPC) still counts against it.
+const PROBE_FRAMES: u64 = 5;
+const PROBE_MS: u64 = 10_000;
+
+pub(crate) fn probe_due(ticks: u64, since_ms: u64) -> bool {
+    ticks >= PROBE_FRAMES && since_ms >= PROBE_MS
+}
+
+/// A payload just activated: its probe counts frames and time from now.
+pub(crate) fn start_probe_clock() {
+    TICKS_SINCE_ACTIVATION.store(0, Ordering::Release);
+    ACTIVATED_AT_MS.store(crate::elapsed_ms(), Ordering::Release);
+}
 
 pub(crate) static HAS_PENDING_SWAP: AtomicBool = AtomicBool::new(false);
 pub(crate) static UPDATE_STATE: AtomicI32 = AtomicI32::new(UPDATE_IDLE);
@@ -208,18 +224,23 @@ unsafe extern "system" fn host_engine_tick(engine: *mut c_void, dt: f32, idle: b
         }
     }
 
-    // Confirm payload survived >= 5 frames; only mark PROBE_CONFIRMED after persisting pending_probe = 0
-    // so lock contention on frame 5 retries on frame 6 instead of falsely rolling back next launch.
+    // Confirm the payload survived the probe; only mark PROBE_CONFIRMED after persisting
+    // pending_probe = 0 so lock contention retries next frame instead of rolling back next launch.
     let ticks = TICKS_SINCE_ACTIVATION.fetch_add(1, Ordering::Relaxed) + 1;
-    if ticks >= 5 && !PROBE_CONFIRMED.load(Ordering::Acquire) {
-        if let Ok(mut rt) = lifecycle::runtime().try_lock() {
-            if rt.state.pending_probe != 0 {
-                let confirmed = rt.state.pending_probe;
-                rt.state.pending_probe = 0;
-                rt.state.save(&updater::payload_dir(&exe_dir()));
-                log(&format!("loader: payload v{confirmed} confirmed healthy after {ticks} frames"));
+    if !PROBE_CONFIRMED.load(Ordering::Acquire) {
+        let since = crate::elapsed_ms().saturating_sub(ACTIVATED_AT_MS.load(Ordering::Acquire));
+        if probe_due(ticks, since) {
+            if let Ok(mut rt) = lifecycle::runtime().try_lock() {
+                if rt.state.pending_probe != 0 || rt.state.probe_strikes != 0 || rt.state.probe_crash != 0 {
+                    let confirmed = rt.state.pending_probe;
+                    rt.state.pending_probe = 0;
+                    rt.state.probe_crash = 0;
+                    rt.state.probe_strikes = 0;
+                    rt.state.save(&updater::payload_dir(&exe_dir()));
+                    log(&format!("loader: payload v{confirmed} confirmed healthy after {ticks} frames, {:.1} s", since as f64 / 1000.0));
+                }
+                PROBE_CONFIRMED.store(true, Ordering::Release);
             }
-            PROBE_CONFIRMED.store(true, Ordering::Release);
         }
     }
 
@@ -413,6 +434,13 @@ pub(crate) fn prepare_host(version: u64, sha256: &str) -> *const LoaderHostV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probe_needs_both_frames_and_time() {
+        assert!(!probe_due(5, 9_999), "5 fast frames are not enough");
+        assert!(!probe_due(4, 60_000), "a stalled loading screen is not enough");
+        assert!(probe_due(5, 10_000));
+    }
 
     #[test]
     fn update_coordinator_handles_current_or_newer_and_queues_higher_versions() {

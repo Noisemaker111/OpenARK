@@ -740,9 +740,15 @@ fn winhttp() -> Option<&'static WinHttpApi> {
 
 /// Performs an off-thread HTTPS GET against `https://gameservers.noisemakerjon.com<path>`.
 pub(crate) fn https_get(path: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    https_get_from(SERVER_HOST, path, max_bytes)
+}
+
+/// Off-thread HTTPS GET against `https://<host><path>` (WinHTTP follows HTTPS redirects, which
+/// GitHub release downloads use).
+pub(crate) fn https_get_from(host: &str, path: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     let api = winhttp().ok_or_else(|| "winhttp.dll unavailable".to_string())?;
     let ua = wide("ark-render-map/1.0");
-    let host = wide(SERVER_HOST);
+    let host = wide(host);
     let verb = wide("GET");
     let wpath = wide(path);
 

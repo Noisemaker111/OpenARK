@@ -42,6 +42,14 @@ pub fn hooks_installed() -> u32 { HOOKS_INSTALLED.load(Ordering::Relaxed) }
 pub fn payload_version() -> u64 { host().map_or(0, |h| h.payload_version) }
 
 pub fn loader_version() -> u32 { host().map_or(0, |h| h.loader_version) }
+/// First 12 hex chars of this payload's signed sha256 (names its own `ark_symbols-<sha12>.bin`).
+pub fn payload_sha12() -> Option<String> {
+    let h = host()?;
+    let s: String = h.payload_sha256.iter().take(12).take_while(|&&b| b != 0).map(|&b| b as char).collect();
+    (s.len() == 12 && s.bytes().all(|b| b.is_ascii_hexdigit())).then(|| s.to_ascii_lowercase())
+}
+/// The loader ABI the running `d3d11.dll` speaks.
+pub fn loader_abi() -> u32 { host().map_or(0, |h| h.abi_version) }
 
 pub fn elapsed_ms() -> Option<u64> { host().map(|h| unsafe { (h.elapsed_ms_fn)() }) }
 

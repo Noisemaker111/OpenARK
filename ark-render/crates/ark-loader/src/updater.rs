@@ -32,6 +32,10 @@ pub struct LoaderState {
     pub prev_version: u64,
     pub pending_probe: u64,
     pub failed_versions: Vec<u64>,
+    /// The `pending_probe` version a fatal exception hit before its probe confirmed (VEH witness).
+    pub probe_crash: u64,
+    /// Launches that found `pending_probe` set without a witnessed crash (a close inside the probe).
+    pub probe_strikes: u64,
 }
 
 impl LoaderState {
@@ -45,6 +49,8 @@ impl LoaderState {
             prev_version: extract_json_u64(&raw, "prev_version").unwrap_or(0),
             pending_probe: extract_json_u64(&raw, "pending_probe").unwrap_or(0),
             failed_versions: extract_json_u64_array(&raw, "failed_versions"),
+            probe_crash: extract_json_u64(&raw, "probe_crash").unwrap_or(0),
+            probe_strikes: extract_json_u64(&raw, "probe_strikes").unwrap_or(0),
         }
     }
 
@@ -52,8 +58,8 @@ impl LoaderState {
         let _ = std::fs::create_dir_all(dir);
         let failed = self.failed_versions.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
         let body = format!(
-            "{{\"highest_version\":{},\"active_version\":{},\"prev_version\":{},\"pending_probe\":{},\"failed_versions\":[{}]}}\n",
-            self.highest_version, self.active_version, self.prev_version, self.pending_probe, failed,
+            "{{\"highest_version\":{},\"active_version\":{},\"prev_version\":{},\"pending_probe\":{},\"failed_versions\":[{}],\"probe_crash\":{},\"probe_strikes\":{}}}\n",
+            self.highest_version, self.active_version, self.prev_version, self.pending_probe, failed, self.probe_crash, self.probe_strikes,
         );
         let tmp = dir.join(format!("state.json.tmp.{}", std::process::id()));
         if std::fs::write(&tmp, body).is_ok() {
@@ -498,6 +504,8 @@ mod tests {
             prev_version: 4,
             pending_probe: 5,
             failed_versions: vec![2, 3],
+            probe_crash: 5,
+            probe_strikes: 1,
         };
         st.mark_failed(6);
         st.save(&dir);

@@ -1,4 +1,4 @@
-//! `update check`, `update install` and `update live`: the GUI's Update button without a window
+//! `update check`, `update install`, `update live` and `update auto`: the GUI's Update button without a window
 //! (`releases::check_available` + `releases::install_update`: size + SHA-256 pinned download,
 //! then self-replace; or a payload-only release via `payload_release::install`, then a repair
 //! from it when ARK is closed). Headless installs never relaunch the app. A new OpenARK.exe
@@ -200,6 +200,49 @@ impl Command for UpdateLive {
     }
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct AutoArgs {
+    /// `on` or `off`; absent reads the setting.
+    pub set: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct UpdateAutoOut {
+    /// Whether a running game takes a newly published release by itself.
+    pub live_updates: bool,
+    pub changed: bool,
+}
+
+/// `on|off` (also true/false, 1/0, yes/no) -> bool.
+fn on_off(v: &str) -> Result<bool, String> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Ok(true),
+        "off" | "false" | "0" | "no" => Ok(false),
+        other => Err(format!("--set takes on or off, not '{other}'")),
+    }
+}
+
+pub struct UpdateAuto;
+impl Command for UpdateAuto {
+    type Args = AutoArgs;
+    type Output = UpdateAutoOut;
+    const NAME: &'static str = "update auto";
+    const SUMMARY: &'static str = "Live updates: a running ARK takes a newly published OpenARK release by itself, on any screen, no restart (on by default; --set off stops it; also \"Live updates\" in the app and in-game settings)";
+    const ARGS: &'static [Arg] = &[Arg::text("set", "on or off")];
+    fn run(_: &Ctx, a: AutoArgs) -> Result<UpdateAutoOut, String> {
+        use ark_contracts::client_options::{AUTO_UPDATE, Options};
+        let mut o = Options::load();
+        let was = o.0[AUTO_UPDATE];
+        let Some(v) = a.set else { return Ok(UpdateAutoOut { live_updates: was, changed: false }) };
+        let want = on_off(&v)?;
+        if want != was {
+            o.set(AUTO_UPDATE, want).map_err(|e| format!("Could not save the setting: {e}"))?;
+        }
+        Ok(UpdateAutoOut { live_updates: Options::load().0[AUTO_UPDATE], changed: want != was })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +258,13 @@ mod tests {
         };
         let l = Latest::from(&c);
         assert_eq!((l.tag.as_str(), l.asset.as_str(), l.size), ("v1.2.0", "OpenARK-v1.2.0.exe", 5));
+    }
+
+    #[test]
+    fn auto_takes_on_or_off() {
+        assert_eq!(on_off(" ON "), Ok(true));
+        assert_eq!(on_off("no"), Ok(false));
+        assert!(on_off("maybe").is_err());
     }
 
     /// The new exe's `update live` must act on the same installs as the `update install` that ran it.
