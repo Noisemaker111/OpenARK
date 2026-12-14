@@ -1,5 +1,9 @@
-//! Little-endian reading and writing of the save's primitives: ints, floats, UE4 `FString`s (kept in
-//! the exact form they were written: narrow or UTF-16, terminator included) and name references.
+//! Little-endian reading and writing of UE 4.5 archive primitives as ASE writes them: ints, floats,
+//! `FString`s (kept in the exact form they were written: narrow or UTF-16, terminator included),
+//! GUIDs and name references, and the tagged-property stream ([`tagged`]). `ark-save` (world saves)
+//! and `ark-package` (cooked packages) both read and write through these, so their round trips are
+//! byte for byte by construction.
+pub mod tagged;
 
 /// A UE4 `FString` exactly as serialized: length 0 for empty, `n` narrow bytes (NUL included), or
 /// `-n` UTF-16 units (NUL included). Kept raw so a rewrite is byte-identical.
@@ -27,6 +31,16 @@ impl ArkStr {
         matches!(self, ArkStr::Narrow(b) if b.len() == s.len() + 1 && b.starts_with(s.as_bytes()))
     }
 
+    /// Equal to `s` ignoring ASCII case, in either form (how `FName`s compare).
+    pub fn eq_ignore_ascii_case(&self, s: &str) -> bool {
+        let s = s.as_bytes();
+        match self {
+            ArkStr::Empty => s.is_empty(),
+            ArkStr::Narrow(b) => b.len() == s.len() + 1 && b[..s.len()].eq_ignore_ascii_case(s),
+            ArkStr::Wide(u) => u.len() == s.len() + 1 && u.iter().zip(s).all(|(&c, &x)| u8::try_from(c).is_ok_and(|c| c.eq_ignore_ascii_case(&x))),
+        }
+    }
+
     pub fn to_string_lossy(&self) -> String {
         match self {
             ArkStr::Empty => String::new(),
@@ -37,15 +51,15 @@ impl ArkStr {
     }
 }
 
-/// A reference into the name table: 1-based index and the FName instance number (N > 0 means the
-/// suffix `_<N-1>`).
+/// A reference into the name table (saves count from 1, packages from 0) and the FName instance
+/// number (N > 0 means the suffix `_<N-1>`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NameRef {
     pub index: i32,
     pub instance: i32,
 }
 
-pub(crate) struct Reader<'a> {
+pub struct Reader<'a> {
     b: &'a [u8],
     pos: usize,
 }
@@ -90,6 +104,31 @@ impl<'a> Reader<'a> {
         Ok(f32::from_le_bytes(self.array()?))
     }
 
+    pub fn u16(&mut self) -> Result<u16, String> {
+        Ok(u16::from_le_bytes(self.array()?))
+    }
+
+    pub fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.array()?))
+    }
+
+    pub fn i64(&mut self) -> Result<i64, String> {
+        Ok(i64::from_le_bytes(self.array()?))
+    }
+
+    pub fn u64(&mut self) -> Result<u64, String> {
+        Ok(u64::from_le_bytes(self.array()?))
+    }
+
+    pub fn guid(&mut self) -> Result<[u8; 16], String> {
+        self.array()
+    }
+
+    /// Bytes left after the cursor.
+    pub fn remaining(&self) -> usize {
+        self.b.len() - self.pos
+    }
+
     /// A non-negative element count that fits in what is left of the input.
     pub fn count(&mut self) -> Result<usize, String> {
         let at = self.pos;
@@ -117,13 +156,17 @@ impl<'a> Reader<'a> {
 }
 
 #[derive(Default)]
-pub(crate) struct Writer {
+pub struct Writer {
     b: Vec<u8>,
 }
 
 impl Writer {
     pub fn len(&self) -> usize {
         self.b.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.b.is_empty()
     }
 
     pub fn as_slice(&self) -> &[u8] {
@@ -151,6 +194,22 @@ impl Writer {
     }
 
     pub fn f32(&mut self, v: f32) {
+        self.bytes(&v.to_le_bytes());
+    }
+
+    pub fn u16(&mut self, v: u16) {
+        self.bytes(&v.to_le_bytes());
+    }
+
+    pub fn u32(&mut self, v: u32) {
+        self.bytes(&v.to_le_bytes());
+    }
+
+    pub fn i64(&mut self, v: i64) {
+        self.bytes(&v.to_le_bytes());
+    }
+
+    pub fn u64(&mut self, v: u64) {
         self.bytes(&v.to_le_bytes());
     }
 

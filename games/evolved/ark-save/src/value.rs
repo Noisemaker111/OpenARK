@@ -1,6 +1,6 @@
 //! Typed views of property values, for reading a world (stats, diffs) without changing how it is
 //! stored: every value stays the bytes the server wrote.
-use crate::io::Reader;
+use ue_archive::Reader;
 use crate::{Property, Save, Tag};
 
 #[derive(Clone, Debug, PartialEq)]

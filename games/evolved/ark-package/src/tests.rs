@@ -1,0 +1,325 @@
+use super::summary::{ChunkIds, EngineVersion, Summary};
+use super::*;
+
+/// A package shaped like ASE's cooked content (`PrimalGameData_BP.uasset`'s layout), built from parts
+/// so the tests need no game files: summary, names, imports, exports, depends, string asset
+/// references, an empty asset registry block, export data, and the trailing tag.
+fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
+    let names: Vec<ArkStr> = ["/Script/CoreUObject", "Class", "Package", "PrimalGameData_BP", "Default__PrimalGameData_BP", "None"].map(ArkStr::from_str).to_vec();
+    let n = |index| NameRef { index, instance: 0 };
+    let imports = vec![
+        Import { class_package: n(0), class_name: n(2), outer: 0, object_name: n(0) },
+        Import { class_package: n(0), class_name: n(1), outer: -1, object_name: n(3) },
+    ];
+    let mut exports: Vec<Export> = (0..bodies.len())
+        .map(|i| Export {
+            class: -2,
+            super_index: 0,
+            outer: 0,
+            object_name: NameRef { index: 4, instance: i as i32 },
+            object_flags: 0x0000_0008,
+            serial_size: bodies[i].len() as i64,
+            serial_offset: 0,
+            forced_export: 0,
+            not_for_client: 0,
+            not_for_server: 0,
+            package_guid: [0; 16],
+            package_flags: 0,
+            not_for_editor_game: 0,
+        })
+        .collect();
+    let mut summary = Summary {
+        legacy_file_version: -3,
+        legacy_ue3_version: Some(864),
+        file_version_ue4: 405,
+        file_version_licensee_ue4: 10,
+        custom_versions: vec![],
+        total_header_size: 0,
+        folder_name: ArkStr::from_str("None"),
+        package_flags: 0x8000_0000,
+        name_count: names.len() as i32,
+        name_offset: 0,
+        export_count: exports.len() as i32,
+        export_offset: 0,
+        import_count: imports.len() as i32,
+        import_offset: 0,
+        depends_offset: 0,
+        string_asset_refs: Some((1, 0)),
+        thumbnail_table_offset: 0,
+        guid: [7; 16],
+        generations: vec![(exports.len() as i32, names.len() as i32)],
+        engine_version: EngineVersion { major: 0, minor: 0, patch: 0, changelist: 0, branch: ArkStr::Empty },
+        compression_flags: 0,
+        compressed_chunks: vec![],
+        package_source: 0x1221,
+        package_id: Some(0x1234),
+        additional_packages_to_cook: vec![],
+        texture_allocations: Some(0),
+        asset_registry_data_offset: Some(0),
+        bulk_data_start_offset: Some(0),
+        world_tile_info_data_offset: Some(0),
+        chunk_ids: ChunkIds::Array(vec![]),
+    };
+    let regions = [Region::Summary, Region::Names, Region::Imports, Region::Exports, Region::Depends, Region::StringAssetRefs, Region::AssetRegistry];
+    let mut p = Package {
+        summary: summary.clone(),
+        names,
+        imports,
+        exports: exports.clone(),
+        depends: vec![vec![-1]; bodies.len()],
+        string_asset_refs: vec![ArkStr::from_str("/Game/PrimalEarth/UI/Icons/HUD")],
+        asset_registry: vec![],
+        world_tile: None,
+        regions: regions.iter().map(|r| (0, 0, r.clone())).collect(),
+    };
+    // Region sizes do not depend on the offsets' values, so one sizing pass sets every offset.
+    let size = |p: &Package, i: usize| {
+        let one = Package { regions: vec![(0, 0, p.regions[i].2.clone())], ..p.clone() };
+        one.write_header().len()
+    };
+    let mut at = 0;
+    let mut starts = vec![];
+    for i in 0..regions.len() {
+        starts.push(at);
+        at += size(&p, i);
+    }
+    let header = at + gap;
+    summary.name_offset = starts[1] as i32;
+    summary.import_offset = starts[2] as i32;
+    summary.export_offset = starts[3] as i32;
+    summary.depends_offset = starts[4] as i32;
+    summary.string_asset_refs = Some((1, starts[5] as i32));
+    summary.asset_registry_data_offset = Some(starts[6] as i32);
+    summary.total_header_size = header as i32;
+    let mut data_at = header as i64;
+    for (e, body) in exports.iter_mut().zip(bodies) {
+        e.serial_offset = data_at;
+        data_at += body.len() as i64;
+    }
+    summary.bulk_data_start_offset = Some(data_at);
+    p.summary = summary;
+    p.exports = exports;
+    let mut b = p.write_header();
+    b.extend(std::iter::repeat_n(0xAB, gap));
+    for body in bodies {
+        b.extend_from_slice(body);
+    }
+    b.extend_from_slice(&summary::PACKAGE_FILE_TAG.to_le_bytes());
+    b
+}
+
+#[test]
+fn header_round_trips_byte_for_byte() {
+    let b = build(&[b"\x05\0\0\0\0\0\0\0props", b"\x05\0\0\0\0\0\0\0cdo"], 0);
+    let p = Package::read(&b).unwrap();
+    assert_eq!(p.names.len(), 6);
+    assert_eq!(p.exports.len(), 2);
+    assert_eq!(p.summary.package_id, Some(0x1234));
+    assert_eq!(p.name(p.exports[1].object_name), "Default__PrimalGameData_BP_0");
+    assert_eq!(p.class_of(&p.exports[0]), "PrimalGameData_BP");
+    let c = p.check(&b);
+    assert!(c.ok(), "{c:?}");
+    assert_eq!(p.write_header(), b[..p.summary.total_header_size as usize]);
+    assert_eq!(p.regions.iter().map(|r| &r.2).collect::<Vec<_>>().len(), 7, "no gaps");
+}
+
+#[test]
+fn unaccounted_header_bytes_fail_the_check() {
+    let b = build(&[b"body"], 3);
+    let p = Package::read(&b).unwrap();
+    let c = p.check(&b);
+    assert_eq!(c.gap_bytes, 3);
+    assert!(!c.ok());
+    // The gap is kept, so the header still writes back identically: the failure is the gap itself.
+    assert_eq!(c.first_diff, None);
+}
+
+#[test]
+fn exports_must_tile_the_data_region() {
+    let mut b = build(&[b"aaaa", b"bbbb"], 0);
+    let mut p = Package::read(&b).unwrap();
+    p.exports[1].serial_offset += 1;
+    // SerialOffset sits 32 bytes into an export entry (3 indices, name, flags, SerialSize).
+    let at = p.summary.export_offset as usize + 76 + 32;
+    b[at..at + 8].copy_from_slice(&p.exports[1].serial_offset.to_le_bytes());
+    let p = Package::read(&b).unwrap();
+    let c = p.check(&b);
+    assert!(c.tiling.as_deref().unwrap_or("").contains("starts at"), "{c:?}");
+    assert!(!c.ok());
+}
+
+#[test]
+fn refuses_what_it_does_not_decode() {
+    assert!(Package::read(b"not a package at all").is_err());
+    let mut b = build(&[b"x"], 0);
+    b[4..8].copy_from_slice(&(-1i32).to_le_bytes());
+    assert!(Package::read(&b).unwrap_err().contains("legacy file version"));
+}
+
+/// The stock content itself, when samples were pulled into target/pkg-samples (never in git):
+/// `openark vps pull <Content/...uasset> target/pkg-samples/<name>`.
+#[test]
+fn stock_samples_round_trip_when_present() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/pkg-samples");
+    let Ok(rd) = std::fs::read_dir(&dir) else { return };
+    for f in rd.flatten() {
+        let b = std::fs::read(f.path()).unwrap();
+        let p = Package::read(&b).unwrap_or_else(|e| panic!("{}: {e}", f.path().display()));
+        let c = p.check(&b);
+        assert!(c.ok(), "{}: {c:?}", f.path().display());
+    }
+}
+
+mod props {
+    use super::*;
+    use crate::props::{raw_len, Tag, Value, RF_CLASS_DEFAULT_OBJECT};
+    use ue_archive::{tagged, Writer};
+
+    const NAMES: &[&str] = &[
+        "Health", "IntProperty", "FloatProperty", "bAlive", "BoolProperty", "Kind", "ByteProperty", "EKind", "EKind::Big", "Tag", "NameProperty",
+        "Title", "StrProperty", "Owner", "ObjectProperty", "Lazy", "LazyObjectProperty", "Icon", "AssetObjectProperty", "OnHit", "DelegateProperty",
+        "OnDied", "MulticastDelegateProperty", "Loc", "StructProperty", "Vector", "Stats", "DinoStats", "Ints", "ArrayProperty", "Flags", "Kinds",
+        "Entries", "Points", "Label", "TextProperty", "Mask", "UInt32Property", "Mass", "DoubleProperty", "Handler",
+    ];
+
+    fn pkg() -> Package {
+        let mut p = Package::read(&build(&[b"x"], 0)).unwrap();
+        p.names.extend(NAMES.iter().map(|s| ArkStr::from_str(s)));
+        p
+    }
+
+    fn n(p: &Package, s: &str) -> NameRef {
+        NameRef { index: p.names.iter().position(|x| x.is_ascii(s)).unwrap_or_else(|| panic!("{s}")) as i32, instance: 0 }
+    }
+
+    fn prop(w: &mut Writer, p: &Package, name: &str, ty: &str, tag: Tag, value: &[u8]) {
+        tagged::write_tag(w, n(p, name), n(p, ty), value.len() as i32, 0, tag);
+        w.bytes(value);
+    }
+
+    fn le(parts: &[&[u8]]) -> Vec<u8> {
+        parts.concat()
+    }
+
+    /// One object with a property of every kind 4.5 tags, then the GUID and the class's own data.
+    #[test]
+    fn every_value_kind_decodes_and_writes_back_byte_for_byte() {
+        let p = pkg();
+        let none = n(&p, "None");
+        let mut nested = Writer::default();
+        prop(&mut nested, &p, "Health", "IntProperty", Tag::None, &7i32.to_le_bytes());
+        nested.name(none);
+        let nested = nested.into_vec();
+        let name = |s: &str| [n(&p, s).index.to_le_bytes(), 0i32.to_le_bytes()].concat();
+        let mut w = Writer::default();
+        prop(&mut w, &p, "Health", "IntProperty", Tag::None, &(-3i32).to_le_bytes());
+        prop(&mut w, &p, "Health", "FloatProperty", Tag::None, &f32::NAN.to_bits().to_le_bytes());
+        prop(&mut w, &p, "bAlive", "BoolProperty", Tag::Bool(1), &[]);
+        prop(&mut w, &p, "Kind", "ByteProperty", Tag::Byte(none), &[9]);
+        prop(&mut w, &p, "Kind", "ByteProperty", Tag::Byte(n(&p, "EKind")), &name("EKind::Big"));
+        prop(&mut w, &p, "Tag", "NameProperty", Tag::None, &name("Vector"));
+        prop(&mut w, &p, "Title", "StrProperty", Tag::None, &le(&[&4i32.to_le_bytes(), b"Rex\0"]));
+        prop(&mut w, &p, "Owner", "ObjectProperty", Tag::None, &(-1i32).to_le_bytes());
+        prop(&mut w, &p, "Lazy", "LazyObjectProperty", Tag::None, &[5; 16]);
+        prop(&mut w, &p, "Icon", "AssetObjectProperty", Tag::None, &le(&[&3i32.to_le_bytes(), b"/G\0"]));
+        prop(&mut w, &p, "OnHit", "DelegateProperty", Tag::None, &le(&[&1i32.to_le_bytes(), &name("Handler")]));
+        prop(&mut w, &p, "OnDied", "MulticastDelegateProperty", Tag::None, &le(&[&1i32.to_le_bytes(), &2i32.to_le_bytes(), &name("Handler")]));
+        prop(&mut w, &p, "Loc", "StructProperty", Tag::Struct(n(&p, "Vector")), &[1; 12]);
+        prop(&mut w, &p, "Stats", "StructProperty", Tag::Struct(n(&p, "DinoStats")), &nested);
+        prop(&mut w, &p, "Ints", "ArrayProperty", Tag::Array(n(&p, "IntProperty")), &le(&[&2i32.to_le_bytes(), &1i32.to_le_bytes(), &2i32.to_le_bytes()]));
+        prop(&mut w, &p, "Flags", "ArrayProperty", Tag::Array(n(&p, "BoolProperty")), &le(&[&3i32.to_le_bytes(), &[1, 0, 1]]));
+        prop(&mut w, &p, "Kinds", "ArrayProperty", Tag::Array(n(&p, "ByteProperty")), &le(&[&1i32.to_le_bytes(), &name("EKind::Big")]));
+        prop(&mut w, &p, "Entries", "ArrayProperty", Tag::Array(n(&p, "StructProperty")), &le(&[&2i32.to_le_bytes(), &nested, &nested]));
+        prop(&mut w, &p, "Points", "ArrayProperty", Tag::Array(n(&p, "StructProperty")), &le(&[&2i32.to_le_bytes(), &[3; 24]]));
+        prop(&mut w, &p, "Label", "TextProperty", Tag::None, &[0, 0, 0, 0, 0xff, 0, 0, 0, 0]);
+        prop(&mut w, &p, "Mask", "UInt32Property", Tag::None, &u32::MAX.to_le_bytes());
+        prop(&mut w, &p, "Mass", "DoubleProperty", Tag::None, &2.5f64.to_le_bytes());
+        w.name(none);
+        w.u32(1);
+        w.bytes(&[0xee; 16]);
+        w.bytes(b"TAIL");
+        let data = w.into_vec();
+
+        let body = p.read_body(&data, -2, 0).unwrap();
+        assert_eq!(body.guid, Some((1, Some([0xee; 16]))));
+        assert_eq!(body.native, b"TAIL");
+        let v: Vec<&Value> = body.props.as_ref().unwrap().props.iter().map(|x| &x.value).collect();
+        assert_eq!(v.len(), 22);
+        assert_eq!(*v[0], Value::I32(-3));
+        assert_eq!(*v[1], Value::F32(f32::NAN.to_bits()));
+        assert_eq!(*v[2], Value::Bool);
+        assert_eq!(*v[3], Value::Byte(9));
+        assert_eq!(*v[4], Value::Enum(n(&p, "EKind::Big")));
+        assert_eq!(*v[5], Value::Name(n(&p, "Vector")));
+        assert_eq!(*v[6], Value::Str(ArkStr::from_str("Rex")));
+        assert_eq!(*v[7], Value::Object(-1));
+        assert_eq!(*v[8], Value::Lazy([5; 16]));
+        assert_eq!(*v[9], Value::Asset(ArkStr::from_str("/G")));
+        assert_eq!(*v[10], Value::Delegate(1, n(&p, "Handler")));
+        assert_eq!(*v[11], Value::Multicast(vec![(2, n(&p, "Handler"))]));
+        assert_eq!(*v[12], Value::Binary(vec![1; 12]));
+        assert!(matches!(v[13], Value::Struct(s) if s.props.len() == 1 && s.props[0].value == Value::I32(7)));
+        assert_eq!(*v[14], Value::Array(vec![Value::I32(1), Value::I32(2)]));
+        assert_eq!(*v[15], Value::Array(vec![Value::BoolItem(1), Value::BoolItem(0), Value::BoolItem(1)]));
+        assert_eq!(*v[16], Value::Array(vec![Value::Enum(n(&p, "EKind::Big"))]));
+        assert!(matches!(v[17], Value::Array(items) if items.len() == 2 && matches!(items[0], Value::Struct(_))));
+        // 4.5 tags do not name a struct array's element type: equal-size elements stay raw, one each.
+        assert_eq!(*v[18], Value::Array(vec![Value::Raw(vec![3; 12]), Value::Raw(vec![3; 12])]));
+        assert_eq!(*v[19], Value::Raw(vec![0, 0, 0, 0, 0xff, 0, 0, 0, 0]));
+        assert_eq!(*v[20], Value::U32(u32::MAX));
+        assert_eq!(*v[21], Value::F64(2.5f64.to_bits()));
+        let raw: usize = v.iter().map(|x| raw_len(x)).sum();
+        assert_eq!(raw, 24 + 9);
+        assert_eq!(p.write_body(&body), data);
+    }
+
+    #[test]
+    fn class_default_objects_hold_properties_only_and_uclass_exports_none() {
+        let p = pkg();
+        let mut w = Writer::default();
+        prop(&mut w, &p, "Health", "FloatProperty", Tag::None, &1f32.to_le_bytes());
+        w.name(n(&p, "None"));
+        let cdo = w.into_vec();
+        let body = p.read_body(&cdo, -2, RF_CLASS_DEFAULT_OBJECT | 0x1).unwrap();
+        assert_eq!((body.guid, body.native.len()), (None, 0));
+        assert_eq!(p.write_body(&body), cdo);
+        // Read as an ordinary object, the same bytes have no room for the GUID flag.
+        assert!(p.read_body(&cdo, -2, 0).unwrap_err().contains("GUID flag"));
+        let class = [0u32.to_le_bytes().as_slice(), b"class data"].concat();
+        let body = p.read_body(&class, 0, 0).unwrap();
+        assert_eq!((body.props.is_none(), body.guid, body.native), (true, Some((0, None)), b"class data".as_slice()));
+    }
+
+    #[test]
+    fn values_that_do_not_fit_their_type_stay_raw_and_none_ends_at_any_number() {
+        let p = pkg();
+        let mut w = Writer::default();
+        prop(&mut w, &p, "Health", "IntProperty", Tag::None, &[1, 2, 3, 4, 5]);
+        prop(&mut w, &p, "Loc", "StructProperty", Tag::Struct(n(&p, "Vector")), &[0; 11]);
+        // `FLinkerLoad` loads any name whose text is None as NAME_None, dropping the number.
+        w.name(NameRef { index: n(&p, "None").index, instance: 7 });
+        w.u32(0);
+        let data = w.into_vec();
+        let body = p.read_body(&data, -2, 0).unwrap();
+        let s = body.props.as_ref().unwrap();
+        assert_eq!(s.props[0].value, Value::Raw(vec![1, 2, 3, 4, 5]));
+        assert_eq!(s.props[1].value, Value::Raw(vec![0; 11]));
+        assert_eq!(s.end.instance, 7);
+        assert_eq!(p.write_body(&body), data);
+    }
+
+    /// Every export of the pulled stock samples written back from its decoded properties.
+    #[test]
+    fn stock_sample_exports_write_back_from_decoded_properties_when_present() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/pkg-samples");
+        let Ok(rd) = std::fs::read_dir(&dir) else { return };
+        for f in rd.flatten() {
+            let b = std::fs::read(f.path()).unwrap();
+            let p = Package::read(&b).unwrap();
+            for e in &p.exports {
+                let (_, c) = p.check_body(&b, e).unwrap_or_else(|err| panic!("{} {}: {err}", f.path().display(), p.name(e.object_name)));
+                assert_eq!(c.first_diff, None, "{} {}", f.path().display(), p.name(e.object_name));
+            }
+        }
+    }
+}
