@@ -4,26 +4,30 @@
 import { type Case, clientOpts, defaultArkfixBits, findCase, lowTickDefault } from "./cases.ts";
 import { codeHash, type Ledger, latest, readLedger } from "./ledger.ts";
 
-export interface GateResult { errors: string[]; warnings: string[]; ok: string[] }
+/** `rerun`: cases `openark land` runs because their record is missing, failed or stale. */
+export interface GateResult { errors: string[]; warnings: string[]; ok: string[]; rerun: string[] }
 
 const same = (a: string[] = [], b: string[] = []) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
 export function parityGate(release: boolean, l: Ledger = readLedger()): GateResult {
-  const r: GateResult = { errors: [], warnings: [], ok: [] };
+  const r: GateResult = { errors: [], warnings: [], ok: [], rerun: [] };
   const need = (c: Case, why: string, match: (bits?: string[]) => boolean = () => true) => {
     const rec = latest(l, c.id, (x) => x.pass && match(x.bits));
     if (!rec) {
+      r.rerun.push(c.id);
       const last = latest(l, c.id, (x) => match(x.bits));
       r.errors.push(`${c.id}: ${why}, and no passing parity record${last ? ` (last run ${last.at} failed: ${[...last.problems, ...last.failed.map((m) => `${m.phase} ${m.metric}`)].slice(0, 4).join(", ")})` : ""}. Prove it: openark parity run ${c.id}`);
       return;
     }
     const now = codeHash(c.covers);
     if (rec.code_hash !== now) {
+      r.rerun.push(c.id);
       (release ? r.errors : r.warnings).push(`${c.id}: passed ${rec.at} on code ${rec.code_hash}; its files changed since (now ${now}). Re-run: openark parity run ${c.id}`);
     } else r.ok.push(`${c.id}: passed ${rec.at} (${rec.code_hash})`);
   };
 
   const calib = latest(l, "stock-vs-stock");
+  if (!calib) r.rerun.push("stock-vs-stock");
   if (!calib) r.errors.push("stock-vs-stock: the tolerances were never checked against two stock runs. Run: openark parity run stock-vs-stock");
   else if (!calib.pass) r.errors.push(`stock-vs-stock failed ${calib.at}: the tolerances are tighter than stock's own noise (tools/parity/diff.ts TOLERANCE)`);
   const blind = latest(l, "behavior-shortcuts");

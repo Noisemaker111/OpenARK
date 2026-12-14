@@ -1,29 +1,38 @@
 #!/usr/bin/env bun
-// Land local main commits on GitHub main, which only accepts squash PRs with `check` green.
+// Land local main commits on GitHub main as plain commits, behind one gate.
 //
-//   bun tools/openark.ts land [--title "..."]
+//   bun tools/openark.ts land
 //
-// accept status (warning; app-release hard-gates) -> the test gate on Windows -> branch from local main -> push -> PR -> follow the `check` run live -> squash merge ->
-// reset local main to the merged origin/main (only after proving the trees are identical).
-// Each stage is timed into target/land-runs.jsonl.
-import { appendFileSync, mkdirSync } from "node:fs";
+// The one gate runs every proof the change needs at the same time, then pushes main (fast-forward):
+//   check     tools/check.ts on this PC (skipped when the same tree already passed here)
+//   linux     `openark vps test <crate>` for the Linux-only crates (test-os linux) the commits touch
+//   accept    `accept run`: rig scenarios not PROVEN on these files (rig slots run beside Jon's game)
+//   parity    `openark parity run <case>` for every perf default whose record is missing or stale
+// app-release then only reads the receipts these wrote (tools/accept/gate.ts), so a release adds no gate time.
+// Jon, Dec 14: "one gate", no PRs ("they are bloated ... these should be commits"). The GitHub ruleset
+// keeps main fast-forward only; CI still runs tools/check.ts on every push.
+// Each stage is timed into target/land-runs.jsonl; each proof's full output goes to target/land/<name>.log.
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { acceptWarn } from "./accept/gate.ts";
+import { acceptGate } from "./accept/gate.ts";
+import { passFor, contentTree } from "./gate/pass.ts";
+import { gateOs } from "./gate/plan.ts";
+import { parityGate } from "./parity/gate.ts";
 
-const REPO = "Noisemaker111/OpenARK";
 const root = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
 if (args.includes("-h") || args.includes("--help")) {
-  console.log('usage: openark land [--title "PR title"]   (default title: newest commit subject)');
+  console.log("usage: openark land   (runs the one gate, then pushes local main to origin/main as plain commits)");
   process.exit(0);
 }
-const titleArg = args.includes("--title") ? args[args.indexOf("--title") + 1] : undefined;
 
 const run = new Date().toISOString().replace(/[:.]/g, "-");
 const ledger = join(root, "target", "land-runs.jsonl");
-mkdirSync(join(root, "target"), { recursive: true });
+const logDir = join(root, "target", "land");
+mkdirSync(logDir, { recursive: true });
 const t0 = performance.now();
 const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${s}`);
+const bun = process.execPath;
 
 function sh(cmd: string[]): string {
   const p = Bun.spawnSync(cmd, { cwd: root, stdout: "pipe", stderr: "pipe" });
@@ -33,85 +42,120 @@ function sh(cmd: string[]): string {
   return p.stdout.toString().trim();
 }
 
-async function stage<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
-  const start = performance.now();
-  const record = (ok: boolean) => {
-    const ms = Math.round(performance.now() - start);
-    appendFileSync(ledger, JSON.stringify({ run, stage: name, ms, ok }) + "\n");
-    return (ms / 1000).toFixed(1);
-  };
-  try {
-    const r = await fn();
-    say(`   ${name} done in ${record(true)}s`);
-    return r;
-  } catch (e) {
-    console.error(`\n${name} FAILED after ${record(false)}s: ${(e as Error).message}`);
-    process.exit(1);
-  }
+function record(stage: string, start: number, ok: boolean): string {
+  const ms = Math.round(performance.now() - start);
+  appendFileSync(ledger, JSON.stringify({ run, stage, ms, ok }) + "\n");
+  return (ms / 1000).toFixed(1);
 }
 
-// Real-use gate status first. Warn only: land must work while Jon plays; app-release hard-gates (tools/accept/gate.ts).
-await stage("accept", () => {
-  say(acceptWarn());
-});
+/** Runs one proof with its output in target/land/<name>.log; resolves to an error text or null. */
+async function proof(name: string, cmd: string[]): Promise<string | null> {
+  const start = performance.now();
+  const log = join(logDir, `${name}.log`);
+  const out = createWriteStream(log);
+  say(`   ${name}: ${cmd.slice(cmd[0] === bun ? 1 : 0).join(" ")}`);
+  const p = Bun.spawn(cmd, { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const pump = async (s: ReadableStream<Uint8Array>) => {
+    for await (const chunk of s) out.write(chunk);
+  };
+  await Promise.all([pump(p.stdout), pump(p.stderr)]);
+  const code = await p.exited;
+  out.end();
+  const secs = record(name, start, code === 0);
+  if (code === 0) {
+    say(`   ${name} ok in ${secs}s`);
+    return null;
+  }
+  const tail = readFileSync(log, "utf8").trim().split("\n").slice(-15).join("\n");
+  say(`   ${name} FAILED in ${secs}s (${log})`);
+  return `${name} (exit ${code}, ${log}):\n${tail}`;
+}
 
-const { branch, title, count } = await stage("prepare", () => {
+function fail(msg: string): never {
+  console.error(`\n${msg}`);
+  process.exit(1);
+}
+
+const prepStart = performance.now();
+let changed: string[];
+try {
   if (sh(["git", "branch", "--show-current"]) !== "main") throw new Error("run from main");
-  if (sh(["git", "status", "--porcelain"])) throw new Error("commit or stash changes first");
+  // A parity record from a run outside land is fine to carry; anything else must be committed first.
+  const dirty = sh(["git", "status", "--porcelain"]).split("\n").filter((l) => l && !l.endsWith("tools/parity/ledger.json"));
+  if (dirty.length) throw new Error(`commit or stash changes first:\n${dirty.join("\n")}`);
   sh(["git", "fetch", "-q", "origin", "main"]);
   const [ahead, behind] = sh(["git", "rev-list", "--left-right", "--count", "main...origin/main"]).split(/\s+/).map(Number);
   if (!ahead) throw new Error("nothing to land: main equals origin/main");
   if (behind) throw new Error(`origin/main has ${behind} new commit(s); run: git rebase origin/main`);
-  const subjects = sh(["git", "log", "--format=%s", "origin/main..main"]).split("\n");
-  const sha = sh(["git", "rev-parse", "--short=7", "main"]);
-  return { branch: `land/${sha}`, title: titleArg ?? subjects[0]!, count: ahead };
-});
-say(`landing ${count} commit(s) as "${title}"`);
-
-// GitHub's `check` runs tools/check.ts on Linux, which skips the Windows-only payload and
-// installer suites (a broken installer test once reached main). Run the same gate here on
-// Windows, so every test in the repo runs on every land.
-if (process.platform === "win32") {
-  await stage("check (windows)", async () => {
-    const code = await Bun.spawn([process.execPath, "tools/check.ts"], { cwd: root, stdout: "inherit", stderr: "inherit" }).exited;
-    if (code !== 0) throw new Error(`tools/check.ts exited ${code}; fix the failures above, then land again`);
-  });
+  changed = sh(["git", "diff", "--name-only", "origin/main..main"]).split("\n").filter(Boolean);
+  say(`landing ${ahead} commit(s), ${changed.length} file(s):\n${sh(["git", "log", "--format=  %h %s", "origin/main..main"])}`);
+  record("prepare", prepStart, true);
+} catch (e) {
+  record("prepare", prepStart, false);
+  fail(`prepare FAILED: ${(e as Error).message}`);
 }
 
-const pr = await stage("push+pr", () => {
-  sh(["git", "push", "-q", "-f", "origin", `main:refs/heads/${branch}`]);
-  const body = sh(["git", "log", "--format=- %s", "origin/main..main"]) + "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)";
-  const url = sh(["gh", "pr", "create", "-R", REPO, "--base", "main", "--head", branch, "--title", title, "--body", body]);
-  say(url);
-  return url.match(/pull\/(\d+)/)![1]!;
-});
-
-await stage("check", async () => {
-  // gh pr checks --watch exits when every check finishes; its output shows progress.
-  // GitHub registers the PR's checks a few seconds after the PR opens and emits nothing we can
-  // wait on, so "no checks reported" is retried for up to 120 s (PR #52 took ~40 s on Dec 13). Any other exit is the real result.
-  for (let attempt = 0; ; attempt++) {
-    const p = Bun.spawn(["gh", "pr", "checks", pr, "-R", REPO, "--watch", "--fail-fast", "--interval", "5"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    const code = await p.exited;
-    if (code !== 0 && /no checks reported/i.test(out + err) && attempt < 60) {
-      if (attempt === 0) say("   waiting for GitHub to register the check");
-      await Bun.sleep(2_000); // watch-run: ok (GitHub check registration settle, no event exists)
-      continue;
+/** Linux-only crates (Cargo.toml says test-os = ["linux"]); the Windows check skips them, so the box runs them. */
+function linuxCrates(): { name: string; dir: string }[] {
+  const crates = join(root, "ark-render", "crates");
+  const out: { name: string; dir: string }[] = [];
+  for (const name of Bun.spawnSync(["git", "ls-files", "ark-render/crates/*/Cargo.toml"], { cwd: root }).stdout.toString().split("\n").filter(Boolean)) {
+    const toml = readFileSync(join(root, name), "utf8");
+    if (/test-os\s*=\s*\[\s*"linux"\s*\]/.test(toml)) {
+      const dir = name.replace(/\/Cargo\.toml$/, "");
+      out.push({ name: /^name\s*=\s*"([^"]+)"/m.exec(toml)?.[1] ?? dir.split("/").pop()!, dir });
     }
-    for (const line of out.split("\n").filter((l) => /\bcheck\b/.test(l)).slice(-1)) say(`   ${line.trim()}`);
-    if (code !== 0) throw new Error(`checks failed on PR #${pr}: https://github.com/${REPO}/pull/${pr}/checks\n${err.trim()}`);
-    return;
   }
-});
+  return existsSync(crates) ? out : [];
+}
 
-await stage("merge", () => {
-  const head = sh(["git", "rev-parse", "main"]);
-  sh(["gh", "pr", "merge", pr, "-R", REPO, "--squash", "--delete-branch", "--match-head-commit", head]);
+// Shared code the Linux crates build from: a change there needs them tested too.
+const SHARED = ["helpers/", "games/", "Cargo.lock", "ark-render/Cargo.lock", "ark-render/Cargo.toml", "rust-toolchain"];
+const linux = linuxCrates().filter((c) => changed.some((f) => f.startsWith(`${c.dir}/`) || SHARED.some((s) => f.startsWith(s))));
+const parity = parityGate(true);
+let acceptOpen = false;
+try {
+  acceptGate();
+} catch {
+  acceptOpen = true;
+}
+
+const proofs: Promise<string | null>[] = [];
+say("── gate");
+if (process.platform === "win32") {
+  const reused = passFor(root, contentTree(root), gateOs());
+  if (reused) say(`   check: this tree already passed at ${reused.at} (${reused.wallS}s); not run again`);
+  else proofs.push(proof("check", [bun, "tools/check.ts"]));
+}
+for (const c of linux) proofs.push(proof(`linux-${c.name}`, [bun, "tools/openark.ts", "vps", "test", c.name]));
+if (acceptOpen) proofs.push(proof("accept", ["accept", "run", "--repo", root]));
+const rerun = [...new Set(parity.rerun)];
+if (rerun.length) proofs.push(proof("parity", [bun, "tools/openark.ts", "parity", "run", ...rerun]));
+const failures = (await Promise.all(proofs)).filter((x): x is string => x !== null);
+if (failures.length) fail(`gate FAILED; nothing pushed:\n\n${failures.join("\n\n")}`);
+
+// The parity record is tracked (tools/parity/ledger.json): it lands with the code it proved, or a
+// later reset of main drops it and app-release finds the record missing (Dec 14, chain5).
+if (sh(["git", "status", "--porcelain", "tools/parity/ledger.json"])) {
+  sh(["git", "commit", "-q", "-m", `Parity record: ${rerun.join(", ") || "run outside land"}`, "--", "tools/parity/ledger.json"]);
+  say(`   committed the parity record (${rerun.join(", ")})`);
+}
+
+// Every receipt app-release reads must now be green.
+try {
+  acceptGate();
+} catch (e) {
+  fail(`gate FAILED after its proofs ran; nothing pushed:\n${(e as Error).message}`);
+}
+
+const pushStart = performance.now();
+try {
+  sh(["git", "push", "-q", "origin", "main:main"]);
   sh(["git", "fetch", "-q", "origin", "main"]);
-  if (sh(["git", "rev-parse", "main^{tree}"]) !== sh(["git", "rev-parse", "origin/main^{tree}"])) {
-    throw new Error("merged tree differs from local main; local main left untouched");
-  }
-  sh(["git", "reset", "-q", "--hard", "origin/main"]);
-});
-say(`landed PR #${pr} as ${sh(["git", "log", "-1", "--format=%h %s"])}`);
+  if (sh(["git", "rev-parse", "main"]) !== sh(["git", "rev-parse", "origin/main"])) throw new Error("origin/main is not local main after the push");
+  say(`   push done in ${record("push", pushStart, true)}s`);
+} catch (e) {
+  record("push", pushStart, false);
+  fail(`push FAILED: ${(e as Error).message}`);
+}
+say(`landed ${sh(["git", "log", "-1", "--format=%h %s"])}`);
