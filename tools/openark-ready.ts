@@ -34,6 +34,19 @@ export function parseReadyArgs(args: string[]): ReadyArgs {
   return out;
 }
 
+/**
+ * ready only means something in the worker's own worktree on this PC: it rebases that checkout and
+ * gates it with the PDB-backed checks. A compute job runs on a shipped copy on a Linux box, where the
+ * rebase lands in a throwaway tree (Dec 14: three workers got conflict markers synced back) and the
+ * PDB checks skip. tools/openark.ts carries compute's "this PC" head mark so the hook never moves it;
+ * this refuses if anything moves it anyway.
+ */
+export function remoteJobBlocker(env: Record<string, string | undefined> = process.env): string | null {
+  return env.COMPUTE_JOB_ID
+    ? `running inside compute job ${env.COMPUTE_JOB_ID} (a copy of the tree on another box); ready must run in your worktree on this PC: bun.exe tools/openark.ts ready`
+    : null;
+}
+
 export interface ReadyFacts {
   branch: string | null;
   head: string | null;
@@ -128,6 +141,8 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
   } catch (e) {
     return commandError((e as Error).message, json);
   }
+  const remote = remoteJobBlocker();
+  if (remote) return commandError(`ready: ${remote}`, json, 1);
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.code !== 0) return commandError("ready: not inside a git checkout", json, 1);
   const root = top.out;
