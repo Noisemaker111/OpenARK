@@ -462,6 +462,8 @@ function parseValue(
   return val;
 }
 
+const SPARSE_ARRAYS = new WeakSet<UPropVal[]>();
+
 /** Parses one `None`-terminated UE4.5 tagged property stream. Fixed-size array slots store into `name[idx]` AND array entries. */
 export function parseTaggedProperties(pkg: ParsedPackage, r: Reader): PropMap {
   const out: PropMap = {};
@@ -507,6 +509,7 @@ export function parseTaggedProperties(pkg: ParsedPackage, r: Reader): PropMap {
     for (const [idxStr, v] of Object.entries(slots)) {
       arr[Number(idxStr)] = v;
     }
+    SPARSE_ARRAYS.add(arr);
     out[k] = arr;
   }
   return out;
@@ -545,22 +548,38 @@ export function unrealToAssetFile(contentDir: string, unrealPath: string): strin
 
 export interface ResolvedCdo {
   chain: string[];
+  pkgChain: ParsedPackage[];
   properties: PropMap;
   subobjects: Record<string, PropMap>;
   pkg: ParsedPackage;
 }
 
-function mergeProps(base: PropMap, child: PropMap): PropMap {
+export function mergeProps(base: PropMap, child: PropMap): PropMap {
   const out: PropMap = { ...base };
   for (const [k, v] of Object.entries(child)) {
     const prev = out[k];
-    if (Array.isArray(prev) && Array.isArray(v) && v.some((x) => x === null)) {
-      // Sparse fixed-size array override (e.g. MaxStatusValues[4] only set on child): overlay non-null slots.
+    const prevSparse = Array.isArray(prev) && SPARSE_ARRAYS.has(prev);
+    const childSparse = Array.isArray(v) && (SPARSE_ARRAYS.has(v) || v.some((x) => x === null));
+    if (prevSparse && !Array.isArray(v)) {
+      // Child only overrode fixed-size array slot 0 (serialized with arrayIndex=0 as a scalar).
+      const merged = prev.slice();
+      merged[0] = v;
+      SPARSE_ARRAYS.add(merged);
+      out[k] = merged;
+    } else if (childSparse && prev !== undefined && !Array.isArray(prev)) {
+      // Parent only overrode slot 0 (scalar); child set higher slots.
+      const merged = v.slice();
+      if (merged[0] === null || merged[0] === undefined) merged[0] = prev;
+      SPARSE_ARRAYS.add(merged);
+      out[k] = merged;
+    } else if (Array.isArray(prev) && Array.isArray(v) && (prevSparse || childSparse)) {
+      // Sparse fixed-size array override (e.g. MaxStatusValues[0..1] on child): overlay non-null slots.
       const len = Math.max(prev.length, v.length);
       const merged: UPropVal[] = new Array(len);
       for (let i = 0; i < len; i++) {
-        merged[i] = i < v.length && v[i] !== null ? v[i]! : (i < prev.length ? prev[i]! : null);
+        merged[i] = i < v.length && v[i] !== null && v[i] !== undefined ? v[i]! : (i < prev.length ? prev[i]! : null);
       }
+      SPARSE_ARRAYS.add(merged);
       out[k] = merged;
     } else {
       out[k] = v;
@@ -597,6 +616,7 @@ export function resolveCdoChain(
   let properties: PropMap = {};
   const subobjects: Record<string, PropMap> = {};
   const chain: string[] = [];
+  const pkgChain: ParsedPackage[] = [];
 
   // Walk parent Blueprint chain if SuperStruct points to a /Game/... package.
   if (bpClass && bpClass.superIndex < 0 && contentDir) {
@@ -606,6 +626,7 @@ export function resolveCdoChain(
       if (parentFile && existsSync(parentFile) && path.resolve(parentFile) !== path.resolve(filePath)) {
         const parent = resolveCdoChain(parentFile, contentDir, cache, depth + 1);
         chain.push(...parent.chain);
+        pkgChain.push(...parent.pkgChain);
         properties = parent.properties;
         for (const [sn, sp] of Object.entries(parent.subobjects)) {
           subobjects[sn] = { ...sp };
@@ -615,6 +636,7 @@ export function resolveCdoChain(
   }
 
   chain.push(bpClass?.objectName ?? path.basename(filePath, ".uasset"));
+  pkgChain.push(pkg);
   if (cdo) {
     properties = mergeProps(properties, parseExportProperties(pkg, cdo));
     // Also parse direct subobjects owned by the CDO (e.g., DinoCharacterStatusComponent, InventoryComponent).
@@ -628,5 +650,5 @@ export function resolveCdoChain(
     }
   }
 
-  return { chain, properties, subobjects, pkg };
+  return { chain, pkgChain, properties, subobjects, pkg };
 }

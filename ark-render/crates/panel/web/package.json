@@ -4,8 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "check": "tsc --noEmit && bun scripts/check-ui.ts"
+    "gen:data": "bun ../../../../tools/sim/gen-creatures.ts",
+    "build": "bun run gen:data && vite build",
+    "check": "bun ../../../../tools/sim/gen-creatures.ts --check && tsc --noEmit && bun scripts/check-ui.ts"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

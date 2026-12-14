@@ -27,6 +27,7 @@ import {
   settingKey,
   settingSearchRank,
   solveRaise,
+  tamingSettingsOf,
   tamingStats,
   templateNote,
   templateScope,
@@ -37,6 +38,7 @@ import { ArkIcon } from "../components/ArkIcon";
 import { type ApplyPage, type PresetCardData, PresetDrawer } from "../components/PresetDrawer";
 import { ControlRow, NumberField, SettingRow } from "../components/SettingRow";
 import { StatMatrix } from "../components/StatMatrix";
+import { TamingPreview } from "../components/TamingPreview";
 import { Button, Card, Empty, Input, Segmented, Select, Slider, Switch } from "../components/ui";
 
 type NavId = PageId | "all";
@@ -188,7 +190,8 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
 
   // What the current values mean in game
   const rates = ratesOf(numByName, boolByName);
-  const { sp, taming, dinoFood, hatch, mature, cuddleInt, imprintAmt } = rates;
+  const { sp, hatch, mature, cuddleInt, imprintAmt } = rates;
+  const tameSettings = tamingSettingsOf(rates);
   const spMature = sp ? SP.mature : 1;
   const spCuddle = sp ? SP.cuddle : 1;
   const harvest = rates.harvest;
@@ -213,7 +216,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   const creature: CreatureSpec = CREATURES.find((c) => c.name === creatureName) || CREATURES[0];
   const breedCreature: CreatureSpec = creature.matureMin > 0 ? creature : BREEDABLE.find((c) => c.name === "Rex") || BREEDABLE[0];
   const ko = knockoutStats(creature, maxWild);
-  const tame = tamingStats(creature, maxWild, taming, dinoFood);
+  const tame = tamingStats(creature, maxWild, tameSettings);
   const selBreed = breedingStats(breedCreature, hatch, mature, cuddleInt, imprintAmt);
   const breedWatch = [breedCreature, ...CREATURES.filter((c) => IMPRINT_WATCH.includes(c.name) && c.matureMin > 0 && c.name !== breedCreature.name)].map(
     (c) => ({ creature: c, ...breedingStats(c, hatch, mature, cuddleInt, imprintAmt) }),
@@ -403,7 +406,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
         <span className="text-muted">Level {maxWild} on kibble</span>
         {TAME_BENCH.map(({ c, short }) => (
           <Fact key={c.name} icon={c.icon}>
-            {short} {durMin(tamingStats(c, maxWild, taming, dinoFood).kibbleMin)}
+            {short} {durMin(tamingStats(c, maxWild, tameSettings).kibbleMin)}
           </Fact>
         ))}
       </>
@@ -504,42 +507,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
 
     if (id === "rates") {
       extras.taming = {
-        tail: (
-          <div className="space-y-2.5 px-4 py-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 text-sm text-fg">
-                Taming a level {maxWild} {creature.name}
-                {creature.passive && <span className="text-subtle"> · passive tame</span>}
-              </div>
-              {creaturePicker(SORTED_CREATURES, creature.name)}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-2">
-              <Fact icon="kibble">
-                {tame.kibbleCnt} kibble · {durMin(tame.kibbleMin)}
-              </Fact>
-              <Fact icon="raw_prime_meat">
-                {tame.primeCnt} prime meat · {durMin(tame.primeMin)}
-              </Fact>
-              <Fact icon="narcotic">
-                {tame.kibbleNarc} to {tame.rawNarc} narcotics
-              </Fact>
-            </div>
-            {!creature.passive && (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-2">
-                <span className="text-muted">
-                  Knockout: {ko.torpor.toLocaleString()} torpor{creature.headMult > 1 ? `, ${creature.headMult}× headshots` : ""}
-                </span>
-                <Fact icon="tranq_dart">{ko.darts} darts</Fact>
-                <Fact icon="shocking_dart">{ko.shock} shocking</Fact>
-                <Fact icon="tranq_arrow">
-                  <span className={ko.killRisk ? "text-red-400" : ""}>
-                    {ko.arrows} arrows{ko.killRisk ? ", may kill" : ""}
-                  </span>
-                </Fact>
-              </div>
-            )}
-          </div>
-        ),
+        tail: <TamingPreview creature={creature} wildLvl={maxWild} tame={tame} ko={ko} picker={creaturePicker(SORTED_CREATURES, creature.name)} />,
       };
     } else if (id === "breeding") {
       top = (

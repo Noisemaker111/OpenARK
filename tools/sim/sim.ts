@@ -6,6 +6,8 @@ import path from "node:path";
 import { resolveCdoChain } from "./uasset-props.ts";
 import {
   DEFAULT_STOCK_SETTINGS,
+  type DinoTamingSpec,
+  type FoodItemSpec,
   LIVE_ISLAND_SETTINGS,
   type ServerTamingSettings,
   calibrateAgainstLiveLog,
@@ -17,6 +19,7 @@ import {
   resolveFoodAlias,
   simulateTaming,
 } from "./taming.ts";
+import { loadCookedExtract, runGenCreatures } from "./gen-creatures.ts";
 import {
   extractSupplyCrateSpec,
   resolveCrateAlias,
@@ -36,9 +39,12 @@ function hasFlag(args: string[], name: string): boolean {
   return args.includes(name);
 }
 
-function resolveContentDir(explicit?: string): string {
+function tryResolveContentDir(explicit?: string): string | null {
+  if (explicit) {
+    if (!existsSync(explicit)) throw new Error(`content directory not found: ${explicit}`);
+    return explicit;
+  }
   const candidates = [
-    explicit,
     process.env.ARK_CONTENT_DIR,
     process.env.ARK_DIR ? path.join(process.env.ARK_DIR, "ShooterGame", "Content") : undefined,
     "/srv/ark/server/ShooterGame/Content",
@@ -46,11 +52,56 @@ function resolveContentDir(explicit?: string): string {
     "D:\\SteamLibrary\\steamapps\\common\\ARK\\ShooterGame\\Content",
   ];
   for (const c of candidates) {
-    if (c && existsSync(c)) return c;
+    if (c && existsSync(path.join(c, "PrimalEarth", "Dinos", "Para", "Para_Character_BP.uasset"))) {
+      return c;
+    }
   }
+  return null;
+}
+
+function resolveContentDir(explicit?: string): string {
+  const dir = tryResolveContentDir(explicit);
+  if (dir) return dir;
   throw new Error(
     "ARK ShooterGame/Content directory not found (pass --content <dir> or run on the VPS with /srv/ark/server/ShooterGame/Content)",
   );
+}
+
+function loadDinoAndFood(
+  dinoArg: string,
+  foodArg: string,
+  explicitContent?: string,
+): { dino: DinoTamingSpec; food: FoodItemSpec } {
+  const contentDir = tryResolveContentDir(explicitContent);
+  const dinoPath = resolveDinoAlias(dinoArg);
+  const foodPath = resolveFoodAlias(foodArg);
+  if (contentDir) {
+    return {
+      dino: extractDinoSpec(dinoPath, contentDir),
+      food: extractFoodSpec(foodPath, contentDir),
+    };
+  }
+  const extract = loadCookedExtract();
+  const dNorm = dinoArg.trim().toLowerCase();
+  const dPathNorm = dinoPath.trim().toLowerCase();
+  const dinoEntry = extract.creatures.find(
+    (c) =>
+      c.name.toLowerCase() === dNorm
+      || c.spec.name.toLowerCase() === dNorm
+      || c.spec.blueprintPath.toLowerCase() === dPathNorm,
+  );
+  if (!dinoEntry) throw new Error(`dino '${dinoArg}' not found in cooked extract (and no local Content dir)`);
+
+  const fNorm = foodArg.trim().toLowerCase();
+  const fPathNorm = foodPath.trim().toLowerCase();
+  const foodEntry = extract.foods.find(
+    (f) =>
+      f.name.toLowerCase() === fNorm
+      || (f.label ?? "").toLowerCase() === fNorm
+      || f.blueprintPath.toLowerCase() === fPathNorm,
+  );
+  if (!foodEntry) throw new Error(`food '${foodArg}' not found in cooked extract (and no local Content dir)`);
+  return { dino: dinoEntry.spec, food: foodEntry };
 }
 
 function parseSettingsArgs(args: string[]): ServerTamingSettings {
@@ -95,7 +146,8 @@ Commands:
   openark sim crates --crate <white|green|blue|purple|yellow|red|red_double|path>
                      [--rolls 20000] [--quality-mult 1.5] [--top 20] [--seed 1] [--content <dir>] [--json]
   openark sim calibrate --log <tame-log.txt> --dino <name|path> --food <name|path>
-                        [--level <N>] [--preset stock|live] [--tolerance 2.0] [--content <dir>] [--json]`;
+                        [--level <N>] [--preset stock|live] [--tolerance 2.0] [--content <dir>] [--json]
+  openark sim gen-panel [--content <dir> | --vps | --check]`;
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -108,6 +160,9 @@ export async function main(argv: string[]): Promise<number> {
 
   try {
     switch (sub) {
+      case "gen-panel":
+        return await runGenCreatures(args);
+
       case "inspect": {
         const target = args.find((a) => !a.startsWith("--"));
         if (!target) throw new Error("usage: openark sim inspect <uasset-or-unreal-path> [--content <dir>]");
@@ -125,7 +180,6 @@ export async function main(argv: string[]): Promise<number> {
       }
 
       case "tame": {
-        const contentDir = resolveContentDir(getFlag(args, "--content"));
         const dinoArg = getFlag(args, "--dino") ?? "para";
         const foodArg = getFlag(args, "--food") ?? "mejoberry";
         const level = Number(getFlag(args, "--level") ?? "150");
@@ -133,8 +187,7 @@ export async function main(argv: string[]): Promise<number> {
         const settings = parseSettingsArgs(args);
 
         const t0 = performance.now();
-        const dino = extractDinoSpec(resolveDinoAlias(dinoArg), contentDir);
-        const food = extractFoodSpec(resolveFoodAlias(foodArg), contentDir);
+        const { dino, food } = loadDinoAndFood(dinoArg, foodArg, getFlag(args, "--content"));
         const res = simulateTaming({ dino, food, level, settings, initialFoodMissing: starved });
         const elapsedMs = Math.round((performance.now() - t0) * 10) / 10;
 
@@ -155,7 +208,7 @@ export async function main(argv: string[]): Promise<number> {
       }
 
       case "sweep": {
-        const contentDir = resolveContentDir(getFlag(args, "--content"));
+        const explicitContent = getFlag(args, "--content");
         const dinoList = (getFlag(args, "--dinos") ?? "para,raptor,argent,rex").split(",").map((s) => s.trim()).filter(Boolean);
         const multList = (getFlag(args, "--mults") ?? "1,5,15,30").split(",").map(Number).filter((n) => n > 0);
         const level = Number(getFlag(args, "--level") ?? "150");
@@ -164,9 +217,9 @@ export async function main(argv: string[]): Promise<number> {
         const t0 = performance.now();
         const rows = [];
         for (const d of dinoList) {
-          const dino = extractDinoSpec(resolveDinoAlias(d), contentDir);
-          const defaultFood = dino.foods.some((f) => /RawMeat/i.test(f.foodClass) && f.foodMult > 0) ? "rawmeat" : "mejoberry";
-          const food = extractFoodSpec(resolveFoodAlias(getFlag(args, "--food") ?? defaultFood), contentDir);
+          const probe = loadDinoAndFood(d, getFlag(args, "--food") ?? "rawmeat", explicitContent);
+          const defaultFood = probe.dino.foods.some((f) => /RawMeat/i.test(f.foodClass) && f.foodMult > 0) ? "rawmeat" : "mejoberry";
+          const { dino, food } = loadDinoAndFood(d, getFlag(args, "--food") ?? defaultFood, explicitContent);
           for (const mult of multList) {
             const r = simulateTaming({
               dino,
@@ -222,7 +275,6 @@ export async function main(argv: string[]): Promise<number> {
       case "calibrate": {
         const logPath = getFlag(args, "--log");
         if (!logPath || !existsSync(logPath)) throw new Error(`--log file not found: ${logPath ?? "(missing)"}`);
-        const contentDir = resolveContentDir(getFlag(args, "--content"));
         const dinoArg = getFlag(args, "--dino") ?? "para";
         const foodArg = getFlag(args, "--food") ?? "mejoberry";
         const tolerance = Number(getFlag(args, "--tolerance") ?? "2.0");
@@ -231,8 +283,7 @@ export async function main(argv: string[]): Promise<number> {
         const t0 = performance.now();
         const samples = parseLiveTameLog(readFileSync(logPath, "utf8"));
         const level = Number(getFlag(args, "--level") ?? String(samples[0]?.level || 10));
-        const dino = extractDinoSpec(resolveDinoAlias(dinoArg), contentDir);
-        const food = extractFoodSpec(resolveFoodAlias(foodArg), contentDir);
+        const { dino, food } = loadDinoAndFood(dinoArg, foodArg, getFlag(args, "--content"));
         const sim = simulateTaming({ dino, food, level, settings });
         const report = calibrateAgainstLiveLog(sim, samples, tolerance);
         const elapsedMs = Math.round((performance.now() - t0) * 10) / 10;
