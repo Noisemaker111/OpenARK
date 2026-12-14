@@ -148,6 +148,20 @@ pub struct GameState {
     pub rotation: Option<[f32; 3]>,
     pub player: Option<PlayerStats>,
     pub fps: f32,
+    /// The server's world clock as this client has it replicated (in a joined game).
+    pub clock: Option<WorldClock>,
+}
+
+/// `AShooterGameState` day and time of day, and the server's network time.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
+pub struct WorldClock {
+    pub day: i32,
+    /// Seconds into the in-game day (0..86400).
+    pub day_time: f32,
+    /// Server world time in seconds.
+    pub network_time: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

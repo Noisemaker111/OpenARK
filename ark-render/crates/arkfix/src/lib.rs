@@ -4,6 +4,7 @@
 mod bootprof;
 mod census;
 mod class_defaults;
+mod world_census;
 mod cpu_matinee;
 mod cpu_wave10;
 mod cpu_wave12;
@@ -17,6 +18,7 @@ mod find_func;
 mod fname;
 mod gt_cell;
 mod handover;
+mod handover_carry;
 use arkhook as hook;
 mod hotswap;
 mod loadfix;
@@ -295,6 +297,8 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
             ram::on_tick(gm);
         }
         class_defaults::on_tick();
+        world_census::on_tick();
+        handover_carry::on_tick();
         unsafe { (hotswap::host().tick_livemods_fn)(gm) };
     }
 }
