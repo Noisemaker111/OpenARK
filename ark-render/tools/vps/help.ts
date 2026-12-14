@@ -19,7 +19,7 @@ export const VPS_VERBS: VpsVerb[] = [
   // build
   { verb: "build", group: "build", args: "[<crate|ark-payload|dll|all>] [--fast|--release|--shrink] [--payload-only] [--no-download] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]", what: "cargo build on the host from this checkout (delta-synced)", example: "openark vps build arkfix --release" },
   { verb: "check", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--no-tests]", what: "cargo check (+ test build) on the host", example: "openark vps check livemods" },
-  { verb: "test", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--win] [-- <cargo-test-args...>]", what: "cargo test on the host, summary only", example: "openark vps test arkfix -- --lib" },
+  { verb: "test", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--win] [-- <test-binary-args...>]", what: "cargo test on the host, summary only (args after -- go to the test binary, e.g. a name filter)", example: "openark vps test livemods -- witness" },
   { verb: "sync", group: "build", args: "[<crate|dll|all>...] [--workspace <dir>]", what: "delta-sync crate sources to this worktree's host workspace, no cargo", example: "openark vps sync arkfix" },
   { verb: "pull", group: "build", args: "[--dll] [--workspace <dir>] <remote-path> <local-path>", what: "binary-safe download from the host", example: "openark vps pull /srv/ark/server/ShooterGame/Saved/Logs/ShooterGame.log target/island.log" },
   { verb: "prune", group: "build", args: "[--hours <N>] [--all] [--dry-run]", what: "delete stale /srv/ark/dev-build-wt-* workspaces", example: "openark vps prune --hours 48 --dry-run" },

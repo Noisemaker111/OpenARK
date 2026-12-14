@@ -35,6 +35,16 @@ export function penetrationDelta(before: Penetration | null, after: Penetration 
   return { wild_calls: after.wild_calls - b.wild_calls, half_limit: after.half_limit - b.half_limit, past_limit: after.past_limit - b.past_limit, max: after.max };
 }
 
+/** What the fight added to a cumulative per-key counter, largest first, zeros dropped. */
+export function countDelta(before: Record<string, number>, after: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(after)
+      .map(([k, v]) => [k, v - (before[k] ?? 0)] as const)
+      .filter(([, v]) => v > 0)
+      .sort((a, b) => b[1] - a[1]),
+  );
+}
+
 export interface WitnessRow {
   t: number;
   kind: string;
@@ -50,6 +60,22 @@ export interface WitnessRow {
   cause: string;
   script?: string[];
   callers: Array<[string, string]>;
+  /** `bad_floor` rows: the dino's failed floor depenetrations so far and what its sweep started inside. */
+  count?: number;
+  hit?: { start_penetrating: boolean; depth: number; key: string; component: string; actor: string; item: number };
+}
+
+/** `bad_floor` rows grouped by what the sweeps started inside: rows, distinct dinos, worst count. */
+export function badFloors(rows: WitnessRow[]): Record<string, { rows: number; dinos: number; max: number }> {
+  const out: Record<string, { rows: number; dinos: Set<string>; max: number }> = {};
+  for (const r of rows) {
+    if (r.kind !== "bad_floor" || !r.hit) continue;
+    const g = (out[r.hit.key] ??= { rows: 0, dinos: new Set(), max: 0 });
+    g.rows++;
+    g.dinos.add(r.ids);
+    g.max = Math.max(g.max, r.count ?? 0);
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, g]) => [k, { rows: g.rows, dinos: g.dinos.size, max: g.max }]));
 }
 
 function flag(args: string[], name: string): string | undefined {
@@ -104,14 +130,14 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
   const want = flag(ctx.args, "--class");
   const witnessFile = ctx.testmap ? `/srv/ark/testmaps/${ctx.testmap}/state/witness.jsonl` : null;
   const linesAtStart = witnessFile ? Number(host(`wc -l < ${witnessFile} 2>/dev/null || echo 0`).trim().split("\n").pop()) || 0 : 0;
-  const penetration = (): Penetration | null => {
+  const summary = (): { since_ms?: number; penetration?: Penetration; penetration_by?: Record<string, number> } | null => {
     if (!ctx.testmap) return null;
     const line = host(`cat /srv/ark/testmaps/${ctx.testmap}/state/witness-summary.json 2>/dev/null || true`)
       .split("\n")
       .find((l) => l.startsWith("{"));
-    return line ? ((JSON.parse(line) as { penetration?: Penetration }).penetration ?? null) : null;
+    return line ? JSON.parse(line) : null;
   };
-  const penetrationBefore = penetration();
+  const first = summary();
 
   const alpha = await ctx.step("find_wild_alpha", async () => {
     for (const cls of want ? [want] : ALPHAS) {
@@ -169,7 +195,11 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
 
   // The summary is rewritten at most every 10 s: run past that so it holds the whole fight.
   await c.stepTicks({ seconds: 11 }, 60_000);
-  const penetrationFight = penetrationDelta(penetrationBefore, penetration());
+  // A livemods reload starts the witness counters over (new `since_ms`): then the fight is all of `after`.
+  const after = summary();
+  const before = after?.since_ms === first?.since_ms ? first : null;
+  const penetrationFight = penetrationDelta(before?.penetration ?? null, after?.penetration ?? null);
+  const penetrationBy = countDelta(before?.penetration_by ?? {}, after?.penetration_by ?? {});
   const rows = witnessFile ? parseWitness(host(`tail -n +${linesAtStart + 1} ${witnessFile} 2>/dev/null`)) : [];
   const noticed = unexplained(rows, alpha.at, alpha.ids);
   const byCause: Record<string, number> = {};
@@ -189,6 +219,8 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
       removals_by_cause: byCause,
       stuck_in_floor: rows.filter((r) => r.kind === "destroy" && r.cause.startsWith("stuck-in-floor")).length,
       penetration: penetrationFight,
+      penetration_by: penetrationBy,
+      bad_floor: badFloors(rows),
       witness_rows: rows.length,
     },
     notes: [

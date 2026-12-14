@@ -54,6 +54,48 @@ pub fn bad_floor_penetrations(movement: usize) -> Option<(usize, i32)> {
     crate::ue::is_canonical_ptr(owner).then_some((owner, count))
 }
 
+/// The hit a floor sweep started inside (`FHitResult`, 0x88 bytes, same layout on Linux: flags +0,
+/// Normal +0x14, ImpactPoint +0x20, PenetrationDepth +0x50, Item +0x54, Actor +0x60, Component
+/// +0x68 (weak pointers), BodyInstance +0x70, FaceIndex +0x80).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PenetrationHit {
+    pub blocking: bool,
+    pub start_penetrating: bool,
+    pub depth: f32,
+    pub normal: [f32; 3],
+    pub impact: [f32; 3],
+    pub item: i32,
+    pub face: i32,
+    pub actor: usize,
+    pub component: usize,
+    pub body: usize,
+}
+
+/// Reads the `FHitResult` `ResolvePenetrationImpl` got (rdx), resolving its actor and component.
+#[cfg(target_os = "linux")]
+pub fn penetration_hit(hit: usize) -> Option<PenetrationHit> {
+    use crate::ue::{WeakPtr, weak_get};
+    if !crate::ue::is_canonical_ptr(hit) {
+        return None;
+    }
+    let read = |off: usize| unsafe { ((hit + off) as *const u32).read_unaligned() };
+    let f = |off: usize| f32::from_bits(read(off));
+    let v3 = |off: usize| [f(off), f(off + 4), f(off + 8)];
+    let weak = |off: usize| weak_get(&WeakPtr { object_index: read(off) as i32, serial_number: read(off + 4) as i32 });
+    Some(PenetrationHit {
+        blocking: read(0) & 1 != 0,
+        start_penetrating: read(0) & 2 != 0,
+        depth: f(0x50),
+        normal: v3(0x14),
+        impact: v3(0x20),
+        item: read(0x54) as i32,
+        face: read(0x80) as i32,
+        actor: weak(0x60),
+        component: weak(0x68),
+        body: unsafe { ((hit + 0x70) as *const usize).read_unaligned() },
+    })
+}
+
 /// `AActor::LastEnterStasisTime` (f64 world seconds; `HandleUnstasised` 0xa9af17 and 0xa9b308).
 pub const ACTOR_LAST_ENTER_STASIS_TIME: usize = 0x188;
 /// `AActor::OriginalCreationTime` (f64 world seconds, kept in saves; `HandleUnstasised` 0xa9b2c6).

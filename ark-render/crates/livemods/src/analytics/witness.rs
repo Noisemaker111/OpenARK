@@ -11,7 +11,8 @@ use ark_contracts::kv::{json_escape, now_unix_ms};
 use ark_server_abi::abi::{Regs, TAP_DESTROY, TAP_DIE, TAP_FELL_OUT, TAP_LIFESPAN, TAP_PENETRATION};
 use ark_server_abi::offsets::WILD_TEAM_MAX;
 use ark_server_abi::removal::{
-    BAD_FLOOR_PENETRATION_LIMIT, bad_floor_penetrations, damage_type_name, script_callers, stasis_clocks, tap_callers,
+    BAD_FLOOR_PENETRATION_LIMIT, PenetrationHit, bad_floor_penetrations, damage_type_name, penetration_hit, script_callers,
+    stasis_clocks, tap_callers,
 };
 use ark_server_abi::sim::is_stasised;
 use ark_server_abi::ue::is_pending_kill;
@@ -31,6 +32,8 @@ const ROTATE_BYTES: u64 = 16 << 20;
 const MAX_NOTES: usize = 8192;
 const CHAIN_DEPTH: usize = 12;
 const SCRIPT_DEPTH: usize = 4;
+const MAX_BAD_FLOOR_ROWS: u32 = 4000;
+const MAX_BAD_FLOOR_KEYS: usize = 256;
 
 /// What the witness saw happen to one dino before its removal.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -154,6 +157,15 @@ impl Penetrations {
     }
 }
 
+/// What a wild dino's floor sweep started inside: the component class and its mesh, else the actor class.
+pub fn bad_floor_key(component_class: &str, mesh: &str, actor_class: &str) -> String {
+    match (component_class, mesh) {
+        ("", _) => format!("actor {}", if actor_class.is_empty() { "none" } else { actor_class }),
+        (c, "") => c.to_string(),
+        (c, m) => format!("{c} {m}"),
+    }
+}
+
 /// At most `JOURNAL_PER_MINUTE` journal lines per minute; the rest are counted.
 #[derive(Default)]
 pub struct Limiter {
@@ -186,6 +198,11 @@ struct State {
     by_cause: BTreeMap<String, u64>,
     by_caller: BTreeMap<String, u64>,
     penetrations: Penetrations,
+    bad_floor: BTreeMap<String, u64>,
+    /// Every wild dino entry, by what the hit that sent it there is in (A/B runs: which geometry
+    /// makes dinos start inside it more often than stock).
+    penetration_by: BTreeMap<String, u64>,
+    bad_floor_rows: u32,
     since_ms: u64,
     summary_dirty: bool,
     last_summary_ms: u64,
@@ -207,6 +224,9 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
             by_cause: BTreeMap::new(),
             by_caller: BTreeMap::new(),
             penetrations: Penetrations::default(),
+            bad_floor: BTreeMap::new(),
+            penetration_by: BTreeMap::new(),
+            bad_floor_rows: 0,
             since_ms: now_unix_ms(),
             summary_dirty: false,
             last_summary_ms: 0,
@@ -252,12 +272,14 @@ fn flush(st: &mut State, dir: &Path) {
             m.iter().map(|(k, v)| format!("\"{}\":{v}", json_escape(k))).collect::<Vec<_>>().join(",")
         };
         let body = format!(
-            "{{\"since_ms\":{},\"at_ms\":{now},\"journal_dropped\":{},\"by_cause\":{{{}}},\"by_caller\":{{{}}},\"penetration\":{}}}\n",
+            "{{\"since_ms\":{},\"at_ms\":{now},\"journal_dropped\":{},\"by_cause\":{{{}}},\"by_caller\":{{{}}},\"penetration\":{},\"bad_floor\":{{{}}},\"penetration_by\":{{{}}}}}\n",
             st.since_ms,
             st.limit.dropped,
             map(&st.by_cause),
             map(&st.by_caller),
-            st.penetrations.json()
+            st.penetrations.json(),
+            map(&st.bad_floor),
+            map(&st.penetration_by)
         );
         ark_contracts::kv::atomic_write_logged("livemods", &dir.join(WITNESS_SUMMARY), &body);
     }
@@ -284,10 +306,69 @@ pub fn on_tap(kind: u32, r: &Regs) {
                     st.penetrations.add(count);
                     st.summary_dirty = true;
                 });
+                if let Some(h) = penetration_hit(r.rdx) {
+                    let key = hit_key(&h);
+                    with(|st| bump(&mut st.penetration_by, &key));
+                    if count >= 1 {
+                        bad_floor(owner, count, &h, key);
+                    }
+                }
             }
         }
         _ => {}
     }
+}
+
+/// A wild dino entering `ResolvePenetrationImpl` with failed floor depenetrations: what its sweep
+/// started inside, so A/B runs show which geometry answers differently from stock.
+fn hit_key(h: &PenetrationHit) -> String {
+    let mesh = reflect::get::<usize>(h.component, "StaticMesh").filter(|&m| m != 0).map(reflect::obj_name).unwrap_or_default();
+    bad_floor_key(&reflect::class_name(h.component), &mesh, &reflect::class_name(h.actor))
+}
+
+/// Counts `key` in a summary map capped at `MAX_BAD_FLOOR_KEYS` keys.
+fn bump(m: &mut BTreeMap<String, u64>, key: &str) {
+    if m.len() < MAX_BAD_FLOOR_KEYS || m.contains_key(key) {
+        *m.entry(key.to_string()).or_default() += 1;
+    }
+}
+
+fn bad_floor(a: usize, count: i32, h: &PenetrationHit, key: String) {
+    let comp_class = reflect::class_name(h.component);
+    let actor_class = reflect::class_name(h.actor);
+    let at = actor_location_arr(a).unwrap_or([0.0; 3]);
+    let ids = (reflect::get::<u32>(a, "DinoID1").unwrap_or(0), reflect::get::<u32>(a, "DinoID2").unwrap_or(0));
+    let class = reflect::class_name(a);
+    let v3 = |v: [f32; 3]| format!("[{:.1},{:.1},{:.1}]", v[0], v[1], v[2]);
+    with(|st| {
+        bump(&mut st.bad_floor, &key);
+        if st.bad_floor_rows >= MAX_BAD_FLOOR_ROWS {
+            return;
+        }
+        st.bad_floor_rows += 1;
+        st.buf.push_str(&format!(
+            "{{\"t\":{},\"kind\":\"bad_floor\",\"ids\":\"{}:{}\",\"class\":\"{}\",\"count\":{count},\"x\":{:.0},\"y\":{:.0},\"z\":{:.0},\"hit\":{{\"blocking\":{},\"start_penetrating\":{},\"depth\":{:.2},\"normal\":{},\"impact\":{},\"item\":{},\"face\":{},\"body\":\"{:#x}\",\"component\":\"{}\",\"component_name\":\"{}\",\"actor\":\"{}\",\"key\":\"{}\"}}}}\n",
+            now_unix_ms(),
+            ids.0,
+            ids.1,
+            json_escape(&class),
+            at[0],
+            at[1],
+            at[2],
+            h.blocking,
+            h.start_penetrating,
+            h.depth,
+            v3(h.normal),
+            v3(h.impact),
+            h.item,
+            h.face,
+            h.body,
+            json_escape(&comp_class),
+            json_escape(&reflect::obj_name(h.component)),
+            json_escape(&actor_class),
+            json_escape(&key),
+        ));
+    });
 }
 
 /// Who made a tapped call: native return addresses with names, and the Blueprint calls running.
@@ -501,6 +582,14 @@ mod tests {
         }
         assert_eq!(p, Penetrations { calls: 6, half_limit: 4, past_limit: 2, max: 12 });
         assert_eq!(p.json(), r#"{"wild_calls":6,"half_limit":4,"past_limit":2,"max":12}"#);
+    }
+
+    #[test]
+    fn bad_floors_name_the_mesh_or_the_actor() {
+        assert_eq!(bad_floor_key("InstancedStaticMeshComponent", "SM_Rock_01", "StaticMeshActor"), "InstancedStaticMeshComponent SM_Rock_01");
+        assert_eq!(bad_floor_key("LandscapeHeightfieldCollisionComponent", "", "Landscape"), "LandscapeHeightfieldCollisionComponent");
+        assert_eq!(bad_floor_key("", "", "Landscape"), "actor Landscape");
+        assert_eq!(bad_floor_key("", "", ""), "actor none");
     }
 
     #[test]
