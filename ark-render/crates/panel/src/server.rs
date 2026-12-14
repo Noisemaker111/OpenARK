@@ -4,6 +4,7 @@ use crate::config::{Config, MAPS};
 #[cfg(unix)]
 use std::path::PathBuf;
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -607,27 +608,45 @@ fn save_folders(c: &Config) -> Vec<String> {
     v
 }
 
-/// Packs every map's saved world, the cluster folder (what players carry between maps)
-/// and the server's ini files into backups/.
-pub async fn backup(c: &Config, reason: &str) -> Result<String, String> {
-    let saved = c.saved_dir();
-    let mut parts: Vec<String> = save_folders(c).into_iter().filter(|m| saved.join(m).exists()).collect();
-    if saved.join("Config").exists() {
-        parts.push("Config".into());
+fn ark_rel(c: &Config, p: &Path) -> Option<String> {
+    p.strip_prefix(&c.ark_dir).ok().map(|r| r.to_string_lossy().replace('\\', "/"))
+}
+
+/// Every path a full backup archives, relative to `ark_dir`: each map's live world through
+/// `collect_map_backup_rel_paths` (the one owner of "where a map's world lives", so a map
+/// whose world is in `Saved/SavedArks/` is backed up from there, not from a stale per-map
+/// folder), each map's and the shared `Config`, the cluster transfer folder, and panel.json.
+fn full_backup_rel_paths(c: &Config) -> Vec<String> {
+    let mut parts = BTreeSet::new();
+    for m in save_folders(c) {
+        parts.extend(collect_map_backup_rel_paths(c, &m));
+        let cfg = c.saved_dir().join(&m).join("Config");
+        if cfg.is_dir() && let Some(r) = ark_rel(c, &cfg) { parts.insert(r); }
     }
-    let has_cluster = c.cluster_dir().exists();
-    if parts.is_empty() && !has_cluster {
+    let shared = c.saved_dir().join("Config");
+    if shared.is_dir() && let Some(r) = ark_rel(c, &shared) { parts.insert(r); }
+    if c.cluster_dir().is_dir() {
+        parts.insert("cluster".into());
+    }
+    if c.ark_dir.join("panel.json").is_file() {
+        parts.insert("panel.json".into());
+    }
+    parts.into_iter().collect()
+}
+
+/// Packs every map's live world, the cluster folder (what players carry between maps)
+/// and the server's ini files into backups/, paths relative to `ark_dir`.
+pub async fn backup(c: &Config, reason: &str) -> Result<String, String> {
+    let parts = full_backup_rel_paths(c);
+    if parts.is_empty() {
         job_log("no saved world yet; nothing to back up");
         return Ok(String::new());
     }
     std::fs::create_dir_all(c.backups_dir()).map_err(|e| e.to_string())?;
     let name = format!("saves-{}-{reason}.tar.gz", crate::util::stamp());
     let out = c.backups_dir().join(&name).display().to_string();
-    let mut args: Vec<String> = vec!["-czf".into(), out, "-C".into(), saved.display().to_string()];
+    let mut args: Vec<String> = vec!["-czf".into(), out, "-C".into(), c.ark_dir.display().to_string()];
     args.extend(parts);
-    if has_cluster {
-        args.extend(["-C".into(), c.ark_dir.display().to_string(), "cluster".into()]);
-    }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     run_logged(Path::new("tar"), &args, None).await?;
     job_log(format!("backed up to {name}"));
@@ -678,12 +697,18 @@ fn prune_backups(c: &Config) {
 }
 
 /// Puts a backup's worlds and cluster folder back, keeping the current ones as another
-/// backup. Maps that were running start again.
+/// backup. Maps that were running start again. New archives are rooted at `ark_dir`
+/// (`server/...`, `maps/...`, `cluster/`); old ones are rooted at `Saved/` plus `cluster/`.
 pub async fn restore(c: &Config, name: &str) -> Result<(), String> {
     let file = c.backups_dir().join(name);
     if !valid_backup_name(name) || !file.exists() {
         return Err("no such backup".into());
     }
+    let entries = tar_list_entries(&file).await?;
+    let new_layout = entries.iter().any(|e| {
+        let cl = e.strip_prefix("./").unwrap_or(e);
+        cl.starts_with("server/") || cl.starts_with("maps/")
+    });
     let was = running(c).await;
     for m in &was {
         stop(c, m).await?;
@@ -691,13 +716,20 @@ pub async fn restore(c: &Config, name: &str) -> Result<(), String> {
     backup(c, "before-restore").await?;
     let saved = c.saved_dir();
     for m in save_folders(c) {
-        let _ = std::fs::remove_dir_all(saved.join(m));
+        let _ = std::fs::remove_dir_all(saved.join(&m));
+        let _ = std::fs::remove_file(saved.join("SavedArks").join(format!("{m}.ark")));
     }
     let _ = std::fs::remove_dir_all(c.cluster_dir());
-    let file = file.display().to_string();
-    // Worlds unpack into Saved/, the cluster folder into the panel's folder.
-    run_logged(Path::new("tar"), &["-xzf", &file, "-C", &saved.display().to_string(), "--exclude=cluster"], None).await?;
-    let _ = run_logged(Path::new("tar"), &["-xzf", &file, "-C", &c.ark_dir.display().to_string(), "cluster"], None).await;
+    let archive = file.display().to_string();
+    if new_layout {
+        // Everything unpacks back where it came from, relative to ark_dir; panel.json
+        // stays out so a restore can never clobber the running panel's own settings.
+        run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &c.ark_dir.display().to_string(), "--exclude=panel.json"], None).await?;
+    } else {
+        // Legacy full-cluster archives: worlds unpack into Saved/, cluster into ark_dir.
+        run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &saved.display().to_string(), "--exclude=cluster"], None).await?;
+        let _ = run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &c.ark_dir.display().to_string(), "cluster"], None).await;
+    }
     job_log(format!("restored {name}"));
     for m in &was {
         start(c, m).await?;
@@ -917,5 +949,45 @@ mod job_tests {
             "maps/Ragnarok/live-mods.txt".to_string(),
         ];
         assert!(select_map_restore_entries(&rag_only, "TheIsland").1.is_empty());
+    }
+
+    #[tokio::test]
+    async fn full_backup_contains_each_maps_live_world() {
+        let root = std::env::temp_dir().join(format!("openark-full-backup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut c = crate::config::tests::sample_config();
+        c.ark_dir = root.clone();
+        let write = |rel: &str, body: &str| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        };
+        // Dec 13 layout: the live Island world is in SavedArks; the per-map copy is stale.
+        write("server/ShooterGame/Saved/TheIsland/TheIsland.ark", "stale");
+        std::thread::sleep(Duration::from_millis(20));
+        write("server/ShooterGame/Saved/SavedArks/TheIsland.ark", "live island");
+        write("server/ShooterGame/Saved/SavedArks/765.arkprofile", "profile");
+        write("server/ShooterGame/Saved/Ragnarok/Ragnarok.ark", "live rag");
+        write("server/ShooterGame/Saved/TheIsland/Config/LinuxServer/Game.ini", "ini");
+        write("server/ShooterGame/Saved/Config/GameUserSettings.ini", "ini");
+        write("cluster/data.bin", "cluster");
+        write("panel.json", "{}");
+        write("maps/TheIsland/live-mods.txt", "123");
+
+        let name = backup(&c, "manual").await.unwrap();
+        assert!(valid_backup_name(&name), "{name}");
+        let entries = tar_list_entries(&c.backups_dir().join(&name)).await.unwrap();
+        let has = |want: &str| entries.iter().any(|e| e.strip_prefix("./").unwrap_or(e) == want);
+        for m in ["TheIsland", "Ragnarok"] {
+            let live = c.map_save_file(m).unwrap();
+            let rel = live.strip_prefix(&c.ark_dir).unwrap().to_string_lossy().replace('\\', "/");
+            assert!(has(&rel), "full backup lacks {m}'s live world {rel}: {entries:?}");
+        }
+        assert!(has("server/ShooterGame/Saved/SavedArks/765.arkprofile"), "{entries:?}");
+        assert!(!has("server/ShooterGame/Saved/TheIsland/TheIsland.ark"), "stale per-map world backed up instead of the live one: {entries:?}");
+        assert!(has("server/ShooterGame/Saved/TheIsland/Config/LinuxServer/Game.ini"), "{entries:?}");
+        assert!(has("cluster/data.bin"), "{entries:?}");
+        assert!(has("panel.json"), "{entries:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
