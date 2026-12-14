@@ -13,6 +13,8 @@ pub use judge::{
 
 #[cfg(target_os = "linux")]
 pub use live::{HitregTelemetry, client_command, settle_if_waiting, telemetry_snapshot, tick};
+#[cfg(target_os = "linux")]
+pub(crate) use live::probe_apply_in_flight;
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -247,9 +249,7 @@ mod live {
             rpc::call_orig(&ORIG_ON_IMPACT, this, stack, result);
         }
         let point = unsafe { *((hit + l.impact_point) as *const [f32; 3]) };
-        let mut arrow = WeakPtr { object_index: 0, serial_number: 0 };
-        let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_PTR_ASSIGN) };
-        assign(&mut arrow, this);
+        let arrow = weak_of(this);
         let should_settle = STATE.with(|s| {
             let mut st = s.borrow_mut();
             let used = st.taken.contains(&arrow);
@@ -269,6 +269,23 @@ mod live {
         if should_settle {
             settle();
         }
+    }
+
+    /// `TWeakObjectPtr` to `obj` through the engine's own assign.
+    fn weak_of(obj: usize) -> WeakPtr {
+        let mut w = WeakPtr { object_index: 0, serial_number: 0 };
+        let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_PTR_ASSIGN) };
+        assign(&mut w, obj);
+        w
+    }
+
+    /// Testmap probe: the exact in-flight branch of `decide` (snapshot + `apply_hit`) for one arrow.
+    pub(crate) fn probe_apply_in_flight(arrow: usize, target: usize, pawn: usize, point: [f32; 3], bone: &str) -> Option<ApplyOutcome> {
+        let l = STATE.with(|s| s.borrow().layout)?;
+        let shooter = actor_location_yaw(pawn).map(|l| l.0).unwrap_or([0.0; 3]);
+        let w = weak_of(arrow);
+        let snap = snapshot_arrow_damage(l, arrow, pawn);
+        Some(apply_hit(l, w, snap, target, pawn, point, shooter, bone))
     }
 
     fn is_wild_alive(actor: usize) -> bool {

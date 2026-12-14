@@ -167,11 +167,9 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
         // testmap loads and live maps fall back to).
         let own_copy = |so: Option<PathBuf>, file: &str| -> Result<PathBuf, String> {
             let dst = dir.join(file);
-            let src = so.unwrap_or_else(|| c.ark_dir.join("bin").join(file));
-            if src != dst && src.exists() {
-                std::fs::copy(&src, &dst)
-                    .map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
-            }
+            let src = so.unwrap_or_else(|| default_lib_source(&c.ark_dir, &map, file));
+            copy_own_lib(&src, &dst)?;
+            println!("[testmap] {file} from {}", src.display());
             Ok(dst)
         };
         let livemods_so = own_copy(livemods_override, "liblivemods.so")?;
@@ -804,9 +802,48 @@ pub fn cmd_staging(c: &Config, args: &[&str]) -> Result<(), String> {
     }
 }
 
+/// Where a testmap copies a server library from when `--arkfix`/`--livemods` is not given: the
+/// copy the live map of the same name runs (what `ark promote` keeps current), else `bin/`.
+/// `bin/` only changes on a panel release; on Dec 14 2026 it still held a Dec 9 arkfix with
+/// Wave 9 dino parking, so testmaps removed awake wild dinos that live never would.
+pub fn default_lib_source(ark_dir: &Path, map: &str, file: &str) -> PathBuf {
+    let live = ark_dir.join("maps").join(map).join(file);
+    if live.is_file() { live } else { ark_dir.join("bin").join(file) }
+}
+
+/// Copies a testmap's own library; a missing source is an error, never a testmap that silently
+/// boots without arkfix or livemods (Dec 14 2026: `--arkfix /tmp/...` is invisible to the
+/// panel's private /tmp, and the testmap came up with neither library loaded).
+pub fn copy_own_lib(src: &Path, dst: &Path) -> Result<(), String> {
+    if src == dst && dst.is_file() {
+        return Ok(());
+    }
+    if !src.is_file() {
+        return Err(format!("{} not found (the panel has a private /tmp; put overrides under the ark dir)", src.display()));
+    }
+    std::fs::copy(src, dst).map(|_| ()).map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn testmap_libraries_default_to_the_live_map_copy_not_the_release_bin() {
+        let ark = std::env::temp_dir().join(format!("tm-lib-src-{}", std::process::id()));
+        let (bin, live) = (ark.join("bin"), ark.join("maps/TheIsland"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::write(bin.join("libarkfix.so"), b"dec09").unwrap();
+        std::fs::write(live.join("libarkfix.so"), b"live").unwrap();
+        assert_eq!(default_lib_source(&ark, "TheIsland", "libarkfix.so"), live.join("libarkfix.so"));
+        assert_eq!(default_lib_source(&ark, "Ragnarok", "libarkfix.so"), bin.join("libarkfix.so"));
+        let dst = ark.join("tm.so");
+        assert!(copy_own_lib(&ark.join("missing.so"), &dst).unwrap_err().contains("not found"));
+        copy_own_lib(&live.join("libarkfix.so"), &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"live");
+        let _ = std::fs::remove_dir_all(&ark);
+    }
 
     #[test]
     fn offpc_timeouts_replace_old_values_in_the_net_driver_section() {
