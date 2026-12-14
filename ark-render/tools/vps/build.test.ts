@@ -6,6 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SshResult } from "../lib/ssh.ts";
 import { runBuild, workspaceFiles, workspaceManifestScript } from "./build.ts";
+import type { OffBoxBuilder } from "./offbox.ts";
+
+/** compute says it has no machine: the build runs on the box. */
+const onBox: OffBoxBuilder = async () => null;
 
 describe("remote workspace manifest", () => {
   const bash = Bun.which("bash");
@@ -51,7 +55,7 @@ describe("vps build result", () => {
       script = cmd;
       return { status: 101, stdout: "", stderr: "error: could not compile `livemods`" };
     };
-    const code = await runBuild(["livemods"], undefined, failingCargo);
+    const code = await runBuild(["livemods"], undefined, failingCargo, onBox);
     expect(code).toBe(101);
     expect(logs.at(-1)).toContain("build FAILED (exit 101)");
     // The remote script stops at the first failing step: cargo's exit is the script's exit.
@@ -61,13 +65,13 @@ describe("vps build result", () => {
 
   test("a passing build ends on `build ok`", async () => {
     const ok = async (): Promise<SshResult> => ({ status: 0, stdout: "", stderr: "" });
-    expect(await runBuild(["livemods"], undefined, ok)).toBe(0);
+    expect(await runBuild(["livemods"], undefined, ok, onBox)).toBe(0);
     expect(logs.at(-1)).toContain("build ok");
   });
 
   test("a lost connection (no exit code) is a failure, not a pass", async () => {
     const dropped = async (): Promise<SshResult> => ({ status: null, stdout: "", stderr: "" });
-    expect(await runBuild(["livemods"], undefined, dropped)).toBe(1);
+    expect(await runBuild(["livemods"], undefined, dropped, onBox)).toBe(1);
     expect(logs.at(-1)).toContain("build FAILED (exit 1)");
     log.mockClear();
     err.mockClear();
