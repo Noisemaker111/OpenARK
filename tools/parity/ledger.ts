@@ -40,8 +40,8 @@ export interface ParityRecord {
   hash_v?: HashVersion;
   pass: boolean;
   expect: Case["expect"];
-  a: { mask: string; idle: number; tick?: number };
-  b: { mask: string; idle: number; tick?: number };
+  a: { mask: string; idle: number; tick?: number; freeze_wild?: true };
+  b: { mask: string; idle: number; tick?: number; freeze_wild?: true };
   bits?: string[];
   map: string;
   save_sha256: string;

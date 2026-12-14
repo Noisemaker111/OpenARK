@@ -76,7 +76,8 @@ describe("launch on the box", () => {
   });
 });
 
-// A fake host: answers each step's bash the way the box does.
+// A fake host: answers each step's bash the way the box does. Its routes move 30 dinos a second
+// near the route, above the floor (floor.ts) a stock route must clear to count.
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 function probeFile(moving: number): string {
   const [start, s0, end] = fixture.trim().split("\n").map((l) => JSON.parse(l));
@@ -102,7 +103,7 @@ function fakeHost(bootedMaskB: string, calls: string[]): Exec {
       const peek = JSON.stringify({ kind: "peek", world_time: 990, candidates: [["d1", 1, 2, 3], ["d2", 4, 5, 6]] });
       return `@@A\n${peek}\n@@B\n${peek}\n@@END\n`;
     }
-    if (cmd.includes("snap start")) return `HZ 100 PIDS 1 2\nSNAP start A 1.0 0 4000000 3000000\nSNAP route A 21.0 400 4000000 3000000\nSNAP end A 61.0 1200 4000000 3000000\nSNAP start B 1.0 0 4000000 3000000\nSNAP route B 21.0 380 4000000 3000000\nSNAP end B 61.0 1100 4000000 3000000\nSAVE A 100\nSAVE B 100\n@@A\n${probeFile(3)}@@B\n${probeFile(3)}@@END\n`;
+    if (cmd.includes("snap start")) return `HZ 100 PIDS 1 2\nSNAP start A 1.0 0 4000000 3000000\nSNAP route A 21.0 400 4000000 3000000\nSNAP end A 61.0 1200 4000000 3000000\nSNAP start B 1.0 0 4000000 3000000\nSNAP route B 21.0 380 4000000 3000000\nSNAP end B 61.0 1100 4000000 3000000\nSAVE A 100\nSAVE B 100\n@@A\n${probeFile(30)}@@B\n${probeFile(30)}@@END\n`;
     return "";
   };
 }

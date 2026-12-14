@@ -190,7 +190,7 @@ fn update_player_water(player: usize, dino: usize) {
     }
 }
 
-fn destroy_actor(actor: usize) {
+pub(crate) fn destroy_actor(actor: usize) {
     let vtable = unsafe { *(actor as *const *const usize) };
     if vtable.is_null() || unsafe { *vtable.add(ACTOR_DESTROY_SLOT) } != ACTOR_DESTROY {
         eprintln!("probe: AActor::Destroy not at the expected slot; stand-in {actor:#x} left alive");
@@ -224,12 +224,14 @@ fn spawn_actor(world: usize, cls: usize, loc: &FVector, rot: &FRotator, params: 
     spawn(world, cls, loc, rot, params)
 }
 
-pub(crate) fn spawn_test_player(world: usize, loc: FVector) -> usize {
+/// The game mode's class in `field` (`DefaultPawnClass`, `PlayerControllerClass`); None without a game mode.
+fn game_mode_class(world: usize, field: &'static str) -> Option<usize> {
     let gm = unsafe { *((world + WORLD_AUTH_GAME_MODE) as *const usize) };
-    if gm == 0 {
-        return 0;
-    }
-    let Some(pawn_cls) = reflect::get::<usize>(gm, "DefaultPawnClass").filter(|&c| c != 0) else { return 0 };
+    (gm != 0).then(|| reflect::get::<usize>(gm, field)).flatten().filter(|&c| c != 0)
+}
+
+pub(crate) fn spawn_test_player(world: usize, loc: FVector) -> usize {
+    let Some(pawn_cls) = game_mode_class(world, "DefaultPawnClass") else { return 0 };
     let p = spawn_actor(world, pawn_cls, &loc, &FRotator::default(), &FActorSpawnParameters::no_fail(0));
     if p != 0 {
         let set_tick: extern "C" fn(usize, bool) = unsafe { std::mem::transmute(SET_ACTOR_TICK_ENABLED) };
@@ -247,6 +249,17 @@ pub(crate) fn spawn_test_player(world: usize, loc: FVector) -> usize {
         );
     }
     p
+}
+
+/// A player controller of the game mode's class with no connection, at `loc` (parity's stand-in
+/// stasis viewer); 0 on failure. Destroy it with `destroy_actor`.
+pub(crate) fn spawn_stand_in_controller(world: usize, loc: FVector) -> usize {
+    let Some(cls) = game_mode_class(world, "PlayerControllerClass") else { return 0 };
+    let pc = spawn_actor(world, cls, &loc, &FRotator::default(), &FActorSpawnParameters::no_fail(0));
+    if pc != 0 {
+        eprintln!("probe: spawned stand-in controller {pc:#x} ({}) player_state={:#x}", reflect::class_name(pc), reflect::get::<usize>(pc, "PlayerState").unwrap_or(0));
+    }
+    pc
 }
 
 fn usable_wild(a: usize) -> bool {

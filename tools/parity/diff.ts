@@ -1,6 +1,7 @@
 // A (stock) vs B (the change): every world number per phase within its tolerance, or the change fails.
 // Tolerances are the noise between two stock runs from one save (wild AI is random), measured by the
 // `stock-vs-stock` case and kept in this one table. Frames per second is the speed number, not parity.
+import { floorText, movementFloor } from "./floor.ts";
 import type { PhaseSummary, ProbeRun } from "./probe.ts";
 import { summarize } from "./probe.ts";
 
@@ -112,6 +113,9 @@ export function sameWorld(a: ProbeRun, b: ProbeRun): string[] {
 
 export function compare(a: ProbeRun, b: ProbeRun): ParityVerdict {
   const problems = sameWorld(a, b);
+  // A stock route that moved no dinos proves nothing about AI or movement (floor.ts).
+  const exercised = movementFloor(a);
+  if (exercised && !exercised.ok) problems.push(floorText(exercised));
   const metrics: MetricDiff[] = [];
   const phases: ParityVerdict["phases"] = {};
   for (const phase of ["empty", "route"] as const) {
@@ -140,5 +144,7 @@ export function verdictTable(v: ParityVerdict): string {
   const f = (n: number) => (Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(3));
   const rows = v.metrics.map((m) => `${m.ok ? "ok  " : "FAIL"} ${m.phase.padEnd(6)} ${m.metric.padEnd(18)} A ${f(m.a).padStart(9)}  B ${f(m.b).padStart(9)}  ${m.ok ? "" : m.why}`);
   for (const [phase, s] of Object.entries(v.phases)) if (s) rows.push(`info ${phase.padEnd(6)} ${"fps".padEnd(18)} A ${f(s.a.fps).padStart(9)}  B ${f(s.b.fps).padStart(9)}  (speed, not parity)`);
+  const r = v.phases.route;
+  if (r) rows.push(`info route  ${"moved dino-s".padEnd(18)} A ${String(r.a.moving_total).padStart(9)}  B ${String(r.b.moving_total).padStart(9)}  (near the route: A ${r.a.near_moving_total}, B ${r.b.near_moving_total})`);
   return [...v.problems.map((p) => `INVALID ${p}`), ...rows, v.pass ? "PASS: the world behaves like stock" : "FAIL: the world does not behave like stock"].join("\n");
 }

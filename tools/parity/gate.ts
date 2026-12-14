@@ -45,6 +45,8 @@ export function parityGate(release: boolean, l: Ledger = readLedger(), pending: 
   } else if (!calib.pass) r.errors.push(`stock-vs-stock failed ${calib.at}: the tolerances are tighter than stock's own noise (tools/parity/diff.ts TOLERANCE)`);
   const blind = latest(l, "behavior-shortcuts");
   if (blind?.pass) r.errors.push(`behavior-shortcuts passed ${blind.at}: the harness can't see frozen dinos or supply drops, so no record can be trusted`);
+  const frozen = latest(l, "wild-frozen");
+  if (frozen?.pass) r.errors.push(`wild-frozen passed ${frozen.at}: the route's stand-in no longer wakes wild AI, so no record says anything about dinos`);
 
   const bits = defaultArkfixBits();
   const sameTick = sameTickBits();
