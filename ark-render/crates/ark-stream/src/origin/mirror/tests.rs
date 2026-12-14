@@ -102,9 +102,38 @@ fn partial_reads_live_in_a_sparse_part_file_and_full_reads_become_the_real_file(
     assert_eq!(read_at(&c, BIG, 0, r.big.len()), r.big);
     assert_eq!(c.net_misses_count(), 30, "33 blocks, 3 already on disk");
     assert_eq!(fs::read(&real).unwrap(), r.big, "complete file at its real path, exact bytes");
+    #[cfg(windows)]
+    {
+        // UE4 opens a package again by name (bulk data) sharing read only: no write handle may
+        // be left on it (the Dec 14 rig crash, `Ar != NULL` in BulkData.cpp).
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let ue4 = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&real);
+        assert!(ue4.is_ok(), "UE4-style open of a completed file: {ue4:?}");
+        assert_eq!(read_at(&c, BIG, 5 * BLK as u64, BLK), r.big[5 * BLK..6 * BLK], "stream reads still work beside it");
+    }
     assert!(!part.exists() && !ranges.exists());
     assert_eq!(*c_done.lock().unwrap(), vec![BIG.to_ascii_lowercase()]);
     assert!(done.lock().unwrap().is_empty());
+    c.shutdown();
+    drop(c);
+
+    // A file completed while a read held its part file (disk-served blocks): renamed on the
+    // next call, and UE4 can open it.
+    let c = connect(&r, true);
+    assert_eq!(read_at(&c, OTHER, 0, 2 * BLK), r.other[..2 * BLK]);
+    c.shutdown();
+    drop(c);
+    let c = connect(&r, true);
+    assert_eq!(read_at(&c, OTHER, 0, r.other.len()), r.other, "two blocks from the part file, the rest fetched");
+    let _ = read_at(&c, BIG, 0, 1);
+    let other_real = r.tiny.join(OTHER);
+    assert_eq!(fs::read(&other_real).unwrap(), r.other);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        assert!(OpenOptions::new().read(true).share_mode(1).open(&other_real).is_ok());
+    }
     c.shutdown();
     drop(c);
 

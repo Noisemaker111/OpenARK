@@ -150,9 +150,10 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
     }
 }
 
-/// The Tiny folder for a Steam origin (`-noarkmirror` turns the mirror off for A/B runs).
+/// The Tiny folder for a Steam origin (`-noarkmirror` or `ARK_NO_MIRROR` turn the mirror off for A/B runs).
 fn mirror_root(url: &str, exe_dir: &std::path::Path) -> Option<std::path::PathBuf> {
-    if !url.trim().starts_with("steam://") || crate::has_switch("-noarkmirror") || !crate::in_shootergame() {
+    let off = crate::has_switch("-noarkmirror") || std::env::var_os("ARK_NO_MIRROR").is_some();
+    if !url.trim().starts_with("steam://") || off || !crate::in_shootergame() {
         return None;
     }
     ark_stream::steam_origin::tiny_root_from_exe_dir(exe_dir)

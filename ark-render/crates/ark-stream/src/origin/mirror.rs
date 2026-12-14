@@ -7,8 +7,8 @@
 //! are missing, then writes them into the same file. Once every block is there the part file
 //! is renamed to the real path and the map deleted; from then on UE4 opens it as a plain local
 //! file. The `.arkpart` name keeps a part file out of UE4's sight (it would read the holes as
-//! zeros). Range maps are written after the data they describe (and on every flush), so a crash
-//! can only forget blocks (they are fetched again), never claim missing ones.
+//! zeros). Each range-map word is written in place right after the block it names, so a crash
+//! can only forget a block (it is fetched again), never claim a missing one.
 //!
 //! The packed L2 ring (`ark-stream-l2.bin`) is not written in this mode; `move_cache_into_mirror`
 //! moves an older client's blocks into part files once and deletes the ring.
@@ -19,8 +19,6 @@ use std::sync::OnceLock;
 pub const PART_SUFFIX: &str = ".arkpart";
 pub const RANGES_SUFFIX: &str = ".arkpart.ranges";
 const RANGES_MAGIC: &[u8; 8] = b"ARKRNG01";
-/// Persist a part file's map after this many new blocks (and on every flush).
-const PERSIST_EVERY: u32 = 64;
 /// Never fill the drive: below this much free space blocks stay in RAM only.
 const MIN_FREE_BYTES: u64 = 2 << 30;
 
@@ -29,17 +27,18 @@ type LocalHook = Box<dyn Fn(&str) + Send + Sync>;
 enum Part {
     /// Not on disk yet.
     Absent,
-    /// Complete at its real path; opened the first time a stream handle reads it.
+    /// Complete at its real path; opened read-only the first time a stream handle reads it.
     Local(Option<Arc<File>>),
     Partial(PartFile),
 }
 
 struct PartFile {
     file: Arc<File>,
+    /// The range map, open for in-place word writes.
+    ranges: File,
     have: Vec<u64>,
     count: u32,
     total: u32,
-    unsaved: u32,
 }
 
 impl PartFile {
@@ -61,6 +60,8 @@ pub(super) struct MirrorStore {
     root: PathBuf,
     files: Arc<Vec<OriginFileMeta>>,
     parts: HashMap<u32, Part>,
+    /// Complete part files whose rename waits for an in-flight read to drop its handle.
+    ready: Vec<u32>,
     write_budget: u64,
     on_local: Arc<OnceLock<LocalHook>>,
     pub(super) stats: MirrorStats,
@@ -80,13 +81,13 @@ fn blocks_of(size: u64) -> u32 {
     size.div_ceil(ORIGIN_BLOCK_SIZE as u64) as u32
 }
 
+fn words_of(size: u64) -> usize {
+    (blocks_of(size) as usize).div_ceil(64)
+}
+
 fn load_ranges(path: &Path, size: u64) -> Option<(Vec<u64>, u32)> {
     let b = fs::read(path).ok()?;
-    if b.len() < 16 || &b[..8] != RANGES_MAGIC || u64::from_le_bytes(b[8..16].try_into().ok()?) != size {
-        return None;
-    }
-    let words = (blocks_of(size) as usize).div_ceil(64);
-    if b.len() != 16 + words * 8 {
+    if b.len() != 16 + words_of(size) * 8 || &b[..8] != RANGES_MAGIC || u64::from_le_bytes(b[8..16].try_into().ok()?) != size {
         return None;
     }
     let have: Vec<u64> = b[16..].chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap_or_default())).collect();
@@ -94,21 +95,9 @@ fn load_ranges(path: &Path, size: u64) -> Option<(Vec<u64>, u32)> {
     Some((have, count))
 }
 
-fn save_ranges(path: &Path, size: u64, have: &[u64]) -> io::Result<()> {
-    let mut b = Vec::with_capacity(16 + have.len() * 8);
-    b.extend_from_slice(RANGES_MAGIC);
-    b.extend_from_slice(&size.to_le_bytes());
-    for w in have {
-        b.extend_from_slice(&w.to_le_bytes());
-    }
-    let tmp = with_suffix(path, ".tmp");
-    fs::write(&tmp, &b)?;
-    fs::rename(&tmp, path)
-}
-
 impl MirrorStore {
     pub(super) fn new(root: PathBuf, files: Arc<Vec<OriginFileMeta>>) -> Self {
-        Self { root, files, parts: HashMap::new(), write_budget: 0, on_local: Arc::default(), stats: MirrorStats::default() }
+        Self { root, files, parts: HashMap::new(), ready: Vec::new(), write_budget: 0, on_local: Arc::default(), stats: MirrorStats::default() }
     }
 
     fn part(&mut self, fid: u32) -> Option<&mut Part> {
@@ -118,11 +107,16 @@ impl MirrorStore {
             let state = if fs::metadata(&real).is_ok_and(|m| m.is_file() && m.len() == meta.size) {
                 Part::Local(None)
             } else {
-                let part = with_suffix(&real, PART_SUFFIX);
-                let opened = load_ranges(&with_suffix(&real, RANGES_SUFFIX), meta.size).and_then(|(have, count)| {
-                    let f = OpenOptions::new().read(true).write(true).open(&part).ok()?;
-                    (f.metadata().ok()?.len() == meta.size).then(|| PartFile { file: Arc::new(f), have, count, total: blocks_of(meta.size), unsaved: 0 })
-                });
+                let ranges_path = with_suffix(&real, RANGES_SUFFIX);
+                let rw = |p: &Path| OpenOptions::new().read(true).write(true).open(p).ok();
+                let opened = (|| {
+                    let (have, count) = load_ranges(&ranges_path, meta.size)?;
+                    let f = rw(&with_suffix(&real, PART_SUFFIX))?;
+                    if f.metadata().ok()?.len() != meta.size {
+                        return None;
+                    }
+                    Some(PartFile { file: Arc::new(f), ranges: rw(&ranges_path)?, have, count, total: blocks_of(meta.size) })
+                })();
                 opened.map_or(Part::Absent, Part::Partial)
             };
             self.parts.insert(fid, state);
@@ -157,6 +151,7 @@ impl MirrorStore {
 
     /// Where block `key` sits on disk: a raw slice of the real or part file.
     pub(super) fn snapshot(&mut self, key: u64) -> Option<BlockSnapshot> {
+        self.retry_ready();
         let (fid, blk) = split_block_key(key);
         let meta = self.files.get(fid as usize)?;
         let (size, real) = (meta.size, real_path(&self.root, meta));
@@ -184,9 +179,11 @@ impl MirrorStore {
         true
     }
 
-    /// Writes one block the game read into its file. Returns false when it could not (disk
-    /// low, IO error): the caller then keeps it in RAM only.
+    /// Writes one block the game read into its file, then its word of the range map (data
+    /// first, so the map never names a block that is not there). Returns false when it could
+    /// not (disk low, IO error): the caller then keeps the block in RAM only.
     pub(super) fn put(&mut self, key: u64, raw: &[u8]) -> bool {
+        self.retry_ready();
         let (fid, blk) = split_block_key(key);
         let Some(meta) = self.files.get(fid as usize).cloned() else { return false };
         let offset = blk as u64 * ORIGIN_BLOCK_SIZE as u64;
@@ -211,58 +208,71 @@ impl MirrorStore {
         if write_at_exact(&p.file, offset, raw).is_err() {
             return false;
         }
-        p.have[blk as usize / 64] |= 1 << (blk % 64);
+        let w = blk as usize / 64;
+        p.have[w] |= 1 << (blk % 64);
         p.count += 1;
-        p.unsaved += 1;
+        let _ = write_at_exact(&p.ranges, 16 + w as u64 * 8, &p.have[w].to_le_bytes());
         self.stats.blocks_written += 1;
         self.stats.bytes_written += raw.len() as u64;
         if p.count == p.total {
-            self.complete(fid, &real, &meta.lower_path);
-        } else if p.unsaved >= PERSIST_EVERY {
-            p.unsaved = 0;
-            let _ = save_ranges(&with_suffix(&real, RANGES_SUFFIX), meta.size, &p.have);
+            self.ready.push(fid);
+            self.retry_ready();
         }
         true
     }
 
-    /// Every block is there: the part file becomes the real file.
-    fn complete(&mut self, fid: u32, real: &Path, lower_rel: &str) {
-        let Some(Part::Partial(p)) = self.parts.remove(&fid) else { return };
-        let part = with_suffix(real, PART_SUFFIX);
-        let renamed = fs::rename(&part, real).is_ok() || fs::metadata(real).is_ok();
-        let _ = fs::remove_file(with_suffix(real, RANGES_SUFFIX));
-        self.parts.insert(fid, Part::Local(Some(p.file)));
-        if renamed {
+    /// Complete part files become real files. UE4 opens a package again by name (bulk data)
+    /// with read-only sharing, which Windows refuses while any write handle to the file is
+    /// open (`Ar != NULL` assert in BulkData.cpp, Dec 14 2026 rig): so the write handles close
+    /// before the rename, and a file a read still holds waits for the next call.
+    fn retry_ready(&mut self) {
+        let mut i = 0;
+        while i < self.ready.len() {
+            let fid = self.ready[i];
+            let held = matches!(self.parts.get(&fid), Some(Part::Partial(p)) if Arc::strong_count(&p.file) > 1);
+            if held {
+                i += 1;
+                continue;
+            }
+            self.ready.swap_remove(i);
+            let Some(Part::Partial(p)) = self.parts.remove(&fid) else { continue };
+            let Some(meta) = self.files.get(fid as usize) else { continue };
+            let real = real_path(&self.root, meta);
+            drop(p);
+            let renamed = fs::rename(with_suffix(&real, PART_SUFFIX), &real).is_ok() || fs::metadata(&real).is_ok_and(|m| m.len() == meta.size);
+            if !renamed {
+                continue; // stays absent: the next read fetches and writes it again
+            }
+            let _ = fs::remove_file(with_suffix(&real, RANGES_SUFFIX));
+            self.parts.insert(fid, Part::Local(None));
             self.stats.files_completed += 1;
             if let Some(hook) = self.on_local.get() {
-                hook(lower_rel);
+                hook(&meta.lower_path);
             }
         }
     }
 
-    /// Writes every part file's unsaved map (flush, shutdown, hot-swap).
+    /// Flush, shutdown, hot-swap: renames that waited on a read happen now. Range maps are
+    /// written block by block, so there is nothing else to save.
     pub(super) fn persist(&mut self) {
-        for (&fid, part) in self.parts.iter_mut() {
-            let Part::Partial(p) = part else { continue };
-            if p.unsaved == 0 {
-                continue;
-            }
-            let Some(meta) = self.files.get(fid as usize) else { continue };
-            if save_ranges(&with_suffix(&real_path(&self.root, meta), RANGES_SUFFIX), meta.size, &p.have).is_ok() {
-                p.unsaved = 0;
-            }
-        }
+        self.retry_ready();
     }
 }
 
 fn create_part(real: &Path, size: u64) -> Option<PartFile> {
     fs::create_dir_all(real.parent()?).ok()?;
-    let part = with_suffix(real, PART_SUFFIX);
-    let f = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&part).ok()?;
+    let new = |p: &Path| OpenOptions::new().read(true).write(true).create(true).truncate(true).open(p).ok();
+    let f = new(&with_suffix(real, PART_SUFFIX))?;
     set_sparse(&f);
     f.set_len(size).ok()?;
+    let ranges = new(&with_suffix(real, RANGES_SUFFIX))?;
+    let mut head = Vec::with_capacity(16 + words_of(size) * 8);
+    head.extend_from_slice(RANGES_MAGIC);
+    head.extend_from_slice(&size.to_le_bytes());
+    head.resize(16 + words_of(size) * 8, 0);
+    write_at_exact(&ranges, 0, &head).ok()?;
     let total = blocks_of(size);
-    Some(PartFile { file: Arc::new(f), have: vec![0; (total as usize).div_ceil(64)], count: 0, total, unsaved: 0 })
+    Some(PartFile { file: Arc::new(f), ranges, have: vec![0; words_of(size)], count: 0, total })
 }
 
 /// A part file only takes the space of the blocks written into it.

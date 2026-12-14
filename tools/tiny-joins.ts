@@ -218,8 +218,10 @@ function session(lease: RigLease, target: string, password: string | undefined):
 async function main(argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
-    options: { maps: { type: "string" }, slot: { type: "string" }, out: { type: "string" }, "no-install": { type: "boolean" }, check: { type: "boolean" }, "menu-only": { type: "boolean" }, "launch-args": { type: "string" } },
+    options: { maps: { type: "string" }, slot: { type: "string" }, out: { type: "string" }, "no-install": { type: "boolean" }, check: { type: "boolean" }, "menu-only": { type: "boolean" }, "launch-args": { type: "string" }, env: { type: "string", multiple: true } },
   });
+  // `--env K=V` reaches the game (OpenARK.exe passes its environment on), e.g. ARK_NO_MIRROR=1.
+  for (const kv of values.env ?? []) process.env[kv.split("=")[0]!] = kv.slice(kv.indexOf("=") + 1);
   launchArgs = values["launch-args"] ? values["launch-args"].split(" ").filter(Boolean) : [];
   const maps = values.maps ? values.maps.split(",").map((m) => m.trim()) : Object.keys(MAPS);
   for (const m of maps) if (!MAPS[m]) throw new Error(`unknown map ${m} (one of ${Object.keys(MAPS).join(", ")})`);
