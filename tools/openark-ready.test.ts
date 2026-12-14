@@ -5,6 +5,8 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { contentTree, passFile, recordPass } from "./gate/pass.ts";
+import { gateOs } from "./gate/plan.ts";
 import { parseReadyArgs, planReady, readyBlockers, type ReadyFacts } from "./openark-ready.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
@@ -140,6 +142,45 @@ describe("openark ready CLI on a real git repo", () => {
       expect(readFileSync(path.join(root, "g.txt"), "utf8")).toBe("worker\n");
       // Driver registration was attempted; the temp repo has no driver script, so it skips cleanly.
       expect(["skipped", "registered"]).toContain(out.mergeDriver.action);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, REAL_GIT_MS);
+
+  test("ready reuses a check.ts pass on the identical tree and runs the gate again after any change", () => {
+    // Dec 13: workers ran tools/check.ts, then `ready` ran it again on the same tree (~2.5 h a day).
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-"));
+    try {
+      gitOk(root, ["init", "-q", "-b", "main"]);
+      gitOk(root, ["config", "user.name", "OpenARK test"]);
+      gitOk(root, ["config", "user.email", "test@example.invalid"]);
+      mkdirSync(path.join(root, "tools"), { recursive: true });
+      const marker = path.join(os.tmpdir(), `openark-ready-ran-${process.pid}.txt`);
+      rmSync(marker, { force: true });
+      writeFileSync(path.join(root, "tools", "check.ts"), `Bun.write(${JSON.stringify(marker)}, "ran");\n`);
+      writeFileSync(path.join(root, "f.txt"), "base\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "base"]);
+      gitOk(root, ["update-ref", "refs/remotes/origin/main", gitOk(root, ["rev-parse", "HEAD"])]);
+      gitOk(root, ["checkout", "-qb", "t3/worker"]);
+      writeFileSync(path.join(root, "g.txt"), "worker\n");
+      // What check.ts records after a green run with the work still uncommitted.
+      recordPass(root, { tree: contentTree(root)!, os: gateOs(), head: "", at: "2026-12-14T05:00:00Z", wallS: 237 });
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "worker"]);
+
+      const same = readyCli(root, "--json", "--no-fetch");
+      expect(same.code).toBe(0);
+      expect(JSON.parse(same.out)).toMatchObject({ ok: true, checks: "pass", checksReused: true });
+      expect(existsSync(marker)).toBe(false);
+
+      writeFileSync(path.join(root, "g.txt"), "worker, changed after the gate\n");
+      gitOk(root, ["commit", "-qam", "change"]);
+      const changed = readyCli(root, "--json", "--no-fetch");
+      expect(JSON.parse(changed.out)).toMatchObject({ ok: true, checks: "pass", checksReused: false });
+      expect(readFileSync(marker, "utf8")).toBe("ran");
+      // The pass record sits in the git dir: it never changes the tree it describes.
+      expect(passFile(root)!.replace(/\\/g, "/")).toContain("/.git/");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
