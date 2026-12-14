@@ -12,6 +12,7 @@
 //   openark pkg defaults --dump <kept dump>                  the same check against a kept dump, no testmap
 import { cargoEnv, collectFiles, defaultWorkspace, packWorkspaceFiles, syncPrelude } from "../ark-render/tools/vps/build.ts";
 import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
+import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { hex } from "./parity/cases.ts";
 import { bootScript, bootVerdict, upWithMask } from "./parity/run.ts";
@@ -63,11 +64,7 @@ export function placeScript(name: string, pending: string): string {
 export function dumpWaitScript(name: string, keep: string, secs = DUMP_WAIT_S): string {
   const st = `/srv/ark/testmaps/${name}/state`;
   return `set -u
-f=$(mktemp -u); mkfifo "$f"
-timeout ${secs} journalctl --user -u ark-test-${name}.service -o cat -n all -f > "$f" 2>/dev/null & j=$!
-grep -m1 -F -- ${shQuote(DUMP_LINE)} < "$f"; r=$?
-kill $j 2>/dev/null; wait $j 2>/dev/null; rm -f "$f"
-[ $r = 0 ] && [ -s ${st}/${CLASS_DEFAULTS_TXT} ] && cp ${st}/${CLASS_DEFAULTS_TXT} ${shQuote(keep)}
+${testmapLineScript(name, DUMP_LINE, secs)} && [ -s ${st}/${CLASS_DEFAULTS_TXT} ] && cp ${st}/${CLASS_DEFAULTS_TXT} ${shQuote(keep)}
 `;
 }
 

@@ -17,9 +17,9 @@ use std::fmt::Write;
 /// `RF_ClassDefaultObject`.
 pub const RF_CLASS_DEFAULT_OBJECT: u32 = 0x10;
 /// `UByteProperty::Enum` and `UObjectPropertyBase::PropertyClass`: the first slot after `UProperty`.
-const PROP_REF: usize = 0x70;
+pub(crate) const PROP_REF: usize = 0x70;
 /// `UEnum::Names` (`TArray<FName>`; `UEnum::Serialize` 0x1f87b30 writes it from here).
-const ENUM_NAMES: usize = 0x40;
+pub(crate) const ENUM_NAMES: usize = 0x40;
 /// `FAssetPtr`: weak pointer, tag, then the `FStringAssetReference` path.
 const ASSET_PATH: usize = 0x10;
 const ASSET_PTR_SIZE: i32 = 0x20;
@@ -28,13 +28,13 @@ const MAX_DEPTH: usize = 32;
 /// Elements a dynamic array is read to; a larger count is reported as `?`.
 const MAX_ELEMENTS: i32 = 1 << 20;
 
-fn ok(p: usize) -> bool {
+pub(crate) fn ok(p: usize) -> bool {
     (0x10000..1 << 47).contains(&p) && p % 8 == 0
 }
 
 /// # Safety
 /// `a` must be readable for `size_of::<T>()` bytes.
-unsafe fn rd<T: Copy>(a: usize) -> T {
+pub(crate) unsafe fn rd<T: Copy>(a: usize) -> T {
     unsafe { std::ptr::read_unaligned(a as *const T) }
 }
 

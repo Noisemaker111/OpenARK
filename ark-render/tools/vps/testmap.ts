@@ -47,6 +47,17 @@ export interface VpsMemInfo {
   swapUsedMiB: number;
 }
 
+/** Bash on the box: prints the first line of testmap `name`'s journal (read from the unit's start, so
+ *  a line logged before the wait began counts) that contains `needle`, waiting up to `secs`; the
+ *  exit status is 0 only when the line came. */
+export function testmapLineScript(name: string, needle: string, secs: number): string {
+  return `f=$(mktemp -u); mkfifo "$f"
+timeout ${secs} journalctl --user -u ark-test-${name}.service -o cat -n all -f > "$f" 2>/dev/null & j=$!
+grep -m1 -F -- ${shQuote(needle)} < "$f"; r=$?
+kill $j 2>/dev/null; wait $j 2>/dev/null; rm -f "$f"
+[ $r = 0 ]`;
+}
+
 export function assertTestmapName(name: string): string {
   if (!VALID_NAME_RE.test(name)) {
     throw new Error(`invalid testmap name '${name}' (1..32 ASCII letters, digits, '-' or '_')`);
