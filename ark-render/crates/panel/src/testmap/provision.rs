@@ -259,9 +259,12 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
              export ARKFIX_LIVE_SETTINGS={kv}\n\
              export ARKFIX_LIVEMODS={livemods}\n\
              {arkfix_mask_env}\
-             exec /usr/bin/stdbuf -oL -eL ./ShooterGameServer \"$(cat {url_file})\" -ansimalloc -server -log={log_file} -FORCELOGFLUSH -NoBattlEye -AltSaveDirectoryName={save_dir_name} -ConfigsUseAltDir{automods}{extra_flags} -nitradotest2\n",
+             exec /usr/bin/stdbuf -oL -eL ./ShooterGameServer \"$(cat {url_file})\" -ansimalloc -server -log={log_file} -FORCELOGFLUSH -NoBattlEye -AltSaveDirectoryName={save_dir_name} -ConfigsUseAltDir{automods}{extra_flags}{low_tick}\n",
             bin_dir = shell_escape(&c.server_dir().join("ShooterGame/Binaries/Linux").display().to_string()),
             log_full = shell_escape(&log_full.display().to_string()),
+            // Same as the live maps (config.rs `low_tick_when_empty`): a hardcoded -nitradotest2 ran every testmap at 3 Hz,
+            // so sim scenarios (no real player) stepped the world at a third of live speed (Dec 14 2026).
+            low_tick = if c.game.low_tick_when_empty { " -nitradotest2" } else { "" },
             arkfix = arkfix_so.display(),
             // crates/offpc: keeps the Wine test client, whose Steam ticket fails, connected.
             offpc = if offpc_client { format!(":{}", c.ark_dir.join("bin/liboffpc.so").display()) } else { String::new() },
