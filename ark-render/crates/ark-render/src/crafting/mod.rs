@@ -1,6 +1,7 @@
-//! Crafting stations count the player's own resources too: the client half of
-//! `crates/livemods/src/crafting.rs`, which moves what a station is missing from the crafter
-//! when they ask for a craft.
+//! Crafting counts both sides of an open inventory: the client half of
+//! `crates/livemods/src/crafting`, which moves what is missing from the other side when the
+//! player asks for a craft. A station counts the player's resources too; the player's own
+//! inventory counts the container they have open too (box, vault, fridge, station, dino).
 //!
 //! The station's crafting list works out "can craft", the craft count and the red/white cost
 //! lines on this machine, from the station inventory the server replicates. Each of those goes
@@ -9,9 +10,14 @@
 //! state, double-click craft, `GetMaximumAdditionalCrafting` for craft X/all),
 //! `GetCraftingRequirementsString` (tooltip) and `IterateCraftingRequirements` (tooltip cost
 //! lines). While one of them asks about a station, the count for that station also adds what
-//! the local player carries. Nothing changes in the player's own inventory, for repairs or on
-//! servers that don't speak our channel (they would not move the resources).
-use crate::game::field::{AController_Pawn, APrimalCharacter_MyInventoryComponent};
+//! the local player carries; while one asks about the player's own inventory with a container
+//! open, it also adds the container's (the open container comes from the inventory screen,
+//! `AShooterHUD::CurrentOpenedInventory` -> `UUI_Inventory::ViewingInventoryComp`). Nothing
+//! changes for repairs or on servers that don't speak our channel (they would not move them).
+use crate::game::field::{
+    AController_Pawn, APrimalCharacter_MyInventoryComponent, AShooterHUD_CurrentOpenedInventory, UUI_Inventory_ViewingInventoryComp,
+    UUI_Inventory_bHasRemoteInventory,
+};
 use crate::ue::{FString, sym};
 use game_toolkit::call::{OrigSlot, fn_addr};
 use game_toolkit::ptr::{DefaultUserAddr, GamePtr, Validity};
@@ -54,27 +60,64 @@ static ORIG_QTY: OrigSlot<GetQty> = OrigSlot::new();
 static ORIG_MEET: OrigSlot<Meet> = OrigSlot::new();
 static ORIG_REQ_STRING: OrigSlot<ReqString> = OrigSlot::new();
 static ORIG_ITERATE: OrigSlot<Iterate> = OrigSlot::new();
+pub const SYM_GET_SHOOTER_HUD: &str = "?GetShooterHUD@AShooterPlayerController@@QEBAPEAVAShooterHUD@@XZ";
+pub const SYM_WEAK_GET: &str = "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ";
+type GetHud = unsafe extern "system" fn(usize) -> usize;
+type WeakGet = unsafe extern "system" fn(usize) -> usize;
+
 /// The joined player controller while the server speaks our channel (`livemods::tick`), else 0.
 static LOCAL_PC: AtomicUsize = AtomicUsize::new(0);
+/// The container inventory the inventory screen has open next to the player's, else 0.
+static OPEN_CONTAINER: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
-    /// The station inventory a crafting check is counting for, 0 outside one.
-    static STATION: Cell<usize> = const { Cell::new(0) };
+    /// `(inventory a crafting check counts for, inventory whose counts it adds)`, zeros outside one.
+    static COUNTING: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
 }
 
 /// Game thread, every tick: the player controller whose server moves resources for crafts
-/// (`Some` only while it speaks our channel).
+/// (`Some` only while it speaks our channel), and the container its inventory screen has open.
 pub fn set_local_pc(pc: Option<usize>) {
     LOCAL_PC.store(pc.unwrap_or(0), Release);
+    OPEN_CONTAINER.store(pc.map_or(0, open_container), Release);
 }
 
-/// Whose resources a crafting check counts on top of `inventory`'s: the local player's
-/// inventory, unless `inventory` is that inventory or there is none.
-pub fn extra_inventory(inventory: usize, mine: usize) -> Option<usize> {
-    (DefaultUserAddr::is_valid(inventory) && DefaultUserAddr::is_valid(mine) && inventory != mine).then_some(mine)
+/// Whose resources a crafting check on `inventory` also counts: the player's for a station, the
+/// open container's for the player's own inventory, nobody's otherwise.
+pub fn extra_inventory(inventory: usize, mine: usize, open: usize) -> Option<usize> {
+    let ok = |p: usize| DefaultUserAddr::is_valid(p);
+    if !ok(inventory) || !ok(mine) {
+        None
+    } else if inventory != mine {
+        Some(mine)
+    } else {
+        (ok(open) && open != mine).then_some(open)
+    }
 }
 
-/// The count a crafting check sees: the station's, plus the player's while it counts a station.
+/// The container inventory open next to the player's in the inventory screen, 0 when none.
+fn open_container(pc: usize) -> usize {
+    static FNS: std::sync::OnceLock<Option<(GetHud, WeakGet)>> = std::sync::OnceLock::new();
+    let Some((get_hud, weak_get)) = *FNS.get_or_init(|| unsafe {
+        Some((std::mem::transmute::<usize, GetHud>(sym(SYM_GET_SHOOTER_HUD)?), std::mem::transmute::<usize, WeakGet>(sym(SYM_WEAK_GET)?)))
+    }) else {
+        return 0;
+    };
+    let Some(ui) = GamePtr::<()>::new(pc)
+        .and_then(|_| GamePtr::<()>::new(unsafe { get_hud(pc) }))
+        .and_then(|hud| hud.read_at::<usize>(AShooterHUD_CurrentOpenedInventory))
+        .and_then(GamePtr::<()>::new)
+    else {
+        return 0;
+    };
+    if ui.read_at::<u8>(UUI_Inventory_bHasRemoteInventory).is_none_or(|b| b == 0) {
+        return 0;
+    }
+    let weak = ui.addr() + UUI_Inventory_ViewingInventoryComp;
+    GamePtr::<()>::new(unsafe { weak_get(weak) }).map_or(0, |p| p.addr())
+}
+
+/// The count a crafting check sees: its inventory's, plus the other side's while it counts one.
 pub fn combined(station_count: i32, player_count: Option<i32>) -> i32 {
     station_count.saturating_add(player_count.unwrap_or(0).max(0))
 }
@@ -87,18 +130,18 @@ fn local_inventory() -> usize {
         .unwrap_or(0)
 }
 
-/// Runs a crafting check with `inventory` as the station whose counts include the player's.
+/// Runs a crafting check on `inventory` whose counts include the other side's.
 fn counting_for<R>(inventory: usize, f: impl FnOnce() -> R) -> R {
-    counting_with(inventory, local_inventory(), f)
+    counting_with(inventory, local_inventory(), OPEN_CONTAINER.load(Acquire), f)
 }
 
-fn counting_with<R>(inventory: usize, mine: usize, f: impl FnOnce() -> R) -> R {
-    if extra_inventory(inventory, mine).is_none() {
+fn counting_with<R>(inventory: usize, mine: usize, open: usize, f: impl FnOnce() -> R) -> R {
+    let Some(extra) = extra_inventory(inventory, mine, open) else {
         return f();
-    }
-    let prev = STATION.with(|s| s.replace(inventory));
+    };
+    let prev = COUNTING.with(|s| s.replace((inventory, extra)));
     let r = f();
-    STATION.with(|s| s.set(prev));
+    COUNTING.with(|s| s.set(prev));
     r
 }
 
@@ -121,17 +164,17 @@ pub fn install() {
             return;
         }
     }
-    crate::log("crafting: station crafting counts the player's resources too on our servers");
+    crate::log("crafting: stations count the player's resources and the player's inventory the open container's, on our servers");
 }
 
 unsafe extern "system" fn get_qty_hook(this: usize, class: usize, ignore: usize, a: u8, b: u8, c: u8, d: u8) -> i32 {
     let Some(orig) = ORIG_QTY.load() else { return 0 };
     let n = unsafe { orig(this, class, ignore, a, b, c, d) };
-    if STATION.with(Cell::get) != this {
+    let (counting, extra) = COUNTING.with(Cell::get);
+    if counting != this || extra == 0 || extra == this {
         return n;
     }
-    let mine = extra_inventory(this, local_inventory());
-    combined(n, mine.map(|inv| unsafe { orig(inv, class, ignore, a, b, c, d) }))
+    combined(n, Some(unsafe { orig(extra, class, ignore, a, b, c, d) }))
 }
 
 unsafe extern "system" fn meet_hook(this: usize, inv: usize, amount: i32, pc: usize, queue: u8, full: u8) -> u8 {
@@ -153,34 +196,48 @@ unsafe extern "system" fn iterate_hook(this: usize, func: usize, inv: usize) -> 
 mod tests {
     use super::*;
 
+    const MINE: usize = 0x2000_0000;
+    const SMITHY: usize = 0x3000_0000;
+    const FORGE: usize = 0x4000_0000;
+    const BOX: usize = 0x5000_0000;
+
     #[test]
-    fn only_a_station_gets_the_players_resources() {
-        let mine = 0x2000_0000;
-        assert_eq!(extra_inventory(0x3000_0000, mine), Some(mine));
-        assert_eq!(extra_inventory(mine, mine), None, "crafting in the player's own inventory");
-        assert_eq!(extra_inventory(0x3000_0000, 0), None, "no pawn (dead, not joined, server without our channel)");
-        assert_eq!(extra_inventory(0, mine), None);
+    fn a_station_gets_the_players_resources() {
+        assert_eq!(extra_inventory(SMITHY, MINE, 0), Some(MINE));
+        assert_eq!(extra_inventory(SMITHY, MINE, BOX), Some(MINE), "a station never counts another open box");
+        assert_eq!(extra_inventory(SMITHY, 0, BOX), None, "no pawn (dead, not joined, server without our channel)");
+        assert_eq!(extra_inventory(0, MINE, BOX), None);
     }
 
     #[test]
-    fn counts_add_station_then_player() {
+    fn the_players_inventory_gets_the_open_containers_resources() {
+        assert_eq!(extra_inventory(MINE, MINE, BOX), Some(BOX));
+        assert_eq!(extra_inventory(MINE, MINE, SMITHY), Some(SMITHY), "a station open next to the player counts too");
+        assert_eq!(extra_inventory(MINE, MINE, 0), None, "nothing open");
+        assert_eq!(extra_inventory(MINE, MINE, MINE), None);
+    }
+
+    #[test]
+    fn counts_add_both_sides() {
         assert_eq!(combined(4, Some(300)), 304);
         assert_eq!(combined(4, None), 4);
         assert_eq!(combined(i32::MAX, Some(5)), i32::MAX);
     }
 
     #[test]
-    fn nested_checks_restore_the_outer_station() {
-        let (mine, smithy, forge) = (0x2000_0000, 0x3000_0000, 0x4000_0000);
+    fn nested_checks_restore_the_outer_one() {
+        let get = || COUNTING.with(Cell::get);
         // Without a joined speaking server (no local inventory) nothing is marked.
-        counting_with(smithy, 0, || assert_eq!(STATION.with(Cell::get), 0));
-        counting_with(smithy, mine, || {
-            assert_eq!(STATION.with(Cell::get), smithy);
-            counting_with(forge, mine, || assert_eq!(STATION.with(Cell::get), forge));
-            // The player's own inventory inside a station check stays unmarked-as-station.
-            counting_with(mine, mine, || assert_eq!(STATION.with(Cell::get), smithy));
-            assert_eq!(STATION.with(Cell::get), smithy);
+        counting_with(SMITHY, 0, BOX, || assert_eq!(get(), (0, 0)));
+        counting_with(SMITHY, MINE, BOX, || {
+            assert_eq!(get(), (SMITHY, MINE));
+            counting_with(FORGE, MINE, BOX, || assert_eq!(get(), (FORGE, MINE)));
+            // The player's own inventory inside a station check counts the open box.
+            counting_with(MINE, MINE, BOX, || assert_eq!(get(), (MINE, BOX)));
+            // ... and with nothing open stays as the outer check left it.
+            counting_with(MINE, MINE, 0, || assert_eq!(get(), (SMITHY, MINE)));
+            assert_eq!(get(), (SMITHY, MINE));
         });
-        assert_eq!(STATION.with(Cell::get), 0);
+        assert_eq!(get(), (0, 0));
     }
 }
