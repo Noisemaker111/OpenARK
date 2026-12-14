@@ -48,6 +48,8 @@ export const DEFAULT_LEASE_TTL_S = 30 * 60;
 export const MAX_LEASE_TTL_S = 2 * 60 * 60;
 /** Minimum free RAM (GiB) per ARK instance (~6-8 GB each). */
 export const RIG_MIN_RAM_GIB = 8;
+/** Free VRAM a rig ARK needs to start beside Jon's game (Zero-TDR guard). */
+export const RIG_MIN_VRAM_MIB = 2560;
 
 const CLAIM_STALE_MS = 15_000;
 
@@ -248,6 +250,21 @@ export function leaseStatus(
 }
 
 /**
+ * Room for slot 2 next to Jon's ARK and rig-1. RAM and VRAM: a running rig-1 ARK is already subtracted from the
+ * free numbers, so slot 2 needs one ARK's worth; a leased rig-1 that has not started yet reserves room for both.
+ * Dec 14: rig-2 checked RAM only, then started into 2.5 GB free VRAM and failed 4 of 5 scenarios instead of waiting.
+ */
+export function checkSlot2Room(freeRamGiB: number, freeVramMiB: number | null, slot1Running: boolean): { ok: boolean; reason?: string } {
+  const ram = checkSlot2Ram(freeRamGiB, slot1Running);
+  if (!ram.ok) return ram;
+  const needVram = slot1Running ? RIG_MIN_VRAM_MIB : RIG_MIN_VRAM_MIB * 2;
+  if (freeVramMiB !== null && freeVramMiB < needVram) {
+    return { ok: false, reason: `only ${freeVramMiB} MiB VRAM free (need >= ${needVram} MiB for rig-2${slot1Running ? "" : " while rig-1 is leased"})` };
+  }
+  return { ok: true };
+}
+
+/**
  * RAM guard for slot 2: each ARK uses ~6-8 GiB.
  * - If slot 1's ARK is already running, its RAM is already subtracted from `freeRamGiB`, so slot 2 needs >= 8 GiB.
  * - If slot 1 is leased but its ARK has not started yet, reserve room for both ARKs (>= 16 GiB).
@@ -355,6 +372,7 @@ export interface AcquireOpts {
   now?: () => number;
   isPidAlive?: (pid: number) => boolean;
   freeRamGiB?: () => number;
+  freeVramMiB?: () => number | null;
   slotRunning?: (slot: RigSlotName) => boolean;
   onExpire?: (lease: RigLease) => void;
   log?: (msg: string) => void;
@@ -514,7 +532,7 @@ export function acquireRigLease(owner: string, ttlS: number = DEFAULT_LEASE_TTL_
     if (opts.slot === "rig-2" && opts.freeRamGiB) {
       const slot1State = leaseStatus(readLease("rig-1", home), now(), alive);
       if (slot1State === "active") {
-        const ram = checkSlot2Ram(opts.freeRamGiB(), opts.slotRunning?.("rig-1") ?? false);
+        const ram = checkSlot2Room(opts.freeRamGiB(), opts.freeVramMiB?.() ?? null, opts.slotRunning?.("rig-1") ?? false);
         if (!ram.ok) throw new LeaseHeldError(`cannot use rig-2: ${ram.reason}`, [], ram.reason);
       }
     }
@@ -527,10 +545,10 @@ export function acquireRigLease(owner: string, ttlS: number = DEFAULT_LEASE_TTL_
   const r1 = tryAcquireSlot("rig-1", owner.trim(), validTtl, common);
   if (r1.ok) return r1.lease;
 
-  // rig-1 is actively held: check RAM before touching rig-2.
+  // rig-1 is actively held: check RAM and VRAM before touching rig-2.
   let slot2BlockedReason: string | undefined;
   if (opts.freeRamGiB) {
-    const ram = checkSlot2Ram(opts.freeRamGiB(), opts.slotRunning?.("rig-1") ?? false);
+    const ram = checkSlot2Room(opts.freeRamGiB(), opts.freeVramMiB?.() ?? null, opts.slotRunning?.("rig-1") ?? false);
     if (!ram.ok) {
       slot2BlockedReason = ram.reason;
       throw new LeaseHeldError(

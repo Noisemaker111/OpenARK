@@ -10,6 +10,7 @@ import {
   acquireRigLease,
   acquireRigLeaseOrWait,
   checkSlot2Ram,
+  checkSlot2Room,
   DEFAULT_LEASE_TTL_S,
   detectRigSlot,
   findReapableTestmaps,
@@ -133,6 +134,23 @@ describe("Stage 73: rig slot leases, takeover, two slots and RAM guard", () => {
       expect(checkSlot2Ram(16, false).ok).toBe(true);
       expect(checkSlot2Ram(9, true).ok).toBe(true);
       expect(checkSlot2Ram(7, true).ok).toBe(false);
+      // Dec 14: rig-2 started into 2.5 GB free VRAM beside Jon's game and rig-1; VRAM gates slot 2 too.
+      expect(checkSlot2Room(24, 2500, true).ok).toBe(false);
+      expect(checkSlot2Room(24, 3000, true).ok).toBe(true);
+      expect(checkSlot2Room(24, 4000, false).ok).toBe(false);
+      expect(checkSlot2Room(24, null, false).ok).toBe(true);
+      expect(() =>
+        acquireRigLease("worker-v", 1800, {
+          home,
+          pid: process.pid,
+          branch: "t3/vram",
+          now: () => t0 + 10_000,
+          freeRamGiB: () => 24,
+          freeVramMiB: () => 2500,
+          slotRunning: () => true,
+          log: () => {},
+        }),
+      ).toThrow(/rig-2 unavailable: only 2500 MiB VRAM free/);
 
       let heldErr: unknown;
       try {
