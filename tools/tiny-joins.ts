@@ -85,6 +85,9 @@ export type Row = {
   /** Bytes the cold session wrote into files; blocks the re-join served from part files. */
   writtenCold?: number | null;
   rejoinServedFromParts?: number | null;
+  /** Joins each launch needed before the world (more than 1: the server dropped a long load). */
+  coldJoins?: number;
+  rejoinJoins?: number;
   error?: string;
 };
 
@@ -135,8 +138,9 @@ export function ruleBreaks(r: Row): string[] {
 const gb = (b: number | null) => (b == null ? "-" : (b / 1e9).toFixed(2));
 
 export function tableMd(rows: Row[]): string {
-  const head = "| Map | Download to main menu (GB) | Download to in-world (GB) | Game read to in-world (GB) | Disk after (GB) | Duplicated (GB) | Re-join download (GB) | Disk after re-join (GB) |\n|---|---|---|---|---|---|---|---|";
-  return [head, ...rows.map((r) => `| ${r.map} | ${gb(r.menuNet)} | ${gb(r.worldNet)} | ${gb(r.gameReadToWorld)} | ${gb(r.diskAfter)} | ${gb(r.duplicateAfter)} | ${gb(r.rejoinNet)} | ${gb(r.diskAfterRejoin)} |${r.error ? ` ${r.error}` : ""}`)].join("\n");
+  const head = "| Map | Download to main menu (GB) | Download to in-world (GB) | Game read to in-world (GB) | Disk after (GB) | Duplicated (GB) | Re-join download (GB) | Disk after re-join (GB) | Cold join to in-world (s) | Joins (cold, re-join) |\n|---|---|---|---|---|---|---|---|---|---|";
+  const n = (v: number | null | undefined) => (v == null ? "-" : String(Math.round(v)));
+  return [head, ...rows.map((r) => `| ${r.map} | ${gb(r.menuNet)} | ${gb(r.worldNet)} | ${gb(r.gameReadToWorld)} | ${gb(r.diskAfter)} | ${gb(r.duplicateAfter)} | ${gb(r.rejoinNet)} | ${gb(r.diskAfterRejoin)} | ${n(r.joinSeconds)} | ${n(r.coldJoins)}, ${n(r.rejoinJoins)} |${r.error ? ` ${r.error}` : ""}`)].join("\n");
 }
 
 const arkStream = join(root, "target", "fast", "ark-stream.exe");
@@ -160,9 +164,22 @@ function testmapStatus(name: string): { query_port: number; server_password?: st
 /** The payload logs `world_spawn` when the pawn is in the world; fails if the game exits. A cold
  * TheIsland load holds the game thread for many minutes, so this waits on the log, not on a
  * game-thread round trip. */
-function waitWorldSpawn(diag: string, pid: number): void {
-  rig.sh(["watch-run", "wait", "--log", diag, "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"stream_failed"', "--pid", String(pid), "--stall", "0"], { timeoutS: 3 * 3600 });
+function waitWorldSpawn(diag: string, pid: number): "world" | "dropped" {
+  const before = existsSync(diag) ? readFileSync(diag, "utf8").split("\n").filter((l) => l.includes('"kind":"net_failure"')).length : 0;
+  try {
+    rig.sh(["watch-run", "wait", "--log", diag, "--from-end", "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"(stream_failed|net_failure)"', "--pid", String(pid), "--stall", "0"], { timeoutS: 3 * 3600 });
+    return "world";
+  } catch (e) {
+    const after = readFileSync(diag, "utf8").split("\n").filter((l) => l.includes('"kind":"net_failure"')).length;
+    if (after > before) return "dropped";
+    throw e;
+  }
 }
+
+/** Joins a cold Tiny makes before it is in the world. A cold TheIsland load from Steam outlasts
+ * the server's patience (Dec 14: 22.7 min, connection lost at the end); every block it read is
+ * already in the files, so the next join loads from disk. Counted, never hidden. */
+const MAX_JOINS = 3;
 
 /** `game join` answers once the game thread takes the join; during a cold load it can time out
  * with the join already under way, which is not a failure (the world wait decides). */
@@ -202,17 +219,24 @@ function upWhenGpuFree(lease: RigLease): number {
 }
 
 /** One launch: boot to the menu, join, reach the world; returns that session's milestones. */
-function session(lease: RigLease, target: string, password: string | undefined): Milestone[] {
+function session(lease: RigLease, target: string, password: string | undefined): { milestones: Milestone[]; joins: number } {
   const diag = join(lease.paths.win64, "ark-render-diag.jsonl");
   if (existsSync(diag)) rmSync(diag);
   const pid = upWhenGpuFree(lease);
+  let joins = 0;
   try {
-    joinServer(lease, target, pid, password);
-    waitWorldSpawn(diag, pid);
+    for (;;) {
+      joins++;
+      joinServer(lease, target, pid, password);
+      if (waitWorldSpawn(diag, pid) === "world") break;
+      rig.say(`join ${joins}: the server dropped the connection during the load`);
+      if (joins >= MAX_JOINS) throw new Error(`no world after ${joins} joins (connection lost each time)`);
+      // `game join` waits for the game thread, which is back in the main menu by then.
+    }
   } finally {
     rig.down(lease);
   }
-  return milestonesOf(readFileSync(diag, "utf8"));
+  return { milestones: milestonesOf(readFileSync(diag, "utf8")), joins };
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -270,7 +294,9 @@ async function main(argv: string[]): Promise<number> {
         vps(["testmap", "up", name, "--owner", "tiny-joins", "--ttl", "7200", "--map", MAPS[map]!, "--mods", "", "--offpc-client", "--wait"]);
         const st = testmapStatus(name);
         const target = `${HOST}:${st.query_port}`;
-        const { written, servedFromParts: _, ...cold } = sessionNumbers(session(lease, target, st.server_password));
+        const first = session(lease, target, st.server_password);
+        row.coldJoins = first.joins;
+        const { written, servedFromParts: _, ...cold } = sessionNumbers(first.milestones);
         Object.assign(row, cold);
         row.writtenCold = written;
         const d1 = audit(dir);
@@ -278,7 +304,9 @@ async function main(argv: string[]): Promise<number> {
         row.duplicateAfter = d1.duplicate_wire_bytes;
         row.partialAfter = d1.partial_bytes;
         row.packedAfter = d1.cache_allocated;
-        const again = sessionNumbers(session(lease, target, st.server_password));
+        const second = session(lease, target, st.server_password);
+        row.rejoinJoins = second.joins;
+        const again = sessionNumbers(second.milestones);
         row.rejoinNet = again.worldNet;
         row.rejoinServedFromParts = again.servedFromParts;
         row.diskAfterRejoin = total(audit(dir));
