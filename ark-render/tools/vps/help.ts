@@ -16,6 +16,8 @@ export const VPS_VERBS: VpsVerb[] = [
   { verb: "context", group: "look", args: "<words...>", what: "short brief of the server code matching the words", example: "openark vps context livemods reload" },
   { verb: "gate", group: "look", args: "[status|log|unblock|reset-breaker]", what: "staging gate state and its log (ark gate)", example: "openark vps gate status" },
   { verb: "wait", group: "look", args: "<map-or-testmap> <ready|stopped|players>", what: "block until a map reaches that state (event wait, no polling)", example: "openark vps wait TheIsland ready" },
+  { verb: "events", group: "look", args: "<map-or-testmap> [--since 1h] [--until <time>] [--kind tame,kill,hit,death,...] [--player <name>] [--dino <id1:id2|text>] [--limit N] [--json]", what: "what happened on a map, UTC: analytics (tame/kill/death/join...), arrow hits, wild dino removals in one list", example: "openark vps events TheIsland --since 1h --kind tame" },
+  { verb: "dino", group: "look", args: "<map-or-testmap> <id1:id2|name|class> [--since 7d] [--saves current|all|none] [--json]", what: "one dino's story: its tame/kill/hit/removal rows plus whether each world save still has it (arksave)", example: "openark vps dino TheIsland 268099852:436659655" },
   // build
   { verb: "build", group: "build", args: "[<crate|ark-payload|dll|all>] [--fast|--release|--shrink] [--payload-only] [--no-download] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]", what: "cargo build on the host from this checkout (delta-synced)", example: "openark vps build arkfix --release" },
   { verb: "check", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--no-tests]", what: "cargo check (+ test build) on the host", example: "openark vps check livemods" },
@@ -56,6 +58,16 @@ export const VPS_VERBS: VpsVerb[] = [
   { verb: "mux", group: "shell", args: "<start|status|stop>", what: "the persistent ssh connection every verb reuses", example: "openark vps mux status" },
 ];
 
+/** Facts about the game host every worker re-learned by probing (rows A1, A34, A50, A96, A97, A105, D1). */
+export const VPS_HOST_FACTS: string[] = [
+  "The ark user has no sudo (password asked), perf is blocked (perf_event_paranoid=4) and tcpdump has no capabilities: profile with `openark vps profile` (in-process sampler), record packets in-process.",
+  "Game traffic is Valve GameNetworkingSockets over AF_INET6: encrypted at the UDP layer; plaintext only in FSocketSteamOpenSource::SendTo/RecvFrom (ark-server-abi sockets.rs).",
+  "A testmap stop ending in SIGABRT (core dump) is the stock ASE shutdown path, not a crash.",
+  "The ASE dedicated server log (ShooterGame.log) is ~15 lines and says nothing useful; read the arkfix/livemods lines in the journal and the map's jsonl files (`openark vps events`).",
+  "Per map: /srv/ark/maps/<Map>/{analytics/<day>.jsonl,hitreg.jsonl,witness.jsonl,server-diag.jsonl,telemetry/}; saves in /srv/ark/server/ShooterGame/Saved/SavedArks/<Map>*.ark; testmaps in /srv/ark/testmaps/<name>/. Host clock is UTC.",
+  "Linux symbols, fields and hook bytes: `openark pdb server-linux sym|disasm|fields|prologue` (`openark pdb server` is the Windows build).",
+];
+
 /** Verbs dispatched in vps.ts that are not user verbs. */
 export const VPS_HIDDEN_VERBS = new Set(["_mux-daemon", "run-script"]);
 
@@ -81,6 +93,9 @@ export function vpsHelp(verb?: string): string {
     }
     lines.push("");
   }
+  lines.push("Host facts (measured, so nobody probes them again):");
+  for (const f of VPS_HOST_FACTS) lines.push(`  - ${f}`);
+  lines.push("");
   lines.push("Flags per verb: openark vps help <verb>. Server owner actions over HTTPS (no ssh): openark server help.");
   return lines.join("\n");
 }

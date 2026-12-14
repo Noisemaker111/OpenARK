@@ -21,7 +21,7 @@ const USAGE: &str = "pdbscan <pdb|client|server|payload> <command> [args...]   (
   class <Name> [--match <pat>] [--lines <N|a:b>] [--context N]
                                                 class fields with offsets, sizes, virtuals (SDK-indexed by default)
   enum <Name> | sym <0xRVA...>                 enum values | owning function+offset per RVA (crash frames)
-  vtable [exe] <ClassName|mangled> [--lines <N|a:b>] [--match <pat>]
+  vtable [exe] <ClassName|mangled> [--slot 0x3d8|123] [--lines <N|a:b>] [--match <pat>]
                                                 each slot of a vtable (supports plain class names & multiple inheritance)
   field [exe] <Class::Field|Class+0xOff> [--all]  who reads/writes a class field, ranked by class
   calls [exe] <fn> [--depth N] [--all]          what function F calls (callees)
@@ -35,6 +35,8 @@ const USAGE: &str = "pdbscan <pdb|client|server|payload> <command> [args...]   (
                                                 dump all mapped Linux functions (addr, size, 16B prologue hex, strings, optional Win RVA) as JSON
   xref [exe] <text> [--lines <N|a:b>] [--match <pat>] [--context N]
                                                 every function referencing a string containing text
+  xrefs [exe] <sym|0xRVA> [--len N] [--all]     every call/jump/read/write/lea of a function or data global
+  bytes [exe] <sym|0xRVA> [len]                 raw bytes at an address (+ a Rust &[u8] const), symbol or not
   disasm [exe] <symbol|0xRVA> [n] [--lines <N|a:b>] [--match <pat>] [--context N]
                                                 disassembly of up to n functions with calls/strings/floats named
   modules [--size] [--funcs <tsv>]              object files grouped by engine module (--size: functions, code bytes;
@@ -335,6 +337,14 @@ fn main() -> pdb::Result<()> {
             query::cmd_ini(&widx, &t, q, show_all);
         }
         "sym" => query::cmd_sym(&pdb_path, rest),
+        "xrefs" => {
+            let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
+            query::cmd_xrefs(&pdb_path, &exe_path, rem);
+        }
+        "bytes" => {
+            let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
+            query::cmd_bytes(&pdb_path, &exe_path, rem);
+        }
         "summary" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
             let mut show_all = false;
@@ -546,6 +556,8 @@ fn main() -> pdb::Result<()> {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
             let mut target_sym: Option<&str> = None;
             let mut filter = DisasmFilter::default();
+            // `--slot 0x3d8` (byte offset, as in `call [rax+3D8h]`) or `--slot 123` (index).
+            let mut only_slot: Option<usize> = None;
             let mut i = 0;
             while i < rem.len() {
                 match parse_filter_flag(rem, &mut i, &mut filter) {
@@ -559,7 +571,20 @@ fn main() -> pdb::Result<()> {
                     }
                     Ok(false) => {}
                 }
-                if !rem[i].starts_with('-') && target_sym.is_none() {
+                if rem[i] == "--slot" {
+                    i += 1;
+                    only_slot = rem.get(i).and_then(|v| {
+                        let hex = v.strip_prefix("0x").or_else(|| v.strip_suffix('h'));
+                        match hex {
+                            Some(h) => usize::from_str_radix(h, 16).ok().map(|b| b / 8),
+                            None => v.parse().ok(),
+                        }
+                    });
+                    if only_slot.is_none() {
+                        eprintln!("--slot takes a byte offset (0x3d8) or a slot index (123)");
+                        std::process::exit(2);
+                    }
+                } else if !rem[i].starts_with('-') && target_sym.is_none() {
                     target_sym = Some(rem[i].as_str());
                 } else {
                     eprintln!("unknown option {:?}\nusage: pdbscan <pdb|client|server> vtable [exe] <ClassName|mangled> [--lines <N|a:b>] [--match <pat>]", rem[i]);
@@ -588,7 +613,12 @@ fn main() -> pdb::Result<()> {
                             vt.rva,
                             vt.slot_mangled.len()
                         );
-                        if filter.is_empty() {
+                        if let Some(s) = only_slot {
+                            match vt.slot_mangled.get(s) {
+                                Some(m) => outln!("{s:4} (+{:#x}) {}", s * 8, win_index::demangle_full(m)),
+                                None => outln!("  (slot {s} is past this vtable's {} slots)", vt.slot_mangled.len()),
+                            }
+                        } else if filter.is_empty() {
                             for (slot, mangled) in vt.slot_mangled.iter().enumerate() {
                                 let pretty = win_index::demangle_full(mangled);
                                 outln!("{slot:4} {pretty}");

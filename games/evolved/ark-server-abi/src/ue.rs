@@ -6,6 +6,11 @@ use crate::offsets::{INVALID_OBJ_FLAGS, OBJ_CLASS, OBJ_FLAGS};
 use crate::offsets::{WEAK_PTR_ASSIGN, WEAK_PTR_GET, WEAK_PTR_GET_PROLOGUE, prologue_ok};
 use std::sync::atomic::{AtomicI32, Ordering};
 
+/// Bytes per `TCHAR` on the Linux server: GCC's `wchar_t` is 4 bytes, so every `FString` and every
+/// `TEXT("...")` literal in the Linux exe is UTF-32LE (the Windows client and server use UTF-16LE).
+/// Decoding a Linux FString as UTF-16 reads `7\0 6\0`; grep the Linux exe for 4-byte characters.
+pub const LINUX_TCHAR_BYTES: usize = 4;
+
 #[repr(C)]
 pub struct FString {
     pub data: *const u32,
@@ -328,6 +333,12 @@ pub fn to_local(at: [f32; 3], yaw_deg: f32, world: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_tchar_is_utf32_and_fstring_data_is_u32() {
+        assert_eq!(LINUX_TCHAR_BYTES, std::mem::size_of::<u32>());
+        assert_eq!(to_wide("76"), vec![0x37, 0x36, 0]);
+    }
 
     #[test]
     fn canonical_ptr_rejects_null_low_unaligned_and_kernel_addrs() {

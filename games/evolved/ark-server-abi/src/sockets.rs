@@ -5,6 +5,24 @@
 //! told to reconnect can no longer read the old server's Steam ID), then the game port (player input
 //! stops reaching the old world before it is saved). A classic BPF "drop everything" filter keeps the
 //! socket bound and writable, so reliable RPCs already queued (the reconnect order) still go out.
+//!
+//! How ASE's game traffic reaches these sockets (measured on the box, Dec 2026: four UDP recordings
+//! at the `recvfrom`/`sendto` GOT slots, ~30 min lost before this was written down):
+//! - the net driver is `USteamNetDriver`, carried over Valve GameNetworkingSockets (SNS): every
+//!   datagram on the game port is an encrypted SNS frame, so UE packets are never visible at the UDP
+//!   layer (no pcap, no GOT hook on `recvfrom`/`sendto` sees them);
+//! - the sockets are `AF_INET6` (dual-stack), so a recorder that keeps `AF_INET` only misses sends;
+//! - plaintext UE packets exist only inside `FSocketSteamOpenSource::SendTo` / `RecvFrom` (hook
+//!   those, not libc). See [`NET_DRIVER_CLASS`], [`GAME_SOCKET_FAMILY`], [`PLAINTEXT_AT`].
+//! - the host has no packet capture for the `ark` user: `tcpdump` has no capabilities and `sudo`
+//!   asks for a password (record in-process instead).
+
+/// The game net driver class on the ASE server (`NetDriverDefinitions` -> `GameNetDriver`).
+pub const NET_DRIVER_CLASS: &str = "USteamNetDriver";
+/// Address family of the server's game and query sockets (Linux `AF_INET6` = 10).
+pub const GAME_SOCKET_FAMILY: i32 = 10;
+/// The only functions that see unencrypted UE packets (Valve SNS encrypts below them).
+pub const PLAINTEXT_AT: [&str; 2] = ["FSocketSteamOpenSource::SendTo", "FSocketSteamOpenSource::RecvFrom"];
 
 /// Socket inodes bound to local `port` in one `/proc/net/udp` (or `udp6`) table.
 pub fn udp_inodes_for_port(table: &str, port: u16) -> Vec<u64> {
@@ -117,6 +135,22 @@ mod tests {
         assert_eq!(udp_inodes_for_port(TABLE, 27015), vec![5552]);
         assert!(udp_inodes_for_port(TABLE, 7778).is_empty());
         assert!(udp_inodes_for_port("", 7777).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn game_socket_family_is_linux_af_inet6() {
+        assert_eq!(GAME_SOCKET_FAMILY, libc::AF_INET6);
+    }
+
+    #[test]
+    fn game_sockets_show_up_in_the_udp6_table_too() {
+        // Dual-stack AF_INET6 socket on 7777 as `/proc/net/udp6` lists it.
+        let udp6 = "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops
+  100: 00000000000000000000000000000000:1E61 00000000000000000000000000000000:0000 07 00000000:00000000 00:00000000 00000000  1000        0 7001 2 0000000000000000 0
+";
+        assert_eq!(udp_inodes_for_port(udp6, 7777), vec![7001]);
+        assert!(PLAINTEXT_AT.iter().all(|f| f.starts_with("FSocketSteamOpenSource::")));
     }
 
     #[test]

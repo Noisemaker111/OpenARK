@@ -2,6 +2,7 @@
 //!   arksave stats <file.ark>           version, objects, names, sections, top classes
 //!   arksave roundtrip <file.ark>       read then write; proves the bytes come back identical
 //!   arksave diff <a.ark> <b.ark>       object-by-object, property-by-property differences
+//!   arksave dinos <file.ark> [filter]  every dino (DinoID1:DinoID2, class, name, tamer, location); filter = a:b or text
 use std::time::Instant;
 
 fn load(path: &str) -> Result<(Vec<u8>, ark_save::Save, f64), String> {
@@ -60,13 +61,29 @@ fn diff(a: &str, b: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// One line per dino matching `filter` (ids `a:b`, or text in class/name/tamer); all with no filter.
+fn dinos(path: &str, filter: Option<&str>) -> Result<(), String> {
+    let (_, s, ms) = load(path)?;
+    let all = ark_save::dinos::dinos(&s);
+    let hits: Vec<_> = all.iter().filter(|d| filter.is_none_or(|f| ark_save::dinos::matches(d, f))).collect();
+    println!("{path}: {} of {} dinos match{} (read in {ms:.0} ms, game time {:.0} s)", hits.len(), all.len(), filter.map(|f| format!(" {f:?}")).unwrap_or_default(), s.game_time);
+    for d in hits.iter().take(200) {
+        let at = d.location.map(|l| format!(" at {:.0},{:.0},{:.0}", l[0], l[1], l[2])).unwrap_or_default();
+        let who = if d.tamer.is_empty() { "wild".to_string() } else { format!("tamed by {} (team {})", d.tamer, d.team) };
+        println!("  {}  {}{}  {who}{at}", d.ids, d.class, if d.name.is_empty() { String::new() } else { format!(" \"{}\"", d.name) });
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let res = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["stats", f] => stats(f),
         ["roundtrip", f] => roundtrip(f),
         ["diff", a, b] => diff(a, b),
-        _ => Err("usage: arksave stats <file.ark> | roundtrip <file.ark> | diff <a.ark> <b.ark>".into()),
+        ["dinos", f] => dinos(f, None),
+        ["dinos", f, filter] => dinos(f, Some(filter)),
+        _ => Err("usage: arksave stats <file.ark> | roundtrip <file.ark> | diff <a.ark> <b.ark> | dinos <file.ark> [<id1:id2>|<text>]".into()),
     };
     if let Err(e) = res {
         eprintln!("{e}");

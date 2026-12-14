@@ -12,6 +12,7 @@
 //! written (dedicated servers write a fixed class table there; its fields are not decoded yet).
 
 pub mod diff;
+pub mod dinos;
 pub mod value;
 
 /// One `UPROPERTY` as tagged-property serialization wrote it, and its tag's type-specific part.

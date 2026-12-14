@@ -19,4 +19,9 @@ describe("vps help", () => {
     expect(vpsHelp("live")).toContain("--wait-players");
     expect(vpsHelp()).toContain("never raw ssh");
   });
+
+  test("full help carries the host facts workers kept re-probing", () => {
+    const h = vpsHelp();
+    for (const fact of ["no sudo", "perf_event_paranoid=4", "SIGABRT", "AF_INET6", "hitreg.jsonl", "server-linux"]) expect(h).toContain(fact);
+  });
 });
