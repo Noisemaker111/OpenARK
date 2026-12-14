@@ -15,6 +15,7 @@ pub mod origin;
 pub mod pack;
 pub mod prefetch;
 pub mod protocol;
+pub mod read_bench;
 pub mod server;
 #[cfg(windows)]
 pub mod steam_origin;

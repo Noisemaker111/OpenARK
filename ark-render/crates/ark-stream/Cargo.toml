@@ -8,10 +8,18 @@ description = "ASE live Zstd content-addressed asset-streaming server, bounded s
 fs2 = "0.4"
 lz4_flex = { version = "0.11", default-features = false, features = ["std"] }
 ruzstd = "0.9"
+# Native libzstd (bundled C 1.6.0, RFC 8878 frames bit-compatible with `ruzstd`/zstd CLI).
+# `legacy` keeps pre-1.0 frames readable. Optional: cc-rs build-hosts need no C compiler.
+zstd = { version = "0.13", default-features = false, features = ["legacy"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 ark-contracts = { path = "../../../helpers/ark-contracts" }
+
+[features]
+default = []
+# Native libzstd backend for the Zstd codec (pure-Rust `ruzstd` otherwise).
+native-zstd = ["dep:zstd"]
 
 # Steam CDN origin. Tiny is Windows-only; this keeps Linux `ark-stream serve` builds free of native-tls/OpenSSL.
 [target.'cfg(windows)'.dependencies]
