@@ -83,8 +83,6 @@ const APRIMAL_CHAR_B_IS_DEAD_MASK: u8 = 0x20;
 const APRIMAL_CHAR_REP_TORPOR_OFF: usize = 0x0954;
 const APRIMAL_CHAR_REP_MAX_TORPOR_OFF: usize = 0x0958;
 /// `APrimalDinoCharacter::bIsCarnivore` (`+0x14f0` bit 8, verified in `FDetermineBitMask_APrimalDinoCharacter_bIsCarnivore`).
-#[allow(dead_code)]
-const DINO_B_IS_CARNIVORE_OFF: usize = 0x14f0;
 const DINO_B_IS_CARNIVORE_MASK: u32 = 1 << 8;
 /// `APrimalDinoCharacter::bUsesGender` (`+0x14f0` bit 10, verified in `FDetermineBitMask_APrimalDinoCharacter_bUsesGender` & `GetDinoDescriptiveName`).
 const DINO_B_USES_GENDER_OFF: usize = 0x14f0;
@@ -93,8 +91,6 @@ const DINO_B_USES_GENDER_MASK: u32 = 1 << 10;
 const DINO_B_IS_FEMALE_OFF: usize = 0x14e4;
 const DINO_B_IS_FEMALE_MASK: u32 = 1 << 21;
 /// `APrimalDinoCharacter::bCanBeTamed` (`+0x14e4` bit 23, verified in `FDetermineBitMask_APrimalDinoCharacter_bCanBeTamed` & `CanTame`).
-#[allow(dead_code)]
-const DINO_B_CAN_BE_TAMED_OFF: usize = 0x14e4;
 const DINO_B_CAN_BE_TAMED_MASK: u32 = 1 << 23;
 /// `APrimalDinoCharacter::bPreventSleepingTame` (`+0x14f8` bit 9, verified in `FDetermineBitMask_APrimalDinoCharacter_bPreventSleepingTame` & `CanTame`).
 const DINO_B_PREVENT_SLEEPING_TAME_OFF: usize = 0x14f8;
@@ -181,20 +177,6 @@ impl CreatureKind {
             Self::Alpha => "FF7A26",
             Self::Hostile => "E84D4D",
             Self::Passive => "F2B84B",
-        }
-    }
-
-    /// Short uppercase status badge displayed next to the creature label.
-    #[allow(dead_code)]
-    pub fn status_label(self) -> &'static str {
-        match self {
-            Self::Tamed => "TRIBE",
-            Self::Ally => "ALLY",
-            Self::Enemy => "ENEMY",
-            Self::Unconscious => "KO",
-            Self::Alpha => "ALPHA",
-            Self::Hostile => "HOSTILE",
-            Self::Passive => "WILD",
         }
     }
 
@@ -2099,6 +2081,14 @@ pub fn on_message(verb: &str, arg: &str) {
     }
 }
 
+/// Why a wheel may not open now (the same UI rules as pinging), None when it may. Game thread.
+pub fn wheel_blocked(pc: *mut c_void) -> Option<&'static str> {
+    let Some(f) = FNS.get().filter(|_| game_toolkit::ptr::GamePtr::<c_void>::from_ptr(pc).is_some()) else {
+        return Some("no crosshair trace or player controller");
+    };
+    is_ping_blocked(unsafe { read_gate_state(f, pc, true) })
+}
+
 unsafe fn read_gate_state(f: &TraceFns, pc: *mut c_void, enabled: bool) -> PingGateState {
     let pawn = pawn_of(pc);
     let cursor: u32 = unsafe { read(pc, APlayerController_bShowMouseCursor) };
@@ -2538,11 +2528,14 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         send(&encode_send_cmd(pos, &cfg.color_hex, cfg.duration_s));
     }
 
-    let down = cfg.enabled && cfg.key_vk > 0 && is_key_down(cfg.key_vk);
+    // With the wheel on it owns the key: a tap pings on release, a hold opens the wheel, and its
+    // Ping slice asks for one ping that never counts toward a double click.
+    let down = !crate::wheel::owns_ping_key() && cfg.enabled && cfg.key_vk > 0 && is_key_down(cfg.key_vk);
+    let (wheel_tap, wheel_ping) = (crate::wheel::take_ping_tap(), crate::wheel::take_ping_order());
     let (pressed, is_double_click) = {
         let mut st = STATE.lock().unwrap();
         let was = std::mem::replace(&mut st.key_down, down);
-        let p = down && !was;
+        let p = (down && !was) || (wheel_tap && cfg.enabled);
         let mut dbl = false;
         if p {
             let now = Instant::now();
@@ -2556,7 +2549,7 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
                 st.last_press_at = Some(now);
             }
         }
-        (p, dbl)
+        (p || (wheel_ping && cfg.enabled), dbl)
     };
 
     if let Ok(mut sent) = BENCH_SENT_AT.try_lock() {

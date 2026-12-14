@@ -12,15 +12,19 @@
 //! crashes and hot-swaps. OpenARK folds those lines, the launch/join stage model and the
 //! crash/exit checks into [`AgentEvent`]s (`OpenARK.exe game events`).
 
-/// Every screen key [`classify_screen`] can return.
-pub const SCREENS: [&str; 15] = [
+/// Every screen key [`classify_screen`] can return (Stage 56 adds `dead`,
+/// `mod_download` and `unknown`; drivers refuse on `unknown` with the raw
+/// widget list instead of guessing a screen name).
+pub const SCREENS: [&str; 18] = [
     "dialog",
     "password",
     "connecting",
     "loading",
+    "mod_download",
     "server_browser",
     "main_menu",
     "character_creation",
+    "dead",
     "inventory",
     "engrams",
     "tribe",
@@ -29,6 +33,7 @@ pub const SCREENS: [&str; 15] = [
     "options",
     "chat",
     "in_world",
+    "unknown",
 ];
 
 /// Diag-log kinds the payload writes for the agent stream (`ark-render` `agent::events`).
@@ -76,12 +81,30 @@ pub struct UiDialog {
     pub fields: Vec<String>,
 }
 
+/// One visible control on any open panel (Stage 56): what `UiClick`/`UiFill`
+/// accept, with a stable id so drivers never have to guess from pixels.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct UiControl {
+    /// Stable id: `<panel native class>:<name>`, e.g. `UI_ListSessions:join`.
+    pub id: String,
+    /// Display label (the control's agent name; dialog text rides on the dialog).
+    pub label: String,
+    /// `button` or `field`.
+    pub kind: String,
+    /// The widget exists on its panel right now (not merely declared).
+    pub enabled: bool,
+    /// Native panel class the control belongs to.
+    pub panel: String,
+}
+
 /// `AgentRequest::Ui` answer (`AgentResponse::ui`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
 pub struct UiState {
-    /// One of [`SCREENS`].
+    /// One of [`SCREENS`]; dialogs are `dialog` with the kind/title in `dialog`.
     pub screen: String,
     /// `GameState::phase` the screen was classified with.
     pub phase: String,
@@ -93,6 +116,9 @@ pub struct UiState {
     pub buttons: Vec<String>,
     /// Fillable on the current screen (`UiFill`).
     pub fields: Vec<String>,
+    /// Every visible control across all open panels (Stage 56; empty when an
+    /// older payload answers, where `buttons`/`fields` still apply).
+    pub controls: Vec<UiControl>,
 }
 
 /// What the payload knows besides the widget stack, for [`classify_screen`].
@@ -106,6 +132,12 @@ pub struct ScreenFacts<'a> {
     pub hub_tab: Option<i32>,
     pub chat_open: bool,
     pub map_open: bool,
+    /// The survivor died and the spawn/respawn widget is showing (the payload
+    /// tracks pawn loss inside a joined world).
+    pub dead: bool,
+    /// Loading with mods still downloading (the loading screen's
+    /// "Installing N mod(s)…" status, read by the payload's mod panel).
+    pub mod_download: bool,
 }
 
 /// One [`SCREENS`] key from the visible widgets' native classes (bottom to top) and facts.
@@ -118,12 +150,18 @@ pub fn classify_screen(natives: &[&str], facts: ScreenFacts<'_>) -> &'static str
         None => {}
     }
     if facts.phase == "loading" {
-        return "loading";
+        return if facts.mod_download { "mod_download" } else { "loading" };
     }
     for native in natives.iter().rev() {
         let screen = match *native {
             "UI_ListSessions" | "UI_ClusterServersListSessions" => "server_browser",
-            "UI_Spawn" => "character_creation",
+            "UI_Spawn" => {
+                if facts.dead {
+                    "dead"
+                } else {
+                    "character_creation"
+                }
+            }
             "UI_Hub" | "UI_Inventory" => match facts.hub_tab {
                 Some(1) => "engrams",
                 Some(2) => "tribe",
@@ -146,13 +184,17 @@ pub fn classify_screen(natives: &[&str], facts: ScreenFacts<'_>) -> &'static str
     }
     match facts.phase {
         "in_world" => "in_world",
-        "character_creation" => "character_creation",
+        "dead" => "dead",
+        "character_creation" if natives.is_empty() => "character_creation",
+        // Widgets are open but none names a known screen: say so (the raw
+        // widget list rides in `UiState::widgets`) instead of guessing.
+        _ if !natives.is_empty() => "unknown",
         _ => "main_menu",
     }
 }
 
-/// Dialog kind from its native class and text: `password`, `mod_mismatch`, `error`,
-/// `connecting`, `text_entry`, `confirm` or `notice`.
+/// Dialog kind from its native class and text: `password`, `mod_mismatch`, `timeout`,
+/// `error`, `connecting`, `text_entry`, `confirm` or `notice`.
 pub fn dialog_kind(native: &str, title: &str, message: &str) -> &'static str {
     let text = format!("{title} {message}").to_ascii_lowercase();
     if native == "UI_ListSessions" || text.contains("password") {
@@ -164,7 +206,12 @@ pub fn dialog_kind(native: &str, title: &str, message: &str) -> &'static str {
     if native == "UI_MainMenu" {
         return "connecting";
     }
-    const ERROR_WORDS: [&str; 7] = ["error", "failed", "timed out", "timeout", "lost", "kicked", "banned"];
+    // Stage 56: a connection timeout gets its own kind so goal drivers can
+    // apply the retry-once rule instead of guessing from the title text.
+    if text.contains("timed out") || text.contains("timeout") {
+        return "timeout";
+    }
+    const ERROR_WORDS: [&str; 5] = ["error", "failed", "lost", "kicked", "banned"];
     if ERROR_WORDS.iter().any(|w| text.contains(w)) {
         return "error";
     }
@@ -296,7 +343,8 @@ mod tests {
         assert_eq!(dialog_kind("UI_GenericConfirmationDialog", "Server Password", "Enter the password"), "password");
         assert_eq!(dialog_kind("UI_Notification", "Error", "Invalid Server Password (Empty Password Field)"), "password");
         assert_eq!(dialog_kind("UI_Notification", "Mods", "Mod version mismatch with the server"), "mod_mismatch");
-        assert_eq!(dialog_kind("UI_Notification", "Network Error", "Connection timed out"), "error");
+        assert_eq!(dialog_kind("UI_Notification", "Network Error", "Connection timed out"), "timeout");
+        assert_eq!(dialog_kind("UI_Notification", "Host Connection Timeout", "Lost connection to host"), "timeout");
         assert_eq!(dialog_kind("UI_MainMenu", "", "Joining..."), "connecting");
         assert_eq!(dialog_kind("UI_GenericConfirmationDialog", "Quit", "Are you sure?"), "confirm");
         assert_eq!(dialog_kind("UI_TextEntry", "Name", "Rename"), "text_entry");
@@ -325,6 +373,46 @@ mod tests {
     }
 
     #[test]
+    fn dead_mod_download_and_unknown_screens_are_named_not_guessed() {
+        // Death shows the spawn widget for a survivor who had a body: `dead`.
+        let dead = ScreenFacts { phase: "character_creation", dead: true, ..ScreenFacts::default() };
+        assert_eq!(classify_screen(&["UI_HudOverlay", "UI_Spawn"], dead), "dead");
+        assert_eq!(classify_screen(&[], ScreenFacts { phase: "dead", ..ScreenFacts::default() }), "dead");
+        // Loading while mods download is told apart from a plain load.
+        let mods = ScreenFacts { phase: "loading", mod_download: true, ..ScreenFacts::default() };
+        assert_eq!(classify_screen(&["UI_MainMenu"], mods), "mod_download");
+        assert_eq!(classify_screen(&["UI_MainMenu"], facts("loading")), "loading");
+        // Open widgets that name no known screen are `unknown`, never a guess;
+        // an empty stack still falls back to the phase (boot before the menu).
+        assert_eq!(classify_screen(&["UI_MysteryWidget"], facts("main_menu")), "unknown");
+        assert_eq!(classify_screen(&["UI_MysteryWidget"], facts("character_creation")), "unknown");
+        assert_eq!(classify_screen(&["UI_HudOverlay"], facts("in_world")), "in_world", "in-world hud widgets stay in_world");
+        for s in ["dead", "mod_download", "unknown"] {
+            assert!(SCREENS.contains(&s), "{s}");
+        }
+    }
+
+    #[test]
+    fn controls_round_trip_and_old_payloads_default_empty() {
+        let ui = UiState {
+            screen: "server_browser".into(),
+            controls: vec![UiControl {
+                id: "UI_ListSessions:join".into(),
+                label: "join".into(),
+                kind: "button".into(),
+                enabled: true,
+                panel: "UI_ListSessions".into(),
+            }],
+            ..UiState::default()
+        };
+        let line = serde_json::to_string(&ui).unwrap();
+        assert_eq!(serde_json::from_str::<UiState>(&line).unwrap(), ui);
+        // A protocol-2 payload has no `controls`: it must still parse (empty).
+        let old: UiState = serde_json::from_str(r#"{"screen":"main_menu","phase":"main_menu","widgets":[],"buttons":[],"fields":[]}"#).unwrap();
+        assert!(old.controls.is_empty());
+    }
+
+    #[test]
     fn shapes_round_trip_as_json() {
         let ui = UiState {
             screen: "password".into(),
@@ -334,6 +422,7 @@ mod tests {
             dialog: Some(UiDialog { kind: "password".into(), buttons: vec!["accept".into(), "cancel".into()], fields: vec!["password".into()], ..UiDialog::default() }),
             buttons: vec!["accept".into()],
             fields: vec!["password".into()],
+            controls: Vec::new(),
         };
         let line = serde_json::to_string(&ui).unwrap();
         assert_eq!(serde_json::from_str::<UiState>(&line).unwrap(), ui);

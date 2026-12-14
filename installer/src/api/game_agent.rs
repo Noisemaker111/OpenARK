@@ -1,5 +1,5 @@
 //! `game hello|state|console|settings|browser|join|spawn|disconnect|move|look|level-up|
-//! engrams|learn|action|wait|screenshot`: drive the running ShooterGame through the payload's
+//! engrams|learn|action|wait|screenshot|ui|click|fill|close|goto`: drive the running ShooterGame through the payload's
 //! agent pipe (`ark_contracts::agent`: `\\.\pipe\openark-agent-<pid>`, one JSON line each way).
 //!
 //! The pid is found from the running ShooterGame.exe unless `--pid` says otherwise. `game join`
@@ -16,12 +16,14 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 mod events;
+mod goto;
 mod join;
 mod screenshot;
 mod settings_ini;
 mod ui;
 
 pub use events::Events;
+pub use goto::Goto;
 pub use join::Join;
 pub use ui::{Click, Close, Fill, Ui};
 

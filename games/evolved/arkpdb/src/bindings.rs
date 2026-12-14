@@ -100,7 +100,7 @@ pub const GAME_VIRTUALS: &[(&str, &str)] = &[
     ("AHUD", "DrawHUD"),
     ("ACharacter", "Jump"),
     ("ACharacter", "Crouch"),
-    ("ACharacter", "UnCrouch"),
+    ("ACharacter", "UnCrouch"), ("UPrimalItem", "LocalUseItemOntoItem"),
 ];
 
 /// Core ARK SDK class byte sizes emitted into `size::<ClassName>` at build time.
@@ -295,8 +295,8 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("UPrimalItem", "SlotIndex"),
     ("UPrimalItem", "ItemQuantity"),
     ("UPrimalItem", "bEquippedItem"),
-    ("UPrimalItem", "bIsBlueprint"),
-    ("UPrimalItem", "bIsEngram"),
+    ("UPrimalItem", "bIsBlueprint"), ("UPrimalItem", "bIsEngram"), ("UPrimalItem", "SupportDragOntoItemClasses"),
+    ("UPrimalItem", "AmmoSupportDragOntoWeaponItemWeaponTemplate"), ("UPrimalItem", "AmmoSupportDragOntoWeaponItemWeaponTemplates"),
     ("UPrimalGameData", "ItemQualityDefinitions"),
     ("UPrimalGameData", "StatusValueModifierDescriptions"),
     ("UPrimalGameData", "EngramBlueprintClasses"),
@@ -322,7 +322,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("AShooterWeapon", "bIsInMeleeSwing"),
     ("AShooterWeapon", "bBPDoClientCheckCanFire"),
     ("AShooterWeapon", "bCanFire"),
-    ("AShooterWeapon", "AssociatedPrimalItem"), ("AShooterWeapon", "MyPawn"), ("AShooterWeapon", "WeaponConfig"), ("AShooterWeapon", "bWantsToFire"), ("AShooterWeapon", "bAllowFullClipReload"), ("FWeaponData", "AmmoPerClip"), ("FWeaponData", "bDontTakeAmmoOnReload"), ("FWeaponData", "bFullReloadFromSingleItem"),
+    ("AShooterWeapon", "AssociatedPrimalItem"), ("AShooterWeapon", "MyPawn"), ("AShooterWeapon", "WeaponConfig"), ("AShooterWeapon", "bWantsToFire"), ("AShooterWeapon", "bAllowFullClipReload"), ("FWeaponData", "AmmoPerClip"), ("FWeaponData", "bDontTakeAmmoOnReload"), ("FWeaponData", "bFullReloadFromSingleItem"), ("AShooterWeapon", "WeaponAmmoItemTemplate"),
 
     // --- Structures & Beds ---
     ("APrimalStructurePlacer", "CurrentPlacingStructure"),
@@ -409,7 +409,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("UUI_Spawn", "RespawnButton"), ("UUI_Spawn", "CreateNewPlayerButton"), ("UUI_Spawn", "DoCreateNewPlayerButton"), ("UUI_Spawn", "CloseButton"), ("UUI_Spawn", "CharacterNameBox"),
     ("UUI_Inventory", "ViewingInventoryComp"), ("UUI_Inventory", "bHasRemoteInventory"), ("UUI_Inventory", "PlayerCharacterPanel"),
     ("UUI_Inventory", "PlayerInventoryPanel"), ("UUI_Inventory", "RemoteInventoryPanel"), ("UUI_Inventory", "StatsPanel"),
-    ("UUI_Hub", "InventoryUITemplate"), ("UUI_Hub", "TribeManagerUITemplate"), ("UUI_Hub", "EngramsMenuUITemplate"),
+    ("UUI_Hub", "InventoryUITemplate"), ("UUI_Hub", "TribeManagerUITemplate"), ("UUI_Hub", "EngramsMenuUITemplate"), ("UUI_Hub", "CloseHubButton"), ("UUI_Hub", "InventoryMenuButton"), ("UUI_Hub", "EngramsMenuButton"), ("UUI_Hub", "TribeManagerMenuButton"), ("UUI_Hub", "OptionsMenuButton"), ("UUI_OptionsMenu", "CancelButton"), ("UUI_OptionsMenu", "ApplyButton"), ("UUI_OptionsMenu", "SaveButton"),
     ("UUI_MapMarkersEntry", "ColorSetMarkers"),
     ("UUI_MapMarkersEntry", "MaxOpenTime"),
 

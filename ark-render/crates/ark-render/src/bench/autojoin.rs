@@ -131,6 +131,10 @@ pub(super) fn accept_ipc_join_line(trimmed: &str, source: &str) {
     // old server process's Steam ID, whereas a website click starts on the last answer.
     if source == "reconnect" {
         *STEAM_JOIN_TARGET.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let old = crate::modsync::last_good(addr, qport)
+            .and_then(|s| s.owning_id)
+            .or_else(|| addr.parse::<std::net::SocketAddrV4>().ok().and_then(crate::modsync::owner_of));
+        *RECONNECT_AWAY_FROM.lock().unwrap_or_else(|e| e.into_inner()) = old.map(|o| (o, Instant::now()));
         crate::modsync::forget(addr, qport);
     }
     crate::modsync::refresh(addr, qport);
@@ -248,6 +252,26 @@ pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
             }
             !busy
         }
+    }
+}
+
+/// A handover reconnect leaves the server with this Steam ID: an answer still carrying it came
+/// from the retiring process, so the join asks again until the new process answers. After
+/// [`RECONNECT_AWAY_LIMIT`] (the server resumed: handover cancelled) the old ID is fine again.
+static RECONNECT_AWAY_FROM: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+static LAST_AWAY_ASK: Mutex<Option<Instant>> = Mutex::new(None);
+const RECONNECT_AWAY_LIMIT: Duration =Duration::from_secs(ark_contracts::handover::FREEZE_LIMIT_SECS + 5);
+
+/// True when `oid` is the retiring server's Steam ID and the handover may still be running.
+fn still_the_old_server(oid: Option<u64>) -> bool {
+    let mut g = RECONNECT_AWAY_FROM.lock().unwrap_or_else(|e| e.into_inner());
+    match *g {
+        Some((old, at)) if at.elapsed() < RECONNECT_AWAY_LIMIT => oid == Some(old),
+        Some(_) => {
+            *g = None;
+            false
+        }
+        None => false,
     }
 }
 
@@ -397,6 +421,17 @@ pub(super) fn poll_ipc_join(e: &Engine) {
             return;
         }
         crate::modsync::Lookup::Ready(s) => {
+            if still_the_old_server(s.owning_id) {
+                crate::join_overlay::on_querying_server(addr);
+                let mut last = LAST_AWAY_ASK.lock().unwrap_or_else(|e| e.into_inner());
+                if last.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)) {
+                    *last = Some(Instant::now());
+                    crate::modsync::forget(addr, qport);
+                    crate::modsync::refresh(addr, qport);
+                }
+                return;
+            }
+            *RECONNECT_AWAY_FROM.lock().unwrap_or_else(|e| e.into_inner()) = None;
             if !ensure_payload_for_join(&s) {
                 return;
             }
