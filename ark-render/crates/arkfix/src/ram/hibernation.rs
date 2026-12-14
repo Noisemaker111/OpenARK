@@ -15,7 +15,7 @@
 use super::trim;
 use crate::hook::Prologue;
 use crate::hotswap::attach_hook;
-use crate::{BIT_RAM_OPT, active};
+use crate::{BIT_RAM_HIBERNATION_COMPAT, BIT_RAM_OPT, active};
 use ark_server_abi::offsets::{
     GAMEMODE_HIBERNATION_MANAGER, HIBERNATION_MANAGER_AWAKEN, HIBERNATION_MANAGER_HIBERNATE,
     HIBERNATION_MANAGER_HIBERNATE_PROLOGUE, HIBERNATION_MGR_ENTITIES, INIT_GAME_DEDI_HIBERNATION_BRANCH,
@@ -69,6 +69,7 @@ fn cmdline_has_prevent_hibernation() -> bool {
 /// save the same way it wrote it.
 fn save_compat_patches_wanted() -> bool {
     active(BIT_RAM_OPT)
+        && active(BIT_RAM_HIBERNATION_COMPAT)
         && !cmdline_has_prevent_hibernation()
         && !std::env::var("ARKFIX_NO_DINO_DEHYDRATE").ok().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }

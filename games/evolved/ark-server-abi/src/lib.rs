@@ -15,6 +15,8 @@ pub mod inventory;
 #[cfg(target_os = "linux")]
 pub mod reflect;
 #[cfg(target_os = "linux")]
+pub mod sim;
+#[cfg(target_os = "linux")]
 pub mod survivor;
 #[cfg(target_os = "linux")]
 pub mod world;

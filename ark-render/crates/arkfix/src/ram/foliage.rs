@@ -16,7 +16,7 @@
 //!   hot-swaps preserve every registered lazy ISM and materialized harvesting element seamlessly.
 use crate::hook::Prologue;
 use crate::hotswap::{attach_hook, attach_hook_replace};
-use crate::{BIT_RAM_OPT, active};
+use crate::{BIT_RAM_LAZY_FOLIAGE, BIT_RAM_OPT, active};
 use ark_server_abi::offsets::{
     AACTOR_GET_NET_MODE, AGAMEMODE_STATIC_CLASS, CLASS_CDO, DAMAGE_EVENT_SENTINEL_F32, ENGINE_SCRIPT_STR,
     FHIT_RESULT_GET_COMPONENT, FMEMORY_FREE, FORCE_REPOP_BOUNDS_BYTES, FORCE_REPOP_BOUNDS_SITE,
@@ -247,6 +247,7 @@ pub fn stats() -> FoliageStats {
 
 fn lazy_foliage_enabled() -> bool {
     active(BIT_RAM_OPT)
+        && active(BIT_RAM_LAZY_FOLIAGE)
         && !std::env::var("ARKFIX_NO_LAZY_FOLIAGE")
             .ok()
             .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))

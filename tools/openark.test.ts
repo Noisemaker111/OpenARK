@@ -772,12 +772,14 @@ describe("REGISTRY", () => {
 
   test("no ASA delegations or removed internal commands remain registered", () => {
     const names = REGISTRY.map((e) => e.name);
-    for (const gone of ["manifest", "perf", "parity", "prove", "play", "pulse", "recon", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
+    for (const gone of ["manifest", "perf", "prove", "play", "pulse", "recon", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
       expect(names).not.toContain(gone);
     }
     expect(names).toContain("usage");
     // `server` is the ASE panel's command table over HTTPS now, not the removed ASA tool.
     expect(REGISTRY.find((e) => e.name === "server")?.script).toEqual({ ark: "../tools/server-mcp.ts" });
+    // `parity` is the ASE world-parity A/B (Stage 55), not the removed ASA tool.
+    expect(REGISTRY.find((e) => e.name === "parity")?.script).toEqual({ ark: "../tools/parity/run.ts" });
   });
 });
 

@@ -305,6 +305,14 @@ pub const SET_ACTOR_TICK_ENABLED: usize = 0x2517ff0;
 pub const SET_COMP_TICK_ENABLED: usize = 0x252afc0;
 pub const SET_COMP_TICK_ENABLED_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x41];
 pub const UPDATE_PHYSICS_VOLUME: usize = 0x27ded30;
+/// Static `AShooterPlayerController::TickStasisForCharacter(UWorld*, AShooterCharacter*, FVector)`:
+/// the call a player's character makes every tick to keep the world around it awake. arkfix
+/// hooks it (`stasis.rs`), so its first byte is then a `jmp` (0xE9) instead of the prologue.
+pub const TICK_STASIS_FOR_CHARACTER: usize = 0xf4e8c0;
+pub const TICK_STASIS_FOR_CHARACTER_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57];
+/// `GAllowDedicatedServerToLowerMaxFPSWhenNoneConnected` (u8): the server's own empty-map
+/// 3 Hz switch that `-nitradotest2` sets at boot (same address `tools/bench/arkbench.c` writes).
+pub const ALLOW_LOWER_FPS_WHEN_EMPTY: usize = 0x59389ec;
 pub const VSLOT_ACTOR_UNSTASIS: usize = 0x368;
 pub const DINO_UNSTASIS: usize = 0xa9a710;
 pub const GET_TARGETING_DESIRE: usize = 0xa71ca0;
