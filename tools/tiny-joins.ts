@@ -23,7 +23,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { RigLease, RigSlotName } from "./accept/lease.ts";
+import { RIG_MIN_VRAM_MIB, type RigLease, type RigSlotName } from "./accept/lease.ts";
 
 type Rig = typeof import("./accept/rig.ts");
 let rig: Rig;
@@ -172,11 +172,28 @@ function joinServer(lease: RigLease, target: string, pid: number, password: stri
   }
 }
 
+/** The GPU holds two ARKs. While the shared accept slots run theirs, wait for them to exit
+ * (process exit events, no polling), then start; another agent may win the race, so retry. */
+function upWhenGpuFree(lease: RigLease): number {
+  for (let attempt = 0; ; attempt++) {
+    const vram = rig.freeVramMiB();
+    if (vram !== null && vram < RIG_MIN_VRAM_MIB) {
+      rig.say(`only ${vram} MiB VRAM free: waiting for the shared rig ARKs to exit`);
+      rig.sh(["watch-run", "wait", "--proc", "OpenARK-accept\\rig-", "--stall", "0"]);
+    }
+    try {
+      return rig.up(lease, 1200);
+    } catch (e) {
+      if (attempt >= 20 || !/VRAM free/.test((e as Error).message)) throw e;
+    }
+  }
+}
+
 /** One launch: boot to the menu, join, reach the world; returns that session's milestones. */
 function session(lease: RigLease, target: string, password: string | undefined): Milestone[] {
   const diag = join(lease.paths.win64, "ark-render-diag.jsonl");
   if (existsSync(diag)) rmSync(diag);
-  const pid = rig.up(lease, 1200);
+  const pid = upWhenGpuFree(lease);
   try {
     joinServer(lease, target, pid, password);
     waitWorldSpawn(diag, pid);
