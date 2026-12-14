@@ -1,7 +1,7 @@
 //! `UPrimalInventoryComponent` / `UPrimalItem` reads and calls on the Linux server: item lists,
 //! recipes, craft queues, crafting counts and ARK's own remote-inventory transfers. Game thread only.
 use crate::offsets::{
-    FRAME_LOCALS, FRAME_NODE, OBJ_CLASS, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY_PROLOGUE,
+    FRAME_LOCALS, FRAME_NODE, OBJ_CLASS, OBJ_OUTER, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY_PROLOGUE,
     PROP_LINK_NEXT, PROP_OFFSET, SERVER_TRANSFER_FROM_REMOTE_INV_IMPL, SERVER_TRANSFER_FROM_REMOTE_INV_IMPL_PROLOGUE,
     SERVER_TRANSFER_TO_REMOTE_INV_IMPL, SERVER_TRANSFER_TO_REMOTE_INV_IMPL_PROLOGUE, SLOT_PROCESS_EVENT, STRUCT_PROPERTY_LINK,
     STRUCT_SUPER, prologue_ok,
@@ -23,6 +23,15 @@ pub fn natives_ok() -> bool {
 
 pub fn valid(obj: usize) -> bool {
     unsafe { is_valid_uobj(obj) }
+}
+
+/// The actor an inventory component belongs to (its outer object), 0 when unknown.
+pub fn owner(inv: usize) -> usize {
+    if !valid(inv) {
+        return 0;
+    }
+    let outer = unsafe { *((inv + OBJ_OUTER) as *const usize) };
+    if valid(outer) { outer } else { 0 }
 }
 
 /// `(name, offset)` of each parameter of a `UFunction`, in property-link order.
