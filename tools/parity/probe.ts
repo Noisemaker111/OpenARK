@@ -86,6 +86,10 @@ export interface PhaseSummary {
   crate_fall_rate: number;
   dinos_end: number;
   structures_end: number;
+  /** Denominators behind the ratio metrics, so a ratio over ~nothing moved is not judged. */
+  moving_total: number;
+  near_moving_total: number;
+  crates_moving_total: number;
 }
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
@@ -115,5 +119,8 @@ export function summarize(run: ProbeRun, phase: "empty" | "route"): PhaseSummary
     crate_fall_rate: ratio(sum((s) => s.crates_fall_cm), sum((s) => s.crates_moving)),
     dinos_end: z.dinos.total,
     structures_end: z.structures,
+    moving_total: sum((s) => s.dinos.moving),
+    near_moving_total: sum((s) => s.near.moving),
+    crates_moving_total: sum((s) => s.crates_moving),
   };
 }

@@ -6,7 +6,10 @@ import { summarize } from "./probe.ts";
 
 export interface Tolerance { abs: number; rel: number; why: string }
 
-export const TOLERANCE: Record<Exclude<keyof PhaseSummary, "seconds" | "fps">, Tolerance> = {
+export const TOLERANCE: Record<
+  Exclude<keyof PhaseSummary, "seconds" | "fps" | "moving_total" | "near_moving_total" | "crates_moving_total">,
+  Tolerance
+> = {
   world_rate: { abs: 0.02, rel: 0, why: "world clock seconds per wall second; a skipped tick slows it" },
   awake: { abs: 5, rel: 0.1, why: "dinos out of stasis; stasis shortcuts park them" },
   moving_frac: { abs: 0.05, rel: 0, why: "share of awake dinos that moved in the last second; frozen dinos" },
@@ -15,15 +18,24 @@ export const TOLERANCE: Record<Exclude<keyof PhaseSummary, "seconds" | "fps">, T
   near_moving_frac: { abs: 0.08, rel: 0, why: "dinos moving around the route" },
   near_speed: { abs: 20, rel: 0.15, why: "speed around the route" },
   tamed_food_rate: { abs: 0.5, rel: 0.25, why: "tamed food per second, a timer that stasis shortcuts stop" },
-  crates: { abs: 2, rel: 0, why: "supply drops present" },
+  crates: { abs: 4, rel: 0, why: "supply drops present (stock-vs-stock empty-phase spawn noise measured 2.7)" },
   crates_moving_frac: { abs: 0.15, rel: 0, why: "supply drops falling; frozen supply drops" },
   crate_fall_rate: { abs: 20, rel: 0.25, why: "cm/s a falling supply drop comes down" },
   dinos_end: { abs: 10, rel: 0.02, why: "dinos alive at the end (spawns, repopulation)" },
-  structures_end: { abs: 5, rel: 0.01, why: "structures at the end (decay, crates)" },
+  structures_end: { abs: 10, rel: 0.01, why: "structures at the end (decay, crates; stock-vs-stock empty-phase noise measured 7)" },
 };
 
 /** Numbers that need the route viewer; an empty map has none. */
 const ROUTE_ONLY = new Set(["near_awake", "near_moving_frac", "near_speed"]);
+
+/** Ratio metrics and the summed count behind them: a speed over 3 moving dino-seconds (measured
+ *  stock-vs-stock: A 3, B 0) is noise, not a freeze. Below the floor on both sides, skip judging. */
+const RATIO_DENOM: Record<string, "moving_total" | "near_moving_total" | "crates_moving_total"> = {
+  speed: "moving_total",
+  near_speed: "near_moving_total",
+  crate_fall_rate: "crates_moving_total",
+};
+const RATIO_MIN = 20;
 
 export interface MetricDiff { phase: string; metric: string; a: number; b: number; ok: boolean; why: string }
 
@@ -70,9 +82,11 @@ export function compare(a: ProbeRun, b: ProbeRun): ParityVerdict {
     phases[phase] = { a: sa, b: sb };
     for (const [metric, t] of Object.entries(TOLERANCE)) {
       if (phase === "empty" && ROUTE_ONLY.has(metric)) continue;
-      const va = sa[metric as keyof PhaseSummary];
-      const vb = sb[metric as keyof PhaseSummary];
-      metrics.push({ phase, metric, a: va, b: vb, ok: within(va, vb, t), why: t.why });
+      const va = sa[metric as keyof PhaseSummary] as number;
+      const vb = sb[metric as keyof PhaseSummary] as number;
+      const denom = RATIO_DENOM[metric];
+      const judged = !denom || sa[denom] >= RATIO_MIN || sb[denom] >= RATIO_MIN;
+      metrics.push({ phase, metric, a: va, b: vb, ok: !judged || within(va, vb, t), why: judged ? t.why : `${t.why} (not judged: almost nothing moved on either side)` });
     }
   }
   return { pass: problems.length === 0 && metrics.length > 0 && metrics.every((m) => m.ok), problems, metrics, phases };
