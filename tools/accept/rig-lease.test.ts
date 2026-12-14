@@ -269,6 +269,7 @@ describe("Stage 73: rig slot leases, takeover, two slots and RAM guard", () => {
       const waiter = acquireRigLeaseOrWait("accept:session-closer", 120, {
         home,
         slot: "rig-1",
+        only: true, // the closer waits for its own slot only (session.ts)
         wait: true,
         waitTimeoutS: 600,
         log: () => {},
@@ -308,6 +309,7 @@ describe("Stage 73: rig slot leases, takeover, two slots and RAM guard", () => {
       const waiterPromise = acquireRigLeaseOrWait("waiter-worker", 600, {
         home,
         slot: "rig-1",
+        only: true,
         wait: true,
         waitTimeoutS: 15,
         branch: "t3/waiter",

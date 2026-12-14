@@ -69,6 +69,13 @@ export interface LeaseRecord {
   branch: string;
   since: string;
   expires: string;
+  /**
+   * A session lease (`rig.ts session`) is held by its owner, not by a process: it lives from `session` to
+   * `down`/`release` across separate rig.ts calls, bounded by its TTL and the idle takeover (no rig ARK and no
+   * activity for IDLE_LEASE_S). Dec 14: leases bound to the short-lived acquiring pid read `dead_pid` the moment
+   * the CLI exited, so workers hand-built holder processes and still lost slots between install and proof.
+   */
+  session?: boolean;
   build?: BuildStamp;
 }
 
@@ -245,7 +252,7 @@ export function leaseStatus(
   if (!rec) return "free";
   const expMs = Date.parse(rec.expires);
   if (!Number.isFinite(expMs) || expMs <= nowMs) return "expired";
-  if (!alive(rec.pid)) return "dead_pid";
+  if (!rec.session && !alive(rec.pid)) return "dead_pid";
   return "active";
 }
 
@@ -305,6 +312,7 @@ export function readLease(slot: RigSlotName, home: string = defaultRigHome()): L
       branch: typeof raw.branch === "string" ? raw.branch : "unknown",
       since: typeof raw.since === "string" ? raw.since : new Date(0).toISOString(),
       expires: raw.expires,
+      ...(raw.session ? { session: true } : {}),
       ...(raw.build ? { build: raw.build } : {}),
     };
   } catch {
@@ -366,7 +374,12 @@ function withClaimLock<T>(claimFile: string, fn: () => T): T {
 
 export interface AcquireOpts {
   home?: string;
+  /** Preferred slot: falls back to the other free slot unless `only` (Dec 14: a proof pinned to a VRAM-gated rig-2 waited 22 min while rig-1 sat free). */
   slot?: RigSlotName;
+  /** Take `slot` or nothing. */
+  only?: boolean;
+  /** Write a session lease (held by owner until down/release/TTL/idle, not by a pid). */
+  session?: boolean;
   pid?: number;
   branch?: string;
   now?: () => number;
@@ -374,6 +387,8 @@ export interface AcquireOpts {
   freeRamGiB?: () => number;
   freeVramMiB?: () => number | null;
   slotRunning?: (slot: RigSlotName) => boolean;
+  /** The slot's running rig ARK pid (protects a game launched under a lease whose holder process exited). */
+  slotPid?: (slot: RigSlotName) => number | null;
   onExpire?: (lease: RigLease) => void;
   log?: (msg: string) => void;
 }
@@ -404,15 +419,18 @@ function makeLeaseHandle(
   let current: LeaseRecord = { ...initial };
   let released = false;
 
+  const sameLease = (r: LeaseRecord | null): r is LeaseRecord => !!r && r.pid === current.pid && r.since === current.since;
   const isStillMine = (): { ok: boolean; why?: string } => {
     if (released) return { ok: false, why: `lease on ${current.slot} was already released` };
+    const onDisk = readLease(current.slot, dirname(paths.home));
+    // The owner re-entering from another rig.ts call renews the same lease (same pid + since, later expiry).
+    if (sameLease(onDisk) && Date.parse(onDisk.expires) > Date.parse(current.expires)) current = onDisk;
     const nowMs = opts.now();
     if (Date.parse(current.expires) <= nowMs) {
       return { ok: false, why: `lease on ${current.slot} expired at ${current.expires}` };
     }
-    const onDisk = readLease(current.slot, dirname(paths.home));
     if (!onDisk) return { ok: false, why: `lease on ${current.slot} was removed from disk` };
-    if (onDisk.pid !== current.pid || onDisk.since !== current.since) {
+    if (!sameLease(onDisk)) {
       return { ok: false, why: `lease on ${current.slot} was taken over (${formatHeldMessage(onDisk)})` };
     }
     return { ok: true };
@@ -470,14 +488,22 @@ function makeLeaseHandle(
 
   // Unref'd expiry guard: never keeps a clean process alive, but if a caller hangs forever
   // (like pid-probe's `await new Promise(()=>{})`), stops its slot's ARK and releases the lease at TTL.
-  const delayMs = Math.max(1, Date.parse(current.expires) - opts.now());
-  timer = setTimeout(() => {
-    if (released) return;
-    opts.log(`lease expired on ${current.slot} (owner ${current.owner}, ttl reached at ${current.expires}); releasing`);
-    try { opts.onExpire?.(lease); } catch {}
-    lease.release();
-  }, delayMs);
-  if (typeof (timer as { unref?: () => void }).unref === "function") (timer as { unref: () => void }).unref();
+  const arm = () => {
+    const delayMs = Math.max(1, Date.parse(current.expires) - opts.now());
+    timer = setTimeout(() => {
+      if (released) return;
+      const onDisk = readLease(current.slot, dirname(paths.home));
+      if (sameLease(onDisk) && Date.parse(onDisk.expires) > opts.now()) {
+        current = onDisk; // renewed by its owner from another call: not expired
+        return arm();
+      }
+      opts.log(`lease expired on ${current.slot} (owner ${current.owner}, ttl reached at ${current.expires}); releasing`);
+      try { opts.onExpire?.(lease); } catch {}
+      lease.release();
+    }, delayMs);
+    if (typeof (timer as { unref?: () => void }).unref === "function") (timer as { unref: () => void }).unref();
+  };
+  arm();
 
   return lease;
 }
@@ -504,17 +530,55 @@ export function slotLastActivityMs(paths: SlotPaths, rec: LeaseRecord): number {
   return Math.max(...t.filter(Number.isFinite));
 }
 
+function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** True when the slot's running ARK `arkPid` was launched under lease `rec` (rig.json names it, started after the lease). */
+export function launchedUnder(paths: SlotPaths, rec: LeaseRecord, arkPid: number): boolean {
+  const st = readJson<{ pid?: number; startedAt?: string }>(paths.stateFile);
+  return st?.pid === arkPid && Date.parse(st.startedAt ?? "") >= Date.parse(rec.since) - 5_000;
+}
+
+/** True when `arkPid` is an accept run's idle session game (tools/accept/session.ts): left for the next scenario or its closer. */
+export function idleAcceptGame(paths: SlotPaths, arkPid: number): boolean {
+  const s = readJson<{ pid?: number; idleSince?: string }>(join(paths.dir, "accept-session.json"));
+  return s?.pid === arkPid && !!s.idleSince;
+}
+
 function tryAcquireSlot(
   slot: RigSlotName,
   owner: string,
   ttlS: number,
-  opts: Required<Pick<AcquireOpts, "home" | "pid" | "branch" | "now" | "isPidAlive" | "log">> & { onExpire?: (l: RigLease) => void; slotRunning?: (slot: RigSlotName) => boolean },
+  opts: Required<Pick<AcquireOpts, "home" | "pid" | "branch" | "now" | "isPidAlive" | "log">> & { onExpire?: (l: RigLease) => void; slotRunning?: (slot: RigSlotName) => boolean; slotPid?: (slot: RigSlotName) => number | null; session?: boolean },
 ): TrySlotResult {
   const paths = slotPaths(slot, opts.home);
   return withClaimLock(paths.claimFile, () => {
     const existing = readLease(slot, opts.home);
     const nowMs = opts.now();
     const st = leaseStatus(existing, nowMs, opts.isPidAlive);
+    if (st === "dead_pid" && existing && existing.owner !== owner && opts.slotPid) {
+      const arkPid = opts.slotPid(slot);
+      if (arkPid !== null && launchedUnder(paths, existing, arkPid) && !idleAcceptGame(paths, arkPid)) {
+        // Its holder process exited but the game it launched still runs: still theirs until the lease expires.
+        // Dec 14: another worker took rig-2 over while the first worker's ARK was running in it.
+        return { ok: false, holder: existing };
+      }
+    }
+    if (st === "active" && existing && existing.owner === owner) {
+      // Re-entry: the owner's own lease (a session from an earlier rig.ts call, or its `up` bound to the ARK pid).
+      // Same pid + since, so every handle of it stays valid; the expiry moves out to now + ttl, never in.
+      // Dec 14: `install` refused its owner's own lease and workers did release -> install -> re-acquire (a race).
+      const expires = new Date(Math.max(Date.parse(existing.expires), nowMs + ttlS * 1000)).toISOString();
+      const rec: LeaseRecord = { ...existing, expires, ...(opts.session ? { session: true } : {}) };
+      writeJsonAtomic(paths.leaseFile, rec);
+      opts.log(`${slot}: re-entered ${owner}'s own ${rec.session ? "session " : ""}lease (since ${rec.since}, until ${rec.expires})`);
+      return { ok: true, lease: makeLeaseHandle(rec, paths, opts) };
+    }
     if (st === "active" && existing) {
       const idleS = (nowMs - slotLastActivityMs(paths, existing)) / 1000;
       if (!opts.slotRunning || opts.slotRunning(slot) || idleS < IDLE_LEASE_S) return { ok: false, holder: existing };
@@ -533,6 +597,7 @@ function tryAcquireSlot(
       branch: opts.branch,
       since: new Date(nowMs).toISOString(),
       expires: new Date(nowMs + ttlS * 1000).toISOString(),
+      ...(opts.session ? { session: true } : {}),
       ...(existing?.build ? { build: existing.build } : {}),
     };
     writeJsonAtomic(paths.leaseFile, rec);
@@ -553,17 +618,43 @@ export function acquireRigLease(owner: string, ttlS: number = DEFAULT_LEASE_TTL_
   const now = opts.now ?? (() => Date.now());
   const alive = opts.isPidAlive ?? isPidAlive;
   const log = opts.log ?? ((m: string) => console.log(`[rig-lease] ${m}`));
-  const common = { home, pid, branch, now, isPidAlive: alive, log, onExpire: opts.onExpire, slotRunning: opts.slotRunning };
+  const common = { home, pid, branch, now, isPidAlive: alive, log, onExpire: opts.onExpire, slotRunning: opts.slotRunning, slotPid: opts.slotPid, session: opts.session };
+  const who = owner.trim();
 
-  if (opts.slot) {
-    if (opts.slot === "rig-2" && opts.freeRamGiB) {
-      const slot1State = leaseStatus(readLease("rig-1", home), now(), alive);
-      if (slot1State === "active") {
-        const ram = checkSlot2Room(opts.freeRamGiB(), opts.freeVramMiB?.() ?? null, opts.slotRunning?.("rig-1") ?? false);
-        if (!ram.ok) throw new LeaseHeldError(`cannot use rig-2: ${ram.reason}`, [], ram.reason);
-      }
+  // The owner's own live lease on any slot comes back first (re-entry), wherever it is.
+  for (const s of opts.only && opts.slot ? [opts.slot] : RIG_SLOTS) {
+    const rec = readLease(s, home);
+    if (rec?.owner === who && leaseStatus(rec, now(), alive) === "active") {
+      const r = tryAcquireSlot(s, who, validTtl, common);
+      if (r.ok) return r.lease;
     }
-    const r = tryAcquireSlot(opts.slot, owner.trim(), validTtl, common);
+  }
+
+  let rig2Blocked: string | undefined;
+  if (opts.slot === "rig-2") {
+    // Preferred rig-2: needs room next to a leased rig-1; otherwise (unless --only) the normal rig-1-first order.
+    let blocked: string | undefined;
+    if (opts.freeRamGiB && leaseStatus(readLease("rig-1", home), now(), alive) === "active") {
+      const ram = checkSlot2Room(opts.freeRamGiB(), opts.freeVramMiB?.() ?? null, opts.slotRunning?.("rig-1") ?? false);
+      if (!ram.ok) blocked = ram.reason;
+    }
+    if (!blocked) {
+      const r = tryAcquireSlot("rig-2", who, validTtl, common);
+      if (r.ok) return r.lease;
+      if (opts.only) throw new LeaseHeldError(formatHeldMessage(r.holder), [r.holder]);
+      const r1 = tryAcquireSlot("rig-1", who, validTtl, common);
+      if (r1.ok) {
+        log(`rig-2 busy (${r.holder.owner}); took rig-1 for ${who} (pass --only to wait for rig-2)`);
+        return r1.lease;
+      }
+      throw new LeaseHeldError(`all rig slots busy: ${formatHeldMessage(r1.holder)}; ${formatHeldMessage(r.holder)}`, [r1.holder, r.holder]);
+    }
+    if (opts.only) throw new LeaseHeldError(`cannot use rig-2: ${blocked}`, [], blocked);
+    log(`rig-2 unavailable (${blocked}); trying rig-1 for ${who}`);
+    rig2Blocked = blocked;
+  }
+  if (opts.slot === "rig-1" && opts.only) {
+    const r = tryAcquireSlot("rig-1", who, validTtl, common);
     if (r.ok) return r.lease;
     throw new LeaseHeldError(formatHeldMessage(r.holder), [r.holder]);
   }
@@ -571,6 +662,7 @@ export function acquireRigLease(owner: string, ttlS: number = DEFAULT_LEASE_TTL_
   // Try rig-1 first.
   const r1 = tryAcquireSlot("rig-1", owner.trim(), validTtl, common);
   if (r1.ok) return r1.lease;
+  if (rig2Blocked) throw new LeaseHeldError(`${formatHeldMessage(r1.holder)} (rig-2 unavailable: ${rig2Blocked})`, [r1.holder], rig2Blocked);
 
   // rig-1 is actively held: check RAM and VRAM before touching rig-2.
   let slot2BlockedReason: string | undefined;
@@ -631,8 +723,10 @@ async function waitForLeaseEvent(
     }
 
     // 2. OS process-exit wait on every active holder pid: Wait-Process on Windows, `tail --pid` elsewhere
-    // (CI runs Linux); one waiter per pid, raced, so ANY holder exiting wakes us.
-    const pids = [...new Set([...holders.map((h) => h.pid), ...wakePids].filter((p) => Number.isInteger(p) && p > 0))];
+    // (CI runs Linux); one waiter per pid, raced, so ANY holder exiting wakes us. Only live pids: a session lease or
+    // a game kept by a dead holder names a pid that is already gone, and waiting on it returned at once (a spin).
+    // The slots' running games and the caller's wakePids count too: one exiting frees a slot held for it.
+    const pids = [...new Set([...holders.map((h) => h.pid), ...wakePids].filter((p) => Number.isInteger(p) && p > 0 && isPidAlive(p)))];
     if (pids.length) {
       for (const pid of pids) {
         try {
@@ -669,8 +763,9 @@ export async function acquireRigLeaseOrWait(
   const home = opts.home ?? defaultRigHome();
   const log = opts.log ?? ((m: string) => console.log(`[rig-lease] ${m}`));
   const waitTimeoutS = opts.waitTimeoutS ?? 600;
-  const deadlineMs = Date.now() + waitTimeoutS * 1000;
-  let logged = false;
+  const startMs = Date.now();
+  const deadlineMs = startMs + waitTimeoutS * 1000;
+  let loggedAt = 0;
 
   for (;;) {
     if (opts.stillWanted && !opts.stillWanted()) throw new LeaseNoLongerWantedError(`${owner}: no longer needs a rig slot`);
@@ -681,14 +776,76 @@ export async function acquireRigLeaseOrWait(
       if (Date.now() >= deadlineMs) {
         throw new LeaseHeldError(`timed out after ${waitTimeoutS}s waiting for a rig slot: ${e.message}`, e.holders, e.slot2BlockedReason);
       }
-      if (!logged) {
-        log(`waiting for rig slot: ${e.message}`);
-        logged = true;
+      // Who holds it and why, at once and then every minute (Dec 14: a silent 600 s wait read as a hang).
+      if (!loggedAt || Date.now() - loggedAt >= WAIT_LOG_EVERY_MS) {
+        const held = describeHolders(home, e.holders, Date.now(), opts.slotRunning);
+        log(`${loggedAt ? `still waiting (${formatDuration((Date.now() - startMs) / 1000)})` : "waiting for rig slot"}: ${e.message}${held ? `; ${held}` : ""}`);
+        loggedAt = Date.now();
       }
-      const watchSlots = opts.slot ? [opts.slot] : RIG_SLOTS;
-      await waitForLeaseEvent(home, watchSlots, e.holders, deadlineMs, opts.wakePids);
+      const watchSlots = opts.slot && opts.only ? [opts.slot] : RIG_SLOTS;
+      const gamePids = e.holders.flatMap((h) => opts.slotPid?.(h.slot) ?? []);
+      await waitForLeaseEvent(home, watchSlots, e.holders, Math.min(deadlineMs, Date.now() + WAIT_LOG_EVERY_MS), [...(opts.wakePids ?? []), ...gamePids]);
     }
   }
+}
+
+const WAIT_LOG_EVERY_MS = 60_000;
+
+/**
+ * A session lease's stand-in holder: a detached idle process whose pid the lease records, so rig code that only knows
+ * pid-held leases (checkouts from before sessions) sees the slot as held too (Dec 14: an accept run on main took a
+ * session over twice in 30 s). It exits on its own once lease.json stops naming it (released, rebound to the ARK,
+ * taken over) or expires; it never touches the slot. Returns its pid.
+ */
+export function spawnSessionHolder(paths: SlotPaths): number {
+  const script = `
+const { readFileSync, watch } = require("node:fs");
+const [file, dir] = process.argv.slice(-2), t0 = Date.now(); // bun -e: no script path in argv
+let seen = false;
+const check = () => {
+  let r = null;
+  try { r = JSON.parse(readFileSync(file, "utf8")); } catch {}
+  if (r && r.pid === process.pid) seen = true;
+  const mine = r && r.pid === process.pid && Date.parse(r.expires) > Date.now();
+  if (!mine && (seen || Date.now() - t0 > 15000)) process.exit(0);
+};
+try { watch(dir, () => check()); } catch {}
+check();
+setTimeout(check, 15500);
+setInterval(check, 30000);`;
+  const p = Bun.spawn([process.execPath, "-e", script, paths.leaseFile, paths.home], { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true } as Parameters<typeof Bun.spawn>[1]);
+  p.unref();
+  return p.pid;
+}
+
+/** Why each holder still holds: its game, its kind of lease, when it goes idle or expires. */
+export function describeHolders(
+  home: string,
+  holders: LeaseRecord[],
+  nowMs: number = Date.now(),
+  slotRunning?: (slot: RigSlotName) => boolean,
+): string {
+  return holders.map((h) => {
+    const running = slotRunning?.(h.slot);
+    const idleAtMs = slotLastActivityMs(slotPaths(h.slot, home), h) + IDLE_LEASE_S * 1000;
+    const game = running === undefined ? "" : running ? "its rig ARK runs" : `no rig ARK; idle takeover in ${formatDuration(Math.max(0, idleAtMs - nowMs) / 1000)}`;
+    const kind = h.session ? "session lease" : `held by pid ${h.pid}`;
+    return `${h.slot} ${h.owner}: ${[kind, game, `expires in ${formatDuration((Date.parse(h.expires) - nowMs) / 1000)}`].filter(Boolean).join(", ")}`;
+  }).join("; ");
+}
+
+/** End `owner`'s lease on `slot` (the `release` verb / `down` of a session). Refuses another owner's active lease. */
+export function releaseSlot(slot: RigSlotName, owner: string, home: string = defaultRigHome(), alive: (pid: number) => boolean = isPidAlive): "released" | "free" {
+  const paths = slotPaths(slot, home);
+  return withClaimLock(paths.claimFile, () => {
+    const rec = readLease(slot, home);
+    if (!rec) return "free";
+    if (rec.owner !== owner && leaseStatus(rec, Date.now(), alive) === "active") {
+      throw new LeaseHeldError(`${formatHeldMessage(rec)}: add --owner ${rec.owner} if that is you`, [rec]);
+    }
+    rmSync(paths.leaseFile, { force: true });
+    return "released";
+  });
 }
 
 // ---------- Lease token for subprocesses (`rig.install` -> `openark dev`) ----------

@@ -15,7 +15,7 @@ use super::join::game_win64;
 use super::{exchange_checked, process, resolve_pid, Arg, Command, Ctx, PID_ARG};
 use crate::game_watch::events::{recent, EventStream};
 use crate::game_watch::{Poll, WatchConfig};
-use ark_contracts::agent::AgentRequest;
+use ark_contracts::agent::{AgentRequest, AgentResponse};
 use ark_contracts::agent_ui::{event_matches, until_is_valid, AgentEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -66,6 +66,13 @@ impl Command for Events {
             until_is_valid(u)?;
         }
         let pid = resolve_pid(ctx, a.pid)?;
+        // `--until screen:X` while already on X matches at once (Dec 14: `--until screen:in_world` after a
+        // spawn that had already landed waited out its 60 s).
+        if let (Some(u), false) = (&a.until, a.follow) {
+            if let Some(ev) = already_on_screen(pid, u) {
+                return Ok(EventsOut { events: Vec::new(), matched: Some(ev), stopped: "matched".into() });
+            }
+        }
         let win64 = game_win64(ctx, pid).ok_or("No OpenARK install found for this game (run `OpenARK.exe status`).")?;
         let cfg = WatchConfig { win64, steamapps_dirs: super::super::game::steamapps_dirs(ctx) };
         if !a.follow && a.until.is_none() {
@@ -178,19 +185,27 @@ pub fn follow(
     }
 }
 
+/// The `screen:X` event when the game is on screen X right now (one `ui` round-trip), else None.
+/// A wait for a screen that is already up never waits for an edge that already happened.
+fn already_on_screen(pid: u32, spec: &str) -> Option<AgentEvent> {
+    let screen = spec.strip_prefix("screen:")?.trim();
+    let line = serde_json::to_string(&AgentRequest::Ui).ok()?;
+    let r = exchange_checked(pid, &line, 5).ok()?;
+    r.ui.as_ref().is_some_and(|u| u.screen == screen).then(|| AgentEvent {
+        kind: "screen".into(),
+        value: Some(screen.into()),
+        text: Some("already on this screen".into()),
+        ..AgentEvent::default()
+    })
+}
+
 /// `game wait` for anything but the payload's own wait conditions: a `screen:X` that is
 /// already up returns at once (one `ui` round-trip), otherwise the event stream decides.
 pub fn wait_event(ctx: &Ctx, pid: Option<u64>, spec: &str, secs: u64) -> Result<EventsOut, String> {
     until_is_valid(spec)?;
     let pid = resolve_pid(ctx, pid)?;
-    if let Some(screen) = spec.strip_prefix("screen:") {
-        let line = serde_json::to_string(&AgentRequest::Ui).map_err(|e| e.to_string())?;
-        if let Ok(r) = exchange_checked(pid, &line, 5) {
-            if r.ui.as_ref().is_some_and(|u| u.screen == screen.trim()) {
-                let ev = AgentEvent { kind: "screen".into(), value: Some(screen.trim().into()), text: Some("already on this screen".into()), ..AgentEvent::default() };
-                return Ok(EventsOut { events: Vec::new(), matched: Some(ev), stopped: "matched".into() });
-            }
-        }
+    if let Some(ev) = already_on_screen(pid, spec) {
+        return Ok(EventsOut { events: Vec::new(), matched: Some(ev), stopped: "matched".into() });
     }
     let win64 = game_win64(ctx, pid).ok_or("No OpenARK install found for this game (run `OpenARK.exe status`).")?;
     let cfg = WatchConfig { win64, steamapps_dirs: Vec::new() };
@@ -198,10 +213,101 @@ pub fn wait_event(ctx: &Ctx, pid: Option<u64>, spec: &str, secs: u64) -> Result<
     Ok(EventsOut { events, matched, stopped })
 }
 
+/// Phases that are "in the world" for `game wait world`: spawned, or at the spawn screen of a fresh
+/// survivor (only `game spawn` makes a body there; a returning survivor is handed one).
+pub const WORLD_PHASES: [&str; 2] = ["in_world", "character_creation"];
+/// The events that mean the same while following the game.
+const WORLD_EVENTS: [&str; 3] = ["screen:in_world", "screen:character_creation", "join_stage:in_game"];
+/// A `state` probe between events: a screen edge missed while the stream started, or a game whose
+/// diag log is quiet, still ends the wait within this long.
+const WORLD_PROBE: Duration = Duration::from_secs(10);
+
+/// True when an event says the player reached the world.
+pub fn is_world_event(ev: &AgentEvent) -> bool {
+    WORLD_EVENTS.iter().any(|s| event_matches(ev, s))
+}
+
+/// The `state` answer when the game's phase is one of `phases` right now (3 s budget: a game thread
+/// busy with a map load or another caller's request just means "not known yet").
+pub fn phase_now(pid: u32, phases: &[&str]) -> Option<AgentResponse> {
+    let line = serde_json::to_string(&AgentRequest::State).ok()?;
+    exchange_checked(pid, &line, 3).ok().filter(|r| r.state.as_ref().is_some_and(|s| phases.contains(&s.phase.as_str())))
+}
+
+/// `game wait world`: returns as soon as the player is at character creation, in the world or
+/// spawned, and at once when already there. A crash (new dump), WerFault-held or closed game ends
+/// it with the reason and the dump path; a listen-world launch (no main menu) and a join both end here.
+/// Dec 14: workers waited 580-600 s on one screen edge (`screen:character_creation` when the save
+/// respawned straight into the world, `screen:main_menu` after a `--map` launch).
+pub fn wait_world(ctx: &Ctx, pid: Option<u64>, secs: u64) -> Result<AgentResponse, String> {
+    let pid = resolve_pid(ctx, pid)?;
+    let t0 = Instant::now();
+    let done = |mut r: AgentResponse, how: &str| {
+        let phase = r.state.as_ref().map_or("in the world", |s| s.phase.as_str()).to_string();
+        r.text = Some(format!("{how}: {phase} after {:.1} s", t0.elapsed().as_secs_f64()));
+        r
+    };
+    if let Some(r) = phase_now(pid, &WORLD_PHASES) {
+        return Ok(done(r, "already in the world"));
+    }
+    let win64 = game_win64(ctx, pid).ok_or("No OpenARK install found for this game (run `OpenARK.exe status`).")?;
+    let mut stream = EventStream::new(WatchConfig { win64, steamapps_dirs: Vec::new() }, Some(pid));
+    let (tx, rx) = channel::<()>();
+    stream.watch_mut().start_watching(move || {
+        let _ = tx.send(());
+    });
+    let deadline = t0 + Duration::from_secs(secs);
+    // Probe again now that the stream is armed, so an edge between the first probe and here is never lost.
+    let mut next_probe = Instant::now();
+    let mut last_screen = String::from("unknown");
+    loop {
+        if Instant::now() >= next_probe {
+            if let Some(r) = phase_now(pid, &WORLD_PHASES) {
+                return Ok(done(r, "in the world"));
+            }
+            next_probe = Instant::now() + WORLD_PROBE;
+        }
+        let (_, events) = stream.poll(Poll { running: process::is_alive(pid), exit_code: None }, Instant::now());
+        for ev in events {
+            if is_world_event(&ev) {
+                let r = phase_now(pid, &WORLD_PHASES).unwrap_or_else(AgentResponse::ok);
+                return Ok(done(r, &format!("in the world ({})", event_line(&serde_json::to_value(&ev).unwrap_or_default()))));
+            }
+            match ev.kind.as_str() {
+                "crash" => return Err(format!("ARK pid {pid} crashed before it reached the world: {}", ev.text.unwrap_or_default())),
+                "closed" => return Err(format!("ARK pid {pid} closed before it reached the world: {}", ev.text.unwrap_or_default())),
+                "screen" => last_screen = ev.value.unwrap_or_default(),
+                _ => {}
+            }
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(format!(
+                "ARK pid {pid} did not reach the world in {secs} s (last screen: {last_screen}). Check `OpenARK.exe game ui --pid {pid}` / `game status`."
+            ));
+        }
+        let _ = rx.recv_timeout(left.min(POLL));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn world_means_spawned_or_at_the_spawn_screen() {
+        let ev = |kind: &str, value: &str| AgentEvent { kind: kind.into(), value: Some(value.into()), ..AgentEvent::default() };
+        assert!(is_world_event(&ev("screen", "in_world")));
+        assert!(is_world_event(&ev("screen", "character_creation")), "a fresh survivor: spawn makes the body");
+        assert!(is_world_event(&ev("join_stage", "in_game")));
+        assert!(!is_world_event(&ev("screen", "main_menu")));
+        assert!(!is_world_event(&ev("screen", "loading")));
+        assert!(!is_world_event(&ev("join_stage", "loading_map")));
+        assert_eq!(WORLD_PHASES, ["in_world", "character_creation"]);
+        assert!(super::super::join::is_join_pending("join timed out (still connecting, loading mods, or the server is unreachable); check `state`"));
+        assert!(!super::super::join::is_join_pending("Wrong password (fake). Try again."));
+    }
 
     #[test]
     fn event_lines_read_like_a_log() {
