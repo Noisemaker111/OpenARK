@@ -276,7 +276,7 @@ fn still_the_old_server(oid: Option<u64>) -> bool {
 }
 
 pub(crate) fn queue_reconnect(line: &str) {
-    crate::loadfix::keep_assets::arm_for_handover();
+    crate::loadfix::keep_world::arm_for_handover();
     accept_ipc_join_line(line.trim_end_matches(['\r', '\n']), "reconnect");
 }
 

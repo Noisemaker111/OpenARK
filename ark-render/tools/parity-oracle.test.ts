@@ -1,6 +1,7 @@
 // parity-oracle.test.ts — Offline proofs for the ASE Layer-3 oracle: 8x8/4x4 halo detection under stock self-noise, frozen-motion detection, BMP/PNG decoding, Layer-2 trap parsing, and DAG-aware O(log N) bisection over the real OPT_REGISTRY.
 
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import {
   DEFAULT_OPT_REGISTRY_RS,
@@ -299,8 +300,9 @@ describe("Layer-2 trap parser (ark-render-diag.jsonl)", () => {
 describe("OPT_REGISTRY parsed from opt_registry.rs (single owner)", () => {
   const registry = loadOptRegistryFromSource();
 
-  test("parses all 17 descriptors with tiers, scopes and resolved deps; test-local descriptors excluded", () => {
-    expect(registry.length).toBe(17);
+  test("parses every declared descriptor with tiers, scopes and resolved deps; test-local descriptors excluded", () => {
+    const declared = Number(readFileSync(DEFAULT_OPT_REGISTRY_RS, "utf8").match(/OPT_REGISTRY:\s*\[OptDescriptor;\s*(\d+)\]/)![1]);
+    expect(registry.length).toBe(declared);
     expect(registry.some((e) => e.id.startsWith("vis_oracle."))).toBe(false);
     expect(registry[0].id).toBe("hooks.root");
     const byId = new Map(registry.map((e) => [e.id, e]));
@@ -316,6 +318,10 @@ describe("OPT_REGISTRY parsed from opt_registry.rs (single owner)", () => {
   test("missing source or out-of-order deps fail loudly", () => {
     expect(() => loadOptRegistryFromSource("does/not/exist.rs")).toThrow("not found");
     expect(() => parseOptRegistrySource("fn main() {}")).toThrow("OPT_REGISTRY");
+    const one = `pub static OPT_REGISTRY: [OptDescriptor; 2] = [
+    OptDescriptor::new("a", OptTier::Tier0, ReloadScope::HotToggle, &["x"], &[], true),
+];`;
+    expect(() => parseOptRegistrySource(one)).toThrow("parsed 1 entries, opt_registry.rs declares 2");
     const bad: OptRegistryEntry[] = [
       { index: 0, id: "a", tier: "Tier0", reloadScope: "HotToggle", subsystems: ["x"], deps: ["b"], defaultEnabled: true },
       { index: 1, id: "b", tier: "Tier0", reloadScope: "HotToggle", subsystems: ["x"], deps: [], defaultEnabled: true },

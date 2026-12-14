@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { loadOptRegistryFromSource } from "./parity-oracle.ts";
 import {
   ALL_CELLS,
   AB_ARM_ORDER,
@@ -496,9 +497,13 @@ describe("Layer 3+4 stock-vs-patched A/B (`grind.ts --ab`)", () => {
     expect(plan.coveringMaps.sort()).toEqual(["Aquatica", "Gen2", "Ragnarok"]);
     expect(plan.regimesCovered).toBe(8);
     expect(plan.probes.flatMap((p) => p.regimes).sort()).toHaveLength(8);
-    expect(plan.optRegistry.count).toBe(17);
+    const registry = loadOptRegistryFromSource();
+    expect(plan.optRegistry.count).toBe(registry.length);
     expect(plan.stockEnv).toEqual({ ARK_ALL_OPTS: "0" });
-    expect(plan.patchedEnv.ARK_OPT_DISABLE?.split(",").sort()).toEqual(["buildfix", "chat", "dino_collision", "graphics", "hitreg", "wheel"]);
+    // The patched arm leaves every opt-in (Tier2OptIn) opt off, whatever the registry holds today.
+    const optIn = registry.filter((e) => e.tier === "Tier2OptIn").map((e) => e.id).sort();
+    expect(optIn).toEqual(expect.arrayContaining(["buildfix", "chat", "dino_collision", "graphics", "hitreg", "wheel"]));
+    expect(plan.patchedEnv.ARK_OPT_DISABLE?.split(",").sort()).toEqual(optIn);
     for (const probe of plan.probes) {
       expect(probe.arms.map((a) => a.name)).toEqual([...AB_ARM_ORDER]);
       expect(probe.arms[0].overrideFile).toContain("ARK_ALL_OPTS=0\n");

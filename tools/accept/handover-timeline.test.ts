@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseClientTimeline, parseServerSummary, parseStandbyLines } from "./handover-timeline.ts";
+import { parseClientTimeline, parseServerSummary, parseStandbyLines, roundOk } from "./handover-timeline.ts";
 
 // rig-2 on testmap rigauth, Dec 14 2026 13:39Z (lines trimmed).
 const CLIENT = `[+ 669909ms] diag: HITCH #8 107ms (GT 94.0ms, RT 5.4ms, GPU 8.3ms)
@@ -29,6 +29,28 @@ describe("handover timeline", () => {
       stall_after_load_ms: 1245,
     });
     expect(parseClientTimeline("[+ 1ms] nothing here")).toBeNull();
+  });
+
+  test("a kept world has no load_map; back in can come after hello", () => {
+    // rig-2 on testmap kw91 with keep_world, Dec 14 2026 (lines trimmed).
+    const kept = `[+ 305800ms] livemods: server handover; reconnecting to play.ark.noisemakerjon.com:7825
+[+ 323960ms] modsync: ConvertIdToModInfo(1404697612) stock=false
+[+ 324009ms] keep_world: handover reconnect to /Game/Maps/TheIslandSubMaps/TheIsland kept the world: 1 local player(s), 118/118 server actors destroyed, 1 placeholder controller(s) (1 at the old view), 4 ms
+[+ 325230ms] livemods: told the server 'hello v1015 mods=1 dir=C:/x' via ServerGlobalCommand
+[+ 327011ms] keep_world: back in 3002 ms after the reconnect (controller, pawn, HUD, GameState)`;
+    expect(parseClientTimeline(kept)).toEqual({ welcome_ms: 18160, kept_world_ms: 18209, hello_ms: 19430, back_in_ms: 21211 });
+  });
+
+  test("a soak round passes only when the player is fully back, nothing lost, no new crash", () => {
+    const server = { lost: "nothing lost" };
+    const stock = { hello_ms: 8000 };
+    const kept = { kept_world_ms: 18209, hello_ms: 19430, back_in_ms: 21211 };
+    expect(roundOk({ server, client: stock, new_crashes: [] })).toBe(true);
+    expect(roundOk({ server, client: kept, new_crashes: [] })).toBe(true);
+    expect(roundOk({ server, client: { ...kept, back_in_ms: undefined }, new_crashes: [] })).toBe(false);
+    expect(roundOk({ server: { lost: "rig: 2 items" }, client: stock, new_crashes: [] })).toBe(false);
+    expect(roundOk({ server, client: stock, new_crashes: ["Dump1.dmp"] })).toBe(false);
+    expect(roundOk({ server: null, client: stock, new_crashes: [] })).toBe(false);
   });
 
   test("server summary and standby lines become numbers", () => {

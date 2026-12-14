@@ -379,6 +379,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     }
     crate::dino_collision::tick(cur_pc as *mut c_void, speaks);
     crate::weapons::tick(cur_pc);
+    crate::loadfix::keep_world::tick(cur_pc);
     let mut d = DOWNLOAD.lock().unwrap();
     if let Some((pc, install)) = d.as_mut() {
         if *pc != cur_pc {

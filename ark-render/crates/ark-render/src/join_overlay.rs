@@ -647,7 +647,7 @@ unsafe extern "system" fn load_map_hook(
     let _scope = crate::focusfix::LoadingScope::enter();
     let orig = ORIG_LOAD_MAP.load(std::sync::atomic::Ordering::Acquire);
     // A handover's reconnect reloads the same map: its assets stay loaded across the GC.
-    let ok = crate::loadfix::keep_assets::around_load_map(real_map, &map, || {
+    let ok = crate::loadfix::keep_world::load_map(real_map, &map, [this, world_ctx, url, pending].map(|p| p as usize), || {
         orig != 0 && unsafe { std::mem::transmute::<usize, LoadMapFn>(orig)(this, world_ctx, url, pending, error) }
     });
     if ok && real_map {
