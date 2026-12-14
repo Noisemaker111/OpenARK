@@ -202,7 +202,7 @@ function install(host: string): number {
     writeFileSync(path.join(tmp, "ark-offsite.service"), SERVICE);
     writeFileSync(path.join(tmp, "ark-offsite.timer"), TIMER);
     copyFileSync(import.meta.path, path.join(tmp, "offsite-backup.ts"));
-    sh("scp", ["-q", path.join(tmp, "offsite-backup.ts"), path.join(tmp, "ark-offsite.service"), path.join(tmp, "ark-offsite.timer"), `${host}:/tmp/`]);
+    sh("scp", ["-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", path.join(tmp, "offsite-backup.ts"), path.join(tmp, "ark-offsite.service"), path.join(tmp, "ark-offsite.timer"), `${host}:/tmp/`]);
     const script = [
       "set -e",
       "sudo -n install -D -m 644 /tmp/offsite-backup.ts " + REMOTE_SCRIPT,
@@ -213,7 +213,7 @@ function install(host: string): number {
       "sudo -n systemctl enable --now ark-offsite.timer",
       "systemctl list-timers ark-offsite.timer --no-pager | head -2",
     ].join("\n");
-    process.stdout.write(sh("ssh", [host, "bash -s"], { input: script }));
+    process.stdout.write(sh("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6", host, "bash -s"], { input: script }));
     console.log(`installed; run one now with: ssh ${host} sudo systemctl start ark-offsite.service`);
     return 0;
   } finally {
