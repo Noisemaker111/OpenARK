@@ -189,7 +189,7 @@ unsafe extern "system" fn stream_file_read(
         unsafe { (*this).last_tracked_blk = block_idx };
         if EVICTION_GEN.load(Ordering::Relaxed) > 0 {
             if let Some(c) = client() {
-                let net_misses = c.metrics().net_misses;
+                let net_misses = c.net_misses_count();
                 if let Some(tracker) = THRASH_TRACKER.get() {
                     if let Ok(mut g) = tracker.try_lock() {
                         g.record_chunk_fetch(
