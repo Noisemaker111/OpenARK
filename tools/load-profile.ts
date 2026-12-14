@@ -10,7 +10,9 @@
 //
 // Symbolizes `0x...` leaf/inclusive rows through `openark pdb client sym` (names are
 // per-RVA, cached) and classifies each row into a load stage by the PDB name, so the
-// table answers "what is the 216 s actually spent on" without a human grep. Read-only:
+// table answers "what is the 216 s actually spent on" without a human grep. Live profiles of
+// normal play (`OpenARK.exe game console "arkprofile start engrams"` ... `"arkprofile stop"`,
+// diag/liveprofile.rs) land here too as `live:<name>`, with their frame numbers. Read-only:
 // the default log is Jon's Tiny only because that is where warm joins were recorded;
 // pass --win64 for the accept rig or any other install.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,7 +29,16 @@ export type LoadProfile = {
   topGt: string[];
   topGtIncl: string[];
   gtChains: string[];
+  /** `LIVE_FRAMES` for a `live:<name>` profile (fps, frame percentiles, per-thread ms). */
+  frames?: string;
 };
+
+/** `diag: LIVE_FRAMES live:<name> <stats>` lines -> label -> stats (the last per label wins). */
+export function parseLiveFrames(logText: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of logText.matchAll(/diag: LIVE_FRAMES (\S+) (.*)$/gm)) out.set(m[1]!, m[2]!.trim());
+  return out;
+}
 
 export function parseLoadProfiles(logText: string): LoadProfile[] {
   const out: LoadProfile[] = [];
@@ -132,6 +143,8 @@ function selfTest(): number {
   const syms = parseSymLines("0x22e2e30\tFAsyncPackage::Tick+0x0\r\n0x230c6a7\tULinkerLoad::Precache+0x7\n");
   assert(syms.get("0x22e2e30") === "FAsyncPackage::Tick" && syms.get("0x230c6a7") === "ULinkerLoad::Precache+0x7", "pdb sym lines parse");
   assert(nameTokens("0x22E2E30 > 0x230c6a7 (74%)", syms) === "FAsyncPackage::Tick > ULinkerLoad::Precache+0x7 (74%)", "chains get PDB names");
+  const lf = parseLiveFrames("[+1ms] diag: LIVE_FRAMES live:engrams 20.0s frames=120 fps=6.0 p50=150ms\n[+2ms] diag: HITCH #1 120ms\n");
+  assert(lf.get("live:engrams") === "20.0s frames=120 fps=6.0 p50=150ms" && lf.size === 1, "LIVE_FRAMES parses");
   console.log("load-profile self-test ok");
   return 0;
 }
@@ -171,6 +184,7 @@ function render(profiles: LoadProfile[], names: Map<string, string>, json: boole
   const lines: string[] = [];
   for (const p of profiles) {
     lines.push(`LOAD ${p.label}  ${(p.durMs / 1000).toFixed(1)} s  samples=${p.gtSamples} assets=${p.assetsOpened} bytes=${(p.bytesRead / 1048576).toFixed(0)} MiB suspended=${p.suspendedMs} ms`);
+    if (p.frames) lines.push(`  frames: ${p.frames}`);
     const incl = withNames(p.topGtIncl);
     const leaves = withNames(p.topGt);
     // Inclusive rows nest (every frame is 100%), so stage shares come from exclusive leaves.
@@ -204,6 +218,9 @@ async function main(argv: string[]): Promise<number> {
   const fromLog = existsSync(logPath) ? parseLoadProfiles(readFileSync(logPath, "utf8")) : [];
   // JSONL is richer (chains + bytes); fall back to the log table when it has none.
   let profiles = events.length ? events : fromLog;
+  // One name per stretch (`engrams-before`, `engrams-after`); a repeated name shows its last run's frames.
+  const liveFrames = existsSync(logPath) ? parseLiveFrames(readFileSync(logPath, "utf8")) : new Map<string, string>();
+  for (const p of profiles) p.frames = liveFrames.get(p.label);
   if (mapFilter) profiles = profiles.filter((p) => p.label.toLowerCase().includes(mapFilter.toLowerCase()));
   if (arg("--last")) profiles = profiles.slice(-Number(arg("--last")));
   if (!profiles.length) {

@@ -108,6 +108,7 @@ fn action_parsing() {
     assert_eq!(parse_action("eat"), ParsedAction::Eat);
     assert_eq!(parse_action("suicide"), ParsedAction::Suicide);
     assert_eq!(parse_action("use"), ParsedAction::Unsupported("use".into()));
+    assert_eq!(parse_action("Inventory"), ParsedAction::Inventory);
     assert_eq!(parse_action("dance"), ParsedAction::Unknown);
 }
 
