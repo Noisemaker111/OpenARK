@@ -382,7 +382,14 @@ export interface AcquireWaitOpts extends AcquireOpts {
   wait?: boolean;
   /** Max seconds to wait for a held slot before failing (default 600). */
   waitTimeoutS?: number;
+  /** Checked before each wait and after each wakeup: false ends the wait with LeaseNoLongerWantedError. */
+  stillWanted?: () => boolean;
+  /** More pids whose exit wakes the wait (e.g. the game a closer was started for), so stillWanted is rechecked then. */
+  wakePids?: number[];
 }
+
+/** The waiter's reason to hold the slot went away while it waited (its game exited or was replaced). */
+export class LeaseNoLongerWantedError extends Error {}
 
 function makeLeaseHandle(
   initial: LeaseRecord,
@@ -597,6 +604,7 @@ async function waitForLeaseEvent(
   slots: readonly RigSlotName[],
   holders: LeaseRecord[],
   deadlineMs: number,
+  wakePids: number[] = [],
 ): Promise<void> {
   const cleanups: (() => void)[] = [];
   await new Promise<void>((resolveP) => {
@@ -624,7 +632,7 @@ async function waitForLeaseEvent(
 
     // 2. OS process-exit wait on every active holder pid: Wait-Process on Windows, `tail --pid` elsewhere
     // (CI runs Linux); one waiter per pid, raced, so ANY holder exiting wakes us.
-    const pids = [...new Set(holders.map((h) => h.pid).filter((p) => Number.isInteger(p) && p > 0))];
+    const pids = [...new Set([...holders.map((h) => h.pid), ...wakePids].filter((p) => Number.isInteger(p) && p > 0))];
     if (pids.length) {
       for (const pid of pids) {
         try {
@@ -665,6 +673,7 @@ export async function acquireRigLeaseOrWait(
   let logged = false;
 
   for (;;) {
+    if (opts.stillWanted && !opts.stillWanted()) throw new LeaseNoLongerWantedError(`${owner}: no longer needs a rig slot`);
     try {
       return acquireRigLease(owner, validTtl, opts);
     } catch (e) {
@@ -677,7 +686,7 @@ export async function acquireRigLeaseOrWait(
         logged = true;
       }
       const watchSlots = opts.slot ? [opts.slot] : RIG_SLOTS;
-      await waitForLeaseEvent(home, watchSlots, e.holders, deadlineMs);
+      await waitForLeaseEvent(home, watchSlots, e.holders, deadlineMs, opts.wakePids);
     }
   }
 }

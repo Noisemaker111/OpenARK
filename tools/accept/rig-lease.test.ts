@@ -19,6 +19,7 @@ import {
   LEASE_ENV_VAR,
   leaseEnvToken,
   LeaseHeldError,
+  LeaseNoLongerWantedError,
   LeaseInvalidError,
   leaseStatus,
   linkStreamCache,
@@ -254,6 +255,37 @@ describe("Stage 73: rig slot leases, takeover, two slots and RAM guard", () => {
       expect(() => l2.assertValid()).toThrow(LeaseInvalidError);
       l3.release();
     } finally {
+      cleanup();
+    }
+  });
+
+  test("a waiter whose own process exits stops waiting at once, while the holder keeps the slot (Dec 14 closer leak)", async () => {
+    const { home, cleanup } = makeTempRig();
+    const holder = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 10000)"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    const game = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 10000)"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    try {
+      const held = acquireRigLease("soak", 1800, { home, slot: "rig-1", pid: holder.pid, branch: "t3/soak", log: () => {} });
+      let gameAlive = true;
+      const waiter = acquireRigLeaseOrWait("accept:session-closer", 120, {
+        home,
+        slot: "rig-1",
+        wait: true,
+        waitTimeoutS: 600,
+        log: () => {},
+        stillWanted: () => gameAlive,
+        wakePids: [game.pid],
+      });
+      const t0 = Date.now();
+      game.kill();
+      await game.exited;
+      gameAlive = false;
+      await expect(waiter).rejects.toBeInstanceOf(LeaseNoLongerWantedError);
+      expect(Date.now() - t0).toBeLessThan(8_000);
+      expect(readLease("rig-1", home)?.owner).toBe("soak");
+      held.release();
+    } finally {
+      try { holder.kill(); } catch {}
+      try { game.kill(); } catch {}
       cleanup();
     }
   });
