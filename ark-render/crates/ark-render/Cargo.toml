@@ -47,3 +47,10 @@ object = { version = "0.36", default-features = false, features = ["read_core", 
 [build-dependencies]
 arkpdb = { path = "../../../games/evolved/arkpdb" }
 pdb = "0.8"
+
+[lints]
+workspace = true
+
+# The d3d11 proxy payload is a Windows DLL: its tests run on Windows (tools/check.ts on the PC before every land).
+[package.metadata.openark]
+test-os = ["windows"]

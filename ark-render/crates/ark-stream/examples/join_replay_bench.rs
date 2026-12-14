@@ -1,4 +1,5 @@
-//! Temporary offline replay bench: measures the streamed-read costs of a cold
+//! Offline replay bench (an example, not a test: it asserts nothing and writes ~1.3 GiB):
+//! `cargo run --example join_replay_bench --profile fast -p ark-stream`. Measures the streamed-read costs of a cold
 //! Tiny join on this PC (zstd block decompress + L2 ring-cache get), the two
 //! per-block costs a Game-Thread synchronous package load pays serially.
 //! Real cold-join aggregates (ark-stream world_spawn milestones): 210,843 L2
@@ -55,7 +56,6 @@ fn game_like_block(seed: u64) -> Vec<u8> {
     v
 }
 
-#[test]
 fn bench_zstd_decompress_and_l2_get() {
     // --- decompress-only ---
     let blocks: Vec<(Vec<u8>, usize, bool)> = (0..512u64)
@@ -138,10 +138,9 @@ fn bench_zstd_decompress_and_l2_get() {
 /// `OPENARK_JOIN_BENCH_DIR` = dir holding ark-stream-l2.bin/.idx.
 /// Samples 4,000 blocks uniformly from the index, then times (a) seek+read of
 /// the wire bytes and (b) decompress, split by codec.
-#[test]
 fn bench_real_cache_blocks() {
     let Ok(dir_s) = std::env::var("OPENARK_JOIN_BENCH_DIR") else {
-        eprintln!("skip: OPENARK_JOIN_BENCH_DIR unset");
+        eprintln!("skip: OPENARK_JOIN_BENCH_DIR unset (dir holding ark-stream-l2.bin/.idx)");
         return;
     };
     let dir = std::path::PathBuf::from(dir_s);
@@ -232,11 +231,10 @@ fn bench_real_cache_blocks() {
 /// exactly what `BlockLruCache::get` does under the cache lock. Materialized: the raw
 /// blocks written unpacked into one file at a 64 KiB stride, then random 64 KiB reads
 /// straight from that file — the repeat-join path once UE4 opens the real local file.
-#[test]
 fn bench_materialized_vs_streamed() {
     use std::io::Write;
     let Ok(dir_s) = std::env::var("OPENARK_JOIN_BENCH_DIR") else {
-        eprintln!("skip: OPENARK_JOIN_BENCH_DIR unset");
+        eprintln!("skip: OPENARK_JOIN_BENCH_DIR unset (dir holding ark-stream-l2.bin/.idx)");
         return;
     };
     let dir = std::path::PathBuf::from(dir_s);
@@ -327,4 +325,10 @@ fn bench_materialized_vs_streamed() {
         us_str / us_mat.max(0.001)
     );
     let _ = std::fs::remove_file(&mat_path);
+}
+
+fn main() {
+    bench_zstd_decompress_and_l2_get();
+    bench_real_cache_blocks();
+    bench_materialized_vs_streamed();
 }

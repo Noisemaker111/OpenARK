@@ -1,7 +1,22 @@
-// check.ts — Fast offline gate for the shared CLI and OpenARK checkout.
-import { existsSync, readdirSync } from "node:fs";
+// check.ts — the one offline test gate: every test in the repo, run by `openark ready`, `openark land`
+// and GitHub CI (.github/workflows/check.yml runs this same file on Linux).
+//
+//   bun tools/check.ts [--list]
+//
+// Runs, all in one pool of parallel processes (one per suite, per-suite time printed as each ends):
+//   - every `*.test.ts` in the repo (gate/plan.ts finds them; no hand list), one `bun test` each;
+//   - every Rust test binary of every Cargo workspace (built once per workspace with
+//     `cargo test --no-run --profile fast` + its `test-features`), plus each workspace's doctests;
+//     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates in
+//     CI, Windows-only payload/installer on this PC), and the skip is printed by name;
+//   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check.
+// Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cargoTestArgs, cargoWorkspaces, gateOs, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 
@@ -13,23 +28,153 @@ export function missingDeps(root: string): string[] {
   return [".", "ark-render"].filter((d) => existsSync(path.join(root, d, "bun.lock")) && !existsSync(path.join(root, d, "node_modules")));
 }
 
-/** Every root `tools/**\/*.test.ts` (a hand-kept list let new tests go unrun), plus the ark-render tools tests that cover root commands. */
-export function rootTests(root: string): string[] {
-  const out: string[] = [];
-  const walk = (dir: string) => {
-    for (const e of readdirSync(path.join(root, dir), { withFileTypes: true })) {
-      const rel = `${dir}/${e.name}`;
-      if (e.isDirectory() && e.name !== "node_modules") walk(rel);
-      else if (e.name.endsWith(".test.ts")) out.push(rel);
-    }
-  };
-  walk("tools");
-  return [
-    ...out.sort(),
-    "ark-render/tools/worktree-setup.test.ts", "ark-render/tools/prologues.test.ts", "ark-render/tools/symbols.test.ts",
-    // No AShooterCharacter field read through pawn_of: riding possesses the dino (Bronto crash, Dec 13 2026).
-    "ark-render/tools/pawn-fields.test.ts",
+/** A TS test runs from its package root (the nearest dir with package.json), as `bun test` there would. */
+export function packageRoot(root: string, file: string): string {
+  for (let d = path.posix.dirname(file); d !== "."; d = path.posix.dirname(d)) {
+    if (existsSync(path.join(root, d, "package.json"))) return d;
+  }
+  return ".";
+}
+
+/**
+ * repo-check findings about the code in this commit fail the gate; findings about this machine's
+ * checkout (unmerged branches, extra worktrees, dirty files) are printed only, so the same commit
+ * passes in any worktree.
+ */
+const CODE_FINDING = /^(doc drift|dumb wait|no LF line endings|missing repeatable check command)/;
+export function repoCheckFindings(out: string): { code: string[]; hygiene: string[] } | null {
+  const start = out.indexOf("{");
+  const end = out.lastIndexOf("}");
+  if (start === -1 || end < start) return null;
+  try {
+    const j = JSON.parse(out.slice(start, end + 1));
+    const all: string[] = [...(j.errors ?? []), ...(j.warnings ?? [])];
+    return { code: all.filter((m) => CODE_FINDING.test(m)), hygiene: (j.errors ?? []).filter((m: string) => !CODE_FINDING.test(m)) };
+  } catch {
+    return null;
+  }
+}
+
+/** Bun's 5 s default is too short for the tests that drive real git/bun processes while cargo builds on every core; 60 s still fails a hang. */
+const TS_TEST_TIMEOUT_MS = 60_000;
+const SUITE_TIMEOUT_MS = 5 * 60_000;
+
+export function tsSuites(root: string, env: Record<string, string>, junitDir: string): Suite[] {
+  return tsTestFiles(root).map((file) => {
+    const pkg = packageRoot(root, file);
+    const junit = path.join(junitDir, `${file.replace(/[\\/]/g, "_")}.xml`);
+    return {
+      name: `ts   ${file}`,
+      cmd: [process.execPath, "test", `./${path.posix.relative(pkg, file)}`, "--timeout", String(TS_TEST_TIMEOUT_MS), "--reporter=junit", `--reporter-outfile=${junit}`],
+      cwd: path.join(root, pkg),
+      env,
+      timeoutMs: SUITE_TIMEOUT_MS,
+      parse: (out) => bunSuiteCounts(junit, out),
+    };
+  });
+}
+
+export function staticSuites(root: string): Suite[] {
+  const bun = process.execPath;
+  const suites: Suite[] = [
+    { name: "lint hygiene-check", cmd: [bun, "tools/openark.ts", "hygiene-check"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
+    // Root tools/site typecheck. It caught tools/pack-patcher.ts calling removed variables.
+    { name: "lint tsc (root)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
+    { name: "lint tsc (ark-render)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: path.join(root, "ark-render"), timeoutMs: SUITE_TIMEOUT_MS },
+    // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
+    { name: "lint prologues", cmd: [bun, "ark-render/tools/prologues.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
+    // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).
+    { name: "lint symbols", cmd: [bun, "ark-render/tools/symbols.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
   ];
+  const repoCheck = Bun.which("repo-check");
+  if (repoCheck) {
+    suites.push({
+      name: "lint repo-check",
+      cmd: [repoCheck, "--json", "--no-lost-work", "."],
+      cwd: root,
+      timeoutMs: SUITE_TIMEOUT_MS,
+      parse: (out) => {
+        const f = repoCheckFindings(out);
+        if (f?.hygiene.length) console.log(`     repo-check (checkout, not failing): ${f.hygiene.join("; ")}`);
+        return { pass: 0, fail: f ? f.code.length : 1, skip: 0, times: [] };
+      },
+    });
+  } else console.log("skip lint repo-check (not on PATH here; it lives in ~/4thwall on Jon's PC)");
+  return suites;
+}
+
+interface CargoArtifact {
+  reason: string;
+  manifest_path?: string;
+  executable?: string | null;
+  profile?: { test: boolean };
+  target?: { name: string; kind: string[] };
+}
+
+/** Test binaries from `cargo test --no-run --message-format=json` output. */
+export function testBinaries(root: string, jsonLines: string): { name: string; exe: string; crateDir: string }[] {
+  const out: { name: string; exe: string; crateDir: string }[] = [];
+  for (const line of jsonLines.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    let a: CargoArtifact;
+    try {
+      a = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (a.reason !== "compiler-artifact" || !a.executable || !a.profile?.test || !a.manifest_path || !a.target) continue;
+    const crateDir = path.dirname(a.manifest_path);
+    const rel = path.relative(root, crateDir).replace(/\\/g, "/") || ".";
+    out.push({ name: `${rel} ${a.target.kind.join(",")} ${a.target.name}`, exe: a.executable, crateDir });
+  }
+  return out;
+}
+
+/** Builds each workspace's tests (cargo serializes builds on the shared target dir), queueing its binaries as soon as it is built. */
+async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool, env: Record<string, string>, onDone: (r: SuiteResult) => void) {
+  const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
+  // libtest's per-test times (`--report-time`) sit behind -Z unstable-options; RUSTC_BOOTSTRAP=1 is
+  // read by the test binary at run time only (nothing is compiled differently).
+  const testEnv = { ...env, RUSTC_BOOTSTRAP: "1", RUST_BACKTRACE: "1" };
+  for (const ws of workspaces) {
+    if (ws.skip) {
+      console.log(`skip rust ${ws.dir} (${ws.skip})`);
+      continue;
+    }
+    for (const e of ws.excluded) console.log(`skip rust ${ws.dir} package ${e.name} (runs on ${e.os.join("/")} only)`);
+    const t0 = performance.now();
+    const p = Bun.spawn([cargo, ...cargoTestArgs(ws), "--no-run", "--message-format=json-render-diagnostics"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    const build: SuiteResult = { name: `build ${ws.dir} (cargo test --no-run)`, ok: code === 0, ms: performance.now() - t0, output: err, timedOut: false };
+    pool.results.push(build);
+    onDone(build);
+    if (code !== 0) continue;
+    pool.push(
+      ...testBinaries(root, out).map((b) => ({
+        name: `rust ${b.name}`,
+        cmd: [b.exe, "-Z", "unstable-options", "--report-time"],
+        cwd: b.crateDir,
+        env: { ...testEnv, CARGO_MANIFEST_DIR: b.crateDir },
+        timeoutMs: SUITE_TIMEOUT_MS,
+        parse: parseLibtest,
+      })),
+    );
+  }
+  // Doctests last: they need cargo (and its build lock) again, and every workspace's binaries are already running.
+  for (const ws of workspaces.filter((w) => !w.skip)) {
+    const examples = runnableDocExamples(root, ws);
+    if (!examples.length) {
+      console.log(`skip rust ${ws.dir} doctests (no runnable doc example; every fence is ignore/text)`);
+      continue;
+    }
+    pool.push({ name: `rust ${ws.dir} doctests`, cmd: [cargo, ...cargoTestArgs(ws), "--doc"], cwd: root, env: testEnv, timeoutMs: SUITE_TIMEOUT_MS, parse: parseLibtest });
+  }
+}
+
+function line(r: SuiteResult): string {
+  const c = r.counts;
+  const counts = c ? `${c.pass} pass / ${c.fail} fail${c.skip ? ` / ${c.skip} skipped` : ""}` : r.ok ? "ok" : "failed";
+  return `${r.ok ? "ok  " : "FAIL"} ${(r.ms / 1000).toFixed(1).padStart(6)} s  ${r.name}  (${r.timedOut ? "TIMED OUT" : counts})`;
 }
 
 if (import.meta.main) {
@@ -38,25 +183,41 @@ if (import.meta.main) {
     const code = await Bun.spawn([process.execPath, "install", "--frozen-lockfile"], { cwd: path.join(cwd, dir), stdout: "inherit", stderr: "inherit" }).exited;
     if (code !== 0) process.exit(code);
   }
-  const commands = [
-    [process.execPath, "tools/openark.ts", "hygiene-check"],
-    // Root tools/site typecheck (deps from package.json + bun.lock). It caught tools/pack-patcher.ts calling removed variables.
-    [process.execPath, "x", "tsc", "--noEmit", "-p", "."],
-    // Many tests spawn real git/bun/cargo; with several agents building on this PC one can take minutes,
-    // so the gate allows 3 min per test instead of bun's 5 s (a timeout under load is not a failure of the code).
-    [process.execPath, "test", "--timeout", "180000", ...rootTests(cwd)],
-    // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
-    [process.execPath, "ark-render/tools/prologues.ts"],
-    // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).
-    [process.execPath, "ark-render/tools/symbols.ts"],
-  ];
-  const repoCheck = Bun.which("repo-check");
-  if (repoCheck) commands.push([repoCheck, "--no-lost-work", "."]);
-  else console.log("repo-check unavailable in this environment");
-
-  for (const command of commands) {
-    const child = Bun.spawn(command, { cwd, stdout: "inherit", stderr: "inherit" });
-    const code = await child.exited;
-    if (code !== 0) process.exit(code);
+  const os = gateOs();
+  const workspaces = cargoWorkspaces(cwd, os);
+  const run = new Date().toISOString().replace(/[:.]/g, "-");
+  const { env, dir: sandbox } = sandboxEnv(run);
+  const junitDir = path.join(sandbox, "junit");
+  mkdirSync(junitDir, { recursive: true });
+  const ts = tsSuites(cwd, env, junitDir);
+  const lints = staticSuites(cwd);
+  if (process.argv.includes("--list")) {
+    for (const s of [...lints, ...ts]) console.log(`${s.name}: ${s.cmd.join(" ")}  (cwd ${path.relative(cwd, s.cwd) || "."})`);
+    for (const ws of workspaces) {
+      console.log(ws.skip ? `skip rust ${ws.dir}: ${ws.skip}` : `rust ${ws.dir}: cargo ${cargoTestArgs(ws).join(" ")} (each test binary its own suite, then --doc)`);
+    }
+    process.exit(0);
   }
+  console.log(`check: ${ts.length} TS test files, ${workspaces.length} Cargo workspaces, ${lints.length} lints on ${os}; test sandbox ${sandbox}`);
+  const t0 = performance.now();
+  const print = (r: SuiteResult) => console.log(line(r));
+  const pool = new Pool(Math.max(4, availableParallelism()), print);
+  // Slowest first so they never start last: lints (tsc, repo-check) and the largest TS files.
+  pool.push(...lints, ...ts);
+  await cargoLane(cwd, workspaces, pool, env, print);
+  await pool.drained();
+  const wall = (performance.now() - t0) / 1000;
+  const results = pool.results;
+  const failed = results.filter((r) => !r.ok);
+  for (const f of failed) console.log(`\n---- ${f.name} ----\n${f.output.trim().split("\n").slice(-80).join("\n")}`);
+  const sum = (prefix: string) =>
+    results.filter((r) => r.name.startsWith(prefix)).reduce((a, r) => ({ suites: a.suites + 1, pass: a.pass + (r.counts?.pass ?? 0), skip: a.skip + (r.counts?.skip ?? 0) }), { suites: 0, pass: 0, skip: 0 });
+  const t = sum("ts ");
+  const rs = sum("rust ");
+  console.log(`\nslowest tests:`);
+  for (const s of slowest(results)) console.log(`  ${(s.ms / 1000).toFixed(2).padStart(6)} s  ${s.test}  [${s.suite.replace(/^\w+\s+/, "")}]`);
+  console.log(`\ntests passed: ${t.pass} TS in ${t.suites} files, ${rs.pass} Rust in ${rs.suites} binaries/doctest runs (${t.skip + rs.skip} skipped/ignored)`);
+  console.log(`[check] ${failed.length ? `FAILED ${failed.length}/${results.length}` : `all ${results.length} suites ok`} in ${wall.toFixed(1)} s wall on ${os}`);
+  if (!failed.length) rmSync(sandbox, { recursive: true, force: true });
+  process.exit(failed.length ? 1 : 0);
 }

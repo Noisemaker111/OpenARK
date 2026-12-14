@@ -113,13 +113,23 @@ impl AssetServerHandle {
     }
 
     pub fn stop(&mut self) {
+        let Some(j) = self.join.take() else { return };
         self.shutdown.store(true, Ordering::Release);
-        // Connect once to unblock accept if needed, then join.
-        let _ = TcpStream::connect(self.addr);
-        if let Some(j) = self.join.take() {
-            let _ = j.join();
-        }
+        wake_listener(self.addr);
+        let _ = j.join();
     }
+}
+
+/// Unblocks a thread parked in `accept()` on `addr` so it sees its shutdown flag.
+/// Callers wake only a listener that is still running: on Windows a connect to a
+/// closed loopback port waits ~2 s for the refusal (a second `stop()` from `Drop`
+/// used to cost every test that stopped its server 2-5 s).
+pub(crate) fn wake_listener(addr: SocketAddr) {
+    let mut wake = addr;
+    if wake.ip().is_unspecified() {
+        wake.set_ip(if wake.is_ipv4() { [127, 0, 0, 1].into() } else { std::net::Ipv6Addr::LOCALHOST.into() });
+    }
+    let _ = TcpStream::connect_timeout(&wake, Duration::from_secs(1));
 }
 
 impl Drop for AssetServerHandle {

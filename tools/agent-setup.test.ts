@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { missingDeps, rootTests } from "./check.ts";
+import { missingDeps } from "./check.ts";
 import { checkHygiene, unrecordedRaises } from "./openark-hygiene.ts";
 import { fileRules, raiseCeiling } from "./openark-hygiene-rules.ts";
 import { imageFor, localPdb, pdbscanArgs } from "./openark-pdb.ts";
@@ -85,16 +85,12 @@ describe("hygiene-check --rules / --raise", () => {
 });
 
 describe("check", () => {
-  test("installs deps only where a lockfile has no node_modules; runs every root test file", () => {
+  test("installs deps only where a lockfile has no node_modules (test discovery: tools/gate/gate.test.ts)", () => {
     withDir((root) => {
       write(root, "bun.lock", "{}");
       write(root, "ark-render/bun.lock", "{}");
       mkdirSync(path.join(root, "ark-render", "node_modules"));
       expect(missingDeps(root)).toEqual(["."]);
-      write(root, "tools/a.test.ts", "");
-      write(root, "tools/kit/b.test.ts", "");
-      write(root, "tools/c.ts", "");
-      expect(rootTests(root).slice(0, 2)).toEqual(["tools/a.test.ts", "tools/kit/b.test.ts"]);
     });
   });
 });

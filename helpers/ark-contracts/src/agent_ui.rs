@@ -56,8 +56,8 @@ pub mod diag_kind {
 
 /// One open widget, bottom to top.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct UiWidget {
     /// Object class name (often a Blueprint, e.g. `MainMenu_C`).
     pub class: String,
@@ -68,8 +68,8 @@ pub struct UiWidget {
 
 /// A dialog the player would have to answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct UiDialog {
     /// See [`dialog_kind`].
     pub kind: String,
@@ -84,8 +84,8 @@ pub struct UiDialog {
 /// One visible control on any open panel (Stage 56): what `UiClick`/`UiFill`
 /// accept, with a stable id so drivers never have to guess from pixels.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct UiControl {
     /// Stable id: `<panel native class>:<name>`, e.g. `UI_ListSessions:join`.
     pub id: String,
@@ -101,8 +101,8 @@ pub struct UiControl {
 
 /// `AgentRequest::Ui` answer (`AgentResponse::ui`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct UiState {
     /// One of [`SCREENS`]; dialogs are `dialog` with the kind/title in `dialog`.
     pub screen: String,
@@ -224,8 +224,8 @@ pub fn dialog_kind(native: &str, title: &str, message: &str) -> &'static str {
 
 /// One event of `OpenARK.exe game events`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct AgentEvent {
     /// Payload clock (ms since the game started) when the payload wrote it.
     pub t_ms: Option<u64>,

@@ -203,17 +203,15 @@ use steam_content::SteamRoot;
         std::fs::write(steam_dir.join("mod.info"), b"info").unwrap();
         std::fs::write(root.join("steamapps/workshop/appworkshop_346110.acf"), b"\"AppWorkshop\"\n{\n\"appid\"\t\t\"346110\"\n\"WorkshopItemsInstalled\"\n{\n}\n\"WorkshopItemDetails\"\n{\n\"2863707757\"\n{\n\"manifest\"\t\t\"5976860394001611684\"\n\"timeupdated\"\t\t\"1676474458\"\n\"subscribedby\"\t\t\"130483399\"\n\"latest_timeupdated\"\t\t\"1676474458\"\n\"latest_manifest\"\t\t\"5976860394001611684\"\n}\n}\n}\n").unwrap();
         let steam = SteamRoot::at(&root);
-        // SAFETY: only this test touches OPENARK_MOD_CACHE_DIR.
-        unsafe { std::env::set_var("OPENARK_MOD_CACHE_DIR", &cache_root) };
-        let join = plan(&steam, &mods, &[], &BTreeMap::new(), &[AdvertisedMod::new(1428596566, wanted_guid)], false);
-        unsafe { std::env::remove_var("OPENARK_MOD_CACHE_DIR") };
+        let join = plan(&steam, &mods, &[], &BTreeMap::new(), &[AdvertisedMod::new(1428596566, wanted_guid)], false, &cache_root);
         assert_eq!(join.len(), 1, "a join plans only the server's mods");
         assert!(matches!(&join[0].source, PlanSource::CopyFrom(d) if *d == cache_pair), "right version from cache, zero network: {:?}", join[0].source);
         // Without the cache, the stale local GUID falls through to SteamCMD.
-        let bare = plan(&steam, &mods, &[], &BTreeMap::new(), &[AdvertisedMod::new(1428596566, wanted_guid)], false);
+        let empty_cache = root.join("empty-cache");
+        let bare = plan(&steam, &mods, &[], &BTreeMap::new(), &[AdvertisedMod::new(1428596566, wanted_guid)], false, &empty_cache);
         assert!(matches!(bare[0].source, PlanSource::SteamCmd(_)), "stale GUID refetches: {:?}", bare[0].source);
         // And `mods install` (subscribed-wide) still sees the unrelated mod.
-        let all = plan(&steam, &mods, &[], &BTreeMap::new(), &[AdvertisedMod::new(1428596566, wanted_guid)], true);
+        let all = plan(&steam, &mods, &[], &BTreeMap::new(), &[AdvertisedMod::new(1428596566, wanted_guid)], true, &empty_cache);
         assert!(all.iter().any(|p| p.id == 2863707757), "mods install keeps subscribed-wide planning");
         let _ = std::fs::remove_dir_all(&root);
     }
