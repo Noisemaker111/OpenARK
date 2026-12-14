@@ -11,6 +11,7 @@ pub mod faults;
 pub mod hash;
 pub mod maps;
 pub mod net_drop;
+pub mod netlayout;
 pub mod offsets;
 #[cfg(target_os = "linux")]
 pub mod object_pages;

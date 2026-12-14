@@ -1,0 +1,15 @@
+[package]
+name = "ark-net"
+version = "0.1.0"
+edition = "2024"
+description = "ASE's UE 4.5 net protocol read and written byte for byte from a recorded stock session: the native server's net module (datagrams, packets, bunches, channels, NetGUIDs, replication, RPCs)"
+
+[dependencies]
+ark-contracts = { path = "../../../helpers/ark-contracts" }
+
+[[bin]]
+name = "arknet"
+path = "src/bin/arknet.rs"
+
+[lints]
+workspace = true

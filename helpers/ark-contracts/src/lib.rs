@@ -12,6 +12,8 @@ pub mod kv;
 pub mod log_sink;
 pub mod map_social;
 pub mod map_tames;
+pub mod net_layout;
+pub mod net_record;
 pub mod paths;
 pub mod receipts;
 pub mod release;
