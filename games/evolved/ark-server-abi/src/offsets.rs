@@ -65,6 +65,9 @@ pub const STRUCT_PROPERTIES_SIZE: usize = 0x40;
 pub const STRUCT_SCRIPT: usize = 0x48;
 pub const STRUCT_PROPERTY_LINK: usize = 0x60;
 pub const CLASS_CDO: usize = 0xf8;
+/// `UWorld::NetDriver` and `UNetDriver::ClientConnections.Num` (`UWorld::Tick` `0x270084e`/`0x270086a`).
+pub const WORLD_NET_DRIVER: usize = 0x108;
+pub const NET_DRIVER_CLIENTS_NUM: usize = 0x88;
 pub const UFUNCTION_NUM_PARMS: usize = 0x96;
 pub const UFUNCTION_PARMS_SIZE: usize = 0x98;
 pub const UFUNCTION_RETURN_VALUE_OFFSET: usize = 0x9a;

@@ -34,6 +34,21 @@ pub fn game_world() -> usize {
     get_world(engine)
 }
 
+/// Players connected to the game world (`UNetDriver::ClientConnections.Num`); 0 without a world or
+/// net driver.
+pub fn connected_clients() -> usize {
+    use crate::offsets::{NET_DRIVER_CLIENTS_NUM, WORLD_NET_DRIVER};
+    let world = game_world();
+    if world < 0x10000 {
+        return 0;
+    }
+    let nd = unsafe { *((world + WORLD_NET_DRIVER) as *const usize) };
+    if nd < 0x10000 {
+        return 0;
+    }
+    usize::try_from(unsafe { *((nd + NET_DRIVER_CLIENTS_NUM) as *const i32) }).unwrap_or(0)
+}
+
 pub fn root_uobject_class() -> usize {
     let engine = unsafe { *(GENGINE as *const usize) };
     if engine == 0 {
