@@ -56,6 +56,7 @@ export function parseStart(line: string, rigExe: string | string[]): { pid: numb
   const m = line.trim().match(/^(\d+)\|(.*)$/);
   if (!m) return null;
   const path = m[2]!.trim().toLowerCase();
+  if (path === "<exited>") return { pid: Number(m[1]), jon: false };
   const rigPaths = (Array.isArray(rigExe) ? rigExe : [rigExe]).map((p) => p.toLowerCase());
   // An unreadable path (elevated process) counts as Jon's: stopping the rig for nothing is the safe mistake.
   const isRig = Boolean(path) && rigPaths.some((rp) => path === rp || path.startsWith(`${rp}\\`));
@@ -83,6 +84,9 @@ while ($true) {
   if (-not $path) {
     $path = (Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)" -ErrorAction SilentlyContinue).ExecutablePath
   }
+  # A start that already exited holds no Steam login. A rig ARK crashing at birth (Dec 14 night: every 1-3 min)
+  # left no readable path and read as "Jon started ARK", which stopped and relaunched the rig in a loop.
+  if (-not $path -and -not (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue)) { $path = '<exited>' }
   [Console]::Out.WriteLine("$($p.ProcessId)|$path"); [Console]::Out.Flush()
 }`;
 

@@ -114,17 +114,18 @@ describe("join scenarios wait for Jon's ARK to close (they share his Steam accou
   test("a ShooterGame start from the rig is ignored; any other start (or an unreadable path) is Jon's", () => {
     const rigExe = "C:\\Rig\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe";
     expect(parseStart("41|c:\\rig\\shootergame\\binaries\\win64\\shootergame.exe\r", rigExe)).toEqual({ pid: 41, jon: false });
+    expect(parseStart("43|<exited>", rigExe)).toEqual({ pid: 43, jon: false });
     expect(parseStart("42|D:\\Tiny\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe", rigExe)).toEqual({ pid: 42, jon: true });
     expect(parseStart("43|", rigExe)).toEqual({ pid: 43, jon: true });
     expect(parseStart("ready", rigExe)).toBeNull();
   });
-  test("only join scenarios not PROVEN wait for a window", () => {
+  test("join scenarios neither PROVEN nor FAILED on these files wait for a window", () => {
     const rows = [
       { id: "join-uses-game-port", state: "PROVEN" },
       { id: "modded-join-no-mismatch", state: "FAILED" },
       { id: "tiny-not-stale", state: "STALE" },
     ];
-    expect(waiting(rows)).toEqual(steamIds.filter((id) => id !== "join-uses-game-port"));
+    expect(waiting(rows)).toEqual(steamIds.filter((id) => id !== "join-uses-game-port" && id !== "modded-join-no-mismatch"));
   });
 });
 
@@ -162,7 +163,7 @@ function model(script: { jon: number[][]; runs: (number | "jon-launches")[]; row
 
 describe("watch loop (event model)", () => {
   const allJoins = `run ${steamIds.join(",")}`;
-  const notProven = [{ id: "join-uses-game-port", state: "FAILED" }];
+  const notProven = [{ id: "join-uses-game-port", state: "STALE" }];
   test("Jon open -> wait for exit -> run the waiting joins once", async () => {
     const { io, seen } = model({ jon: [[6872], []], runs: [0], rows: [notProven] });
     expect(await loop(true, io)).toBe(0);
