@@ -402,13 +402,13 @@ export interface Delegation {
 export const REGISTRY: Delegation[] = [
   // build & check
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
-  { name: "land", group: "build", blurb: "the one gate (check, Linux crates, accept, parity at once), then push local main as plain commits", script: { ark: "../tools/land.ts" }, ownsFlags: true },
+  { name: "land", group: "build", blurb: "the one gate (check reused from ready, Linux crates, accept; parity records must exist), then push local main as plain commits; one land per checkout (target/land.lock)", script: { ark: "../tools/land.ts" }, ownsFlags: true },
   { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   // run & prove
   { name: "dev", group: "run", blurb: "live sync, no release or restart: payload into the running Tiny ARK (--full: Steam install), --server <maps>: arkfix + livemods hot-swapped on maps; ends with a per-target table", script: { ark: "../tools/dev.ts" }, ownsFlags: true },
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
-  { name: "parity", group: "run", blurb: "A/B perf changes against stock on testmaps from one save, started at one world time, several cases per wave: world diff + CPU/RAM/disk into tools/parity/ledger.json (list | run <case>... | diff | gate)", script: { ark: "../tools/parity/run.ts" }, ownsFlags: true },
+  { name: "parity", group: "run", blurb: "A/B perf changes against stock on testmaps from one save, started at one world time, several cases per wave: world diff + CPU/RAM/disk into tools/parity/records/ (list | run <case>... | diff | gate)", script: { ark: "../tools/parity/run.ts" }, ownsFlags: true },
   { name: "tiny-bench", group: "run", blurb: "Tiny Install stage charts, metrics and recorded sessions", script: { ark: "../tools/tiny-bench.ts" } },
   { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { ark: "tools/bench/run.ts" } },
   { name: "load-profile", group: "run", blurb: "ranked game-thread table for ARK's synchronous map/mods loads (--win64 <dir> [--map <name>] [--json])", script: { ark: "../tools/load-profile.ts" }, ownsFlags: true },
