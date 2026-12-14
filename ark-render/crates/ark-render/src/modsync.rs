@@ -281,11 +281,15 @@ impl Install {
 
     pub fn poll(&mut self) -> Progress {
         let now = Instant::now();
-        let (mut ready, mut bytes, mut any_unpacking) = (0usize, 0u64, false);
+        let (mut ready, mut any_unpacking) = (0usize, false);
         if let Some(why) = self.anon_failure() {
             return Progress::Failed(why);
         }
         let mut on_steam = Vec::new();
+        // Anonymous SteamCMD bytes for the progress line: `GetModInstallStatus` stays 0
+        // while SteamCMD downloads, which read as "0 MB" beside a real 87 s fetch.
+        let anon_bytes = self.anon.as_ref().map(|j| j.snapshot().bytes).unwrap_or(0);
+        let mut bytes = anon_bytes;
         for &id in &self.mods {
             let want = self
                 .wanted
@@ -315,7 +319,9 @@ impl Install {
             }
             let (mut st, mut got, mut total) = (0i32, 0u64, 0u64);
             unsafe { (self.status)(self.subsystem, id, &mut st, &mut got, &mut total) };
-            bytes += got;
+            if self.anon.as_ref().is_none_or(|j| !j.ids.contains(&id)) {
+                bytes += got;
+            }
             if st == IS_READY {
                 ready += 1;
                 continue;
