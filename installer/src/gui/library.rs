@@ -597,10 +597,12 @@ impl AppState {
             .collect();
         self.busy_message = Some(if server.is_some() { "Joining with Tiny…" } else { "Opening Tiny…" }.into());
         self.push_job(move || {
-            // Before launch: the server's required mods (its MOD<n>_s rules) plus subscribed
-            // mods land in Tiny; anything missing comes from one anonymous SteamCMD batch.
+            // Before launch: the server's required mods (its MOD<n>_s rules) land in
+            // Tiny at the advertised versions; anything missing comes from the mod
+            // cache or one anonymous SteamCMD batch. The list is remembered per
+            // server, so a repeat join starts at once and downloads 0 mod bytes.
             // A mod failure is reported after launch instead of blocking Join.
-            let server_mods = server.as_ref().map(crate::server_info::query_server_mods).unwrap_or_default();
+            let server_mods = server.as_ref().map(crate::server_info::query_server_advertised_cached).unwrap_or_default();
             let mods_note = crate::gui::play::ensure_tiny_mods(&cfg, &root, &copies, &server_mods);
             let result = crate::manifest::StreamInstallReceipt::load(game, &root).and_then(|r| {
                 let url = r.ok_or("Tiny installation unavailable.")?.stream_origin_url;

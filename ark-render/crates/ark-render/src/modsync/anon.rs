@@ -54,6 +54,7 @@ struct State {
 /// One background SteamCMD batch + unpack.
 pub struct Job {
     pub ids: Vec<u64>,
+    _wanted: Vec<super::AdvertisedMod>,
     started: Instant,
     state: Arc<Mutex<State>>,
 }
@@ -67,14 +68,18 @@ pub struct Snapshot {
 }
 
 impl Job {
-    pub fn spawn(ids: Vec<u64>, mods_dir: PathBuf) -> Job {
+    pub fn spawn(wanted: Vec<super::AdvertisedMod>, mods_dir: PathBuf) -> Job {
+        let ids: Vec<u64> = wanted.iter().map(|w| w.id).collect();
         let state = Arc::new(Mutex::new(State::default()));
-        let (st, list) = (state.clone(), ids.clone());
+        let (st, list, thread_wanted) = (state.clone(), ids.clone(), wanted.clone());
         crate::log(&format!("modsync: downloading [{}] anonymously with SteamCMD into {}", super::join(&ids), mods_dir.display()));
         std::thread::spawn(move || {
             let t0 = Instant::now();
             let dir = steam_content::steamcmd::steamcmd_dir();
-            let trees = steam_content::steamcmd::download_batch(&dir, &list, &|id| {
+            // Version-aware (Stage 59): a cached tree already at the advertised
+            // GUID is reused with no SteamCMD run and no bytes.
+            let versions: Vec<(u64, String)> = thread_wanted.iter().map(|w| (w.id, w.hash.clone())).collect();
+            let trees = steam_content::steamcmd::download_batch_versions(&dir, &versions, &|id| {
                 crate::log(&format!("modsync: SteamCMD downloaded mod {id} ({:.1} s)", t0.elapsed().as_secs_f64()));
                 if let Ok(mut g) = st.lock() {
                     g.downloaded += 1;
@@ -96,7 +101,7 @@ impl Job {
                 g.finished = true;
             }
         });
-        Job { ids, started: Instant::now(), state }
+        Job { ids, started: Instant::now(), state, _wanted: wanted }
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -189,7 +194,7 @@ mod tests {
         // SAFETY: this ignored test runs alone.
         unsafe { std::env::set_var("OPENARK_STEAMCMD_DIR", root.join("steamcmd")) };
         let mods = root.join("Mods");
-        let job = Job::spawn(vec![731604991], mods.clone());
+        let job = Job::spawn(vec![super::super::AdvertisedMod::bare(731604991)], mods.clone());
         let s = loop {
             let s = job.snapshot();
             if s.finished || s.elapsed > LIMIT {
