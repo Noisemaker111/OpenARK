@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|stream-service|ship|live|info|cpu-priority|client|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|stream-service|ship|live|panel|info|cpu-priority|client|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -107,6 +107,7 @@ import {
 } from "./vps/stream-service.ts";
 import { cmdCpuPriority } from "./vps/cpu-priority.ts";
 import { cmdLive } from "./vps/live.ts";
+import { cmdPanel } from "./vps/panel.ts";
 import { cmdWarm, cmdProve } from "./vps/warm.ts";
 import { cmdContext, cmdWeb, ensureWebNodeModules, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
@@ -294,6 +295,9 @@ if (import.meta.main) {
       break;
     case "live":
       await cmdLive(rest);
+      break;
+    case "panel":
+      await cmdPanel(rest);
       break;
     case "stage":
       await cmdStage(rest);

@@ -69,6 +69,7 @@ pub(crate) mod ue;
 pub mod vis_oracle;
 pub mod visfix;
 mod vulkan;
+mod weapons;
 
 /// Build-time tag embedded in this payload (defaults to `"standard"`, overridable via
 /// `ARK_PAYLOAD_TAG` at compile time for visible hot-swap proof).
@@ -357,6 +358,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             if opt_on(ids::HITREG) {
                 hitreg::install();
             }
+            weapons::install();
             if opt_on(ids::BUILDFIX) {
                 buildfix::install();
             }

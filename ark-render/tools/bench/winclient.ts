@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 // The Windows ARK client on the VPS (Wine, headless): setup, millisecond preflight, phase-progress watchdog, warm-client lifecycle, and slot management.
+import { cleanWin64Artifacts, keepArtifacts, stagePayload } from "./winclient-payload.ts";
 import {
   closeSync,
   copyFileSync,
@@ -60,6 +61,7 @@ interface RuntimeConfig {
   minAvailMb: number;
   ramLimit: string;
   arkBin: string;
+  payload: string; // WINCLIENT_PAYLOAD: a signed folder (publish-client-dll.ts --sign-local) `run` stages into its slot only
 }
 
 function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
@@ -78,6 +80,7 @@ function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
     minAvailMb: Math.max(0, Number(env.WINCLIENT_MIN_AVAIL_MB ?? DEFAULT_MIN_AVAIL_MB)),
     ramLimit: env.WINCLIENT_RAM || DEFAULT_CLIENT_RAM,
     arkBin: env.ARK_BIN || "/srv/ark/bin/ark",
+    payload: env.WINCLIENT_PAYLOAD || "",
   };
 }
 
@@ -1114,36 +1117,6 @@ function stopUnit(cfg: RuntimeConfig, unit: string): void {
   }
 }
 
-function cleanWin64Artifacts(win64: string): void {
-  if (!existsSync(win64)) return;
-  for (const name of safeReaddir(win64)) {
-    if (
-      name === "d3d11.dll" ||
-      name.startsWith("ark-render") ||
-      name.startsWith("ark-bench") ||
-      name.startsWith("ark-session-report")
-    ) {
-      rmSync(join(win64, name), { force: true });
-    }
-  }
-}
-
-function keepArtifacts(win64: string, outDir: string): void {
-  mkdirSync(outDir, { recursive: true });
-  for (const name of safeReaddir(win64)) {
-    if (name.startsWith("ark-render") || name === "ark-bench-results.txt" || name.startsWith("ark-session-report")) {
-      const src = join(win64, name);
-      if (safeIsFile(src)) {
-        try {
-          copyFileSync(src, join(outDir, name));
-        } catch {}
-      }
-    }
-  }
-  rmSync(join(win64, "d3d11.dll"), { force: true });
-  rmSync(join(win64, "ark-bench.txt"), { force: true });
-}
-
 /**
  * Streams `ark-render-diag.jsonl` via OS `fs.watch` (inotify on Linux) and detects unit exit
  * via kernel `watch-run wait --pid` (zero sleep loops, zero bare `tail -f`).
@@ -1448,9 +1421,11 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
   let unit = "";
   let win64 = "";
   let outDir = "";
+  let unstage = () => {};
   const onSignal = () => {
     if (unit) stopUnit(cfg, unit);
     if (win64 && outDir) keepArtifacts(win64, outDir);
+    unstage();
     lease.release();
     process.exit(130);
   };
@@ -1471,6 +1446,7 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
 
     cleanWin64Artifacts(win64);
     copyFileSync(cfg.dll, join(win64, "d3d11.dll"));
+    unstage = stagePayload(win64, cfg.payload);
     const adminPw = String(st.admin_password ?? "");
     const scriptBody = readFileSync(scriptPath, "utf8").replaceAll("{admin-password}", adminPw);
     const fullBench = [
@@ -1516,6 +1492,7 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
     }
     return 0;
   } finally {
+    unstage();
     process.off("SIGHUP", onSignal);
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);

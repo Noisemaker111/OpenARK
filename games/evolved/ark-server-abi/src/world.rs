@@ -262,6 +262,69 @@ pub fn find_function(class: usize, name: &str) -> usize {
     0
 }
 
+/// A native call's arguments, copied out of its `FFrame` so it can run again later through
+/// `replay`. `params` is u64-aligned like the engine's own parameter buffers.
+pub struct CapturedCall {
+    pub func: usize,
+    pub params: Vec<u64>,
+}
+
+/// Property classes that copy byte-for-byte (no heap memory, nothing to construct).
+const PLAIN_PROPS: &[&str] = &["FloatProperty", "DoubleProperty", "IntProperty", "UInt32Property", "ByteProperty", "BoolProperty"];
+/// Plain-data structs an RPC passes (vectors and rotators, quantized or not).
+const PLAIN_STRUCTS: &[&str] = &["Vector", "Vector_NetQuantize", "Vector_NetQuantize10", "Vector_NetQuantize100", "Vector_NetQuantizeNormal", "Rotator"];
+
+/// Copies the arguments of the native `UFunction` running in `stack` (an exec thunk's `FFrame`,
+/// called through `ProcessEvent`, so `Code` is null and `Locals` is the parameter buffer). `None`
+/// for a call with a `TArray`, `FString` or object argument: those need the engine to copy.
+pub fn capture_call(stack: usize) -> Option<CapturedCall> {
+    use crate::offsets::{FRAME_CODE, FRAME_LOCALS, FRAME_NODE, PROP_ARRAY_DIM, PROP_ELEM_SIZE, PROP_LINK_NEXT, STRUCT_PROPERTY_LINK, STRUCT_PROP_STRUCT};
+    if stack < 0x10000 || unsafe { *((stack + FRAME_CODE) as *const usize) } != 0 {
+        return None;
+    }
+    let func = unsafe { *((stack + FRAME_NODE) as *const usize) };
+    let locals = unsafe { *((stack + FRAME_LOCALS) as *const usize) };
+    if func < 0x10000 {
+        return None;
+    }
+    let mut size = 0usize;
+    let mut p = unsafe { *((func + STRUCT_PROPERTY_LINK) as *const usize) };
+    for _ in 0..64 {
+        if p < 0x10000 {
+            break;
+        }
+        let class = reflect::class_name(p);
+        let plain = PLAIN_PROPS.contains(&class.as_str())
+            || (class == "StructProperty" && PLAIN_STRUCTS.contains(&reflect::obj_name(unsafe { *((p + STRUCT_PROP_STRUCT) as *const usize) }).as_str()));
+        if !plain {
+            return None;
+        }
+        let off = unsafe { *((p + PROP_OFFSET) as *const i32) } as usize;
+        let elem = unsafe { *((p + PROP_ELEM_SIZE) as *const i32) } as usize;
+        let dim = unsafe { *((p + PROP_ARRAY_DIM) as *const i32) }.max(1) as usize;
+        size = size.max(off + elem * dim);
+        p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
+    }
+    if size > 0 && locals < 0x10000 {
+        return None;
+    }
+    let mut params = vec![0u64; size.div_ceil(8).max(1)];
+    unsafe { std::ptr::copy_nonoverlapping(locals as *const u8, params.as_mut_ptr() as *mut u8, size) };
+    Some(CapturedCall { func, params })
+}
+
+/// Runs a captured call on `obj` again through `UObject::ProcessEvent` (game thread). Parameters
+/// are copied, so the capture can be replayed more than once.
+pub fn replay(obj: usize, call: &CapturedCall) {
+    if obj < 0x10000 {
+        return;
+    }
+    let mut params = call.params.clone();
+    let vt = unsafe { *(obj as *const *const usize) };
+    let process: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT)) };
+    process(obj, call.func, params.as_mut_ptr() as usize);
+}
+
 /// A bone's world position in the server's pose of `creature` via `USceneComponent::GetSocketLocation`.
 pub fn bone_world(creature: usize, bone: &str) -> Option<[f32; 3]> {
     let mesh = reflect::get::<usize>(creature, "Mesh").filter(|&m| m != 0)?;

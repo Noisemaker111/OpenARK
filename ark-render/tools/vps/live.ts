@@ -1,6 +1,11 @@
 // `vps.ts live` (and `openark dev --server`): put the current server source live on running maps, no restart.
 //
-//   bun tools/vps.ts live [--maps <m1,m2>|all] [--stage-map <Map>] [--with-players] [--dry-run]
+//   bun tools/vps.ts live [--maps <m1,m2>|all] [--libs <host dir>] [--stage-map <Map>] [--with-players] [--dry-run]
+//
+// `--libs <dir>` promotes libraries already built on the host (a `$WS/live/<arkfix12>-<livemods12>/` dir,
+// e.g. what the other maps run) and builds only the gate tools from this checkout. Builds from another
+// checkout differ by hash (the workspace path is in the binary), so this is how a gate fix reaches
+// a map without a new build or a panel release.
 //
 // Steps, each one timed line:
 //   build    sync this checkout to its VPS workspace (liveWorkspace), one `cargo build --release -p arkfix -p livemods
@@ -109,6 +114,8 @@ export function parsePromoteOutput(out: string, maps: string[]): Map<string, { s
 
 export interface LiveOpts {
   maps: string;
+  /** Host dir with libarkfix.so + liblivemods.so to promote instead of building them. */
+  libs?: string;
   stageMap: string;
   withPlayers: boolean;
   dryRun: boolean;
@@ -163,27 +170,51 @@ export interface ServerBuild {
   compiled: string;
 }
 
-/** Builds both server libraries and the gate tools (release, like `ark release`) in this checkout's VPS workspace; returns immutable artifact paths + hashes. */
-export async function buildServerLibs(): Promise<ServerBuild> {
+/**
+ * Builds both server libraries and the gate tools (release, like `ark release`) in this checkout's VPS
+ * workspace; returns immutable artifact paths + hashes. With `libs` (a host dir holding both .so) it
+ * builds only the gate tools and hands back those libraries.
+ */
+export function buildServerLibs(libs?: string): Promise<ServerBuild> {
+  return buildLive(libs ? { libs } : "all");
+}
+
+/** Only `ark` + `arkswarm` from this checkout (for `vps.ts panel`); `gate` is their immutable dir. */
+export async function buildGateTools(): Promise<{ gate: string; ark: string; swarm: string; hash: string; compiled: string }> {
+  const b = await buildLive("gate");
+  const gate = b.ark.replace(/\/[^/]+$/, "");
+  return { gate, ark: b.ark, swarm: `${gate}/${targetSpec(GATE_TOOLS[1]).artifacts[0]!.file}`, hash: b.hashes.gate!, compiled: b.compiled };
+}
+
+async function buildLive(what: "all" | "gate" | { libs: string }): Promise<ServerBuild> {
+  const libs = typeof what === "object" ? what.libs : undefined;
+  // The synced workspace is the same either way (a partial member list breaks Cargo); `libs` only narrows what builds.
   const specs = [...SERVER_LIBS, ...GATE_TOOLS].map((n) => targetSpec(n));
+  const buildSpecs = what === "all" ? specs : specs.slice(SERVER_LIBS.length);
   const { top, ws } = liveWorkspace();
   const files: string[] = [];
   for (const p of new Set([...specs.flatMap((s) => s.paths), "../Cargo.toml"])) collectFiles(p, files);
   const { buf } = packWorkspaceFiles(files);
   const members = liveMembers([...linuxMembers(), ...specs.flatMap((s) => s.members)]);
-  const pkgs = specs.flatMap((s) => s.packages).map((p) => `-p ${shQuote(p)}`).join(" ");
-  const [so0, so1, ark, swarm] = specs.map((s) => s.artifacts[0]!.file);
+  const pkgs = buildSpecs.flatMap((s) => s.packages).map((p) => `-p ${shQuote(p)}`).join(" ");
+  const [so0, so1] = SERVER_LIBS.map((n) => targetSpec(n).artifacts[0]!.file);
+  const [ark, swarm] = GATE_TOOLS.map((n) => targetSpec(n).artifacts[0]!.file);
+  const built = what === "all" ? [so0, so1, ark, swarm] : [ark, swarm];
+  const zero = "0".repeat(64);
+  const libDir = what === "gate" ? `d=-; h1=${zero}; h2=${zero}` : libs ? `d=${shQuote(libs.replace(/\/+$/, ""))}
+[ -f "$d/${so0}" ] && [ -f "$d/${so1}" ] || { echo "no ${so0} + ${so1} in $d"; exit 1; }
+h1=$(sha256sum "$d/${so0}" | cut -c1-64); h2=$(sha256sum "$d/${so1}" | cut -c1-64)` : `h1=$(sha256sum ${so0} | cut -c1-64); h2=$(sha256sum ${so1} | cut -c1-64)
+d="$WS/live/\${h1:0:12}-\${h2:0:12}"; mkdir -p "$d"
+cp ${so0} ${so1} "$d/"`;
   // The cargo env may start with `VAR=...;`, so the build runs in a subshell: its exit status is cargo's.
   // Old artifacts are removed first so a failed build can never hand back a stale binary.
   const script = `mkdir -p ${shQuote(top)} && touch ${shQuote(`${top}/.last-used`)}
 ${syncPrelude(ws, members, "live")}
-rm -f ${[so0, so1, ark, swarm].map((f) => `target/release/${f}`).join(" ")}
+rm -f ${built.map((f) => `target/release/${f}`).join(" ")}
 if ! ( ${cargoEnv(specs[0]!, "release")} nice -n 5 cargo build --release ${pkgs} ) > "$WS/live-build.log" 2>&1; then tail -30 "$WS/live-build.log"; exit 1; fi
 grep -oE 'Compiling (arkfix|livemods|arkswarm|ark-[a-z-]+|game-toolkit)' "$WS/live-build.log" | sed 's/Compiling /compiled /' | sort -u | tr '\\n' ' ' || true; echo
 cd target/release
-h1=$(sha256sum ${so0} | cut -c1-64); h2=$(sha256sum ${so1} | cut -c1-64)
-d="$WS/live/\${h1:0:12}-\${h2:0:12}"; mkdir -p "$d"
-cp ${so0} ${so1} "$d/"
+${libDir}
 h3=$(cat ${ark} ${swarm} | sha256sum | cut -c1-64)
 g="$WS/live/gate-\${h3:0:12}"
 if [ ! -x "$g/${ark}" ]; then mkdir -p "$g.new" && cp ${ark} ${swarm} "$g.new/" && rm -rf "$g" && mv "$g.new" "$g"; fi
@@ -204,7 +235,8 @@ echo "LIVE_ARTIFACTS $d $h1 $h2 $g $h3"
   };
 }
 
-async function promotePlan(ark: string, arkfix: string, livemods: string, maps: string): Promise<PromotePlanJson> {
+/** `ark promote --dry-run --json` with the given gate; refusals are in the result, not thrown. */
+export async function promotePlan(ark: string, arkfix: string, livemods: string, maps: string): Promise<PromotePlanJson> {
   const r = await sshRun(`${[ark, "promote", "all", "--arkfix", arkfix, "--livemods", livemods, "--maps", maps, "--dry-run", "--json"].map(shQuote).join(" ")} 2>&1`, { capture: true });
   const p = parsePromotePlan(String(r.stdout));
   if (!p) throw new Error(`no rollout plan from 'ark promote --dry-run': ${tail(String(r.stdout), 5)}`);
@@ -247,12 +279,13 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
         reason: f.hotSwap ? `would build, gate on ${o.stageMap}'s staging copy, hot-swap in place (skipped while players are on)` : `${f.why}; would not be promoted`,
       }));
   }
-  const built = await o.step("build", () => buildServerLibs());
+  const built = await o.step("build", () => buildServerLibs(o.libs));
   const version = `arkfix ${built.hashes.arkfix!.slice(0, 12)} + livemods ${built.hashes.livemods!.slice(0, 12)} (${o.note})`;
   o.say(`  ${built.compiled}; ${version}; gate ${built.ark}`);
   const facts = await o.step("probe", () => probe);
   const plan = await o.step("plan", () => promotePlan(built.ark, built.arkfix, built.livemods, o.maps));
   const { changing, current } = planMaps(plan);
+  if (plan.proven_by) o.say(`  gate: canary ${plan.proven_by} (already runs these libraries empty, past its crash window)`);
   const rows: LiveRow[] = current.map((m) => ({ target: `server ${m}`, version, state: "live", reason: "already runs both libraries" }));
   const { swap, restart } = splitHotSwap(changing, facts);
   for (const r of restart) rows.push({ target: `server ${r.map}`, version, state: "restart-needed", reason: `${r.why}; not promoted (would restart the map)` });
@@ -297,7 +330,7 @@ export function formatLiveTable(rows: LiveRow[]): string {
 export async function cmdLive(args: string[]) {
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("usage: bun tools/vps.ts live [--maps <m1,m2>|all] [--stage-map <Map>] [--with-players] [--dry-run]");
+    console.log("usage: bun tools/vps.ts live [--maps <m1,m2>|all] [--libs <host dir>] [--stage-map <Map>] [--with-players] [--dry-run]");
     return;
   }
   const t0 = performance.now();
@@ -317,6 +350,7 @@ export async function cmdLive(args: string[]) {
   try {
     const rows = await runServerLive({
       maps: opt("--maps") ?? "all",
+      libs: opt("--libs"),
       stageMap: opt("--stage-map") ?? "TheIsland",
       withPlayers: args.includes("--with-players"),
       dryRun: args.includes("--dry-run"),

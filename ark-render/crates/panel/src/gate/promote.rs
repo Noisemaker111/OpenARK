@@ -6,28 +6,26 @@ use super::plan::{
 };
 use super::rollback::{arkfix_so_supports_hotswap, rolled_back_since};
 use super::store::{
-    ChangePart, LiveChangeEntry, PendingChange, SaveOutcome, append_live_change, atomic_copy,
-    block_artifact, canary_window_secs, check_blocked, check_pass, clear_pending_change,
-    crash_window_secs, default_actor, find_fatal_log_lines, map_pid_sync, ping_arkfix,
-    read_log_from, read_pass, read_pending_change, read_tail_crash_reason, restore_known_good,
-    save_world_and_wait_sync, seed_map_libraries, snapshot_known_good, target_supports_hotswap,
-    testmap_pid_sync, unit_active_sync, write_pending_change,
+    ChangePart, PendingChange, SaveOutcome, atomic_copy, block_artifact, canary_window_secs,
+    check_blocked, check_pass, clear_pending_change, crash_window_secs, default_actor,
+    find_fatal_log_lines, ping_arkfix, read_log_from, read_pass, read_pending_change,
+    read_tail_crash_reason, restore_known_good, seed_map_libraries, snapshot_known_good,
+    target_supports_hotswap, write_pending_change,
 };
+use super::target::{PromoteTarget, promote_targets, witness_targets};
 use crate::config::{self, Config};
-use crate::testmap;
-use crate::util::{now_unix, read_json_file, read_live_pid, stamp};
+use crate::util::{now_unix, read_json_file};
 use crate::wait::{self, DirWatch};
 use ark_contracts::gate::pass_is_per_build;
 use ark_contracts::kv::atomic_write;
 use ark_contracts::paths::{
-    ARKFIX_LOADED_JSON, CHILD_PID, FAST_SPAWNS_MODE, LIVE_MODS_TXT, LIVEMODS_LOADED_JSON,
-    good_dir, staging_dir,
+    ARKFIX_LOADED_JSON, FAST_SPAWNS_MODE, LIVE_MODS_TXT, LIVEMODS_LOADED_JSON, good_dir, staging_dir,
 };
 use ark_contracts::sha256::{
     hash_mod, hash_spawns_mode, normalize_spawns_mode, sha256_file as hash_file, short_hash,
 };
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -42,105 +40,6 @@ const PROMOTE_USAGE: &str = "usage:
       both libraries (default /srv/ark/gate/staging/), only on maps not already running them: one canary, then every other map at once
   ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--window <secs>] [--empty-only] [--dry-run] [--by <who>]
   ark promote <kind> <artifact> | all --testmap <prod-gate testmap> [--soak <secs>] [--window <secs>]   (proof on a stand-in live map)";
-
-struct PromoteTarget {
-    key: String,
-    label: String,
-    map_dir: PathBuf,
-    gate_dir: PathBuf,
-    log_path: PathBuf,
-    livemods_dst: PathBuf,
-    arkfix_dst: PathBuf,
-    tm: Option<testmap::TestMapEntry>,
-}
-
-impl PromoteTarget {
-    fn cluster(c: &Config, map: &str) -> Self {
-        Self {
-            key: map.to_string(),
-            label: map.to_string(),
-            map_dir: c.map_dir(map),
-            gate_dir: c.gate_dir(),
-            log_path: c.server_log(map),
-            livemods_dst: c.map_livemods_so(map),
-            arkfix_dst: c.map_arkfix_so(map),
-            tm: None,
-        }
-    }
-
-    fn testmap(c: &Config, tm: testmap::TestMapEntry) -> Self {
-        Self {
-            key: tm.map.clone(),
-            label: format!("testmap:{}", tm.name),
-            map_dir: tm.state_dir.clone(),
-            gate_dir: tm.dir.join("gate"),
-            log_path: c.server_dir().join("ShooterGame/Saved/Logs").join(&tm.log_file),
-            livemods_dst: tm.livemods_so.clone(),
-            arkfix_dst: tm.arkfix_so.clone(),
-            tm: Some(tm),
-        }
-    }
-
-    fn active(&self, c: &Config) -> bool {
-        match &self.tm {
-            Some(tm) => testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)),
-            None => unit_active_sync(&c.unit(&self.key)),
-        }
-    }
-
-    fn pid(&self, c: &Config) -> Option<u32> {
-        let from_file = read_live_pid(&self.map_dir.join(CHILD_PID));
-        match &self.tm {
-            Some(tm) => from_file.or_else(|| testmap_pid_sync(&tm.unit)),
-            None => from_file.or_else(|| map_pid_sync(c, &self.key)),
-        }
-    }
-
-    fn rcon(&self, c: &Config, cmd: &str, timeout: Duration) -> Result<String, String> {
-        match &self.tm {
-            Some(tm) => arkrcon::command_at("127.0.0.1", tm.rcon_port, &tm.admin_password, cmd, timeout),
-            None => {
-                let info = c.map_info(&self.key).ok_or_else(|| format!("unknown cluster map '{}'", self.key))?;
-                let (_, _, rcon_port) = config::ports(&c.game, info.index);
-                arkrcon::command_at("127.0.0.1", rcon_port, &c.game.admin_password, cmd, timeout)
-            }
-        }
-    }
-
-    fn players(&self, c: &Config) -> Result<usize, String> {
-        self.rcon(c, "ListPlayers", Duration::from_secs(5)).map(|r| arkrcon::parse_players(&r).len())
-    }
-
-    fn save_if_players(&self, c: &Config) -> Result<SaveOutcome, String> {
-        if self.tm.is_none() {
-            return save_world_and_wait_sync(c, &self.key);
-        }
-        let players = self.players(c)?;
-        if players == 0 {
-            return Ok(SaveOutcome::Empty);
-        }
-        let t0 = Instant::now();
-        let reply = self
-            .rcon(c, "SaveWorld", Duration::from_secs(45))
-            .map_err(|e| format!("SaveWorld failed on {} with {players} player(s) online: {e}", self.label))?;
-        Ok(SaveOutcome::Saved { players, ms: t0.elapsed().as_millis() as u64, reply: reply.trim().to_string() })
-    }
-
-    fn record(&self, c: &Config, by: &str, kind: &str, what: &str, hash: &str, result: &str, detail: &str) {
-        let entry = LiveChangeEntry {
-            ts: stamp(),
-            ts_unix: now_unix(),
-            who: by.to_string(),
-            map: self.label.clone(),
-            kind: kind.to_string(),
-            what: what.to_string(),
-            hash: hash.to_string(),
-            result: result.to_string(),
-            detail: detail.to_string(),
-        };
-        append_live_change(&c.ark_dir, &self.gate_dir, &entry);
-    }
-}
 
 #[derive(Debug, Clone)]
 struct Change {
@@ -256,45 +155,6 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         }
         _ => Err(PROMOTE_USAGE.into()),
     }
-}
-
-fn promote_targets(c: &Config, o: &PromoteOpts) -> Result<Vec<PromoteTarget>, String> {
-    let targets: Vec<PromoteTarget> = if let Some(name) = &o.testmap {
-        if o.maps_spec.is_some() || o.canary.is_some() {
-            return Err("--testmap cannot be combined with --maps or --canary".into());
-        }
-        let tm = testmap::find(&c.ark_dir, name).ok_or_else(|| format!("no testmap called '{name}'"))?;
-        if !tm.prod_gate || !tm.supervised {
-            return Err(format!(
-                "testmap '{name}' must run with --prod-gate --supervised to stand in for a live map (ark testmap up {name} --from-save <Map> --prod-gate --supervised)"
-            ));
-        }
-        vec![PromoteTarget::testmap(c, tm)]
-    } else {
-        let names: Vec<String> = match o.maps_spec.as_deref() {
-            None | Some("all") => c.cluster_maps().into_iter().map(|m| m.map).filter(|m| unit_active_sync(&c.unit(m))).collect(),
-            Some(list) => {
-                let mut v = Vec::new();
-                for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                    let m = c.resolve_map(item)?.map;
-                    if !v.contains(&m) {
-                        v.push(m);
-                    }
-                }
-                v
-            }
-        };
-        names.iter().map(|m| PromoteTarget::cluster(c, m)).collect()
-    };
-    if targets.is_empty() {
-        return Err("no running cluster maps matched".into());
-    }
-    for t in &targets {
-        if !t.active(c) {
-            return Err(format!("{} is not running", t.label));
-        }
-    }
-    Ok(targets)
 }
 
 fn pass_refusal(gate_dir: &Path, ch: &Change, map: &str) -> Option<String> {
@@ -546,40 +406,46 @@ fn print_plan(p: &RolloutPlan) {
         list(&p.handover),
         list(&p.current)
     );
+    if let Some(m) = &p.proven_by {
+        println!("[promote] canary: {m} already runs these artifacts empty, past its crash window (proven)");
+    }
 }
 
 fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<(), String> {
     let t_start = Instant::now();
     changes.sort_by_key(Change::order);
-    let targets = promote_targets(c, o)?;
+    let targets = promote_targets(c, o.maps_spec.as_deref(), o.canary.as_deref(), o.testmap.as_deref())?;
     let new_arkfix_hotswap = changes.iter().find(|ch| ch.kind == "arkfix").is_none_or(|ch| arkfix_so_supports_hotswap(Path::new(&ch.artifact)));
 
-    let states: Vec<TargetState> = std::thread::scope(|s| {
-        let handles: Vec<_> = targets
+    let witnesses = witness_targets(c, o.maps_spec.as_deref(), o.testmap.as_deref(), &targets);
+    let state_of = |t: &PromoteTarget| -> TargetState {
+        let pid = t.pid(c);
+        let needed: Vec<String> = changes
             .iter()
-            .map(|t| {
-                let changes = &changes;
-                s.spawn(move || {
-                    let pid = t.pid(c);
-                    let needed: Vec<String> = changes
-                        .iter()
-                        .filter(|ch| {
-                            !ch.is_library() || {
-                                let dst = if ch.kind == "arkfix" { &t.arkfix_dst } else { &t.livemods_dst };
-                                let receipt = read_json_file(&t.map_dir.join(ch.receipt_file()));
-                                !library_is_current(&ch.hash, hash_file(dst).ok().as_deref(), receipt.as_ref(), pid)
-                            }
-                        })
-                        .map(|ch| ch.kind.clone())
-                        .collect();
-                    let kinds: Vec<&str> = needed.iter().map(String::as_str).collect();
-                    let mode = plan_apply_mode(&kinds, target_supports_hotswap(&t.map_dir, pid), new_arkfix_hotswap);
-                    let players = if needed.is_empty() { 0 } else { t.players(c).unwrap_or(0) };
-                    TargetState { label: t.label.clone(), players, needed, mode }
-                })
+            .filter(|ch| {
+                !ch.is_library() || {
+                    let dst = if ch.kind == "arkfix" { &t.arkfix_dst } else { &t.livemods_dst };
+                    let receipt = read_json_file(&t.map_dir.join(ch.receipt_file()));
+                    !library_is_current(&ch.hash, hash_file(dst).ok().as_deref(), receipt.as_ref(), pid)
+                }
             })
+            .map(|ch| ch.kind.clone())
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
+        let kinds: Vec<&str> = needed.iter().map(String::as_str).collect();
+        let mode = plan_apply_mode(&kinds, target_supports_hotswap(&t.map_dir, pid), new_arkfix_hotswap);
+        let settled = read_pending_change(&t.map_dir).is_none();
+        // A current map only matters as a proven canary, which needs it settled and confirmed empty.
+        let players = match (needed.is_empty(), settled) {
+            (false, _) => t.players(c).unwrap_or(0),
+            (true, true) => t.players(c).unwrap_or(usize::MAX),
+            (true, false) => 0,
+        };
+        TargetState { label: t.label.clone(), players, needed, mode, settled }
+    };
+    let (states, witness_states): (Vec<TargetState>, Vec<TargetState>) = std::thread::scope(|s| {
+        let a: Vec<_> = targets.iter().map(|t| s.spawn(|| state_of(t))).collect();
+        let b: Vec<_> = witnesses.iter().map(|t| s.spawn(|| state_of(t))).collect();
+        (a.into_iter().map(|h| h.join().unwrap()).collect(), b.into_iter().map(|h| h.join().unwrap()).collect())
     });
 
     let mut refusals: Vec<String> = Vec::new();
@@ -599,7 +465,7 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
     }
 
     let explicit = o.canary.as_deref().filter(|m| states.iter().any(|s| s.label == *m && !s.needed.is_empty()));
-    let plan = plan_rollout(&states, explicit, o.testmap.is_none());
+    let plan = plan_rollout(&states, &witness_states, explicit, o.testmap.is_none());
     let t_plan = t_start.elapsed().as_millis() as u64;
     let maps_for = |kind: &str| states.iter().filter(|s| s.needed.iter().any(|k| k == kind)).map(|s| s.label.clone()).collect::<Vec<_>>();
     let describe = |ch: &Change| {
@@ -631,6 +497,7 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
                 "in_place": plan_ok.map(|p| p.in_place.clone()).unwrap_or_default(),
                 "handover": plan_ok.map(|p| p.handover.clone()).unwrap_or_default(),
                 "current": plan_ok.map(|p| p.current.clone()).unwrap_or_default(),
+                "proven_by": plan_ok.and_then(|p| p.proven_by.clone()),
                 "refusals": refusals.iter().cloned().chain(plan_err.clone()).collect::<Vec<_>>(),
                 "plan_ms": t_plan,
             });
@@ -967,7 +834,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    fn tmp_dir(tag: &str) -> PathBuf {
+    fn tmp_dir(tag: &str) -> std::path::PathBuf {
         let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let d = std::env::temp_dir().join(format!("ark-promote-{tag}-{}-{ns}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();

@@ -1,6 +1,6 @@
 // Staging gate, HEAD-only deploy, off-PC Wine client runs, and client-sync orchestration.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
@@ -278,11 +278,11 @@ export async function cmdStage(args: string[]) {
 }
 
 export async function cmdClient(args: string[]) {
-  const valued = ["--testmap", "--map", "--extra"];
+  const valued = ["--testmap", "--map", "--extra", "--payload"];
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
   if (!scriptArg) {
-    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"]");
+    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>]");
     process.exit(1);
   }
   const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(REPO, "tools", "bench", `${scriptArg}.txt`);
@@ -322,7 +322,27 @@ export async function cmdClient(args: string[]) {
     }
   }
   const extra = (opt("--extra") ?? "").split(/\s+/).filter(Boolean);
-  const run = await sshRun(["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
+  // --payload <dir>: a locally signed payload folder (publish-client-dll.ts --sign-local), so
+  // the off-PC client runs this checkout's client code; staged into the run's slot only.
+  let payloadEnv = "";
+  const payloadDir = opt("--payload");
+  if (payloadDir) {
+    const files = readdirSync(payloadDir).filter((n) => /^payload-v\d+\.(dll|manifest\.json)$/.test(n) || n === "state.json");
+    if (!files.some((n) => n.endsWith(".dll"))) {
+      console.error(`--payload ${payloadDir}: no signed payload-v<N>.dll (make one with publish-client-dll.ts --sign-local)`);
+      process.exit(1);
+    }
+    const remote = `${WINCLIENT}/payloads/${name}`;
+    const t = spawnSync("tar", ["-c", "-C", payloadDir, ...files], { maxBuffer: 1 << 30 });
+    if (t.status !== 0) {
+      console.error(`--payload: tar failed: ${String(t.stderr)}`);
+      process.exit(1);
+    }
+    const up2 = await sshRun(`rm -rf ${shQuote(remote)} && mkdir -p ${shQuote(remote)} && tar -x -C ${shQuote(remote)}`, { input: t.stdout as Buffer });
+    if (up2.status) process.exit(up2.status ?? 1);
+    payloadEnv = `WINCLIENT_PAYLOAD=${shQuote(remote)} `;
+  }
+  const run = await sshRun(payloadEnv + ["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
   await held?.release();
 
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");

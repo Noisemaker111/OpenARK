@@ -322,7 +322,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("AShooterWeapon", "bIsInMeleeSwing"),
     ("AShooterWeapon", "bBPDoClientCheckCanFire"),
     ("AShooterWeapon", "bCanFire"),
-    ("AShooterWeapon", "AssociatedPrimalItem"),
+    ("AShooterWeapon", "AssociatedPrimalItem"), ("AShooterWeapon", "MyPawn"), ("AShooterWeapon", "WeaponConfig"), ("AShooterWeapon", "bWantsToFire"), ("AShooterWeapon", "bAllowFullClipReload"), ("FWeaponData", "AmmoPerClip"), ("FWeaponData", "bDontTakeAmmoOnReload"), ("FWeaponData", "bFullReloadFromSingleItem"),
 
     // --- Structures & Beds ---
     ("APrimalStructurePlacer", "CurrentPlacingStructure"),
@@ -353,7 +353,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("APrimalStructure", "MaximumHeightAboveWorldGround"),
     ("APrimalStructure", "bIsEnvironmentStructure"),
     ("APrimalStructureItemContainer", "DeathCacheCharacterID"),
-    ("APrimalStructureItemContainer", "DeathCacheCreationTime"),
+    ("APrimalStructureItemContainer", "DeathCacheCreationTime"), ("APrimalStructureItemContainer", "MyInventoryComponent"),
     ("APrimalStructureBed", "BedName"),
     ("APrimalStructureBed", "LinkedPlayerID"),
     ("APrimalStructureBed", "LinkedPlayerName"),
