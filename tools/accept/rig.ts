@@ -265,7 +265,11 @@ function resolveSlotPaths(slotOrLease: RigSlotName | RigLease = "rig-1"): SlotPa
 export function openarkArgs(args: string[], slotOrLease: RigSlotName | RigLease = "rig-1"): { cmd: string[]; env: Record<string, string> } {
   const sp = resolveSlotPaths(slotOrLease);
   const exe = slotExe(typeof slotOrLease === "string" ? slotOrLease : slotOrLease.slot);
-  if (!existsSync(exe)) throw new Error(`${exe} missing: run \`bun tools/accept/rig.ts install\``);
+  if (!existsSync(exe)) {
+    if (!existsSync(builtExe)) throw new Error(`${builtExe} missing: run \`bun tools/accept/rig.ts install\``);
+    mkdirSync(dirname(exe), { recursive: true });
+    copyFileSync(builtExe, exe);
+  }
   return { cmd: [exe, "--stream-dir", sp.dir, ...args], env: { LOCALAPPDATA: sp.appData } };
 }
 
@@ -467,6 +471,7 @@ export function down(lease: RigLease): void {
   const pid = rigPid(lease.slot);
   if (!pid) return say(`[${lease.slot}] rig ARK not running`);
   stopSlotPidDirect(lease.slot, pid);
+  if (rigPid(lease.slot) === pid) throw new Error(`[${lease.slot}] rig ARK pid ${pid} is still running after stop`);
   say(`[${lease.slot}] rig ARK pid ${pid} closed`);
 }
 
