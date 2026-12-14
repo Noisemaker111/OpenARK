@@ -9,6 +9,8 @@ cmd cheat SetTimeOfDay 12:00
 cmd cheat SpawnActor "Blueprint'/Game/PrimalEarth/Structures/StorageBox_Small.StorageBox_Small'" 200 0 0
 open StorageBox 45
 wait-event livemods_mounted livemods_failed
-cmd cheat SpawnActor "Blueprint'/Game/Mods/StructuresPlusMod/Misc/StorageLarge/BP_StorageLarge.BP_StorageLarge'" 250 -200 0
+# By folder id: a live-mounted mod's classes load as /Game/Mods/<id>/..., not yet by its
+# mod name (/Game/Mods/StructuresPlusMod/... works only for mods loaded at boot; Dec 14 2026).
+cmd cheat SpawnActor "Blueprint'/Game/Mods/731604991/Misc/StorageLarge/BP_StorageLarge.BP_StorageLarge'" 250 -200 0
 open StorageLarge 60
 quit
