@@ -98,14 +98,16 @@ async function run(c: Case, args: string[]) {
   console.log(`parity ${c.id}: ${c.says}\n  A mask ${hex(c.a.mask)} idle ${c.a.idle} | B mask ${hex(c.b.mask)} idle ${c.b.idle} | ${map}, ${o.empty} s empty + ${o.route} s route, seed ${o.seed}, code ${code}`);
   const build = await buildServerLibs();
   console.log(`  built ${build.compiled}: ${build.livemods}`);
-  const up = (n: string) => `ark testmap up ${n} --owner parity --map ${map} --from-save ${map} --arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)}`;
+  // Both sides boot with their mask in effect (ARKFIX_MASK env at preload): boot-only fixes then
+  // apply from the first line, and the probe's mid-run switch only confirms it.
+  const up = (n: string, s: Side) => `ark testmap up ${n} --owner parity --map ${map} --from-save ${map} --arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)} --arkfix-mask ${hex(s.mask)}`;
   const saveHash = (n: string) => `sha256sum /srv/ark/server/ShooterGame/Saved/TestMap_${n}/${map}.ark | cut -c1-64`;
   try {
-    await ssh(`${up(names[0])} && ${up(names[1])}`);
+    await ssh(`${up(names[0], c.a)} && ${up(names[1], c.b)}`);
     let [ha, hb] = (await ssh(`${saveHash(names[0])}; ${saveHash(names[1])}`)).trim().split(/\s+/);
     if (ha !== hb) {
       // The live map saved between the two copies: copy B again from A's save.
-      await ssh(`ark testmap down ${names[1]} --purge; ${up(names[1])}`);
+      await ssh(`ark testmap down ${names[1]} --purge; ${up(names[1], c.b)}`);
       [ha, hb] = (await ssh(`${saveHash(names[0])}; ${saveHash(names[1])}`)).trim().split(/\s+/);
       if (ha !== hb) throw new Error(`the two testmaps loaded different saves (${ha} vs ${hb})`);
     }
