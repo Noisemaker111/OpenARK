@@ -16,6 +16,7 @@ import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cargoTestArgs, cargoWorkspaces, gateOs, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { contentTree, recordPass } from "./gate/pass.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -202,6 +203,8 @@ if (import.meta.main) {
   }
   console.log(`check: ${ts.length} TS test files, ${workspaces.length} Cargo workspaces, ${lints.length} lints on ${os}; test sandbox ${sandbox}`);
   const t0 = performance.now();
+  // What this run tests; recorded on a pass only if nothing changed on disk meanwhile.
+  const treeAtStart = contentTree(cwd);
   const print = (r: SuiteResult) => console.log(line(r));
   const pool = new Pool(Math.max(4, availableParallelism()), print);
   // Slowest first so they never start last: lints (tsc, repo-check) and the largest TS files.
@@ -220,6 +223,14 @@ if (import.meta.main) {
   for (const s of slowest(results)) console.log(`  ${(s.ms / 1000).toFixed(2).padStart(6)} s  ${s.test}  [${s.suite.replace(/^\w+\s+/, "")}]`);
   console.log(`\ntests passed: ${t.pass} TS in ${t.suites} files, ${rs.pass} Rust in ${rs.suites} binaries/doctest runs (${t.skip + rs.skip} skipped/ignored)`);
   console.log(`[check] ${failed.length ? `FAILED ${failed.length}/${results.length}` : `all ${results.length} suites ok`} in ${wall.toFixed(1)} s wall on ${os}`);
-  if (!failed.length) rmSync(sandbox, { recursive: true, force: true });
+  if (!failed.length) {
+    rmSync(sandbox, { recursive: true, force: true });
+    const tree = contentTree(cwd);
+    if (tree && tree === treeAtStart) {
+      const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd }).stdout.toString().trim();
+      recordPass(cwd, { tree, os, head, at: new Date().toISOString(), wallS: Math.round(wall) });
+      console.log(`next: openark ready (commit first; it reuses this pass while the tree stays ${tree.slice(0, 12)})`);
+    } else if (treeAtStart) console.log("next: files changed during this run, so `openark ready` runs the gate again");
+  }
   process.exit(failed.length ? 1 : 0);
 }

@@ -1,0 +1,16 @@
+# A mod added while this client is in-world reaches it and works without a rejoin (Stage 81).
+# `openark vps client live-mod-splus --testmap <vanilla> --tiny-mods 731604991 --live-add 731604991`:
+# the slot lacks S+ (as Tiny), the runner adds S+ to the testmap once this script waits on
+# `wait-event`, and it holds until the client downloaded and mounted S+ live.
+spawn
+cmd EnableCheats {admin-password}
+cmd cheat God
+cmd cheat SetTimeOfDay 12:00
+cmd cheat SpawnActor "Blueprint'/Game/PrimalEarth/Structures/StorageBox_Small.StorageBox_Small'" 200 0 0
+open StorageBox 45
+wait-event livemods_mounted livemods_failed
+# By folder id: a live-mounted mod's classes load as /Game/Mods/<id>/..., not yet by its
+# mod name (/Game/Mods/StructuresPlusMod/... works only for mods loaded at boot; Dec 14 2026).
+cmd cheat SpawnActor "Blueprint'/Game/Mods/731604991/Misc/StorageLarge/BP_StorageLarge.BP_StorageLarge'" 250 -200 0
+open StorageLarge 60
+quit

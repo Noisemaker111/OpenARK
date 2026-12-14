@@ -9,6 +9,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { contentTree, passFor } from "./gate/pass.ts";
+import { gateOs } from "./gate/plan.ts";
 import { ensureBaselineMergeDriver, type BaselineMergeDriverResult } from "./merge-baseline.ts";
 import { commandError, wantsJson } from "./openark-shared";
 
@@ -73,7 +75,7 @@ export function planReady(facts: ReadyFacts, args: ReadyArgs): ReadyPlan {
         ? "git rebase origin/main"
         : "already on top of origin/main (no rebase needed)",
   );
-  steps.push(args.skipChecks ? "checks skipped (--skip-checks)" : "bun tools/check.ts (fast offline gate)");
+  steps.push(args.skipChecks ? "checks skipped (--skip-checks)" : "bun tools/check.ts (fast offline gate), unless it already passed on this exact tree");
   steps.push("print HEAD SHA");
   return { blockers, needsRebase, steps };
 }
@@ -187,7 +189,12 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
   }
 
   let checks: "pass" | "skipped" = "skipped";
-  if (!parsed.skipChecks) {
+  // check.ts records the content it passed on; the same tree after the rebase needs no second run.
+  const reused = parsed.skipChecks ? null : passFor(root, contentTree(root), gateOs());
+  if (reused) {
+    checks = "pass";
+    if (!json) console.log(`checks: tools/check.ts passed on this exact tree at ${reused.at} (${reused.wallS} s); not run again`);
+  } else if (!parsed.skipChecks) {
     const checkArgv = [process.execPath, path.join(root, "tools", "check.ts")];
     if (!json) console.log(`$ ${checkArgv.join(" ")}`);
     // --json keeps stdout machine-only: capture the gate's output, surface its tail on failure.
@@ -218,9 +225,9 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
   const summary = {
     ok: true, sha, head: sha, base: facts.base, branch: facts.branch,
     rebased, alreadyOnTop: !rebased, onTopOfOriginMain: onTop,
-    checks, mergeDriver: driver,
+    checks, checksReused: Boolean(reused), mergeDriver: driver,
   };
   if (json) console.log(JSON.stringify(summary, null, 1));
-  else console.log(`ready: ${sha} on origin/main ${facts.base?.slice(0, 7) ?? "?"} (branch ${facts.branch}, ${rebased ? "rebased" : "already on top"}, checks ${checks})`);
+  else console.log(`ready: ${sha} on origin/main ${facts.base?.slice(0, 7) ?? "?"} (branch ${facts.branch}, ${rebased ? "rebased" : "already on top"}, checks ${checks}${reused ? " (reused)" : ""})`);
   return onTop ? 0 : 1;
 }

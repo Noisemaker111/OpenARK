@@ -16,6 +16,9 @@ import {
   testBinPackageMap,
 } from "./workspace.ts";
 import { diskGuardPrelude, pruneWorkspacesScript } from "./disk.ts";
+import { workspaceManifestScript, WORKSPACE_TOML } from "./manifest.ts";
+
+export { workspaceManifestScript, WORKSPACE_TOML };
 
 export {
   collectTransitiveDeps,
@@ -224,27 +227,6 @@ export function collectFiles(relPath: string, out: string[], repoDir = REPO) {
 // Remote workspaces: one per checkout, synced by content hash, pruned when idle.
 // ---------------------------------------------------------------------------
 
-/** Remote workspace manifest. `incremental = false` lets VPS `sccache` cache every crate across all worktrees. */
-export const WORKSPACE_TOML = [
-  "[workspace]",
-  'resolver = "3"',
-  "members = [@MEMBERS@]",
-  "exclude = [@EXCLUDE@]",
-  "",
-  "[workspace.lints.rust]",
-  'warnings = "deny"',
-  "",
-  "[profile.release]",
-  'debug = "line-tables-only"',
-  "",
-  "[profile.fast]",
-  'inherits = "dev"',
-  "debug = 0",
-  "opt-level = 0",
-  "incremental = false",
-  "",
-].join("\n");
-
 export const MAIN_WORKSPACE = "/srv/ark/dev-build";
 export const WORKTREE_PREFIX = "/srv/ark/dev-build-wt-";
 export const WORKSPACE_IDLE_HOURS = 4;
@@ -287,25 +269,7 @@ ${diskGuardPrelude(label, { idleMinutes: WORKSPACE_IDLE_HOURS * 60 })}mkdir -p "
 cd "$WS"
 touch .last-used
 bun -e ${shQuote(BUN_DELTA_UNPACK)} -- workspace "$WS" ${shQuote(label)}
-MEMBERS=""
-EXCLUDE=""
-for m in ${members.join(" ")}; do
-  case "$m" in ../*) continue ;; esac
-  [ -f "$m/Cargo.toml" ] || continue
-  # A path dependency with its own [workspace] (e.g. crates/ark-net-fast under arkfix) must be excluded, not a member.
-  if grep -q '^\\[workspace\\]' "$m/Cargo.toml"; then EXCLUDE="$EXCLUDE\${EXCLUDE:+, }\\"$m\\""; else MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
-done
-PARENT_M=""
-for p in ../helpers/*/Cargo.toml ../games/evolved/*/Cargo.toml; do [ -f "$p" ] && PARENT_M="$PARENT_M\${PARENT_M:+, }\\"\${p#../}\\"" && PARENT_M="\${PARENT_M%/Cargo.toml\\"}\\""; done
-PARENT_TOML=$(printf '[workspace]\nresolver = "3"\nmembers = [%s]\n\n[workspace.lints.rust]\nwarnings = "deny"\n' "$PARENT_M")
-if [ -n "$PARENT_M" ] && { [ ! -f ../Cargo.toml ] || [ "$(cat ../Cargo.toml)" != "$PARENT_TOML" ]; }; then printf '%s\n' "$PARENT_TOML" > ../Cargo.toml; fi
-NEW_TOML=${shQuote(WORKSPACE_TOML)}
-NEW_TOML="\${NEW_TOML/@MEMBERS@/$MEMBERS}"
-NEW_TOML="\${NEW_TOML/@EXCLUDE@/$EXCLUDE}"
-if [ ! -f Cargo.toml ] || [ "$(cat Cargo.toml)" != "$NEW_TOML" ]; then
-  printf '%s' "$NEW_TOML" > Cargo.toml
-fi
-t_sync=$(( $(date +%s%3N) - t_sync0 ))
+${workspaceManifestScript(members)}t_sync=$(( $(date +%s%3N) - t_sync0 ))
 `;
 }
 
@@ -382,8 +346,12 @@ export function remoteArtifactPath(
   return `${ws}/target/${profileDir}/${file}`;
 }
 
-/** Runs `vps.ts build` in-process and returns its exit code (0 on success). */
-export async function runBuild(args: string[], extraEnv?: Record<string, string>): Promise<number> {
+/**
+ * Runs `vps.ts build` in-process and returns its exit code (0 on success). The last line says
+ * `build ok` or `build FAILED (exit N)`: workers read builds through `| tail`, and a summary line
+ * that looked the same either way read as success (Dec 13). `run` is the ssh runner (tests fake it).
+ */
+export async function runBuild(args: string[], extraEnv?: Record<string, string>, run: typeof sshRun = sshRun): Promise<number> {
   let target = "livemods";
   let profile: "fast" | "release" | "" = "";
   let shrink = false;
@@ -520,11 +488,16 @@ ${testCmd}${installCmd}
 ${remoteStatsCmd || lsCmd}
 `;
 
-  const r = await sshRun(`bash -c ${shQuote(remoteScript)}`, { input: buf });
-  if (r.status === 0 && spec.triple && !noDownload) {
+  const r = await run(`bash -c ${shQuote(remoteScript)}`, { input: buf });
+  let status = r.status ?? 1;
+  if (status === 0 && spec.triple && !noDownload) {
     for (const a of spec.artifacts) {
-      const got = await sshRun(`cat ${shQuote(`${workspace}/target/${profileDir}/${a.file}`)}`, { capture: true, binary: true });
-      if (got.status !== 0) return got.status ?? 1;
+      const got = await run(`cat ${shQuote(`${workspace}/target/${profileDir}/${a.file}`)}`, { capture: true, binary: true });
+      if (got.status !== 0) {
+        console.error(`[vps.ts] could not download ${a.file} (exit ${got.status})`);
+        status = got.status ?? 1;
+        break;
+      }
       const local = join(TARGET_DIR, "vps", a.file);
       mkdirSync(join(TARGET_DIR, "vps"), { recursive: true });
       const bufOut = got.stdout as Buffer;
@@ -540,9 +513,9 @@ ${remoteStatsCmd || lsCmd}
   const packMs = Math.round(tPack - tStart);
   const profileLabel = `${profile}${extraCargoArgs.length ? "+shrink" : ""}`;
   console.log(
-    `[vps.ts] target=${target} profile=${profileLabel} files=${files.length} (raw ${(rawBytes / 1024).toFixed(1)} KB -> wire ${(wireBytes / 1024).toFixed(1)} KB) pack=${packMs}ms total=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`,
+    `[vps.ts] build ${status === 0 ? "ok" : `FAILED (exit ${status})`} target=${target} profile=${profileLabel} files=${files.length} (raw ${(rawBytes / 1024).toFixed(1)} KB -> wire ${(wireBytes / 1024).toFixed(1)} KB) pack=${packMs}ms total=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`,
   );
-  return r.status ?? 1;
+  return status;
 }
 
 export async function cmdBuild(args: string[]) {

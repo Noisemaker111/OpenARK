@@ -5,7 +5,7 @@
 // This file reads its numbers from there, checks the kernel's live cgroup files and measures a map's ticks under a build.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { shQuote, sshRun } from "../lib/ssh.ts";
+import { shQuote, SSH_OPTS, sshRun } from "../lib/ssh.ts";
 import { MAIN_WORKSPACE } from "./build.ts";
 
 export const CPU_PRIORITY_SCRIPT = new URL("../../crates/panel/deploy/cpu-priority.sh", import.meta.url);
@@ -340,7 +340,7 @@ export async function cmdCpuPriority(args: string[]) {
   }
   if (sub === "apply") {
     const script = readFileSync(CPU_PRIORITY_SCRIPT, "utf8").replace(/\r\n/g, "\n");
-    const r = spawnSync("ssh", ["-o", "BatchMode=yes", ADMIN_SSH_HOST, "sudo bash -s"], {
+    const r = spawnSync("ssh", [...SSH_OPTS, ADMIN_SSH_HOST, "sudo bash -s"], {
       input: script,
       stdio: ["pipe", "inherit", "inherit"],
     });

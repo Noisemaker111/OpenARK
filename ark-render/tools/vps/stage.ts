@@ -6,7 +6,7 @@ import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS } from "../lib/env.ts";
 import { findRepoRoot, toPosixPath } from "../lib/repo-paths.ts";
-import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, sshRun, type SshResult, TARGET_DIR } from "../lib/ssh.ts";
+import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, SSH_OPTS, sshRun, type SshResult, TARGET_DIR } from "../lib/ssh.ts";
 import { runUsersSeeCheck } from "../check-users-see.ts";
 import { runBuild } from "./build.ts";
 
@@ -300,7 +300,7 @@ export async function runStage(args: string[]): Promise<number> {
     console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
     // -tt: when this side goes, the remote run() is hung up and stops its own client.
     launch = () =>
-      spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, ["bun", WINCLIENT_TS, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], {
+      spawn("ssh", ["-tt", ...SSH_OPTS, SSH_HOST, ["bun", WINCLIENT_TS, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], {
         stdio: ["ignore", "pipe", "pipe"],
       });
   }
@@ -353,7 +353,7 @@ export async function runStage(args: string[]): Promise<number> {
       const stageCmd = [ARK_BIN, "stage", kind, ...(artifact === null ? [] : [artifact]), ...forwardArgs, ...stageClientModeArgs(noClient, forwardArgs), "--testmap", tmName];
       if (needClient && !forwardArgs.includes("--wait-client")) stageCmd.push("--wait-client");
       console.log(`[stage] ${kind} ${artifact ?? "(staged libraries)"} on ${tmName}`);
-      const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
+      const stage = spawn("ssh", [...SSH_OPTS, SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
       code = await new Promise<number | null>((res) => stage.on("exit", res));
       if (code !== 0) break;
     }
@@ -370,11 +370,11 @@ export async function cmdStage(args: string[]) {
 }
 
 export async function cmdClient(args: string[]) {
-  const valued = ["--testmap", "--map", "--extra", "--payload"];
+  const valued = ["--testmap", "--map", "--extra", "--payload", "--tiny-mods", "--live-add"];
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
   if (!scriptArg) {
-    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>]");
+    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>]");
     process.exit(1);
   }
   const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(REPO, "tools", "bench", `${scriptArg}.txt`);
@@ -434,6 +434,14 @@ export async function cmdClient(args: string[]) {
     if (up2.status) process.exit(up2.status ?? 1);
     payloadEnv = `WINCLIENT_PAYLOAD=${shQuote(remote)} `;
   }
+  // --tiny-mods <ids>: the slot lacks these mods and gets them itself (the payload's anonymous
+  // SteamCMD job, unpacked into the slot's own Content/Mods), as Tiny does with ARK uninstalled in Steam.
+  const tinyMods = opt("--tiny-mods");
+  if (tinyMods) payloadEnv += `WINCLIENT_TINY_MODS=${shQuote(tinyMods)} `;
+  // --live-add <ids>: added to the testmap's live-mods.txt once the in-world client's script
+  // waits on livemods_mounted (a mod added while a player is on).
+  const liveAdd = opt("--live-add");
+  if (liveAdd) payloadEnv += `WINCLIENT_LIVE_ADD=${shQuote(liveAdd)} `;
   const run = await sshRun(payloadEnv + ["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
   await held?.release();
 
@@ -463,7 +471,7 @@ export async function cmdClientSync() {
   ];
   const send = (dir: string, paths: string[], dest: string) => {
     const t = spawn("tar", ["-c", "-C", dir, ...paths], { stdio: ["ignore", "pipe", "inherit"] });
-    const s = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, `mkdir -p ${shQuote(dest)} && tar -x -C ${shQuote(dest)}`], { stdio: ["pipe", "inherit", "inherit"] });
+    const s = spawn("ssh", [...SSH_OPTS, SSH_HOST, `mkdir -p ${shQuote(dest)} && tar -x -C ${shQuote(dest)}`], { stdio: ["pipe", "inherit", "inherit"] });
     t.stdout.pipe(s.stdin);
     return new Promise<number>((done) => s.on("exit", (c) => done(c ?? 1)));
   };
