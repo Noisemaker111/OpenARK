@@ -68,7 +68,7 @@ fn age_secs(path: &Path) -> Option<u64> {
 }
 
 /// The `Win64/` to read: `--tiny`/`--full`, else whichever install wrote its payload log last.
-fn pick_win64(ctx: &Ctx, tiny: bool, full: bool) -> Result<PathBuf, String> {
+pub(super) fn pick_win64(ctx: &Ctx, tiny: bool, full: bool) -> Result<PathBuf, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
     let (t, f) = (paths::tiny_win64(&st), paths::full_win64(&st));
     let chosen = match (tiny, full) {

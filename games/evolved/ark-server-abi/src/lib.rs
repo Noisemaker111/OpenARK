@@ -9,6 +9,7 @@ pub mod engrams;
 #[cfg(target_os = "linux")]
 pub mod faults;
 pub mod hash;
+pub mod maps;
 pub mod offsets;
 #[cfg(target_os = "linux")]
 pub mod object_pages;
@@ -17,6 +18,7 @@ pub mod reflect_call;
 pub mod removal;
 pub mod sockets;
 pub mod steam;
+pub mod structures;
 pub mod core_ticker;
 pub mod symbols;
 pub mod ue;

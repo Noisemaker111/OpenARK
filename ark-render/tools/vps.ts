@@ -107,6 +107,7 @@ import {
   STREAM_SERVICE_UNIT,
 } from "./vps/stream-service.ts";
 import { cmdCpuPriority } from "./vps/cpu-priority.ts";
+import { cmdDino, cmdEvents } from "./vps/events.ts";
 import { cmdLive } from "./vps/live.ts";
 import { cmdPanel } from "./vps/panel.ts";
 import { cmdWarm, cmdProve } from "./vps/warm.ts";
@@ -251,6 +252,13 @@ if (import.meta.main) {
       break;
     case "cpu-priority":
       await cmdCpuPriority(rest);
+      break;
+    case "events":
+    case "dino":
+      await (sub === "events" ? cmdEvents : cmdDino)(rest).catch((e: Error) => {
+        console.error(`vps ${sub}: ${e.message}`);
+        process.exit(1);
+      });
       break;
     case "mux":
       await cmdMux(rest);

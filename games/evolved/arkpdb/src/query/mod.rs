@@ -5,8 +5,10 @@ mod ini;
 mod linux;
 mod summary;
 mod sym;
+mod xrefs;
 
 pub use callgraph::cmd_callgraph;
+pub use xrefs::{cmd_bytes, cmd_xrefs};
 pub use field::cmd_field;
 pub use ini::cmd_ini;
 pub use linux::cmd_linux;

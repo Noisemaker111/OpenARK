@@ -1,4 +1,6 @@
 //! Shared UWorld/ULevel traversal, actor transforms, socket bone lookup, CallFunctionByNameWithArguments, and live mod mounting.
+//! Structure use indices (201 demolish, 202 repair, 203 pickup) and "StructureID changes on every
+//! load" live in `crate::structures` (not Linux-only, so their tests run on every PC).
 use crate::offsets::{
     ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, CLASS_CDO, DESTROY_ACTOR, EXE_END,
     FCLASS_REMAPPING_SIZE, FIELD_NEXT, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMODINFO_SIZE, FNAME_INIT_ANSI,

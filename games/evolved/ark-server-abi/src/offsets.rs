@@ -1,4 +1,28 @@
 //! Verified Linux ShooterGameServer (v361.7) binary addresses, prologues, vtable slots, and UE4 struct field offsets.
+//!
+//! Everything here is the **Linux** server. The Windows `ShooterGameServer.pdb` that
+//! `openark pdb server ...` reads is a different build: its addresses are PE RVAs (never Linux
+//! addresses) and its field offsets differ (MSVC vs GCC layout: `AActor` is 8 bytes smaller on
+//! Linux from `+0x88` on, `UWorld::TimeSeconds` sits `0x20` lower, `AShooterPlayerController`
+//! fields `0xc0` lower). [`WINDOWS_PDB_VS_LINUX`] holds measured pairs. The Linux exe has no
+//! DWARF, so Linux truth comes from: the consts in this file, `openark pdb server-linux sym|disasm`
+//! (the box pdbscan maps Windows names onto the stripped ELF), `openark pdb server-linux fields
+//! <Class>` (the runtime reflection dump, UPROPERTY fields only), and `reflect::get` by name at
+//! runtime. Never copy an offset from `openark pdb server fields` into Linux code.
+
+/// Measured `(field, Windows ShooterGameServer.pdb offset, Linux offset)` pairs: the same field
+/// moves between the two builds, so a Windows PDB offset is never a Linux offset.
+/// Windows side: `openark pdb server fields <Class> --match <Field>` (Dec 14 2026); Linux side: the
+/// const named in the comment, verified in the Linux disassembly cited there.
+pub const WINDOWS_PDB_VS_LINUX: &[(&str, usize, usize)] = &[
+    ("AActor::bPendingNetUpdate (byte)", 0x91, ACTOR_NET_DIRTY_BYTE),
+    ("AActor::Owner", 0x98, ACTOR_OWNER),
+    ("AActor::Instigator", 0x220, ACTOR_INSTIGATOR),
+    ("AActor::RootComponent", 0x250, ACTOR_ROOT_COMPONENT),
+    ("UWorld::TimeSeconds", 0xaf0, WORLD_TIME_SECONDS),
+    // Linux 0xaa0: AShooterPlayerController::ServerViewRemoteInventory disassembly (Dec 14 2026).
+    ("AShooterPlayerController::RemoteViewingInventories", 0xb60, 0xaa0),
+];
 
 /// Linux ShooterGameServer is non-PIE (loaded at 0x400000); executable text ends below this address.
 pub const EXE_END: usize = 0x0600_0000;
@@ -961,4 +985,21 @@ pub unsafe fn read_tick_flags(mesh: usize) -> u16 {
 #[inline]
 pub unsafe fn write_tick_flags(mesh: usize, val: u16) {
     unsafe { ((mesh + MESH_TICK_FLAGS_39) as *mut u16).write_unaligned(val) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_pdb_offsets_are_never_linux_offsets() {
+        for &(field, win, linux) in WINDOWS_PDB_VS_LINUX {
+            assert_ne!(win, linux, "{field}: a pair that matches is not a layout fact");
+            assert!(win > linux, "{field}: the Linux layout is the smaller one in every measured case");
+        }
+        // AActor from +0x88 on: Linux = Windows - 8.
+        for &(field, win, linux) in WINDOWS_PDB_VS_LINUX.iter().filter(|p| p.0.starts_with("AActor::")) {
+            assert_eq!(win - linux, 8, "{field}");
+        }
+    }
 }

@@ -11,6 +11,7 @@ mod game_agent;
 mod game_screens;
 mod install;
 mod launch;
+mod game_log;
 mod logs;
 mod mods;
 pub mod mcp;
@@ -147,6 +148,7 @@ pub static COMMANDS: &[Entry] = &[
     entry::<logs::StreamStats>(),
     entry::<game::GameStatus>(),
     entry::<game::GameCrash>(),
+    entry::<game_log::GameLog>(),
     entry::<game_agent::Hello>(),
     entry::<game_agent::State>(),
     entry::<game_agent::Ui>(),
