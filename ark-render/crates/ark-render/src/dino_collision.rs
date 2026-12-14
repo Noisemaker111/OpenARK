@@ -195,6 +195,9 @@ struct WalkTest {
     start_adjust_count: u64,
     start_big_count: u64,
     start_disp_cm: f64,
+    /// Near tamed dinos at START and the closest the player's centre came to each one's centre (cm):
+    /// a body that blocks keeps this near its capsule radius, a pass-through lets it reach ~0.
+    tamed: Vec<(usize, f32)>,
 }
 
 #[derive(Default)]
@@ -653,6 +656,7 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
         let mut near_n = 0usize;
         let mut near_tamed = 0usize;
         let mut near_wild = 0usize;
+        let mut tamed_list: Vec<(usize, f32)> = Vec::new();
         let mut weapon_block_ok = 0usize;
         let mut core_block_ok = 0usize;
         let mut tail_custom_ok = 0usize;
@@ -676,6 +680,9 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
                             near_sum[1] += dloc[1] as f64;
                             near_sum[2] += dloc[2] as f64;
                             near_tamed += 1;
+                            if tamed_list.len() < 16 {
+                                tamed_list.push((d, f32::MAX));
+                            }
                         } else {
                             near_wild += 1;
                         }
@@ -759,6 +766,7 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
             start_adjust_count: sc,
             start_big_count: sb,
             start_disp_cm: sd,
+            tamed: tamed_list,
         };
         crate::log(&format!(
             "dino_collision: walk_test START near_dinos={near_n} (tamed={near_tamed} wild={near_wild} weapon_proj_block_ok={weapon_block_ok}/{near_n} core_block={core_block_ok}/{near_n} tail_ignore={tail_custom_ok}/{near_n}) centroid=({cx:.0},{cy:.0},{cz:.0}) player=({:.0},{:.0},{:.0})",
@@ -779,6 +787,13 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
         let adj_n = ec.saturating_sub(st.walk.start_adjust_count);
         let big_n = eb.saturating_sub(st.walk.start_big_count);
         let disp_cm = (ed - st.walk.start_disp_cm).max(0.0);
+        let per_dino: Vec<String> = st
+            .walk
+            .tamed
+            .iter()
+            .map(|&(d, min)| format!("{}:{min:.0}", crate::agent::ui::class_name(d)))
+            .collect();
+        crate::log(&format!("dino_collision: walk_test tamed_min_center_cm {}", per_dino.join(" ")));
         crate::log(&format!(
             "dino_collision: walk_test DONE secs={elapsed:.1} walked_cm={:.0} crossings={} backward_snaps={} client_adjust_count={adj_n} big_ge3cm={big_n} total_disp_cm={disp_cm:.1} max_disp_cm={emax:.1}",
             st.walk.walked_cm, st.walk.crossings, st.walk.backward_snaps
@@ -823,6 +838,15 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
         }
     }
     st.walk.prev_loc = Some(ploc);
+    for (d, min) in st.walk.tamed.iter_mut() {
+        if !unsafe { is_valid_uobj(*d) } {
+            continue;
+        }
+        if let Some(dl) = actor_location(*d as *const c_void) {
+            let (dx, dy) = (dl[0] - ploc[0], dl[1] - ploc[1]);
+            *min = min.min((dx * dx + dy * dy).sqrt());
+        }
+    }
 
     // Aim controller toward goal and sprint + move forward (exact match with bench/combat.rs).
     let pc_vt = unsafe { *(pc as *const *const usize) };
