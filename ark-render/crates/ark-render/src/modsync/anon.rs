@@ -46,9 +46,31 @@ pub fn mods_dir_for(exe_dir: &Path) -> Option<PathBuf> {
 #[derive(Default)]
 struct State {
     downloaded: usize,
+    /// On-disk bytes of the SteamCMD trees so far (walked by the watcher thread): SteamCMD
+    /// gives no byte progress and the game's `GetModInstallStatus` reads 0 for anonymous
+    /// downloads, which made a real 87 s S+ fetch report "0 MB downloaded" (Dec 13 rig run).
+    bytes: u64,
     installed: Vec<u64>,
     failed: Vec<(u64, String)>,
     finished: bool,
+}
+
+/// Total size of every file under `dir` (0 when missing/unreadable).
+fn dir_bytes(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&p) else { continue };
+        for e in rd.flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if let Ok(m) = e.metadata() {
+                total += m.len();
+            }
+        }
+    }
+    total
 }
 
 /// One background SteamCMD batch + unpack.
@@ -61,6 +83,7 @@ pub struct Job {
 
 pub struct Snapshot {
     pub downloaded: usize,
+    pub bytes: u64,
     pub installed: Vec<u64>,
     pub failed: Vec<(u64, String)>,
     pub finished: bool,
@@ -71,11 +94,32 @@ impl Job {
     pub fn spawn(wanted: Vec<super::AdvertisedMod>, mods_dir: PathBuf) -> Job {
         let ids: Vec<u64> = wanted.iter().map(|w| w.id).collect();
         let state = Arc::new(Mutex::new(State::default()));
-        let (st, list, thread_wanted) = (state.clone(), ids.clone(), wanted.clone());
+        let (st, list, thread_wanted, watcher_ids) = (state.clone(), ids.clone(), wanted.clone(), ids.clone());
         crate::log(&format!("modsync: downloading [{}] anonymously with SteamCMD into {}", super::join(&ids), mods_dir.display()));
         std::thread::spawn(move || {
             let t0 = Instant::now();
             let dir = steam_content::steamcmd::steamcmd_dir();
+            // Byte progress for the join overlay: SteamCMD streams no sizes, so walk the
+            // content trees until the batch finishes (reads only; the trees are writes).
+            {
+                let (sst, dirs, ids2) = (st.clone(), dir.clone(), watcher_ids.clone());
+                std::thread::spawn(move || loop {
+                    let done = dir_bytes(&steam_content::steamcmd::content_dir(&dirs, ids2.first().copied().unwrap_or(0)));
+                    let mut total = done;
+                    for &id in ids2.iter().skip(1) {
+                        total += dir_bytes(&steam_content::steamcmd::content_dir(&dirs, id));
+                    }
+                    if let Ok(mut g) = sst.lock() {
+                        if total > g.bytes {
+                            g.bytes = total;
+                        }
+                        if g.finished {
+                            break;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_secs(2));
+                });
+            }
             // Version-aware (Stage 59): a cached tree already at the advertised
             // GUID is reused with no SteamCMD run and no bytes.
             let versions: Vec<(u64, String)> = thread_wanted.iter().map(|w| (w.id, w.hash.clone())).collect();
@@ -108,6 +152,7 @@ impl Job {
         let g = self.state.lock().unwrap_or_else(|p| p.into_inner());
         Snapshot {
             downloaded: g.downloaded,
+            bytes: g.bytes,
             installed: g.installed.clone(),
             failed: g.failed.clone(),
             finished: g.finished,

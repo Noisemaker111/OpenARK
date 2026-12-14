@@ -65,7 +65,22 @@ export function payloadLabel(version: string): string {
   return `v${Number(m[1]) * 1_000_000 + Number(m[2]) * 1_000 + Number(m[3])}`;
 }
 
-export type Ev = { kind: string; value?: string; text?: string; dialog?: { kind: string; title?: string; message?: string }; ready?: number; total?: number };
+export type Ev = { kind: string; value?: string; text?: string; map?: string; dialog?: { kind: string; title?: string; message?: string }; ready?: number; total?: number; t_ms?: number };
+
+/** Wall-clock numbers for one join, from its own events: mods-ready seconds, last reported mod MB, total mod count. */
+export function joinTimings(events: Ev[]): { modsSeconds: number | null; modMb: number | null; modsTotal: number | null } {
+  let modsSeconds: number | null = null;
+  let modMb: number | null = null;
+  let modsTotal: number | null = null;
+  for (const e of events) {
+    const readySecs = e.text?.match(/ready in ([\d.]+) s/);
+    if (e.kind === "mods_ready" && readySecs) modsSeconds = Number(readySecs[1]);
+    const mb = e.text?.match(/(\d+) MB/);
+    if (e.kind === "mods" && mb) modMb = Number(mb[1]);
+    if (e.kind === "mods" && e.total != null) modsTotal = e.total;
+  }
+  return { modsSeconds, modMb, modsTotal };
+}
 
 /** A join's verdict from one event: pass on `connected`, fail on a dialog/disconnect/crash that ends it, else null. */
 export function joinVerdict(e: Ev): { ok: boolean; why: string } | null {
@@ -126,6 +141,34 @@ function enableChat(): void {
   writeFileSync(env, line ? text.replace(/^ARK_OPT_ENABLE=.*$/m, `ARK_OPT_ENABLE=${line[1]},chat`) : `${text}ARK_OPT_ENABLE=chat\n`);
 }
 
+/** The hold-for-wheel opt (`wheel`), on for the rig so the wheel-pick proof exercises the live code path. */
+function enableWheel(): void {
+  const env = join(rig.rigWin64, "ark_opt_override.env");
+  const text = existsSync(env) ? readFileSync(env, "utf8") : "";
+  if (/^ARK_OPT_ENABLE=.*\bwheel\b/.test(text)) return;
+  const line = text.match(/^ARK_OPT_ENABLE=(.*)$/m);
+  writeFileSync(env, line ? text.replace(/^ARK_OPT_ENABLE=.*$/m, `ARK_OPT_ENABLE=${line[1]},wheel`) : `${text}ARK_OPT_ENABLE=wheel\n`);
+}
+
+/**
+ * `game goto in-world` for the rig pid, spawned (not sync) so the event follower keeps
+ * reading while it runs. Resolves ok only when goto reports screen in-world; the text
+ * carries goto's own refusal/timeout so a stuck character-creation screen fails in
+ * `timeoutS` with the reason instead of sitting until the join's outer deadline.
+ */
+function gotoInWorld(pid: number, timeoutS = 300): Promise<{ ok: boolean; text: string }> {
+  const { cmd, env } = rig.openarkArgs(["game", "goto", "in-world", "--pid", String(pid), "--timeout", String(timeoutS), "--json"]);
+  const p = Bun.spawn(cmd, { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+  return (async () => {
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    let screen: string | null = null;
+    try {
+      screen = (JSON.parse(out) as { screen?: string }).screen ?? null;
+    } catch {}
+    return { ok: code === 0 && screen === "in-world", text: `${err}\n${out}`.trim().slice(-600) };
+  })();
+}
+
 /** Fresh build in the rig, fresh rig ARK at the main menu. */
 function bootToMenu(): { built: rig.Built; pid: number } {
   const built = rig.install();
@@ -150,8 +193,14 @@ const squash = (s: string) => s.toLowerCase().replace(/[\s_]/g, "").replace(/p$/
 function pickServer(prefer: string[]): Server {
   const out = JSON.parse(rig.openark(["servers", "--json"])) as { name?: string; map?: string; target?: string; players?: number | null }[];
   const list: Server[] = out.map((s) => ({ name: s.map ?? s.name ?? "?", target: s.target ?? "", players: s.players ?? null }));
+  // players:null means the A2S query failed (seen live Dec 13: every map null, joinable ones
+  // included). Prefer a confirmed-empty map; fall back to an unqueried one rather than fail a
+  // joinable server, and say so in the log.
   const free = list.filter((s) => s.target && s.players === 0);
-  const pick = prefer.map((p) => free.find((s) => squash(s.name) === squash(p))).find(Boolean) ?? free[0];
+  const unqueried = list.filter((s) => s.target && s.players === null);
+  const pool = free.length ? free : unqueried;
+  if (!free.length && unqueried.length) say(`no map reported 0 players; joining an unqueried one (players unknown)`);
+  const pick = prefer.map((p) => pool.find((s) => squash(s.name) === squash(p))).find(Boolean) ?? pool[0];
   if (!pick) throw new Fail(`no empty cluster map to join (servers: ${list.map((s) => `${s.name} ${s.players}`).join(", ")})`);
   say(`target ${pick.name} (${pick.target}, ${pick.players} players)`);
   return pick;
@@ -189,7 +238,7 @@ const evLine = (e: Ev) =>
  * password), on the hidden desktop, and follow the rig's events to the world or the first failure.
  * If Jon starts his ARK meanwhile, the join defers at once and main() closes the rig (his session wins).
  */
-async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise<{ pid: number; events: Ev[] }> {
+async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise<{ pid: number; events: Ev[]; seconds: number; timings: ReturnType<typeof joinTimings> }> {
   // Subscribe first, then look: a launch between the two is never missed.
   const starts = arkStarts();
   await starts.ready;
@@ -218,19 +267,39 @@ async function joinFromApp(server: Server, id: string, timeoutS = 1200): Promise
     jonStarted = jp;
     settle({ ok: false, why: `Jon started ARK (pid ${jp})` });
   });
+  // Screen-stuck guard (Dec 13, pid 15960): a fresh survivor lands on character_creation and
+  // no `connected` ever comes, so the old join sat 1032 s and timed out. On a
+  // character_creation/dead screen, drive `game goto in-world` (its spawn edge creates and
+  // spawns the default character). An early goto can bounce off a busy game thread
+  // ("timed out after 10000 ms waiting for the game thread (op ui)"): retry it on the next
+  // screen event instead of failing the join, up to 3 attempts; the last refusal text
+  // becomes the failure reason. `connected` usually beats goto's reply; either settles once.
+  let gotoAttempts = 0;
   const w = follow(started.pid, timeoutS, (e) => {
     events.push(e);
     say(`  rig ${evLine(e)}`);
     const v = joinVerdict(e);
     if (v) settle(v);
+    if (e.kind === "screen" && (e.value === "character_creation" || e.value === "dead") && gotoAttempts < 3) {
+      const attempt = ++gotoAttempts;
+      say(`  rig screen ${e.value}: driving game goto in-world (spawn), attempt ${attempt}`);
+      void gotoInWorld(started.pid).then((g) => {
+        if (g.ok) settle({ ok: true, why: `in the world via game goto in-world after ${e.value}` });
+        else if (attempt >= 3) settle({ ok: false, why: `${e.value} screen stuck: game goto in-world failed 3 times: ${g.text.replace(/\s+/g, " ").slice(-300)}` });
+        else say(`  goto attempt ${attempt} did not land (${g.text.replace(/\s+/g, " ").slice(-160)}); will retry on the next screen event`);
+      });
+    }
   });
   void w.ended.then(() => settle({ ok: false, why: `the rig's event stream ended (${timeoutS} s timeout or ARK closed) before the world` }));
   try {
     const v = await verdict;
     writeFileSync(join(evidenceDir(id), "events.jsonl"), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
     if (jonStarted) throw new Deferred(`deferred: Jon started ARK (pid ${jonStarted}) during the rig join; the rig closes now and watch.ts reruns it when his game closes`);
-    expect(v.ok, `join ${server.name}: ${v.why} after ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-    return { pid: started.pid, events };
+    const seconds = (Date.now() - t0) / 1000;
+    expect(v.ok, `join ${server.name}: ${v.why} after ${seconds.toFixed(0)} s`);
+    const timings = joinTimings(events);
+    say(`  join timings: wall ${seconds.toFixed(1)} s, mods ready in ${timings.modsSeconds ?? "?"} s, mod MB reported ${timings.modMb ?? "?"} (${timings.modsTotal ?? "?"} mods)`);
+    return { pid: started.pid, events, seconds, timings };
   } finally {
     w.stop();
     starts.stop();
@@ -344,12 +413,23 @@ const SCENARIOS: Record<string, Scenario> = {
       enableChat();
       const server = pickServer(["TheIsland"]);
       expect(squash(server.name) === "theisland", `TheIsland is free to join (picked ${server.name})`);
-      const { events, pid } = await joinFromApp(server, "app-join-theisland-7-mods");
-      expect(!events.some((e) => e.dialog?.kind === "mod_mismatch"), "no mod mismatch dialog on the way in");
-      const c = modCheck(rigBoot());
-      expect(c.required.length >= 7, `TheIsland lists ${c.required.length} mods (>= 7): ${c.required.join(",")}`);
-      expect(!c.unasked.length && !c.mismatched.length, `every mod answered the join check with a GUID (unasked ${c.unasked.join(",") || "-"}, zero GUID ${c.mismatched.join(",") || "-"})`);
-      rig.openark(["game", "disconnect", "--pid", String(pid)]);
+      // First join, then a repeat join in a fresh rig ARK: the repeat must not re-download
+      // the mods (Stage 59 cache) and must reach the world again with no mismatch.
+      const first = await joinFromApp(server, "app-join-theisland-7-mods");
+      expect(!first.events.some((e) => e.dialog?.kind === "mod_mismatch"), "no mod mismatch dialog on the way in (first join)");
+      const c1 = modCheck(rigBoot());
+      expect(c1.required.length >= 7, `TheIsland lists ${c1.required.length} mods (>= 7): ${c1.required.join(",")}`);
+      expect(!c1.unasked.length && !c1.mismatched.length, `every mod answered the join check with a GUID (unasked ${c1.unasked.join(",") || "-"}, zero GUID ${c1.mismatched.join(",") || "-"})`);
+      say(`first join: wall ${first.seconds.toFixed(1)} s, mods ready ${first.timings.modsSeconds ?? "?"} s, mod MB ${first.timings.modMb ?? "?"}`);
+      rig.openark(["game", "disconnect", "--pid", String(first.pid)], [0, 1]);
+      rig.down();
+      const second = await joinFromApp(server, "app-join-theisland-7-mods");
+      expect(!second.events.some((e) => e.dialog?.kind === "mod_mismatch"), "no mod mismatch dialog on the way in (repeat join)");
+      const c2 = modCheck(rigBoot());
+      expect(!c2.unasked.length && !c2.mismatched.length, `repeat join: every mod answered with a GUID (unasked ${c2.unasked.join(",") || "-"}, zero GUID ${c2.mismatched.join(",") || "-"})`);
+      say(`repeat join: wall ${second.seconds.toFixed(1)} s, mods ready ${second.timings.modsSeconds ?? "?"} s, mod MB ${second.timings.modMb ?? "?"}`);
+      expect(second.timings.modMb === 0 || second.timings.modMb === null, `repeat join downloaded no mod bytes (reported ${second.timings.modMb ?? "unknown"} MB; first join ${first.timings.modMb ?? "?"} MB)`);
+      rig.openark(["game", "disconnect", "--pid", String(second.pid)], [0, 1]);
     },
   },
   "live-added-mod-reaches-tiny": {
@@ -368,6 +448,99 @@ const SCENARIOS: Record<string, Scenario> = {
       const listed = events.find((e) => e.kind === "mods")?.text ?? "";
       expect(listed.includes(mod), `${server.name} requires mod ${mod} (its list: ${listed || "-"})`);
       expect(existsSync(join(mods, `${mod}.mod`)) && existsSync(join(mods, mod)), `mod ${mod} is on disk in Tiny after the join (${readdirSync(mods).filter((n) => n.endsWith(".mod")).join(", ")})`);
+    },
+  },
+  "goto-from-main-menu": {
+    says: "Stage 65: game goto server:<target> from the main menu joins and spawns in-world (no character_creation sit)",
+    steam: true,
+    async run() {
+      const built = rig.install();
+      enableChat(); enableWheel();
+      const server = pickServer(["Ragnarok", "TheIsland", "Aberration"]);
+      const pid = rig.up();
+      bootChecks(built);
+      const pw = rig.joinPassword();
+      const t0 = Date.now();
+      const gotoArgs = ["game", "goto", `server:${server.target}`, "--pid", String(pid), "--timeout", "900", ...(pw ? ["--password-stdin"] : ["--use-saved-password"]), "--json"];
+      const { cmd, env } = rig.openarkArgs(gotoArgs);
+      const out = rig.sh(cmd, { env, ok: [0, 1], stdin: pw ? `${pw}\n` : undefined });
+      const secs = ((Date.now() - t0) / 1000).toFixed(1);
+      let screen: string | null = null;
+      let steps = "";
+      try {
+        const j = JSON.parse(out) as { screen?: string; steps?: { from: string; action: string; to: string }[] };
+        screen = j.screen ?? null;
+        steps = (j.steps ?? []).map((s) => `${s.from} --${s.action}--> ${s.to}`).join("; ");
+      } catch {}
+      say(`goto server:${server.target} -> screen ${screen ?? "?"} in ${secs} s; steps: ${steps || out.replace(/\s+/g, " ").slice(0, 300)}`);
+      expect(screen === "in-world", `game goto from the main menu reached in-world (${secs} s; steps: ${steps || "-"})`);
+      rig.openark(["game", "goto", "main-menu", "--pid", String(pid), "--timeout", "120"], [0, 1]);
+    },
+  },
+  "inworld-wheel-tames-craft": {
+    says: "Stage 65: in-world proofs on TheIsland — radial wheel pick, tribe tames on the map, craft from player inventory at a station",
+    steam: true,
+    async run() {
+      rig.install();
+      enableChat(); enableWheel();
+      const server = pickServer(["TheIsland"]);
+      const { pid } = await joinFromApp(server, "inworld-wheel-tames-craft");
+      const ev = evidenceDir("inworld-wheel-tames-craft");
+      const verdicts: Record<string, { ok: boolean; why: string }> = {};
+      let phase = "?";
+      try {
+        const st = JSON.parse(rig.openark(["game", "state", "--pid", String(pid), "--json"])) as { state?: { phase?: string } };
+        phase = st.state?.phase ?? "?";
+      } catch {}
+      const shot = join(ev, "inworld.png");
+      let shotOk = false;
+      try {
+        rig.openark(["game", "screenshot", shot, "--pid", String(pid)], [0, 1]);
+        shotOk = existsSync(shot);
+      } catch {}
+      say(`in-world: phase=${phase}, screenshot=${shotOk ? shot : "failed"}`);
+      // Wheel: post the hold inputs to the rig window (R = ammo wheel, middle mouse = dino
+      // orders) and wait on the payload's own `wheel:` log line via watch-run, not a timer.
+      const beforeWheel = rigBoot();
+      const post = (script: string) => rig.sh(["powershell", "-NoProfile", "-Command", script], { ok: [0, 1] });
+      const hwnd = post(`(Get-Process -Id ${pid}).MainWindowHandle`).trim();
+      say(`rig window handle: ${hwnd || "-"}`);
+      if (hwnd && /^\d+$/.test(hwnd)) {
+        post(`Add-Type -Namespace W32 -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l); $h=[IntPtr]${hwnd}; [W32.U]::PostMessage($h,0x0100,[IntPtr]0x52,[IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 700; [W32.U]::PostMessage($h,0x0101,[IntPtr]0x52,[IntPtr]0) | Out-Null`);
+        post(`Add-Type -Namespace W32 -Name U2 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l); $h=[IntPtr]${hwnd}; [W32.U]::PostMessage($h,0x0207,[IntPtr]0x0010,[IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 700; [W32.U]::PostMessage($h,0x0208,[IntPtr]0x0010,[IntPtr]0) | Out-Null`);
+        const wp = Bun.spawn(["watch-run", "wait", "--log", rig.rigLog(), "--from-end", "--until", "wheel:", "--pid", String(pid), "--timeout", "20s"], { stdout: "pipe", stderr: "pipe" });
+        await wp.exited;
+      }
+      const wheel = rigBoot().slice(beforeWheel.length).split("\n").filter((l) => /wheel:/.test(l));
+      const sent = wheel.filter((l) => /\(sent\)/.test(l));
+      verdicts.wheel = sent.length
+        ? { ok: true, why: sent.join("; ") }
+        : { ok: false, why: `no slice sent; wheel log after input: ${wheel.join("; ") || "(none — window-message route did not open a wheel on the hidden desktop)"}` };
+      say(`wheel: ${verdicts.wheel.why}`);
+      let uiText = "";
+      try {
+        uiText = rig.openark(["game", "ui", "--pid", String(pid)]);
+      } catch (e) {
+        uiText = String(e);
+      }
+      const mapBtn = /map/i.test(uiText);
+      const diag = join(rig.rigWin64, "ark-render-diag.jsonl");
+      const maptames = existsSync(diag) ? (readFileSync(diag, "utf8").match(/maptames/g) ?? []).length : 0;
+      verdicts.tames = mapBtn || maptames > 0
+        ? { ok: true, why: `map control present=${mapBtn}, maptames mentions in diag=${maptames}, screenshot ${shotOk ? "saved" : "missing"}` }
+        : { ok: false, why: `no map control in game ui and no maptames in diag (phase=${phase}); screenshot=${shotOk ? "saved for visual review" : "failed"} — tames-on-map not reachable from the agent pipe on the hidden desktop` };
+      say(`tames: ${verdicts.tames.why}`);
+      let craftWhy = "";
+      try {
+        craftWhy = rig.openark(["game", "action", "inventory", "--pid", String(pid)], [0, 1]).replace(/\s+/g, " ").slice(0, 200);
+      } catch (e) {
+        craftWhy = String(e).replace(/\s+/g, " ").slice(0, 200);
+      }
+      verdicts.craft = { ok: false, why: `no agent verb opens inventory/craft at a station (game action inventory -> ${craftWhy || "unsupported"}); needs a station in reach plus a craft verb` };
+      say(`craft: ${verdicts.craft.why}`);
+      writeFileSync(join(ev, "inworld.json"), JSON.stringify({ phase, screenshot: shotOk ? shot : null, wheelLog: wheel, verdicts }, null, 2));
+      expect(Object.values(verdicts).every((v) => v.ok), `in-world proofs: ${JSON.stringify(verdicts)}`);
+      rig.openark(["game", "disconnect", "--pid", String(pid)], [0, 1]);
     },
   },
   "update-button-offers-latest": {

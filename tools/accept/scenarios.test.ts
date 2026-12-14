@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bootFacts, hookFailures, joinVerdict, lastBoot, modCheck, payloadLabel, steamIds } from "./scenarios.ts";
+import { bootFacts, hookFailures, joinTimings, joinVerdict, lastBoot, modCheck, payloadLabel, steamIds } from "./scenarios.ts";
 import { setIni } from "./rig.ts";
 import { parseStart, steamInUse } from "./jon.ts";
 import { loop, waiting, type LoopIo } from "./watch.ts";
@@ -40,6 +40,18 @@ describe("boot log checks", () => {
     expect(payloadLabel("v0.1.14")).toBe("v1014");
     expect(payloadLabel("v1.2.3")).toBe("v1002003");
     expect(() => payloadLabel("payload-v0.1.14")).toThrow();
+  });
+});
+
+describe("join timings from events", () => {
+  test("mods seconds, last MB and total come from the mod events (Dec 13 stuck run shape)", () => {
+    const evs = [
+      { kind: "mods", ready: 0, total: 7, text: "1404697612,1967741708" },
+      { kind: "mods", ready: 6, total: 7, text: "6/7 ready, 0 MB" },
+      { kind: "mods_ready", text: "all 7 server mods ready in 87.4 s" },
+    ];
+    expect(joinTimings(evs)).toEqual({ modsSeconds: 87.4, modMb: 0, modsTotal: 7 });
+    expect(joinTimings([])).toEqual({ modsSeconds: null, modMb: null, modsTotal: null });
   });
 });
 
@@ -88,7 +100,7 @@ describe("dev records what it stages in the install receipt", () => {
 
 describe("join scenarios wait for Jon's ARK to close (they share his Steam account)", () => {
   test("the join scenarios are the Steam ones", () => {
-    expect(steamIds).toEqual(["join-uses-game-port", "modded-join-no-mismatch", "app-join-theisland-7-mods", "live-added-mod-reaches-tiny"]);
+    expect(steamIds).toEqual(["join-uses-game-port", "modded-join-no-mismatch", "app-join-theisland-7-mods", "live-added-mod-reaches-tiny", "goto-from-main-menu", "inworld-wheel-tames-craft"]);
   });
   test("deferral reason names his pid and map; free account gives none", () => {
     expect(steamInUse(null)).toBeNull();
