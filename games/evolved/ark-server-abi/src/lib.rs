@@ -6,7 +6,9 @@ pub mod engrams;
 pub mod hash;
 pub mod offsets;
 pub mod reflect_call;
+pub mod removal;
 pub mod sockets;
+pub mod symbols;
 pub mod ue;
 pub mod watch;
 

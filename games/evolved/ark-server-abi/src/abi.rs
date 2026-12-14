@@ -27,6 +27,12 @@ pub const TAP_LEVEL_UP: u32 = 5;
 pub const TAP_CRAFTED: u32 = 6;
 pub const TAP_PLACE: u32 = 7;
 pub const TAP_HARVEST: u32 = 8;
+/// `UWorld::DestroyActor` entry: rdi = world, rsi = actor, dl = bNetForce, cl = bShouldModifyLevel.
+pub const TAP_DESTROY: u32 = 9;
+/// `APrimalCharacter::FellOutOfWorld` entry: rdi = character, rsi = `UDamageType` CDO.
+pub const TAP_FELL_OUT: u32 = 10;
+/// `AActor::SetLifeSpan` entry: rdi = actor, xmm0 = seconds until it destroys itself.
+pub const TAP_LIFESPAN: u32 = 11;
 
 /// Process-wide host table owned by gen-1 `libarkfix.so` and passed to every hot-swapped
 /// generation's `arkfix_activate_v1`. Field layout is ABI-frozen for live gen-1 compatibility.

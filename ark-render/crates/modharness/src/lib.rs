@@ -114,6 +114,12 @@ pub unsafe extern "C" fn livemods_command_v2(pc: usize, text: *const u8) -> bool
     })
 }
 
+/// arkfix taps (damage, death, the removal witness) reach the chained livemods, as on a live map.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn livemods_tap_v1(kind: u32, regs: *const ark_server_abi::abi::Regs) {
+    ark_server_abi::dso_chain::tap(kind, regs);
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn livemods_deactivate_v1() {
     STATE.with(|cell| {
