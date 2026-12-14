@@ -73,8 +73,75 @@ export const SSH_OPTS: readonly string[] = [
   "-o", "ServerAliveCountMax=3",
 ];
 
+/** Short text that crosses a Windows command line unchanged into any argv parser (MSVCRT, MSYS). */
+const ARGV_PLAIN = /^[A-Za-z0-9_@%+=:,./ -]{0,1000}$/;
+/**
+ * Longest remote command, in chars, that goes on the ssh command line: CreateProcess takes
+ * 32767 chars in all, and ssh, its options and the host need the rest.
+ */
+export const SSH_ARGV_MAX = 30_000;
+
+/** `remoteCmd` as ssh arguments, or null when it does not fit a Windows command line. */
+function argvCommand(remoteCmd: string): string[] | null {
+  if (ARGV_PLAIN.test(remoteCmd)) return [remoteCmd];
+  const b64 = Buffer.from(remoteCmd, "utf8").toString("base64");
+  return b64.length + 40 <= SSH_ARGV_MAX ? ["bash", "-c", '"$(echo', b64, "|", "base64", '-d)"'] : null;
+}
+
+/**
+ * The remote command as ssh arguments that reach the host byte for byte, whichever ssh.exe runs
+ * (ssh joins them with spaces into `bash -c "$(echo <base64> | base64 -d)"`). Git's ssh.exe is an
+ * MSYS program and its runtime re-parses the Windows command line by its own rules (measured Dec 14):
+ * an argument holding a space, quote, paren, `*`, `?` or `[` is cut at 8186 chars, `{` and newlines
+ * split it, and `\\` turns into `\`. The 11.7 KB live build script reached the host as 8186 bytes
+ * ("bash: -c: line 115: unexpected EOF while looking for matching `''"). A bare base64 argument
+ * passes at any length, so anything but short plain words travels that way.
+ * Every ssh spawn in tools/ spreads its command from here (`ssh-argv.test.ts` fails one that doesn't).
+ */
+export function sshCommandArgs(remoteCmd: string): string[] {
+  const args = argvCommand(remoteCmd);
+  if (args === null) {
+    throw new Error(`remote command is ${remoteCmd.length} chars, too long for a Windows command line (${SSH_ARGV_MAX}); send it on stdin`);
+  }
+  return args;
+}
+
+/**
+ * Longest remote command `watch-run ssh` carries. watch-run (a .NET tool outside this repo) wraps the
+ * command in its own supervisor and hands ssh.exe one argument, so the MSYS 8186-char cut applies to
+ * the result: 5020 chars passed and 6520 died with "bash: -c: line 39: unexpected EOF" (Dec 14).
+ */
+export const WATCH_RUN_SSH_MAX_CMD_BYTES = 6000;
+
+/**
+ * The remote command for a `watch-run ssh ... -- <cmd>` argv: as is (watch-run quotes it itself, and
+ * base64 here would only shrink the budget), refused when over WATCH_RUN_SSH_MAX_CMD_BYTES.
+ */
+export function watchRunCommandArg(remoteCmd: string): string {
+  const n = Buffer.byteLength(remoteCmd);
+  if (n > WATCH_RUN_SSH_MAX_CMD_BYTES) {
+    throw new Error(`remote command is ${n} B, over the ${WATCH_RUN_SSH_MAX_CMD_BYTES} B watch-run ssh budget: upload the script over plain ssh stdin and run it by path`);
+  }
+  return remoteCmd;
+}
+
 export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }): SshResult {
-  const r = spawnSync("ssh", [...SSH_OPTS, SSH_HOST, withCargoPath(remoteCmd)], {
+  const cmd = withCargoPath(remoteCmd);
+  let args = argvCommand(cmd);
+  if (args === null) {
+    // Too long for a command line: put the script in a host temp file first, then run that file.
+    const up = spawnSync("ssh", [...SSH_OPTS, SSH_HOST, ...sshCommandArgs(`f=$(mktemp /tmp/vps-cmd.XXXXXX) && cat > "$f" && echo "$f"`)], {
+      input: cmd,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const file = String(up.stdout ?? "").trim();
+    if (up.status !== 0 || !file.startsWith("/tmp/vps-cmd.")) {
+      return { status: up.status ?? 255, stdout: opts?.binary ? Buffer.alloc(0) : "", stderr: `could not upload the ${cmd.length}-char command: ${String(up.stderr ?? "").trim()}\n` };
+    }
+    args = sshCommandArgs(`bash ${shQuote(file)}; rc=$?; rm -f ${shQuote(file)}; exit $rc`);
+  }
+  const r = spawnSync("ssh", [...SSH_OPTS, SSH_HOST, ...args], {
     input: opts?.input,
     encoding: opts?.capture && !opts.binary ? "utf8" : undefined,
     stdio: opts?.capture ? ["pipe", "pipe", "pipe"] : [opts?.input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
@@ -237,13 +304,18 @@ if (mode === "workspace") {
 // 256-bit bearer token and auto-exits after 30 min idle.
 // ---------------------------------------------------------------------------
 
-const MUX_VER = 1;
+/** 2: the command rides in the /exec body. v1 sent it base64 in an `X-Cmd` header, and Bun.serve's
+ *  16 KiB header cap refused any command over ~12 KB, which then fell back to plain ssh (Dec 14). */
+const MUX_VER = 2;
 const MUX_IDLE_MS = 30 * 60 * 1000;
 const MUX_DIR = muxDaemonArg("--dir") || tmpdir();
-const MUX_STATE_PATH = join(MUX_DIR, `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`);
-const MUX_LOCK_PATH = join(MUX_DIR, `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.lock`);
+/** Files carry the version, so checkouts on either side of a protocol change each keep their own daemon
+ *  instead of overwriting one state file and restarting each other's on every call. */
+const MUX_FILE = join(MUX_DIR, `ark-vps-mux-v${MUX_VER}-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}`);
+const MUX_STATE_PATH = `${MUX_FILE}.json`;
+const MUX_LOCK_PATH = `${MUX_FILE}.lock`;
 /** Written by a mux daemon whose ssh never came up: the caller fails with ssh's own error instead of waiting and retrying. */
-const MUX_ERR_PATH = join(MUX_DIR, `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.err`);
+const MUX_ERR_PATH = `${MUX_FILE}.err`;
 /** How long a fresh daemon gets to answer its first ping (ConnectTimeout plus the remote python start). */
 const MUX_PONG_MS = (SSH_CONNECT_TIMEOUT_S + 3) * 1000;
 
@@ -473,7 +545,7 @@ export async function ensureMux(opts: { wait?: boolean } = {}): Promise<MuxState
 
 export async function runMuxDaemon(): Promise<never> {
   const token = randomBytes(32).toString("hex");
-  const ssh = spawn("ssh", [...SSH_OPTS, SSH_HOST, `python3 -u -c ${shQuote(PY_MUX_SERVER)}`], {
+  const ssh = spawn("ssh", [...SSH_OPTS, SSH_HOST, ...sshCommandArgs(`python3 -u -c ${shQuote(PY_MUX_SERVER)}`)], {
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   });
@@ -589,13 +661,9 @@ export async function runMuxDaemon(): Promise<never> {
         return new Response("stopping");
       }
       if (url.pathname === "/exec" && req.method === "POST") {
-        const cmdB64 = req.headers.get("x-cmd") || "";
-        const cmdBytes = Buffer.from(cmdB64, "base64");
-        const stdinBytes = new Uint8Array(await req.arrayBuffer());
-        const payload = Buffer.alloc(4 + cmdBytes.length + stdinBytes.byteLength);
-        payload.writeUInt32LE(cmdBytes.length, 0);
-        cmdBytes.copy(payload, 4);
-        if (stdinBytes.byteLength > 0) payload.set(stdinBytes, 4 + cmdBytes.length);
+        // The body is already the EXEC payload: <cmd_len:u32><cmd_utf8><stdin> (muxExecBody).
+        const payload = new Uint8Array(await req.arrayBuffer());
+        if (payload.byteLength < 4) return new Response("no command", { status: 400 });
         const rid = nextRid++;
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -646,6 +714,15 @@ export async function runMuxDaemon(): Promise<never> {
   process.exit(0);
 }
 
+/** The mux `/exec` body, which the daemon forwards as the EXEC frame: <cmd_len:u32><cmd_utf8><stdin>. No size cap but memory. */
+export function muxExecBody(cmd: string, input?: string | Buffer): Buffer {
+  const c = Buffer.from(cmd, "utf8");
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(c.length, 0);
+  const stdin = input === undefined ? Buffer.alloc(0) : typeof input === "string" ? Buffer.from(input, "utf8") : input;
+  return Buffer.concat([len, c, stdin]);
+}
+
 /**
  * Runs a command on the VPS over the persistent local SSH mux (~110 ms RTT instead of
  * ~2.5 s cold Windows ssh.exe handshake). Falls back to plain `sshExec` if disabled or
@@ -666,14 +743,10 @@ export async function sshRun(
   }
 
   try {
-    const body = opts?.input !== undefined ? (typeof opts.input === "string" ? Buffer.from(opts.input, "utf8") : opts.input) : undefined;
     const res = await fetch(`http://127.0.0.1:${st.port}/exec`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${st.token}`,
-        "X-Cmd": Buffer.from(withCargoPath(remoteCmd), "utf8").toString("base64"),
-      },
-      body: body as BodyInit | undefined, // Bun's fetch takes a Buffer body as-is
+      headers: { Authorization: `Bearer ${st.token}` },
+      body: muxExecBody(withCargoPath(remoteCmd), opts?.input) as BodyInit, // Bun's fetch takes a Buffer body as-is
     });
     if (!res.ok || !res.body) return sshExec(remoteCmd, opts);
 
@@ -763,7 +836,7 @@ export async function cmdMux(args: string[]) {
  * closes. Resolves once the testmap is up.
  */
 export function holdTestmap(name: string, upArgs: string[]): Promise<{ release: () => Promise<void> }> {
-  const p = spawn("ssh", [...SSH_OPTS, SSH_HOST, [ARK_BIN, "testmap", "hold", name, ...upArgs].map(shQuote).join(" ")], {
+  const p = spawn("ssh", [...SSH_OPTS, SSH_HOST, ...sshCommandArgs([ARK_BIN, "testmap", "hold", name, ...upArgs].map(shQuote).join(" "))], {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const exited = new Promise<void>((done) => p.on("exit", () => done()));

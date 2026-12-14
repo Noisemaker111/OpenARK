@@ -6,7 +6,7 @@ import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS } from "../lib/env.ts";
 import { findRepoRoot, toPosixPath } from "../lib/repo-paths.ts";
-import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, SSH_OPTS, sshRun, type SshResult, TARGET_DIR } from "../lib/ssh.ts";
+import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, SSH_OPTS, sshCommandArgs, sshRun, type SshResult, TARGET_DIR } from "../lib/ssh.ts";
 import { runUsersSeeCheck } from "../check-users-see.ts";
 import { runBuild } from "./build.ts";
 
@@ -300,7 +300,7 @@ export async function runStage(args: string[]): Promise<number> {
     console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
     // -tt: when this side goes, the remote run() is hung up and stops its own client.
     launch = () =>
-      spawn("ssh", ["-tt", ...SSH_OPTS, SSH_HOST, ["bun", WINCLIENT_TS, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], {
+      spawn("ssh", ["-tt", ...SSH_OPTS, SSH_HOST, ...sshCommandArgs(["bun", WINCLIENT_TS, "run", script, tmName, ...clientExtra].map(shQuote).join(" "))], {
         stdio: ["ignore", "pipe", "pipe"],
       });
   }
@@ -353,7 +353,7 @@ export async function runStage(args: string[]): Promise<number> {
       const stageCmd = [ARK_BIN, "stage", kind, ...(artifact === null ? [] : [artifact]), ...forwardArgs, ...stageClientModeArgs(noClient, forwardArgs), "--testmap", tmName];
       if (needClient && !forwardArgs.includes("--wait-client")) stageCmd.push("--wait-client");
       console.log(`[stage] ${kind} ${artifact ?? "(staged libraries)"} on ${tmName}`);
-      const stage = spawn("ssh", [...SSH_OPTS, SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
+      const stage = spawn("ssh", [...SSH_OPTS, SSH_HOST, ...sshCommandArgs(stageCmd.map(shQuote).join(" "))], { stdio: "inherit" });
       code = await new Promise<number | null>((res) => stage.on("exit", res));
       if (code !== 0) break;
     }
@@ -471,7 +471,7 @@ export async function cmdClientSync() {
   ];
   const send = (dir: string, paths: string[], dest: string) => {
     const t = spawn("tar", ["-c", "-C", dir, ...paths], { stdio: ["ignore", "pipe", "inherit"] });
-    const s = spawn("ssh", [...SSH_OPTS, SSH_HOST, `mkdir -p ${shQuote(dest)} && tar -x -C ${shQuote(dest)}`], { stdio: ["pipe", "inherit", "inherit"] });
+    const s = spawn("ssh", [...SSH_OPTS, SSH_HOST, ...sshCommandArgs(`mkdir -p ${shQuote(dest)} && tar -x -C ${shQuote(dest)}`)], { stdio: ["pipe", "inherit", "inherit"] });
     t.stdout.pipe(s.stdin);
     return new Promise<number>((done) => s.on("exit", (c) => done(c ?? 1)));
   };
