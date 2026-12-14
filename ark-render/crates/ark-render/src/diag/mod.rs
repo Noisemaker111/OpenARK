@@ -1,6 +1,7 @@
 //! Structured JSONL event bus, hitch/heartbeat worker, live PDB profiler, and F1 console hotkey.
 mod crash;
 mod failures;
+pub mod liveprofile;
 pub mod loadprofile;
 pub mod report;
 pub mod telemetry;
@@ -365,6 +366,7 @@ pub fn on_game_tick(engine: *mut c_void) {
         crate::report::upload_pending();
     }
     loadprofile::maybe_start_from_tick();
+    liveprofile::tick();
 
     // F1 (VK_F1 = 0x70) opens UConsole::StartTyping directly even when Slate menus swallow Tab.
     if crate::in_shootergame() && !engine.is_null() {
@@ -696,6 +698,7 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
     if crate::host::is_deactivated() {
         return;
     }
+    liveprofile::on_frame(frame_ms);
     let now = elapsed_ms();
     if now > 15_000 && frame_ms >= 100 {
         let prev = LAST_HITCH_MS.load(Relaxed);

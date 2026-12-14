@@ -269,6 +269,12 @@ fn execute_immediate(req: &AgentRequest, fps: f32) -> AgentResponse {
             r
         }
         AgentRequest::Console { command } => {
+            // `arkprofile start|stop` is the payload's own live profiler, not an ARK command.
+            if let Some(out) = crate::diag::liveprofile::console(command) {
+                let mut r = AgentResponse::ok();
+                r.text = Some(out);
+                return r;
+            }
             if agent_hooks::agent_any_controller() == 0 {
                 return no_controller();
             }

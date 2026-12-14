@@ -131,6 +131,11 @@ pub fn survivor_died_here() -> bool {
     STATE.try_lock().map(|st| st.tracker.dead).unwrap_or(false)
 }
 
+/// The screen key of the last UI sample (`engrams`, `inventory`, `in_world`...), if any.
+pub fn current_screen() -> Option<String> {
+    STATE.try_lock().ok().and_then(|st| st.last.as_ref().map(|l| l.screen.clone())).filter(|s| !s.is_empty())
+}
+
 struct State {
     last: Option<Sample>,
     tracker: Tracker,

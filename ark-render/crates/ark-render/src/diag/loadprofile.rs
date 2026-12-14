@@ -238,7 +238,8 @@ impl Drop for LoadProfileScope {
         let lf = crate::loadfix::file_index_stats();
         let label = st.labels.join("+");
         let top = super::top_k_names(&gt, 25);
-        let incl = super::top_k_inclusive_names(&gt, 15);
+        // Deep enough to reach the screen/system under the engine frames (FEngineLoop, UWorld::Tick...).
+        let incl = super::top_k_inclusive_names(&gt, 40);
         let chains = super::top_chains(&gt, 8);
         let suspended_ms = suspended_ns().saturating_sub(st.suspended0) / 1_000_000;
         let arr = |v: &[String]| -> String {
