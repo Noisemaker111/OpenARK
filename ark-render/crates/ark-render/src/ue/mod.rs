@@ -1,6 +1,7 @@
-//! Shared UE4 FFI types, PDB symbol resolver, frame counter, actor/pawn location readers, code patching, and secret redaction.
+//! Shared UE4 FFI types, PDB symbol resolver, checked RPC stubs (`rpc`), frame counter, actor/pawn location readers, code patching, and secret redaction.
 
 pub mod fstring;
+pub mod rpc;
 pub mod win;
 
 pub use fstring::{FString, OwnedFString, TArray, read_fstring, wide, wide_ptr_to_string};

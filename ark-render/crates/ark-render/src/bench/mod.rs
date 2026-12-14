@@ -56,6 +56,8 @@ type GetMapName = unsafe extern "system" fn(*mut c_void, *mut FString) -> *mut F
 /// client's first controller, before the server's ShooterPlayerController arrives).
 type FindFunction = unsafe extern "system" fn(*const c_void, u64) -> *mut c_void;
 const NM_CLIENT: i32 = 3;
+/// `ENetMode::NM_ListenServer`: a listen host's world (`NM_Standalone` = 0 is the main menu).
+const NM_LISTEN_SERVER: i32 = 2;
 pub const SYM_RESPAWN: &str = "?ServerRequestRespawnAtPoint@AShooterPlayerController@@QEAAXHH@Z";
 pub const SYM_CREATE_PLAYER: &str = "?ServerRequestCreateNewPlayer@AShooterPlayerState@@QEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z";
 /// The FName globals those two stubs look their UFunction up by.
