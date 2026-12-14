@@ -1,17 +1,10 @@
-// Worktree-safe web frontend runner (`vps.ts web`) with 0 ms NTFS node_modules junctions, plus fast `vps.ts context` brief helper.
+// Worktree-safe web frontend runner (`vps.ts web`) (installs its own node_modules when missing; never junctioned to main), plus fast `vps.ts context` brief helper.
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, symlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { mainCheckout } from "../lib/env.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
 import { REPO } from "../lib/ssh.ts";
 import { discoverWorkspace, isWindowsOnlyCrate } from "./workspace.ts";
-
-export interface EnsureNodeModulesResult {
-  action: "present" | "junction" | "missing";
-  path: string;
-  target?: string;
-}
 
 /** True when `nodeModulesDir` already contains a working `tsc` binary (handles Windows `.exe`/`.cmd` and POSIX). */
 export function hasTscBin(nodeModulesDir: string): boolean {
@@ -21,52 +14,6 @@ export function hasTscBin(nodeModulesDir: string): boolean {
     existsSync(join(binDir, "tsc.cmd")) ||
     existsSync(join(binDir, "tsc"))
   );
-}
-
-/**
- * Ensures `crates/panel/web/node_modules` exists in `repoDir`.
- * In a git worktree where `node_modules` is absent, creates an instant 0 ms NTFS junction
- * (`cmd /c mklink /J` on Windows, symlink on POSIX) pointing at the main checkout's `node_modules`.
- */
-export function ensureWebNodeModules(
-  repoDir = REPO,
-  mainDir = mainCheckout(repoDir),
-): EnsureNodeModulesResult {
-  const webDir = join(repoDir, "crates", "panel", "web");
-  const wtNm = join(webDir, "node_modules");
-  if (hasTscBin(wtNm)) {
-    return { action: "present", path: wtNm };
-  }
-
-  const mainNm = join(mainDir, "crates", "panel", "web", "node_modules");
-  const isWorktree = resolve(repoDir).toLowerCase() !== resolve(mainDir).toLowerCase();
-  if (isWorktree && hasTscBin(mainNm)) {
-    mkdirSync(webDir, { recursive: true });
-    // Avoid failing if an empty/broken directory isn't there; only link when wtNm doesn't exist.
-    let wtExists = false;
-    try {
-      lstatSync(wtNm);
-      wtExists = true;
-    } catch {}
-    if (!wtExists) {
-      if (process.platform === "win32") {
-        const r = spawnSync("cmd", ["/c", "mklink", "/J", wtNm, mainNm], {
-          encoding: "utf8",
-          windowsHide: true,
-        });
-        if (r.status === 0 && hasTscBin(wtNm)) {
-          return { action: "junction", path: wtNm, target: mainNm };
-        }
-      } else {
-        symlinkSync(mainNm, wtNm, "dir");
-        if (hasTscBin(wtNm)) {
-          return { action: "junction", path: wtNm, target: mainNm };
-        }
-      }
-    }
-  }
-
-  return { action: "missing", path: wtNm };
 }
 
 export async function cmdWeb(args: string[]) {
@@ -89,11 +36,8 @@ export async function cmdWeb(args: string[]) {
     process.exit(r.status ?? 1);
   }
 
-  const nm = ensureWebNodeModules(REPO);
-  if (nm.action === "junction") {
-    console.log(`[web] linked worktree node_modules -> ${nm.target} in ${Math.round(performance.now() - t0)} ms`);
-  } else if (nm.action === "missing") {
-    console.log("[web] node_modules missing in worktree and main checkout; running bun install...");
+  if (!hasTscBin(join(webDir, "node_modules"))) {
+    console.log("[web] node_modules missing; running bun install...");
     const inst = spawnSync("bun", ["install"], { cwd: webDir, stdio: "inherit" });
     if (inst.status !== 0) process.exit(inst.status ?? 1);
   }
