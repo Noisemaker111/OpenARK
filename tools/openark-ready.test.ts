@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentTree, passFile, recordPass } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
-import { parseReadyArgs, planReady, readyBlockers, type ReadyFacts } from "./openark-ready.ts";
+import { parseReadyArgs, planReady, readyBlockers, remoteJobBlocker, type ReadyFacts } from "./openark-ready.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
 const REAL_GIT_MS = 60_000;
@@ -15,6 +15,18 @@ const REAL_GIT_MS = 60_000;
 const facts = (over: Partial<ReadyFacts> = {}): ReadyFacts => ({
   branch: "t3/worker", head: "a".repeat(40), base: "b".repeat(40),
   baseIsAncestor: true, clean: true, inRebase: false, ...over,
+});
+
+describe("ready runs on this PC", () => {
+  test("inside a compute job ready refuses and names the command to run here", () => {
+    expect(remoteJobBlocker({ COMPUTE_JOB_ID: "bx_x5cduban" })).toMatch(/compute job bx_x5cduban.*bun\.exe tools\/openark\.ts ready/);
+    expect(remoteJobBlocker({})).toBeNull();
+  });
+  test("openark.ts carries compute's this-PC head mark, so the hook never moves any openark verb", () => {
+    // The mark compute reads (~/Projects/compute/tools/compute-pool/windows-only.ts HEAD_MARK, first 1 KB).
+    const head = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "openark.ts"), "utf8").slice(0, 1024);
+    expect(head).toMatch(/^\s*(?:\/\/|#|\/\*+|\*)\s*(?:4thwall check: this PC\b|windows-only\b)/im);
+  });
 });
 
 describe("ready plan", () => {

@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 // openark.ts — OpenARK's root CLI, engine selection, and command registry.
+// 4thwall check: this PC — every verb drives this PC's worktree, rig, PDB or the box over ssh, so compute's
+// hook never moves `bun tools/openark.ts ...` to a Linux box (Dec 14: `ready` moved there and rebased a copy).
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
