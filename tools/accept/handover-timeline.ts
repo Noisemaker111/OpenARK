@@ -67,6 +67,8 @@ export function parseServerSummary(out: string): Record<string, number | string>
   const back = line.match(/back (\d+)\/(\d+) in (\d+) ms/);
   if (back) Object.assign(r, { players_back: Number(back[1]), players: Number(back[2]), back_ms: Number(back[3]) });
   r.lost = line.includes("nothing lost") ? "nothing lost" : line.split("| ").pop()!;
+  const how = out.match(/: saved in \d+ ms \((.*)\)\s*$/m);
+  if (how) r.save_how = how[1]!;
   return r;
 }
 
@@ -75,6 +77,11 @@ export function parseStandbyLines(journal: string): Record<string, number | stri
   const r: Record<string, number | string> = {};
   const delta = journal.match(/handover delta applied \([^)]*\): load=([\d.]+) ms/);
   if (delta) r.delta_load_ms = Number(delta[1]);
+  // Major faults: pages the game thread had to read back from zswap (the standby idles for minutes first).
+  const dmaj = journal.match(/handover delta applied .*majflt=(\d+)/);
+  if (dmaj) r.delta_majflt = Number(dmaj[1]);
+  const fmaj = journal.match(/livemods: first pass .*majflt=(\d+)/);
+  if (fmaj) r.first_pass_majflt = Number(fmaj[1]);
   const fp = journal.match(/livemods: first pass (\d+) ms \(slowest, ms: ([^)]*)\)/);
   if (fp) Object.assign(r, { livemods_first_pass_ms: Number(fp[1]), livemods_slowest: fp[2]! });
   const ready = journal.match(/handover ready at \S+ \S+ \(boot [\d.]+ s, owning_id=(\w+)\)/);
@@ -118,7 +125,8 @@ if (import.meta.main) {
   }
   const logFile = slotPaths(slot).logFile;
   const mark = statSync(logFile).size;
-  const h = sshExec(`timeout 600 /srv/ark/bin/ark gate handover ${testmap} 2>&1`, { capture: true });
+  // The box's 1-minute load: the save and the standby's first frames slow down when other maps save at once.
+  const h = sshExec(`cut -d' ' -f1 /proc/loadavg; timeout 600 /srv/ark/bin/ark gate handover ${testmap} 2>&1`, { capture: true });
   const serverOut = String(h.stdout ?? "");
   const pid = String(sshExec(`cat /srv/ark/testmaps/${testmap}/state/child.pid`, { capture: true }).stdout ?? "").trim();
   const journal = /^\d+$/.test(pid) ? String(sshExec(`journalctl _PID=${pid} --no-pager`, { capture: true }).stdout ?? "") : "";
@@ -129,11 +137,13 @@ if (import.meta.main) {
     testmap,
     slot,
     server: parseServerSummary(serverOut),
+    box_load: Number(serverOut.split(/\r?\n/, 1)[0]) || null,
     standby: parseStandbyLines(journal),
     client,
   };
   console.log(`handover ${testmap} with ${slot} (${result.label ?? "unlabelled"})`);
   console.log(serverOut.split(/\r?\n/).filter((l) => l.startsWith("[handover]")).slice(-1)[0] ?? "(no server summary)");
+  console.log(`  save: ${result.server?.save_how ?? "?"} | box load ${result.box_load ?? "?"}`);
   console.log(`  standby: ${JSON.stringify(result.standby)}`);
   console.log("  client (from 'told to reconnect'):");
   for (const [k, v] of Object.entries(client ?? {})) console.log(row(k, v));

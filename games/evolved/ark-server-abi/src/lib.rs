@@ -4,6 +4,8 @@ pub mod coverage;
 #[cfg(target_os = "linux")]
 pub mod dso_chain;
 pub mod engrams;
+#[cfg(target_os = "linux")]
+pub mod faults;
 pub mod hash;
 pub mod offsets;
 pub mod prefetch;

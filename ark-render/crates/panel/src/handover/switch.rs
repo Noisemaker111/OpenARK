@@ -5,7 +5,8 @@
 //!   creatures (players keep playing; ~1 min, bounded by the world load, not by anyone waiting);
 //! - pause: livemods snapshots every player, stops answering Steam queries, tells clients to
 //!   reconnect, and one pass later stops taking game input (floor: one 100 ms livemods pass);
-//! - save: forked SaveWorld in the old process (~15 ms game-thread pause, then the child writes);
+//! - save: SaveWorld on the old process's game thread (arkfix `handover-save.req`; ~0.9-1.3 s for
+//!   TheIsland, where a forked child took 1.2-2.6 s), then UE writes the file;
 //! - delta: the fresh save minus wild creatures (players, tames, structures, items, clock; ~1-2 MB);
 //! - swap: the old process closes its sockets and exits, the new one binds them and loads the
 //!   delta (floor: delta load, ~0.4-0.8 s); `rcon` is when it answers admin commands;
@@ -207,9 +208,10 @@ async fn wait_in(dir: &Path, names: &'static [&'static str], timeout: Duration, 
 /// Longest a handover waits for its save to be on disk before it gives up (and the old server resumes).
 const SAVE_ON_DISK_LIMIT: Duration = Duration::from_secs(60);
 
-/// Saves the paused world and returns once the save file on disk is newer than before. A forked
-/// save answers before its child has written the file, and retiring the old process kills that
-/// child (`PR_SET_PDEATHSIG`), so nothing swaps until the new save is complete on disk.
+/// Saves the paused world and returns once the save file on disk is newer than before. The save
+/// answers once the world is serialised, while UE still writes the file on a task thread (temp
+/// file, then rename), and retiring the old process ends that write, so nothing swaps until the
+/// new save is complete on disk.
 async fn save_world(site: &Site, players: usize) -> Result<String, String> {
     let before = crate::wait::snapshot_save_files(&site.save_paths);
     let how = request_save(site, players).await?;
@@ -221,7 +223,7 @@ async fn save_world(site: &Site, players: usize) -> Result<String, String> {
     Ok(how)
 }
 
-/// Forked SaveWorld via arkfix's `handover-save.req` (~15 ms game-thread pause), else RCON SaveWorld.
+/// SaveWorld via arkfix's `handover-save.req` (on the game thread, no fork), else RCON SaveWorld.
 async fn request_save(site: &Site, players: usize) -> Result<String, String> {
     let dir = &site.state_dir;
     if dir.join(ARKFIX_LOADED_JSON).exists() {
@@ -243,7 +245,7 @@ async fn request_save(site: &Site, players: usize) -> Result<String, String> {
             match got {
                 Some(raw) if kv_get(&raw, "ok") == Some("true") => {
                     let _ = std::fs::remove_file(&done);
-                    return Ok(format!("{} save, {} ms game-thread pause", kv_get(&raw, "mode").unwrap_or("fork"), kv_get(&raw, "fork_ms").unwrap_or("?")));
+                    return Ok(format!("{} save, {} ms on the game thread", kv_get(&raw, "mode").unwrap_or("fork"), kv_get(&raw, "fork_ms").unwrap_or("?")));
                 }
                 Some(_) => {
                     let _ = std::fs::remove_file(&done);

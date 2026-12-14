@@ -477,7 +477,7 @@ mod tick {
         // right after the swap while players reconnect, so its cost is logged per module.
         let first = !st.first_pass_done;
         let mut prof: Vec<(&'static str, f64)> = Vec::new();
-        let first_pass_started = first.then(Instant::now);
+        let first_pass_started = first.then(|| (Instant::now(), ark_server_abi::faults::thread_faults()));
         let payload_changed = timed!(first, prof, "payload_ver", crate::payload_ver::tick(&st.dir, ch));
         let stream_origin_changed = timed!(first, prof, "stream_origin", crate::stream_origin::tick(&st.dir, ch, &st.on, &st.sync.capable));
         timed!(first, prof, "mod_rules", crate::mod_rules::tick(gm, now));
@@ -554,10 +554,15 @@ mod tick {
         timed!(first, prof, "spawns", crate::spawns::tick(&st.dir, ch));
         timed!(first, prof, "vigil", crate::vigil::tick(&st.dir, gm, &st.on, now));
         timed!(first, prof, "telemetry", crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch));
-        if let Some(t0) = first_pass_started {
+        if let Some((t0, faults0)) = first_pass_started {
             prof.sort_by(|a, b| b.1.total_cmp(&a.1));
             let top: Vec<String> = prof.iter().take(6).filter(|p| p.1 >= 1.0).map(|(n, ms)| format!("{n} {ms:.0}")).collect();
-            eprintln!("livemods: first pass {:.0} ms (slowest, ms: {})", t0.elapsed().as_secs_f64() * 1000.0, top.join(", "));
+            eprintln!(
+                "livemods: first pass {:.0} ms (slowest, ms: {}), {}",
+                t0.elapsed().as_secs_f64() * 1000.0,
+                top.join(", "),
+                ark_server_abi::faults::faults_since(faults0)
+            );
         }
     }
 
