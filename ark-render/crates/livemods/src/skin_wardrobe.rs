@@ -629,12 +629,8 @@ mod live {
                 s.borrow_mut().swept_checked.insert(steam64);
             });
             if stripped > 0 {
-                send_hud_notice(
-                    p.pc,
-                    &format!(
-                        "Moved {stripped} skin(s) out of your pocket — claim anytime free in a Cooking Pot or Smithy"
-                    ),
-                );
+                let msg = format!("Moved {stripped} skin(s) out of your pocket — claim anytime free in a Cooking Pot or Smithy");
+                send_hud_notice(p.pc, &msg, 5.0);
             }
             eprintln!(
                 "livemods: skin_wardrobe: pocket sweep v{POCKET_SWEEP_VERSION} for {} ({steam64}): moved={stripped} total_owned={total_owned}",
@@ -942,7 +938,9 @@ mod live {
         stripped
     }
 
-    fn send_hud_notice(pc: usize, msg: &str) {
+    /// One stock HUD line on `pc`'s screen (`ClientServerNotificationSingle`) for `secs` seconds;
+    /// every client shows it, with or without OpenARK.
+    pub fn send_hud_notice(pc: usize, msg: &str, secs: f32) {
         if !unsafe { is_valid_uobj(pc) } {
             return;
         }
@@ -967,7 +965,7 @@ mod live {
             std::ptr::write(base as *mut FString, fs);
             *((base + 0x10) as *mut [f32; 4]) = [0.45, 0.92, 0.72, 1.0];
             *((base + 0x20) as *mut f32) = 1.25;
-            *((base + 0x24) as *mut f32) = 5.0;
+            *((base + 0x24) as *mut f32) = secs;
             let vt = *(pc as *const *const usize);
             if !vt.is_null() {
                 let process: extern "C" fn(usize, usize, usize) = std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT));
@@ -1040,7 +1038,7 @@ mod live {
             let post_inv = if player_inv != 0 { player_inv } else { resolve_player_inventory(this) };
             let stragglers = strip_new_cosmetic_stragglers(post_inv, &before_ids);
             for s in &stragglers {
-                send_hud_notice(this, &format!("Unlocked {} — available free in your Wardrobe", s.name));
+                send_hud_notice(this, &format!("Unlocked {} — available free in your Wardrobe", s.name), 5.0);
             }
             captured.extend(stragglers);
         } else {
@@ -1321,10 +1319,8 @@ mod live {
                 if !newly_recorded.is_empty() {
                     let _ = persist_owned_skins_union(&skins_dir, steam64, &newly_recorded, now_unix_s());
                 }
-                send_hud_notice(
-                    p.pc,
-                    &format!("Stripped {stripped} default skin(s) — claim anytime free in a Cooking Pot or Smithy"),
-                );
+                let msg = format!("Stripped {stripped} default skin(s) — claim anytime free in a Cooking Pot or Smithy");
+                send_hud_notice(p.pc, &msg, 5.0);
                 eprintln!("livemods: skin_wardrobe: strip_skins for {} ({steam64}): stripped={stripped}", players::name(p));
             }
             WardrobeCommand::SkinsList => {
@@ -1368,7 +1364,7 @@ mod live {
 }
 
 #[cfg(target_os = "linux")]
-pub use live::{client_command, tick};
+pub use live::{client_command, send_hud_notice, tick};
 
 #[cfg(test)]
 mod tests {

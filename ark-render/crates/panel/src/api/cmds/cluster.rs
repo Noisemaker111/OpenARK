@@ -224,15 +224,21 @@ impl Command for Players {
     type Args = NoArgs;
     type Output = Value;
     const NAME: &'static str = "players";
-    const SUMMARY: &'static str = "who is on, per map";
+    const SUMMARY: &'static str = "who is on, per map, with each player's OpenARK client version (owners also see its game folder)";
     const ARGS: &'static [Arg] = &[];
     const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
-        let maps = live_maps(&ctx, &ctx.cfg()).await;
+        let c = ctx.cfg();
+        let owner = ctx.who.role == Role::Owner;
+        let maps = live_maps(&ctx, &c).await;
         let online: Vec<Value> = maps
             .iter()
             .filter(|m| m["state"] == "online")
-            .map(|m| json!({ "map": m["map"], "title": m["title"], "players": m["players"] }))
+            .map(|m| {
+                let receipt = m["map"].as_str().and_then(|k| crate::util::read_json_file(&c.live_mods_receipt(k)));
+                let players = with_clients(m["players"].as_array().map(Vec::as_slice).unwrap_or_default(), receipt.as_ref(), owner);
+                json!({ "map": m["map"], "title": m["title"], "players": players })
+            })
             .collect();
         Ok(json!({ "maps": online }))
     }
@@ -242,10 +248,85 @@ impl Command for Players {
             let ps = m["players"].as_array().cloned().unwrap_or_default();
             s.push_str(&format!("{} ({})\n", m["title"].as_str().unwrap_or(""), ps.len()));
             for pl in ps {
-                s.push_str(&format!("  {:<24} {}\n", pl["name"].as_str().unwrap_or(""), pl["id"].as_str().unwrap_or("")));
+                let line = format!(
+                    "  {:<24} {:<18} {:<12} {}",
+                    pl["name"].as_str().unwrap_or(""),
+                    pl["id"].as_str().unwrap_or(""),
+                    pl["client"].as_str().unwrap_or(""),
+                    pl["client_dir"].as_str().unwrap_or("")
+                );
+                s.push_str(line.trim_end());
+                s.push('\n');
             }
         }
         s.trim_end().to_string()
+    }
+}
+
+pub struct ClientFeed;
+impl Command for ClientFeed {
+    type Args = NoArgs;
+    type Output = Value;
+    const NAME: &'static str = "client-feed";
+    const SUMMARY: &'static str = "move the client payload feed (what maps want, what old loaders fetch) to the latest OpenARK release now";
+    const ARGS: &'static [Arg] = &[];
+    async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
+        match crate::client_feed::sync_once(&ctx.cfg()).await {
+            Ok(crate::client_feed::Outcome::Current { feed, release }) => Ok(json!({ "published": false, "feed": feed, "release": release })),
+            Ok(crate::client_feed::Outcome::Published { from, to }) => Ok(json!({ "published": true, "from": from, "feed": to })),
+            Err(e) => Err(ApiError::new(StatusCode::BAD_GATEWAY, e)),
+        }
+    }
+}
+
+/// Each player with its client from the map's `live-mods.json` (livemods `receipt`, matched by
+/// name): `client` is `v0.1.14`, `old v18` (pre-v0.1 numbering), `OpenARK, no version`, or
+/// `no OpenARK`; `client_dir` (owners only) is the game folder its `hello` named.
+fn with_clients(players: &[Value], receipt: Option<&Value>, owner: bool) -> Vec<Value> {
+    let known: Vec<Value> = receipt.and_then(|r| r["players"].as_array().cloned()).unwrap_or_default();
+    players
+        .iter()
+        .map(|pl| {
+            let mut pl = pl.clone();
+            let rec = known.iter().find(|k| k["name"] == pl["name"]);
+            let client = match (rec.and_then(|r| r["payload_version"].as_u64()), rec.and_then(|r| r["status"].as_str())) {
+                (Some(v), _) if v < 1000 => format!("old v{v}"),
+                (Some(v), _) => ark_contracts::release::version_label(v),
+                (None, Some("no DLL")) => "no OpenARK".into(),
+                (None, Some(_)) => "OpenARK, no version".into(),
+                (None, None) => String::new(),
+            };
+            pl["client"] = json!(client);
+            if owner && let Some(d) = rec.and_then(|r| r["client_dir"].as_str()) {
+                pl["client_dir"] = json!(d);
+            }
+            pl
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod client_tests {
+    use super::*;
+
+    #[test]
+    fn players_show_each_client_version_and_owners_see_the_folder() {
+        let players = vec![json!({"name": "Jon", "id": "1"}), json!({"name": "Sismeel", "id": "2"}), json!({"name": "Vanilla", "id": "3"})];
+        let receipt = json!({"players": [
+            {"name": "Jon", "status": "ready", "payload_version": 1014, "client_dir": "D:/OpenARK Tiny/ShooterGame/Binaries/Win64"},
+            {"name": "Sismeel", "status": "ready", "payload_version": 18},
+            {"name": "Vanilla", "status": "no DLL"}
+        ]});
+        let out = with_clients(&players, Some(&receipt), true);
+        assert_eq!(out[0]["client"], "v0.1.14");
+        assert_eq!(out[0]["client_dir"], "D:/OpenARK Tiny/ShooterGame/Binaries/Win64");
+        assert_eq!(out[1]["client"], "old v18");
+        assert_eq!(out[2]["client"], "no OpenARK");
+        let friend = with_clients(&players, Some(&receipt), false);
+        assert!(friend[0].get("client_dir").is_none(), "only owners see folders");
+        assert_eq!(with_clients(&players, None, true)[0]["client"], "");
+        let text = Players::text(&json!({"maps": [{"title": "The Island", "players": out}]}));
+        assert!(text.contains("Sismeel") && text.contains("old v18"), "{text}");
     }
 }
 

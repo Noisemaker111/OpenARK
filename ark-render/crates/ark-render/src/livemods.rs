@@ -155,12 +155,21 @@ fn mounted_mods() -> Vec<u64> {
     (0..num).filter_map(|i| data.read_at::<u64>(i * FMODINFO_SIZE)).collect()
 }
 
-/// `hello v<N> mods=<ids>`: a fresh payload's greeting, with what it has mounted, so the
-/// server sends `get`/`mount` for any mod it runs that this client lacks (a mod added while
-/// this client was joining, or whose download died with a hot-swapped payload).
-fn hello_text(ver: u64, mods: &[u64]) -> String {
+/// `hello v<N> mods=<ids> dir=<folder>`: a fresh payload's greeting, with what it has mounted,
+/// so the server sends `get`/`mount` for any mod it runs that this client lacks (a mod added
+/// while this client was joining, or whose download died with a hot-swapped payload), and the
+/// game folder it runs from (always last: it may hold spaces), so the server can tell a Steam
+/// copy from Tiny when a player stays on an old payload (`livemods/src/sync.rs`, Stage 93).
+fn hello_text(ver: u64, mods: &[u64], dir: &str) -> String {
     let mods = mods.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
-    if ver > 0 { format!("hello v{ver} mods={mods}") } else { format!("hello mods={mods}") }
+    let dir: String = dir.chars().filter(|c| !c.is_control()).map(|c| if c == '\\' { '/' } else { c }).collect();
+    let ver = if ver > 0 { format!("v{ver} ") } else { String::new() };
+    format!("hello {ver}mods={mods} dir={dir}")
+}
+
+/// This client's `hello`, from the running payload version, mounted mods and game folder.
+fn hello_now() -> String {
+    hello_text(crate::host::payload_version(), &mounted_mods(), &crate::exe_dir().to_string_lossy())
 }
 
 /// Server-to-client `arkmods` verbs routed to `crate::map::on_message` when custom map UI is active.
@@ -251,7 +260,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     crate::crafting::set_local_pc(speaks().then_some(cur_pc));
     if announce {
         *SPEAKS.lock().unwrap() = cur_pc;
-        answer(cur_pc, &hello_text(my_ver, &mounted_mods()));
+        answer(cur_pc, &hello_now());
     }
     let inbox = std::mem::take(&mut *INBOX.lock().unwrap());
     for (pc, cmd) in inbox {
@@ -263,11 +272,11 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             "ping" => {
                 *SPEAKS.lock().unwrap() = pc;
                 let my_ver = crate::host::payload_version();
-                answer(pc, &hello_text(my_ver, &mounted_mods()));
+                answer(pc, &hello_now());
                 if let Ok(wanted) = arg.trim().trim_start_matches('v').parse::<u64>() {
                     if wanted > my_ver {
                         crate::log(&format!("livemods: server wants payload v{wanted} (running v{my_ver}); requesting hot-swap"));
-                        crate::host::request_update(wanted);
+                        crate::self_update::on_server_wants(wanted, my_ver);
                     }
                 }
             }
@@ -276,7 +285,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                     let my_ver = crate::host::payload_version();
                     if wanted > my_ver {
                         crate::log(&format!("livemods: server advertised payload v{wanted} (running v{my_ver}); requesting hot-swap"));
-                        crate::host::request_update(wanted);
+                        crate::self_update::on_server_wants(wanted, my_ver);
                     }
                 }
             }
@@ -522,8 +531,12 @@ mod tests {
 
     #[test]
     fn hello_says_version_and_mounted_mods() {
-        assert_eq!(hello_text(1014, &[1404697612, 731604991]), "hello v1014 mods=1404697612,731604991");
-        assert_eq!(hello_text(0, &[]), "hello mods=");
+        let steam = r"C:\Program Files (x86)\Steam\steamapps\common\ARK\ShooterGame\Binaries\Win64";
+        assert_eq!(
+            hello_text(1014, &[1404697612, 731604991], steam),
+            "hello v1014 mods=1404697612,731604991 dir=C:/Program Files (x86)/Steam/steamapps/common/ARK/ShooterGame/Binaries/Win64"
+        );
+        assert_eq!(hello_text(0, &[], ""), "hello mods= dir=");
     }
 
     #[test]

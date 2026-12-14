@@ -60,6 +60,7 @@ mod rhi {
 mod rhi_init;
 mod rhi_table;
 mod sampler;
+mod self_update;
 pub mod stream_config;
 mod symbols;
 mod tickfix;

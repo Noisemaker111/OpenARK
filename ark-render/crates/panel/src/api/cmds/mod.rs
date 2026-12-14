@@ -23,6 +23,7 @@ const REST: Arg = Arg::rest("args", "more words and flags, as `ark <command> --h
 pub static COMMANDS: &[Entry] = &[
     entry::<cluster::Status>(),
     entry::<cluster::Players>(),
+    entry::<cluster::ClientFeed>(),
     entry::<cluster::Start>(),
     entry::<cluster::Stop>(),
     entry::<cluster::Restart>(),
