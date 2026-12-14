@@ -6,6 +6,7 @@
 pub mod fast_paths;
 pub mod file_index;
 pub mod keep_assets;
+pub mod keep_world;
 mod gobj_index;
 pub mod mem_file;
 pub mod mod_cache;

@@ -292,6 +292,9 @@ export function parseOptRegistrySource(src: string): OptRegistryEntry[] {
     });
   }
   if (entries.length === 0) throw new Error("OPT_REGISTRY parsed 0 entries");
+  // Rust states the count in the array type; a descriptor this regex misses fails here, not later.
+  const declared = Number(src.slice(start).match(/^pub static OPT_REGISTRY:\s*\[OptDescriptor;\s*(\d+)\]/)?.[1] ?? NaN);
+  if (entries.length !== declared) throw new Error(`OPT_REGISTRY parsed ${entries.length} entries, opt_registry.rs declares ${declared}`);
   return entries;
 }
 

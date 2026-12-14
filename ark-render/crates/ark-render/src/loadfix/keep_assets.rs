@@ -78,6 +78,11 @@ pub fn arm_for_handover() {
     }
 }
 
+/// The map the current world was loaded from (empty before the first).
+pub fn current_map() -> String {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).map.clone()
+}
+
 /// LoadMap of `map` succeeded: it is the world the next handover reconnect may keep.
 fn loaded(map: &str) {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).map = map.to_string();
