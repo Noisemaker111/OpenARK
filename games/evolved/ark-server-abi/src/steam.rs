@@ -96,6 +96,112 @@ pub fn set_key_value(key: &str, val: &str) -> bool {
     true
 }
 
+/// `FOnlineSessionSteam::OnClientApprove(GSClientApprove_t*)`: Steam accepted a joining player's
+/// ticket (`pdbscan linux` match of the Windows symbol, size 0x2b0).
+pub const ON_CLIENT_APPROVE: usize = 0x350_a610;
+/// `FOnlineSessionSteam::OnClientDeny(GSClientDeny_t*)`: Steam refused it; ARK then kicks the
+/// player with "Invalid authentication token" (size 0x1e0).
+pub const ON_CLIENT_DENY: usize = 0x350_a8c0;
+/// Both start `push rbp; mov rbp,rsp; push r15; push r14; push r13; push r12; push rbx`.
+pub const ON_CLIENT_AUTH_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53];
+
+/// Steamworks `EDenyReason`.
+pub fn deny_reason_name(reason: u32) -> &'static str {
+    match reason {
+        1 => "InvalidVersion",
+        2 => "Generic",
+        3 => "NotLoggedOn",
+        4 => "NoLicense",
+        5 => "Cheater",
+        6 => "LoggedInElseWhere",
+        7 => "UnknownText",
+        8 => "IncompatibleAnticheat",
+        9 => "MemoryCorruption",
+        10 => "IncompatibleSoftware",
+        11 => "SteamConnectionLost",
+        12 => "SteamConnectionError",
+        13 => "SteamResponseTimedOut",
+        14 => "SteamValidationStalled",
+        15 => "SteamOwnerLeftGuestUser",
+        _ => "Invalid",
+    }
+}
+
+/// `GSClientDeny_t { CSteamID m_SteamID; EDenyReason m_eDenyReason; char m_rgchOptionalText[128]; }` as a log line.
+#[cfg(target_os = "linux")]
+pub fn describe_client_deny(msg: usize) -> String {
+    if !crate::ue::is_canonical_ptr(msg) {
+        return "no message".into();
+    }
+    let id = unsafe { *(msg as *const u64) };
+    let reason = unsafe { *((msg + 8) as *const u32) };
+    let text = unsafe { std::slice::from_raw_parts((msg + 12) as *const u8, 128) };
+    let text = String::from_utf8_lossy(&text[..text.iter().position(|&b| b == 0).unwrap_or(128)]).into_owned();
+    format!("steam id {id}: {} ({reason}){}", deny_reason_name(reason), if text.is_empty() { String::new() } else { format!(" \"{text}\"") })
+}
+
+/// `GSClientApprove_t { CSteamID m_SteamID; CSteamID m_OwnerSteamID; }` as a log line.
+#[cfg(target_os = "linux")]
+pub fn describe_client_approve(msg: usize) -> String {
+    if !crate::ue::is_canonical_ptr(msg) {
+        return "no message".into();
+    }
+    let (id, owner) = unsafe { (*(msg as *const u64), *((msg + 8) as *const u64)) };
+    format!("steam id {id} (owner {owner})")
+}
+
+/// `FOnlineSessionSteam::InlineCheckAuthToken(this, const FString& Token, const FUniqueNetId& Id,
+/// bool& bFinished, bool& bResult)` (Linux; `pdbscan linux` match, size 0x950). ARK's first look
+/// at a joining player's `<id>|<hex ticket>` token: it fails at once, before Steam sees the
+/// ticket, when the server has no online session, the token has no `|`, or its ID is not the
+/// player's; otherwise it hands the ticket to Steam (bFinished stays false until Steam answers).
+pub const INLINE_CHECK_AUTH_TOKEN: usize = 0x350_b4d0;
+pub const INLINE_CHECK_AUTH_TOKEN_PROLOGUE: &[u8] = ON_CLIENT_AUTH_PROLOGUE;
+/// The original (trampoline), published by the hook install.
+pub static ORIG_INLINE_CHECK_AUTH_TOKEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// `<id>|<n hex chars>` for a token, never the ticket itself.
+pub fn token_shape(token: &str) -> String {
+    match token.split_once('|') {
+        Some((id, hex)) => format!("id {id:?} + {} hex chars", hex.len()),
+        None => format!("no '|' ({} chars, starts {:?})", token.len(), token.chars().take(12).collect::<String>()),
+    }
+}
+
+/// Hook replacement: runs the check and logs a token ARK refused on the spot.
+#[cfg(target_os = "linux")]
+pub extern "C" fn inline_check_auth_token_hook(this: usize, token: usize, id: usize, finished: *mut bool, result: *mut bool) {
+    let orig = ORIG_INLINE_CHECK_AUTH_TOKEN.load(std::sync::atomic::Ordering::Acquire);
+    if orig == 0 {
+        return;
+    }
+    let f: extern "C" fn(usize, usize, usize, *mut bool, *mut bool) = unsafe { std::mem::transmute(orig) };
+    f(this, token, id, finished, result);
+    let (done, ok) = unsafe { (*finished, *result) };
+    let shape = token_shape(&read_fstring(token));
+    match (done, ok) {
+        (true, false) => eprintln!(
+            "ark-server-abi: refused a joining player's auth token before Steam saw it ({shape}): no online session, or the token's ID is not the player's"
+        ),
+        (true, true) => eprintln!("ark-server-abi: joining player's auth token accepted at once ({shape})"),
+        (false, _) => eprintln!("ark-server-abi: joining player's auth token handed to Steam ({shape})"),
+    }
+}
+
+/// An `FString` (`{ TCHAR* data; i32 num; i32 max }`; TCHAR is a 4-byte `wchar_t` on Linux).
+#[cfg(target_os = "linux")]
+fn read_fstring(fs: usize) -> String {
+    if !crate::ue::is_canonical_ptr(fs) {
+        return String::new();
+    }
+    let (data, num) = unsafe { (*(fs as *const usize), *((fs + 8) as *const i32)) };
+    if data == 0 || num <= 1 || num > 8192 {
+        return String::new();
+    }
+    let units = unsafe { std::slice::from_raw_parts(data as *const u32, num as usize - 1) };
+    units.iter().map(|&c| char::from_u32(c).unwrap_or('?')).collect()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -106,5 +212,11 @@ mod tests {
         // An individual account (type 1) and zero are not.
         assert!(!super::is_valid_server_id(76_561_197_960_287_930));
         assert!(!super::is_valid_server_id(0));
+    }
+
+    #[test]
+    fn token_shape_never_prints_the_ticket() {
+        assert_eq!(super::token_shape("76561198090749127|0a0b0c"), "id \"76561198090749127\" + 6 hex chars");
+        assert_eq!(super::token_shape("14000000abcdef"), "no '|' (14 chars, starts \"14000000abcd\")");
     }
 }

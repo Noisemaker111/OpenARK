@@ -109,8 +109,43 @@ fn taps() -> [Tap; 11] {
     ]
 }
 
+const TAP_STEAM_APPROVE: u32 = 0x5701;
+const TAP_STEAM_DENY: u32 = 0x5702;
+
+/// Logs Steam's answer to every joining player's ticket: a refusal reaches the player only as
+/// "Invalid authentication token", while Steam names the reason here.
+extern "C" fn steam_auth_tap(regs: *const Regs, kind: u32) {
+    let msg = unsafe { (*regs).rsi };
+    if kind == TAP_STEAM_DENY {
+        eprintln!("arkfix: Steam refused a joining player's ticket: {}", ark_server_abi::steam::describe_client_deny(msg));
+    } else {
+        eprintln!("arkfix: Steam accepted a joining player's ticket: {}", ark_server_abi::steam::describe_client_approve(msg));
+    }
+}
+
 pub fn install() -> u32 {
     let mut count = 0u32;
+    {
+        use ark_server_abi::steam::{ON_CLIENT_APPROVE, ON_CLIENT_AUTH_PROLOGUE, ON_CLIENT_DENY};
+        for (name, addr, kind) in [("OnClientApprove", ON_CLIENT_APPROVE, TAP_STEAM_APPROVE), ("OnClientDeny", ON_CLIENT_DENY, TAP_STEAM_DENY)] {
+            match unsafe { attach_hook_tap(addr, &Prologue(ON_CLIENT_AUTH_PROLOGUE), kind, steam_auth_tap) } {
+                Ok(()) => {
+                    count += 1;
+                    eprintln!("arkfix: tap FOnlineSessionSteam::{name}");
+                }
+                Err(e) => eprintln!("arkfix: skipped tap FOnlineSessionSteam::{name}: {e}"),
+            }
+        }
+        use ark_server_abi::steam::{INLINE_CHECK_AUTH_TOKEN, INLINE_CHECK_AUTH_TOKEN_PROLOGUE, ORIG_INLINE_CHECK_AUTH_TOKEN, inline_check_auth_token_hook};
+        let hook = inline_check_auth_token_hook as extern "C" fn(usize, usize, usize, *mut bool, *mut bool) as usize;
+        match unsafe { attach_hook(INLINE_CHECK_AUTH_TOKEN, &Prologue(INLINE_CHECK_AUTH_TOKEN_PROLOGUE), hook, &ORIG_INLINE_CHECK_AUTH_TOKEN) } {
+            Ok(()) => {
+                count += 1;
+                eprintln!("arkfix: tap FOnlineSessionSteam::InlineCheckAuthToken");
+            }
+            Err(e) => eprintln!("arkfix: skipped tap FOnlineSessionSteam::InlineCheckAuthToken: {e}"),
+        }
+    }
     match unsafe { attach_hook(0xa03cd0, &frame!(0x48, 0x81, 0xec, 0x48, 0x05, 0, 0), take_damage as *const () as usize, &TAKE_DAMAGE_ORIG) } {
         Ok(()) => {
             count += 1;

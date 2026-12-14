@@ -151,6 +151,32 @@ export function slotPaths(slot: RigSlotName, home: string = defaultRigHome()): S
   };
 }
 
+/**
+ * The fake Steam ID a slot's Goldberg Steam emulator forces (`steam_settings/force_steamid.txt`
+ * next to `steam_api64.dll`), or null when the slot uses real Steam. A Goldberg ticket never
+ * validates with Steam, so such a slot joins only testmaps started with `--offpc-client`
+ * (liboffpc.so keeps clients whose Steam ticket failed); any other server refuses it after ~4 s
+ * with "Invalid authentication token" (Dec 14 2026: both slots carried Goldberg from the
+ * unmerged Stage 78 branch, and every rig join to a plain testmap failed that way).
+ */
+export function goldbergSteamId(arkDir: string): string | null {
+  const f = join(arkDir, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_settings", "force_steamid.txt");
+  try {
+    const id = readFileSync(f, "utf8").trim();
+    return id || null;
+  } catch {
+    return null;
+  }
+}
+
+/** What to tell an agent about to `game join` from a Goldberg slot, or null. */
+export function goldbergJoinNote(arkDir: string, args: string[]): string | null {
+  if (args[0] !== "game" || args[1] !== "join") return null;
+  const id = goldbergSteamId(arkDir);
+  if (!id) return null;
+  return `this slot's ARK runs a Goldberg Steam identity (${id}): it joins only testmaps started with --offpc-client (\`openark vps testmap up <name> --owner <who> --offpc-client\`); other servers refuse it with "Invalid authentication token"`;
+}
+
 export function allSlotPaths(home: string = defaultRigHome()): SlotPaths[] {
   return RIG_SLOTS.map((s) => slotPaths(s, home));
 }
