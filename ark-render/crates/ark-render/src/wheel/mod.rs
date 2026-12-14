@@ -340,31 +340,48 @@ pub fn takes_window_message<R>(msg: u32, wparam: usize, lparam: isize, replay_ke
 fn route_window_message(msg: u32, wparam: usize, lparam: isize) -> Route {
     let on = enabled();
     let has_focus = crate::ue::ark_has_focus();
-    with_state(|st| {
-        if !on && st.open.is_some() {
-            st.cancel("opt turned off");
+    with_state(|st| st.route_message(msg, wparam, lparam, on, has_focus, crate::ue::raw_mouse_delta)).unwrap_or(Route::Pass)
+}
+
+impl State {
+    /// One window message through the router into the wheel state. `raw_mouse` decodes a
+    /// `WM_INPUT` (asked only while a wheel is open).
+    fn route_message(
+        &mut self,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+        on: bool,
+        has_focus: bool,
+        raw_mouse: impl FnOnce(isize) -> Option<(i32, i32)>,
+    ) -> Route {
+        if !on && self.open.is_some() {
+            self.cancel("opt turned off");
         }
-        let ctx = RouteCtx {
-            has_focus,
-            wheel_open: st.open.is_some(),
-            ammo_ready: on && st.can_open && !st.ammo.is_empty(),
-        };
-        let raw = (msg == WM_INPUT && ctx.wheel_open).then(|| crate::ue::raw_mouse_delta(lparam)).flatten();
+        let ctx = RouteCtx { has_focus, wheel_open: self.open.is_some(), ammo_ready: on && self.can_open && !self.ammo.is_empty() };
+        let raw = (msg == WM_INPUT && ctx.wheel_open).then(|| raw_mouse(lparam)).flatten();
         let mut reload_up: Option<HoldEvent> = None;
-        let State { router, reload, .. } = &mut *st;
+        let State { router, reload, .. } = self;
         let (route, ev) = router.route(msg, wparam, lparam, raw, ctx, || {
             reload_up = reload.release();
             reload_up != Some(HoldEvent::Release)
         });
-        if reload_up == Some(HoldEvent::Release) && st.open.is_some_and(|w| w.kind == Kind::Ammo) {
-            st.confirm();
+        if reload_up == Some(HoldEvent::Release) && self.open.is_some_and(|w| w.kind == Kind::Ammo) {
+            self.confirm();
         }
         if let Some(ev) = ev {
-            st.on_input(ev);
+            self.on_input(ev);
         }
         route
-    })
-    .unwrap_or(Route::Pass)
+    }
+
+    /// Every frame: R held past the tap time opens the ammo wheel (when there is a choice).
+    fn poll_reload_hold(&mut self, now: u64) {
+        let may_open_ammo = self.can_open && self.open.is_none() && self.ammo.len() >= 2;
+        if self.reload.poll(now, self.router.holding_reload(), may_open_ammo) == Some(HoldEvent::Open) {
+            self.open_wheel(Kind::Ammo);
+        }
+    }
 }
 
 pub use self::agent::agent_action;
@@ -415,7 +432,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
             st.ammo_scanned_ms = Some(now);
             match scan {
                 Some(w) => {
-                    st.ammo = build_options(&w.stacks, w.loaded_class);
+                    st.ammo = build_options(&w.stacks, &w.loaded);
                     st.weapon_item = w.weapon_item;
                 }
                 None => {
@@ -443,10 +460,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
             _ => {}
         }
         // R: pressed and released by window messages; only the opening is timed here.
-        let may_open_ammo = can_open && st.open.is_none() && st.ammo.len() >= 2;
-        if st.reload.poll(now, st.router.holding_reload(), may_open_ammo) == Some(HoldEvent::Open) {
-            st.open_wheel(Kind::Ammo);
-        }
+        st.poll_reload_hold(now);
         let lost = st.open.is_some_and(|w| if w.agent { blocked.is_some() } else { !can_open });
         if lost {
             st.cancel(blocked.unwrap_or("ARK lost focus"));
@@ -699,6 +713,43 @@ mod tests {
         st.on_input(WheelInput::MouseMove { dx: 0, dy: 400 });
         st.confirm();
         assert_eq!(st.pending, Some(Pending::Ammo { item: 2, weapon_item: 77 }));
+    }
+
+    /// Jon's empty longneck with only tranq darts (rig `wheel:status`, 2026-12-14): R is held
+    /// back from ARK, the hold opens the ammo wheel, and moving to the darts and letting go of R
+    /// loads them; ARK never sees that R.
+    #[test]
+    fn holding_r_with_an_empty_longneck_and_tranq_darts_opens_the_wheel_and_loads_them() {
+        use self::ammo::{LoadedAmmo, StackFacts};
+        use self::input::{VK_R, WM_KEYDOWN, WM_KEYUP};
+        let darts = StackFacts {
+            item: 0x51,
+            class: 0x5D20,
+            name: "Tranquilizer Dart".into(),
+            quantity: 25,
+            icon_res: 0,
+            drops_onto_weapon: true,
+            has_ammo_weapon: true,
+        };
+        let mut st = State::new();
+        st.ammo = build_options(&[darts], &LoadedAmmo { class: 0x5D10, name: "Simple Rifle Ammo".into(), icon_res: 0 });
+        st.weapon_item = 0x77;
+        st.can_open = true;
+        let no_raw = |_| None;
+        assert_eq!(st.route_message(WM_KEYDOWN, VK_R, 0x13, true, true, no_raw), Route::Swallow, "R is held back");
+        st.poll_reload_hold(100);
+        assert!(st.open.is_none(), "still a possible tap");
+        st.poll_reload_hold(250);
+        assert_eq!(st.open.map(|w| w.kind), Some(Kind::Ammo));
+        st.on_input(WheelInput::MouseMove { dx: 0, dy: 400 });
+        assert_eq!(st.route_message(WM_KEYUP, VK_R, 0x13, true, true, no_raw), Route::Swallow, "the confirming release");
+        assert_eq!(st.pending, Some(Pending::Ammo { item: 0x51, weapon_item: 0x77 }));
+
+        // Out of everything but the loaded type: R goes straight to ARK.
+        let mut st = State::new();
+        st.can_open = true;
+        st.ammo = build_options(&[], &LoadedAmmo { class: 0x5D10, name: "Simple Rifle Ammo".into(), icon_res: 0 });
+        assert_eq!(st.route_message(WM_KEYDOWN, VK_R, 0x13, true, true, no_raw), Route::Pass);
     }
 
     #[test]
