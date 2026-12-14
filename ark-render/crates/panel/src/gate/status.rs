@@ -1,4 +1,4 @@
-//! `ark gate`: CLI and JSON summary of active passes, blocks, live hashes, alerts, and rollbacks.
+//! `ark gate`: CLI and JSON summary of active passes, blocks, live hashes, alerts, and rollbacks; `ark gate handover` (seamless handover with players on).
 use super::store::{
     BlockRecord, PassRecord, default_actor, parse_block_record, parse_pass_record,
     read_live_changes, record_live_change, unblock_artifact,
@@ -49,6 +49,30 @@ pub fn cmd_gate(c: &Config, args: &[&str]) -> Result<(), String> {
             }
             Ok(())
         }
+        ["handover", name, rest @ ..] => {
+            let mut wait = std::time::Duration::from_secs(600);
+            let mut json = false;
+            let mut i = 0;
+            while i < rest.len() {
+                match (rest[i], rest.get(i + 1)) {
+                    ("--wait-players", Some(v)) => {
+                        wait = std::time::Duration::from_secs(v.parse().map_err(|_| "invalid --wait-players seconds")?);
+                        i += 1;
+                    }
+                    ("--json", _) => json = true,
+                    (other, _) => return Err(format!("unknown option '{other}'; usage: ark gate handover <map|testmap> [--wait-players <secs>] [--json]")),
+                }
+                i += 1;
+            }
+            let site = crate::handover::switch::Site::resolve(c, name)?;
+            let tm = crate::handover::switch::run_blocking(c, &site, wait)?;
+            if json {
+                println!("{}", serde_json::to_string(&tm).unwrap_or_default());
+            } else {
+                println!("{}", tm.summary());
+            }
+            if tm.lost.is_empty() { Ok(()) } else { Err(format!("players lost state: {}", tm.lost.join("; "))) }
+        }
         ["log", rest @ ..] => {
             let n = rest.first().and_then(|s| s.parse::<usize>().ok()).unwrap_or(30);
             for ch in read_live_changes(&gdir, n) {
@@ -83,7 +107,7 @@ pub fn cmd_gate(c: &Config, args: &[&str]) -> Result<(), String> {
             println!("cleared crash-loop breaker for {map}");
             Ok(())
         }
-        _ => Err("usage: ark gate [status | log [N] | unblock <sha256> | reset-breaker <map>]".into()),
+        _ => Err("usage: ark gate [status | log [N] | unblock <sha256> | reset-breaker <map> | handover <map|testmap> [--wait-players <secs>] [--json]]".into()),
     }
 }
 

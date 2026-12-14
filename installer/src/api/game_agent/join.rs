@@ -47,7 +47,7 @@ pub struct Joined {
     pub response: AgentResponse,
 }
 
-fn read_password_line(ctx: &Ctx) -> Result<String, String> {
+pub(super) fn read_password_line(ctx: &Ctx) -> Result<String, String> {
     if !ctx.stdin_free {
         return Err("--password-stdin is CLI only (MCP uses stdin for the protocol).".into());
     }
@@ -62,7 +62,7 @@ fn read_password_line(ctx: &Ctx) -> Result<String, String> {
 }
 
 #[cfg(windows)]
-fn saved_password(server: &crate::launcher::Server) -> Result<String, String> {
+pub(super) fn saved_password(server: &crate::launcher::Server) -> Result<String, String> {
     let path = crate::gui::passwords::store_path().ok_or("LOCALAPPDATA is not set, so no saved password is available.")?;
     crate::gui::passwords::get(&path, &server.key()).ok_or_else(|| {
         format!(
@@ -73,7 +73,7 @@ fn saved_password(server: &crate::launcher::Server) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn saved_password(_server: &crate::launcher::Server) -> Result<String, String> {
+pub(super) fn saved_password(_server: &crate::launcher::Server) -> Result<String, String> {
     Err("Saved passwords are Windows-only.".into())
 }
 

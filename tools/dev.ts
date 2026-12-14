@@ -2,7 +2,7 @@
 // openark dev: put the current source live everywhere it runs, with no release and no restart.
 //
 //   bun tools/openark.ts dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]
-//                            [--server [<m1,m2>|all]] [--stage-map <Map>] [--with-players] [--no-client]
+//                            [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client]
 //
 // Targets: tiny (default), full (only with --full: Jon's playable Steam install), server maps (--server).
 // The client and server legs run at once; each step prints one timed line, and the run ends with
@@ -10,7 +10,7 @@
 // `at` = seconds from start to that result). Exit 1 when any target failed.
 //
 // Server leg: ark-render/tools/vps/live.ts (build arkfix + livemods on the VPS, gate on a staging
-// copy, hot-swap per map; maps that would need a restart are reported, never restarted).
+// copy, hot-swap per map, players on; a map whose host can't hot-swap goes through the seamless handover).
 //
 // Client steps, each timed (also appended to target/dev-runs.jsonl):
 //   plan   Tiny Win64 folder, version code = highest released code + 1 (local vX.Y.Z tags,
@@ -530,7 +530,7 @@ async function main() {
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   if (has("-h") || has("--help")) {
     console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]\n" +
-      "                   [--server [<m1,m2>|all]] [--stage-map <Map>] [--with-players] [--no-client]");
+      "                   [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client]");
     return;
   }
   const serverMaps = has("--server") ? (opt("--server") && !opt("--server")!.startsWith("--") ? opt("--server")! : "all") : null;
@@ -556,7 +556,6 @@ async function main() {
         .runServerLive({
           maps: serverMaps,
           stageMap: opt("--stage-map") ?? "TheIsland",
-          withPlayers: has("--with-players"),
           dryRun: f.dryRun,
           note: f.note,
           step: (name, fn) => step("server", name, fn),

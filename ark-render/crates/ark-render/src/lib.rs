@@ -70,6 +70,7 @@ pub mod vis_oracle;
 pub mod visfix;
 mod vulkan;
 mod weapons;
+mod wheel;
 
 /// Build-time tag embedded in this payload (defaults to `"standard"`, overridable via
 /// `ARK_PAYLOAD_TAG` at compile time for visible hot-swap proof).
@@ -351,6 +352,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             hud::install();
             pings::install();
             crafting::install();
+            wheel::install();
             map::install();
             if opt_on(ids::CHAT) {
                 chat::install();
@@ -471,6 +473,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         map::on_deactivate();
         chat::on_deactivate();
         pings::forget();
+        wheel::on_deactivate();
         buildfix::forget();
         dino_collision::on_deactivate();
         vis_oracle::on_deactivate();

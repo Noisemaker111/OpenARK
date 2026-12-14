@@ -28,6 +28,8 @@ pub mod wild_levels;
 #[cfg(target_os = "linux")]
 mod analytics;
 #[cfg(target_os = "linux")]
+mod handover;
+#[cfg(target_os = "linux")]
 mod players;
 #[cfg(target_os = "linux")]
 mod probe;
@@ -117,7 +119,7 @@ mod tick {
     use ark_contracts::kv::{atomic_write_logged, file_mtime, json_clean};
     use ark_contracts::paths::{
         DEFAULT_MODS_REL_DIR, LIVE_APPLIED_JSON, LIVE_MOD_RELOAD_REQ, LIVE_MOD_RELOAD_RES, LIVE_MODS_JSON,
-        LIVE_MODS_TXT, LIVE_RECONNECT_DONE, LIVE_RECONNECT_TXT, LIVE_SETTINGS_KV, is_testmap_env,
+        LIVE_MODS_TXT, LIVE_SETTINGS_KV, is_testmap_env,
     };
     use ark_server_abi::watch::{Changed, DirWatch};
     use ark_server_abi::world::{active_mod_ids, mount_mods, update_published_session};
@@ -536,11 +538,9 @@ mod tick {
         if ch.has(LIVE_MOD_RELOAD_REQ) {
             check_reload_req(st);
         }
-        if ch.has(LIVE_RECONNECT_TXT) {
-            check_reconnect(st);
-        }
         let catch_up = st.sync.catch_up(&active_mod_ids());
         if !catch_up.is_empty() { eprintln!("livemods: catching up players behind the server's mods: {}", sync::describe(&catch_up, |p| players::name(*p))); send(&catch_up); receipt(st); }
+        crate::handover::tick(&st.dir, gm, &st.on, &st.sync.capable, ch);
         crate::analytics::tick(&st.dir, gm, ch);
         crate::pings::tick(&st.sync.capable);
         crate::map_sync::tick(&st.dir, gm, &st.sync.capable);
@@ -732,35 +732,6 @@ mod tick {
             }
         }
         receipt(st);
-    }
-
-    fn check_reconnect(st: &mut State) {
-        let req = st.dir.join(LIVE_RECONNECT_TXT);
-        let Ok(raw) = std::fs::read_to_string(&req) else { return };
-        let _ = std::fs::remove_file(&req);
-        let line = raw.trim();
-        if line.is_empty() {
-            return;
-        }
-        let mut parts = line.splitn(3, '|');
-        let addr = parts.next().unwrap_or("").trim();
-        let _qport = parts.next().unwrap_or("").trim();
-        let pw = parts.next().unwrap_or("").trim();
-        let travel_url = if pw.is_empty() { addr.to_string() } else { format!("{addr}?Password={pw}") };
-        broadcast_activity_to(&st.sync.capable, "server", "active", 15_000, "Switching server cleanly...");
-        let mut sent = 0usize;
-        for &p in &st.on {
-            let ok = if st.sync.capable.contains(&p) {
-                players::send(p, &format!("reconnect {line}"))
-            } else {
-                players::client_travel(p, &travel_url)
-            };
-            if ok {
-                sent += 1;
-            }
-            eprintln!("livemods: handover reconnect -> {} (dll={}, ok={ok})", players::name(p), st.sync.capable.contains(&p));
-        }
-        atomic_write_logged("livemods", &st.dir.join(LIVE_RECONNECT_DONE), &format!("{sent}\n"));
     }
 
     fn check_reload_req(st: &mut State) {

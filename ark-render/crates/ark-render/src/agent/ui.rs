@@ -12,7 +12,7 @@
 //! taking an `FText` built by `FText::FromString` from a game-heap `OwnedFString`; both
 //! by-value arguments are owned and destroyed by the callee (MSVC x64 callee-destroy).
 
-use ark_contracts::agent_ui::{ScreenFacts, UiDialog, UiState, UiWidget, classify_screen, dialog_kind};
+use ark_contracts::agent_ui::{ScreenFacts, UiControl, UiDialog, UiState, UiWidget, classify_screen, dialog_kind};
 use core::ffi::c_void;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -176,6 +176,33 @@ pub const PANELS: &[Panel] = &[
             button("options", UUI_PauseMenu_OptionsButton),
             button("quit", UUI_PauseMenu_QuitButton),
         ],
+    },
+    // Stage 56: the hub (inventory/engrams/tribe host) and the options menu get
+    // real panels from the PDB field table, so `game ui` lists their controls
+    // and `game close`/`game goto` can leave them by button id instead of a
+    // guessed key. UUI_Hub::ClickedButton is protected (MEAA in the PDB),
+    // reached through the vtable like the other panels' `UEAA` handlers.
+    Panel {
+        native: "UI_Hub",
+        click: "?ClickedButton@UUI_Hub@@MEAAXPEAVUWidget@@@Z",
+        title: None,
+        message: None,
+        dialog: false,
+        controls: &[
+            button("inventory", UUI_Hub_InventoryMenuButton),
+            button("engrams", UUI_Hub_EngramsMenuButton),
+            button("tribe", UUI_Hub_TribeManagerMenuButton),
+            button("options", UUI_Hub_OptionsMenuButton),
+            button("close", UUI_Hub_CloseHubButton),
+        ],
+    },
+    Panel {
+        native: "UI_OptionsMenu",
+        click: "?ClickedButton@UUI_OptionsMenu@@UEAAXPEAVUWidget@@@Z",
+        title: None,
+        message: None,
+        dialog: false,
+        controls: &[button("cancel", UUI_OptionsMenu_CancelButton), button("apply", UUI_OptionsMenu_ApplyButton), button("save", UUI_OptionsMenu_SaveButton)],
     },
     Panel {
         native: "UI_Spawn",
@@ -371,6 +398,32 @@ fn names(p: &Panel, up: bool, kind: Kind) -> Vec<String> {
     active(p, up).filter(|c| c.kind == kind).map(|c| c.name.to_string()).collect()
 }
 
+/// Every control on every open panel (Stage 56): stable `<panel>:<name>` ids,
+/// kind, and whether the widget actually exists right now.
+pub fn all_controls(open: &[Open]) -> Vec<UiControl> {
+    let mut out: Vec<UiControl> = Vec::new();
+    for w in open.iter().filter(|w| w.visible) {
+        let Some(p) = panel(&w.native) else { continue };
+        for c in active(p, password_up(w)) {
+            let id = format!("{}:{}", w.native, c.name);
+            if out.iter().any(|e: &UiControl| e.id == id) {
+                continue;
+            }
+            out.push(UiControl {
+                id,
+                label: c.name.to_string(),
+                kind: match c.kind {
+                    Kind::Button => "button".into(),
+                    Kind::Field => "field".into(),
+                },
+                enabled: ptr_at(w.obj, c.off).is_some(),
+                panel: w.native.clone(),
+            });
+        }
+    }
+    out
+}
+
 /// The dialog on top, if any (visible widgets, top first).
 fn top_dialog(open: &[Open]) -> Option<UiDialog> {
     for w in open.iter().rev().filter(|w| w.visible) {
@@ -419,12 +472,19 @@ pub fn snapshot(phase: &str, pc: usize) -> UiState {
     let open = open_widgets();
     let dialog = top_dialog(&open);
     let visible: Vec<&str> = open.iter().filter(|w| w.visible).map(|w| w.native.as_str()).collect();
+    // Stage 56 facts: dead = the spawn widget is up for a survivor the event
+    // tracker already saw living in this world (never a first character
+    // creation); mod download = the loading screen with mods still installing.
+    let dead = phase == "character_creation" && crate::agent::events::survivor_died_here();
+    let mod_download = crate::mod_panel::downloading(crate::diag::elapsed_ms());
     let facts = ScreenFacts {
         phase,
         dialog: dialog.as_ref().map(|d| d.kind.as_str()),
         hub_tab: hub_tab(&open),
         chat_open: chat_open(&open),
         map_open: pc != 0 && map_open(pc),
+        dead,
+        mod_download: phase == "loading" && mod_download,
     };
     let screen = classify_screen(&visible, facts).to_string();
     let top_panel = open.iter().rev().filter(|w| w.visible).find_map(|w| panel(&w.native).map(|p| (w, p)));
@@ -444,6 +504,7 @@ pub fn snapshot(phase: &str, pc: usize) -> UiState {
         dialog,
         buttons,
         fields,
+        controls: all_controls(&open),
     }
 }
 
@@ -562,6 +623,16 @@ mod tests {
         }
         let browser = panel("UI_ListSessions").unwrap();
         assert!(CLOSE_ORDER.iter().any(|n| active(browser, true).any(|c| c.name == *n)));
+    }
+
+    #[test]
+    fn hub_and_options_panels_carry_the_exit_controls() {
+        // Stage 56: leaving inventory/options must be a named button, not a guess.
+        let hub = panel("UI_Hub").expect("hub panel");
+        assert!(active(hub, false).any(|c| c.name == "close"), "hub needs its close button");
+        assert!(CLOSE_ORDER.contains(&"close"));
+        let opt = panel("UI_OptionsMenu").expect("options panel");
+        assert!(active(opt, false).any(|c| c.name == "cancel"), "options needs its cancel button");
     }
 
     #[test]
