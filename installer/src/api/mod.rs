@@ -175,6 +175,7 @@ pub static COMMANDS: &[Entry] = &[
     entry::<install::Uninstall>(),
     entry::<update::UpdateCheck>(),
     entry::<update::UpdateInstall>(),
+    entry::<update::UpdateLive>(),
     entry::<crate::diagnostics::api::DiagStatus>(),
     entry::<crate::diagnostics::api::DiagOn>(),
     entry::<crate::diagnostics::api::DiagOff>(),

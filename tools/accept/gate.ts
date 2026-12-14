@@ -2,9 +2,9 @@
 // unless every accept.json scenario passed on this PC against the files as they are now (`accept`, on PATH,
 // source ~/4thwall/tools/accept.ts; passes in ~/.accept/OpenARK/ledger.jsonl, shared by worktrees).
 // It only compares hashes (well under a second); `accept run` is what launches the rig and proves things.
+// No scenario logs in to a server, so none waits on Jon's game or Steam session (Stage 82).
 import { resolve } from "node:path";
 import { gateText, parityGate } from "../parity/gate.ts";
-import { acceptRows, windowNote } from "./watch.ts";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -20,24 +20,13 @@ export function acceptGate(): string {
     throw new Error(`\`accept\` is not on PATH (${e}); it gates every release and land on real use (tools/accept/gate.ts)`);
   }
   const out = (p.stdout.toString() + p.stderr.toString()).trim();
-  if (p.exitCode !== 0) throw new Error(`${out}\n${joinWindow()}Prove them: accept run   (the rig: bun tools/accept/rig.ts status)`);
+  if (p.exitCode !== 0) throw new Error(`${out}\nProve them: accept run   (rig slots run beside Jon's game: bun tools/accept/rig.ts status)`);
   return `${gateText(parity)}\n${out}`;
 }
 
-/** Which join scenarios wait for Jon's ARK to close (they share his Steam account), as a line for the gate. */
-function joinWindow(): string {
-  try {
-    const note = windowNote(acceptRows(root));
-    return note ? `Join window: ${note}\n` : "";
-  } catch (e) {
-    return `Join window: unknown (${(e as Error).message.split("\n")[0]})\n`;
-  }
-}
-
 /**
- * `land` integrates code; it must keep working while Jon plays (AGENTS.md "Build while gaming"), and the join
- * scenarios defer then (the rig shares his Steam account; watch.ts runs them when his ARK closes). So land prints the gate's verdict as a warning;
- * `app-release` (what reaches players) stays hard-gated by acceptGate().
+ * `land` integrates code; it must keep working while scenarios are still being proven, so land prints the
+ * gate's verdict as a warning. `app-release` (what reaches players) stays hard-gated by acceptGate().
  */
 export function acceptWarn(): string {
   try {

@@ -282,8 +282,21 @@ impl AppState {
     /// `payload_release`) brings a newer payload: bring every installed copy (full and Tiny) up
     /// to it, only while ARK is closed. "Installed" is the older of the loader's active payload
     /// and the one the receipt owns, so a payload dropped live into a running game gets a clean
-    /// reinstall (receipt, `ark_symbols.bin`) on the next start.
+    /// reinstall (receipt, `ark_symbols.bin`) on the next start. With ARK running, the new exe
+    /// sends its payload to the game instead (live swap, `payload_release::live_drop`), so the
+    /// Update button reaches a player mid-session without a restart.
     fn sync_installed_payload(&mut self) {
+        if crate::steam::process_running("ShooterGame.exe") {
+            if let Ok((src, code, sha)) = crate::payload_release::bundled_for_live(self.payload_dir_override.as_deref()) {
+                let targets = crate::payload_release::install_targets(&self.status);
+                let sent = crate::payload_release::live_drop(&src, code, &sha, &targets);
+                if sent.iter().any(|d| d.sent) {
+                    let label = ark_contracts::release::version_label(code);
+                    self.notice = Some(format!("Game fixes {label} sent to the running ARK; they apply within seconds."));
+                }
+            }
+            return;
+        }
         self.sync_tiny_payload();
         if self.status.perf_installed
             && self.status.game_dir_valid

@@ -105,114 +105,6 @@
       ]
     },
     {
-      "id": "join-uses-game-port",
-      "says": "Jon 12/13: join went to the query port 27015 and sat on a timeout",
-      "covers": [
-        "ark-render/Cargo.toml",
-        "ark-render/Cargo.lock",
-        "ark-render/crates/ark-render/**",
-        "ark-render/crates/ark-loader/**",
-        "ark-render/crates/ark-loader-abi/**",
-        "games/evolved/**",
-        "helpers/**",
-        "installer/Cargo.toml",
-        "installer/build.rs",
-        "installer/src/**",
-        "tools/dev.ts",
-        "tools/symbols.ts",
-        "tools/release-version.ts",
-        "tools/accept/rig.ts",
-        "tools/accept/scenarios.ts",
-        "tools/accept/jon.ts"
-      ],
-      "run": [
-        "bun",
-        "tools/accept/scenarios.ts",
-        "join-uses-game-port"
-      ]
-    },
-    {
-      "id": "modded-join-no-mismatch",
-      "says": "Jon 12/13: i joined server from tiny and it ended on a mod mismatch",
-      "covers": [
-        "ark-render/Cargo.toml",
-        "ark-render/Cargo.lock",
-        "ark-render/crates/ark-render/**",
-        "ark-render/crates/ark-loader/**",
-        "ark-render/crates/ark-loader-abi/**",
-        "games/evolved/**",
-        "helpers/**",
-        "installer/Cargo.toml",
-        "installer/build.rs",
-        "installer/src/**",
-        "tools/dev.ts",
-        "tools/symbols.ts",
-        "tools/release-version.ts",
-        "tools/accept/rig.ts",
-        "tools/accept/scenarios.ts",
-        "tools/accept/jon.ts"
-      ],
-      "run": [
-        "bun",
-        "tools/accept/scenarios.ts",
-        "modded-join-no-mismatch"
-      ]
-    },
-    {
-      "id": "app-join-theisland-7-mods",
-      "says": "Jon 12/13: i still get this every launch (Mod Version Mismatch joining TheIsland with 7 mods from the app)",
-      "covers": [
-        "ark-render/Cargo.toml",
-        "ark-render/Cargo.lock",
-        "ark-render/crates/ark-render/**",
-        "ark-render/crates/ark-loader/**",
-        "ark-render/crates/ark-loader-abi/**",
-        "games/evolved/**",
-        "helpers/**",
-        "installer/Cargo.toml",
-        "installer/build.rs",
-        "installer/src/**",
-        "tools/dev.ts",
-        "tools/symbols.ts",
-        "tools/release-version.ts",
-        "tools/accept/rig.ts",
-        "tools/accept/scenarios.ts",
-        "tools/accept/jon.ts"
-      ],
-      "run": [
-        "bun",
-        "tools/accept/scenarios.ts",
-        "app-join-theisland-7-mods"
-      ]
-    },
-    {
-      "id": "live-added-mod-reaches-tiny",
-      "says": "Lead 12/13: a mod the server added live (Structures Plus 731604991) reaches Tiny before the join",
-      "covers": [
-        "ark-render/Cargo.toml",
-        "ark-render/Cargo.lock",
-        "ark-render/crates/ark-render/**",
-        "ark-render/crates/ark-loader/**",
-        "ark-render/crates/ark-loader-abi/**",
-        "games/evolved/**",
-        "helpers/**",
-        "installer/Cargo.toml",
-        "installer/build.rs",
-        "installer/src/**",
-        "tools/dev.ts",
-        "tools/symbols.ts",
-        "tools/release-version.ts",
-        "tools/accept/rig.ts",
-        "tools/accept/scenarios.ts",
-        "tools/accept/jon.ts"
-      ],
-      "run": [
-        "bun",
-        "tools/accept/scenarios.ts",
-        "live-added-mod-reaches-tiny"
-      ]
-    },
-    {
       "id": "update-button-offers-latest",
       "says": "Jon 12/13: there was no Update button when a newer OpenARK was out",
       "covers": [
@@ -230,5 +122,22 @@
       ]
     }
   ],
-  "retired": []
+  "retired": [
+    {
+      "id": "join-uses-game-port",
+      "says": "Jon 12/14: see join tests we shouldnt be doing; logged in with his Steam account so only ran with his ARK closed. Guard moved offline (tools/accept/scenarios.ts DEAD-END)"
+    },
+    {
+      "id": "modded-join-no-mismatch",
+      "says": "Jon 12/14: see join tests we shouldnt be doing; logged in with his Steam account so only ran with his ARK closed. Guard moved offline (tools/accept/scenarios.ts DEAD-END)"
+    },
+    {
+      "id": "app-join-theisland-7-mods",
+      "says": "Jon 12/14: see join tests we shouldnt be doing; logged in with his Steam account so only ran with his ARK closed. Guard moved offline (tools/accept/scenarios.ts DEAD-END)"
+    },
+    {
+      "id": "live-added-mod-reaches-tiny",
+      "says": "Jon 12/14: see join tests we shouldnt be doing; logged in with his Steam account so only ran with his ARK closed. Guard moved offline (tools/accept/scenarios.ts DEAD-END)"
+    }
+  ]
 }
