@@ -1,8 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { enqueue, gitIn, hotfixWhy, queued, stackOnto, takeQueue } from "./land-queue.ts";
+import { join, resolve } from "node:path";
+import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
 
 // Each scratch repo is ~20 git processes; on Windows that is several seconds.
 setDefaultTimeout(60_000);
@@ -36,7 +36,7 @@ function scratch() {
     run(work, "checkout", "-q", "main");
     return sha;
   };
-  return { dir, work, run, worker, queue: join(work, "target", "land-queue.jsonl") };
+  return { dir, origin, work, run, worker, queue: join(work, "target", "land-queue.jsonl") };
 }
 
 describe("land queue", () => {
@@ -98,5 +98,61 @@ describe("hotfix trailer", () => {
     expect(hotfixWhy("arkfix: fix crash on handover\n\nHotfix: maps crash on save since v0.1.15\nCo-Authored-By: x")).toBe("maps crash on save since v0.1.15");
     expect(hotfixWhy("arkfix: faster ticks\n\nnot a hotfix: just faster")).toBeNull();
     expect(hotfixWhy("Hotfix:   \n")).toBeNull();
+  });
+});
+
+describe("origin/main moved during the gate", () => {
+  /** main carries a gated stack (a.txt line 1); then another session pushes `file`/`text` straight to origin. */
+  function moved(file: string, text: string) {
+    const s = scratch();
+    const gatedOn = s.run(s.work, "rev-parse", "origin/main");
+    writeFileSync(join(s.work, "a.txt"), "STACK\na2\na3\n");
+    s.run(s.work, "commit", "-q", "-am", "stack");
+    s.worker("other", file, text, "pushed straight to main");
+    s.run(s.work, "push", "-q", "origin", "other:main");
+    s.run(s.work, "fetch", "-q", "origin", "main");
+    const onto = s.run(s.work, "rev-parse", "origin/main");
+    return { s, gatedOn, onto, before: s.run(s.work, "rev-parse", "HEAD"), m: rebaseOnMoved(s.work, gatedOn, onto) };
+  }
+
+  test("other files: the stack is rebased with no new gate", () => {
+    const { s, onto, m } = moved("b.txt", "b1\nother\n");
+    expect(m).toEqual({ moved: 1, theirs: ["b.txt"], overlap: [] });
+    expect(s.run(s.work, "rev-parse", "HEAD~1")).toBe(onto);
+    expect(s.run(s.work, "log", "-1", "--format=%s")).toBe("stack");
+  });
+
+  test("a file the stack changes, another hunk: rebased, and the overlap asks for a new gate", () => {
+    const { s, onto, m } = moved("a.txt", "a1\na2\nOTHER\n");
+    expect(m.overlap).toEqual(["a.txt"]);
+    expect(m.conflict).toBeUndefined();
+    expect(s.run(s.work, "rev-parse", "HEAD~1")).toBe(onto);
+  });
+
+  test("the same lines: the rebase is aborted, the stack untouched, the file named", () => {
+    const { s, before, m } = moved("a.txt", "OTHER\na2\na3\n");
+    expect(m.conflict).toEqual(["a.txt"]);
+    expect(s.run(s.work, "rev-parse", "HEAD")).toBe(before);
+    expect(s.run(s.work, "status", "--porcelain")).toBe("");
+  });
+});
+
+describe(".githooks/pre-push", () => {
+  test("a push to main without land's marker is refused with 'use openark land'; land's push and tags go through", () => {
+    const s = scratch();
+    const hooks = resolve(import.meta.dir, "..", ".githooks");
+    writeFileSync(join(s.work, "b.txt"), "b1\nnew\n");
+    s.run(s.work, "commit", "-q", "-am", "next");
+    const push = (env: Record<string, string>, ...ref: string[]) => {
+      const p = Bun.spawnSync(["git", "-c", `core.hooksPath=${hooks}`, "push", "-q", "origin", ...ref], { cwd: s.work, stdout: "pipe", stderr: "pipe", env: { ...process.env, [LAND_PUSH_MARKER]: "", ...env } });
+      return { code: p.exitCode, err: p.stderr.toString() };
+    };
+    const bare = push({}, "main:main");
+    expect(bare.code).not.toBe(0);
+    expect(bare.err).toContain("use openark land");
+    s.run(s.work, "tag", "v9.9.9");
+    expect(push({}, "v9.9.9").code).toBe(0);
+    expect(push({ [LAND_PUSH_MARKER]: "run-1" }, "main:main").code).toBe(0);
+    expect(s.run(s.origin, "log", "-1", "--format=%s", "main")).toBe("next");
   });
 });

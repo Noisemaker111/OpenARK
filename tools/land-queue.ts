@@ -118,6 +118,39 @@ export function stackOnto(cwd: string, entries: QueueEntry[]): StackResult {
   return r;
 }
 
+export interface Moved {
+  /** Commits origin/main gained since the stack was gated. */
+  moved: number;
+  theirs: string[];
+  /** Files both the stack and those commits change: the gate must run again on the rebased stack. */
+  overlap: string[];
+  /** The rebase stopped on these files (aborted, the branch is as before). */
+  conflict?: string[];
+}
+
+/**
+ * origin/main moved from `base` to `onto` while the stack (HEAD, on top of `base`) was in its gate (Dec 14,
+ * land 9: another session pushed straight to main mid-land and the push was refused). Rebases the stack onto
+ * `onto`; only an overlap in files needs a new gate, other files cannot change what the gate proved.
+ */
+export function rebaseOnMoved(cwd: string, base: string, onto: string): Moved {
+  const git = gitIn(cwd);
+  const names = (range: string[]) => git(["diff", "--name-only", ...range]).out.split("\n").filter(Boolean);
+  const theirs = names([base, onto]);
+  const ours = new Set(names([base, "HEAD"]));
+  const r: Moved = { moved: Number(git(["rev-list", "--count", `${base}..${onto}`]).out) || 0, theirs, overlap: theirs.filter((f) => ours.has(f)) };
+  const rb = git(["rebase", "-q", "--onto", onto, base]);
+  if (rb.code !== 0) {
+    r.conflict = git(["diff", "--name-only", "--diff-filter=U"]).out.split("\n").filter(Boolean);
+    git(["rebase", "--abort"]);
+    if (!r.conflict.length) r.conflict = [rb.out.split("\n").slice(-2).join(" ")];
+  }
+  return r;
+}
+
+/** The env var land sets on its push to main; `.githooks/pre-push` refuses a main push without it. */
+export const LAND_PUSH_MARKER = "OPENARK_LAND_PUSH";
+
 /** Starts `cmd` in the background with its output in `log`; it outlives this process. */
 export function spawnDetached(cmd: string[], cwd: string, log: string): number | undefined {
   mkdirSync(dirname(log), { recursive: true });
