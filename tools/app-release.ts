@@ -401,7 +401,8 @@ if (!has("--no-site")) {
   await stage("site", async () => {
     sh(["bun", "site/build.ts", exe, "--sha256", exeSha]);
     await stream(["bunx", "wrangler", "deploy", "--config", "site/wrangler.jsonc"], root, /Uploaded|Deployed|error/i);
-    const live = (await (await fetch(`${SITE}/version.json`, { cache: "no-store" })).json()) as { tag: string; sha256: string };
+    // The CDN served the old version.json from cache right after deploy (v0.1.15); a new query is a new cache key.
+    const live = (await (await fetch(`${SITE}/version.json?tag=${nextTag}`, { cache: "no-store" })).json()) as { tag: string; sha256: string };
     if (live.tag !== nextTag || live.sha256 !== exeSha) throw new Error(`site serves ${live.tag} ${live.sha256.slice(0, 12)}`);
     say(`   ${SITE} serves ${nextTag}`);
   });
