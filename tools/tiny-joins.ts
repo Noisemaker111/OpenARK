@@ -137,14 +137,14 @@ export function tableMd(rows: Row[]): string {
 const arkStream = join(root, "target", "fast", "ark-stream.exe");
 
 function audit(dir: string): Disk {
-  const out = rig.sh([arkStream, "tiny-disk", "--tiny", dir, "--json"]);
+  const out = rig.sh([arkStream, "tiny-disk", "--tiny", dir, "--json"], { timeoutS: 1800 });
   return JSON.parse(out).before as Disk;
 }
 
 const total = (d: Disk) => d.install_bytes + d.unpacked_bytes + d.partial_bytes + d.cache_allocated;
 
 function vps(args: string[], stdin?: string): string {
-  return rig.sh(["bun.exe", join(root, "tools", "openark.ts"), "vps", ...args], { stdin });
+  return rig.sh(["bun.exe", join(root, "tools", "openark.ts"), "vps", ...args], { stdin, timeoutS: 1200 });
 }
 
 function testmapStatus(name: string): { query_port: number; server_password?: string; state?: string } {
@@ -156,7 +156,7 @@ function testmapStatus(name: string): { query_port: number; server_password?: st
  * TheIsland load holds the game thread for many minutes, so this waits on the log, not on a
  * game-thread round trip. */
 function waitWorldSpawn(diag: string, pid: number): void {
-  rig.sh(["watch-run", "wait", "--log", diag, "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"stream_failed"', "--pid", String(pid), "--stall", "0"]);
+  rig.sh(["watch-run", "wait", "--log", diag, "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"stream_failed"', "--pid", String(pid), "--stall", "0"], { timeoutS: 3 * 3600 });
 }
 
 /** `game join` answers once the game thread takes the join; during a cold load it can time out
@@ -178,8 +178,9 @@ function upWhenGpuFree(lease: RigLease): number {
   for (let attempt = 0; ; attempt++) {
     const vram = rig.freeVramMiB();
     if (vram !== null && vram < RIG_MIN_VRAM_MIB) {
-      rig.say(`only ${vram} MiB VRAM free: waiting for the shared rig ARKs to exit`);
-      rig.sh(["watch-run", "wait", "--proc", "OpenARK-accept\\rig-", "--stall", "0"]);
+      const shared = [...rig.runningArk()].filter(([, p]) => /\\OpenARK-accept\\rig-\d\\/i.test(p)).map(([pid]) => pid);
+      rig.say(`only ${vram} MiB VRAM free: waiting for a shared rig ARK to exit (pids ${shared.join(", ") || "none"})`);
+      if (shared.length) rig.sh(["watch-run", "wait", "--pid", String(shared[0]), "--exit", "--stall", "0"], { timeoutS: 4 * 3600 });
     }
     try {
       return rig.up(lease, 1200);
@@ -216,7 +217,7 @@ async function main(argv: string[]): Promise<number> {
   const home = join(accept, "tiny-joins-home");
   process.env.OPENARK_ACCEPT_RIG = home;
   rig = await import("./accept/rig.ts");
-  rig.sh(["cargo.exe", "build", "-q", "--profile", "fast", "-p", "ark-stream", "--bin", "ark-stream"], { cwd: join(root, "ark-render") });
+  rig.sh(["cargo.exe", "build", "-q", "--profile", "fast", "-p", "ark-stream", "--bin", "ark-stream"], { cwd: join(root, "ark-render"), timeoutS: 1800 });
 
   const slot = (values.slot ?? "rig-2") as RigSlotName;
   const lease = await rig.acquireOrWait("tiny-joins", 7200, { slot, wait: true });
@@ -231,12 +232,12 @@ async function main(argv: string[]): Promise<number> {
   const rows: Row[] = [];
   try {
     rmSync(template, { recursive: true, force: true });
-    rig.say(`cold copy of Jon's Tiny: ${rig.sh([arkStream, "tiny-disk", "--tiny", rig.jonTiny(), "--cold-copy", template]).trim()}`);
+    rig.say(`cold copy of Jon's Tiny: ${rig.sh([arkStream, "tiny-disk", "--tiny", rig.jonTiny(), "--cold-copy", template], { timeoutS: 1800 }).trim()}`);
     fresh(template);
     if (!values["no-install"]) rig.install(lease);
     // The template now carries this checkout's payload and the slot's identity.
     rmSync(template, { recursive: true, force: true });
-    rig.say(`cold template: ${rig.sh([arkStream, "tiny-disk", "--tiny", dir, "--cold-copy", template]).trim()}`);
+    rig.say(`cold template: ${rig.sh([arkStream, "tiny-disk", "--tiny", dir, "--cold-copy", template], { timeoutS: 1800 }).trim()}`);
     for (const map of maps) {
       const name = `t95-${map.toLowerCase()}`.slice(0, 20);
       const row: Row = { map, menuNet: null, worldNet: null, gameReadToWorld: null, joinSeconds: null, diskAfter: null, duplicateAfter: null, rejoinNet: null, diskAfterRejoin: null };
