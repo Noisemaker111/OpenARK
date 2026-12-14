@@ -367,38 +367,53 @@ export const sideOfPlan = (s: PlanSide): Side => ({ mask: BigInt(`0x${s.mask}`),
 export const recordSide = (s: PlanSide) => ({ mask: s.mask, idle: s.idle, ...(s.tick ? { tick: s.tick } : {}) });
 
 /** What else the host was doing as a wave started and ended; kept in every record (A51, A89). */
-export interface HostSnap { load1: number; cores: number; mem_available_mb: number; swap_used_mb: number; swapout_kbps: number; testmaps: string[] }
+/** `cpu_some_avg10`: CPU pressure of the slice the testmaps run in (the ark login's app.slice, where every
+ *  ark-test-*.service and this run's unit live): % of the last 10 s some testmap task waited for a CPU. null where the
+ *  cgroup file is missing (not cgroup v2). */
+export interface HostSnap { load1: number; cores: number; mem_available_mb: number; swap_used_mb: number; swapout_kbps: number; cpu_some_avg10?: number | null; testmaps: string[] }
 
-/** Bash: `HOST <load1> <cores> <MemAvailable MB> <swap used MB> <swap-out KB/s over sampleS>` and one
- *  `TESTMAP <name>` per testmap on the host. */
+/** Bash: `HOST <load1> <cores> <MemAvailable MB> <swap used MB> <swap-out KB/s over sampleS> <testmap slice cpu some avg10 | ->`
+ *  and one `TESTMAP <name>` per testmap on the host. */
 export function hostScript(sampleS = 5): string {
   return `set -u
 v() { awk '/^pswpout /{print $2}' /proc/vmstat; }
 o1=$(v); sleep ${sampleS}; o2=$(v)
-echo "HOST $(cut -d' ' -f1 /proc/loadavg) $(nproc) $(awk '/^MemAvailable:/{a=$2}/^SwapTotal:/{t=$2}/^SwapFree:/{f=$2}END{print int(a/1024), int((t-f)/1024)}' /proc/meminfo) $(( (o2 - o1) * $(getconf PAGESIZE) / 1024 / ${sampleS} ))"
+u=$(id -u); psi=$(awk '/^some /{sub("avg10=", "", $2); print $2}' /sys/fs/cgroup/user.slice/user-$u.slice/user@$u.service/app.slice/cpu.pressure 2>/dev/null)
+echo "HOST $(cut -d' ' -f1 /proc/loadavg) $(nproc) $(awk '/^MemAvailable:/{a=$2}/^SwapTotal:/{t=$2}/^SwapFree:/{f=$2}END{print int(a/1024), int((t-f)/1024)}' /proc/meminfo) $(( (o2 - o1) * $(getconf PAGESIZE) / 1024 / ${sampleS} )) \${psi:--}"
 ark testmap list 2>/dev/null | awk 'NR > 1 && $1 != "" {print "TESTMAP " $1}'
 `;
 }
 
 export function parseHost(out: string): HostSnap {
-  const m = /^HOST ([\d.]+) (\d+) (\d+) (\d+) (-?\d+)$/m.exec(out);
+  const m = /^HOST ([\d.]+) (\d+) (\d+) (\d+) (-?\d+)(?: ([\d.]+|-))?$/m.exec(out);
   if (!m) throw new Error(`no HOST line from the host preflight:\n${out.trim().split("\n").slice(-5).join("\n")}`);
-  return { load1: Number(m[1]), cores: Number(m[2]), mem_available_mb: Number(m[3]), swap_used_mb: Number(m[4]), swapout_kbps: Number(m[5]), testmaps: [...out.matchAll(/^TESTMAP (\S+)$/gm)].map((x) => x[1]!) };
+  return {
+    load1: Number(m[1]), cores: Number(m[2]), mem_available_mb: Number(m[3]), swap_used_mb: Number(m[4]), swapout_kbps: Number(m[5]),
+    cpu_some_avg10: m[6] && m[6] !== "-" ? Number(m[6]) : null,
+    testmaps: [...out.matchAll(/^TESTMAP (\S+)$/gm)].map((x) => x[1]!),
+  };
 }
 
-/** A wave starts only on a host that can measure: CPU not oversubscribed (A24: 6 live maps + 6 other
- *  testmaps on 8 cores), not paging (A62/A65: a side's boot reclaim waited 19 min at the swap edge),
- *  no other parity run's testmaps up (A51, A82-A89, A132). */
-export const HOST_LIMITS = { loadPerCore: 1, swapoutKbps: 2048 } as const;
+/** A wave starts only on a host that can measure: the testmaps' own slice not waiting for CPU (A24: 6 live maps + 6
+ *  other testmaps on 8 cores), not paging (A62/A65: a side's boot reclaim waited 19 min at the swap edge), no other
+ *  parity run's testmaps up (A51, A82-A89, A132). CPU is judged by the pressure the testmap slice itself sees, not
+ *  load average: everything that is not a game or a testmap runs at idle CPU weight on the game host (compute
+ *  host-share.mjs), so it raises load (Dec 14: 14.9 on 8 cores) without taking CPU from a testmap. Load is the
+ *  judge only where the pressure file is missing. Measured Dec 14 21:11Z with idle weights on: load 41.7 on 8 cores,
+ *  testmap slice 11% (one busy testmap alone 8-14%, a parity-style pair 2% each), so 20% holds a wave only when the
+ *  testmaps themselves are short of CPU. */
+export const HOST_LIMITS = { cpuSomeAvg10: 20, loadPerCore: 1, swapoutKbps: 2048 } as const;
 
 /** Why the host can't measure now (empty: it can). `own`: this run's testmap prefix. */
 export function hostBusy(h: HostSnap, own: string): string[] {
   const why: string[] = [];
-  if (h.load1 > h.cores * HOST_LIMITS.loadPerCore) why.push(`load ${h.load1} on ${h.cores} cores (limit ${h.cores * HOST_LIMITS.loadPerCore})`);
+  if (h.cpu_some_avg10 != null) {
+    if (h.cpu_some_avg10 > HOST_LIMITS.cpuSomeAvg10) why.push(`testmaps waited for CPU ${h.cpu_some_avg10}% of the last 10 s (limit ${HOST_LIMITS.cpuSomeAvg10}%)`);
+  } else if (h.load1 > h.cores * HOST_LIMITS.loadPerCore) why.push(`load ${h.load1} on ${h.cores} cores (limit ${h.cores * HOST_LIMITS.loadPerCore}; no testmap CPU pressure reading)`);
   if (h.swapout_kbps > HOST_LIMITS.swapoutKbps) why.push(`paging out ${h.swapout_kbps} KB/s (limit ${HOST_LIMITS.swapoutKbps})`);
   const others = h.testmaps.filter((t) => t.startsWith("par-") && !t.startsWith(own));
   if (others.length) why.push(`another parity run's testmaps are up: ${others.join(", ")}`);
   return why;
 }
 
-export const hostText = (h: HostSnap) => `load ${h.load1}/${h.cores} cores, ${h.mem_available_mb} MB available, swap ${h.swap_used_mb} MB used, paging out ${h.swapout_kbps} KB/s, ${h.testmaps.length} testmaps`;
+export const hostText = (h: HostSnap) => `load ${h.load1}/${h.cores} cores, testmap CPU wait ${h.cpu_some_avg10 ?? "?"}%, ${h.mem_available_mb} MB available, swap ${h.swap_used_mb} MB used, paging out ${h.swapout_kbps} KB/s, ${h.testmaps.length} testmaps`;

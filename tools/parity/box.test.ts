@@ -3,20 +3,31 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { finalLine } from "./box.ts";
 import { downScript, launchScript, parseStatus, sections, statusScript } from "./remote.ts";
-import { hostBusy, type HostSnap, LEASE_FILE, parseHost, type RunPlan, unitOf } from "./steps.ts";
+import { hostBusy, hostScript, type HostSnap, LEASE_FILE, parseHost, type RunPlan, unitOf } from "./steps.ts";
 import { type Exec, runPlan, type WaveHooks } from "./wave.ts";
 
 const host = (o: Partial<HostSnap> = {}): HostSnap => ({ load1: 3.2, cores: 8, mem_available_mb: 30000, swap_used_mb: 9000, swapout_kbps: 0, testmaps: [], ...o });
 
 describe("host preflight", () => {
   test("reads the host's numbers and testmaps", () => {
-    const h = parseHost("HOST 13.72 8 17379 9856 12\nTESTMAP par-nkce46-a\nTESTMAP tk-s30\n");
-    expect(h).toEqual({ load1: 13.72, cores: 8, mem_available_mb: 17379, swap_used_mb: 9856, swapout_kbps: 12, testmaps: ["par-nkce46-a", "tk-s30"] });
+    const h = parseHost("HOST 13.72 8 17379 9856 12 3.41\nTESTMAP par-nkce46-a\nTESTMAP tk-s30\n");
+    expect(h).toEqual({ load1: 13.72, cores: 8, mem_available_mb: 17379, swap_used_mb: 9856, swapout_kbps: 12, cpu_some_avg10: 3.41, testmaps: ["par-nkce46-a", "tk-s30"] });
+    expect(parseHost("HOST 13.72 8 17379 9856 12 -").cpu_some_avg10).toBeNull();
+    expect(parseHost("HOST 13.72 8 17379 9856 12").cpu_some_avg10).toBeNull();
     expect(() => parseHost("bash: ark: command not found")).toThrow(/no HOST line/);
+  });
+  test("the preflight reads CPU pressure from the testmaps' own slice, the ark login's app.slice", () => {
+    expect(hostScript()).toContain("/sys/fs/cgroup/user.slice/user-$u.slice/user@$u.service/app.slice/cpu.pressure");
+    expect(hostScript()).toContain("${psi:--}");
   });
   test("a crowded, paging host or another parity run's testmaps hold the wave; other testmaps are only listed", () => {
     expect(hostBusy(host({ testmaps: ["tk-s30", "wd1", "par-abc123-1a"] }), "par-abc123-")).toEqual([]);
-    expect(hostBusy(host({ load1: 13.7 }), "par-x-")).toEqual(["load 13.7 on 8 cores (limit 8)"]);
+    // Load from idle-weight work (agents, MC servers, builds) never holds a wave: only the testmaps' own CPU wait does.
+    expect(hostBusy(host({ load1: 14.9, cpu_some_avg10: 2.1 }), "par-x-")).toEqual([]);
+    expect(hostBusy(host({ load1: 41.7, cpu_some_avg10: 11 }), "par-x-")).toEqual([]);
+    expect(hostBusy(host({ load1: 3, cpu_some_avg10: 22.5 }), "par-x-")).toEqual(["testmaps waited for CPU 22.5% of the last 10 s (limit 20%)"]);
+    // No pressure file (not cgroup v2): load average is the judge, as before.
+    expect(hostBusy(host({ load1: 13.7 }), "par-x-")).toEqual(["load 13.7 on 8 cores (limit 8; no testmap CPU pressure reading)"]);
     expect(hostBusy(host({ swapout_kbps: 9000 }), "par-x-").join()).toMatch(/paging out 9000 KB\/s/);
     expect(hostBusy(host({ testmaps: ["par-nkce46-a", "par-nkce46-b"] }), "par-x-")).toEqual(["another parity run's testmaps are up: par-nkce46-a, par-nkce46-b"]);
   });
