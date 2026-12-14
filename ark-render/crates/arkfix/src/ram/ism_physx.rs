@@ -25,7 +25,7 @@ use crate::ram::cas;
 use crate::ram::foliage::{
     FClusterNode, Transform3, aabb_overlaps, inverse_transform_aabb, is_instance_visible_bits, transform_aabb,
 };
-use crate::{BIT_RAM_OPT, active};
+use crate::{BIT_RAM_LAZY_ISM_PHYSX, BIT_RAM_OPT, active};
 use ark_server_abi::offsets::{
     FBODY_INSTANCE_COPY_PROPS, FBODY_INSTANCE_CTOR, FBODY_INSTANCE_INIT_BODY, FBODY_INSTANCE_IS_SILENCED,
     FBODY_INSTANCE_RIGID_ACTOR_SYNC, FBODY_INSTANCE_SET_COLL_ENABLED, FBODY_INSTANCE_SIZE, FBODY_INSTANCE_TERM_BODY,
@@ -757,6 +757,7 @@ pub fn stats() -> IsmPhysxStats {
 
 fn lazy_ism_physx_enabled() -> bool {
     active(BIT_RAM_OPT)
+        && active(BIT_RAM_LAZY_ISM_PHYSX)
         && !std::env::var("ARKFIX_NO_LAZY_ISM_PHYSX")
             .ok()
             .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))

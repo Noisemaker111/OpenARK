@@ -57,7 +57,28 @@ pub(crate) const BEHAVIOR_SHORTCUTS: u64 = BIT_STASIS_TIMERS
     | BIT_FAST_REPOP
     | BIT_ADAPTIVE_MATINEE
     | BIT_PHYSX_30HZ
-    | BIT_THROTTLE_WORLD_LOOPS;
+    | BIT_THROTTLE_WORLD_LOOPS
+    // DEAD-END: the Wave-19 game-mode-tick decimation only (not the movie-scene guard in
+    // cpu_wave19.rs, which is behavior-identical). Live parity 2026-12-13: that bit alone vs stock
+    // on TheIsland: route awake 24.2 -> 12.8
+    // dinos, structures_end 397 -> 383, and empty-phase world_rate unstable (A 0.917 vs B 1.167).
+    // It decimates AShooterGameMode::Tick to 30 Hz with dt capped at 60 ms: at the 3 Hz empty
+    // cadence the cap discards most accumulated time (world clock runs slow/variable), and engine
+    // code that keys behavior off call rate, not dt, changes with it. Off by default.
+    | BIT_WAVE19_OPT
+    // DEAD-END: Wave-25 rewrites looping Blueprint timer rates (< 1/30 s -> 1/30 s near players,
+    // 0.5 s beyond 150 m) and parks timers whose owner/instigator is stasised (stasis_timers.rs):
+    // different work by design, not the same work faster. Its one parity run (bit alone, TheIsland,
+    // 10 s empty + 120 s route, 2026-12-13) passed, but the probe does not sample far-actor timer
+    // cadence, so a pass cannot show it identical. Off by default (Stage 55.2, 2026-12-14).
+    | BIT_WAVE25_OPT
+    // The Wave-9 save-compat patches (ram/hibernation.rs) take the `-dedihibernation` branch in
+    // InitGame, which runs the hibernation-manager game path on a dedicated server. Live parity
+    // 2026-12-14 (TheIsland, one world time): RAM_OPT core alone -170 wild dinos at route end and
+    // -15 at start; RAM_OPT with every memory part but this one: dinos match stock (RSS 567 MB kept).
+    // Every live map booted 2026-12-14 04:24 with it on and woke 0 parked dinos, so no live save
+    // needs it. Turn it on (ARKFIX_MASK) only to drain a save that still holds Wave-9 parked dinos.
+    | BIT_RAM_HIBERNATION_COMPAT;
 
 pub(crate) const BIT_CORES: u64 = 1 << 0;
 pub(crate) const BIT_FNAME: u64 = 1 << 1;
@@ -101,6 +122,14 @@ pub(crate) const BIT_WAVE21_OPT: u64 = 1 << 42;
 pub(crate) const BIT_WAVE22_OPT: u64 = 1 << 43;
 pub(crate) const BIT_WAVE23_OPT: u64 = 1 << 44;
 pub(crate) const BIT_WAVE25_OPT: u64 = 1 << 45;
+// BIT_RAM_OPT's parts that change what the engine holds, each A/B'd on its own (each also needs
+// BIT_RAM_OPT). Parity 2026-12-14: RAM_OPT alone ends a 120 s route ~100 wild dinos short of stock.
+pub(crate) const BIT_RAM_LAZY_FOLIAGE: u64 = 1 << 46;
+pub(crate) const BIT_RAM_LAZY_ISM_PHYSX: u64 = 1 << 47;
+pub(crate) const BIT_RAM_CAS: u64 = 1 << 48;
+pub(crate) const BIT_RAM_COLD: u64 = 1 << 49;
+/// Off by default (in BEHAVIOR_SHORTCUTS): only for draining a save with Wave-9 parked dinos.
+pub(crate) const BIT_RAM_HIBERNATION_COMPAT: u64 = 1 << 50;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`

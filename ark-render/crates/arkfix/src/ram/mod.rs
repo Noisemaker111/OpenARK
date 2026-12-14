@@ -10,7 +10,7 @@ pub mod trim;
 
 use crate::hook::Prologue;
 use crate::hotswap::attach_hook;
-use crate::{BIT_RAM_OPT, active};
+use crate::{BIT_RAM_CAS, BIT_RAM_OPT, active};
 use ark_contracts::kv::{atomic_write_logged, json_escape};
 use ark_contracts::paths::{LIVEMODS_LOADED_JSON, resolve_state_dir};
 use ark_server_abi::offsets::{
@@ -189,6 +189,7 @@ static SAVE_TIME_INIT: AtomicBool = AtomicBool::new(false);
 
 fn cas_enabled() -> bool {
     active(BIT_RAM_OPT)
+        && active(BIT_RAM_CAS)
         && malloc_opt::is_cas_free_safe()
         && !std::env::var("ARKFIX_NO_CAS")
             .ok()

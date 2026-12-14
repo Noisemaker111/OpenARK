@@ -972,7 +972,8 @@ struct Worker {
 static WORKER: OnceLock<Worker> = OnceLock::new();
 
 fn cold_reclaim_disabled() -> bool {
-    std::env::var("ARKFIX_NO_COLD_RECLAIM")
+    !crate::active(crate::BIT_RAM_COLD)
+        || std::env::var("ARKFIX_NO_COLD_RECLAIM")
         .ok()
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
