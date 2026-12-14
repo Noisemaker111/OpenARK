@@ -1,6 +1,6 @@
 // Offline tests for `tools/worktree-setup.ts` (pdbscan hardlink, pdbscan-index junction, kache detection, baseline merge driver).
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -82,7 +82,8 @@ describe("worktree-setup bootstrapper", () => {
 
   test("registers the hygiene-baseline merge driver in a git checkout (check mode only reports)", () => {
     const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
-    const root = mkdtempSync(join(tmpdir(), "openark-wt-driver-"));
+    // realpath: a Windows runner hands out 8.3 temp paths (RUNNER~1) that the driver path spells out long.
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "openark-wt-driver-")));
     try {
       const git = (...a: string[]) => spawnSync("git", a, { cwd: root, encoding: "utf8" });
       expect(git("init", "-q", "-b", "main").status).toBe(0);

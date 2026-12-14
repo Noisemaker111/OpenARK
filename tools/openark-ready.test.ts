@@ -139,7 +139,7 @@ describe("openark ready CLI on a real git repo", () => {
       expect(out.onTopOfOriginMain).toBe(true);
       expect(readFileSync(marker, "utf8")).toBe("ran");
       expect(existsSync(path.join(root, "h.txt"))).toBe(true);
-      expect(readFileSync(path.join(root, "g.txt"), "utf8")).toBe("worker\n");
+      expect(readFileSync(path.join(root, "g.txt"), "utf8").replace(/\r\n/g, "\n")).toBe("worker\n");
       // Driver registration was attempted; the temp repo has no driver script, so it skips cleanly.
       expect(["skipped", "registered"]).toContain(out.mergeDriver.action);
     } finally {
