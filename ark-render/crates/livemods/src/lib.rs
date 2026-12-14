@@ -16,6 +16,7 @@ pub mod map_sync;
 pub mod mod_disable;
 pub mod mod_rules;
 pub mod netrate;
+pub mod parity_probe;
 pub mod payload_ver;
 pub mod pings;
 pub mod plan;
@@ -129,8 +130,7 @@ mod tick {
     use std::collections::HashSet;
     use std::ffi::{CStr, c_char};
     use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::{sync::Mutex, time::{Duration, Instant}};
 
     const PASS: Duration = Duration::from_millis(100);
 

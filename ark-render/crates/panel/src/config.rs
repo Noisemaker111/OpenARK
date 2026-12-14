@@ -175,8 +175,8 @@ pub struct Game {
     pub port: u16,
     pub query_port: u16,
     pub rcon_port: u16,
-    /// `-nitradotest2`: the server's own switch that drops an empty map to 3 ticks a
-    /// second (docs/findings.md).
+    /// `-nitradotest2` (empty map at 3 ticks a second). Off by default: parity 2026-12-14 measured awake
+    /// 19.6 -> 1.0, -245 wild dinos, -27 structures in 60 s empty, route awake 41.9 -> 33.4 (CPU 26.4% -> 4.4%).
     pub low_tick_when_empty: bool,
     /// Ticks a second while players are on (UNetDriver::NetServerMaxTickRate, stock 30).
     /// The gap between ticks is the server's part of hit registration: 33 ms at 30, 9 ms at
@@ -218,7 +218,7 @@ impl Game {
             port: 7777,
             query_port: 27015,
             rcon_port: 32330,
-            low_tick_when_empty: true,
+            low_tick_when_empty: false,
             tick_rate: default_tick_rate(),
             extra_args: String::new(),
             pve: None,

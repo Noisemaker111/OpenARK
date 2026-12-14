@@ -25,6 +25,7 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
     let mut mods_explicit = false;
     let mut livemods_override: Option<PathBuf> = None;
     let mut arkfix_override: Option<PathBuf> = None;
+    let mut arkfix_mask: Option<String> = None;
     let mut no_dinos = false;
     let mut offpc_client = false;
     let mut lan_match = false;
@@ -64,6 +65,10 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
             }
             "--arkfix" if i + 1 < opts.len() => {
                 arkfix_override = Some(PathBuf::from(opts[i + 1]));
+                i += 2;
+            }
+            "--arkfix-mask" if i + 1 < opts.len() => {
+                arkfix_mask = Some(opts[i + 1].to_string());
                 i += 2;
             }
             "--no-dinos" => {
@@ -255,6 +260,7 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
              {gate_env}\
              export ARKFIX_LIVE_SETTINGS={kv}\n\
              export ARKFIX_LIVEMODS={livemods}\n\
+             {arkfix_mask_env}\
              exec /usr/bin/stdbuf -oL -eL ./ShooterGameServer \"$(cat {url_file})\" -ansimalloc -server -log={log_file} -FORCELOGFLUSH -NoBattlEye -AltSaveDirectoryName={save_dir_name} -ConfigsUseAltDir{automods}{extra_flags} -nitradotest2\n",
             bin_dir = shell_escape(&c.server_dir().join("ShooterGame/Binaries/Linux").display().to_string()),
             log_full = shell_escape(&log_full.display().to_string()),
@@ -262,6 +268,11 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
             // crates/offpc: keeps the Wine test client, whose Steam ticket fails, connected.
             offpc = if offpc_client { format!(":{}", c.ark_dir.join("bin/liboffpc.so").display()) } else { String::new() },
             gate_env = gate_env,
+            // arkfix reads ARKFIX_MASK at preload init, so boot-only fixes (loadfix, fork save, ram) are in effect from the first line.
+            arkfix_mask_env = match &arkfix_mask {
+                Some(m) => format!("export ARKFIX_MASK={}\n", shell_escape(m)),
+                None => String::new(),
+            },
             kv = shell_escape(&kv_path.display().to_string()),
             livemods = shell_escape(&livemods_so.display().to_string()),
             url_file = shell_escape(&dir.join("url.txt").display().to_string()),

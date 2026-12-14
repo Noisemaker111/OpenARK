@@ -1,0 +1,179 @@
+// What `openark parity` can A/B, and what is on by default today. Defaults are read from the code
+// that sets them (arkfix's mask, the panel's launch config, the client opt registry), never copied.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+export const ROOT = resolve(import.meta.dir, "../..");
+const src = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
+
+export const ARKFIX_LIB = "ark-render/crates/arkfix/src/lib.rs";
+export const PANEL_CONFIG = "ark-render/crates/panel/src/config.rs";
+export const OPT_REGISTRY = "ark-render/crates/ark-render/src/opt_registry.rs";
+/** What measures and judges: a change here re-opens every record. */
+const PROBE_FILES = ["ark-render/crates/livemods/src/parity_probe.rs", "ark-render/crates/livemods/src/parity_probe", "tools/parity/probe.ts", "tools/parity/diff.ts"];
+const ARKFIX_FILES = ["ark-render/crates/arkfix", "ark-render/crates/arkhook", "games/evolved/ark-server-abi"];
+
+const U64 = (1n << 64n) - 1n;
+
+export interface ArkfixBits { bits: Map<string, number>; shortcuts: string[] }
+
+/** `pub(crate) const BIT_X: u64 = 1 << N;` and the `BEHAVIOR_SHORTCUTS` list from arkfix's lib.rs. */
+export function arkfixBits(raw = src(ARKFIX_LIB)): ArkfixBits {
+  // Comments first: a `;` or a BIT_ name in a DEAD-END note must not end or join the list.
+  const text = raw.replace(/\/\/[^\n]*/g, "");
+  const bits = new Map<string, number>();
+  for (const m of text.matchAll(/const (BIT_[A-Z0-9_]+): u64 = 1 << (\d+);/g)) bits.set(m[1]!, Number(m[2]));
+  const expr = /const BEHAVIOR_SHORTCUTS: u64 =([^;]+);/.exec(text)?.[1];
+  if (!expr || !bits.size) throw new Error(`${ARKFIX_LIB}: BIT_* constants or BEHAVIOR_SHORTCUTS not found`);
+  const shortcuts = [...expr.matchAll(/BIT_[A-Z0-9_]+/g)].map((m) => m[0]);
+  for (const s of shortcuts) if (!bits.has(s)) throw new Error(`${ARKFIX_LIB}: BEHAVIOR_SHORTCUTS names unknown ${s}`);
+  if (!/arkfix_mask: AtomicU64 = AtomicU64::new\(u64::MAX & !BEHAVIOR_SHORTCUTS\)/.test(text)) {
+    throw new Error(`${ARKFIX_LIB}: the default mask is no longer u64::MAX & !BEHAVIOR_SHORTCUTS; teach tools/parity/cases.ts the new rule`);
+  }
+  return { bits, shortcuts };
+}
+
+export const maskOf = (names: string[], b: ArkfixBits) => names.reduce((m, n) => m | (1n << BigInt(b.bits.get(n)!)), 0n);
+
+/** Bits a server runs with by default: every defined bit except the behavior shortcuts. */
+export function defaultArkfixBits(b = arkfixBits()): string[] {
+  return [...b.bits.keys()].filter((n) => !b.shortcuts.includes(n)).sort();
+}
+
+/** `low_tick_when_empty: true|false` in the panel's `Default for` the map launch config. */
+export function lowTickDefault(text = src(PANEL_CONFIG)): boolean {
+  const m = /low_tick_when_empty: (true|false),/.exec(text);
+  if (!m) throw new Error(`${PANEL_CONFIG}: low_tick_when_empty default not found`);
+  return m[1] === "true";
+}
+
+export interface ClientOpt { id: string; tier: string; on: boolean }
+
+/** Every `OptDescriptor::new(ids::X, OptTier::T, ..., default)` in the client opt registry. */
+export function clientOpts(text = src(OPT_REGISTRY)): ClientOpt[] {
+  const ids = new Map([...text.matchAll(/pub const ([A-Z0-9_]+): &str = "([^"]+)";/g)].map((m) => [m[1]!, m[2]!]));
+  const table = /pub static OPT_REGISTRY: \[OptDescriptor; \d+\] = \[([\s\S]*?)\n\];/.exec(text)?.[1];
+  if (!table) throw new Error(`${OPT_REGISTRY}: OPT_REGISTRY table not found`);
+  const out: ClientOpt[] = [];
+  for (const m of table.matchAll(/OptDescriptor::new\(ids::([A-Z0-9_]+), OptTier::(\w+),[^\n]*?, (true|false)\),/g)) {
+    out.push({ id: ids.get(m[1]!) ?? m[1]!, tier: m[2]!, on: m[3] === "true" });
+  }
+  if (!out.length) throw new Error(`${OPT_REGISTRY}: no OptDescriptor::new rows found`);
+  return out;
+}
+
+/** One side of an A/B: the arkfix mask and the empty-map 3 Hz switch for the run. */
+export interface Side { mask: bigint; idle: 0 | 1 }
+
+export interface Case {
+  id: string;
+  says: string;
+  a: Side;
+  b: Side;
+  /** What a correct harness must say: shortcuts must fail, defaults must pass. */
+  expect: "pass" | "fail" | "measure";
+  /** Files whose content the record is keyed by (the change, plus the probe that measured it). */
+  covers: string[];
+  /** arkfix bits on in B beyond A, for the gate. */
+  bits?: string[];
+}
+
+export function cases(b = arkfixBits()): Case[] {
+  const defaults = defaultArkfixBits(b);
+  const stock: Side = { mask: 0n, idle: 1 };
+  const list: Case[] = [
+    {
+      id: "stock-vs-stock",
+      says: "noise floor: two stock runs from one save; every tolerance must hold here",
+      a: stock,
+      b: stock,
+      expect: "pass",
+      covers: PROBE_FILES,
+    },
+    {
+      id: "low-tick-when-empty",
+      says: "the server's own -nitradotest2: an empty map drops to 3 Hz (panel default on)",
+      a: { mask: 0n, idle: 0 },
+      b: { mask: 0n, idle: 1 },
+      expect: "pass",
+      covers: [...PROBE_FILES, PANEL_CONFIG],
+    },
+    {
+      id: "arkfix-defaults",
+      says: "every arkfix bit a server runs with by default, against all fixes off",
+      a: stock,
+      b: { mask: U64 & ~maskOf(b.shortcuts, b), idle: 1 },
+      expect: "pass",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: defaults,
+    },
+    {
+      id: "behavior-shortcuts",
+      says: "the fixes that froze dinos and supply drops (Jon 12/13); the harness must fail them",
+      a: stock,
+      b: { mask: maskOf(b.shortcuts, b), idle: 1 },
+      expect: "fail",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: [...b.shortcuts].sort(),
+    },
+  ];
+  // Bisect halves for when arkfix-defaults fails and the culprit is a combination, not a single bit.
+  const byBit = [...defaults].sort((x, y) => b.bits.get(x)! - b.bits.get(y)!);
+  const mid = Math.ceil(byBit.length / 2);
+  for (const [id, half] of [
+    ["arkfix-defaults-lo", byBit.slice(0, mid)],
+    ["arkfix-defaults-hi", byBit.slice(mid)],
+  ] as const) {
+    list.push({
+      id,
+      says: `default bits ${half[0]}..${half.at(-1)} together (bisect half of arkfix-defaults)`,
+      a: stock,
+      b: { mask: maskOf(half, b), idle: 1 },
+      expect: "measure",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: half,
+    });
+  }
+  const waves = defaults.filter((n) => n.startsWith("BIT_WAVE"));
+  if (waves.length) {
+    list.push({
+      id: "arkfix-waves",
+      says: "the WAVE-family default bits together (bisect half of arkfix-defaults)",
+      a: stock,
+      b: { mask: maskOf(waves, b), idle: 1 },
+      expect: "measure",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: waves,
+    });
+  }
+  for (const [name, bit] of [...b.bits].sort((x, y) => x[1] - y[1])) {
+    list.push({
+      id: `arkfix-${name.slice(4).toLowerCase().replace(/_/g, "-")}`,
+      says: `arkfix ${name} (bit ${bit}) alone against all fixes off`,
+      a: stock,
+      b: { mask: 1n << BigInt(bit), idle: 1 },
+      expect: b.shortcuts.includes(name) ? "fail" : "measure",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: [name],
+    });
+  }
+  return list;
+}
+
+/** `arkfix-mask-<hex>`: any set of arkfix bits against stock, for bisecting a failing set in one parallel run. */
+export function maskCase(id: string, b = arkfixBits()): Case | undefined {
+  const m = /^arkfix-mask-([0-9a-f]+)$/.exec(id);
+  if (!m) return undefined;
+  const mask = BigInt(`0x${m[1]}`);
+  const bits = [...b.bits].filter(([, n]) => (mask >> BigInt(n)) & 1n).sort((x, y) => x[1] - y[1]).map(([n]) => n);
+  if (maskOf(bits, b) !== mask) throw new Error(`${id}: mask names bits arkfix does not define`);
+  return { id, says: `arkfix ${bits.join(" ")} against all fixes off`, a: { mask: 0n, idle: 1 }, b: { mask, idle: 1 }, expect: "measure", covers: [...PROBE_FILES, ...ARKFIX_FILES], bits };
+}
+
+export function findCase(id: string): Case {
+  const c = cases().find((x) => x.id === id) ?? maskCase(id);
+  if (!c) throw new Error(`no parity case '${id}' (openark parity list)`);
+  return c;
+}
+
+export const hex = (m: bigint) => m.toString(16);
