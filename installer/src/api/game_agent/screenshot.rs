@@ -35,6 +35,17 @@ fn is_blank_rgba(rgba: &[u8]) -> bool {
     rgba.chunks_exact(4).all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0)
 }
 
+/// The frame to save: the first non-blank of PrintWindow/BitBlt, else nothing. A blank
+/// frame is never saved as a successful screenshot (the first grab right after a world
+/// load comes back black while the game is still presenting its first real frame).
+fn pick_capture(printed: Option<Vec<u8>>, fallback: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    match (printed, fallback) {
+        (Some(rgba), _) if !is_blank_rgba(&rgba) => Some(rgba),
+        (_, Some(rgba)) if !is_blank_rgba(&rgba) => Some(rgba),
+        _ => None,
+    }
+}
+
 /// Encode RGBA8 pixels as a PNG (same writer shape as the GUI screenshot export).
 fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
@@ -187,18 +198,12 @@ mod win {
         let (w, h) = (width as u32, height as u32);
 
         let printed = unsafe { grab(hwnd, width, height, rect, true) };
-        let rgba = match printed {
-            Some(rgba) if !is_blank_rgba(&rgba) => rgba,
-            printed_or_blank => {
-                // PrintWindow failed or came back black: copy the on-screen pixels.
-                let fallback = unsafe { grab(hwnd, width, height, rect, false) };
-                match (printed_or_blank, fallback) {
-                    (_, Some(rgba)) if !is_blank_rgba(&rgba) => rgba,
-                    (Some(rgba), _) => rgba,
-                    _ => return Err("Capturing the game window produced a blank image.".into()),
-                }
-            }
-        };
+        // PrintWindow failed or came back black: copy the on-screen pixels.
+        let fallback = unsafe { grab(hwnd, width, height, rect, false) };
+        let rgba = pick_capture(printed, fallback).ok_or_else(|| {
+            "Capturing the game window produced a blank image (the world may still be loading its first presented frame; retry in a few seconds)."
+                .to_string()
+        })?;
 
         let png = encode_png(w, h, &rgba)?;
         if let Some(parent) = dest.parent() {
@@ -218,7 +223,7 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{bgra_to_rgba, encode_png, is_blank_rgba};
+    use super::{bgra_to_rgba, encode_png, is_blank_rgba, pick_capture};
 
     #[test]
     fn bgra_swaps_to_rgba_with_opaque_alpha() {
@@ -231,6 +236,19 @@ mod tests {
         assert!(is_blank_rgba(&[0, 0, 0, 0, 0, 0, 0, 255]));
         assert!(!is_blank_rgba(&[0, 0, 0, 255, 1, 0, 0, 255]));
         assert!(is_blank_rgba(&[]));
+    }
+
+    #[test]
+    fn blank_frames_are_never_picked_as_a_capture() {
+        let blank = vec![0, 0, 0, 255];
+        let frame = vec![10, 20, 30, 255];
+        // Both blank (first grab after load): nothing to save, caller retries.
+        assert_eq!(pick_capture(Some(blank.clone()), Some(blank.clone())), None);
+        assert_eq!(pick_capture(None, None), None);
+        assert_eq!(pick_capture(Some(blank.clone()), None), None);
+        // A real frame from either path wins over a blank from the other.
+        assert_eq!(pick_capture(Some(blank), Some(frame.clone())), Some(frame.clone()));
+        assert_eq!(pick_capture(Some(frame.clone()), None), Some(frame));
     }
 
     #[test]
