@@ -2,9 +2,10 @@
 name = "ark-package"
 version = "0.1.0"
 edition = "2024"
-description = "ASE cooked packages (.uasset/.umap, UE 4.5 + ARK licensee 10) read and written byte for byte: the native server's content module, step 1 (package headers) and step 2 (tagged properties)"
+description = "ASE cooked packages (.uasset/.umap, UE 4.5 + ARK licensee 10) read and written byte for byte: the native server's content module (headers, tagged properties, class definitions and bytecode, class defaults against a running server)"
 
 [dependencies]
+ark-contracts = { path = "../../../helpers/ark-contracts" }
 ue-archive = { path = "../ue-archive" }
 
 [[bin]]

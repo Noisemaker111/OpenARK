@@ -525,3 +525,174 @@ mod fields {
         }
     }
 }
+
+mod defaults {
+    use super::*;
+    use crate::defaults::{check, Diff, Unloaded};
+    use crate::props::{Tag, RF_CLASS_DEFAULT_OBJECT};
+    use ark_contracts::class_defaults::{Object, Value as SV, CPF_ZERO_ON_DEDICATED_LOAD};
+    use ue_archive::{tagged, Writer};
+
+    /// A default object of every value kind the dump compares, flattened into the dump's form and
+    /// checked against a server's values: equal ones count, a different float, a missing array
+    /// element and an object path in another case are told apart.
+    #[test]
+    fn default_object_values_check_against_the_server_dump() {
+        let mut p = Package::read(&build(&[b"x"], 0)).unwrap();
+        let base = p.names.len() as i32;
+        let words = ["Health", "IntProperty", "Speed", "FloatProperty", "bAlive", "BoolProperty", "Kind", "ByteProperty", "EKind", "EKind::Big", "Owner", "ObjectProperty", "Loc", "StructProperty", "Vector", "Ints", "ArrayProperty", "Label", "TextProperty", "Title", "StrProperty"];
+        p.names.extend(words.map(ArkStr::new));
+        let n = |s: &str| NameRef { index: base + words.iter().position(|w| *w == s).unwrap() as i32, instance: 0 };
+        let none = NameRef { index: 5, instance: 0 };
+        let mut w = Writer::default();
+        let mut prop = |name: &str, ty: &str, tag: Tag, v: &[u8]| {
+            tagged::write_tag(&mut w, n(name), n(ty), v.len() as i32, 0, tag);
+            w.bytes(v);
+        };
+        prop("Health", "IntProperty", Tag::None, &7i32.to_le_bytes());
+        prop("Speed", "FloatProperty", Tag::None, &2.5f32.to_le_bytes());
+        prop("bAlive", "BoolProperty", Tag::Bool(1), &[]);
+        prop("Kind", "ByteProperty", Tag::Byte(n("EKind")), &[n("EKind::Big").index.to_le_bytes(), 0i32.to_le_bytes()].concat());
+        prop("Owner", "ObjectProperty", Tag::None, &(-2i32).to_le_bytes());
+        prop("Loc", "StructProperty", Tag::Struct(n("Vector")), &[1f32.to_le_bytes(), 2f32.to_le_bytes(), 3f32.to_le_bytes()].concat());
+        prop("Ints", "ArrayProperty", Tag::Array(n("IntProperty")), &[2i32.to_le_bytes(), 5i32.to_le_bytes(), (-1i32).to_le_bytes()].concat());
+        prop("Label", "TextProperty", Tag::None, &[0, 0, 0, 0, 0xff]);
+        prop("Title", "StrProperty", Tag::None, &[&4i32.to_le_bytes()[..], b"R\"x\0"].concat());
+        w.name(none);
+        let data = w.into_vec();
+        let body = p.read_body(&data, -2, RF_CLASS_DEFAULT_OBJECT).unwrap();
+        let mut flat = Vec::new();
+        p.flatten(body.props.as_ref().unwrap(), "/Game/Dinos/Rex", "", &mut flat);
+        let s = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(
+            flat,
+            [
+                s("Health", "7"),
+                s("Speed", "0x40200000"),
+                s("bAlive", "true"),
+                s("Kind", "EKind::Big"),
+                s("Owner", "/Script/CoreUObject.PrimalGameData_BP"),
+                s("Loc", "bin=0000803f0000004000004040"),
+                s("Ints", "n=2"),
+                s("Ints[0]", "5"),
+                s("Ints[1]", "-1"),
+                s("Label", "?"),
+                s("Title", "\"R\\\"x\""),
+            ]
+        );
+        assert_eq!(p.path_of(1, "/Game/Dinos/Rex"), "/Game/Dinos/Rex.Default__PrimalGameData_BP");
+        assert_eq!(p.path_of(0, "/Game/Dinos/Rex"), "None");
+
+        let v = |key: &str, kind: &str, value: &str| SV { key: key.into(), kind: kind.into(), flags: 0, value: value.into() };
+        let server = Object {
+            path: "/Game/Dinos/Rex.Default__PrimalGameData_BP".into(),
+            values: vec![
+                v("Speed", "FloatProperty", "0x40400000"),
+                v("bAlive", "BoolProperty", "true"),
+                v("Kind", "ByteProperty", "ekind::big"),
+                v("Owner", "ObjectProperty", "/script/coreuobject.PrimalGameData_BP"),
+                v("Loc", "StructProperty", "struct Vector bin=0000803f0000004000004040"),
+                v("Loc.X", "FloatProperty", "0x3f800000"),
+                v("Ints", "ArrayProperty", "n=1"),
+                v("Ints[0]", "IntProperty", "5"),
+                v("Label", "TextProperty", "?"),
+                v("Title", "StrProperty", "\"R\\\"x\""),
+                v("Mass", "FloatProperty", "0x3f800000"),
+            ],
+        };
+        let c = check(&flat, &server, &mut |_| None);
+        assert_eq!((c.identical, c.skipped, c.zeroed), (6, 1, 0)); // bAlive, Kind, Owner, Loc, Ints[0], Title; Label not compared
+        let d = |key: &str, package: &str, server: &str, kind: &str| Diff { key: key.into(), package: package.into(), server: server.into(), kind: kind.into(), flags: 0 };
+        assert_eq!(
+            c.differ,
+            vec![
+                d("Speed", "0x40200000", "0x40400000", "FloatProperty"),
+                d("Ints", "n=2", "n=1", "ArrayProperty"),
+                d("Ints[1]", "-1", "<none>", ""),
+            ]
+        );
+        // The server writes every property the request names, so Health is one its class lacks.
+        assert_eq!(c.not_on_server, vec!["Health".to_string()]);
+        assert_eq!(c.server_only, vec![("Mass".to_string(), "FloatProperty".to_string(), 0)]);
+    }
+
+    /// Strings the dedicated server empties on load count apart from differences; a struct member
+    /// the server's struct lacks is one its loader skips; keys match without case; the elements of
+    /// a static array the package sets one element of are not server-only.
+    #[test]
+    fn emptied_strings_and_missing_struct_members_are_told_apart() {
+        let s = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let flat = vec![s("Desc", "struct"), s("desc.Name", "\"Rex\""), s("Desc.Hud", "\"Bitten!\""), s("Desc.Gone", "1"), s("Desc.Align", "None"), s("Note", "\"\""), s("Tag", "\"x\""), s("Max#1", "5")];
+        let v = |key: &str, kind: &str, flags: u64, value: &str| SV { key: key.into(), kind: kind.into(), flags, value: value.into() };
+        let zero = CPF_ZERO_ON_DEDICATED_LOAD;
+        let server = Object {
+            path: "/Game/Buffs/Bite.Default__Bite_C".into(),
+            values: vec![
+                v("Desc", "StructProperty", 0, "struct BuffDescription"),
+                v("Desc.Name", "StrProperty", 0, "\"Rex\""),
+                v("Desc.Hud", "StrProperty", zero, "\"\""),
+                v("Desc.Align", "ByteProperty", 0, "EAlign::EAlign_MAX"),
+                v("Note", "StrProperty", zero, "\"\""),
+                v("Tag", "StrProperty", 0, "\"\""),
+                v("Max", "IntProperty", 0, "0"),
+                v("Max#1", "IntProperty", 0, "5"),
+                v("Max#2", "IntProperty", 0, "0"),
+            ],
+        };
+        let c = check(&flat, &server, &mut |_| None);
+        assert_eq!((c.identical, c.zeroed, c.enum_max), (3, 1, 1)); // desc.Name, Note, Max#1; Desc.Hud emptied; Desc.Align None -> _MAX
+        assert_eq!(c.not_on_server, vec!["Desc.Gone".to_string()]);
+        assert_eq!(c.differ, vec![Diff { key: "Tag".into(), package: "\"x\"".into(), server: "\"\"".into(), kind: "StrProperty".into(), flags: 0 }]);
+        assert!(c.server_only.is_empty());
+    }
+
+    /// A structure the server makes start dormant, and references the server holds as `None`:
+    /// counted with the reason the resolver gives, a reference it says should load still differs.
+    #[test]
+    fn dormant_actors_and_unloaded_references_count_apart() {
+        let s = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let flat = vec![s("NetDormancy", "DORM_Awake"), s("ItemIcon", "/Game/UI/ICon/Pumpkin.Pumpkin"), s("Mesh", "/Game/Meshes/Rex.Rex")];
+        let v = |key: &str, kind: &str, value: &str| SV { key: key.into(), kind: kind.into(), flags: 0, value: value.into() };
+        let server = Object {
+            path: "/Game/Structures/Switch.Default__Switch_C".into(),
+            values: vec![v("NetDormancy", "ByteProperty", "DORM_DormantAll"), v("ItemIcon", "ObjectProperty", "None"), v("Mesh", "ObjectProperty", "None")],
+        };
+        let mut asked = Vec::new();
+        let c = check(&flat, &server, &mut |p| {
+            asked.push(p.to_string());
+            p.contains("ICon").then_some(Unloaded::CASE_DIFFERS)
+        });
+        assert_eq!(c.dormant, 1);
+        assert_eq!(c.unloaded, vec![("ItemIcon".to_string(), Unloaded::CASE_DIFFERS)]);
+        assert_eq!(c.differ.len(), 1);
+        assert_eq!(c.differ[0].key, "Mesh");
+        assert_eq!(asked, ["/Game/UI/ICon/Pumpkin.Pumpkin", "/Game/Meshes/Rex.Rex"]);
+    }
+
+    /// Why a referenced object does not load: its package file's case, no package, no export, an
+    /// export marked not for server; script objects and loadable exports load.
+    #[test]
+    fn unloaded_says_why_from_the_files() {
+        let dir = std::env::temp_dir().join(format!("arkpkg-unloaded-{}", std::process::id()));
+        let icons = dir.join("PrimalEarth").join("Icon");
+        std::fs::create_dir_all(&icons).unwrap();
+        let b = build(&[b"x", b"y"], 0);
+        let mut p = Package::read(&b).unwrap();
+        p.exports[1].not_for_server = 1;
+        let head = p.write_header();
+        std::fs::write(icons.join("HUD.uasset"), [&head[..], &b[head.len()..]].concat()).unwrap();
+        // The exports' class is /Script/CoreUObject.PrimalGameData_BP.
+        assert_eq!(p.path_of(p.exports[0].class, ""), "/Script/CoreUObject.PrimalGameData_BP");
+        let mut u = Unloaded::new(&dir, &["/Script/CoreUObject.PrimalGameData_BP".into()]);
+        assert_eq!(u.why("/Game/PrimalEarth/Icon/HUD.Default__PrimalGameData_BP"), None);
+        assert_eq!(u.why("/Game/PrimalEarth/Icon/HUD.Default__PrimalGameData_BP_0"), Some(Unloaded::NOT_FOR_SERVER));
+        assert_eq!(u.why("/Game/PrimalEarth/Icon/HUD.Gone"), Some(Unloaded::NO_EXPORT));
+        assert_eq!(u.why("/Game/PrimalEarth/ICon/HUD.Default__PrimalGameData_BP"), Some(Unloaded::CASE_DIFFERS));
+        assert_eq!(u.why("/Game/PrimalEarth/Icon/Missing.Missing"), Some(Unloaded::NO_PACKAGE));
+        assert_eq!(u.why("/Script/Engine.Actor"), None);
+        // A server without the class cannot create the object, even with other classes of its package.
+        let mut u = Unloaded::new(&dir, &["/Script/CoreUObject.Object".into(), "/Script/Engine.Actor".into()]);
+        assert_eq!(u.why("/Game/PrimalEarth/Icon/HUD.Default__PrimalGameData_BP"), Some(Unloaded::NO_CLASS));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

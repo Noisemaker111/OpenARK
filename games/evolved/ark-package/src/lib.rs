@@ -19,7 +19,10 @@
 //!
 //! Step 3, class-definition exports (Blueprint classes, functions, properties, structs, enums):
 //! [`fields`], with their Blueprint bytecode as tokens ([`script`]). `arkpkg fields <dir>` decodes
-//! every one, checks each script's tokens against both stored sizes and writes them back.
+//! every one, checks each script's tokens against both stored sizes and writes them back. Then the
+//! class defaults: [`defaults`] checks every default object's decoded values against what a stock
+//! server loaded (`arkpkg defaults <class-defaults.txt> <Content dir>`).
+pub mod defaults;
 pub mod fields;
 pub mod props;
 pub mod script;
