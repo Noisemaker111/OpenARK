@@ -18,6 +18,7 @@ static OPEN: Mutex<Option<(usize, usize, usize)>> = Mutex::new(None);
 static CLOSE: Mutex<Option<(usize, usize, usize)>> = Mutex::new(None);
 static OPEN_TABLE: Mutex<OpenTable> = Mutex::new(OpenTable::new());
 static INSTALL: Mutex<RetryInstall> = Mutex::new(RetryInstall::new());
+static TRACK: Mutex<RetryInstall> = Mutex::new(RetryInstall::new());
 static ASSISTED: AtomicU64 = AtomicU64::new(0);
 static MOVED_ITEMS: AtomicU64 = AtomicU64::new(0);
 static ROLLED_BACK: AtomicU64 = AtomicU64::new(0);
@@ -28,17 +29,16 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 pub fn tick() {
     lock(&INSTALL).try_step(install);
+    lock(&TRACK).try_step(install_tracking);
 }
 
-/// `(UFunction*, offset of param 0, offset of param 1)` for `func`, the params in declaration order.
+/// `(UFunction*, offset of param 0, offset of param 1)` for `func`, the params found by name.
 fn layout(cls: usize, func: &str, names: [&str; 2]) -> Option<(usize, usize, usize)> {
     let f = find_function(cls, func);
     let params = inv::ufunction_params(f);
     let at = |name: &str| params.iter().find(|p| p.0.eq_ignore_ascii_case(name)).map(|p| p.1);
-    let first = at(names[0]).or_else(|| params.first().map(|p| p.1))?;
-    let second = at(names[1]).or_else(|| params.get(1).map(|p| p.1)).unwrap_or(first);
     eprintln!("livemods: crafting: {func} params {params:?}");
-    (f != 0).then_some((f, first, second))
+    (f != 0).then_some((f, at(names[0])?, at(names[1])?))
 }
 
 fn install() -> bool {
@@ -55,28 +55,48 @@ fn install() -> bool {
         return true;
     };
     *lock(&CRAFT) = Some(craft);
-    *lock(&OPEN) = layout(cls, "ServerRequestActorItems", ["forInventory", "bInventoryItems"]);
-    *lock(&CLOSE) = layout(cls, "ServerActorCloseRemoteInventory", ["inventoryComp", "inventoryComp"]);
-    // The open/close wraps go in first: a craft must never see a container it can't track closing.
-    let own_too = lock(&OPEN).is_some()
-        && lock(&CLOSE).is_some()
-        && matches!(rpc::wrap("ShooterPlayerController", "ServerRequestActorItems", "CRAFTING_ServerRequestActorItems", w_open, &ORIG_OPEN), Wrapped::Ok)
-        && matches!(
-            rpc::wrap("ShooterPlayerController", "ServerActorCloseRemoteInventory", "CRAFTING_ServerActorCloseRemoteInventory", w_close, &ORIG_CLOSE),
-            Wrapped::Ok
-        );
-    if !own_too {
-        *lock(&OPEN) = None;
-        eprintln!("livemods: crafting: open/close of containers not tracked; own-inventory crafts stay own-only");
-    }
     match rpc::wrap("ShooterPlayerController", "ServerCraftItem", "CRAFTING_ServerCraftItem", w_craft, &ORIG_CRAFT) {
-        Wrapped::Ok => eprintln!(
-            "livemods: crafting: stations also use the crafter's inventory{}",
-            if own_too { "; own-inventory crafts also use the open container" } else { "" }
-        ),
+        Wrapped::Ok => eprintln!("livemods: crafting: stations also use the crafter's inventory"),
         Wrapped::NoClass => return false,
         Wrapped::Failed(why) => eprintln!("livemods: crafting: {why}; off"),
     }
+    true
+}
+
+/// Watches containers opening and closing so own-inventory crafts can use the open one. Retried
+/// (another feature may wrap the same RPC first); until it installs, own crafts stay own-only.
+fn install_tracking() -> bool {
+    if !inv::natives_ok() {
+        return true;
+    }
+    let cls = find_shooter_class("ShooterPlayerController");
+    if cls == 0 {
+        return false;
+    }
+    let (Some(open), Some(close)) = (
+        layout(cls, "ServerRequestActorItems", ["forInventory", "bInventoryItems"]),
+        layout(cls, "ServerActorCloseRemoteInventory", ["inventoryComp", "inventoryComp"]),
+    ) else {
+        eprintln!("livemods: crafting: open/close RPCs unexpected; own-inventory crafts stay own-only");
+        return true;
+    };
+    *lock(&CLOSE) = Some(close);
+    // Close first: an open container must never be tracked without seeing it close.
+    for (func, key, w, orig) in [
+        ("ServerActorCloseRemoteInventory", "CRAFTING_ServerActorCloseRemoteInventory", w_close as rpc::Thunk, &ORIG_CLOSE),
+        ("ServerRequestActorItems", "CRAFTING_ServerRequestActorItems", w_open as rpc::Thunk, &ORIG_OPEN),
+    ] {
+        match rpc::wrap("ShooterPlayerController", func, key, w, orig) {
+            Wrapped::Ok => {}
+            Wrapped::NoClass => return false,
+            Wrapped::Failed(why) => {
+                eprintln!("livemods: crafting: open containers not tracked yet ({why})");
+                return false;
+            }
+        }
+    }
+    *lock(&OPEN) = Some(open);
+    eprintln!("livemods: crafting: own-inventory crafts also use the open container");
     true
 }
 
