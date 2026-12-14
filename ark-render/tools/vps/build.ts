@@ -231,6 +231,9 @@ export const WORKSPACE_TOML = [
   "members = [@MEMBERS@]",
   "exclude = [@EXCLUDE@]",
   "",
+  "[workspace.lints.rust]",
+  'warnings = "deny"',
+  "",
   "[profile.release]",
   'debug = "line-tables-only"',
   "",
@@ -287,10 +290,15 @@ bun -e ${shQuote(BUN_DELTA_UNPACK)} -- workspace "$WS" ${shQuote(label)}
 MEMBERS=""
 EXCLUDE=""
 for m in ${members.join(" ")}; do
+  case "$m" in ../*) continue ;; esac
   [ -f "$m/Cargo.toml" ] || continue
   # A path dependency with its own [workspace] (e.g. crates/ark-net-fast under arkfix) must be excluded, not a member.
   if grep -q '^\\[workspace\\]' "$m/Cargo.toml"; then EXCLUDE="$EXCLUDE\${EXCLUDE:+, }\\"$m\\""; else MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
 done
+PARENT_M=""
+for p in ../helpers/*/Cargo.toml ../games/evolved/*/Cargo.toml; do [ -f "$p" ] && PARENT_M="$PARENT_M\${PARENT_M:+, }\\"\${p#../}\\"" && PARENT_M="\${PARENT_M%/Cargo.toml\\"}\\""; done
+PARENT_TOML=$(printf '[workspace]\nresolver = "3"\nmembers = [%s]\n\n[workspace.lints.rust]\nwarnings = "deny"\n' "$PARENT_M")
+if [ -n "$PARENT_M" ] && { [ ! -f ../Cargo.toml ] || [ "$(cat ../Cargo.toml)" != "$PARENT_TOML" ]; }; then printf '%s\n' "$PARENT_TOML" > ../Cargo.toml; fi
 NEW_TOML=${shQuote(WORKSPACE_TOML)}
 NEW_TOML="\${NEW_TOML/@MEMBERS@/$MEMBERS}"
 NEW_TOML="\${NEW_TOML/@EXCLUDE@/$EXCLUDE}"

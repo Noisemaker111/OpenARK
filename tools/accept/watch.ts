@@ -23,9 +23,12 @@ export const watchLog = join(rig.rigHome, "watch.log");
 
 export type StatusRow = { id: string; state: string };
 
-/** Join scenarios that wait for a window: every Steam scenario accept does not call PROVEN on these files. */
+/**
+ * Join scenarios that wait for a window: neither PROVEN nor FAILED on these files. A FAILED one reruns once a file
+ * it covers changes (accept calls it STALE then); rerunning the same files repeats the same crash on Jon's PC.
+ */
 export function waiting(rows: StatusRow[], steam: string[] = steamIds): string[] {
-  return steam.filter((id) => rows.find((r) => r.id === id)?.state !== "PROVEN");
+  return steam.filter((id) => !["PROVEN", "FAILED"].includes(rows.find((r) => r.id === id)?.state ?? ""));
 }
 
 export function acceptRows(repo = rig.root): StatusRow[] {
