@@ -4,7 +4,7 @@ use crate::hook::Prologue;
 use crate::hotswap::{attach_hook, attach_hook_tap};
 use ark_server_abi::abi::{
     Regs, TAP_CRAFTED, TAP_DAMAGE, TAP_DESTROY, TAP_DIE, TAP_ENGRAM, TAP_FELL_OUT, TAP_HARVEST, TAP_LEVEL_UP,
-    TAP_LIFESPAN, TAP_PLACE, TAP_TAME,
+    TAP_LIFESPAN, TAP_PENETRATION, TAP_PLACE, TAP_TAME,
 };
 use ark_server_abi::offsets::DESTROY_ACTOR;
 use ark_server_abi::removal;
@@ -73,7 +73,7 @@ macro_rules! frame {
     ($($sub:expr),*) => { Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, $($sub),*]) };
 }
 
-fn taps() -> [Tap; 10] {
+fn taps() -> [Tap; 11] {
     [
         Tap { name: "APrimalCharacter::Die", addr: 0xa07860, prologue: frame!(0x48, 0x81, 0xec, 0xc8, 0x01, 0, 0), kind: TAP_DIE },
         Tap { name: "APrimalDinoCharacter::TameDino", addr: 0xac62a0, prologue: frame!(0x48, 0x81, 0xec, 0x68, 0x02, 0, 0), kind: TAP_TAME },
@@ -100,6 +100,12 @@ fn taps() -> [Tap; 10] {
             kind: TAP_FELL_OUT,
         },
         Tap { name: "AActor::SetLifeSpan", addr: removal::SET_LIFE_SPAN, prologue: Prologue(removal::SET_LIFE_SPAN_PROLOGUE), kind: TAP_LIFESPAN },
+        Tap {
+            name: "UShooterCharacterMovement::ResolvePenetrationImpl",
+            addr: removal::RESOLVE_PENETRATION,
+            prologue: Prologue(removal::RESOLVE_PENETRATION_PROLOGUE),
+            kind: TAP_PENETRATION,
+        },
     ]
 }
 

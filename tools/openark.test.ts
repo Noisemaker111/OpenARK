@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, formatHygieneActionPlan, isRailsExemptPath, tightenRailsBaseline } from "./openark-hygiene.ts";
-import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
 const REAL_GIT_MS = 60_000;
@@ -901,5 +901,14 @@ describe("dev --server (live server hot-swap)", async () => {
     expect(t[0]).toBe("  target      | version              | state          | at   | reason");
     expect(t[1]).toBe("  client tiny | v0.1.14 2afbcabecfe6 | live           | 4.1s | swapped");
     expect(t[2]).toBe("  server Gen2 | arkfix 1             | restart-needed | -    | no receipt");
+  });
+});
+
+describe("dispatch flags", () => {
+  test("a command that owns its flags keeps `--` for its own parser; others drop it", () => {
+    const args = ["run", "wild-removal", "--json", "--", "--seconds", "150"];
+    expect(readDispatchFlags(args, true).rest).toEqual(["run", "wild-removal", "--json", "--", "--seconds", "150"]);
+    expect(readDispatchFlags(args, false).rest).toEqual(["run", "wild-removal", "--json", "--seconds", "150"]);
+    expect(readDispatchFlags(args, true).json).toBe(true);
   });
 });

@@ -33,6 +33,9 @@ pub const TAP_DESTROY: u32 = 9;
 pub const TAP_FELL_OUT: u32 = 10;
 /// `AActor::SetLifeSpan` entry: rdi = actor, xmm0 = seconds until it destroys itself.
 pub const TAP_LIFESPAN: u32 = 11;
+/// `UShooterCharacterMovement::ResolvePenetrationImpl` entry: rdi = movement component, rsi =
+/// `&Adjustment`, rdx = `&Hit`. Its `BadFloorPenetrationCount` past 10 destroys a wild dino.
+pub const TAP_PENETRATION: u32 = 12;
 
 /// Process-wide host table owned by gen-1 `libarkfix.so` and passed to every hot-swapped
 /// generation's `arkfix_activate_v1`. Field layout is ABI-frozen for live gen-1 compatibility.

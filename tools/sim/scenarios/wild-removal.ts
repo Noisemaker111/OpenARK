@@ -4,8 +4,10 @@
 // Carnotaurus first, as on the live Island) and hits it every 2 s with stock
 // `UGameplayStatics::ApplyDamage`, never below half health, while the world runs. Every wild dino
 // removal the livemods witness logs meanwhile (state/witness.jsonl: cause, native callers and the
-// Blueprint calls) is collected. Passes when the alpha is still in the world and the witness logged no
-// living wild dino within 300 m of the fight removed for any reason but dying.
+// Blueprint calls) is collected, with the witness's count of wild dinos' failed floor depenetrations
+// (the stuck-in-floor rule's precursor) over the fight, so stock and default testmaps compare.
+// Passes when the alpha is still in the world and the witness logged no living wild dino within
+// 300 m of the fight removed for any reason but dying.
 // Run: openark sim run wild-removal --testmap <name> --json [-- --seconds 240 --class MegaCarno_Character_BP_C]
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -17,6 +19,21 @@ const ALPHAS = ["MegaCarno_Character_BP_C", "MegaRaptor_Character_BP_C", "MegaRe
 const WILD_TEAM_MAX = 50_000;
 const NEAR_CM = 30_000;
 const HIT_EVERY_S = 2;
+
+/** `witness-summary.json` `penetration`: wild dinos entering `ResolvePenetrationImpl`. */
+export interface Penetration {
+  wild_calls: number;
+  half_limit: number;
+  past_limit: number;
+  max: number;
+}
+
+/** What the fight added to the summary's counters (the summary is cumulative since boot). */
+export function penetrationDelta(before: Penetration | null, after: Penetration | null): Penetration | null {
+  if (!after) return null;
+  const b = before ?? { wild_calls: 0, half_limit: 0, past_limit: 0, max: 0 };
+  return { wild_calls: after.wild_calls - b.wild_calls, half_limit: after.half_limit - b.half_limit, past_limit: after.past_limit - b.past_limit, max: after.max };
+}
 
 export interface WitnessRow {
   t: number;
@@ -87,6 +104,14 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
   const want = flag(ctx.args, "--class");
   const witnessFile = ctx.testmap ? `/srv/ark/testmaps/${ctx.testmap}/state/witness.jsonl` : null;
   const linesAtStart = witnessFile ? Number(host(`wc -l < ${witnessFile} 2>/dev/null || echo 0`).trim().split("\n").pop()) || 0 : 0;
+  const penetration = (): Penetration | null => {
+    if (!ctx.testmap) return null;
+    const line = host(`cat /srv/ark/testmaps/${ctx.testmap}/state/witness-summary.json 2>/dev/null || true`)
+      .split("\n")
+      .find((l) => l.startsWith("{"));
+    return line ? ((JSON.parse(line) as { penetration?: Penetration }).penetration ?? null) : null;
+  };
+  const penetrationBefore = penetration();
 
   const alpha = await ctx.step("find_wild_alpha", async () => {
     for (const cls of want ? [want] : ALPHAS) {
@@ -142,6 +167,9 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     return { hits, world_s: Math.round(world), lowest_hp_pct: Math.round(lowest * 100), alpha_gone: gone };
   });
 
+  // The summary is rewritten at most every 10 s: run past that so it holds the whole fight.
+  await c.stepTicks({ seconds: 11 }, 60_000);
+  const penetrationFight = penetrationDelta(penetrationBefore, penetration());
   const rows = witnessFile ? parseWitness(host(`tail -n +${linesAtStart + 1} ${witnessFile} 2>/dev/null`)) : [];
   const noticed = unexplained(rows, alpha.at, alpha.ids);
   const byCause: Record<string, number> = {};
@@ -159,6 +187,8 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
       fight,
       removals_near_player: noticed.map((r) => ({ ids: r.ids, class: r.class, cause: r.cause, script: r.script ?? [], via: r.callers.slice(0, 4).map((x) => x[1]) })),
       removals_by_cause: byCause,
+      stuck_in_floor: rows.filter((r) => r.kind === "destroy" && r.cause.startsWith("stuck-in-floor")).length,
+      penetration: penetrationFight,
       witness_rows: rows.length,
     },
     notes: [
