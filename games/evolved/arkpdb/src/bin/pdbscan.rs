@@ -754,7 +754,7 @@ fn main() -> pdb::Result<()> {
                 None => eprintln!("no enum {}", rest[0]),
             }
         }
-        "map" => match arkpdb::map::command(&pdb_path, rest) {
+        "map" | "prologue" => match if cmd == "map" { arkpdb::map::command(&pdb_path, rest) } else { arkpdb::prologue::command(rest) } {
             Ok(summary) => outln!("{summary}"),
             Err(e) => {
                 eprintln!("{e}");

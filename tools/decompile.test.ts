@@ -1,0 +1,49 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { find, jobArgs, NEED, parseIndex, printSource } from "./decompile.ts";
+
+const ROOT = resolve(import.meta.dir, "..");
+const INDEX = [
+  "UNetDriver::TickFlush\t1402733500\tsrc/u/UNetDriver.c\t1\t4\tvoid TickFlush(UNetDriver * this, float DeltaSeconds)",
+  "UNetDriver::TickDispatch\t1402733000\tsrc/u/UNetDriver.c\t5\t3\tvoid TickDispatch(UNetDriver * this, float DeltaTime)",
+  "UWorld::Tick\t1402700000\tsrc/u/UWorld.c\t1\t3\tvoid Tick(UWorld * this, ELevelTick TickType, float DeltaSeconds)",
+].join("\n");
+
+describe("openark decompile", () => {
+  test("a name finds its function, a part of a name finds every match", () => {
+    const rows = parseIndex(INDEX);
+    expect(rows[0]).toEqual({ name: "UNetDriver::TickFlush", address: "1402733500", file: "src/u/UNetDriver.c", line: 1, lines: 4, signature: "void TickFlush(UNetDriver * this, float DeltaSeconds)" });
+    expect(find(rows, "UNetDriver::TickFlush").map((r) => r.name)).toEqual(["UNetDriver::TickFlush"]);
+    expect(find(rows, "tick").length).toBe(3);
+    expect(find(rows, "unetdriver::tick").map((r) => r.name)).toEqual(["UNetDriver::TickFlush", "UNetDriver::TickDispatch"]);
+    expect(find(rows, "Nothing")).toEqual([]);
+  });
+
+  test("src prints the function's lines from the engine repo's decompile", () => {
+    const engine = mkdtempSync(join(tmpdir(), "engine-"));
+    mkdirSync(join(engine, "decompile", "server", "src", "u"), { recursive: true });
+    writeFileSync(join(engine, "decompile", "server", "index.tsv"), INDEX);
+    writeFileSync(join(engine, "decompile", "server", "src", "u", "UNetDriver.c"), "// flush\nvoid TickFlush() {\n  x();\n}\n// dispatch\nvoid TickDispatch() {\n}\n");
+    const out: string[] = [];
+    const log = console.log;
+    console.log = (s: string) => out.push(s);
+    try {
+      expect(printSource("server", "UNetDriver::TickFlush", engine)).toBe(0);
+    } finally {
+      console.log = log;
+    }
+    expect(out[1]).toBe("// flush\nvoid TickFlush() {\n  x();\n}");
+    expect(printSource("client", "UNetDriver::TickFlush", engine)).toBe(1);
+  });
+
+  test("the job asks compute for its RAM and brings back only its target's decompile", () => {
+    expect(jobArgs("server")).toEqual(["--need", NEED, "--out", "decompile/server/**", "bash", "job/run.sh", "server", "ShooterGameServer.exe"]);
+    const run = readFileSync(join(ROOT, "tools", "decompile", "run.sh"), "utf8");
+    // Ghidra 12.2 needs Java 25; the script fetches one when the machine has none.
+    expect(run).toContain("temurin25-binaries");
+    expect(run).toContain("-postScript ExportDecompiled.java");
+    expect(run).toContain('out="$repo/decompile/$target"');
+  });
+});

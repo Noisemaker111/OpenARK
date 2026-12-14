@@ -196,6 +196,8 @@ pub unsafe fn hook_bytes(addr: usize, p: &[u8], replacement: usize) -> Result<us
 
 pub use ark_server_abi::abi::Regs;
 
+pub mod around;
+
 fn build_tap_stub(kind: u32, tap: extern "C" fn(*const Regs, u32), original: usize) -> Result<(usize, usize, usize), String> {
     let mut code: Vec<u8> = vec![0x57, 0x56, 0x52, 0x51, 0x41, 0x50, 0x41, 0x51]; // push rdi rsi rdx rcx r8 r9
     code.extend([0x48, 0x81, 0xec, 0x88, 0, 0, 0]); // sub rsp, 0x88 (keeps the call 16-byte aligned)
@@ -384,7 +386,7 @@ pub unsafe fn hook_replace(addr: usize, expected: &[u8], replacement: usize) -> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     static ORIG_FN: AtomicUsize = AtomicUsize::new(0);
@@ -408,12 +410,12 @@ mod tests {
         TAP_LAST_KIND.store(kind as usize, Ordering::Relaxed);
     }
 
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
     static NEXT_TEST_PAGE: AtomicUsize = AtomicUsize::new(0x1600_0000);
 
     /// Maps a tiny x86-64 function on its own separate page (just like the server binary's
     /// `.text` sits on separate pages from `near_alloc`'s RWX stub pool).
-    fn make_near_fn(code: &[u8]) -> usize {
+    pub(crate) fn make_near_fn(code: &[u8]) -> usize {
         loop {
             let hint = NEXT_TEST_PAGE.fetch_add(0x10000, Ordering::Relaxed);
             let p = unsafe {

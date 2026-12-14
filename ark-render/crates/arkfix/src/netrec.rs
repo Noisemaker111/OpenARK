@@ -10,7 +10,9 @@
 //! rep layouts and NetGUIDs that decode the recording's payloads, taken while the player is still
 //! connected (a connection's class caches go with it). `type-layout.req` writes `type-layout.txt`
 //! (`ark_server_abi::typelayout`): every native class's and struct's Linux layout, for the
-//! generated PDB map (`openark map linux`).
+//! generated PDB map (`openark map linux`). `difftest.req` starts a function-level differential test
+//! (difftest.rs, `openark difftest`).
+use ark_contracts::difftest::DIFFTEST_REQ;
 use ark_contracts::kv::atomic_write;
 use ark_contracts::net_layout::{NET_LAYOUT_DONE, NET_LAYOUT_REQ, NET_LAYOUT_TXT};
 use ark_contracts::type_layout::{TYPE_LAYOUT_DONE, TYPE_LAYOUT_REQ, TYPE_LAYOUT_TXT};
@@ -179,6 +181,10 @@ pub fn on_tick() {
     if take(&dir, TYPE_LAYOUT_REQ).is_some() {
         types(&dir);
     }
+    if let Some(body) = take(&dir, DIFFTEST_REQ) {
+        crate::difftest::start(&body);
+    }
+    crate::difftest::poll(&dir);
 }
 
 /// Writes every native class's and struct's Linux layout (`ark_server_abi::typelayout`), which the
