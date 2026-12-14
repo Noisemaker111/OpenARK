@@ -5,7 +5,8 @@
 //! Mapped `PROT_READ | PROT_WRITE, MAP_PRIVATE` into a reserved 4 GiB virtual window:
 //! - Unread pages occupy 0 bytes of RSS, 0 bytes of swap, and 0 bytes of zswap.
 //! - Read pages are backed by the kernel's shared clean page cache across ALL server processes on the host.
-//! - Any unexpected in-place write transparently triggers hardware CoW on that 4 KB page instead of SIGSEGV.
+//! - Any unexpected in-place write transparently triggers hardware CoW on that 4 KB page instead of SIGSEGV,
+//!   and dropping cold pages never discards such a page (`pages`).
 //! - `is_cas_ptr(ptr)` is a 2-instruction lock-free range check; `alloc_size(ptr)` reads a 16-byte inline header.
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
@@ -14,6 +15,9 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
+
+#[path = "cas_pages.rs"]
+pub mod pages;
 
 pub const CAS_RESERVE_LEN: usize = 16 * 1024 * 1024 * 1024; // 16 GiB virtual reservation (0 bytes RSS)
 /// Top 256 MiB of the 16 GiB CAS window is reserved for process-local anonymous CoW dedup pools
@@ -533,11 +537,13 @@ impl CasStore {
     }
 
     /// Advises the kernel to drop clean PTEs & page-cache pages from the backing file so unused
-    /// entries cost 0 bytes RSS until actually read by gameplay.
+    /// entries cost 0 bytes RSS until actually read by gameplay. Pages the game wrote stay.
     pub fn drop_cold_pages(&self) {
         if self.mapped_len > 0 {
-            unsafe {
-                libc::madvise(self.base as *mut libc::c_void, self.mapped_len, libc::MADV_DONTNEED);
+            match pages::drop_clean_pages(self.base, self.mapped_len) {
+                Some(0) => {}
+                Some(n) => eprintln!("arkfix: ram/cas kept {n} written pages ({} KB) while dropping cold pages", n * 4),
+                None => eprintln!("arkfix: ram/cas pagemap unreadable; cold CAS pages not dropped"),
             }
         }
         unsafe {

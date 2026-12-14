@@ -80,18 +80,18 @@ pub(crate) const BEHAVIOR_SHORTCUTS: u64 = BIT_STASIS_TIMERS
     // Every live map booted 2026-12-14 04:24 with it on and woke 0 parked dinos, so no live save
     // needs it. Turn it on (ARKFIX_MASK) only to drain a save that still holds Wave-9 parked dinos.
     | BIT_RAM_HIBERNATION_COMPAT
-    // The two RAM parts that change collision answers: wild dinos fail floor depenetration and
-    // stock `UShooterCharacterMovement::ResolvePenetrationImpl` destroys them at
-    // BadFloorPenetrationCount > 10 (Stage 87: wild dinos vanishing mid-fight). Witness counts,
-    // `sim run wild-removal` (241 s fight beside one wild Alpha Carno, TheIsland live save,
-    // 2026-12-14): stock 0 of 3 runs with any bad floor penetration, 0 destroys; lazy ISM PhysX
-    // (+RAM_OPT) bad floors in 3 of 3 runs, 6 destroys (0, 1, 5); CAS (+RAM_OPT) 1 of 3 runs,
-    // 1 destroy; RAM_OPT, lazy foliage and cold alone 0 of 7; the default with both on 4 of 4,
-    // 5 destroys (0, 2, 1, 2); with both off 0 destroys in 4 of 4 (worst count 0, 1, 0, 0).
-    // Cost on TheIsland: RSS 975 vs 479 MB, swap 2692 vs 2305 MB per server process.
-    // Off until the ISM query bridge and the CAS-backed collision data answer like stock.
-    | BIT_RAM_LAZY_ISM_PHYSX
-    | BIT_RAM_CAS;
+    // Lazy ISM PhysX takes ~161k QueryOnly foliage bodies out of the PhysX scene and answers
+    // queries for them itself. It cannot answer like stock: PhysX resolves a sweep that starts
+    // inside several shapes by its scene tree order, a different set of actors builds a different
+    // tree, so even ties between native shapes change (a capsule in the landscape and a spawn volume
+    // at 262749,-285445: stock returns the landscape, the bridge map the volume), and bridged hits
+    // always lose ties to native ones. Stage 87, TheIsland live save, 2026-12-14: `sim run
+    // query-parity` 82 of 796 single-hit probes differ; `sim run wild-removal` wild
+    // ResolvePenetrationImpl entries 44-48k per fight vs stock 1.6-7k (palms and banana trees
+    // 25-35x, landscape 16-29x), stuck-in-floor destroys (BadFloorPenetrationCount > 10) in 3 of 7
+    // fights. It saves ~285 MB RSS+swap per map. CAS, off with it until 2026-12-14, answers like
+    // stock: 0 of 1990 probes differ, 0 stuck-in-floor destroys in 18 fights, ~750 MB saved.
+    | BIT_RAM_LAZY_ISM_PHYSX;
 
 pub(crate) const BIT_CORES: u64 = 1 << 0;
 pub(crate) const BIT_FNAME: u64 = 1 << 1;
