@@ -149,6 +149,9 @@ pub struct Timings {
     /// New server answers -> every player who was on is back.
     pub last_player_ms: Option<u64>,
     pub players_back: usize,
+    /// The standby was logged on to Steam (its own Steam ID in `ready`) before the swap, so
+    /// reconnecting clients, who wait for the new OWNINGID, find it right away.
+    pub steam_id_before_swap: bool,
     /// `player: difference` lines; empty = nothing lost.
     pub lost: Vec<String>,
     pub checked: bool,
@@ -165,7 +168,7 @@ impl Timings {
             format!("LOST: {}", self.lost.join("; "))
         };
         format!(
-            "{} ({}, {} player(s)): warm {} ms | pause {} ms | save {} ms | delta {} ms | swap {} ms (delta load {}) | rcon {} ms | out {} ms | back {}/{} in {} ms | {lost}",
+            "{} ({}, {} player(s)): warm {} ms | pause {} ms | save {} ms | delta {} ms | swap {} ms (delta load {}) | rcon {} ms | steam id {} the swap | out {} ms | back {}/{} in {} ms | {lost}",
             self.site,
             self.mode,
             self.players,
@@ -176,6 +179,7 @@ impl Timings {
             self.swap_ms,
             self.resume_ms.map_or("-".into(), |v| format!("{v:.0} ms")),
             self.rcon_ms,
+            if self.steam_id_before_swap { "before" } else { "after" },
             opt(self.out_ms),
             self.players_back,
             self.players,
@@ -514,6 +518,8 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     }
     tm.delta_ms = ms(t_delta);
 
+    // arkfix rewrites `ready` once the parked standby's Steam logon finishes.
+    tm.steam_id_before_swap = std::fs::read_to_string(hdir.join(HANDOVER_READY)).is_ok_and(|raw| parse_handover_ready(&raw).owning_id.is_some());
     let t_swap = Instant::now();
     std::fs::write(hdir.join("swap"), "swap\n").map_err(|e| e.to_string())?;
     let sf = hdir.join("swapped");
@@ -632,5 +638,18 @@ mod lock_tests {
         assert_eq!(parse_standby_pid(None), StandbyPid::None);
         assert_eq!(parse_standby_pid(Some("719874\n")), StandbyPid::Pid(719874));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Timings;
+
+    #[test]
+    fn summary_says_whether_the_standby_had_its_steam_id_before_the_swap() {
+        let mut tm = Timings { site: "testmap:hspeed".into(), mode: "empty".into(), ..Default::default() };
+        assert!(tm.summary().contains("| rcon 0 ms | steam id after the swap | out - ms |"));
+        tm.steam_id_before_swap = true;
+        assert!(tm.summary().contains("| steam id before the swap |"));
     }
 }

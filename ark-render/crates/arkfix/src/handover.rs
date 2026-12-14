@@ -370,57 +370,76 @@ fn activate_sockets() -> Result<(), String> {
 pub const HANDOVER_LIVE: &str = "live";
 
 const FMEMORY_REALLOC_ADDR: usize = 0x1affe70;
-const STEAM_B_LOGGED_ON_SLOT: usize = 8;
-const STEAM_GET_STEAM_ID_SLOT: usize = 10;
-
-/// Sanity check for a Steam GameServer / AnonGameServer `CSteamID`
-/// (universe 1..=4, account type 3 = GameServer or 4 = AnonGameServer, non-zero account id).
-pub(crate) fn is_valid_steam_server_id(id: u64) -> bool {
-    let universe = (id >> 56) & 0xff;
-    let acct_type = (id >> 52) & 0xf;
-    let acct_id = id & 0xffff_ffff;
-    (1..=4).contains(&universe) && matches!(acct_type, 3 | 4) && acct_id != 0
-}
 
 fn query_steam_owning_id() -> Option<u64> {
-    type SteamGameServerFn = unsafe extern "C" fn() -> *mut c_void;
-    type FlatGetSteamIdFn = unsafe extern "C" fn(*mut c_void) -> u64;
-    type BLoggedOnFn = unsafe extern "C" fn(*mut c_void) -> bool;
-    type GetSteamIdFn = unsafe extern "C" fn(*mut c_void) -> u64;
+    ark_server_abi::steam::steam_id()
+}
 
-    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"SteamGameServer".as_ptr()) };
-    if sym.is_null() {
-        return None;
-    }
-    let get_gs: SteamGameServerFn = unsafe { std::mem::transmute(sym) };
-    let gs = unsafe { get_gs() };
-    if gs.is_null() {
-        return None;
-    }
+/// Ticks the engine's core ticker from the parked game thread, as `FEngineLoop::Tick` would each
+/// frame, so the online login, `RegisterServer` and the Steam logon run while the standby waits
+/// (the world does not tick). `last` is when it last ticked; `false` on another server build.
+fn tick_core(last: &mut Instant) -> bool {
+    let dt = last.elapsed().as_secs_f32();
+    *last = Instant::now();
+    ark_server_abi::core_ticker::tick(dt)
+}
 
-    let flat = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"SteamAPI_ISteamGameServer_GetSteamID".as_ptr()) };
-    if !flat.is_null() {
-        let flat_fn: FlatGetSteamIdFn = unsafe { std::mem::transmute(flat) };
-        let id = unsafe { flat_fn(gs) };
-        return is_valid_steam_server_id(id).then_some(id);
-    }
+/// How long the standby waits at the gate for its Steam logon before it says `ready` anyway.
+const STEAM_LOGON_WAIT: Duration = Duration::from_secs(20);
 
-    let vt = unsafe { *(gs as *const *const usize) };
-    if vt.is_null() {
-        return None;
+/// Ticks the core ticker until the standby has its own Steam ID, so `ready` carries it and the
+/// swap does not leave clients waiting ~3 s for a new OWNINGID (testmap hspeed, Dec 14 2026).
+/// The wait is part of the warm phase, which no player sees.
+fn wait_for_steam_logon() -> Option<u64> {
+    let t0 = Instant::now();
+    let mut last_tick = Instant::now();
+    loop {
+        if let Some(id) = query_steam_owning_id() {
+            eprintln!("arkfix: handover standby logged on to Steam {:.1} s into the gate", t0.elapsed().as_secs_f64());
+            return Some(id);
+        }
+        if t0.elapsed() >= STEAM_LOGON_WAIT {
+            eprintln!(
+                "arkfix: handover standby has no Steam ID after {:.0} s ({}); ready without it",
+                STEAM_LOGON_WAIT.as_secs_f64(),
+                ark_server_abi::steam::logon_state()
+            );
+            return None;
+        }
+        if !tick_core(&mut last_tick) {
+            eprintln!("arkfix: handover cannot tick the core ticker on this server build; ready without a Steam ID");
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
-    let logged_on_ptr = unsafe { *vt.add(STEAM_B_LOGGED_ON_SLOT) };
-    let get_id_ptr = unsafe { *vt.add(STEAM_GET_STEAM_ID_SLOT) };
-    if logged_on_ptr == 0 || get_id_ptr == 0 {
-        return None;
+}
+
+/// Parks the standby until `go` or `abort`, still ticking the core ticker so the online
+/// sessions stay as a running server keeps them. `ready` is rewritten with the Steam ID if the
+/// logon finishes only now.
+fn park_until_go(dir: &std::path::Path, mut owning: Option<u64>) -> &'static str {
+    let t0 = Instant::now();
+    let mut last_tick = Instant::now();
+    let watch = DirWatch::open(dir);
+    loop {
+        for name in [HANDOVER_GO, HANDOVER_ABORT] {
+            if dir.join(name).exists() {
+                return name;
+            }
+        }
+        tick_core(&mut last_tick);
+        if owning.is_none() {
+            owning = query_steam_owning_id();
+            if let Some(id) = owning {
+                let _ = atomic_write(&dir.join(HANDOVER_READY), &format_handover_ready(std::process::id(), Some(id)));
+                eprintln!("arkfix: handover standby logged on to Steam {:.1} s after ready (owning_id={id})", t0.elapsed().as_secs_f64());
+            }
+        }
+        match &watch {
+            Some(w) => drop(w.poll_names(Duration::from_millis(100))),
+            None => std::thread::sleep(Duration::from_millis(100)),
+        }
     }
-    let b_logged_on: BLoggedOnFn = unsafe { std::mem::transmute(logged_on_ptr) };
-    if !unsafe { b_logged_on(gs) } {
-        return None;
-    }
-    let get_id: GetSteamIdFn = unsafe { std::mem::transmute(get_id_ptr) };
-    let id = unsafe { get_id(gs) };
-    is_valid_steam_server_id(id).then_some(id)
 }
 
 pub(crate) fn format_handover_ready(pid: u32, owning_id: Option<u64>) -> String {
@@ -437,7 +456,19 @@ pub(crate) fn format_handover_live(pid: u32, owning_id: Option<u64>, resume_ms: 
     }
 }
 
-fn wait_at_gate(point: GatePoint) {
+/// Creates the online session (Steam + EOS) at the gate instead of on the first world tick, so
+/// the Steam logon runs while the standby waits (see `ark_server_abi::session`).
+fn register_session_early(game_mode: usize) {
+    use ark_server_abi::session::{ORIG_REGISTER_SERVER, REGISTER_SERVER, REGISTER_SERVER_PROLOGUE, register_early, register_server_hook};
+    let hook = register_server_hook as extern "C" fn(usize) as usize;
+    let hooked = unsafe { arkhook::hook_bytes_into(REGISTER_SERVER, REGISTER_SERVER_PROLOGUE, hook, &ORIG_REGISTER_SERVER) };
+    match hooked.and_then(|_| register_early(game_mode)) {
+        Ok(()) => eprintln!("arkfix: handover standby registered its online session at the gate"),
+        Err(e) => eprintln!("arkfix: handover standby could not register its session at the gate ({e}); it registers on its first tick"),
+    }
+}
+
+fn wait_at_gate(point: GatePoint, game_mode: usize) {
     let Some(dir) = gate_dir() else { return };
     if !STANDBY.load(Ordering::Acquire) {
         return;
@@ -446,7 +477,10 @@ fn wait_at_gate(point: GatePoint) {
         eprintln!("arkfix: handover could not create gate dir {}: {e}", dir.display());
         std::process::exit(1);
     }
-    let ready_owning = query_steam_owning_id();
+    if game_mode != 0 {
+        register_session_early(game_mode);
+    }
+    let ready_owning = wait_for_steam_logon();
     let body = format_handover_ready(std::process::id(), ready_owning);
     if let Err(e) = atomic_write(&dir.join(HANDOVER_READY), &body) {
         eprintln!("arkfix: handover could not write ready marker: {e}");
@@ -458,7 +492,7 @@ fn wait_at_gate(point: GatePoint) {
         since_boot_ms() / 1000.0,
         ready_owning.map(|v| v.to_string()).unwrap_or_else(|| "none".into())
     );
-    let signal = DirWatch::wait_for_file(dir, &[HANDOVER_GO, HANDOVER_ABORT]);
+    let signal = park_until_go(dir, ready_owning);
     if signal == HANDOVER_ABORT {
         eprintln!("arkfix: handover aborted while waiting");
         std::process::exit(0);
@@ -706,13 +740,13 @@ fn apply_delta_save() -> Result<(), String> {
 
 pub fn wait_at_load_world() {
     if !GATE_AT_TICK.load(Ordering::Relaxed) {
-        wait_at_gate(GatePoint::LoadWorld);
+        wait_at_gate(GatePoint::LoadWorld, 0);
     }
 }
 
-pub fn wait_at_first_tick() {
+pub fn wait_at_first_tick(game_mode: usize) {
     if GATE_AT_TICK.load(Ordering::Relaxed) {
-        wait_at_gate(GatePoint::FirstTick);
+        wait_at_gate(GatePoint::FirstTick, game_mode);
     }
 }
 
@@ -729,11 +763,11 @@ mod tests {
         // Individual player account (1) -> must be rejected as server OWNINGID
         let player_id: u64 = (1u64 << 56) | (1u64 << 52) | 0x0012_3456;
 
-        assert!(is_valid_steam_server_id(anon_gs));
-        assert!(is_valid_steam_server_id(pers_gs));
-        assert!(!is_valid_steam_server_id(player_id));
-        assert!(!is_valid_steam_server_id(0));
-        assert!(!is_valid_steam_server_id((1u64 << 56) | (4u64 << 52)));
+        assert!(ark_server_abi::steam::is_valid_server_id(anon_gs));
+        assert!(ark_server_abi::steam::is_valid_server_id(pers_gs));
+        assert!(!ark_server_abi::steam::is_valid_server_id(player_id));
+        assert!(!ark_server_abi::steam::is_valid_server_id(0));
+        assert!(!ark_server_abi::steam::is_valid_server_id((1u64 << 56) | (4u64 << 52)));
 
         assert_eq!(
             format_handover_ready(4242, Some(anon_gs)),

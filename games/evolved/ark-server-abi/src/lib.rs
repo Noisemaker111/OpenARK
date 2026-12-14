@@ -10,6 +10,8 @@ pub mod prefetch;
 pub mod reflect_call;
 pub mod removal;
 pub mod sockets;
+pub mod steam;
+pub mod core_ticker;
 pub mod symbols;
 pub mod ue;
 pub mod watch;
@@ -18,6 +20,8 @@ pub mod watch;
 pub mod inventory;
 #[cfg(target_os = "linux")]
 pub mod reflect;
+#[cfg(target_os = "linux")]
+pub mod session;
 #[cfg(target_os = "linux")]
 pub mod sim;
 #[cfg(target_os = "linux")]
