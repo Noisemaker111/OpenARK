@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+
+// codeHash shells out to git per gate check; the slow-box timeout needs room.
+test.timeout = 30_000;
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault } from "./cases.ts";
