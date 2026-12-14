@@ -658,7 +658,7 @@ mod live {
     }
 
     fn resolve_player_inventory(pc: usize) -> usize {
-        let (survivor, _) = players::resolve_survivor(pc);
+        let survivor = ark_server_abi::survivor::survivor(pc).map_or(0, ark_modkit::Survivor::ptr);
         if !unsafe { is_valid_uobj(survivor) } {
             return 0;
         }

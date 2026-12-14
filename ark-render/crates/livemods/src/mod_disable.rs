@@ -582,7 +582,8 @@ mod live {
             }
         }
         for &p in on {
-            let (survivor, dino) = players::resolve_survivor(p.pc);
+            let (survivor, dino) = p.resolve();
+            let survivor = survivor.map_or(0, ark_modkit::Survivor::ptr);
             for pawn in [survivor, dino] {
                 if unsafe { is_valid_uobj(pawn) } {
                     let cls = reflect::obj_class(pawn);
@@ -612,7 +613,8 @@ mod live {
     ) -> usize {
         let mut removed = 0usize;
         for &p in on {
-            let (survivor, dino) = players::resolve_survivor(p.pc);
+            let (survivor, dino) = p.resolve();
+            let survivor = survivor.map_or(0, ark_modkit::Survivor::ptr);
             for pawn in [survivor, dino] {
                 if !unsafe { is_valid_uobj(pawn) } {
                     continue;

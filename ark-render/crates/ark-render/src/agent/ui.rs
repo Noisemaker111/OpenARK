@@ -457,8 +457,8 @@ fn chat_open(open: &[Open]) -> bool {
 fn map_open(pc: usize) -> bool {
     // The survivor, not the pawn: riding possesses the dino, whose memory at
     // CurrentWeapon's offset is not a pointer.
-    let survivor = crate::ue::player_character(raw(pc)).addr();
-    let Some(weapon) = ptr_at(survivor, AShooterCharacter_CurrentWeapon) else { return false };
+    let Some(survivor) = crate::ue::player_character(raw(pc)) else { return false };
+    let Some(weapon) = ptr_at(survivor.ptr() as usize, AShooterCharacter_CurrentWeapon) else { return false };
     // Only a real APrimalWeaponGPS (the map/GPS item): IsShowingMap reads its own fields.
     let gps = object_names(weapon).1 == "PrimalWeaponGPS";
     match (gps, fns().is_showing_map) {

@@ -46,7 +46,11 @@ static ORIG_RELOAD: OrigSlot<WeaponFn> = OrigSlot::new();
 static ORIG_SET_CLIP: OrigSlot<SetClip> = OrigSlot::new();
 static ORIG_CLIENT_START: OrigSlot<WeaponFn> = OrigSlot::new();
 static STOP_ANIM: OrigSlot<WeaponFn> = OrigSlot::new();
-static LOCAL_PAWN: AtomicUsize = AtomicUsize::new(0);
+/// The local survivor address (Block 1 handle ptr): the weapon reads of this
+/// module are `AShooterCharacter_*`, which must never go through the pawn
+/// (the dino while riding). Kept as an address because `on_refused` runs
+/// without a controller at hand; re-resolved from the controller every tick.
+static LOCAL_SURVIVOR: AtomicUsize = AtomicUsize::new(0);
 /// The joined server holds early shots (`weapons v1`): predicting a reload is safe there.
 static PREDICT: AtomicBool = AtomicBool::new(false);
 
@@ -130,10 +134,10 @@ fn clear_blocked(w: usize) {
 
 /// The local player's weapon, if this game fires it first.
 fn own_triggered(w: usize) -> bool {
-    let pawn = LOCAL_PAWN.load(Acquire);
-    pawn != 0
+    let survivor = LOCAL_SURVIVOR.load(Acquire);
+    survivor != 0
         && rd::<u8>(w, AActor_Role) < 3
-        && rd::<usize>(w, AShooterWeapon_MyPawn) == pawn
+        && rd::<usize>(w, AShooterWeapon_MyPawn) == survivor
         && bit(w, AShooterWeapon_bClientTriggersHandleFiring, AShooterWeapon_bClientTriggersHandleFiring_MASK)
 }
 
@@ -216,8 +220,8 @@ pub fn on_weapons(arg: &str) {
 
 /// Server message `reload_refused <why>`: it will not do the reload this game started.
 pub fn on_refused(arg: &str) {
-    let pawn = LOCAL_PAWN.load(Acquire);
-    let w: usize = if pawn == 0 { 0 } else { rd(pawn, AShooterCharacter_CurrentWeapon) };
+    let survivor = LOCAL_SURVIVOR.load(Acquire);
+    let w: usize = if survivor == 0 { 0 } else { rd(survivor, AShooterCharacter_CurrentWeapon) };
     let mut stopped = false;
     if w != 0 {
         if pending_reload(w) {
@@ -233,9 +237,9 @@ pub fn on_refused(arg: &str) {
     crate::diag::event("reload_refused", arg, &format!("\"stopped\":{stopped}"));
 }
 
-fn sample(pawn: usize) -> Option<Sample> {
-    let w: usize = rd(pawn, AShooterCharacter_CurrentWeapon);
-    (pawn != 0 && w != 0).then(|| Sample {
+fn sample(survivor: usize) -> Option<Sample> {
+    let w: usize = rd(survivor, AShooterCharacter_CurrentWeapon);
+    (survivor != 0 && w != 0).then(|| Sample {
         weapon: w,
         clip: rd(w, AShooterWeapon_CurrentAmmoInClip),
         state: rd(w, AShooterWeapon_CurrentState),
@@ -247,9 +251,11 @@ fn sample(pawn: usize) -> Option<Sample> {
 
 /// Game thread, every tick while joined.
 pub fn tick(pc: usize) {
-    let pawn: usize = rd(pc, AController_Pawn);
-    LOCAL_PAWN.store(pawn, Release);
-    let s = sample(pawn);
+    // Survivor handle, never the pawn: CurrentWeapon through the pawn reads
+    // the dino's memory while riding (Dec 13 crash shape).
+    let survivor = crate::ue::player_character(std::ptr::without_provenance_mut(pc)).map_or(0, |s| s.ptr() as usize);
+    LOCAL_SURVIVOR.store(survivor, Release);
+    let s = sample(survivor);
     let now = now_ms();
     let mut st = state();
     if st.pending.is_some_and(|p| now.saturating_sub(p.at_ms) > ANSWER_TIMEOUT_MS) {
@@ -295,7 +301,7 @@ fn summary(t: &Totals, agreed: u32, overruled: u32, unanswered: u32) {
 /// Left the server: nothing predicted outlives it.
 pub fn forget() {
     PREDICT.store(false, Release);
-    LOCAL_PAWN.store(0, Release);
+    LOCAL_SURVIVOR.store(0, Release);
     let mut st = state();
     st.pending = None;
     let r = st.tracker.step(now_ms(), None);

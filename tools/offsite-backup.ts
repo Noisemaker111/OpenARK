@@ -8,22 +8,20 @@
 //   bun tools/offsite-backup.ts restore [name]   (on the host) download a snapshot (default newest) into backups/
 //
 // Why: the host's two drives are one stripe with no mirror (Dec 13 2026), so one dead
-// drive loses every world. A snapshot is every map's current save, the shared player and
-// tribe files, each map's and the cluster's ini files, the cluster transfer folder, each
-// map's live-mods.txt and panel.json, about 22 MB gzipped. It uses the same layout as the
-// panel's per-map backups (paths relative to /srv/ark), so after `restore` the panel's own
+// drive loses every world. The snapshot is the panel's own `ark backup offsite` archive
+// (the panel alone owns where each map's live world lives), uploaded as-is, about 22 MB
+// gzipped. Paths are relative to /srv/ark, so after `restore` the panel's own
 // `ark restore-map <map> <name>` puts a map back.
 //
 // The bucket key on the host (/srv/ark/offsite-backup.env, owner ark, mode 600) may add and
 // read objects but never delete or overwrite them, so nothing on the host can wipe the
 // copies; the bucket's lifecycle rule deletes them after 14 days.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 export const ARK_DIR = "/srv/ark";
-export const SAVED_REL = "server/ShooterGame/Saved";
 /** A running map autosaves about every 30 minutes; older than this means the snapshot missed its world. */
 export const MAX_SAVE_AGE_MS = 3 * 3600_000;
 const PREFIX = "ark/";
@@ -31,35 +29,27 @@ const REMOTE_SCRIPT = "/usr/local/lib/ark-offsite/offsite-backup.ts";
 
 // ---------- pure core (tested) ----------
 
-/** `saves-YYYYmmdd-HHMMSS-offsite.tar.gz` in UTC, the panel's backup name shape (`valid_backup_name`). */
-export function backupName(now: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  const stamp = `${now.getUTCFullYear()}${p(now.getUTCMonth() + 1)}${p(now.getUTCDate())}-${p(now.getUTCHours())}${p(now.getUTCMinutes())}${p(now.getUTCSeconds())}`;
-  return `saves-${stamp}-offsite.tar.gz`;
-}
-
 export interface FileStat {
   rel: string;
   mtimeMs: number;
 }
 
-/**
- * A map's world is the newer of `Saved/SavedArks/<map>.ark` and `Saved/<map>/<map>.ark`:
- * the same rule as the panel's `Config::map_save_file` (crates/panel/src/config.rs).
- */
-export function pickSaveFile(map: string, stat: (rel: string) => number | undefined): FileStat | undefined {
-  const cands = [`${SAVED_REL}/SavedArks/${map}.ark`, `${SAVED_REL}/${map}/${map}.ark`];
-  let best: FileStat | undefined;
-  for (const rel of cands) {
-    const m = stat(rel);
-    if (m !== undefined && (!best || m > best.mtimeMs)) best = { rel, mtimeMs: m };
-  }
-  return best;
+/** The backup file name the panel printed (`backed up to saves-...-offsite.tar.gz`), last one wins. */
+export function backupNameFromArkOutput(out: string): string | undefined {
+  const hits = [...out.matchAll(/backed up to (saves-[A-Za-z0-9._-]+\.tar\.gz)/g)];
+  return hits.at(-1)?.[1];
 }
 
-/** Player and tribe files that live beside a world (shared by every map in one folder). */
-export function isSharedSaveFile(name: string): boolean {
-  return name.endsWith(".arkprofile") || name.endsWith(".arktribe") || name.endsWith(".tribebak");
+/**
+ * A map's world entry in a panel backup archive: where the panel put it (`SavedArks`
+ * since Dec 5, or the per-map folder for an older-layout world). The panel chose which
+ * file is live when it made the archive; this only finds it there.
+ */
+export function worldEntry(entries: string[], map: string): string | undefined {
+  const clean = entries.map((e) => (e.startsWith("./") ? e.slice(2) : e));
+  const shared = `server/ShooterGame/Saved/SavedArks/${map}.ark`;
+  const own = `server/ShooterGame/Saved/${map}/${map}.ark`;
+  return clean.includes(shared) ? shared : clean.includes(own) ? own : undefined;
 }
 
 /** Online maps whose newest save is older than MAX_SAVE_AGE_MS, or that have no save at all. */
@@ -112,75 +102,36 @@ function mtime(rel: string): number | undefined {
   }
 }
 
-/** Copy one file into the staging tree; a world the server rewrote mid-copy is copied again. */
-function stageFile(rel: string, stage: string): void {
-  const src = path.join(ARK_DIR, rel);
-  const dst = path.join(stage, rel);
-  mkdirSync(path.dirname(dst), { recursive: true });
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const before = statSync(src);
-    copyFileSync(src, dst);
-    const after = statSync(src);
-    if (before.mtimeMs === after.mtimeMs && before.size === after.size && statSync(dst).size === after.size) return;
-  }
-  throw new Error(`${rel} kept changing while it was copied`);
-}
-
-function stageTree(rel: string, stage: string): void {
-  const abs = path.join(ARK_DIR, rel);
-  if (!existsSync(abs)) return;
-  if (statSync(abs).isFile()) return stageFile(rel, stage);
-  for (const e of readdirSync(abs, { withFileTypes: true })) {
-    const child = `${rel}/${e.name}`;
-    if (e.isDirectory()) stageTree(child, stage);
-    else if (e.isFile()) stageFile(child, stage);
-  }
-}
-
 async function run(): Promise<number> {
   const t0 = Date.now();
   const maps = clusterMaps();
-  const picked = maps.map((m) => ({ map: m.map, online: m.state === "online", save: pickSaveFile(m.map, mtime) }));
-  const stage = mkdtempSync(path.join(os.tmpdir(), "ark-offsite-"));
-  try {
-    const sharedDirs = new Set<string>();
-    for (const m of picked) {
-      if (!m.save) continue;
-      stageFile(m.save.rel, stage);
-      sharedDirs.add(path.posix.dirname(m.save.rel));
-      stageTree(`${SAVED_REL}/${m.map}/Config`, stage);
-      stageTree(`maps/${m.map}/live-mods.txt`, stage);
-    }
-    for (const dir of sharedDirs) {
-      for (const name of readdirSync(path.join(ARK_DIR, dir))) if (isSharedSaveFile(name)) stageFile(`${dir}/${name}`, stage);
-    }
-    stageTree(`${SAVED_REL}/Config`, stage);
-    stageTree("cluster", stage);
-    stageTree("panel.json", stage);
+  // The panel saves running maps, then archives every live world itself; we upload that file.
+  const out = sh(`${ARK_DIR}/bin/ark`, ["backup", "offsite"]);
+  const name = backupNameFromArkOutput(out);
+  if (!name) throw new Error(`ark backup offsite did not name its archive: ${out.trim().slice(-500)}`);
+  const archive = path.join(ARK_DIR, "backups", name);
+  if (!existsSync(archive)) throw new Error(`ark backup offsite archive is missing: ${archive}`);
+  const entries = sh("tar", ["-tzf", archive]).split("\n").filter(Boolean);
+  const bytes = statSync(archive).size;
 
-    const name = backupName(new Date());
-    const archive = path.join(stage, name);
-    const top = readdirSync(stage).filter((n) => n !== name);
-    sh("tar", ["-czf", archive, ...top], { cwd: stage });
-    const entries = sh("tar", ["-tzf", archive]).split("\n").filter(Boolean).length;
-    const bytes = statSync(archive).size;
+  const s3 = client();
+  await s3.write(PREFIX + name, Bun.file(archive), { type: "application/gzip" });
+  const remote = await s3.stat(PREFIX + name);
+  if (remote.size !== bytes) throw new Error(`uploaded ${remote.size} bytes, archive is ${bytes}`);
 
-    const s3 = client();
-    await s3.write(PREFIX + name, Bun.file(archive), { type: "application/gzip" });
-    const remote = await s3.stat(PREFIX + name);
-    if (remote.size !== bytes) throw new Error(`uploaded ${remote.size} bytes, archive is ${bytes}`);
-
-    const worlds = picked.filter((m) => m.save).length;
-    console.log(`offsite: ${name} ${(bytes / 1e6).toFixed(1)} MB, ${worlds} worlds, ${entries} files, uploaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-    const stale = staleMaps(picked, Date.now());
-    if (stale.length) {
-      console.error(`offsite: STALE: online maps with no save newer than 3 h: ${stale.join(", ")} (uploaded anyway)`);
-      return 1;
-    }
-    return 0;
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
+  const picked = maps.map((m) => {
+    const rel = worldEntry(entries, m.map);
+    const at = rel ? mtime(rel) : undefined;
+    return { map: m.map, online: m.state === "online", save: rel && at !== undefined ? { rel, mtimeMs: at } : undefined };
+  });
+  const worlds = picked.filter((m) => m.save).length;
+  console.log(`offsite: ${name} ${(bytes / 1e6).toFixed(1)} MB, ${worlds} worlds, ${entries.length} files, uploaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  const stale = staleMaps(picked, Date.now());
+  if (stale.length) {
+    console.error(`offsite: STALE: online maps with no save newer than 3 h: ${stale.join(", ")} (uploaded anyway)`);
+    return 1;
   }
+  return 0;
 }
 
 async function listRemote(): Promise<{ key: string; size: number; when?: Date }[]> {

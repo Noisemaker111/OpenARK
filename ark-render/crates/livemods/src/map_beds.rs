@@ -433,7 +433,8 @@ mod live {
         let all = read_world_beds(world, net_time);
         let entries: Vec<BedEntry> = all.iter().map(|(_, b)| b.clone()).collect();
         let team = players::tribe_id(p);
-        let (survivor, dino) = players::resolve_survivor(p.pc);
+        let (survivor, dino) = p.resolve();
+        let survivor = survivor.map_or(0, ark_modkit::Survivor::ptr);
         let alive = survivor != 0 && !reflect::get_bool(survivor, "bIsDead").unwrap_or(false);
         let is_riding = alive && dino != 0;
         let player_pos = if alive {

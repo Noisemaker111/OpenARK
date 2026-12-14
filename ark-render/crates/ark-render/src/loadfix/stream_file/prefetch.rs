@@ -151,7 +151,7 @@ pub(crate) fn record_stream_read_outcome(
 
 fn format_metrics_json(tag: &str, map: &str, m: &OriginClientMetrics, disk_fs_bytes: u64) -> String {
     format!(
-        "\"milestone\":\"{}\",\"map\":\"{}\",\"files_opened\":{},\"unique_files\":{},\"read_calls\":{},\"raw_served_bytes\":{},\"raw_fetched_bytes\":{},\"wire_fetched_bytes\":{},\"compression_ratio\":{:.2},\"hit_rate_pct\":{:.2},\"l1_hits\":{},\"l2_hits\":{},\"net_misses\":{},\"prefetch_blocks\":{},\"prefetch_hits\":{},\"l1_bytes\":{},\"l2_bytes\":{},\"l2_peak_bytes\":{},\"l2_fs_bytes\":{},\"l2_evictions\":{},\"l2_restored_blocks\":{},\"l2_corrupt_recoveries\":{},\"tcp_reconnects\":{},\"http_range_requests\":{},\"texwire_decoded_blocks\":{},\"rpc_rtts\":{},\"p50_us\":{},\"p95_us\":{},\"p99_us\":{},\"max_us\":{},\"spatial_hints\":{}",
+        "\"milestone\":\"{}\",\"map\":\"{}\",\"files_opened\":{},\"unique_files\":{},\"read_calls\":{},\"raw_served_bytes\":{},\"raw_fetched_bytes\":{},\"wire_fetched_bytes\":{},\"compression_ratio\":{:.2},\"hit_rate_pct\":{:.2},\"l1_hits\":{},\"l2_hits\":{},\"net_misses\":{},\"prefetch_blocks\":{},\"prefetch_hits\":{},\"l1_bytes\":{},\"l2_bytes\":{},\"l2_peak_bytes\":{},\"l2_fs_bytes\":{},\"l2_evictions\":{},\"l2_restored_blocks\":{},\"l2_corrupt_recoveries\":{},\"tcp_reconnects\":{},\"http_range_requests\":{},\"texwire_decoded_blocks\":{},\"rpc_rtts\":{},\"p50_us\":{},\"p95_us\":{},\"p99_us\":{},\"max_us\":{},\"read_lock_ms\":{:.1},\"read_disk_ms\":{:.1},\"read_decode_ms\":{:.1},\"read_copy_ms\":{:.1},\"read_net_ms\":{:.1},\"spatial_hints\":{}",
         tag,
         map,
         m.files_opened,
@@ -182,6 +182,11 @@ fn format_metrics_json(tag: &str, map: &str, m: &OriginClientMetrics, disk_fs_by
         m.p95_us,
         m.p99_us,
         m.max_us,
+        m.read_lock_ms,
+        m.read_disk_ms,
+        m.read_decode_ms,
+        m.read_copy_ms,
+        m.read_net_ms,
         SPATIAL_HINTS_SENT.load(Ordering::Relaxed),
     ) + &chunk_metrics_json(m)
 }
@@ -210,7 +215,7 @@ pub(super) fn log_milestone(tag: &str, map: &str) {
     let m = c.metrics();
     let fs_bytes = c.measure_disk_bytes_on_fs();
     crate::log(&format!(
-        "ark-stream [{tag} map={map}]: opened={} ({} uniq) | served={:.2} MiB | fetched={:.2} MiB raw -> {:.2} MiB wire ({:.2}x) | hit={:.1}% (L1={}, L2={}, Net={}, Prefetch={}/{}) | L2={:.2} MiB (peak {:.2}, fs {:.2}, evict={}) | RTTs={} | lat p50={}us p95={}us p99={}us max={}us",
+        "ark-stream [{tag} map={map}]: opened={} ({} uniq) | served={:.2} MiB | fetched={:.2} MiB raw -> {:.2} MiB wire ({:.2}x) | hit={:.1}% (L1={}, L2={}, Net={}, Prefetch={}/{}) | L2={:.2} MiB (peak {:.2}, fs {:.2}, evict={}) | RTTs={} | lat p50={}us p95={}us p99={}us max={}us | stages lock={:.0}ms disk={:.0}ms decode={:.0}ms copy={:.0}ms net={:.0}ms (summed across readers)",
         m.files_opened,
         m.unique_files_opened,
         m.raw_bytes_served as f64 / 1_048_576.0,
@@ -232,6 +237,11 @@ pub(super) fn log_milestone(tag: &str, map: &str) {
         m.p95_us,
         m.p99_us,
         m.max_us,
+        m.read_lock_ms,
+        m.read_disk_ms,
+        m.read_decode_ms,
+        m.read_copy_ms,
+        m.read_net_ms,
     ));
     if let Some(c) = m.chunk {
         crate::log(&format!(

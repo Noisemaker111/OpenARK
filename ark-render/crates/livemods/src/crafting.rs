@@ -160,7 +160,7 @@ mod live {
     }
 
     fn crafter_inventory(pc: usize) -> usize {
-        let (survivor, _) = players::resolve_survivor(pc);
+        let survivor = ark_server_abi::survivor::survivor(pc).map_or(0, ark_modkit::Survivor::ptr);
         reflect::get::<usize>(survivor, "MyInventoryComponent").filter(|&i| inv::valid(i)).unwrap_or(0)
     }
 

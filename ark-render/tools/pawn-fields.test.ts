@@ -26,6 +26,42 @@ describe("pawn_of survivor-field reads", () => {
     expect(scanText("combat.rs", combat).map((f) => f.line)).toEqual([3]);
   });
 
+  test("catches the weapons tick shape (Stage 61.1): pawn sampled into a survivor-field reader", () => {
+    const weapons = [
+      "fn on_refused() {",
+      "    let pawn = LOCAL_PAWN.load(Acquire);",
+      "    let w: usize = rd(pawn, AShooterCharacter_CurrentWeapon);",
+      "}",
+      "fn sample(pawn: usize) -> Option<Sample> {",
+      "    let w: usize = rd(pawn, AShooterCharacter_CurrentWeapon);",
+      "    Some(Sample { weapon: w })",
+      "}",
+      "fn tick(pc: usize) {",
+      "    let pawn: usize = rd(pc, AController_Pawn);",
+      "    let s = sample(pawn);",
+      "}",
+    ].join("\n");
+    const lines = scanText("weapons.rs", weapons).map((f) => f.line);
+    expect(lines).toContain(3);
+    expect(lines).toContain(6);
+    expect(lines).toContain(11);
+  });
+
+  test("allows the Block 1 handle shape: survivor from player_character only", () => {
+    const ok = [
+      "fn tick(pc: usize) {",
+      "    let survivor = crate::ue::player_character(pc as *mut c_void).map_or(0, |s| s.ptr() as usize);",
+      "    let s = sample(survivor);",
+      "    let w: usize = rd(survivor, AShooterCharacter_CurrentWeapon);",
+      "}",
+      "fn sample(survivor: usize) -> Option<Sample> {",
+      "    let w: usize = rd(survivor, AShooterCharacter_CurrentWeapon);",
+      "    Some(Sample { weapon: w })",
+      "}",
+    ].join("\n");
+    expect(scanText("ok.rs", ok)).toEqual([]);
+  });
+
   test("allows player_character, APrimalCharacter fields, and a binding that ends at the next fn", () => {
     const ok = [
       "fn a(pc: usize) {",
@@ -34,9 +70,6 @@ describe("pawn_of survivor-field reads", () => {
       "    let c = player_character(pc);",
       "    let w = read(c, AShooterCharacter_CurrentWeapon);",
       "}",
-      "fn b(pawn: usize) {",
-      "    let w = read(pawn, AShooterCharacter_CurrentWeapon);",
-      "}",
       "fn c(pc: usize) {",
       "    let pawn = pawn_of(pc);",
       "    let pawn = player_character(pc);",
@@ -44,5 +77,14 @@ describe("pawn_of survivor-field reads", () => {
       "}",
     ].join("\n");
     expect(scanText("c.rs", ok)).toEqual([]);
+  });
+
+  test("a pawn-named parameter is never a survivor (Block 1 naming rule)", () => {
+    const bad = [
+      "fn b(pawn: usize) {",
+      "    let w = read(pawn, AShooterCharacter_CurrentWeapon);",
+      "}",
+    ].join("\n");
+    expect(scanText("b.rs", bad).map((f) => f.line)).toEqual([2]);
   });
 });
