@@ -3,6 +3,7 @@
 pub mod api;
 pub mod bootstrap;
 pub mod cli;
+pub mod app_crash;
 pub mod diagnostics;
 pub mod game;
 pub mod game_watch;

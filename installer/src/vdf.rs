@@ -105,10 +105,16 @@ impl<'a> Tokenizer<'a> {
             }
             b'"' => {
                 self.advance();
-                let mut out = String::new();
+                // Bytes first, one UTF-8 check per string: checking the rest of the file per
+                // character froze the app for minutes on a multi-MB config.vdf.
+                let mut out: Vec<u8> = Vec::new();
                 while let Some(ch) = self.peek() {
                     if ch == b'"' {
                         self.advance();
+                        let out = String::from_utf8(out).map_err(|_| VdfError {
+                            line: start_line,
+                            message: "invalid UTF-8 inside quoted string".into(),
+                        })?;
                         return Ok(Some((Token::Str(out), start_line)));
                     }
                     if ch == b'\\' {
@@ -120,29 +126,22 @@ impl<'a> Tokenizer<'a> {
                             });
                         };
                         match esc {
-                            b'n' => out.push('\n'),
-                            b't' => out.push('\t'),
-                            b'r' => out.push('\r'),
-                            b'"' => out.push('"'),
-                            b'\\' => out.push('\\'),
+                            b'n' => out.push(b'\n'),
+                            b't' => out.push(b'\t'),
+                            b'r' => out.push(b'\r'),
+                            b'"' => out.push(b'"'),
+                            b'\\' => out.push(b'\\'),
                             other => {
-                                out.push('\\');
-                                out.push(other as char);
+                                out.push(b'\\');
+                                out.push(other);
                             }
                         }
                     } else {
-                        // Consume full UTF-8 character safely
-                        let rest = &self.bytes[self.pos..];
-                        let s = std::str::from_utf8(rest).map_err(|_| VdfError {
-                            line: self.line,
-                            message: "invalid UTF-8 inside quoted string".into(),
-                        })?;
-                        let c = s.chars().next().unwrap();
-                        if c == '\n' {
+                        if ch == b'\n' {
                             self.line += 1;
                         }
-                        self.pos += c.len_utf8();
-                        out.push(c);
+                        self.pos += 1;
+                        out.push(ch);
                     }
                 }
                 Err(VdfError {
@@ -507,4 +506,21 @@ pub fn reconcile_launch_options(
     }
 
     (final_tokens.join(" "), newly_managed)
+}
+
+#[cfg(test)]
+mod quoted_tests {
+    use super::*;
+
+    #[test]
+    fn non_ascii_and_escapes_survive_and_a_big_file_parses() {
+        let mut raw = String::from("\"Root\"\n{\n\t\"name\"\t\"Кирилл 日本 \\\"q\\\" é\"\n");
+        for i in 0..20_000 {
+            raw.push_str(&format!("\t\"k{i}\"\t\"значение-{i}\"\n"));
+        }
+        raw.push_str("}\n");
+        let doc = VdfDoc::parse(&raw).expect("parses");
+        assert_eq!(doc.get_str(&["Root", "name"]), Some("Кирилл 日本 \"q\" é"));
+        assert_eq!(doc.get_str(&["Root", "k19999"]), Some("значение-19999"));
+    }
 }

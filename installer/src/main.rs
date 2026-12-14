@@ -80,7 +80,11 @@ fn main() -> ExitCode {
         Ok(LaunchMode::Gui(gui_args)) => {
             #[cfg(windows)]
             {
+                ark_patcher::app_crash::install();
+                ark_patcher::app_crash::note(format!("start v{}", env!("CARGO_PKG_VERSION")));
                 if let Err(e) = ark_patcher::gui::run_gui(gui_args) {
+                    ark_patcher::app_crash::note(format!("GUI error: {e}"));
+                    ark_patcher::app_crash::show_error(&format!("OpenARK could not open its window: {e}"));
                     attach_parent_console_if_needed();
                     eprintln!("GUI error: {e}");
                     return ExitCode::from(1);
