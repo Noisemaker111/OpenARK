@@ -12,16 +12,22 @@
 //!    disagreement (`AGameNetworkManager::MAXPOSITIONERRORSQUARED = 9.0`) triggers
 //!    `ServerMoveHandleClientError` -> `ClientAdjustPosition`, teleporting the player backward.
 //!
-//! Two-layer fix (mirrored identically in `crates/ark-render/src/dino_collision.rs`):
-//! - Layer 1 (all dinos, wild + tamed): append `ECC_PLAYER_PAWN (11)` to
-//!   `UPrimalGameData::SkeletalPhysCustomBodyAdditionalIgnores` and set `bUsesSkelCustomIgnore` on
-//!   all appendage (`tail`, `wing`, `feather`, `fluke`, `tentacle`) `UBodySetup`s, then refresh
-//!   PhysX shape filter data. Preserves `Weapon` (5), `Projectile` (6), `UsableOnly` (22), and
-//!   wild dino torso/leg blocking.
-//! - Layer 2 (tamed non-vehicle dinos, `TargetingTeam >= 50_000`, excluding `APrimalRaft` and
-//!   `APrimalWheeledVehicleCharacter`): set `Mesh` and `CapsuleComponent` response to
-//!   `ECC_PLAYER_PAWN` to `ECR_IGNORE` for smooth base walk-through without touching separate
-//!   platform-saddle `StructureFloor` components or built `APrimalStructure` actors.
+//! Fix (mirrored identically in `crates/ark-render/src/dino_collision.rs`), appendages only:
+//! append `ECC_PLAYER_PAWN (11)` to `UPrimalGameData::SkeletalPhysCustomBodyAdditionalIgnores` and set
+//! `bUsesSkelCustomIgnore` on appendage (`tail`, `wing`, `feather`, `fluke`, `tentacle`)
+//! `UBodySetup`s, then refresh PhysX shape filter data. Capsules and core bodies (torso, legs,
+//! neck, head) of wild AND tamed dinos block players and other dinos exactly like stock;
+//! `Weapon` (5), `Projectile` (6) and `UsableOnly` (26) still hit appendages.
+//!
+//! Bones Wildcard already tagged `bUsesSkelCustomIgnore` in a `PhysicsAsset` also start ignoring
+//! `PlayerPawn` through the shared list; the first sweep logs every such bone that is not an
+//! appendage (`stock-tagged non-appendage`) per `PhysicsAsset`, which names the head/neck cases.
+//!
+//! DEAD-END (Stage 76, Jon Dec 14 2026): a second layer set tamed dinos' whole `Mesh` +
+//! `CapsuleComponent` response to `PlayerPawn` to `ECR_IGNORE`, so players walked through every
+//! tamed dino. Not wanted: tames must block like stock. Removed; the first sweep after a hot
+//! reload puts any tamed dino it left behind back to its class default
+//! (`restored_player_response`).
 use ark_server_abi::offsets::{ECC_PLAYER_PAWN, ECR_BLOCK, ECR_IGNORE, WILD_TEAM_MAX};
 
 /// Optional test/override control file in the server live dir (`off=1` disables patching for A/B proof).
@@ -77,20 +83,18 @@ pub fn needs_custom_ignore_channel(channels: &[u8]) -> bool {
     !channels.contains(&ECC_PLAYER_PAWN)
 }
 
-/// Returns `true` when an `APrimalDinoCharacter` should allow players to walk smoothly past/through
-/// its `Mesh` and `CapsuleComponent` (Layer 2: tamed non-vehicle live dinos).
-///
-/// Explicitly excludes wild dinos (`targeting_team < 50_000`), rafts/boats/skiffs/canoes
-/// (`APrimalRaft`), wheeled vehicles (`APrimalWheeledVehicleCharacter`), and dead ragdolls.
-pub fn should_ignore_player_collision(targeting_team: i32, is_vehicle_or_raft: bool, is_dead: bool) -> bool {
+/// Returns `true` for the dinos the removed tamed pass-through touched (tamed, not a raft or
+/// wheeled vehicle, not dead): only these are checked by the one-time restore.
+pub fn was_tamed_passthrough_target(targeting_team: i32, is_vehicle_or_raft: bool, is_dead: bool) -> bool {
     targeting_team >= WILD_TEAM_MAX && !is_vehicle_or_raft && !is_dead
 }
 
-/// Returns `true` when a component's `ResponseToChannels[ECC_PLAYER_PAWN]` still needs to be
-/// updated to `ECR_IGNORE`.
+/// The `PlayerPawn` response to write back on a `Mesh`/`CapsuleComponent` the removed pass-through
+/// left at `ECR_IGNORE`, or `None` when the component already matches its class default
+/// (`class_default` is the same component on the class default object).
 #[inline]
-pub fn needs_player_channel_ignore(current_response: u8) -> bool {
-    current_response != ECR_IGNORE
+pub fn restored_player_response(live: u8, class_default: u8) -> Option<u8> {
+    (live == ECR_IGNORE && class_default != ECR_IGNORE && class_default <= ECR_BLOCK).then_some(class_default)
 }
 
 /// Pure model of UE4's `FBodyInstance::UpdatePhysicsFilterData` (`0x30179cc` Win / `0x2c51837` Linux)
@@ -110,38 +114,34 @@ pub fn effective_bone_channel_response(
 }
 
 #[cfg(target_os = "linux")]
-pub use runtime::{deactivate, notify_tamed, tick};
+pub use runtime::{deactivate, tick};
 
 #[cfg(target_os = "linux")]
 mod runtime {
     use super::{
-        DINO_COLLISION_KV, is_non_blocking_appendage_bone, needs_custom_ignore_channel,
-        needs_player_channel_ignore, parse_enabled, should_ignore_player_collision,
+        DINO_COLLISION_KV, is_non_blocking_appendage_bone, needs_custom_ignore_channel, parse_enabled,
+        restored_player_response, was_tamed_passthrough_target,
     };
     use ark_server_abi::offsets::{
-        ACTOR_TEAM, BIT_USES_SKEL_CUSTOM_IGNORE, BODY_INST_BODY_SETUP, BODY_INST_COLLISION_RESPONSES,
-        BODY_SETUP_FLAGS_1F0, DEAD_FLAGS, ECC_PLAYER_PAWN, ECR_IGNORE, FMEMORY_REALLOC,
-        FMEMORY_REALLOC_PROLOGUE, GET_SKEL_CUSTOM_IGNORES, GET_SKEL_CUSTOM_IGNORES_PROLOGUE,
-        GUOBJECT_CHUNKS, GUOBJECT_NUM, OBJ_CLASS, OBJ_FLAGS, PGD_SKEL_CUSTOM_IGNORES,
-        PRIM_COMP_BODY_INSTANCE, PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL,
-        PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL_PROLOGUE, SKEL_MESH_BODIES,
-        VOFF_ON_COMP_COLLISION_SETTINGS_CHANGED, WILD_TEAM_MAX, prologue_ok,
+        BIT_USES_SKEL_CUSTOM_IGNORE, BODY_INST_BODY_SETUP, BODY_INST_COLLISION_RESPONSES, BODY_SETUP_FLAGS_1F0,
+        CLASS_CDO, DEAD_FLAGS, ECC_PLAYER_PAWN, FMEMORY_REALLOC, FMEMORY_REALLOC_PROLOGUE,
+        GET_SKEL_CUSTOM_IGNORES, GET_SKEL_CUSTOM_IGNORES_PROLOGUE, GUOBJECT_CHUNKS, GUOBJECT_NUM, OBJ_CLASS,
+        OBJ_FLAGS, OBJ_OUTER, PGD_SKEL_CUSTOM_IGNORES, PRIM_COMP_BODY_INSTANCE,
+        PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL, PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL_PROLOGUE, SKEL_MESH_BODIES,
+        VOFF_ON_COMP_COLLISION_SETTINGS_CHANGED, prologue_ok,
     };
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{TArray, WeakPtr, is_canonical_ptr, is_valid_uobj, weak_get};
     use ark_server_abi::watch::Changed;
     use ark_server_abi::world::{active_primal_game_data, for_each_actor, game_world};
     use std::cell::RefCell;
-    use std::collections::{HashMap, HashSet};
+    use std::collections::{BTreeSet, HashMap, HashSet};
     use std::path::Path;
-    use std::time::{Duration, Instant};
 
     /// `RF_ClassDefaultObject` (`0x10`).
     const RF_CLASS_DEFAULT_OBJECT: u32 = 0x10;
     /// `RF_Unreachable | RF_PendingKill | RF_BeginDestroyed | RF_FinishDestroyed`.
     const DESTROYED_FLAGS: u32 = DEAD_FLAGS | 0x8000 | 0x10000;
-    /// Ultra-light tamed-only fallback rescan (catches admin ForceTame/GiveToMe without touching wild dinos).
-    const TAMED_FALLBACK_INTERVAL: Duration = Duration::from_secs(30);
     /// Upper bound on cached mesh pointers (well above Gen2's ~55k dinos so it never thrashes).
     const MAX_REFRESHED_MESHES: usize = 131_072;
 
@@ -161,22 +161,31 @@ mod runtime {
         dead_byte_mask: u8,
     }
 
+    /// Counts from the one-time restore of tamed dinos the removed pass-through left behind.
+    #[derive(Default)]
+    struct RestoreCounts {
+        tamed_checked: usize,
+        components_restored: usize,
+        wild_checked: usize,
+        wild_match_class_default: usize,
+    }
+
     #[derive(Default)]
     struct State {
         enabled: Option<bool>,
         prologues_ok: Option<bool>,
         patched_pgd: usize,
         initial_sweep_done: bool,
+        restore_done: bool,
         last_uobject_num: i32,
-        last_tamed_fallback: Option<Instant>,
         offsets: Option<DinoOffsets>,
         class_kinds: HashMap<usize, DinoClassKind>,
         checked_setups: HashSet<usize>,
         refreshed_meshes: HashSet<usize>,
-        pending_tamed: Vec<usize>,
+        /// `PhysicsAsset.BoneName` of bones Wildcard tagged `bUsesSkelCustomIgnore` that are not appendages.
+        stock_non_appendage: BTreeSet<String>,
         total_setups_flagged: usize,
         total_meshes_refreshed: usize,
-        total_tamed_patched: usize,
     }
 
     thread_local! {
@@ -193,20 +202,6 @@ mod runtime {
             return 0;
         }
         unsafe { *((chunk + ((idx as usize) & 0xffff) * 16) as *const usize) }
-    }
-
-    /// Queues a newly tamed dino (from `TAP_TAME`) for immediate Layer 2 pass-through patching.
-    pub fn notify_tamed(dino: usize) {
-        if !is_canonical_ptr(dino) {
-            return;
-        }
-        STATE.with(|cell| {
-            if let Ok(mut st) = cell.try_borrow_mut() {
-                if st.pending_tamed.len() < 256 {
-                    st.pending_tamed.push(dino);
-                }
-            }
-        });
     }
 
     fn verify_prologues() -> bool {
@@ -293,7 +288,7 @@ mod runtime {
     }
 
     #[inline]
-    unsafe fn current_player_response(comp: usize) -> u8 {
+    unsafe fn player_response(comp: usize) -> u8 {
         unsafe {
             *((comp + PRIM_COMP_BODY_INSTANCE + BODY_INST_COLLISION_RESPONSES + ECC_PLAYER_PAWN as usize)
                 as *const u8)
@@ -323,15 +318,17 @@ mod runtime {
             }
             let flags_ptr = (setup + BODY_SETUP_FLAGS_1F0) as *mut u32;
             let flags = unsafe { *flags_ptr };
+            let first_visit = st.checked_setups.insert(setup);
             if (flags & BIT_USES_SKEL_CUSTOM_IGNORE) != 0 {
                 has_custom_ignore_body = true;
-                st.checked_setups.insert(setup);
+                if first_visit {
+                    note_stock_tagged(st, setup);
+                }
                 continue;
             }
-            if st.checked_setups.contains(&setup) {
+            if !first_visit {
                 continue;
             }
-            st.checked_setups.insert(setup);
             let bone_name = reflect::get::<i32>(setup, "BoneName")
                 .and_then(reflect::name)
                 .unwrap_or_default();
@@ -348,6 +345,21 @@ mod runtime {
             st.refreshed_meshes.insert(mesh);
         }
         (newly_flagged, needs_refresh)
+    }
+
+    /// Records a stock-tagged bone that is not an appendage (its `PlayerPawn` ignore comes from the
+    /// shared list, not from our appendage filter) as `PhysicsAsset.BoneName`.
+    fn note_stock_tagged(st: &mut State, setup: usize) {
+        if st.stock_non_appendage.len() >= 512 {
+            return;
+        }
+        let bone = reflect::get::<i32>(setup, "BoneName").and_then(reflect::name).unwrap_or_default();
+        if is_non_blocking_appendage_bone(&bone) {
+            return;
+        }
+        let outer = unsafe { *((setup + OBJ_OUTER) as *const usize) };
+        let asset = if is_canonical_ptr(outer) { reflect::obj_name(outer) } else { String::new() };
+        st.stock_non_appendage.insert(format!("{asset}.{bone}"));
     }
 
     #[inline]
@@ -390,61 +402,95 @@ mod runtime {
         Some(off)
     }
 
-    unsafe fn patch_dino(st: &mut State, dino: usize, tamed_only: bool) -> (usize, usize, usize) {
+    /// The same component (`Mesh` or `CapsuleComponent`, at `comp_off`) on the dino's class default object.
+    unsafe fn class_default_component(dino: usize, comp_off: usize) -> usize {
+        let cls = unsafe { *((dino + OBJ_CLASS) as *const usize) };
+        if !is_canonical_ptr(cls) {
+            return 0;
+        }
+        let cdo = unsafe { *((cls + CLASS_CDO) as *const usize) };
+        if !is_canonical_ptr(cdo) {
+            return 0;
+        }
+        let comp = unsafe { *((cdo + comp_off) as *const usize) };
+        if is_canonical_ptr(comp) && is_canonical_ptr(unsafe { *((comp + OBJ_CLASS) as *const usize) }) {
+            comp
+        } else {
+            0
+        }
+    }
+
+    /// Puts a tamed dino's `Mesh`/`CapsuleComponent` `PlayerPawn` response back to its class default
+    /// when the removed pass-through left it at `ECR_IGNORE`. Wild dinos are only counted, as proof that
+    /// the class default matches what live untouched dinos carry.
+    unsafe fn restore_dino(st: &mut State, dino: usize, rc: &mut RestoreCounts) {
         if !unsafe { is_valid_uobj(dino) } {
-            return (0, 0, 0);
+            return;
         }
         let flags = unsafe { *((dino + OBJ_FLAGS) as *const u32) };
         if (flags & (DESTROYED_FLAGS | RF_CLASS_DEFAULT_OBJECT)) != 0 {
-            return (0, 0, 0);
+            return;
         }
         let kind = classify_dino_class(st, dino);
         if kind == DinoClassKind::NotDino {
-            return (0, 0, 0);
+            return;
+        }
+        let Some(off) = resolve_dino_offsets(st, dino) else { return };
+        let team = unsafe { *((dino + off.team_off) as *const i32) };
+        let is_dead = (unsafe { *((dino + off.dead_byte_off) as *const u8) } & off.dead_byte_mask) != 0;
+        let tamed = was_tamed_passthrough_target(team, kind == DinoClassKind::VehicleOrRaft, is_dead);
+        let is_wild = team < super::WILD_TEAM_MAX && !is_dead;
+        if !tamed && !is_wild {
+            return;
+        }
+        if tamed {
+            rc.tamed_checked += 1;
+        } else {
+            rc.wild_checked += 1;
+        }
+        let mut all_match = true;
+        for comp_off in [off.mesh_off, off.capsule_off] {
+            let comp = unsafe { *((dino + comp_off) as *const usize) };
+            let def = unsafe { class_default_component(dino, comp_off) };
+            if !unsafe { is_valid_uobj(comp) } || def == 0 {
+                all_match = false;
+                continue;
+            }
+            let (live, stock) = unsafe { (player_response(comp), player_response(def)) };
+            if !tamed {
+                all_match &= live == stock;
+                continue;
+            }
+            if let Some(resp) = restored_player_response(live, stock) {
+                unsafe { call_set_response(comp, ECC_PLAYER_PAWN, resp) };
+                rc.components_restored += 1;
+            }
+        }
+        if is_wild && all_match {
+            rc.wild_match_class_default += 1;
+        }
+    }
+
+    unsafe fn patch_dino(st: &mut State, dino: usize) -> (usize, usize) {
+        if !unsafe { is_valid_uobj(dino) } {
+            return (0, 0);
+        }
+        let flags = unsafe { *((dino + OBJ_FLAGS) as *const u32) };
+        if (flags & (DESTROYED_FLAGS | RF_CLASS_DEFAULT_OBJECT)) != 0 {
+            return (0, 0);
+        }
+        if classify_dino_class(st, dino) != DinoClassKind::Dino {
+            return (0, 0);
         }
         let Some(off) = resolve_dino_offsets(st, dino) else {
-            return (0, 0, 0);
+            return (0, 0);
         };
-        let is_vehicle_or_raft = kind == DinoClassKind::VehicleOrRaft;
-        let team = unsafe { *((dino + off.team_off) as *const i32) };
-        if tamed_only && (team < WILD_TEAM_MAX || is_vehicle_or_raft) {
-            return (0, 0, 0);
-        }
-        let is_dead = (unsafe { *((dino + off.dead_byte_off) as *const u8) } & off.dead_byte_mask) != 0;
-
-        let mut setups_flagged = 0usize;
-        let mut meshes_refreshed = 0usize;
-        let mut tamed_patched = 0usize;
-
         let mesh = unsafe { *((dino + off.mesh_off) as *const usize) };
-        let capsule = unsafe { *((dino + off.capsule_off) as *const usize) };
-
-        if !tamed_only && unsafe { is_valid_uobj(mesh) } && !is_vehicle_or_raft {
-            let (f, r) = unsafe { patch_dino_tail_bones(st, mesh) };
-            setups_flagged += f;
-            if r {
-                meshes_refreshed += 1;
-            }
+        if !unsafe { is_valid_uobj(mesh) } {
+            return (0, 0);
         }
-
-        if should_ignore_player_collision(team, is_vehicle_or_raft, is_dead) {
-            let mut changed = false;
-            if unsafe { is_valid_uobj(mesh) } && needs_player_channel_ignore(unsafe { current_player_response(mesh) }) {
-                unsafe { call_set_response(mesh, ECC_PLAYER_PAWN, ECR_IGNORE) };
-                changed = true;
-            }
-            if unsafe { is_valid_uobj(capsule) }
-                && needs_player_channel_ignore(unsafe { current_player_response(capsule) })
-            {
-                unsafe { call_set_response(capsule, ECC_PLAYER_PAWN, ECR_IGNORE) };
-                changed = true;
-            }
-            if changed {
-                tamed_patched += 1;
-            }
-        }
-
-        (setups_flagged, meshes_refreshed, tamed_patched)
+        let (f, r) = unsafe { patch_dino_tail_bones(st, mesh) };
+        (f, r as usize)
     }
 
     pub fn tick(dir: &Path, _gm: usize, ch: &Changed) {
@@ -460,16 +506,26 @@ mod runtime {
                     st.enabled = Some(on);
                 }
             }
-            if st.enabled != Some(true) {
-                st.pending_tamed.clear();
-                return;
-            }
             let ok = *st.prologues_ok.get_or_insert_with(verify_prologues);
             if !ok {
                 return;
             }
             let world = game_world();
             if world == 0 {
+                return;
+            }
+
+            // Runs even with `off=1`: the restore only undoes the removed tamed pass-through.
+            if !st.restore_done {
+                st.restore_done = true;
+                let mut rc = RestoreCounts::default();
+                for_each_actor(world, |actor| unsafe { restore_dino(&mut st, actor, &mut rc) });
+                eprintln!(
+                    "livemods: dino_collision: restore tamed_checked={} components_restored={} wild_match_class_default={}/{}",
+                    rc.tamed_checked, rc.components_restored, rc.wild_match_class_default, rc.wild_checked
+                );
+            }
+            if st.enabled != Some(true) {
                 return;
             }
 
@@ -482,90 +538,55 @@ mod runtime {
                 force_full = true;
             }
 
-            let now = Instant::now();
             let mut setups_n = 0usize;
             let mut refresh_n = 0usize;
-            let mut tamed_n = 0usize;
 
             let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
             let chunks = unsafe { *(GUOBJECT_CHUNKS as *const usize) };
 
-            if force_full || !st.initial_sweep_done {
+            let full = force_full || !st.initial_sweep_done;
+            if full {
                 st.initial_sweep_done = true;
                 st.last_uobject_num = total_num.max(0);
-                st.last_tamed_fallback = Some(now);
                 for_each_actor(world, |actor| {
-                    let (s, r, t) = unsafe { patch_dino(&mut st, actor, false) };
+                    let (s, r) = unsafe { patch_dino(&mut st, actor) };
                     setups_n += s;
                     refresh_n += r;
-                    tamed_n += t;
                 });
-            } else {
-                // 1. Immediate O(1) patch for any dino newly tamed via TAP_TAME.
-                if !st.pending_tamed.is_empty() {
-                    let pending = std::mem::take(&mut st.pending_tamed);
-                    for dino in pending {
-                        let (s, r, t) = unsafe { patch_dino(&mut st, dino, false) };
-                        setups_n += s;
-                        refresh_n += r;
-                        tamed_n += t;
-                    }
+            } else if total_num > st.last_uobject_num && is_canonical_ptr(chunks) {
+                // Incremental O(new) GUObjectArray scan for newly spawned dinos.
+                if st.refreshed_meshes.len() > MAX_REFRESHED_MESHES {
+                    st.refreshed_meshes.clear();
                 }
-
-                // 2. Incremental O(new) GUObjectArray scan for newly spawned wild/tamed dinos.
-                if total_num > st.last_uobject_num && is_canonical_ptr(chunks) {
-                    if st.refreshed_meshes.len() > MAX_REFRESHED_MESHES {
-                        st.refreshed_meshes.clear();
+                let start = st.last_uobject_num.max(0);
+                st.last_uobject_num = total_num;
+                for idx in start..total_num {
+                    let obj = uobject_at(chunks, idx, total_num);
+                    if obj == 0 {
+                        continue;
                     }
-                    let start = st.last_uobject_num.max(0);
-                    st.last_uobject_num = total_num;
-                    for idx in start..total_num {
-                        let obj = uobject_at(chunks, idx, total_num);
-                        if obj == 0 {
-                            continue;
-                        }
-                        let (s, r, t) = unsafe { patch_dino(&mut st, obj, false) };
-                        setups_n += s;
-                        refresh_n += r;
-                        tamed_n += t;
-                    }
-                } else if total_num < st.last_uobject_num {
-                    st.last_uobject_num = total_num.max(0);
+                    let (s, r) = unsafe { patch_dino(&mut st, obj) };
+                    setups_n += s;
+                    refresh_n += r;
                 }
-
-                // 3. Lightweight 30 s tamed-only fallback (catches ForceTame/GiveToMe/unpodding;
-                //    fast-rejects wild/non-tribe actors via direct `ACTOR_TEAM` load before any
-                //    `is_valid_uobj` or HashMap lookup, avoiding 133k-actor hitches on Gen2).
-                let due_fallback = st
-                    .last_tamed_fallback
-                    .is_none_or(|t| now.duration_since(t) >= TAMED_FALLBACK_INTERVAL);
-                if due_fallback {
-                    st.last_tamed_fallback = Some(now);
-                    let team_off = st.offsets.map(|o| o.team_off).unwrap_or(ACTOR_TEAM);
-                    for_each_actor(world, |actor| {
-                        let flags = unsafe { *((actor + OBJ_FLAGS) as *const u32) };
-                        if (flags & (DESTROYED_FLAGS | RF_CLASS_DEFAULT_OBJECT)) != 0 {
-                            return;
-                        }
-                        let team = unsafe { *((actor + team_off) as *const i32) };
-                        if team < WILD_TEAM_MAX {
-                            return;
-                        }
-                        let (s, r, t) = unsafe { patch_dino(&mut st, actor, true) };
-                        setups_n += s;
-                        refresh_n += r;
-                        tamed_n += t;
-                    });
-                }
+            } else if total_num < st.last_uobject_num {
+                st.last_uobject_num = total_num.max(0);
             }
 
-            if setups_n > 0 || refresh_n > 0 || tamed_n > 0 {
+            if setups_n > 0 || refresh_n > 0 {
                 st.total_setups_flagged += setups_n;
                 st.total_meshes_refreshed += refresh_n;
-                st.total_tamed_patched += tamed_n;
                 eprintln!(
-                    "livemods: dino_collision: +{setups_n} appendage setups (total {}), +{refresh_n} mesh filter refreshes (total {}), +{tamed_n} tamed dinos (total {})",
-                    st.total_setups_flagged, st.total_meshes_refreshed, st.total_tamed_patched
+                    "livemods: dino_collision: +{setups_n} appendage setups (total {}), +{refresh_n} mesh filter refreshes (total {})",
+                    st.total_setups_flagged, st.total_meshes_refreshed
+                );
+            }
+            if full && !st.stock_non_appendage.is_empty() {
+                let list: Vec<&str> = st.stock_non_appendage.iter().map(String::as_str).collect();
+                eprintln!(
+                    "livemods: dino_collision: stock-tagged non-appendage bones ({}): {}",
+                    list.len(),
+                    list.join(", ")
                 );
             }
         });
@@ -643,7 +664,7 @@ mod tests {
         ] {
             assert!(is_non_blocking_appendage_bone(bone), "expected appendage bone: {bone}");
         }
-        // Core body, neck, head, leg, and non-appendage bones must remain solid on wild dinos
+        // Core body, neck, head, leg, and non-appendage bones stay solid on wild and tamed dinos
         for bone in [
             "",
             "c_back1",
@@ -662,52 +683,59 @@ mod tests {
     }
 
     #[test]
-    fn tamed_dino_passthrough_excludes_wild_rafts_vehicles_and_dead() {
-        // Wild dino: Layer 2 must NOT disable torso collision (only Layer 1 tail/wing bones ignore PlayerPawn)
-        assert!(!should_ignore_player_collision(0, false, false));
-        assert!(!should_ignore_player_collision(49_999, false, false));
-        // Tamed dino (tribe/player team >= 50_000): smooth pass-through in bases
-        assert!(should_ignore_player_collision(50_000, false, false));
-        assert!(should_ignore_player_collision(1_048_576, false, false));
-        // Rafts, Motorboats, Canoes, Hover Skiffs, Ships, TEK ATVs MUST stay solid!
-        assert!(!should_ignore_player_collision(50_000, true, false));
-        // Dead ragdolls untouched
-        assert!(!should_ignore_player_collision(50_000, false, true));
+    fn restore_targets_only_tamed_live_non_vehicle_dinos() {
+        assert!(!was_tamed_passthrough_target(0, false, false));
+        assert!(!was_tamed_passthrough_target(49_999, false, false));
+        assert!(was_tamed_passthrough_target(50_000, false, false));
+        assert!(was_tamed_passthrough_target(1_048_576, false, false));
+        assert!(!was_tamed_passthrough_target(50_000, true, false));
+        assert!(!was_tamed_passthrough_target(50_000, false, true));
     }
 
     #[test]
-    fn wild_vs_tamed_effective_collision_matrix() {
+    fn restore_puts_ignored_components_back_to_class_default_only() {
+        // Left at Ignore by the removed pass-through, class default blocks -> back to Block.
+        assert_eq!(restored_player_response(ECR_IGNORE, ECR_BLOCK), Some(ECR_BLOCK));
+        assert_eq!(restored_player_response(ECR_IGNORE, 1), Some(1));
+        // Stock capsule that ignores PlayerPawn (medium/large DinoPawnCapsule) stays Ignore.
+        assert_eq!(restored_player_response(ECR_IGNORE, ECR_IGNORE), None);
+        // Already stock: untouched.
+        assert_eq!(restored_player_response(ECR_BLOCK, ECR_BLOCK), None);
+        // Garbage class default never gets written.
+        assert_eq!(restored_player_response(ECR_IGNORE, 7), None);
+    }
+
+    #[test]
+    fn wild_and_tamed_core_bodies_block_players_only_appendages_ignore() {
         let mut fixed_ignores = STOCK_CUSTOM_IGNORES.to_vec();
         fixed_ignores.push(ECC_PLAYER_PAWN);
-
-        // Wild Parasaur tail (originally bUsesSkelCustomIgnore=false -> Layer 1 sets it true):
-        let para_tail_flagged = is_non_blocking_appendage_bone("c_tail3");
-        assert!(para_tail_flagged);
-        assert_eq!(
-            effective_bone_channel_response(ECR_BLOCK, false, para_tail_flagged, &fixed_ignores, ECC_PLAYER_PAWN),
-            ECR_IGNORE
-        );
-        // Wild Parasaur torso (c_back2): stays ECR_BLOCK against PlayerPawn!
-        let para_back_flagged = is_non_blocking_appendage_bone("c_back2");
-        assert!(!para_back_flagged);
-        assert_eq!(
-            effective_bone_channel_response(ECR_BLOCK, false, para_back_flagged, &fixed_ignores, ECC_PLAYER_PAWN),
-            ECR_BLOCK
-        );
-        // Tamed Rex torso: Layer 2 sets Mesh component response for PlayerPawn to ECR_IGNORE,
-        // while keeping Weapon/Projectile/UsableOnly at ECR_BLOCK!
-        assert_eq!(
-            effective_bone_channel_response(ECR_IGNORE, false, false, &fixed_ignores, ECC_PLAYER_PAWN),
-            ECR_IGNORE
-        );
-        assert_eq!(
-            effective_bone_channel_response(ECR_BLOCK, false, false, &fixed_ignores, ECC_WEAPON),
-            ECR_BLOCK
-        );
-        assert_eq!(
-            effective_bone_channel_response(ECR_BLOCK, false, false, &fixed_ignores, ECC_PROJECTILE),
-            ECR_BLOCK
-        );
+        // Tamed and wild dinos share one rule: the Mesh component keeps its stock Block response.
+        for (bone, expected) in [
+            ("c_tail3", ECR_IGNORE),
+            ("Cnt_Tail_007_JNT_SKL", ECR_IGNORE),
+            ("l_Wing_Elbow1", ECR_IGNORE),
+            ("c_back2", ECR_BLOCK),
+            ("Cnt_Spine_002_JNT_SKL", ECR_BLOCK),
+            ("c_neck1", ECR_BLOCK),
+            ("c_head", ECR_BLOCK),
+            ("l_leg", ECR_BLOCK),
+        ] {
+            let flagged = is_non_blocking_appendage_bone(bone);
+            assert_eq!(
+                effective_bone_channel_response(ECR_BLOCK, false, flagged, &fixed_ignores, ECC_PLAYER_PAWN),
+                expected,
+                "{bone}"
+            );
+            // Weapons and projectiles hit every bone, appendage or not.
+            assert_eq!(effective_bone_channel_response(ECR_BLOCK, false, flagged, &fixed_ignores, ECC_WEAPON), ECR_BLOCK);
+            assert_eq!(
+                effective_bone_channel_response(ECR_BLOCK, false, flagged, &fixed_ignores, ECC_PROJECTILE),
+                ECR_BLOCK
+            );
+        }
+        // Dino vs dino (DinoPawn = 12): core bodies still block; appendages ignore as stock-tagged tails do.
+        assert_eq!(effective_bone_channel_response(ECR_BLOCK, false, false, &fixed_ignores, 12), ECR_BLOCK);
+        assert_eq!(effective_bone_channel_response(ECR_BLOCK, false, true, &fixed_ignores, 12), ECR_IGNORE);
     }
 
     #[test]
