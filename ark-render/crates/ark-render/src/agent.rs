@@ -54,6 +54,8 @@ enum PendingKind {
         applied: bool,
     },
     WaitFor { what: String },
+    /// A learn RPC is issued; polled (throttled) until the unlock replicates or the deadline ends.
+    Learn { begin: play::LearnBegin, last_check: Instant },
     Move { input: MoveInput, until: Instant },
     Screenshot { path: String, since: SystemTime, dir: PathBuf },
 }
@@ -156,6 +158,7 @@ pub enum Route {
     PendingSpawn,
     PendingBrowser,
     PendingWait,
+    PendingLearn,
     PendingMove,
     PendingScreenshot,
 }
@@ -167,11 +170,12 @@ pub fn route(req: &AgentRequest) -> Route {
         AgentRequest::State | AgentRequest::Console { .. } | AgentRequest::SettingsGet | AgentRequest::SettingsSet { .. } | AgentRequest::Disconnect => Route::Immediate,
         AgentRequest::Ui | AgentRequest::UiClick { .. } | AgentRequest::UiFill { .. } | AgentRequest::UiClose => Route::Immediate,
         AgentRequest::Move(_) => Route::PendingMove,
-        AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::LearnEngram { .. } | AgentRequest::Action { .. } => Route::ToPlay,
+        AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::Action { .. } => Route::ToPlay,
         AgentRequest::Join { .. } => Route::PendingJoin,
         AgentRequest::Spawn { .. } => Route::PendingSpawn,
         AgentRequest::BrowserList { .. } => Route::PendingBrowser,
         AgentRequest::WaitFor { .. } => Route::PendingWait,
+        AgentRequest::LearnEngram { .. } => Route::PendingLearn,
         AgentRequest::Screenshot { .. } => Route::PendingScreenshot,
     }
 }
@@ -184,6 +188,7 @@ pub fn req_timeout(req: &AgentRequest) -> Duration {
         AgentRequest::Join { timeout_ms, .. } => ms(*timeout_ms, 120_000),
         AgentRequest::Spawn { timeout_ms } => ms(*timeout_ms, 90_000),
         AgentRequest::WaitFor { timeout_ms, .. } => ms(*timeout_ms, 60_000),
+        AgentRequest::LearnEngram { .. } => Duration::from_secs(30),
         AgentRequest::Move(input) => Duration::from_millis(u64::from(input.ms) + 15_000),
         AgentRequest::Screenshot { .. } => Duration::from_secs(15),
         _ => Duration::from_secs(10),
@@ -369,6 +374,17 @@ fn start_job(job: Job, game: &mut GameSide) {
             }
             game.pending = Some(Pending { kind: PendingKind::WaitFor { what }, tx, deadline });
         }
+        Route::PendingLearn => {
+            let AgentRequest::LearnEngram { name } = &req else { unreachable!() };
+            match play::begin_learn(pc_ptr_of_controller(), name) {
+                Ok(begin) => {
+                    game.pending = Some(Pending { kind: PendingKind::Learn { begin, last_check: Instant::now() }, tx, deadline });
+                }
+                Err(r) => {
+                    let _ = tx.send(r);
+                }
+            }
+        }
         Route::PendingMove => {
             let input = match &req {
                 AgentRequest::Move(i) => *i,
@@ -444,6 +460,12 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
             PendingKind::Join => AgentResponse::err("join timed out (still connecting, loading mods, or the server is unreachable); check `state`"),
             PendingKind::Spawn { .. } => AgentResponse::err("spawn timed out; the character may still be loading (try `state`, then spawn again)"),
             PendingKind::WaitFor { what } => AgentResponse::err(format!("timed out waiting for '{what}'; check `state`")),
+            PendingKind::Learn { begin, .. } => {
+                let pc = pc_ptr_of_controller();
+                let now = play::player_stats(pc).map_or(begin.points_before, |s| s.engram_points);
+                let text = play::learn_outcome_text(&begin.row, false, begin.points_before, now);
+                AgentResponse::err(format!("{text} — timed out waiting for the unlock to replicate; run `game engrams` to check (the server enforces level, cost and prerequisites)"))
+            }
             PendingKind::Move { .. } => AgentResponse::ok(),
             PendingKind::Screenshot { .. } => AgentResponse::err("screenshot timed out (no capture landed); try again"),
         });
@@ -535,6 +557,22 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
                 r.state = Some(build_state(fps));
                 r
             })
+        }
+        PendingKind::Learn { begin, last_check } => {
+            // Re-reading every engram entry each tick is wasteful; the unlock's
+            // replication lands well within a 250 ms cadence.
+            if last_check.elapsed() < Duration::from_millis(250) {
+                return None;
+            }
+            *last_check = Instant::now();
+            let pc = pc_ptr_of_controller();
+            let rows = play::engram_rows(pc).unwrap_or_default();
+            if play::learned_now(&rows, &begin.row.blueprint) {
+                let points_after = play::player_stats(pc).map_or(begin.points_before, |s| s.engram_points);
+                Some(play::learn_response(begin, &rows, true, points_after))
+            } else {
+                None
+            }
         }
         PendingKind::Move { input, until } => {
             // The hold itself is driven by play::tick every game tick; here we only
@@ -705,7 +743,7 @@ mod tests {
             (Look { yaw: 1.0, pitch: 2.0 }, Route::ToPlay),
             (LevelUp { stat: "health".into() }, Route::ToPlay),
             (Engrams { learnable_only: false }, Route::ToPlay),
-            (LearnEngram { name: "x".into() }, Route::ToPlay),
+            (LearnEngram { name: "x".into() }, Route::PendingLearn),
             (Action { name: "use".into() }, Route::ToPlay),
             (Join { address: "a".into(), password: None, timeout_ms: None, query_port: None }, Route::PendingJoin),
             (Spawn { timeout_ms: None }, Route::PendingSpawn),
@@ -730,6 +768,7 @@ mod tests {
         assert_eq!(req_timeout(&AgentRequest::Spawn { timeout_ms: None }), Duration::from_secs(90));
         assert_eq!(req_timeout(&AgentRequest::BrowserList { filter: None, search: None, max_rows: None, show_password: None, timeout_ms: None }), Duration::from_secs(30));
         assert_eq!(req_timeout(&AgentRequest::Move(MoveInput { ms: 500, ..MoveInput::default() })), Duration::from_millis(15_500));
+        assert_eq!(req_timeout(&AgentRequest::LearnEngram { name: "Stone Pick".into() }), Duration::from_secs(30));
     }
 
     #[test]

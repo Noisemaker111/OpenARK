@@ -11,7 +11,7 @@ export const WINCLIENT = "/srv/ark/winclient";
 export const WINCLIENT_TS = `${WINCLIENT}/winclient.ts`;
 export const STAGING_ARKFIX_SO = "/srv/ark/gate/staging/libarkfix.so";
 export const DEFAULT_ARK_DIR = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK";
-export const DEFAULT_VPS_IP = "203.0.113.13";
+export const DEFAULT_VPS_IP = "203.0.113.11";
 
 export const WINDOWS_ONLY_TESTS = [
   "ark-panel::pack::tests::generated_powershell_*",

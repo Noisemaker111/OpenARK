@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-pub const DEFAULT_CLUSTER_HOST: &str = "203.0.113.13";
-pub const DEFAULT_CLUSTER_OCTETS: [u8; 4] = [77, 216, 152, 253];
+pub const DEFAULT_CLUSTER_HOST: &str = "203.0.113.11";
+pub const DEFAULT_CLUSTER_OCTETS: [u8; 4] = [147, 135, 6, 166];
 pub const PANEL_HOST: &str = "gameservers.noisemakerjon.com";
 pub const PANEL_PORT: u16 = 443;
 
@@ -181,6 +181,17 @@ mod tests {
         assert_eq!(cfg.url, "https://example.com/r");
         assert_eq!(cfg.token, "abc123");
         assert_eq!(sanitize_machine_name(cfg.label.as_deref()), "Jons PC");
+    }
+
+    #[test]
+    fn cluster_host_matches_octets_and_live_host() {
+        // The pinned server-browser query and the autojoin "our cluster" check key off
+        // these constants; a stale host (203.0.113.13 after the 2026-12 move to the
+        // bare-metal host) silently pins/logs nothing. The live host is the ssh `vps`
+        // hostname (203.0.113.11); keep this in sync with it and README/STATE.
+        let octets: Vec<String> = DEFAULT_CLUSTER_OCTETS.iter().map(u8::to_string).collect();
+        assert_eq!(octets.join("."), DEFAULT_CLUSTER_HOST);
+        assert_eq!(DEFAULT_CLUSTER_HOST, "203.0.113.11");
     }
 
     #[test]

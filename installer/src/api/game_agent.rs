@@ -574,19 +574,62 @@ impl Command for Screenshot {
     const ARGS: &'static [Arg] = &[Arg::positional("path", "Where to save the PNG"), PID_ARG, TIMEOUT_ARG];
     fn run(ctx: &Ctx, a: ScreenshotArgs) -> Result<AgentResponse, String> {
         // Captured by OpenARK from the game window itself: the payload's HighResShot
-        // path never produced a file in the live run (Stage 24.6 #4). `--timeout` is
-        // accepted for symmetry but the capture is local and immediate.
-        let _ = a.timeout;
+        // path never produced a file in the live run (Stage 24.6 #4).
         let path = non_empty("Screenshot path", &a.path)?;
         let pid = resolve_pid(ctx, a.pid)?;
-        let text = screenshot::capture(pid, &PathBuf::from(&path))?;
-        let mut r = AgentResponse::ok();
-        r.text = Some(text);
-        Ok(r)
+        let budget = secs(a.timeout, 60);
+        // The first grab right after a world load is black (no frame presented yet):
+        // while the payload reports a loading screen, wait on its event for a presented
+        // frame instead of capturing black, then retry blank grabs the same way.
+        presented_wait(ctx, pid, budget);
+        let dest = PathBuf::from(&path);
+        let mut last_err = String::new();
+        for attempt in 0..6 {
+            match screenshot::capture(pid, &dest) {
+                Ok(text) => {
+                    let mut r = AgentResponse::ok();
+                    r.text = Some(text);
+                    return Ok(r);
+                }
+                Err(e) => {
+                    last_err = e;
+                    if attempt < 5 {
+                        let _ = call(
+                            ctx,
+                            Some(u64::from(pid)),
+                            Some(10),
+                            AgentRequest::WaitFor { what: "loading_done".into(), timeout_ms: Some(10_000) },
+                            10,
+                        );
+                    }
+                }
+            }
+        }
+        Err(format!("Screenshot failed after waiting for a presented frame: {last_err}"))
     }
     fn text(v: &Value) -> String {
         resp_text(v)
     }
+}
+
+/// Best-effort event wait until the game has presented a non-loading frame, when the
+/// payload's screen model says it is still loading/connecting/downloading mods. Any
+/// failure (no payload pipe, already presented) just falls through to the capture.
+fn presented_wait(ctx: &Ctx, pid: u32, budget_s: u64) {
+    let Ok(line) = serde_json::to_string(&AgentRequest::Ui) else { return };
+    let Ok(r) = exchange_checked(pid, &line, 10) else { return };
+    let Some(ui) = r.ui else { return };
+    if !matches!(ui.screen.as_str(), "loading" | "connecting" | "mod_download") {
+        return;
+    }
+    let ms = (budget_s.min(600) * 1000) as u32;
+    let _ = call(
+        ctx,
+        Some(u64::from(pid)),
+        Some(budget_s),
+        AgentRequest::WaitFor { what: "loading_done".into(), timeout_ms: Some(ms) },
+        budget_s,
+    );
 }
 
 /// `game move`
@@ -742,7 +785,8 @@ impl Command for Learn {
     const ARGS: &'static [Arg] = &[Arg::positional("name", "Engram display name or blueprint path"), PID_ARG, TIMEOUT_ARG];
     fn run(ctx: &Ctx, a: LearnArgs) -> Result<AgentResponse, String> {
         let name = non_empty("Engram name", &a.name)?;
-        call(ctx, a.pid, a.timeout, AgentRequest::LearnEngram { name }, 15)
+        // The payload verifies the unlock by re-reading until it replicates (30 s there).
+        call(ctx, a.pid, a.timeout, AgentRequest::LearnEngram { name }, 35)
     }
     fn text(v: &Value) -> String {
         resp_text(v)
