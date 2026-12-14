@@ -243,9 +243,12 @@ pub fn installed_highest(win64: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Live drop for a running game: copy the cached pair into `<win64>/ark-payload/`, then write
-/// `swap-now.txt` (the version) last. Refuses to go below what that install already ran.
-pub fn stage_live(cache: &Path, win64: &Path, code: u64) -> Result<(), String> {
+/// Live drop for a running game: copy the pair from `src` (a root holding `ark-payload/` and
+/// `ark_symbols.bin`: the download cache or the exe's own bundle) into `<win64>/ark-payload/`,
+/// then write `swap-now.txt` (the version) last. The symbol table goes first: the new payload
+/// resolves engine names from it when it activates, and a stale table left new hooks unresolved
+/// ("stale ark_symbols.bin?"). Refuses to go below what that install already ran.
+pub fn stage_live(src: &Path, win64: &Path, code: u64) -> Result<(), String> {
     let have = installed_highest(win64);
     if have > code {
         return Err(format!(
@@ -254,14 +257,121 @@ pub fn stage_live(cache: &Path, win64: &Path, code: u64) -> Result<(), String> {
             ark_contracts::release::version_label(have)
         ));
     }
+    stage_symbols(src, win64)?;
     let pdir = win64.join("ark-payload");
     fs::create_dir_all(&pdir).map_err(|e| format!("Could not create {}: {e}", pdir.display()))?;
     for ext in [".dll", ".manifest.json"] {
         let name = format!("payload-v{code}{ext}");
-        let bytes = fs::read(cache.join("ark-payload").join(&name)).map_err(|e| format!("Cached {name} unreadable: {e}"))?;
+        let bytes = fs::read(src.join("ark-payload").join(&name)).map_err(|e| format!("Payload {name} unreadable: {e}"))?;
         write_atomic(&pdir.join(&name), &bytes)?;
     }
     write_atomic(&pdir.join(SWAP_TRIGGER), code.to_string().as_bytes())
+}
+
+/// `<src>/ark_symbols.bin` into `win64` when it differs, with its new hash recorded in the install
+/// receipt so Join's integrity check accepts it. Returns whether the file changed.
+fn stage_symbols(src: &Path, win64: &Path) -> Result<bool, String> {
+    let Ok(bytes) = fs::read(src.join(SYMBOLS)) else { return Ok(false) };
+    if fs::read(win64.join(SYMBOLS)).is_ok_and(|have| have == bytes) {
+        return Ok(false);
+    }
+    write_atomic(&win64.join(SYMBOLS), &bytes)?;
+    record_in_receipt(win64, SYMBOLS, &bytes)?;
+    Ok(true)
+}
+
+const SYMBOLS: &str = "ark_symbols.bin";
+
+/// Record a Win64 file a live drop rewrote in whichever receipt owns it (full:
+/// `Win64/.ark-patcher-state.json`, keys relative to Win64; Tiny: `.ark-patcher-stream.json` three
+/// levels up, keys from the Tiny root), like `tools/dev.ts` `recordInReceipt`. Edits the JSON in place
+/// so fields this build does not know survive. A file no receipt lists is left alone.
+pub fn record_in_receipt(win64: &Path, name: &str, bytes: &[u8]) -> Result<bool, String> {
+    let full = win64.join(crate::manifest::RECEIPT_FILENAME);
+    let tiny = win64.ancestors().nth(3).map(|r| r.join(crate::manifest::STREAM_RECEIPT_FILENAME));
+    let suffix = format!("binaries/win64/{}", name.to_ascii_lowercase());
+    for path in std::iter::once(full).chain(tiny) {
+        let Ok(raw) = fs::read(&path) else { continue };
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&raw).map_err(|e| format!("Receipt {} unreadable: {e}", path.display()))?;
+        let Some(files) = v.get_mut("files").and_then(|f| f.as_object_mut()) else { continue };
+        let Some(entry) = files.iter_mut().find_map(|(k, e)| {
+            let k = k.to_ascii_lowercase();
+            (k == name.to_ascii_lowercase() || k.ends_with(&suffix)).then_some(e)
+        }) else {
+            continue;
+        };
+        entry["sha256"] = format!("{:x}", Sha256::digest(bytes)).into();
+        entry["bytes"] = (bytes.len() as u64).into();
+        let json = serde_json::to_string_pretty(&v).map_err(|e| format!("Receipt {}: {e}", path.display()))?;
+        write_atomic(&path, format!("{json}\n").as_bytes())?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Whether an install should take payload `code` (manifest `sha256`) live: above what it runs, or
+/// the same code with other bytes (`openark dev` signs local builds as the next release's code, so
+/// release N must replace dev build N). Never a code the loader rolled back from (`failed_versions`)
+/// and never below what that install already ran.
+pub fn wants_live(win64: &Path, code: u64, sha256: &str) -> bool {
+    let pdir = win64.join("ark-payload");
+    let state: serde_json::Value =
+        fs::read(pdir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let num = |k: &str| state[k].as_u64().unwrap_or(0);
+    let failed = state["failed_versions"].as_array().is_some_and(|a| a.iter().any(|v| v.as_u64() == Some(code)));
+    if failed || num("highest_version") > code {
+        return false;
+    }
+    let active = num("active_version");
+    if code != active {
+        return code > active;
+    }
+    let active_sha = fs::read(pdir.join(format!("payload-v{active}.manifest.json")))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|m| m["sha256"].as_str().map(str::to_ascii_lowercase));
+    active_sha.as_deref() != Some(sha256.to_ascii_lowercase().as_str())
+}
+
+/// The payload this OpenARK.exe would install (its own bundle, or a newer download in the cache):
+/// (root holding `ark-payload/` + `ark_symbols.bin`, code, manifest sha256).
+pub fn bundled_for_live(override_dir: Option<&Path>) -> Result<(PathBuf, u64, String), String> {
+    let roots = crate::payloads::payload_search_roots(override_dir);
+    let b = crate::payloads::find_signed_ase_payload_bundle(&roots)?.ok_or("This OpenARK.exe carries no signed payload.")?;
+    let src = b.dll_source.parent().and_then(Path::parent).ok_or("Payload folder has no parent")?.to_path_buf();
+    let raw = fs::read(&b.manifest_source).map_err(|e| format!("{}: {e}", b.manifest_source.display()))?;
+    let sha = serde_json::from_slice::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|m| m["sha256"].as_str().map(str::to_ascii_lowercase))
+        .ok_or("Payload manifest has no sha256")?;
+    Ok((src, b.version, sha))
+}
+
+/// One install's live drop: whether the payload was sent, and the line that says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dropped {
+    pub sent: bool,
+    pub line: String,
+}
+
+/// Send payload `code` from `src` to every install in `targets` that wants it (`wants_live`).
+pub fn live_drop(src: &Path, code: u64, sha256: &str, targets: &[PathBuf]) -> Vec<Dropped> {
+    let label = ark_contracts::release::version_label(code);
+    targets
+        .iter()
+        .map(|w| {
+            let (sent, what) = if !wants_live(w, code, sha256) {
+                (false, format!("already on {label} or newer"))
+            } else {
+                match stage_live(src, w, code) {
+                    Ok(()) => (true, format!("{label} sent for a live swap")),
+                    Err(e) => (false, format!("not sent ({e})")),
+                }
+            };
+            Dropped { sent, line: format!("{}: {what}", w.display()) }
+        })
+        .collect()
 }
 
 /// Highest payload code already on this PC: the bundled/cached payload and every install's

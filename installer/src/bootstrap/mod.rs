@@ -541,10 +541,9 @@ impl StreamBootstrap {
                 &mut missing_items,
             );
 
-            // Ensure no excluded heavy assets (`.pdb`, `.sm4`, `.pak`, `SeekFreeContent/`) leaked into `<stream_dir>`.
-            if stream_root.join("ShooterGame").join("SeekFreeContent").exists() {
-                missing_items.push("Unexpected ShooterGame/SeekFreeContent directory inside Tiny Install".to_string());
-            }
+            // Ensure no excluded heavy assets (`.pdb`, `.pak`) leaked into `<stream_dir>`.
+            // `SeekFreeContent/` is not one: like `Content/*`, the payload writes every streamed
+            // file the game loads there unpacked (stream_file/materialize.rs), so it fills by design.
             if win64.join("ShooterGame.pdb").exists() {
                 missing_items
                     .push("Unexpected ShooterGame.pdb inside Tiny Install (replaced by ark_symbols.bin)".to_string());

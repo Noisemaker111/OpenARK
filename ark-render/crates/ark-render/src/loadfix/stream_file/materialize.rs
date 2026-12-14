@@ -7,7 +7,12 @@
 //! (~9 GiB + ~12 GiB on Jon's install). Writes go to `<path>.arkmat-tmp` in the same
 //! directory and rename into place, so a crash or hot-swap never leaves a torn asset.
 //! Two below-normal-priority workers assemble files from the same client the game reads
-//! through; `-noarkmaterialize` disables the feature.
+//! through; `-noarkmaterialize` disables the feature. Writes stop while the Tiny drive has
+//! less than `MIN_FREE_BYTES` free (the file keeps streaming from the packed cache).
+//!
+//! Until Dec 14 2026 the gate compared asset paths with the exe dir (`...\Binaries\Win64`)
+//! instead of the Tiny root, so nothing ever materialized: Jon's 7-mod join re-decoded
+//! 12.3 GiB from the packed cache every launch (load_game_mods 73 s, decode 492 s summed).
 
 use std::collections::HashSet;
 use std::collections::VecDeque;
@@ -21,11 +26,14 @@ use ark_stream::origin::OriginClient;
 const WORKERS: usize = 2;
 const CHUNK_BYTES: usize = 1024 * 1024;
 const TMP_SUFFIX: &str = ".arkmat-tmp";
+/// Never fill the drive: below this much free space a file stays streamed instead.
+const MIN_FREE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetCurrentThread() -> *mut c_void;
     fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32;
+    fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
 }
 
 struct Queue {
@@ -43,7 +51,9 @@ static POOL: OnceLock<Pool> = OnceLock::new();
 static FILES_DONE: AtomicU64 = AtomicU64::new(0);
 static BYTES_DONE: AtomicU64 = AtomicU64::new(0);
 static FILES_FAILED: AtomicU64 = AtomicU64::new(0);
-static BASE_LOWER: OnceLock<String> = OnceLock::new();
+static FILES_LOGGED: AtomicU64 = AtomicU64::new(0);
+static LOW_DISK_LOGGED: AtomicBool = AtomicBool::new(false);
+static ROOT_LOWER: OnceLock<String> = OnceLock::new();
 
 fn pool() -> &'static Pool {
     POOL.get_or_init(|| Pool {
@@ -55,32 +65,47 @@ fn pool() -> &'static Pool {
     })
 }
 
-fn base_lower() -> &'static str {
-    BASE_LOWER.get_or_init(|| crate::exe_dir().to_string_lossy().replace('/', "\\").to_ascii_lowercase())
+/// The Tiny folder (`<root>\ShooterGame\Binaries\Win64` -> `<root>`), normalized like the
+/// paths the VFS hooks see (lowercase, `\`-separated). Empty when the exe dir is too shallow,
+/// which matches nothing.
+pub(super) fn tiny_root_lower(exe_dir: &Path) -> String {
+    ark_stream::steam_origin::tiny_root_from_exe_dir(exe_dir)
+        .map(|r| r.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
-/// Pure gate: only read-only asset trees under our own install folder materialize.
-/// `norm` is the payload-normalized (lowercase, `\`-separated, absolute) path.
-pub(super) fn should_materialize(norm: &str, base_lower: &str) -> bool {
-    if norm.ends_with(TMP_SUFFIX) {
+fn root_lower() -> &'static str {
+    ROOT_LOWER.get_or_init(|| tiny_root_lower(&crate::exe_dir()))
+}
+
+/// Pure gate: only read-only asset trees inside our own Tiny folder materialize.
+/// `norm` is the payload-normalized (lowercase, `\`-separated, absolute) path; `root_lower`
+/// is [`tiny_root_lower`].
+pub(super) fn should_materialize(norm: &str, root_lower: &str) -> bool {
+    if norm.ends_with(TMP_SUFFIX) || root_lower.is_empty() {
         return false;
     }
-    let under_base = norm.len() > base_lower.len()
-        && norm.starts_with(base_lower)
-        && norm.as_bytes().get(base_lower.len()) == Some(&b'\\');
-    under_base && super::super::file_index::is_indexable_asset_path(norm)
+    let under_root = norm.len() > root_lower.len()
+        && norm.starts_with(root_lower)
+        && norm.as_bytes().get(root_lower.len()) == Some(&b'\\');
+    under_root && super::super::file_index::is_indexable_asset_path(norm)
+}
+
+fn free_bytes(dir: &str) -> Option<u64> {
+    let w: Vec<u16> = dir.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut avail = 0u64;
+    let ok = unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut avail, std::ptr::null_mut(), std::ptr::null_mut()) } != 0;
+    ok.then_some(avail)
 }
 
 /// Queues one opened streamed file for unpacked materialization. Cheap on the calling
-/// (game) thread: a seen-set insert and one `exists` stat; first call starts the workers.
+/// (game) thread: a seen-set insert and no file system call (the worker checks the disk);
+/// the first call starts the workers.
 pub(super) fn enqueue(norm_path: &str) {
     if crate::has_switch("-noarkmaterialize") || !crate::in_shootergame() {
         return;
     }
-    if !should_materialize(norm_path, base_lower()) {
-        return;
-    }
-    if Path::new(norm_path).exists() {
+    if !should_materialize(norm_path, root_lower()) {
         return;
     }
     let p = pool();
@@ -139,12 +164,39 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>) {
         };
         let Some(norm) = next else { continue };
         let Some(client) = super::client() else { continue };
+        if free_bytes(root_lower()).is_some_and(|b| b < MIN_FREE_BYTES) {
+            if !LOW_DISK_LOGGED.swap(true, Relaxed) {
+                crate::log(&format!(
+                    "ark-stream: under {} GiB free on the Tiny drive; loaded files stay packed (streamed) instead of unpacked",
+                    MIN_FREE_BYTES >> 30
+                ));
+            }
+            continue;
+        }
         if materialize_one(client, &norm) {
             FILES_DONE.fetch_add(1, Relaxed);
         } else {
             FILES_FAILED.fetch_add(1, Relaxed);
         }
+        if lock.lock().is_ok_and(|q| q.pending.is_empty()) {
+            log_progress();
+        }
     }
+}
+
+/// One line when the queue drains with at least 500 new files written since the last line
+/// (the queue drains many times during a load); `stop` logs the session total.
+fn log_progress() {
+    let files = FILES_DONE.load(Relaxed);
+    let last = FILES_LOGGED.load(Relaxed);
+    if files < last + 500 || FILES_LOGGED.compare_exchange(last, files, Relaxed, Relaxed).is_err() {
+        return;
+    }
+    crate::log(&format!(
+        "ark-stream: {files} loaded file(s) now unpacked on disk ({:.1} MiB, {} failed); later loads read them as local files",
+        BYTES_DONE.load(Relaxed) as f64 / 1048576.0,
+        FILES_FAILED.load(Relaxed),
+    ));
 }
 
 /// Assembles one streamed file unpacked at its mirror path. Returns true when the unpacked
@@ -232,6 +284,22 @@ mod tests {
 
     use ark_stream::origin::{OriginClientConfig, OriginIndex, OriginServerHandle};
     use ark_stream::server::NetProfile;
+
+    #[test]
+    fn real_tiny_exe_dir_materializes_its_content() {
+        // The shape the payload runs with: exe_dir is ...\Binaries\Win64, content sits beside it.
+        let exe_dir = Path::new(r"C:\Program Files (x86)\Steam\steamapps\common\ARK (Stream)\ShooterGame\Binaries\Win64");
+        let root = tiny_root_lower(exe_dir);
+        assert_eq!(root, r"c:\program files (x86)\steam\steamapps\common\ark (stream)");
+        let rex = r"c:\program files (x86)\steam\steamapps\common\ark (stream)\shootergame\content\primalearth\dinos\rex\rex_character_bp.uasset";
+        assert!(should_materialize(rex, &root));
+        let engine = r"c:\program files (x86)\steam\steamapps\common\ark (stream)\engine\content\engineresources\black.uasset";
+        assert!(should_materialize(engine, &root));
+        let win64 = r"c:\program files (x86)\steam\steamapps\common\ark (stream)\shootergame\binaries\win64\x.uasset";
+        assert!(!should_materialize(win64, &root));
+        assert!(!should_materialize(r"c:\program files (x86)\steam\steamapps\common\ark\shootergame\content\a.uasset", &root));
+        assert!(!should_materialize(rex, &tiny_root_lower(Path::new(r"C:\Win64"))), "too-shallow exe dir matches nothing");
+    }
 
     #[test]
     fn should_materialize_only_indexable_asset_trees_under_base() {

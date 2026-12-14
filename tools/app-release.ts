@@ -10,10 +10,12 @@
 //                 release>`), tags vX.Y.Z, verifies the published manifest. No CI, no exe, no site.
 //                 Players press Update; a running ARK swaps it live (installer/src/payload_release.rs).
 //   full          EXE_INPUTS changed (or --full): the payload stage as below, then release.yml
-//                 builds/publishes OpenARK.exe, verify, site.
+//                 builds/publishes OpenARK.exe, verify, site. The new exe sends its payload to a
+//                 running ARK too (live swap, payload_release::live_drop), so nobody restarts.
 //
 // Stages (each timed into target/app-release-runs.jsonl and printed as it runs):
-//   accept     `accept gate`: every accept.json scenario passed in the rig on these exact files, else stop
+//   accept     `accept gate`: every accept.json scenario passed in a rig slot on these exact files, else stop
+//              (no scenario joins a server, so none waits on Jon's game or Steam session; Stage 82)
 //   preflight  main clean and equal to origin/main, next tag, mode
 //   payload    one version everywhere: the bundle is signed with code(nextTag)
 //              (v0.1.1 -> 1001, tools/release-version.ts). Unchanged payload sources ->
@@ -189,7 +191,7 @@ async function currentBundle(): Promise<Bundle | null> {
   return { tag, version: bundleCode(tag)!, url: zip.url, inputs: rel.body.match(/inputs: ([0-9a-f]{16})/)?.[1] ?? null };
 }
 
-// Real-use gate first: nothing ships that the accept rig has not launched, joined and watched (tools/accept/).
+// Real-use gate first: nothing ships that a rig slot has not launched and watched (tools/accept/).
 await stage("accept", () => {
   console.log(`   ${acceptGate()}`);
 });

@@ -14,8 +14,9 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a
 - Stage 38 (planned, Jon Dec 13): one client pipeline and one server pipeline; Tiny/full become a folder + stream switch, not separate paths. 38.1 one install resolver + one launch/join (after the join-port fix lands), 38.2 one payload "behind?" rule, 38.3 one mod engine in `helpers/` (unpacker, A2S, steamcmd) for client and server, plus a check that fails on new copies.
 - Next public release: Jon's go only.
 
-## Stages landed Dec 12-13 (newest first)
+## Stages landed Dec 12-14 (newest first)
 
+- Stage 82 (Dec 14): updates reach a running game. An app update installed while ARK runs sends the new exe's payload (and its `ark_symbols.bin`, recorded in the receipt) to the game for a live swap: `update install` runs the new exe's `update live`, and the GUI does the same at startup after the Update button relaunches it. The six Steam join accept scenarios are gone (four retired in accept.json; each bug has an offline test, listed in `tools/accept/scenarios.ts`), with the join-window watcher (`watch.ts`, `jon.ts`), so `app-release` no longer waits on Jon's game.
 - Dec 13 evening (PRs #72-#89): Bronto crash fix + same-bug siblings; S+-only engrams; craft from inventory; tames on the map; radial wheels (opt `wheel`, off until proven); reload desync fix (client prediction + server hold); live-added mods reachable same session; mod cache keyed by Workshop GUID (repeat join 0 MB); loaded stream files kept unpacked (#83) + lock-free packed reads (#87); seamless handover with players on (#79, ~6.5 s client back, save 1.7-4.6 s; ~1 s target not met); game CLI screen model + `game goto` (Stage 56); merge driver + `openark ready` (Stage 57); maps survive reboot (Stage 58); behavior shortcuts off by default (#66).
 - Stage 31: README "What OpenARK does" map. `hygiene-check` fails when a path or command in it does not exist.
 - Stage 29: the Tiny join strip shows what is loading, how much is left, and where it comes from.

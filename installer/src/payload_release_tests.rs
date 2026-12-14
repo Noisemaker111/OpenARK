@@ -176,6 +176,108 @@ fn cache_keeps_one_payload_and_live_drop_writes_the_trigger_last() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// A Tiny install laid out like the real one: receipt at the Tiny root, Win64 three levels down.
+fn tiny_with(root: &Path, active: u64, state_extra: &str) -> PathBuf {
+    let win64 = root.join("Tiny/ShooterGame/Binaries/Win64");
+    fs::create_dir_all(win64.join("ark-payload")).unwrap();
+    fs::write(win64.join("ark_symbols.bin"), b"old-symbols").unwrap();
+    fs::write(
+        win64.join("ark-payload/state.json"),
+        format!(r#"{{"highest_version":{active},"active_version":{active}{state_extra}}}"#),
+    )
+    .unwrap();
+    fs::write(
+        win64.join(format!("ark-payload/payload-v{active}.manifest.json")),
+        format!(r#"{{"version":{active},"sha256":"aaaa"}}"#),
+    )
+    .unwrap();
+    fs::write(
+        root.join("Tiny").join(crate::manifest::STREAM_RECEIPT_FILENAME),
+        r#"{"future_field":7,"files":{"shootergame/binaries/win64/ark_symbols.bin":{"rel_path":"ShooterGame/Binaries/Win64/ark_symbols.bin","sha256":"old","bytes":11},"shootergame/binaries/win64/d3d11.dll":{"sha256":"keep","bytes":1}}}"#,
+    )
+    .unwrap();
+    win64
+}
+
+#[test]
+fn running_install_takes_newer_or_rebuilt_payload_but_never_a_rolled_back_or_older_one() {
+    let root = scratch("wants");
+    let w = tiny_with(&root, 1013, "");
+    assert!(wants_live(&w, 1014, "bbbb"), "newer code");
+    assert!(wants_live(&w, 1013, "BBBB"), "same code, other bytes (dev build N replaced by release N)");
+    assert!(!wants_live(&w, 1013, "AAAA"), "same code, same bytes");
+    assert!(!wants_live(&w, 1012, "cccc"), "older code");
+    let w = tiny_with(&root, 1013, r#","failed_versions":[1014]"#);
+    assert!(!wants_live(&w, 1014, "bbbb"), "the loader rolled 1014 back: never resent on its own");
+    fs::write(w.join("ark-payload/state.json"), r#"{"highest_version":1015,"active_version":1013}"#).unwrap();
+    assert!(!wants_live(&w, 1014, "bbbb"), "already ran 1015");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn live_drop_sends_symbols_first_records_them_in_the_receipt_then_the_trigger() {
+    let root = scratch("drop");
+    let src = root.join("bundle/ase");
+    fs::create_dir_all(src.join("ark-payload")).unwrap();
+    fs::write(src.join("ark-payload/payload-v1014.dll"), b"d14").unwrap();
+    fs::write(src.join("ark-payload/payload-v1014.manifest.json"), br#"{"version":1014,"sha256":"bbbb"}"#).unwrap();
+    fs::write(src.join("ark_symbols.bin"), b"new-symbols").unwrap();
+    let w = tiny_with(&root, 1013, "");
+
+    let out = live_drop(&src, 1014, "bbbb", std::slice::from_ref(&w));
+    assert_eq!(out.len(), 1);
+    assert!(out[0].sent && out[0].line.ends_with("v0.1.14 sent for a live swap"), "{out:?}");
+    assert_eq!(fs::read(w.join("ark_symbols.bin")).unwrap(), b"new-symbols");
+    assert_eq!(fs::read(w.join("ark-payload/payload-v1014.dll")).unwrap(), b"d14");
+    assert_eq!(fs::read_to_string(w.join("ark-payload").join(SWAP_TRIGGER)).unwrap(), "1014");
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("Tiny").join(crate::manifest::STREAM_RECEIPT_FILENAME)).unwrap()).unwrap();
+    let sym = &receipt["files"]["shootergame/binaries/win64/ark_symbols.bin"];
+    assert_eq!(sym["sha256"], format!("{:x}", Sha256::digest(b"new-symbols")));
+    assert_eq!(sym["bytes"], 11);
+    assert_eq!(receipt["files"]["shootergame/binaries/win64/d3d11.dll"]["sha256"], "keep");
+    assert_eq!(receipt["future_field"], 7, "fields this build does not know survive");
+
+    // The loader swapped it (state says 1014 active with those bytes): a second drop sends nothing.
+    fs::write(w.join("ark-payload/state.json"), r#"{"highest_version":1014,"active_version":1014}"#).unwrap();
+    fs::remove_file(w.join("ark-payload").join(SWAP_TRIGGER)).unwrap();
+    let again = live_drop(&src, 1014, "bbbb", std::slice::from_ref(&w));
+    assert!(!again[0].sent && again[0].line.ends_with("already on v0.1.14 or newer"), "{again:?}");
+    assert!(!w.join("ark-payload").join(SWAP_TRIGGER).exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn full_install_receipt_keys_are_relative_to_win64() {
+    let root = scratch("full-receipt");
+    let w = root.join("ARK/ShooterGame/Binaries/Win64");
+    fs::create_dir_all(&w).unwrap();
+    fs::write(w.join(crate::manifest::RECEIPT_FILENAME), r#"{"files":{"ark_symbols.bin":{"sha256":"old","bytes":1}}}"#).unwrap();
+    assert!(record_in_receipt(&w, "ark_symbols.bin", b"abc").unwrap());
+    let r: serde_json::Value = serde_json::from_slice(&fs::read(w.join(crate::manifest::RECEIPT_FILENAME)).unwrap()).unwrap();
+    assert_eq!(r["files"]["ark_symbols.bin"]["sha256"], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert!(!record_in_receipt(&w, "unlisted.bin", b"x").unwrap(), "a file no receipt lists is left alone");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn bundled_for_live_finds_the_exe_bundle_root_with_its_symbols() {
+    let root = scratch("bundled");
+    let ase = root.join("ase");
+    fs::create_dir_all(ase.join("ark-payload")).unwrap();
+    let sk = SigningKey::from_bytes(&[3u8; 32]);
+    let dll = b"payload-bytes";
+    fs::write(ase.join("ark-payload/payload-v1014.dll"), dll).unwrap();
+    fs::write(ase.join("ark-payload/payload-v1014.manifest.json"), signed_manifest(&sk, 1014, dll, 1)).unwrap();
+    // The root handed to stage_live is the one holding ark-payload/ and ark_symbols.bin (`ase/`).
+    let (src, code, sha) = bundled_for_live(Some(&root)).unwrap();
+    assert_eq!((src, code, sha), (ase.clone(), 1014, format!("{:x}", Sha256::digest(dll))));
+    // A tampered DLL fails closed (the loader would refuse it too).
+    fs::write(ase.join("ark-payload/payload-v1014.dll"), b"tampered-byte").unwrap();
+    assert!(bundled_for_live(Some(&root)).is_err());
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn newer_download_goes_first_in_the_payload_roots() {
     let root = scratch("roots");
