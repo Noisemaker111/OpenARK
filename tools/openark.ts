@@ -399,7 +399,7 @@ export interface Delegation {
 
 export const REGISTRY: Delegation[] = [
   // build & check
-  { name: "check", group: "build", blurb: "full offline gate (tests + tsc + repo-check)", script: { ark: "tools/check.ts" } },
+  { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
   { name: "land", group: "build", blurb: "land local main commits through a squash PR (push, check, merge, resync)", script: { ark: "../tools/land.ts" }, ownsFlags: true },
   { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },

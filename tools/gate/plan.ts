@@ -1,0 +1,129 @@
+// gate/plan.ts — what the one test gate (tools/check.ts) runs: found on disk, never a hand list.
+//
+// TypeScript: every `*.test.ts` in the repo, each file its own `bun test` process.
+// Rust: every Cargo workspace in the repo (any Cargo.toml with `[workspace]`), built once with
+// `cargo test --no-run`, then every test binary it produced runs as its own suite.
+// A crate or workspace that only builds or only means something on one OS says so in its own
+// Cargo.toml (`[package.metadata.openark] test-os = ["linux"]` or
+// `[workspace.metadata.openark] test-os = ["windows"]`); the gate skips it elsewhere by name, so
+// nothing compiles to "0 tests" silently.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+export type GateOs = "windows" | "linux" | "macos";
+
+export function gateOs(platform: NodeJS.Platform = process.platform): GateOs {
+  return platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux";
+}
+
+/** Directories no test or crate lives in (build output, deps, VCS, scratch). */
+const SKIP_DIRS = new Set(["node_modules", "target", ".git", ".runs", ".tear-failures", ".wrangler"]);
+
+function walk(root: string, visit: (rel: string, name: string) => void, dir = "") {
+  for (const e of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const rel = dir ? `${dir}/${e.name}` : e.name;
+    if (e.isDirectory()) {
+      if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(root, visit, rel);
+    } else visit(rel, e.name);
+  }
+}
+
+/** Every `*.test.ts` in the repo, repo-relative with forward slashes, sorted. */
+export function tsTestFiles(root: string): string[] {
+  const out: string[] = [];
+  walk(root, (rel, name) => {
+    if (name.endsWith(".test.ts")) out.push(rel);
+  });
+  return out.sort();
+}
+
+export interface CargoWorkspace {
+  /** Repo-relative workspace dir ("." for the root workspace). */
+  dir: string;
+  manifest: string;
+  /** Packages this OS skips, with the OSes they do run on. */
+  excluded: { name: string; os: string[] }[];
+  /** Set when the whole workspace does not run on this OS. */
+  skip?: string;
+  /** `[workspace.metadata.openark] test-features`: features the tests need (never `--all-features`: release-only ones need build env). */
+  features: string[];
+  /** Repo-relative dirs of the packages in it. */
+  packages: string[];
+}
+
+interface Manifest {
+  package?: { name?: string; metadata?: { openark?: { "test-os"?: string[] } } };
+  workspace?: { members?: string[]; metadata?: { openark?: { "test-os"?: string[]; "test-features"?: string[] } } };
+}
+
+function readManifest(file: string): Manifest {
+  return Bun.TOML.parse(readFileSync(file, "utf8")) as Manifest;
+}
+
+/** Every Cargo workspace in the repo with what this OS skips in it. */
+export function cargoWorkspaces(root: string, os: GateOs = gateOs()): CargoWorkspace[] {
+  const manifests: string[] = [];
+  walk(root, (rel, name) => {
+    if (name === "Cargo.toml" && /^\[workspace\]/m.test(readFileSync(path.join(root, rel), "utf8"))) manifests.push(rel);
+  });
+  return manifests.sort().map((manifest) => {
+    const dir = path.posix.dirname(manifest);
+    const m = readManifest(path.join(root, manifest));
+    const wsOs = m.workspace?.metadata?.openark?.["test-os"];
+    const ws: CargoWorkspace = { dir, manifest, excluded: [], packages: [], features: m.workspace?.metadata?.openark?.["test-features"] ?? [] };
+    if (wsOs && !wsOs.includes(os)) ws.skip = `runs on ${wsOs.join("/")} only`;
+    const memberDirs = (m.workspace?.members ?? []).map((d) => path.posix.join(dir, d));
+    for (const memberDir of [dir, ...memberDirs]) {
+      const file = path.join(root, memberDir, "Cargo.toml");
+      if (!existsSync(file)) continue;
+      const pkg = readManifest(file).package;
+      if (pkg?.name) ws.packages.push(memberDir);
+      const pkgOs = pkg?.metadata?.openark?.["test-os"];
+      if (pkg?.name && pkgOs && !pkgOs.includes(os)) ws.excluded.push({ name: pkg.name, os: pkgOs });
+    }
+    return ws;
+  });
+}
+
+/**
+ * Doc examples rustdoc would compile or run: a ``` fence in a `///` or `//!` comment whose info
+ * string is empty or Rust (`rust`, `no_run`, `should_panic`, `compile_fail`, `edition…`), not
+ * `ignore`/`text`/other languages. `cargo test --doc` rebuilds every library in non-test mode
+ * (~90 s for ark-render), so a workspace without one skips it, by name.
+ */
+export function runnableDocExamples(root: string, ws: CargoWorkspace): string[] {
+  const out: string[] = [];
+  for (const pkg of ws.packages) {
+    const src = path.posix.join(pkg, "src");
+    if (existsSync(path.join(root, src))) scanDocExamples(root, src, out);
+  }
+  return out;
+}
+
+function scanDocExamples(root: string, dir: string, out: string[]) {
+  walk(path.join(root, dir), (rel, name) => {
+    if (!name.endsWith(".rs")) return;
+    let open = false;
+    for (const l of readFileSync(path.join(root, dir, rel), "utf8").split("\n")) {
+      const m = /^\s*\/\/[\/!]\s*```\s*([\w,-]*)/.exec(l);
+      if (!m) continue;
+      if (!open) {
+        const info = m[1]!.split(",").filter(Boolean);
+        if (info.every((t) => /^(rust|no_run|should_panic|compile_fail|edition\d+)$/.test(t))) {
+          out.push(path.posix.join(dir, rel));
+          return;
+        }
+      }
+      open = !open;
+    }
+  });
+}
+
+/** `cargo test` arguments shared by the build (`--no-run`) and the doctest run. */
+export function cargoTestArgs(ws: CargoWorkspace): string[] {
+  return [
+    "test", "--manifest-path", ws.manifest, "--workspace", "--profile", "fast",
+    ...(ws.features.length ? ["--features", ws.features.join(",")] : []),
+    ...ws.excluded.flatMap((e) => ["--exclude", e.name]),
+  ];
+}

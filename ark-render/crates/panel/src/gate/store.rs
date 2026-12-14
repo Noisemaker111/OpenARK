@@ -931,11 +931,11 @@ mod tests {
         assert_eq!(s1.arkfix_hash, s2.arkfix_hash);
 
         let g1 = good_dir(&g, "TheIsland").join("libarkfix.so");
-        let g2 = good_dir(&g, "Ragnarok").join("libarkfix.so");
         let blob = g.join("blobs").join(&s1.arkfix_hash);
         assert!(blob.exists());
         #[cfg(unix)]
         {
+            let g2 = good_dir(&g, "Ragnarok").join("libarkfix.so");
             use std::os::unix::fs::MetadataExt;
             let ino_b = std::fs::metadata(&blob).unwrap().ino();
             let ino_1 = std::fs::metadata(&g1).unwrap().ino();

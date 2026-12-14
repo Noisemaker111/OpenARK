@@ -7,6 +7,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseReadyArgs, planReady, readyBlockers, type ReadyFacts } from "./openark-ready.ts";
 
+/** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
+const REAL_GIT_MS = 60_000;
+
 const facts = (over: Partial<ReadyFacts> = {}): ReadyFacts => ({
   branch: "t3/worker", head: "a".repeat(40), base: "b".repeat(40),
   baseIsAncestor: true, clean: true, inRebase: false, ...over,
@@ -96,7 +99,7 @@ describe("openark ready CLI on a real git repo", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, REAL_GIT_MS);
 
   test("non-dry ready rebases on origin/main, registers the driver, runs checks, prints the SHA", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-"));
@@ -140,7 +143,7 @@ describe("openark ready CLI on a real git repo", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, REAL_GIT_MS);
 
   test("--help and unknown commands behave", () => {
     const cwd = fileURLToPath(new URL("../", import.meta.url));

@@ -1,6 +1,9 @@
 name: Check
-# The fast gate every pull request into main must pass (about 2 minutes): the root offline check
-# and the ASE TypeScript check, and nothing that needs the games, a GPU or live servers.
+# The gate every pull request into main must pass: tools/check.ts, the same file `openark ready`
+# and `openark land` run on the Windows PC. Here it runs on Linux, where the Linux-only server
+# crates (arkfix, arkhook, offpc, modharness and the Linux paths of livemods/panel) run their tests;
+# the Windows-only payload and installer suites run on the PC (each crate's `test-os` says which).
+# Nothing here needs the games, a GPU or live servers.
 on:
   pull_request:
     branches: [main]
@@ -15,18 +18,24 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - name: Install ASE tool dependencies
+      # Same rustc as the PC (workspace lints deny warnings, so a newer compiler's new lints land on purpose).
+      - name: Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --no-self-update && rustup default 1.99.1
+      # Every workspace shares one target dir (.cargo/config.toml); dependencies are cached, workspace crates rebuild.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: ${{ hashFiles('**/Cargo.lock') }}
+          cache-on-failure: true
+      - name: Install tool dependencies
         run: |
           bun install --frozen-lockfile
           (cd ark-render && bun install --frozen-lockfile)
-      - name: Root offline check
-        run: bun run check
-      - name: Typecheck ASE tools
-        working-directory: ark-render
-        run: bunx tsc --noEmit -p .
+      - name: Test gate (every test, tsc, lints)
+        run: bun tools/check.ts

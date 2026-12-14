@@ -1,5 +1,5 @@
 //! Policy-gated live player survivor stats, loadout, hotbar, shoulder pet, and ridden mount inspection with UE4 reflection and JSON chunking.
-use crate::map_social::{Identity, MAX_WIRE_LEN, PlayersVisible, can_inspect};
+use crate::map_social::{Identity, PlayersVisible, can_inspect};
 use ark_contracts::kv::json_quote;
 
 pub const INSPECT_COOLDOWN_MS: u64 = 250;
@@ -1035,7 +1035,7 @@ mod live {
         });
         let loadout = build_loadout(target_player.unwrap());
         let json = encode_inspect_json(&loadout);
-        for msg in encode_inspect_messages(&json, MAX_WIRE_LEN) {
+        for msg in encode_inspect_messages(&json, crate::map_social::MAX_WIRE_LEN) {
             players::send(p, &msg);
         }
     }
@@ -1536,7 +1536,7 @@ mod tests {
         assert_eq!(single[0], format!("inspect_res {json}"));
 
         // Chunks cleanly at real wire limit (840 B) and at tight 220 B UTF-8 boundaries.
-        for limit in [MAX_WIRE_LEN, 220] {
+        for limit in [crate::map_social::MAX_WIRE_LEN, 220] {
             let chunks = encode_inspect_messages(&json, limit);
             assert!(chunks.len() >= 2, "expected chunking at limit {limit}");
             assert!(chunks.len() <= 32, "too many chunks at limit {limit}: {}", chunks.len());

@@ -19,10 +19,15 @@ pub use rollback::cmd_rollback;
 pub use stage::{cmd_stage, stage_mod_live};
 pub use status::{cmd_gate, gate_status_json};
 pub use store::{
-    CRASH_LOOP_LIMIT, CRASH_LOOP_WINDOW_SECS, ChangePart, LiveChangeEntry, PendingChange,
-    SaveOutcome, append_live_change, atomic_copy, block_pending_change, change_running_since,
-    check_blocked, check_pass, clear_pending_change, crash_window_secs, default_actor,
-    load_known_good_manifest, read_live_changes, read_pending_change, read_tail_crash_reason,
-    record_live_change, restore_known_good, save_world_and_wait, seed_map_libraries,
-    snapshot_known_good, stop_marker, write_pending_change,
+    ChangePart, PendingChange, SaveOutcome, check_blocked, check_pass, default_actor,
+    load_known_good_manifest, read_live_changes, read_pending_change, record_live_change,
+    save_world_and_wait, seed_map_libraries, snapshot_known_good, stop_marker,
+    write_pending_change,
+};
+// Only the Linux supervisor (handover/, `#[cfg(unix)]`) restores, copies and counts crashes.
+#[cfg(unix)]
+pub use store::{
+    CRASH_LOOP_LIMIT, CRASH_LOOP_WINDOW_SECS, LiveChangeEntry, append_live_change, atomic_copy,
+    block_pending_change, change_running_since, clear_pending_change, crash_window_secs,
+    read_tail_crash_reason, restore_known_good,
 };

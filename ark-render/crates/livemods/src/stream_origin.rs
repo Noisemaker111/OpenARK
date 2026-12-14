@@ -135,6 +135,7 @@ pub fn deactivate() {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn write_status_file(state_dir: &Path, adv: Option<&StreamOriginAdvertisement>) {
     let body = match adv {
         Some(a) => format!("{{\"enabled\":true,\"origin\":{}}}\n", a.to_json()),

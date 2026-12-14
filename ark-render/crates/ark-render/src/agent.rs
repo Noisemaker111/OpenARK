@@ -707,19 +707,21 @@ mod tests {
         // Live 2026-12-13: a swap mid-join left the pipe waiting 296 s for a dead game tick.
         let (tx, rx) = mpsc::channel::<AgentResponse>();
         let t0 = Instant::now();
-        let r = pipe::await_answer(&rx, "join", Duration::from_secs(300), || true);
+        let r = pipe::await_answer(&rx, "join", Duration::from_secs(300), Duration::ZERO, || true);
         assert!(!r.ok && r.error.as_deref().unwrap_or("").contains("swapped while join"), "{r:?}");
         assert!(t0.elapsed() < Duration::from_secs(2));
         // Dropped work (on_deactivate takes the queue/pending) disconnects the channel.
         drop(tx);
-        let r = pipe::await_answer(&rx, "spawn", Duration::from_secs(300), || false);
+        let r = pipe::await_answer(&rx, "spawn", Duration::from_secs(300), Duration::ZERO, || false);
         assert!(r.error.as_deref().unwrap_or("").contains("swapped while spawn"));
         // A normal answer still wins.
         let (tx, rx) = mpsc::channel::<AgentResponse>();
         tx.send(AgentResponse::ok()).unwrap();
-        assert!(pipe::await_answer(&rx, "state", Duration::from_secs(5), || false).ok);
-        let r = pipe::await_answer(&mpsc::channel::<AgentResponse>().1, "state", Duration::from_millis(5_300), || false);
-        assert!(r.error.unwrap().contains("timed out after 300 ms"));
+        assert!(pipe::await_answer(&rx, "state", Duration::from_secs(5), Duration::ZERO, || false).ok);
+        // No answer: the error names the request's own wait, not wait + grace.
+        let (_tx, rx) = mpsc::channel::<AgentResponse>();
+        let r = pipe::await_answer(&rx, "state", Duration::from_millis(30), Duration::from_millis(20), || false);
+        assert!(r.error.unwrap().contains("timed out after 30 ms"));
     }
 
     #[test]
@@ -795,29 +797,6 @@ mod tests {
         assert_eq!(split_address_password("1.2.3.4:7777?Password=secret"), ("1.2.3.4:7777".into(), "secret".into()));
         assert_eq!(split_address_password("1.2.3.4:7777?listen?ServerPassword=pw?foo=bar"), ("1.2.3.4:7777?listen?foo=bar".into(), "pw".into()));
         assert_eq!(split_address_password("play.example.com:7777"), ("play.example.com:7777".into(), String::new()));
-    }
-
-    #[test]
-    fn queue_drains_fifo() {
-        let mut q: VecDeque<Job> = VecDeque::new();
-        let mut receivers = Vec::new();
-        for op in [0u32, 1, 2] {
-            let _ = op;
-            let (tx, rx) = mpsc::channel();
-            receivers.push(rx);
-            q.push_back(Job { req: AgentRequest::State, tx, deadline: Instant::now() + Duration::from_secs(5) });
-        }
-        let order: Vec<u32> = (0..3).collect();
-        let mut seen = Vec::new();
-        for (i, job) in q.drain(..).enumerate() {
-            job.tx.send(AgentResponse::ok()).unwrap();
-            seen.push(order[i]);
-            assert!(job.deadline > Instant::now());
-        }
-        assert_eq!(seen, vec![0, 1, 2]);
-        for rx in receivers {
-            assert!(rx.recv_timeout(Duration::from_secs(1)).unwrap().ok);
-        }
     }
 
     #[test]

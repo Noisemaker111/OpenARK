@@ -526,7 +526,8 @@ pub fn install_from_cdn(
 /// present only when its descriptor GUID matches the advertised hash (an
 /// empty hash keeps the presence-only rule); the persistent mod cache is
 /// consulted before any download, so a version fetched once is never
-/// fetched again.
+/// fetched again. `cache_root` is that cache (`modcache::mod_cache_root()` in
+/// real use; a temp dir in tests, which never read the player's own cache).
 pub fn plan(
     steam: &SteamRoot,
     target_mods: &Path,
@@ -534,6 +535,7 @@ pub fn plan(
     sizes: &BTreeMap<u64, (String, u64)>,
     server_mods: &[steam_content::modcache::AdvertisedMod],
     include_subscribed: bool,
+    cache_root: &Path,
 ) -> Vec<Plan> {
     let items = if include_subscribed {
         steam.workshop_items(steam_content::ASE_APP_ID).unwrap_or_default()
@@ -553,7 +555,6 @@ pub fn plan(
             None => wanted.push((m.id, 0, m.hash.clone())),
         }
     }
-    let cache_root = steam_content::modcache::mod_cache_root();
     wanted
         .into_iter()
         .map(|(id, gid, hash)| {
@@ -566,8 +567,8 @@ pub fn plan(
                 PlanSource::CopyFrom(target_mods.to_path_buf())
             } else if let Some(src) = copies.iter().find(|c| ready_at(c)) {
                 PlanSource::CopyFrom(src.clone())
-            } else if steam_content::modcache::cache_pair_ready(&cache_root, id, &hash) {
-                PlanSource::CopyFrom(steam_content::modcache::cache_pair_dir(&cache_root, id, &hash))
+            } else if steam_content::modcache::cache_pair_ready(cache_root, id, &hash) {
+                PlanSource::CopyFrom(steam_content::modcache::cache_pair_dir(cache_root, id, &hash))
             } else if let Some(dir) = steam
                 .workshop_content_dir(steam_content::ASE_APP_ID, id)
                 .filter(|d| steam_content::modcache::version_ok(&hash, steam_content::modcache::workshop_tree_guid(d).as_deref()))
@@ -730,7 +731,7 @@ pub fn install_missing(
     on_event: &dyn Fn(String),
 ) -> InstallOutcome {
     let mut out = InstallOutcome::default();
-    let plans = plan(steam, target_mods, copies, sizes, server_mods, include_subscribed);
+    let plans = plan(steam, target_mods, copies, sizes, server_mods, include_subscribed, &steam_content::modcache::mod_cache_root());
     // Path B batch: a single SteamCMD process for every missing anonymous mod.
     let mut batch_error: Option<String> = None;
     let mut batch_trees: BTreeMap<u64, PathBuf> = BTreeMap::new();

@@ -60,6 +60,7 @@ impl Screen {
     }
 
     /// Every screen a driver can be on (for the reachability tests).
+    #[cfg(test)]
     pub const ALL: &[Screen] = &[
         Screen::MainMenu,
         Screen::ServerBrowser,
@@ -241,6 +242,7 @@ pub fn next_edge(from: &Screen, goal: Goal) -> Option<&'static Edge> {
 /// tests to prove no screen strands a driver. Breadth-first over every edge
 /// (a spawn -> in-world -> disconnect path may cross goal tags), so a
 /// self-loop (fill the password field) cannot hide the accept edge.
+#[cfg(test)]
 fn reaches(from: &Screen, goal: Goal) -> bool {
     let mut seen: Vec<Screen> = vec![from.clone()];
     let mut queue: Vec<Screen> = vec![from.clone()];
