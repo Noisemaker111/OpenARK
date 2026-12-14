@@ -261,7 +261,7 @@ mod tests {
     use super::*;
 
     fn s(v: &str) -> ArkStr {
-        ArkStr::from_str(v)
+        ArkStr::new(v)
     }
 
     /// A small save with every section and tag kind, built by hand.

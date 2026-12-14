@@ -382,7 +382,7 @@ impl Package {
                 let tagged = (0..n).map(|_| self.read_props(&mut r).map(Value::Struct)).collect::<Result<Vec<_>, _>>();
                 match tagged {
                     Ok(v) if r.remaining() == 0 => Some(v),
-                    _ if items.len() % n == 0 && !items.is_empty() => each(&|c| Value::Raw(c.to_vec()), items.len() / n),
+                    _ if items.len().is_multiple_of(n) && !items.is_empty() => each(&|c| Value::Raw(c.to_vec()), items.len() / n),
                     _ => None,
                 }
             }
