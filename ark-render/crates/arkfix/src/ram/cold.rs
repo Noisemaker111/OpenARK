@@ -53,9 +53,7 @@ const SWAP_CHECK_STRIDE_BYTES: usize = 16 * 1024 * 1024;
 /// `UEngine::TimeBetweenPurgingPendingKillObjects` (f32 s; `UWorld::Tick` `0x2700862`). With clients
 /// connected the engine runs `CollectGarbage` every interval (120 s here), ×10 with none.
 pub(crate) const ENGINE_GC_INTERVAL: usize = 0x5d4;
-/// `UWorld::NetDriver` and `UNetDriver::ClientConnections.Num` (`UWorld::Tick` `0x270084e`/`0x270086a`).
-pub(crate) const WORLD_NET_DRIVER: usize = 0x108;
-pub(crate) const NET_DRIVER_CLIENTS_NUM: usize = 0x88;
+pub(crate) use ark_server_abi::offsets::{NET_DRIVER_CLIENTS_NUM, WORLD_NET_DRIVER};
 /// Longest engine GC interval the observe window is stretched to cover.
 const GC_CYCLE_MAX_S: f32 = 600.0;
 /// Margin after one GC interval so the pass itself lands inside the window.

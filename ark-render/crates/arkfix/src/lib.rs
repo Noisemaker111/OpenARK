@@ -3,6 +3,7 @@
 
 mod bootprof;
 mod census;
+mod class_defaults;
 mod cpu_matinee;
 mod cpu_wave10;
 mod cpu_wave12;
@@ -282,6 +283,7 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         if !active_gt_fast(BIT_WAVE21_OPT) || (frame & 31) == 0 {
             ram::on_tick(gm);
         }
+        class_defaults::on_tick();
         unsafe { (hotswap::host().tick_livemods_fn)(gm) };
     }
 }
