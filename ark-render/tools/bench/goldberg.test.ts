@@ -6,8 +6,22 @@ import { join } from "node:path";
 import { stageClientModeArgs, stageHoldArgs } from "../vps/stage.ts";
 import { goldbergModsDir, installServerMods, linkWorkshopMods, wineSteamcmdDir } from "./goldberg.ts";
 
+/** Symlinks need Developer Mode or admin on Windows; the winclient slots run on Linux, where CI runs these for real. */
+const canSymlink = (() => {
+  const d = mkdtempSync(join(tmpdir(), "ark-symlink-probe-"));
+  try {
+    mkdirSync(join(d, "target"));
+    symlinkSync(join(d, "target"), join(d, "link"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+})();
+
 describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
-  test("every slot links every Workshop item and drops stale links", () => {
+  test.skipIf(!canSymlink)("every slot links every Workshop item and drops stale links", () => {
     const root = mkdtempSync(join(tmpdir(), "ark-winclient-mods-"));
     try {
       const workshop = join(root, "Steam", "steamapps", "workshop", "content", "346110");
@@ -15,14 +29,9 @@ describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
       writeFileSync(join(workshop, "notes.txt"), "");
       const mods = goldbergModsDir(join(root, "slot", "game"));
       expect(mods.replace(/\\/g, "/")).toEndWith("Steamworks/Steamv132/Win64/steam_settings/mods");
-      try {
-        // A setup-time link to an item the shared folder no longer has.
-        mkdirSync(mods, { recursive: true });
-        symlinkSync(join(workshop, "2863707757"), join(mods, "2863707757"));
-      } catch (e) {
-        if (process.platform === "win32") return; // winclient runs on Linux; this Windows account has no symlink rights
-        throw e;
-      }
+      // A setup-time link to an item the shared folder no longer has.
+      mkdirSync(mods, { recursive: true });
+      symlinkSync(join(workshop, "2863707757"), join(mods, "2863707757"));
       expect(linkWorkshopMods(mods, workshop)).toEqual(["1404697612", "569786012"]);
       expect(readdirSync(mods).sort()).toEqual(["1404697612", "569786012"]);
       // Mod added on the server after setup: the next slot copy picks it up.
@@ -33,7 +42,7 @@ describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
     }
   });
 
-  test("a slot gets every mod the server unpacked: folder linked, .mod copied, map folders skipped", () => {
+  test.skipIf(!canSymlink)("a slot gets every mod the server unpacked: folder linked, .mod copied, map folders skipped", () => {
     const root = mkdtempSync(join(tmpdir(), "ark-winclient-srvmods-"));
     try {
       const srv = join(root, "server", "Mods");
@@ -45,12 +54,7 @@ describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
       mkdirSync(join(srv, "123")); // unpacking, no .mod yet
       const client = join(root, "slot", "Mods");
       mkdirSync(join(client, "761535755"), { recursive: true }); // an older copy from setup
-      try {
-        expect(installServerMods(client, srv)).toEqual(["569786012", "761535755"]);
-      } catch (e) {
-        if (process.platform === "win32" && String(e).includes("EPERM")) return;
-        throw e;
-      }
+      expect(installServerMods(client, srv)).toEqual(["569786012", "761535755"]);
       expect(readdirSync(client).sort()).toEqual(["569786012", "569786012.mod", "761535755", "761535755.mod"]);
       expect(readFileSync(join(client, "761535755.mod"), "utf8")).toBe("761535755");
       expect(lstatSync(join(client, "761535755")).isSymbolicLink()).toBe(true);

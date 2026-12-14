@@ -118,8 +118,8 @@ describe("tools/bench/hidden-launch.ts", () => {
     }
   });
 
-  test("real Win32 hidden desktop proof: GUI Form runs on ArkHiddenBench with 0 windows on WinSta0\\Default and exits cleanly", async () => {
-    if (process.platform !== "win32") return;
+  // Win32 desktops and window stations exist only on Windows: skipped (and counted as skipped) elsewhere.
+  test.skipIf(process.platform !== "win32")("real Win32 hidden desktop proof: GUI Form runs on ArkHiddenBench with 0 windows on WinSta0\\Default and exits cleanly", async () => {
 
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ark-hidden-e2e-"));
     const readyFile = path.join(tmp, "form-ready.txt");
@@ -184,8 +184,7 @@ describe("tools/bench/hidden-launch.ts", () => {
     expect(Number(checkStray.stdout.toString().trim() || "0")).toBe(0);
   }, 20_000);
 
-  test("real hidden console process captures logFile, inherits custom env, and returns exact exit code", async () => {
-    if (process.platform !== "win32") return;
+  test.skipIf(process.platform !== "win32")("real hidden console process captures logFile, inherits custom env, and returns exact exit code", async () => {
 
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ark-hidden-log-"));
     const logFile = path.join(tmp, "out.log");
