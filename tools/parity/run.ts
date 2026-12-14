@@ -46,7 +46,7 @@ const DONE_STATES = new Set(["done", "failed", "stopped"]);
 function planRun(ids: string[], args: string[]): RunPlan {
   const list = ids.map(findCase);
   const bits = arkfixBits();
-  const side = (s: Side): PlanSide => ({ mask: hex(s.mask), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}), reclaims: bootReclaims(s.mask, bits) });
+  const side = (s: Side): PlanSide => ({ mask: hex(s.mask), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}), ...(s.freezeWild ? { freeze_wild: true as const } : {}), reclaims: bootReclaims(s.mask, bits) });
   const commit = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: ROOT }).stdout.toString().trim();
   const plan: RunPlan = {
     id: Date.now().toString(36).slice(-6),

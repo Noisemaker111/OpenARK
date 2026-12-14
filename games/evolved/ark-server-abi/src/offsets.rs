@@ -336,6 +336,11 @@ pub const UPDATE_PHYSICS_VOLUME: usize = 0x27ded30;
 /// the call a player's character makes every tick to keep the world around it awake. arkfix
 /// hooks it (`stasis.rs`), so its first byte is then a `jmp` (0xE9) instead of the prologue.
 pub const TICK_STASIS_FOR_CHARACTER: usize = 0xf4e8c0;
+/// `AShooterCharacter::IsValidUnStasisCaster` (Linux, vtable slot 281; Windows 0xb2cc80).
+pub const SHOOTER_CHAR_IS_VALID_UNSTASIS_CASTER: usize = 0xd512f0;
+/// `AShooterCharacter::TimeSinceLastController` (f64 world time; Windows +0x17b8): the caster check
+/// above reads it at `subsd xmm0,[rbx+1738h]`; `LastController` is the weak pointer at +0x1740.
+pub const SHOOTER_CHAR_TIME_SINCE_LAST_CONTROLLER: usize = 0x1738;
 pub const TICK_STASIS_FOR_CHARACTER_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57];
 /// `GAllowDedicatedServerToLowerMaxFPSWhenNoneConnected` (u8): the server's own empty-map
 /// 3 Hz switch that `-nitradotest2` sets at boot (same address `tools/bench/arkbench.c` writes).
