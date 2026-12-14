@@ -1,11 +1,12 @@
 // Staging gate, HEAD-only deploy, off-PC Wine client runs, and client-sync orchestration.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS } from "../lib/env.ts";
-import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, sshRun, TARGET_DIR } from "../lib/ssh.ts";
+import { findRepoRoot, toPosixPath } from "../lib/repo-paths.ts";
+import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, sshRun, type SshResult, TARGET_DIR } from "../lib/ssh.ts";
 import { runUsersSeeCheck } from "../check-users-see.ts";
 import { runBuild } from "./build.ts";
 
@@ -27,19 +28,110 @@ export function shouldRetryClientLaunch(params: { exitCode: number | null; elaps
   return true;
 }
 
-/** Syncs `tools/bench/winclient.ts`, the `goldberg.ts` it imports, and the 2-line `winclient.sh` shim onto the VPS. */
-export async function syncWinclient(): Promise<number> {
-  const g = await sshRun(`cat > ${WINCLIENT}/goldberg.ts.new && mv ${WINCLIENT}/goldberg.ts.new ${WINCLIENT}/goldberg.ts`, {
-    input: readFileSync(join(REPO, "tools", "bench", "goldberg.ts"), "utf8").replace(/\r\n/g, "\n"),
-  });
-  if (g.status !== 0) return g.status ?? 1;
-  const clean = readFileSync(join(REPO, "tools", "bench", "winclient.ts"), "utf8").replace(/\r\n/g, "\n");
+export interface WinclientSyncFile {
+  /** Path relative to the entry directory (and to `/srv/ark/winclient/` on the VPS). */
+  rel: string;
+  /** Local absolute path. */
+  abs: string;
+  /** Repo-root-relative POSIX path. */
+  repoPath: string;
+}
+
+export type WinclientSyncRunner = (
+  remoteCmd: string,
+  opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean },
+) => Promise<SshResult>;
+
+const LOCAL_IMPORT_EXTS = [".ts", ".tsx", ".mts", ".js", ".mjs"] as const;
+const TS_SCANNER = new Bun.Transpiler({ loader: "ts" });
+
+function resolveLocalImport(fromFile: string, spec: string): string {
+  const base = resolve(dirname(fromFile), spec);
+  if (existsSync(base) && statSync(base).isFile()) return base;
+  for (const ext of LOCAL_IMPORT_EXTS) {
+    const candidate = `${base}${ext}`;
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  for (const ext of LOCAL_IMPORT_EXTS) {
+    const candidate = join(base, `index${ext}`);
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  throw new Error(`Unresolved local import '${spec}' from ${fromFile}`);
+}
+
+/**
+ * Walks `entryPath` and every transitive local relative import it depends on.
+ * Returns dependencies first (sorted by relative path) and the entry file last so
+ * remote uploads never swap `winclient.ts` before its imported modules exist.
+ */
+export function collectWinclientSyncFiles(entryPath = join(REPO, "tools", "bench", "winclient.ts")): WinclientSyncFile[] {
+  const entryAbs = resolve(entryPath);
+  const entryDir = dirname(entryAbs);
+  const repoRoot = findRepoRoot(entryDir);
+  const visited = new Map<string, WinclientSyncFile>();
+  const queue = [entryAbs];
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (visited.has(cur)) continue;
+    const rel = toPosixPath(relative(entryDir, cur));
+    if (rel.startsWith("../") || rel === "..") {
+      throw new Error(`Local import '${cur}' escapes ${entryDir} (${rel}); winclient remote modules must stay under ${entryDir}`);
+    }
+    visited.set(cur, {
+      rel,
+      abs: cur,
+      repoPath: toPosixPath(relative(repoRoot, cur)),
+    });
+
+    const src = readFileSync(cur, "utf8").replace(/^#![^\r\n]*\r?\n/, "");
+    for (const imp of TS_SCANNER.scanImports(src)) {
+      if (!imp.path.startsWith("./") && !imp.path.startsWith("../")) continue;
+      const target = resolveLocalImport(cur, imp.path);
+      const targetRel = toPosixPath(relative(entryDir, target));
+      if (targetRel.startsWith("../") || targetRel === "..") {
+        throw new Error(
+          `Local import '${imp.path}' from ${cur} escapes ${entryDir} (${targetRel}); winclient remote modules must stay under ${entryDir}`,
+        );
+      }
+      if (!visited.has(target)) queue.push(target);
+    }
+  }
+
+  const entry = visited.get(entryAbs)!;
+  const deps = [...visited.values()]
+    .filter((f) => f.abs !== entryAbs)
+    .sort((a, b) => a.rel.localeCompare(b.rel));
+  return [...deps, entry];
+}
+
+/** Syncs `tools/bench/winclient.ts`, every transitive local module it imports, and the 2-line `winclient.sh` shim onto the VPS. */
+export async function syncWinclient(opts?: { entryPath?: string; runner?: WinclientSyncRunner }): Promise<number> {
+  const run = opts?.runner ?? sshRun;
+  const files = collectWinclientSyncFiles(opts?.entryPath);
+  const entry = files[files.length - 1];
+  const deps = files.slice(0, -1);
+
+  for (const dep of deps) {
+    const remotePath = `${WINCLIENT}/${dep.rel}`;
+    const remoteDir = posix.dirname(remotePath);
+    const mk = remoteDir !== WINCLIENT ? `mkdir -p ${shQuote(remoteDir)} && ` : "";
+    const clean = readFileSync(dep.abs, "utf8").replace(/\r\n/g, "\n");
+    const res = await run(
+      `${mk}cat > ${shQuote(`${remotePath}.new`)} && mv ${shQuote(`${remotePath}.new`)} ${shQuote(remotePath)}`,
+      { input: clean },
+    );
+    if (res.status !== 0) return res.status ?? 1;
+  }
+
+  const clean = readFileSync(entry.abs, "utf8").replace(/\r\n/g, "\n");
+  const remoteEntry = `${WINCLIENT}/${entry.rel}`;
   const shim = '#!/usr/bin/env bash\n# Compatibility shim forwarding to the typed Bun runtime (tools/bench/winclient.ts).\nexec bun "$(dirname "$0")/winclient.ts" "$@"\n';
-  const r = await sshRun(
+  const r = await run(
     [
-      `cat > ${WINCLIENT}/winclient.ts.new`,
-      `chmod +x ${WINCLIENT}/winclient.ts.new`,
-      `mv ${WINCLIENT}/winclient.ts.new ${WINCLIENT_TS}`,
+      `cat > ${shQuote(`${remoteEntry}.new`)}`,
+      `chmod +x ${shQuote(`${remoteEntry}.new`)}`,
+      `mv ${shQuote(`${remoteEntry}.new`)} ${shQuote(remoteEntry)}`,
       `printf '%s' ${shQuote(shim)} > ${WINCLIENT}/winclient.sh.new`,
       `chmod +x ${WINCLIENT}/winclient.sh.new`,
       `mv ${WINCLIENT}/winclient.sh.new ${WINCLIENT}/winclient.sh`,

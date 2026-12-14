@@ -2,25 +2,34 @@
 // Enforces that any commit or PR touching user-visible UI or gameplay settings carries a "Users see:" line.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { ENGINE_DIR, repoRelativePath, toPosixPath } from "./lib/repo-paths.ts";
 
-const REPO = resolve(import.meta.dir, "..");
+const REPO = ENGINE_DIR;
 
-const USER_VISIBLE_PATTERNS: RegExp[] = [
-  /^crates\/panel\/web\//,
-  /^crates\/panel\/static\/dist\//,
-  /^crates\/panel\/static\/settings\.json$/,
-  /^crates\/panel\/src\/pack\.rs$/,
-  /^crates\/panel\/src\/config\.rs$/,
-  /^crates\/livemods\/src\/spawns\.rs$/,
-  /^crates\/livemods\/src\/live_settings\.rs$/,
-  /^crates\/ark-render\/src\/join\.rs$/,
-  /^crates\/ark-render\/src\/modsync\.rs$/,
-];
+const USER_VISIBLE_ENGINE_PATHS = [
+  "crates/panel/web/",
+  "crates/panel/static/dist/",
+  "crates/panel/static/settings.json",
+  "crates/panel/src/pack.rs",
+  "crates/panel/src/config.rs",
+  "crates/panel/src/config/",
+  "crates/livemods/src/spawns/",
+  "crates/livemods/src/live_settings/",
+  "crates/ark-render/src/join_overlay.rs",
+  "crates/ark-render/src/modsync.rs",
+  "crates/ark-render/src/modsync/",
+] as const;
+
+export function userVisiblePaths(repoDir = REPO): string[] {
+  return USER_VISIBLE_ENGINE_PATHS.map((p) => repoRelativePath(p, repoDir));
+}
+
+/** Repo-root-relative paths/prefixes (trailing `/` = directory) requiring a `Users see:` commit line. */
+export const USER_VISIBLE_PATHS: readonly string[] = userVisiblePaths();
 
 export function isUserVisiblePath(p: string): boolean {
-  const norm = p.replace(/\\/g, "/");
-  return USER_VISIBLE_PATTERNS.some((re) => re.test(norm));
+  const norm = toPosixPath(p);
+  return USER_VISIBLE_PATHS.some((target) => (target.endsWith("/") ? norm.startsWith(target) : norm === target));
 }
 
 export function hasUsersSeeLine(message: string): boolean {
