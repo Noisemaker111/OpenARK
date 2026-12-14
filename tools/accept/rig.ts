@@ -115,17 +115,28 @@ export const rigWin64 = slot1.win64;
 export const rigAppData = slot1.appData;
 export const DESKTOP = slot1.desktop;
 /** OpenARK.exe built from this checkout (`cargo build --profile fast --bin ark-patcher` in installer/). */
-const builtExe = join(root, "target", "fast", "ark-patcher.exe");
+/** Its own cargo target dir: check.ts builds the same workspace's fast profile at the same time during a land, and a
+ *  shared dir made one wait on the other's build lock and relink ark-patcher.exe under the rig (Dec 14). Cold: 33 s. */
+const ACCEPT_TARGET = join(root, "target", "accept", "cargo");
+const builtExe = join(ACCEPT_TARGET, "fast", "ark-patcher.exe");
 /** Each slot runs its own copy: check.ts relinks target/fast/ark-patcher.exe while a rig uses it (Access is denied). */
 export const slotExe = (slot: RigSlotName) => join(root, "target", "accept", "bin", `ark-patcher-${slot}.exe`);
 
 const t0 = performance.now();
 export const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${s}`);
 
-export function sh(cmd: string[], opts: { cwd?: string; env?: Record<string, string>; ok?: number[]; stdin?: string } = {}): string {
+/** Default limit for one rig command: every step fails with its name and output instead of hanging the land. */
+export const SH_TIMEOUT_S = 360; // above the longest bounded game wait (300 s)
+
+export function sh(cmd: string[], opts: { cwd?: string; env?: Record<string, string>; ok?: number[]; stdin?: string; timeoutS?: number } = {}): string {
   const stdin = opts.stdin === undefined ? "ignore" : Buffer.from(opts.stdin);
-  const p = Bun.spawnSync(cmd, { cwd: opts.cwd ?? root, env: { ...process.env, ...opts.env }, stdin, stdout: "pipe", stderr: "pipe" });
+  const timeoutS = opts.timeoutS ?? SH_TIMEOUT_S;
+  const t = performance.now();
+  const p = Bun.spawnSync(cmd, { cwd: opts.cwd ?? root, env: { ...process.env, ...opts.env }, stdin, stdout: "pipe", stderr: "pipe", timeout: timeoutS * 1000, killSignal: "SIGKILL" });
   const out = p.stdout.toString() + p.stderr.toString();
+  if (p.exitCode === null && performance.now() - t >= timeoutS * 1000 - 50) {
+    throw new Error(`${cmd.join(" ")} did not finish in ${timeoutS} s (killed); last output:\n${out.trim().slice(-2000) || "(none)"}`);
+  }
   if (!(opts.ok ?? [0]).includes(p.exitCode ?? -1)) throw new Error(`${cmd.join(" ")} failed (${p.exitCode}):\n${out.trim().slice(-2000)}`);
   return p.stdout.toString();
 }
@@ -299,13 +310,14 @@ export function install(lease: RigLease): Built {
   if (rigPid(lease.slot)) down(lease);
   ensureSlotIdentity(lease.slot, { home: rigHome, log: say });
   say(`[${lease.slot}] build OpenARK.exe (installer, fast)`);
-  sh(["cargo.exe", "build", "-q", "--profile", "fast", "--bin", "ark-patcher"], { cwd: join(root, "installer") });
+  sh(["cargo.exe", "build", "-q", "--profile", "fast", "--bin", "ark-patcher", "--target-dir", ACCEPT_TARGET], { cwd: join(root, "installer"), timeoutS: 600 });
   mkdirSync(dirname(slotExe(lease.slot)), { recursive: true });
   copyFileSync(builtExe, slotExe(lease.slot));
   say(`[${lease.slot}] build + sign + stage matched payload + loader + ark_symbols.bin (openark dev --loader)`);
   lease.assertValid();
   const out = sh(["bun", "tools/openark.ts", "dev", "--tiny", lease.paths.dir, "--loader", "--settle", "0"], {
     ok: [0, 1],
+    timeoutS: 900,
     env: { [LEASE_ENV_VAR]: leaseEnvToken(lease), OPENARK_ACCEPT_RIG: dirname(lease.paths.home) },
   });
   const row = out.split("\n").find((l) => /^\s*client tiny\s*\|/.test(l.replace(/^\[[^\]]*\]\s*/, "")));

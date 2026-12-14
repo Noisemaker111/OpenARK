@@ -1,0 +1,37 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ensureLoaderLoads, loaderStateProblem, type Session, sessionMismatch } from "./session.ts";
+
+const s: Session = { slot: "rig-1", tree: "t1", built: { version: "v0.1.16", sha12: "d61046ce769b" }, pid: 45984, at: "2026-12-14T17:45:00Z" };
+
+describe("one boot per accept run", () => {
+  test("a later scenario reuses the session only for the same tree and the same running pid", () => {
+    expect(sessionMismatch(s, "t1", 45984)).toBeNull();
+    expect(sessionMismatch(s, "t2", 45984)).toMatch(/checkout changed/);
+    expect(sessionMismatch(s, "t1", null)).toMatch(/is gone/);
+    expect(sessionMismatch(s, "t1", 51176)).toMatch(/runs pid 51176/);
+    expect(sessionMismatch(null, "t1", 45984)).toMatch(/no session/);
+  });
+});
+
+describe("a fresh launch never inherits a rolled-back loader state", () => {
+  test("the states that made the rig run v1015 while v1016 was built are caught", () => {
+    expect(loaderStateProblem({ active_version: 1016, pending_probe: 0, failed_versions: [] }, 1016)).toBeNull();
+    expect(loaderStateProblem({ active_version: 1016, pending_probe: 1016 }, 1016)).toMatch(/pending_probe v1016/);
+    expect(loaderStateProblem({ active_version: 1015, failed_versions: [1016] }, 1016)).toMatch(/v1016 in failed_versions.*active_version v1015/);
+    expect(loaderStateProblem(null, 1016)).toBeNull();
+  });
+
+  test("the slot's state.json is reset to the staged build and the reason returned", () => {
+    const win64 = mkdtempSync(join(tmpdir(), "rig-win64-"));
+    mkdirSync(join(win64, "ark-payload"));
+    const f = join(win64, "ark-payload", "state.json");
+    writeFileSync(f, JSON.stringify({ active_version: 1015, highest_version: 1016, pending_probe: 1016, failed_versions: [1016] }));
+    expect(ensureLoaderLoads(win64, 1016)).toMatch(/pending_probe/);
+    const st = JSON.parse(readFileSync(f, "utf8"));
+    expect(st).toMatchObject({ active_version: 1016, pending_probe: 0, failed_versions: [] });
+    expect(ensureLoaderLoads(win64, 1016)).toBeNull();
+  });
+});
