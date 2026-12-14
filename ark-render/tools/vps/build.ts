@@ -1,10 +1,11 @@
 // Delta-sync source pack, remote VPS Cargo build/check/test/sh/sync/pull/prune runner, and worktree workspace lifecycle.
 import { createHash } from "node:crypto";
-import { existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
 import { mainCheckout, WINDOWS_ONLY_TESTS } from "../lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR, undoMsysPaths } from "../lib/ssh.ts";
+import { computeCargoBuild, prebuiltOnBox, type OffBoxBuilder } from "./offbox.ts";
 import {
   collectTransitiveDeps,
   crateArtifacts,
@@ -232,10 +233,19 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
  *  arkfix's `crates/ark-net-fast`, which the workspace excludes). */
 export function workspaceFiles(paths: Iterable<string>, members: Iterable<string>, repoDir = REPO): string[] {
   const out: string[] = [];
+  for (const p of workspaceRoots(paths, members, repoDir)) collectFiles(p, out, repoDir);
+  return [...new Set(out)];
+}
+
+/**
+ * The files and dirs (relative to ark-render) workspaceFiles collects from. The box keeps `../` crates
+ * in a shared `/srv/ark/helpers`, so members' `../` deps are left out unless `allDeps` (a fresh copy,
+ * as compute builds, has nothing shared: ark-stream's ../helpers/steam-content was missing, Dec 14).
+ */
+export function workspaceRoots(paths: Iterable<string>, members: Iterable<string>, repoDir = REPO, allDeps = false): string[] {
   const memberDirs = [...members];
   const withDeps = collectTransitiveDeps(discoverWorkspace(repoDir), memberDirs).map((m) => m.dir);
-  for (const p of new Set([...paths, ...[...memberDirs, ...withDeps].filter((m) => !m.startsWith("../"))])) collectFiles(p, out, repoDir);
-  return [...new Set(out)];
+  return [...new Set([...paths, ...[...memberDirs, ...withDeps].filter((m) => allDeps || !m.startsWith("../"))])];
 }
 
 export function collectFiles(relPath: string, out: string[], repoDir = REPO) {
@@ -381,7 +391,12 @@ export function remoteArtifactPath(
  * `build ok` or `build FAILED (exit N)`: workers read builds through `| tail`, and a summary line
  * that looked the same either way read as success (Dec 13). `run` is the ssh runner (tests fake it).
  */
-export async function runBuild(args: string[], extraEnv?: Record<string, string>, run: typeof sshRun = sshRun): Promise<number> {
+export async function runBuild(
+  args: string[],
+  extraEnv?: Record<string, string>,
+  run: typeof sshRun = sshRun,
+  offbox: OffBoxBuilder = computeCargoBuild,
+): Promise<number> {
   let target = "livemods";
   let profile: "fast" | "release" | "" = "";
   let shrink = false;
@@ -427,12 +442,25 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
   profile ||= spec.triple ? "release" : "fast";
   workspace ||= defaultWorkspace(spec.triple ? "dll" : "");
   const wsMembers = spec.triple ? [...new Set([...dllMembers(), ...spec.members])] : [...new Set([...linuxMembers(), ...spec.members])];
-  const files = workspaceFiles(spec.paths, wsMembers);
-  const { buf, rawBytes, wireBytes } = packWorkspaceFiles(files);
-  const tPack = performance.now();
-
   // Standalone and repo-root crates build from their own manifest (no `fast` profile there: dev).
   const standalone = Boolean(spec.manifestPath);
+  // Linux crates of the ark-render workspace compile on compute; the box only receives the files (offbox.ts).
+  const offBoxOk = !spec.triple && !standalone && !runTests && !extraEnv && spec.members.length > 0 && spec.artifacts.length > 0;
+  const off = offBoxOk
+    ? await offbox({
+        packages: spec.packages,
+        profile,
+        artifacts: spec.artifacts.map((a) => a.file),
+        env: cargoEnv(spec, profile),
+        roots: workspaceRoots(spec.paths, wsMembers, REPO, true),
+        members: wsMembers,
+      })
+    : null;
+  const files = off ? off.files : workspaceFiles(spec.paths, wsMembers);
+  const { buf, rawBytes, wireBytes } = off ? packDeltaFiles(off.root, off.files) : packWorkspaceFiles(files);
+  if (off) rmSync(off.root, { recursive: true, force: true });
+  const tPack = performance.now();
+
   const pkgFlags = standalone ? `--manifest-path ${shQuote(spec.manifestPath!)}` : spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
   const targetRoot = standalone ? STANDALONE_TARGET_DIR : "target";
   const profileDir = (spec.triple ? `${spec.triple}/` : "") + (profile === "release" ? "release" : standalone ? "debug" : "fast");
@@ -496,19 +524,23 @@ echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
           .join("\n")
       : "";
 
-  const remoteScript = `${syncPrelude(workspace, wsMembers, "vps")}echo "[vps] unpack: $t_sync ms"
-${formatExtraExports(extraEnv)}
-t2=$(date +%s%3N)
+  const buildCmd = off
+    ? `${prebuiltOnBox(spec.packages, spec.artifacts.map((a) => a.file), profile)}
+echo "[vps] build (${profileFlag} ${spec.packages.join(",")}) on ${off.place}: ${off.ms} ms; the box got the files"`
+    : `t2=$(date +%s%3N)
 ${env} ${targetDirEnv}nice -n 5 cargo build ${profileFlag}${buildExtraFlags} ${pkgFlags} 2>&1
 t3=$(date +%s%3N)
-echo "[vps] build (${profileFlag || "dev"}${extraCargoArgs.length ? " +shrink" : ""} ${spec.packages.join(",")}): $((t3 - t2)) ms"
+echo "[vps] build (${profileFlag || "dev"}${extraCargoArgs.length ? " +shrink" : ""} ${spec.packages.join(",")}): $((t3 - t2)) ms"`;
+  const remoteScript = `${syncPrelude(workspace, wsMembers, "vps")}echo "[vps] unpack: $t_sync ms"
+${formatExtraExports(extraEnv)}
+${buildCmd}
 ${testCmd}${installCmd}
 ${remoteStatsCmd || lsCmd}
 `;
 
   // `Compiling <crate>` lines say what this build rebuilt; none means it was up to date (Dec 14:
   // workers checked binary mtimes to learn whether a 2.5 s build recompiled anything).
-  const compiled = new Set<string>();
+  const compiled = new Set<string>(off?.compiled ?? []);
   let pending = "";
   const r = await run(`bash -c ${shQuote(remoteScript)}`, {
     input: buf,
