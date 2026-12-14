@@ -15,6 +15,7 @@ import {
   pathsForCrate,
   testBinPackageMap,
 } from "./workspace.ts";
+import { diskGuardPrelude, pruneWorkspacesScript } from "./disk.ts";
 
 export {
   collectTransitiveDeps,
@@ -266,26 +267,20 @@ export function defaultWorkspace(flavor: "" | "dll" = ""): string {
 }
 
 /**
- * Bash that enters `workspace`, prunes idle worktree workspaces (>4 h), seeds a new one's target/
- * from the main workspace (registry crates then don't rebuild), unpacks the delta payload
- * from stdin and writes the manifest only when it changed. Leaves `$t_sync` (ms) set.
+ * Bash that enters `workspace`, runs the disk guard (build lock + LRU/idle/floor pruning,
+ * see disk.ts), unpacks the delta payload from stdin and writes the manifest only when it
+ * changed. Leaves `$t_sync` (ms) set.
+ *
+ * No target/ seeding: measured Dec 13 2026, `cp -a` of the main target cost 4.5 GB and
+ * 4.8 s per worktree, while an empty-start build restored registry crates from the shared
+ * kache store in 9.7 s into a 128 MB target/ (arkfix). Parallel worktrees keep their own
+ * workspace + lock, so builds stay parallel; the guard bounds total disk instead.
  */
 export function syncPrelude(workspace: string, members: string[], label: string): string {
-  const seedFrom = workspace.endsWith("-dll") ? `${MAIN_WORKSPACE}-dll` : MAIN_WORKSPACE;
   return `set -euo pipefail
 WS=${shQuote(workspace)}
 t_sync0=$(date +%s%3N)
-for d in ${WORKTREE_PREFIX}*; do
-  [ -d "$d" ] && [ "$d" != "$WS" ] || continue
-  stamp="$d/.last-used"; [ -e "$stamp" ] || stamp="$d"
-  if [ -n "$(find "$stamp" -maxdepth 0 -mmin +${WORKSPACE_IDLE_HOURS * 60})" ]; then rm -rf "$d"; echo "[${label}] pruned idle workspace $d"; fi
-done
-if [ ! -d "$WS/target" ] && [ "$WS" != ${shQuote(seedFrom)} ] && [ -d ${shQuote(`${seedFrom}/target`)} ]; then
-  mkdir -p "$WS"
-  cp -a ${shQuote(`${seedFrom}/target`)} "$WS/target"
-  echo "[${label}] new workspace $WS, target/ seeded from ${seedFrom} in $(( $(date +%s%3N) - t_sync0 )) ms"
-fi
-mkdir -p "$WS"
+${diskGuardPrelude(label, { idleMinutes: WORKSPACE_IDLE_HOURS * 60 })}mkdir -p "$WS"
 cd "$WS"
 touch .last-used
 bun -e ${shQuote(BUN_DELTA_UNPACK)} -- workspace "$WS" ${shQuote(label)}
@@ -1006,11 +1001,16 @@ export async function cmdSh(args: string[]) {
   process.exit(r.status ?? 1);
 }
 
-/** Prunes stale `/srv/ark/dev-build-wt-*` (and optionally legacy `/srv/ark/dev-build-*`) workspaces on the VPS. */
+/**
+ * Prunes stale `/srv/ark/dev-build-wt-*` (and optionally legacy `/srv/ark/dev-build-*`) workspaces
+ * on the VPS, skipping any with a running build; `--releases` also prunes old `/srv/ark/releases`
+ * dirs beyond the kept set (see disk.ts). The three main workspaces are never pruned.
+ */
 export async function cmdPrune(args: string[]) {
   let hours = WORKSPACE_IDLE_HOURS;
   let includeLegacy = false;
   let dryRun = false;
+  let releases = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--hours" && i + 1 < args.length) {
@@ -1020,6 +1020,7 @@ export async function cmdPrune(args: string[]) {
         process.exit(1);
       }
     } else if (a === "--all" || a === "--legacy") includeLegacy = true;
+    else if (a === "--releases") releases = true;
     else if (a === "--dry-run") dryRun = true;
     else {
       console.error(`Unknown option for prune: ${a}`);
@@ -1027,31 +1028,14 @@ export async function cmdPrune(args: string[]) {
     }
   }
 
-  const keepLinux = defaultWorkspace("");
-  const keepDll = defaultWorkspace("dll");
   const mins = Math.round(hours * 60);
-  const script = `set -euo pipefail
-pruned=0
-for d in ${includeLegacy ? "/srv/ark/dev-build-*" : `${WORKTREE_PREFIX}*`}; do
-  [ -d "$d" ] || continue
-  case "$d" in
-    ${shQuote(MAIN_WORKSPACE)}|${shQuote(`${MAIN_WORKSPACE}-dll`)}|${shQuote(keepLinux)}|${shQuote(keepDll)}) continue ;;
-  esac
-  stamp="$d/.last-used"; [ -e "$stamp" ] || stamp="$d"
-  if [ -n "$(find "$stamp" -maxdepth 0 -mmin +${mins})" ]; then
-    sz=$(du -sh "$d" 2>/dev/null | cut -f1 || echo "?")
-    if [ "${dryRun ? "1" : "0"}" = "1" ]; then
-      echo "[prune] would remove $d ($sz)"
-    else
-      rm -rf "$d"
-      echo "[prune] removed $d ($sz)"
-    fi
-    pruned=$((pruned + 1))
-  fi
-done
-echo "[prune] ${dryRun ? "matched" : "pruned"} $pruned workspace(s) idle > ${hours}h"
-df -h /srv/ark | tail -n 1
-`;
+  const script = pruneWorkspacesScript({
+    pattern: includeLegacy ? "/srv/ark/dev-build-*" : `${WORKTREE_PREFIX}*`,
+    keep: [defaultWorkspace(""), defaultWorkspace("dll")],
+    idleMinutes: mins,
+    dryRun,
+    releases,
+  });
   const r = await sshRun(`bash -c ${shQuote(script)}`);
   process.exit(r.status ?? 1);
 }
