@@ -1,0 +1,43 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
+import { keptRecording, layoutOf, NET_LAYOUT_DONE, NET_LAYOUT_REQ, NET_LAYOUT_TXT, NET_RECORD_BIN, NET_RECORD_DONE, NET_RECORD_REQ, NET_RECORD_STOP, placeScript, RECORDING_LINE, testmapAccess } from "./net.ts";
+
+const read = (p: string) => readFileSync(resolve(import.meta.dir, "..", p), "utf8");
+
+describe("openark net", () => {
+  test("file names and log lines are arkfix's own", () => {
+    const contract = read("helpers/ark-contracts/src/net_record.rs");
+    for (const [name, value] of [["NET_RECORD_REQ", NET_RECORD_REQ], ["NET_RECORD_STOP", NET_RECORD_STOP], ["NET_RECORD_BIN", NET_RECORD_BIN], ["NET_RECORD_DONE", NET_RECORD_DONE]]) {
+      expect(contract).toContain(`pub const ${name}: &str = "${value}";`);
+    }
+    const layout = read("helpers/ark-contracts/src/net_layout.rs");
+    for (const [name, value] of [["NET_LAYOUT_REQ", NET_LAYOUT_REQ], ["NET_LAYOUT_TXT", NET_LAYOUT_TXT], ["NET_LAYOUT_DONE", NET_LAYOUT_DONE]]) {
+      expect(layout).toContain(`pub const ${name}: &str = "${value}";`);
+    }
+    const netrec = read("ark-render/crates/arkfix/src/netrec.rs");
+    expect(netrec).toContain(`"${RECORDING_LINE}{port}`);
+    expect(netrec).toContain(`take(&dir, NET_LAYOUT_REQ)`);
+    expect(netrec).toContain(`"{NET_LAYOUT_DONE}{} NetGUIDs`);
+  });
+
+  test("arkfix records from the game-mode tick and gives the GOT back first on deactivation", () => {
+    const lib = read("ark-render/crates/arkfix/src/lib.rs");
+    expect(lib).toMatch(/class_defaults::on_tick\(\);\s*netrec::on_tick\(\);/);
+    expect(lib).toMatch(/arkfix_deactivate_v1\(\) \{\s*\/\/[^\n]*\n\s*netrec::deactivate\(\);\s*netfast::deactivate\(\);/);
+  });
+
+  test("requests land whole, ports come from status without the password, recordings stay on the box", () => {
+    expect(placeScript("netrec-x", NET_RECORD_REQ, "7777")).toBe(
+      "printf '%s\\n' '7777' > /srv/ark/testmaps/netrec-x/state/.net-record.req && mv /srv/ark/testmaps/netrec-x/state/.net-record.req /srv/ark/testmaps/netrec-x/state/net-record.req",
+    );
+    expect(testmapAccess('note\n{"game_port": 7841, "query_port": 27052, "admin_password": "x", "server_password": "pw"}')).toEqual({ game: 7841, query: 27052, password: "pw" });
+    expect(() => testmapAccess("{}")).toThrow(/no ports/);
+    expect(keptRecording("TheIsland", "20261214T1900")).toMatch(/^\/srv\/ark\/.+-net\/net-TheIsland-20261214T1900\.bin$/);
+    expect(layoutOf("/srv/ark/x-net/net-TheIsland-1.bin")).toBe("/srv/ark/x-net/net-TheIsland-1.layout.txt");
+    const w = testmapLineScript("netrec-x", RECORDING_LINE, 30);
+    expect(w).toContain("timeout 30 journalctl --user -u ark-test-netrec-x.service -o cat -n all -f");
+    expect(w).toContain(`grep -m1 -F -- '${RECORDING_LINE}'`);
+  });
+});
