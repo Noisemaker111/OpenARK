@@ -20,6 +20,8 @@ pub mod server;
 #[cfg(windows)]
 pub mod steam_origin;
 pub mod texwire_codec;
+#[cfg(windows)]
+pub mod tiny_disk;
 pub mod texwire_meta;
 pub mod vfs;
 

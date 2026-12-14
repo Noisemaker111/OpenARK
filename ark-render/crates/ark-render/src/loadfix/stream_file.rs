@@ -114,8 +114,9 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
     let t0 = std::time::Instant::now();
     match OriginClient::connect(cfg) {
         Ok(client) => {
-            let m = client.metrics();
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            one_copy_on_disk(&client, &exe_dir);
+            let m = client.metrics();
             let _ = STREAM_CLIENT.set(client);
             STREAM_ACTIVE.store(true, Ordering::Release);
             crate::log(&format!(
@@ -142,6 +143,34 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
             ));
         }
     }
+}
+
+/// Before the game reads anything: drop cached blocks of files already unpacked and give the
+/// freed cache space back (`OriginClient::dedupe_local_copies`), then unpack every file the
+/// game reads in full from here on. A hot-swapped generation skips the cleanup: the previous
+/// generation still reads this cache with its own index.
+fn one_copy_on_disk(client: &Arc<OriginClient>, exe_dir: &std::path::Path) {
+    client.on_file_complete(materialize::on_file_complete);
+    if crate::host::is_hotswap() || crate::has_switch("-noarkmaterialize") {
+        return;
+    }
+    let Some(root) = ark_stream::steam_origin::tiny_root_from_exe_dir(exe_dir) else { return };
+    let t0 = std::time::Instant::now();
+    let s = client.dedupe_local_copies(&root);
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let gib = |b: u64| b as f64 / (1u64 << 30) as f64;
+    crate::log(&format!(
+        "ark-stream: one copy on disk: {} unpacked file(s) dropped from the download cache ({} blocks, {:.2} GiB), cache on disk {:.2} -> {:.2} GiB in {ms:.0} ms",
+        s.files, s.blocks, gib(s.wire_bytes), gib(s.allocated_before), gib(s.allocated_after),
+    ));
+    crate::diag::event(
+        "stream_dedupe",
+        "one copy on disk",
+        &format!(
+            "\"files\":{},\"blocks\":{},\"wire_bytes\":{},\"punched_bytes\":{},\"cache_before\":{},\"cache_after\":{},\"ms\":{ms:.0}",
+            s.files, s.blocks, s.wire_bytes, s.punched_bytes, s.allocated_before, s.allocated_after
+        ),
+    );
 }
 
 /// `steam://depot/<depot>/<gid>` -> the Steam-CDN source (key read from the local Steam client,
@@ -212,13 +241,9 @@ pub(crate) fn open_read(norm_path: &str) -> *mut c_void {
         return std::ptr::null_mut();
     };
     match c.open_read(norm_path) {
-        Some(fh) => {
-            // Keep every file the game loads unpacked on disk (materialize.rs): the
-            // background workers write it to its real mirror path, after which the
-            // directory index serves it as a plain local file at NVMe speed.
-            materialize::enqueue(norm_path);
-            FStreamFileHandle::into_raw_with_hash(fh, handle::fnv1a_path_hash(norm_path))
-        }
+        // A file the game reads in full is unpacked when its last handle closes
+        // (`materialize::on_file_complete`), not here: an open alone reads nothing.
+        Some(fh) => FStreamFileHandle::into_raw_with_hash(fh, handle::fnv1a_path_hash(norm_path)),
         None => std::ptr::null_mut(),
     }
 }

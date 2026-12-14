@@ -1,22 +1,31 @@
-//! Background materializer for streamed files (Jon, Dec 13 2026): every file the game
-//! actually opens through the stream is written unpacked to its real mirror path in the
-//! Tiny folder, in its final form. From then on the directory index answers `exists` from
-//! disk and UE4 reads a real local file at native NVMe speed — no per-read VFS work, no
-//! decompression, no lock. Packed blocks stay only for files never loaded (the L2 ring
-//! cache keeps them), so total disk is the packed cache plus the loaded set unpacked
-//! (~9 GiB + ~12 GiB on Jon's install). Writes go to `<path>.arkmat-tmp` in the same
-//! directory and rename into place, so a crash or hot-swap never leaves a torn asset.
-//! Two below-normal-priority workers assemble files from the same client the game reads
-//! through; `-noarkmaterialize` disables the feature. Writes stop while the Tiny drive has
-//! less than `MIN_FREE_BYTES` free (the file keeps streaming from the packed cache).
+//! Background unpacker for streamed files (Jon, Dec 13 2026): a file the game has read in
+//! full through the stream is written unpacked to its real mirror path in the Tiny folder.
+//! From then on the directory index answers `exists` from disk and UE4 reads a real local
+//! file at native NVMe speed, with no per-read VFS work and no decompression.
 //!
-//! Workers read through `open_read_background`, so their reads are not the game's: before
-//! Dec 14 2026 they went through `open_read` and the Tiny panel counted Jon's first unpack
-//! (34,313 files, 39,349 MiB, world spawn +114 s to +514 s) as the game loading.
+//! One copy, no extra downloads (Stage 95, Dec 14 2026; `ark_stream::origin::local_copies`):
+//! - A file is queued only when the game closes its last handle on it and every block is
+//!   already in the download cache (`OriginClient::on_file_complete`). Assembly reads the
+//!   cache through a no-fetch handle (`open_read_cached`), so the unpacker downloads nothing.
+//!   A file the game read in part stays in the cache, holding only the blocks it read.
+//!   Before this, a file counted as loaded on open and the unpacker fetched every unread
+//!   byte: Jon's first TheIsland session opened 39 GB, the game read 12.3 GiB, and the
+//!   unpacker downloaded the rest (cache 12.5 -> 23.1 GiB, ~1.3 GB before spawn).
+//! - Once the file is in place its cached blocks are released (`release_local_file`), and
+//!   each launch drops blocks of files already unpacked (`dedupe_local_copies`, in
+//!   `stream_file.rs`). Before this, Jon's Tiny folder held both: 38.4 GiB unpacked plus a
+//!   23.1 GiB cache of the same files.
+//! - Its reads are background reads (`open_read_background`), never the game's: before
+//!   Dec 14 2026 the Tiny panel counted Jon's first unpack (34,313 files, 39,349 MiB) as the
+//!   game loading.
+//!
+//! Writes go to `<path>.arkmat-tmp` and rename into place, so a crash or hot-swap never
+//! leaves a torn asset. Two below-normal-priority workers; `-noarkmaterialize` disables it.
+//! Writes stop while the Tiny drive has less than `MIN_FREE_BYTES` free (the file keeps
+//! streaming from the cache).
 //!
 //! Until Dec 14 2026 the gate compared asset paths with the exe dir (`...\Binaries\Win64`)
-//! instead of the Tiny root, so nothing ever materialized: Jon's 7-mod join re-decoded
-//! 12.3 GiB from the packed cache every launch (load_game_mods 73 s, decode 492 s summed).
+//! instead of the Tiny root, so nothing ever materialized.
 
 use std::collections::HashSet;
 use std::collections::VecDeque;
@@ -102,9 +111,23 @@ fn free_bytes(dir: &str) -> Option<u64> {
     ok.then_some(avail)
 }
 
-/// Queues one opened streamed file for unpacked materialization. Cheap on the calling
-/// (game) thread: a seen-set insert and no file system call (the worker checks the disk);
-/// the first call starts the workers.
+/// The payload-normalized absolute path of catalog file `fid` (lowercase, `\`-separated).
+pub(super) fn mirror_norm(client: &OriginClient, fid: u32, root_lower: &str) -> Option<String> {
+    let rel = client.lower_path(fid)?;
+    (!root_lower.is_empty()).then(|| format!("{root_lower}\\{}", rel.replace('/', "\\")))
+}
+
+/// `OriginClient::on_file_complete` hook: the game closed its last handle on a fully cached
+/// file. Runs on the closing (often game) thread, so only a lock and a push.
+pub(super) fn on_file_complete(fid: u32) {
+    if let Some(norm) = super::client().and_then(|c| mirror_norm(c, fid, root_lower())) {
+        enqueue(&norm);
+    }
+}
+
+/// Queues one fully read streamed file for unpacking. Cheap on the calling thread: a
+/// seen-set insert and no file system call (the worker checks the disk); the first call
+/// starts the workers.
 pub(super) fn enqueue(norm_path: &str) {
     if crate::has_switch("-noarkmaterialize") || !crate::in_shootergame() {
         return;
@@ -177,10 +200,21 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>) {
             }
             continue;
         }
-        if materialize_one(client, &norm) {
-            FILES_DONE.fetch_add(1, Relaxed);
-        } else {
-            FILES_FAILED.fetch_add(1, Relaxed);
+        match materialize_one(client, &norm) {
+            Unpack::Written => {
+                FILES_DONE.fetch_add(1, Relaxed);
+                release(client, &norm);
+            }
+            Unpack::AlreadyThere => release(client, &norm),
+            Unpack::NotCached => {
+                // Never fully read: a later full read queues it again.
+                if let Ok(mut q) = lock.lock() {
+                    q.seen.remove(&norm);
+                }
+            }
+            Unpack::Failed => {
+                FILES_FAILED.fetch_add(1, Relaxed);
+            }
         }
         if lock.lock().is_ok_and(|q| q.pending.is_empty()) {
             log_progress();
@@ -203,30 +237,54 @@ fn log_progress() {
     ));
 }
 
-/// Assembles one streamed file unpacked at its mirror path. Returns true when the unpacked
-/// file is in place (or already was). Writes `<path>.arkmat-tmp` then renames; any failure
-/// removes the temp file and leaves the streamed path fully usable.
-pub(super) fn materialize_one(client: &Arc<OriginClient>, norm: &str) -> bool {
+/// The unpacked copy is in place: its cached blocks go. A hot-swapped generation leaves that
+/// to the next launch (the previous generation may still read this cache with its own index).
+fn release(client: &Arc<OriginClient>, norm: &str) {
+    if crate::host::is_hotswap() {
+        return;
+    }
+    if let Some(fid) = client.file_id(norm) {
+        client.release_local_file(fid);
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Unpack {
+    Written,
+    AlreadyThere,
+    /// A block is not in the cache; nothing was downloaded and nothing written.
+    NotCached,
+    Failed,
+}
+
+/// Assembles one streamed file unpacked at its mirror path from cached blocks only (never
+/// downloads). Writes `<path>.arkmat-tmp` then renames; any failure removes the temp file and
+/// leaves the streamed path fully usable.
+pub(super) fn materialize_one(client: &Arc<OriginClient>, norm: &str) -> Unpack {
     let dest = Path::new(norm);
     if dest.exists() {
-        return true;
+        return Unpack::AlreadyThere;
     }
-    // A background open: the game's counters (and the Tiny panel) never see this read.
-    let Some(mut fh) = client.open_read_background(norm) else { return false };
+    let Some(fid) = client.file_id(norm) else { return Unpack::Failed };
+    if !client.is_fully_cached(fid) {
+        return Unpack::NotCached;
+    }
+    // A background, cache-only open: no download, and the Tiny panel never sees this read.
+    let Some(mut fh) = client.open_read_cached(norm) else { return Unpack::Failed };
     let size = fh.size();
     if size <= 0 {
-        return false;
+        return Unpack::Failed;
     }
-    let Some(parent) = dest.parent() else { return false };
+    let Some(parent) = dest.parent() else { return Unpack::Failed };
     if std::fs::create_dir_all(parent).is_err() {
-        return false;
+        return Unpack::Failed;
     }
     let tmp = format!("{norm}{TMP_SUFFIX}");
     let tmp_path = Path::new(&tmp);
     let _ = std::fs::remove_file(tmp_path);
     let mut out = match std::fs::File::create(tmp_path) {
         Ok(f) => f,
-        Err(_) => return false,
+        Err(_) => return Unpack::Failed,
     };
     use std::io::Write;
     let total = size as u64;
@@ -247,21 +305,23 @@ pub(super) fn materialize_one(client: &Arc<OriginClient>, norm: &str) -> bool {
         written += want as u64;
     };
     drop(out);
+    // Close the stream handle before the caller releases the cached blocks.
+    drop(fh);
     if !ok || written != total {
         let _ = std::fs::remove_file(tmp_path);
-        return false;
+        return Unpack::NotCached;
     }
     if dest.exists() {
         let _ = std::fs::remove_file(tmp_path);
-        return true;
+        return Unpack::AlreadyThere;
     }
     if std::fs::rename(tmp_path, dest).is_err() {
         let _ = std::fs::remove_file(tmp_path);
-        return dest.exists();
+        return if dest.exists() { Unpack::AlreadyThere } else { Unpack::Failed };
     }
     BYTES_DONE.fetch_add(total, Relaxed);
     super::super::file_index::note_local_file(norm);
-    true
+    Unpack::Written
 }
 
 /// Stops the workers (payload deactivation) and logs the session totals.
@@ -347,13 +407,29 @@ mod tests {
             .to_string_lossy()
             .replace('/', "\\")
             .to_ascii_lowercase();
-        assert!(materialize_one(&cli, &norm), "first materialize must succeed");
+        let net = cli.net_misses_count();
+        assert_eq!(materialize_one(&cli, &norm), Unpack::NotCached, "an unread file is never unpacked");
+        assert_eq!(cli.net_misses_count(), net, "and the unpacker downloads nothing");
+        assert!(!Path::new(&norm).exists());
+
+        // The game reads it in full; now it unpacks from the cache alone.
+        let mut game = cli.open_read(&norm).unwrap();
+        let mut whole = vec![0u8; payload.len()];
+        assert!(game.read(&mut whole));
+        drop(game);
+        let net = cli.net_misses_count();
+        assert_eq!(materialize_one(&cli, &norm), Unpack::Written);
+        assert_eq!(cli.net_misses_count(), net, "assembly comes from cached blocks");
         let got = std::fs::read(Path::new(&norm)).unwrap();
         assert_eq!(got, payload, "materialized bytes must match the streamed file exactly");
+        let fid = cli.file_id(&norm).unwrap();
+        assert!(cli.release_local_file(fid) > 0, "the cached copy goes once the unpacked one is in place");
+        assert!(!cli.is_fully_cached(fid));
 
         std::fs::write(Path::new(&norm), b"sentinel").unwrap();
-        assert!(materialize_one(&cli, &norm), "existing dest counts as materialized");
+        assert_eq!(materialize_one(&cli, &norm), Unpack::AlreadyThere, "existing dest counts as materialized");
         assert_eq!(std::fs::read(Path::new(&norm)).unwrap(), b"sentinel", "existing file must never be overwritten");
+        assert_eq!(mirror_norm(&cli, fid, &tiny_root_lower(Path::new(&format!(r"{}\ShooterGame\Binaries\Win64", mirror_root.display())))).as_deref(), Some(norm.as_str()));
 
         cli.shutdown();
         srv.stop();

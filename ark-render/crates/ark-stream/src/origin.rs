@@ -1171,6 +1171,7 @@ pub struct BlockLruCache {
     pub l2_peak_bytes: usize,
     pub l2_restored_blocks: u64,
     pub l2_corrupt_recoveries: u64,
+    holes: Vec<(u64, u64)>,
 }
 
 impl BlockLruCache {
@@ -1271,6 +1272,7 @@ impl BlockLruCache {
             l2_peak_bytes: disk_bytes,
             l2_restored_blocks,
             l2_corrupt_recoveries,
+            holes: Vec::new(),
         })
     }
 
@@ -1331,6 +1333,7 @@ impl BlockLruCache {
             out.flush()?;
         }
         fs::rename(&tmp_path, &idx_path)?;
+        self.punch_released();
         self.dirty_writes = 0;
         self.last_index_flush = Instant::now();
         Ok(())
@@ -1340,10 +1343,6 @@ impl BlockLruCache {
         let g = self.next_gen;
         self.next_gen = self.next_gen.wrapping_add(1).max(1);
         g
-    }
-
-    pub fn contains_any(&self, key: u64) -> bool {
-        self.ram.contains_key(&key) || self.disk.contains_key(&key)
     }
 
     /// Looks up a block in L1 RAM.
@@ -1625,12 +1624,6 @@ impl BlockLruCache {
             live.sort_unstable_by_key(|(_, g)| *g);
             self.ram_lru = live.into();
         }
-    }
-
-    pub fn measure_disk_bytes_on_fs(&self) -> u64 {
-        let Some(ref dir) = self.disk_dir else { return 0 };
-        let p = dir.join(L2_RING_FILE_NAME);
-        fs::metadata(p).map(|m| m.len()).unwrap_or(0)
     }
 }
 
@@ -2228,6 +2221,8 @@ mod read_handle;
 pub use read_handle::OriginFileHandle;
 mod handoff;
 pub use handoff::HANDOFF_RAM_BYTES;
+mod local_copies;
+pub use local_copies::DedupeStats;
 
 #[cfg(test)]
 mod flight_tests;
@@ -2276,6 +2271,7 @@ pub struct OriginClient {
 
     prefetch_q: Arc<(Mutex<(VecDeque<PrefetchTask>, bool)>, Condvar)>,
     prefetch_worker: Mutex<Option<JoinHandle<()>>>,
+    local: local_copies::LocalCopies,
 }
 
 impl OriginClient {
@@ -2499,6 +2495,7 @@ impl OriginClient {
             background_from_origin: AtomicU64::new(0),
             prefetch_q,
             prefetch_worker: Mutex::new(worker_handle),
+            local: Default::default(),
         }))
     }
 
