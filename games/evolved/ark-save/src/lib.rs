@@ -12,36 +12,12 @@
 //! written (dedicated servers write a fixed class table there; its fields are not decoded yet).
 
 pub mod diff;
-mod io;
 pub mod value;
 
-pub use io::{ArkStr, NameRef};
-use io::{Reader, Writer};
-
-/// One `UPROPERTY` as tagged-property serialization wrote it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Property {
-    pub name: NameRef,
-    pub ty: NameRef,
-    /// Value bytes after the tag (for `BoolProperty` 0: its value is in the tag).
-    pub size: i32,
-    /// Static array index.
-    pub index: i32,
-    pub tag: Tag,
-    pub value: Vec<u8>,
-}
-
-/// The type-specific part of a property tag.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Tag {
-    None,
-    Bool(u8),
-    /// The enum's name (`None` for a plain byte).
-    Byte(NameRef),
-    Struct(NameRef),
-    /// The element type.
-    Array(NameRef),
-}
+/// One `UPROPERTY` as tagged-property serialization wrote it, and its tag's type-specific part.
+pub use ue_archive::tagged::{Property, Tag};
+pub use ue_archive::{ArkStr, NameRef};
+use ue_archive::{tagged, Reader, Writer};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Object {
@@ -193,31 +169,8 @@ pub fn read(bytes: &[u8]) -> Result<Save, String> {
 }
 
 fn read_properties(r: &mut Reader, names: &[ArkStr]) -> Result<Vec<Property>, String> {
-    let mut out = Vec::new();
-    loop {
-        let name = r.name()?;
-        if Save::is_none(names, name) {
-            return Ok(out);
-        }
-        let ty = r.name()?;
-        let size = r.i32()?;
-        let index = r.i32()?;
-        let ty_name = usize::try_from(ty.index - 1).ok().and_then(|i| names.get(i)).ok_or_else(|| format!("property type name {} outside the table", ty.index))?;
-        let tag = if ty_name.is_ascii("BoolProperty") {
-            Tag::Bool(r.u8()?)
-        } else if ty_name.is_ascii("ByteProperty") {
-            Tag::Byte(r.name()?)
-        } else if ty_name.is_ascii("StructProperty") {
-            Tag::Struct(r.name()?)
-        } else if ty_name.is_ascii("ArrayProperty") {
-            Tag::Array(r.name()?)
-        } else {
-            Tag::None
-        };
-        let n = usize::try_from(size).map_err(|_| format!("property size {size}"))?;
-        let value = r.bytes(n)?.to_vec();
-        out.push(Property { name, ty, size, index, tag, value });
-    }
+    let text = |n: NameRef| usize::try_from(n.index - 1).ok().and_then(|i| names.get(i));
+    Ok(tagged::read(r, text, |n| Save::is_none(names, n))?.0)
 }
 
 /// Writes the save; an unmodified read writes back the identical bytes.
@@ -228,19 +181,7 @@ pub fn write(s: &Save) -> Vec<u8> {
     let mut offsets = Vec::with_capacity(s.objects.len());
     for o in &s.objects {
         offsets.push(props.len() as i32);
-        for p in &o.properties {
-            props.name(p.name);
-            props.name(p.ty);
-            props.i32(p.size);
-            props.i32(p.index);
-            match p.tag {
-                Tag::None => {}
-                Tag::Bool(b) => props.u8(b),
-                Tag::Byte(n) | Tag::Struct(n) | Tag::Array(n) => props.name(n),
-            }
-            props.bytes(&p.value);
-        }
-        props.name(none);
+        tagged::write(&mut props, &o.properties, none);
         props.bytes(&o.extra);
     }
     let mut w = Writer::default();
