@@ -4,13 +4,14 @@
 import type { PhaseSummary, ProbeRun } from "./probe.ts";
 import { summarize } from "./probe.ts";
 
-export interface Tolerance { abs: number; rel: number; why: string }
+/** `slowerOnly`: only B below A (or below real time) counts; a stalled stock side is not a change. */
+export interface Tolerance { abs: number; rel: number; why: string; slowerOnly?: boolean }
 
 export const TOLERANCE: Record<
   Exclude<keyof PhaseSummary, "seconds" | "fps" | "moving_total" | "near_moving_total" | "crates_moving_total" | "awake_total" | "near_awake_total">,
   Tolerance
 > = {
-  world_rate: { abs: 0.02, rel: 0, why: "world clock seconds per wall second; a skipped tick slows it" },
+  world_rate: { abs: 0.02, rel: 0, slowerOnly: true, why: "world clock seconds per wall second; a skipped tick slows it" },
   awake: { abs: 5, rel: 0.1, why: "dinos out of stasis; stasis shortcuts park them" },
   moving_frac: { abs: 0.05, rel: 0, why: "share of awake dinos that moved in the last second; frozen dinos" },
   speed: { abs: 20, rel: 0.15, why: "cm/s of moving dinos; throttled movement ticks" },
@@ -54,6 +55,8 @@ export interface ParityVerdict {
 }
 
 export function within(a: number, b: number, t: Tolerance): boolean {
+  // A busy host can stall stock (A 0.98, B 1.01 on Dec 14); a skipped tick can only make B slower.
+  if (t.slowerOnly) return b >= Math.min(a, 1) - t.abs;
   const d = Math.abs(b - a);
   return d <= t.abs || (t.rel > 0 && d <= t.rel * Math.max(Math.abs(a), Math.abs(b)));
 }
