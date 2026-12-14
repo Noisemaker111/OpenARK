@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { stageTestmapName } from "../lib/env.ts";
-import { ARK_BIN, shQuote, SSH_HOST, sshExec } from "../lib/ssh.ts";
+import { ARK_BIN, shQuote, SSH_HOST, SSH_OPTS, sshExec } from "../lib/ssh.ts";
 
 export const BENCH_TESTMAP_MARKER = "___BENCH_TESTMAP_JSON___";
 export const DEFAULT_DWELL_SECS = 15;
@@ -785,8 +785,7 @@ export function buildBenchTestmapWatchRunArgs(
     `${timeoutSec}s`,
     "--kill-after",
     "5s",
-    "-o",
-    "BatchMode=yes",
+    ...SSH_OPTS,
     sshHost,
     "--",
     remoteCmd,

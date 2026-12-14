@@ -1,7 +1,7 @@
 // `vps.ts stream-origin <plan|status|smoke|advertise>`: isolated ark-stream HTTP origin unit (:8792), read-only status, loopback bench on the VPS, and the opt-in server advertise switch (`advertise --url https://… | --off`, dry-run unless `--apply`) that livemods reads from `/srv/ark/client/stream-origin.kv`.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { shQuote, SSH_HOST } from "../lib/ssh.ts";
+import { shQuote, SSH_HOST, SSH_OPTS } from "../lib/ssh.ts";
 import { remoteArtifactPath } from "./build.ts";
 
 export const STREAM_ORIGIN_UNIT = "ark-stream-origin.service";
@@ -363,8 +363,7 @@ export function buildWatchRunSshArgs(remoteCmd: string, opts: { stallSec: number
     `${opts.timeoutSec}s`,
     "--kill-after",
     "5s",
-    "-o",
-    "BatchMode=yes",
+    ...SSH_OPTS,
     sshHost,
     "--",
     remoteCmd,
