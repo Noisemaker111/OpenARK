@@ -1,37 +1,117 @@
 #!/usr/bin/env bun
-// The accept rig: an ARK only agents use, safe to start and kill while Jon plays his own.
+// The accept rig: two leased ARK slots (`rig-1`, `rig-2`) only agents use, safe to start and kill while Jon plays his own.
 //
-//   bun tools/accept/rig.ts prepare [--refresh]   copy Jon's Tiny into the rig folder (his files are only read)
-//   bun tools/accept/rig.ts install               build this checkout's OpenARK.exe + payload + loader + symbols into the rig
-//   bun tools/accept/rig.ts up                    start the rig's ARK hidden and wait for the main menu (prints the pid)
-//   bun tools/accept/rig.ts down                  close the rig's ARK (only its pid; never Jon's)
-//   bun tools/accept/rig.ts openark <args...>     run the rig's OpenARK.exe against the rig
-//   bun tools/accept/rig.ts status
+//   bun tools/accept/rig.ts prepare [--refresh] [--slot rig-1|rig-2]
+//   bun tools/accept/rig.ts install [--owner <who>] [--ttl <sec>] [--slot <slot>] [--wait]
+//   bun tools/accept/rig.ts up [--owner <who>] [--ttl <sec>] [--slot <slot>] [--wait] [--timeout <sec>]
+//   bun tools/accept/rig.ts down [--slot <slot>] [--owner <who>]
+//   bun tools/accept/rig.ts acquire [--owner <who>] [--ttl <sec>] [--slot <slot>] [--wait] [--json]
+//   bun tools/accept/rig.ts release [--slot <slot>] [--owner <who>]
+//   bun tools/accept/rig.ts openark [--slot <slot>] <args...>
+//   bun tools/accept/rig.ts status [--json]
 //
-// Isolation, each one a rule the scenarios rely on:
-// - Folder: %LOCALAPPDATA%\OpenARK-accept\ARK (Stream) (OPENARK_ACCEPT_RIG moves it). Saves, logs, payload and
-//   loader are the rig's own. The stream cache is a one-time copy of Jon's (index first, then the
-//   append-only data file, so every indexed block is present), so the rig never streams what Jon already has.
-// - Settings: OpenARK.exe runs with LOCALAPPDATA=<rig>\appdata, so its tiny-folder.json, launcher.json and saved
-//   passwords are the rig's; Jon's remembered Tiny folder is never rewritten.
-// - Screen: `launch --desktop openark-accept` starts ARK on a separate Windows desktop. Its window never shows
-//   on Jon's screen, never takes focus or input; the ini mutes audio and caps the frame rate.
-// - Process: launch/stop only see ARK started from the rig's Win64 (`process::pids_in`), and `down` passes --pid.
-// - GPU/RAM: refuses to start under RIG_MIN_VRAM_MIB free VRAM or RIG_MIN_RAM_GIB free RAM (AGENTS.md zero-TDR rule).
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+// Isolation & lease rules (Stage 73):
+// - Slots: %LOCALAPPDATA%\OpenARK-accept\rig-1 and rig-2 (OPENARK_ACCEPT_RIG moves it). Each slot has its own
+//   ARK (Stream) copy, appdata, saves, logs, payload, loader, rig.json and lease.json. Both slots share the
+//   read-only stream cache copy (%LOCALAPPDATA%\OpenARK-accept\stream-cache) by directory junction (or hardlink);
+//   Jon's Tiny is only ever read.
+// - Lease: every launch (`up`), stage (`install`/`stagePair`) and stop (`down`) requires an active, unexpired
+//   RigLease from `acquire(owner, ttl)` (default 30 min, max 2 h — no forever-hold API exists). A dead pid or
+//   expired lease is taken over and logged. A second caller gets `held by <owner> (<branch>) since <t>, free at <t>`
+//   and takes slot 2 (when free RAM allows) or waits by event (`--wait`).
+// - Staging: always writes loader (d3d11.dll) + signed payload + manifest as one matched pair from one build,
+//   stamped into lease.json (lone loader or lone payload is refused).
+// - Screen: slot 1 uses hidden desktop `openark-accept`, slot 2 uses `openark-accept-2`.
+// - GPU/RAM: refuses to start under RIG_MIN_VRAM_MIB free VRAM or RIG_MIN_RAM_GIB free RAM; slot 2 only opens
+//   when free RAM covers both slots (~6-8 GiB per ARK).
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import {
+  acquireRigLease,
+  acquireRigLeaseOrWait,
+  allSlotPaths,
+  checkSlot2Ram,
+  currentBranch,
+  DEFAULT_LEASE_TTL_S,
+  defaultRigHome,
+  detectRigSlot,
+  formatDuration,
+  formatHeldMessage,
+  isPidAlive,
+  isRigExe,
+  LEASE_ENV_VAR,
+  leaseEnvToken,
+  LeaseHeldError,
+  LeaseInvalidError,
+  leaseStatus,
+  linkStreamCache,
+  listSlotLeases,
+  MAX_LEASE_TTL_S,
+  readLease,
+  RIG_MIN_RAM_GIB,
+  RIG_SLOTS,
+  sharedStreamCache,
+  slotPaths,
+  StageMismatchError,
+  stageRigPair,
+  validateTtl,
+  verifyStageLease,
+  type AcquireOpts,
+  type AcquireWaitOpts,
+  type BuildStamp,
+  type LeaseRecord,
+  type RigLease,
+  type RigSlotName,
+  type SlotPaths,
+  type StagePairInput,
+} from "./lease.ts";
+
+export {
+  allSlotPaths,
+  checkSlot2Ram,
+  currentBranch,
+  DEFAULT_LEASE_TTL_S,
+  detectRigSlot,
+  formatDuration,
+  formatHeldMessage,
+  isPidAlive,
+  isRigExe,
+  LEASE_ENV_VAR,
+  leaseEnvToken,
+  LeaseHeldError,
+  LeaseInvalidError,
+  leaseStatus,
+  linkStreamCache,
+  listSlotLeases,
+  MAX_LEASE_TTL_S,
+  readLease,
+  RIG_MIN_RAM_GIB,
+  RIG_SLOTS,
+  sharedStreamCache,
+  slotPaths,
+  StageMismatchError,
+  stageRigPair,
+  validateTtl,
+  verifyStageLease,
+  type AcquireOpts,
+  type AcquireWaitOpts,
+  type BuildStamp,
+  type LeaseRecord,
+  type RigLease,
+  type RigSlotName,
+  type SlotPaths,
+  type StagePairInput,
+};
 
 export const root = resolve(import.meta.dir, "../..");
 const LOCAL = process.env.LOCALAPPDATA ?? "";
-export const rigHome = process.env.OPENARK_ACCEPT_RIG || join(LOCAL, "OpenARK-accept");
-export const rigDir = join(rigHome, "ARK (Stream)");
-export const rigWin64 = join(rigDir, "ShooterGame", "Binaries", "Win64");
-export const rigAppData = join(rigHome, "appdata");
-export const DESKTOP = "openark-accept";
-const STATE = join(rigHome, "rig.json");
-const LOCK = join(rigHome, "rig.lock");
+export const rigHome = defaultRigHome();
+const slot1 = slotPaths("rig-1", rigHome);
+export const rigDir = slot1.dir;
+export const rigWin64 = slot1.win64;
+export const rigAppData = slot1.appData;
+export const DESKTOP = slot1.desktop;
 export const RIG_MIN_VRAM_MIB = 2560;
-export const RIG_MIN_RAM_GIB = 8;
 /** OpenARK.exe built from this checkout (`cargo build --profile fast --bin ark-patcher` in installer/). */
 export const openarkExe = join(root, "target", "fast", "ark-patcher.exe");
 
@@ -114,48 +194,79 @@ function robocopy(src: string, dst: string, extra: string[]): void {
   if ((p.exitCode ?? 16) >= 8) throw new Error(`robocopy ${src} -> ${dst} failed (${p.exitCode}):\n${p.stdout.toString().slice(-1500)}`);
 }
 
-export function prepare(refresh: boolean): void {
-  const src = jonTiny();
-  if (src.toLowerCase().startsWith(rigHome.toLowerCase())) throw new Error("Jon's Tiny folder points into the rig; refusing to copy onto itself");
-  mkdirSync(rigHome, { recursive: true });
-  if (refresh || !existsSync(join(rigWin64, "ShooterGame.exe"))) {
-    say(`copy install ${src} -> ${rigDir}`);
-    robocopy(src, rigDir, ["/XD", ...SKIP_DIRS, "/XF", ...SKIP_FILES]);
-  }
-  const cacheSrc = join(src, "ShooterGame", "Binaries", "Win64", "ark-stream-cache");
-  const cacheDst = join(rigWin64, "ark-stream-cache");
-  if (existsSync(cacheSrc) && (refresh || !existsSync(cacheDst))) {
-    mkdirSync(cacheDst, { recursive: true });
+/** Populate `<rigHome>/stream-cache` once from Jon's Tiny (or legacy rig cache), index first then `.bin`. */
+function ensureSharedStreamCache(srcTiny: string, home: string, refresh: boolean): string | null {
+  const dst = sharedStreamCache(home);
+  const legacyCache = join(home, "ARK (Stream)", "ShooterGame", "Binaries", "Win64", "ark-stream-cache");
+  const jonCache = join(srcTiny, "ShooterGame", "Binaries", "Win64", "ark-stream-cache");
+  const src = !refresh && existsSync(legacyCache) && existsSync(join(legacyCache, "ark-stream-l2.idx"))
+    ? legacyCache
+    : jonCache;
+  if (!existsSync(src)) return null;
+  if (refresh || !existsSync(dst) || !readdirSync(dst).length) {
+    mkdirSync(dst, { recursive: true });
     // Index first, data after: the data file only grows, so every block the copied index names is in the copied data.
-    const names = readdirSync(cacheSrc).sort((a, b) => Number(a.endsWith(".bin")) - Number(b.endsWith(".bin")));
+    const names = readdirSync(src).sort((a, b) => Number(a.endsWith(".bin")) - Number(b.endsWith(".bin")));
     for (const n of names) {
-      const from = join(cacheSrc, n);
-      if (statSync(from).isDirectory()) robocopy(from, join(cacheDst, n), []);
-      else copyFileSync(from, join(cacheDst, n));
+      const from = join(src, n);
+      if (statSync(from).isDirectory()) robocopy(from, join(dst, n), []);
+      else copyFileSync(from, join(dst, n));
     }
-    say(`copied stream cache (${(names.length)} entries)`);
+    say(`shared stream cache ready (${names.length} entries -> ${dst})`);
   }
-  const cfg = join(rigDir, "ShooterGame", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
+  return dst;
+}
+
+/** Prepare one rig slot (`rig-1` or `rig-2`), linking the shared read-only stream cache by junction/hardlink. */
+export function prepareSlot(slot: RigSlotName, refresh = false, opts: { srcTiny?: string; home?: string } = {}): SlotPaths {
+  const home = opts.home ?? rigHome;
+  const src = opts.srcTiny ?? jonTiny();
+  if (src.toLowerCase().startsWith(home.toLowerCase())) throw new Error("Jon's Tiny folder points into the rig; refusing to copy onto itself");
+  const sp = slotPaths(slot, home);
+  mkdirSync(sp.home, { recursive: true });
+  if (refresh || !existsSync(join(sp.win64, "ShooterGame.exe"))) {
+    say(`[${slot}] copy install ${src} -> ${sp.dir}`);
+    robocopy(src, sp.dir, ["/XD", ...SKIP_DIRS, "/XF", ...SKIP_FILES]);
+  }
+  const shared = ensureSharedStreamCache(src, home, refresh);
+  if (shared) {
+    const linked = linkStreamCache(shared, join(sp.win64, "ark-stream-cache"));
+    say(`[${slot}] stream cache linked (${linked.mode} -> ${shared})`);
+  }
+  const cfg = join(sp.dir, "ShooterGame", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
   mkdirSync(join(cfg, ".."), { recursive: true });
   writeFileSync(cfg, setIni(existsSync(cfg) ? readFileSync(cfg, "utf8") : "", RIG_SETTINGS));
-  const app = join(rigAppData, "OpenARK");
+  const app = join(sp.appData, "OpenARK");
   mkdirSync(app, { recursive: true });
-  writeFileSync(join(app, "tiny-folder.json"), JSON.stringify(rigDir));
+  writeFileSync(join(app, "tiny-folder.json"), JSON.stringify(sp.dir));
   writeFileSync(join(app, "launcher.json"), JSON.stringify({ tiny_install: true, skip_intro: true }));
   // Saved server passwords (DPAPI, this Windows user): the rig joins Jon's passworded cluster like his app does. Copied, never written back.
   const pw = join(LOCAL, "OpenARK", "server-passwords.dpapi");
   if (existsSync(pw)) copyFileSync(pw, join(app, "server-passwords.dpapi"));
-  say(`rig ready: ${rigDir}`);
+  say(`[${slot}] rig ready: ${sp.dir}`);
+  return sp;
 }
 
-/** The rig's OpenARK.exe call: this checkout's build, the rig's settings, the rig's Tiny folder. */
-export function openarkArgs(args: string[]): { cmd: string[]; env: Record<string, string> } {
+/** Prepare one slot (when specified) or both rig slots (`rig-1` and `rig-2`). */
+export function prepare(refresh = false, slot?: RigSlotName): void {
+  const src = jonTiny();
+  const targets = slot ? [slot] : RIG_SLOTS;
+  for (const s of targets) prepareSlot(s, refresh, { srcTiny: src });
+}
+
+function resolveSlotPaths(slotOrLease: RigSlotName | RigLease = "rig-1"): SlotPaths {
+  return typeof slotOrLease === "string" ? slotPaths(slotOrLease, rigHome) : slotOrLease.paths;
+}
+
+/** The rig's OpenARK.exe call: this checkout's build, the slot's settings, the slot's Tiny folder. */
+export function openarkArgs(args: string[], slotOrLease: RigSlotName | RigLease = "rig-1"): { cmd: string[]; env: Record<string, string> } {
   if (!existsSync(openarkExe)) throw new Error(`${openarkExe} missing: run \`bun tools/accept/rig.ts install\``);
-  return { cmd: [openarkExe, "--stream-dir", rigDir, ...args], env: { LOCALAPPDATA: rigAppData } };
+  const sp = resolveSlotPaths(slotOrLease);
+  return { cmd: [openarkExe, "--stream-dir", sp.dir, ...args], env: { LOCALAPPDATA: sp.appData } };
 }
 
-export function openark(args: string[], ok: number[] = [0], stdin?: string): string {
-  const { cmd, env } = openarkArgs(args);
+export function openark(args: string[], ok: number[] = [0], stdin?: string, slotOrLease: RigSlotName | RigLease = "rig-1"): string {
+  const { cmd, env } = openarkArgs(args, slotOrLease);
   return sh(cmd, { env, ok, stdin });
 }
 
@@ -165,32 +276,43 @@ export function joinPassword(): string | null {
   return existsSync(f) ? readFileSync(f, "utf8").trim() : null;
 }
 
-export function openarkJson<T>(args: string[]): T {
-  return JSON.parse(openark([...args, "--json"])) as T;
+export function openarkJson<T>(args: string[], slotOrLease: RigSlotName | RigLease = "rig-1"): T {
+  return JSON.parse(openark([...args, "--json"], [0], undefined, slotOrLease)) as T;
 }
 
-/** What `install` put into the rig: the payload version label and the first 12 hex of its sha256. */
-export type Built = { version: string; sha12: string };
+/** What `install` put into the rig: the matched payload + loader pair and build stamp. */
+export type Built = { version: string; sha12: string; loaderSha12?: string; buildId?: string };
 
-/** Build this checkout into the rig: OpenARK.exe, then payload + loader + symbols through `openark dev` (the path Jon's Tiny gets). */
-export function install(): Built {
-  if (rigPid()) down();
-  say("build OpenARK.exe (installer, fast)");
+/** Build this checkout into the leased rig slot: OpenARK.exe, then matched payload + loader + symbols through `openark dev --loader`. */
+export function install(lease: RigLease): Built {
+  lease.assertValid();
+  if (rigPid(lease.slot)) down(lease);
+  say(`[${lease.slot}] build OpenARK.exe (installer, fast)`);
   sh(["cargo.exe", "build", "-q", "--profile", "fast", "--bin", "ark-patcher"], { cwd: join(root, "installer") });
-  say("build + sign + stage payload, loader and ark_symbols.bin into the rig (openark dev --loader)");
-  const out = sh(["bun", "tools/openark.ts", "dev", "--tiny", rigDir, "--loader", "--settle", "0"], { ok: [0, 1] });
+  say(`[${lease.slot}] build + sign + stage matched payload + loader + ark_symbols.bin (openark dev --loader)`);
+  lease.assertValid();
+  const out = sh(["bun", "tools/openark.ts", "dev", "--tiny", lease.paths.dir, "--loader", "--settle", "0"], {
+    ok: [0, 1],
+    env: { [LEASE_ENV_VAR]: leaseEnvToken(lease), OPENARK_ACCEPT_RIG: dirname(lease.paths.home) },
+  });
   const row = out.split("\n").find((l) => /^\s*client tiny\s*\|/.test(l.replace(/^\[[^\]]*\]\s*/, "")));
   const m = row?.match(/\|\s*(v\d+\.\d+\.\d+)\s+([0-9a-f]{12})\s*\|\s*(restart-needed|live)/);
-  if (!m) throw new Error(`openark dev did not stage into the rig:\n${out.slice(-2000)}`);
-  say(`   rig has ${m[1]} ${m[2]}`);
-  return { version: m[1]!, sha12: m[2]! };
+  if (!m) throw new Error(`openark dev did not stage into ${lease.slot}:\n${out.slice(-2000)}`);
+  const updated = readLease(lease.slot, dirname(lease.paths.home));
+  say(`[${lease.slot}] rig has ${m[1]} ${m[2]}${updated?.build ? ` (loader ${updated.build.loaderSha12})` : ""}`);
+  return {
+    version: m[1]!,
+    sha12: m[2]!,
+    loaderSha12: updated?.build?.loaderSha12,
+    buildId: updated?.build?.buildId,
+  };
 }
 
-type RigState = { pid: number; startedAt: string };
+type RigState = { pid: number; startedAt: string; slot?: RigSlotName };
 
-function readState(): RigState | null {
+function readState(slot: RigSlotName = "rig-1"): RigState | null {
   try {
-    return JSON.parse(readFileSync(STATE, "utf8")) as RigState;
+    return JSON.parse(readFileSync(slotPaths(slot, rigHome).stateFile, "utf8")) as RigState;
   } catch {
     return null;
   }
@@ -205,19 +327,35 @@ export function runningArk(): Map<number, string> {
   }));
 }
 
-/** The rig's ARK pid when it runs (matched by exe path, so Jon's game is never mistaken for it). */
-export function rigPid(): number | null {
-  const exe = join(rigWin64, "ShooterGame.exe").toLowerCase();
+/** The rig slot's ARK pid when it runs (matched by exe path, so Jon's game and other slots are never mistaken for it). */
+export function rigPid(slot: RigSlotName = "rig-1"): number | null {
+  const exe = join(slotPaths(slot, rigHome).win64, "ShooterGame.exe").toLowerCase();
   for (const [pid, path] of runningArk()) if (path === exe) return pid;
   return null;
 }
 
-export function jonPids(): number[] {
-  const exe = join(rigWin64, "ShooterGame.exe").toLowerCase();
-  return [...runningArk()].filter(([, p]) => p !== exe).map(([pid]) => pid);
+/** All running rig ARK pids keyed by slot. */
+export function rigPids(): Map<RigSlotName, number> {
+  const out = new Map<RigSlotName, number>();
+  const running = runningArk();
+  for (const slot of RIG_SLOTS) {
+    const exe = join(slotPaths(slot, rigHome).win64, "ShooterGame.exe").toLowerCase();
+    for (const [pid, path] of running) {
+      if (path === exe) {
+        out.set(slot, pid);
+        break;
+      }
+    }
+  }
+  return out;
 }
 
-function freeVramMiB(): number | null {
+/** Every running ShooterGame.exe outside `rigHome` (Jon's ARK, never any rig slot). */
+export function jonPids(): number[] {
+  return [...runningArk()].filter(([, p]) => !isRigExe(p, rigHome)).map(([pid]) => pid);
+}
+
+export function freeVramMiB(): number | null {
   try {
     const out = sh(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"]);
     return Number(out.trim().split(/\r?\n/)[0]);
@@ -226,106 +364,261 @@ function freeVramMiB(): number | null {
   }
 }
 
-function freeRamGiB(): number {
+export function freeRamGiB(): number {
   const out = sh(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"]);
   return Number(out.trim()) / 1024 / 1024;
 }
 
-/** One scenario at a time drives the rig. */
-export function lock(owner: string): () => void {
-  mkdirSync(rigHome, { recursive: true });
-  if (existsSync(LOCK)) {
-    const held = JSON.parse(readFileSync(LOCK, "utf8")) as { owner: string; pid: number };
-    let alive = false;
-    try {
-      process.kill(held.pid, 0);
-      alive = true;
-    } catch {}
-    if (alive) throw new Error(`the rig is in use by ${held.owner} (pid ${held.pid})`);
-  }
-  writeFileSync(LOCK, JSON.stringify({ owner, pid: process.pid }));
-  return () => rmSync(LOCK, { force: true });
+function stopSlotPidDirect(slot: RigSlotName, pid: number): void {
+  try {
+    openark(["game", "console", "exit", "--pid", String(pid), "--timeout", "5"], [0, 1], undefined, slot);
+  } catch {}
+  try {
+    openark(["stop", "--pid", String(pid), "--timeout", "20", "--force"], [0, 1], undefined, slot);
+  } catch {}
 }
 
-/** Start the rig's ARK through the rig's OpenARK.exe on the hidden desktop; wait for the main menu. */
-export function up(timeoutS = 300): number {
-  const already = rigPid();
+/**
+ * Acquire a rig slot lease with a bounded TTL (default 30 min, max 2 h).
+ * Picks `rig-1` first, then `rig-2` when free RAM allows. No forever-hold API exists.
+ */
+export function acquire(owner: string, ttlS: number = DEFAULT_LEASE_TTL_S, opts: AcquireOpts = {}): RigLease {
+  return acquireRigLease(owner, ttlS, {
+    home: rigHome,
+    freeRamGiB,
+    slotRunning: (s) => rigPid(s) !== null,
+    log: say,
+    onExpire: (l) => {
+      const pid = rigPid(l.slot);
+      if (pid) stopSlotPidDirect(l.slot, pid);
+    },
+    ...opts,
+  });
+}
+
+/** Acquire a rig slot lease, optionally waiting by event (`wait: true`) until a slot frees up. */
+export async function acquireOrWait(owner: string, ttlS: number = DEFAULT_LEASE_TTL_S, opts: AcquireWaitOpts = {}): Promise<RigLease> {
+  return await acquireRigLeaseOrWait(owner, ttlS, {
+    home: rigHome,
+    freeRamGiB,
+    slotRunning: (s) => rigPid(s) !== null,
+    log: say,
+    onExpire: (l) => {
+      const pid = rigPid(l.slot);
+      if (pid) stopSlotPidDirect(l.slot, pid);
+    },
+    ...opts,
+  });
+}
+
+/**
+ * Start the leased slot's ARK through OpenARK.exe on its hidden desktop; wait for the main menu.
+ * Requires a valid, unexpired RigLease (forever-holds without a lease are impossible).
+ */
+export function up(
+  lease: RigLease,
+  timeoutS = 300,
+  extraLaunchArgs: string[] = [],
+  desktop: string | null = lease.paths.desktop,
+  waitForMenu = true,
+): number {
+  lease.assertValid();
+  if (!existsSync(join(lease.paths.win64, "ShooterGame.exe"))) {
+    throw new Error(`${lease.slot} is not prepared (${lease.paths.dir} missing ShooterGame.exe): run \`bun tools/accept/rig.ts prepare\``);
+  }
+  const already = rigPid(lease.slot);
   if (already) {
-    say(`rig ARK already running (pid ${already})`);
+    say(`[${lease.slot}] rig ARK already running (pid ${already})`);
     return already;
   }
   const vram = freeVramMiB();
   if (vram !== null && vram < RIG_MIN_VRAM_MIB) throw new Error(`only ${vram} MiB VRAM free (< ${RIG_MIN_VRAM_MIB}); not starting a second ARK next to Jon's`);
   const ram = freeRamGiB();
-  if (ram < RIG_MIN_RAM_GIB) throw new Error(`only ${ram.toFixed(1)} GiB RAM free (< ${RIG_MIN_RAM_GIB}); not starting the rig`);
-  say(`guards ok: VRAM free ${vram ?? "?"} MiB, RAM free ${ram.toFixed(1)} GiB, Jon's ARK pids [${jonPids().join(", ")}] untouched`);
-  const started = openarkJson<{ pid: number; args: string[] }>(["launch", "--tiny", "--desktop", DESKTOP]);
-  writeFileSync(STATE, JSON.stringify({ pid: started.pid, startedAt: new Date().toISOString() } satisfies RigState));
-  say(`launched rig ARK pid ${started.pid}: ${started.args.join(" ")}`);
-  const ev = openarkJson<{ matched?: { kind: string; value?: string }; stopped: string }>(
-    ["game", "events", "--until", "screen:main_menu", "--pid", String(started.pid), "--timeout", String(timeoutS)],
+  if (ram < RIG_MIN_RAM_GIB) throw new Error(`only ${ram.toFixed(1)} GiB RAM free (< ${RIG_MIN_RAM_GIB}); not starting ${lease.slot}`);
+  say(`[${lease.slot}] guards ok: VRAM free ${vram ?? "?"} MiB, RAM free ${ram.toFixed(1)} GiB, Jon's ARK pids [${jonPids().join(", ")}] untouched, lease remaining ${formatDuration(lease.remainingS())}`);
+  const started = openarkJson<{ pid: number; args: string[] }>(
+    ["launch", "--tiny", ...(desktop ? ["--desktop", desktop] : []), ...extraLaunchArgs],
+    lease,
   );
-  if (!ev.matched) throw new Error(`rig ARK never reached the main menu (${ev.stopped})`);
-  say(`main menu (pid ${started.pid})`);
+  writeFileSync(lease.paths.stateFile, JSON.stringify({ pid: started.pid, startedAt: new Date().toISOString(), slot: lease.slot } satisfies RigState));
+  say(`[${lease.slot}] launched rig ARK pid ${started.pid}: ${started.args.join(" ")}`);
+  if (!waitForMenu) return started.pid;
+  const boundedWait = Math.max(1, Math.min(timeoutS, lease.remainingS()));
+  const ev = openarkJson<{ matched?: { kind: string; value?: string }; stopped: string }>(
+    ["game", "events", "--until", "screen:main_menu", "--pid", String(started.pid), "--timeout", String(boundedWait)],
+    lease,
+  );
+  if (!ev.matched) throw new Error(`[${lease.slot}] rig ARK never reached the main menu (${ev.stopped})`);
+  say(`[${lease.slot}] main menu (pid ${started.pid})`);
   return started.pid;
 }
 
-/** Close the rig's ARK: the game's own `exit` console command, then terminate after 20 s. Only its pid. */
-export function down(): void {
-  const pid = rigPid();
-  if (!pid) return say("rig ARK not running");
-  try {
-    openark(["game", "console", "exit", "--pid", String(pid), "--timeout", "5"], [0, 1]);
-  } catch {}
-  openark(["stop", "--pid", String(pid), "--timeout", "20", "--force"]);
-  say(`rig ARK pid ${pid} closed`);
+/** Close the leased slot's ARK: the game's own `exit` console command, then terminate after 20 s. Only its pid. */
+export function down(lease: RigLease): void {
+  lease.assertValid();
+  const pid = rigPid(lease.slot);
+  if (!pid) return say(`[${lease.slot}] rig ARK not running`);
+  stopSlotPidDirect(lease.slot, pid);
+  say(`[${lease.slot}] rig ARK pid ${pid} closed`);
 }
 
-export function rigLog(): string {
-  return join(rigWin64, "ark-render.log");
+export function rigLog(slot: RigSlotName = "rig-1"): string {
+  return slotPaths(slot, rigHome).logFile;
+}
+
+// ---------- CLI ----------
+
+function parseCliOpts(rest: string[]) {
+  const get = (flag: string): string | undefined => {
+    const i = rest.indexOf(flag);
+    if (i >= 0) return rest[i + 1];
+    const eq = rest.find((a) => a.startsWith(`${flag}=`));
+    return eq?.slice(flag.length + 1);
+  };
+  const slotRaw = get("--slot");
+  let slot: RigSlotName | undefined;
+  if (slotRaw !== undefined) {
+    if (!RIG_SLOTS.includes(slotRaw as RigSlotName)) throw new Error(`--slot must be one of ${RIG_SLOTS.join(", ")} (got ${slotRaw})`);
+    slot = slotRaw as RigSlotName;
+  }
+  const ttlRaw = get("--ttl");
+  const ttlS = ttlRaw !== undefined ? validateTtl(Number(ttlRaw)) : DEFAULT_LEASE_TTL_S;
+  const owner = get("--owner") ?? process.env.OPENARK_OWNER ?? currentBranch();
+  const timeoutRaw = get("--timeout");
+  const timeoutS = timeoutRaw !== undefined ? Number(timeoutRaw) : 300;
+  const holderPidRaw = get("--holder-pid");
+  const holderPid = holderPidRaw !== undefined ? Number(holderPidRaw) : undefined;
+  return { slot, ttlS, owner, timeoutS, holderPid, wait: rest.includes("--wait"), json: rest.includes("--json"), refresh: rest.includes("--refresh") };
+}
+
+function dirname(p: string): string {
+  return resolve(p, "..");
 }
 
 async function main(argv: string[]): Promise<number> {
   const [verb, ...rest] = argv;
   switch (verb) {
-    case "prepare":
-      prepare(rest.includes("--refresh"));
+    case "prepare": {
+      const o = parseCliOpts(rest);
+      prepare(o.refresh, o.slot);
       return 0;
+    }
     case "install": {
-      const release = lock("rig install");
+      const o = parseCliOpts(rest);
+      const lease = await acquireOrWait(o.owner, o.ttlS, { slot: o.slot, wait: o.wait });
       try {
-        install();
+        install(lease);
       } finally {
-        release();
+        lease.release();
       }
       return 0;
     }
     case "up": {
-      const release = lock("rig up");
+      const o = parseCliOpts(rest);
+      const lease = await acquireOrWait(o.owner, o.ttlS, { slot: o.slot, wait: o.wait });
       try {
-        console.log(up());
-      } finally {
-        release();
+        const pid = up(lease, o.timeoutS);
+        // Bind the on-disk lease to the live ARK pid (or caller's --holder-pid) so the slot stays
+        // protected after this CLI exits, while still freeing immediately when ARK dies or TTL expires.
+        lease.bindPid(o.holderPid ?? pid);
+        if (o.json) console.log(JSON.stringify({ slot: lease.slot, pid, lease: lease.record }, null, 2));
+        else console.log(pid);
+      } catch (e) {
+        lease.release();
+        throw e;
       }
       return 0;
     }
-    case "down":
-      down();
+    case "down": {
+      const o = parseCliOpts(rest);
+      const slot = o.slot ?? "rig-1";
+      const existing = readLease(slot, rigHome);
+      const slotArk = rigPid(slot);
+      const st = leaseStatus(existing);
+      // Allow CLI `down` when: slot is free/stale, OR lease is bound to this slot's ARK pid and owner matches.
+      if (st === "active" && existing && !(slotArk !== null && existing.pid === slotArk && existing.owner === o.owner)) {
+        throw new LeaseHeldError(formatHeldMessage(existing), [existing]);
+      }
+      const lease = acquire(o.owner, 60, {
+        slot,
+        isPidAlive: (pid) => (slotArk !== null && pid === slotArk && existing?.owner === o.owner ? false : isPidAlive(pid)),
+      });
+      try {
+        down(lease);
+      } finally {
+        lease.release();
+      }
       return 0;
+    }
+    case "acquire": {
+      const o = parseCliOpts(rest);
+      const lease = await acquireOrWait(o.owner, o.ttlS, { slot: o.slot, wait: o.wait, pid: o.holderPid ?? process.pid });
+      if (o.json) console.log(JSON.stringify(lease.record, null, 2));
+      else console.log(`${lease.slot} acquired by ${lease.record.owner} (${lease.record.branch}) until ${lease.record.expires}`);
+      return 0;
+    }
+    case "release": {
+      const o = parseCliOpts(rest);
+      const slot = o.slot ?? "rig-1";
+      const existing = readLease(slot, rigHome);
+      if (!existing) {
+        say(`[${slot}] already free`);
+        return 0;
+      }
+      const st = leaseStatus(existing);
+      if (st === "active" && existing.owner !== o.owner) {
+        throw new LeaseHeldError(formatHeldMessage(existing), [existing]);
+      }
+      const lease = acquire(o.owner, 10, { slot, isPidAlive: () => false });
+      lease.release();
+      say(`[${slot}] released`);
+      return 0;
+    }
     case "openark": {
-      const { cmd, env } = openarkArgs(rest);
+      let slot: RigSlotName = "rig-1";
+      const pass = [...rest];
+      const idx = pass.indexOf("--slot");
+      if (idx >= 0 && pass[idx + 1]) {
+        const s = pass[idx + 1] as RigSlotName;
+        if (!RIG_SLOTS.includes(s)) throw new Error(`--slot must be one of ${RIG_SLOTS.join(", ")}`);
+        slot = s;
+        pass.splice(idx, 2);
+      }
+      const { cmd, env } = openarkArgs(pass, slot);
       const p = Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
       return p.exitCode ?? 1;
     }
     case "status": {
-      const st = readState();
-      console.log(JSON.stringify({ rig: rigDir, ready: existsSync(join(rigWin64, "ShooterGame.exe")), pid: rigPid(), last: st, jon: jonPids() }, null, 2));
+      const pids = rigPids();
+      const leases = listSlotLeases(rigHome);
+      const slots = leases.map((l) => {
+        const sp = slotPaths(l.slot, rigHome);
+        return {
+          slot: l.slot,
+          rig: sp.dir,
+          ready: existsSync(join(sp.win64, "ShooterGame.exe")),
+          pid: pids.get(l.slot) ?? null,
+          leaseState: l.state,
+          lease: l.record,
+          ageS: l.ageS,
+          expiresInS: l.expiresInS,
+          last: readState(l.slot),
+        };
+      });
+      console.log(JSON.stringify({ rigHome, slots, jon: jonPids() }, null, 2));
       return 0;
     }
     default:
-      console.error("usage: bun tools/accept/rig.ts prepare [--refresh] | install | up | down | openark <args...> | status");
+      console.error("usage: bun tools/accept/rig.ts prepare [--refresh] [--slot rig-1|rig-2] | install | up | down | acquire | release | openark [--slot <slot>] <args...> | status");
       return 2;
   }
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+if (import.meta.main) {
+  try {
+    process.exit(await main(process.argv.slice(2)));
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+}

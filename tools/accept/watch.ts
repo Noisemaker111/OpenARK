@@ -67,6 +67,21 @@ function killTree(pid: number): void {
   Bun.spawnSync(["taskkill", "/PID", String(pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore" });
 }
 
+function stopRunningRigSlots(owner: string): void {
+  for (const slot of rig.rigPids().keys()) {
+    try {
+      const lease = rig.acquire(owner, 60, { slot });
+      try {
+        rig.down(lease);
+      } finally {
+        lease.release();
+      }
+    } catch (e) {
+      log(`rig down (${slot}) failed: ${e}`);
+    }
+  }
+}
+
 /** `accept run <ids>` with its output in the watch log; null when Jon launched first (run killed, rig closed). */
 async function runWindow(ids: string[], nextJon: Promise<number>): Promise<number | null> {
   log(`window open: accept run ${ids.join(" ")}`);
@@ -83,11 +98,7 @@ async function runWindow(ids: string[], nextJon: Promise<number>): Promise<numbe
   if ("jon" in won) {
     log(`Jon started ARK (pid ${won.jon}): stopping the accept run and the rig`);
     killTree(child.pid);
-    try {
-      rig.down();
-    } catch (e) {
-      log(`rig down failed: ${e}`);
-    }
+    stopRunningRigSlots("watch:jon-preempt");
     return null;
   }
   await output;
@@ -192,7 +203,7 @@ function stop(): number {
     return 0;
   }
   killTree(cur.pid);
-  rig.down();
+  stopRunningRigSlots("watch:stop");
   rmSync(STATE, { force: true });
   console.log(`watcher pid ${cur.pid} stopped`);
   return 0;

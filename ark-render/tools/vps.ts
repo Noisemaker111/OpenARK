@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
 import { vpsHelp } from "./vps/help.ts";
+import { cmdTestmap } from "./vps/testmap.ts";
 import { ARK_BIN, cmdMux, holdTestmap, runMuxDaemon, shQuote, sshExec, sshRun, stripMsysPrefix, withCargoPath } from "./lib/ssh.ts";
 import {
   buildWineTestRunnerSnippet,
@@ -329,12 +330,19 @@ if (import.meta.main) {
     case "client-sync":
       await cmdClientSync();
       break;
+    case "testmap":
+      try {
+        await cmdTestmap(rest);
+      } catch (e) {
+        console.error(e instanceof Error ? e.message : String(e));
+        process.exit(1);
+      }
+      break;
     case "promote":
     case "release":
     case "staging":
     case "rollback":
     case "gate":
-    case "testmap":
     case "wait":
     case "run":
       await cmdArkForward(sub, rest);
