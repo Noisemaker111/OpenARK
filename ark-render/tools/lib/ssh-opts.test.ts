@@ -75,6 +75,8 @@ describe("ssh options", () => {
     expect(r.status).not.toBe(0);
     expect(r.status).not.toBeNull();
     expect(`${r.stderr}`).toMatch(/timed out|unreachable|Connection/i);
-    expect(secs).toBeLessThan(10);
+    // ssh gives up at its ConnectTimeout; bun startup and a loaded PC add seconds (11.3 s seen under the full gate).
+    // A hang runs to the 60 s spawn timeout, which is what this catches.
+    expect(secs).toBeLessThan(SSH_CONNECT_TIMEOUT_S * 3);
   }, 70_000);
 });
