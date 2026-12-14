@@ -67,6 +67,7 @@ import {
   type StagePairInput,
 } from "./lease.ts";
 import { assertJoinable, ensureSlotIdentity, goldbergSteamId } from "./identity.ts";
+import { clearSession, readSession } from "./session.ts";
 
 export {
   allSlotPaths,
@@ -454,7 +455,14 @@ export function up(
     throw new Error(`${lease.slot} is not prepared (${lease.paths.dir} missing ShooterGame.exe): run \`bun tools/accept/rig.ts prepare\``);
   }
   const already = rigPid(lease.slot);
-  if (already) {
+  const idle = already ? readSession(lease.paths.dir) : null;
+  if (already && idle?.pid === already) {
+    // An accept run's idle session game (tools/accept/session.ts): never hand it to another caller with its payload.
+    say(`[${lease.slot}] closing the accept run's idle rig ARK pid ${already} (built ${idle.built.version} ${idle.built.sha12}) before this launch`);
+    stopSlotPidDirect(lease.slot, already);
+    clearSession(lease.paths.dir);
+    if (rigPid(lease.slot) === already) throw new Error(`[${lease.slot}] idle accept session ARK pid ${already} did not close`);
+  } else if (already) {
     say(`[${lease.slot}] rig ARK already running (pid ${already})`);
     return already;
   }

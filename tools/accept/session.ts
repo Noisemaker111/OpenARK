@@ -21,7 +21,7 @@ import type { Built, RigLease, RigSlotName } from "./rig.ts";
 
 export const IDLE_CLOSE_S = 90;
 
-export interface Session { slot: RigSlotName; tree: string; built: Built; pid: number; at: string }
+export interface Session { slot: RigSlotName; tree: string; built: Built; pid: number; at: string; /** Set when a scenario left it up. */ idleSince?: string }
 
 export const sessionFile = (slotDir: string) => join(slotDir, "accept-session.json");
 
@@ -96,20 +96,31 @@ export function startIdleCloser(slot: RigSlotName, pid: number): void {
   child.unref();
 }
 
-/** After `afterS`: close the session's ARK unless a scenario holds the slot or the session moved on. */
+/** Whether the closer started at an idle mark should close now: same game, still idle since at least `afterS`. */
+export function closeDue(s: Session | null, pid: number, afterS: number, now = Date.now()): boolean {
+  if (!s || s.pid !== pid || !s.idleSince) return false;
+  return now - Date.parse(s.idleSince) >= afterS * 1000 - 1000;
+}
+
+/**
+ * After `afterS`: close the session's ARK if it is still the same idle game. When another owner holds the slot it
+ * waits for the lease (by event) instead of giving up, so the game never outlives the run; a newer scenario's pass
+ * moves idleSince on and its own closer takes over.
+ */
 async function closeIdle(slot: RigSlotName, pid: number, afterS: number): Promise<void> {
   await Bun.sleep(afterS * 1000); // one idle window, not a poll: the next scenario of the run starts within a second or two
   const rig = await import("./rig.ts");
   let lease: RigLease;
   try {
-    lease = rig.acquire("accept:session-closer", 120, { slot });
+    lease = await rig.acquireOrWait("accept:session-closer", 120, { slot, wait: true, waitTimeoutS: rig.MAX_LEASE_TTL_S });
   } catch {
-    return; // a scenario holds the slot: it closes or reuses the game
+    return; // the slot never freed within the longest lease: whoever holds it owns the slot's ARK
   }
   try {
     const s = readSession(lease.paths.dir);
-    if (s?.pid === pid && rig.rigPid(slot) === pid) rig.down(lease);
-    if (s?.pid === pid) clearSession(lease.paths.dir);
+    if (!closeDue(s, pid, afterS)) return;
+    if (rig.rigPid(slot) === pid) rig.down(lease);
+    clearSession(lease.paths.dir);
   } finally {
     lease.release();
   }

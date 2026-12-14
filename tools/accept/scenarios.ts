@@ -257,6 +257,7 @@ async function main(argv: string[]): Promise<number> {
     const pid = rig.rigPid(lease.slot);
     if (result.ok && s && pid !== null && s.pid === pid && !sessionMismatch(s, treeNow(rig.root), pid)) {
       say(`[${lease.slot}] leaving rig ARK pid ${pid} up for the next scenario (closes after an idle window)`);
+      writeSession(lease.paths.dir, { ...s, idleSince: new Date().toISOString() });
       startIdleCloser(lease.slot, pid);
     } else {
       clearSession(lease.paths.dir);
