@@ -126,6 +126,30 @@ fn dir_index() -> &'static RwLock<HashMap<String, DirEntry>> {
     DIR_INDEX.get_or_init(|| RwLock::new(HashMap::with_capacity(2048)))
 }
 
+/// Records one newly written local file in the cached directory entry for its parent, so the
+/// next exists/open lookup answers from the index (and the game reads the real file) instead of
+/// rescanning the directory. A parent with no cached entry is left alone: the next lookup scans
+/// it once and caches the full listing, materialized file included. A cached `Missing` parent
+/// (the directory was created by the materializer) becomes a one-file `Present`.
+pub(crate) fn note_local_file(norm: &str) {
+    let Some((parent, leaf)) = split_parent_leaf(norm) else { return };
+    let lock = dir_index();
+    if let Ok(mut map) = lock.write() {
+        if let Some(entry) = map.get_mut(parent) {
+            match entry {
+                DirEntry::Present { files, .. } => {
+                    files.insert(leaf.to_ascii_lowercase());
+                }
+                DirEntry::Missing => {
+                    let mut files = std::collections::HashSet::new();
+                    files.insert(leaf.to_ascii_lowercase());
+                    *entry = DirEntry::Present { files, dirs: std::collections::HashSet::new() };
+                }
+            }
+        }
+    }
+}
+
 /// Drops all cached directory entries, in-memory asset buffers, and loaded-mod cache
 /// (called on writes, deletes, mkdirs, and mod installs).
 pub fn invalidate_file_index() {

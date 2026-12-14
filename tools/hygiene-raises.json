@@ -1,4 +1,20 @@
 {
+ "ark-render/crates/ark-render/src/loadfix/file_index.rs": [
+  {
+   "from": 1558,
+   "to": 1590,
+   "why": "note_local_file: targeted dir-index insert so materialized streamed files serve from real disk on later opens without rescans",
+   "date": "2026-12-14"
+  }
+ ],
+ "ark-render/crates/ark-stream/src/origin.rs": [
+  {
+   "from": 3187,
+   "to": 3194,
+   "why": "net_misses_count(): cheap cache-counter accessor so the stream read hot path stops sorting the latency reservoir per call",
+   "date": "2026-12-14"
+  }
+ ],
  "ark-render/crates/panel/src/gate/promote.rs": [
   {
    "from": 1104,
