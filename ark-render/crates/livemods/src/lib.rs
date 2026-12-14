@@ -24,6 +24,7 @@ pub mod post_mount;
 pub mod sdk_dump;
 pub mod skin_wardrobe;
 pub mod spawns;
+pub mod stacking;
 pub mod stream_origin;
 pub mod sync;
 pub mod telemetry;
@@ -128,17 +129,8 @@ mod tick {
 
     /// Broadcasts a `server_activity` notice to all currently connected `arkmods`-capable clients.
     pub fn broadcast_activity(kind: &str, state: &str, ttl_ms: u32, label: &str) {
-        if label.trim().is_empty() {
-            return;
-        }
-        let targets: Vec<Player> = CAPABLE_CACHE.lock().map_or_else(|_| Vec::new(), |g| g.clone());
-        if targets.is_empty() {
-            return;
-        }
-        let cmd = crate::format_activity_cmd(kind, state, ttl_ms, label);
-        for p in targets {
-            let _ = players::send(p, &cmd);
-        }
+        let targets: HashSet<Player> = CAPABLE_CACHE.lock().map_or_else(|_| HashSet::new(), |g| g.iter().copied().collect());
+        broadcast_activity_to(&targets, kind, state, ttl_ms, label);
     }
 
     struct State {
@@ -525,6 +517,7 @@ mod tick {
         crate::probe::tick(&st.dir, ch);
         crate::weapons::tick(&st.dir, ch, &st.sync.capable);
         crate::crafting::tick();
+        crate::stacking::tick(&st.dir);
         crate::hitreg::tick(&st.dir);
         crate::netrate::tick(&st.dir, gm, ch);
         crate::sampler::tick(&st.dir, ch);
