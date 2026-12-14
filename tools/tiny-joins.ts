@@ -164,16 +164,18 @@ function testmapStatus(name: string): { query_port: number; server_password?: st
 /** The payload logs `world_spawn` when the pawn is in the world; fails if the game exits. A cold
  * TheIsland load holds the game thread for many minutes, so this waits on the log, not on a
  * game-thread round trip. */
-function waitWorldSpawn(diag: string, pid: number): "world" | "dropped" {
-  const before = existsSync(diag) ? readFileSync(diag, "utf8").split("\n").filter((l) => l.includes('"kind":"net_failure"')).length : 0;
+function waitWorldSpawn(diag: string, pid: number): "world" | "dropped" | "creation" {
+  const count = (needle: string) => (existsSync(diag) ? readFileSync(diag, "utf8").split("\n").filter((l) => l.includes(needle)).length : 0);
+  const NET = '"kind":"net_failure"';
+  const CREATION = '"screen":"character_creation"';
+  const [net0, creation0] = [count(NET), count(CREATION)];
   try {
-    rig.sh(["watch-run", "wait", "--log", diag, "--from-end", "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"(stream_failed|net_failure)"', "--pid", String(pid), "--stall", "0"], { timeoutS: 3 * 3600 });
-    return "world";
+    rig.sh(["watch-run", "wait", "--log", diag, "--from-end", "--until", '"milestone":"world_spawn"|"screen":"character_creation"', "--fail-on", '"kind":"(stream_failed|net_failure)"', "--pid", String(pid), "--stall", "0"], { timeoutS: 3 * 3600 });
   } catch (e) {
-    const after = readFileSync(diag, "utf8").split("\n").filter((l) => l.includes('"kind":"net_failure"')).length;
-    if (after > before) return "dropped";
+    if (count(NET) > net0) return "dropped";
     throw e;
   }
+  return count(CREATION) > creation0 ? "creation" : "world";
 }
 
 /** Joins a cold Tiny makes before it is in the world. A cold TheIsland load from Steam outlasts
@@ -228,15 +230,35 @@ function session(lease: RigLease, target: string, password: string | undefined):
     for (;;) {
       joins++;
       joinServer(lease, target, pid, password);
-      if (waitWorldSpawn(diag, pid) === "world") break;
+      let got = waitWorldSpawn(diag, pid);
+      if (got === "creation") {
+        // A fresh save has no character for this identity: spawn the default one.
+        rig.openark(["game", "spawn", "--pid", String(pid), "--timeout", "300"], [0], undefined, lease);
+        // The spawn may already have logged `world_spawn` (the wait reads from the end).
+        got = readFileSync(diag, "utf8").includes('"milestone":"world_spawn"') ? "world" : waitWorldSpawn(diag, pid);
+      }
+      if (got === "world") break;
+      if (got === "creation") throw new Error("character creation again after game spawn");
       rig.say(`join ${joins}: the server dropped the connection during the load`);
       if (joins >= MAX_JOINS) throw new Error(`no world after ${joins} joins (connection lost each time)`);
       // `game join` waits for the game thread, which is back in the main menu by then.
     }
   } finally {
-    rig.down(lease);
+    closeGame(lease, pid);
   }
   return { milestones: milestonesOf(readFileSync(diag, "utf8")), joins };
+}
+
+/** After a long session ARK takes longer to exit than `rig.down` checks for (Dec 14: pid gone
+ * within a minute of "still running after stop"); wait for the exit event, then check again. */
+function closeGame(lease: RigLease, pid: number): void {
+  try {
+    rig.down(lease);
+  } catch (e) {
+    if (!/still running after stop/.test((e as Error).message)) throw e;
+    rig.sh(["watch-run", "wait", "--pid", String(pid), "--exit", "--stall", "0"], { timeoutS: 300 });
+    rig.down(lease);
+  }
 }
 
 async function main(argv: string[]): Promise<number> {
