@@ -24,6 +24,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { RIG_MIN_VRAM_MIB, type RigLease, type RigSlotName } from "./accept/lease.ts";
+import { installGoldbergIdentity, type RigIdentity } from "../ark-render/tools/bench/goldberg.ts";
+import { ensureGoldbergDll } from "./accept/identity.ts";
+
+/** Its own Steam identity and LAN port: the shared rig-1/rig-2 games may run at the same time. */
+const IDENTITY: RigIdentity = { accountName: "openark-tiny-joins", steamId: "76561198999000095", listenPort: 47595, appId: 346110 };
 
 type Rig = typeof import("./accept/rig.ts");
 let rig: Rig;
@@ -174,6 +179,8 @@ function joinServer(lease: RigLease, target: string, pid: number, password: stri
 
 /** The GPU holds two ARKs. While the shared accept slots run theirs, wait for them to exit
  * (process exit events, no polling), then start; another agent may win the race, so retry. */
+let launchArgs: string[] = [];
+
 function upWhenGpuFree(lease: RigLease): number {
   for (let attempt = 0; ; attempt++) {
     const vram = rig.freeVramMiB();
@@ -183,8 +190,12 @@ function upWhenGpuFree(lease: RigLease): number {
       if (shared.length) rig.sh(["watch-run", "wait", "--pid", String(shared[0]), "--exit", "--stall", "0"], { timeoutS: 4 * 3600 });
     }
     try {
-      return rig.up(lease, 1200);
+      return rig.up(lease, 1200, launchArgs);
     } catch (e) {
+      // A boot that failed (crash before the menu) must not leave its game behind.
+      try {
+        rig.down(lease);
+      } catch {}
       if (attempt >= 20 || !/VRAM free/.test((e as Error).message)) throw e;
     }
   }
@@ -207,8 +218,9 @@ function session(lease: RigLease, target: string, password: string | undefined):
 async function main(argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
-    options: { maps: { type: "string" }, slot: { type: "string" }, out: { type: "string" }, "no-install": { type: "boolean" }, check: { type: "boolean" } },
+    options: { maps: { type: "string" }, slot: { type: "string" }, out: { type: "string" }, "no-install": { type: "boolean" }, check: { type: "boolean" }, "menu-only": { type: "boolean" }, "launch-args": { type: "string" } },
   });
+  launchArgs = values["launch-args"] ? values["launch-args"].split(" ").filter(Boolean) : [];
   const maps = values.maps ? values.maps.split(",").map((m) => m.trim()) : Object.keys(MAPS);
   for (const m of maps) if (!MAPS[m]) throw new Error(`unknown map ${m} (one of ${Object.keys(MAPS).join(", ")})`);
   const out = resolve(values.out ?? join(root, "target", "tiny-joins"));
@@ -228,6 +240,7 @@ async function main(argv: string[]): Promise<number> {
     rmSync(dir, { recursive: true, force: true });
     rmSync(join(home, "stream-cache"), { recursive: true, force: true });
     rig.prepareSlot(slot, true, { srcTiny: src, home });
+    installGoldbergIdentity(dir, ensureGoldbergDll(home, rig.say), IDENTITY);
   };
   const rows: Row[] = [];
   try {
@@ -245,6 +258,13 @@ async function main(argv: string[]): Promise<number> {
       try {
         fresh(template);
         rig.say(`[${map}] testmap ${name} up`);
+        if (values["menu-only"]) {
+          // Boot a cold Tiny to the main menu and close it (crash triage, A/B of launch args).
+          upWhenGpuFree(lease);
+          rig.down(lease);
+          rig.say(`[${map}] cold boot reached the main menu`);
+          continue;
+        }
         vps(["testmap", "up", name, "--owner", "tiny-joins", "--ttl", "7200", "--map", MAPS[map]!, "--mods", "", "--offpc-client", "--wait"]);
         const st = testmapStatus(name);
         const target = `${HOST}:${st.query_port}`;
