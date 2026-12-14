@@ -312,7 +312,7 @@ impl Command for Stop {
     type Args = StopArgs;
     type Output = Stopped;
     const NAME: &'static str = "stop";
-    const SUMMARY: &'static str = "Close ShooterGame.exe (window close, then --force terminates; --pid closes one)";
+    const SUMMARY: &'static str = "Close the ShooterGame.exe running from this OpenARK's installs (window close, then --force terminates; --pid closes one)";
     const ARGS: &'static [Arg] = &[
         Arg::flag("force", "Terminate if it has not closed after the timeout"),
         Arg::number("timeout", "Seconds to wait for a clean close (default 20)"),
@@ -328,7 +328,18 @@ impl Command for Stop {
                 }
                 if named { vec![p] } else { Vec::new() }
             }
-            None => process::pids_named(ctx.game.exe_name()),
+            // Only this OpenARK's own installs: a rig slot's `stop` once closed every ShooterGame on the PC, the player's too.
+            None => {
+                let st = inspect_status(&ctx.cfg, ctx.game);
+                let mut pids: Vec<u32> = [st.game_dir, st.stream_dir]
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|root| process::pids_in(&ctx.game.win64_dir(&root), ctx.game.exe_name()))
+                    .collect();
+                pids.sort_unstable();
+                pids.dedup();
+                pids
+            }
         };
         if pids.is_empty() {
             return Ok(Stopped { pids, closed: true, forced: false });
