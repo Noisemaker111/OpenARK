@@ -3,7 +3,7 @@
 //! load" live in `crate::structures` (not Linux-only, so their tests run on every PC).
 use crate::offsets::{
     ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, CLASS_CDO, DESTROY_ACTOR, EXE_END,
-    FCLASS_REMAPPING_SIZE, FIELD_NEXT, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMODINFO_SIZE, FNAME_INIT_ANSI,
+    FCLASS_REMAPPING_SIZE, FIELD_NEXT, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMODINFO_SIZE, FNAME_INIT_ANSI, GET_ACTOR_SAVE_GAME_TYPES, SLOT_GET_ACTOR_SAVE_GAME_TYPES,
     FNAME_INIT_ANSI_PROLOGUE, GENGINE, GET_GAME_WORLD, GET_GAME_WORLD_PROLOGUE, GWARN, LEVEL_ACTORS, LOAD_GAME_MODS,
     LOAD_GAME_MODS_PROLOGUE, LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE, OBJ_CLASS, OBJ_NAME, OBJ_OUTER,
     PGD_REMAP_ITEMS, PRIMAL_INV_REMOVE_ITEM, PRIMAL_INV_REMOVE_ITEM_PROLOGUE, PRIMAL_ITEM_ADD_NEW_ITEM,
@@ -11,7 +11,7 @@ use crate::offsets::{
     SET_MODS, SET_MODS_PROLOGUE, SLOT_CONVERT_IDS, SLOT_LOAD_GAME_MODS, SLOT_POST_LOADED_MODS,
     SLOT_PRIMAL_BUFF_DEACTIVATE, SLOT_PROCESS_EVENT, SPAWN_ACTOR, STATIC_FIND_OBJECT, STATIC_LOAD_CLASS,
     STEAM_CONVERT_IDS, STRUCT_CHILDREN, STRUCT_SUPER, SUBSYSTEM_GET, SUBSYSTEM_GET_PROLOGUE, SUBSYSTEM_WORKSHOP,
-    TELEPORT_TO, UPDATE_PUBLISHED_SESSION, UPDATE_PUBLISHED_SESSION_PROLOGUE, WORLD_LEVELS, WORLD_PERSISTENT_LEVEL,
+    TELEPORT_TO, UOBJECT_RENAME, UPDATE_PUBLISHED_SESSION, UPDATE_PUBLISHED_SESSION_PROLOGUE, WORLD_LEVELS, WORLD_PERSISTENT_LEVEL,
     WORLD_TIME_SECONDS, prologue_ok,
 };
 use crate::reflect;
@@ -575,6 +575,18 @@ pub fn destroy_actor(world: usize, actor: usize) -> bool {
     destroy(world, actor, false, true)
 }
 
+/// `UObject::Rename(NewName, NewOuter = null, REN_DontCreateRedirectors | REN_NonTransactional |
+/// REN_ForceNoResetLoaders)` (game thread): frees `obj`'s name in its outer, e.g. before a save
+/// load brings in another object of that name.
+pub fn rename_object(obj: usize, new_name: &str) -> bool {
+    if !unsafe { is_valid_uobj(obj) } {
+        return false;
+    }
+    let wide = to_wide(new_name);
+    let rename: extern "C" fn(usize, *const u32, usize, u32) -> bool = unsafe { std::mem::transmute(UOBJECT_RENAME) };
+    rename(obj, wide.as_ptr(), 0, 0x1c)
+}
+
 /// Calls virtual `APrimalBuff::Deactivate()` (Linux vtable slot 331 / `0x9b0cf0`) on the game
 /// thread so ARK's own `NetDeactivate` + `Instigator->Buffs` + delegate unbind runs cleanly.
 pub fn deactivate_primal_buff(buff: usize) -> bool {
@@ -592,6 +604,28 @@ pub fn deactivate_primal_buff(buff: usize) -> bool {
     let deactivate: extern "C" fn(usize) = unsafe { std::mem::transmute(fn_ptr) };
     deactivate(buff);
     true
+}
+
+/// The actor classes the game's world save writes (`AShooterGameMode::GetActorSaveGameTypes`,
+/// game thread); an actor of any other class is gone after any restart, stock too, and the game
+/// or a mod makes it again. `None` when `game_mode`'s vtable slot is not that function.
+pub fn actor_save_game_types(game_mode: usize) -> Option<Vec<usize>> {
+    if !unsafe { is_valid_uobj(game_mode) } {
+        return None;
+    }
+    let vt = unsafe { *(game_mode as *const *const usize) };
+    if !is_canonical_ptr(vt as usize) || unsafe { *vt.add(SLOT_GET_ACTOR_SAVE_GAME_TYPES) } != GET_ACTOR_SAVE_GAME_TYPES {
+        return None;
+    }
+    let get: extern "C" fn(usize, *mut TArray<usize>) = unsafe { std::mem::transmute(GET_ACTOR_SAVE_GAME_TYPES) };
+    let mut out = TArray::<usize> { data: std::ptr::null_mut(), num: 0, max: 0 };
+    get(game_mode, &mut out);
+    let classes = if out.data.is_null() || out.num <= 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(out.data, out.num as usize) }.to_vec() };
+    if !out.data.is_null() {
+        let free: extern "C" fn(*mut std::ffi::c_void) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+        free(out.data.cast());
+    }
+    Some(classes)
 }
 
 fn set_mods_prologues_match(non_empty: bool) -> bool {

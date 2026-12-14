@@ -422,6 +422,11 @@ pub const SLOT_CONVERT_IDS: usize = 0x18;
 pub const PRIMAL_BUFF_DEACTIVATE: usize = 0x9b0cf0;
 /// Linux Itanium vtable slot for `APrimalBuff::Deactivate()` (`+0xa58`, slot 331).
 pub const SLOT_PRIMAL_BUFF_DEACTIVATE: usize = 331;
+/// `AShooterGameMode::GetActorSaveGameTypes(TArray<TSubclassOf<AActor>>&)`: the actor classes
+/// `UWorld::SaveToFile` writes (Linux `0xe86090`, vtable slot 335; `openark pdb server-linux sym
+/// GetActorSaveGameTypes`, Dec 14 2026).
+pub const GET_ACTOR_SAVE_GAME_TYPES: usize = 0xe86090;
+pub const SLOT_GET_ACTOR_SAVE_GAME_TYPES: usize = 335;
 /// `AShooterGameSession::UpdatePublishedSession` (`FOnlineSessionSteam::UpdateSession` -> `UpdatePublishedSettings`).
 pub const UPDATE_PUBLISHED_SESSION: usize = 0xec2600;
 pub const UPDATE_PUBLISHED_SESSION_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5];

@@ -5,12 +5,20 @@
 //! lost, 9 new).
 //!
 //! Old server, around the handover's save (`save.rs`): [`before_save`] clears the flag on every
-//! carried actor so the save writes it (with its inventory), sets it on what the standby already
-//! has from warm.ark (wild creatures, NPC zone managers), and lists each crate's spawn volume and
-//! drop in `handover-carry.txt`; [`after_save`] puts every flag back.
+//! carried actor so the save writes it (with its inventory), sets it on exactly the actors the
+//! standby already has from warm.ark (the panel's `handover-warm-actors.txt`, from its warm-up
+//! split) and lists where each of those stands now with its status values, lists each crate's
+//! spawn volume and drop, and the warm.ark actors it saved whole instead (something the save
+//! writes points at them: a buff, a rider, an item; or a player knocked them out) or that are gone,
+//! all in `handover-carry.txt`; [`after_save`] puts every flag back. An arkfix that held back only
+//! its own guess at warm.ark lost shiny wild dinos (their buff pulled them out of warm.ark, the
+//! guess left them out of the save) and put every wild creature back where it was ~80 s earlier
+//! (wd1, Dec 14 2026).
 //!
 //! New server, around the delta load (`handover.rs`): [`before_delta_load`] destroys the standby's
-//! own carried-class actors (a crate's `Destroyed` takes it out of its volume);
+//! own carried-class actors (a crate's `Destroyed` takes it out of its volume) and its copies of
+//! warm.ark actors saved whole or gone, and moves every other warm.ark actor to where it stands on
+//! the old server with its status values;
 //! [`after_delta_read`] marks each landed crate landed before its `BeginPlay` (the blueprint's
 //! `bFinishedSpawn` is not saved); [`after_delta_load`] hands each crate back to its volume
 //! (`LinkedToCrateSpawnVolume` and the volume's `MyCrates`, so the volume counts it and does not
@@ -21,7 +29,7 @@
 //! `OnCompletedSpawning`), the same point for one still dropping. It runs before any player is
 //! back.
 use ark_contracts::kv::atomic_write;
-use ark_contracts::paths::resolve_state_dir;
+use ark_contracts::paths::{HANDOVER_CENSUS_OLD, HANDOVER_WARM_ACTORS, HANDOVER_WARM_STATE, resolve_state_dir};
 use ark_server_abi::reflect_call::{ReflectValue, call_ufunc, get_prop_by_path};
 use ark_server_abi::ue::{FRotator, FVector, WeakPtr, is_pending_kill, is_valid_uobj, tarray_push_obj, weak_get, weak_of};
 use ark_server_abi::{reflect, world};
@@ -48,8 +56,10 @@ const CRATE_LANDED: &str = "bFinishedSpawn";
 /// crate before `BeginPlay`, so nothing drops: a server-side jump to the drop's end still let
 /// reconnecting clients play the replicated drop from the top (a sky streak in the after shot).
 const CRATE_DROP_CLASS: &str = "SpawnInMatinee";
-/// Unsaved actors the handover carries, by base class.
-const CARRIED: &[&str] = &[SUPPLY_CRATE];
+/// Unsaved actors the handover carries, by base class: supply crates, wild bee hives and their
+/// queens (h106 census, Dec 14 2026: 42 -> 0 right after the delta load, the standby later made
+/// 10-26 of its own elsewhere), and low-quality dropped items (10 -> 0).
+const CARRIED: &[&str] = &[SUPPLY_CRATE, "BeeHive_C", "Bee_Queen_Character_BP_C", "DroppedItemGenericLowQuality_C"];
 /// How long after the delta load a carried crate's replayed drop is looked for.
 const DROP_WATCH: Duration = Duration::from_secs(60);
 /// A carry file older than its delta by more than this belongs to an earlier, failed handover.
@@ -78,44 +88,192 @@ pub struct CarriedCrate {
     pub drop: Option<Drop>,
 }
 
-/// `handover-carry.txt`: `carry v3 actors=N`, then per crate
+/// One actor the standby already has from warm.ark, as it is on the old server now: where it stands
+/// (root world location and rotation) and, for a creature, its current status values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub name: String,
+    pub at: [f32; 3],
+    pub rot: [f32; 3],
+    pub status: Option<[f32; STATUS_VALUES]>,
+}
+
+/// `UPrimalCharacterStatusComponent::CurrentStatusValues`: health, stamina, torpor, oxygen, food,
+/// water, temperature, weight, melee, speed, fortitude, crafting.
+pub const STATUS_VALUES: usize = 12;
+
+/// Everything one handover carries besides its save.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Carry {
+    /// Unsaved carried-class actors the save wrote.
+    pub actors: usize,
+    /// The old server held back exactly warm.ark's actors (the panel's list), so the save is the
+    /// whole delta and `placed`, `replaced` and `gone` are complete.
+    pub warm: bool,
+    pub crates: Vec<CarriedCrate>,
+    pub placed: Vec<Placed>,
+    /// In warm.ark, but the save has them whole (something now points at them, or a player changed
+    /// more than where they stand): the standby's copy goes before the delta load.
+    pub replaced: Vec<String>,
+    /// In warm.ark, no longer on the old server (killed, despawned): the standby's copy goes too.
+    pub gone: Vec<String>,
+}
+
+/// An object name as UE keeps it: `Raptor_C_12` is base `Raptor_C`, number 13; a name without a
+/// `_N` tail (or with a leading zero in it) has number 0.
+pub fn split_name(s: &str) -> (&str, i32) {
+    if let Some((base, tail)) = s.rsplit_once('_')
+        && !base.is_empty()
+        && !tail.is_empty()
+        && tail.bytes().all(|b| b.is_ascii_digit())
+        && (tail == "0" || !tail.starts_with('0'))
+        && let Ok(n) = tail.parse::<i32>()
+        && n < i32::MAX
+    {
+        return (base, n + 1);
+    }
+    (s, 0)
+}
+
+/// Object names matched against live actors by FName (name index + number), so a scan of ~53k
+/// actors builds no strings: each name index is resolved to a base once. Building every actor's
+/// name string cost ~0.5 s per handover side on a loaded box (h106, Dec 14 2026).
+pub struct NameSet {
+    bases: Vec<String>,
+    base_id: HashMap<String, usize>,
+    /// Per base: name number -> where the name was in the list.
+    nums: Vec<HashMap<i32, usize>>,
+    by_idx: HashMap<i32, Option<usize>>,
+    len: usize,
+}
+
+impl NameSet {
+    pub fn new<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut s = NameSet { bases: Vec::new(), base_id: HashMap::new(), nums: Vec::new(), by_idx: HashMap::new(), len: 0 };
+        for (i, n) in names.into_iter().enumerate() {
+            let (base, num) = split_name(n);
+            let id = match s.base_id.get(base) {
+                Some(&id) => id,
+                None => {
+                    s.bases.push(base.to_string());
+                    s.nums.push(Default::default());
+                    s.base_id.insert(base.to_string(), s.bases.len() - 1);
+                    s.bases.len() - 1
+                }
+            };
+            if s.nums[id].insert(num, i).is_none() {
+                s.len += 1;
+            }
+        }
+        s
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The key of `name` when it is in the set.
+    pub fn key_of(&self, name: &str) -> Option<(usize, i32)> {
+        let (base, num) = split_name(name);
+        let id = *self.base_id.get(base)?;
+        self.nums[id].contains_key(&num).then_some((id, num))
+    }
+
+    /// Where the name of `key` was in the list the set was made from.
+    pub fn index_of(&self, key: (usize, i32)) -> Option<usize> {
+        self.nums[key.0].get(&key.1).copied()
+    }
+
+    /// The key of live actor `obj`'s name when it is in the set.
+    pub fn find(&mut self, obj: usize) -> Option<(usize, i32)> {
+        let (idx, num) = reflect::obj_fname(obj)?;
+        let base_id = &self.base_id;
+        let id = (*self.by_idx.entry(idx).or_insert_with(|| reflect::name(idx).and_then(|s| base_id.get(&s).copied())))?;
+        self.nums[id].contains_key(&num).then_some((id, num))
+    }
+
+    pub fn remove(&mut self, key: (usize, i32)) -> bool {
+        let gone = self.nums[key.0].remove(&key.1).is_some();
+        self.len -= usize::from(gone);
+        gone
+    }
+
+    pub fn name_of(&self, key: (usize, i32)) -> String {
+        let base = &self.bases[key.0];
+        if key.1 > 0 { format!("{base}_{}", key.1 - 1) } else { base.clone() }
+    }
+
+    /// Every name still in the set, sorted.
+    pub fn remaining(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.nums.iter().enumerate().flat_map(|(id, ns)| ns.keys().map(move |&n| (id, n))).map(|k| self.name_of(k)).collect();
+        out.sort();
+        out
+    }
+}
+
+fn floats<const N: usize>(s: &str) -> Option<[f32; N]> {
+    let v: Vec<f32> = s.split(',').map(|n| n.parse().ok()).collect::<Option<_>>()?;
+    v.try_into().ok()
+}
+
+fn join(v: &[f32], decimals: usize) -> String {
+    v.iter().map(|x| format!("{x:.decimals$}")).collect::<Vec<_>>().join(",")
+}
+
+/// `handover-carry.txt`: `carry v4 actors=N warm=0|1`, then per crate
 /// `K<TAB>name<TAB>class<TAB>volume<TAB>x<TAB>y<TAB>z<TAB>drop` (`drop`: `-` when it has landed,
-/// else `x,y,z,position` of its drop matinee).
-pub fn format(actors: usize, crates: &[CarriedCrate]) -> String {
-    let mut out = format!("carry v3 actors={actors}\n");
-    for k in crates {
+/// else `x,y,z,position` of its drop matinee), per held-back actor
+/// `W<TAB>name<TAB>x,y,z<TAB>pitch,yaw,roll<TAB>status` (`status`: 12 values or `-`), and
+/// `R<TAB>name` / `G<TAB>name` per replaced / gone warm.ark actor.
+pub fn format(c: &Carry) -> String {
+    let mut out = String::with_capacity(64 + 96 * c.placed.len());
+    out.push_str(&format!("carry v4 actors={} warm={}\n", c.actors, u8::from(c.warm)));
+    for k in &c.crates {
         let drop = k.drop.map_or("-".to_string(), |d| format!("{:.0},{:.0},{:.0},{:.4}", d.landing[0], d.landing[1], d.landing[2], d.at));
         out.push_str(&format!("K\t{}\t{}\t{}\t{:.0}\t{:.0}\t{:.0}\t{drop}\n", k.name, k.class, k.volume, k.at[0], k.at[1], k.at[2]));
+    }
+    for p in &c.placed {
+        let status = p.status.map_or("-".to_string(), |s| join(&s, 3));
+        out.push_str(&format!("W\t{}\t{}\t{}\t{status}\n", p.name, join(&p.at, 2), join(&p.rot, 3)));
+    }
+    for n in &c.replaced {
+        out.push_str(&format!("R\t{n}\n"));
+    }
+    for n in &c.gone {
+        out.push_str(&format!("G\t{n}\n"));
     }
     out
 }
 
-pub fn parse(text: &str) -> Option<Vec<CarriedCrate>> {
+pub fn parse(text: &str) -> Option<Carry> {
     let mut lines = text.lines();
-    if !lines.next()?.starts_with("carry v3 ") {
-        return None;
-    }
-    let drop = |s: &str| -> Option<Drop> {
-        let v: Vec<f32> = s.split(',').map(|n| n.parse().ok()).collect::<Option<_>>()?;
-        (v.len() == 4).then(|| Drop { landing: [v[0], v[1], v[2]], at: v[3] })
-    };
-    Some(
-        lines
-            .filter_map(|l| {
-                let f: Vec<&str> = l.split('\t').collect();
-                if f.len() != 8 || f[0] != "K" {
-                    return None;
+    let head = lines.next()?.strip_prefix("carry v4 ")?;
+    let kv = |k: &str| head.split(' ').find_map(|w| w.strip_prefix(k)?.strip_prefix('='));
+    let mut c = Carry { actors: kv("actors")?.parse().ok()?, warm: kv("warm")? == "1", ..Carry::default() };
+    let drop = |s: &str| floats::<4>(s).map(|v| Drop { landing: [v[0], v[1], v[2]], at: v[3] });
+    for l in lines {
+        let f: Vec<&str> = l.split('\t').collect();
+        match (f[0], f.len()) {
+            ("K", 8) => {
+                let at = [f[4].parse().ok(), f[5].parse().ok(), f[6].parse().ok()];
+                let (Some(x), Some(y), Some(z)) = (at[0], at[1], at[2]) else { continue };
+                let d = if f[7] == "-" { None } else { drop(f[7]) };
+                if f[7] != "-" && d.is_none() {
+                    continue;
                 }
-                Some(CarriedCrate {
-                    name: f[1].into(),
-                    class: f[2].into(),
-                    volume: f[3].into(),
-                    at: [f[4].parse().ok()?, f[5].parse().ok()?, f[6].parse().ok()?],
-                    drop: if f[7] == "-" { None } else { Some(drop(f[7])?) },
-                })
-            })
-            .collect(),
-    )
+                c.crates.push(CarriedCrate { name: f[1].into(), class: f[2].into(), volume: f[3].into(), at: [x, y, z], drop: d });
+            }
+            ("W", 5) => {
+                let (Some(at), Some(rot)) = (floats(f[2]), floats(f[3])) else { continue };
+                let status = if f[4] == "-" { None } else { floats(f[4]) };
+                c.placed.push(Placed { name: f[1].into(), at, rot, status });
+            }
+            ("R", 2) => c.replaced.push(f[1].into()),
+            ("G", 2) => c.gone.push(f[1].into()),
+            _ => {}
+        }
+    }
+    Some(c)
 }
 
 fn carried(actor: usize) -> bool {
@@ -165,48 +323,173 @@ fn carry_path() -> Option<PathBuf> {
 }
 
 /// What [`before_save`] changed for the handover's save; [`after_save`] puts it back: carried
-/// actors it cleared the flag on, and warm-only actors it set the flag on.
+/// actors it cleared the flag on, and warm.ark actors it set the flag on. `whole`: it held back
+/// exactly warm.ark's actors, so the save is the delta as it is (`delta=whole` in the receipt).
 pub struct Cleared {
     carried: Vec<usize>,
     held_back: Vec<usize>,
+    pub whole: bool,
 }
 
-/// The `TargetingTeam` of tamed creatures and players starts here; wild ones are below.
-const FIRST_OWNED_TEAM: i32 = 50_000;
+/// A panel list older than this is from a warm-up that never reached its save.
+const MAX_WARM_LIST_AGE: Duration = Duration::from_secs(20 * 60);
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Other,
-    Creature,
-    ZoneManager,
-}
-
-/// arksplit's warm-only classes: creatures (`_Character_`, not a player pawn) and NPC zone managers.
-fn kind_of(class: &str) -> Kind {
-    if class.starts_with("NPCZoneManager") {
-        Kind::ZoneManager
-    } else if class.contains("_Character_") && !class.contains("PlayerPawn") {
-        Kind::Creature
-    } else {
-        Kind::Other
+/// The actors in this handover's warm.ark (`handover-warm-actors.txt`, panel), in list order.
+/// `take`: the old server reads it once and removes it. `None`: no list, so nothing is held back
+/// and the panel splits the save itself.
+fn read_warm_list(take: bool) -> Option<NameSet> {
+    let p = resolve_state_dir()?.join(HANDOVER_WARM_ACTORS);
+    let age = std::fs::metadata(&p).and_then(|m| m.modified()).ok()?.elapsed().unwrap_or_default();
+    let text = std::fs::read_to_string(&p).ok();
+    if take {
+        let _ = std::fs::remove_file(&p);
     }
+    if age > MAX_WARM_LIST_AGE {
+        eprintln!("arkfix: handover carry: {} is {} s old, ignored", p.display(), age.as_secs());
+        return None;
+    }
+    parse_warm_list(&text?).map(|w| NameSet::new(w.iter().map(String::as_str)))
 }
 
-/// An actor the standby already has from warm.ark, so the handover's save leaves it out: an untamed
-/// creature that is not carried or based on anything, or an NPC zone manager. The save then holds
-/// what the delta needs (~2% of objects on The Island) instead of the whole world.
-fn warm_only(a: usize, kinds: &mut HashMap<usize, Kind>) -> bool {
-    let kind = *kinds.entry(reflect::obj_class(a)).or_insert_with(|| kind_of(&reflect::class_name(a)));
-    match kind {
-        Kind::Other => false,
-        Kind::ZoneManager => true,
-        Kind::Creature => {
-            let wild = reflect::get::<i32>(a, "TargetingTeam").is_some_and(|t| t < FIRST_OWNED_TEAM);
-            let root = reflect::get::<usize>(a, "RootComponent").filter(|&r| unsafe { is_valid_uobj(r) });
-            let attached = root.and_then(|r| reflect::get::<usize>(r, "AttachParent")).is_some_and(|p| p != 0);
-            wild && !attached
+pub fn parse_warm_list(text: &str) -> Option<Vec<String>> {
+    let mut lines = text.lines();
+    (lines.next()? == "warm-actors v1").then(|| lines.filter(|l| !l.is_empty()).map(str::to_string).collect())
+}
+
+const WARM_STATE_MAGIC: &[u8; 4] = b"WS1\n";
+/// Location, rotation and status values per actor.
+const SNAP_FLOATS: usize = 6 + STATUS_VALUES;
+
+/// One warm.ark actor's place and status as `[x, y, z, pitch, yaw, roll, status...]` (status NaN
+/// for an actor without one).
+fn snapshot_of(p: &Placed) -> [f32; SNAP_FLOATS] {
+    let mut s = [f32::NAN; SNAP_FLOATS];
+    s[..3].copy_from_slice(&p.at);
+    s[3..6].copy_from_slice(&p.rot);
+    if let Some(v) = p.status {
+        s[6..].copy_from_slice(&v);
+    }
+    s
+}
+
+/// `WS1\n`, the count (u32 LE), then per warm-list entry a found byte and [`SNAP_FLOATS`] f32 LE.
+pub fn format_warm_state(snaps: &[Option<[f32; SNAP_FLOATS]>]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + snaps.len() * (1 + 4 * SNAP_FLOATS));
+    out.extend_from_slice(WARM_STATE_MAGIC);
+    out.extend_from_slice(&(snaps.len() as u32).to_le_bytes());
+    for s in snaps {
+        out.push(u8::from(s.is_some()));
+        for f in s.unwrap_or([0.0; SNAP_FLOATS]) {
+            out.extend_from_slice(&f.to_le_bytes());
         }
     }
+    out
+}
+
+pub fn parse_warm_state(b: &[u8]) -> Option<Vec<Option<[f32; SNAP_FLOATS]>>> {
+    let n = u32::from_le_bytes(b.get(4..8)?.try_into().ok()?) as usize;
+    if b.get(..4)? != WARM_STATE_MAGIC || b.len() != 8 + n * (1 + 4 * SNAP_FLOATS) {
+        return None;
+    }
+    Some(
+        b[8..]
+            .chunks_exact(1 + 4 * SNAP_FLOATS)
+            .map(|r| (r[0] == 1).then(|| std::array::from_fn(|i| f32::from_le_bytes(r[1 + 4 * i..5 + 4 * i].try_into().unwrap_or_default()))))
+            .collect(),
+    )
+}
+
+/// Whether two snapshots are the same place and status (NaN status equals NaN).
+fn same_snapshot(a: &[f32; SNAP_FLOATS], b: &[f32; SNAP_FLOATS]) -> bool {
+    let far = (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt() > SAME_PLACE_CM;
+    let turned = (3..6).any(|i| angle_diff(a[i], b[i]) > SAME_ROT_DEG);
+    let status = (6..SNAP_FLOATS).any(|i| !(a[i].is_nan() && b[i].is_nan()) && !((a[i] - b[i]).abs() <= 1e-3));
+    !far && !turned && !status
+}
+
+/// Standby, parked at its gate before it says `ready` (no player waits on it): every warm.ark
+/// actor as it loaded, for the old server to compare its own against at the handover save. A wild
+/// creature changes while it sits in stasis (h106, Dec 14 2026: 5 Kairuku hit in stasis stayed
+/// in stasis; Pteros healed ~700 in stasis), so nothing short of comparing says what changed.
+pub fn standby_snapshot(world: usize) {
+    let Some(dir) = resolve_state_dir() else { return };
+    let Some(mut warm) = read_warm_list(false) else { return };
+    let t0 = Instant::now();
+    let mut snaps: Vec<Option<[f32; SNAP_FLOATS]>> = vec![None; warm.len()];
+    world::for_each_actor(world, |a| {
+        if let Some(i) = warm.find(a).and_then(|k| warm.index_of(k))
+            && let Some(s) = snaps.get_mut(i)
+        {
+            *s = Some(snapshot_of(&placed_now(a, String::new())));
+        }
+    });
+    let found = snaps.iter().filter(|s| s.is_some()).count();
+    match std::fs::write(dir.join(format!("{HANDOVER_WARM_STATE}.tmp")), format_warm_state(&snaps)).and_then(|()| std::fs::rename(dir.join(format!("{HANDOVER_WARM_STATE}.tmp")), dir.join(HANDOVER_WARM_STATE))) {
+        Ok(()) => eprintln!("arkfix: handover carry: standby snapshot of {found} of {} warm.ark actors in {:.1} ms", snaps.len(), t0.elapsed().as_secs_f64() * 1e3),
+        Err(e) => eprintln!("arkfix: handover carry: standby snapshot not written: {e}"),
+    }
+}
+
+/// The standby's snapshot, when it is this warm-up's (as many entries as the warm list).
+fn take_warm_state(n: usize) -> Option<Vec<Option<[f32; SNAP_FLOATS]>>> {
+    let p = resolve_state_dir()?.join(HANDOVER_WARM_STATE);
+    let b = std::fs::read(&p).ok();
+    let _ = std::fs::remove_file(&p);
+    parse_warm_state(&b?).filter(|s| s.len() == n)
+}
+
+fn root_of(a: usize) -> Option<usize> {
+    reflect::get::<usize>(a, "RootComponent").filter(|&r| unsafe { is_valid_uobj(r) })
+}
+
+fn status_component(a: usize) -> Option<usize> {
+    reflect::get::<usize>(a, "MyCharacterStatusComponent").filter(|&s| unsafe { is_valid_uobj(s) })
+}
+
+pub(crate) fn status_values(a: usize) -> Option<[f32; STATUS_VALUES]> {
+    reflect::get::<[f32; STATUS_VALUES]>(status_component(a)?, "CurrentStatusValues")
+}
+
+/// Number of elements in the `TArray` field `field` of `obj` (0 when it has none).
+fn array_len(obj: usize, field: &'static str) -> i32 {
+    let Some(off) = reflect::offset(obj, field) else { return 0 };
+    GamePtr::<u8>::new(obj).and_then(|p| p.read_at::<i32>(off + 8)).unwrap_or(0)
+}
+
+// DEAD-END: skipping warm.ark actors in stasis since the warm-up save (bStasised, LastEnterStasisTime)
+// missed changes: 5 Kairuku damaged in stasis stayed in stasis (health 169 old, 209 new), Pteros healed
+// ~700 in stasis (h106 r4, Dec 14 2026). The standby's own snapshot (standby_snapshot) replaced it.
+
+/// Why a warm.ark actor cannot stay the standby's copy plus where it stands: something the save
+/// writes now points at it (a buff, a rider, an item in its inventory), or a player changed more
+/// than its place and status (knocked out, taming). `None`: it can. Torpor alone is a status
+/// value the carry restores (124 wild dinos on h106 had some, Dec 14 2026).
+fn needs_whole(a: usize) -> Option<&'static str> {
+    if root_of(a).and_then(|r| reflect::get::<usize>(r, "AttachParent")).is_some_and(|p| p != 0) {
+        return Some("attached");
+    }
+    if array_len(a, "Buffs") > 0 {
+        return Some("buffs");
+    }
+    if read_weak(a, "CarriedCharacter") != 0 {
+        return Some("carrying");
+    }
+    if reflect::get::<usize>(a, "MyInventoryComponent").filter(|&i| unsafe { is_valid_uobj(i) }).is_some_and(|i| array_len(i, "InventoryItems") > 0) {
+        return Some("inventory");
+    }
+    if reflect::get_bool(a, "bIsSleeping") == Some(true) {
+        return Some("knocked out");
+    }
+    if reflect::get::<f32>(a, "CurrentTameAffinity").is_some_and(|t| t > 0.0) {
+        return Some("taming");
+    }
+    None
+}
+
+/// Where an actor stands now: root world location and rotation, and a creature's status values.
+fn placed_now(a: usize, name: String) -> Placed {
+    let rot = root_of(a).and_then(|r| reflect::get::<[f32; 3]>(r, "RelativeRotation")).unwrap_or_default();
+    Placed { name, at: world_location(a), rot, status: status_values(a) }
 }
 
 /// Old server, game thread, right before the handover's `SaveWorld`.
@@ -214,16 +497,51 @@ pub fn before_save() -> Cleared {
     let world = world::game_world();
     let mut cleared = Vec::new();
     let mut held_back = Vec::new();
-    let mut kinds = HashMap::new();
     let mut found = Vec::new();
     let mut seen = 0usize;
     if world == 0 {
-        return Cleared { carried: cleared, held_back };
+        return Cleared { carried: cleared, held_back, whole: false };
     }
+    // The census sees the world exactly as the save does (same game-thread call).
+    crate::world_census::at_handover(world, HANDOVER_CENSUS_OLD, false);
+    let t0 = Instant::now();
+    let faults0 = ark_server_abi::faults::thread_faults();
+    let mut warm = read_warm_list(true);
+    let warm_total = warm.as_ref().map_or(0, |w| w.len());
+    let standby = take_warm_state(warm_total);
+    let t_list = t0.elapsed().as_secs_f64() * 1e3;
+    let mut carry = Carry { warm: warm.is_some(), ..Carry::default() };
+    let mut why: HashMap<&'static str, usize> = HashMap::new();
+    let mut same = 0usize;
     world::for_each_actor(world, |a| {
         if !carried(a) {
-            if warm_only(a, &mut kinds) && !unsaved(a) && reflect::set_bool(a, PREVENT_SAVING, true) {
+            let Some(w) = warm.as_mut() else { return };
+            let Some(key) = w.find(a) else { return };
+            let at = w.index_of(key);
+            w.remove(key);
+            let name = || w.name_of(key);
+            if let Some(reason) = needs_whole(a) {
+                *why.entry(reason).or_default() += 1;
+                carry.replaced.push(name());
+                return;
+            }
+            // after_save clears only the flags set here.
+            let already = unsaved(a);
+            if !already && !reflect::set_bool(a, PREVENT_SAVING, true) {
+                carry.replaced.push(name());
+                return;
+            }
+            if !already {
                 held_back.push(a);
+            }
+            let now = placed_now(a, String::new());
+            // The standby has it exactly so: nothing to carry.
+            if let Some(Some(s)) = at.and_then(|i| standby.as_ref()?.get(i))
+                && same_snapshot(s, &snapshot_of(&now))
+            {
+                same += 1;
+            } else {
+                carry.placed.push(Placed { name: name(), ..now });
             }
             return;
         }
@@ -236,7 +554,10 @@ pub fn before_save() -> Cleared {
             found.push(a);
         }
     });
-    let crates: Vec<CarriedCrate> = found
+    let t_scan = t0.elapsed().as_secs_f64() * 1e3;
+    carry.gone = warm.map(|w| w.remaining()).unwrap_or_default();
+    carry.actors = cleared.len();
+    carry.crates = found
         .iter()
         .map(|&a| {
             let vol = read_weak(a, CRATE_LINK);
@@ -254,19 +575,29 @@ pub fn before_save() -> Cleared {
             }
         })
         .collect();
-    let text = format(cleared.len(), &crates);
+    let text = format(&carry);
+    let mut whys: Vec<String> = why.iter().map(|(k, n)| format!("{k} {n}")).collect();
+    whys.sort();
     match carry_path().map(|p| atomic_write(&p, &text)) {
         Some(Ok(())) => eprintln!(
-            "arkfix: handover carry: {} of {seen} carried-class actors were unsaved and go into the save; {} supply crates listed ({} dropping); {} warm-only actors left out",
+            "arkfix: handover carry: {} of {seen} carried-class actors were unsaved and go into the save; {} supply crates listed ({} dropping); warm.ark {} (standby snapshot {}): {same} as the standby has them, {} held back with their place, {} saved whole ({}), {} gone; {:.1} ms (list {t_list:.1}, scan {t_scan:.1}), {} KB, {}",
             cleared.len(),
-            crates.len(),
-            crates.iter().filter(|k| k.drop.is_some()).count(),
-            held_back.len()
+            carry.crates.len(),
+            carry.crates.iter().filter(|k| k.drop.is_some()).count(),
+            if carry.warm { format!("{warm_total} actors") } else { "list missing, nothing held back".into() },
+            if standby.is_some() { "read" } else { "missing, all placed" },
+            carry.placed.len(),
+            carry.replaced.len(),
+            whys.join(", "),
+            carry.gone.len(),
+            t0.elapsed().as_secs_f64() * 1e3,
+            text.len() / 1024,
+            ark_server_abi::faults::faults_since(faults0)
         ),
         Some(Err(e)) => eprintln!("arkfix: handover carry: {CARRY_TXT} not written: {e}"),
         None => eprintln!("arkfix: handover carry: no state dir, {CARRY_TXT} not written"),
     }
-    Cleared { carried: cleared, held_back }
+    Cleared { carried: cleared, held_back, whole: carry.warm }
 }
 
 /// Old server, right after the handover's save: every flag goes back (later autosaves save the
@@ -282,7 +613,7 @@ pub fn after_save(c: Cleared) {
 }
 
 /// The carry file the old server wrote for this delta, if it is this handover's.
-fn read_carry(delta: &str) -> Option<Vec<CarriedCrate>> {
+fn read_carry(delta: &str) -> Option<Carry> {
     let p = carry_path()?;
     let carry_at = std::fs::metadata(&p).and_then(|m| m.modified()).ok()?;
     let delta_at = std::fs::metadata(delta).and_then(|m| m.modified()).unwrap_or(SystemTime::now());
@@ -293,22 +624,86 @@ fn read_carry(delta: &str) -> Option<Vec<CarriedCrate>> {
     parse(&std::fs::read_to_string(&p).ok()?)
 }
 
+/// Takes an actor out of the world and frees its name first: the delta may bring in an actor of
+/// that name, and a destroyed actor keeps its name until the next garbage collection.
+fn retire(world: usize, a: usize, n: usize) -> bool {
+    world::rename_object(a, &format!("HandoverRetired_{n}")) && world::destroy_actor(world, a)
+}
+
+/// Max distance (cm) and rotation (degrees) between a warm.ark actor and the old server's before it
+/// is moved: below this it already stands where it stood.
+const SAME_PLACE_CM: f32 = 1.0;
+const SAME_ROT_DEG: f32 = 0.1;
+
+fn angle_diff(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(360.0);
+    d.min(360.0 - d)
+}
+
 /// New server, before the delta load: the standby's own crates and the like go, since the old
-/// server's come in with the delta. Nothing happens without this handover's carry file (an old
-/// server without the carry keeps what it had before: the standby's own).
+/// server's come in with the delta; so do warm.ark actors the old server saved whole or no longer
+/// has; and every other warm.ark actor goes where it stands on the old server, with its status.
+/// Nothing happens without this handover's carry file (an old server without the carry keeps what
+/// it had before: the standby's own).
 pub fn before_delta_load(world: usize, delta: &str) -> bool {
-    if read_carry(delta).is_none() {
-        return false;
-    }
+    let Some(carry) = read_carry(delta) else { return false };
+    let t0 = Instant::now();
     let mut own = Vec::new();
+    let mut wanted = NameSet::new(carry.placed.iter().map(|p| p.name.as_str()).chain(carry.replaced.iter().chain(&carry.gone).map(String::as_str)));
+    let mut by_key: HashMap<(usize, i32), usize> = HashMap::new();
     world::for_each_actor(world, |a| {
         if carried(a) && unsaved(a) {
             own.push(a);
+        } else if wanted.len() > 0
+            && let Some(k) = wanted.find(a)
+        {
+            by_key.insert(k, a);
         }
     });
-    let destroyed = own.iter().filter(|&&a| world::destroy_actor(world, a)).count();
-    eprintln!("arkfix: handover carry: destroyed {destroyed} of the standby's own {} carried-class actors", own.len());
+    let actor_of = |n: &str| wanted.key_of(n).and_then(|k| by_key.get(&k).copied());
+    let t_scan = t0.elapsed().as_secs_f64() * 1e3;
+    let mut retired = 0usize;
+    let destroyed = own.iter().filter(|&&a| retire(world, a, next_retired(&mut retired))).count();
+    let (mut out, mut missing_out) = (0usize, 0usize);
+    for n in carry.replaced.iter().chain(&carry.gone) {
+        match actor_of(n) {
+            Some(a) if retire(world, a, next_retired(&mut retired)) => out += 1,
+            _ => missing_out += 1,
+        }
+    }
+    let (mut moved, mut restored, mut missing) = (0usize, 0usize, 0usize);
+    for p in &carry.placed {
+        let Some(a) = actor_of(&p.name) else {
+            missing += 1;
+            continue;
+        };
+        let now = placed_now(a, String::new());
+        let far = (0..3).map(|i| (now.at[i] - p.at[i]).powi(2)).sum::<f32>().sqrt() > SAME_PLACE_CM;
+        let turned = (0..3).any(|i| angle_diff(now.rot[i], p.rot[i]) > SAME_ROT_DEG);
+        if far || turned {
+            let (l, r) = (FVector { x: p.at[0], y: p.at[1], z: p.at[2] }, FRotator { pitch: p.rot[0], yaw: p.rot[1], roll: p.rot[2] });
+            moved += usize::from(world::teleport_actor(a, l, r, true));
+        }
+        if let (Some(want), Some(have), Some(sc)) = (p.status, now.status, status_component(a))
+            && want.iter().zip(&have).any(|(w, h)| (w - h).abs() > 1e-3)
+        {
+            restored += usize::from(reflect::set::<[f32; STATUS_VALUES]>(sc, "CurrentStatusValues", want));
+        }
+    }
+    eprintln!(
+        "arkfix: handover carry: destroyed {destroyed} of the standby's own {} carried-class actors; warm.ark actors: {out} taken out ({} saved whole, {} gone, {missing_out} not found), {moved} moved and {restored} status restored of {} ({missing} not found); {:.1} ms (scan {t_scan:.1})",
+        own.len(),
+        carry.replaced.len(),
+        carry.gone.len(),
+        carry.placed.len(),
+        t0.elapsed().as_secs_f64() * 1e3
+    );
     true
+}
+
+fn next_retired(n: &mut usize) -> usize {
+    *n += 1;
+    *n
 }
 
 /// The world's crates and crate volumes by object name.
@@ -328,7 +723,7 @@ fn crates_and_volumes(world: usize) -> (HashMap<String, usize>, HashMap<String, 
 /// New server, after `LoadFromFile` and before the loaded actors' `BeginPlay`: a crate that had
 /// landed on the old server is marked landed; every crate's replayed drop is watched for.
 pub fn after_delta_read(world: usize, delta: &str) {
-    let Some(want) = read_carry(delta) else { return };
+    let Some(want) = read_carry(delta).map(|c| c.crates) else { return };
     let (crates, _) = crates_and_volumes(world);
     let mut watch = Vec::new();
     for k in &want {
@@ -392,7 +787,7 @@ pub fn on_tick() {
 /// New server, after the delta load: each carried crate goes back to its volume, and one still
 /// dropping onto its landing spot (its drop matinee then starts there).
 pub fn after_delta_load(world: usize, delta: &str) {
-    let Some(want) = read_carry(delta) else { return };
+    let Some(want) = read_carry(delta).map(|c| c.crates) else { return };
     let (crates, volumes) = crates_and_volumes(world);
     let (mut linked, mut missing, mut no_volume, mut regen, mut dropping) = (0, 0, 0, 0, 0);
     for k in &want {
@@ -435,11 +830,83 @@ mod tests {
     use super::*;
 
     #[test]
-    fn warm_only_classes_match_arksplit() {
-        assert!(kind_of("Raptor_Character_BP_C") == Kind::Creature);
-        assert!(kind_of("PlayerPawnTest_Male_C") == Kind::Other);
-        assert!(kind_of("NPCZoneManagerBlueprint_Land_C") == Kind::ZoneManager);
-        assert!(kind_of("SupplyCrate_Level03_C") == Kind::Other);
+    fn warm_list_needs_its_header() {
+        let w = parse_warm_list("warm-actors v1\nRaptor_Character_BP_C_7\n\nNPCZoneManagerBlueprint_Land_C_3\n").unwrap();
+        assert_eq!(w, ["Raptor_Character_BP_C_7", "NPCZoneManagerBlueprint_Land_C_3"]);
+        assert_eq!(parse_warm_list("Raptor_Character_BP_C_7\n"), None);
+        let s = NameSet::new(w.iter().map(String::as_str));
+        assert_eq!(s.key_of("NPCZoneManagerBlueprint_Land_C_3").and_then(|k| s.index_of(k)), Some(1));
+        assert_eq!(s.key_of("Raptor_Character_BP_C_7").and_then(|k| s.index_of(k)), Some(0));
+    }
+
+    #[test]
+    fn warm_state_round_trips_and_compares() {
+        let mut a = [f32::NAN; SNAP_FLOATS];
+        a[..6].copy_from_slice(&[1.0, 2.0, 3.0, 0.0, 359.99, 0.0]);
+        let mut b = a;
+        b[6] = 812.5;
+        let snaps = vec![Some(a), None, Some(b)];
+        let bytes = format_warm_state(&snaps);
+        let back = parse_warm_state(&bytes).unwrap();
+        assert_eq!(back.len(), 3);
+        assert!(back[1].is_none());
+        assert!(same_snapshot(back[0].as_ref().unwrap(), &a));
+        assert!(same_snapshot(back[2].as_ref().unwrap(), &b));
+        // Health differs: not the same, so it is carried.
+        assert!(!same_snapshot(&a, &b));
+        let mut moved = a;
+        moved[0] += 2.0;
+        assert!(!same_snapshot(&a, &moved));
+        let mut wrapped = a;
+        wrapped[4] = -0.005;
+        assert!(same_snapshot(&a, &wrapped));
+        assert_eq!(parse_warm_state(&bytes[..bytes.len() - 1]), None);
+        assert_eq!(parse_warm_state(b"WS0\n\0\0\0\0"), None);
+    }
+
+    #[test]
+    fn names_split_like_ue_and_the_set_gives_back_what_is_left() {
+        assert_eq!(split_name("Raptor_Character_BP_C_12"), ("Raptor_Character_BP_C", 13));
+        assert_eq!(split_name("Raptor_Character_BP_C_0"), ("Raptor_Character_BP_C", 1));
+        assert_eq!(split_name("Raptor_Character_BP_C_012"), ("Raptor_Character_BP_C_012", 0));
+        assert_eq!(split_name("ShooterGameState"), ("ShooterGameState", 0));
+        assert_eq!(split_name("Foo_"), ("Foo_", 0));
+        let mut s = NameSet::new(["Raptor_C_1", "Raptor_C_7", "Dodo_C_0", "WorldSettings"]);
+        assert_eq!(s.len(), 4);
+        let k = s.key_of("Raptor_C_7").unwrap();
+        assert_eq!(s.name_of(k), "Raptor_C_7");
+        assert!(s.remove(k) && !s.remove(k));
+        assert_eq!(s.key_of("Raptor_C_7"), None);
+        assert_eq!(s.key_of("Raptor_C_2"), None);
+        assert_eq!(s.remaining(), vec!["Dodo_C_0", "Raptor_C_1", "WorldSettings"]);
+        assert_eq!(s.len(), 3);
+    }
+
+    #[test]
+    fn angles_compare_across_the_wrap() {
+        assert!((angle_diff(359.95, -0.05) - 0.0).abs() < 1e-3);
+        assert!((angle_diff(10.0, 350.0) - 20.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn carry_file_round_trips_places_replaced_and_gone() {
+        let mut status = [0.0f32; STATUS_VALUES];
+        status[0] = 812.5;
+        let c = Carry {
+            actors: 0,
+            warm: true,
+            crates: vec![],
+            placed: vec![
+                Placed { name: "Raptor_Character_BP_C_7".into(), at: [-1200.25, 3400.0, 25.5], rot: [0.0, 271.125, 0.0], status: Some(status) },
+                Placed { name: "NPCZoneManagerBlueprint_Land_C_3".into(), at: [1.0, 2.0, 3.0], rot: [0.0; 3], status: None },
+            ],
+            replaced: vec!["Dodo_Character_BP_C_9".into()],
+            gone: vec!["Trike_Character_BP_C_1".into()],
+        };
+        let text = format(&c);
+        assert!(text.starts_with("carry v4 actors=0 warm=1\nW\tRaptor_Character_BP_C_7\t-1200.25,3400.00,25.50\t0.000,271.125,0.000\t812.500,0.000,"));
+        assert!(text.ends_with("R\tDodo_Character_BP_C_9\nG\tTrike_Character_BP_C_1\n"));
+        assert_eq!(parse(&text), Some(c));
     }
 
     #[test]
@@ -460,12 +927,14 @@ mod tests {
                 drop: Some(Drop { landing: [10.0, 20.0, 30.0], at: 4.75 }),
             },
         ];
-        let text = format(3, &crates);
+        let c = Carry { actors: 3, crates, ..Carry::default() };
+        let text = format(&c);
         assert_eq!(
             text,
-            "carry v3 actors=3\nK\tSupplyCrate_Level03_C_12\tSupplyCrate_Level03_C\tSupplyCrateSpawningVolume_7\t-1200\t3400\t25\t-\nK\tSupplyCrate_Level15_C_2\tSupplyCrate_Level15_C\t\t0\t0\t2991\t10,20,30,4.7500\n"
+            "carry v4 actors=3 warm=0\nK\tSupplyCrate_Level03_C_12\tSupplyCrate_Level03_C\tSupplyCrateSpawningVolume_7\t-1200\t3400\t25\t-\nK\tSupplyCrate_Level15_C_2\tSupplyCrate_Level15_C\t\t0\t0\t2991\t10,20,30,4.7500\n"
         );
-        assert_eq!(parse(&text), Some(crates));
+        assert_eq!(parse(&text), Some(c));
         assert_eq!(parse("world-census v1\n"), None);
+        assert_eq!(parse("carry v3 actors=3\n"), None);
     }
 }

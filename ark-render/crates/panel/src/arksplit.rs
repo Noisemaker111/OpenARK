@@ -21,6 +21,10 @@ pub struct SplitStats {
     pub warm_objects: usize,
     pub delta_objects: usize,
     pub delta_bytes: usize,
+    /// Object names of the actors in `warm` (one name in the header; components have two), in
+    /// save order. The old server holds exactly these back from the handover's save
+    /// (arkfix `handover_carry`): the standby already has them.
+    pub warm_actors: Vec<String>,
 }
 
 struct Reader<'a> {
@@ -87,11 +91,19 @@ fn name_of(names: &[String], idx: i32) -> &str {
     }
 }
 
+/// An object's name as UE prints it: the name, then `_N` for instance number N+1.
+fn object_name(names: &[String], idx: i32, num: i32) -> String {
+    let base = name_of(names, idx);
+    if num > 0 { format!("{base}_{}", num - 1) } else { base.to_string() }
+}
+
 struct ObjMeta {
     hdr_start: usize,
     hdr_end: usize,
     poff_pos: usize, // byte offset of `properties_offset` i32 inside `data`
     class_name: String,
+    /// The object's own name when the header has exactly one (an actor).
+    actor_name: Option<(i32, i32)>,
     is_item: i32,
     prop_start: usize,
     prop_end: usize,
@@ -262,6 +274,7 @@ struct Parsed {
     hib_off: usize,
     name_off: usize,
     prop_off: usize,
+    names: Vec<String>,
     objs: Vec<ObjMeta>,
     owned: Vec<bool>,
     adj: Vec<Vec<usize>>,
@@ -323,9 +336,12 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
         let class_name = name_of(&names, cls_idx).to_string();
         let is_item = r.i32()?;
         let n_onames = r.i32()? as usize;
+        let mut first = None;
         for _ in 0..n_onames {
-            r.fname_idx()?;
+            let n = r.fname_idx()?;
+            first.get_or_insert(n);
         }
+        let actor_name = if n_onames == 1 { first } else { None };
         r.i32()?; // from data file
         r.i32()?; // data file index
         if r.i32()? != 0 {
@@ -340,6 +356,7 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
             hdr_end,
             poff_pos,
             class_name,
+            actor_name,
             is_item,
             prop_start: prop_off + poff,
             prop_end: 0,
@@ -446,7 +463,7 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
         }
     }
 
-    Ok(Parsed { objects_count_pos, hib_off, name_off, prop_off, objs, owned, adj, patch_sites })
+    Ok(Parsed { objects_count_pos, hib_off, name_off, prop_off, names, objs, owned, adj, patch_sites })
 }
 
 fn build_subset(data: &[u8], parsed: &Parsed, subset: &[usize]) -> Vec<u8> {
@@ -511,6 +528,17 @@ fn split_bytes_opts(data: &[u8], build_warm: bool, build_delta: bool) -> Result<
         warm_objects: warm_ids.len(),
         delta_objects: delta_ids.len(),
         delta_bytes: delta.as_ref().map_or(0, Vec::len),
+        warm_actors: if build_warm {
+            // Not the world singletons: they are in both files, so the delta refreshes them.
+            warm_ids
+                .iter()
+                .filter(|&&i| !is_delta[i])
+                .filter_map(|&i| parsed.objs[i].actor_name)
+                .map(|(idx, num)| object_name(&parsed.names, idx, num))
+                .collect()
+        } else {
+            Vec::new()
+        },
     };
     Ok((warm, delta, stats))
 }
@@ -648,7 +676,18 @@ mod tests {
             out.extend_from_slice(&[0u8; 16]); // GUID
             push_fname(&mut out, cls);
             out.extend_from_slice(&0i32.to_le_bytes()); // is_item
-            out.extend_from_slice(&0i32.to_le_bytes()); // n_onames
+            // The wild dodo is an actor named Dodo_Character_BP_C_2; its status component has two names.
+            let onames: &[(i32, i32)] = match i {
+                0 => &[(5, 3)],
+                1 => &[(6, 1), (5, 3)],
+                5 => &[(8, 0)],
+                _ => &[],
+            };
+            out.extend_from_slice(&(onames.len() as i32).to_le_bytes()); // n_onames
+            for &(idx, num) in onames {
+                out.extend_from_slice(&idx.to_le_bytes());
+                out.extend_from_slice(&num.to_le_bytes());
+            }
             out.extend_from_slice(&0i32.to_le_bytes()); // from_df
             out.extend_from_slice(&0i32.to_le_bytes()); // df_idx
             out.extend_from_slice(&0i32.to_le_bytes()); // has_loc
@@ -688,6 +727,8 @@ mod tests {
         assert_eq!(stats.total_objects, 6);
         assert_eq!(stats.warm_objects, 3); // wild dodo + status + ShooterGameState singleton
         assert_eq!(stats.delta_objects, 4); // tamed dodo + status + player pawn + ShooterGameState
+        // Only warm-only actors (one header name): not the component, not the singleton in both files.
+        assert_eq!(stats.warm_actors, vec!["Dodo_Character_BP_C_2".to_string()]);
 
         // Re-splitting warm and delta must succeed (proves valid v9 header offsets).
         let (_, _, ws) = split_bytes(&warm).expect("re-parse warm");

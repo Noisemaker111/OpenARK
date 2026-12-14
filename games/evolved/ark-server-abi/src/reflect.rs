@@ -98,6 +98,15 @@ pub fn obj_class(obj: usize) -> usize {
     if obj < 0x10000 { 0 } else { unsafe { *((obj + OBJ_CLASS) as *const usize) } }
 }
 
+/// Object's FName as `(name index, number)`: number N+1 prints as `_N` ([`obj_name`]). Compares
+/// names without building strings.
+pub fn obj_fname(obj: usize) -> Option<(i32, i32)> {
+    if obj < 0x10000 {
+        return None;
+    }
+    Some(unsafe { (*((obj + OBJ_NAME) as *const i32), *((obj + OBJ_NAME + 4) as *const i32)) })
+}
+
 /// Object's FName including `_N` suffix when instance number is non-zero.
 pub fn obj_name(obj: usize) -> String {
     if obj < 0x10000 {
