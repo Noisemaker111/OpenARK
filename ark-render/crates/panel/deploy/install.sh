@@ -36,6 +36,9 @@ sudo -u ark bash -c 'command -v ~/.cargo/bin/cargo >/dev/null || curl -sSf https
 ln -sfn "$A/bin/ark" /usr/local/bin/ark
 
 echo "== services"
+# [Install] WantedBy is what lets `systemctl enable ark-map@<map>` work; without it instances
+# are "static" and no map would come back after a reboot. cpu-priority.sh (run below) appends
+# it to an existing template that lacks it and enables the panel's cluster maps.
 cat > /etc/systemd/system/ark-map@.service <<EOF
 [Unit]
 Description=ARK cluster map %i
@@ -49,6 +52,9 @@ RestartSec=15
 LimitNOFILE=100000
 TimeoutStopSec=300
 KillSignal=SIGINT
+
+[Install]
+WantedBy=multi-user.target
 EOF
 cat > /etc/systemd/system/ark-panel.service <<EOF
 [Unit]
@@ -67,17 +73,10 @@ TimeoutStopSec=900
 [Install]
 WantedBy=multi-user.target
 EOF
-# The ark user may start, stop and restart its own services, and nothing else.
-cat > /etc/polkit-1/rules.d/50-ark.rules <<'EOF'
-polkit.addRule(function (action, subject) {
-  if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "ark") {
-    var unit = action.lookup("unit") || "";
-    if (unit.indexOf("ark-map@") == 0 || unit == "ark-panel.service") return polkit.Result.YES;
-  }
-});
-EOF
 systemctl daemon-reload
-# Live maps win the CPU over logins, builds and test copies (weights only; see the script).
+# Box policy, live and in place (see the script): CPU weights, the map slice's MemoryLow floor,
+# the polkit rule letting `ark` start/stop/restart/enable only ark-map@* and ark-panel, and
+# enabling exactly the panel.json cluster maps so every live map returns after a reboot.
 bash "$HERE/cpu-priority.sh"
 systemctl enable ark-panel >/dev/null 2>&1
 [ -x "$A/bin/ark" ] && systemctl restart ark-panel

@@ -57,6 +57,24 @@ impl Command for Status {
             };
             out.push_str(&format!("  {:<16} {:<9} {detail}\n", m["title"].as_str().unwrap_or(""), m["state"].as_str().unwrap_or("")));
         }
+        // Boot check: a cluster map that is not running after boot must be visible here, and
+        // whether it would stay down after the next reboot (not enabled) vs return (enabled).
+        let stopped = |want_enabled: bool| -> Vec<String> {
+            s["maps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|m| m["state"] == "stopped" && m["enabled"].as_bool().unwrap_or(false) == want_enabled)
+                .filter_map(|m| m["map"].as_str().map(String::from))
+                .collect()
+        };
+        let (back_at_boot, stays_down) = (stopped(true), stopped(false));
+        if !back_at_boot.is_empty() {
+            out.push_str(&format!("\n  NOT RUNNING: {} (enabled: back at next boot; bring up now with `ark start <map>`)\n", back_at_boot.join(", ")));
+        }
+        if !stays_down.is_empty() {
+            out.push_str(&format!("\n  NOT RUNNING AND NOT ENABLED: {} (will NOT return after a reboot; fix: `ark start <map>`, or as root `systemctl enable ark-map@<map>`)\n", stays_down.join(", ")));
+        }
         for j in s["jobs"].as_array().into_iter().flatten().filter(|j| j["running"] == true) {
             out.push_str(&format!("\n  working: {} (by {})\n", j["name"].as_str().unwrap_or(""), j["by"].as_str().unwrap_or("")));
         }
