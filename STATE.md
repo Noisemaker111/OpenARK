@@ -5,15 +5,18 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a
 
 ## Now (Dec 13)
 
-- Jon plays on the Island server through Tiny with dev payload v1014, which was swapped in live. Disk to get there: stream cache 7.5 GB, install 0.52 GB, mods 0.03 GB.
-- Stage 32 (done): Tiny downloads a mod added live via anonymous SteamCMD (`mods install --id` too). Servers advertise every live mod in A2S (PR #62/#68); 5 maps live, The Island promoting with Jon on (Stage 42.2).
-- Stage 44 (next, Jon Dec 13): seamless server handover — new server in the background from a ~1 s save, players moved over with nothing lost; every change (code, mods, settings) applies with players on.
-- Stage 33 (in progress, sub-thread `2026-12-13-live-sync-everywhere`): live sync and hot swap for Tiny, the full Steam install (`dev --full`, Jon's go) and the server (livemods + `.so` reload), checked by one command.
+- Joining is the main pain: Join -> in-world takes 4.5-6.5 min on the rig (Stage 65). A warm TheIsland load freezes the game thread ~216 s; reading the 12.3 GiB read set is ~7 s of that (Stage 63), the rest is ARK's own package work (~37k assets, ~5.6 ms each). The server drops a pending connection at 300 s (`InitialConnectTimeout`), which is the "Host Pending Connection Timeout". Stage 67 (`openark load-profile`, load-gated sampler) is cutting the biggest stage with identical world.
+- In progress: Stage 67 load cut, Stage 68 in-world proofs (wheels, map tames, craft-from-inventory, reload; TheIsland A2S stuck at 1 player), Stage 55.1 parity gate live runs (answers "does 3 Hz empty change the world"), Stage 69 taming speed.
+- VPS (Dec 13): root is a 2-disk RAID0, 790 GB (was a 400 GB mirror). Maps restart on boot (units enabled, polkit/sudoers for the ark user), map slice MemoryLow 24 GiB, builds run in compute's idle slice. Offsite world backup every 3 h to `gs://noisemaker-ark-backups` (14 days); full `ark backup` now includes every SavedArks world.
+- Presence: `presence ark --exclude-path openark-accept` is the only "is Jon playing" signal (the accept rig's ARK is not Jon's).
+- Stage 61 mod studio: design in the 61 handoff; 61.1 landed (`helpers/ark-modkit`, survivor-only handle). Next 61.2 `openark studio check`.
+- Stage 38 (planned): one client and one server pipeline (see below).
 - Stage 38 (planned, Jon Dec 13): one client pipeline and one server pipeline; Tiny/full become a folder + stream switch, not separate paths. 38.1 one install resolver + one launch/join (after the join-port fix lands), 38.2 one payload "behind?" rule, 38.3 one mod engine in `helpers/` (unpacker, A2S, steamcmd) for client and server, plus a check that fails on new copies.
 - Next public release: Jon's go only.
 
 ## Stages landed Dec 12-13 (newest first)
 
+- Dec 13 evening (PRs #72-#89): Bronto crash fix + same-bug siblings; S+-only engrams; craft from inventory; tames on the map; radial wheels (opt `wheel`, off until proven); reload desync fix (client prediction + server hold); live-added mods reachable same session; mod cache keyed by Workshop GUID (repeat join 0 MB); loaded stream files kept unpacked (#83) + lock-free packed reads (#87); seamless handover with players on (#79, ~6.5 s client back, save 1.7-4.6 s; ~1 s target not met); game CLI screen model + `game goto` (Stage 56); merge driver + `openark ready` (Stage 57); maps survive reboot (Stage 58); behavior shortcuts off by default (#66).
 - Stage 31: README "What OpenARK does" map. `hygiene-check` fails when a path or command in it does not exist.
 - Stage 29: the Tiny join strip shows what is loading, how much is left, and where it comes from.
 - Stage 28: `bun run check` fails on hand-built FStrings (`ue::OwnedFString`) and on hook prologues that differ from the shipping exe (79 hooks checked).
@@ -45,7 +48,9 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a
 
 ## Open items
 
-- [ ] Stage 32 and Stage 33 (above).
+- [ ] Public release v0.1.14 (Jon's go): v0.1.13 still has the zero-GUID Mod Version Mismatch for everyone not on a dev payload.
+- [ ] Handover to ~1 s: cut the save (fork write) and the new server's ~18 s world load; client map reload (~6.5 s) sets the floor today.
+- [ ] Ammo wheel switch unequips the crossbow (auto re-equip follow-up).
 - [ ] The private synthetic stream origin runs on VPS loopback only (127.0.0.1:18792; `vps stream-service status`). Tiny's real origin is Steam's CDN.
 - [ ] Live promotions to `147.135.6.166` and the public stream port need Jon's go.
 - [ ] Never stage test DLLs in Jon's playable Steam ASE install without his go. Bench servers use isolated saves (`AltSaveDirectoryName=ArkBench`).
