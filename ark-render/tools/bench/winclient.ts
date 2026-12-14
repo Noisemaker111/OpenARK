@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 // The Windows ARK client on the VPS (Wine, headless): setup, millisecond preflight, phase-progress watchdog, warm-client lifecycle, and slot management.
+import { cleanWin64Artifacts, keepArtifacts, stagePayload } from "./winclient-payload.ts";
 import {
   closeSync,
   copyFileSync,
@@ -81,21 +82,6 @@ function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
     arkBin: env.ARK_BIN || "/srv/ark/bin/ark",
     payload: env.WINCLIENT_PAYLOAD || "",
   };
-}
-
-/** Stages the signed payload and its `state.json` (which names the version the loader boots) into `win64/ark-payload/`; the returned function puts the slot back. */
-function stagePayload(win64: string, from: string): () => void {
-  if (!from) return () => {};
-  const names = safeReaddir(from).filter((n) => /^payload-v\d+\.(dll|manifest\.json)$/.test(n) || n === "state.json");
-  if (!names.some((n) => n.endsWith(".dll")) || !names.includes("state.json")) throw new Error(`WINCLIENT_PAYLOAD=${from} needs a signed payload-v<N>.dll and its state.json`);
-  const dir = join(win64, "ark-payload");
-  mkdirSync(dir, { recursive: true });
-  const statePath = join(dir, "state.json");
-  const oldState = existsSync(statePath) ? readFileSync(statePath) : null;
-  const added = names.filter((n) => n !== "state.json" && !existsSync(join(dir, n)));
-  for (const n of names) copyFileSync(join(from, n), join(dir, n));
-  console.log(`[run] staged ${names.join(", ")} into this slot only`);
-  return () => { for (const n of added) rmSync(join(dir, n), { force: true }); if (oldState) writeFileSync(statePath, oldState); else rmSync(statePath, { force: true }); };
 }
 
 function asciiSort(a: string, b: string): number {
@@ -1129,36 +1115,6 @@ function stopUnit(cfg: RuntimeConfig, unit: string): void {
   if (existsSync(prefix)) {
     execSyncChecked(["wineserver", "-k"], { env: wineEnv(cfg, { WINEPREFIX: prefix }), allowFail: true });
   }
-}
-
-function cleanWin64Artifacts(win64: string): void {
-  if (!existsSync(win64)) return;
-  for (const name of safeReaddir(win64)) {
-    if (
-      name === "d3d11.dll" ||
-      name.startsWith("ark-render") ||
-      name.startsWith("ark-bench") ||
-      name.startsWith("ark-session-report")
-    ) {
-      rmSync(join(win64, name), { force: true });
-    }
-  }
-}
-
-function keepArtifacts(win64: string, outDir: string): void {
-  mkdirSync(outDir, { recursive: true });
-  for (const name of safeReaddir(win64)) {
-    if (name.startsWith("ark-render") || name === "ark-bench-results.txt" || name.startsWith("ark-session-report")) {
-      const src = join(win64, name);
-      if (safeIsFile(src)) {
-        try {
-          copyFileSync(src, join(outDir, name));
-        } catch {}
-      }
-    }
-  }
-  rmSync(join(win64, "d3d11.dll"), { force: true });
-  rmSync(join(win64, "ark-bench.txt"), { force: true });
 }
 
 /**
