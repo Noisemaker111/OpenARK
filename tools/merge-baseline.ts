@@ -93,7 +93,7 @@ export function baselineKeep(root: string): (rel: string) => boolean {
     if (r.status === 0 && r.stdout) {
       for (const entry of r.stdout.split("\0")) {
         const m = /^(\d+) ([0-9a-f]{40}) \d+\t(.*)$/.exec(entry);
-        if (m) (stageCache.get(m[3]!) ?? stageCache.set(m[3]!, []).get(m[3]!)).push(m[2]!);
+        if (m?.[3] && m[2]) (stageCache.get(m[3]) ?? stageCache.set(m[3], []).get(m[3])!).push(m[2]);
       }
     }
     return stageCache;

@@ -118,7 +118,7 @@ describe("ensureBaselineMergeDriver", () => {
 
       const first = ensureBaselineMergeDriver(root, { scriptPath });
       expect(first.action).toBe("registered");
-      expect(gitOk(root, ["config", "--get", `merge.${BASELINE_MERGE_DRIVER}.driver`])).toBe(first.driver);
+      expect(gitOk(root, ["config", "--get", `merge.${BASELINE_MERGE_DRIVER}.driver`])).toBe(first.driver!);
       expect(gitOk(root, ["config", "--get", `merge.${BASELINE_MERGE_DRIVER}.name`])).toContain("lower ceiling");
 
       expect(ensureBaselineMergeDriver(root, { scriptPath }).action).toBe("present");
