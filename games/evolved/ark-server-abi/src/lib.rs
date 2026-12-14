@@ -8,6 +8,8 @@ pub mod engrams;
 pub mod faults;
 pub mod hash;
 pub mod offsets;
+#[cfg(target_os = "linux")]
+pub mod object_pages;
 pub mod prefetch;
 pub mod reflect_call;
 pub mod removal;
