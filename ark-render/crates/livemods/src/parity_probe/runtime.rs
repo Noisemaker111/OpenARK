@@ -1,11 +1,12 @@
 //! Game-thread side of the parity probe: applies the run's switches, drives the route viewer
 //! every tick, samples the world once a second, restores the switches when the run ends.
-use super::{PARITY_JSONL, PARITY_REQ, Request, STATUS_FOOD, Sample, Tracker, parse_request, pick_waypoints, rank_dinos, route_position};
+use super::stand_in::{self, StandIn};
+use super::{NEAR_CM, PARITY_JSONL, PARITY_REQ, Request, STATUS_FOOD, Sample, Tracker, dist, parse_request, pick_waypoints, rank_dinos, route_position};
 use ark_contracts::kv::now_unix_ms;
 use ark_contracts::paths::is_prod_map;
 use ark_server_abi::offsets::WILD_TEAM_MAX;
 use ark_server_abi::reflect;
-use ark_server_abi::sim::{arkfix_mask, is_stasised, low_fps_when_empty, set_low_fps_when_empty, tick_stasis_at, tick_stasis_ok, world_time_seconds};
+use ark_server_abi::sim::{arkfix_mask, is_stasised, low_fps_when_empty, set_low_fps_when_empty, tick_stasis_ok, world_time_seconds};
 use ark_server_abi::ue::{FVector, gframe_counter, is_canonical_ptr, is_pending_kill};
 use ark_server_abi::world::{actor_root_location, for_each_actor, game_world};
 use std::cell::RefCell;
@@ -37,10 +38,11 @@ struct Run {
     tick_before: Option<i32>,
     tracker: Tracker,
     kinds: HashMap<usize, Kind>,
-    /// Test pawn standing at the hover spot during the route (0 until spawned). Unstasised dinos
-    /// without a character present measured awake-but-stationary live; a pawn is what makes them move.
-    player: usize,
+    /// The stand-in player at the hover spot during the route (None until the route starts).
+    stand_in: Option<StandIn>,
     player_ok: bool,
+    /// `freeze_wild`: what the negative control switched off (`stand_in::freeze`), back on at the end.
+    frozen: HashMap<usize, Vec<(usize, bool)>>,
 }
 
 struct State {
@@ -111,14 +113,16 @@ fn loc(actor: usize) -> Option<[f32; 3]> {
 /// Every game tick (livemods' frame hook): the route viewer wakes the world like a player's
 /// character; once a second it looks for `parity.req` and writes a sample.
 pub fn on_tick(dir: &Path) {
+    super::wake::on_tick(dir);
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let now = Instant::now();
         if let Some(run) = &st.run
             && let Some(since) = run.route_started
             && let Some(at) = route_position(&run.waypoints, now.duration_since(since).as_secs_f32())
+            && let Some(s) = &run.stand_in
         {
-            tick_stasis_at(game_world(), run.player, FVector { x: at[0], y: at[1], z: at[2] });
+            s.tick(game_world(), stand_at(at));
         }
         // Checked every tick, not once a second: sides line up to the frame, not to the second.
         if st.pending.as_ref().and_then(|r| r.start_world).is_some_and(|t| world_time_seconds(game_world()) >= t) {
@@ -237,9 +241,15 @@ fn start(st: &mut State, dir: &Path, req: Request) {
         tick_before,
         tracker: Tracker::default(),
         kinds: std::mem::take(&mut st.kinds),
-        player: 0,
+        stand_in: None,
         player_ok: false,
+        frozen: HashMap::new(),
     });
+}
+
+/// Where the stand-in stands at a waypoint: beside and above the dino it was picked from.
+fn stand_at(at: [f32; 3]) -> FVector {
+    FVector { x: at[0] + 400.0, y: at[1], z: at[2] + 300.0 }
 }
 
 fn finish(run: Run, reason: &str) {
@@ -252,10 +262,13 @@ fn finish(run: Run, reason: &str) {
     if let (Some(_), Some(before)) = (run.req.tick, run.tick_before) {
         set_tick_rate(game_world(), before);
     }
-    if run.player != 0 {
-        crate::probe::destroy_stand_ins(game_world());
+    for off in run.frozen.values() {
+        stand_in::thaw(off);
     }
-    let end = serde_json::json!({"kind": "end", "run": run.req.run, "t": run.started.elapsed().as_secs(), "reason": reason});
+    if let Some(s) = run.stand_in {
+        s.destroy(game_world());
+    }
+    let end =serde_json::json!({"kind": "end", "run": run.req.run, "t": run.started.elapsed().as_secs(), "reason": reason});
     append(&run.out, &end.to_string());
     eprintln!("parity: run {} ended ({reason})", run.req.run);
 }
@@ -273,21 +286,19 @@ fn step(run: &mut Run, now: Instant) -> bool {
         if run.idle_before.is_some() {
             set_low_fps_when_empty(false);
         }
-        // Stand-in pawn at the hover spot: it is the character-presence the world wakes and moves for.
+        // The stand-in player: what the server keeps wild AI running for (sim::WILD_AI_WAKE).
         if let Some(at) = run.waypoints.first().copied() {
-            run.player = crate::probe::spawn_test_player(game_world(), FVector { x: at[0] + 400.0, y: at[1], z: at[2] + 300.0 });
+            run.stand_in = Some(StandIn::spawn(game_world(), stand_at(at)));
         }
-        run.player_ok = run.player != 0;
-        let row = serde_json::json!({"kind": "player", "ok": run.player_ok, "spawned": run.player != 0});
+        run.player_ok = run.stand_in.as_ref().is_some_and(StandIn::ok);
+        let spawned = run.stand_in.as_ref().is_some_and(|s| s.pawn != 0);
+        let row = serde_json::json!({"kind": "player", "ok": run.player_ok, "spawned": spawned, "controller": run.stand_in.as_ref().is_some_and(|s| s.pc != 0), "freeze_wild": run.req.freeze_wild});
         append(&run.out, &row.to_string());
-        eprintln!("parity: run {} test player {}", run.req.run, if run.player_ok { "spawned" } else { "FAILED to spawn" });
+        eprintln!("parity: run {} stand-in player {}", run.req.run, if run.player_ok { "spawned" } else { "FAILED to spawn" });
     }
-    if run.player != 0
-        && let Some(since) = run.route_started
-        && let Some(at) = route_position(&run.waypoints, now.duration_since(since).as_secs_f32())
-    {
-        crate::probe::teleport(run.player, FVector { x: at[0] + 400.0, y: at[1], z: at[2] + 300.0 });
-        crate::probe::heal_player(run.player);
+    let viewer = run.route_started.and_then(|t| route_position(&run.waypoints, now.duration_since(t).as_secs_f32()));
+    if let (Some(s), Some(at)) = (&run.stand_in, viewer) {
+        s.place(stand_at(at));
     }
     let world = game_world();
     if world == 0 {
@@ -302,11 +313,12 @@ fn step(run: &mut Run, now: Instant) -> bool {
         phase: if run.route_started.is_some() { "route" } else { "empty" },
         world_time: world_time_seconds(world),
         frames: frames.saturating_sub(run.last_frames),
-        viewer: run.route_started.and_then(|t| route_position(&run.waypoints, now.duration_since(t).as_secs_f32())),
+        viewer,
         ..Default::default()
     };
     run.last_frames = frames;
-    let (kinds, tracker) = (&mut run.kinds, &mut run.tracker);
+    let freeze_at = viewer.filter(|_| run.req.freeze_wild);
+    let (kinds, tracker, frozen) = (&mut run.kinds, &mut run.tracker, &mut run.frozen);
     for_each_actor(world, |a| {
         s.actors += 1;
         if unsafe { is_pending_kill(a) } {
@@ -325,6 +337,18 @@ fn step(run: &mut Run, now: Instant) -> bool {
                 let Some(at) = loc(a) else { return };
                 let is_tamed = tamed(a);
                 let awake = !is_stasised(a);
+                // Negative control: wild AI near the route stops (once its controller exists).
+                if let Some(v) = freeze_at
+                    && !is_tamed
+                    && awake
+                    && dist(v, at) <= NEAR_CM
+                    && !frozen.contains_key(&a)
+                {
+                    let off = stand_in::freeze(a);
+                    if !off.is_empty() {
+                        frozen.insert(a, off);
+                    }
+                }
                 s.add_dino(tracker, dino_id(a), at, dt, is_tamed, awake);
                 if is_tamed {
                     s.tamed_food += food(a).unwrap_or(0.0) as f64;

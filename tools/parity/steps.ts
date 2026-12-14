@@ -9,7 +9,7 @@ import { ARKFIX_LIB, type ArkfixBits, arkfixBits, hex, ROOT, type Side } from ".
 import type { Boot, Resources } from "./ledger.ts";
 
 export function requestText(run: string, s: Side, o: { empty: number; route: number; seed: number }, at?: { startWorld: number; route: number[][] }): string {
-  const base = `run ${run}\nmask ${hex(s.mask)}\nidle ${s.idle}\n${s.tick ? `tick ${s.tick}\n` : ""}empty_secs ${o.empty}\nroute_secs ${o.route}\nseed ${o.seed}\n`;
+  const base = `run ${run}\nmask ${hex(s.mask)}\nidle ${s.idle}\n${s.tick ? `tick ${s.tick}\n` : ""}${s.freezeWild ? "freeze_wild 1\n" : ""}empty_secs ${o.empty}\nroute_secs ${o.route}\nseed ${o.seed}\n`;
   if (!at) return base;
   return `${base}start_world ${at.startWorld.toFixed(3)}\n${at.route.map((p) => `waypoint ${p.join(" ")}\n`).join("")}`;
 }
@@ -340,8 +340,8 @@ export const testmapPrefix = (id: string) => `par-${id}-`;
 
 /** One side of a planned case: arkfix mask (hex), empty-map switch, tick rate (unset: the testmap's
  *  own), and whether it boot-reclaims. */
-export interface PlanSide { mask: string; idle: 0 | 1; tick?: number; reclaims: boolean }
-export const samePlanSide = (x: PlanSide, y: PlanSide) => x.mask === y.mask && x.idle === y.idle && x.tick === y.tick;
+export interface PlanSide { mask: string; idle: 0 | 1; tick?: number; freeze_wild?: true; reclaims: boolean }
+export const samePlanSide = (x: PlanSide, y: PlanSide) => x.mask === y.mask && x.idle === y.idle && x.tick === y.tick && !x.freeze_wild === !y.freeze_wild;
 export interface PlanCase { id: string; says: string; expect: "pass" | "fail" | "measure"; bits?: string[]; code_hash: string; a: PlanSide; b: PlanSide }
 /** Everything the box driver needs, resolved on the PC (cases, code hashes, the build): the driver
  *  reads no repo file. */
@@ -362,9 +362,9 @@ export interface RunPlan {
   cases: PlanCase[];
 }
 
-export const sideOfPlan = (s: PlanSide): Side => ({ mask: BigInt(`0x${s.mask}`), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}) });
+export const sideOfPlan = (s: PlanSide): Side => ({ mask: BigInt(`0x${s.mask}`), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}), ...(s.freeze_wild ? { freezeWild: true as const } : {}) });
 /** A planned side as a record stores it. */
-export const recordSide = (s: PlanSide) => ({ mask: s.mask, idle: s.idle, ...(s.tick ? { tick: s.tick } : {}) });
+export const recordSide = (s: PlanSide) => ({ mask: s.mask, idle: s.idle, ...(s.tick ? { tick: s.tick } : {}), ...(s.freeze_wild ? { freeze_wild: true as const } : {}) });
 
 /** What else the host was doing as a wave started and ended; kept in every record (A51, A89). */
 /** `cpu_some_avg10`: CPU pressure of the slice the testmaps run in (the ark login's app.slice, where every
