@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { SSH_HOST, SSH_OPTS, shQuote, sshExec } from "../../ark-render/tools/lib/ssh.ts";
+import { SSH_HOST, SSH_OPTS, shQuote, sshCommandArgs, sshExec } from "../../ark-render/tools/lib/ssh.ts";
 
 export type Vec3 = [number, number, number];
 
@@ -169,7 +169,7 @@ finally:
 export function createSshUnixTransport(remoteSocketPath: string, host: string = SSH_HOST): Promise<SimTransport> {
   return new Promise((resolve, reject) => {
     const remoteCmd = `python3 -u -c ${shQuote(REMOTE_UNIX_BRIDGE_PY)} ${shQuote(remoteSocketPath)}`;
-    const child: ChildProcess = spawn("ssh", [...SSH_OPTS, "-T", host, remoteCmd], {
+    const child: ChildProcess = spawn("ssh", [...SSH_OPTS, "-T", host, ...sshCommandArgs(remoteCmd)], {
       stdio: ["pipe", "pipe", "pipe"],
     });
     let settled = false;

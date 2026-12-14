@@ -30,7 +30,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { resolveVpsIp } from "../lib/env.ts";
-import { shQuote, SSH_HOST, SSH_OPTS, sshExec, TARGET_DIR } from "../lib/ssh.ts";
+import { shQuote, SSH_HOST, SSH_OPTS, sshCommandArgs, sshExec, TARGET_DIR } from "../lib/ssh.ts";
 
 interface ModManifest {
   id: string;
@@ -352,7 +352,7 @@ export class ModTestSession {
 
   constructor() {
     const cmd = ["python3", "-u", "-c", PY_RUNNER].map(shQuote).join(" ");
-    this.child = spawn("ssh", [...SSH_OPTS, SSH_HOST, cmd], { stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawn("ssh", [...SSH_OPTS, SSH_HOST, ...sshCommandArgs(cmd)], { stdio: ["pipe", "pipe", "pipe"] });
     this.child.stdout.setEncoding("utf8");
     this.child.stdout.on("data", (d: string) => {
       this.buf += d;
