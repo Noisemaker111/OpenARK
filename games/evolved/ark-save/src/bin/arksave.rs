@@ -1,7 +1,9 @@
 //! `arksave`: read, write and compare ASE world saves (Stage 88).
 //!   arksave stats <file.ark>           version, objects, names, sections, top classes
+//!   arksave classes <file.ark> [text] every class with its object count (names containing text)
 //!   arksave roundtrip <file.ark>       read then write; proves the bytes come back identical
-//!   arksave diff <a.ark> <b.ark>       object-by-object, property-by-property differences
+//!   arksave diff <a.ark> <b.ark> [--all]  object-by-object, property-by-property differences
+//!                                      (top 20 classes and 30 properties; --all prints every one)
 //!   arksave dinos <file.ark> [filter]  every dino (DinoID1:DinoID2, class, name, tamer, location); filter = a:b or text
 use std::time::Instant;
 
@@ -29,6 +31,19 @@ fn stats(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn classes(path: &str, text: Option<&str>) -> Result<(), String> {
+    let (_, s, _) = load(path)?;
+    let mut by: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for o in &s.objects {
+        *by.entry(s.name(o.class)).or_default() += 1;
+    }
+    let want = text.map(str::to_lowercase);
+    for (c, n) in by.iter().filter(|(c, _)| want.as_ref().is_none_or(|w| c.to_lowercase().contains(w))) {
+        println!("{n:>7}  {c}");
+    }
+    Ok(())
+}
+
 fn roundtrip(path: &str) -> Result<(), String> {
     let (bytes, s, read_ms) = load(path)?;
     let t = Instant::now();
@@ -43,7 +58,8 @@ fn roundtrip(path: &str) -> Result<(), String> {
     }
 }
 
-fn diff(a: &str, b: &str) -> Result<(), String> {
+fn diff(a: &str, b: &str, all: bool) -> Result<(), String> {
+    let (classes, props) = if all { (usize::MAX, usize::MAX) } else { (20, 30) };
     let (_, sa, _) = load(a)?;
     let (_, sb, _) = load(b)?;
     let r = ark_save::diff::diff(&sa, &sb);
@@ -51,10 +67,10 @@ fn diff(a: &str, b: &str) -> Result<(), String> {
     for h in &r.header {
         println!("  header: {h}");
     }
-    for (c, x, y) in r.class_counts.iter().take(20) {
+    for (c, x, y) in r.class_counts.iter().take(classes) {
         println!("  count {c}: {x} -> {y}");
     }
-    for (p, n) in r.changed_props.iter().take(30) {
+    for (p, n) in r.changed_props.iter().take(props) {
         println!("  changed {p}: {n}");
     }
     println!("{}", if r.identical() { "identical" } else { "different" });
@@ -80,10 +96,13 @@ fn main() {
     let res = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["stats", f] => stats(f),
         ["roundtrip", f] => roundtrip(f),
-        ["diff", a, b] => diff(a, b),
+        ["classes", f] => classes(f, None),
+        ["classes", f, t] => classes(f, Some(t)),
+        ["diff", a, b] => diff(a, b, false),
+        ["diff", a, b, "--all"] => diff(a, b, true),
         ["dinos", f] => dinos(f, None),
         ["dinos", f, filter] => dinos(f, Some(filter)),
-        _ => Err("usage: arksave stats <file.ark> | roundtrip <file.ark> | diff <a.ark> <b.ark> | dinos <file.ark> [<id1:id2>|<text>]".into()),
+        _ => Err("usage: arksave stats <file.ark> | classes <file.ark> [text] | roundtrip <file.ark> | diff <a.ark> <b.ark> [--all] | dinos <file.ark> [<id1:id2>|<text>]".into()),
     };
     if let Err(e) = res {
         eprintln!("{e}");

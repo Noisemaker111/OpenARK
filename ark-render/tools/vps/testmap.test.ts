@@ -1,6 +1,6 @@
 // `openark vps testmap up` refuses a missing --arkfix/--livemods and names the build it booted.
 import { describe, expect, test } from "bun:test";
-import { requestedTestmapLibs, testmapLibScript, testmapLibVerdict } from "./testmap.ts";
+import { renewRefusal, requestedTestmapLibs, testmapLibScript, testmapLibVerdict } from "./testmap.ts";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -41,5 +41,19 @@ describe("testmap library provenance", () => {
       "[testmap] libarkfix.so sha256 aaaaaaaaaaaa (requested /srv/ark/x/libarkfix.so)",
       "[testmap] liblivemods.so sha256 bbbbbbbbbbbb (host default)",
     ]);
+  });
+});
+
+describe("testmap renew", () => {
+  const lease = { name: "wd1", owner: "world-diff", pid: null, branch: "b", since: "2026-12-14T17:27:37.542Z", expires: "2026-12-14T19:27:37.542Z" };
+  const now = Date.parse("2026-12-14T19:00:00Z");
+  test("only the owner renews a live lease", () => {
+    expect(renewRefusal(lease, "world-diff", now)).toBeNull();
+    expect(renewRefusal(lease, "other", now)).toBe("leased by world-diff, not other");
+    expect(renewRefusal(lease, undefined, now)).toBe("renew needs --owner <who>");
+  });
+  test("an expired or missing lease is not revived", () => {
+    expect(renewRefusal(lease, "world-diff", Date.parse("2026-12-14T19:30:00Z"))).toContain("already expired");
+    expect(renewRefusal(null, "world-diff", now)).toContain("no host lease");
   });
 });

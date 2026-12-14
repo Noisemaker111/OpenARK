@@ -1,7 +1,7 @@
 //! Cached UE4 UObject/UStruct/UProperty reflection, FName lookup, and scalar UProperty text importer.
 use crate::offsets::{
     ARRAY_INNER, BOOL_BYTE_MASK, BOOL_BYTE_OFFSET, FIELD_NAME, FIELD_NEXT, GWARN, NAMES_PTR, OBJ_CLASS, OBJ_NAME,
-    PROP_ARRAY_DIM, PROP_ELEM_SIZE, PROP_IMPORT_TEXT_VTABLE, PROP_LINK_NEXT, PROP_OFFSET, STRUCT_CHILDREN,
+    PROP_ARRAY_DIM, PROP_ELEM_SIZE, PROP_FLAGS, PROP_IMPORT_TEXT_VTABLE, PROP_LINK_NEXT, PROP_OFFSET, STRUCT_CHILDREN,
     STRUCT_PROP_STRUCT, STRUCT_PROPERTY_LINK, STRUCT_SUPER,
 };
 use crate::ue::{is_valid_uobj, read_fstring, read_fstring_max};
@@ -359,6 +359,26 @@ pub fn struct_bool_spec(ustruct: usize, field: &'static str) -> Option<(usize, u
     let byte_off = unsafe { *((p + BOOL_BYTE_OFFSET) as *const u8) } as usize;
     let byte_mask = unsafe { *((p + BOOL_BYTE_MASK) as *const u8) };
     (byte_mask != 0).then_some((base as usize + byte_off, byte_mask))
+}
+
+/// Every reflected property of `obj`'s class (own and inherited, the class's link order) as
+/// `(name, PropertyFlags)`.
+pub fn prop_names(obj: usize) -> Vec<(String, u64)> {
+    let class = obj_class(obj);
+    let mut out = Vec::new();
+    if class < 0x10000 {
+        return out;
+    }
+    let mut p = unsafe { *((class + STRUCT_PROPERTY_LINK) as *const usize) };
+    for _ in 0..8192 {
+        if p < 0x10000 {
+            break;
+        }
+        let n = name(unsafe { *((p + FIELD_NAME) as *const i32) }).unwrap_or_default();
+        out.push((n, unsafe { *((p + PROP_FLAGS) as *const u64) }));
+        p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
+    }
+    out
 }
 
 /// Reads any reflected UE4 property on `obj` as a human-readable string (arrays and bool bitfields included).
