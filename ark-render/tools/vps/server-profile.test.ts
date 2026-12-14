@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { moduleTable, parseCoverage, parseFuncList } from "./coverage.ts";
 import { breakdown, classify, frameName, loadSyms, lookup, parseStacks } from "./profile-classify.ts";
 import { libFrames, sampleHz, sections, SAMPLE_CAP } from "./profile.ts";
+import { formatLive, parseLive, passTable, slotTarget } from "./profile-live.ts";
 import { areaOf, assignModules, moduleOf } from "./server-modules.ts";
 
 const MAP = "2921310 4e0 FTimerManager::Tick\n29200f0 3e0 FTimerManager::InternalSetTimerForNextTick\n3e47730 17b0 physx::Bp::BroadPhaseSap::batchUpdateFewUpdates\n";
@@ -92,5 +93,68 @@ describe("coverage", () => {
     const rows = moduleTable(funcs, ["UNetDriver::TickFlush", undefined, "UNetConnection::Tick"], boot, all);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: "net", funcs: 3, boot: 1, play: 1, ran: 2 });
+  });
+});
+
+describe("profile live", () => {
+  // Box output shape: two map servers over 20 s, the host's swap layout, two journal passes (one
+  // logged by Stage 88 arkfix with its kernel time, one older line estimated from wall time).
+  const out = [
+    "HZ 100 NPROC 8",
+    "PROC 4100 ark-map@Gen2.service 3031040",
+    "PROC 4200 ark-map@TheIsland.service 1268736",
+    "BOX a 1000.0",
+    "VM a zswpout 1000",
+    "VM a zswpin 500",
+    "VM a allocstall_movable 7",
+    "THR a 4100 4100 5000 300 ShooterGameServ",
+    "THR a 4100 4111 10 900 arkfix-cold-rec",
+    "THR a 4200 4200 7000 100 ShooterGameServ",
+    "BOX b 1020.0",
+    "VM b zswpout 6120",
+    "VM b zswpin 3060",
+    "VM b allocstall_movable 7",
+    "THR b 4100 4100 5100 320 ShooterGameServ",
+    "THR b 4100 4111 10 1080 arkfix-cold-rec",
+    "THR b 4100 4120 2 2 PoolThread_3",
+    "THR b 4200 4200 7300 110 ShooterGameServ",
+    "SWAP /swapfile 8388600 8388600 -2",
+    "SWAP /swapfile-ark 25165816 25143296 -3",
+    "SWAP /dev/nvme0n1p3 16777212 0 -4",
+    "MEM MemTotal: 65524896",
+    "MEM Zswap: 5383372",
+    "MEM Zswapped: 24723584",
+    "PASS ark-map@Gen2.service 1797250000 arkfix: ram/cold rss-drift reclaim (observe 8 s, clients=0): rss 2960.1->675.3 MB paged_out=2048.0 MB hot_dirty=1.0 MB hot_ws_kept=2.0 MB already_swapped=3.0 MB (16384 madvise calls, 0 errs=0, swap_stopped=false, 31234 ms, kernel 12.0 s = 5.9 ms/MB)",
+    "PASS ark-map@Gen2.service 1797251200 arkfix: ram/cold post-boot reclaim (observe 15 s, clients=0): rss 2716.0->465.0 MB paged_out=2560.0 MB hot_dirty=1.0 MB hot_ws_kept=0.0 MB already_swapped=0.0 MB (43359 madvise calls, 0 errs=0, swap_stopped=false, 36000 ms)",
+  ].join("\n");
+
+  test("per-map user and kernel CPU, the cold-reclaim thread, top threads", () => {
+    const l = parseLive(out);
+    expect(l.window_s).toBe(20);
+    const gen2 = l.maps.find((m) => m.map === "Gen2")!;
+    // 102 user ticks and 202 kernel ticks (20 + 180 cold + 2 pool) over 20 s at HZ 100.
+    expect(gen2).toMatchObject({ rss_mb: 2960, user_pct: 5.1, kernel_pct: 10.1, cold_pct: 9 });
+    expect(gen2.top[0]).toEqual({ name: "arkfix-cold-rec", pct: 9 });
+    expect(l.maps.find((m) => m.map === "TheIsland")).toMatchObject({ user_pct: 15, kernel_pct: 0.5, cold_pct: 0 });
+    expect(l.vm).toMatchObject({ zswpout: 5120, zswpin: 2560, allocstall_movable: 0 });
+  });
+
+  test("slot target and the edge", () => {
+    const l = parseLive(out);
+    expect(slotTarget(l.swaps)).toEqual({ name: "/swapfile-ark", prio: -3, free_mb: 21 });
+    expect(formatLive(l, { secs: 20, hours: 12 })).toContain("AT THE EDGE");
+    expect(slotTarget(l.swaps.map((d) => ({ ...d, used_kb: d.size_kb })))).toBeNull();
+  });
+
+  test("reclaim passes: logged kernel time, or wall time minus paced sleeps", () => {
+    const [drift, boot] = parseLive(out).passes;
+    expect(drift).toMatchObject({ map: "Gen2", reason: "rss-drift", out_mb: 2048, kernel_s: 12, logged: true });
+    expect(boot!.logged).toBe(false);
+    // 2,560 MB in 256 KB batches = 10,240 sleeps of ~1.06 ms out of 36 s of wall time.
+    expect(boot!.kernel_s).toBeCloseTo(36 - 10240 * 0.00106, 6);
+    const rows = passTable(parseLive(out).passes, 12);
+    expect(rows.map((r) => r.key)).toEqual(["Gen2 post-boot", "Gen2 rss-drift", "all maps"]);
+    expect(rows.at(-1)).toMatchObject({ passes: 2, estimated: true });
+    expect(rows.at(-1)!.gb).toBeCloseTo(4.5, 6);
   });
 });
