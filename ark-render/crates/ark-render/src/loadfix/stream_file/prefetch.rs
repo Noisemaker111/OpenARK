@@ -259,7 +259,14 @@ pub(super) fn log_milestone(tag: &str, map: &str) {
             c.fetch_p95_ms,
         ));
     }
-    let extra = format_metrics_json(tag, map, &m, fs_bytes);
+    let mut extra = format_metrics_json(tag, map, &m, fs_bytes);
+    // Mirror (Tiny): blocks written into files, files completed, blocks served from them.
+    if let Some(ms) = c.mirror_stats() {
+        extra += &format!(
+            ",\"mirror_blocks_written\":{},\"mirror_bytes_written\":{},\"mirror_files_completed\":{},\"mirror_blocks_served\":{}",
+            ms.blocks_written, ms.bytes_written, ms.files_completed, ms.blocks_served
+        );
+    }
     crate::diag::event("stream_stats", &format!("stream milestone {tag}"), &extra);
 }
 

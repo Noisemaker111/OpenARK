@@ -125,6 +125,26 @@
         "tools/accept/scenarios.ts",
         "update-button-offers-latest"
       ]
+    },
+    {
+      "id": "tiny-keeps-what-it-loaded",
+      "says": "Jon 12/14: what the player loads is the game, never a parked cache; a re-join downloads nothing",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/src/loadfix/**",
+        "ark-render/crates/ark-stream/**",
+        "helpers/steam-content/**",
+        "installer/src/api/tiny.rs",
+        "tools/tiny-joins.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "tiny-keeps-what-it-loaded"
+      ]
     }
   ],
   "retired": [
