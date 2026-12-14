@@ -1,0 +1,79 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SshResult } from "../lib/ssh.ts";
+import { collectWinclientSyncFiles, syncWinclient } from "./stage.ts";
+
+describe("vps/stage syncWinclient import-graph walking", () => {
+  test("collectWinclientSyncFiles includes winclient.ts, goldberg.ts, and winclient-payload.ts with entry last", () => {
+    const files = collectWinclientSyncFiles();
+    const rels = files.map((f) => f.rel);
+    expect(rels).toContain("winclient-payload.ts");
+    expect(rels).toContain("goldberg.ts");
+    expect(rels.at(-1)).toBe("winclient.ts");
+    for (const f of files) {
+      expect(existsSync(f.abs)).toBe(true);
+      expect(f.repoPath).toBe(`ark-render/tools/bench/${f.rel}`);
+    }
+  });
+
+  test("syncWinclient uploads every walked local import before swapping winclient.ts", async () => {
+    const calls: Array<{ cmd: string; input?: string | Buffer }> = [];
+    const runner = async (cmd: string, opts?: { input?: string | Buffer }): Promise<SshResult> => {
+      calls.push({ cmd, input: opts?.input });
+      return { status: 0, stdout: "", stderr: "" };
+    };
+
+    const code = await syncWinclient({ runner });
+    expect(code).toBe(0);
+
+    const cmds = calls.map((c) => c.cmd);
+    const payloadIdx = cmds.findIndex((c) => c.includes("/srv/ark/winclient/winclient-payload.ts"));
+    const goldbergIdx = cmds.findIndex((c) => c.includes("/srv/ark/winclient/goldberg.ts"));
+    const entryIdx = cmds.findIndex((c) => c.includes("/srv/ark/winclient/winclient.ts"));
+    expect(payloadIdx).toBeGreaterThanOrEqual(0);
+    expect(goldbergIdx).toBeGreaterThanOrEqual(0);
+    expect(entryIdx).toBe(cmds.length - 1);
+    expect(payloadIdx).toBeLessThan(entryIdx);
+    expect(goldbergIdx).toBeLessThan(entryIdx);
+    for (const c of calls) {
+      expect(typeof c.input).toBe("string");
+      expect(String(c.input)).not.toContain("\r\n");
+    }
+  });
+
+  test("walks transitive and nested local imports, tolerates cycles, and refuses escaping or missing imports", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-sync-winclient-"));
+    try {
+      const dir = join(root, "bench");
+      mkdirSync(join(dir, "sub"), { recursive: true });
+      writeFileSync(join(dir, "winclient.ts"), '#!/usr/bin/env bun\nimport { a } from "./a.ts";\nconsole.log(a);\n');
+      writeFileSync(join(dir, "a.ts"), 'import { b } from "./sub/b";\nexport const a = b;\n');
+      writeFileSync(join(dir, "sub", "b.ts"), 'import type { T } from "./type-only.ts";\nimport { a } from "../a.ts";\nexport const b = 1;\nvoid a;\n');
+
+      const walked = collectWinclientSyncFiles(join(dir, "winclient.ts"));
+      expect(walked.map((f) => f.rel)).toEqual(["a.ts", "sub/b.ts", "winclient.ts"]);
+
+      const cmds: string[] = [];
+      const code = await syncWinclient({
+        entryPath: join(dir, "winclient.ts"),
+        runner: async (cmd) => {
+          cmds.push(cmd);
+          return { status: 0, stdout: "", stderr: "" };
+        },
+      });
+      expect(code).toBe(0);
+      expect(cmds.some((c) => c.includes("mkdir -p '/srv/ark/winclient/sub'") && c.includes("/srv/ark/winclient/sub/b.ts"))).toBe(true);
+
+      writeFileSync(join(root, "outside.ts"), "export const x = 1;\n");
+      writeFileSync(join(dir, "escape.ts"), 'import { x } from "../outside.ts";\nconsole.log(x);\n');
+      expect(() => collectWinclientSyncFiles(join(dir, "escape.ts"))).toThrow(/escapes/i);
+
+      writeFileSync(join(dir, "broken.ts"), 'import { nope } from "./missing.ts";\nconsole.log(nope);\n');
+      expect(() => collectWinclientSyncFiles(join(dir, "broken.ts"))).toThrow(/unresolved local import/i);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

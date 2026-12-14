@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { mainCheckout } from "../lib/env.ts";
+import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
 import { REPO } from "../lib/ssh.ts";
 import { discoverWorkspace, isWindowsOnlyCrate } from "./workspace.ts";
 
@@ -103,6 +104,16 @@ export async function cmdWeb(args: string[]) {
   process.exit(r.status ?? 1);
 }
 
+/** Extracts clean repo-root-relative file/dir paths from `repo-map` stdout lines. */
+export function parseRepoMapPaths(out: string): string[] {
+  const trimmed = out.trim();
+  if (!trimmed) return [];
+  return trimmed
+    .split(/\r?\n/)
+    .map((l) => l.split(/\s+-\s+|\s+\[used by\b|\s+\(\d+\s+matching\b/)[0]?.trim() ?? "")
+    .filter((p) => p.length > 0 && !p.startsWith("repo-map") && !p.startsWith("bun "));
+}
+
 /** Suggests concise 1-line VPS/local verify commands for matched repo paths and search words. */
 export function suggestVerifyCommands(matchedPaths: string[], words: string[], repoDir = REPO): string[] {
   const graph = discoverWorkspace(repoDir);
@@ -110,20 +121,25 @@ export function suggestVerifyCommands(matchedPaths: string[], words: string[], r
   let touchedWeb = false;
   let touchedToolsVps = false;
 
+  const webPrefix = repoRelativePath("crates/panel/web/", repoDir);
+  const vpsPrefix = repoRelativePath("tools/vps", repoDir);
+  const libPrefix = repoRelativePath("tools/lib/", repoDir);
+  const publishClientPath = repoRelativePath("tools/publish-client-dll.ts", repoDir);
+  const cratePrefixes = [...graph.members, ...graph.standalone]
+    .map((crate) => ({ prefix: repoRelativePath(`${crate.dir}/`, repoDir), pkg: crate.pkg }))
+    .sort((a, b) => b.prefix.length - a.prefix.length);
+
   for (const p of matchedPaths) {
-    const norm = p.replace(/\\/g, "/");
-    if (norm.startsWith("crates/panel/web/")) {
+    const norm = toPosixPath(p);
+    if (norm.startsWith(webPrefix)) {
       touchedWeb = true;
       continue;
     }
-    if (norm.startsWith("tools/vps") || norm.startsWith("tools/lib/") || norm === "tools/publish-client-dll.ts") {
+    if (norm.startsWith(vpsPrefix) || norm.startsWith(libPrefix) || norm === publishClientPath) {
       touchedToolsVps = true;
     }
-    const m = norm.match(/^crates\/([^/]+)\//);
-    if (m) {
-      const crate = graph.byDir.get(`crates/${m[1]}`);
-      if (crate) touched.add(crate.pkg);
-    }
+    const hit = cratePrefixes.find((c) => norm.startsWith(c.prefix));
+    if (hit) touched.add(hit.pkg);
   }
   for (const w of words) {
     const lw = w.toLowerCase();
@@ -166,9 +182,7 @@ export async function cmdContext(args: string[]) {
 
   const out = (r.stdout || "").trim();
   const lines = out ? out.split(/\r?\n/) : [];
-  const matchedPaths = lines
-    .map((l) => l.split(/\s+-\s+/)[0]?.trim() ?? "")
-    .filter((p) => p.length > 0 && !p.startsWith("repo-map"));
+  const matchedPaths = parseRepoMapPaths(out);
 
   if (out) {
     console.log(lines.slice(0, 20).join("\n"));

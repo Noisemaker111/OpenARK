@@ -5,13 +5,14 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { stageTestmapName } from "../lib/env.ts";
+import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
 import { ARK_BIN, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import {
   formatGzipRatio,
   signReleaseChallenges,
   type SigningChallenge,
 } from "../publish-client-dll.ts";
-import { remoteArtifactPath, runBuild } from "./build.ts";
+import { dllMembers, remoteArtifactPath, runBuild } from "./build.ts";
 import { runStage, usersSeeCheck } from "./stage.ts";
 import { runWarm } from "./warm.ts";
 
@@ -21,15 +22,13 @@ import { runWarm } from "./warm.ts";
  */
 export const SHIP_DLL_BUILD_ARGS = ["ark-payload", "--release"] as const;
 
-/** Source whose change means a new client payload (ark_payload.dll). */
-export const CLIENT_PATHS = [
-  "../helpers/ark-contracts/",
-  "crates/ark-render/",
-  "crates/ark-loader/",
-  "crates/ark-loader-abi/",
-  "../games/evolved/arkpdb/",
-  "crates/dxbc/",
-];
+/** Derives repo-root-relative source directories whose change means a new client payload (`ark_payload.dll`) from `Cargo.toml` deps. */
+export function clientPaths(repoDir = REPO): string[] {
+  return dllMembers(repoDir).map((dir) => repoRelativePath(`${dir}/`, repoDir));
+}
+
+/** Source whose change means a new client payload (`ark_payload.dll`), relative to the git repo root. */
+export const CLIENT_PATHS: readonly string[] = clientPaths();
 
 export interface ShipFacts {
   headSha: string;
@@ -42,6 +41,7 @@ export interface ShipFacts {
 export interface ShipPlan {
   deploy: boolean;
   buildClient: boolean;
+  clientFiles: string[];
   why: string[];
 }
 
@@ -233,21 +233,25 @@ export function planShip(f: ShipFacts): ShipPlan {
       : "deploy: HEAD already live",
   );
   let clientChanged: boolean;
+  let clientFiles: string[] = [];
   if (f.changedSinceClient === null) {
     clientChanged = true;
     why.push("client: live payload's commit unknown; build and compare bytes");
   } else {
-    const touched = f.changedSinceClient.filter((p) => CLIENT_PATHS.some((c) => p.replace(/\\/g, "/").startsWith(c)));
-    clientChanged = touched.length > 0;
+    clientFiles = f.changedSinceClient.filter((p) => {
+      const norm = toPosixPath(p);
+      return CLIENT_PATHS.some((c) => norm.startsWith(c));
+    });
+    clientChanged = clientFiles.length > 0;
     why.push(
       clientChanged
-        ? `client: ${touched.length} client file(s) changed since payload ${f.clientSha?.slice(0, 9)}`
+        ? `client: ${clientFiles.length} client file(s) changed since payload ${f.clientSha?.slice(0, 9)}`
         : `client: unchanged since payload ${f.clientSha?.slice(0, 9)}`,
     );
   }
   const buildClient = clientChanged && !f.skipClient;
   if (clientChanged && f.skipClient) why.push("client: --skip-client");
-  return { deploy, buildClient, why };
+  return { deploy, buildClient, clientFiles, why };
 }
 
 export function payloadGitSha(note: string | undefined): string | null {
@@ -408,7 +412,7 @@ export async function cmdShip(args: string[]) {
   let changedSinceClient: string[] | null = null;
   if (clientSha) {
     const d = git(["diff", "--name-only", clientSha, "HEAD"]);
-    if (d.status === 0) changedSinceClient = d.stdout.split("\n").filter(Boolean);
+    if (d.status === 0) changedSinceClient = d.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   }
   const plan = planShip({ headSha, liveSha, clientSha, changedSinceClient, skipClient });
   for (const w of plan.why) console.log(`[ship] ${w}`);
