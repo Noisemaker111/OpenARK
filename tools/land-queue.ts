@@ -113,9 +113,15 @@ export function stackOnto(cwd: string, entries: QueueEntry[]): StackResult {
     }
     const files = git(["diff", "--name-only", "--diff-filter=U"]).out.split("\n").filter(Boolean);
     git(["cherry-pick", "--abort"]);
-    r.dropped.push({ sha, why: files.length ? `conflicts with the stack in ${files.join(", ")}` : `cherry-pick failed: ${pick.out.split("\n").slice(-3).join(" ")}` });
+    r.dropped.push({ sha, why: files.length ? `conflicts in ${files.join(", ")}` : `cherry-pick failed: ${pick.out.split("\n").slice(-3).join(" ")}` });
   }
   return r;
+}
+
+/** The line a land prints (stdout and stderr) for each dropped SHA, with what the worker does next. */
+export function droppedLine(d: { sha: string; why: string }): string {
+  const next = d.why.startsWith("no such commit") ? "queue the SHA `openark ready` printed" : "rebase it on origin/main (openark ready) and queue it again";
+  return `DROPPED ${d.sha.slice(0, 10)}: ${d.why}; ${next}`;
 }
 
 export interface Moved {

@@ -32,10 +32,11 @@ import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
 import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
-import { enqueue, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
+import { droppedLine, enqueue, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
 
-const root = resolve(import.meta.dir, "..");
+// OPENARK_LAND_ROOT: a scratch repo for tools/land-queue.test.ts (it lands nothing real).
+const root = resolve(process.env.OPENARK_LAND_ROOT || resolve(import.meta.dir, ".."));
 const args = process.argv.slice(2);
 if (args.includes("-h") || args.includes("--help")) {
   console.log("usage: openark land                 (runs the one gate on local main + everything queued, then pushes it to origin/main)\n" +
@@ -96,21 +97,22 @@ if (!lock.ok) {
 let batch: StackResult | null = null;
 let batchBase: string | null = null;
 let tookQueue = false;
+let pushed = false;
 let recordCommit: string | null = null;
 let resultWritten = false;
 function result(ok: boolean, why?: string) {
   if (resultWritten) return;
   resultWritten = true;
   const b = batch && {
-    landed: ok ? batch.applied.map((a) => a.sha) : [],
+    landed: pushed ? batch.applied.map((a) => a.sha) : [],
     dropped: batch.dropped,
-    ...(ok ? {} : { failed: batch.applied.map((a) => a.sha) }),
+    ...(pushed || !batch.applied.length ? {} : { failed: batch.applied.map((a) => a.sha) }),
   };
   event({ run, stage: "land", event: "result", at: new Date().toISOString(), ms: Math.round(performance.now() - t0), ok, ...(why ? { why: why.slice(0, 300) } : {}), ...(b ? { batch: b } : {}) });
 }
 /** A failed land leaves main as it was before the batch, so the next land does not inherit a failing stack. */
 function restoreMain() {
-  if (!batchBase || !batch?.applied.length) return;
+  if (pushed || !batchBase || !batch?.applied.length) return;
   const git = (a: string[]) => Bun.spawnSync(["git", ...a], { cwd: root, stdout: "pipe", stderr: "pipe" });
   git(["cherry-pick", "--abort"]);
   git(["reset", "-q", "--hard", batchBase]);
@@ -219,7 +221,7 @@ try {
     say(`queue: ${taken.length} SHA(s) taken (target/land/queue-${run}.jsonl)`);
     for (const a of batch.applied) say(`   stacked ${a.sha.slice(0, 10)} (${a.how}, ${a.commits} commit(s))`);
     for (const a of batch.already) say(`   already on main: ${a.slice(0, 10)}`);
-    for (const d of batch.dropped) say(`   DROPPED ${d.sha.slice(0, 10)}: ${d.why}`);
+    for (const d of batch.dropped) say(`   ${droppedLine(d)}`);
     [ahead, behind] = counts();
   }
   if (!ahead) nothing = true;
@@ -230,7 +232,14 @@ try {
   record("prepare", prepStart, false);
   fail(`prepare FAILED: ${(e as Error).message}`);
 }
+/** A land that dropped a queued SHA fails (exit 1) naming each one, after pushing whatever else it carried. */
+function exitIfDropped(): void {
+  if (!batch?.dropped.length) return;
+  for (const d of batch.dropped) console.error(droppedLine(d));
+  fail(`${batch.dropped.length} queued SHA(s) dropped; ${pushed ? "the rest landed" : "nothing else to land"}`);
+}
 if (nothing) {
+  exitIfDropped();
   say("nothing to land: main equals origin/main");
   process.exit(0);
 }
@@ -319,6 +328,7 @@ for (let attempt = 1; ; attempt++) {
       record("push", pushStart, false);
       fail("push FAILED: origin/main is not local main after the push");
     }
+    pushed = true;
     say(`   push done in ${record("push", pushStart, true)}s`);
     break;
   }
@@ -340,3 +350,4 @@ const hotfixes = sh(["git", "log", "--format=%H%x00%B%x01", `${gatedOn}..main`])
 }).filter((x): x is string => !!x);
 if (hotfixes.length) say(`HOTFIX landed: ${hotfixes.join("; ")}; ask Jon to ship it (openark train status, then openark train)`);
 else say("players get it at the next train (openark train status shows what waits; Jon says when)");
+exitIfDropped();
