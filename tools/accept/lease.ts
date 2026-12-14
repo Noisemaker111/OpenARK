@@ -584,16 +584,16 @@ async function waitForLeaseEvent(
       } catch {}
     }
 
-    // 2. OS process-exit handle wait on every active holder pid (Wait-Process on Windows; zero polling).
+    // 2. OS process-exit wait on every active holder pid: Wait-Process on Windows, `tail --pid` elsewhere
+    // (CI runs Linux); one waiter per pid, raced, so ANY holder exiting wakes us.
     const pids = [...new Set(holders.map((h) => h.pid).filter((p) => Number.isInteger(p) && p > 0))];
-    if (pids.length && process.platform === "win32") {
-      // Wait-Process exits once ANY pid exits if we spawn one Wait-Process per pid and race them.
+    if (pids.length) {
       for (const pid of pids) {
         try {
-          const proc = Bun.spawn(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", `Wait-Process -Id ${pid} -ErrorAction SilentlyContinue`],
-            { stdin: "ignore", stdout: "ignore", stderr: "ignore" },
-          );
+          const cmd = process.platform === "win32"
+            ? ["powershell", "-NoProfile", "-NonInteractive", "-Command", `Wait-Process -Id ${pid} -ErrorAction SilentlyContinue`]
+            : ["tail", `--pid=${pid}`, "-f", "/dev/null"];
+          const proc = Bun.spawn(cmd, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
           cleanups.push(() => { try { proc.kill(); } catch {} });
           void proc.exited.then(() => done());
         } catch {}
