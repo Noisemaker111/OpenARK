@@ -48,7 +48,7 @@ function makeClientRec(overrides: Partial<GrindRecord> = {}): GrindRecord {
     side: "client",
     tier: "load",
     tag: "d3d11-vis-oracle",
-    source: "docs/VISIBILITY_ARCHITECTURE.md",
+    source: "bench/vis-oracle/tames-behind.json",
     gpu: { ms: 7.5, vramMb: 3400, vramBudgetMb: 7100, spillMb: 0 },
     ram: { wsMb: 3200, privMb: 3000, peakWsMb: 3500 },
     cpu: { pct: 18.0, cores: 2.2, gtMs: 8.82, rtMs: 3.46, rhiMs: 2.1 },
@@ -73,7 +73,7 @@ function makeServerRec(overrides: Partial<GrindRecord> = {}): GrindRecord {
     side: "server",
     tier: "idle",
     tag: "wave9-theisland-idle",
-    source: "docs/PERF.md#theisland-idle-wave9",
+    source: "bench/theisland/idle-wave9.json",
     gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
     ram: { wsMb: 1410.4, privMb: 1342.4, peakWsMb: 1410.4 },
     cpu: { pct: 2.9, cores: 0.029, gtMs: 0.6, rtMs: null, rhiMs: null },
@@ -111,8 +111,8 @@ describe("ASE GrindRecord schema validation & ledger I/O", () => {
 
   test("appendLedgerRecords deduplicates idempotently across path slash variants", () => {
     const ledger = path.join(tmpRoot, "dedup.jsonl");
-    const r1 = makeServerRec({ source: "docs\\PERF.md#theisland" });
-    const r2 = makeServerRec({ source: "docs/PERF.md#theisland" });
+    const r1 = makeServerRec({ source: "bench\\theisland\\idle.json" });
+    const r2 = makeServerRec({ source: "bench/theisland/idle.json" });
     const first = appendLedgerRecords(ledger, [r1], { dedup: true });
     expect(first).toEqual({ added: 1, skipped: 0, total: 1 });
     const second = appendLedgerRecords(ledger, [r2], { dedup: true });
