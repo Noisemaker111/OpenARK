@@ -55,7 +55,22 @@ export interface HygieneReport {
   violations: string[];
 }
 
+/** The repo's own files under `dir` (tracked, plus untracked that git does not ignore): agent worktrees,
+ *  build output and other ignored trees inside the checkout are not the repo. Falls back to a plain walk. */
 function walkFiles(dir: string): string[] {
+  const r = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."], { cwd: dir, encoding: "utf8" });
+  if (r.status === 0) {
+    return r.stdout
+      .split("\0")
+      .filter(Boolean)
+      .map((f) => path.join(dir, f))
+      .filter((f) => existsSync(f))
+      .sort();
+  }
+  return walkFs(dir);
+}
+
+function walkFs(dir: string): string[] {
   const out: string[] = [];
   let entries;
   try {
@@ -66,7 +81,7 @@ function walkFiles(dir: string): string[] {
   for (const e of entries) {
     if (e.isDirectory() && SKIP_WALK_DIRS.has(e.name)) continue;
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) out.push(...walkFiles(p));
+    if (e.isDirectory()) out.push(...walkFs(p));
     else if (e.isFile()) out.push(p);
   }
   return out.sort();
