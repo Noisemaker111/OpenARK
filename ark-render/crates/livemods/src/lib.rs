@@ -438,6 +438,18 @@ mod tick {
         Path::new(DEFAULT_MODS_REL_DIR).join(format!("{id}.mod")).exists()
     }
 
+    /// Runs `$e`; during the first pass also records its time under `$name`.
+    macro_rules! timed {
+        ($first:expr, $prof:expr, $name:expr, $e:expr) => {{
+            let t = $first.then(Instant::now);
+            let r = $e;
+            if let Some(t) = t {
+                $prof.push(($name, t.elapsed().as_secs_f64() * 1000.0));
+            }
+            r
+        }};
+    }
+
     fn tick(st: &mut State, gm: usize) {
         crate::sampler::end_frame();
         crate::hitreg::settle_if_waiting();
@@ -461,9 +473,14 @@ mod tick {
     }
 
     fn pass(st: &mut State, gm: usize, now: Instant, ch: &Changed) {
-        let payload_changed = crate::payload_ver::tick(&st.dir, ch);
-        let stream_origin_changed = crate::stream_origin::tick(&st.dir, ch, &st.on, &st.sync.capable);
-        crate::mod_rules::tick(gm, now);
+        // The first pass sets every module up in one game-thread frame; on a handover it runs
+        // right after the swap while players reconnect, so its cost is logged per module.
+        let first = !st.first_pass_done;
+        let mut prof: Vec<(&'static str, f64)> = Vec::new();
+        let first_pass_started = first.then(Instant::now);
+        let payload_changed = timed!(first, prof, "payload_ver", crate::payload_ver::tick(&st.dir, ch));
+        let stream_origin_changed = timed!(first, prof, "stream_origin", crate::stream_origin::tick(&st.dir, ch, &st.on, &st.sync.capable));
+        timed!(first, prof, "mod_rules", crate::mod_rules::tick(gm, now));
         let wanted_payload = crate::payload_ver::current_wanted();
         let on = players::connected(gm);
         if !st.first_pass_done {
@@ -506,37 +523,42 @@ mod tick {
         let catch_up = st.sync.catch_up(&active_mod_ids());
         if !catch_up.is_empty() { eprintln!("livemods: catching up players behind the server's mods: {}", sync::describe(&catch_up, |p| players::name(*p))); send(&catch_up); receipt(st); }
         let notices = st.sync.notices(now); if !notices.is_empty() { send(&notices); receipt(st); }
-        crate::handover::tick(&st.dir, gm, &st.on, &st.sync.capable, ch);
-        crate::analytics::tick(&st.dir, gm, ch);
-        crate::pings::tick(&st.sync.capable);
-        crate::map_sync::tick(&st.dir, gm, &st.sync.capable);
-        crate::map_social::tick(&st.dir, gm, &st.on, &st.sync.capable, ch);
-        crate::map_beds::tick(&st.dir, gm, &st.sync.capable, ch);
-        crate::atlas::tick(&st.dir, ch);
-        crate::census::tick(&st.dir, ch);
-        crate::probe::tick(&st.dir, ch);
-        crate::weapons::tick(&st.dir, ch, &st.sync.capable);
-        crate::crafting::tick();
-        crate::stacking::tick(&st.dir);
-        crate::hitreg::tick(&st.dir);
-        crate::netrate::tick(&st.dir, gm, ch);
-        crate::sampler::tick(&st.dir, ch);
+        timed!(first, prof, "handover", crate::handover::tick(&st.dir, gm, &st.on, &st.sync.capable, ch));
+        timed!(first, prof, "analytics", crate::analytics::tick(&st.dir, gm, ch));
+        timed!(first, prof, "pings", crate::pings::tick(&st.sync.capable));
+        timed!(first, prof, "map_sync", crate::map_sync::tick(&st.dir, gm, &st.sync.capable));
+        timed!(first, prof, "map_social", crate::map_social::tick(&st.dir, gm, &st.on, &st.sync.capable, ch));
+        timed!(first, prof, "map_beds", crate::map_beds::tick(&st.dir, gm, &st.sync.capable, ch));
+        timed!(first, prof, "atlas", crate::atlas::tick(&st.dir, ch));
+        timed!(first, prof, "census", crate::census::tick(&st.dir, ch));
+        timed!(first, prof, "probe", crate::probe::tick(&st.dir, ch));
+        timed!(first, prof, "weapons", crate::weapons::tick(&st.dir, ch, &st.sync.capable));
+        timed!(first, prof, "crafting", crate::crafting::tick());
+        timed!(first, prof, "stacking", crate::stacking::tick(&st.dir));
+        timed!(first, prof, "hitreg", crate::hitreg::tick(&st.dir));
+        timed!(first, prof, "netrate", crate::netrate::tick(&st.dir, gm, ch));
+        timed!(first, prof, "sampler", crate::sampler::tick(&st.dir, ch));
         let settings_before = ch.has(LIVE_SETTINGS_KV).then(|| file_mtime(&st.dir.join(LIVE_APPLIED_JSON))).flatten();
-        crate::live_settings::tick(&st.dir, gm, ch);
+        timed!(first, prof, "live_settings", crate::live_settings::tick(&st.dir, gm, ch));
         if ch.has(LIVE_SETTINGS_KV)
             && file_mtime(&st.dir.join(LIVE_APPLIED_JSON)) != settings_before
         {
             broadcast_activity_to(&st.sync.capable, "settings", "done", 3_500, "Server settings updated");
         }
-        crate::skin_wardrobe::tick(&st.dir, gm);
-        crate::item_remap::tick(now);
-        crate::wild_levels::tick(&st.dir, ch);
-        crate::build_rules::tick(gm, now);
-        crate::dino_collision::tick(&st.dir, gm, ch);
-        crate::sdk_dump::tick(&st.dir, ch);
-        crate::spawns::tick(&st.dir, ch);
-        crate::vigil::tick(&st.dir, gm, &st.on, now);
-        crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch);
+        timed!(first, prof, "skin_wardrobe", crate::skin_wardrobe::tick(&st.dir, gm));
+        timed!(first, prof, "item_remap", crate::item_remap::tick(now));
+        timed!(first, prof, "wild_levels", crate::wild_levels::tick(&st.dir, ch));
+        timed!(first, prof, "build_rules", crate::build_rules::tick(gm, now));
+        timed!(first, prof, "dino_collision", crate::dino_collision::tick(&st.dir, gm, ch));
+        timed!(first, prof, "sdk_dump", crate::sdk_dump::tick(&st.dir, ch));
+        timed!(first, prof, "spawns", crate::spawns::tick(&st.dir, ch));
+        timed!(first, prof, "vigil", crate::vigil::tick(&st.dir, gm, &st.on, now));
+        timed!(first, prof, "telemetry", crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch));
+        if let Some(t0) = first_pass_started {
+            prof.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let top: Vec<String> = prof.iter().take(6).filter(|p| p.1 >= 1.0).map(|(n, ms)| format!("{n} {ms:.0}")).collect();
+            eprintln!("livemods: first pass {:.0} ms (slowest, ms: {})", t0.elapsed().as_secs_f64() * 1000.0, top.join(", "));
+        }
     }
 
     fn run_post_mount_remap(st: &State) {
