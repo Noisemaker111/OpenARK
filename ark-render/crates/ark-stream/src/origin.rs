@@ -2737,6 +2737,13 @@ impl OriginClient {
         (inserted, Ok(()))
     }
 
+    /// Cache net-miss counter only: one lock, no latency-reservoir sort. Hot paths that
+    /// just need fetch pressure must use this, never `metrics()` (which clones and sorts
+    /// up to 16k latency samples on every call).
+    pub fn net_misses_count(&self) -> u64 {
+        self.cache.lock().map(|c| c.net_misses).unwrap_or(0)
+    }
+
     pub fn metrics(&self) -> OriginClientMetrics {
         let c = self.cache.lock().unwrap();
         let (samples, p50, p95, p99, max) = self.latencies.lock().unwrap().percentiles();

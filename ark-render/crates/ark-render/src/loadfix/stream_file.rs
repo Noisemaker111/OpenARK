@@ -12,6 +12,7 @@
 //! prefetch (spatial/thrash/telemetry).
 
 mod handle;
+mod materialize;
 mod prefetch;
 mod transport;
 
@@ -211,7 +212,13 @@ pub(crate) fn open_read(norm_path: &str) -> *mut c_void {
         return std::ptr::null_mut();
     };
     match c.open_read(norm_path) {
-        Some(fh) => FStreamFileHandle::into_raw_with_hash(fh, handle::fnv1a_path_hash(norm_path)),
+        Some(fh) => {
+            // Keep every file the game loads unpacked on disk (materialize.rs): the
+            // background workers write it to its real mirror path, after which the
+            // directory index serves it as a plain local file at NVMe speed.
+            materialize::enqueue(norm_path);
+            FStreamFileHandle::into_raw_with_hash(fh, handle::fnv1a_path_hash(norm_path))
+        }
         None => std::ptr::null_mut(),
     }
 }
@@ -254,6 +261,7 @@ fn hand_off_client(c: &OriginClient, live_handles: usize) -> String {
 /// Logs final streaming telemetry and hands the client off on payload deactivation.
 pub(super) fn on_deactivate() {
     use prefetch::{EVICTION_GEN, THRASH_TRACKER, log_milestone};
+    materialize::stop();
     if !is_active() {
         return;
     }
