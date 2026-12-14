@@ -16,7 +16,7 @@ pub enum ArkStr {
 
 impl ArkStr {
     /// The form UE4 would write for `v`: narrow when every char fits in a byte.
-    pub fn from_str(v: &str) -> ArkStr {
+    pub fn new(v: &str) -> ArkStr {
         if v.is_empty() {
             ArkStr::Empty
         } else if v.chars().all(|c| (c as u32) < 0x80) {
@@ -147,7 +147,7 @@ impl<'a> Reader<'a> {
         }
         let units = n.checked_neg().and_then(|u| usize::try_from(u).ok()).ok_or_else(|| format!("string length {n} at {at}"))?;
         let raw = self.bytes(units.checked_mul(2).ok_or("string length")?)?;
-        Ok(ArkStr::Wide(raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()))
+        Ok(ArkStr::Wide(raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect()))
     }
 
     pub fn name(&mut self) -> Result<NameRef, String> {
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn strings_round_trip_in_every_form() {
-        for s in [ArkStr::Empty, ArkStr::from_str("Dodo"), ArkStr::from_str("Brontë ü"), ArkStr::Narrow(vec![0xe9, 0])] {
+        for s in [ArkStr::Empty, ArkStr::new("Dodo"), ArkStr::new("Brontë ü"), ArkStr::Narrow(vec![0xe9, 0])] {
             let mut w = Writer::default();
             w.string(&s);
             let mut r = Reader::new(w.as_slice());
@@ -253,8 +253,8 @@ mod tests {
             assert_eq!(r.pos(), w.len());
         }
         assert_eq!(ArkStr::Narrow(vec![0xe9, 0]).to_string_lossy(), "é");
-        assert!(ArkStr::from_str("None").is_ascii("None"));
-        assert!(!ArkStr::from_str("Nonee").is_ascii("None"));
+        assert!(ArkStr::new("None").is_ascii("None"));
+        assert!(!ArkStr::new("Nonee").is_ascii("None"));
     }
 
     #[test]

@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn every_tag_kind_round_trips_and_none_ends_the_stream() {
-        let names: Vec<ArkStr> = ["None", "Health", "FloatProperty", "bAlive", "boolproperty", "Color", "ByteProperty", "EColor", "Loc", "StructProperty", "Vector", "Items", "ArrayProperty", "ObjectProperty"].map(ArkStr::from_str).to_vec();
+        let names: Vec<ArkStr> = ["None", "Health", "FloatProperty", "bAlive", "boolproperty", "Color", "ByteProperty", "EColor", "Loc", "StructProperty", "Vector", "Items", "ArrayProperty", "ObjectProperty"].map(ArkStr::new).to_vec();
         let n = |index| NameRef { index, instance: 0 };
         let props = vec![
             Property { name: n(1), ty: n(2), size: 4, index: 0, tag: Tag::None, value: 100f32.to_le_bytes().to_vec() },
