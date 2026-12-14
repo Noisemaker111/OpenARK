@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-
-// codeHash shells out to git per gate check; the slow-box timeout needs room.
-test.timeout = 30_000;
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault } from "./cases.ts";
@@ -96,24 +93,25 @@ function rec(c: string, pass: boolean, extra: Partial<ParityRecord> = {}): Parit
 describe("gate", () => {
   const opts = clientOpts().filter((o) => o.on).map((o) => o.id);
   const good: Ledger = { client_opts_unproven: { why: "", opts }, records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true)] };
-  test("passing, current records open it", () => {
+  // parityGate shells out to git (codeHash) several times; give these tests room on a busy box.
+  test("passing, current records open it", { timeout: 30_000 }, () => {
     expect(parityGate(true, good).errors).toEqual([]);
   });
-  test("no record for today's default bits closes it", () => {
+  test("no record for today's default bits closes it", { timeout: 30_000 }, () => {
     const l = { ...good, records: good.records.map((r) => (r.case === "arkfix-defaults" ? { ...r, bits: ["BIT_CORES"] } : r)) };
     expect(parityGate(false, l).errors.join()).toMatch(/arkfix-defaults/);
   });
-  test("a stale record warns for check and fails a release", () => {
+  test("a stale record warns for check and fails a release", { timeout: 30_000 }, () => {
     const l = { ...good, records: good.records.map((r) => (r.case === "arkfix-defaults" ? { ...r, code_hash: "0" } : r)) };
     expect(parityGate(false, l).errors).toEqual([]);
     expect(parityGate(false, l).warnings.join()).toMatch(/arkfix-defaults/);
     expect(parityGate(true, l).errors.join()).toMatch(/arkfix-defaults/);
   });
-  test("a blind harness (shortcuts passed) closes it", () => {
+  test("a blind harness (shortcuts passed) closes it", { timeout: 30_000 }, () => {
     const l = { ...good, records: [...good.records, rec("behavior-shortcuts", true)] };
     expect(parityGate(false, l).errors.join()).toMatch(/can't see frozen/);
   });
-  test("a new default-on client opt closes it", () => {
+  test("a new default-on client opt closes it", { timeout: 30_000 }, () => {
     const l = { ...good, client_opts_unproven: { why: "", opts: opts.slice(1) } };
     expect(parityGate(false, l).errors.join()).toMatch(new RegExp(opts[0]!.replace(".", "\\.")));
   });
