@@ -479,11 +479,29 @@ type TrySlotResult =
   | { ok: true; lease: RigLease }
   | { ok: false; holder: LeaseRecord };
 
+/**
+ * A lease whose slot runs no rig ARK and saw no activity (lease written, game started, game log written) for this
+ * long is idle: a waiter takes it over. Dec 14: workers held a slot for up to 2 h while building or reading, and
+ * accept and other workers waited on it with no game running.
+ */
+export const IDLE_LEASE_S = 15 * 60;
+
+/** The last time the holder did anything on its slot. */
+export function slotLastActivityMs(paths: SlotPaths, rec: LeaseRecord): number {
+  const t = [Date.parse(rec.since)];
+  for (const f of [paths.leaseFile, paths.stateFile, paths.logFile]) {
+    try {
+      t.push(statSync(f).mtimeMs);
+    } catch {}
+  }
+  return Math.max(...t.filter(Number.isFinite));
+}
+
 function tryAcquireSlot(
   slot: RigSlotName,
   owner: string,
   ttlS: number,
-  opts: Required<Pick<AcquireOpts, "home" | "pid" | "branch" | "now" | "isPidAlive" | "log">> & { onExpire?: (l: RigLease) => void },
+  opts: Required<Pick<AcquireOpts, "home" | "pid" | "branch" | "now" | "isPidAlive" | "log">> & { onExpire?: (l: RigLease) => void; slotRunning?: (slot: RigSlotName) => boolean },
 ): TrySlotResult {
   const paths = slotPaths(slot, opts.home);
   return withClaimLock(paths.claimFile, () => {
@@ -491,7 +509,9 @@ function tryAcquireSlot(
     const nowMs = opts.now();
     const st = leaseStatus(existing, nowMs, opts.isPidAlive);
     if (st === "active" && existing) {
-      return { ok: false, holder: existing };
+      const idleS = (nowMs - slotLastActivityMs(paths, existing)) / 1000;
+      if (!opts.slotRunning || opts.slotRunning(slot) || idleS < IDLE_LEASE_S) return { ok: false, holder: existing };
+      opts.log(`takeover ${slot}: holder ${existing.owner} (${existing.branch}, pid ${existing.pid}) runs no rig ARK and was idle ${Math.round(idleS / 60)} min (>= ${IDLE_LEASE_S / 60})`);
     }
     if (existing && (st === "dead_pid" || st === "expired")) {
       const why = st === "dead_pid"
@@ -526,7 +546,7 @@ export function acquireRigLease(owner: string, ttlS: number = DEFAULT_LEASE_TTL_
   const now = opts.now ?? (() => Date.now());
   const alive = opts.isPidAlive ?? isPidAlive;
   const log = opts.log ?? ((m: string) => console.log(`[rig-lease] ${m}`));
-  const common = { home, pid, branch, now, isPidAlive: alive, log, onExpire: opts.onExpire };
+  const common = { home, pid, branch, now, isPidAlive: alive, log, onExpire: opts.onExpire, slotRunning: opts.slotRunning };
 
   if (opts.slot) {
     if (opts.slot === "rig-2" && opts.freeRamGiB) {
@@ -619,7 +639,8 @@ async function waitForLeaseEvent(
     }
 
     // 3. Single wakeup timer at the earliest lease expiry or outer wait deadline.
-    const expiries = holders.map((h) => Date.parse(h.expires)).filter(Number.isFinite);
+    // A holder that goes idle (IDLE_LEASE_S with no game and no activity) can be taken over then too.
+    const expiries = holders.flatMap((h) => [Date.parse(h.expires), slotLastActivityMs(slotPaths(h.slot, home), h) + IDLE_LEASE_S * 1000]).filter(Number.isFinite);
     const earliest = expiries.length ? Math.min(...expiries, deadlineMs) : deadlineMs;
     const waitMs = Math.max(50, earliest - Date.now() + 50);
     const t = setTimeout(done, waitMs);
