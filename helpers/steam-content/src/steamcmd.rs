@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const STEAMCMD_ZIP_URL: &str = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip";
+#[cfg(windows)]
 const MAX_ZIP_BYTES: u64 = 64 * 1024 * 1024;
 
 /// SteamCMD install folder: `OPENARK_STEAMCMD_DIR`, else
