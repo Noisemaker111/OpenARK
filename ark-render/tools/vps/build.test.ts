@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SshResult } from "../lib/ssh.ts";
-import { runBuild, workspaceManifestScript } from "./build.ts";
+import { runBuild, workspaceFiles, workspaceManifestScript } from "./build.ts";
 
 describe("remote workspace manifest", () => {
   const bash = Bun.which("bash");
@@ -72,4 +72,26 @@ describe("vps build result", () => {
     log.mockClear();
     err.mockClear();
   });
+});
+
+test("a workspace build sends the standalone crates its members depend on by path", () => {
+  // Dec 14 2026: `vps test livemods panel` sent every member but not crates/ark-net-fast (excluded,
+  // its own [workspace]), so cargo could not load arkfix's manifest on the box.
+  const root = mkdtempSync(join(tmpdir(), "ws-files-"));
+  try {
+    const crate = (dir: string, toml: string) => {
+      mkdirSync(join(root, dir, "src"), { recursive: true });
+      writeFileSync(join(root, dir, "Cargo.toml"), toml);
+      writeFileSync(join(root, dir, "src", "lib.rs"), "");
+    };
+    writeFileSync(join(root, "Cargo.toml"), '[workspace]\nmembers = ["crates/arkfix", "crates/livemods"]\nexclude = ["crates/ark-net-fast"]\n');
+    crate("crates/arkfix", '[package]\nname = "arkfix"\n[dependencies]\nark-net-fast = { path = "../ark-net-fast" }\n');
+    crate("crates/livemods", '[package]\nname = "livemods"\n');
+    crate("crates/ark-net-fast", '[package]\nname = "ark-net-fast"\n[workspace]\n');
+    const files = workspaceFiles(["crates/livemods"], ["crates/arkfix", "crates/livemods"], root).map((f) => f.replace(/\\/g, "/"));
+    expect(files).toContain("crates/ark-net-fast/Cargo.toml");
+    expect(files).toContain("crates/arkfix/Cargo.toml");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

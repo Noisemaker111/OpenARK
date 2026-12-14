@@ -643,7 +643,9 @@ export async function cmdSimRpc(args: string[]): Promise<number> {
 export async function cmdSimRun(args: string[]): Promise<number> {
   const dashIdx = args.indexOf("--");
   const ownArgs = dashIdx >= 0 ? args.slice(0, dashIdx) : args;
-  const scenarioArgs = dashIdx >= 0 ? args.slice(dashIdx + 1) : [];
+  // `openark sim run x -- --flag v` arrives here without its `--` (openark takes the first one),
+  // so with no `--` the scenario sees every flag; it looks its own up by name.
+  const scenarioArgs = dashIdx >= 0 ? args.slice(dashIdx + 1) : ownArgs;
 
   const testmap = getFlag(ownArgs, "--testmap") ?? null;
   const socket = getFlag(ownArgs, "--socket") ?? null;

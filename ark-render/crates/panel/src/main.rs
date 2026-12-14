@@ -198,6 +198,7 @@ async fn main() {
             }
             spawn_status_poller(app.clone());
             spawn_bob_chat_watcher(app.clone());
+            handover::boot_mods::spawn_watcher(app.clone());
             let shutdown_tx = app.shutdown.clone();
             let app_router = routes::router(app);
             let l = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("{listen}: {e}"));

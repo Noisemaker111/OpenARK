@@ -210,10 +210,14 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
 
 /** Files a remote workspace build sends: the target's own paths plus every workspace member. The
  *  manifest lists every member, so a member not sent kept a stale Cargo.toml on the box (Dec 14:
- *  `vps test arkfix` failed on livemods' and panel's pre-helpers `../ark-contracts` paths). */
+ *  `vps test arkfix` failed on livemods' and panel's pre-helpers `../ark-contracts` paths), and the
+ *  standalone crates members depend on by path (Dec 14: `vps test livemods panel` failed to load
+ *  arkfix's `crates/ark-net-fast`, which the workspace excludes). */
 export function workspaceFiles(paths: Iterable<string>, members: Iterable<string>, repoDir = REPO): string[] {
   const out: string[] = [];
-  for (const p of new Set([...paths, ...[...members].filter((m) => !m.startsWith("../"))])) collectFiles(p, out, repoDir);
+  const memberDirs = [...members];
+  const withDeps = collectTransitiveDeps(discoverWorkspace(repoDir), memberDirs).map((m) => m.dir);
+  for (const p of new Set([...paths, ...[...memberDirs, ...withDeps].filter((m) => !m.startsWith("../"))])) collectFiles(p, out, repoDir);
   return [...new Set(out)];
 }
 

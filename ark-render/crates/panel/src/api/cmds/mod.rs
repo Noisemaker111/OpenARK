@@ -52,6 +52,12 @@ pub static COMMANDS: &[Entry] = &[
     entry::<cluster::BackupDelete>(),
     sh("restore-map", "fast one-map save restore (~15 s, other maps untouched)", &[Arg::positional("map", "map name"), Arg::optional("backup", "latest (default) or a backup file name")], shell::restore_map),
     entry::<cluster::Update>(),
+    terminal(
+        "boot-mods",
+        "each supervised map's boot mods against the mods it runs live; --watch hands over the ones a live add left behind, as the website does (terminal only)",
+        &[Arg::flag("watch", "hand over maps that are due"), Arg::flag("until-handover", "with --watch: stop after the first handover"), REST],
+        shell::boot_mods,
+    ),
     sh("env", "sub-second local snapshot (live maps, hashes, testmaps, Wine maps, payload)", &[Arg::flag("json", "raw JSON")], shell::env),
     sh(
         "wait",
