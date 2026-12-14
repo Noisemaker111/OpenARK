@@ -5,8 +5,8 @@
 //! ark-stream tiny-disk --tiny "<ARK (Stream)>" [--cache DIR] [--apply] [--json]
 //! ark-stream tiny-disk --tiny "<ARK (Stream)>" --cold-copy <DIR>
 //! ```
-//! `--cold-copy` writes a Tiny as a fresh install has it: every file except the ones the Steam
-//! catalog serves and Workshop mods, with an empty download cache (per-map cold join measurements,
+//! `--cold-copy` writes a Tiny as a fresh install has it: the install's own files (its receipt)
+//! and every other file except the ones the Steam catalog serves and Workshop mods, with an empty download cache (per-map cold join measurements,
 //! `tools/tiny-joins.ts`). It opens a throwaway empty cache, never the folder's own.
 //! Without `--apply` it only reports: install files (not in the Steam catalog), unpacked
 //! catalog files, the cache file (allocated and logical bytes, live blocks) and how much of
@@ -100,12 +100,20 @@ fn catalog_id(client: &OriginClient, path: &Path) -> Option<u32> {
 pub fn cold_copy(client: &OriginClient, tiny_root: &Path, dst: &Path) -> std::io::Result<(u64, u64)> {
     let mut files = Vec::new();
     walk(tiny_root, &mut files);
+    // The files a Tiny install puts on disk up front (its receipt), catalog files included.
+    let receipt: std::collections::HashSet<String> = std::fs::read(tiny_root.join(".ark-patcher-stream.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v["files"].as_object().map(|m| m.keys().map(|k| k.to_ascii_lowercase()).collect()))
+        .unwrap_or_default();
+    let own_cache = tiny_root.join("ShooterGame/Binaries/Win64/ark-stream-cache");
     let (mut n, mut bytes) = (0u64, 0u64);
     for (path, len) in files {
-        if in_cache_dir(&path, tiny_root) || catalog_id(client, &path).is_some() {
+        let rel = path.strip_prefix(tiny_root).map_err(std::io::Error::other)?;
+        let installed = receipt.contains(&rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase());
+        if in_cache_dir(&path, &own_cache) || (!installed && catalog_id(client, &path).is_some()) {
             continue;
         }
-        let rel = path.strip_prefix(tiny_root).map_err(std::io::Error::other)?;
         // Workshop mods come from steamcmd after a join, not with a fresh install.
         if rel.starts_with("ShooterGame/Content/Mods") {
             continue;

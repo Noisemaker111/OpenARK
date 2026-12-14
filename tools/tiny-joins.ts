@@ -11,12 +11,17 @@
 // `stream_stats` milestones (`chunk_net_bytes` = Steam CDN bytes on the wire) in
 // `Win64/ark-render-diag.jsonl`. Results: `<out>/tiny-joins.json` and `<out>/tiny-joins.md`.
 //
-// The slot's own Tiny folder is moved aside for the run and put back at the end (also on error).
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+// It runs in its own rig home (`%LOCALAPPDATA%\OpenARK-accept\tiny-joins-home`, via
+// OPENARK_ACCEPT_RIG), so the shared accept slots and their warm caches are never touched, and
+// the game still counts as a rig ARK (under OpenARK-accept), never as Jon's. The cold Tiny is
+// made from Jon's Tiny folder, read only.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { acquireOrWait, install, openark, rigHome, say, sh, up, down } from "./accept/rig.ts";
 import type { RigLease, RigSlotName } from "./accept/lease.ts";
+
+type Rig = typeof import("./accept/rig.ts");
+let rig: Rig;
 
 const root = resolve(import.meta.dir, "..");
 const HOST = "203.0.113.11";
@@ -91,14 +96,14 @@ export function tableMd(rows: Row[]): string {
 const arkStream = join(root, "target", "fast", "ark-stream.exe");
 
 function audit(dir: string): Disk {
-  const out = sh([arkStream, "tiny-disk", "--tiny", dir, "--json"]);
+  const out = rig.sh([arkStream, "tiny-disk", "--tiny", dir, "--json"]);
   return JSON.parse(out).before as Disk;
 }
 
 const total = (d: Disk) => d.install_bytes + d.unpacked_bytes + d.cache_allocated;
 
 function vps(args: string[], stdin?: string): string {
-  return sh(["bun.exe", join(root, "tools", "openark.ts"), "vps", ...args], { stdin });
+  return rig.sh(["bun.exe", join(root, "tools", "openark.ts"), "vps", ...args], { stdin });
 }
 
 function testmapStatus(name: string): { query_port: number; server_password?: string; state?: string } {
@@ -108,23 +113,23 @@ function testmapStatus(name: string): { query_port: number; server_password?: st
 
 /** The payload logs `world_spawn` on the same transition `game wait world` waits for; fails if the game exits. */
 function waitWorldSpawn(diag: string, pid: number): void {
-  sh(["watch-run", "wait", "--log", diag, "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"stream_failed"', "--pid", String(pid), "--stall", "300"]);
+  rig.sh(["watch-run", "wait", "--log", diag, "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"stream_failed"', "--pid", String(pid), "--stall", "300"]);
 }
 
 /** One launch: boot to the menu, join, reach the world; returns that session's milestones. */
 function session(lease: RigLease, target: string, password: string | undefined): Milestone[] {
   const diag = join(lease.paths.win64, "ark-render-diag.jsonl");
   if (existsSync(diag)) rmSync(diag);
-  const pid = up(lease, 1200);
+  const pid = rig.up(lease, 1200);
   try {
     const pidArgs = ["--pid", String(pid)];
     const join_ = ["game", "join", target, ...pidArgs, "--timeout", "900"];
-    if (password) openark([...join_, "--password-stdin"], [0], password, lease);
-    else openark(join_, [0], undefined, lease);
-    openark(["game", "wait", "world", ...pidArgs, "--timeout", "1800"], [0], undefined, lease);
+    if (password) rig.openark([...join_, "--password-stdin"], [0], password, lease);
+    else rig.openark(join_, [0], undefined, lease);
+    rig.openark(["game", "wait", "world", ...pidArgs, "--timeout", "1800"], [0], undefined, lease);
     waitWorldSpawn(diag, pid);
   } finally {
-    down(lease);
+    rig.down(lease);
   }
   return milestonesOf(readFileSync(diag, "utf8"));
 }
@@ -138,55 +143,62 @@ async function main(argv: string[]): Promise<number> {
   for (const m of maps) if (!MAPS[m]) throw new Error(`unknown map ${m} (one of ${Object.keys(MAPS).join(", ")})`);
   const out = resolve(values.out ?? join(root, "target", "tiny-joins"));
   mkdirSync(out, { recursive: true });
-  sh(["cargo.exe", "build", "-q", "--profile", "fast", "-p", "ark-stream", "--bin", "ark-stream"], { cwd: join(root, "ark-render") });
+  const accept = join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept");
+  const home = join(accept, "tiny-joins-home");
+  process.env.OPENARK_ACCEPT_RIG = home;
+  rig = await import("./accept/rig.ts");
+  rig.sh(["cargo.exe", "build", "-q", "--profile", "fast", "-p", "ark-stream", "--bin", "ark-stream"], { cwd: join(root, "ark-render") });
 
-  const lease = await acquireOrWait("tiny-joins", 7200, { slot: values.slot as RigSlotName | undefined, wait: true });
+  const slot = (values.slot ?? "rig-2") as RigSlotName;
+  const lease = await rig.acquireOrWait("tiny-joins", 7200, { slot, wait: true });
   const dir = lease.paths.dir;
-  const warm = `${dir}.warm-tiny-joins`;
-  const template = join(rigHome, "tiny-joins", "cold");
+  const template = join(accept, "tiny-joins", "cold");
+  /** A cold slot: template copy, Goldberg identity, rig settings, empty shared cache. */
+  const fresh = (src: string) => {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(join(home, "stream-cache"), { recursive: true, force: true });
+    rig.prepareSlot(slot, true, { srcTiny: src, home });
+  };
   const rows: Row[] = [];
   try {
-    if (!values["no-install"]) install(lease);
-    if (existsSync(warm)) throw new Error(`${warm} exists: a previous run did not restore the slot; move it back to ${dir} first`);
     rmSync(template, { recursive: true, force: true });
-    say(`cold template: ${sh([arkStream, "tiny-disk", "--tiny", dir, "--cold-copy", template]).trim()}`);
-    renameSync(dir, warm);
+    rig.say(`cold copy of Jon's Tiny: ${rig.sh([arkStream, "tiny-disk", "--tiny", rig.jonTiny(), "--cold-copy", template]).trim()}`);
+    fresh(template);
+    if (!values["no-install"]) rig.install(lease);
+    // The template now carries this checkout's payload and the slot's identity.
+    rmSync(template, { recursive: true, force: true });
+    rig.say(`cold template: ${rig.sh([arkStream, "tiny-disk", "--tiny", dir, "--cold-copy", template]).trim()}`);
     for (const map of maps) {
       const name = `t95-${map.toLowerCase()}`.slice(0, 20);
       const row: Row = { map, menuNet: null, worldNet: null, gameReadToWorld: null, joinSeconds: null, diskAfter: null, duplicateAfter: null, rejoinNet: null, diskAfterRejoin: null };
       rows.push(row);
       try {
-        rmSync(dir, { recursive: true, force: true });
-        sh(["robocopy", template, dir, "/MIR", "/NFL", "/NDL", "/NJH", "/NP"], { ok: [0, 1, 2, 3] });
-        say(`[${map}] testmap ${name} up`);
+        fresh(template);
+        rig.say(`[${map}] testmap ${name} up`);
         vps(["testmap", "up", name, "--owner", "tiny-joins", "--ttl", "7200", "--map", MAPS[map]!, "--mods", "", "--offpc-client", "--wait"]);
         const st = testmapStatus(name);
         const target = `${HOST}:${st.query_port}`;
-        const cold = sessionNumbers(session(lease, target, st.server_password));
-        Object.assign(row, cold);
+        Object.assign(row, sessionNumbers(session(lease, target, st.server_password)));
         const d1 = audit(dir);
         row.diskAfter = total(d1);
         row.duplicateAfter = d1.duplicate_wire_bytes;
         const again = sessionNumbers(session(lease, target, st.server_password));
         row.rejoinNet = again.worldNet;
         row.diskAfterRejoin = total(audit(dir));
-        say(`[${map}] ${JSON.stringify(row)}`);
+        rig.say(`[${map}] ${JSON.stringify(row)}`);
       } catch (e) {
-        row.error = (e as Error).message.split("\n")[0]!.slice(0, 200);
-        say(`[${map}] failed: ${row.error}`);
+        const msg = (e as Error).message;
+        row.error = msg.trim().split("\n").pop()!.slice(0, 200);
+        rig.say(`[${map}] failed: ${msg}`);
       } finally {
         try {
-          vps(["testmap", "down", name]);
+          vps(["testmap", "down", name, "--owner", "tiny-joins"]);
         } catch {}
         writeFileSync(join(out, "tiny-joins.json"), JSON.stringify(rows, null, 2));
         writeFileSync(join(out, "tiny-joins.md"), tableMd(rows) + "\n");
       }
     }
   } finally {
-    if (existsSync(warm)) {
-      rmSync(dir, { recursive: true, force: true });
-      renameSync(warm, dir);
-    }
     lease.release();
   }
   console.log(tableMd(rows));
