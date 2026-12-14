@@ -1,4 +1,4 @@
-//! Hold-for-wheel (opt `wheel`, live toggle, on by default). Hold the ping key (middle mouse)
+//! Hold-for-wheel (opt `wheel`, live toggle, off by default until the parity gate takes UI opts). Hold the ping key (middle mouse)
 //! for the command wheel: the left half is the player side (ping, map, weapon light, name tags),
 //! the right half the dino side (ARK's whistles: follow, stop, move here, attack, stances). Hold it
 //! while aiming at one of your own tames and that tame's stock commands open instead (`tame.rs`).
