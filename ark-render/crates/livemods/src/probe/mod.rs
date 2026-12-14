@@ -1,9 +1,10 @@
 //! Testmap-only dino behavior probe (`dino-probe.req`) watching wild species react to a stand-in player.
 mod bpscan;
 mod bt;
+mod ko;
 
 use ark_contracts::kv::atomic_write_logged;
-use ark_contracts::paths::{DINO_BPSCAN_REQ, DINO_BT_REQ, DINO_PROBE_REQ, DINO_PROBE_TSV, is_prod_map};
+use ark_contracts::paths::{DINO_BPSCAN_REQ, DINO_BT_REQ, DINO_KO_JSON, DINO_KO_REQ, DINO_PROBE_REQ, DINO_PROBE_TSV, is_prod_map};
 use ark_server_abi::offsets::{
     ACTOR_DESTROY, ACTOR_DESTROY_SLOT, DINO_UNSTASIS, FIND_TARGET, GET_TARGETING_DESIRE, OBJ_CLASS, OBJ_INDEX,
     SET_ACTOR_TICK_ENABLED, SPAWN_ACTOR, TELEPORT_TO, UPDATE_PHYSICS_VOLUME, WILD_TEAM_MAX, WORLD_AUTH_GAME_MODE,
@@ -81,6 +82,8 @@ struct ProbeRun {
 
 thread_local! {
     static RUN: RefCell<Option<ProbeRun>> = const { RefCell::new(None) };
+    static KO: RefCell<Option<ko::KoRun>> = const { RefCell::new(None) };
+    static TRACK: RefCell<Option<(ko::Track, Instant)>> = const { RefCell::new(None) };
 }
 
 fn actor_loc(actor: usize) -> Option<FVector> {
@@ -214,17 +217,20 @@ pub(crate) fn destroy_stand_ins(world: usize) -> usize {
     found.len()
 }
 
+/// `UWorld::SpawnActor(class, loc, rot, params)`; 0 on failure.
+fn spawn_actor(world: usize, cls: usize, loc: &FVector, rot: &FRotator, params: &FActorSpawnParameters) -> usize {
+    let spawn: extern "C" fn(usize, usize, *const FVector, *const FRotator, *const FActorSpawnParameters) -> usize =
+        unsafe { std::mem::transmute(SPAWN_ACTOR) };
+    spawn(world, cls, loc, rot, params)
+}
+
 pub(crate) fn spawn_test_player(world: usize, loc: FVector) -> usize {
     let gm = unsafe { *((world + WORLD_AUTH_GAME_MODE) as *const usize) };
     if gm == 0 {
         return 0;
     }
     let Some(pawn_cls) = reflect::get::<usize>(gm, "DefaultPawnClass").filter(|&c| c != 0) else { return 0 };
-    let spawn: extern "C" fn(usize, usize, *const FVector, *const FRotator, *const FActorSpawnParameters) -> usize =
-        unsafe { std::mem::transmute(SPAWN_ACTOR) };
-    let rot = FRotator::default();
-    let params = FActorSpawnParameters::no_fail(0);
-    let p = spawn(world, pawn_cls, &loc, &rot, &params);
+    let p = spawn_actor(world, pawn_cls, &loc, &FRotator::default(), &FActorSpawnParameters::no_fail(0));
     if p != 0 {
         let set_tick: extern "C" fn(usize, bool) = unsafe { std::mem::transmute(SET_ACTOR_TICK_ENABLED) };
         set_tick(p, false);
@@ -451,7 +457,7 @@ fn ask_game(world: usize, player: usize, entry: &SpeciesEntry, res: &mut ProbeRe
     }
 }
 
-const REQUESTS: [&str; 3] = [DINO_PROBE_REQ, DINO_BPSCAN_REQ, DINO_BT_REQ];
+const REQUESTS: [&str; 4] = [DINO_PROBE_REQ, DINO_BPSCAN_REQ, DINO_BT_REQ, DINO_KO_REQ];
 
 pub fn tick(dir: &Path, ch: &Changed) {
     if !REQUESTS.iter().any(|r| ch.has(r)) {
@@ -470,6 +476,28 @@ pub fn tick(dir: &Path, ch: &Changed) {
     }
     if ch.has(DINO_BT_REQ) {
         bt::bt_scan(dir);
+    }
+    if ch.has(DINO_KO_REQ)
+        && let Ok(text) = std::fs::read_to_string(dir.join(DINO_KO_REQ))
+    {
+        let _ = std::fs::remove_file(dir.join(DINO_KO_REQ));
+        let world = game_world();
+        if text.lines().any(|l| l.trim() == "track=1") {
+            let species = text.lines().find_map(|l| l.trim().strip_prefix("species=")).unwrap_or("Therizino");
+            let secs = text.lines().find_map(|l| l.trim().strip_prefix("secs=")).and_then(|v| v.parse().ok()).unwrap_or(600);
+            let t = ko::track_start(world, species, secs);
+            TRACK.with(|k| *k.borrow_mut() = Some((t, Instant::now())));
+            return;
+        }
+        if text.lines().any(|l| l.trim() == "report=1") {
+            let species = text.lines().find_map(|l| l.trim().strip_prefix("species=")).unwrap_or("Therizino");
+            atomic_write_logged("probe", &dir.join(DINO_KO_JSON), &ko::report(world, species));
+            return;
+        }
+        match ko::start(world, ko::parse_request(&text)) {
+            Ok(run) => KO.with(|k| *k.borrow_mut() = Some(run)),
+            Err(e) => atomic_write_logged("probe", &dir.join(DINO_KO_JSON), &format!("{{\"error\":\"{e}\"}}\n")),
+        }
     }
     if ch.has(DINO_PROBE_REQ) {
         RUN.with(|cell| {
@@ -515,6 +543,24 @@ fn start(dir: &Path) -> Option<ProbeRun> {
 /// Every game tick: the world-parity probe (`parity.req`), then this dino probe (`probe.req`).
 pub fn step(dir: &Path) {
     crate::parity_probe::on_tick(dir);
+    TRACK.with(|k| {
+        let mut k = k.borrow_mut();
+        if let Some((t, started)) = k.as_mut() {
+            let world = game_world();
+            if world != 0 && ko::track_step(world, dir, t, *started) {
+                *k = None;
+            }
+        }
+    });
+    KO.with(|k| {
+        let mut k = k.borrow_mut();
+        if let Some(run) = k.as_mut() {
+            let world = game_world();
+            if world != 0 && ko::step(world, dir, run) {
+                *k = None;
+            }
+        }
+    });
     RUN.with(|cell| {
         let mut guard = cell.borrow_mut();
         if guard.is_none() {

@@ -1,6 +1,6 @@
 //! High-rate nearby replication and animated dedicated-server hitboxes (`net-rate.kv`).
 #[cfg(target_os = "linux")]
-mod anim;
+pub(crate) mod anim;
 mod plan;
 #[cfg(target_os = "linux")]
 mod telemetry;
