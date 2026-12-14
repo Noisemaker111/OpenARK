@@ -266,6 +266,12 @@ pub async fn start(c: &Config, map: &str) -> Result<(), String> {
     write_server_files(c, map)?;
     write_start_script(c, map)?;
     systemctl(&["start", &c.unit(map)]).await?;
+    // A map started here is a live map: enable it so it returns after a reboot too. Best-effort
+    // (the boot sync in `ark serve` re-checks every cluster map); the start already succeeded.
+    match crate::bootsync::set_unit_enabled(&c.unit(map), true).await {
+        Ok(_) => job_log(format!("{map}: enabled at boot")),
+        Err(e) => job_log(format!("{map}: WARNING could not enable at boot ({e}); it will not return after a reboot until fixed (deploy/cpu-priority.sh installs the polkit + sudoers rules)")),
+    }
     job_log(format!("{map}: starting; loading the map takes one to three minutes"));
     Ok(())
 }

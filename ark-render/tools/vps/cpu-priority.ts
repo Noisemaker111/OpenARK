@@ -1,6 +1,8 @@
 // `vps.ts cpu-priority <status|apply|bench>`: live ARK maps win the VPS CPU over builds, test copies and other projects.
-// The policy (two cgroup v2 weights) lives in crates/panel/deploy/cpu-priority.sh, which install.sh also runs;
-// this file reads its numbers from there, checks the kernel's live cgroup files and measures a map's ticks under a build.
+// The policy (two cgroup v2 weights and the map slice's MemoryLow floor) lives in
+// crates/panel/deploy/cpu-priority.sh, which install.sh also runs; that script additionally installs
+// the ark polkit rule and enables the panel's cluster maps, so `apply` is also the boot-survival repair.
+// This file reads its numbers from there, checks the kernel's live cgroup files and measures a map's ticks under a build.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { shQuote, sshRun } from "../lib/ssh.ts";
@@ -14,16 +16,18 @@ export const MAP_SLICE = String.raw`system-ark\x2dmap.slice`;
 export interface CpuPolicy {
   mapSliceWeight: number;
   sessionWeight: number;
+  /** MemoryLow floor for the map slice, MiB: builds reclaim before map memory drops below this. */
+  mapMemoryLowMb: number;
 }
 
-/** Reads the two weights from cpu-priority.sh so the check and the installer can never disagree. */
+/** Reads the policy numbers from cpu-priority.sh so the check and the installer can never disagree. */
 export function parseCpuPolicy(script: string): CpuPolicy {
   const num = (name: string) => {
     const m = new RegExp(`^${name}=(\\d+)\\s*(?:#.*)?$`, "m").exec(script);
     if (!m) throw new Error(`cpu-priority.sh has no ${name}=<number>`);
     return Number(m[1]);
   };
-  return { mapSliceWeight: num("MAP_SLICE_WEIGHT"), sessionWeight: num("SESSION_WEIGHT") };
+  return { mapSliceWeight: num("MAP_SLICE_WEIGHT"), sessionWeight: num("SESSION_WEIGHT"), mapMemoryLowMb: num("MAP_MEMORY_LOW_MB") };
 }
 
 export function loadCpuPolicy(): CpuPolicy {
@@ -35,6 +39,7 @@ export const CPU_PRIORITY_PROBE = String.raw`
 R=/sys/fs/cgroup
 w() { cat "$1/cpu.weight" 2>/dev/null || echo -; }
 echo "weight map_slice $(w "$R/system.slice/system-ark\x2dmap.slice")"
+echo "memory_low map_slice $(cat "$R/system.slice/system-ark\x2dmap.slice/memory.low" 2>/dev/null || echo -)"
 echo "weight system $(w "$R/system.slice")"
 echo "weight user $(w "$R/user.slice")"
 for p in $(pgrep -x ShooterGameServ); do
@@ -55,6 +60,8 @@ export interface ServerCgroup {
 
 export interface CpuPriorityProbe {
   weights: { mapSlice: number | null; system: number | null; user: number | null };
+  /** Live MemoryLow of the map slice, bytes; null when the slice/file is absent. */
+  mapSliceMemoryLowBytes: number | null;
   servers: ServerCgroup[];
 }
 
@@ -68,10 +75,13 @@ export function classifyCgroup(cgroup: string): { kind: ServerKind; name: string
 
 export function parseCpuPriorityProbe(raw: string): CpuPriorityProbe {
   const weights: CpuPriorityProbe["weights"] = { mapSlice: null, system: null, user: null };
+  let mapSliceMemoryLowBytes: number | null = null;
   const servers: ServerCgroup[] = [];
   for (const line of raw.split(/\r?\n/)) {
     const [tag, a, ...rest] = line.trim().split(" ");
-    if (tag === "weight") {
+    if (tag === "memory_low" && a === "map_slice") {
+      mapSliceMemoryLowBytes = /^\d+$/.test(rest[0] ?? "") ? Number(rest[0]) : null;
+    } else if (tag === "weight") {
       const v = /^\d+$/.test(rest[0] ?? "") ? Number(rest[0]) : null;
       if (a === "map_slice") weights.mapSlice = v;
       else if (a === "system") weights.system = v;
@@ -81,7 +91,7 @@ export function parseCpuPriorityProbe(raw: string): CpuPriorityProbe {
       servers.push({ pid: Number(a), cgroup, ...classifyCgroup(cgroup) });
     }
   }
-  return { weights, servers };
+  return { weights, mapSliceMemoryLowBytes, servers };
 }
 
 export interface CpuPriorityVerdict {
@@ -94,6 +104,11 @@ export function cpuPriorityVerdict(p: CpuPriorityProbe, policy: CpuPolicy): CpuP
   const maps = p.servers.filter((s) => s.kind === "map");
   if (maps.length && p.weights.mapSlice !== policy.mapSliceWeight) {
     problems.push(`map slice weight ${p.weights.mapSlice ?? "?"} (want ${policy.mapSliceWeight})`);
+  }
+  const wantLowBytes = policy.mapMemoryLowMb * 1024 * 1024;
+  if (maps.length && (p.mapSliceMemoryLowBytes === null || p.mapSliceMemoryLowBytes < wantLowBytes)) {
+    const have = p.mapSliceMemoryLowBytes === null ? "?" : `${Math.round(p.mapSliceMemoryLowBytes / 1048576)}MiB`;
+    problems.push(`map slice MemoryLow ${have} (want >= ${policy.mapMemoryLowMb}MiB)`);
   }
   if (p.weights.user !== policy.sessionWeight) {
     problems.push(`user.slice weight ${p.weights.user ?? "?"} (want ${policy.sessionWeight})`);
@@ -111,7 +126,8 @@ export function formatCpuPriorityLine(p: CpuPriorityProbe, policy: CpuPolicy): s
   const tests = p.servers.filter((s) => s.kind === "test").length;
   const counts = `${maps} map${maps === 1 ? "" : "s"} high, ${tests} test cop${tests === 1 ? "y" : "ies"} low`;
   if (v.ok) {
-    return `  CPU:       maps first (map slice ${p.weights.mapSlice ?? "-"}, user.slice ${p.weights.user}): ${counts}`;
+    const low = p.mapSliceMemoryLowBytes === null ? "-" : `${Math.round(p.mapSliceMemoryLowBytes / 1048576)}MiB`;
+    return `  CPU:       maps first (map slice ${p.weights.mapSlice ?? "-"}, user.slice ${p.weights.user}, MemoryLow ${low}): ${counts}`;
   }
   return `  CPU:       NOT SET: ${v.problems.join("; ")}; ${counts}. Fix: bun tools/vps.ts cpu-priority apply`;
 }
@@ -120,6 +136,9 @@ export function formatCpuPriorityStatus(p: CpuPriorityProbe, policy: CpuPolicy):
   const lines = [formatCpuPriorityLine(p, policy).replace(/^ {2}CPU: {7}/, "CPU priority: ")];
   lines.push(
     `  weights: ${MAP_SLICE}=${p.weights.mapSlice ?? "-"} system.slice=${p.weights.system ?? "-"} user.slice=${p.weights.user ?? "-"}`,
+  );
+  lines.push(
+    `  memory:  ${MAP_SLICE} MemoryLow=${p.mapSliceMemoryLowBytes === null ? "-" : `${Math.round(p.mapSliceMemoryLowBytes / 1048576)}MiB`} (want >= ${policy.mapMemoryLowMb}MiB; builds reclaim first)`,
   );
   for (const s of p.servers) {
     const tier = s.kind === "map" ? "map " : s.kind === "test" ? "test" : "??? ";
@@ -300,7 +319,7 @@ export function formatBenchResult(map: string, r: BenchResult): string {
 function usage(): never {
   console.log(`Usage:
   bun tools/vps.ts cpu-priority status [--json]   live cgroup weights and which slice every ShooterGameServer runs in
-  bun tools/vps.ts cpu-priority apply             run crates/panel/deploy/cpu-priority.sh as root on the box (live, no restarts)
+  bun tools/vps.ts cpu-priority apply             run crates/panel/deploy/cpu-priority.sh as root on the box (live, no restarts: CPU weights, map-slice MemoryLow, ark polkit rule, enable cluster maps)
   bun tools/vps.ts cpu-priority bench [--map TheIsland] [--heartbeats 3] [--crate arkfix] [--workspace <vps dir>] [--json]
                                                   a map's tick heartbeats with and without a full-core cargo build (~4 min)`);
   process.exit(1);

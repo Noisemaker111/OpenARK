@@ -31,14 +31,13 @@ export function parsePanelInstall(out: string): PanelInstallResult {
 }
 
 /**
- * Restarts ark-panel as the `ark` user. `systemctl restart` needs root (polkit asks), so the fallback is
- * what systemctl does anyway: SIGTERM the unit's MainPID (serve waits for running map jobs, then exits)
- * and let `Restart=always` start the new binary 3 s later. Waits on the exit event, never polls.
+ * Restarts ark-panel as the `ark` user. The polkit rule from deploy/cpu-priority.sh lets `ark`
+ * restart ark-panel (and ark-map@*) with no password, so plain `systemctl restart` is the path;
+ * serve waits for running map jobs, then exits, and Restart=always starts the new binary 3 s later.
+ * (The old SIGTERM-MainPID fallback existed only because that rule was missing on the box.)
  */
 const PANEL_RESTART = `restart_panel() {
-  systemctl --no-ask-password restart ark-panel 2>/dev/null && return 0
-  local old; old=$(systemctl show -p MainPID --value ark-panel)
-  [ "\${old:-0}" -gt 0 ] && kill -TERM "$old" && watch-run wait --pid "$old" --exit --stall 0 --quiet
+  systemctl --no-ask-password restart ark-panel
 }`;
 
 /** The host-side install: backup, atomic swap, restart, health wait (new MainPID runs the new binary), rollback on failure. */
