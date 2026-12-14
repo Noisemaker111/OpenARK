@@ -19,7 +19,7 @@ use crate::game::field::{
     UUI_Inventory_bHasRemoteInventory,
 };
 use crate::ue::{FString, sym};
-use game_toolkit::call::{OrigSlot, fn_addr};
+use game_toolkit::call::{GameFn, OrigSlot, fn_addr};
 use game_toolkit::ptr::{DefaultUserAddr, GamePtr, Validity};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering::Acquire, Ordering::Release};
@@ -98,8 +98,9 @@ pub fn extra_inventory(inventory: usize, mine: usize, open: usize) -> Option<usi
 /// The container inventory open next to the player's in the inventory screen, 0 when none.
 fn open_container(pc: usize) -> usize {
     static FNS: std::sync::OnceLock<Option<(GetHud, WeakGet)>> = std::sync::OnceLock::new();
-    let Some((get_hud, weak_get)) = *FNS.get_or_init(|| unsafe {
-        Some((std::mem::transmute::<usize, GetHud>(sym(SYM_GET_SHOOTER_HUD)?), std::mem::transmute::<usize, WeakGet>(sym(SYM_WEAK_GET)?)))
+    let Some((get_hud, weak_get)) = *FNS.get_or_init(|| {
+        let f = |name: &str| sym(name).and_then(GameFn::from_addr).map(GameFn::as_fn);
+        Some((f(SYM_GET_SHOOTER_HUD)?, f(SYM_WEAK_GET)?))
     }) else {
         return 0;
     };
