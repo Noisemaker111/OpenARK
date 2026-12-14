@@ -1,7 +1,7 @@
 //! World-parity probe for `openark parity` (Stage 55): a speedup only counts when the world behaves
 //! like stock. On a testmap, `parity.req` starts a run: it sets the arkfix mask and the empty-map
-//! 3 Hz switch for the run, keeps the map empty for `empty_secs`, then flies a seeded route for
-//! `route_secs` (calling `TickStasisForCharacter` each tick at the route position, the call a
+//! 3 Hz switch for the run, keeps the map empty for `empty_secs`, then hovers at seeded wild-dino
+//! spots for `route_secs` (calling `TickStasisForCharacter` each tick at the hover position, the call a
 //! player's character makes, so the world wakes around it the way it does for a player) and writes
 //! one `parity.jsonl` row a second: dinos awake/moving/speed (all and near the route), tamed food,
 //! supply crates moving, structures, world clock and frames. `tools/parity` runs A (stock) and B
@@ -13,8 +13,10 @@ use std::collections::HashMap;
 pub const PARITY_REQ: &str = "parity.req";
 pub const PARITY_JSONL: &str = "parity.jsonl";
 pub const SCHEMA: u32 = 1;
-/// Route speed: a flyer crossing the map (Pteranodon ~ 20 m/s).
-pub const VIEWER_SPEED_CM_S: f32 = 2_000.0;
+/// How long the route viewer hovers at one wild-dino spot before moving to the next. A fly-through
+/// at 20 m/s spends ~200 s on a single inter-spot leg and wakes almost nothing for long; hovering
+/// keeps TickStasisForCharacter on the same dinos so they wake and wander where the probe can see.
+pub const DWELL_SECS: f32 = 30.0;
 /// "Near the route": inside the 250 m a player keeps awake.
 pub const NEAR_CM: f32 = 25_000.0;
 /// Moved more than this between two 1 s samples counts as moving.
@@ -78,27 +80,14 @@ pub fn pick_waypoints(seed: u64, candidates: &[(u64, [f32; 3])], n: usize) -> Ve
     (0..n).map(|_| c[(xorshift(&mut s) % c.len() as u64) as usize].1).collect()
 }
 
-/// Position after `t` seconds at `speed` along the waypoints, there and back again.
-pub fn route_position(wps: &[[f32; 3]], speed: f32, t: f32) -> Option<[f32; 3]> {
+/// Position after `t` seconds: hovering at waypoint `t / DWELL_SECS`, cycling through them.
+pub fn route_position(wps: &[[f32; 3]], t: f32) -> Option<[f32; 3]> {
     let first = *wps.first()?;
-    let legs: Vec<f32> = wps.windows(2).map(|w| dist(w[0], w[1])).collect();
-    let total: f32 = legs.iter().sum();
-    if total <= 0.0 {
+    if wps.len() == 1 || DWELL_SECS <= 0.0 {
         return Some(first);
     }
-    let mut d = (speed * t.max(0.0)) % (2.0 * total);
-    if d > total {
-        d = 2.0 * total - d;
-    }
-    for (i, len) in legs.iter().enumerate() {
-        if d <= *len {
-            let f = if *len > 0.0 { d / len } else { 0.0 };
-            let (a, b) = (wps[i], wps[i + 1]);
-            return Some([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]);
-        }
-        d -= len;
-    }
-    wps.last().copied()
+    let i = ((t.max(0.0) / DWELL_SECS) as usize) % wps.len();
+    Some(wps[i])
 }
 
 pub fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -258,11 +247,13 @@ mod tests {
     }
 
     #[test]
-    fn route_goes_there_and_back() {
+    fn route_hovers_at_each_waypoint_then_cycles() {
         let w = [[0.0, 0.0, 0.0], [1000.0, 0.0, 0.0]];
-        assert_eq!(route_position(&w, 100.0, 5.0), Some([500.0, 0.0, 0.0]));
-        assert_eq!(route_position(&w, 100.0, 15.0), Some([500.0, 0.0, 0.0]));
-        assert_eq!(route_position(&w, 100.0, 20.0), Some([0.0, 0.0, 0.0]));
+        assert_eq!(route_position(&w, 0.0), Some([0.0, 0.0, 0.0]));
+        assert_eq!(route_position(&w, DWELL_SECS - 1.0), Some([0.0, 0.0, 0.0]));
+        assert_eq!(route_position(&w, DWELL_SECS + 1.0), Some([1000.0, 0.0, 0.0]));
+        assert_eq!(route_position(&w, 2.0 * DWELL_SECS + 1.0), Some([0.0, 0.0, 0.0]));
+        assert_eq!(route_position(&[], 1.0), None);
     }
 
     #[test]

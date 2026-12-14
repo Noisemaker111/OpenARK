@@ -1,6 +1,6 @@
 //! Game-thread side of the parity probe: applies the run's switches, drives the route viewer
 //! every tick, samples the world once a second, restores the switches when the run ends.
-use super::{PARITY_JSONL, PARITY_REQ, Request, STATUS_FOOD, Sample, Tracker, VIEWER_SPEED_CM_S, parse_request, pick_waypoints, route_position};
+use super::{PARITY_JSONL, PARITY_REQ, Request, STATUS_FOOD, Sample, Tracker, parse_request, pick_waypoints, route_position};
 use ark_contracts::kv::now_unix_ms;
 use ark_contracts::paths::is_prod_map;
 use ark_server_abi::offsets::WILD_TEAM_MAX;
@@ -95,7 +95,7 @@ pub fn on_tick(dir: &Path) {
         let now = Instant::now();
         if let Some(run) = &st.run
             && let Some(since) = run.route_started
-            && let Some(at) = route_position(&run.waypoints, VIEWER_SPEED_CM_S, now.duration_since(since).as_secs_f32())
+            && let Some(at) = route_position(&run.waypoints, now.duration_since(since).as_secs_f32())
         {
             tick_stasis_at(game_world(), FVector { x: at[0], y: at[1], z: at[2] });
         }
@@ -219,7 +219,7 @@ fn step(run: &mut Run, now: Instant) -> bool {
         phase: if run.route_started.is_some() { "route" } else { "empty" },
         world_time: world_time_seconds(world),
         frames: frames.saturating_sub(run.last_frames),
-        viewer: run.route_started.and_then(|t| route_position(&run.waypoints, VIEWER_SPEED_CM_S, now.duration_since(t).as_secs_f32())),
+        viewer: run.route_started.and_then(|t| route_position(&run.waypoints, now.duration_since(t).as_secs_f32())),
         ..Default::default()
     };
     run.last_frames = frames;
