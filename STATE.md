@@ -4,6 +4,7 @@ Updated: 2026-12-14
 Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a5e6`). What each part does and the command for it: README "What OpenARK does".
 
 ## Now (Dec 13)
+- Stage 97 agent reliability (Dec 14): hiccup ledger of the day's workers and lands in the Stage 97 handoff folder (80 min of failed lands, 14 of 28). Fixed in tooling: land lock + start/end/result lines (`tools/land-lock.ts`), parity out of land and one record file per run (`tools/parity/records/`, `tools/parity/needs.ts`), check passes shared by every worktree (`tools/gate/pass.ts`), `ready` never moved to a Linux box (compute's this-PC mark on `tools/openark.ts`), accept builds and boots once per run in its own cargo target with step timeouts and a loader-state reset before launch (`tools/accept/session.ts`).
 
 - Joining is the main pain: Join -> in-world takes 4.5-6.5 min on the rig (Stage 65). A warm TheIsland load freezes the game thread ~216 s; reading the 12.3 GiB read set is ~7 s of that (Stage 63), the rest is ARK's own package work (~37k assets, ~5.6 ms each). The server drops a pending connection at 300 s (`InitialConnectTimeout`), which is the "Host Pending Connection Timeout". Stage 67 (`openark load-profile`, load-gated sampler) is cutting the biggest stage with identical world.
 - In progress: Stage 67 load cut, Stage 68 in-world proofs (wheels, map tames, craft-from-inventory, reload; TheIsland A2S stuck at 1 player), Stage 55.1 parity gate live runs (answers "does 3 Hz empty change the world"), Stage 69 taming speed.
@@ -57,7 +58,7 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a
 ## Live infrastructure and shipping
 
 - Bare-metal host `203.0.113.11`: 6 ASE maps, low RAM (Xeon E3-1270 v6, 62 GiB). Operated with `bun tools/openark.ts vps`. Mods are cluster-wide (Jon, Dec 7).
-- Ship: `openark land` (the one gate: check + Linux crates on the box + accept + stale parity cases at once, then push plain commits to main), then `openark app-release [--bump patch|minor]`. Payload-only when no `EXE_INPUTS` changed since the last v-tag. Stage times are in `target/app-release-runs.jsonl` and `target/land-runs.jsonl`.
+- Ship: `openark land` (the one gate: check, reused from a worker's `ready` on the same tree + Linux crates on the box + accept with one rig boot per run; parity records must already exist, `ready` runs the branch's own cases; then push plain commits to main), then `openark app-release [--bump patch|minor]`. Payload-only when no `EXE_INPUTS` changed since the last v-tag. Stage times are in `target/app-release-runs.jsonl` and `target/land-runs.jsonl`.
 - One version everywhere: tag `vX.Y.Z` = site = GitHub release = payload code `X*1_000_000 + Y*1_000 + Z` (`helpers/ark-contracts/src/release.rs`).
 - One build folder: repo-root `target/` for every workspace (`.cargo/config.toml`).
 
