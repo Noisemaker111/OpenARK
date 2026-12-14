@@ -65,6 +65,12 @@ pub fn reflect_to_json(val: &ReflectValue) -> Value {
             json!({ "ptr": fmt_ptr(*ptr), "name": name, "class": class })
         }
         ReflectValue::Array(items) => Value::Array(items.iter().map(reflect_to_json).collect()),
+        // tools/sim/rpc.ts refuses this shape as a whole list: read `<path>.length` and index past it.
+        ReflectValue::Truncated { items, length } => json!({
+            "$truncated": true,
+            "length": length,
+            "items": items.iter().map(reflect_to_json).collect::<Vec<_>>(),
+        }),
         ReflectValue::Struct { type_name, fields } => {
             let mut m = Map::new();
             m.insert("$type".into(), Value::String(type_name.clone()));
@@ -156,6 +162,40 @@ fn parse_rot3(v: &Value, key: &str, step: &str) -> Result<FRotator, RpcErr> {
     Err(RpcErr::invalid_params(step, format!("'{key}' must be [pitch,yaw,roll] or {{pitch,yaw,roll}}")))
 }
 
+/// A class argument: a loaded class's `0x..` pointer (what `load_class` returns) or an asset path.
+fn resolve_class(params: &Value, key: &str, step: &str) -> Result<usize, RpcErr> {
+    let v = params.get(key).ok_or_else(|| RpcErr::invalid_params(step, format!("missing param '{key}'")))?;
+    let raw = match v {
+        Value::Object(o) => o.get("ptr").and_then(Value::as_str).unwrap_or(""),
+        Value::String(s) => s.as_str(),
+        _ => "",
+    }
+    .trim();
+    if raw.is_empty() {
+        return Err(RpcErr::invalid_params(step, format!("'{key}' must be a class path, a class 0x pointer, or {{ptr}}")));
+    }
+    if let Some(ptr) = parse_ptr_hex(raw) {
+        return if unsafe { is_valid_uobj(ptr) } && reflect::is_a(ptr, "Class") {
+            Ok(ptr)
+        } else {
+            Err(RpcErr::invalid_params(step, format!("'{raw}' is not a loaded class (pass load_class's ptr or the asset path)")))
+        };
+    }
+    load_class(raw).map_err(|e| RpcErr::runtime(step, e))
+}
+
+/// Why `give_item` cannot make a blueprint of an item class, read from its defaults: sparkpowder
+/// with `blueprint: true` came back a plain item and 11 minutes went into a craft-throttle ghost.
+/// `UPrimalItem::AddNewItem` (server 0x7b2b46..0x7b2b87) sets `bIsBlueprint` on a forced blueprint
+/// only when `bCanBeBlueprint` is on and `bPreventItemBlueprint` is off.
+pub fn blueprint_refusal(class_name: &str, can_be_blueprint: Option<bool>, prevent_blueprint: Option<bool>) -> Option<String> {
+    match (can_be_blueprint, prevent_blueprint) {
+        (_, Some(true)) => Some(format!("{class_name} has bPreventItemBlueprint: ARK never makes a blueprint of it")),
+        (Some(false), _) => Some(format!("{class_name} has bCanBeBlueprint off (resources and consumables): ARK makes a plain item instead")),
+        _ => None,
+    }
+}
+
 fn resolve_target(val: Option<&Value>, meta: &TickMeta, world: usize, step: &str) -> Result<usize, RpcErr> {
     let v = val.ok_or_else(|| RpcErr::invalid_params(step, "missing target object/actor"))?;
     if let Some(obj) = v.as_object()
@@ -235,6 +275,7 @@ pub const SUPPORTED_METHODS: &[&str] = &[
     "load_class",
     "spawn",
     "destroy",
+    "describe",
     "find_actors",
     "get_prop",
     "get_props",
@@ -291,7 +332,6 @@ pub fn dispatch(
             if !is_canonical_ptr(world) {
                 return Err(RpcErr::runtime("spawn.world", "no active UWorld"));
             }
-            let cls_path = require_str(params, "class", "spawn.parse_params")?;
             let loc = match params.get("location") {
                 Some(v) => parse_vec3(v, "location", "spawn.parse_location")?,
                 None => FVector { x: 0.0, y: 0.0, z: 25_000.0 },
@@ -309,7 +349,7 @@ pub fn dispatch(
                 _ => 0,
             };
             let no_fail = params.get("no_fail").and_then(Value::as_bool).unwrap_or(true);
-            let cls = load_class(cls_path).map_err(|e| RpcErr::runtime("spawn.load_class", e))?;
+            let cls = resolve_class(params, "class", "spawn.load_class")?;
             let actor = spawn_actor(world, cls, loc, rot, owner, instigator, no_fail)
                 .map_err(|e| RpcErr::runtime("spawn.SpawnActor", e))?;
             let actual = actor_location_yaw(actor);
@@ -331,6 +371,20 @@ pub fn dispatch(
             let name = reflect::obj_name(actor);
             let destroyed = destroy_actor(world, actor);
             Ok(json!({ "actor": fmt_ptr(actor), "name": name, "destroyed": destroyed }))
+        }
+
+        "describe" => {
+            let actor = resolve_target(params.get("target").or_else(|| params.get("actor")), meta, world, "describe.resolve_target")?;
+            let loc_yaw = actor_location_yaw(actor);
+            Ok(json!({
+                "actor": fmt_ptr(actor),
+                "ptr": fmt_ptr(actor),
+                "name": reflect::obj_name(actor),
+                "class": reflect::class_name(actor),
+                "valid": unsafe { is_valid_uobj(actor) },
+                "location": loc_yaw.map(|(p, _)| json!(p)).unwrap_or(Value::Null),
+                "yaw": loc_yaw.map(|(_, y)| json!(y)).unwrap_or(Value::Null),
+            }))
         }
 
         "find_actors" => {
@@ -515,7 +569,7 @@ pub fn dispatch(
 
         "give_item" => {
             let target = resolve_target(params.get("target").or_else(|| params.get("actor")), meta, world, "give_item.resolve_target")?;
-            let item_path = require_str(params, "item_class", "give_item.parse_params")?;
+            let item_path = params.get("item_class").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
             let quantity = params.get("quantity").and_then(Value::as_i64).unwrap_or(1).max(1) as i32;
             let equip = params.get("equip").and_then(Value::as_bool).unwrap_or(false);
             let quality = params.get("quality").and_then(Value::as_f64).unwrap_or(0.0) as f32;
@@ -527,10 +581,27 @@ pub fn dispatch(
                     .filter(|&p| unsafe { is_valid_uobj(p) })
                     .ok_or_else(|| RpcErr::runtime("give_item.inventory", "target has no valid MyInventoryComponent"))?
             };
-            let cls = load_class(item_path).map_err(|e| RpcErr::runtime("give_item.load_class", e))?;
+            let cls = resolve_class(params, "item_class", "give_item.load_class")?;
+            if blueprint {
+                let cdo = class_cdo(cls);
+                let why = blueprint_refusal(
+                    &reflect::obj_name(cls),
+                    reflect::get_bool(cdo, "bCanBeBlueprint"),
+                    reflect::get_bool(cdo, "bPreventItemBlueprint"),
+                );
+                if let Some(why) = why {
+                    return Err(RpcErr::invalid_params("give_item.blueprint", why));
+                }
+            }
             let item = add_new_item_ex(cls, inv, quantity, equip, quality, !blueprint, blueprint, true);
             if item == 0 {
                 return Err(RpcErr::runtime("give_item.AddNewItem", format!("AddNewItem returned null for '{item_path}'")));
+            }
+            if blueprint && reflect::get_bool(item, "bIsBlueprint") == Some(false) {
+                return Err(RpcErr::runtime(
+                    "give_item.blueprint",
+                    format!("ARK made a plain {} ({}) instead of a blueprint; it is in the inventory", reflect::obj_name(cls), fmt_ptr(item)),
+                ));
             }
             let id = item_id_of(item).unwrap_or([0, 0]);
             let qty = reflect::get::<i32>(item, "ItemQuantity").unwrap_or(quantity);
@@ -656,5 +727,19 @@ pub fn dispatch(
         }
 
         other => Err(RpcErr::method_not_found(other)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blueprint_refusal;
+
+    #[test]
+    fn give_item_refuses_a_blueprint_ark_would_hand_out_as_a_plain_item() {
+        assert!(blueprint_refusal("PrimalItemResource_Sparkpowder_C", Some(false), Some(false)).unwrap().contains("bCanBeBlueprint"));
+        assert!(blueprint_refusal("PrimalItem_X_C", Some(true), Some(true)).unwrap().contains("bPreventItemBlueprint"));
+        assert_eq!(blueprint_refusal("PrimalItem_WeaponStonePick_C", Some(true), Some(false)), None);
+        // A class whose flags cannot be read is tried; the created item is checked after AddNewItem.
+        assert_eq!(blueprint_refusal("PrimalItem_Unknown_C", None, None), None);
     }
 }

@@ -13,7 +13,8 @@
 // 88830, Attack YOUR Target 88833, Order: Enable Following 111, Order: Disable Following 110).
 // For this spawned player ARK accepts those picks (TryMultiUse returns true) but issues no order;
 // a real player's picks need a live check.
-import type { SimClient, SimScenarioContext, SimScenarioResult, Vec3 } from "../rpc.ts";
+import type { SimClient, Vec3 } from "../rpc.ts";
+import type { SimScenarioContext, SimScenarioResult } from "../runner.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const PAWN = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTest_Male_C";
