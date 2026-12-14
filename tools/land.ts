@@ -16,7 +16,9 @@
 // keeps main fast-forward only; CI still runs tools/check.ts on every push.
 // Each stage writes a start and an end line to target/land-runs.jsonl and the land one result line, so a land's
 // state is read, never guessed (tools/land-lock.ts runState); each proof's full output goes to target/land/<name>.log.
-// target/land.lock makes a second land in the same checkout refuse at once.
+// target/land.lock makes a second land in the same checkout refuse at once. Before its push, land fetches; if origin/main
+// moved during the gate it rebases the stack and gates again only when the new commits touch the stack's files. The
+// push carries OPENARK_LAND_PUSH and `.githooks/pre-push` refuses any other push to main ("use openark land").
 // Queue (Stage 104, tools/land-queue.ts): `--queue` appends to target/land-queue.jsonl and starts a land in the
 // background unless one runs. A land takes everything queued, stacks it on main in order (a SHA that conflicts
 // is dropped and named in its result line), gates the whole stack once, and when it ends starts the next land
@@ -29,7 +31,7 @@ import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
-import { enqueue, hotfixWhy, queued, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
+import { enqueue, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -248,37 +250,41 @@ function linuxCrates(): { name: string; dir: string }[] {
 
 // Shared code the Linux crates build from: a change there needs them tested too.
 const SHARED = ["helpers/", "games/", "Cargo.lock", "ark-render/Cargo.lock", "ark-render/Cargo.toml", "rust-toolchain"];
-const linux = linuxCrates().filter((c) => changed.some((f) => f.startsWith(`${c.dir}/`) || SHARED.some((s) => f.startsWith(s))));
-const parity = parityGate(true);
-const rerun = [...new Set(parity.rerun)];
-if (rerun.length) {
-  fail(
-    `parity FAILED: no passing record for the code being landed:\n${parity.errors.map((e) => `  ${e}`).join("\n")}\n` +
-      `Land never runs parity (~10 min). Run it, then land again (the record file lands with this push):\n  bun tools/openark.ts parity run ${rerun.join(" ")}`,
-  );
-}
-let acceptOpen = false;
-try {
-  acceptGate();
-} catch {
-  acceptOpen = true;
-}
-
-const proofs: Promise<string | null>[] = [];
-say("── gate");
-if (process.platform === "win32") {
-  const reused = passFor(root, contentTree(root), gateOs());
-  if (reused) say(`   check: this tree already passed at ${reused.at} (${reused.wallS}s); not run again`);
-  else {
-    say("   check: no pass recorded for this exact tree (a worker's `openark ready` records one; fast-forward main to its SHA to reuse it)");
-    proofs.push(proof("check", [bun, "tools/check.ts"]));
+/** The one gate on the tree checked out now, for the files `changed` against origin/main; fails the land on any red proof. */
+async function gate(changed: string[], label = "gate") {
+  const linux = linuxCrates().filter((c) => changed.some((f) => f.startsWith(`${c.dir}/`) || SHARED.some((s) => f.startsWith(s))));
+  const parity = parityGate(true);
+  const rerun = [...new Set(parity.rerun)];
+  if (rerun.length) {
+    fail(
+      `parity FAILED: no passing record for the code being landed:\n${parity.errors.map((e) => `  ${e}`).join("\n")}\n` +
+        `Land never runs parity (~10 min). Run it, then land again (the record file lands with this push):\n  bun tools/openark.ts parity run ${rerun.join(" ")}`,
+    );
   }
+  let acceptOpen = false;
+  try {
+    acceptGate();
+  } catch {
+    acceptOpen = true;
+  }
+
+  const proofs: Promise<string | null>[] = [];
+  say(`── ${label}`);
+  if (process.platform === "win32") {
+    const reused = passFor(root, contentTree(root), gateOs());
+    if (reused) say(`   check: this tree already passed at ${reused.at} (${reused.wallS}s); not run again`);
+    else {
+      say("   check: no pass recorded for this exact tree (a worker's `openark ready` records one; fast-forward main to its SHA to reuse it)");
+      proofs.push(proof("check", [bun, "tools/check.ts"]));
+    }
+  }
+  // One `vps test` for all of them: they share the box's workspace and its build lock.
+  if (linux.length) proofs.push(proof("linux", [bun, "tools/openark.ts", "vps", "test", ...linux.map((c) => c.name)]));
+  if (acceptOpen) proofs.push(proof("accept", ["accept", "run", "--repo", root]));
+  const failures = (await Promise.all(proofs)).filter((x): x is string => x !== null);
+  if (failures.length) fail(`${label} FAILED; nothing pushed:\n\n${failures.join("\n\n")}`);
 }
-// One `vps test` for all of them: they share the box's workspace and its build lock.
-if (linux.length) proofs.push(proof("linux", [bun, "tools/openark.ts", "vps", "test", ...linux.map((c) => c.name)]));
-if (acceptOpen) proofs.push(proof("accept", ["accept", "run", "--repo", root]));
-const failures = (await Promise.all(proofs)).filter((x): x is string => x !== null);
-if (failures.length) fail(`gate FAILED; nothing pushed:\n\n${failures.join("\n\n")}`);
+await gate(changed);
 
 // The parity record is tracked (tools/parity/records/): it lands with the code it proved, or a
 // later reset of main drops it and app-release finds the record missing (Dec 14, chain5).
@@ -296,20 +302,51 @@ try {
   fail(`gate FAILED after its proofs ran; nothing pushed:\n${(e as Error).message}`);
 }
 
-const pushStart = begin("push");
-try {
-  sh(["git", "push", "-q", "origin", "main:main"]);
+// Push: fetch first. If origin/main moved while the gate ran (land 9, Dec 14: a session pushed straight to main
+// mid-land and the push was refused), rebase the stack onto it; the gate runs again only when the new commits
+// change files the stack changes. The push carries land's marker, so `.githooks/pre-push` lets it through.
+let gatedOn = originBefore;
+for (let attempt = 1; ; attempt++) {
   sh(["git", "fetch", "-q", "origin", "main"]);
-  if (sh(["git", "rev-parse", "main"]) !== sh(["git", "rev-parse", "origin/main"])) throw new Error("origin/main is not local main after the push");
-  say(`   push done in ${record("push", pushStart, true)}s`);
-} catch (e) {
+  const origin = sh(["git", "rev-parse", "origin/main"]);
+  if (origin !== gatedOn) {
+    const start = begin("rebase");
+    const m = rebaseOnMoved(root, gatedOn, origin);
+    if (m.conflict) {
+      record("rebase", start, false);
+      fail(`push FAILED: origin/main moved ${m.moved} commit(s) during the gate and the stack does not rebase onto it (${m.conflict.join(", ")}); nothing pushed. Land again.`);
+    }
+    say(`   origin/main moved ${m.moved} commit(s) during the gate (${m.theirs.length} file(s)); stack rebased in ${record("rebase", start, true)}s`);
+    if (m.overlap.length) {
+      say(`   they change ${m.overlap.length} file(s) the stack changes (${m.overlap.slice(0, 5).join(", ")}${m.overlap.length > 5 ? ", ..." : ""}): gate again`);
+      await gate(sh(["git", "diff", "--name-only", "origin/main..main"]).split("\n").filter(Boolean), "gate again (rebased)");
+    } else say("   none of them touch the stack's files: the gate's proof still holds, no new gate");
+    gatedOn = origin;
+  }
+  const pushStart = begin("push");
+  const p = Bun.spawnSync(["git", "push", "-q", "origin", "main:main"], { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, [LAND_PUSH_MARKER]: run } });
+  const out = (p.stdout.toString() + p.stderr.toString()).trim();
+  if (p.exitCode === 0) {
+    sh(["git", "fetch", "-q", "origin", "main"]);
+    if (sh(["git", "rev-parse", "main"]) !== sh(["git", "rev-parse", "origin/main"])) {
+      record("push", pushStart, false);
+      fail("push FAILED: origin/main is not local main after the push");
+    }
+    say(`   push done in ${record("push", pushStart, true)}s`);
+    break;
+  }
   record("push", pushStart, false);
-  fail(`push FAILED: ${(e as Error).message}`);
+  // Refused because origin moved again between the fetch and the push: fetch, rebase and try again.
+  if (attempt < 3 && /\[rejected\]|fetch first|non-fast-forward/.test(out)) {
+    say(`   push refused (origin/main moved again); attempt ${attempt + 1} of 3`);
+    continue;
+  }
+  fail(`push FAILED: git push origin main:main (${p.exitCode}):\n${out.slice(-1500)}`);
 }
 say(`landed ${sh(["git", "log", "-1", "--format=%h %s"])}`);
 
 // Landing never touches players: it waits for `openark train` (Jon says when). A hotfix is named so the Lead asks.
-const hotfixes = sh(["git", "log", "--format=%H%x00%B%x01", `${originBefore}..main`]).split("\x01").map((c) => {
+const hotfixes = sh(["git", "log", "--format=%H%x00%B%x01", `${gatedOn}..main`]).split("\x01").map((c) => {
   const [sha, body] = c.trim().split("\x00");
   const why = body ? hotfixWhy(body) : null;
   return why && sha ? `${sha.slice(0, 10)} ${why}` : null;
