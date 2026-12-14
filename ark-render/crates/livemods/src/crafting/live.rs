@@ -234,11 +234,12 @@ fn prepare(pc: usize, target: usize, id: u64) -> Option<Pending> {
     let n = ASSISTED.fetch_add(1, Ordering::Relaxed) + 1;
     let total = MOVED_ITEMS.fetch_add(moved, Ordering::Relaxed) + moved;
     eprintln!(
-        "livemods: crafting: {} crafts {} in {} {}: moved {} (assisted {n}, moved {total} items)",
+        "livemods: crafting: {} crafts {} in {} with {} from {}: moved {} (assisted {n}, moved {total} items)",
         players::name(players::Player { state: reflect::get::<usize>(pc, "PlayerState").unwrap_or(0), pc }),
         reflect::class_name(item),
-        reflect::class_name(reflect::get::<usize>(target, "Owner").unwrap_or(0)),
+        reflect::class_name(inv::owner(target)),
         dir.label(),
+        reflect::class_name(inv::owner(source)),
         moves.iter().map(|m| format!("{}x{}", reflect::obj_name(m.class), m.qty)).collect::<Vec<_>>().join(" ")
     );
     Some(Pending { dir, target, source, item, arrived, queue, crafts, stock })

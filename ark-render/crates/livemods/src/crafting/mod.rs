@@ -41,8 +41,8 @@ impl Direction {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::PlayerToStation => "from the crafter",
-            Self::ContainerToPlayer => "from the open container",
+            Self::PlayerToStation => "the crafter's resources",
+            Self::ContainerToPlayer => "the open container's resources",
         }
     }
 }
