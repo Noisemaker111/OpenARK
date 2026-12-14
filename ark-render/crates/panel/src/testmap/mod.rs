@@ -23,7 +23,7 @@ pub fn cmd(c: &Config, args: &[&str]) -> Result<(), String> {
         ["down", name, rest @ ..] => provision::down(c, name, rest),
         ["status", name, rest @ ..] => status_one(c, name, rest),
         _ => Err(
-            "usage:\n  ark testmap hold <name> [up options]   up for as long as this command's input stays open\n  ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <id,id>] [--livemods <so>] [--arkfix <so>] [--no-dinos] [--offpc-client] [--supervised] [--prod-gate] [--wait] [--force]\n  ark testmap down <name> [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
+            "usage:\n  ark testmap hold <name> [up options]   up for as long as this command's input stays open\n  ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <id,id>] [--livemods <so>] [--arkfix <so>] [--no-dinos] [--no-offpc-client] [--supervised] [--prod-gate] [--wait] [--force]\n  ark testmap down <name> [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
                 .into(),
         ),
     }
