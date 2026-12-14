@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod ark_ui;
+pub mod ark_ui_tex;
 pub mod beacons;
 pub mod canvas;
 pub mod draw_cmd;
