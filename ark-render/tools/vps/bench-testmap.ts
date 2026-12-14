@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { stageTestmapName } from "../lib/env.ts";
-import { ARK_BIN, shQuote, SSH_HOST, SSH_OPTS, sshExec } from "../lib/ssh.ts";
+import { ARK_BIN, shQuote, SSH_HOST, SSH_OPTS, sshExec, WATCH_RUN_SSH_MAX_CMD_BYTES, watchRunCommandArg } from "../lib/ssh.ts";
 
 export const BENCH_TESTMAP_MARKER = "___BENCH_TESTMAP_JSON___";
 export const DEFAULT_DWELL_SECS = 15;
@@ -366,14 +366,15 @@ export function parsePerfStatCsv(text: string): PerfCounters {
 /**
  * Transport limits that broke bench-testmap (it exited in ~0.13 s with
  * "bash: -c: line 39: unexpected EOF while looking for matching \`''"):
- *   - Windows OpenSSH truncates the remote command at ~8 KiB, and `watch-run ssh` wraps it in its own
- *     ~38-line supervisor, so only ~6.1 KiB of command survives. The old 13.4 KiB inline `bun -e '…'`
+ *   - Git's ssh.exe (MSYS) cuts a quoted argument at 8186 chars, and `watch-run ssh` wraps the command
+ *     in its own ~38-line supervisor as one argument, so only ~6 KiB of command survives
+ *     (WATCH_RUN_SSH_MAX_CMD_BYTES in lib/ssh.ts). The old 13.4 KiB inline `bun -e '…'`
  *     collector was cut mid-quote and bash died before any dwell.
  *   - `watch-run ssh` does not forward stdin, so the script cannot be piped through it either.
  * So the collector is a STATIC script uploaded once per content hash over plain `ssh` stdin (no quoting
  * layer ever sees its text), and the per-run config travels as one base64 argv word (shell-safe alphabet).
  */
-export const WATCH_RUN_SSH_MAX_CMD_BYTES = 6000;
+export { WATCH_RUN_SSH_MAX_CMD_BYTES };
 export const BENCH_TESTMAP_REMOTE_DIR = "/tmp/ark-bench-testmap";
 
 export interface BenchTestmapConfig {
@@ -772,9 +773,6 @@ export function buildBenchTestmapWatchRunArgs(
   arkBin = ARK_BIN,
 ): string[] {
   const remoteCmd = `bun ${shQuote(benchTestmapRemotePath())} ${encodeBenchTestmapConfig(benchTestmapConfig(opts, arkBin))}`;
-  if (Buffer.byteLength(remoteCmd) > WATCH_RUN_SSH_MAX_CMD_BYTES) {
-    throw new Error(`bench-testmap remote command is ${Buffer.byteLength(remoteCmd)} B, over the ${WATCH_RUN_SSH_MAX_CMD_BYTES} B watch-run ssh budget`);
-  }
   const stallSec = Math.max(30, Math.ceil(opts.dwell) + 30);
   const timeoutSec = Math.ceil(opts.dwell) + 90;
   return [
@@ -788,7 +786,7 @@ export function buildBenchTestmapWatchRunArgs(
     ...SSH_OPTS,
     sshHost,
     "--",
-    remoteCmd,
+    watchRunCommandArg(remoteCmd),
   ];
 }
 

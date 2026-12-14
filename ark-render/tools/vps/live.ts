@@ -192,7 +192,8 @@ export function describeLiveBuildFailure(status: number | null, out: string, std
   return [head, body, stderr.trim() ? `ssh stderr: ${tail(stderr.trim(), 5)}` : ""].filter(Boolean).join("\n");
 }
 
-async function buildLive(what: "all" | "gate" | { libs: string }): Promise<ServerBuild> {
+/** The bash script `buildLive` runs on the host (stdin: the packed workspace), plus the files it packs. */
+export function liveBuildScript(what: "all" | "gate" | { libs: string }): { script: string; files: string[]; built: string[] } {
   const libs = typeof what === "object" ? what.libs : undefined;
   // The synced workspace is the same either way (a partial member list breaks Cargo); `libs` only narrows what builds.
   const specs = [...SERVER_LIBS, ...GATE_TOOLS].map((n) => targetSpec(n));
@@ -200,7 +201,6 @@ async function buildLive(what: "all" | "gate" | { libs: string }): Promise<Serve
   const { top, ws } = liveWorkspace();
   const files: string[] = [];
   for (const p of new Set([...specs.flatMap((s) => s.paths), "../Cargo.toml"])) collectFiles(p, files);
-  const { buf } = packWorkspaceFiles(files);
   const members = liveMembers([...linuxMembers(), ...specs.flatMap((s) => s.members)]);
   const pkgs = buildSpecs.flatMap((s) => s.packages).map((p) => `-p ${shQuote(p)}`).join(" ");
   const [so0, so1] = SERVER_LIBS.map((n) => targetSpec(n).artifacts[0]!.file);
@@ -235,6 +235,14 @@ g="$WS/live/gate-\${h3:0:12}"
 if [ ! -x "$g/${ark}" ]; then mkdir -p "$g.new" && cp ${ark} ${swarm} "$g.new/" && rm -rf "$g" && mv "$g.new" "$g"; fi
 echo "LIVE_ARTIFACTS $d $h1 $h2 $g $h3"
 `;
+  return { script, files, built };
+}
+
+async function buildLive(what: "all" | "gate" | { libs: string }): Promise<ServerBuild> {
+  const { script, files } = liveBuildScript(what);
+  const [so0, so1] = SERVER_LIBS.map((n) => targetSpec(n).artifacts[0]!.file);
+  const [ark] = GATE_TOOLS.map((n) => targetSpec(n).artifacts[0]!.file);
+  const { buf } = packWorkspaceFiles(files);
   const r = await sshRun(`bash -c ${shQuote(script)} 2>&1`, { input: buf, capture: true });
   const out = String(r.stdout);
   const m = out.match(/LIVE_ARTIFACTS (\S+) ([0-9a-f]{64}) ([0-9a-f]{64}) (\S+) ([0-9a-f]{64})/);
