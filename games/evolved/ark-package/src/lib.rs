@@ -16,7 +16,13 @@
 //!
 //! Step 2, each export's tagged properties and object GUID: [`props`]. `arkpkg props <dir>`
 //! writes every export back from its decoded values and reports what is still raw.
+//!
+//! Step 3, class-definition exports (Blueprint classes, functions, properties, structs, enums):
+//! [`fields`], with their Blueprint bytecode as tokens ([`script`]). `arkpkg fields <dir>` decodes
+//! every one, checks each script's tokens against both stored sizes and writes them back.
+pub mod fields;
 pub mod props;
+pub mod script;
 pub mod summary;
 
 use summary::Summary;
