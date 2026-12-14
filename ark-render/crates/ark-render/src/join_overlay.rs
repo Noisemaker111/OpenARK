@@ -568,6 +568,7 @@ unsafe extern "system" fn browse_hook(
         crate::loadfix::set_mem_cache_enabled(true);
         on_loading_map(&map);
     }
+    let _profile = crate::diag::LoadProfileScope::enter(&format!("browse:{host}"));
     let _scope = crate::focusfix::LoadingScope::enter();
     let orig = ORIG_BROWSE.load(std::sync::atomic::Ordering::Acquire);
     if orig != 0 {
@@ -607,6 +608,7 @@ unsafe extern "system" fn load_game_mods_hook(
     }
 
     on_loading_mods(mod_count);
+    let _profile = crate::diag::LoadProfileScope::enter("load_game_mods");
     let _scope = crate::focusfix::LoadingScope::enter();
     let orig = ORIG_LOAD_GAME_MODS.load(std::sync::atomic::Ordering::Acquire);
     let ok = if orig != 0 {
@@ -641,6 +643,7 @@ unsafe extern "system" fn load_map_hook(
         crate::loadfix::set_mem_cache_enabled(true);
         on_loading_map(&map);
     }
+    let _profile = crate::diag::LoadProfileScope::enter(&format!("load_map:{map}"));
     let _scope = crate::focusfix::LoadingScope::enter();
     let orig = ORIG_LOAD_MAP.load(std::sync::atomic::Ordering::Acquire);
     let ok = if orig != 0 {
