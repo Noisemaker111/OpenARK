@@ -25,8 +25,35 @@ function flag(args: string[], name: string, dflt: string): string {
   return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
 }
 
-export function requestText(run: string, s: Side, o: { empty: number; route: number; seed: number }): string {
-  return `run ${run}\nmask ${hex(s.mask)}\nidle ${s.idle}\nempty_secs ${o.empty}\nroute_secs ${o.route}\nseed ${o.seed}\n`;
+export function requestText(run: string, s: Side, o: { empty: number; route: number; seed: number }, at?: { startWorld: number; route: number[][] }): string {
+  const base = `run ${run}\nmask ${hex(s.mask)}\nidle ${s.idle}\nempty_secs ${o.empty}\nroute_secs ${o.route}\nseed ${o.seed}\n`;
+  if (!at) return base;
+  return `${base}start_world ${at.startWorld.toFixed(3)}\n${at.route.map((p) => `waypoint ${p.join(" ")}\n`).join("")}`;
+}
+
+/** Waypoints on a route: the probe's own default. */
+export const ROUTE_POINTS = 8;
+
+/** Bash run on the box: every side writes its world clock and its seeded route candidates. */
+export function peekScript(names: string[], seed: number): string {
+  const st = (n: string) => `/srv/ark/testmaps/${n}/state`;
+  return `set -u
+waitrow() { timeout "$3" tail -n +1 -F "$1" 2>/dev/null | grep -q -m1 -- "$2"; }
+${names.map((n) => `rm -f ${st(n)}/parity.jsonl; printf 'peek\\nseed ${seed}\\n' > ${st(n)}/.parity.req && mv ${st(n)}/.parity.req ${st(n)}/parity.req`).join("\n")}
+${names.map((n) => `waitrow ${st(n)}/parity.jsonl '"kind":"peek"' 30 || echo NOPEEK`).join("\n")}
+${names.map((n, i) => `echo "@@${sideLabel(i)}"; grep -m1 '"kind":"peek"' ${st(n)}/parity.jsonl`).join("; ")}; echo "@@END"
+`;
+}
+
+/** One start world time past the furthest-ahead clock, and the route: the first dinos (in side A's
+ *  seeded order) that every side has. Each side picking its own shifted the whole route when one
+ *  dino was missing on B (Dec 14, a 9-minute run thrown away as "different routes"). */
+export function planStart(peeks: { world_time: number; candidates: [string, number, number, number][] }[], points = ROUTE_POINTS): { startWorld: number; route: number[][] } {
+  if (!peeks.length || peeks.some((p) => !Number.isFinite(p.world_time))) throw new Error("a side wrote no world clock on peek");
+  const shared = peeks[0]!.candidates.filter(([id]) => peeks.every((p) => p.candidates.some(([o]) => o === id)));
+  if (shared.length < 2) throw new Error(`only ${shared.length} route dinos are on every side (of ${peeks[0]!.candidates.length}); the sides did not load one world`);
+  const route = Array.from({ length: points }, (_, i) => shared[i % Math.min(points, shared.length)]!.slice(1) as number[]);
+  return { startWorld: Math.max(...peeks.map((p) => p.world_time)) + START_LEAD_S, route };
 }
 
 /** Side labels in measure output: A is the stock side, B, C, ... one per change run with it. */
@@ -36,8 +63,8 @@ export const sideLabel = (i: number) => String.fromCharCode(65 + i);
  *  requests before the leader gets there). */
 export const START_LEAD_S = 15;
 
-/** Bash run on the box: peek every side's world clock, request every side at once to start at one
- *  world time, CPU/RAM at each side's own start, route start and end (on its probe rows), save size,
+/** Bash run on the box: request every side at once (each request holds the start world time and the
+ *  route), CPU/RAM at each side's own start, route start and end (on its probe rows), save size,
  *  every file. names[0] is A; names[i] gets reqs[i]. */
 export function measureScript(names: string[], reqs: string[], o: { empty: number; route: number }): string {
   const sides = names.map((n, i) => ({ n, l: sideLabel(i), s: `/srv/ark/testmaps/${n}/state` }));
@@ -49,13 +76,8 @@ ${all((x) => `P${x.l}=$(pid ${x.n})`)}
 snap() { echo "SNAP $1 $2 $(date +%s.%N) $(awk '{print $14+$15}' /proc/$3/stat) $(awk '/^Rss:/{r=$2}/^Pss:/{p=$2}END{print r" "p}' /proc/$3/smaps_rollup)"; }
 waitrow() { timeout "$3" tail -n +1 -F "$1" 2>/dev/null | grep -q -m1 -- "$2"; }
 ${all((x) => `rm -f ${x.s}/parity.jsonl`)}
-# Sides boot at different speeds: read every world clock, then start all at one world time a bit
-# past the furthest one (each probe holds its run until its own clock gets there).
-${all((x) => `printf 'peek\\n' > ${x.s}/.parity.req && mv ${x.s}/.parity.req ${x.s}/parity.req`)}
-${sides.map((x) => `waitrow ${x.s}/parity.jsonl '"kind":"peek"' 30 || echo NOPEEK`).join("\n")}
-T=$(cat ${sides.map((x) => `${x.s}/parity.jsonl`).join(" ")} | grep -o '"world_time":[0-9.]*' | cut -d: -f2 | sort -n | tail -1 | awk '{printf "%.3f", $1 + ${START_LEAD_S}}')
-echo "START_WORLD $T"
-${sides.map((x, i) => `{ printf %s ${shQuote(reqs[i]!)}; echo "start_world $T"; } > ${x.s}/.parity.req`).join(" && ")}
+# Every request already holds the start world time (planStart): write them all at once.
+${sides.map((x, i) => `printf %s ${shQuote(reqs[i]!)} > ${x.s}/.parity.req`).join(" && ")}
 ${all((x) => `mv ${x.s}/.parity.req ${x.s}/parity.req`)}
 echo "HZ $HZ PIDS ${sides.map((x) => `$P${x.l}`).join(" ")}"
 # Each side reaches the start world time at its own wall time: snapshot each on its own rows.
@@ -203,7 +225,11 @@ async function run(list: Case[], args: string[]) {
     const boot = bootVerdict(await ssh(bootScript(names)), names.map((n, i) => ({ name: n, label: sideLabel(i), mask: hex(sides[i]!.mask) })), build.hashes);
     for (const l of boot.lines) say(l);
     if (boot.errors.length) throw new Error(`testmaps did not boot what this run asked for; nothing measured:\n  ${boot.errors.join("\n  ")}`);
-    const reqs = [requestText(`${list[0]!.id}-a`, a, o), ...list.map((c) => requestText(`${c.id}-b`, c.b, o))];
+    const peekOut = await ssh(peekScript(names, o.seed), PROGRESS_LINE);
+    const peekFiles = parseMeasure(peekOut).files;
+    const plan = planStart(names.map((_, i) => JSON.parse(peekFiles[sideLabel(i)]?.trim() || "{}")));
+    say(`START_WORLD ${plan.startWorld.toFixed(3)}; route of ${plan.route.length} dinos on every side`);
+    const reqs = [requestText(`${list[0]!.id}-a`, a, o, plan), ...list.map((c) => requestText(`${c.id}-b`, c.b, o, plan))];
     say(`running all ${names.length} (${o.empty + o.route} s of world time)`);
     const out = await ssh(measureScript(names, reqs, o), PROGRESS_LINE);
     const m = parseMeasure(out);

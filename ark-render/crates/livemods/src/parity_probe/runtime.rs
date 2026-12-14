@@ -1,6 +1,6 @@
 //! Game-thread side of the parity probe: applies the run's switches, drives the route viewer
 //! every tick, samples the world once a second, restores the switches when the run ends.
-use super::{PARITY_JSONL, PARITY_REQ, Request, STATUS_FOOD, Sample, Tracker, parse_request, pick_waypoints, route_position};
+use super::{PARITY_JSONL, PARITY_REQ, Request, STATUS_FOOD, Sample, Tracker, parse_request, pick_waypoints, rank_dinos, route_position};
 use ark_contracts::kv::now_unix_ms;
 use ark_contracts::paths::is_prod_map;
 use ark_server_abi::offsets::WILD_TEAM_MAX;
@@ -122,8 +122,16 @@ pub fn on_tick(dir: &Path) {
             } else {
                 match parse_request(&text) {
                     Ok(req) if req.peek => {
-                        let wt = world_time_seconds(game_world());
-                        append(&dir.join(PARITY_JSONL), &serde_json::json!({"kind": "peek", "world_time": wt, "unix_ms": now_unix_ms()}).to_string());
+                        let world = game_world();
+                        let wt = world_time_seconds(world);
+                        // The runner keeps the first dinos every side has as the route; ids as
+                        // strings (u64 does not fit a JSON number).
+                        let candidates: Vec<serde_json::Value> = rank_dinos(req.seed, &wild_spots(&mut st.kinds, world))
+                            .into_iter()
+                            .take(PEEK_CANDIDATES)
+                            .map(|(id, at)| serde_json::json!([id.to_string(), at[0], at[1], at[2]]))
+                            .collect();
+                        append(&dir.join(PARITY_JSONL), &serde_json::json!({"kind": "peek", "world_time": wt, "unix_ms": now_unix_ms(), "candidates": candidates}).to_string());
                     }
                     Ok(req) if req.start_world.is_some_and(|t| world_time_seconds(game_world()) < t) => st.pending = Some(req),
                     Ok(req) => start(&mut st, dir, req),
@@ -139,6 +147,27 @@ pub fn on_tick(dir: &Path) {
     });
 }
 
+/// Route candidates a peek reports: enough that 8 shared by every side survive a few deaths.
+const PEEK_CANDIDATES: usize = 32;
+
+/// Every wild (untamed, live) dino's id and location.
+fn wild_spots(kinds: &mut HashMap<usize, Kind>, world: usize) -> Vec<(u64, [f32; 3])> {
+    let mut spots = Vec::new();
+    if world == 0 {
+        return spots;
+    }
+    for_each_actor(world, |a| {
+        if unsafe { !is_pending_kill(a) }
+            && kind_of(kinds, a) == Kind::Dino
+            && !tamed(a)
+            && let Some(at) = loc(a)
+        {
+            spots.push((dino_id(a), at));
+        }
+    });
+    spots
+}
+
 fn start(st: &mut State, dir: &Path, req: Request) {
     let world = game_world();
     if world == 0 {
@@ -148,17 +177,8 @@ fn start(st: &mut State, dir: &Path, req: Request) {
     if let Some(old) = st.run.take() {
         finish(old, "replaced");
     }
-    let mut spots = Vec::new();
-    for_each_actor(world, |a| {
-        if unsafe { !is_pending_kill(a) }
-            && kind_of(&mut st.kinds, a) == Kind::Dino
-            && !tamed(a)
-            && let Some(at) = loc(a)
-        {
-            spots.push((dino_id(a), at));
-        }
-    });
-    let waypoints = pick_waypoints(req.seed, &spots, req.waypoints);
+    let spots = wild_spots(&mut st.kinds, world);
+    let waypoints = if req.route.is_empty() { pick_waypoints(req.seed, &spots, req.waypoints) } else { req.route.clone() };
     let mask = arkfix_mask();
     let mask_before = mask.map(|m| m.load(Ordering::Relaxed));
     if let (Some(m), Some(want)) = (mask, req.mask) {

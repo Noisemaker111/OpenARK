@@ -6,7 +6,7 @@ import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { bootScript, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, PROGRESS_LINE, requestText, resources, START_LEAD_S, upWithMask, waveRoom } from "./run.ts";
+import { bootScript, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, peekScript, planStart, PROGRESS_LINE, requestText, resources, START_LEAD_S, upWithMask, waveRoom } from "./run.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -163,11 +163,25 @@ describe("run plumbing", () => {
     expect(m.files).toEqual({ A: "{a}\n", B: "{b}\n", C: "{c}\n" });
     expect(m.snaps[0]!.side).toBe("C");
   });
-  test("the measure script peeks every clock and starts all sides at one world time", () => {
+  test("the peek asks every side for its clock and seeded route candidates", () => {
+    const s = peekScript(["p-a", "p-b", "p-c"], 7);
+    expect(s.split("printf 'peek").length - 1).toBe(3);
+    expect(s).toContain("seed 7");
+    expect(s.split('echo "@@').length - 1).toBe(4);
+  });
+  test("one start time past the furthest clock, and a route only from dinos every side has", () => {
+    const c = (ids: string[]) => ids.map((id, i) => [id, i, i * 2, 0] as [string, number, number, number]);
+    // Dec 14: B lacked A's first-ranked dino; the shared route skips it instead of shifting.
+    const p = planStart([{ world_time: 100, candidates: c(["9", "1", "2", "3"]) }, { world_time: 103, candidates: c(["1", "2", "3", "4"]) }], 3);
+    expect(p.startWorld).toBe(103 + START_LEAD_S);
+    expect(p.route).toEqual([[1, 2, 0], [2, 4, 0], [3, 6, 0]]);
+    expect(() => planStart([{ world_time: 1, candidates: c(["1", "2"]) }, { world_time: 1, candidates: c(["3", "4"]) }])).toThrow(/route dinos/);
+    const r = requestText("x-a", { mask: 0xffn, idle: 0 }, { empty: 5, route: 9, seed: 2 }, { startWorld: 12.5, route: [[1, 2, 3]] });
+    expect(r).toBe("run x-a\nmask ff\nidle 0\nempty_secs 5\nroute_secs 9\nseed 2\nstart_world 12.500\nwaypoint 1 2 3\n");
+  });
+  test("the measure script writes every request at once and watches every side", () => {
     const s = measureScript(["p-a", "p-b", "p-c"], ["run x-a\n", "run x-b\n", "run x-c\n"], { empty: 30, route: 60 });
-    expect(s.match(/printf 'peek\\n'/g)?.length).toBe(3);
-    expect(s).toContain(`$1 + ${START_LEAD_S}`);
-    expect(s.match(/echo "start_world \$T"/g)?.length).toBe(3);
+    expect(s).not.toContain("peek");
     expect(s.match(/^side [ABC] /gm)?.length).toBe(3);
   });
   test("a wave fits the box's free RAM, never more than MAX_MAPS testmaps, none under 8 GiB free", () => {

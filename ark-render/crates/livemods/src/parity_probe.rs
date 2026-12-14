@@ -38,14 +38,17 @@ pub struct Request {
     pub waypoints: usize,
     /// Hold the run until the world clock reaches this (seconds), so every side starts at one world time.
     pub start_world: Option<f64>,
-    /// Only write the world clock (`{"kind":"peek"}`), start nothing.
+    /// Only write the world clock and the route candidates (`{"kind":"peek"}`), start nothing.
     pub peek: bool,
+    /// The route, chosen by the runner from dinos every side has (`waypoint x y z` lines). Empty:
+    /// pick it here. Dec 14: each side picked its own and one dino missing on B shifted every pick.
+    pub route: Vec<[f32; 3]>,
 }
 
 /// `run <id>`, `mask <hex>|keep`, `idle 0|1|keep`, `empty_secs N`, `route_secs N`, `seed N`,
-/// `waypoints N`, `start_world <secs>`; or `peek` alone.
+/// `waypoints N`, `start_world <secs>`, `waypoint <x> <y> <z>` (repeated); or `peek` (with `seed`).
 pub fn parse_request(text: &str) -> Result<Request, String> {
-    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false };
+    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new() };
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (k, v) = line.split_once(char::is_whitespace).map(|(k, v)| (k, v.trim())).unwrap_or((line, ""));
         let num = |v: &str| v.parse::<u64>().map_err(|_| format!("{k}: '{v}' is not a number"));
@@ -61,6 +64,11 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
             "waypoints" => r.waypoints = num(v)?.clamp(2, 64) as usize,
             "start_world" => r.start_world = Some(v.parse::<f64>().ok().filter(|t| t.is_finite()).ok_or(format!("start_world: '{v}' is not a number"))?),
             "peek" => r.peek = true,
+            "waypoint" => {
+                let p: Vec<f32> = v.split_whitespace().filter_map(|x| x.parse::<f32>().ok().filter(|f| f.is_finite())).collect();
+                let [x, y, z] = p[..] else { return Err(format!("waypoint: '{v}' is not three numbers")) };
+                r.route.push([x, y, z]);
+            }
             _ => return Err(format!("unknown parity.req key '{k}'")),
         }
     }
@@ -77,12 +85,10 @@ fn xorshift(s: &mut u64) -> u64 {
     *s
 }
 
-/// Seeded waypoints: wild dinos' start spots, ordered by dino id so the same save and seed give
-/// the same route in both runs.
-pub fn pick_waypoints(seed: u64, candidates: &[(u64, [f32; 3])], n: usize) -> Vec<[f32; 3]> {
-    // The n dinos whose (seed, id) hash is lowest, ordered by that hash: a side that spawned a few
-    // more or fewer dinos while waiting for the start world time keeps the same route (an index
-    // `random % count` reshuffled every pick when the count moved by one; measured Dec 14).
+/// Wild dinos ordered by their (seed, id) hash: the same save and seed give the same order on every
+/// side, and a side that spawned a few more or fewer dinos keeps it (an index `random % count`
+/// reshuffled every pick when the count moved by one; measured Dec 14).
+pub fn rank_dinos(seed: u64, candidates: &[(u64, [f32; 3])]) -> Vec<(u64, [f32; 3])> {
     let mut c: Vec<(u64, u64, [f32; 3])> = candidates
         .iter()
         .map(|&(id, at)| {
@@ -92,10 +98,16 @@ pub fn pick_waypoints(seed: u64, candidates: &[(u64, [f32; 3])], n: usize) -> Ve
         .collect();
     c.sort_by_key(|&(h, id, _)| (h, id));
     c.dedup_by_key(|&mut (_, id, _)| id);
+    c.into_iter().map(|(_, id, at)| (id, at)).collect()
+}
+
+/// Seeded waypoints: the first `n` of [`rank_dinos`], cycling when there are fewer dinos.
+pub fn pick_waypoints(seed: u64, candidates: &[(u64, [f32; 3])], n: usize) -> Vec<[f32; 3]> {
+    let c = rank_dinos(seed, candidates);
     if c.is_empty() {
         return vec![];
     }
-    (0..n).map(|i| c[i % c.len()].2).collect()
+    (0..n).map(|i| c[i % c.len()].1).collect()
 }
 
 /// Position after `t` seconds: hovering at waypoint `t / DWELL_SECS`, cycling through them.
@@ -265,6 +277,14 @@ mod tests {
         let b = [a[2], a[0], a[1]];
         assert_eq!(pick_waypoints(3, &a, 6), pick_waypoints(3, &b, 6));
         assert_ne!(pick_waypoints(3, &a, 6), pick_waypoints(4, &a, 6));
+    }
+
+    #[test]
+    fn the_runner_route_rides_in_the_request() {
+        let r = parse_request("run x\nwaypoint 1 -2.5 3\nwaypoint 4 5 6\n").unwrap();
+        assert_eq!(r.route, vec![[1.0, -2.5, 3.0], [4.0, 5.0, 6.0]]);
+        assert!(parse_request("run x\nwaypoint 1 2\n").is_err());
+        assert!(parse_request("peek\nseed 3\n").unwrap().peek);
     }
 
     #[test]
