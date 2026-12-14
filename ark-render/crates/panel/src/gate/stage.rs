@@ -288,7 +288,7 @@ fn cmd_stage_all(c: &Config, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-fn resolve_stage_testmap_name(ark_dir: &Path, map: &str, explicit: Option<&str>) -> String {
+pub(crate) fn resolve_stage_testmap_name(ark_dir: &Path, map: &str, explicit: Option<&str>) -> String {
     if let Some(n) = explicit {
         return n.to_string();
     }
@@ -1134,51 +1134,6 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Finds a running resident staging testmap (preferring `stage-theisland`, then any target map's
-/// `stage-<map>`, then any running `stage-*` testmap initialized from a cluster save).
-fn find_running_staging_testmap(
-    c: &Config,
-    target_maps: &[String],
-) -> Result<(testmap::TestMapEntry, String), String> {
-    let mut candidates: Vec<&str> = Vec::new();
-    if target_maps.iter().any(|m| m == "TheIsland") {
-        candidates.push("TheIsland");
-    }
-    for m in target_maps {
-        if !candidates.contains(&m.as_str()) {
-            candidates.push(m.as_str());
-        }
-    }
-    if !candidates.contains(&"TheIsland") {
-        candidates.push("TheIsland");
-    }
-
-    for map in candidates {
-        let tm_name = resolve_stage_testmap_name(&c.ark_dir, map, None);
-        if let Some(tm) = testmap::find(&c.ark_dir, &tm_name)
-            && tm.is_running()
-            && tm.source_save_map.as_deref() == Some(map)
-        {
-            return Ok((tm, map.to_string()));
-        }
-    }
-
-    let reg = testmap::load_registry(&c.ark_dir);
-    for tm in reg.maps.values() {
-        if tm.name.starts_with("stage-")
-            && tm.is_running()
-            && let Some(src_map) = tm.source_save_map.clone()
-        {
-            return Ok((tm.clone(), src_map));
-        }
-    }
-
-    let hint_map = target_maps.first().map(String::as_str).unwrap_or("TheIsland");
-    Err(format!(
-        "no resident staging testmap (e.g. stage-theisland) is running. Start it with: ark staging up --map {hint_map}"
-    ))
-}
-
 /// Programmatic one-click mod staging used by the panel (`PUT /api/settings`):
 /// verifies an unpacked Workshop mod on the resident staging testmap (`stage-theisland` or any
 /// running `stage-*` copy) with a connected warm client or `arkswarm` UDP bots (~2-4 s),
@@ -1206,7 +1161,7 @@ pub fn stage_mod_live(
         ));
     }
 
-    let (tm, stage_map) = find_running_staging_testmap(c, target_maps)?;
+    let (tm, stage_map) = super::staging_pick::staging_testmap_or_start(c, target_maps)?;
     let target = wait::target_from_testmap(c, &tm);
     let resolved_client_dir = discover_warm_client_dir(&c.ark_dir, &tm.name);
     let warm_players = check_warm_or_rcon_players(c, &tm, None).unwrap_or_default();

@@ -1,7 +1,8 @@
 //! Log-line, ready, save-flush, and crash-canary waiters driven by journalctl, log siblings, inotify, and pidfd.
 use super::inotify::{spawn_pid_watch, wait_until_in_dir};
 use super::target::{
-    Target, log_sibling_paths, recent_journal_tail, strip_ark_ts, unit_main_pid, unit_state,
+    Target, log_sibling_paths, recent_journal_tail, strip_ark_ts, target_child_pid, unit_main_pid,
+    unit_state,
 };
 use crate::testmap;
 use std::io::{BufRead, BufReader};
@@ -224,12 +225,15 @@ pub fn wait_ready(t: &Target) -> Result<(), String> {
         let tail = recent_journal_tail(t, 12);
         return Err(format!("{} ({}) is {st}\n{tail}", t.title, t.unit));
     }
-    if arkrcon::command_at("127.0.0.1", t.rcon_port, &t.admin_password, "ListPlayers", Duration::from_secs(2)).is_ok() {
+    let rcon_ok = |timeout| arkrcon::command_at("127.0.0.1", t.rcon_port, &t.admin_password, "ListPlayers", timeout).is_ok();
+    if rcon_ok(Duration::from_secs(2)) {
         println!("[wait 0.0s] {} ready (already online, RCON port {})", t.title, t.rcon_port);
         return Ok(());
     }
 
-    let pid = unit_main_pid(t);
+    // The game process itself (`child.pid` under `ark supervise`), not the unit's MainPID: a
+    // supervised server's MainPID is the supervisor, which outlives a crashed game.
+    let pid = target_child_pid(t);
     let log_paths = log_sibling_paths(&t.log_path);
     let (tx, rx) = mpsc::channel();
     let mut guards = ChildGuard(Vec::new());
@@ -241,28 +245,45 @@ pub fn wait_ready(t: &Target) -> Result<(), String> {
             let _ = tx_pid.send(Ev::PidExited);
         });
     }
-    println!("[wait 0.0s] following {} ({}, log {})", t.title, t.unit, t.log_path.display());
+    let pid_note = pid.map(|p| format!(", game pid {p}")).unwrap_or_default();
+    println!("[wait 0.0s] following {} ({}{pid_note}, log {})", t.title, t.unit, t.log_path.display());
+    let state = || unit_state(t);
+    let tail = || recent_journal_tail(t, 10);
+    let probe = ReadyProbe { title: &t.title, unit: &t.unit, rcon_port: t.rcon_port, rcon_ok: &rcon_ok, unit_state: &state, journal_tail: &tail };
+    ready_events(&probe, &rx, started)
+}
 
+/// What `ready_events` asks of the server, so the event loop runs in tests without systemd.
+struct ReadyProbe<'a> {
+    title: &'a str,
+    unit: &'a str,
+    rcon_port: u16,
+    rcon_ok: &'a dyn Fn(Duration) -> bool,
+    unit_state: &'a dyn Fn() -> String,
+    journal_tail: &'a dyn Fn() -> String,
+}
+
+/// The `wait ready` event loop. The game process exiting ends it at once: before Dec 14 it kept
+/// waiting whenever systemd still said `deactivating` (or a supervisor kept the unit up), and with
+/// an unreadable journal no event ever came again (a `vps wait` sat 900 s on a dead testmap).
+fn ready_events(p: &ReadyProbe, rx: &mpsc::Receiver<Ev>, started: Instant) -> Result<(), String> {
     let fmt_t = || format!("{:.1}s", started.elapsed().as_secs_f64());
-
-    if arkrcon::command_at("127.0.0.1", t.rcon_port, &t.admin_password, "ListPlayers", Duration::from_secs(2)).is_ok() {
-        println!("[wait {}] {} ready (RCON answering)", fmt_t(), t.title);
+    if (p.rcon_ok)(Duration::from_secs(2)) {
+        println!("[wait {}] {} ready (RCON answering)", fmt_t(), p.title);
         return Ok(());
     }
-
     let mut startup_seen_at: Option<Instant> = None;
     loop {
         let ev = if startup_seen_at.is_some() {
             match rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(ev) => ev,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if arkrcon::command_at("127.0.0.1", t.rcon_port, &t.admin_password, "ListPlayers", Duration::from_secs(5)).is_ok() {
-                        println!("[wait {}] {} ready (RCON port {} answering)", fmt_t(), t.title, t.rcon_port);
+                    if (p.rcon_ok)(Duration::from_secs(5)) {
+                        println!("[wait {}] {} ready (RCON port {} answering)", fmt_t(), p.title, p.rcon_port);
                         return Ok(());
                     }
-                    if !testmap::is_unit_running_state(&unit_state(t)) {
-                        let tail = recent_journal_tail(t, 10);
-                        return Err(format!("{} stopped while waiting for RCON\n{tail}", t.title));
+                    if !testmap::is_unit_running_state(&(p.unit_state)()) {
+                        return Err(format!("{} stopped while waiting for RCON\n{}", p.title, (p.journal_tail)()));
                     }
                     continue;
                 }
@@ -285,8 +306,7 @@ pub fn wait_ready(t: &Target) -> Result<(), String> {
                     || line.contains("Deactivated successfully")
                     || line.contains("Stopped ")
                 {
-                    let tail = recent_journal_tail(t, 10);
-                    return Err(format!("{} stopped before becoming ready: {line}\n{tail}", t.title));
+                    return Err(format!("{} stopped before becoming ready: {line}\n{}", p.title, (p.journal_tail)()));
                 }
             }
             Ev::Log(line) => {
@@ -300,11 +320,11 @@ pub fn wait_ready(t: &Target) -> Result<(), String> {
                     println!("[wait {}] [log] {clean}", fmt_t());
                 }
                 if clean.contains("Fatal error") || clean.contains("Assertion failed") || clean.contains("Signal 11 caught") {
-                    return Err(format!("{} crashed during startup: {clean}", t.title));
+                    return Err(format!("{} crashed during startup: {clean}", p.title));
                 }
                 if clean.contains("Full Startup:") || clean.contains("has successfully started!") {
-                    if arkrcon::command_at("127.0.0.1", t.rcon_port, &t.admin_password, "ListPlayers", Duration::from_secs(5)).is_ok() {
-                        println!("[wait {}] {} ready (RCON port {} answering)", fmt_t(), t.title, t.rcon_port);
+                    if (p.rcon_ok)(Duration::from_secs(5)) {
+                        println!("[wait {}] {} ready (RCON port {} answering)", fmt_t(), p.title, p.rcon_port);
                         return Ok(());
                     }
                     // RCON opens a few seconds after Full Startup without logging a line.
@@ -312,18 +332,15 @@ pub fn wait_ready(t: &Target) -> Result<(), String> {
                 }
             }
             Ev::PidExited | Ev::LogEof => {
-                let st_now = unit_state(t);
-                if !testmap::is_unit_running_state(&st_now) {
-                    let tail = recent_journal_tail(t, 10);
-                    return Err(format!("{} process exited (unit state: {st_now})\n{tail}", t.title));
-                }
+                let (state, tail) = ((p.unit_state)(), (p.journal_tail)());
+                return Err(format!("{} game process exited after {} before it was ready (unit {}: {state})\n{tail}", p.title, fmt_t(), p.unit));
             }
             // A session without the systemd-journal group cannot read the journal; log + pid still tell.
-            Ev::JournalEof => println!("[wait] {}: journal not readable here; following the server log and process", t.unit),
+            Ev::JournalEof => println!("[wait] {}: journal not readable here; following the server log and process", p.unit),
             Ev::FileChanged => {}
         }
     }
-    Err(format!("event stream ended before {} became ready", t.title))
+    Err(format!("event stream ended before {} became ready", p.title))
 }
 
 pub fn wait_stopped(t: &Target) -> Result<(), String> {
@@ -551,6 +568,56 @@ mod tests {
         tx5.send(Ev::PidExited).unwrap();
         let err5 = watch_canary_events(&rx5, "Ragnarok", Duration::from_secs(60), Duration::from_secs(90)).unwrap_err();
         assert!(err5.contains("exited"));
+    }
+
+    fn never(_: Duration) -> bool {
+        false
+    }
+    fn deactivating() -> String {
+        "deactivating".into()
+    }
+    fn no_journal() -> String {
+        String::new()
+    }
+
+    #[test]
+    fn wait_ready_fails_at_once_when_the_game_exits_while_the_unit_still_looks_alive() {
+        // Dec 13: the game died while systemd said `deactivating` (or the supervisor kept the unit
+        // up) and the journal was unreadable, so no event came again: `vps wait` sat 900 s.
+        let (tx, rx) = mpsc::channel();
+        tx.send(Ev::JournalEof).unwrap();
+        tx.send(Ev::Log("[2026.12.13-04.07.11:000][  0]ARK Version: 358.24".into())).unwrap();
+        tx.send(Ev::PidExited).unwrap();
+        // `tx` stays open (journalctl -f never ends): the loop must decide on PidExited alone.
+        let (done_tx, done_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let probe = ReadyProbe {
+                title: "testmap:tamespeed69h",
+                unit: "ark-test-tamespeed69h.service",
+                rcon_port: 32000,
+                rcon_ok: &never,
+                unit_state: &deactivating,
+                journal_tail: &no_journal,
+            };
+            let _ = done_tx.send(ready_events(&probe, &rx, Instant::now()));
+        });
+        let got = done_rx.recv_timeout(Duration::from_secs(5)).expect("wait ready hung after the game process exited");
+        let err = got.unwrap_err();
+        assert!(err.contains("game process exited"), "{err}");
+        assert!(err.contains("deactivating"), "{err}");
+        drop(tx);
+    }
+
+    #[test]
+    fn wait_ready_passes_on_full_startup_and_rcon() {
+        let (tx, rx) = mpsc::channel();
+        let answered = std::sync::atomic::AtomicBool::new(false);
+        // RCON is closed on the first probe and answers once Full Startup is logged.
+        let rcon = |_: Duration| answered.swap(true, std::sync::atomic::Ordering::SeqCst);
+        let active = || "active".to_string();
+        let probe = ReadyProbe { title: "TheIsland", unit: "ark@TheIsland.service", rcon_port: 32330, rcon_ok: &rcon, unit_state: &active, journal_tail: &no_journal };
+        tx.send(Ev::Log("[2026.12.13-04.07.11:000][  0]Full Startup: 129.77 seconds".into())).unwrap();
+        assert!(ready_events(&probe, &rx, Instant::now()).is_ok());
     }
 
     #[test]

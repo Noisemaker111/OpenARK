@@ -4,7 +4,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stageClientModeArgs, stageHoldArgs } from "../vps/stage.ts";
-import { goldbergModsDir, installServerMods, linkWorkshopMods, wineSteamcmdDir } from "./goldberg.ts";
+import { goldbergModsDir, installServerMods, linkWorkshopMods, parseModIds, waitsForLiveMount, wineSteamcmdDir, withholdMods, withLiveAdds } from "./goldberg.ts";
 
 /** Symlinks need Developer Mode or admin on Windows; the winclient slots run on Linux, where CI runs these for real. */
 const canSymlink = (() => {
@@ -78,5 +78,38 @@ describe("the staging copy matches the client that checks it", () => {
     expect(stageClientModeArgs(false, ["--map", "TheIsland"])).toEqual(["--client-mode", "warm"]);
     expect(stageClientModeArgs(true, ["--map", "TheIsland"])).toEqual([]);
     expect(stageClientModeArgs(false, ["--client-mode", "swarm"])).toEqual([]);
+  });
+
+  test.skipIf(!canSymlink)("a Tiny slot withholds mods: links and copies removed, the server's tree untouched", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-winclient-tiny-"));
+    try {
+      const srv = join(root, "server", "Mods");
+      mkdirSync(join(srv, "731604991"), { recursive: true });
+      writeFileSync(join(srv, "731604991", "mod.info"), "S+");
+      writeFileSync(join(srv, "731604991.mod"), "x");
+      const game = join(root, "slot", "game");
+      const client = join(game, "ShooterGame", "Content", "Mods");
+      installServerMods(client, srv);
+      const steamMods = goldbergModsDir(game);
+      mkdirSync(steamMods, { recursive: true });
+      symlinkSync(join(srv, "731604991"), join(steamMods, "731604991"));
+      mkdirSync(join(client, "569786012"), { recursive: true }); // a real folder an earlier live add unpacked
+      expect(withholdMods(game, ["731604991", "569786012", "42"])).toEqual(["731604991", "569786012"]);
+      expect(readdirSync(client)).toEqual([]);
+      expect(readdirSync(steamMods)).toEqual([]);
+      expect(readFileSync(join(srv, "731604991", "mod.info"), "utf8")).toBe("S+");
+      expect(parseModIds("731604991, 569786012 x 731604991")).toEqual(["731604991", "569786012"]);
+      expect(parseModIds(undefined)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("--live-add fires on the script's livemods wait and appends in load order", () => {
+    expect(waitsForLiveMount('[   70s] [in_world] bench: waiting on step 9: WaitEvent { ok: "livemods_mounted", fail: ["livemods_failed"] }')).toBe(true);
+    expect(waitsForLiveMount(String.raw`{"t":82,"kind":"bench","msg":"waiting on step 9: WaitEvent { ok: \"livemods_mounted\", fail: [\"livemods_failed\"] }"}`)).toBe(true);
+    expect(waitsForLiveMount("[   89s] [in_world] bench: waiting on step 8: Open { name: \"StorageBox\", secs: 45.0 }")).toBe(false);
+    expect(withLiveAdds("", ["731604991"])).toBe("731604991\n");
+    expect(withLiveAdds("1404697612\n731604991\n", ["731604991", "569786012"])).toBe("1404697612\n731604991\n569786012\n");
   });
 });

@@ -16,6 +16,7 @@
 pub mod anon;
 pub mod modinfo;
 pub mod ready;
+pub mod local_mods;
 pub mod rejoin;
 mod unpack;
 pub use unpack::*;

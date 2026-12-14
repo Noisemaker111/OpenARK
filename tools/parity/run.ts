@@ -101,8 +101,24 @@ export function resources(m: ReturnType<typeof parseMeasure>, side: string): Res
   };
 }
 
-async function ssh(cmd: string): Promise<string> {
-  const r = await sshRun(`bash -c ${shQuote(cmd)} 2>&1`, { capture: true });
+const t0 = performance.now();
+/** A progress line with the run's elapsed time: a wave is ~10 min of remote work. */
+const say = (msg: string) => console.log(`  [${Math.round((performance.now() - t0) / 1000)}s] ${msg}`);
+
+/** Remote lines worth showing while a step runs: wait progress, probe phases, snapshots. */
+export const PROGRESS_LINE = /^(\[wait|\[testmap\]|started testmap|START_WORLD|SNAP |NO(PEEK|START|ROUTE|END)$|SAVE |host ark has no)/;
+
+/** Runs `cmd` on the box; lines matching `show` print as they arrive (Dec 14: a 10-min run printed nothing, then died). */
+async function ssh(cmd: string, show?: RegExp): Promise<string> {
+  let partial = "";
+  const onOutput = show
+    ? (chunk: Buffer) => {
+        const lines = (partial + chunk.toString("utf8")).split("\n");
+        partial = lines.pop() ?? "";
+        for (const l of lines) if (show.test(l)) say(l.trim());
+      }
+    : undefined;
+  const r = await sshRun(`bash -c ${shQuote(cmd)} 2>&1`, { capture: true, onOutput });
   const out = String(r.stdout);
   if (r.status !== 0) throw new Error(`remote step failed (exit ${r.status}):\n${out.trim().split("\n").slice(-20).join("\n")}`);
   return out;
@@ -161,15 +177,17 @@ async function run(list: Case[], args: string[]) {
     console.log(`parity ${c.id}: ${c.says}\n  A mask ${hex(c.a.mask)} idle ${c.a.idle} | ${sideLabel(i + 1)} mask ${hex(c.b.mask)} idle ${c.b.idle} | code ${codes[i]}`);
   }
   console.log(`  ${map}, ${o.empty} s empty + ${o.route} s route, seed ${o.seed}; ${names.length} testmaps (${freeMb} MB available)`);
+  say("building arkfix + livemods (release) on the box");
   const build = await buildServerLibs();
-  console.log(`  built ${build.compiled}: ${build.livemods}`);
+  say(`built ${build.compiled}: arkfix ${build.hashes.arkfix!.slice(0, 12)} livemods ${build.hashes.livemods!.slice(0, 12)}`);
   // Every side boots with its mask in effect (ARKFIX_MASK env at preload): boot-only fixes then
   // apply from the first line, and the probe's mid-run switch only confirms it.
   const sides: Side[] = [a, ...list.map((c) => c.b)];
   const up = (i: number) => upWithMask(names[i]!, `--owner parity --map ${map} --from-save ${map} --arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)}`, hex(sides[i]!.mask));
   const hashes = async () => (await ssh(names.map((n) => `sha256sum /srv/ark/server/ShooterGame/Saved/TestMap_${n}/${map}.ark | cut -c1-64`).join("; "))).trim().split(/\s+/);
   try {
-    await ssh(names.map((_, i) => up(i)).join(" && "));
+    say(`starting ${names.join(", ")}`);
+    await ssh(names.map((_, i) => up(i)).join(" && "), PROGRESS_LINE);
     let h = await hashes();
     const off = names.map((_, i) => i).filter((i) => h[i] !== h[0]);
     if (off.length) {
@@ -180,10 +198,14 @@ async function run(list: Case[], args: string[]) {
       if (still.length) throw new Error(`testmaps loaded different saves: ${still.join(", ")} differ from ${names[0]} (${h[0]})`);
     }
     console.log(`  testmaps ${names.join(", ")} up from one save (${h[0]!.slice(0, 12)}); waiting for all to be ready`);
-    await ssh(names.map((n) => `ark wait ${n} ready`).join(" && "));
+    await ssh(names.map((n) => `ark wait ${n} ready`).join(" && "), PROGRESS_LINE);
+    // Every side must run this checkout's build with its own mask, or the A/B means nothing.
+    const boot = bootVerdict(await ssh(bootScript(names)), names.map((n, i) => ({ name: n, label: sideLabel(i), mask: hex(sides[i]!.mask) })), build.hashes);
+    for (const l of boot.lines) say(l);
+    if (boot.errors.length) throw new Error(`testmaps did not boot what this run asked for; nothing measured:\n  ${boot.errors.join("\n  ")}`);
     const reqs = [requestText(`${list[0]!.id}-a`, a, o), ...list.map((c) => requestText(`${c.id}-b`, c.b, o))];
-    console.log(`  running all ${names.length} (${o.empty + o.route} s)`);
-    const out = await ssh(measureScript(names, reqs, o));
+    say(`running all ${names.length} (${o.empty + o.route} s of world time)`);
+    const out = await ssh(measureScript(names, reqs, o), PROGRESS_LINE);
     const m = parseMeasure(out);
     mkdirSync(OUT, { recursive: true });
     const base = resolve(OUT, `run-${id}`);
@@ -231,6 +253,41 @@ async function run(list: Case[], args: string[]) {
   } finally {
     if (!args.includes("--keep")) await ssh(names.map((n) => `ark testmap down ${n} --purge`).join("; ")).catch((e) => console.error(`testmap down: ${e}`));
   }
+}
+
+/** Bash: `BOOT <name> <libarkfix sha> <liblivemods sha> <ARKFIX_MASK of the game process|none>` per testmap. */
+export function bootScript(names: string[]): string {
+  return names
+    .map((n) => {
+      const d = `/srv/ark/testmaps/${n}`;
+      const pid = `$(cat ${d}/state/child.pid 2>/dev/null || cat ${d}/child.pid 2>/dev/null || systemctl --user show -p MainPID --value ark-test-${n}.service)`;
+      const sha = (f: string) => `$(sha256sum ${d}/${f} 2>/dev/null | cut -c1-64 || echo missing)`;
+      return `p=${pid}; m=$(tr '\\0' '\\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^ARKFIX_MASK=//p'); echo "BOOT ${n} ${sha("libarkfix.so")} ${sha("liblivemods.so")} \${m:-none}"`;
+    })
+    .join("\n");
+}
+
+const normMask = (m: string) => m.toLowerCase().replace(/^0x/, "").replace(/^0+(?=.)/, "");
+
+/** What each side booted against what the run built and asked for; any difference is an error. */
+export function bootVerdict(out: string, sides: { name: string; label: string; mask: string }[], want: Record<string, string>): { lines: string[]; errors: string[] } {
+  const lines: string[] = [];
+  const errors: string[] = [];
+  for (const s of sides) {
+    const m = new RegExp(`^BOOT ${s.name} (\\S+) (\\S+) (\\S+)$`, "m").exec(out);
+    if (!m) {
+      errors.push(`${s.label} ${s.name}: no boot report`);
+      continue;
+    }
+    const [, arkfix, livemods, mask] = m as unknown as [string, string, string, string];
+    const bad: string[] = [];
+    if (arkfix !== want.arkfix) bad.push(`arkfix ${arkfix.slice(0, 12)} is not the build ${want.arkfix?.slice(0, 12)}`);
+    if (livemods !== want.livemods) bad.push(`livemods ${livemods.slice(0, 12)} is not the build ${want.livemods?.slice(0, 12)}`);
+    if (normMask(mask) !== normMask(s.mask)) bad.push(`ARKFIX_MASK ${mask}, asked ${s.mask}`);
+    if (bad.length) errors.push(`${s.label} ${s.name}: ${bad.join("; ")}`);
+    else lines.push(`${s.label} ${s.name}: arkfix ${arkfix.slice(0, 12)} livemods ${livemods.slice(0, 12)} mask ${mask}`);
+  }
+  return { lines, errors };
 }
 
 /** `ark testmap up` booting with ARKFIX_MASK in effect from preload. A host `ark` built without

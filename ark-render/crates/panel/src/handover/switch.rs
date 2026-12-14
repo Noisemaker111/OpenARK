@@ -303,9 +303,65 @@ pub fn run_blocking(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     })
 }
 
+/// How long a standby may take to report ready before the handover gives up and aborts it
+/// (Gen2 under load: 181 s). A handover never waits without a limit.
+const WARM_LIMIT: Duration = Duration::from_secs(900);
+const LOCK_FILE: &str = "handover.lock";
+
+/// One handover per map at a time: an exclusive lock on `hdir/handover.lock`, released when the
+/// returned file drops (or the process dies). Genesis, Dec 14 2026: a second handover started
+/// while the first one's standby still waited for `go`, and both hung.
+pub fn lock_site(hdir: &Path, label: &str) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(hdir).map_err(|e| e.to_string())?;
+    let f = std::fs::File::create(hdir.join(LOCK_FILE)).map_err(|e| e.to_string())?;
+    match f.try_lock() {
+        Ok(()) => Ok(f),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!("{label}: a handover is already running; try again when it ends")),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("{label}: handover lock: {e}")),
+    }
+}
+
+/// What `standby.pid` says: nothing yet (missing or still being written), or a pid.
+#[derive(Debug, PartialEq)]
+pub enum StandbyPid {
+    None,
+    Pid(u32),
+}
+
+pub fn parse_standby_pid(raw: Option<&str>) -> StandbyPid {
+    match raw.map(str::trim).and_then(|t| t.parse::<u32>().ok()).filter(|&p| p > 0) {
+        Some(p) => StandbyPid::Pid(p),
+        None => StandbyPid::None,
+    }
+}
+
 /// Switches `site` to a freshly started server process with players on and nothing lost.
 /// `wait_players`: how long to wait for everyone to be back and check their state (0 = don't).
+/// Takes the map's handover lock, clears what an earlier run left (a standby waiting for a `go`
+/// that will never come, a `request` nobody waits on), and on any failure before the swap
+/// aborts its own standby, so a failed handover never leaves a server process behind.
 pub async fn run(c: &Config, site: &Site, wait_players: Duration) -> Result<Timings, String> {
+    let _lock = lock_site(&site.hdir, &site.label)?;
+    let hdir = &site.hdir;
+    let _ = std::fs::remove_file(hdir.join("request"));
+    let sp = hdir.join("standby.pid");
+    if read_live_pid(&sp).is_some() {
+        say(format!("{}: a standby from an earlier handover is still up; stopping it first", site.label));
+        let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
+        let sp2 = sp.clone();
+        if !wait_in(hdir, &["standby.pid"], Duration::from_secs(15), move || !sp2.exists()).await {
+            return Err(format!("{}: the earlier standby did not stop within 15 s", site.label));
+        }
+    }
+    let r = run_locked(c, site, wait_players).await;
+    if r.is_err() && !hdir.join("swapped").exists() {
+        let _ = std::fs::remove_file(hdir.join("request"));
+        cancel(site);
+    }
+    r
+}
+
+async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<Timings, String> {
     let label = site.label.as_str();
     let mut tm = Timings { site: label.to_string(), ..Default::default() };
     match &site.cluster_map {
@@ -365,13 +421,23 @@ pub async fn run(c: &Config, site: &Site, wait_players: Duration) -> Result<Timi
             if ready_f.exists() {
                 return Ok(parse_handover_ready(&std::fs::read_to_string(&ready_f).unwrap_or_default()));
             }
-            if spid.exists() {
-                saw_pid = true;
-                if read_live_pid(&spid).is_none() {
-                    return Err("standby exited before it was ready".into());
+            // The supervisor writes standby.pid atomically; an empty or half-read file is "not
+            // yet", never "exited" (that misread orphaned Genesis's standby on Dec 14 2026).
+            match parse_standby_pid(std::fs::read_to_string(&spid).ok().as_deref()) {
+                StandbyPid::Pid(p) => {
+                    saw_pid = true;
+                    if !Path::new(&format!("/proc/{p}")).exists() {
+                        return Err("standby exited before it was ready".into());
+                    }
                 }
-            } else if saw_pid || t_warm.elapsed() > Duration::from_secs(15) {
-                return Err("supervisor did not start a standby".into());
+                StandbyPid::None if saw_pid && !spid.exists() => return Err("standby exited before it was ready".into()),
+                StandbyPid::None if !saw_pid && t_warm.elapsed() > Duration::from_secs(15) => {
+                    return Err("supervisor did not start a standby".into());
+                }
+                StandbyPid::None => {}
+            }
+            if t_warm.elapsed() > WARM_LIMIT {
+                return Err(format!("standby not ready after {} s", WARM_LIMIT.as_secs()));
             }
             match &watch {
                 Some(w) => drop(w.poll_names(Duration::from_millis(250))),
@@ -397,7 +463,7 @@ pub async fn run(c: &Config, site: &Site, wait_players: Duration) -> Result<Timi
         let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
         let sp = hdir.join("standby.pid");
         wait_in(hdir, &["standby.pid"], Duration::from_secs(10), move || !sp.exists()).await;
-        return Box::pin(run(c, site, wait_players)).await;
+        return Box::pin(run_locked(c, site, wait_players)).await;
     }
     tm.players = before_ids.len();
 
@@ -548,4 +614,23 @@ async fn check_players(site: &Site, before_ids: &[String], limit: Duration, tm: 
     }
     tm.checked = true;
     tm.lost = compare_snapshots(&before, &after).into_iter().map(|(who, d)| format!("{who}: {}", d.join(", "))).collect();
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn one_handover_per_map_and_a_half_written_pid_is_not_a_dead_standby() {
+        let dir = std::env::temp_dir().join(format!("ark-handover-lock-{}", std::process::id()));
+        let first = lock_site(&dir, "Genesis").unwrap();
+        let second = lock_site(&dir, "Genesis").unwrap_err();
+        assert!(second.contains("already running"), "{second}");
+        drop(first);
+        assert!(lock_site(&dir, "Genesis").is_ok(), "the lock goes with its handover");
+        assert_eq!(parse_standby_pid(Some("")), StandbyPid::None);
+        assert_eq!(parse_standby_pid(None), StandbyPid::None);
+        assert_eq!(parse_standby_pid(Some("719874\n")), StandbyPid::Pid(719874));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

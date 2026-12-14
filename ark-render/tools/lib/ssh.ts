@@ -13,7 +13,19 @@ export const TARGET_DIR = join(REPO, "..", "target");
 export function sharedTargetDir(dir: string): string {
   return basename(resolve(dir)) === "ark-render" ? join(dir, "..", "target") : join(dir, "target");
 }
-export const SSH_HOST = process.env.ARK_SSH_HOST || "ark";
+/**
+ * `vps.ts _mux-daemon --host <h> --dir <d>`: the daemon is started through WMI (see
+ * spawnPersistent), which drops the caller's environment, so its host and state folder come
+ * in as arguments. Before Dec 14 an `ARK_SSH_HOST` override silently got a daemon for "ark".
+ */
+function muxDaemonArg(name: string): string | undefined {
+  const a = process.argv;
+  const at = a.indexOf("_mux-daemon");
+  if (at < 0) return undefined;
+  const i = a.indexOf(name, at);
+  return i > 0 ? a[i + 1] : undefined;
+}
+export const SSH_HOST = muxDaemonArg("--host") || process.env.ARK_SSH_HOST || "ark";
 export const ARK_BIN = process.env.ARK_BIN || "/srv/ark/bin/ark";
 
 /** POSIX single-quote escaping: immune to $, `, ", \, (, ), |, ;, spaces, newlines. */
@@ -45,8 +57,24 @@ export function withCargoPath(remoteCmd: string): string {
   return `export PATH="$HOME/.cargo/bin:$PATH"; ${remoteCmd}`;
 }
 
+/** Seconds ssh waits for TCP connect and the server banner before it gives up. */
+export const SSH_CONNECT_TIMEOUT_S = 6;
+
+/**
+ * Options for every ssh the tools start: never prompt, fail in seconds when the host is
+ * down or unroutable (ConnectTimeout covers TCP connect and the banner), and drop a session
+ * the host stops answering after 45 s. Without them a dead host hung calls 334 s and 394 s
+ * (Dec 13); `ssh-opts.test.ts` fails on an ssh spawn in tools/ that leaves them out.
+ */
+export const SSH_OPTS: readonly string[] = [
+  "-o", "BatchMode=yes",
+  "-o", `ConnectTimeout=${SSH_CONNECT_TIMEOUT_S}`,
+  "-o", "ServerAliveInterval=15",
+  "-o", "ServerAliveCountMax=3",
+];
+
 export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }): SshResult {
-  const r = spawnSync("ssh", ["-o", "BatchMode=yes", SSH_HOST, withCargoPath(remoteCmd)], {
+  const r = spawnSync("ssh", [...SSH_OPTS, SSH_HOST, withCargoPath(remoteCmd)], {
     input: opts?.input,
     encoding: opts?.capture && !opts.binary ? "utf8" : undefined,
     stdio: opts?.capture ? ["pipe", "pipe", "pipe"] : [opts?.input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
@@ -211,8 +239,13 @@ if (mode === "workspace") {
 
 const MUX_VER = 1;
 const MUX_IDLE_MS = 30 * 60 * 1000;
-const MUX_STATE_PATH = join(tmpdir(), `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`);
-const MUX_LOCK_PATH = join(tmpdir(), `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.lock`);
+const MUX_DIR = muxDaemonArg("--dir") || tmpdir();
+const MUX_STATE_PATH = join(MUX_DIR, `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`);
+const MUX_LOCK_PATH = join(MUX_DIR, `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.lock`);
+/** Written by a mux daemon whose ssh never came up: the caller fails with ssh's own error instead of waiting and retrying. */
+const MUX_ERR_PATH = join(MUX_DIR, `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.err`);
+/** How long a fresh daemon gets to answer its first ping (ConnectTimeout plus the remote python start). */
+const MUX_PONG_MS = (SSH_CONNECT_TIMEOUT_S + 3) * 1000;
 
 // Framed binary protocol over the single persistent SSH stdio pipe:
 //   Header: <req_id:u32><kind:u8><len:u32> (9 bytes, little-endian)
@@ -327,9 +360,11 @@ export async function muxHealthy(st: MuxState): Promise<boolean> {
  * Starts a background helper process that survives Windows Job Object teardown (T3 Code,
  * agent shells, CI runners kill ordinary `detached: true` children when the parent turn
  * ends). On Windows, WMI `Win32_Process.Create` spawns the process under `WmiPrvSE.exe`
- * with `ShowWindow = 0` (no window, outside the caller's Job Object).
+ * with `ShowWindow = 0` (no window, outside the caller's Job Object). WMI does not pass this
+ * process's environment on, so `env` reaches the child only off Windows or on the fallback.
+ * `background` returns at once instead of waiting for PowerShell (1-4 s to start on a busy PC).
  */
-export function spawnPersistent(exe: string, args: string[], cwd: string, env?: Record<string, string>) {
+export function spawnPersistent(exe: string, args: string[], cwd: string, env?: Record<string, string>, opts: { background?: boolean } = {}) {
   if (process.platform !== "win32") {
     const c = spawn(exe, args, { cwd, detached: true, stdio: "ignore", env: { ...process.env, ...env } });
     c.unref();
@@ -341,31 +376,59 @@ export function spawnPersistent(exe: string, args: string[], cwd: string, env?: 
     .map(([k, v]) => `$env:${k}='${psEscape(v)}'; `)
     .join("");
   const psScript = `${envSet}$si = ([wmiclass]'Win32_ProcessStartup').CreateInstance(); $si.ShowWindow = 0; $r = ([wmiclass]'Win32_Process').Create('${psEscape(cmdLine)}', '${psEscape(cwd)}', $si); if ($r.ReturnValue -ne 0) { exit $r.ReturnValue }`;
-  const res = spawnSync("powershell", ["-NoProfile", "-Command", psScript], { stdio: "ignore", windowsHide: true });
-  if (res.status !== 0) {
+  const fallback = () => {
     const c = spawn(exe, args, { cwd, detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, ...env } });
     c.unref();
+  };
+  if (opts.background) {
+    const ps = spawn("powershell", ["-NoProfile", "-Command", psScript], { stdio: "ignore", windowsHide: true });
+    ps.on("exit", (code) => code !== 0 && fallback());
+    ps.unref();
+    return;
+  }
+  const res = spawnSync("powershell", ["-NoProfile", "-Command", psScript], { stdio: "ignore", windowsHide: true });
+  if (res.status !== 0) fallback();
+}
+
+/** A mux daemon start error written after `since` (ms epoch), if any. */
+function freshMuxError(since: number): string | null {
+  try {
+    if (statSync(MUX_ERR_PATH).mtimeMs < since) return null;
+    return readFileSync(MUX_ERR_PATH, "utf8").trim() || "ssh failed";
+  } catch {
+    return null;
   }
 }
 
-export async function ensureMux(): Promise<MuxState | null> {
+/**
+ * The running mux, or `{ error }` when a daemon started in the last few seconds could not reach
+ * the host. With no mux up it starts one in the background and returns null at once (the caller
+ * runs this command over plain ssh, which is no slower cold); `wait` waits for the daemon instead.
+ */
+export async function ensureMux(opts: { wait?: boolean } = {}): Promise<MuxState | { error: string } | null> {
   const existing = readMuxState();
   if (existing && (await muxHealthy(existing))) return existing;
 
-  const lockFresh = existsSync(MUX_LOCK_PATH) && Date.now() - statSync(MUX_LOCK_PATH).mtimeMs < 8000;
+  const lockFresh = existsSync(MUX_LOCK_PATH) && Date.now() - statSync(MUX_LOCK_PATH).mtimeMs < MUX_PONG_MS * 2;
+  // A daemon another caller started is waited on too: its error counts from when it started.
+  const since = lockFresh ? statSync(MUX_LOCK_PATH).mtimeMs - 1000 : Date.now() - 1000;
+  const recentErr = lockFresh ? freshMuxError(since) : null;
+  if (recentErr) return { error: recentErr };
   if (!lockFresh) {
     try {
       writeFileSync(MUX_LOCK_PATH, String(process.pid));
     } catch {}
-    spawnPersistent(process.execPath, [join(REPO, "tools", "vps.ts"), "_mux-daemon"], REPO, { ARK_SSH_HOST: SSH_HOST });
+    spawnPersistent(process.execPath, [join(REPO, "tools", "vps.ts"), "_mux-daemon", "--host", SSH_HOST, "--dir", MUX_DIR], REPO, undefined, { background: true });
   }
+  if (!opts.wait) return null;
 
   const targetName = basename(MUX_STATE_PATH);
-  return await new Promise<MuxState | null>((resolveWait) => {
+  const errName = basename(MUX_ERR_PATH);
+  return await new Promise<MuxState | { error: string } | null>((resolveWait) => {
     let settled = false;
     let checking = false;
     let recheck = false;
-    const finish = (st: MuxState | null) => {
+    const finish = (st: MuxState | { error: string } | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -382,6 +445,11 @@ export async function ensureMux(): Promise<MuxState | null> {
       }
       checking = true;
       try {
+        const err = freshMuxError(since);
+        if (err) {
+          finish({ error: err });
+          return;
+        }
         const st = readMuxState();
         if (st && (await muxHealthy(st))) {
           finish(st);
@@ -395,27 +463,32 @@ export async function ensureMux(): Promise<MuxState | null> {
         }
       }
     };
-    const watcher = watch(tmpdir(), (_, filename) => {
-      if (!filename || filename === targetName) void probe();
+    const watcher = watch(MUX_DIR, (_, filename) => {
+      if (!filename || filename === targetName || filename === errName) void probe();
     });
-    const timer = setTimeout(() => finish(null), 10_000);
+    const timer = setTimeout(() => finish(null), MUX_PONG_MS + 1000);
     void probe();
   });
 }
 
 export async function runMuxDaemon(): Promise<never> {
   const token = randomBytes(32).toString("hex");
-  const ssh = spawn(
-    "ssh",
-    [
-      "-o", "BatchMode=yes",
-      "-o", "ServerAliveInterval=15",
-      "-o", "ServerAliveCountMax=3",
-      SSH_HOST,
-      `python3 -u -c ${shQuote(PY_MUX_SERVER)}`,
-    ],
-    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
-  );
+  const ssh = spawn("ssh", [...SSH_OPTS, SSH_HOST, `python3 -u -c ${shQuote(PY_MUX_SERVER)}`], {
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  let started = false;
+  let sshErr = "";
+  ssh.stderr!.on("data", (d: Buffer) => {
+    sshErr = (sshErr + d.toString("utf8")).slice(-2000);
+  });
+  /** Tells waiting callers why the mux never came up (ssh's own words), then exits. */
+  const failStart = (why: string) => {
+    try {
+      writeFileSync(MUX_ERR_PATH, `${sshErr.trim() || why}\n`);
+    } catch {}
+    cleanupAndExit(1);
+  };
 
   const pending = new Map<
     number,
@@ -483,18 +556,20 @@ export async function runMuxDaemon(): Promise<never> {
     process.exit(code);
   };
 
-  ssh.on("exit", () => cleanupAndExit(0));
-  ssh.on("error", () => cleanupAndExit(1));
+  // "close" (not "exit") so ssh's stderr is complete when a failed start reports it.
+  ssh.on("close", (code) => (started ? cleanupAndExit(0) : failStart(`ssh ${SSH_HOST} exited ${code} before the mux started`)));
+  ssh.on("error", (e) => (started ? cleanupAndExit(1) : failStart(`ssh could not start: ${e.message}`)));
 
   const pongOk = await new Promise<boolean>((resolvePong) => {
-    const t = setTimeout(() => resolvePong(false), 9000);
+    const t = setTimeout(() => resolvePong(false), MUX_PONG_MS);
     pongResolve = () => {
       clearTimeout(t);
       resolvePong(true);
     };
     sendFrame(0, 9);
   });
-  if (!pongOk) cleanupAndExit(1);
+  if (!pongOk) failStart(`ssh ${SSH_HOST}: no answer in ${MUX_PONG_MS / 1000} s (host overloaded or down)`);
+  started = true;
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -583,6 +658,12 @@ export async function sshRun(
   if (process.env.VPS_NO_MUX === "1") return sshExec(remoteCmd, opts);
   const st = await ensureMux();
   if (!st) return sshExec(remoteCmd, opts);
+  if ("error" in st) {
+    // The daemon's ssh already failed to reach the host; a second ssh would only fail the same way.
+    const msg = `[ssh] ${SSH_HOST} unreachable: ${st.error}\n`;
+    if (!opts?.capture) process.stderr.write(msg);
+    return { status: 255, stdout: opts?.binary ? Buffer.alloc(0) : "", stderr: opts?.binary ? Buffer.from(msg) : msg };
+  }
 
   try {
     const body = opts?.input !== undefined ? (typeof opts.input === "string" ? Buffer.from(opts.input, "utf8") : opts.input) : undefined;
@@ -643,9 +724,9 @@ export async function cmdMux(args: string[]) {
   const sub = args[0] || "status";
   if (sub === "start") {
     const t0 = performance.now();
-    const st = await ensureMux();
-    if (!st) {
-      console.error("[mux] failed to start persistent SSH mux");
+    const st = await ensureMux({ wait: true });
+    if (!st || "error" in st) {
+      console.error(`[mux] failed to start persistent SSH mux${st ? `: ${st.error}` : ""}`);
       process.exit(1);
     }
     console.log(`[mux] ready (host=${st.host}, pid=${st.pid}, port=${st.port}) in ${Math.round(performance.now() - t0)} ms`);
@@ -682,7 +763,7 @@ export async function cmdMux(args: string[]) {
  * closes. Resolves once the testmap is up.
  */
 export function holdTestmap(name: string, upArgs: string[]): Promise<{ release: () => Promise<void> }> {
-  const p = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, [ARK_BIN, "testmap", "hold", name, ...upArgs].map(shQuote).join(" ")], {
+  const p = spawn("ssh", [...SSH_OPTS, SSH_HOST, [ARK_BIN, "testmap", "hold", name, ...upArgs].map(shQuote).join(" ")], {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const exited = new Promise<void>((done) => p.on("exit", () => done()));

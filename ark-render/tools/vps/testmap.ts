@@ -433,6 +433,53 @@ export function checkVpsTestmapRam(
   return { ok: false, availGiB, afterGiB, swapUsedGiB, requiredAvailGiB, holders: activeHolders, reason };
 }
 
+/** Server libraries a testmap loads from its own folder, and the `ark testmap up` flag that picks each. */
+export const TESTMAP_LIBS = [
+  { flag: "--arkfix", file: "libarkfix.so" },
+  { flag: "--livemods", file: "liblivemods.so" },
+] as const;
+
+/** The library each `--arkfix`/`--livemods` in `up` args asks for (absent: the host picks its default). */
+export function requestedTestmapLibs(args: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { flag, file } of TESTMAP_LIBS) {
+    const i = args.indexOf(flag);
+    if (i >= 0 && args[i + 1]) out[file] = args[i + 1]!;
+  }
+  return out;
+}
+
+/**
+ * Bash that prints `LIB <file> <sha of the testmap's copy|missing> <sha of the requested file|missing|->`.
+ * Before boot it shows a requested file is missing; after boot, which build the testmap loads.
+ */
+export function testmapLibScript(name: string, requested: Record<string, string>): string {
+  const dir = `/srv/ark/testmaps/${assertTestmapName(name)}`;
+  const sha = (p: string) => `$( [ -f ${shQuote(p)} ] && sha256sum ${shQuote(p)} | cut -c1-64 || echo missing)`;
+  return TESTMAP_LIBS.map(({ file }) => `echo "LIB ${file} ${sha(`${dir}/${file}`)} ${requested[file] ? sha(requested[file]!) : "-"}"`).join("\n");
+}
+
+/**
+ * Reads `testmapLibScript` output. `booted` checks the testmap's own copies too. Dec 13: a
+ * testmap booted a stale libarkfix.so because the requested one was not there, and nothing said so.
+ */
+export function testmapLibVerdict(out: string, requested: Record<string, string>, booted: boolean): { lines: string[]; errors: string[] } {
+  const lines: string[] = [];
+  const errors: string[] = [];
+  for (const m of out.matchAll(/^LIB (\S+) (\S+) (\S+)$/gm)) {
+    const [, file, copy, want] = m as unknown as [string, string, string, string];
+    const asked = requested[file];
+    // Git Bash rewrites a `/tmp/x.so` argument into `C:/Users/<you>/AppData/Local/Temp/x.so`.
+    if (asked && /^[A-Za-z]:[\\/]/.test(asked)) errors.push(`${file}: ${asked} is a Windows path, not a host path (Git Bash rewrote it: write //tmp/... or set MSYS_NO_PATHCONV=1)`);
+    else if (asked && want === "missing") errors.push(`${file}: requested ${asked} does not exist on the host`);
+    if (!booted) continue;
+    if (copy === "missing") errors.push(`${file}: the testmap has no copy`);
+    else if (asked && want !== "missing" && copy !== want) errors.push(`${file}: the testmap loads ${copy.slice(0, 12)}, not the requested ${asked} (${want.slice(0, 12)})`);
+    else lines.push(`[testmap] ${file} sha256 ${copy.slice(0, 12)} (${asked ? `requested ${asked}` : "host default"})`);
+  }
+  return { lines, errors };
+}
+
 export function parseRemoteReapAndList(
   stdout: string,
   localLeases: TestmapLeaseRecord[] = [],
@@ -609,8 +656,20 @@ export async function cmdTestmap(args: string[]): Promise<void> {
       console.error(`[testmap-lease] warning: pre-up reap skipped: ${e instanceof Error ? e.message : String(e)}`);
     }
 
+    // The requested server libraries must exist before boot, and be what the testmap loads after.
+    const libs = requestedTestmapLibs(plan.forwardedArgs);
+    if (Object.keys(libs).length) {
+      const pre = testmapLibVerdict(String((await sshRun(testmapLibScript(plan.name, libs), { capture: true })).stdout), libs, false);
+      if (pre.errors.length) throw new Error(`testmap up ${plan.name} refused: ${pre.errors.join("; ")}`);
+    }
     const r = await sshRun([ARK_BIN, "testmap", ...plan.forwardedArgs].map(shQuote).join(" "));
     if ((r.status ?? 1) !== 0) process.exit(r.status ?? 1);
+    const booted = testmapLibVerdict(String((await sshRun(testmapLibScript(plan.name, libs), { capture: true })).stdout), libs, true);
+    for (const l of booted.lines) console.log(l);
+    if (booted.errors.length) {
+      await sshRun([ARK_BIN, "testmap", "down", plan.name, "--force"].map(shQuote).join(" "));
+      throw new Error(`testmap ${plan.name} booted the wrong build and was stopped: ${booted.errors.join("; ")}`);
+    }
 
     const lease = recordTestmapLease(plan, home);
     const arm = await sshRun(`${buildRemoteLeaseArmScript(lease, plan.ttlS)}\n${buildInstallHostReaperScript()}`);
