@@ -427,6 +427,15 @@ fn start_job(job: Job, game: &mut GameSide) {
     }
 }
 
+/// A join is done once the player is in the world: in a body, or on the spawn screen (a survivor
+/// new to this server, or a dead one), where only `spawn` makes a body. Waiting for a body there
+/// held the pipe for the whole join timeout and `spawn` could not run (a rig joining a fresh
+/// testmap, 2026-12-14). A returning survivor never sees the spawn screen: the server hands it
+/// its body.
+fn join_done(phase: &str, spawn_screen_up: bool) -> bool {
+    phase == "in_world" || phase == "character_creation" && spawn_screen_up
+}
+
 fn wait_condition_met(what: &str, map: &str, mode: Option<i32>, loading: bool, has_pawn: bool, has_controller: bool) -> bool {
     match what {
         "world" => has_controller && !loading,
@@ -478,8 +487,9 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
     }
     match &mut p.kind {
         PendingKind::Join => {
-            let (_, _, _, has_pawn, _) = agent_hooks::agent_view();
-            has_pawn.then(|| {
+            let (map, mode, loading, has_pawn, has_controller) = agent_hooks::agent_view();
+            let phase = phase_of(&map, mode, loading, has_pawn, has_controller);
+            join_done(phase, phase == "character_creation" && ui::open_widgets().iter().any(|w| w.visible && w.native == "UI_Spawn")).then(|| {
                 let mut r = AgentResponse::ok();
                 r.state = Some(build_state(fps));
                 r
@@ -786,6 +796,15 @@ mod tests {
         assert_eq!(phase_of("MainMenu", Some(0), false, false, true), "main_menu");
         assert_eq!(phase_of("TheIsland", Some(3), false, false, true), "character_creation");
         assert_eq!(phase_of("", None, false, false, false), "main_menu");
+    }
+
+    #[test]
+    fn a_join_ends_in_a_body_or_on_the_spawn_screen() {
+        assert!(join_done("in_world", false));
+        assert!(join_done("character_creation", true), "a new survivor: spawn makes the body");
+        assert!(!join_done("character_creation", false), "in the world, the body not handed over yet");
+        assert!(!join_done("loading", true));
+        assert!(!join_done("main_menu", false));
     }
 
     #[test]

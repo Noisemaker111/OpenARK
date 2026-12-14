@@ -123,7 +123,8 @@ impl Command for Join {
             f.call(AgentRequest::WaitFor { what: "menu".into(), timeout_ms: Some((left * 1000) as u32) }, left)?;
         }
 
-        // 2. Join, following events until the pawn exists or something fails. The diag log's
+        // 2. Join, following events until the player is in the world (a body, or the spawn screen
+        //    for a survivor new to the server: `game spawn` makes one) or something fails. The diag log's
         //    in-game signal ends the wait too, so a reply lost to a payload swap (live
         //    2026-12-13: in game at 77 s, then a 296 s pipe timeout) never holds the caller.
         f.say(&format!("joining {address} (query port {query_port})"));
