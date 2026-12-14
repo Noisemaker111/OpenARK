@@ -61,16 +61,25 @@ pub const FIELD_NAME: usize = 0x18;
 pub const FIELD_NEXT: usize = 0x28;
 pub const STRUCT_SUPER: usize = 0x30;
 pub const STRUCT_CHILDREN: usize = 0x38;
+pub const STRUCT_PROPERTIES_SIZE: usize = 0x40;
 pub const STRUCT_SCRIPT: usize = 0x48;
 pub const STRUCT_PROPERTY_LINK: usize = 0x60;
 pub const CLASS_CDO: usize = 0xf8;
+pub const UFUNCTION_NUM_PARMS: usize = 0x96;
+pub const UFUNCTION_PARMS_SIZE: usize = 0x98;
+pub const UFUNCTION_RETURN_VALUE_OFFSET: usize = 0x9a;
 /// `UFunction::Func` (GCC pointer-to-member: address + this-adjust).
 pub const FUNCTION_FUNC: usize = 0xa8;
 
 pub const PROP_ARRAY_DIM: usize = 0x30;
 pub const PROP_ELEM_SIZE: usize = 0x34;
+pub const PROP_FLAGS: usize = 0x38;
 pub const PROP_OFFSET: usize = 0x4c;
 pub const PROP_LINK_NEXT: usize = 0x50;
+pub const CPF_PARM: u64 = 0x0000_0000_0000_0080;
+pub const CPF_OUT_PARM: u64 = 0x0000_0000_0000_0100;
+pub const CPF_RETURN_PARM: u64 = 0x0000_0000_0000_0400;
+pub const CPF_REFERENCE_PARM: u64 = 0x0000_0000_0800_0000;
 pub const ARRAY_INNER: usize = 0x70;
 pub const STRUCT_PROP_STRUCT: usize = 0x70;
 pub const BOOL_BYTE_OFFSET: usize = 0x71;

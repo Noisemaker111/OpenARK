@@ -1,8 +1,11 @@
 //! Single source of truth for Linux ShooterGameServer addresses, UE4 reflection, world helpers, inotify watching, and cross-DSO C-ABI.
 pub mod abi;
+#[cfg(target_os = "linux")]
+pub mod dso_chain;
 pub mod engrams;
 pub mod hash;
 pub mod offsets;
+pub mod reflect_call;
 pub mod sockets;
 pub mod ue;
 pub mod watch;

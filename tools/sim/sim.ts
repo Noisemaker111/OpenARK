@@ -25,6 +25,7 @@ import {
   resolveCrateAlias,
   simulateSupplyCrate,
 } from "./supply-crates.ts";
+import { cmdSimRpc, cmdSimRun } from "./rpc.ts";
 
 function getFlag(args: string[], name: string): string | undefined {
   for (let i = 0; i < args.length; i++) {
@@ -147,7 +148,9 @@ Commands:
                      [--rolls 20000] [--quality-mult 1.5] [--top 20] [--seed 1] [--content <dir>] [--json]
   openark sim calibrate --log <tame-log.txt> --dino <name|path> --food <name|path>
                         [--level <N>] [--preset stock|live] [--tolerance 2.0] [--content <dir>] [--json]
-  openark sim gen-panel [--content <dir> | --vps | --check]`;
+  openark sim gen-panel [--content <dir> | --vps | --check]
+  openark sim rpc (--testmap <name> | --socket <path>) <method> ['{"key":"val"}']
+  openark sim run <script.ts|collision|ammo|taming> (--testmap <name> | --socket <path>) [--json]`;
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -310,6 +313,12 @@ export async function main(argv: string[]): Promise<number> {
         }
         return report.pass ? 0 : 1;
       }
+
+      case "rpc":
+        return await cmdSimRpc(args);
+
+      case "run":
+        return await cmdSimRun(args);
 
       default:
         throw new Error(`unknown sim subcommand '${sub}'\n\n${usage()}`);
