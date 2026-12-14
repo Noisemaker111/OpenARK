@@ -239,7 +239,9 @@ export function clearStaleProbe(pdir: string, code: number): boolean {
   if (!existsSync(file)) return false;
   const st = JSON.parse(readFileSync(file, "utf8")) as { pending_probe?: number; active_version?: number; highest_version?: number; failed_versions?: number[] };
   const failed = st.failed_versions ?? [];
-  if (!st.pending_probe && !failed.includes(code)) return false;
+  // An older active_version (another branch staged into this folder; Dec 14 a rig ran v1015 with v1016 staged)
+  // is as stale as a pending probe: the loader would keep loading it.
+  if (!st.pending_probe && !failed.includes(code) && (st.active_version === undefined || st.active_version === code) && (st.highest_version ?? 0) >= code) return false;
   st.pending_probe = 0;
   st.failed_versions = failed.filter((v) => v !== code);
   st.active_version = code;

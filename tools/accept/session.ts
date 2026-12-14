@@ -73,12 +73,7 @@ export function ensureLoaderLoads(win64: string, code: number): string | null {
     return `unreadable state.json (${e}); removed`;
   }
   const problem = loaderStateProblem(st, code);
-  if (problem && st) {
-    if (!clearStaleProbe(pdir, code)) {
-      st.active_version = code;
-      writeFileSync(file, `${JSON.stringify(st)}\n`);
-    }
-  }
+  if (problem) clearStaleProbe(pdir, code); // pending 0, code out of failed, active = code, highest >= code
   return problem;
 }
 
