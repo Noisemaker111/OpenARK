@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import { extractSteamInterfaces, goldbergModsDir, installServerMods, linkWorkshopMods, symlinkForce, wineSteamcmdDir } from "./goldberg.ts";
+import { extractSteamInterfaces, goldbergModsDir, installServerMods, linkWorkshopMods, parseModIds, symlinkForce, wineSteamcmdDir, withholdMods } from "./goldberg.ts";
 
 // ---------------------------------------------------------------------------
 // Configuration & constants
@@ -62,6 +62,8 @@ interface RuntimeConfig {
   ramLimit: string;
   arkBin: string;
   payload: string; // WINCLIENT_PAYLOAD: a signed folder (publish-client-dll.ts --sign-local) `run` stages into its slot only
+  tinyMods: string[]; // WINCLIENT_TINY_MODS: mods this slot lacks and must download itself (SteamCMD, own folder), as Tiny does
+  liveAdd: string[]; // WINCLIENT_LIVE_ADD: mods `run` adds to the testmap's live-mods.txt once the script waits on livemods_mounted
 }
 
 function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
@@ -81,6 +83,8 @@ function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
     ramLimit: env.WINCLIENT_RAM || DEFAULT_CLIENT_RAM,
     arkBin: env.ARK_BIN || "/srv/ark/bin/ark",
     payload: env.WINCLIENT_PAYLOAD || "",
+    tinyMods: parseModIds(env.WINCLIENT_TINY_MODS),
+    liveAdd: parseModIds(env.WINCLIENT_LIVE_ADD),
   };
 }
 
@@ -1062,6 +1066,17 @@ function startUnit(cfg: RuntimeConfig, unit: string, gameArgs: string[]): void {
   const slot = slotOf(unit);
   const d = slotDir(cfg, slot);
   if (!existsSync(join(d, "game"))) slotReady(cfg, slot);
+  // Tiny mode: the withheld mods are gone from the slot, so a live add runs the payload's own
+  // anonymous-SteamCMD job and unpacks into the slot's empty Content/Mods before mounting.
+  // DEAD-END: a fresh per-slot SteamCMD folder: 32-bit steamcmd.exe crashes at start in the
+  // slots' wow64 Wine (unimplemented advapi32.SystemFunction036, exit 0x80000100, Dec 14 2026),
+  // so the job reads the shared SteamCMD tree; the network half is proven on Windows
+  // (modsync::anon live_steamcmd_job_installs_structures_plus).
+  const steamcmdDir = wineSteamcmdDir(cfg.workshop);
+  if (cfg.tinyMods.length) {
+    const gone = withholdMods(join(d, "game"), cfg.tinyMods);
+    console.log(`[slot ${slot}] Tiny mode: withheld [${cfg.tinyMods.join(",")}] (removed ${gone.length}); the payload downloads and unpacks them itself`);
+  }
   const env = wineEnv(cfg, { WINEPREFIX: join(d, "prefix") });
   execSyncChecked(["wineserver", "-k"], { env, allowFail: true });
   const win64 = join(d, "game", "ShooterGame", "Binaries", "Win64");
@@ -1096,7 +1111,7 @@ function startUnit(cfg: RuntimeConfig, unit: string, gameArgs: string[]): void {
       "-E",
       "WINEDLLOVERRIDES=d3d11=n,b",
       "-E",
-      `OPENARK_STEAMCMD_DIR=${wineSteamcmdDir(cfg.workshop)}`,
+      `OPENARK_STEAMCMD_DIR=${steamcmdDir}`,
       "/bin/sh",
       "-c",
       'wine ShooterGame.exe "$@"; s=$?; wineserver -k; exit $s',
@@ -1240,16 +1255,30 @@ async function streamUnitDiag(
   });
 }
 
+/** The client is in-world and its script now waits for a live mount: time to add the mods. */
+export function waitsForLiveMount(line: string): boolean {
+  // The runner sees raw ark-render-diag.jsonl lines, where the quotes are escaped.
+  return /waiting on step \d+: WaitEvent \{ ok: \\?"livemods_mounted/.test(line);
+}
+
+/** `live-mods.txt` after a live add: the current list (load order kept) plus `ids` at the end. */
+export function withLiveAdds(current: string, ids: string[]): string {
+  const have = parseModIds(current);
+  return [...have, ...ids.filter((id) => !have.includes(id))].map((id) => `${id}\n`).join("");
+}
+
 async function watchClientUnit(
   mode: WatchMode,
   unit: string,
   win64Dir: string,
   startMs = Date.now(),
+  onClientLine?: (line: string) => void,
 ): Promise<WatchVerdict> {
   const wd = createPhaseWatchdog({ mode, startMs });
 
   await streamUnitDiag(unit, win64Dir, {
     onLine: (line) => {
+      onClientLine?.(line);
       const out = wd.onLine(line, Date.now());
       if (out.logLine) console.log(out.logLine);
       return out.done;
@@ -1269,6 +1298,7 @@ async function watchClientUnit(
 
 interface TestmapStatusJson {
   state?: string;
+  state_dir?: string;
   offpc_client?: boolean;
   map?: string;
   game_port?: number;
@@ -1475,7 +1505,16 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
       ...extraArgs,
     ]);
 
-    const verdict = await watchClientUnit("run", unit, win64, t0);
+    // --live-add: the mod goes into the testmap's list the moment the in-world client waits for it.
+    let added = false;
+    const liveAdd = (line: string) => {
+      if (added || !cfg.liveAdd.length || !st.state_dir || !waitsForLiveMount(line)) return;
+      added = true;
+      const path = join(st.state_dir, "live-mods.txt");
+      atomicWriteText(path, withLiveAdds(existsSync(path) ? readFileSync(path, "utf8") : "", cfg.liveAdd));
+      console.log(`[live-add] ${new Date().toISOString()} added [${cfg.liveAdd.join(",")}] to ${path}`);
+    };
+    const verdict = await watchClientUnit("run", unit, win64, t0, liveAdd);
     stopUnit(cfg, unit);
     keepArtifacts(win64, outDir);
 

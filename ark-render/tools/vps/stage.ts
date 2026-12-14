@@ -370,11 +370,11 @@ export async function cmdStage(args: string[]) {
 }
 
 export async function cmdClient(args: string[]) {
-  const valued = ["--testmap", "--map", "--extra", "--payload"];
+  const valued = ["--testmap", "--map", "--extra", "--payload", "--tiny-mods", "--live-add"];
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
   if (!scriptArg) {
-    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>]");
+    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>]");
     process.exit(1);
   }
   const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(REPO, "tools", "bench", `${scriptArg}.txt`);
@@ -434,6 +434,14 @@ export async function cmdClient(args: string[]) {
     if (up2.status) process.exit(up2.status ?? 1);
     payloadEnv = `WINCLIENT_PAYLOAD=${shQuote(remote)} `;
   }
+  // --tiny-mods <ids>: the slot lacks these mods and gets them itself (the payload's anonymous
+  // SteamCMD job, unpacked into the slot's own Content/Mods), as Tiny does with ARK uninstalled in Steam.
+  const tinyMods = opt("--tiny-mods");
+  if (tinyMods) payloadEnv += `WINCLIENT_TINY_MODS=${shQuote(tinyMods)} `;
+  // --live-add <ids>: added to the testmap's live-mods.txt once the in-world client's script
+  // waits on livemods_mounted (a mod added while a player is on).
+  const liveAdd = opt("--live-add");
+  if (liveAdd) payloadEnv += `WINCLIENT_LIVE_ADD=${shQuote(liveAdd)} `;
   const run = await sshRun(payloadEnv + ["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
   await held?.release();
 

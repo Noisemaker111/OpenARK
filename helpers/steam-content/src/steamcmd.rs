@@ -21,6 +21,8 @@ use std::process::{Command, Stdio};
 pub const STEAMCMD_ZIP_URL: &str = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip";
 #[cfg(windows)]
 const MAX_ZIP_BYTES: u64 = 64 * 1024 * 1024;
+/// Every SteamCMD run's full output, in the SteamCMD folder (overwritten per run).
+pub const LAST_RUN_LOG: &str = "openark-last-run.log";
 
 /// SteamCMD install folder: `OPENARK_STEAMCMD_DIR`, else
 /// `%LOCALAPPDATA%\OpenARK\steamcmd`, else a temp folder.
@@ -222,7 +224,57 @@ pub fn download_batch_versions(
         return Ok(done);
     }
     let exe = ensure_steamcmd(dir)?;
-    let mut cmd = Command::new(&exe);
+    // A fresh SteamCMD folder updates itself on its first run and that process can exit
+    // without running the batch ("Update complete, launching...", exit 7; Dec 14 2026).
+    // One more run then downloads.
+    let mut runs = 1;
+    let mut last = run_once(&exe, dir, &missing, on_progress)?;
+    if !missing.iter().any(|&id| tree_ready(dir, id)) && should_retry(&last) {
+        runs += 1;
+        last = run_once(&exe, dir, &missing, on_progress)?;
+    }
+    for id in &ids {
+        if tree_ready(dir, *id) {
+            done.insert(*id, content_dir(dir, *id));
+        }
+    }
+    if done.is_empty() {
+        let hint = last
+            .stderr
+            .lines()
+            .chain(last.stdout_tail.lines())
+            .rev()
+            .find(|l| l.contains("ERROR") || l.contains("error"))
+            .unwrap_or("no mod was downloaded");
+        let tail = |t: &str| t.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+        return Err(format!(
+            "SteamCMD (anonymous) failed: {hint} (exit {}; {} run(s); last output {:?}; stderr {:?}).",
+            last.status,
+            runs,
+            tail(&last.stdout_tail),
+            tail(&last.stderr)
+        ));
+    }
+    Ok(done)
+}
+
+/// What one SteamCMD process did.
+struct RunOutcome {
+    status: String,
+    success: bool,
+    downloaded: usize,
+    stderr: String,
+    /// Last stdout lines, for the error hint and the self-update check.
+    stdout_tail: String,
+}
+
+/// Retry once when a run delivered nothing and either failed or only updated SteamCMD.
+fn should_retry(r: &RunOutcome) -> bool {
+    r.downloaded == 0 && (!r.success || r.stdout_tail.contains("Update complete"))
+}
+
+fn run_once(exe: &Path, dir: &Path, missing: &[u64], on_progress: &dyn Fn(u64)) -> Result<RunOutcome, String> {
+    let mut cmd = Command::new(exe);
     cmd.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // SteamCMD is a console program: without this, a run from the game or the GUI app
     // opens a console window over it.
@@ -233,7 +285,7 @@ pub fn download_batch_versions(
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd.arg("+login").arg("anonymous");
-    for id in &missing {
+    for id in missing {
         cmd.arg("+workshop_download_item").arg(crate::ASE_APP_ID.to_string()).arg(id.to_string());
     }
     cmd.arg("+quit");
@@ -253,6 +305,8 @@ pub fn download_batch_versions(
         text
     });
     let mut seen: Vec<u64> = Vec::new();
+    let mut all = String::new();
+    let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
@@ -262,20 +316,25 @@ pub fn download_batch_versions(
                     on_progress(id);
                 }
             }
+            all.push_str(&line);
+            all.push('\n');
+            if tail.len() == 20 {
+                tail.pop_front();
+            }
+            tail.push_back(line);
         }
     }
     let status = child.wait().map_err(|e| format!("SteamCMD failed to finish: {e}"))?;
-    let err_text = err_thread.join().unwrap_or_default();
-    for id in &ids {
-        if tree_ready(dir, *id) {
-            done.insert(*id, content_dir(dir, *id));
-        }
-    }
-    if done.is_empty() {
-        let hint = err_text.lines().rev().find(|l| l.contains("ERROR") || l.contains("error")).unwrap_or("no mod was downloaded");
-        return Err(format!("SteamCMD (anonymous) failed: {hint} (exit {status})."));
-    }
-    Ok(done)
+    let stderr = err_thread.join().unwrap_or_default();
+    // The whole run beside SteamCMD, for "why did my mod not download" on a player's PC.
+    let _ = std::fs::write(dir.join(LAST_RUN_LOG), format!("exit {status}\n--- stdout\n{all}--- stderr\n{stderr}"));
+    Ok(RunOutcome {
+        status: status.to_string(),
+        success: status.success(),
+        downloaded: seen.len(),
+        stderr,
+        stdout_tail: tail.into_iter().collect::<Vec<_>>().join("\n"),
+    })
 }
 
 #[cfg(test)]
@@ -405,5 +464,20 @@ Downloaded item 42 without the success prefix\r\n";
         assert_eq!(std::fs::read(root.join("steamcmd.exe")).unwrap(), b"MZ-fake");
         assert!(!root.parent().unwrap().join("evil.txt").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_run_that_only_updated_steamcmd_or_failed_empty_is_retried_once() {
+        let r = |success: bool, downloaded: usize, tail: &str| RunOutcome {
+            status: String::new(),
+            success,
+            downloaded,
+            stderr: String::new(),
+            stdout_tail: tail.into(),
+        };
+        assert!(should_retry(&r(false, 0, "[----] Extracting package...")));
+        assert!(should_retry(&r(true, 0, "[----] Update complete, launching...")));
+        assert!(!should_retry(&r(true, 0, "Connecting anonymously to Steam Public...OK")), "a clean run that found nothing is final");
+        assert!(!should_retry(&r(false, 1, "")), "a run that delivered a mod is never repeated");
     }
 }

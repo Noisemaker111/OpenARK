@@ -102,3 +102,36 @@ export function installServerMods(clientMods: string, serverMods: string): strin
   }
   return ids.sort(ascii);
 }
+
+/**
+ * Makes a slot look like Tiny for `ids`: no `Content/Mods/<id>` (+ `.mod`) and no goldberg
+ * Workshop link, so a live add of one of them has to go through the payload's own download
+ * (anonymous SteamCMD into the slot's `Content/Mods`), as on a player's PC with ARK
+ * uninstalled in Steam. Every slot otherwise gets every server mod pre-installed, which is
+ * why the Dec 13 live-add runs never exercised the download. Returns the ids removed.
+ */
+export function withholdMods(gameDir: string, ids: string[]): string[] {
+  const removed: string[] = [];
+  const clientMods = join(gameDir, "ShooterGame", "Content", "Mods");
+  const steamMods = goldbergModsDir(gameDir);
+  for (const id of ids) {
+    let hit = false;
+    for (const p of [join(clientMods, id), join(clientMods, `${id}.mod`), join(steamMods, id)]) {
+      try {
+        lstatSync(p);
+      } catch {
+        continue;
+      }
+      // A link is removed as the link, never followed into the server's shared tree.
+      rmSync(p, { recursive: !lstatSync(p).isSymbolicLink(), force: true });
+      hit = true;
+    }
+    if (hit) removed.push(id);
+  }
+  return removed;
+}
+
+/** `WINCLIENT_TINY_MODS=731604991,569786012` -> the ids, digits only. */
+export function parseModIds(text: string | undefined): string[] {
+  return [...new Set((text ?? "").split(/[\s,]+/).filter((s) => /^\d+$/.test(s)))];
+}
