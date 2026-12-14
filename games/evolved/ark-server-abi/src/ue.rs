@@ -163,6 +163,15 @@ pub unsafe fn read<T: Copy>(addr: usize) -> T {
     unsafe { *(addr as *const T) }
 }
 
+/// Writes a `T` at `addr` in game memory.
+///
+/// # Safety
+/// `addr` must be mapped, writable and aligned for `T`.
+#[inline]
+pub unsafe fn write<T: Copy>(addr: usize, val: T) {
+    unsafe { *(addr as *mut T) = val }
+}
+
 /// # Safety
 /// `base` must point to a readable UE4 `TArray<T>` header.
 #[inline]
