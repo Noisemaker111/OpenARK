@@ -1,3 +1,5 @@
+import type { FoodEffectivenessEntry } from "../../../../../../tools/sim/taming-core";
+
 export interface Me {
   name: string;
   email?: string | null;
@@ -275,8 +277,23 @@ export interface LogsResp {
   server: Array<{ map: string; lines: string[] }>;
 }
 
+export interface CreatureTamingData {
+  eatIntervalSec: number;
+  tameIneffectivenessByAffinity: number;
+  baseFoodConsumptionRate: number;
+  proneFoodMult: number;
+  baseMaxFood: number;
+  baseMaxTorpor: number;
+  torporPerWildLevelFrac: number;
+  torporBaseRecovery: number;
+  koTorporRecoveryMult: number;
+  foods: FoodEffectivenessEntry[];
+  extraFoods?: FoodEffectivenessEntry[];
+}
+
 export interface CreatureSpec {
   name: string;
+  blueprintPath: string;
   icon: string;
   diet: "carnivore" | "herbivore" | "other";
   flyer: boolean;
@@ -295,6 +312,8 @@ export interface CreatureSpec {
   hatchMin: number;
   matureMin: number;
   matingMin: number;
+  taming: CreatureTamingData;
+  handFields: string[];
 }
 
 export interface AuthInfo {

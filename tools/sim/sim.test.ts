@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildBlueprintUasset } from "../../ark-render/tools/mod/uasset.ts";
-import { findCdoAndClass, parseExportProperties, parsePackage, resolveCdoChain } from "./uasset-props.ts";
+import { findCdoAndClass, mergeProps, parseExportProperties, parsePackage, resolveCdoChain } from "./uasset-props.ts";
 import {
   DEFAULT_STOCK_SETTINGS,
   LIVE_ISLAND_SETTINGS,
@@ -52,6 +52,7 @@ describe("uasset-props", () => {
 
       const resolved = resolveCdoChain("/Game/Test/Dino_Para", dir);
       expect(resolved.chain).toEqual(["Dino_Base_C", "Dino_Para_C"]);
+      expect(resolved.pkgChain.length).toBe(2);
       expect(resolved.properties.RequiredTameAffinity).toBe(1500);
       expect(resolved.properties.RequiredTameAffinityPerBaseLevel).toBe(75);
       expect(resolved.properties.TamingFoodConsumeInterval).toBeCloseTo(1.4, 4);
@@ -60,6 +61,12 @@ describe("uasset-props", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("mergeProps overlays sparse fixed-size status arrays without clobbering inherited slots", () => {
+    const parent = { MaxStatusValues: [1000, null, 725, 150, 1200] };
+    const child = { MaxStatusValues: [1575, null, null, null, null] };
+    expect(mergeProps(parent, child).MaxStatusValues).toEqual([1575, null, 725, 150, 1200]);
   });
 });
 

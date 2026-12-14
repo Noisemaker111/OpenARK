@@ -3,6 +3,10 @@ import creaturesRaw from "../data/creatures.json";
 import type { CatalogItem, CreatureSpec } from "./types";
 import { roundRate } from "./rates";
 import { durMin } from "./api";
+import { type ServerTamingSettings, knockoutStats, tamingStats } from "./taming";
+
+export { FOODS, knockoutStats, simulateCreatureTame, tamingStats, toDinoTamingSpec } from "./taming";
+export type { PanelFoodTame, PanelTamingSummary, ServerTamingSettings } from "./taming";
 
 export const CREATURES: CreatureSpec[] = creaturesRaw as CreatureSpec[];
 
@@ -1298,6 +1302,8 @@ export interface Rates {
   craftXp: number;
   taming: number;
   dinoFood: number;
+  wildDinoFood: number;
+  wildDinoTorpor: number;
   harvest: number;
   harvestHealth: number;
   hatch: number;
@@ -1305,6 +1311,15 @@ export interface Rates {
   cuddleInt: number;
   imprintAmt: number;
   wild: number;
+}
+
+export function tamingSettingsOf(r: Pick<Rates, "taming" | "dinoFood" | "wildDinoFood" | "wildDinoTorpor">): ServerTamingSettings {
+  return {
+    tamingSpeedMultiplier: Math.max(0.01, r.taming),
+    dinoFoodDrainMultiplier: Math.max(0.01, r.dinoFood),
+    wildDinoFoodDrainMultiplier: Math.max(0.01, r.wildDinoFood),
+    wildDinoTorporDrainMultiplier: Math.max(0.01, r.wildDinoTorpor),
+  };
 }
 
 export function ratesOf(num: (name: string, def: number) => number, flag: (name: string, def: boolean) => boolean): Rates {
@@ -1317,6 +1332,8 @@ export function ratesOf(num: (name: string, def: number) => number, flag: (name:
     craftXp: num("CraftXPMultiplier", 1),
     taming: num("TamingSpeedMultiplier", 1) * f("taming"),
     dinoFood: num("DinoCharacterFoodDrainMultiplier", 1),
+    wildDinoFood: num("WildDinoCharacterFoodDrainMultiplier", 1),
+    wildDinoTorpor: num("WildDinoTorporDrainMultiplier", 1),
     harvest: num("HarvestAmountMultiplier", 1),
     harvestHealth: num("HarvestHealthMultiplier", 1),
     hatch: num("EggHatchSpeedMultiplier", 1) * f("hatch"),
@@ -1396,7 +1413,7 @@ export const DERIVED: Record<string, { label?: (r: Rates) => string; value: (r: 
 function tameHeadline(name: string, short = name) {
   return {
     label: (r: Rates) => `${short} ${r.wild}`,
-    value: (r: Rates) => tamingStats(byName(name), r.wild, r.taming, r.dinoFood).kibbleMin,
+    value: (r: Rates) => tamingStats(byName(name), r.wild, tamingSettingsOf(r)).kibbleMin,
     fmt: durMin,
     what: `${name} at the wild level cap, on kibble`,
   };
@@ -1691,43 +1708,6 @@ export function friendlyLabel(name: string): string {
 
 export function settingKey(item: Pick<CatalogItem, "file" | "section" | "name">): string {
   return `${item.file}|${item.section}|${item.name}`;
-}
-
-export function knockoutStats(c: CreatureSpec, wildLvl: number) {
-  const avgHpPts = Math.max(0, (wildLvl - 1) / 7);
-  const avgHp = Math.round(c.hp + c.hpWild * avgHpPts);
-  const torpor = Math.round(c.torpor + c.torporWild * (wildLvl - 1));
-  const darts = Math.ceil(torpor / (221 * c.headMult));
-  const shock = Math.ceil(torpor / (442 * c.headMult));
-  const arrows = Math.ceil(torpor / (157.5 * c.headMult));
-  const killRisk = arrows * 35 * c.headMult > avgHp * 0.85;
-  return { avgHp, torpor, darts, shock, arrows, killRisk };
-}
-
-export function tamingStats(c: CreatureSpec, wildLvl: number, tamingMult: number, dinoFoodMult: number) {
-  const aff = c.aff0 + c.affPL * wildLvl;
-  // Wildcard permanently baked 4× baseline taming into ASE 1× Official (matches Dododex: Lv150 Rex @ 1× = 17 kibble, ~54m).
-  const eff = Math.max(0.1, tamingMult) * 4;
-  const foodRate = Math.max(0.01, c.foodPS * Math.max(0.1, dinoFoodMult));
-  const kibbleCnt = Math.max(1, Math.ceil(aff / (400 * eff)));
-  const primeCnt = Math.max(1, Math.ceil(aff / (187.5 * eff)));
-  const rawCnt = Math.max(1, Math.ceil(aff / (50 * eff)));
-  const kibbleMin = (kibbleCnt * 80) / (foodRate * 60);
-  const primeMin = (primeCnt * 50) / (foodRate * 60);
-  const rawMin = (rawCnt * 50) / (foodRate * 60);
-  const totalTorpor = c.torpor + c.torporWild * (wildLvl - 1);
-  const narcs = (mins: number) => Math.max(0, Math.ceil((mins * 60 * c.torporPS - totalTorpor * 0.7) / 40));
-  return {
-    kibbleCnt,
-    kibbleMin,
-    kibbleNarc: narcs(kibbleMin),
-    primeCnt,
-    primeMin,
-    primeNarc: narcs(primeMin),
-    rawCnt,
-    rawMin,
-    rawNarc: narcs(rawMin),
-  };
 }
 
 export function breedingStats(
