@@ -77,8 +77,24 @@ export function ensureLoaderLoads(win64: string, code: number): string | null {
   return problem;
 }
 
+/**
+ * The build's identity: a hash over every file the rig scenarios cover (accept.json, the scenarios that run
+ * tools/accept/scenarios.ts), the same files accept keys their passes on. An edit elsewhere (a lease.ts fix,
+ * a doc) keeps the session; any covered edit means a new build.
+ */
 export function treeNow(root: string): string | null {
-  return contentTree(root);
+  try {
+    const acc = JSON.parse(readFileSync(join(root, "accept.json"), "utf8")) as { scenarios: { covers: string[]; run: string[] }[] };
+    const globs = [...new Set(acc.scenarios.filter((x) => x.run.includes("tools/accept/scenarios.ts")).flatMap((x) => x.covers))].map((g) => new Bun.Glob(g));
+    const ls = Bun.spawnSync(["git", "ls-files", "-co", "--exclude-standard", "-z"], { cwd: root, stdout: "pipe" });
+    const files = ls.stdout.toString().split("\0").filter((f) => f && globs.some((g) => g.match(f)) && existsSync(join(root, f))).sort();
+    const blobs = Bun.spawnSync(["git", "hash-object", "--stdin-paths"], { cwd: root, stdin: Buffer.from(files.join("\n") + "\n"), stdout: "pipe" }).stdout.toString().trim().split("\n");
+    const h = new Bun.CryptoHasher("sha256");
+    files.forEach((f, i) => h.update(`${f}\0${blobs[i]}\n`));
+    return `${files.length}:${h.digest("hex").slice(0, 20)}`;
+  } catch {
+    return contentTree(root);
+  }
 }
 
 /** Starts the detached closer for this session's ARK; it outlives the scenario and holds no pipe of it. */
