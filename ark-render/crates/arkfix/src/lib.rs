@@ -57,7 +57,15 @@ pub(crate) const BEHAVIOR_SHORTCUTS: u64 = BIT_STASIS_TIMERS
     | BIT_FAST_REPOP
     | BIT_ADAPTIVE_MATINEE
     | BIT_PHYSX_30HZ
-    | BIT_THROTTLE_WORLD_LOOPS;
+    | BIT_THROTTLE_WORLD_LOOPS
+    // DEAD-END: the Wave-19 game-mode-tick decimation only (not the movie-scene guard in
+    // cpu_wave19.rs, which is behavior-identical). Live parity 2026-12-13: that bit alone vs stock
+    // on TheIsland: route awake 24.2 -> 12.8
+    // dinos, structures_end 397 -> 383, and empty-phase world_rate unstable (A 0.917 vs B 1.167).
+    // It decimates AShooterGameMode::Tick to 30 Hz with dt capped at 60 ms: at the 3 Hz empty
+    // cadence the cap discards most accumulated time (world clock runs slow/variable), and engine
+    // code that keys behavior off call rate, not dt, changes with it. Off by default.
+    | BIT_WAVE19_OPT;
 
 pub(crate) const BIT_CORES: u64 = 1 << 0;
 pub(crate) const BIT_FNAME: u64 = 1 << 1;
