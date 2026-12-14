@@ -1,13 +1,14 @@
 // rpc.ts — Client for modharness `sim.sock` JSON-RPC 2.0 (local Unix socket or persistent SSH bridge)
-// and `openark sim rpc|run <script.ts>` runner against a leased VPS testmap.
+// and `openark sim rpc <method>`; the scenario runner is runner.ts.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { SSH_HOST, SSH_OPTS, shQuote, sshExec } from "../../ark-render/tools/lib/ssh.ts";
+import { SSH_HOST, SSH_OPTS, shQuote } from "../../ark-render/tools/lib/ssh.ts";
 
 export type Vec3 = [number, number, number];
+
+// Scenario types live in runner.ts; scenarios that import them from here keep working.
+export type { ScenarioFn, SimScenarioContext, SimScenarioResult, SimScenarioStepLog } from "./runner.ts";
 
 export interface ObjRef {
   ptr: string;
@@ -175,6 +176,8 @@ export function createSshUnixTransport(remoteSocketPath: string, host: string = 
     let settled = false;
     let outBuf = "";
     let errBuf = "";
+    // A write to a dropped ssh fails with EPIPE; its exit (below) is what reports the drop.
+    child.stdin?.on("error", () => {});
     const lineCbs: Array<(line: string) => void> = [];
     const closeCbs: Array<(err?: Error) => void> = [];
 
@@ -245,39 +248,98 @@ export function createSshUnixTransport(remoteSocketPath: string, host: string = 
   });
 }
 
+/** Methods safe to send again after the transport dropped mid-call: reads, absolute writes, and
+ *  `step_ticks` (a wait on the running server, not a driver). The rest may already have run. */
+export const RETRYABLE_METHODS: ReadonlySet<string> = new Set([
+  "ping", "info", "load_class", "describe", "find_actors", "get_prop", "get_props", "list_props", "list_funcs",
+  "bone_world", "census", "step_ticks", "set_prop", "move_actor", "teleport",
+]);
+
+/** Waits between reconnect attempts after the ssh bridge drops (exit 255 killed two 30-min craft runs, Dec 14). */
+export const RECONNECT_DELAYS_MS: readonly number[] = [250, 1000, 2000, 4000, 8000];
+
+/** A `TArray` longer than one reply carries comes back marked; nothing may read it as the whole list. */
+export interface TruncatedArray {
+  $truncated: true;
+  length: number;
+  items: unknown[];
+}
+
+export function isTruncated(v: unknown): v is TruncatedArray {
+  return typeof v === "object" && v !== null && (v as { $truncated?: unknown }).$truncated === true;
+}
+
+/** Throws when a read reply holds a truncated array anywhere inside it. */
+export function assertWhole(method: string, propPath: string, value: unknown): void {
+  const walk = (v: unknown, at: string) => {
+    if (isTruncated(v)) {
+      throw new SimRpcError(
+        method,
+        "truncated",
+        `${at} has ${v.length} elements and one reply carries ${v.items.length}: read '${at}.length' and index '${at}[i]' instead`,
+      );
+    }
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${at}[${i}]`));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) if (k !== "$type") walk(x, `${at}.${k}`);
+  };
+  walk(value, propPath);
+}
+
+type Pending = {
+  method: string;
+  payload: string;
+  resolve: (v: { result: unknown; ms: number }) => void;
+  reject: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
 export class SimClient {
-  private readonly transport: SimTransport;
+  private transport: SimTransport;
+  private readonly reconnectFn: (() => Promise<SimTransport>) | null;
+  private readonly delays: readonly number[];
+  private generation = 0;
   private nextId = 1;
   private closed = false;
-  private readonly pending = new Map<
-    number,
-    { method: string; resolve: (v: { result: unknown; ms: number }) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
-  >();
+  private reconnecting: Promise<void> | null = null;
+  /** Times the transport dropped and came back; `sim run` reports it. */
+  reconnects = 0;
+  /** The server process behind the socket (from the first ping). A reconnect that finds another one
+   *  (a handover reuses the path) sends nothing again: pointers from the old process are void there. */
+  serverPid: number | null = null;
+  private readonly pending = new Map<number, Pending>();
 
-  constructor(transport: SimTransport) {
+  constructor(transport: SimTransport, opts: { reconnect?: () => Promise<SimTransport>; delaysMs?: readonly number[] } = {}) {
     this.transport = transport;
-    transport.onLine((line) => this.handleLine(line));
-    transport.onClose((err) => this.handleClose(err));
+    this.reconnectFn = opts.reconnect ?? null;
+    this.delays = opts.delaysMs ?? RECONNECT_DELAYS_MS;
+    this.attach(transport);
+  }
+
+  private attach(transport: SimTransport) {
+    const gen = ++this.generation;
+    transport.onLine((line) => {
+      if (gen === this.generation) this.handleLine(line);
+    });
+    transport.onClose((err) => {
+      if (gen === this.generation) this.handleClose(err);
+    });
   }
 
   static async connect(opts: { testmap?: string; socket?: string; host?: string }): Promise<SimClient> {
-    if (opts.socket) {
-      if (process.platform !== "win32" && existsSync(opts.socket)) {
-        return new SimClient(await createLocalUnixTransport(opts.socket));
+    const open = (): Promise<SimTransport> => {
+      if (opts.socket) {
+        if (process.platform !== "win32" && existsSync(opts.socket)) return createLocalUnixTransport(opts.socket);
+        if (opts.socket.startsWith("/srv/ark/") && process.platform === "win32") return createSshUnixTransport(opts.socket, opts.host);
+        return createLocalUnixTransport(opts.socket);
       }
-      if (opts.socket.startsWith("/srv/ark/") && process.platform === "win32") {
-        return new SimClient(await createSshUnixTransport(opts.socket, opts.host));
-      }
-      return new SimClient(await createLocalUnixTransport(opts.socket));
-    }
-    if (!opts.testmap) {
-      throw new SimRpcError("connect", "args", "pass --testmap <name> or --socket <path>");
-    }
-    const sockPath = testmapSocketPath(opts.testmap);
-    if (process.platform !== "win32" && existsSync(sockPath)) {
-      return new SimClient(await createLocalUnixTransport(sockPath));
-    }
-    return new SimClient(await createSshUnixTransport(sockPath, opts.host));
+      if (!opts.testmap) throw new SimRpcError("connect", "args", "pass --testmap <name> or --socket <path>");
+      const sockPath = testmapSocketPath(opts.testmap);
+      if (process.platform !== "win32" && existsSync(sockPath)) return createLocalUnixTransport(sockPath);
+      return createSshUnixTransport(sockPath, opts.host);
+    };
+    const client = new SimClient(await open(), { reconnect: open });
+    client.serverPid = (await client.call<{ pid: number }>("ping", {}, 15_000)).result.pid ?? null;
+    return client;
   }
 
   private handleLine(line: string) {
@@ -305,19 +367,80 @@ export class SimClient {
     }
   }
 
-  private handleClose(err?: Error) {
-    this.closed = true;
+  private rejectAll(step: string, message: string) {
     for (const [, p] of this.pending) {
       clearTimeout(p.timer);
-      p.reject(new SimRpcError(p.method, "transport_closed", err?.message ?? "sim.sock connection closed"));
+      p.reject(new SimRpcError(p.method, step, message));
     }
     this.pending.clear();
   }
 
-  call<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<{ result: T; ms: number }> {
-    if (this.closed) {
-      return Promise.reject(new SimRpcError(method, "closed", "SimClient is closed"));
+  private handleClose(err?: Error) {
+    const why = err?.message ?? "sim.sock connection closed";
+    if (this.closed || !this.reconnectFn) {
+      this.closed = true;
+      this.rejectAll("transport_closed", why);
+      return;
     }
+    // Calls that may already have run are not sent twice; reads and waits are, once reconnected.
+    for (const [id, p] of this.pending) {
+      if (RETRYABLE_METHODS.has(p.method)) continue;
+      this.pending.delete(id);
+      clearTimeout(p.timer);
+      p.reject(new SimRpcError(p.method, "transport_closed", `${why}; '${p.method}' was in flight and may have run, so it was not sent again`));
+    }
+    this.reconnecting ??= this.reconnect(why).finally(() => {
+      this.reconnecting = null;
+    });
+  }
+
+  private async reconnect(why: string): Promise<void> {
+    const t0 = performance.now();
+    let last = why;
+    for (const delay of this.delays) {
+      await new Promise((r) => setTimeout(r, delay));
+      if (this.closed) return;
+      try {
+        const t = await this.reconnectFn!();
+        if (this.closed) {
+          t.close();
+          return;
+        }
+        const resend = [...this.pending.values()];
+        this.transport = t;
+        this.attach(t);
+        if (this.serverPid !== null) {
+          const pid = (await this.send<{ pid: number }>("ping", {}, 10_000)).result.pid;
+          if (pid !== this.serverPid) {
+            this.closed = true;
+            t.close();
+            this.rejectAll("server_changed", `${why}; sim.sock now belongs to pid ${pid}, not ${this.serverPid} (a handover?): open a new client`);
+            return;
+          }
+        }
+        this.reconnects++;
+        for (const p of resend) t.sendLine(p.payload);
+        process.stderr.write(
+          `[sim] transport dropped (${why}); reconnected in ${Math.round(performance.now() - t0)} ms, sent ${resend.length} read(s) again\n`,
+        );
+        return;
+      } catch (e) {
+        last = (e as Error).message;
+      }
+    }
+    this.closed = true;
+    this.rejectAll("transport_closed", `${why}; ${this.delays.length} reconnects failed (last: ${last})`);
+  }
+
+  async call<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<{ result: T; ms: number }> {
+    if (this.reconnecting) await this.reconnecting;
+    if (this.closed) {
+      throw new SimRpcError(method, "closed", "SimClient is closed");
+    }
+    return this.send<T>(method, params, timeoutMs);
+  }
+
+  private send<T>(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<{ result: T; ms: number }> {
     const id = this.nextId++;
     const payload = formatRpcRequest(id, method, params);
     return new Promise((resolve, reject) => {
@@ -327,6 +450,7 @@ export class SimClient {
       }, timeoutMs);
       this.pending.set(id, {
         method,
+        payload,
         resolve: resolve as (v: { result: unknown; ms: number }) => void,
         reject,
         timer,
@@ -364,8 +488,9 @@ export class SimClient {
     return (await this.call<{ ptr: string; name: string; class: string; cdo: string | null; cdo_name: string | null }>("load_class", { path: classPath })).result;
   }
 
+  /** `cls`: an asset path, or `load_class`'s result / its `0x..` ptr. */
   async spawn(
-    cls: string,
+    cls: string | { ptr: string },
     opts?: { location?: Vec3; rotation?: Vec3; owner?: string; instigator?: string; no_fail?: boolean },
   ) {
     return (
@@ -380,6 +505,13 @@ export class SimClient {
     return (await this.call<{ actor: string; name: string; destroyed: boolean }>("destroy", { actor })).result;
   }
 
+  /** Name, class, location of a live object (`0x..` ptr, actor name, or keyword). */
+  async describe(target: string) {
+    return (
+      await this.call<{ actor: string; ptr: string; name: string; class: string; valid: boolean; location: Vec3 | null; yaw: number | null }>("describe", { target })
+    ).result;
+  }
+
   async findActors(filter?: { class?: string; name?: string; is_a?: string; limit?: number; include_pending_kill?: boolean }) {
     return (
       await this.call<{
@@ -390,11 +522,15 @@ export class SimClient {
   }
 
   async getProp<T = unknown>(target: string, propPath: string): Promise<T> {
-    return (await this.call<{ target: string; path: string; value: T }>("get_prop", { target, path: propPath })).result.value;
+    const value = (await this.call<{ target: string; path: string; value: T }>("get_prop", { target, path: propPath })).result.value;
+    assertWhole("get_prop", propPath, value);
+    return value;
   }
 
   async getProps<T extends Record<string, unknown> = Record<string, unknown>>(target: string, paths: string[]): Promise<T> {
-    return (await this.call<{ target: string; values: T }>("get_props", { target, paths })).result.values;
+    const values = (await this.call<{ target: string; values: T }>("get_props", { target, paths })).result.values;
+    for (const [p, v] of Object.entries(values)) assertWhole("get_props", p, v);
+    return values;
   }
 
   async setProp(target: string, propPath: string, value: unknown) {
@@ -437,9 +573,10 @@ export class SimClient {
     ).result;
   }
 
+  /** Refuses (`give_item.blueprint`) a blueprint ARK would hand out as a plain item. */
   async giveItem(
     target: string,
-    itemClass: string,
+    itemClass: string | { ptr: string },
     opts?: { quantity?: number; equip?: boolean; quality?: number; blueprint?: boolean },
   ) {
     return (
@@ -520,44 +657,6 @@ export class SimClient {
   }
 }
 
-export interface SimScenarioStepLog {
-  step: string;
-  ok: boolean;
-  ms: number;
-  error?: string;
-}
-
-export interface SimScenarioResult {
-  name: string;
-  pass: boolean;
-  metrics: Record<string, unknown>;
-  notes?: string[];
-}
-
-export interface SimScenarioContext {
-  client: SimClient;
-  testmap: string | null;
-  socketPath: string;
-  contentDir: string | null;
-  args: string[];
-  step: <T>(name: string, fn: () => Promise<T>) => Promise<T>;
-  steps: SimScenarioStepLog[];
-  cleanup: (fn: () => Promise<void>) => void;
-}
-
-export type ScenarioFn = (ctx: SimScenarioContext) => Promise<SimScenarioResult>;
-
-/** Resolves a scenario argument (builtin short name like `collision`, or any `.ts` file path). */
-export function resolveScenarioPath(scriptArg: string, baseDir: string = import.meta.dir): string {
-  const builtin = path.join(baseDir, "scenarios", scriptArg.endsWith(".ts") ? scriptArg : `${scriptArg}.ts`);
-  if (existsSync(builtin)) return builtin;
-  const direct = path.resolve(scriptArg);
-  if (existsSync(direct)) return direct;
-  const fromRepo = path.resolve(baseDir, "..", "..", scriptArg);
-  if (existsSync(fromRepo)) return fromRepo;
-  throw new SimRpcError("run", "resolve_script", `scenario script not found: '${scriptArg}' (tried ${builtin}, ${direct}, ${fromRepo})`);
-}
-
 function getFlag(args: string[], name: string): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
@@ -565,40 +664,6 @@ function getFlag(args: string[], name: string): string | undefined {
     if (a.startsWith(`${name}=`)) return a.slice(name.length + 1);
   }
   return undefined;
-}
-
-/** Ensures a remote testmap's `sim.sock` exists (using inotify wait up to `timeoutS` seconds, zero polling). */
-export function waitForRemoteSimSock(testmap: string, timeoutS = 30): void {
-  const sockPath = testmapSocketPath(testmap);
-  const stateDir = path.posix.dirname(sockPath);
-  const py = `
-import ctypes, os, select, sys, time
-sock = ${JSON.stringify(sockPath)}
-d = ${JSON.stringify(stateDir)}
-deadline = time.time() + ${Math.max(1, timeoutS)}
-if os.path.exists(sock):
-    sys.exit(0)
-libc = ctypes.CDLL("libc.so.6", use_errno=True)
-ifd = libc.inotify_init1(0x800 | 0x80000)
-libc.inotify_add_watch(ifd, d.encode(), 0x100 | 0x80 | 0x08)
-try:
-    while time.time() < deadline:
-        if os.path.exists(sock):
-            sys.exit(0)
-        rem = max(0.05, min(0.5, deadline - time.time()))
-        r, _, _ = select.select([ifd], [], [], rem)
-        if r:
-            try: os.read(ifd, 4096)
-            except OSError: pass
-finally:
-    os.close(ifd)
-sys.stderr.write(f"timed out waiting for {sock}\\n")
-sys.exit(1)
-`.trim();
-  const r = sshExec(`python3 -c ${shQuote(py)}`, { capture: true });
-  if ((r.status ?? 1) !== 0) {
-    throw new SimRpcError("connect", "wait_sim_sock", String(r.stderr || r.stdout || "sim.sock not ready").trim());
-  }
 }
 
 /** CLI handler for `openark sim rpc --testmap <name> | --socket <path> <method> [json-params]`. */
@@ -637,125 +702,4 @@ export async function cmdSimRpc(args: string[]): Promise<number> {
   } finally {
     client.close();
   }
-}
-
-/** CLI handler for `openark sim run <script.ts> (--testmap <name> | --socket <path>) [--content <dir>] [--json] [-- ...]`. */
-export async function cmdSimRun(args: string[]): Promise<number> {
-  const dashIdx = args.indexOf("--");
-  const ownArgs = dashIdx >= 0 ? args.slice(0, dashIdx) : args;
-  // `openark sim run x -- --flag v` arrives here without its `--` (openark takes the first one),
-  // so with no `--` the scenario sees every flag; it looks its own up by name.
-  const scenarioArgs = dashIdx >= 0 ? args.slice(dashIdx + 1) : ownArgs;
-
-  const testmap = getFlag(ownArgs, "--testmap") ?? null;
-  const socket = getFlag(ownArgs, "--socket") ?? null;
-  const contentDir = getFlag(ownArgs, "--content") ?? null;
-  const asJson = ownArgs.includes("--json");
-  let scriptArg: string | undefined;
-  for (let i = 0; i < ownArgs.length; i++) {
-    const a = ownArgs[i]!;
-    if (a === "--testmap" || a === "--socket" || a === "--content" || a === "--owner" || a === "--ttl" || a === "--map") {
-      i++;
-      continue;
-    }
-    if (!a.startsWith("-")) {
-      scriptArg = a;
-      break;
-    }
-  }
-  if (!scriptArg) {
-    console.error("usage: openark sim run <script.ts|collision|ammo|taming> (--testmap <name> | --socket <path>) [--json]");
-    return 2;
-  }
-
-  const scriptPath = resolveScenarioPath(scriptArg);
-  const mod = (await import(pathToFileURL(scriptPath).href)) as { default?: ScenarioFn; run?: ScenarioFn };
-  const fn = mod.run ?? mod.default;
-  if (typeof fn !== "function") {
-    throw new SimRpcError("run", "load_script", `${scriptPath} must export 'run(ctx)' or default function`);
-  }
-
-  const socketPath = socket ?? (testmap ? testmapSocketPath(testmap) : "");
-  if (!socketPath) {
-    throw new SimRpcError("run", "args", "pass --testmap <name> or --socket <path>");
-  }
-  if (testmap && !socket && process.platform === "win32") {
-    waitForRemoteSimSock(testmap, 20);
-  }
-
-  const client = await SimClient.connect({ testmap: testmap ?? undefined, socket: socket ?? undefined });
-  const steps: SimScenarioStepLog[] = [];
-  const cleanups: Array<() => Promise<void>> = [];
-  const t0 = performance.now();
-
-  const ctx: SimScenarioContext = {
-    client,
-    testmap,
-    socketPath,
-    contentDir,
-    args: scenarioArgs,
-    steps,
-    cleanup(cb) {
-      cleanups.push(cb);
-    },
-    async step<T>(name: string, body: () => Promise<T>): Promise<T> {
-      const st0 = performance.now();
-      try {
-        const res = await body();
-        steps.push({ step: name, ok: true, ms: Math.round((performance.now() - st0) * 10) / 10 });
-        return res;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        steps.push({ step: name, ok: false, ms: Math.round((performance.now() - st0) * 10) / 10, error: msg });
-        if (err instanceof SimRpcError) {
-          throw new SimRpcError(err.method, `${name} -> ${err.step}`, err.message, err.code);
-        }
-        throw new SimRpcError("scenario", name, msg);
-      }
-    },
-  };
-
-  let result: SimScenarioResult | null = null;
-  let failure: string | null = null;
-  try {
-    result = await fn(ctx);
-  } catch (err) {
-    failure = err instanceof Error ? err.message : String(err);
-  } finally {
-    for (const cb of cleanups.reverse()) {
-      try {
-        await cb();
-      } catch (e) {
-        console.error(`[sim cleanup warning] ${(e as Error).message}`);
-      }
-    }
-    client.close();
-  }
-
-  const totalMs = Math.round((performance.now() - t0) * 10) / 10;
-  const pass = Boolean(result?.pass) && failure === null;
-  const payload = {
-    script: path.basename(scriptPath),
-    testmap,
-    pass,
-    totalMs,
-    ...(result ? { name: result.name, metrics: result.metrics, notes: result.notes ?? [] } : {}),
-    ...(failure ? { error: failure } : {}),
-    steps,
-  };
-
-  if (asJson) {
-    console.log(JSON.stringify(payload, null, 2));
-  } else {
-    const label = result?.name ?? path.basename(scriptPath);
-    console.log(`[sim run] ${label}: ${pass ? "PASS" : "FAIL"} (${totalMs} ms, ${steps.length} steps)`);
-    if (result?.metrics) {
-      for (const [k, v] of Object.entries(result.metrics)) {
-        console.log(`  ${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
-      }
-    }
-    for (const n of result?.notes ?? []) console.log(`  note: ${n}`);
-    if (failure) console.error(`  FAILED: ${failure}`);
-  }
-  return pass ? 0 : 1;
 }

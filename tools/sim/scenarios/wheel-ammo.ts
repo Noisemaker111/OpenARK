@@ -5,7 +5,8 @@
 //   2. equip the weapon item again: `ServerRequestInventoryUseItem(inv, weapon)` (`UPrimalItem::LocalUse`,
 //      the hotbar path), once the unequip has reached the client.
 // Both run on a spawned, possessed player: Crossbow on Stone -> Tranq -> Stone.
-import type { ObjRef, SimClient, SimScenarioContext, SimScenarioResult } from "../rpc.ts";
+import type { ObjRef, SimClient } from "../rpc.ts";
+import type { SimScenarioContext, SimScenarioResult } from "../runner.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const PAWN = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTest_Male_C";

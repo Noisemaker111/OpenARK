@@ -16,7 +16,7 @@ import {
   simulateTaming,
 } from "../taming.ts";
 import path from "node:path";
-import type { SimScenarioContext, SimScenarioResult } from "../rpc.ts";
+import type { SimScenarioContext, SimScenarioResult } from "../runner.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const PLAYER_PAWN_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTest_Male_C";

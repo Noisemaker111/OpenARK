@@ -14,7 +14,22 @@ pub enum ReflectValue {
     Str(String),
     Object { ptr: usize, name: String, class: String },
     Array(Vec<ReflectValue>),
+    /// A `TArray` longer than [`MAX_ARRAY_READ`]: the first `items` and the real `length`, so a
+    /// caller never takes a cut list for the whole one (a 261-item smithy read as 64, Dec 14).
+    Truncated { items: Vec<ReflectValue>, length: usize },
     Struct { type_name: String, fields: Vec<(String, ReflectValue)> },
+}
+
+/// Most elements one reply carries from a `TArray`. Above it the reply says `Truncated` with the
+/// real length (read `Arr.length` and index `Arr[i]` past it). Fixed-size C arrays are read whole.
+pub const MAX_ARRAY_READ: usize = 65_536;
+
+/// A `TArray` of `num` elements as one reply: the whole of it, or the first [`MAX_ARRAY_READ`]
+/// marked truncated with the real length.
+pub fn array_reply(num: usize, mut read: impl FnMut(usize) -> ReflectValue) -> ReflectValue {
+    let n = num.min(MAX_ARRAY_READ);
+    let items: Vec<ReflectValue> = (0..n).map(&mut read).collect();
+    if num > n { ReflectValue::Truncated { items, length: num } } else { ReflectValue::Array(items) }
 }
 
 /// One segment of a nested property path such as `MyInventoryComponent.InventoryItems[0].ItemID.ItemID1`.
@@ -108,7 +123,7 @@ pub fn parse_prop_path(path: &str) -> Result<Vec<PathSeg>, String> {
 
 #[cfg(target_os = "linux")]
 mod runtime {
-    use super::{CallResult, FuncInfo, ParamInfo, PropInfo, ReflectValue, parse_prop_path};
+    use super::{CallResult, FuncInfo, ParamInfo, PropInfo, ReflectValue, array_reply, parse_prop_path};
     use crate::offsets::{
         ARRAY_INNER, BOOL_BYTE_MASK, BOOL_BYTE_OFFSET, CPF_OUT_PARM, CPF_PARM, CPF_RETURN_PARM, DEAD_FLAGS,
         FIELD_NAME, FIELD_NEXT, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMEMORY_REALLOC, FMEMORY_REALLOC_PROLOGUE,
@@ -123,7 +138,6 @@ mod runtime {
     use crate::world::{find_function_in_hierarchy, find_object, load_class};
     use std::ffi::{CString, c_char};
 
-    const MAX_ARRAY_READ: usize = 64;
     const MAX_STRUCT_DEPTH: usize = 3;
 
     #[inline]
@@ -227,9 +241,7 @@ mod runtime {
             if !fname.is_empty() && off >= 0 {
                 let addr = base_addr + off as usize;
                 let val = if dim > 1 && elem > 0 {
-                    let items = (0..(dim as usize).min(MAX_ARRAY_READ))
-                        .map(|i| read_single_prop(p, &pclass, addr + i * elem, depth + 1))
-                        .collect();
+                    let items = (0..dim as usize).map(|i| read_single_prop(p, &pclass, addr + i * elem, depth + 1)).collect();
                     ReflectValue::Array(items)
                 } else {
                     read_single_prop(p, &pclass, addr, depth + 1)
@@ -287,11 +299,7 @@ mod runtime {
                 if ielem == 0 {
                     return ReflectValue::Array(Vec::new());
                 }
-                let mut out = Vec::with_capacity(num.min(MAX_ARRAY_READ));
-                for i in 0..num.min(MAX_ARRAY_READ) {
-                    out.push(read_single_prop(inner, &iclass, (data as usize) + i * ielem, depth + 1));
-                }
-                ReflectValue::Array(out)
+                array_reply(num, |i| read_single_prop(inner, &iclass, (data as usize) + i * ielem, depth + 1))
             }
             other => ReflectValue::Str(format!("<{other}>")),
         }
@@ -712,9 +720,7 @@ mod runtime {
             ResolvedTarget::Length(n) => Ok(ReflectValue::Int(n as i64)),
             ResolvedTarget::Prop { prop, pclass, addr, dim, elem } => {
                 if dim > 1 && elem > 0 {
-                    let items = (0..(dim as usize).min(MAX_ARRAY_READ))
-                        .map(|i| read_single_prop(prop, &pclass, addr + i * elem, 0))
-                        .collect();
+                    let items = (0..dim as usize).map(|i| read_single_prop(prop, &pclass, addr + i * elem, 0)).collect();
                     Ok(ReflectValue::Array(items))
                 } else {
                     Ok(read_single_prop(prop, &pclass, addr, 0))
@@ -937,7 +943,7 @@ mod runtime {
             }
             let addr = base + *off;
             let val = if *dim > 1 && *elem > 0 {
-                ReflectValue::Array((0..(*dim as usize).min(MAX_ARRAY_READ)).map(|i| read_single_prop(*prop, pclass, addr + i * *elem, 0)).collect())
+                ReflectValue::Array((0..*dim as usize).map(|i| read_single_prop(*prop, pclass, addr + i * *elem, 0)).collect())
             } else {
                 read_single_prop(*prop, pclass, addr, 0)
             };
@@ -959,6 +965,26 @@ pub use runtime::{call_ufunc, get_prop_by_path, list_funcs, list_props, set_prop
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_tarray_reads_whole_and_a_huge_one_says_its_length() {
+        // A smithy holding 261 items read 64 of them and the finished pick at 261 looked missing.
+        let whole = array_reply(261, |i| ReflectValue::Int(i as i64));
+        match whole {
+            ReflectValue::Array(items) => {
+                assert_eq!(items.len(), 261);
+                assert_eq!(items[260], ReflectValue::Int(260));
+            }
+            other => panic!("expected the whole array, got {other:?}"),
+        }
+        match array_reply(MAX_ARRAY_READ + 5, |_| ReflectValue::Null) {
+            ReflectValue::Truncated { items, length } => {
+                assert_eq!(items.len(), MAX_ARRAY_READ);
+                assert_eq!(length, MAX_ARRAY_READ + 5);
+            }
+            other => panic!("expected a truncated reply, got {other:?}"),
+        }
+    }
 
     #[test]
     fn parse_simple_and_nested_paths() {

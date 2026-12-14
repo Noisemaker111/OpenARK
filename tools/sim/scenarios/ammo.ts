@@ -2,7 +2,8 @@
 // equip Crossbow, invoke the exact stock server RPC behind the ammo wheel
 // (`AShooterPlayerController::ServerRequestInventoryUseItemWithItem` -> `UPrimalItem::UseItemOntoItem`),
 // and read equipped weapon / ammo template / clip ammo server-side.
-import type { ObjRef, SimScenarioContext, SimScenarioResult } from "../rpc.ts";
+import type { ObjRef } from "../rpc.ts";
+import type { SimScenarioContext, SimScenarioResult } from "../runner.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const PLAYER_PAWN_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTest_Male_C";

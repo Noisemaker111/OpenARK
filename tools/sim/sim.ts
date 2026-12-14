@@ -25,7 +25,12 @@ import {
   resolveCrateAlias,
   simulateSupplyCrate,
 } from "./supply-crates.ts";
-import { cmdSimRpc, cmdSimRun } from "./rpc.ts";
+import { cmdSimRpc } from "./rpc.ts";
+import { cmdSimEval, cmdSimRun } from "./runner.ts";
+import { cmdSimPlayer } from "./player.ts";
+import { stageHarness } from "./harness.ts";
+import { cmdSimKo } from "./ko.ts";
+import { stripMsysPrefix } from "../../ark-render/tools/lib/ssh.ts";
 
 function getFlag(args: string[], name: string): string | undefined {
   for (let i = 0; i < args.length; i++) {
@@ -149,12 +154,23 @@ Commands:
   openark sim calibrate --log <tame-log.txt> --dino <name|path> --food <name|path>
                         [--level <N>] [--preset stock|live] [--tolerance 2.0] [--content <dir>] [--json]
   openark sim gen-panel [--content <dir> | --vps | --check]
+
+Live testmap (stages this checkout's sim harness when the testmap has no sim.sock; --no-stage refuses):
   openark sim rpc (--testmap <name> | --socket <path>) <method> ['{"key":"val"}']
-  openark sim run <script.ts|collision|ammo|taming> (--testmap <name> | --socket <path>) [--json]`;
+  openark sim run <scenario|script.ts> --testmap <name> [--only <step>[,<step>]] [--steps] [--json] [--out <file>] [-- <scenario args>]
+      each step prints its result to stderr as it ends; --out holds clean JSON (rewritten after every step)
+  openark sim eval --testmap <name> '<js>'      one-off probe: c = SimClient, player = player.ts, await works
+  openark sim place <item-class-path> at <x,y,z> [x<N>] --testmap <name>
+  openark sim craft <station-actor> <item-class-path> x<N> --testmap <name> [--wait <world-s>] [--no-give]
+  openark sim use <actor> <index|pickup|demolish> --testmap <name>
+  openark sim ko <species> --testmap <name> [--spawn /Game/...BP --at x,y,z] [--secs N] [--arrows N] [--netrate] [--reuse]
+      a stand-in shooter knocks a wild dino out; a spawned one is fresh unless --reuse
+  openark sim harness --testmap <name>           stage this checkout's modharness + livemods now`;
 }
 
 export async function main(argv: string[]): Promise<number> {
-  const [sub, ...args] = argv;
+  // `/Game/...` and `/srv/ark/...` arrive as `C:/Program Files/Git/Game/...` from Git Bash.
+  const [sub, ...args] = argv.map(stripMsysPrefix);
   if (!sub || sub === "--help" || sub === "-h" || sub === "help") {
     console.log(usage());
     return 0;
@@ -319,6 +335,24 @@ export async function main(argv: string[]): Promise<number> {
 
       case "run":
         return await cmdSimRun(args);
+
+      case "eval":
+        return await cmdSimEval(args);
+
+      case "place":
+      case "craft":
+      case "use":
+        return await cmdSimPlayer(sub, args);
+
+      case "ko":
+        return await cmdSimKo(args);
+
+      case "harness": {
+        const tm = getFlag(args, "--testmap");
+        if (!tm) throw new Error("usage: openark sim harness --testmap <name>");
+        await stageHarness(tm);
+        return 0;
+      }
 
       default:
         throw new Error(`unknown sim subcommand '${sub}'\n\n${usage()}`);
