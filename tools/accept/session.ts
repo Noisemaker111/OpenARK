@@ -121,9 +121,13 @@ export function closeDue(s: Session | null, pid: number, afterS: number, now = D
 async function closeIdle(slot: RigSlotName, pid: number, afterS: number): Promise<void> {
   await Bun.sleep(afterS * 1000); // one idle window, not a poll: the next scenario of the run starts within a second or two
   const rig = await import("./rig.ts");
+  // Only wait for the slot while this closer's game is still the slot's game. Dec 14: two closers for pid 26728 waited
+  // 33+ min on rig-2's lease after that ARK had already exited and a soak had booted its own game in the slot.
+  const stillMine = () => rig.rigPid(slot) === pid;
+  if (!stillMine()) return;
   let lease: RigLease;
   try {
-    lease = await rig.acquireOrWait("accept:session-closer", 120, { slot, wait: true, waitTimeoutS: rig.MAX_LEASE_TTL_S });
+    lease = await rig.acquireOrWait("accept:session-closer", 120, { slot, wait: true, waitTimeoutS: rig.MAX_LEASE_TTL_S, stillWanted: stillMine, wakePids: [pid] });
   } catch {
     return; // the slot never freed within the longest lease: whoever holds it owns the slot's ARK
   }
