@@ -3,7 +3,7 @@
 // Before a worker reports, its branch must sit on top of origin/main with checks green on that
 // base (Stage 57: six Dec 13 branches hand-conflicted because each was based on a stale main).
 // `ready` refuses a dirty tree / main / detached HEAD / mid-rebase state, fetches origin/main,
-// registers the hygiene-baseline merge driver, rebases onto origin/main (leaving any conflict
+// rebases onto origin/main (leaving any conflict
 // for the worker to resolve, then re-run), runs the fast offline gate (tools/check.ts), and
 // prints the HEAD SHA — the value that belongs in the handoff report's `Commit:` field.
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,6 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { contentTree, passFor } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
-import { ensureBaselineMergeDriver, type BaselineMergeDriverResult } from "./merge-baseline.ts";
 import { commandError, wantsJson } from "./openark-shared";
 
 export const readyUsage = "openark ready [--no-fetch] [--skip-checks] [--dry-run] [--json]";
@@ -67,7 +66,6 @@ export function planReady(facts: ReadyFacts, args: ReadyArgs): ReadyPlan {
   const needsRebase = facts.baseIsAncestor === false;
   const steps: string[] = [];
   if (!args.noFetch) steps.push("git fetch origin main");
-  steps.push("register the openark-baseline merge driver (tools/merge-baseline.ts)");
   steps.push(
     facts.baseIsAncestor === null
       ? "rebase on origin/main (base unknown until fetch)"
@@ -143,18 +141,16 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
   };
 
   if (parsed.dryRun) {
-    const driver = ensureBaselineMergeDriver(root, { check: true });
     if (json) {
       console.log(JSON.stringify({
         ok: plan.blockers.length === 0, dryRun: true, branch: facts.branch, head: facts.head,
         base: facts.base, needsRebase: plan.needsRebase, blockers: plan.blockers, steps: plan.steps,
-        mergeDriver: driver, checkCommand: [process.execPath, "tools/check.ts"],
+        checkCommand: [process.execPath, "tools/check.ts"],
       }, null, 1));
     } else {
       console.log(`ready plan (${root}):`);
       for (const s of plan.steps) console.log(`  ${s}`);
       console.log(`  branch: ${facts.branch ?? "(detached)"}  head: ${facts.head ?? "?"}  origin/main: ${facts.base ?? "(not fetched)"}`);
-      console.log(`  merge driver: ${driver.action}${driver.script ? ` (${driver.script})` : ""}${driver.note ? ` — ${driver.note}` : ""}`);
       for (const b of plan.blockers) console.log(`  BLOCKED: ${b}`);
     }
     return plan.blockers.length ? 1 : 0;
@@ -176,14 +172,11 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
   if (plan.blockers.length) return fail(plan.blockers.join("; "), 1, { blockers: plan.blockers });
   if (!facts.base) return fail("origin/main not found: fetch first (or check the remote)", 1);
 
-  const driver = ensureBaselineMergeDriver(root);
-  if (!json) console.log(`merge driver: ${driver.action}${driver.script ? ` (${driver.script})` : ""}${driver.note ? ` — ${driver.note}` : ""}`);
-
   let rebased = false;
   if (plan.needsRebase) {
     const r = gitRun(root, ["rebase", "origin/main"], json, "rebase origin/main");
     if (r !== 0) {
-      return fail("rebase on origin/main stopped (conflicts?): resolve them, `git add` the files, run `git rebase --continue`, then re-run `openark ready` — or `git rebase --abort` to back out", 1, { mergeDriver: driver });
+      return fail("rebase on origin/main stopped (conflicts?): resolve them, `git add` the files, run `git rebase --continue`, then re-run `openark ready` — or `git rebase --abort` to back out", 1);
     }
     rebased = true;
   }
@@ -213,7 +206,7 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
     const code = await proc.exited;
     if (code !== 0) {
       if (tail) console.error(tail);
-      return fail(`fast checks failed (tools/check.ts exited ${code}); fix them, then re-run ready`, code, { rebased, mergeDriver: driver });
+      return fail(`fast checks failed (tools/check.ts exited ${code}); fix them, then re-run ready`, code, { rebased });
     }
     checks = "pass";
   }
@@ -225,7 +218,7 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
   const summary = {
     ok: true, sha, head: sha, base: facts.base, branch: facts.branch,
     rebased, alreadyOnTop: !rebased, onTopOfOriginMain: onTop,
-    checks, checksReused: Boolean(reused), mergeDriver: driver,
+    checks, checksReused: Boolean(reused),
   };
   if (json) console.log(JSON.stringify(summary, null, 1));
   else console.log(`ready: ${sha} on origin/main ${facts.base?.slice(0, 7) ?? "?"} (branch ${facts.branch}, ${rebased ? "rebased" : "already on top"}, checks ${checks}${reused ? " (reused)" : ""})`);

@@ -1,4 +1,4 @@
-// Offline tests for `tools/worktree-setup.ts` (pdbscan hardlink, pdbscan-index junction, kache detection, baseline merge driver).
+// Offline tests for `tools/worktree-setup.ts` (pdbscan hardlink, pdbscan-index junction, kache detection).
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,29 +80,6 @@ describe("worktree-setup bootstrapper", () => {
     }
   });
 
-  test("registers the hygiene-baseline merge driver in a git checkout (check mode only reports)", () => {
-    const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
-    // realpath: a Windows runner hands out 8.3 temp paths (RUNNER~1) that the driver path spells out long.
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "openark-wt-driver-")));
-    try {
-      const git = (...a: string[]) => spawnSync("git", a, { cwd: root, encoding: "utf8" });
-      expect(git("init", "-q", "-b", "main").status).toBe(0);
-      mkdirSync(join(root, "tools"), { recursive: true });
-      writeFileSync(join(root, "tools", "merge-baseline.ts"), "// driver stub\n");
-      const report = setupWorktree(root, { mainDir: root, check: true });
-      expect(report.baselineMergeDriver.action).toBe("would-register");
-      expect(report.baselineMergeDriver.script).toBe(join(root, "tools", "merge-baseline.ts"));
-      expect(formatWorktreeSetupReport(report)).toContain("merge driver:");
-      // Check mode wrote nothing.
-      expect(git("config", "--get", "merge.openark-baseline.driver").status).not.toBe(0);
-      const applied = setupWorktree(root, { mainDir: root });
-      expect(applied.baselineMergeDriver.action).toBe("registered");
-      expect(git("config", "--get", "merge.openark-baseline.driver").stdout).toContain("merge-baseline.ts");
-      expect(setupWorktree(root, { mainDir: root }).baselineMergeDriver.action).toBe("present");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
 
   test("detectKache checks RUSTC_WRAPPER env and .cargo/config.toml", () => {
     const root = mkdtempSync(join(tmpdir(), "ark-kache-"));

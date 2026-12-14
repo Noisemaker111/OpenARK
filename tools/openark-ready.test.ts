@@ -76,8 +76,6 @@ describe("openark ready CLI on a real git repo", () => {
       const base = gitOk(root, ["rev-parse", "HEAD"]);
       gitOk(root, ["update-ref", "refs/remotes/origin/main", base]);
       gitOk(root, ["checkout", "-qb", "t3/worker"]);
-      mkdirSync(path.join(root, "tools"), { recursive: true });
-      writeFileSync(path.join(root, "tools", "merge-baseline.ts"), "// driver stub\n");
       writeFileSync(path.join(root, "g.txt"), "worker\n");
       gitOk(root, ["add", "-A"]);
       gitOk(root, ["commit", "-qm", "worker"]);
@@ -86,10 +84,7 @@ describe("openark ready CLI on a real git repo", () => {
       expect(dry.code).toBe(0);
       const plan = JSON.parse(dry.out);
       expect(plan).toMatchObject({ ok: true, dryRun: true, branch: "t3/worker", base, needsRebase: false });
-      expect(plan.mergeDriver.action).toBe("would-register");
       expect(plan.steps.join("\n")).toContain("already on top");
-      // Dry-run wrote no merge-driver config.
-      expect(git(root, ["config", "--get", "merge.openark-baseline.driver"]).code).not.toBe(0);
 
       writeFileSync(path.join(root, "g.txt"), "dirty\n");
       const dirty = readyCli(root, "--dry-run", "--json", "--no-fetch");
@@ -103,7 +98,7 @@ describe("openark ready CLI on a real git repo", () => {
     }
   }, REAL_GIT_MS);
 
-  test("non-dry ready rebases on origin/main, registers the driver, runs checks, prints the SHA", () => {
+  test("non-dry ready rebases on origin/main, runs checks, prints the SHA", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-"));
     try {
       gitOk(root, ["init", "-q", "-b", "main"]);
@@ -140,8 +135,6 @@ describe("openark ready CLI on a real git repo", () => {
       expect(readFileSync(marker, "utf8")).toBe("ran");
       expect(existsSync(path.join(root, "h.txt"))).toBe(true);
       expect(readFileSync(path.join(root, "g.txt"), "utf8").replace(/\r\n/g, "\n")).toBe("worker\n");
-      // Driver registration was attempted; the temp repo has no driver script, so it skips cleanly.
-      expect(["skipped", "registered"]).toContain(out.mergeDriver.action);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -1,10 +1,9 @@
-// openark-hygiene.ts — fail-closed 3-file root docs + doc-drift + clean module size gate.
-// Three invariants:
+// openark-hygiene.ts — fail-closed 3-file root docs + doc-drift + code-pattern gate. No line-count
+// limits (Jon 12/14: removed; size is findable and fixable, a cap only made agents split files).
 //   (a) Exactly 3 markdown files in the entire repo: README.md, AGENTS.md, STATE.md (no docs/, no NORTH_STAR.md, no nested .md).
 //   (b) Zero stale detour contradictions in README.md, AGENTS.md, STATE.md.
-//   (c) Every .rs/.ts file inside enforced domain module dirs & tools stays <= HYGIENE_MAX_LINES (1,000).
-//   (d) Repo-wide ratchet: every other .rs/.ts/.tsx file is <= 1,000 lines unless listed in
-//       tools/hygiene-oversize-baseline.json, whose per-file ceilings may only shrink (`--tighten`).
+//   (c) No new raw offset arithmetic on a game pointer in feature code (diff vs origin/main): name the
+//       field in games/evolved/ark-server-abi or the generated PDB map instead (offset-lint.ts).
 //   (e) Rails ratchet (Stage 5.3b): per-file ceilings for transmute / raw pointer casts /
 //       < 0x10000 validity literals in .rs under ark-render/ + installer/ only, in
 //       tools/hygiene-rails-baseline.json (ceilings only shrink via `--tighten`; new files must be zero).
@@ -17,8 +16,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandError, wantsJson } from "./openark-shared";
-
-export const HYGIENE_MAX_LINES = 1000;
+import { addedLinesVsMain, findOffsetArithmetic, OFFSET_FIX, type AddedLine } from "./offset-lint";
 
 export const HYGIENE_DOC_FILES = [
   "README.md",
@@ -33,62 +31,15 @@ export const BANNED_DOC_PHRASES = [
   "live.wgsl / wgpu simulator crates were removed",
   "pass-by-pass Vulkan proof",
   "real-shader Vulkan path above is the only renderer",
-  "never enforce arbitrary line-count caps",
 ] as const;
 
-export const HYGIENE_ENFORCED_DIRS = [
-  "installer",
-] as const;
-
-export const HYGIENE_ENFORCED_FILES = [
-  "tools/openark.ts",
-  "tools/check.ts",
-  "tools/openark-ops.ts",
-  "tools/openark-shared.ts",
-  "tools/openark-hygiene.ts",
-  "tools/openark-handoff.ts",
-] as const;
-
-export const HYGIENE_BASELINE_FILE = "tools/hygiene-oversize-baseline.json";
 export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";
-/** Every ceiling raise, written only by `hygiene-check --raise` (openark-hygiene-rules.ts). */
-export const HYGIENE_RAISES_FILE = "tools/hygiene-raises.json";
-export type RaiseLedger = Record<string, { from: number | null; to: number; why: string; date: string }[]>;
-
-export function readRaiseLedger(root: string, exists: (p: string) => boolean = existsSync, readFile: (p: string) => string = (p) => readFileSync(p, "utf8")): RaiseLedger {
-  const p = path.join(root, HYGIENE_RAISES_FILE);
-  try {
-    return exists(p) ? (JSON.parse(readFile(p)) as RaiseLedger) : {};
-  } catch {
-    return {};
-  }
-}
-
-/** The baseline on origin/main, or null outside a git checkout / without that ref (then raises are not checked). */
-export function mainBaseline(root: string): Record<string, number> | null {
-  if (!existsSync(path.join(root, ".git"))) return null;
-  const r = spawnSync("git", ["-C", root, "show", `origin/main:${HYGIENE_BASELINE_FILE}`], { encoding: "utf8" });
-  try {
-    return r.status === 0 ? (JSON.parse(r.stdout) as Record<string, number>) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Ceilings above origin/main's (or new entries) that `--raise` did not record: a hand edit of the baseline. */
-export function unrecordedRaises(baseline: Record<string, number>, main: Record<string, number>, ledger: RaiseLedger): string[] {
-  return Object.entries(baseline)
-    .filter(([r, ceiling]) => (main[r] === undefined || ceiling > main[r]!) && !(ledger[r] ?? []).some((x) => x.to >= ceiling))
-    .map(([r, ceiling]) => `${r}: ${main[r] ?? "new"} -> ${ceiling}`);
-}
-const RATCHET_ROOTS = ["ark-render", "tools", "games", "helpers"] as const;
 const RAILS_ROOTS = ["ark-render", "installer"] as const;
 
 export type RailPatternName = "transmute" | "ptr_cast" | "validity_literal";
 export const RAIL_PATTERN_NAMES = ["transmute", "ptr_cast", "validity_literal"] as const satisfies readonly RailPatternName[];
 export type RailCounts = Record<RailPatternName, number>;
 export type RailsBaseline = Record<string, Partial<RailCounts>>;
-const RATCHET_EXT = /\.(rs|ts|tsx)$/;
 
 const SKIP_WALK_DIRS = new Set([".git", "target", "node_modules", ".runs", ".cache", ".tear-failures"]);
 
@@ -119,10 +70,6 @@ function walkFiles(dir: string): string[] {
     else if (e.isFile()) out.push(p);
   }
   return out.sort();
-}
-
-export function countLines(text: string): number {
-  return text.split(/\r?\n/).length;
 }
 
 /** Pure per-text rails counter: line-by-line, skipping lines whose trimmed text starts with `//`. */
@@ -210,14 +157,14 @@ export function findHandBuiltFStrings(text: string): { line: number; data: strin
 /**
  * Pure-ish fail-closed lint: injectable exists/readFile/walk for tests.
  * Enforces the 3-file markdown rule (README.md, AGENTS.md, STATE.md only),
- * banned stale phrase detection, and <=1,000-line limits on enforced modules.
+ * banned stale phrase detection, rails/FString/offset patterns and the README capability map.
  */
 export function checkHygiene(root: string, opts: {
   exists?: (p: string) => boolean;
   readFile?: (p: string) => string;
   walk?: (dir: string) => string[];
-  /** origin/main's oversize baseline; null skips the unrecorded-raise check. Default: read via git. */
-  mainBaseline?: Record<string, number> | null;
+  /** Lines the checked commits add (vs origin/main's merge base); default: read via git. */
+  addedLines?: AddedLine[];
 } = {}): HygieneReport {
   const exists = opts.exists ?? existsSync;
   const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
@@ -261,68 +208,10 @@ export function checkHygiene(root: string, opts: {
     );
   }
 
-  // 3. <= 1,000-line ceiling on enforced tool files and untangled domain module directories.
-  const checkFile = (p: string, id: string) => {
-    let text = "";
-    try {
-      text = readFile(p);
-    } catch {
-      add(id, false, `unreadable enforced file ${rel(p)}`);
-      return;
-    }
-    const n = countLines(text);
-    add(id, n <= HYGIENE_MAX_LINES, n <= HYGIENE_MAX_LINES ? `${rel(p)}: ${n} lines <= ${HYGIENE_MAX_LINES}` : `${rel(p)}: ${n} lines exceeds ${HYGIENE_MAX_LINES}-line limit`);
-  };
-
-  for (const f of HYGIENE_ENFORCED_FILES) {
-    const p = path.join(root, f);
-    if (!exists(p)) add(`line-limit:${f}`, false, `missing enforced file ${f}`);
-    else checkFile(p, `line-limit:${f}`);
-  }
-
-  for (const dir of HYGIENE_ENFORCED_DIRS) {
-    const abs = path.join(root, dir);
-    if (!exists(abs)) {
-      add(`line-limit-dir:${dir}`, true, `${dir} not present yet (skipped)`);
-      continue;
-    }
-    const files = walk(abs).filter((f) => /\.(rs|ts)$/.test(f) && !f.replace(/\\/g, "/").includes("/generated/"));
-    if (!files.length) {
-      add(`line-limit-dir:${dir}`, true, `${dir}: no .rs/.ts files yet`);
-      continue;
-    }
-    for (const f of files) checkFile(f, `line-limit:${rel(f)}`);
-  }
-
-  // 4. Repo-wide ratchet: oversize files outside the enforced set may only shrink.
-  const baseline = readBaseline(root, exists, readFile);
-  const enforced = (r: string) =>
-    (HYGIENE_ENFORCED_FILES as readonly string[]).includes(r) || HYGIENE_ENFORCED_DIRS.some((d) => r.startsWith(`${d}/`));
-  const seen = new Set<string>();
-  for (const top of RATCHET_ROOTS) {
-    const abs = path.join(root, top);
-    if (!exists(abs)) continue;
-    for (const f of walk(abs)) {
-      const r = rel(f);
-      if (!RATCHET_EXT.test(r) || r.includes("/generated/") || enforced(r)) continue;
-      let n = 0;
-      try { n = countLines(readFile(f)); } catch { continue; }
-      const ceiling = baseline[r];
-      if (ceiling !== undefined) seen.add(r);
-      if (n <= HYGIENE_MAX_LINES) {
-        if (ceiling !== undefined) add(`ratchet:${r}`, false, `${r}: ${n} lines is now <= ${HYGIENE_MAX_LINES}; drop it from ${HYGIENE_BASELINE_FILE} (openark hygiene-check --tighten)`);
-        continue;
-      }
-      if (ceiling === undefined) add(`line-limit:${r}`, false, `${r}: ${n} lines exceeds ${HYGIENE_MAX_LINES}-line limit (new oversize file)`);
-      else if (n > ceiling) add(`line-limit:${r}`, false, `${r}: ${n} lines exceeds ${HYGIENE_MAX_LINES}-line limit and grew past its baseline ceiling ${ceiling}`);
-    }
-  }
-  const stale = Object.keys(baseline).filter((r) => !seen.has(r));
-  if (stale.length) add("ratchet:stale-baseline", false, `baseline lists missing file(s): ${stale.join(", ")} (openark hygiene-check --tighten)`);
-  add("ratchet:oversize-count", true, `${Object.keys(baseline).length} legacy oversize files in ${HYGIENE_BASELINE_FILE} (ceilings only shrink)`);
-  const main = opts.mainBaseline !== undefined ? opts.mainBaseline : mainBaseline(root);
-  const handRaised = main ? unrecordedRaises(baseline, main, readRaiseLedger(root, exists, readFile)) : [];
-  if (handRaised.length) add("ratchet:unrecorded-raise", false, `ceiling raised by hand (not via openark hygiene-check --raise <path> --to <N> --why "..."): ${handRaised.join(", ")}`);
+  // 3. No new raw offset arithmetic on game pointers in feature code (offset-lint.ts).
+  const offsetHits = findOffsetArithmetic(opts.addedLines ?? addedLinesVsMain(root));
+  for (const h of offsetHits) add(`offset:${h.file}:${h.line}`, false, `${h.file}:${h.line}: raw offset arithmetic \`${h.text}\`; ${OFFSET_FIX}`);
+  add("offset:scan", true, "no new raw offset arithmetic on game pointers in feature code");
 
   // 5. Rails ratchet (Stage 5.3b): raw transmute / pointer casts / validity literals may only shrink.
   const railsBaseline = readRailsBaseline(root, exists, readFile);
@@ -536,34 +425,6 @@ export function checkCapabilityMap(root: string, opts: {
   return problems;
 }
 
-function readBaseline(root: string, exists: (p: string) => boolean, readFile: (p: string) => string): Record<string, number> {
-  const p = path.join(root, HYGIENE_BASELINE_FILE);
-  if (!exists(p)) return {};
-  try {
-    return JSON.parse(readFile(p)) as Record<string, number>;
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Rewrite the baseline with min(current, ceiling) per file, dropping files that are gone or now
- * <= HYGIENE_MAX_LINES. Never raises a ceiling and never adds a file: growth must be split instead.
- */
-export function tightenBaseline(root: string): { before: number; after: number; removed: string[] } {
-  const baseline = readBaseline(root, existsSync, (p) => readFileSync(p, "utf8"));
-  const next: Record<string, number> = {};
-  const removed: string[] = [];
-  for (const [r, ceiling] of Object.entries(baseline).sort(([a], [b]) => a.localeCompare(b))) {
-    const p = path.join(root, r);
-    const n = existsSync(p) ? countLines(readFileSync(p, "utf8")) : 0;
-    if (n <= HYGIENE_MAX_LINES) removed.push(r);
-    else next[r] = Math.min(n, ceiling);
-  }
-  writeFileSync(path.join(root, HYGIENE_BASELINE_FILE), `${JSON.stringify(next, null, 1)}\n`);
-  return { before: Object.keys(baseline).length, after: Object.keys(next).length, removed };
-}
-
 function readRailsBaseline(root: string, exists: (p: string) => boolean, readFile: (p: string) => string): RailsBaseline {
   const p = path.join(root, HYGIENE_RAILS_BASELINE_FILE);
   if (!exists(p)) return {};
@@ -650,14 +511,8 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
         continue;
       }
     }
-    const lineMatch = /^(.+?): (\d+) lines exceeds/.exec(check.detail);
-    if (check.id.startsWith("line-limit") && lineMatch) {
-      const file = lineMatch[1] ?? check.detail;
-      const lines = lineMatch[2] ?? "?";
-      actions.push({
-        fix: `[${check.id}] ${file} is ${lines} lines (limit ${HYGIENE_MAX_LINES})`,
-        how: `Split ${file} (${lines} lines) into cohesive domain modules <= ${HYGIENE_MAX_LINES} lines`,
-      });
+    if (check.id.startsWith("offset:")) {
+      actions.push({ fix: `[offset] ${check.detail.split("; ")[0]}`, how: OFFSET_FIX });
       continue;
     }
     if (check.id.startsWith("rails:")) {
@@ -697,13 +552,6 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       });
       continue;
     }
-    if (check.id === "ratchet:unrecorded-raise") {
-      actions.push({
-        fix: `[${check.id}] ${check.detail}`,
-        how: `Restore ${HYGIENE_BASELINE_FILE} (git checkout origin/main -- ${HYGIENE_BASELINE_FILE}) and split the file; if it truly must grow: openark hygiene-check --raise <path> --to <N> --why "<reason>"`,
-      });
-      continue;
-    }
     actions.push({
       fix: `${check.id}: ${check.detail}`,
       how: `Edit the file named by ${check.id} -> fix: ${check.detail}`,
@@ -731,7 +579,7 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
   const json = wantsJson(args);
   const tighten = args.includes("--tighten");
   const root = fileURLToPath(new URL("../", import.meta.url));
-  if (args.some((a) => /^--(rules|raise)(=|$)/.test(a))) {
+  if (args.some((a) => /^--rules(=|$)/.test(a))) {
     const { cmdHygieneRules } = await import("./openark-hygiene-rules");
     return cmdHygieneRules(root, args, json) ?? 2;
   }
@@ -739,8 +587,6 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
     if (arg !== "--json" && arg !== "--tighten") return commandError(`hygiene-check: unexpected argument "${arg}"`, json);
   }
   if (tighten) {
-    const t = tightenBaseline(root);
-    console.log(`tightened ${HYGIENE_BASELINE_FILE}: ${t.before} -> ${t.after} oversize files${t.removed.length ? ` (dropped ${t.removed.join(", ")})` : ""}`);
     const rt = tightenRailsBaseline(root);
     console.log(`tightened rails baseline: ${rt.before} -> ${rt.after} files${rt.removed.length ? ` (dropped ${rt.removed.join(", ")})` : ""}`);
   }

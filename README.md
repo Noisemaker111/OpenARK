@@ -39,7 +39,7 @@ One row per job, client and server. `openark` is `bun tools/openark.ts`. `openar
 | Both | Put the current source live everywhere it runs, without a restart; ends with a target, version, state (live, pending, restart-needed, skipped, failed), time and reason table (live on Tiny and one empty map: Tiny 4.1 s, map 10.8 s, a new server build 22.4 s through the gate) | `openark dev` (Tiny); `--full` adds the Steam install (Jon's go); `--server <maps>` adds server maps (build, staging gate, hot-swap; with players on too; a change a hot swap can't apply goes through the seamless handover, Stage 44) | `tools/dev.ts`, `ark-render/crates/ark-loader/src/local_swap.rs`, `ark-render/tools/vps/live.ts`, `ark-render/crates/arkfix/src/hotswap.rs` |
 | Client | Name a UE4 crash (Saved/Logs crashstack + dump, frames from the PDB) | `OpenARK.exe game crash`; `OpenARK.exe game status` shows Crashed | `installer/src/api/game.rs`, `installer/src/game_watch.rs` |
 | Both | Look up game, server and payload symbols from the PDBs (names, RVAs, struct fields) | `openark pdb where`, `openark pdb client sym <rva>`, `openark pdb payload sym <rva>`, `openark pdb server search <name>` | `tools/openark-pdb.ts`, `games/evolved/arkpdb/src/bin/pdbscan.rs` |
-| Both | Show the file-size and doc rules and record a justified size raise | `openark hygiene-check --rules`, `openark hygiene-check --raise --why "<reason>"` | `tools/openark-hygiene-rules.ts` |
+| Both | Show the pattern rules (rails, FString, raw offsets) for one file | `openark hygiene-check --rules` | `tools/openark-hygiene-rules.ts` |
 | Client | Roll back a payload that crashes at boot | Automatic | `ark-render/crates/ark-loader/src/lifecycle.rs`, `ark-render/crates/ark-loader/src/verify.rs` |
 | Client | Performance, load and menu fixes; turn one off | Automatic; `ARK_OPT_DISABLE` names fixes to skip | `ark-render/crates/ark-render/src/opt_registry.rs`, `ark-render/crates/ark-render/src/cpufix`, `ark-render/crates/ark-render/src/loadfix`, `ark-render/crates/ark-render/src/browserfix` |
 | Client | HUD, map, pings and the in-game mod download panel | Automatic; panel toggle in App **Home** | `ark-render/crates/ark-render/src/hud`, `ark-render/crates/ark-render/src/map`, `ark-render/crates/ark-render/src/pings.rs`, `ark-render/crates/ark-render/src/mod_panel.rs` |
@@ -94,7 +94,7 @@ One row per job, client and server. `openark` is `bun tools/openark.ts`. `openar
 
 ```sh
 bun tools/openark.ts commands       # List all CLI commands
-bun tools/openark.ts hygiene-check  # Verify 3-file root docs & <=1,000-line modules
+bun tools/openark.ts hygiene-check  # Verify 3-file root docs, rails, FString and raw-offset rules
 bun tools/openark.ts dev            # Live-swap the payload into the running Tiny ARK (--server <maps>: also hot-swap server maps)
 bun run check                       # The one test gate: every *.test.ts, every Rust test binary, tsc, lints (CI runs it on Linux)
 bun tools/offsite-backup.ts install # Put the 3-hourly world copy to Google Cloud Storage on the server host (run, list, restore on the host)

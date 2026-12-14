@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, formatHygieneActionPlan, isRailsExemptPath, tightenRailsBaseline } from "./openark-hygiene.ts";
-import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
 const REAL_GIT_MS = 60_000;
@@ -26,7 +26,7 @@ test("handoff resumes in its own Git worktree and flags a checkpoint from anothe
   };
   try {
     mkdirSync(cliTools, { recursive: true });
-    for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts"]) {
+    for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts", "offset-lint.ts"]) {
       copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
     }
     writeFileSync(path.join(cliTools, "../STATE.md"), [
@@ -442,7 +442,7 @@ describe("hygiene-check", () => {
       writeFileSync(p, text);
     };
     for (const doc of HYGIENE_DOC_FILES) write(doc, doc === "README.md" ? CLEAN_README : "# clean\n");
-    for (const f of HYGIENE_ENFORCED_FILES) write(f, "export {};\n");
+    write("tools/openark.ts", "export {};\n"); // the clean README's capability row points here
     mutate?.(root);
     return root;
   }
@@ -456,14 +456,11 @@ describe("hygiene-check", () => {
     writeFileSync(p, text);
   };
 
-  test("clean fixture passes with no violations; absent enforced dirs are skipped", () => {
+  test("clean fixture passes with no violations", () => {
     withHygieneFixture(undefined, (root) => {
       const report = checkHygiene(root);
       expect(report.ok).toBe(true);
       expect(report.violations).toEqual([]);
-      for (const dir of HYGIENE_ENFORCED_DIRS) {
-        expect(report.checks.find((c) => c.id === `line-limit-dir:${dir}`)?.detail).toContain("not present yet (skipped)");
-      }
     });
   });
 
@@ -476,41 +473,7 @@ describe("hygiene-check", () => {
     });
   });
 
-  test(">1,000-line .rs in an enforced dir fails; generated/ files are skipped", () => {
-    const big = Array.from({ length: HYGIENE_MAX_LINES + 1 }, () => "// x").join("\n");
-    withHygieneFixture((root) => writeRel(root, `${HYGIENE_ENFORCED_DIRS[0]}/big.rs`, big), (root) => {
-      const report = checkHygiene(root);
-      expect(report.ok).toBe(false);
-      expect(report.violations.join("\n")).toContain(`exceeds ${HYGIENE_MAX_LINES}-line limit`);
-      expect(report.violations.join("\n")).toContain("big.rs");
-    });
-    withHygieneFixture((root) => writeRel(root, `${HYGIENE_ENFORCED_DIRS[0]}/generated/big.rs`, big), (root) => {
-      expect(checkHygiene(root).ok).toBe(true);
-    });
-  });
-
-  test("repo-wide ratchet: new oversize file fails, baselined file may shrink but not grow", () => {
-    const lines = (n: number) => Array.from({ length: n }, () => "// x").join("\n");
-    const f = "ark-render/crates/x/src/big.rs";
-    const baseline = (ceiling: number) => JSON.stringify({ [f]: ceiling });
-    withHygieneFixture((root) => writeRel(root, f, lines(HYGIENE_MAX_LINES + 5)), (root) => {
-      expect(checkHygiene(root).violations.join("\n")).toContain("new oversize file");
-    });
-    withHygieneFixture((root) => { writeRel(root, f, lines(1200)); writeRel(root, "tools/hygiene-oversize-baseline.json", baseline(1300)); }, (root) => {
-      expect(checkHygiene(root).ok).toBe(true);
-    });
-    withHygieneFixture((root) => { writeRel(root, f, lines(1400)); writeRel(root, "tools/hygiene-oversize-baseline.json", baseline(1300)); }, (root) => {
-      expect(checkHygiene(root).violations.join("\n")).toContain("grew past its baseline ceiling 1300");
-    });
-    withHygieneFixture((root) => { writeRel(root, f, lines(900)); writeRel(root, "tools/hygiene-oversize-baseline.json", baseline(1300)); }, (root) => {
-      expect(checkHygiene(root).violations.join("\n")).toContain("drop it from tools/hygiene-oversize-baseline.json");
-    });
-    withHygieneFixture((root) => writeRel(root, "tools/hygiene-oversize-baseline.json", baseline(1300)), (root) => {
-      expect(checkHygiene(root).violations.join("\n")).toContain("baseline lists missing file(s)");
-    });
-  });
-
-  test("rails ratchet: at-ceiling passes, growth/unbaselined fail, stale fails", () => { const f = "ark-render/crates/x/src/a.rs", one = "let _ = core::mem::transmute::<u8, u8>(0);\n", rb = (n: number) => JSON.stringify({ [f]: { transmute: n } }), base = "tools/hygiene-rails-baseline.json"; // compact: this file sits under the 1,000-line ratchet
+  test("rails ratchet: at-ceiling passes, growth/unbaselined fail, stale fails", () => { const f = "ark-render/crates/x/src/a.rs", one = "let _ = core::mem::transmute::<u8, u8>(0);\n", rb = (n: number) => JSON.stringify({ [f]: { transmute: n } }), base = "tools/hygiene-rails-baseline.json";
     withHygieneFixture((root) => { writeRel(root, f, one); writeRel(root, base, rb(1)); }, (root) => expect(checkHygiene(root).ok).toBe(true));
     withHygieneFixture((root) => { writeRel(root, f, one + one); writeRel(root, base, rb(1)); }, (root) => { const r = checkHygiene(root); expect(r.violations.join("\n")).toContain("transmute count 2 exceeds ceiling 1"); expect(formatHygieneActionPlan(r)).toContain(`[rails:${f}] transmute count 2 exceeds ceiling 1`); expect(formatHygieneActionPlan(r)).toContain("Replace with helpers/game-toolkit (GamePtr/GameFn/OrigSlot)"); });
     withHygieneFixture((root) => writeRel(root, f, one), (root) => expect(checkHygiene(root).violations.join("\n")).toContain("transmute count 1 exceeds ceiling 0"));
@@ -578,11 +541,9 @@ describe("hygiene-check", () => {
   });
 
   test("failed report formats Fix these / How to do that with concrete steps; clean report is ALL GATES PASS", () => {
-    const big = Array.from({ length: HYGIENE_MAX_LINES + 1 }, () => "// x").join("\n");
     withHygieneFixture((root) => {
       writeRel(root, "docs/EXTRA.md", "# stray\n");
       writeRel(root, "README.md", "pass-by-pass Vulkan proof\n");
-      writeRel(root, `${HYGIENE_ENFORCED_DIRS[0]}/big.rs`, big);
     }, (root) => {
       const report = checkHygiene(root);
       expect(report.ok).toBe(false);
@@ -591,7 +552,6 @@ describe("hygiene-check", () => {
       expect(plan).toContain("[root-docs-only] stray markdown docs/EXTRA.md");
       expect(plan).toContain("git rm docs/EXTRA.md");
       expect(plan).toContain('Edit README.md -> remove banned phrase "pass-by-pass Vulkan proof"');
-      expect(plan).toContain(`Split ${HYGIENE_ENFORCED_DIRS[0]}/big.rs (${HYGIENE_MAX_LINES + 1} lines) into cohesive domain modules <= ${HYGIENE_MAX_LINES} lines`);
       expect(plan).toContain("\nHow to do that:\n1. ");
       const capped = formatHygieneActionPlan(report, 1);
       expect(capped).not.toContain("2. [");
