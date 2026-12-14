@@ -45,7 +45,14 @@ pub fn name(index: i32) -> Option<String> {
     Some(s)
 }
 
-/// Zero-allocation exact ASCII equality check against an `FName` index in `TNameEntryArray`.
+/// One name character against an ASCII byte, ignoring case as `FName` does: the engine keeps one
+/// spelling per name for the whole process (`ItemId` from a parameter wins over the `ItemID`
+/// field), so an exact-case match silently misses fields.
+pub fn ascii_ci_eq(c: u32, b: u8) -> bool {
+    c == u32::from(b) || (c < 128 && (c as u8).eq_ignore_ascii_case(&b))
+}
+
+/// Zero-allocation ASCII equality check (case-insensitive, as `FName`) against an `FName` index.
 pub fn fname_eq_ascii(index: i32, target: &[u8]) -> bool {
     if index < 0 {
         return false;
@@ -70,7 +77,7 @@ pub fn fname_eq_ascii(index: i32, target: &[u8]) -> bool {
     if wide {
         let p = (entry + 0x10) as *const u32;
         for (i, &b) in target.iter().enumerate() {
-            if unsafe { *p.add(i) } != b as u32 {
+            if !ascii_ci_eq(unsafe { *p.add(i) }, b) {
                 return false;
             }
         }
@@ -78,7 +85,7 @@ pub fn fname_eq_ascii(index: i32, target: &[u8]) -> bool {
     } else {
         let p = (entry + 0x10) as *const u8;
         for (i, &b) in target.iter().enumerate() {
-            if unsafe { *p.add(i) } != b {
+            if !ascii_ci_eq(u32::from(unsafe { *p.add(i) }), b) {
                 return false;
             }
         }
@@ -149,7 +156,7 @@ pub fn is_a(obj: usize, target_class: &'static str) -> bool {
             if cur < 0x10000 {
                 return false;
             }
-            if name(unsafe { *((cur + OBJ_NAME) as *const i32) }).as_deref() == Some(target_class) {
+            if fname_eq_ascii(unsafe { *((cur + OBJ_NAME) as *const i32) }, target_class.as_bytes()) {
                 return true;
             }
             cur = unsafe { *((cur + STRUCT_SUPER) as *const usize) };
@@ -171,7 +178,7 @@ pub fn offset(obj: usize, field: &'static str) -> Option<usize> {
             if p < 0x10000 {
                 return None;
             }
-            if name(unsafe { *((p + FIELD_NAME) as *const i32) }).as_deref() == Some(field) {
+            if fname_eq_ascii(unsafe { *((p + FIELD_NAME) as *const i32) }, field.as_bytes()) {
                 let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
                 return (off >= 0).then_some(off as usize);
             }
@@ -247,7 +254,7 @@ pub fn bool_spec(obj: usize, field: &'static str) -> Option<(usize, u8)> {
             if p < 0x10000 {
                 return None;
             }
-            if name(unsafe { *((p + FIELD_NAME) as *const i32) }).as_deref() == Some(field) {
+            if fname_eq_ascii(unsafe { *((p + FIELD_NAME) as *const i32) }, field.as_bytes()) {
                 let base = unsafe { *((p + PROP_OFFSET) as *const i32) };
                 if base < 0 {
                     return None;
@@ -297,7 +304,7 @@ pub fn property(ustruct: usize, field: &str) -> usize {
     }
     let mut p = unsafe { *((ustruct + STRUCT_PROPERTY_LINK) as *const usize) };
     for _ in 0..4096 {
-        if p < 0x10000 || name(unsafe { *((p + FIELD_NAME) as *const i32) }).as_deref() == Some(field) {
+        if p < 0x10000 || fname_eq_ascii(unsafe { *((p + FIELD_NAME) as *const i32) }, field.as_bytes()) {
             return p;
         }
         p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
@@ -316,7 +323,7 @@ pub fn struct_array_info(obj: usize, field: &'static str) -> Option<(usize, usiz
         if p < 0x10000 {
             return None;
         }
-        if name(unsafe { *((p + FIELD_NAME) as *const i32) }).as_deref() == Some(field) {
+        if fname_eq_ascii(unsafe { *((p + FIELD_NAME) as *const i32) }, field.as_bytes()) {
             let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
             let inner = unsafe { *((p + ARRAY_INNER) as *const usize) };
             if off < 0 || inner < 0x10000 {
@@ -481,5 +488,18 @@ pub unsafe fn apply_scalar_uprops(
             }
         }
         prop = next;
+    }
+}
+
+#[cfg(test)]
+mod name_case_tests {
+    use super::ascii_ci_eq;
+
+    #[test]
+    fn field_names_match_whatever_spelling_the_engine_kept() {
+        let kept = "ItemId";
+        assert!("ItemID".bytes().zip(kept.bytes()).all(|(b, c)| ascii_ci_eq(u32::from(c), b)));
+        assert!(!ascii_ci_eq(u32::from(b'x'), b'y'));
+        assert!(!ascii_ci_eq(0x130, b'i'), "non-ASCII never folds");
     }
 }

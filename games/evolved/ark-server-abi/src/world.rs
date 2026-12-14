@@ -255,7 +255,7 @@ pub fn find_function(class: usize, name: &str) -> usize {
         if f < 0x10000 {
             return 0;
         }
-        if reflect::name(unsafe { *((f + OBJ_NAME) as *const i32) }).as_deref() == Some(name)
+        if reflect::fname_eq_ascii(unsafe { *((f + OBJ_NAME) as *const i32) }, name.as_bytes())
             && reflect::class_name(f) == "Function"
         {
             return f;

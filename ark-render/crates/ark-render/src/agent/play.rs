@@ -376,6 +376,7 @@ enum ParsedAction {
     Eat,
     Drink,
     Suicide,
+    Wheel(String),
     /// Named in the contract but needs a trace/target we do not have: answer honestly.
     Unsupported(String),
     Unknown,
@@ -394,6 +395,9 @@ fn parse_action(raw: &str) -> ParsedAction {
             if let Some(n) = name.strip_prefix("hotbar:") {
                 return n.parse::<u8>().ok().filter(|v| *v <= 9).map_or(ParsedAction::Unknown, ParsedAction::Hotbar);
             }
+            if let Some(w) = name.strip_prefix("wheel:") {
+                return ParsedAction::Wheel(w.into());
+            }
             if let Some(n) = name.strip_prefix("emote:") {
                 return n.parse::<u8>().map_or(ParsedAction::Unknown, ParsedAction::Emote);
             }
@@ -402,7 +406,7 @@ fn parse_action(raw: &str) -> ParsedAction {
     }
 }
 
-const KNOWN_ACTIONS: &str = "fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide";
+const KNOWN_ACTIONS: &str = "fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, wheel:<commands|ammo|tame>[:<n>]";
 
 fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
@@ -879,6 +883,10 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
         ParsedAction::Eat => use_consumable(f, pc, p, true),
         ParsedAction::Drink => use_consumable(f, pc, p, false),
         ParsedAction::Suicide => suicide(f, pc),
+        ParsedAction::Wheel(arg) => match crate::wheel::agent_action(pc, &arg) {
+            Ok(text) => AgentResponse { text: Some(text), ..AgentResponse::ok() },
+            Err(e) => AgentResponse::err(e),
+        },
         ParsedAction::Unsupported(what) => AgentResponse::err(format!(
             "action {what:?} needs a trace target/UI and is not wired yet; known actions: {KNOWN_ACTIONS}"
         )),

@@ -74,6 +74,61 @@ impl HoldTimer {
     }
 }
 
+/// How a wheel's slices sit on the ring. Angles are radians clockwise from straight up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ring {
+    /// `n` equal slices, slice 0 centred straight up, the rest clockwise.
+    Full(usize),
+    /// Two sides split by a vertical line: slices `0..right` share the right half (top to
+    /// bottom), slices `right..right + left` share the left half (bottom to top).
+    Halves { right: usize, left: usize },
+}
+
+impl Ring {
+    pub fn count(self) -> usize {
+        match self {
+            Ring::Full(n) => n,
+            Ring::Halves { right, left } => right + left,
+        }
+    }
+
+    /// Centre angle and angular width of slice `i`.
+    pub fn slice(self, i: usize) -> (f32, f32) {
+        let pi = std::f32::consts::PI;
+        match self {
+            Ring::Full(n) => {
+                let span = 2.0 * pi / n.max(1) as f32;
+                (span * i as f32, span)
+            }
+            Ring::Halves { right, .. } if i < right => {
+                let span = pi / right as f32;
+                (span * (i as f32 + 0.5), span)
+            }
+            Ring::Halves { right, left } => {
+                let span = pi / left.max(1) as f32;
+                (pi + span * ((i - right) as f32 + 0.5), span)
+            }
+        }
+    }
+
+    /// Slice under the cursor offset `(dx, dy)` from the centre (screen pixels, y down). Inside
+    /// `dead_zone` nothing is picked, so opening and releasing without moving does nothing.
+    pub fn pick(self, dx: f32, dy: f32, dead_zone: f32) -> Option<usize> {
+        if self.count() == 0 || !dx.is_finite() || !dy.is_finite() || dx.hypot(dy) < dead_zone {
+            return None;
+        }
+        let pi = std::f32::consts::PI;
+        let angle = dx.atan2(-dy).rem_euclid(2.0 * pi);
+        match self {
+            Ring::Full(n) => Some(slice_at(dx, dy, n, dead_zone)?.min(n - 1)),
+            Ring::Halves { right, left } => {
+                let (side_n, from, base) = if angle < pi { (right, 0.0, 0) } else { (left, pi, right) };
+                (side_n > 0).then(|| base + (((angle - from) / (pi / side_n as f32)) as usize).min(side_n - 1))
+            }
+        }
+    }
+}
+
 /// Slice under the cursor offset `(dx, dy)` from the wheel centre (screen pixels, y down).
 /// Slice 0 is centred straight up and the rest follow clockwise. Inside `dead_zone` nothing is
 /// picked, so opening and releasing without moving the mouse does nothing.
@@ -88,6 +143,7 @@ pub fn slice_at(dx: f32, dy: f32, count: usize, dead_zone: f32) -> Option<usize>
 }
 
 /// Centre angle of slice `i` (radians clockwise from straight up).
+#[cfg(test)]
 pub fn slice_angle(i: usize, count: usize) -> f32 {
     std::f32::consts::TAU * i as f32 / count.max(1) as f32
 }
@@ -178,6 +234,28 @@ mod tests {
                 assert_eq!(slice_at(a.sin() * 100.0, -a.cos() * 100.0, n, 10.0), Some(i), "{i}/{n}");
             }
         }
+    }
+
+    #[test]
+    fn halves_put_the_first_side_right_and_every_centre_picks_itself() {
+        let r = Ring::Halves { right: 7, left: 4 };
+        assert_eq!(r.count(), 11);
+        assert_eq!(r.pick(1.0, -100.0, 10.0), Some(0), "just right of the top seam: first right slice");
+        assert_eq!(r.pick(-1.0, -100.0, 10.0), Some(10), "just left of the top seam: last left slice");
+        assert_eq!(r.pick(1.0, 100.0, 10.0), Some(6), "just right of the bottom seam");
+        assert_eq!(r.pick(-1.0, 100.0, 10.0), Some(7), "just left of the bottom seam: first left slice");
+        assert_eq!(r.pick(1.0, 1.0, 10.0), None, "dead zone");
+        for ring in [r, Ring::Halves { right: 1, left: 3 }, Ring::Full(5), Ring::Full(2)] {
+            let mut total = 0.0;
+            for i in 0..ring.count() {
+                let (a, span) = ring.slice(i);
+                total += span;
+                assert_eq!(ring.pick(a.sin() * 100.0, -a.cos() * 100.0, 10.0), Some(i), "{ring:?} slice {i}");
+            }
+            assert!((total - std::f32::consts::TAU).abs() < 1e-4, "{ring:?} covers the ring once");
+        }
+        assert_eq!(Ring::Halves { right: 3, left: 0 }.pick(-100.0, 0.0, 10.0), None, "empty side picks nothing");
+        assert_eq!(Ring::Full(8).slice(2).0, slice_angle(2, 8));
     }
 
     #[test]
