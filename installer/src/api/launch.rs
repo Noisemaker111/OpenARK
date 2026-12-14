@@ -329,17 +329,7 @@ impl Command for Stop {
                 if named { vec![p] } else { Vec::new() }
             }
             // Only this OpenARK's own installs: a rig slot's `stop` once closed every ShooterGame on the PC, the player's too.
-            None => {
-                let st = inspect_status(&ctx.cfg, ctx.game);
-                let mut pids: Vec<u32> = [st.game_dir, st.stream_dir]
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|root| process::pids_in(&ctx.game.win64_dir(&root), ctx.game.exe_name()))
-                    .collect();
-                pids.sort_unstable();
-                pids.dedup();
-                pids
-            }
+            None => own_game_pids(ctx),
         };
         if pids.is_empty() {
             return Ok(Stopped { pids, closed: true, forced: false });
@@ -361,6 +351,20 @@ impl Command for Stop {
         }
         Ok(Stopped { pids, closed, forced })
     }
+}
+
+/// ARK started from this OpenARK's own installs (full and Tiny). Another install's game, such as
+/// the accept rig's next to the player's, is not listed, so it never blocks or gets closed.
+pub fn own_game_pids(ctx: &Ctx) -> Vec<u32> {
+    let st = inspect_status(&ctx.cfg, ctx.game);
+    let mut pids: Vec<u32> = [st.game_dir, st.stream_dir]
+        .into_iter()
+        .flatten()
+        .flat_map(|root| process::pids_in(&ctx.game.win64_dir(&root), ctx.game.exe_name()))
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    pids
 }
 
 #[cfg(test)]
