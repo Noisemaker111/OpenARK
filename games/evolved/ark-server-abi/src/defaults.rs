@@ -305,6 +305,22 @@ impl Dumper<'_> {
     }
 }
 
+/// Every live object in the server's object array (unreachable and pending-kill ones skipped).
+///
+/// # Safety
+/// Only in the server exe, on the game thread (nothing may load or collect objects meanwhile).
+#[cfg(target_os = "linux")]
+pub(crate) unsafe fn live_objects() -> impl Iterator<Item = usize> {
+    use crate::offsets::{DEAD_FLAGS, GUOBJECT_CHUNKS, GUOBJECT_NUM, OBJ_FLAGS};
+    use crate::prefetch::object_item;
+    let (chunks, num): (usize, i32) = unsafe { (rd(GUOBJECT_CHUNKS), rd(GUOBJECT_NUM)) };
+    (0..num).filter_map(move |i| {
+        let item = unsafe { object_item(chunks, num, i) };
+        let obj: usize = if item == 0 { 0 } else { unsafe { rd(item) } };
+        (ok(obj) && unsafe { rd::<u32>(obj + OBJ_FLAGS) } & DEAD_FLAGS == 0).then_some(obj)
+    })
+}
+
 /// The server's native classes, then every live content default object in its object
 /// array as [`Dumper::default_object`] writes them, with the properties `request` names for each
 /// ([`parse_request`]): the text, the number of default objects and of values.
@@ -313,29 +329,15 @@ impl Dumper<'_> {
 /// Only in the server exe, on the game thread (nothing may load or collect objects meanwhile).
 #[cfg(target_os = "linux")]
 pub unsafe fn dump_server(request: &std::collections::HashMap<String, HashSet<String>>) -> (String, usize, usize) {
-    use crate::offsets::{DEAD_FLAGS, GUOBJECT_CHUNKS, GUOBJECT_NUM, OBJ_FLAGS};
-    use crate::prefetch::object_item;
+    use crate::offsets::OBJ_FLAGS;
     use ark_contracts::class_defaults::class_line;
     let d = Dumper { names: &crate::reflect::name };
-    let (chunks, num): (usize, i32) = unsafe { (rd(GUOBJECT_CHUNKS), rd(GUOBJECT_NUM)) };
     let (mut classes, mut text, mut cdos, mut values) = (String::new(), String::new(), 0, 0);
-    for i in 0..num {
-        let item = unsafe { object_item(chunks, num, i) };
-        if item == 0 {
-            continue;
-        }
-        let obj: usize = unsafe { rd(item) };
-        if !ok(obj) {
-            continue;
-        }
-        let flags: u32 = unsafe { rd(obj + OBJ_FLAGS) };
-        if flags & DEAD_FLAGS != 0 {
-            continue;
-        }
+    for obj in unsafe { live_objects() } {
         if let Some(class) = unsafe { d.native_class(obj) } {
             classes.push_str(&class_line(&class));
         }
-        if flags & RF_CLASS_DEFAULT_OBJECT == 0 {
+        if unsafe { rd::<u32>(obj + OBJ_FLAGS) } & RF_CLASS_DEFAULT_OBJECT == 0 {
             continue;
         }
         let path = unsafe { d.path(obj) };

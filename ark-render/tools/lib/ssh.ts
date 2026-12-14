@@ -151,6 +151,22 @@ export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; cap
 }
 
 /**
+ * Streams a host file into `local` (written to `<local>.part`, renamed when whole); any size, where
+ * `sshExec` buffers at most 64 MB. Returns the bytes written.
+ */
+export async function sshPullFile(remote: string, local: string): Promise<number> {
+  const part = `${local}.part`;
+  const p = Bun.spawn(["ssh", ...SSH_OPTS, SSH_HOST, `cat ${shQuote(remote)}`], { stdout: Bun.file(part), stderr: "pipe", stdin: "ignore" });
+  const code = await p.exited;
+  if (code !== 0) {
+    rmSync(part, { force: true });
+    throw new Error(`could not read ${remote} on the host (ssh exit ${code}): ${(await new Response(p.stderr).text()).trim()}`);
+  }
+  renameSync(part, local);
+  return statSync(local).size;
+}
+
+/**
  * Packs files relative to `baseDir` into a framed deflate stream:
  *   4-byte u32 pathLen, path UTF-8, 32-byte sha256, 4-byte u32 dataLen, raw bytes
  *   terminated by 4-byte 0.

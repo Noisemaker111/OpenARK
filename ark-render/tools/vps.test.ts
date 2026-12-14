@@ -258,7 +258,8 @@ describe("remote workspaces & shared crates", () => {
 
     const pdb = targetSpec("arkpdb");
     expect(pdb.packages).toEqual(["arkpdb"]);
-    expect(pdb.members).toEqual(["../games/evolved/arkpdb"]);
+    // arkpdb reads ark-contracts' type layout dump (pdbscan map --linux-layout), so the box gets both.
+    expect(pdb.members).toEqual(["../helpers/ark-contracts", "../games/evolved/arkpdb"]);
     expect(pdb.triple).toBeUndefined();
 
     const panel = targetSpec("panel");
