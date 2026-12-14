@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// openark-ops.ts — prune-worktrees, fast-check, and release commands split out of openark.ts so every tools module stays <= 1,000 lines (openark hygiene-check).
+// openark-ops.ts — prune-worktrees, fast-check, and release commands split out of openark.ts by domain.
 // DEAD-END (E1.1): build-live-dlls and north-star-check were removed with the ASA renderer trees
 // (client/, asa-render/crates/ark-dxil-vk, client/renderer/); do not re-add ASA build targets here.
 import { existsSync, lstatSync, readdirSync } from "node:fs";

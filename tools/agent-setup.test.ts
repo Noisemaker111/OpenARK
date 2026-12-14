@@ -1,11 +1,11 @@
-// The setup commands agents used to re-derive: `openark pdb`, `hygiene-check --rules/--raise`, check's bun install + test discovery.
+// The setup commands agents used to re-derive: `openark pdb`, `hygiene-check --rules`, check's bun install + test discovery.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { missingDeps } from "./check.ts";
-import { checkHygiene, unrecordedRaises } from "./openark-hygiene.ts";
-import { fileRules, raiseCeiling } from "./openark-hygiene-rules.ts";
+import { checkHygiene } from "./openark-hygiene.ts";
+import { fileRules } from "./openark-hygiene-rules.ts";
 import { imageFor, localPdb, pdbscanArgs } from "./openark-pdb.ts";
 
 function withDir(fn: (dir: string) => void) {
@@ -20,7 +20,6 @@ const write = (root: string, rel: string, text: string) => {
   mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
   writeFileSync(path.join(root, rel), text);
 };
-const lines = (n: number) => Array.from({ length: n }, () => "// x").join("\n");
 
 describe("openark pdb", () => {
   test("short verbs map to pdbscan commands, the rest pass through, --out is pulled out", () => {
@@ -45,41 +44,17 @@ describe("openark pdb", () => {
   });
 });
 
-describe("hygiene-check --rules / --raise", () => {
-  const f = "ark-render/crates/x/src/big.rs";
-  const fixture = (root: string, n: number, ceiling: number) => {
-    write(root, f, lines(n));
-    write(root, "tools/hygiene-oversize-baseline.json", JSON.stringify({ [f]: ceiling }));
-  };
-
-  test("a ceiling above origin/main fails unless --raise recorded it", () => {
-    expect(unrecordedRaises({ a: 1300, b: 1200 }, { a: 1300, b: 1100 }, {})).toEqual(["b: 1100 -> 1200"]);
-    expect(unrecordedRaises({ c: 1200 }, {}, {})).toEqual(["c: new -> 1200"]);
-    expect(unrecordedRaises({ b: 1200 }, { b: 1100 }, { b: [{ from: 1100, to: 1200, why: "w", date: "d" }] })).toEqual([]);
-    expect(unrecordedRaises({ b: 1000 }, { b: 1100 }, {})).toEqual([]);
+describe("hygiene-check --rules", () => {
+  test("lists the pattern rules for a file and has no line cap", () => {
     withDir((root) => {
-      fixture(root, 1200, 1250);
-      const v = checkHygiene(root, { mainBaseline: { [f]: 1150 } }).violations.join("\n");
-      expect(v).toContain("ratchet:unrecorded-raise");
-      expect(v).toContain(`${f}: 1150 -> 1250`);
-    });
-  });
-
-  test("--raise writes the ceiling + ledger and refuses vague, lowering, strict or oversized raises", () => {
-    withDir((root) => {
-      fixture(root, 1200, 1150);
-      expect(() => raiseCeiling(root, f, 1200, "x")).toThrow("real reason");
-      expect(() => raiseCeiling(root, f, 1100, "lowering is tighten's job")).toThrow("--tighten");
-      expect(() => raiseCeiling(root, f, 1400, "far above what the file needs")).toThrow("far above");
-      write(root, "installer/src/a.rs", lines(1100));
-      expect(() => raiseCeiling(root, "installer/src/a.rs", 1100, "installer is strict, split it")).toThrow("split it");
-      expect(raiseCeiling(root, f, 1200, "seed table grows with measured cells", "2026-12-13")).toContain("1150 -> 1200");
-      expect(JSON.parse(readFileSync(path.join(root, "tools/hygiene-oversize-baseline.json"), "utf8"))).toEqual({ [f]: 1200 });
+      const f = "ark-render/crates/x/src/big.rs";
+      write(root, f, Array.from({ length: 5000 }, () => "// x").join("\n"));
       const r = fileRules(root, f);
-      expect(r).toMatchObject({ lines: 1200, ceiling: 1200, headroom: 0, strict: false });
-      expect(r.raises).toEqual([{ from: 1150, to: 1200, why: "seed table grows with measured cells", date: "2026-12-13" }]);
+      expect(r.exists).toBe(true);
       expect(r.rules.some((x) => x.startsWith("rails:"))).toBe(true);
-      expect(checkHygiene(root, { mainBaseline: { [f]: 1150 } }).violations.join("\n")).not.toContain("unrecorded-raise");
+      expect(r.rules.some((x) => x.startsWith("offsets:"))).toBe(true);
+      expect(fileRules(root, "games/evolved/ark-server-abi/src/offsets.rs").rules.some((x) => x.startsWith("offsets:"))).toBe(false);
+      expect(checkHygiene(root, { addedLines: [] }).violations.join("\n")).not.toContain(f);
     });
   });
 });

@@ -1,10 +1,9 @@
 #!/usr/bin/env bun
-// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links the shared repo-root `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, verifies `kache` Rust compile cache, and registers the hygiene-baseline git merge driver (`openark-baseline`, tools/merge-baseline.ts) so worker branches merge the oversize baseline without hand-resolving. Bun deps come from 4thwall's global post-checkout hook (per-worktree, hard-linked from a shared store); never junction a whole node_modules to main: a worker's `bun install` writes through it into main (downgraded @types/bun, Dec 14). Cargo target stays per worktree: a shared one hands workers each other's binaries.
+// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links the shared repo-root `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, and verifies `kache` Rust compile cache. Bun deps come from 4thwall's global post-checkout hook (per-worktree, hard-linked from a shared store); never junction a whole node_modules to main: a worker's `bun install` writes through it into main (downgraded @types/bun, Dec 14). Cargo target stays per worktree: a shared one hands workers each other's binaries.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
-import { ensureBaselineMergeDriver, type BaselineMergeDriverResult } from "../../tools/merge-baseline.ts";
 import { mainCheckout } from "./lib/env.ts";
 import { sharedTargetDir } from "./lib/ssh.ts";
 
@@ -30,8 +29,6 @@ export interface WorktreeSetupReport {
   pdbscan: LinkActionResult;
   pdbscanIndex: LinkActionResult;
   kache: KacheStatus;
-  /** Hygiene-baseline merge driver registration (git config shared across worktrees; skipped outside a git checkout). */
-  baselineMergeDriver: BaselineMergeDriverResult;
   ok: boolean;
 }
 
@@ -192,8 +189,6 @@ export function setupWorktree(
   const pdbscan = linkPdbscan(absRepo, absMain, { check: opts?.check });
   const pdbscanIndex = linkPdbscanIndex(absRepo, absMain, { check: opts?.check });
   const kache = detectKache({ repoDir: absRepo, homeDir: opts?.homeDir });
-  // Registers in the shared git config (all worktrees + main checkout see it); `check` only reports.
-  const baselineMergeDriver = ensureBaselineMergeDriver(absRepo, { check: opts?.check });
 
   const pdbOk = pdbscan.action !== "missing";
   const kacheOk = kache.installed && kache.configured;
@@ -206,7 +201,6 @@ export function setupWorktree(
     pdbscan,
     pdbscanIndex,
     kache,
-    baselineMergeDriver,
     ok: pdbOk && kacheOk,
   };
 }
@@ -217,7 +211,6 @@ export function formatWorktreeSetupReport(r: WorktreeSetupReport): string {
     `  pdbscan:       ${r.pdbscan.action} (${r.pdbscan.path})`,
     `  pdbscan-index: ${r.pdbscanIndex.action} (${r.pdbscanIndex.path})`,
     `  kache:         ${r.kache.installed ? `ok (${r.kache.binary})` : "MISSING"} | rustc-wrapper=${r.kache.configured ? r.kache.source : "not configured (run: kache init)"}`,
-    `  merge driver:  ${r.baselineMergeDriver.action}${r.baselineMergeDriver.script ? ` (${r.baselineMergeDriver.script})` : ""}${r.baselineMergeDriver.note ? ` — ${r.baselineMergeDriver.note}` : ""}`,
   ];
   return lines.join("\n");
 }

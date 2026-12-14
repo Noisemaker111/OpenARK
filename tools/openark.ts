@@ -9,7 +9,7 @@ export { humanSize };
 import { cmdFastCheck, cmdPruneWorktrees, cmdRelease } from "./openark-ops";
 export * from "./openark-ops";
 import { cmdHygieneCheck } from "./openark-hygiene";
-export { BANNED_DOC_PHRASES, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, checkHygiene } from "./openark-hygiene";
+export { BANNED_DOC_PHRASES, HYGIENE_DOC_FILES, checkHygiene } from "./openark-hygiene";
 
 // ---------- symbols ----------
 
@@ -449,7 +449,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
-  "hygiene-check": { blurb: "fail-closed doc-drift + <=1,000-line module gate (banned stale phrases, enforced dirs/files)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (cap, ceiling, headroom, rails, banned patterns for one file) | --raise <path> --to <N> --why \"<reason>\" (the only way to lift a ceiling)" },
+  "hygiene-check": { blurb: "fail-closed 3-file docs, doc-drift, rails ratchet, FString and new raw-offset-arithmetic gate (no line-count limits)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (rails counts and banned patterns for one file)" },
   pdb: { blurb: "pdbscan for client|server|payload: sym, disasm, fields, search (finds pdbscan, ARK_DIR and the payload dll itself)", usage: "openark pdb <client|server|payload> <sym|disasm|fields|search> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
   ready: { blurb: "make a worker branch landable: fetch, rebase on origin/main, run the fast checks, print the SHA for the handoff report Commit:", usage: "openark ready [--no-fetch] [--skip-checks] [--dry-run] [--json]" },
 };
@@ -765,7 +765,7 @@ const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   release: ["--bump", "--rehearsal", "--dry-run"],
-  "hygiene-check": ["--tighten", "--rules", "--raise", "--to", "--why"],
+  "hygiene-check": ["--tighten", "--rules"],
   ready: ["--no-fetch", "--skip-checks", "--dry-run"],
 };
 

@@ -16,7 +16,6 @@ const REAL_DIFF_CLIENT_CHANGE = [
   "ark-render/crates/ark-stream/src/origin/read_handle.rs",
   "tools/accept/jon.ts",
   "tools/check.ts",
-  "tools/merge-baseline.test.ts",
   "tools/openark-ready.test.ts",
   "tools/openark.test.ts",
 ];
