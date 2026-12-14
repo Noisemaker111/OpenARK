@@ -177,14 +177,42 @@ fn safe_rel(name: &str) -> Option<PathBuf> {
     rel.components().count().gt(&0).then_some(rel)
 }
 
+/// Which wanted items SteamCMD must actually fetch: the tree is absent, or a
+/// non-empty advertised GUID hash does not match the tree's `modmeta.info`
+/// GUID (Stage 59: a stale cached tree must not satisfy a join, and a matching
+/// tree must never cost a process spawn or a byte).
+pub fn batch_missing(dir: &Path, wanted: &[(u64, String)]) -> Vec<u64> {
+    wanted
+        .iter()
+        .filter(|(id, hash)| {
+            !tree_ready(dir, *id)
+                || !crate::modcache::version_ok(hash, crate::modcache::steamcmd_tree_guid(dir, *id).as_deref())
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
 /// Download every missing item in one anonymous SteamCMD run. `on_progress`
 /// fires with each mod id as its `Success.` line lands. Returns the content
 /// tree per downloaded (or already-present) item; ids SteamCMD failed on are
 /// simply absent. `Err` only when SteamCMD itself could not run.
 pub fn download_batch(dir: &Path, ids: &[u64], on_progress: &dyn Fn(u64)) -> Result<BTreeMap<u64, PathBuf>, String> {
+    let wanted: Vec<(u64, String)> = ids.iter().map(|&id| (id, String::new())).collect();
+    download_batch_versions(dir, &wanted, on_progress)
+}
+
+/// [`download_batch`] with advertised GUID hashes: an item whose cached tree
+/// already carries the wanted GUID is returned without starting SteamCMD at
+/// all (zero network), and a stale tree re-downloads to the current version.
+pub fn download_batch_versions(
+    dir: &Path,
+    wanted: &[(u64, String)],
+    on_progress: &dyn Fn(u64),
+) -> Result<BTreeMap<u64, PathBuf>, String> {
+    let ids: Vec<u64> = wanted.iter().map(|(id, _)| *id).collect();
     let mut done: BTreeMap<u64, PathBuf> = BTreeMap::new();
-    let missing: Vec<u64> = ids.iter().copied().filter(|id| !tree_ready(dir, *id)).collect();
-    for id in ids {
+    let missing: Vec<u64> = batch_missing(dir, wanted);
+    for id in &ids {
         if tree_ready(dir, *id) {
             done.insert(*id, content_dir(dir, *id));
         }
@@ -237,7 +265,7 @@ pub fn download_batch(dir: &Path, ids: &[u64], on_progress: &dyn Fn(u64)) -> Res
     }
     let status = child.wait().map_err(|e| format!("SteamCMD failed to finish: {e}"))?;
     let err_text = err_thread.join().unwrap_or_default();
-    for id in ids {
+    for id in &ids {
         if tree_ready(dir, *id) {
             done.insert(*id, content_dir(dir, *id));
         }
@@ -276,6 +304,39 @@ Downloaded item 42 without the success prefix\r\n";
         unsafe { std::env::set_var("OPENARK_STEAMCMD_DIR", "C:/sc-env") };
         assert_eq!(steamcmd_dir(), PathBuf::from("C:/sc-env"));
         unsafe { std::env::remove_var("OPENARK_STEAMCMD_DIR") };
+    }
+
+    fn fstring(b: &mut Vec<u8>, s: &str) {
+        b.extend(((s.len() + 1) as u32).to_le_bytes());
+        b.extend(s.as_bytes());
+        b.push(0);
+    }
+
+    /// Stage 59: a cached tree with the advertised GUID is not re-downloaded;
+    /// a stale or absent tree is, and an empty hash keeps the legacy
+    /// presence-only behaviour.
+    #[test]
+    fn batch_missing_skips_only_version_matching_trees() {
+        let guid = "3B9811E442673A835CFFB4ABA96D186D";
+        let root = std::env::temp_dir().join(format!("openark-steamcmd-batch-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = std::fs::remove_dir_all(&root);
+        let tree = content_dir(&root, 1428596566).join("WindowsNoEditor");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::write(tree.join("mod.info"), b"info").unwrap();
+        let mut meta = Vec::new();
+        fstring(&mut meta, "GUID");
+        fstring(&mut meta, guid);
+        std::fs::write(tree.join("modmeta.info"), &meta).unwrap();
+        let wanted = |hash: &str| vec![(1428596566u64, hash.to_string())];
+        assert!(batch_missing(&root, &wanted(guid)).is_empty(), "matching GUID: no fetch");
+        assert!(batch_missing(&root, &wanted("")).is_empty(), "no hash advertised: presence suffices");
+        assert_eq!(batch_missing(&root, &wanted("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")), vec![1428596566], "stale GUID: fetch latest");
+        assert_eq!(batch_missing(&root, &[(999u64, guid.to_string())]), vec![999], "absent tree: fetch");
+        // A matching batch returns the tree without ever starting SteamCMD
+        // (no steamcmd.exe exists under `root`, so a spawn would fail).
+        let done = download_batch_versions(&root, &wanted(guid), &|_| {}).unwrap();
+        assert_eq!(done.keys().copied().collect::<Vec<_>>(), vec![1428596566]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Hand-built stored-entry zip: extraction keeps names inside the folder.

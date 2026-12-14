@@ -288,7 +288,9 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                     30_000,
                     &format!("Downloading mod {}...", arg.trim()),
                 );
-                match Install::start(mods) {
+                // Live adds carry ids only (no advertised hash): presence decides.
+                let wanted: Vec<crate::modsync::AdvertisedMod> = mods.iter().map(|&id| crate::modsync::AdvertisedMod::bare(id)).collect();
+                match Install::start(mods, wanted) {
                     Ok(i) => *DOWNLOAD.lock().unwrap() = Some((pc, i)),
                     Err(e) => {
                         crate::hud::activity::push_local(

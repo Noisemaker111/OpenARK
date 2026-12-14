@@ -79,6 +79,7 @@ struct UnpackTracker {
 /// ARK's built-in `FSteamWorkshop` only unpacks downloaded Workshop mods on the Main Menu.
 pub struct Install {
     pub mods: Vec<u64>,
+    wanted: Vec<AdvertisedMod>,
     subsystem: *mut c_void,
     status: Status,
     started: Instant,
@@ -178,10 +179,32 @@ fn local_mod_installed(id: u64) -> bool {
     mods_dir().is_some_and(|d| local_mod_installed_in(&d, id))
 }
 
+pub use steam_content::modcache::AdvertisedMod;
+
+/// True when the wanted mod is already usable locally (Stage 59): a complete
+/// pair whose descriptor GUID matches the server's advertised hash. An empty
+/// hash (live adds carry ids only) falls back to presence. Pure disk reads —
+/// a repeat join with unchanged mods takes this path and downloads nothing.
+pub fn mod_ready_in(mods_dir: &Path, want: &AdvertisedMod) -> bool {
+    local_mod_installed_in(mods_dir, want.id)
+        && steam_content::modcache::version_ok(
+            &want.hash,
+            steam_content::modcache::mods_dir_guid(mods_dir, want.id).as_deref(),
+        )
+}
+
+fn mod_ready(want: &AdvertisedMod) -> bool {
+    mods_dir().is_some_and(|d| mod_ready_in(&d, want))
+}
+
 impl Install {
     /// Asks Steam for every mod in `mods` (already installed ones come back ready), or,
     /// with ARK not installed in Steam, starts an anonymous SteamCMD run for the missing ones.
-    pub fn start(mods: Vec<u64>) -> Result<Install, String> {
+    /// `wanted` carries each mod's advertised GUID hash (Stage 59): only a mod
+    /// absent or at the wrong version is fetched, and the persistent mod cache
+    /// serves a previously fetched version before any network. Newly landed
+    /// pairs seed that cache for later folders and joins.
+    pub fn start(mods: Vec<u64>, wanted: Vec<AdvertisedMod>) -> Result<Install, String> {
         let subsystem = subsystem().ok_or("no online subsystem")?;
         let syms = crate::symbols().ok_or("no symbols")?;
         let base = crate::exe_base();
@@ -191,14 +214,30 @@ impl Install {
         };
         let (subscribe, status): (Subscribe, Status) = unsafe { (std::mem::transmute(sub), std::mem::transmute(stat)) };
         let ark_in_steam = anon::ark_installed_in_steam();
-        let missing: Vec<u64> = mods.iter().copied().filter(|&id| !local_mod_installed(id)).collect();
+        let mut missing: Vec<AdvertisedMod> = wanted.iter().filter(|w| !mod_ready(w)).cloned().collect();
+        // Persistent mod cache (Stage 59): a version fetched once before is
+        // copied in locally — zero network — instead of re-downloading.
+        if let Some(dir) = mods_dir() {
+            let root = steam_content::modcache::mod_cache_root();
+            missing.retain(|w| {
+                if steam_content::modcache::cache_pair_ready(&root, w.id, &w.hash)
+                    && steam_content::modcache::install_cache_pair(&root, w.id, &w.hash, &dir)
+                {
+                    crate::log(&format!("modsync: mod {} restored from the mod cache (version {}), no download", w.id, w.hash));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        let missing_ids: Vec<u64> = missing.iter().map(|w| w.id).collect();
         let mut anon = None;
         if !missing.is_empty() && anon::use_steamcmd(ark_in_steam, Duration::ZERO) {
             // Steam skips Workshop downloads for an app it has not installed; don't queue them there.
             crate::log("modsync: ARK is not installed in Steam, so Steam won't download Workshop mods");
             anon = mods_dir().map(|d| anon::Job::spawn(missing, d));
         } else {
-            for &id in &missing {
+            for &id in &missing_ids {
                 if !rejoin::ours(|| unsafe { subscribe(subsystem, id) }) {
                     crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
                 }
@@ -207,6 +246,7 @@ impl Install {
         crate::mod_panel::offer_ids(&mods); let now = Instant::now();
         Ok(Install {
             mods,
+            wanted,
             subsystem,
             status,
             started: now,
@@ -247,9 +287,20 @@ impl Install {
         }
         let mut on_steam = Vec::new();
         for &id in &self.mods {
-            if local_mod_installed(id) {
+            let want = self
+                .wanted
+                .iter()
+                .find(|w| w.id == id)
+                .cloned()
+                .unwrap_or_else(|| AdvertisedMod::bare(id));
+            if mod_ready(&want) {
                 if self.unpacks.remove(&id).is_some_and(|t| t.job.is_some()) {
                     self.did_unpack = true;
+                }
+                // Seed the persistent mod cache once per landed pair (Stage 59);
+                // store is a no-op when this GUID is already cached.
+                if let Some(dir) = mods_dir() {
+                    let _ = steam_content::modcache::store_cache_pair(&dir, id, &steam_content::modcache::mod_cache_root());
                 }
                 ready += 1;
                 continue;
@@ -405,7 +456,18 @@ impl Install {
             self.progress = (now, bytes, ready);
         } else if self.anon.is_none() && !on_steam.is_empty() && anon::use_steamcmd(self.ark_in_steam, self.progress.0.elapsed()) {
             crate::log(&format!("modsync: Steam delivered nothing for {} s; switching to SteamCMD", self.progress.0.elapsed().as_secs()));
-            self.anon = mods_dir().map(|d| anon::Job::spawn(on_steam, d));
+            // Same wanted list (with hashes), filtered to what Steam missed.
+            let fallback: Vec<AdvertisedMod> = on_steam
+                .iter()
+                .map(|&id| {
+                    self.wanted
+                        .iter()
+                        .find(|w| w.id == id)
+                        .cloned()
+                        .unwrap_or_else(|| AdvertisedMod::bare(id))
+                })
+                .collect();
+            self.anon = mods_dir().map(|d| anon::Job::spawn(fallback, d));
             self.progress = (now, bytes, ready);
         } else if self.progress.0.elapsed() >= STALL {
             return Progress::Failed(format!(
@@ -434,6 +496,7 @@ pub fn subsystem() -> Option<*mut c_void> {
 struct Sync {
     server: SocketAddrV4,
     mods: Vec<u64>,
+    wanted: Vec<AdvertisedMod>,
     install: Option<Install>,
     last_logged: (u64, usize),
 }
@@ -456,6 +519,8 @@ pub struct Server {
     pub resolved: String,
     pub game: SocketAddrV4,
     pub mods: Vec<u64>,
+    /// Mods with advertised GUID hashes, same order as `mods` (Stage 59).
+    pub advertised: Vec<AdvertisedMod>,
     pub owning_id: Option<u64>,
     /// Payload version advertised by our server in A2S_RULES (`ARKPAYLOAD_i`), if any.
     pub wanted_payload: Option<u64>,
@@ -573,15 +638,16 @@ fn query(addr: &str, qport: u16) -> Lookup {
         resolved
     };
     // Rules lost but the server answered: its mods from the last answer, if any.
-    let (mods, wanted_payload) = match rules {
-        Some(r) => (r.mods, r.wanted_payload),
+    let (mods, advertised, wanted_payload) = match rules {
+        Some(r) => (r.mods, r.advertised, r.wanted_payload),
         None => {
             let prev = last_good(addr, qport);
-            let m = prev.as_ref().map(|s| s.mods.clone()).unwrap_or_else(|| {
+            let adv = prev.as_ref().map(|s| s.advertised.clone()).unwrap_or_else(|| {
                 crate::log(&format!("modsync: {q} sent no rules; joining without a mod check"));
                 vec![]
             });
-            (m, prev.and_then(|s| s.wanted_payload))
+            let ids: Vec<u64> = adv.iter().map(|m| m.id).collect();
+            (ids, adv, prev.and_then(|s| s.wanted_payload))
         }
     };
     let owning_id = info.owning_id;
@@ -596,7 +662,7 @@ fn query(addr: &str, qport: u16) -> Lookup {
             );
         }
     }
-    Lookup::Ready(Server { resolved, game, mods, owning_id, wanted_payload })
+    Lookup::Ready(Server { resolved, game, mods, advertised, owning_id, wanted_payload })
 }
 
 /// `addr` with its host name replaced by the IPv4 address, query options kept.
@@ -749,6 +815,8 @@ const GIVE_UP: Duration = Duration::from_secs(5);
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct A2sRules {
     pub mods: Vec<u64>,
+    /// Each mod with its advertised GUID hash (Stage 59), in load order.
+    pub advertised: Vec<AdvertisedMod>,
     pub wanted_payload: Option<u64>,
 }
 
@@ -759,7 +827,7 @@ pub fn parse_rules_ext(reply: &[u8]) -> A2sRules {
         return A2sRules::default();
     }
     let parts: Vec<&[u8]> = reply[7..].split(|&b| b == 0).collect();
-    let mut mods: Vec<(usize, u64)> = Vec::new();
+    let mut mods: Vec<(usize, AdvertisedMod)> = Vec::new();
     let mut wanted_payload = None;
     for kv in parts.chunks_exact(2) {
         let Ok(k) = std::str::from_utf8(kv[0]) else { continue };
@@ -775,14 +843,16 @@ pub fn parse_rules_ext(reply: &[u8]) -> A2sRules {
             continue;
         }
         if let Some(n) = k.strip_prefix("MOD").and_then(|s| s.strip_suffix("_s")).and_then(|s| s.parse::<usize>().ok()) {
-            if let Some(id) = v.split(':').next().and_then(|s| s.parse::<u64>().ok()) {
-                mods.push((n, id));
+            let (id_s, hash) = v.split_once(':').unwrap_or((v, ""));
+            if let Some(id) = id_s.parse::<u64>().ok().filter(|&id| id > 0) {
+                mods.push((n, AdvertisedMod::new(id, hash)));
             }
         }
     }
-    mods.sort();
+    mods.sort_by_key(|(n, _)| *n);
     A2sRules {
-        mods: mods.into_iter().map(|(_, id)| id).collect(),
+        mods: mods.iter().map(|(_, m)| m.id).collect(),
+        advertised: mods.into_iter().map(|(_, m)| m).collect(),
         wanted_payload,
     }
 }
@@ -804,9 +874,10 @@ fn vtable_fn(obj: *mut c_void, impls: &[usize]) -> Option<usize> {
 pub fn ready(server: &Server) -> bool {
     let Ok(mut g) = STATE.lock() else { return true };
     let mods = wanted_mods(&server.mods, &rejoin::extra_for(server.game));
-    if g.as_ref().is_none_or(|s| s.server != server.game || s.mods != mods) {
-        let install = start(server.game, &mods);
-        *g = Some(Sync { server: server.game, mods, install, last_logged: (u64::MAX, 0) });
+    let wanted = wanted_advertised(&server.advertised, &rejoin::extra_for(server.game));
+    if g.as_ref().is_none_or(|s| s.server != server.game || s.mods != mods || s.wanted != wanted) {
+        let install = start(server.game, &mods, &wanted);
+        *g = Some(Sync { server: server.game, mods, wanted, install, last_logged: (u64::MAX, 0) });
     }
     let s = g.as_mut().unwrap();
     let Some(install) = s.install.as_mut() else { return true };
@@ -869,7 +940,15 @@ pub fn wanted_mods(advertised: &[u64], extra: &[u64]) -> Vec<u64> {
     out
 }
 
-fn start(game: SocketAddrV4, mods: &[u64]) -> Option<Install> {
+/// The advertised mods with GUID hashes (Stage 59), plus hash-less extras an
+/// earlier join asked for, in the same load order as [`wanted_mods`].
+pub fn wanted_advertised(advertised: &[AdvertisedMod], extra: &[u64]) -> Vec<AdvertisedMod> {
+    let mut out = advertised.to_vec();
+    out.extend(extra.iter().filter(|id| !advertised.iter().any(|m| m.id == **id)).map(|&id| AdvertisedMod::bare(id)));
+    out
+}
+
+fn start(game: SocketAddrV4, mods: &[u64], wanted: &[AdvertisedMod]) -> Option<Install> {
     if mods.is_empty() {
         crate::log(&format!("modsync: {game} runs no mods"));
         return None;
@@ -877,7 +956,7 @@ fn start(game: SocketAddrV4, mods: &[u64]) -> Option<Install> {
     let list = join(mods);
     crate::log(&format!("modsync: {game} runs {} mods [{list}]; making sure they are installed", mods.len()));
     crate::diag::event("modsync_start", &list, "");
-    Install::start(mods.to_vec()).map_err(|e| crate::log(&format!("modsync: {e}; joining without a mod check"))).ok()
+    Install::start(mods.to_vec(), wanted.to_vec()).map_err(|e| crate::log(&format!("modsync: {e}; joining without a mod check"))).ok()
 }
 
 #[cfg(test)]

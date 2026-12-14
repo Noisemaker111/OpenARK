@@ -37,6 +37,8 @@ const UNCOMPRESSED_SUFFIX: &str = ".uncompressed_size";
 pub struct Plan {
     pub id: u64,
     pub gid: u64,
+    /// Advertised GUID hash the joined server requires (empty when unknown).
+    pub hash: String,
     pub title: String,
     /// Steam-published download size (0 when unknown).
     pub download_bytes: u64,
@@ -516,33 +518,60 @@ pub fn install_from_cdn(
     unpacked.map(|_| local_mod_bytes(mods_dir, id))
 }
 
-/// Choose where each subscribed item comes from. `copies` are other installs'
+/// Choose where each wanted item comes from. `copies` are other installs'
 /// `Content/Mods` folders (full ARK first, then Tiny before this run).
+/// `include_subscribed` adds every subscribed item (the `mods install`
+/// behaviour); a join passes false so it only fetches the joined server's
+/// mods, at the versions the server advertises (Stage 59). A copy counts as
+/// present only when its descriptor GUID matches the advertised hash (an
+/// empty hash keeps the presence-only rule); the persistent mod cache is
+/// consulted before any download, so a version fetched once is never
+/// fetched again.
 pub fn plan(
     steam: &SteamRoot,
     target_mods: &Path,
     copies: &[PathBuf],
     sizes: &BTreeMap<u64, (String, u64)>,
-    server_mods: &[u64],
+    server_mods: &[steam_content::modcache::AdvertisedMod],
+    include_subscribed: bool,
 ) -> Vec<Plan> {
-    let items = steam.workshop_items(steam_content::ASE_APP_ID).unwrap_or_default();
-    // Subscribed items plus the joined server's required mods (a friend need not subscribe;
-    // gid 0 = unknown manifest, which only the CDN source needs).
-    let mut wanted: Vec<(u64, u64)> = items.iter().map(|i| (i.id, i.current_gid())).collect();
-    for &id in server_mods {
-        if !wanted.iter().any(|(w, _)| *w == id) {
-            wanted.push((id, 0));
+    let items = if include_subscribed {
+        steam.workshop_items(steam_content::ASE_APP_ID).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    // Subscribed items (when asked) plus the joined server's required mods (a friend
+    // need not subscribe; gid 0 = unknown manifest, which only the CDN source needs).
+    let mut wanted: Vec<(u64, u64, String)> = items.iter().map(|i| (i.id, i.current_gid(), String::new())).collect();
+    for m in server_mods {
+        match wanted.iter_mut().find(|(id, _, _)| *id == m.id) {
+            Some(w) => {
+                if !m.hash.is_empty() {
+                    w.2 = m.hash.clone();
+                }
+            }
+            None => wanted.push((m.id, 0, m.hash.clone())),
         }
     }
+    let cache_root = steam_content::modcache::mod_cache_root();
     wanted
         .into_iter()
-        .map(|(id, gid)| {
+        .map(|(id, gid, hash)| {
             let (title, download_bytes) = sizes.get(&id).cloned().unwrap_or_default();
-            let source = if local_mod_installed(target_mods, id) {
+            let ready_at = |dir: &Path| {
+                local_mod_installed(dir, id)
+                    && steam_content::modcache::version_ok(&hash, steam_content::modcache::mods_dir_guid(dir, id).as_deref())
+            };
+            let source = if ready_at(target_mods) {
                 PlanSource::CopyFrom(target_mods.to_path_buf())
-            } else if let Some(src) = copies.iter().find(|c| local_mod_installed(c, id)) {
+            } else if let Some(src) = copies.iter().find(|c| ready_at(c)) {
                 PlanSource::CopyFrom(src.clone())
-            } else if let Some(dir) = steam.workshop_content_dir(steam_content::ASE_APP_ID, id) {
+            } else if steam_content::modcache::cache_pair_ready(&cache_root, id, &hash) {
+                PlanSource::CopyFrom(steam_content::modcache::cache_pair_dir(&cache_root, id, &hash))
+            } else if let Some(dir) = steam
+                .workshop_content_dir(steam_content::ASE_APP_ID, id)
+                .filter(|d| steam_content::modcache::version_ok(&hash, steam_content::modcache::workshop_tree_guid(d).as_deref()))
+            {
                 PlanSource::UnpackSteam(dir)
             } else {
                 // Path B: anonymous SteamCMD needs no subscription, no cached
@@ -550,7 +579,7 @@ pub fn plan(
                 // leaves nothing pending for subscribed items.
                 PlanSource::SteamCmd(crate::steamcmd::steamcmd_dir())
             };
-            Plan { id: id, gid, title, download_bytes, source }
+            Plan { id, gid, hash, title, download_bytes, source }
         })
         .collect()
 }
@@ -618,37 +647,49 @@ pub fn statuses(
         .collect()
 }
 
+/// Seed the persistent mod cache from a landed pair (best-effort: a mod
+/// without a readable GUID simply is not cached and keeps the old rules).
+fn seed_cache(target_mods: &Path, id: u64) {
+    let _ = steam_content::modcache::store_cache_pair(target_mods, id, &steam_content::modcache::mod_cache_root());
+}
+
 /// Install one mod from its plan source. Returns the installed local size.
+/// Every landed pair is seeded into the persistent mod cache, so the next
+/// folder or version decides from cache before any network.
 pub fn install_one(
     plan: &Plan,
     steam: &SteamRoot,
     target_mods: &Path,
     on_progress: &dyn Fn(u64),
 ) -> Result<u64, String> {
-    match &plan.source {
+    let result = match &plan.source {
         PlanSource::CopyFrom(dir) => {
             if dir == target_mods {
-                return Ok(local_mod_bytes(target_mods, plan.id));
+                Ok(local_mod_bytes(target_mods, plan.id))
+            } else {
+                let src_dir = dir.join(plan.id.to_string());
+                copy_unpacked(&src_dir, dir, target_mods, plan.id)
             }
-            let src_dir = dir.join(plan.id.to_string());
-            copy_unpacked(&src_dir, dir, target_mods, plan.id)
         }
-        PlanSource::UnpackSteam(dir) => {
-            unpack_tree(dir, target_mods, plan.id)?;
-            Ok(local_mod_bytes(target_mods, plan.id))
-        }
+        PlanSource::UnpackSteam(dir) => unpack_tree(dir, target_mods, plan.id).map(|_| local_mod_bytes(target_mods, plan.id)),
         PlanSource::SteamCmd(dir) => {
-            let trees = crate::steamcmd::download_batch(dir, &[plan.id], &|_| {}).map_err(|e| format!("mod {}: {e}", plan.id))?;
-            let tree = trees.get(&plan.id).ok_or_else(|| format!("SteamCMD did not download mod {} (no Success line).", plan.id))?;
-            unpack_tree(tree, target_mods, plan.id)?;
-            Ok(local_mod_bytes(target_mods, plan.id))
+            let wanted = [(plan.id, plan.hash.clone())];
+            let trees = crate::steamcmd::download_batch_versions(dir, &wanted, &|_| {}).map_err(|e| format!("mod {}: {e}", plan.id))?;
+            match trees.get(&plan.id) {
+                Some(tree) => unpack_tree(tree, target_mods, plan.id).map(|_| local_mod_bytes(target_mods, plan.id)),
+                None => Err(format!("SteamCMD did not download mod {} (no Success line).", plan.id)),
+            }
         }
         PlanSource::SteamPipe => {
             let cdn = steam_content::Cdn::discover().map_err(|e| format!("Steam's download servers are unreachable ({e})."))?;
             install_from_cdn(&cdn, steam, target_mods, plan.id, plan.gid, on_progress)
         }
         PlanSource::Pending(reason) => Err(reason.clone()),
+    };
+    if result.is_ok() {
+        seed_cache(target_mods, plan.id);
     }
+    result
 }
 
 /// Result of one `install_missing` run, shared by `mods install` and GUI Join.
@@ -684,11 +725,12 @@ pub fn install_missing(
     target_mods: &Path,
     copies: &[PathBuf],
     sizes: &BTreeMap<u64, (String, u64)>,
-    server_mods: &[u64],
+    server_mods: &[steam_content::modcache::AdvertisedMod],
+    include_subscribed: bool,
     on_event: &dyn Fn(String),
 ) -> InstallOutcome {
     let mut out = InstallOutcome::default();
-    let plans = plan(steam, target_mods, copies, sizes, server_mods);
+    let plans = plan(steam, target_mods, copies, sizes, server_mods, include_subscribed);
     // Path B batch: a single SteamCMD process for every missing anonymous mod.
     let mut batch_error: Option<String> = None;
     let mut batch_trees: BTreeMap<u64, PathBuf> = BTreeMap::new();
@@ -699,6 +741,7 @@ pub fn install_missing(
             _ => unreachable!(),
         };
         let ids: Vec<u64> = steamcmd_plans.iter().map(|p| p.id).collect();
+        let wanted: Vec<(u64, String)> = steamcmd_plans.iter().map(|p| (p.id, p.hash.clone())).collect();
         let total: u64 = steamcmd_plans.iter().map(|p| p.download_bytes).sum();
         on_event(format!(
             "Downloading {} mod{} anonymously from Steam Workshop{}...",
@@ -707,7 +750,7 @@ pub fn install_missing(
             if total > 0 { format!(" ({:.1} MB)", total as f64 / 1_000_000.0) } else { String::new() }
         ));
         let done = std::sync::atomic::AtomicUsize::new(0);
-        match crate::steamcmd::download_batch(&dir, &ids, &|id| {
+        match crate::steamcmd::download_batch_versions(&dir, &wanted, &|id| {
             let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             on_event(format!("downloaded mod {id} ({n}/{})", ids.len()));
         }) {
@@ -718,12 +761,20 @@ pub fn install_missing(
     for plan in &plans {
         match &plan.source {
             PlanSource::Pending(reason) => out.pending.push((plan.id, reason.clone())),
-            PlanSource::CopyFrom(dir) if dir == target_mods => out.already_installed.push(plan.id),
+            PlanSource::CopyFrom(dir) if dir == target_mods => {
+                // Already the right version here; seed the cache once so a
+                // later folder move or reinstall reuses it with no network.
+                seed_cache(target_mods, plan.id);
+                out.already_installed.push(plan.id)
+            }
             PlanSource::SteamCmd(dir) => {
                 let label = source_label(&plan.source);
                 match batch_trees.get(&plan.id) {
                     Some(tree) => match unpack_tree(tree, target_mods, plan.id) {
-                        Ok(_) => out.installed.push((plan.id, local_mod_bytes(target_mods, plan.id), label)),
+                        Ok(_) => {
+                            seed_cache(target_mods, plan.id);
+                            out.installed.push((plan.id, local_mod_bytes(target_mods, plan.id), label))
+                        }
                         Err(e) => out.errors.push((plan.id, e)),
                     },
                     None => {
@@ -760,169 +811,6 @@ pub fn install_missing(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn z_file(plain: &[u8]) -> Vec<u8> {
-        let compressed = miniz_oxide::deflate::compress_to_vec_zlib(plain, 6);
-        let total = plain.len() as u64;
-        let mut out = Vec::new();
-        out.extend_from_slice(&Z_SIGNATURE.to_le_bytes());
-        out.extend_from_slice(&0u64.to_le_bytes());
-        out.extend_from_slice(&0u64.to_le_bytes());
-        out.extend_from_slice(&total.to_le_bytes());
-        out.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
-        out.extend_from_slice(&(plain.len() as u64).to_le_bytes());
-        out.extend_from_slice(&compressed);
-        out
-    }
-
-    fn fstring_bytes(s: &str) -> Vec<u8> {
-        let mut out = Vec::new();
-        fstring(&mut out, s);
-        out
-    }
-
-    fn mod_info(name: &str, maps: &[&str]) -> Vec<u8> {
-        let mut out = fstring_bytes(name);
-        out.extend_from_slice(&(maps.len() as u32).to_le_bytes());
-        for m in maps {
-            out.extend_from_slice(&fstring_bytes(m));
-        }
-        out
-    }
-
-    #[test]
-    fn z_files_round_trip_and_reject_garbage() {
-        let plain: Vec<u8> = (0..50_000u32).map(|i| (i * 13 + (i >> 7)) as u8).collect();
-        assert_eq!(decompress_z(&z_file(&plain)).unwrap(), plain);
-        assert!(decompress_z(b"not a z file").is_err());
-        let mut bad = z_file(&plain);
-        bad.truncate(bad.len() - 3);
-        assert!(decompress_z(&bad).is_err());
-    }
-
-    #[test]
-    fn descriptor_matches_the_payload_layout() {
-        // Pins the format the payload's modsync::mod_file writes: id, empty title,
-        // relative install path, map names, marker, optional meta.
-        let info = mod_info("MyMod", &["TheIsland", "Ragnarok"]);
-        let mut expected = 42u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&0i32.to_le_bytes()); // empty title
-        let path = "../../../ShooterGame/Content/Mods/42";
-        expected.extend_from_slice(&((path.len() + 1) as i32).to_le_bytes());
-        expected.extend_from_slice(path.as_bytes());
-        expected.push(0);
-        expected.extend_from_slice(&2u32.to_le_bytes());
-        for m in ["TheIsland", "Ragnarok"] {
-            expected.extend_from_slice(&((m.len() + 1) as i32).to_le_bytes());
-            expected.extend_from_slice(m.as_bytes());
-            expected.push(0);
-        }
-        expected.extend_from_slice(&[0x33, 0xff, 0x22, 0xff, 0x02, 0x00, 0x00, 0x00]);
-        expected.push(0);
-        assert_eq!(descriptor(42, &info, None).unwrap(), expected);
-        let mut with_meta = expected.clone();
-        with_meta.pop();
-        with_meta.push(1);
-        with_meta.extend_from_slice(b"meta");
-        assert_eq!(descriptor(42, &info, Some(b"meta")).unwrap(), with_meta);
-        assert!(descriptor(42, &info[..3], None).is_err());
-    }
-
-    #[test]
-    fn unpacks_a_steam_tree_and_writes_the_descriptor_last() {
-        let root = std::env::temp_dir().join(format!("workshop-install-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let src = root.join("steam/562231559/WindowsNoEditor");
-        std::fs::create_dir_all(src.join("Maps")).unwrap();
-        let info = mod_info("TorchMod", &["TheIsland"]);
-        std::fs::write(src.join("mod.info"), &info).unwrap();
-        let plain: Vec<u8> = (0..20_000u32).map(|i| (i * 7) as u8).collect();
-        std::fs::write(src.join("Maps/Torch.uasset.z"), z_file(&plain)).unwrap();
-        std::fs::write(src.join("Maps/Torch.uasset.uncompressed_size"), b"20000").unwrap();
-        std::fs::write(src.join("modmeta.info"), b"meta-bytes").unwrap();
-        let mods = root.join("Mods");
-        let files = unpack_tree(&root.join("steam/562231559"), &mods, 562_231_559).unwrap();
-        assert_eq!(files, 3);
-        assert_eq!(std::fs::read(mods.join("562231559/Maps/Torch.uasset")).unwrap(), plain);
-        assert!(!mods.join("562231559/Maps/Torch.uasset.z").exists());
-        assert!(!mods.join("562231559/Maps/Torch.uasset.uncompressed_size").exists());
-        assert!(mods.join("562231559.mod").is_file());
-        assert!(local_mod_installed(&mods, 562_231_559));
-        // Descriptor-only or tree-only never counts as installed.
-        std::fs::remove_dir_all(mods.join("562231559")).unwrap();
-        assert!(!local_mod_installed(&mods, 562_231_559));
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn copy_unpacked_installs_a_verified_tree() {
-        let root = std::env::temp_dir().join(format!("workshop-copy-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let src_mods = root.join("src/ShooterGame/Content/Mods");
-        std::fs::create_dir_all(src_mods.join("7")).unwrap();
-        std::fs::write(src_mods.join("7/mod.info"), mod_info("M", &[])).unwrap();
-        std::fs::write(src_mods.join("7/a.bin"), b"abc").unwrap();
-        std::fs::write(src_mods.join("7.mod"), b"descriptor").unwrap();
-        let dst = root.join("dst/ShooterGame/Content/Mods");
-        let bytes = copy_unpacked(&src_mods.join("7"), &src_mods, &dst, 7).unwrap();
-        assert_eq!(std::fs::read(dst.join("7/a.bin")).unwrap(), b"abc");
-        assert_eq!(std::fs::read(dst.join("7.mod")).unwrap(), b"descriptor");
-        assert!(bytes > 0);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn copy_mods_to_tiny_copies_complete_mods_keeping_timestamps() {
-        let root = std::env::temp_dir().join(format!("openark-copy-mods-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let game = root.join("ARK");
-        let tiny = root.join("ARK (Stream)");
-        let src_mods = game.join("ShooterGame/Content/Mods");
-        // Complete mod 42 (old timestamps), incomplete 43 (tree only), 44 (descriptor only).
-        std::fs::create_dir_all(src_mods.join("42/Sub")).unwrap();
-        std::fs::create_dir_all(src_mods.join("43")).unwrap();
-        std::fs::write(src_mods.join("42/mod.info"), b"info").unwrap();
-        std::fs::write(src_mods.join("42/Sub/data.bin"), b"payload").unwrap();
-        std::fs::write(src_mods.join("42.mod"), b"descriptor").unwrap();
-        std::fs::write(src_mods.join("43/mod.info"), b"info").unwrap();
-        std::fs::write(src_mods.join("44.mod"), b"descriptor").unwrap();
-        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_234_567_890);
-        for p in [src_mods.join("42/Sub/data.bin"), src_mods.join("42.mod")] {
-            std::fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(old).unwrap();
-        }
-        // Tiny already has mod 42 with different bytes: it must be kept, not overwritten.
-        let dst_mods = tiny.join("ShooterGame/Content/Mods");
-        std::fs::create_dir_all(dst_mods.join("42/Sub")).unwrap();
-        std::fs::write(dst_mods.join("42/mod.info"), b"tiny-info").unwrap();
-        std::fs::write(dst_mods.join("42/Sub/data.bin"), b"tiny").unwrap();
-        std::fs::write(dst_mods.join("42.mod"), b"tiny-descriptor").unwrap();
-
-        assert_eq!(crate::workshop::copy_mods_to_tiny(&game, &tiny).unwrap(), 0, "existing Tiny mod kept, incomplete skipped");
-        // Remove Tiny's copy: now the full install's mod 42 lands intact.
-        std::fs::remove_dir_all(dst_mods.join("42")).unwrap();
-        std::fs::remove_file(dst_mods.join("42.mod")).unwrap();
-        assert_eq!(crate::workshop::copy_mods_to_tiny(&game, &tiny).unwrap(), 1);
-        assert_eq!(std::fs::read(dst_mods.join("42/Sub/data.bin")).unwrap(), b"payload");
-        assert_eq!(std::fs::read(dst_mods.join("42.mod")).unwrap(), b"descriptor");
-        assert!(!dst_mods.join("43").exists() && !dst_mods.join("44.mod").exists());
-        let got = std::fs::metadata(dst_mods.join("42/Sub/data.bin")).unwrap().modified().unwrap();
-        assert_eq!(got, old, "timestamps kept");
-        // Re-running is a no-op (already installed), and a missing Mods folder copies nothing.
-        assert_eq!(copy_mods_to_tiny(&game, &tiny).unwrap(), 0);
-        assert_eq!(copy_mods_to_tiny(&root.join("NoGame"), &tiny).unwrap(), 0);
-        assert_eq!(copy_mods_to_tiny(&game, &game).unwrap(), 0);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn statuses_report_nothing_when_steam_has_nothing() {
-        let root = std::env::temp_dir().join(format!("workshop-status-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("steamapps/workshop/content/346110")).unwrap();
-        let steam = SteamRoot::at(&root);
-        let out = statuses(&steam, &root.join("Mods"), None, &BTreeMap::new());
-        assert!(out.is_empty());
-        let _ = std::fs::remove_dir_all(root);
-    }
+    include!("workshop_install_tests.rs");
 }
+

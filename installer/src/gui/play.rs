@@ -20,12 +20,14 @@ pub(super) struct Launched {
 /// unpack / one anonymous SteamCMD batch) before the game starts. Returns a
 /// note for failures: the game still launches, but the player is told which
 /// mods are missing instead of Join silently landing without them.
-/// Installs the joined server's mods (from its A2S rules) plus subscribed mods into Tiny.
+/// Installs the joined server's mods (from its A2S rules) into Tiny — only
+/// those, at the advertised versions (Stage 59: another server's subscribed
+/// set is `mods install`'s job, and a repeat join costs zero mod bytes).
 pub(super) fn ensure_tiny_mods(
     cfg: &crate::patcher::PatcherConfig,
     root: &Path,
     copies: &[PathBuf],
-    server_mods: &[u64],
+    server_mods: &[steam_content::modcache::AdvertisedMod],
 ) -> Option<String> {
     let steam_root = cfg.steam_root_override.clone().or_else(|| steam_content::SteamRoot::discover().ok().map(|s| s.path().to_path_buf()))?;
     let steam = steam_content::SteamRoot::at(steam_root);
@@ -33,7 +35,7 @@ pub(super) fn ensure_tiny_mods(
     if let Err(e) = std::fs::create_dir_all(&target_mods) {
         return Some(format!("Mods folder unavailable: {e}"));
     }
-    let outcome = crate::workshop_install::install_missing(&steam, &target_mods, copies, &std::collections::BTreeMap::new(), server_mods, &|_| {});
+    let outcome = crate::workshop_install::install_missing(&steam, &target_mods, copies, &std::collections::BTreeMap::new(), server_mods, false, &|_| {});
     let problems: Vec<String> = outcome
         .errors
         .iter()
