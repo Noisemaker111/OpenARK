@@ -455,18 +455,10 @@ impl HttpServeHandle {
     }
 
     pub fn stop(&mut self) {
-        if self.join.is_none() {
-            return;
-        }
+        let Some(j) = self.join.take() else { return };
         self.shared.shutdown.store(true, Ordering::Release);
-        let mut wake = self.addr;
-        if wake.ip().is_unspecified() {
-            wake.set_ip(if wake.is_ipv4() { [127, 0, 0, 1].into() } else { std::net::Ipv6Addr::LOCALHOST.into() });
-        }
-        let _ = TcpStream::connect_timeout(&wake, Duration::from_secs(1));
-        if let Some(j) = self.join.take() {
-            let _ = j.join();
-        }
+        crate::server::wake_listener(self.addr);
+        let _ = j.join();
         // Workers notice shutdown within one POLL_TIMEOUT; wait for them on the drain condvar.
         let (lock, cv) = &self.shared.drained;
         let mut g = lock.lock().unwrap();

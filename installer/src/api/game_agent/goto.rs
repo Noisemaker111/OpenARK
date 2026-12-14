@@ -8,9 +8,9 @@
 //! their [`dialog_rule`]: print the reason, never a silent spending click.
 
 use super::super::game_screens::{DialogRule, Goal, Screen, dialog_rule, next_edge, refusal, screen_of};
-use super::join::{JoinArgs, crash_message, game_win64};
-use super::{Arg, Command, Ctx, PID_ARG, TIMEOUT_ARG, exchange_checked, process, resolve_pid, secs};
-use crate::game_watch::{Poll, WatchConfig};
+use super::join::{JoinArgs, game_win64};
+use super::{Arg, Command, Ctx, PID_ARG, TIMEOUT_ARG, exchange_checked, resolve_pid, secs};
+use crate::game_watch::WatchConfig;
 use ark_contracts::agent::{AgentRequest, AgentResponse};
 use ark_contracts::agent_ui::UiState;
 use serde::{Deserialize, Serialize};
@@ -393,18 +393,4 @@ fn wait_for_screen(ctx: &Ctx, pid: u32, spec: &str, secs: u64) -> Result<(), Str
 #[allow(dead_code)]
 fn crash_line(text: &str) -> String {
     text.to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // The `crash_message` import is exercised through `game join`; keep a
-    // compile-time pin so a rename there breaks here loudly.
-    #[test]
-    fn join_crash_formatter_is_the_shared_one() {
-        let _ = crash_message;
-        let _ = process::is_alive(std::process::id());
-        let _ = Poll { running: true, exit_code: None };
-    }
 }

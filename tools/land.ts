@@ -3,7 +3,7 @@
 //
 //   bun tools/openark.ts land [--title "..."]
 //
-// accept status (warning; app-release hard-gates) -> branch from local main -> push -> PR -> follow the `check` run live -> squash merge ->
+// accept status (warning; app-release hard-gates) -> the test gate on Windows -> branch from local main -> push -> PR -> follow the `check` run live -> squash merge ->
 // reset local main to the merged origin/main (only after proving the trees are identical).
 // Each stage is timed into target/land-runs.jsonl.
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -68,15 +68,13 @@ const { branch, title, count } = await stage("prepare", () => {
 });
 say(`landing ${count} commit(s) as "${title}"`);
 
-// GitHub's `check` runs on Linux and never compiles the Windows-only installer tests,
-// so a broken installer test once reached main. Run them here whenever installer/ changed.
-const changed = sh(["git", "diff", "--name-only", "origin/main..main"]).split("\n");
-if (changed.some((f) => f.startsWith("installer/") || f.startsWith("helpers/"))) {
-  await stage("installer-test", () => {
-    const p = Bun.spawnSync(["bun", "tools/installer-test.ts"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-    const out = (p.stdout.toString() + p.stderr.toString()).trim();
-    if (p.exitCode !== 0 || /FAILED/.test(out)) throw new Error(out.slice(-1500));
-    say(`   ${out.split("\n").filter((l) => /test result/.test(l)).at(-1)?.trim() ?? "passed"}`);
+// GitHub's `check` runs tools/check.ts on Linux, which skips the Windows-only payload and
+// installer suites (a broken installer test once reached main). Run the same gate here on
+// Windows, so every test in the repo runs on every land.
+if (process.platform === "win32") {
+  await stage("check (windows)", async () => {
+    const code = await Bun.spawn([process.execPath, "tools/check.ts"], { cwd: root, stdout: "inherit", stderr: "inherit" }).exited;
+    if (code !== 0) throw new Error(`tools/check.ts exited ${code}; fix the failures above, then land again`);
   });
 }
 

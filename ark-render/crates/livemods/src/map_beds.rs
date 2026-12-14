@@ -1,5 +1,5 @@
 //! O(1) bed enumeration from APrimalWorldSettings::ActorLists[9] (AL_BEDS), diff streaming, and safe bed wake-up / fast travel.
-use crate::map_social::{BedRemoteWake, MAX_WIRE_LEN, clean_wire_name};
+use crate::map_social::{BedRemoteWake, clean_wire_name};
 use ark_server_abi::offsets::WILD_TEAM_MAX;
 use ark_server_abi::ue::to_world;
 
@@ -396,7 +396,7 @@ mod live {
     fn send_beds_if_changed(l: &mut Live, p: Player, all: &[(usize, BedEntry)], force: bool) {
         let team = players::tribe_id(p);
         let owned = owned_beds_for(all, team);
-        let msgs = encode_beds_chunks(&owned, MAX_WIRE_LEN);
+        let msgs = encode_beds_chunks(&owned, crate::map_social::MAX_WIRE_LEN);
         if !force && l.last_sent.get(&p) == Some(&msgs) {
             return;
         }
@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn encodes_and_chunks_beds_cleanly() {
-        assert_eq!(encode_beds_chunks(&[], MAX_WIRE_LEN), vec!["mapbeds 1/1 "]);
+        assert_eq!(encode_beds_chunks(&[], crate::map_social::MAX_WIRE_LEN), vec!["mapbeds 1/1 "]);
 
         let mut b = bed(12, 100_001, [1234.4, -5678.6, 200.0], 0.0, true, "Metal|\"Bag");
         b.cooldown_s = 45;

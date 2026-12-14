@@ -614,11 +614,10 @@ impl OriginServerHandle {
     }
 
     pub fn stop(&mut self) {
+        let Some(j) = self.join.take() else { return };
         self.shutdown.store(true, Ordering::Release);
-        let _ = TcpStream::connect(self.addr);
-        if let Some(j) = self.join.take() {
-            let _ = j.join();
-        }
+        crate::server::wake_listener(self.addr);
+        let _ = j.join();
     }
 }
 

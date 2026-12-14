@@ -78,13 +78,13 @@ One row per job, client and server. `openark` is `bun tools/openark.ts`. `openar
 | `ark-render/crates/{arkfix,arkhook,offpc,ark-net-fast,livemods,modharness}` | Server-side fixes, hooks, off-PC tooling, fast UDP, live Workshop mods + mod test harness |
 | `ark-render/crates/{arkrcon,arkswarm,panel}` | RCON, swarm/bench helpers, private server panel |
 | `ark-render/crates/dxbc` | DXBC→SPIR-V translation for the payload's Vulkan path |
-| `ark-render/tools/` | ASE ops: `vps.ts` (cluster ship/ops), `bench/`, `mod/`, `livemod/`, asset/SDK/map tooling, offline check (`tools/check.ts`) |
+| `ark-render/tools/` | ASE ops: `vps.ts` (cluster ship/ops), `bench/`, `mod/`, `livemod/`, asset/SDK/map tooling |
 | `games/evolved/` | ASE ground truth: `arkpdb` (`ShooterGame.pdb` queries, compact symbols, Linux map index) + `ark-server-abi` (Linux `ShooterGameServer` offsets/ABI) |
 | `helpers/ark-contracts` | Shared typed contracts across crates |
 | `helpers/ark-metrics` | Typed metric catalog, flags, and logging sink |
 | `helpers/game-toolkit` | Typed game-memory rails (`GamePtr`, hooks, `fix!`) — raw pointer work belongs here or in `games/` |
 | `installer/` | Standalone Win32 companion app (`OpenARK.exe`, `ark-patcher`): reversible patcher + Tiny Streaming install |
-| `tools/` | Root CLI (`openark.ts`, `check.ts`, hygiene/ops): commands, `hygiene-check`, release, worktree pruning |
+| `tools/` | Root CLI (`openark.ts`, hygiene/ops): commands, `hygiene-check`, release, worktree pruning; `check.ts` + `gate/` is the one test gate |
 
 ## Commands
 
@@ -92,8 +92,7 @@ One row per job, client and server. `openark` is `bun tools/openark.ts`. `openar
 bun tools/openark.ts commands       # List all CLI commands
 bun tools/openark.ts hygiene-check  # Verify 3-file root docs & <=1,000-line modules
 bun tools/openark.ts dev            # Live-swap the payload into the running Tiny ARK (--server <maps>: also hot-swap server maps)
-bun run check                       # Fast offline root gate (tools tests + tsc + repo-check)
-cd ark-render && bun tools/check.ts # ASE offline check suite
+bun run check                       # The one test gate: every *.test.ts, every Rust test binary, tsc, lints (CI runs it on Linux)
 bun tools/offsite-backup.ts install # Put the 3-hourly world copy to Google Cloud Storage on the server host (run, list, restore on the host)
 ```
 

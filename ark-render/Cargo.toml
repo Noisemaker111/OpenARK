@@ -4,6 +4,9 @@ members = ["crates/ark-loader-abi", "crates/ark-loader", "crates/ark-render", "c
 # Standalone crates (own `[workspace]` + `Cargo.lock`) that members may still depend on by path.
 exclude = ["crates/ark-net-fast"]
 
+[workspace.lints.rust]
+warnings = "deny"
+
 [profile.release]
 debug = "line-tables-only"
 

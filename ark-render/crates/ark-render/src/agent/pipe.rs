@@ -41,23 +41,24 @@ fn handle_line(line: &str) -> AgentResponse {
         Ok(rx) => rx,
         Err(e) => return AgentResponse::err(format!("{op} was not queued ({e}); retry in a moment")),
     };
-    // The game thread answers at the request deadline itself; wait a little longer so its
-    // own (more specific) timeout reply wins the race.
-    await_answer(&rx, op, wait + Duration::from_secs(5), crate::host::is_deactivated)
+    // The game thread answers at the request deadline itself; wait a little longer (`grace`) so
+    // its own (more specific) timeout reply wins the race.
+    await_answer(&rx, op, wait, Duration::from_secs(5), crate::host::is_deactivated)
 }
 
 /// Waits for the game thread's answer in 250 ms slices. A hot-swap stops the old payload's
 /// game-thread polling, so a request it held would never be answered: the live `game join`
 /// on 2026-12-13 reached the world at +77 s, then a swap at +236 s left its pipe waiting until
 /// "timed out after 296000 ms". `deactivated` ends the wait at once with a retry error.
-pub fn await_answer(rx: &mpsc::Receiver<AgentResponse>, op: &str, budget: Duration, deactivated: impl Fn() -> bool) -> AgentResponse {
-    let until = Instant::now() + budget;
+/// Waits `wait + grace` in total; the timeout error names `wait` (the request's own budget).
+pub fn await_answer(rx: &mpsc::Receiver<AgentResponse>, op: &str, wait: Duration, grace: Duration, deactivated: impl Fn() -> bool) -> AgentResponse {
+    let until = Instant::now() + wait + grace;
     loop {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return AgentResponse::err(format!(
                 "timed out after {} ms waiting for the game thread (op {op}); the game may be loading — retry",
-                budget.saturating_sub(Duration::from_secs(5)).as_millis()
+                wait.as_millis()
             ));
         }
         match rx.recv_timeout(left.min(Duration::from_millis(250))) {

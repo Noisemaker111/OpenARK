@@ -375,7 +375,6 @@ mod tests {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
                 let body = std::fs::read_to_string(&ready).unwrap_or_default();
-                tokio::time::sleep(Duration::from_millis(1500)).await;
                 stop.store(true, Ordering::Relaxed);
                 body
             })
