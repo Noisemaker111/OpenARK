@@ -7,6 +7,7 @@
 //! spawns a standby `ShooterGameServer` in the background with `ARKFIX_HANDOVER_DIR` and a
 //! copy of the live save, and on `swap` sends `SIGUSR2` to the old server (sockets closed in
 //! <0.1 ms) and signals `go`, so the standby binds the same ports and loads `delta.ark`.
+pub mod boot_mods;
 pub mod switch;
 pub use switch::handover_map;
 
@@ -173,23 +174,8 @@ fn sync_testmap_libs_to_state(t: &SuperviseTarget) {
 #[cfg(unix)]
 fn strip_mod_from_url_file(url_path: &Path, bad_mod: &str) {
     let Ok(raw) = std::fs::read_to_string(url_path) else { return };
-    let mut parts: Vec<String> = Vec::new();
-    for seg in raw.trim().split('?') {
-        if let Some(ids) = seg.strip_prefix("ActiveMods=") {
-            let kept: Vec<&str> = ids.split(',').filter(|&id| !id.is_empty() && id != bad_mod).collect();
-            if !kept.is_empty() {
-                parts.push(format!("ActiveMods={}", kept.join(",")));
-            }
-        } else if let Some(ids) = seg.strip_prefix("GameModIds=") {
-            let kept: Vec<&str> = ids.split(',').filter(|&id| !id.is_empty() && id != bad_mod).collect();
-            if !kept.is_empty() {
-                parts.push(format!("GameModIds={}", kept.join(",")));
-            }
-        } else {
-            parts.push(seg.to_string());
-        }
-    }
-    let _ = std::fs::write(url_path, format!("{}\n", parts.join("?")));
+    let kept: Vec<String> = crate::mods::started_with(&format!("?{}", raw.trim())).into_iter().filter(|id| id != bad_mod).collect();
+    let _ = std::fs::write(url_path, format!("{}\n", boot_mods::url_with_mods(&raw, &kept)));
 }
 
 #[cfg(unix)]

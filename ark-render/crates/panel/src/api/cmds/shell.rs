@@ -96,6 +96,11 @@ fn run_async<F: std::future::Future<Output = Result<String, String>>>(fut: F) ->
     }
 }
 
+/// `ark boot-mods [<map|testmap>...] [--watch [--until-handover]]` (`handover::boot_mods`).
+pub fn boot_mods(c: &Config, a: &[&str]) -> Result<(), String> {
+    let args: Vec<String> = a.iter().map(|s| s.to_string()).collect();
+    run_async(async { crate::handover::boot_mods::cli(c, &args).await.map(|()| String::new()) }).map(drop)
+}
 pub fn restore_map(c: &Config, rest: &[&str]) -> Result<(), String> {
     let (map_arg, which) = match rest {
         [map] => (*map, "latest"),

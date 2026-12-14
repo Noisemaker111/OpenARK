@@ -245,14 +245,18 @@ async fn process(c: &Config, map: &str) -> (Vec<String>, Option<u64>) {
 
 /// Reads a running map's `live-mods.json` receipt when written during this boot.
 pub fn live_receipt(c: &Config, map: &str, started: Option<u64>) -> Option<Value> {
-    let path = c.live_mods_receipt(map);
-    let mt = mtime(&path)?;
+    read_receipt(&c.live_mods_receipt(map), started)
+}
+
+/// A `live-mods.json` receipt at `path`, when written since `started` (unix seconds).
+pub fn read_receipt(path: &Path, started: Option<u64>) -> Option<Value> {
+    let mt = mtime(path)?;
     if let Some(s) = started {
         if mt + 2 < s {
             return None;
         }
     }
-    serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
 /// A running map's currently loaded mods (including hot-loaded ones), start time, and live receipt.
