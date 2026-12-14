@@ -5,7 +5,7 @@ use ark_contracts::kv::now_unix_ms;
 use ark_contracts::paths::is_prod_map;
 use ark_server_abi::offsets::WILD_TEAM_MAX;
 use ark_server_abi::reflect;
-use ark_server_abi::sim::{arkfix_mask, is_stasised, low_fps_when_empty, set_low_fps_when_empty, tick_stasis_at, tick_stasis_ok, world_time_seconds};
+use ark_server_abi::sim::{arkfix_mask, is_stasised, low_fps_when_empty, set_low_fps_when_empty, tick_stasis_at, tick_stasis_ok, unstasis_actor, world_time_seconds};
 use ark_server_abi::ue::{FVector, gframe_counter, is_canonical_ptr, is_pending_kill};
 use ark_server_abi::world::{actor_root_location, for_each_actor, game_world};
 use std::cell::RefCell;
@@ -241,7 +241,14 @@ fn step(run: &mut Run, now: Instant) -> bool {
             Kind::Dino => {
                 let Some(at) = loc(a) else { return };
                 let is_tamed = tamed(a);
-                s.add_dino(tracker, dino_id(a), at, dt, is_tamed, !is_stasised(a));
+                // The hover viewer has no character, so wake near dinos directly (see sim::unstasis_actor);
+                // unstasising every sample keeps them inside the stasis grace period.
+                let mut awake = !is_stasised(a);
+                if !awake && s.viewer.is_some_and(|v| super::dist(v, at) <= super::NEAR_CM) {
+                    unstasis_actor(a);
+                    awake = !is_stasised(a);
+                }
+                s.add_dino(tracker, dino_id(a), at, dt, is_tamed, awake);
                 if is_tamed {
                     s.tamed_food += food(a).unwrap_or(0.0) as f64;
                 }

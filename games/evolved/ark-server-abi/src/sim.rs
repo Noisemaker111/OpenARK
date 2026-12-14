@@ -1,8 +1,9 @@
 //! Server simulation controls and readers for A/B runs: the stasis wake a player's character makes,
 //! the empty-map 3 Hz switch, arkfix's live fix mask, the world clock and an actor's stasis state.
 use crate::offsets::{
-    ACTOR_STASIS_BIT, ACTOR_STASIS_OFF, ALLOW_LOWER_FPS_WHEN_EMPTY, TICK_STASIS_FOR_CHARACTER,
-    TICK_STASIS_FOR_CHARACTER_PROLOGUE, WORLD_TIME_SECONDS, prologue_ok,
+    ACTOR_LAST_UNSTASIS_FRAME, ACTOR_STASIS_BIT, ACTOR_STASIS_OFF, ALLOW_LOWER_FPS_WHEN_EMPTY,
+    GUNSTASIS_FRAME_COUNTER, TICK_STASIS_FOR_CHARACTER, TICK_STASIS_FOR_CHARACTER_PROLOGUE,
+    VSLOT_ACTOR_UNSTASIS, WORLD_TIME_SECONDS, prologue_ok,
 };
 use crate::ue::{FVector, is_canonical_ptr};
 use std::sync::atomic::AtomicU64;
@@ -62,4 +63,25 @@ pub fn world_time_seconds(world: usize) -> f64 {
 /// `AActor` stasis bit: the actor is parked until a player comes near.
 pub fn is_stasised(actor: usize) -> bool {
     is_canonical_ptr(actor) && unsafe { *((actor + ACTOR_STASIS_OFF) as *const u8) } & ACTOR_STASIS_BIT != 0
+}
+
+/// Wakes one actor the way census's viewer sweep does: stamps the unstasis frame, then calls the
+/// actor's virtual unstasis if it is stasised. A null-character `TickStasisForCharacter` wakes
+/// almost nothing (measured live: 100 dinos within 250 m of the hover spot, 1 awake), so the
+/// parity probe unstasises the dinos near its viewer directly. Game thread only.
+pub fn unstasis_actor(actor: usize) {
+    if !is_canonical_ptr(actor) {
+        return;
+    }
+    let frame = unsafe { *(GUNSTASIS_FRAME_COUNTER as *const i32) };
+    unsafe { *((actor + ACTOR_LAST_UNSTASIS_FRAME) as *mut i32) = frame };
+    if !is_stasised(actor) {
+        return;
+    }
+    let vt = unsafe { *(actor as *const *const usize) };
+    if vt.is_null() {
+        return;
+    }
+    let f: extern "C" fn(usize) = unsafe { std::mem::transmute(*vt.byte_add(VSLOT_ACTOR_UNSTASIS)) };
+    f(actor);
 }

@@ -1,8 +1,8 @@
 //! World-parity probe for `openark parity` (Stage 55): a speedup only counts when the world behaves
 //! like stock. On a testmap, `parity.req` starts a run: it sets the arkfix mask and the empty-map
 //! 3 Hz switch for the run, keeps the map empty for `empty_secs`, then hovers at seeded wild-dino
-//! spots for `route_secs` (calling `TickStasisForCharacter` each tick at the hover position, the call a
-//! player's character makes, so the world wakes around it the way it does for a player) and writes
+//! spots for `route_secs` (unstasising dinos near the hover each sample; a null-character
+//! `TickStasisForCharacter` wakes almost nothing, measured live) and writes
 //! one `parity.jsonl` row a second: dinos awake/moving/speed (all and near the route), tamed food,
 //! supply crates moving, structures, world clock and frames. `tools/parity` runs A (stock) and B
 //! (the change) from one save and diffs the rows. Refused on live maps.
