@@ -92,7 +92,12 @@ pub(crate) const BEHAVIOR_SHORTCUTS: u64 = BIT_STASIS_TIMERS
     // 25-35x, landscape 16-29x), stuck-in-floor destroys (BadFloorPenetrationCount > 10) in 3 of 7
     // fights. It saves ~285 MB RSS+swap per map. CAS, off with it until 2026-12-14, answers like
     // stock: 0 of 1990 probes differ, 0 stuck-in-floor destroys in 18 fights, ~750 MB saved.
-    | BIT_RAM_LAZY_ISM_PHYSX;
+    | BIT_RAM_LAZY_ISM_PHYSX
+    // DEAD-END: cold reclaim MADV_PAGEOUTs untouched game pages into swap/zswap: RSS 270-580 MB per
+    // live map but 2.1-5.9 GB of each map's memory sat on the NVMe swap (2026-12-14), and paging it
+    // back cost 4-7 s reload freezes and 84 s of boot CPU. Moving game memory to disk is not a RAM
+    // saving (Jon 12/14). Off; its code (ram/cold*, reload_prefault.rs) is being deleted.
+    | BIT_RAM_COLD;
 
 pub(crate) const BIT_CORES: u64 = 1 << 0;
 pub(crate) const BIT_FNAME: u64 = 1 << 1;

@@ -277,8 +277,8 @@ describe("boot settles before the empty window", () => {
   ];
 
   test("a side waits for its post-boot reclaim only when arkfix runs both RAM_OPT and RAM_COLD", () => {
-    const defaults = findCase("arkfix-defaults").b.mask;
-    expect(bootReclaims(defaults)).toBe(true);
+    // Cold reclaim is off by default since Dec 14 (it paged game memory to swap).
+    expect(bootReclaims(findCase("arkfix-defaults").b.mask)).toBe(false);
     expect(bootReclaims(0n)).toBe(false);
     expect(bootReclaims(findCase("arkfix-ram-cold").b.mask)).toBe(false);
     expect(bootReclaims(findCase("arkfix-ram-opt").b.mask)).toBe(false);
