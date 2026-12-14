@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type LandEvent, pidAlive, readLock, releaseLock, runState, takeLock } from "./land-lock.ts";
@@ -79,5 +79,31 @@ describe("land state from its ledger", () => {
   test("its result line says it ended and how", () => {
     const done = [...ev, { run: "a", stage: "parity", event: "end", at, ms: 1, ok: true }, { run: "a", stage: "land", event: "result", at, ms: 2, ok: false, why: "gate FAILED" }] as LandEvent[];
     expect(runState(done, "a")).toEqual({ done: true, ok: false, running: [], failed: ["check"] });
+  });
+});
+
+describe("land --queue", () => {
+  test("while a land holds the lock it queues the SHA and returns at once, starting no second land", () => {
+    const root = resolve(import.meta.dir, "..");
+    const lock = join(root, "target", "land.lock");
+    const queue = join(root, "target", "land-queue.jsonl");
+    if (existsSync(lock) || existsSync(queue)) return; // a real land or queue in this checkout; never touch them
+    expect(takeLock(lock, me(process.pid, "test-holder")).ok).toBe(true);
+    try {
+      const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root }).stdout.toString().trim();
+      const t = performance.now();
+      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "HEAD"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      expect(p.exitCode).toBe(0);
+      expect(p.stdout.toString()).toMatch(/queued [0-9a-f]{10} .*\(1 waiting\)/);
+      expect(p.stdout.toString()).toMatch(/land run test-holder \(pid \d+\) is running/);
+      expect(performance.now() - t).toBeLessThan(5000);
+      expect(readFileSync(queue, "utf8")).toContain(`"sha":"${head}"`);
+      const bad = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "not-a-commit"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      expect(bad.exitCode).toBe(1);
+      expect(bad.stderr.toString()).toContain("not-a-commit is not a commit");
+    } finally {
+      rmSync(queue, { force: true });
+      releaseLock(lock);
+    }
   });
 });

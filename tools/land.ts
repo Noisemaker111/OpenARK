@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Land local main commits on GitHub main as plain commits, behind one gate.
 //
-//   bun tools/openark.ts land
+//   bun tools/openark.ts land                 land local main (and everything queued) now
+//   bun tools/openark.ts land --queue <sha>   queue a worker's `openark ready` SHA and return at once
 //
 // The one gate runs every proof the change needs at the same time, then pushes main (fast-forward):
 //   check     tools/check.ts on this PC (skipped when the same tree already passed here)
@@ -16,22 +17,66 @@
 // Each stage writes a start and an end line to target/land-runs.jsonl and the land one result line, so a land's
 // state is read, never guessed (tools/land-lock.ts runState); each proof's full output goes to target/land/<name>.log.
 // target/land.lock makes a second land in the same checkout refuse at once.
+// Queue (Stage 104, tools/land-queue.ts): `--queue` appends to target/land-queue.jsonl and starts a land in the
+// background unless one runs. A land takes everything queued, stacks it on main in order (a SHA that conflicts
+// is dropped and named in its result line), gates the whole stack once, and when it ends starts the next land
+// if more was queued meanwhile. A failed gate puts main back as it was before the batch. Landing never touches
+// players: what landed waits for `openark train`, which the Lead runs on Jon's word (tools/train.ts); a commit
+// with a `Hotfix: <why>` trailer is named here and listed first in `openark train status`.
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
-import { type LandEvent, releaseLock, takeLock } from "./land-lock.ts";
+import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
+import { enqueue, hotfixWhy, queued, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
 
 const root = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
 if (args.includes("-h") || args.includes("--help")) {
-  console.log("usage: openark land   (runs the one gate, then pushes local main to origin/main as plain commits)");
+  console.log("usage: openark land                 (runs the one gate on local main + everything queued, then pushes it to origin/main)\n" +
+    "       openark land --queue <sha>    (queue a worker's ready SHA; returns at once, a land takes every queued SHA in one run)");
+  process.exit(0);
+}
+const bun = process.execPath;
+/** Parity records are files under tools/parity/records/ (one per run, so they never conflict). */
+const PARITY_RECORDS = "tools/parity/records/";
+const queueFile = join(root, "target", "land-queue.jsonl");
+const lockFile = join(root, "target", "land.lock");
+const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
+/** Starts a land in the background; its output goes to target/land/bg-<time>.log. */
+function startBackgroundLand(): string {
+  const log = join(root, "target", "land", `bg-${stamp()}.log`);
+  const pid = spawnDetached([bun, join(root, "tools", "land.ts")], root, log);
+  return `started a land in the background (pid ${pid}, log ${log})`;
+}
+
+if (args.includes("--queue")) {
+  const sha = args[args.indexOf("--queue") + 1];
+  if (!sha || sha.startsWith("-")) {
+    console.error("usage: openark land --queue <sha>");
+    process.exit(2);
+  }
+  const p = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${sha}^{commit}`], { cwd: root, stdout: "pipe" });
+  const full = p.stdout.toString().trim();
+  if (p.exitCode !== 0 || !full) {
+    console.error(`openark land --queue: ${sha} is not a commit in this repository`);
+    process.exit(1);
+  }
+  const subject = Bun.spawnSync(["git", "log", "-1", "--format=%s", full], { cwd: root, stdout: "pipe" }).stdout.toString().trim();
+  // Append first, look at the lock second: a land that is ending releases first and reads the queue second.
+  enqueue(queueFile, { sha: full, at: new Date().toISOString(), by: subject.slice(0, 120) });
+  const n = queued(queueFile).length;
+  const held = readLock(lockFile);
+  console.log(`queued ${full.slice(0, 10)} ${subject} (${n} waiting)`);
+  if (held && pidAlive(held.pid)) console.log(`land run ${held.run} (pid ${held.pid}) is running; when it ends the next land takes everything queued`);
+  else console.log(startBackgroundLand());
+  console.log(`Result: the land's {"event":"result"} line in target/land-runs.jsonl; batch.landed / batch.dropped name each SHA.`);
   process.exit(0);
 }
 
-const run = new Date().toISOString().replace(/[:.]/g, "-");
+const run = stamp();
 const ledger = join(root, "target", "land-runs.jsonl");
 const logDir = join(root, "target", "land");
 mkdirSync(logDir, { recursive: true });
@@ -39,25 +84,51 @@ const t0 = performance.now();
 const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${s}`);
 const event = (e: LandEvent) => appendFileSync(ledger, JSON.stringify(e) + "\n");
 
-const lockFile = join(root, "target", "land.lock");
 const lock = takeLock(lockFile, { pid: process.pid, run, at: new Date().toISOString() });
 if (!lock.ok) {
   console.error(`openark land: ${lock.why}\nWait for it: its last line in target/land-runs.jsonl is {"event":"result"} when it ends.`);
   process.exit(1);
 }
+/** The queued SHAs this land took and stacked, and main before them (put back if the gate fails). */
+let batch: StackResult | null = null;
+let batchBase: string | null = null;
+let tookQueue = false;
+let recordCommit: string | null = null;
 let resultWritten = false;
 function result(ok: boolean, why?: string) {
   if (resultWritten) return;
   resultWritten = true;
-  event({ run, stage: "land", event: "result", at: new Date().toISOString(), ms: Math.round(performance.now() - t0), ok, ...(why ? { why: why.slice(0, 300) } : {}) });
+  const b = batch && {
+    landed: ok ? batch.applied.map((a) => a.sha) : [],
+    dropped: batch.dropped,
+    ...(ok ? {} : { failed: batch.applied.map((a) => a.sha) }),
+  };
+  event({ run, stage: "land", event: "result", at: new Date().toISOString(), ms: Math.round(performance.now() - t0), ok, ...(why ? { why: why.slice(0, 300) } : {}), ...(b ? { batch: b } : {}) });
+}
+/** A failed land leaves main as it was before the batch, so the next land does not inherit a failing stack. */
+function restoreMain() {
+  if (!batchBase || !batch?.applied.length) return;
+  const git = (a: string[]) => Bun.spawnSync(["git", ...a], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  git(["cherry-pick", "--abort"]);
+  git(["reset", "-q", "--hard", batchBase]);
+  if (recordCommit) {
+    // Keep a parity record run outside land as the uncommitted file it was.
+    git(["checkout", recordCommit, "--", PARITY_RECORDS]);
+    git(["reset", "-q", "--", PARITY_RECORDS]);
+  }
+  console.error(`main put back to ${batchBase.slice(0, 10)} (before the batch); the batch's SHAs: ${batch.applied.map((a) => a.sha.slice(0, 10)).join(", ")}`);
 }
 process.on("exit", (code) => {
+  if (code !== 0) restoreMain();
   result(code === 0, code === 0 ? undefined : `exit ${code}`);
   releaseLock(lockFile);
+  // Released first, queue read second (a queuer appends first and reads the lock second): nothing is stranded.
+  const waiting = queued(queueFile).length;
+  if (waiting && tookQueue) console.log(`${waiting} SHA(s) were queued during this land; ${startBackgroundLand()}`);
+  else if (waiting) console.error(`${waiting} SHA(s) wait in target/land-queue.jsonl; fix the above, then run openark land`);
 });
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(130));
 console.log(`land run ${run} (pid ${process.pid}); stages: target/land-runs.jsonl`);
-const bun = process.execPath;
 
 function sh(cmd: string[]): string {
   const p = Bun.spawnSync(cmd, { cwd: root, stdout: "pipe", stderr: "pipe" });
@@ -118,25 +189,47 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
-/** Parity records are files under tools/parity/records/ (one per run, so they never conflict). */
-const PARITY_RECORDS = "tools/parity/records/";
 const prepStart = begin("prepare");
-let changed: string[];
+let changed: string[] = [];
+let originBefore = "";
+let nothing = false;
 try {
   if (sh(["git", "branch", "--show-current"]) !== "main") throw new Error("run from main");
   // A parity record from a run outside land is fine to carry; anything else must be committed first.
   const dirty = sh(["git", "status", "--porcelain", "--untracked-files=all"]).split("\n").filter((l) => l && !l.slice(3).startsWith(PARITY_RECORDS));
   if (dirty.length) throw new Error(`commit or stash changes first:\n${dirty.join("\n")}`);
   sh(["git", "fetch", "-q", "origin", "main"]);
-  const [ahead, behind] = sh(["git", "rev-list", "--left-right", "--count", "main...origin/main"]).split(/\s+/).map(Number);
-  if (!ahead) throw new Error("nothing to land: main equals origin/main");
+  originBefore = sh(["git", "rev-parse", "origin/main"]);
+  const counts = () => sh(["git", "rev-list", "--left-right", "--count", "main...origin/main"]).split(/\s+/).map(Number) as [number, number];
+  let [ahead, behind] = counts();
+  if (behind && !ahead) {
+    sh(["git", "merge", "--ff-only", "-q", "origin/main"]);
+    say(`main fast-forwarded to origin/main (${behind} commit(s) pushed from elsewhere)`);
+    [ahead, behind] = counts();
+  }
   if (behind) throw new Error(`origin/main has ${behind} new commit(s); run: git rebase origin/main`);
+  const taken = takeQueue(queueFile, join(logDir, `queue-${run}.jsonl`));
+  tookQueue = true;
+  if (taken.length) {
+    batchBase = sh(["git", "rev-parse", "HEAD"]);
+    batch = stackOnto(root, taken);
+    say(`queue: ${taken.length} SHA(s) taken (target/land/queue-${run}.jsonl)`);
+    for (const a of batch.applied) say(`   stacked ${a.sha.slice(0, 10)} (${a.how}, ${a.commits} commit(s))`);
+    for (const a of batch.already) say(`   already on main: ${a.slice(0, 10)}`);
+    for (const d of batch.dropped) say(`   DROPPED ${d.sha.slice(0, 10)}: ${d.why}`);
+    [ahead, behind] = counts();
+  }
+  if (!ahead) nothing = true;
   changed = sh(["git", "diff", "--name-only", "origin/main..main"]).split("\n").filter(Boolean);
   say(`landing ${ahead} commit(s), ${changed.length} file(s):\n${sh(["git", "log", "--format=  %h %s", "origin/main..main"])}`);
   record("prepare", prepStart, true);
 } catch (e) {
   record("prepare", prepStart, false);
   fail(`prepare FAILED: ${(e as Error).message}`);
+}
+if (nothing) {
+  say("nothing to land: main equals origin/main");
+  process.exit(0);
 }
 
 /** Linux-only crates (Cargo.toml says test-os = ["linux"]); the Windows check skips them, so the box runs them. */
@@ -192,6 +285,7 @@ if (failures.length) fail(`gate FAILED; nothing pushed:\n\n${failures.join("\n\n
 if (sh(["git", "status", "--porcelain", "--untracked-files=all", "--", PARITY_RECORDS])) {
   sh(["git", "add", "--", PARITY_RECORDS]);
   sh(["git", "commit", "-q", "-m", "Parity record: run outside land", "--", PARITY_RECORDS]);
+  recordCommit = sh(["git", "rev-parse", "HEAD"]);
   say("   committed the parity record");
 }
 
@@ -213,3 +307,12 @@ try {
   fail(`push FAILED: ${(e as Error).message}`);
 }
 say(`landed ${sh(["git", "log", "-1", "--format=%h %s"])}`);
+
+// Landing never touches players: it waits for `openark train` (Jon says when). A hotfix is named so the Lead asks.
+const hotfixes = sh(["git", "log", "--format=%H%x00%B%x01", `${originBefore}..main`]).split("\x01").map((c) => {
+  const [sha, body] = c.trim().split("\x00");
+  const why = body ? hotfixWhy(body) : null;
+  return why && sha ? `${sha.slice(0, 10)} ${why}` : null;
+}).filter((x): x is string => !!x);
+if (hotfixes.length) say(`HOTFIX landed: ${hotfixes.join("; ")}; ask Jon to ship it (openark train status, then openark train)`);
+else say("players get it at the next train (openark train status shows what waits; Jon says when)");

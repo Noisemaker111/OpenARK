@@ -42,30 +42,12 @@ import { versionCode, versionLabel } from "./release-version.ts";
 import { arkWin64Dir } from "../ark-render/tools/lib/env.ts";
 import { exportSymbols } from "../ark-render/tools/symbols.ts";
 import { acceptGate } from "./accept/gate.ts";
+import { EXE_INPUTS, PAYLOAD_INPUTS } from "./ship-inputs.ts";
 
 const REPO = "Noisemaker111/OpenARK";
 const SITE = "https://openark.noisemakerjon.com";
 const root = resolve(import.meta.dir, "..");
 
-const PAYLOAD_INPUTS = [
-  "ark-render/Cargo.toml",
-  "ark-render/Cargo.lock",
-  "ark-render/crates/ark-render",
-  "ark-render/crates/ark-loader",
-  "helpers",
-  "games/evolved",
-];
-/** A change under any of these needs a new OpenARK.exe: the installer itself, the contracts it
- *  shares with the payload (helpers), the d3d11.dll loader it embeds, the site and the workflow
- *  that builds it. Everything else that changes only the payload ships payload-only. */
-const EXE_INPUTS = [
-  "installer",
-  "helpers",
-  "ark-render/crates/ark-loader",
-  "ark-render/crates/ark-loader-abi",
-  "site",
-  ".github/workflows/release.yml",
-];
 /** Release-notes markers the app reads (installer/src/payload_release.rs CHANNEL_LINE, `min_app:`). */
 const CHANNEL_LINE = "channel: payload-only";
 
