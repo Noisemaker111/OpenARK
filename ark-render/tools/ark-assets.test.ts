@@ -406,9 +406,9 @@ describe("index build, multi-word search, contact sheet, and ui-kit manifest", (
     }
   });
 
-  test("verifies all UI_KIT_ROLES exist and decode cleanly against real Steam ARK install when present", () => {
+  // Needs a real ARK install (none on CI or a Tiny-only PC): skipped, and counted as skipped, without one.
+  test.skipIf(!existsSync(resolveContentDir()))("verifies all UI_KIT_ROLES exist and decode cleanly against real Steam ARK install when present", () => {
     const contentDir = resolveContentDir();
-    if (!existsSync(contentDir)) return;
 
     // Every single curated UI kit role must exist in the real ARK install
     const missing = UI_KIT_ROLES.filter((r) => !existsSync(join(contentDir, r.relPath)));
