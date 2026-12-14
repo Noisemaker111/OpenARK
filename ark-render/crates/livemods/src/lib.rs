@@ -434,10 +434,10 @@ mod tick {
 
     fn send(out: &[Out<Player>]) {
         for o in out {
-            if let Out::Send(p, text) = o
-                && !players::send(*p, text)
-            {
-                eprintln!("livemods: couldn't send '{text}' to {}", players::name(*p));
+            match o {
+                Out::Send(p, text) if !players::send(*p, text) => eprintln!("livemods: couldn't send '{text}' to {}", players::name(*p)),
+                Out::Notice(p, text) => { eprintln!("livemods: update notice to {}: {text}", players::name(*p)); crate::skin_wardrobe::send_hud_notice(p.pc, text, 15.0) }
+                _ => {}
             }
         }
     }
@@ -513,6 +513,7 @@ mod tick {
         }
         let catch_up = st.sync.catch_up(&active_mod_ids());
         if !catch_up.is_empty() { eprintln!("livemods: catching up players behind the server's mods: {}", sync::describe(&catch_up, |p| players::name(*p))); send(&catch_up); receipt(st); }
+        let notices = st.sync.notices(now); if !notices.is_empty() { send(&notices); receipt(st); }
         crate::handover::tick(&st.dir, gm, &st.on, &st.sync.capable, ch);
         crate::analytics::tick(&st.dir, gm, ch);
         crate::pings::tick(&st.sync.capable);
@@ -595,7 +596,7 @@ mod tick {
         let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
         for o in st.sync.step(ready, now) {
             match o {
-                Out::Send(..) => send(&[o]),
+                Out::Send(..) | Out::Notice(..) => send(&[o]),
                 Out::Abort { wanted, new, failed } => {
                     let summary = failed
                         .iter()
@@ -899,10 +900,7 @@ mod tick {
             } else {
                 "no DLL".into()
             };
-            let pv_field = match st.sync.payload_versions.get(p).copied() {
-                Some(v) => format!(",\"payload_version\":{v}"),
-                None => String::new(),
-            };
+            let pv_field = st.sync.client_json(p);
             format!(
                 "{{\"name\":\"{}\",\"status\":\"{}\"{pv_field}}}",
                 json_clean(&players::name(*p)),

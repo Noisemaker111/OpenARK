@@ -7,14 +7,24 @@
 //! died with it), and a player whose mods lag the server's after an install (joined or
 //! hot-swapped mid-install, or the server mounted while it was between connections) is
 //! brought up on its own with `get` then `mount` (`catch_up`).
+//!
+//! Client version skew (Stage 93): every `hello` records the payload version and game folder.
+//! A client behind the server's wanted payload is told `payload v<N>` once (its loader swaps
+//! live when it can); one still behind [`UPDATE_GRACE`] later gets one stock HUD line saying
+//! what to click ([`update_notice`]), which every client shows, OpenARK or not.
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long a client told `payload v<N>` has to come back on it before it gets the notice. An
+/// old loader's live swap (fetch, verify, swap between frames, new `hello`) takes a few seconds.
+pub const UPDATE_GRACE: Duration = Duration::from_secs(45);
 
 #[derive(Debug, PartialEq)]
 pub enum Reply {
-    /// Payload version, and the mods the client has mounted (`None` from payloads before Stage 48).
-    Hello { ver: Option<u64>, mods: Option<Vec<u64>> },
+    /// Payload version, the mods the client has mounted (`None` from payloads before Stage 48),
+    /// and the game folder it runs from (`dir=`, always last; `None` before Stage 93).
+    Hello { ver: Option<u64>, mods: Option<Vec<u64>>, dir: Option<String> },
     Have,
     Failed(String),
     Mounted(f64),
@@ -25,6 +35,12 @@ pub fn parse_reply(text: &str) -> Option<Reply> {
     let (verb, arg) = rest.split_once(' ').unwrap_or((rest, ""));
     match verb {
         "hello" => {
+            let (arg, dir) = match arg.find("dir=") {
+                Some(i) if i == 0 || arg.as_bytes()[i - 1] == b' ' => {
+                    (&arg[..i], Some(arg[i + 4..].trim().to_string()).filter(|d| !d.is_empty()))
+                }
+                _ => (arg, None),
+            };
             let mut ver = None;
             let mut mods = None;
             for word in arg.split_whitespace() {
@@ -34,13 +50,33 @@ pub fn parse_reply(text: &str) -> Option<Reply> {
                     ver = Some(v).filter(|&v| v > 0);
                 }
             }
-            Some(Reply::Hello { ver, mods })
+            Some(Reply::Hello { ver, mods, dir })
         }
         "have" => Some(Reply::Have),
         "failed" => Some(Reply::Failed(arg.to_string())),
         "mounted" => arg.parse().ok().map(Reply::Mounted),
         _ => None,
     }
+}
+
+/// A payload version as players read it: `v0.1.14`, or `old v18` for pre-v0.1 numbering.
+pub fn version_text(code: u64) -> String {
+    match code {
+        0 => "an old version".into(),
+        1..=999 => format!("old v{code}"),
+        _ => ark_contracts::release::version_label(code),
+    }
+}
+
+/// The one HUD line a client still behind the server's payload sees: which versions, and the
+/// OpenARK app buttons that fix it (`Update vX.Y.Z` when the app is old, `Install OpenARK` when
+/// the game folder never got OpenARK, e.g. an old JonsPatch DLL; then `Launch ARK`).
+pub fn update_notice(have: u64, wanted: u64) -> String {
+    format!(
+        "This server runs OpenARK {}; your game has {}. Close ARK, open the OpenARK app, click Update (or Install OpenARK), then Launch ARK.",
+        version_text(wanted),
+        version_text(have)
+    )
 }
 
 pub fn ids(v: &[u64]) -> String {
@@ -51,6 +87,8 @@ pub fn ids(v: &[u64]) -> String {
 pub enum Out<P> {
     Send(P, String),
     Mount(Vec<u64>),
+    /// A stock HUD line for one player (`ClientServerNotificationSingle`).
+    Notice(P, String),
     Abort {
         wanted: Vec<u64>,
         new: Vec<u64>,
@@ -108,6 +146,12 @@ pub struct Sync<P> {
     pub catch_up: HashMap<P, CatchUp>,
     /// The list the last install's `mount` carried, which a `mounted` reply confirms.
     last_mount: Vec<u64>,
+    /// The game folder each client said it runs from (`hello ... dir=`).
+    pub client_dirs: HashMap<P, String>,
+    /// When each client was told `payload v<N>`, and N.
+    pushed: HashMap<P, (u64, Instant)>,
+    /// The wanted version each client got the update notice for.
+    pub noticed: HashMap<P, u64>,
 }
 
 impl<P: Copy + Eq + Hash> Default for Sync<P> {
@@ -124,6 +168,9 @@ impl<P: Copy + Eq + Hash> Default for Sync<P> {
             client_mods: HashMap::new(),
             catch_up: HashMap::new(),
             last_mount: Vec::new(),
+            client_dirs: HashMap::new(),
+            pushed: HashMap::new(),
+            noticed: HashMap::new(),
         }
     }
 }
@@ -143,7 +190,46 @@ impl<P: Copy + Eq + Hash> Sync<P> {
             return None;
         }
         self.payload_notified.insert(p, wanted);
+        self.pushed.insert(p, (wanted, Instant::now()));
         Some(Out::Send(p, format!("payload v{wanted}")))
+    }
+
+    /// The update notice for each client told `payload v<N>` at least [`UPDATE_GRACE`] before
+    /// `now` that still runs an older payload; once per connection and wanted version.
+    pub fn notices(&mut self, now: Instant) -> Vec<Out<P>> {
+        let Some(wanted) = self.wanted_payload else { return vec![] };
+        let mut out = Vec::new();
+        for (&p, &(told, at)) in &self.pushed {
+            let have = self.payload_versions.get(&p).copied().unwrap_or(0);
+            if told != wanted || have >= wanted || now.saturating_duration_since(at) < UPDATE_GRACE {
+                continue;
+            }
+            if self.noticed.insert(p, wanted) != Some(wanted) {
+                out.push(Out::Notice(p, update_notice(have, wanted)));
+            }
+        }
+        out
+    }
+
+    /// `,"payload_version":N,"client_dir":"..."` for a player's `live-mods.json` entry (only
+    /// what its client said), `"told_payload":N` once told `payload vN`, and `"update_notice":N`
+    /// once it got the notice for version N.
+    pub fn client_json(&self, p: &P) -> String {
+        let mut s = String::new();
+        if let Some(v) = self.payload_versions.get(p) {
+            s.push_str(&format!(",\"payload_version\":{v}"));
+        }
+        if let Some(d) = self.client_dirs.get(p) {
+            let d: String = d.chars().filter(|c| !c.is_control()).map(|c| if c == '\\' { '/' } else if c == '"' { '\'' } else { c }).collect();
+            s.push_str(&format!(",\"client_dir\":\"{d}\""));
+        }
+        if let Some((n, _)) = self.pushed.get(p) {
+            s.push_str(&format!(",\"told_payload\":{n}"));
+        }
+        if let Some(n) = self.noticed.get(p) {
+            s.push_str(&format!(",\"update_notice\":{n}"));
+        }
+        s
     }
 
     pub fn set_wanted_payload(&mut self, wanted: Option<u64>) -> Vec<Out<P>> {
@@ -171,6 +257,9 @@ impl<P: Copy + Eq + Hash> Sync<P> {
         self.payload_notified.retain(|p, _| on.contains(p));
         self.client_mods.retain(|p, _| on.contains(p));
         self.catch_up.retain(|p, _| on.contains(p));
+        self.client_dirs.retain(|p, _| on.contains(p));
+        self.pushed.retain(|p, _| on.contains(p));
+        self.noticed.retain(|p, _| on.contains(p));
         if let Some(pd) = self.pending.as_mut() {
             pd.answers.retain(|p, _| on.contains(p));
         }
@@ -209,10 +298,13 @@ impl<P: Copy + Eq + Hash> Sync<P> {
 
     pub fn reply(&mut self, p: P, r: Reply) -> Vec<Out<P>> {
         match r {
-            Reply::Hello { ver, mods } => {
+            Reply::Hello { ver, mods, dir } => {
                 self.capable.insert(p);
                 if let Some(v) = ver {
                     self.payload_versions.insert(p, v);
+                }
+                if let Some(d) = dir {
+                    self.client_dirs.insert(p, d);
                 }
                 // A fresh payload: whatever it was downloading or mounting died with the old one.
                 self.catch_up.remove(&p);
@@ -371,18 +463,55 @@ mod tests {
     use super::*;
 
     fn hello(ver: Option<u64>) -> Reply {
-        Reply::Hello { ver, mods: None }
+        Reply::Hello { ver, mods: None, dir: None }
     }
 
     fn hello_with(ver: u64, mods: &[u64]) -> Reply {
-        Reply::Hello { ver: Some(ver), mods: Some(mods.to_vec()) }
+        Reply::Hello { ver: Some(ver), mods: Some(mods.to_vec()), dir: None }
     }
 
     #[test]
     fn hello_reports_version_and_mounted_mods() {
         assert_eq!(parse_reply("arkmods hello v1014 mods=1,2,3"), Some(hello_with(1014, &[1, 2, 3])));
-        assert_eq!(parse_reply("arkmods hello mods="), Some(Reply::Hello { ver: None, mods: Some(vec![]) }));
+        assert_eq!(parse_reply("arkmods hello mods="), Some(Reply::Hello { ver: None, mods: Some(vec![]), dir: None }));
         assert_eq!(parse_reply("arkmods hello v7"), Some(hello(Some(7))));
+        assert_eq!(parse_reply("arkmods hello v7 dir="), Some(hello(Some(7))));
+        let steam = "C:/Program Files (x86)/Steam/steamapps/common/ARK/ShooterGame/Binaries/Win64";
+        assert_eq!(
+            parse_reply(&format!("arkmods hello v1015 mods=7 dir={steam}")),
+            Some(Reply::Hello { ver: Some(1015), mods: Some(vec![7]), dir: Some(steam.into()) })
+        );
+    }
+
+    /// Dec 14, The Island: Sismeel said `hello v18` (an old JonsPatch payload, no wheel) three
+    /// times while the server advertised v18 from a client feed frozen since Dec 9, so nobody
+    /// was told anything. With the feed on the current release he is told `payload v1014`; if
+    /// his game is still on v18 after the grace, he gets one line saying what to click.
+    #[test]
+    fn a_client_still_behind_after_the_push_gets_one_notice_then_its_record_says_so() {
+        let mut s = Sync::<u32>::default();
+        s.players_with_payload(&[1, 2], Some(1014));
+        assert_eq!(s.reply(1, hello(Some(18))), vec![Out::Send(1, "payload v1014".into())]);
+        assert!(s.reply(2, hello_with(1014, &[])).is_empty(), "a current client is never told");
+        let t = Instant::now();
+        assert!(s.notices(t).is_empty(), "the old loader gets the grace to swap live");
+        let late = t + UPDATE_GRACE + Duration::from_secs(1);
+        let notice = update_notice(18, 1014);
+        assert_eq!(s.notices(late), vec![Out::Notice(1, notice.clone())]);
+        assert!(notice.contains("v0.1.14") && notice.contains("old v18") && notice.contains("click Update"), "{notice}");
+        assert!(s.notices(late).is_empty(), "once per connection");
+        assert_eq!(s.client_json(&1), ",\"payload_version\":18,\"told_payload\":1014,\"update_notice\":1014");
+        // A client whose live swap worked says hello on the new payload and is never noticed.
+        let mut s = Sync::<u32>::default();
+        s.players_with_payload(&[3], Some(1014));
+        s.reply(3, hello(Some(18)));
+        s.reply(3, Reply::Hello { ver: Some(1014), mods: Some(vec![]), dir: Some("D:\\ARK \"Tiny\"".into()) });
+        assert!(s.notices(late).is_empty());
+        assert_eq!(s.client_json(&3), ",\"payload_version\":1014,\"client_dir\":\"D:/ARK 'Tiny'\",\"told_payload\":1014");
+        // Leaving forgets it all; the next connection is a fresh start.
+        s.players_with_payload(&[], Some(1014));
+        assert_eq!(s.client_json(&3), "");
+        assert_eq!(version_text(0), "an old version");
     }
 
     /// Dec 13, The Island: `get 731604991` reached Jon, his payload hot-swapped 4 s later
@@ -585,7 +714,7 @@ mod tests {
         let mut out = s.set_wanted_payload(Some(7));
         out.sort_by_key(|o| match o {
             Out::Send(p, _) => *p,
-            Out::Mount(_) | Out::Abort { .. } => u32::MAX,
+            Out::Mount(_) | Out::Notice(..) | Out::Abort { .. } => u32::MAX,
         });
         assert_eq!(out, vec![Out::Send(1, "payload v7".into()), Out::Send(4, "payload v7".into())]);
         assert!(s.set_wanted_payload(Some(7)).is_empty());
@@ -598,7 +727,7 @@ mod tests {
         let mut out = s.set_wanted_payload(Some(8));
         out.sort_by_key(|o| match o {
             Out::Send(p, _) => *p,
-            Out::Mount(_) | Out::Abort { .. } => u32::MAX,
+            Out::Mount(_) | Out::Notice(..) | Out::Abort { .. } => u32::MAX,
         });
         assert_eq!(
             out,

@@ -82,11 +82,34 @@ pub unsafe extern "C" fn livemods_tick_v2(dir: *const c_char, game_mode: usize) 
             atomic_write_logged("modharness", &st.dir.join(MODHARNESS_READY), &info);
             eprintln!("modharness: ready in {} (pid {})", st.dir.display(), std::process::id());
         }
+    });
+    // Sim calls run with STATE released: one that reaches a server RPC (`ServerGlobalCommand`
+    // -> arkfix -> `livemods_command_v2`) re-enters this library, which aborted the server on a
+    // RefCell double borrow (Dec 14, `sim run client-skew`).
+    let drain = STATE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let st = guard.as_mut()?;
         let chain_path = st.chain.loaded_path().map(|p| p.to_string_lossy().into_owned());
         let chain_err = st.chain.last_error().map(str::to_string);
-        if let Some(ref mut rpc) = st.sim_rpc {
-            rpc.drain_tick(game_mode, &mut st.cls_cache, chain_path.as_deref(), chain_err.as_deref());
+        Some((st.sim_rpc.take()?, std::mem::take(&mut st.cls_cache), chain_path, chain_err))
+    });
+    if let Some((mut rpc, mut cache, chain_path, chain_err)) = drain {
+        rpc.drain_tick(game_mode, &mut cache, chain_path.as_deref(), chain_err.as_deref());
+        let back = STATE.with(|cell| match cell.borrow_mut().as_mut() {
+            Some(st) => {
+                st.sim_rpc = Some(rpc);
+                st.cls_cache = cache;
+                None
+            }
+            None => Some(rpc),
+        });
+        if let Some(mut orphan) = back {
+            orphan.shutdown();
         }
+    }
+    STATE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(st) = guard.as_mut() else { return };
         let now = Instant::now();
         if st.watch.needs_polling() && st.last_poll.is_some_and(|t| now.duration_since(t) < Duration::from_millis(50)) {
             return;

@@ -10,6 +10,7 @@ mod auth;
 mod bob;
 mod bob_kb;
 mod bootsync;
+mod client_feed;
 mod config;
 mod dinos;
 mod env;
@@ -196,6 +197,8 @@ async fn main() {
                     bootsync::sync_enabled_maps(&boot_cfg).await;
                 });
             }
+            // Keep the client payload feed on the latest release (Stage 93).
+            client_feed::spawn(app.cfg());
             spawn_status_poller(app.clone());
             spawn_bob_chat_watcher(app.clone());
             handover::boot_mods::spawn_watcher(app.clone());
