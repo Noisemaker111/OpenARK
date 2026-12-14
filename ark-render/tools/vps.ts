@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 // Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|stream-service|ship|live|panel|info|cpu-priority|client|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
 import { vpsHelp } from "./vps/help.ts";
 import { cmdTestmap } from "./vps/testmap.ts";
-import { ARK_BIN, cmdMux, holdTestmap, runMuxDaemon, shQuote, sshExec, sshRun, stripMsysPrefix, withCargoPath } from "./lib/ssh.ts";
+import { callerPath, cmdLogs, cmdPut } from "./vps/host-files.ts";
+import { ARK_BIN, cmdMux, holdTestmap, runMuxDaemon, shQuote, sshExec, sshRun, stripMsysPrefix, undoMsysPaths, withCargoPath } from "./lib/ssh.ts";
 import {
   buildWineTestRunnerSnippet,
   cargoEnv,
@@ -210,8 +210,8 @@ async function cmdExec(args: string[]) {
   const file = args[0];
   if (!file) usage(1, "exec");
   const scriptArgs = args.slice(1);
-  const raw = file === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(file), "utf8");
-  const clean = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const raw = file === "-" ? readFileSync(0, "utf8") : readFileSync(callerPath(file, { mustExist: true }), "utf8");
+  const clean = undoMsysPaths(raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n"));
   const quotedArgs = scriptArgs.map(shQuote).join(" ");
   const remote = quotedArgs ? `bash -s -- ${quotedArgs}` : "bash -s";
   const r = await sshRun(remote, { input: clean });
@@ -220,13 +220,9 @@ async function cmdExec(args: string[]) {
 
 async function cmdRunOne(args: string[]) {
   if (args.length === 0) usage(1, "cmd");
-  if (args.length === 1 && /[\s|;&<>]/.test(args[0])) {
-    console.error(
-      `[vps.ts] hint: 'vps.ts cmd' executes a single program + args directly (no shell). ` +
-        `For shell expressions, pipes, or && chains use: bun tools/vps.ts sh --cmd "..." or pipe stdin to 'bun tools/vps.ts sh'`,
-    );
-  }
-  const r = await sshRun(args.map(shQuote).join(" "));
+  // One argument with spaces, pipes or `;` is a shell line: run it through bash instead of as one
+  // program name ("bash: line 1: ark testmap list; free -g: not found", Dec 14, three times).
+  const r = await sshRun(args.length === 1 && /[\s|;&<>$`]/.test(args[0]!) ? `bash -c ${shQuote(args[0]!)}` : args.map(shQuote).join(" "));
   process.exit(r.status ?? 1);
 }
 
@@ -279,6 +275,10 @@ if (import.meta.main) {
     case "pull":
       await cmdPull(rest);
       break;
+    case "put":
+      process.exit(await cmdPut(rest));
+    case "logs":
+      process.exit(await cmdLogs(rest));
     case "prune":
       await cmdPrune(rest);
       break;
