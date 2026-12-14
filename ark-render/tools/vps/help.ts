@@ -2,6 +2,8 @@
 // Agents ran vps blind and fell back to raw ssh; this table is the one place a verb is described.
 // vps/help.test.ts fails when a `case "<verb>":` in vps.ts has no row here (or a row has no case).
 
+import { SH_USAGE_TAIL } from "./build.ts";
+
 export interface VpsVerb {
   verb: string;
   group: "look" | "build" | "ship" | "servers" | "stream" | "shell";
@@ -19,10 +21,11 @@ export const VPS_VERBS: VpsVerb[] = [
   { verb: "events", group: "look", args: "<map-or-testmap> [--since 1h] [--until <time>] [--kind tame,kill,hit,death,...] [--player <name>] [--dino <id1:id2|text>] [--limit N] [--json]", what: "what happened on a map, UTC: analytics (tame/kill/death/join...), arrow hits, wild dino removals in one list", example: "openark vps events TheIsland --since 1h --kind tame" },
   { verb: "dino", group: "look", args: "<map-or-testmap> <id1:id2|name|class> [--since 7d] [--saves current|all|none] [--json]", what: "one dino's story: its tame/kill/hit/removal rows plus whether each world save still has it (arksave)", example: "openark vps dino TheIsland 268099852:436659655" },
   // build
-  { verb: "build", group: "build", args: "[<crate|ark-payload|dll|all>] [--fast|--release|--shrink] [--payload-only] [--no-download] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]", what: "cargo build on the host from this checkout (delta-synced)", example: "openark vps build arkfix --release" },
+  { verb: "build", group: "build", args: "[<crate|ark-payload|dll|all>] [--fast|--release|--shrink] [--payload-only] [--no-download] [--workspace <dir>] [--install-to <path|dir/>] [--testmap <name>] [--test]", what: "cargo build on the host from this checkout (delta-synced); any ark-render crate by package or folder name (panel = ark-panel) and the repo-root crates (ark-package, ark-save, arkpdb); prints rebuilt crates or 'up to date'; arkfix|livemods --testmap <n> = testmap swap", example: "openark vps build ark-package" },
   { verb: "check", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--no-tests]", what: "cargo check (+ test build) on the host", example: "openark vps check livemods" },
-  { verb: "test", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--win] [-- <test-binary-args...>]", what: "cargo test on the host, summary only (args after -- go to the test binary, e.g. a name filter)", example: "openark vps test livemods -- witness" },
+  { verb: "test", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--win] [-- [--lib|--test <t>|--features <f>] <name filter> [--nocapture]]", what: "cargo test on the host, summary only; after --, cargo's target/feature flags go to cargo and the rest (a name filter) to the test binary; a filtered run lists the tests it ran", example: "openark vps test livemods -- --lib witness" },
   { verb: "sync", group: "build", args: "[<crate|dll|all>...] [--workspace <dir>]", what: "delta-sync crate sources to this worktree's host workspace, no cargo", example: "openark vps sync arkfix" },
+  { verb: "put", group: "build", args: "<local-file> <remote-path|remote-dir/> [--mode 755] [--force]", what: "upload one file to the host: atomic rename, sha256 checked on the host; refuses /srv/ark/bin and live map folders without --force", example: "openark vps put target/probe.py /srv/ark/testmaps/s99/" },
   { verb: "pull", group: "build", args: "[--dll] [--workspace <dir>] <remote-path> <local-path>", what: "binary-safe download from the host", example: "openark vps pull /srv/ark/server/ShooterGame/Saved/Logs/ShooterGame.log target/island.log" },
   { verb: "prune", group: "build", args: "[--hours <N>] [--all] [--dry-run]", what: "delete stale /srv/ark/dev-build-wt-* workspaces", example: "openark vps prune --hours 48 --dry-run" },
   { verb: "web", group: "build", args: "<check|build|dev|install>", what: "panel web frontend runner (worktree-safe node_modules)", example: "openark vps web check" },
@@ -36,7 +39,8 @@ export const VPS_VERBS: VpsVerb[] = [
   { verb: "staging", group: "ship", args: "<up|status|refresh> [--map <Map>] [--json]", what: "the staging server the gate tests on", example: "openark vps staging status --json" },
   { verb: "stage", group: "ship", args: "<kind> <artifact> [<kind> <artifact>...] | all --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra \"<switches>\"]", what: "stage artifacts on a testmap and run the client check", example: "openark vps stage all --map TheIsland" },
   // servers
-  { verb: "testmap", group: "servers", args: "<up <name> --owner <who> [--ttl <sec>]|down|list|status|install-reaper> [args...]", what: "leased isolated test servers (own save, own ports, 2h default/max TTL, host expiry timer)", example: "openark vps testmap up bench1 --owner my-task --ttl 7200" },
+  { verb: "testmap", group: "servers", args: "<up|status|swap|logs|restart|remask|fleet|renew|give|snapshot|reclaim|down|list> <name> [args...]  (openark vps testmap --help)", what: "leased isolated test servers (own save, ports, 2h TTL): up [--from-save <Map>] [--sim] [--livemods-from-checkout] [--no-livemods]; status (join line, password, tick Hz, libs vs live); swap <n> arkfix|livemods (build, install, print the hot swap); remask <n> <hex>; renew; give; snapshot --out; reclaim", example: "openark vps testmap swap bench1 livemods" },
+  { verb: "logs", group: "look", args: "<map|testmap|panel> [-n 200] [--since '10 min ago'] [--grep <re>] [--standby] [--game-log] [--until <re> [--timeout 300]]", what: "journal of a live map (system unit ark-map@<Map>), a testmap (user unit ark-test-<name>) or the panel, by name; --until waits for a line (event, no polling)", example: "openark vps logs TheIsland --grep 'handover ready' -n 50" },
   { verb: "run", group: "servers", args: "<map-or-testmap> <command...>", what: "run an admin command on a map and print its output (ark run)", example: "openark vps run TheIsland listplayers" },
   { verb: "warm", group: "servers", args: "<up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra \"<switches>\"]", what: "warm testmap plus a serving client, kept up between proofs", example: "openark vps warm status --map TheIsland" },
   { verb: "prove", group: "servers", args: "<livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]", what: "end-to-end proof of one server artifact on a testmap", example: "openark vps prove livemods --map TheIsland --soak 60" },
@@ -44,7 +48,7 @@ export const VPS_VERBS: VpsVerb[] = [
   { verb: "profile", group: "servers", args: "[--map TheIsland] [--sides stock,default|<hex>] [--empty 30] [--route 120] [--seed 1] [--keep] | show <run.json> | again <run.out> | live [--secs 20] [--hours 12]", what: "game-thread CPU by subsystem on the parity route, per arkfix mask (in-process sampler); live: running maps' user/kernel CPU, swap slot target, reclaim passes (read-only)", example: "openark vps profile live" },
   { verb: "coverage", group: "servers", args: "[--map TheIsland] [--empty 30] [--route 120] [--seed 1] [--keep] | show <run.json> | pdb <funcs.tsv>", what: "which exe functions boot and the parity route execute, by native-server module", example: "openark vps coverage --map TheIsland" },
   { verb: "testmap-udp", group: "servers", args: "<alias> [--inspect | <off|mmsg|uring-gso> <VPS-libarkfix.so>]", what: "switch or inspect a testmap's fast UDP mode", example: "openark vps testmap-udp bench1 --inspect" },
-  { verb: "client", group: "servers", args: "<script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>]", what: "run the off-PC Wine client against a map (script = tools/bench/<name>.txt; --payload runs a locally signed payload, publish-client-dll.ts --sign-local; --tiny-mods: the slot lacks those mods and downloads them itself, as Tiny; --live-add: adds mods to the testmap once the script waits on livemods_mounted)", example: "openark vps client quick --map TheIsland" },
+  { verb: "client", group: "servers", args: "list | stop [--slot N] | <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>]", what: "run the off-PC Wine client against a map (script = tools/bench/<name>.txt; --payload runs a locally signed payload, publish-client-dll.ts --sign-local; --tiny-mods: the slot lacks those mods and downloads them itself, as Tiny; --live-add: adds mods to the testmap once the script waits on livemods_mounted)", example: "openark vps client quick --map TheIsland" },
   { verb: "panel", group: "servers", args: "[--dry-run]", what: "this checkout's ark + arkswarm into /srv/ark/bin; restarts only ark-panel, rolls back on a failed health check", example: "openark vps panel --dry-run" },
   { verb: "cpu-priority", group: "servers", args: "<status|apply|bench> [--json]", what: "live maps win the CPU over builds, test copies and other projects (cgroup weights)", example: "openark vps cpu-priority status --json" },
   { verb: "client-sync", group: "servers", args: "", what: "sync the Wine client's game files on the host", example: "openark vps client-sync" },
@@ -52,9 +56,9 @@ export const VPS_VERBS: VpsVerb[] = [
   { verb: "stream-origin", group: "stream", args: "<plan|status|smoke|advertise> [--port 8792] [--json] [--dry-run]", what: "Tiny stream HTTP origin; advertise --url <https> | --off is dry-run unless --apply", example: "openark vps stream-origin status --json" },
   { verb: "stream-service", group: "stream", args: "<plan|install|status|uninstall|prove> [--port 18792] [--json] [--dry-run]", what: "loopback-only staging origin (synthetic fixture); install/uninstall need --apply", example: "openark vps stream-service status" },
   // shell (instead of raw ssh: same host, mux, cargo env and CRLF handling)
-  { verb: "sh", group: "shell", args: "[--dll] [--workspace <dir>] [--cmd \"<script>\"] [-- <args...>]", what: "bash on the host with ARK_DIR + cargo env set; script from --cmd or stdin", example: "openark vps sh --cmd \"systemctl --user status ark-island\"" },
-  { verb: "cmd", group: "shell", args: "<program> [args...]", what: "one program with args, no shell (use sh for pipes)", example: "openark vps cmd uptime" },
-  { verb: "exec", group: "shell", args: "<script-file|-> [args...]", what: "run a local bash script file on the host (alias run-script)", example: "openark vps exec tools/bench/bench.sh" },
+  { verb: "sh", group: "shell", args: "[\"<command>\" | --cmd \"<script>\"] [--dll] [--workspace <dir>] [-- <args...>]", what: "bash on the host with ARK_DIR + cargo env set; the command is positional or --cmd (piped stdin then becomes its input), else the script comes from stdin; Git Bash /srv and /tmp rewrites are undone. Host: watch-run and ark wait for waits (no inotifywait), python3", example: "openark vps sh \"uname -a\"" },
+  { verb: "cmd", group: "shell", args: "<program> [args...] | \"<shell line>\"", what: "one program with args, no shell; a single argument with spaces, pipes or ; runs through bash", example: "openark vps cmd uptime" },
+  { verb: "exec", group: "shell", args: "<script-file|-> [args...]", what: "run a local bash script file on the host (alias run-script); the path is relative to where you ran openark", example: "openark vps exec tools/bench/bench.sh" },
   { verb: "mux", group: "shell", args: "<start|status|stop>", what: "the persistent ssh connection every verb reuses", example: "openark vps mux status" },
 ];
 
@@ -83,7 +87,7 @@ const GROUP_TITLE: Record<VpsVerb["group"], string> = {
 /** Full help, or one verb's help when `verb` names one. */
 export function vpsHelp(verb?: string): string {
   const one = verb ? VPS_VERBS.find((v) => v.verb === verb) : undefined;
-  if (one) return `openark vps ${one.verb} ${one.args}\n  ${one.what}\n  e.g. ${one.example}`;
+  if (one) return `openark vps ${one.verb} ${one.args}\n  ${one.what}\n  e.g. ${one.example}${one.verb === "sh" ? `\n  ${SH_USAGE_TAIL}` : ""}`;
   const lines = ["openark vps <verb> [args]   (same as: cd ark-render && bun tools/vps.ts <verb>)", "openark vps help <verb>     one verb's flags and example", ""];
   for (const group of Object.keys(GROUP_TITLE) as VpsVerb["group"][]) {
     lines.push(`${GROUP_TITLE[group]}:`);

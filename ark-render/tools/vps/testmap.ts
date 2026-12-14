@@ -8,6 +8,8 @@
 // - Every `testmap list` and `testmap up` reaps any expired or owner-dead testmaps automatically before acting.
 // - `openark vps testmap list [--json]` prints owner, branch, age and expiry for every testmap.
 import { ARK_BIN, shQuote, sshExec, sshRun } from "../lib/ssh.ts";
+import { runBuild } from "./build.ts";
+import { cmdTestmapDev } from "./testmap-dev.ts";
 import {
   defaultRigHome,
   findReapableTestmaps,
@@ -80,8 +82,8 @@ def load_json(p):
     except Exception:
         return None
 
-def stop_testmap(name):
-    subprocess.run([ARK_BIN, "testmap", "down", name, "--force"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def stop_testmap(name, reason="reaped"):
+    subprocess.run([ARK_BIN, "testmap", "down", name, "--force", "--reason", f"reaper: {reason}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for suffix in (".timer", ".service"):
         subprocess.run(["systemctl", "--user", "stop", f"ark-test-expire-{name}{suffix}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(["systemctl", "--user", "reset-failed", f"ark-test-expire-{name}{suffix}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -101,7 +103,7 @@ def reap(extra_names):
             continue
         seen.add(name)
         if name in maps or os.path.exists(os.path.join(ROOT, name, "lease.json")):
-            stop_testmap(name)
+            stop_testmap(name, "owner process gone or local lease expired")
             reaped.append({"name": name, "reason": "owner_dead_or_expired_local"})
     for name, entry in list(maps.items()):
         if name in seen:
@@ -118,7 +120,7 @@ def reap(extra_names):
             if created and (NOW - float(created)) >= MAX_UNLEASED_AGE_S:
                 reason = f"unleased age {int(NOW - float(created))}s >= {MAX_UNLEASED_AGE_S}s"
         if reason:
-            stop_testmap(name)
+            stop_testmap(name, reason)
             reaped.append({"name": name, "reason": reason})
     return reaped
 `;
@@ -131,7 +133,7 @@ export function buildRemoteLeaseArmScript(lease: TestmapLeaseRecord, ttlS: numbe
   const leasePath = `${leaseDir}/lease.json`;
   const timerUnit = `ark-test-expire-${name}`;
   const jsonB64 = Buffer.from(`${JSON.stringify(lease, null, 2)}\n`, "utf8").toString("base64");
-  const expireCmd = `${shQuote(ARK_BIN)} testmap down ${shQuote(name)} --force; rm -f ${shQuote(leasePath)}`;
+  const expireCmd = `${shQuote(ARK_BIN)} testmap down ${shQuote(name)} --force --reason ${shQuote(`lease of ${lease.owner} expired (host timer)`)}; rm -f ${shQuote(leasePath)}`;
   return [
     `set -euo pipefail`,
     `mkdir -p ${shQuote(leaseDir)}`,
@@ -565,6 +567,73 @@ function reapLocalDeadOrExpiredNames(home: string = defaultRigHome()): string[] 
   return reapable.map((r) => r.name);
 }
 
+export const TESTMAP_USAGE = `usage:
+  openark vps testmap up <name> --owner <who> [--ttl <sec, default/max 7200>] [--from-save <Map>] [--sim] [--livemods-from-checkout] [--no-livemods] [--arkfix-mask <hex>] [--wait] [...]
+      --from-save TheIsland   start from the live map's save, mods (live-mods.txt) and settings: wild dinos are there from tick 0
+      --sim                   modharness (sim.sock, rcon-exec) chaining livemods as liblivemods.real.so; both from this checkout
+      --livemods-from-checkout  this checkout's livemods instead of the live map's copy
+      --arkfix|--livemods <so>  a host path under /srv/ark (the panel cannot see /tmp)
+      every panel flag: openark vps cmd /srv/ark/bin/ark testmap up --help
+  openark vps testmap status <name> [--json]        join line + password, ports, tick Hz, arkfix/livemods loaded vs live, mask, lease
+  openark vps testmap swap <name> arkfix|livemods [--release] [--so <host .so>] [--handover]   build this checkout, install, print the hot swap
+  openark vps testmap logs <name> [-n 200] [--since '10 min ago'] [--grep <re>] [--standby] [--game-log] [--until <re> --timeout <s>]
+  openark vps testmap restart <name>                same unit, save, ports and libraries
+  openark vps testmap remask <name> <hex|default>   new ARKFIX_MASK, restart in place (no reprovision)
+  openark vps testmap fleet <prefix> --owner <who> --masks stock=0,d=default [up args]   one testmap per mask, in parallel
+  openark vps testmap renew <name> [--owner <who>] [--ttl 7200]
+  openark vps testmap give <name> <blueprint|item-num> [--qty 1] [--quality 0] [--bp] [--player <name|steamid>]
+  openark vps testmap snapshot <name> --out <local .ark>   SaveWorld, wait for the save to land, download it
+  openark vps testmap reclaim <name> [--observe 15]  one arkfix cold-page pass now (measurement only)
+  openark vps testmap down <name> [--owner <who>] [--purge] [--force]
+  openark vps testmap list [--json] | hold <name> [up options] | install-reaper`;
+
+/** Splits `--sim` and `--livemods-from-checkout` out of up args; the rest go to `ark testmap up`. */
+export function stripLocalUpFlags(args: string[]): { sim: boolean; fromCheckout: boolean; rest: string[] } {
+  return {
+    sim: args.includes("--sim"),
+    fromCheckout: args.includes("--livemods-from-checkout"),
+    rest: args.filter((a) => a !== "--sim" && a !== "--livemods-from-checkout"),
+  };
+}
+
+/** A library override the panel cannot read: its systemd unit has a private /tmp (Dec 14: a testmap booted with neither library). */
+export function privateTmpOverride(args: string[]): string | null {
+  for (const flag of ["--arkfix", "--livemods"]) {
+    const i = args.indexOf(flag);
+    if (i >= 0 && args[i + 1] && /^\/(?:var\/)?tmp\//.test(args[i + 1]!)) return `${flag} ${args[i + 1]}`;
+  }
+  return null;
+}
+
+/**
+ * Builds what `--sim` / `--livemods-from-checkout` ask for into the testmap's folder and returns the
+ * `--livemods` file to boot. `--sim`: modharness from this checkout loads as liblivemods.so and chains
+ * `liblivemods.real.so` (this checkout's livemods, or the live map's with neither flag).
+ */
+async function stageCheckoutLibs(name: string, map: string, sim: boolean, fromCheckout: boolean): Promise<string | null> {
+  const dir = `/srv/ark/testmaps/${name}`;
+  if (sim) {
+    if (fromCheckout) {
+      const rc = await runBuild(["livemods", "--fast", "--install-to", `${dir}/liblivemods.real.so`]);
+      if (rc !== 0) throw new Error(`testmap up ${name}: livemods build failed`);
+    } else {
+      // Without a real.so the chain falls back to /srv/ark/bin's livemods, which only changes on a panel release.
+      const live = `/srv/ark/maps/${map}/liblivemods.so`;
+      const r = await sshRun(`set -e; mkdir -p ${shQuote(dir)}; src=${shQuote(live)}; [ -f "$src" ] || src=/srv/ark/bin/liblivemods.so; cp "$src" ${shQuote(`${dir}/liblivemods.real.so.new`)}; mv -f ${shQuote(`${dir}/liblivemods.real.so.new`)} ${shQuote(`${dir}/liblivemods.real.so`)}; echo "[testmap] chained livemods: $src"`);
+      if (r.status !== 0) throw new Error(`testmap up ${name}: could not stage the live map's livemods`);
+    }
+    const rc = await runBuild(["modharness", "--fast", "--install-to", `${dir}/staged/`]);
+    if (rc !== 0) throw new Error(`testmap up ${name}: modharness build failed`);
+    return `${dir}/staged/libmodharness.so`;
+  }
+  if (fromCheckout) {
+    const rc = await runBuild(["livemods", "--fast", "--install-to", `${dir}/staged/`]);
+    if (rc !== 0) throw new Error(`testmap up ${name}: livemods build failed`);
+    return `${dir}/staged/liblivemods.so`;
+  }
+  return null;
+}
+
 /** Run `openark vps testmap <up|down|list|status|hold|install-reaper> ...` with lease enforcement and reaping. */
 /**
  * Why `renew` must refuse, or null: a lease lives as long as its testmap's test, so only its own
@@ -582,19 +651,13 @@ export async function cmdTestmap(args: string[]): Promise<void> {
   const sub = args[0] ?? "list";
   const home = defaultRigHome();
 
-  if (sub === "-h" || sub === "--help") {
-    console.log(
-      "usage:\n" +
-      "  openark vps testmap up <name> --owner <who> [--ttl <sec, default 7200, max 7200>] [--holder-pid <pid>] [--map <Map>] [--wait] [--force]\n" +
-      "  openark vps testmap down <name> [--owner <who>] [--purge] [--force]\n" +
-      "  openark vps testmap renew <name> --owner <who> [--ttl <sec, default and max 7200>]\n" +
-      "  openark vps testmap list [--json]\n" +
-      "  openark vps testmap status <name> [--json]\n" +
-      "  openark vps testmap hold <name> [up options]\n" +
-      "  openark vps testmap install-reaper",
-    );
+  if (sub === "-h" || sub === "--help" || (sub === "up" && (args[1] === "--help" || args[1] === "-h"))) {
+    console.log(TESTMAP_USAGE);
     return;
   }
+
+  const dev = await cmdTestmapDev(sub, args.slice(1));
+  if (dev !== null) process.exit(dev);
 
   if (sub === "install-reaper") {
     const r = await sshRun(buildInstallHostReaperScript());
@@ -621,8 +684,12 @@ export async function cmdTestmap(args: string[]): Promise<void> {
   }
 
   if (sub === "up") {
-    const plan = planTestmapUp(args, { home });
+    const local = stripLocalUpFlags(args);
+    const plan = planTestmapUp(local.rest, { home });
     assertTestmapName(plan.name);
+    const tmpOverride = privateTmpOverride(plan.forwardedArgs);
+    if (tmpOverride) throw new Error(`testmap up ${plan.name} refused: ${tmpOverride} is in /tmp, which the panel cannot see (systemd PrivateTmp); put it under /srv/ark/testmaps/${plan.name}/ (openark vps put <file> /srv/ark/testmaps/${plan.name}/)`);
+    if ((local.sim || local.fromCheckout) && plan.forwardedArgs.includes("--livemods")) throw new Error("--sim/--livemods-from-checkout pick livemods themselves; drop --livemods");
     if (plan.takeoverNote) console.error(`[testmap-lease] ${plan.takeoverNote}`);
 
     // Reap any expired or owner-dead testmaps on the host before starting a new one.
@@ -669,6 +736,11 @@ export async function cmdTestmap(args: string[]): Promise<void> {
       console.error(`[testmap-lease] warning: pre-up reap skipped: ${e instanceof Error ? e.message : String(e)}`);
     }
 
+    if (local.sim || local.fromCheckout) {
+      const mi = plan.forwardedArgs.findIndex((a) => a === "--from-save" || a === "--map");
+      const staged = await stageCheckoutLibs(plan.name, mi >= 0 ? plan.forwardedArgs[mi + 1]! : "TheIsland", local.sim, local.fromCheckout);
+      if (staged) plan.forwardedArgs.push("--livemods", staged);
+    }
     // The requested server libraries must exist before boot, and be what the testmap loads after.
     const libs = requestedTestmapLibs(plan.forwardedArgs);
     if (Object.keys(libs).length) {
@@ -727,8 +799,18 @@ export async function cmdTestmap(args: string[]): Promise<void> {
       const existing = readTestmapLease(name, home);
       const st = testmapLeaseState(existing, Date.now(), isPidAlive);
       if (existing && st === "active" && !force && callerOwner !== existing.owner) {
-        throw new LeaseHeldError(formatHeldMessage(existing), []);
+        throw new LeaseHeldError(`refused: ${formatHeldMessage(existing)}; pass --owner ${existing.owner} (or --force)`, []);
       }
+      // The host lease covers testmaps another checkout or machine started (no local lease here).
+      if (!existing && !force) {
+        const hostLease = String((await sshRun(`cat ${shQuote(`/srv/ark/testmaps/${name}/lease.json`)} 2>/dev/null`, { capture: true })).stdout);
+        const owner = /"owner"\s*:\s*"([^"]+)"/.exec(hostLease)?.[1];
+        const expires = /"expires"\s*:\s*"([^"]+)"/.exec(hostLease)?.[1];
+        if (owner && callerOwner !== owner && expires && Date.parse(expires) > Date.now()) {
+          throw new LeaseHeldError(`refused: testmap ${name} is held by ${owner} until ${expires}; pass --owner ${owner} (or --force)`, []);
+        }
+      }
+      if (callerOwner) args.push("--reason", `manual by ${callerOwner}`);
       // Strip --owner before forwarding to remote `ark testmap down` (which only accepts --purge / --force).
       const forwarded: string[] = [];
       for (let i = 0; i < args.length; i++) {

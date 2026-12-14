@@ -16,6 +16,24 @@ fn default_owner() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
+/// `ark testmap up --help`: every flag (agents grepped this file to learn them, Dec 14).
+pub(crate) const UP_USAGE: &str = "usage: ark testmap up <name> [options]
+  --owner <who>          lease owner (default $ARK_OWNER/$USER)
+  --map <Map>            map to boot (default TheIsland)
+  --from-save <Map>      copy that live map's save, configs, live settings and live mod list (live-mods.txt)
+  --mods <id,id>         mod list (default: the panel's base mods, or the --from-save map's live-mods.txt)
+  --livemods <so>        liblivemods.so to copy (default: the live map's copy, else bin/); must be under the ark dir
+  --no-livemods          boot with no livemods at all (stock-truth runs); a later install still hot-loads
+  --arkfix <so>          libarkfix.so to copy (default: the live map's copy, else bin/)
+  --arkfix-mask <hex>    ARKFIX_MASK for this testmap
+  --no-dinos             -NoDinos
+  --no-offpc-client      real Steam auth (default keeps Goldberg clients via liboffpc)
+  --lan                  bIsLanMatch
+  --supervised           run under ark supervise
+  --prod-gate            arkfix runs as a production map (ARKFIX_PROD=1)
+  --wait                 block until the server answers RCON
+  --force                take over a testmap reserved by another owner";
+
 /// `ark testmap up` options.
 #[derive(Debug)]
 struct UpOpts {
@@ -25,6 +43,7 @@ struct UpOpts {
     mods: Vec<String>,
     mods_explicit: bool,
     livemods_override: Option<PathBuf>,
+    no_livemods: bool,
     arkfix_override: Option<PathBuf>,
     arkfix_mask: Option<String>,
     no_dinos: bool,
@@ -43,6 +62,7 @@ fn parse_up_opts(opts: &[&str]) -> Result<UpOpts, String> {
     let mut mods: Vec<String> = Vec::new();
     let mut mods_explicit = false;
     let mut livemods_override: Option<PathBuf> = None;
+    let mut no_livemods = false;
     let mut arkfix_override: Option<PathBuf> = None;
     let mut arkfix_mask: Option<String> = None;
     let mut no_dinos = false;
@@ -92,6 +112,11 @@ fn parse_up_opts(opts: &[&str]) -> Result<UpOpts, String> {
                 arkfix_mask = Some(opts[i + 1].to_string());
                 i += 2;
             }
+            "--no-livemods" => {
+                no_livemods = true;
+                i += 1;
+            }
+            "--help" | "-h" => return Err(UP_USAGE.into()),
             "--no-dinos" => {
                 no_dinos = true;
                 i += 1;
@@ -124,15 +149,18 @@ fn parse_up_opts(opts: &[&str]) -> Result<UpOpts, String> {
                 force = true;
                 i += 1;
             }
-            other => return Err(format!("unknown option '{other}' for 'ark testmap up'")),
+            other => return Err(format!("unknown option '{other}' for 'ark testmap up'\n{UP_USAGE}")),
         }
     }
-    Ok(UpOpts { owner, map, from_save, mods, mods_explicit, livemods_override, arkfix_override, arkfix_mask, no_dinos, offpc_client, lan_match, supervised, prod_gate, do_wait, force })
+    if no_livemods && livemods_override.is_some() {
+        return Err("--no-livemods and --livemods exclude each other".into());
+    }
+    Ok(UpOpts { owner, map, from_save, mods, mods_explicit, livemods_override, no_livemods, arkfix_override, arkfix_mask, no_dinos, offpc_client, lan_match, supervised, prod_gate, do_wait, force })
 }
 
 pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<(), String> {
     valid_name(name)?;
-    let UpOpts { owner, mut map, from_save, mut mods, mods_explicit, livemods_override, arkfix_override, arkfix_mask, no_dinos, offpc_client, lan_match, supervised, prod_gate, do_wait, force } = parse_up_opts(opts)?;
+    let UpOpts { owner, mut map, from_save, mut mods, mods_explicit, livemods_override, no_livemods, arkfix_override, arkfix_mask, no_dinos, offpc_client, lan_match, supervised, prod_gate, do_wait, force } = parse_up_opts(opts)?;
 
     // Resolve `--from-save <Map>` to a real cluster map name and inherit its mods if not overridden.
     let source_save_map = if let Some(ref raw_src) = from_save {
@@ -141,7 +169,9 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
             .map_err(|_| format!("--from-save '{raw_src}' did not match any cluster map"))?;
         map = found.map.clone();
         if !mods_explicit {
-            mods = c.mods.clone();
+            // The live map runs its live-mods.txt (load order), not only the panel's base mods:
+            // a --from-save testmap that loaded 4 of TheIsland's 8 mods was a different world (Dec 14).
+            mods = live_mod_ids(&std::fs::read_to_string(c.live_mods_file(&found.map)).unwrap_or_default()).unwrap_or_else(|| c.mods.clone());
         }
         Some(found.map)
     } else {
@@ -203,7 +233,15 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
             println!("[testmap] {file} sha256 {} from {}", own_lib_matches(&src, &dst)?, src.display());
             Ok(dst)
         };
-        let livemods_so = own_copy(livemods_override, "liblivemods.so")?;
+        let livemods_so = if no_livemods {
+            // arkfix loads livemods only when this file exists; a stock-truth run has none.
+            let p = dir.join("liblivemods.so");
+            let _ = std::fs::remove_file(&p);
+            println!("[testmap] liblivemods.so: none (--no-livemods)");
+            p
+        } else {
+            own_copy(livemods_override, "liblivemods.so")?
+        };
         let arkfix_so = own_copy(arkfix_override, "libarkfix.so")?;
 
         let save_dir_name = format!("TestMap_{name}");
@@ -423,10 +461,14 @@ pub(crate) fn down(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> 
     let purge = opts.contains(&"--purge");
     let force = opts.contains(&"--force");
     let mut caller_owner: Option<&str> = None;
+    let mut reason: Option<&str> = None;
     let mut i = 0;
     while i < opts.len() {
         if opts[i] == "--owner" && i + 1 < opts.len() {
             caller_owner = Some(opts[i + 1]);
+            i += 2;
+        } else if opts[i] == "--reason" && i + 1 < opts.len() {
+            reason = Some(opts[i + 1]);
             i += 2;
         } else {
             i += 1;
@@ -441,21 +483,30 @@ pub(crate) fn down(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> 
         };
         if let Some(who) = caller_owner {
             if who != e.owner && !force {
-                return Err(format!("testmap '{name}' is owned by '{}'; pass --force to stop it", e.owner));
+                return Err(format!("refused: testmap '{name}' is held by '{}'; pass --owner {} (or --force)", e.owner, e.owner));
             }
         }
         e
     };
 
+    // Who stopped it and why, in the journal and beside the testmap (Dec 14: a testmap found
+    // "already failed" with nobody knowing whether the reaper, its TTL or a crash ended it).
+    let by = reason.map(String::from).unwrap_or_else(|| format!("manual by {}", caller_owner.map(String::from).unwrap_or_else(default_owner)));
     let state = user_unit_state(&entry.unit);
+    if !is_unit_running_state(&state) {
+        println!("testmap '{}' was not running ({state}): {}", entry.name, describe_exit(&entry.unit));
+    }
+    let _ = Command::new("logger").args(["-t", "ark-testmap", &format!("testmap {} stopped: {by}", entry.name)]).status();
+    let _ = std::fs::write(entry.dir.join("stopped.txt"), format!("{} {by}\n", crate::util::now_unix()));
     if is_unit_running_state(&state) {
-        println!("stopping testmap '{}' ({})...", entry.name, entry.unit);
+        println!("stopping testmap '{}' ({}, {by})...", entry.name, entry.unit);
         let _ = Command::new("systemctl")
             .args(["--user", "stop", &entry.unit])
             .stdin(Stdio::null())
             .status();
         let target = crate::wait::target_from_testmap(c, &entry);
         crate::wait::wait_stopped(&target)?;
+        println!("testmap '{}' exited: {}", entry.name, describe_exit(&entry.unit));
     }
     let _ = Command::new("systemctl")
         .args(["--user", "reset-failed", &entry.unit])
@@ -480,6 +531,38 @@ pub(crate) fn down(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> 
         println!("stopped testmap '{}' (ports {}/{}/{} released)", entry.name, entry.game_port, entry.query_port, entry.rcon_port);
     }
     Ok(())
+}
+
+/// How a stopped unit ended, from systemd's `Result`, `ExecMainCode` and `ExecMainStatus`.
+fn describe_exit(unit: &str) -> String {
+    let out = Command::new("systemctl")
+        .args(["--user", "show", "-p", "Result", "-p", "ExecMainCode", "-p", "ExecMainStatus", "-p", "InactiveEnterTimestamp", unit])
+        .stdin(Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    exit_summary(&out)
+}
+
+/// `systemctl show` lines -> one sentence. SIGABRT (code 2 = killed, or 3 = dumped, status 6) after
+/// a stop is UE4's own shutdown abort that every testmap hits, not a crash from the change under test.
+pub(crate) fn exit_summary(show: &str) -> String {
+    let get = |k: &str| show.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).unwrap_or("").trim().to_string();
+    let (result, code, status, at) = (get("Result"), get("ExecMainCode"), get("ExecMainStatus"), get("InactiveEnterTimestamp"));
+    let at = if at.is_empty() { String::new() } else { format!(" at {at}") };
+    match (code.as_str(), status.as_str()) {
+        ("2" | "3", "6") => format!("SIGABRT{at} (the known UE4 abort on stop; not a crash from your change)"),
+        ("2" | "3", s) => format!("killed by signal {s}{at} (result {result})"),
+        ("1", "0") => format!("clean exit{at}"),
+        ("1", s) => format!("exit status {s}{at} (result {result})"),
+        _ => format!("result {}{at}", if result.is_empty() { "unknown" } else { &result }),
+    }
+}
+
+/// Workshop IDs of a `live-mods.txt` body in load order; `None` when it lists none.
+pub(crate) fn live_mod_ids(body: &str) -> Option<Vec<String>> {
+    let ids: Vec<String> = body.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect();
+    if ids.is_empty() { None } else { Some(ids) }
 }
 
 /// The off-PC client loads a map for about 6 minutes under Wine without sending a packet,
@@ -880,6 +963,38 @@ mod tests {
         assert!(parse_up_opts(&["--owner", "w", "--offpc-client"]).unwrap().offpc_client);
         assert!(!parse_up_opts(&["--no-offpc-client", "--wait"]).unwrap().offpc_client);
         assert!(parse_up_opts(&["--bogus"]).unwrap_err().contains("unknown option '--bogus'"));
+    }
+
+    #[test]
+    fn up_help_lists_every_flag_the_parser_takes() {
+        let help = parse_up_opts(&["--help"]).unwrap_err();
+        for flag in ["--owner", "--map", "--from-save", "--mods", "--livemods", "--no-livemods", "--arkfix", "--arkfix-mask", "--no-dinos", "--no-offpc-client", "--lan", "--supervised", "--prod-gate", "--wait", "--force"] {
+            assert!(help.contains(flag), "{flag} missing from UP_USAGE");
+        }
+        assert!(parse_up_opts(&["--no-livemods"]).unwrap().no_livemods);
+        assert!(parse_up_opts(&["--no-livemods", "--livemods", "/srv/ark/x.so"]).is_err());
+    }
+
+    #[test]
+    fn a_stopped_testmap_says_how_it_ended() {
+        assert!(exit_summary("Result=signal\nExecMainCode=2\nExecMainStatus=6\n").contains("known UE4 abort on stop"));
+        assert!(exit_summary("Result=core-dump\nExecMainCode=3\nExecMainStatus=11\n").contains("signal 11"));
+        assert!(exit_summary("Result=success\nExecMainCode=1\nExecMainStatus=0\n").starts_with("clean exit"));
+        assert!(exit_summary("").contains("unknown"));
+    }
+
+    #[test]
+    fn from_save_takes_the_live_maps_mod_list_in_load_order() {
+        assert_eq!(live_mod_ids("731604991\n\n 1404697612 \n# note\n").unwrap(), vec!["731604991", "1404697612"]);
+        assert_eq!(live_mod_ids("\n"), None);
+    }
+
+    #[test]
+    fn testmaps_never_hardcode_the_3_hz_idle_switch() {
+        // Dec 14: a literal -nitradotest2 in the launch line ran every sim testmap at 3 Hz.
+        let src = include_str!("provision.rs");
+        let hardcoded = src.lines().filter(|l| l.contains("-nitradotest2") && !l.contains("low_tick") && !l.trim_start().starts_with("//") && !l.contains("contains(")).count();
+        assert_eq!(hardcoded, 0);
     }
 
     #[test]

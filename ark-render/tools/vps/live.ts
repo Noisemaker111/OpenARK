@@ -180,6 +180,18 @@ export async function buildGateTools(): Promise<{ gate: string; ark: string; swa
   return { gate, ark: b.ark, swarm: `${gate}/${targetSpec(GATE_TOOLS[1]).artifacts[0]!.file}`, hash: b.hashes.gate!, compiled: b.compiled };
 }
 
+/** The error a failed server build throws: the step that failed, its command, the output tail, and ssh's own stderr. */
+export function describeLiveBuildFailure(status: number | null, out: string, stderr: string): string {
+  const step = out.match(/^LIVE_STEP_FAILED (\S+) exit (\d+): (.*)$/m);
+  const head = step
+    ? `server build failed at step '${step[1]}' (exit ${step[2]}): ${step[3]!.trim().slice(0, 300)}`
+    : out.trim()
+      ? `server build failed (exit ${status}) with no step marker: the host script ended early`
+      : `server build failed (exit ${status}) with no output from the host: ssh or the mux failed (openark vps mux status)`;
+  const body = tail(out.replace(/^LIVE_STEP_FAILED .*$/m, "").trim(), 25);
+  return [head, body, stderr.trim() ? `ssh stderr: ${tail(stderr.trim(), 5)}` : ""].filter(Boolean).join("\n");
+}
+
 async function buildLive(what: "all" | "gate" | { libs: string }): Promise<ServerBuild> {
   const libs = typeof what === "object" ? what.libs : undefined;
   // The synced workspace is the same either way (a partial member list breaks Cargo); `libs` only narrows what builds.
@@ -202,13 +214,22 @@ d="$WS/live/\${h1:0:12}-\${h2:0:12}"; mkdir -p "$d"
 cp ${so0} ${so1} "$d/"`;
   // The cargo env may start with `VAR=...;`, so the build runs in a subshell: its exit status is cargo's.
   // Old artifacts are removed first so a failed build can never hand back a stale binary.
-  const script = `mkdir -p ${shQuote(top)} && touch ${shQuote(`${top}/.last-used`)}
+  // Every step names itself, and the ERR trap prints the one that failed: Dec 14, `--build-only`
+  // failed twice with "server build failed (exit 2):" and an empty tail after a successful cargo build.
+  const script = `set -E
+STEP=prepare
+trap 'rc=$?; echo "LIVE_STEP_FAILED $STEP exit $rc: $BASH_COMMAND"' ERR
+mkdir -p ${shQuote(top)} && touch ${shQuote(`${top}/.last-used`)}
+STEP=sync
 ${syncPrelude(ws, members, "live")}
+STEP=cargo
 rm -f ${built.map((f) => `target/release/${f}`).join(" ")}
-if ! ( ${cargoEnv(specs[0]!, "release")} nice -n 5 cargo build --release ${pkgs} ) > "$WS/live-build.log" 2>&1; then tail -30 "$WS/live-build.log"; exit 1; fi
+if ! ( ${cargoEnv(specs[0]!, "release")} nice -n 5 cargo build --release ${pkgs} ) > "$WS/live-build.log" 2>&1; then tail -30 "$WS/live-build.log"; echo "LIVE_STEP_FAILED cargo exit 1: cargo build --release ${pkgs.replace(/'/g, "")}"; exit 1; fi
 grep -oE 'Compiling (arkfix|livemods|arkswarm|ark-[a-z-]+|game-toolkit)' "$WS/live-build.log" | sed 's/Compiling /compiled /' | sort -u | tr '\\n' ' ' || true; echo
+STEP=hash-libraries
 cd target/release
 ${libDir}
+STEP=copy-gate-tools
 h3=$(cat ${ark} ${swarm} | sha256sum | cut -c1-64)
 g="$WS/live/gate-\${h3:0:12}"
 if [ ! -x "$g/${ark}" ]; then mkdir -p "$g.new" && cp ${ark} ${swarm} "$g.new/" && rm -rf "$g" && mv "$g.new" "$g"; fi
@@ -217,7 +238,7 @@ echo "LIVE_ARTIFACTS $d $h1 $h2 $g $h3"
   const r = await sshRun(`bash -c ${shQuote(script)} 2>&1`, { input: buf, capture: true });
   const out = String(r.stdout);
   const m = out.match(/LIVE_ARTIFACTS (\S+) ([0-9a-f]{64}) ([0-9a-f]{64}) (\S+) ([0-9a-f]{64})/);
-  if (r.status !== 0 || !m) throw new Error(`server build failed (exit ${r.status}):\n${tail(out, 25)}`);
+  if (r.status !== 0 || !m) throw new Error(describeLiveBuildFailure(r.status, out, String(r.stderr)));
   const list = out.match(/^compiled .*$/m)?.[0].replace(/compiled /g, "").trim();
   const compiled = list ? `compiled ${list.split(/\s+/).join(", ")}` : "nothing compiled (up to date)";
   return {

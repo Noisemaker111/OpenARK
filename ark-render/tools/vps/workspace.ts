@@ -22,6 +22,9 @@ export interface CrateMeta {
   directWindowsDep: boolean;
   /** Declares its own `[workspace]` (e.g. `crates/ark-texwire`): built/tested via `--manifest-path`, never a member. */
   standalone?: boolean;
+  /** A repo-root workspace member no ark-render crate depends on (`../games/evolved/ark-package`):
+   *  built/tested via `--manifest-path` inside the host's parent workspace. */
+  rootOnly?: boolean;
   /** Repo-relative files outside `src/` that `src/` pulls in with `include_str!`/`include_bytes!`. */
   assets?: string[];
 }
@@ -304,6 +307,31 @@ export function discoverWorkspace(repoDir = REPO): WorkspaceGraph {
     if (!byName.has(meta.pkg)) byName.set(meta.pkg, meta);
     if (!byName.has(meta.dirName)) byName.set(meta.dirName, meta);
     enqueueExternal(meta.localDeps);
+  }
+
+  // Repo-root workspace members nothing here depends on (ark-package, ark-save): `vps build/test
+  // ark-package` said "did not match any packages" and workers wrote their own remote builders (Dec 14).
+  const rootToml = join(repoDir, "..", "Cargo.toml");
+  if (existsSync(rootToml)) {
+    for (const m of parseWorkspaceMembers(readFileSync(rootToml, "utf8"))) {
+      const dep = `../${m.replace(/\\/g, "/").replace(/\/+$/, "")}`;
+      if (byDir.has(dep) || !existsSync(join(repoDir, dep, "Cargo.toml"))) continue;
+      const meta = { ...parseCrateToml(readFileSync(join(repoDir, dep, "Cargo.toml"), "utf8"), dep, repoDir), rootOnly: true };
+      members.push(meta);
+      byDir.set(meta.dir, meta);
+      if (!byName.has(meta.pkg)) byName.set(meta.pkg, meta);
+      if (!byName.has(meta.dirName)) byName.set(meta.dirName, meta);
+    }
+    // A root-only crate's own path deps that no ark-render crate reached (ue-archive under ark-save).
+    for (const m of [...members.filter((x) => x.rootOnly)]) {
+      for (const dep of m.localDeps) {
+        if (byDir.has(dep) || !existsSync(join(repoDir, dep, "Cargo.toml"))) continue;
+        const meta = { ...parseCrateToml(readFileSync(join(repoDir, dep, "Cargo.toml"), "utf8"), dep, repoDir), rootOnly: true };
+        members.push(meta);
+        byDir.set(meta.dir, meta);
+        if (!byName.has(meta.pkg)) byName.set(meta.pkg, meta);
+      }
+    }
   }
 
   return { members, standalone, byDir, byName };

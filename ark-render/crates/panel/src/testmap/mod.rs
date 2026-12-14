@@ -18,12 +18,13 @@ use std::process::{Command, Stdio};
 pub fn cmd(c: &Config, args: &[&str]) -> Result<(), String> {
     match args {
         ["list"] | [] => list(c),
+        ["up", "--help" | "-h", ..] | ["up"] => Err(provision::UP_USAGE.into()),
         ["up", name, rest @ ..] => provision::up(c, name, rest, None),
         ["hold", name, rest @ ..] => hold(c, name, rest),
         ["down", name, rest @ ..] => provision::down(c, name, rest),
         ["status", name, rest @ ..] => status_one(c, name, rest),
         _ => Err(
-            "usage:\n  ark testmap hold <name> [up options]   up for as long as this command's input stays open\n  ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <id,id>] [--livemods <so>] [--arkfix <so>] [--no-dinos] [--no-offpc-client] [--supervised] [--prod-gate] [--wait] [--force]\n  ark testmap down <name> [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
+            "usage:\n  ark testmap hold <name> [up options]   up for as long as this command's input stays open\n  ark testmap up <name> [options]        (ark testmap up --help lists every option)\n  ark testmap down <name> [--owner <who>] [--reason <text>] [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
                 .into(),
         ),
     }
@@ -149,8 +150,13 @@ fn status_one(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
         println!("unit:     {}", e.unit);
         println!("map:      {}{}", e.map, if e.no_dinos { " (-NoDinos)" } else { "" });
         println!("ports:    game={} raw={} query={} rcon={}", e.game_port, e.game_port + 1, e.query_port, e.rcon_port);
+        println!("password: {} (join: game join <host>:{} --password {})", e.server_password, e.query_port, e.server_password);
         println!("state:    {}", e.state_dir.display());
         println!("livemods: {}", e.livemods_so.display());
+        println!("arkfix:   {}", e.arkfix_so.display());
+        if let Ok(s) = std::fs::read_to_string(e.dir.join("stopped.txt")) {
+            println!("stopped:  {}", s.trim());
+        }
         println!("log:      {}/ShooterGame/Saved/Logs/{}", c.server_dir().display(), e.log_file);
     }
     Ok(())
