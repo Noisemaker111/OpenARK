@@ -138,7 +138,7 @@ describe("ensureBaselineMergeDriver", () => {
 });
 
 describe("two branches edit the baseline and the tick list (Stage 57 done-when proof)", () => {
-  test("merges with zero conflicts: baseline union/min/drop + both tick insertions survive", { timeout: 60_000 }, () => {
+  test("merges with zero conflicts: baseline union/min/drop + both tick insertions survive", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-merge-"));
     try {
       gitOk(root, ["init", "-q", "-b", "main"]);

@@ -42,7 +42,9 @@ if (import.meta.main) {
     [process.execPath, "tools/openark.ts", "hygiene-check"],
     // Root tools/site typecheck (deps from package.json + bun.lock). It caught tools/pack-patcher.ts calling removed variables.
     [process.execPath, "x", "tsc", "--noEmit", "-p", "."],
-    [process.execPath, "test", ...rootTests(cwd)],
+    // Many tests spawn real git/bun/cargo; with several agents building on this PC one can take minutes,
+    // so the gate allows 3 min per test instead of bun's 5 s (a timeout under load is not a failure of the code).
+    [process.execPath, "test", "--timeout", "180000", ...rootTests(cwd)],
     // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
     [process.execPath, "ark-render/tools/prologues.ts"],
     // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).

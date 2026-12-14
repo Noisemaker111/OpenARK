@@ -245,6 +245,25 @@ unsafe extern "C" fn on_device() {
     SWAPPED.set(()).ok();
 }
 
+/// Logs every Rust panic (location + message) to ark-render.log before the default hook:
+/// a GUI process has no stderr consumer, and the default hook alone left three join crashes
+/// (Dec 13 2026, BEX64 in `panic_with_hook`) with no recorded cause.
+fn install_panic_hook() {
+    use std::sync::Once;
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let loc = info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column())).unwrap_or_else(|| "?".into());
+            let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown payload".into());
+            log(&format!("panic at {loc}: {msg}"));
+            prev(info);
+        }));
+    });
+}
+
 /// Entry point called by `d3d11.dll` (`ark-loader`) both at launch (before `WinMain`)
 /// and during a between-frames hot-swap (`is_hotswap == 1`).
 #[unsafe(no_mangle)]
@@ -256,6 +275,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
     if host_ptr.is_null() {
         return -1;
     }
+    install_panic_hook();
     let abi = unsafe { (*host_ptr).abi_version };
     if abi != LOADER_ABI_V1 {
         return -2;

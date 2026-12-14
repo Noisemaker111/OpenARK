@@ -59,7 +59,7 @@ function readyCli(cwd: string, ...args: string[]) {
 }
 
 describe("openark ready CLI on a real git repo", () => {
-  test("dry-run reports the plan without mutating; dirty tree refuses; --json parses", { timeout: 60_000 }, () => {
+  test("dry-run reports the plan without mutating; dirty tree refuses; --json parses", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-"));
     try {
       gitOk(root, ["init", "-q", "-b", "main"]);
@@ -98,7 +98,7 @@ describe("openark ready CLI on a real git repo", () => {
     }
   });
 
-  test("non-dry ready rebases on origin/main, registers the driver, runs checks, prints the SHA", { timeout: 60_000 }, () => {
+  test("non-dry ready rebases on origin/main, registers the driver, runs checks, prints the SHA", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-"));
     try {
       gitOk(root, ["init", "-q", "-b", "main"]);
