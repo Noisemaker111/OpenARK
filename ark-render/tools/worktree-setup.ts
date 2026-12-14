@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
-// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links the shared repo-root `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, `crates/panel/web/node_modules` and the engine's `node_modules`, and verifies `kache` Rust compile cache. One shared `target/` per checkout (repo-root `.cargo/config.toml`) means a worktree never grows a second multi-GB build folder.
+// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links the shared repo-root `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, `crates/panel/web/node_modules` and the engine's `node_modules`, verifies `kache` Rust compile cache, and registers the hygiene-baseline git merge driver (`openark-baseline`, tools/merge-baseline.ts) so worker branches merge the oversize baseline without hand-resolving. One shared `target/` per checkout (repo-root `.cargo/config.toml`) means a worktree never grows a second multi-GB build folder.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
+import { ensureBaselineMergeDriver, type BaselineMergeDriverResult } from "../../tools/merge-baseline.ts";
 import { mainCheckout } from "./lib/env.ts";
 import { sharedTargetDir } from "./lib/ssh.ts";
 import { ensureWebNodeModules, type EnsureNodeModulesResult } from "./vps/web.ts";
@@ -32,6 +33,8 @@ export interface WorktreeSetupReport {
   webNodeModules: EnsureNodeModulesResult | LinkActionResult;
   sharedDirs: LinkActionResult[];
   kache: KacheStatus;
+  /** Hygiene-baseline merge driver registration (git config shared across worktrees; skipped outside a git checkout). */
+  baselineMergeDriver: BaselineMergeDriverResult;
   ok: boolean;
 }
 
@@ -212,6 +215,8 @@ export function setupWorktree(
     : ensureWebNodeModules(absRepo, absMain);
   const sharedDirs = SHARED_ENGINE_DIRS.map((rel) => linkSharedDir(absRepo, absMain, rel, { check: opts?.check }));
   const kache = detectKache({ repoDir: absRepo, homeDir: opts?.homeDir });
+  // Registers in the shared git config (all worktrees + main checkout see it); `check` only reports.
+  const baselineMergeDriver = ensureBaselineMergeDriver(absRepo, { check: opts?.check });
 
   const pdbOk = pdbscan.action !== "missing";
   const kacheOk = kache.installed && kache.configured;
@@ -226,6 +231,7 @@ export function setupWorktree(
     webNodeModules,
     sharedDirs,
     kache,
+    baselineMergeDriver,
     ok: pdbOk && kacheOk,
   };
 }
@@ -238,6 +244,7 @@ export function formatWorktreeSetupReport(r: WorktreeSetupReport): string {
     `  web deps:      ${r.webNodeModules.action} (${r.webNodeModules.path})`,
     ...r.sharedDirs.map((d) => `  shared:        ${d.action} (${d.path})${d.note ? ` — ${d.note}` : ""}`),
     `  kache:         ${r.kache.installed ? `ok (${r.kache.binary})` : "MISSING"} | rustc-wrapper=${r.kache.configured ? r.kache.source : "not configured (run: kache init)"}`,
+    `  merge driver:  ${r.baselineMergeDriver.action}${r.baselineMergeDriver.script ? ` (${r.baselineMergeDriver.script})` : ""}${r.baselineMergeDriver.note ? ` — ${r.baselineMergeDriver.note}` : ""}`,
   ];
   return lines.join("\n");
 }

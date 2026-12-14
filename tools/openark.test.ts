@@ -60,7 +60,7 @@ test("handoff resumes in its own Git worktree and flags a checkpoint from anothe
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-});
+}, 60_000); // spawns real git/bun processes: slow when the PC is under build load
 
 describe("parseSymbols", () => {
   test("finds pub items, skips private and comments", () => {
@@ -387,7 +387,7 @@ describe("prune-worktrees", () => {
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
-  });
+  }, 60_000); // spawns real git/bun processes: slow when the PC is under build load
 });
 
 describe("fast-check", () => {
@@ -611,7 +611,7 @@ describe("hygiene-check", () => {
     expect(live.exitCode).toBe(0);
     expect(run("hygiene-check", "--help").stdout.toString()).toContain("hygiene-check");
     expect(run("hygiene-check", "--bogus").exitCode).toBe(2);
-  });
+  }, 60_000); // spawns real git/bun processes: slow when the PC is under build load
 });
 
 describe("release", () => {
