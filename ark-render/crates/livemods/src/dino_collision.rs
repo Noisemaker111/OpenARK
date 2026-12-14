@@ -131,7 +131,7 @@ mod runtime {
         VOFF_ON_COMP_COLLISION_SETTINGS_CHANGED, prologue_ok,
     };
     use ark_server_abi::reflect;
-    use ark_server_abi::ue::{TArray, WeakPtr, is_canonical_ptr, is_valid_uobj, weak_get};
+    use ark_server_abi::ue::{TArray, WeakPtr, is_canonical_ptr, is_valid_uobj, read, read_tarray, weak_get};
     use ark_server_abi::watch::Changed;
     use ark_server_abi::world::{active_primal_game_data, for_each_actor, game_world};
     use std::cell::RefCell;
@@ -181,6 +181,14 @@ mod runtime {
         offsets: Option<DinoOffsets>,
         class_kinds: HashMap<usize, DinoClassKind>,
         checked_setups: HashSet<usize>,
+        checked_assets: HashSet<usize>,
+        /// Sweep coverage: dinos visited, meshes without a `SkeletalMesh`/`PhysicsAsset`.
+        dinos_seen: usize,
+        no_asset: usize,
+        /// `<dino class>(skel|nophys|noskel)` for meshes without a physics asset (first 16).
+        no_asset_names: Vec<String>,
+        /// `PhysicsAsset` name -> bones that ignore `PlayerPawn` in it (`*` = tagged by Wildcard).
+        flagged_by_asset: std::collections::BTreeMap<String, Vec<String>>,
         refreshed_meshes: HashSet<usize>,
         /// `PhysicsAsset.BoneName` of bones Wildcard tagged `bUsesSkelCustomIgnore` that are not appendages.
         stock_non_appendage: BTreeSet<String>,
@@ -197,11 +205,11 @@ mod runtime {
         if idx < 0 || idx >= num || !is_canonical_ptr(chunks) {
             return 0;
         }
-        let chunk = unsafe { *((chunks + ((idx as usize) >> 16) * 8) as *const usize) };
+        let chunk = unsafe { read::<usize>(chunks + ((idx as usize) >> 16) * 8) };
         if !is_canonical_ptr(chunk) {
             return 0;
         }
-        unsafe { *((chunk + ((idx as usize) & 0xffff) * 16) as *const usize) }
+        unsafe { read::<usize>(chunk + ((idx as usize) & 0xffff) * 16) }
     }
 
     fn verify_prologues() -> bool {
@@ -275,11 +283,11 @@ mod runtime {
 
     #[inline]
     unsafe fn call_on_collision_settings_changed(comp: usize) {
-        let vt = unsafe { *(comp as *const usize) };
+        let vt = unsafe { read::<usize>(comp) };
         if !is_canonical_ptr(vt) {
             return;
         }
-        let f_addr = unsafe { *((vt + VOFF_ON_COMP_COLLISION_SETTINGS_CHANGED) as *const usize) };
+        let f_addr = unsafe { read::<usize>(vt + VOFF_ON_COMP_COLLISION_SETTINGS_CHANGED) };
         if !is_canonical_ptr(f_addr) {
             return;
         }
@@ -289,57 +297,103 @@ mod runtime {
 
     #[inline]
     unsafe fn player_response(comp: usize) -> u8 {
-        unsafe {
-            *((comp + PRIM_COMP_BODY_INSTANCE + BODY_INST_COLLISION_RESPONSES + ECC_PLAYER_PAWN as usize)
-                as *const u8)
-        }
+        unsafe { read::<u8>(comp + PRIM_COMP_BODY_INSTANCE + BODY_INST_COLLISION_RESPONSES + ECC_PLAYER_PAWN as usize) }
     }
 
-    /// Inspects a dino's `USkeletalMeshComponent::Bodies` to flag appendage `UBodySetup`s with
-    /// `bUsesSkelCustomIgnore` and refreshes PhysX filter data when needed.
-    unsafe fn patch_dino_tail_bones(st: &mut State, mesh: usize) -> (usize, bool) {
-        let data = unsafe { *((mesh + SKEL_MESH_BODIES) as *const usize) };
-        let num = unsafe { *((mesh + SKEL_MESH_BODIES + 8) as *const i32) };
-        if !is_canonical_ptr(data) || num <= 0 || num > 512 {
-            return (0, false);
+    /// First look at a `UBodySetup`: flags it `bUsesSkelCustomIgnore` when its bone is an appendage.
+    /// Returns (flagged now, carries the flag).
+    unsafe fn check_setup(st: &mut State, setup: usize) -> (bool, bool) {
+        let flags_ptr = (setup + BODY_SETUP_FLAGS_1F0) as *mut u32;
+        let flags = unsafe { *flags_ptr };
+        let first_visit = st.checked_setups.insert(setup);
+        if (flags & BIT_USES_SKEL_CUSTOM_IGNORE) != 0 {
+            if first_visit {
+                note_stock_tagged(st, setup);
+            }
+            return (false, true);
         }
-        let mut newly_flagged = 0usize;
+        if !first_visit {
+            return (false, false);
+        }
+        let bone_name = reflect::get::<i32>(setup, "BoneName").and_then(reflect::name).unwrap_or_default();
+        if is_non_blocking_appendage_bone(&bone_name) {
+            unsafe { *flags_ptr = flags | BIT_USES_SKEL_CUSTOM_IGNORE };
+            return (true, true);
+        }
+        (false, false)
+    }
+
+    /// Flags the appendage `UBodySetup`s of the mesh's `SkeletalMesh.PhysicsAsset` once per asset.
+    /// Dinos loaded from a save sit in stasis without physics bodies, so a scan of `Bodies` alone
+    /// never sees them (live TheIsland, Dec 14 2026: `+0 appendage setups` since boot while the
+    /// client flagged them, so client and server disagreed on tails and players rubber-banded).
+    /// Bodies created later read the flag when they are built.
+    unsafe fn flag_physics_asset(st: &mut State, mesh: usize) -> usize {
+        st.dinos_seen += 1;
+        let skel = reflect::get::<usize>(mesh, "SkeletalMesh").unwrap_or(0);
+        let phys = if unsafe { is_valid_uobj(skel) } { reflect::get::<usize>(skel, "PhysicsAsset").unwrap_or(0) } else { 0 };
+        if !unsafe { is_valid_uobj(phys) } {
+            st.no_asset += 1;
+            if st.no_asset_names.len() < 16 {
+                let owner = unsafe { read::<usize>(mesh + OBJ_OUTER) };
+                let why = if unsafe { is_valid_uobj(skel) } { reflect::obj_name(skel) } else { "noskel".into() };
+                st.no_asset_names.push(format!("{}({why})", reflect::class_name(owner)));
+            }
+            return 0;
+        }
+        if !st.checked_assets.insert(phys) {
+            return 0;
+        }
+        let Some(off) = reflect::offset(phys, "BodySetup") else { return 0 };
+        let (data, num) = unsafe { read_tarray(phys + off) };
+        if data.is_null() || num > 512 {
+            return 0;
+        }
+        let mut flagged = 0;
+        let mut bones = Vec::new();
+        for i in 0..num {
+            let setup = unsafe { read::<usize>(data as usize + i * 8) };
+            if !unsafe { is_valid_uobj(setup) } {
+                continue;
+            }
+            let (now, carries) = unsafe { check_setup(st, setup) };
+            flagged += now as usize;
+            if carries {
+                let bone = reflect::get::<i32>(setup, "BoneName").and_then(reflect::name).unwrap_or_default();
+                let stock = !is_non_blocking_appendage_bone(&bone);
+                bones.push(format!("{bone}{}", if stock { "*" } else { "" }));
+            }
+        }
+        if st.flagged_by_asset.len() < 512 {
+            st.flagged_by_asset.insert(reflect::obj_name(phys), bones);
+        }
+        flagged
+    }
+
+    /// Flags appendage `UBodySetup`s (from the physics asset, then any live `Bodies`) and refreshes
+    /// the mesh's PhysX filter data when it already has bodies that carry the flag.
+    unsafe fn patch_dino_tail_bones(st: &mut State, mesh: usize) -> (usize, bool) {
+        let mut newly_flagged = unsafe { flag_physics_asset(st, mesh) };
+        let (data, num) = unsafe { read_tarray(mesh + SKEL_MESH_BODIES) };
+        if !is_canonical_ptr(data as usize) || num > 512 {
+            return (newly_flagged, false);
+        }
         let mut has_custom_ignore_body = false;
-        let ptrs = data as *const usize;
-        for i in 0..(num as usize) {
-            let body = unsafe { *ptrs.add(i) };
+        for i in 0..num {
+            let body = unsafe { read::<usize>(data as usize + i * 8) };
             if !is_canonical_ptr(body) {
                 continue;
             }
-            let wp = unsafe { *((body + BODY_INST_BODY_SETUP) as *const WeakPtr) };
+            let wp = unsafe { read::<WeakPtr>(body + BODY_INST_BODY_SETUP) };
             let setup = weak_get(&wp);
             if !unsafe { is_valid_uobj(setup) } {
                 continue;
             }
-            let flags_ptr = (setup + BODY_SETUP_FLAGS_1F0) as *mut u32;
-            let flags = unsafe { *flags_ptr };
-            let first_visit = st.checked_setups.insert(setup);
-            if (flags & BIT_USES_SKEL_CUSTOM_IGNORE) != 0 {
-                has_custom_ignore_body = true;
-                if first_visit {
-                    note_stock_tagged(st, setup);
-                }
-                continue;
-            }
-            if !first_visit {
-                continue;
-            }
-            let bone_name = reflect::get::<i32>(setup, "BoneName")
-                .and_then(reflect::name)
-                .unwrap_or_default();
-            if is_non_blocking_appendage_bone(&bone_name) {
-                unsafe { *flags_ptr = flags | BIT_USES_SKEL_CUSTOM_IGNORE };
-                newly_flagged += 1;
-                has_custom_ignore_body = true;
-            }
+            let (now, carries) = unsafe { check_setup(st, setup) };
+            newly_flagged += now as usize;
+            has_custom_ignore_body |= carries;
         }
-        let needs_refresh = newly_flagged > 0
-            || (has_custom_ignore_body && !st.refreshed_meshes.contains(&mesh));
+        let needs_refresh = has_custom_ignore_body && !st.refreshed_meshes.contains(&mesh);
         if needs_refresh {
             unsafe { call_on_collision_settings_changed(mesh) };
             st.refreshed_meshes.insert(mesh);
@@ -357,14 +411,14 @@ mod runtime {
         if is_non_blocking_appendage_bone(&bone) {
             return;
         }
-        let outer = unsafe { *((setup + OBJ_OUTER) as *const usize) };
+        let outer = unsafe { read::<usize>(setup + OBJ_OUTER) };
         let asset = if is_canonical_ptr(outer) { reflect::obj_name(outer) } else { String::new() };
         st.stock_non_appendage.insert(format!("{asset}.{bone}"));
     }
 
     #[inline]
     fn classify_dino_class(st: &mut State, actor: usize) -> DinoClassKind {
-        let cls = unsafe { *((actor + OBJ_CLASS) as *const usize) };
+        let cls = unsafe { read::<usize>(actor + OBJ_CLASS) };
         if !is_canonical_ptr(cls) {
             return DinoClassKind::NotDino;
         }
@@ -404,16 +458,16 @@ mod runtime {
 
     /// The same component (`Mesh` or `CapsuleComponent`, at `comp_off`) on the dino's class default object.
     unsafe fn class_default_component(dino: usize, comp_off: usize) -> usize {
-        let cls = unsafe { *((dino + OBJ_CLASS) as *const usize) };
+        let cls = unsafe { read::<usize>(dino + OBJ_CLASS) };
         if !is_canonical_ptr(cls) {
             return 0;
         }
-        let cdo = unsafe { *((cls + CLASS_CDO) as *const usize) };
+        let cdo = unsafe { read::<usize>(cls + CLASS_CDO) };
         if !is_canonical_ptr(cdo) {
             return 0;
         }
-        let comp = unsafe { *((cdo + comp_off) as *const usize) };
-        if is_canonical_ptr(comp) && is_canonical_ptr(unsafe { *((comp + OBJ_CLASS) as *const usize) }) {
+        let comp = unsafe { read::<usize>(cdo + comp_off) };
+        if is_canonical_ptr(comp) && is_canonical_ptr(unsafe { read::<usize>(comp + OBJ_CLASS) }) {
             comp
         } else {
             0
@@ -427,7 +481,7 @@ mod runtime {
         if !unsafe { is_valid_uobj(dino) } {
             return;
         }
-        let flags = unsafe { *((dino + OBJ_FLAGS) as *const u32) };
+        let flags = unsafe { read::<u32>(dino + OBJ_FLAGS) };
         if (flags & (DESTROYED_FLAGS | RF_CLASS_DEFAULT_OBJECT)) != 0 {
             return;
         }
@@ -436,8 +490,8 @@ mod runtime {
             return;
         }
         let Some(off) = resolve_dino_offsets(st, dino) else { return };
-        let team = unsafe { *((dino + off.team_off) as *const i32) };
-        let is_dead = (unsafe { *((dino + off.dead_byte_off) as *const u8) } & off.dead_byte_mask) != 0;
+        let team = unsafe { read::<i32>(dino + off.team_off) };
+        let is_dead = (unsafe { read::<u8>(dino + off.dead_byte_off) } & off.dead_byte_mask) != 0;
         let tamed = was_tamed_passthrough_target(team, kind == DinoClassKind::VehicleOrRaft, is_dead);
         let is_wild = team < super::WILD_TEAM_MAX && !is_dead;
         if !tamed && !is_wild {
@@ -450,7 +504,7 @@ mod runtime {
         }
         let mut all_match = true;
         for comp_off in [off.mesh_off, off.capsule_off] {
-            let comp = unsafe { *((dino + comp_off) as *const usize) };
+            let comp = unsafe { read::<usize>(dino + comp_off) };
             let def = unsafe { class_default_component(dino, comp_off) };
             if !unsafe { is_valid_uobj(comp) } || def == 0 {
                 all_match = false;
@@ -475,7 +529,7 @@ mod runtime {
         if !unsafe { is_valid_uobj(dino) } {
             return (0, 0);
         }
-        let flags = unsafe { *((dino + OBJ_FLAGS) as *const u32) };
+        let flags = unsafe { read::<u32>(dino + OBJ_FLAGS) };
         if (flags & (DESTROYED_FLAGS | RF_CLASS_DEFAULT_OBJECT)) != 0 {
             return (0, 0);
         }
@@ -485,7 +539,7 @@ mod runtime {
         let Some(off) = resolve_dino_offsets(st, dino) else {
             return (0, 0);
         };
-        let mesh = unsafe { *((dino + off.mesh_off) as *const usize) };
+        let mesh = unsafe { read::<usize>(dino + off.mesh_off) };
         if !unsafe { is_valid_uobj(mesh) } {
             return (0, 0);
         }
@@ -541,8 +595,8 @@ mod runtime {
             let mut setups_n = 0usize;
             let mut refresh_n = 0usize;
 
-            let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
-            let chunks = unsafe { *(GUOBJECT_CHUNKS as *const usize) };
+            let total_num = unsafe { read::<i32>(GUOBJECT_NUM) };
+            let chunks = unsafe { read::<usize>(GUOBJECT_CHUNKS) };
 
             let full = force_full || !st.initial_sweep_done;
             if full {
@@ -579,6 +633,18 @@ mod runtime {
                 eprintln!(
                     "livemods: dino_collision: +{setups_n} appendage setups (total {}), +{refresh_n} mesh filter refreshes (total {})",
                     st.total_setups_flagged, st.total_meshes_refreshed
+                );
+            }
+            if full {
+                let per: Vec<String> =
+                    st.flagged_by_asset.iter().map(|(a, b)| format!("{a}=[{}]", b.join(","))).collect();
+                eprintln!(
+                    "livemods: dino_collision: sweep dinos={} no_physics_asset={} [{}] assets={} bones ignoring players per asset (* = stock-tagged non-appendage): {}",
+                    st.dinos_seen,
+                    st.no_asset,
+                    st.no_asset_names.join(" "),
+                    st.checked_assets.len(),
+                    per.join(" ")
                 );
             }
             if full && !st.stock_non_appendage.is_empty() {

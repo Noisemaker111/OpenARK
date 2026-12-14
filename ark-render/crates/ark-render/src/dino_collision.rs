@@ -16,6 +16,7 @@ use crate::game::field::{
 };
 use crate::ue::{FString, TArray, actor_location, read, read_fstring, sym};
 use core::ffi::c_void;
+use game_toolkit::ptr::GamePtr;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering::Acquire};
 use std::sync::{Mutex, OnceLock};
@@ -492,18 +493,17 @@ unsafe fn patch_dino_tail_bones(f: &Fns, st: &mut State, mesh: usize) -> (usize,
     (newly_flagged, needs_refresh)
 }
 
+/// The pointer stored at `base + off` when both are plausible game addresses.
+fn ptr_at(base: usize, off: usize) -> Option<usize> {
+    GamePtr::<u8>::new(base)?.read_at::<usize>(off).filter(|p| GamePtr::<u8>::new(*p).is_some())
+}
+
 /// The same component (at `comp_off` on the actor) on the actor's class default object.
-unsafe fn class_default_component(dino: usize, comp_off: usize) -> usize {
-    let cls = unsafe { read::<usize>(dino as *const c_void, UObjectBase_Class) };
-    if cls < 0x10000 {
-        return 0;
-    }
-    let cdo = unsafe { read::<usize>(cls as *const c_void, UClass_ClassDefaultObject) };
-    if cdo < 0x10000 {
-        return 0;
-    }
-    let comp = unsafe { read::<usize>(cdo as *const c_void, comp_off) };
-    if comp >= 0x10000 && (comp & 0x7) == 0 { comp } else { 0 }
+fn class_default_component(dino: usize, comp_off: usize) -> usize {
+    ptr_at(dino, UObjectBase_Class)
+        .and_then(|cls| ptr_at(cls, UClass_ClassDefaultObject))
+        .and_then(|cdo| ptr_at(cdo, comp_off))
+        .unwrap_or(0)
 }
 
 /// Puts a tamed dino's `Mesh`/`CapsuleComponent` `PlayerPawn` response back to its class default
@@ -511,8 +511,8 @@ unsafe fn class_default_component(dino: usize, comp_off: usize) -> usize {
 unsafe fn restore_tamed_dino(f: &Fns, dino: usize) -> usize {
     let mut n = 0;
     for comp_off in [ACharacter_Mesh, ACharacter_CapsuleComponent] {
-        let comp = unsafe { read::<usize>(dino as *const c_void, comp_off) };
-        let def = unsafe { class_default_component(dino, comp_off) };
+        let comp = ptr_at(dino, comp_off).unwrap_or(0);
+        let def = class_default_component(dino, comp_off);
         if !unsafe { is_valid_uobj(comp) } || def == 0 {
             continue;
         }
@@ -842,7 +842,7 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
         if !unsafe { is_valid_uobj(*d) } {
             continue;
         }
-        if let Some(dl) = actor_location(*d as *const c_void) {
+        if let Some(dl) = actor_location(std::ptr::without_provenance(*d)) {
             let (dx, dy) = (dl[0] - ploc[0], dl[1] - ploc[1]);
             *min = min.min((dx * dx + dy * dy).sqrt());
         }

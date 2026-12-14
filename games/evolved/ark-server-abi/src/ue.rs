@@ -154,6 +154,15 @@ pub unsafe fn fstring_non_empty(addr: usize) -> bool {
     !data.is_null() && num > 1
 }
 
+/// Reads a `T` at `addr` in game memory.
+///
+/// # Safety
+/// `addr` must be mapped, readable and aligned for `T`.
+#[inline]
+pub unsafe fn read<T: Copy>(addr: usize) -> T {
+    unsafe { *(addr as *const T) }
+}
+
 /// # Safety
 /// `base` must point to a readable UE4 `TArray<T>` header.
 #[inline]
