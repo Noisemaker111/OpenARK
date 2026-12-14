@@ -3,14 +3,33 @@
 // The rig logs in with Jon's Steam account. Its joins fail while his ARK runs: password and mods accepted,
 // then ConnectionTimeout "PC: NoPC" (Ragnarok and Aberration, Dec 13 2026, Jon in the world on The Island).
 // So join scenarios defer while any ShooterGame.exe outside the rig runs, and the watcher (watch.ts) runs
-// them when his game closes. Everything here only reads his process; nothing starts, stops or drives it.
+// them when his game closes. Presence (foreground + last input, rig path excluded) says whether he is at it;
+// only a process existing never does — on Dec 13 the open pid was the rig's own stuck ARK. Everything here
+// only reads his process; nothing starts, stops or drives it.
 //
 // Events, no polling: exit is a process-handle wait (`Wait-Process`), starts are a WMI
 // __InstanceCreationEvent subscription on ShooterGame.exe (no admin needed; WMI checks once a second).
 import { join } from "node:path";
 import * as rig from "./rig.ts";
 
-export type JonArk = { pids: number[]; map: string | null };
+export type JonArk = { pids: number[]; map: string | null; presence?: "active" | "idle-open" | "closed" };
+
+/**
+ * Jon's ARK presence via the 4th Wall `presence` tool (foreground + last input), excluding the rig's own tree.
+ * On 2026-12-13 the pid agents waited on (15960) was the rig's stuck ARK itself; `presence` alone would have
+ * called it idle-open, so the rig path is excluded and only Jon's instance counts. Null when presence is absent.
+ */
+export function jonPresence(): { state: "active" | "idle-open" | "closed"; pids: number[] } | null {
+  try {
+    const rigHome = rig.rigHome.toLowerCase();
+    const out = Bun.spawnSync(["presence", "ark", "--json", "--exclude-path", rigHome], { stdout: "pipe", stderr: "pipe" });
+    if (out.exitCode !== 0) return null;
+    const r = JSON.parse(out.stdout.toString()) as { state: "active" | "idle-open" | "closed"; pids: number[] };
+    return { state: r.state, pids: r.pids ?? [] };
+  } catch {
+    return null;
+  }
+}
 
 /** Jon's ARK when it runs (every ShooterGame.exe not started from the rig), with the map his agent pipe reports. */
 export function jonArk(): JonArk | null {
@@ -21,13 +40,15 @@ export function jonArk(): JonArk | null {
     const st = JSON.parse(rig.openark(["game", "state", "--pid", String(pids[0]), "--timeout", "5", "--json"])) as { state?: { map?: string; server?: string } };
     map = st.state?.map ?? st.state?.server ?? null;
   } catch {}
-  return { pids, map };
+  const p = jonPresence();
+  return { pids, map, presence: p?.state };
 }
 
 /** The one-line reason a Steam scenario cannot run now, or null when the account is free. */
 export function steamInUse(jon: JonArk | null): string | null {
   if (!jon) return null;
-  return `deferred: Steam account in use (Jon's ARK pid ${jon.pids.join(", ")}${jon.map ? ` on ${jon.map}` : ""}); it runs when his game closes (bun tools/accept/watch.ts start)`;
+  const where = jon.presence === "active" ? `Jon is at it (pid ${jon.pids.join(", ")})` : `Jon's ARK open but not foreground (pid ${jon.pids.join(", ")})`;
+  return `deferred: Steam account in use (${where}${jon.map ? ` on ${jon.map}` : ""}); it runs when his game closes (bun tools/accept/watch.ts start)`;
 }
 
 /** Parse one `pid|path` line from the start watcher: Jon's start, the rig's own start (ignored), or noise. */

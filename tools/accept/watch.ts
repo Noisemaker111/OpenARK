@@ -8,13 +8,14 @@
 //   bun tools/accept/watch.ts run [--once]   the same loop in the foreground (--once: one window, then exit)
 //
 // Loop, every step an event (jon.ts): Jon's ARK open -> wait for its pids to exit. Closed -> `accept run` the
-// join scenarios that are not PROVEN, racing a ShooterGame start: if Jon launches, the accept run is killed and
-// the rig's ARK closed (only its pid). Then wait for his next launch, so a failure is retried once per window,
-// not in a loop. It runs the checkout it was started from (`accept run --repo <that checkout>`).
+// join scenarios that are not PROVEN, racing a ShooterGame start and (via `presence watch ark --until active`,
+// rig path excluded) Jon coming back to an idle-open ARK: either way the accept run is killed and the rig's ARK
+// closed (only its pid). Then wait for his next launch, so a failure is retried once per window, not in a loop.
+// It runs the checkout it was started from (`accept run --repo <that checkout>`).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rig from "./rig.ts";
-import { arkStarts, waitExit } from "./jon.ts";
+import { arkStarts, jonPresence, waitExit } from "./jon.ts";
 import { steamIds } from "./scenarios.ts";
 
 const STATE = join(rig.rigHome, "watch.json");
@@ -94,14 +95,16 @@ async function runWindow(ids: string[], nextJon: Promise<number>): Promise<numbe
   return won.code;
 }
 
-/** What the loop sees and does; the real one is below, tests pass a model (watch.test.ts). */
+/** What the loop sees and does; the real one is below, tests pass a model (scenarios.test.ts). */
 export type LoopIo = {
   nextJon: () => Promise<number>;
   jonPids: () => number[];
   waitExit: (pids: number[]) => Promise<void>;
   rows: () => StatusRow[];
-  /** Exit code of `accept run`, or null when Jon launched first. */
-  runWindow: (ids: string[], nextJon: Promise<number>) => Promise<number | null>;
+  /** Exit code of `accept run`, or null when Jon launched or came back to his ARK first. */
+  runWindow: (ids: string[], jonBack: Promise<number>) => Promise<number | null>;
+  /** Resolves when Jon's ARK is next active (foreground use); joins the launch race only when present. */
+  nextActive?: () => Promise<void>;
   log: (s: string) => void;
 };
 
@@ -119,7 +122,8 @@ export async function loop(once: boolean, io: LoopIo): Promise<number> {
     const todo = waiting(io.rows());
     let code: number | null = 0;
     if (todo.length) {
-      code = await io.runWindow(todo, nextJon);
+      const jonBack = io.nextActive ? Promise.race([nextJon, io.nextActive().then(() => 0)]) : nextJon;
+      code = await io.runWindow(todo, jonBack);
       if (code === null) continue;
       nextJon = io.nextJon();
     } else io.log("nothing waits: every join scenario is PROVEN on these files");
@@ -130,13 +134,35 @@ export async function loop(once: boolean, io: LoopIo): Promise<number> {
   }
 }
 
+/** `presence watch ark --until active` (rig path excluded): resolves when Jon's own ARK next becomes active. */
+function nextJonActive(): Promise<void> {
+  const rigHome = rig.rigHome.toLowerCase();
+  const p = Bun.spawn(["presence", "watch", "ark", "--until", "active", "--exclude-path", rigHome], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  return (async () => {
+    for await (const chunk of p.stdout as unknown as AsyncIterable<Uint8Array>) {
+      for (const line of new TextDecoder().decode(chunk).split("\n")) {
+        if (!line.trim()) continue;
+        try {
+          const r = JSON.parse(line) as { state: string };
+          if (r.state === "active") {
+            p.kill();
+            return;
+          }
+        } catch {}
+      }
+    }
+    await p.exited;
+  })();
+}
+
 async function runLoop(once: boolean): Promise<number> {
   mkdirSync(rig.rigHome, { recursive: true });
   const starts = arkStarts();
   await starts.ready;
   log(`watching ${rig.root}; join scenarios: ${steamIds.join(", ")}`);
+  const nextActive = jonPresence() ? nextJonActive : undefined;
   try {
-    return await loop(once, { nextJon: starts.nextJon, jonPids: rig.jonPids, waitExit, rows: () => acceptRows(), runWindow, log });
+    return await loop(once, { nextJon: starts.nextJon, jonPids: rig.jonPids, waitExit, rows: () => acceptRows(), runWindow, nextActive, log });
   } finally {
     starts.stop();
   }
@@ -177,10 +203,13 @@ export function windowNote(rows: StatusRow[]): string | null {
   const todo = waiting(rows);
   if (!todo.length) return null;
   const jon = rig.jonPids();
+  const p = jonPresence();
   const w = watcher();
   return [
     `waiting for Jon's ARK to close (they log in with his Steam account): ${todo.join(", ")}`,
-    jon.length ? `Jon's ARK is open now (pid ${jon.join(", ")})` : "Jon's ARK is closed now: `accept run` proves them",
+    jon.length
+      ? `Jon's ARK is ${p?.state === "active" ? "active" : "open but not foreground"} now (pid ${jon.join(", ")})`
+      : "Jon's ARK is closed now: `accept run` proves them",
     w ? `the watcher (pid ${w.pid}) runs them when it closes` : "start the watcher: bun tools/accept/watch.ts start",
   ].join("; ");
 }
