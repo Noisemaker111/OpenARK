@@ -92,8 +92,12 @@ describe("join scenarios wait for Jon's ARK to close (they share his Steam accou
   });
   test("deferral reason names his pid and map; free account gives none", () => {
     expect(steamInUse(null)).toBeNull();
-    expect(steamInUse({ pids: [6872], map: "TheIsland" })).toStartWith("deferred: Steam account in use (Jon's ARK pid 6872 on TheIsland)");
+    expect(steamInUse({ pids: [6872], map: "TheIsland" })).toStartWith("deferred: Steam account in use (Jon's ARK open but not foreground (pid 6872) on TheIsland)");
     expect(steamInUse({ pids: [1, 2], map: null })).toContain("pid 1, 2)");
+  });
+  test("presence says whether Jon is at his ARK or it is merely open (Dec 13: the open pid was the rig's own)", () => {
+    expect(steamInUse({ pids: [6872], map: "TheIsland", presence: "active" })).toContain("Jon is at it (pid 6872) on TheIsland");
+    expect(steamInUse({ pids: [6872], map: null, presence: "idle-open" })).toContain("open but not foreground (pid 6872)");
   });
   test("a ShooterGame start from the rig is ignored; any other start (or an unreadable path) is Jon's", () => {
     const rigExe = "C:\\Rig\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe";
