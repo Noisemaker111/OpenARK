@@ -3,11 +3,18 @@
 //!   arkpkg props <file|dir>...       every export written back from its decoded properties; what stays raw
 //!   arkpkg fields <file|dir>...      every class, function, property, struct and enum export decoded, its
 //!                                    bytecode checked against both stored sizes, written back byte for byte
+//!   arkpkg defaults-request <Content> the class-defaults request (stdout): every class default object
+//!                                    and the properties its package sets
+//!   arkpkg defaults <dump> <Content> every class default object's decoded values against a server's
+//!                                    class-defaults dump (identical, emptied on load, differing, not compared)
 //!   arkpkg show <file>               summary, imports, exports and their properties of one package
+use ark_contracts::class_defaults as cd;
+use ark_package::defaults::{check, Unloaded};
 use ark_package::fields::Field;
-use ark_package::props::Value;
+use ark_package::props::{Props, Value, RF_CLASS_DEFAULT_OBJECT};
 use ark_package::{script, Package};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -261,6 +268,160 @@ fn fields(paths: &[String]) -> bool {
     failures.is_empty()
 }
 
+/// Every class default object in the packages under `root`, with its package (`/Game/...`), its
+/// path and its decoded properties (or why they did not decode).
+fn each_default_object(root: &Path, files: &[PathBuf], mut f: impl FnMut(&Package, &str, String, Result<&Props, String>)) {
+    for file in files {
+        let Ok(b) = std::fs::read(file) else { continue };
+        let Ok(p) = Package::read(&b) else { continue };
+        let rel = file.strip_prefix(root).unwrap_or(file).with_extension("");
+        let pkg = format!("/Game/{}", rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"));
+        for (i, e) in p.exports.iter().enumerate() {
+            if e.object_flags & RF_CLASS_DEFAULT_OBJECT == 0 {
+                continue;
+            }
+            let path = p.path_of(i as i32 + 1, &pkg);
+            match p.check_body(&b, e) {
+                Ok((body, _)) => {
+                    let empty = Props { props: vec![], end: e.object_name };
+                    f(&p, &pkg, path, Ok(body.props.as_ref().unwrap_or(&empty)));
+                }
+                Err(err) => f(&p, &pkg, path, Err(err)),
+            }
+        }
+    }
+}
+
+/// Step 3b, the request: every class default object under `content` and the properties its
+/// package sets, which the server then writes whatever their value (`class-defaults.req`).
+fn defaults_request(content: &str) -> bool {
+    let root = Path::new(content);
+    let mut files = Vec::new();
+    walk(root, &mut files);
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let (mut objects, mut names) = (0u64, 0u64);
+    each_default_object(root, &files, |p, _, path, props| {
+        let Ok(props) = props else { return };
+        let mut seen = std::collections::HashSet::new();
+        let list: Vec<String> = props.props.iter().map(|x| p.name(x.name)).filter(|n| seen.insert(n.to_ascii_lowercase())).collect();
+        objects += 1;
+        names += list.len() as u64;
+        let _ = out.write_all(cd::request_line(&path, &list).as_bytes());
+    });
+    let _ = out.flush();
+    eprintln!("{content}: {objects} default objects, {names} properties requested");
+    true
+}
+
+/// Step 3b: every package's class default objects against a server's class-defaults dump.
+fn defaults(dump: &str, content: &str) -> bool {
+    let t0 = Instant::now();
+    let cd::Dump { classes, objects } = match std::fs::read_to_string(dump).map_err(|e| e.to_string()).and_then(|t| cd::parse(&t)) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("{dump}: {e}");
+            return false;
+        }
+    };
+    let by_path: HashMap<String, &cd::Object> = objects.iter().map(|o| (o.path.to_ascii_lowercase(), o)).collect();
+    let root = Path::new(content);
+    let mut files = Vec::new();
+    walk(root, &mut files);
+    let (mut matched, mut not_loaded, mut identical, mut zeroed, mut enum_max, mut dormant, mut skipped, mut differ) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut refs = Unloaded::new(root, &classes);
+    let mut unloaded: BTreeMap<&str, (u64, String)> = BTreeMap::new();
+    let (mut not_on_server, mut server_only) = (Tally::default(), Tally::default());
+    // (property, server class, flags) -> (count, first example)
+    let mut by_prop: BTreeMap<(String, String, u64), (u64, String)> = BTreeMap::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut failures: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    each_default_object(root, &files, |p, pkg, path, props| {
+        let Some(server) = by_path.get(&path.to_ascii_lowercase()) else {
+            not_loaded += 1;
+            return;
+        };
+        seen.insert(path.to_ascii_lowercase());
+        matched += 1;
+        let props = match props {
+            Ok(props) => props,
+            Err(err) => {
+                failures.entry(format!("properties: {}", kind(&err))).or_default().push(format!("{path}: {err}"));
+                return;
+            }
+        };
+        let mut values = Vec::new();
+        p.flatten(props, pkg, "", &mut values);
+        let c = check(&values, server, &mut |p| refs.why(p));
+        identical += c.identical as u64;
+        zeroed += c.zeroed as u64;
+        enum_max += c.enum_max as u64;
+        dormant += c.dormant as u64;
+        for (k, why) in &c.unloaded {
+            let e = unloaded.entry(why).or_default();
+            e.0 += 1;
+            if e.1.is_empty() {
+                e.1 = format!("{path} {k}");
+            }
+        }
+        skipped += c.skipped as u64;
+        differ += c.differ.len() as u64;
+        for d in &c.differ {
+            let prop = d.key.split(['.', '[', '#']).next().unwrap_or(&d.key).to_string();
+            let e = by_prop.entry((prop, d.kind.clone(), d.flags)).or_default();
+            e.0 += 1;
+            if e.1.is_empty() {
+                e.1 = format!("{path} {}: package {}, server {}", d.key, d.package, d.server);
+            }
+        }
+        c.not_on_server.iter().for_each(|k| not_on_server.add(k.split('#').next().unwrap_or(k).to_string(), 0));
+        c.server_only.iter().for_each(|(k, kind, flags)| server_only.add(format!("{} ({kind}, flags {flags:#x})", k.split('#').next().unwrap_or(k)), 0));
+    });
+    let count = |t: &Tally, n: usize| {
+        let mut v: Vec<_> = t.0.iter().map(|(k, (c, _))| (*c, k.clone())).collect();
+        v.sort_by_key(|(c, k)| (std::cmp::Reverse(*c), k.clone()));
+        let total: u64 = v.iter().map(|(c, _)| c).sum();
+        (total, v.iter().take(n).map(|(c, k)| format!("{k} {c}")).collect::<Vec<_>>().join(", "))
+    };
+    let mut only = Tally::default();
+    for o in objects.iter().filter(|o| !seen.contains(&o.path.to_ascii_lowercase())) {
+        only.add(o.path.split('/').take(4).collect::<Vec<_>>().join("/"), 0);
+    }
+    let (n_only, top_only) = count(&only, 12);
+    println!(
+        "{dump}: {} default objects ({} native classes in {} script packages) against {} packages in {:.1} s: {matched} in both, {n_only} only on the server ({top_only}), {not_loaded} in packages the server had not loaded",
+        objects.len(),
+        classes.len(),
+        classes.iter().filter_map(|c| c.split_once('.')).map(|(p, _)| p.to_ascii_lowercase()).collect::<std::collections::HashSet<_>>().len(),
+        files.len(),
+        t0.elapsed().as_secs_f64(),
+    );
+    let unloaded_n: u64 = unloaded.values().map(|(c, _)| c).sum();
+    println!(
+        "  values: {identical} identical, {differ} differ, {skipped} not compared (text, lazy, weak, delegates, structs with non-plain members); stock load rules: {zeroed} strings the dedicated server empties (flag {:#x}), {enum_max} enum values stored as None that load as the enum's _MAX, {dormant} structures made to start dormant, {unloaded_n} references to objects that do not load there",
+        cd::CPF_ZERO_ON_DEDICATED_LOAD
+    );
+    for (why, (c, example)) in &unloaded {
+        println!("    not loaded, {why}: {c}, e.g. {example}");
+    }
+    let (n, top) = count(&not_on_server, 15);
+    println!("  package values of properties the server's class or struct lacks: {n} ({top})");
+    let (n, top) = count(&server_only, 15);
+    println!("  server values the packages do not set (differ from the parent's after load): {n} ({top})");
+    if differ > 0 {
+        let mut rows: Vec<_> = by_prop.iter().collect();
+        rows.sort_by_key(|(k, (c, _))| (std::cmp::Reverse(*c), (*k).clone()));
+        println!("  differences by property ({} properties):", rows.len());
+        for ((prop, kind, flags), (c, example)) in rows.iter().take(60) {
+            println!("    {prop} ({kind}, flags {flags:#x}): {c}, e.g. {example}");
+        }
+    }
+    for (why, list) in &failures {
+        println!("  {why}: {}", list.len());
+        list.iter().take(5).for_each(|l| println!("    {l}"));
+    }
+    differ == 0 && failures.is_empty()
+}
+
 /// A class-definition export in one line.
 fn field_brief(f: &Field) -> String {
     let code = |s: &script::Script| format!("script {} B in memory, {} expressions", s.memory_size, s.exprs.len());
@@ -351,9 +512,11 @@ fn main() {
         Some("roundtrip") if args.len() > 1 => roundtrip(&args[1..]),
         Some("props") if args.len() > 1 => props(&args[1..]),
         Some("fields") if args.len() > 1 => fields(&args[1..]),
+        Some("defaults-request") if args.len() == 2 => defaults_request(&args[1]),
+        Some("defaults") if args.len() == 3 => defaults(&args[1], &args[2]),
         Some("show") if args.len() == 2 => show(&args[1]).map_err(|e| eprintln!("{e}")).is_ok(),
         _ => {
-            eprintln!("usage: arkpkg roundtrip <file|dir>... | arkpkg props <file|dir>... | arkpkg fields <file|dir>... | arkpkg show <file>");
+            eprintln!("usage: arkpkg roundtrip <file|dir>... | arkpkg props <file|dir>... | arkpkg fields <file|dir>... | arkpkg defaults-request <Content dir> | arkpkg defaults <class-defaults.txt> <Content dir> | arkpkg show <file>");
             false
         }
     };
