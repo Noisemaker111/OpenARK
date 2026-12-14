@@ -36,13 +36,13 @@ describe("handover timeline", () => {
 [handover] testmap:rigauth (split, 1 player(s)): warm 71022 ms | pause 118 ms | save 1429 ms | delta 71 ms | swap 809 ms (delta load 809 ms) | rcon 2573 ms | steam id before the swap | out 4193 ms | back 1/1 in 3756 ms | nothing lost`;
     expect(parseServerSummary(out)).toEqual({
       mode: "split", warm_ms: 71022, pause_ms: 118, save_ms: 1429, delta_ms: 71, swap_ms: 809, rcon_ms: 2573, out_ms: 4193,
-      players_back: 1, players: 1, back_ms: 3756, lost: "nothing lost",
+      players_back: 1, players: 1, back_ms: 3756, lost: "nothing lost", save_how: "fork save, 62.1 ms game-thread pause",
     });
     const journal = `arkfix: handover ready at first Tick (boot 71.0 s, owning_id=90299632099356679); waiting for go
-arkfix: handover delta applied (/srv/x/delta.ark): load=805.1 ms, init=1.0 ms
-livemods: first pass 1612 ms (slowest, ms: build_rules 1500, wild_levels 60)`;
+arkfix: handover delta applied (/srv/x/delta.ark): load=805.1 ms, init=1.0 ms (slice=709, +0 spawned, warm_base=27708), sort=3.2 ms, ok=true, majflt=41210 minflt=9000
+livemods: first pass 1612 ms (slowest, ms: build_rules 1500, wild_levels 60), majflt=812 minflt=40`;
     expect(parseStandbyLines(journal)).toEqual({
-      delta_load_ms: 805.1, livemods_first_pass_ms: 1612, livemods_slowest: "build_rules 1500, wild_levels 60", steam_id_before_swap: "yes",
+      delta_load_ms: 805.1, delta_majflt: 41210, first_pass_majflt: 812, livemods_first_pass_ms: 1612, livemods_slowest: "build_rules 1500, wild_levels 60", steam_id_before_swap: "yes",
     });
   });
 });

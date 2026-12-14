@@ -10,7 +10,7 @@ use ark_server_abi::watch::DirWatch;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 pub const HANDOVER_SAVE_REQ: &str = "handover-save.req";
@@ -33,6 +33,26 @@ static IN_CHILD: AtomicBool = AtomicBool::new(false);
 static CHILD_WRITE: AtomicI32 = AtomicI32::new(Exit::NoWrite as i32);
 static SAVE_TO_FILE_ENABLED: AtomicBool = AtomicBool::new(true);
 static GAME_MODE: AtomicUsize = AtomicUsize::new(0);
+/// The forked child's phases in microseconds since it started: serialised, written, synced, renamed.
+static CHILD_PHASE_US: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+
+fn child_mark(phase: usize, t0: Instant) {
+    CHILD_PHASE_US[phase].store(t0.elapsed().as_micros() as u64, Ordering::Relaxed);
+}
+
+/// The child's own line: where its time went (serialise vs write vs fsync).
+fn child_phases_line(us: [u64; 4]) -> String {
+    let ms = |a: u64, b: u64| b.saturating_sub(a) as f64 / 1e3;
+    format!(
+        "arkfix: background save child: serialise {:.0} ms, write {:.0} ms, fsync {:.0} ms, rename {:.1} ms",
+        us[0] as f64 / 1e3,
+        ms(us[0], us[1]),
+        ms(us[1], us[2]),
+        ms(us[2], us[3]),
+    )
+}
+
+static CHILD_T0: Mutex<Option<Instant>> = Mutex::new(None);
 
 #[repr(i32)]
 #[derive(Clone, Copy)]
@@ -237,8 +257,11 @@ fn child_main(orig: SaveToFile, world: usize, file: *const FString, temp: *const
             libc::signal(sig, libc::SIG_DFL);
         }
         silence_fds();
+        // Only this (single-threaded) child ever touches CHILD_T0, so no thread held it at the fork.
+        *CHILD_T0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         let mut out = [0usize; 2];
         orig(&mut out, world, file, temp, classes);
+        eprintln!("{}", child_phases_line(std::array::from_fn(|i| CHILD_PHASE_US[i].load(Ordering::Relaxed))));
         libc::_exit(CHILD_WRITE.load(Ordering::Relaxed));
     }
 }
@@ -339,6 +362,8 @@ extern "C" fn dispatch_write(
 unsafe fn write_save(info: &WriteFileTaskInfo, file: &str, temp: &str) -> Exit {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
+    let t0 = CHILD_T0.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(Instant::now);
+    child_mark(0, t0);
     if file.is_empty() || temp.is_empty() || file == temp {
         return Exit::Path;
     }
@@ -354,13 +379,16 @@ unsafe fn write_save(info: &WriteFileTaskInfo, file: &str, temp: &str) -> Exit {
             return Exit::Write;
         }
     }
+    child_mark(1, t0);
     if f.sync_all().is_err() {
         return Exit::Sync;
     }
+    child_mark(2, t0);
     drop(f);
     if std::fs::rename(temp, file).is_err() {
         return Exit::Rename;
     }
+    child_mark(3, t0);
     Exit::Ok
 }
 
@@ -422,11 +450,17 @@ fn poll_handover_save_req(gm: usize) {
     finish_child(true);
     *PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()) = Some(req_id);
     let t0 = Instant::now();
+    // A handover's save runs on the game thread, not in a forked child: the players have been told
+    // to reconnect and their input is off, so nobody waits on this process's frames, and the swap
+    // waits on the save. TheIsland testmap, 39 MB: forked child serialises in 1.2-2.6 s
+    // (copy-on-write after the fork), the game thread in 0.9-1.3 s. Autosaves stay forked.
+    SYNC.fetch_add(1, Ordering::Relaxed);
     unsafe {
         let vt = *(gm as *const usize);
         let f: extern "C" fn(usize, u8) = std::mem::transmute(*((vt + SAVE_WORLD_VSLOT) as *const usize));
         f(gm, 0);
     }
+    SYNC.fetch_sub(1, Ordering::Relaxed);
     if let Some(remaining_id) = PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         write_handover_save_done(&remaining_id, true, "sync", ms, ms, 0, "ok");
@@ -574,6 +608,12 @@ mod tests {
         assert_eq!(parse_ascii_fd(b"."), None);
         assert_eq!(parse_ascii_fd(b".."), None);
         assert_eq!(parse_ascii_fd(b""), None);
+    }
+
+    #[test]
+    fn the_child_line_splits_its_time_by_phase() {
+        let line = child_phases_line([1_200_000, 1_260_000, 1_500_000, 1_500_400]);
+        assert_eq!(line, "arkfix: background save child: serialise 1200 ms, write 60 ms, fsync 240 ms, rename 0.4 ms");
     }
 
     #[test]

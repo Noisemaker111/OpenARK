@@ -695,6 +695,7 @@ fn apply_delta_save() -> Result<(), String> {
     let live_flags = unsafe { *flags_ptr };
     let warm_flags = LOAD_WORLD_FLAGS.load(Ordering::Acquire);
 
+    let faults0 = ark_server_abi::faults::thread_faults();
     let t0 = Instant::now();
     unsafe { *flags_ptr = warm_flags };
     let (_buf, fs) = make_fstring(&delta);
@@ -730,7 +731,8 @@ fn apply_delta_save() -> Result<(), String> {
 
     crate::invalidate_tick_caches();
     eprintln!(
-        "arkfix: handover delta applied ({delta}): load={load_ms:.1} ms, init={init_ms:.1} ms (slice={delta_in}, +{extra_spawned} spawned, warm_base={old_actors_num}), sort={sort_ms:.1} ms, ok={ok}"
+        "arkfix: handover delta applied ({delta}): load={load_ms:.1} ms, init={init_ms:.1} ms (slice={delta_in}, +{extra_spawned} spawned, warm_base={old_actors_num}), sort={sort_ms:.1} ms, ok={ok}, {}",
+        ark_server_abi::faults::faults_since(faults0)
     );
     if !ok {
         return Err(format!("UWorld::LoadFromFile({delta}) returned false"));
