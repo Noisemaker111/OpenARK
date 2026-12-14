@@ -52,13 +52,6 @@ pub(crate) fn exit_game_mode_tick() {
     IN_GAME_MODE_TICK.store(false, Ordering::Relaxed);
 }
 
-/// Returns `true` when `URCONServer::Tick` should run on `frame` given `active_conns` connected
-/// RCON clients. Active clients always tick at full rate; idle listen-only polling runs at 10 Hz.
-#[inline]
-pub fn rcon_should_tick(active_conns: i32, frame: u64) -> bool {
-    active_conns > 0 || (frame % RCON_IDLE_STRIDE) == 0
-}
-
 /// Linear stride normalizing a once-per-frame 30 Hz maintenance loop (e.g. `UpdateZone`,
 /// `TagFriendlyStructures`, `ThrottledTick`) back to exact stock 30 Hz cadence at high tick rates.
 #[inline]
@@ -89,7 +82,7 @@ pub(crate) extern "C" fn fast_rcon_tick(rcon: usize, gm: usize) {
     let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(RCON_TICK_ORIG.load(Ordering::Relaxed)) };
     if rcon >= 0x10000 && active_gt_fast(BIT_THROTTLE_RCON) {
         let active_conns = unsafe { *((rcon + RCON_ACTIVE_CONNS_NUM) as *const i32) };
-        if !rcon_should_tick(active_conns, gframe_counter()) {
+        if active_conns <= 0 && !crate::stock_cadence::idle_poll_due(gframe_counter(), RCON_IDLE_STRIDE) {
             return;
         }
     }
@@ -174,16 +167,6 @@ pub(crate) extern "C" fn fast_perf_throttled_tick(actor: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rcon_active_always_runs_idle_runs_at_10hz() {
-        for f in 0..36 {
-            assert!(rcon_should_tick(1, f));
-            assert!(rcon_should_tick(3, f));
-        }
-        let idle_runs: usize = (0..120).filter(|&f| rcon_should_tick(0, f)).count();
-        assert_eq!(idle_runs, 10);
-    }
 
     #[test]
     fn stock_30hz_and_perf_throttled_strides_match_stock_rate() {

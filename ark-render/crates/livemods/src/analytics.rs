@@ -1,6 +1,6 @@
 //! Per-map player analytics JSONL logger driven by 1 Hz player polling and arkfix gameplay taps;
 //! `witness` logs every wild dino removal from the same taps.
-mod witness;
+pub(crate) mod witness;
 
 use crate::players::{self, Player};
 use ark_contracts::kv::{json_escape, now_unix_ms};

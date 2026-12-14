@@ -35,8 +35,8 @@ export interface ParityRecord {
   code_hash: string;
   pass: boolean;
   expect: Case["expect"];
-  a: { mask: string; idle: number };
-  b: { mask: string; idle: number };
+  a: { mask: string; idle: number; tick?: number };
+  b: { mask: string; idle: number; tick?: number };
   bits?: string[];
   map: string;
   save_sha256: string;
@@ -98,7 +98,7 @@ export function latest(l: Ledger, caseId: string, pred: (r: ParityRecord) => boo
 }
 
 export function sideOf(s: Case["a"]) {
-  return { mask: hex(s.mask), idle: s.idle };
+  return { mask: hex(s.mask), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}) };
 }
 
 /**

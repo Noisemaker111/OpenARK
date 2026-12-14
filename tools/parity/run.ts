@@ -15,7 +15,7 @@ import { resolve } from "node:path";
 import { parsePass } from "../../ark-render/tools/vps/profile-live.ts";
 import { buildServerLibs } from "../../ark-render/tools/vps/live.ts";
 import { shQuote, sshRun } from "../../ark-render/tools/lib/ssh.ts";
-import { ARKFIX_LIB, type ArkfixBits, arkfixBits, type Case, cases, findCase, hex, ROOT, type Side } from "./cases.ts";
+import { ARKFIX_LIB, type ArkfixBits, arkfixBits, type Case, cases, findCase, hex, ROOT, type Side, sameSide } from "./cases.ts";
 import { compare, verdictTable } from "./diff.ts";
 import { gateText, parityGate } from "./gate.ts";
 import { type Boot, codeHash, type ParityRecord, type Resources, sideOf, writeRecord } from "./ledger.ts";
@@ -29,7 +29,7 @@ function flag(args: string[], name: string, dflt: string): string {
 }
 
 export function requestText(run: string, s: Side, o: { empty: number; route: number; seed: number }, at?: { startWorld: number; route: number[][] }): string {
-  const base = `run ${run}\nmask ${hex(s.mask)}\nidle ${s.idle}\nempty_secs ${o.empty}\nroute_secs ${o.route}\nseed ${o.seed}\n`;
+  const base = `run ${run}\nmask ${hex(s.mask)}\nidle ${s.idle}\n${s.tick ? `tick ${s.tick}\n` : ""}empty_secs ${o.empty}\nroute_secs ${o.route}\nseed ${o.seed}\n`;
   if (!at) return base;
   return `${base}start_world ${at.startWorld.toFixed(3)}\n${at.route.map((p) => `waypoint ${p.join(" ")}\n`).join("")}`;
 }
@@ -308,7 +308,7 @@ async function runAll(list: Case[], args: string[]) {
     if (!room) throw new Error(`the box has ${free} MB available; a wave needs ${KEEP_FREE_MB} MB free and room for 2 testmaps (${2 * MAP_MB + SLACK_MB} MB). ${list.length - i} cases not run: ${list.slice(i).map((c) => c.id).join(" ")}`);
     const wave = list.slice(i, i + room);
     // Cases with a different A side start the next wave.
-    const k = wave.findIndex((c) => c.a.mask !== wave[0]!.a.mask || c.a.idle !== wave[0]!.a.idle);
+    const k = wave.findIndex((c) => !sameSide(c.a, wave[0]!.a));
     const take = k < 0 ? wave : wave.slice(0, k);
     console.log(`wave of ${take.length} case(s): ${free} MB available`);
     await run(take, args);
@@ -323,14 +323,15 @@ async function run(list: Case[], args: string[]) {
   const map = flag(args, "--map", "TheIsland");
   const o = { empty: Number(flag(args, "--empty", "60")), route: Number(flag(args, "--route", "240")), seed: Number(flag(args, "--seed", "1")) };
   const a = list[0]!.a;
-  for (const c of list) if (c.a.mask !== a.mask || c.a.idle !== a.idle) throw new Error(`${c.id}: its A side differs from ${list[0]!.id}'s; run it on its own`);
+  for (const c of list) if (!sameSide(c.a, a)) throw new Error(`${c.id}: its A side differs from ${list[0]!.id}'s; run it on its own`);
   const id = Date.now().toString(36).slice(-6);
   const names = [`par-${id}-a`, ...list.map((_, i) => `par-${id}-${sideLabel(i + 1).toLowerCase()}`)];
   const freeMb = await availableMb();
   if (waveRoom(freeMb) < list.length) throw new Error(`${names.length} testmaps do not fit: the box has ${freeMb} MB available (keeps ${KEEP_FREE_MB} free before a wave, ${SLACK_MB} after)`);
   const codes = list.map((c) => codeHash(c.covers));
   for (const [i, c] of list.entries()) {
-    console.log(`parity ${c.id}: ${c.says}\n  A mask ${hex(c.a.mask)} idle ${c.a.idle} | ${sideLabel(i + 1)} mask ${hex(c.b.mask)} idle ${c.b.idle} | code ${codes[i]}`);
+    const tick = (s: Side) => (s.tick ? ` tick ${s.tick}` : "");
+    console.log(`parity ${c.id}: ${c.says}\n  A mask ${hex(c.a.mask)} idle ${c.a.idle}${tick(c.a)} | ${sideLabel(i + 1)} mask ${hex(c.b.mask)} idle ${c.b.idle}${tick(c.b)} | code ${codes[i]}`);
   }
   console.log(`  ${map}, ${o.empty} s empty + ${o.route} s route, seed ${o.seed}; ${names.length} testmaps (${freeMb} MB available)`);
   say("building arkfix + livemods (release) on the box");
@@ -339,7 +340,11 @@ async function run(list: Case[], args: string[]) {
   // Every side boots with its mask in effect (ARKFIX_MASK env at preload): boot-only fixes then
   // apply from the first line, and the probe's mid-run switch only confirms it.
   const sides: Side[] = [a, ...list.map((c) => c.b)];
-  const up = (i: number) => upWithMask(names[i]!, `--owner parity --map ${map} --from-save ${map} --arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)}`, hex(sides[i]!.mask));
+  const up = (i: number) => {
+    const t = sides[i]!.tick;
+    const masked = upWithMask(names[i]!, `--owner parity --map ${map} --from-save ${map} --arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)}`, hex(sides[i]!.mask));
+    return t ? `${masked} && ${tickAtBoot(names[i]!, t)}` : masked;
+  };
   const hashes = async () => (await ssh(names.map((n) => `sha256sum /srv/ark/server/ShooterGame/Saved/TestMap_${n}/${map}.ark | cut -c1-64`).join("; "))).trim().split(/\s+/);
   try {
     say(`starting ${names.join(", ")}`);
@@ -469,6 +474,16 @@ export function upWithMask(name: string, opts: string, mask: string): string {
   const fallback = `ark testmap up ${name} ${opts} && for f in ${dir}/run.sh ${dir}/run-inner.sh; do [ -f $f ] && grep -q '^exec .*ShooterGameServer' $f || continue; sed -i '/^export ARKFIX_MASK=/d; /^exec .*ShooterGameServer/i export ARKFIX_MASK=${mask}' $f && grep -q '^export ARKFIX_MASK=${mask}$' $f || exit 1; done && systemctl --user restart ark-test-${name}.service`;
   // Arg parsing fails before anything is created, so the retry starts clean.
   return `{ if out=$(${flagged} 2>&1); then echo "$out"; elif echo "$out" | grep -q "unknown option '--arkfix-mask'"; then echo "host ark has no --arkfix-mask: mask via run-inner.sh" && ${fallback}; else echo "$out"; false; fi; }`;
+}
+
+/** A side with its own tick rate runs at it from its first frame: the testmap's Engine.ini gets
+ *  `NetServerMaxTickRate` and the server restarts. Switching only when the run starts left the stock-30
+ *  side ~3 boot minutes at 120 Hz with the frame-counted spawns that brings (Dec 14: +12 awake dinos,
+ *  +11 structures at the start against the side that ran stock-30 pace all along). */
+export function tickAtBoot(name: string, hz: number): string {
+  const ini = `/srv/ark/server/ShooterGame/Saved/TestMap_${name}/Config/LinuxServer/Engine.ini`;
+  const sec = "[/Script/OnlineSubsystemUtils.IpNetDriver]";
+  return `{ f=${ini}; mkdir -p $(dirname $f); touch $f; sed -i '/^NetServerMaxTickRate=/d' $f; if grep -qF '${sec}' $f; then sed -i 's|^\\[/Script/OnlineSubsystemUtils.IpNetDriver\\]$|&\\nNetServerMaxTickRate=${hz}|' $f; else printf '\\n%s\\nNetServerMaxTickRate=${hz}\\n' '${sec}' >> $f; fi; grep -qx 'NetServerMaxTickRate=${hz}' $f && systemctl --user restart ark-test-${name}.service && echo "tick ${name}: ${hz} Hz from boot"; }`;
 }
 
 /** Case ids in `run` args: everything that is not a flag or a flag's value. */

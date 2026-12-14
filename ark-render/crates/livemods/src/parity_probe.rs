@@ -4,7 +4,10 @@
 //! spots for `route_secs` (unstasising dinos near the hover each sample; a null-character
 //! `TickStasisForCharacter` wakes almost nothing, measured live) and writes
 //! one `parity.jsonl` row a second: dinos awake/moving/speed (all and near the route), tamed food,
-//! supply crates moving, structures, world clock and frames. `tools/parity` runs A (stock) and B
+//! supply crates moving, structures, world clock and frames, and what came and went: wild dinos
+//! that appeared (spawns) and vanished (deaths, despawns), supply drops that appeared, and the
+//! removal witness's stuck-in-floor destroys. `tick <hz>` runs the side at that
+//! `NetServerMaxTickRate` (stock 30 against a server at 120: frame-counted rules, Stage 96). `tools/parity` runs A (stock) and B
 //! (the change) from one save and diffs the rows. Refused on live maps.
 //! Sides boot at different speeds (a load-time fix boots ~30 s sooner and has simulated that much
 //! longer: more supply drops at the start, measured Dec 14), so a run starts at a world time, not
@@ -43,12 +46,14 @@ pub struct Request {
     /// The route, chosen by the runner from dinos every side has (`waypoint x y z` lines). Empty:
     /// pick it here. Dec 14: each side picked its own and one dino missing on B shifted every pick.
     pub route: Vec<[f32; 3]>,
+    /// `NetServerMaxTickRate` for the run (restored after); `None` keeps the server's own.
+    pub tick: Option<u32>,
 }
 
-/// `run <id>`, `mask <hex>|keep`, `idle 0|1|keep`, `empty_secs N`, `route_secs N`, `seed N`,
+/// `run <id>`, `mask <hex>|keep`, `idle 0|1|keep`, `tick <hz>|keep`, `empty_secs N`, `route_secs N`, `seed N`,
 /// `waypoints N`, `start_world <secs>`, `waypoint <x> <y> <z>` (repeated); or `peek` (with `seed`).
 pub fn parse_request(text: &str) -> Result<Request, String> {
-    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new() };
+    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new(), tick: None };
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (k, v) = line.split_once(char::is_whitespace).map(|(k, v)| (k, v.trim())).unwrap_or((line, ""));
         let num = |v: &str| v.parse::<u64>().map_err(|_| format!("{k}: '{v}' is not a number"));
@@ -64,6 +69,8 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
             "waypoints" => r.waypoints = num(v)?.clamp(2, 64) as usize,
             "start_world" => r.start_world = Some(v.parse::<f64>().ok().filter(|t| t.is_finite()).ok_or(format!("start_world: '{v}' is not a number"))?),
             "peek" => r.peek = true,
+            "tick" if v == "keep" => r.tick = None,
+            "tick" => r.tick = Some(num(v)?.clamp(1, 1_000) as u32),
             "waypoint" => {
                 let p: Vec<f32> = v.split_whitespace().filter_map(|x| x.parse::<f32>().ok().filter(|f| f.is_finite())).collect();
                 let [x, y, z] = p[..] else { return Err(format!("waypoint: '{v}' is not three numbers")) };
@@ -163,6 +170,12 @@ pub struct Sample {
     pub crates_fall_cm: f64,
     pub structures: u32,
     pub actors: u32,
+    /// Wild dinos (crates) present now that the last sample did not have, and gone since it.
+    pub wild_born: u32,
+    pub wild_gone: u32,
+    pub crates_born: u32,
+    /// The removal witness's stuck-in-floor destroys since the server started (rows difference them).
+    pub stuck_total: u64,
 }
 
 fn r1(v: f64) -> f64 {
@@ -187,7 +200,7 @@ pub fn sample_json(s: &Sample) -> String {
         None => "null".into(),
     };
     format!(
-        "{{\"kind\":\"s\",\"schema\":{SCHEMA},\"run\":\"{}\",\"t\":{},\"phase\":\"{}\",\"world_time\":{},\"frames\":{},\"viewer\":{viewer},\"dinos\":{},\"near\":{},\"tamed_food\":{},\"crates\":{},\"crates_moving\":{},\"crates_fall_cm\":{},\"structures\":{},\"actors\":{}}}",
+        "{{\"kind\":\"s\",\"schema\":{SCHEMA},\"run\":\"{}\",\"t\":{},\"phase\":\"{}\",\"world_time\":{},\"frames\":{},\"viewer\":{viewer},\"dinos\":{},\"near\":{},\"tamed_food\":{},\"crates\":{},\"crates_moving\":{},\"crates_fall_cm\":{},\"structures\":{},\"actors\":{},\"wild_born\":{},\"wild_gone\":{},\"crates_born\":{},\"stuck_total\":{}}}",
         s.run,
         s.t,
         s.phase,
@@ -201,21 +214,38 @@ pub fn sample_json(s: &Sample) -> String {
         r1(s.crates_fall_cm),
         s.structures,
         s.actors,
+        s.wild_born,
+        s.wild_gone,
+        s.crates_born,
+        s.stuck_total,
     )
+}
+
+/// What a tracked key is, for counting what came and went.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tag {
+    Wild,
+    Tamed,
+    Crate,
 }
 
 /// Last position per key, to turn positions into speeds between samples.
 #[derive(Default)]
 pub struct Tracker {
-    prev: HashMap<u64, [f32; 3]>,
-    next: HashMap<u64, [f32; 3]>,
+    prev: HashMap<u64, ([f32; 3], Tag)>,
+    next: HashMap<u64, ([f32; 3], Tag)>,
+    /// One sample seen: before it nothing counts as born.
+    primed: bool,
 }
+
+/// `(born, gone)` of one tag between two samples.
+pub type Churn = (u32, u32);
 
 impl Tracker {
     /// Speed in cm/s if the key moved more than `MOVE_CM` since the last sample.
-    pub fn moved(&mut self, key: u64, at: [f32; 3], dt: f32) -> (Option<f32>, f32) {
-        self.next.insert(key, at);
-        match self.prev.get(&key) {
+    pub fn moved(&mut self, key: u64, at: [f32; 3], dt: f32, tag: Tag) -> (Option<f32>, f32) {
+        self.next.insert(key, (at, tag));
+        match self.prev.get(&key).map(|(p, _)| p) {
             Some(p) => {
                 let d = dist(*p, at);
                 let fall = p[2] - at[2];
@@ -225,14 +255,28 @@ impl Tracker {
         }
     }
 
-    pub fn finish_sample(&mut self) {
+    /// Ends a sample: wild dinos and crates born and gone since the last one (none on the first).
+    pub fn finish_sample(&mut self) -> (Churn, Churn) {
+        let count = |from: &HashMap<u64, ([f32; 3], Tag)>, to: &HashMap<u64, ([f32; 3], Tag)>, tag: Tag| {
+            from.iter().filter(|(k, (_, t))| *t == tag && !to.contains_key(*k)).count() as u32
+        };
+        let churn = if self.primed {
+            (
+                (count(&self.next, &self.prev, Tag::Wild), count(&self.prev, &self.next, Tag::Wild)),
+                (count(&self.next, &self.prev, Tag::Crate), count(&self.prev, &self.next, Tag::Crate)),
+            )
+        } else {
+            ((0, 0), (0, 0))
+        };
+        self.primed = true;
         self.prev = std::mem::take(&mut self.next);
+        churn
     }
 }
 
 impl Sample {
     pub fn add_dino(&mut self, tracker: &mut Tracker, id: u64, at: [f32; 3], dt: f32, tamed: bool, awake: bool) {
-        let (speed, _) = tracker.moved(id, at, dt);
+        let (speed, _) = tracker.moved(id, at, dt, if tamed { Tag::Tamed } else { Tag::Wild });
         self.dinos.add(tamed, awake, speed);
         if self.viewer.is_some_and(|v| dist(v, at) <= NEAR_CM) {
             self.near.add(tamed, awake, speed);
@@ -240,7 +284,7 @@ impl Sample {
     }
 
     pub fn add_crate(&mut self, tracker: &mut Tracker, key: u64, at: [f32; 3], dt: f32) {
-        let (speed, fall) = tracker.moved(key | 1 << 63, at, dt);
+        let (speed, fall) = tracker.moved(key | 1 << 63, at, dt, Tag::Crate);
         self.crates += 1;
         if speed.is_some() {
             self.crates_moving += 1;
@@ -269,6 +313,24 @@ mod tests {
         assert_eq!(parse_request("run a\nstart_world 769450.5").unwrap().start_world, Some(769450.5));
         assert!(parse_request("run a\nstart_world soon").is_err());
         assert!(parse_request("peek").unwrap().peek);
+        assert_eq!(parse_request("run a\ntick 30").unwrap().tick, Some(30));
+        assert_eq!(parse_request("run a\ntick keep").unwrap().tick, None);
+        assert!(parse_request("run a\ntick fast").is_err());
+    }
+
+    #[test]
+    fn churn_counts_wild_dinos_and_crates_that_came_and_went_but_not_on_the_first_sample() {
+        let mut tr = Tracker::default();
+        let mut s = Sample::default();
+        s.add_dino(&mut tr, 1, [0.0; 3], 1.0, false, true);
+        s.add_dino(&mut tr, 2, [0.0; 3], 1.0, true, true);
+        s.add_crate(&mut tr, 7, [0.0; 3], 1.0);
+        assert_eq!(tr.finish_sample(), ((0, 0), (0, 0)));
+        // Wild 1 died, wild 3 spawned, tamed 2 gone (not counted), a second crate dropped.
+        s.add_dino(&mut tr, 3, [0.0; 3], 1.0, false, true);
+        s.add_crate(&mut tr, 7, [0.0; 3], 1.0);
+        s.add_crate(&mut tr, 8, [0.0; 3], 1.0);
+        assert_eq!(tr.finish_sample(), ((1, 1), (1, 0)));
     }
 
     #[test]
@@ -335,6 +397,10 @@ mod tests {
             crates_fall_cm: 400.0,
             structures: 120,
             actors: 5000,
+            wild_born: 3,
+            wild_gone: 2,
+            crates_born: 1,
+            stuck_total: 4,
         };
         let fixture = include_str!("../../../../tools/parity/fixture.jsonl");
         assert_eq!(sample_json(&s), fixture.lines().find(|l| l.contains("\"kind\":\"s\"")).unwrap());

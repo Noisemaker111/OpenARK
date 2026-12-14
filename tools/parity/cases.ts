@@ -35,10 +35,31 @@ export function arkfixBits(raw = src(ARKFIX_LIB)): ArkfixBits {
 
 export const maskOf = (names: string[], b: ArkfixBits) => names.reduce((m, n) => m | (1n << BigInt(b.bits.get(n)!)), 0n);
 
+/** Default bits that make a faster-ticking server run stock's frame-counted rules at stock's 30 Hz
+ *  pace (arkfix stock_cadence.rs). Against stock at the same fast tick they differ on purpose, so
+ *  `tick-vs-stock-30` judges them and `arkfix-defaults` (same tick both sides) leaves them out. */
+export const TICK_COMPANIONS = ["BIT_STOCK_CADENCE"];
+
+/** Default bits judged at one tick rate against stock (`arkfix-defaults`). */
+export function sameTickBits(b = arkfixBits()): string[] {
+  for (const n of TICK_COMPANIONS) if (!b.bits.has(n)) throw new Error(`${ARKFIX_LIB}: ${n} not found; update TICK_COMPANIONS in tools/parity/cases.ts`);
+  return defaultArkfixBits(b).filter((n) => !TICK_COMPANIONS.includes(n));
+}
+
 /** Bits a server runs with by default: every defined bit except the behavior shortcuts. */
 export function defaultArkfixBits(b = arkfixBits()): string[] {
   return [...b.bits.keys()].filter((n) => !b.shortcuts.includes(n)).sort();
 }
+
+/** The panel's default `NetServerMaxTickRate` for maps (`fn default_tick_rate() -> u32 { N }`). */
+export function panelTickRate(text = src(PANEL_CONFIG)): number {
+  const m = /fn default_tick_rate\(\) -> u32 \{\s*(\d+)\s*\}/.exec(text);
+  if (!m) throw new Error(`${PANEL_CONFIG}: default_tick_rate not found`);
+  return Number(m[1]);
+}
+
+/** Stock ARK's `NetServerMaxTickRate`, the rate frame-counted stock rules were tuned at. */
+export const STOCK_TICK = 30;
 
 /** `low_tick_when_empty: true|false` in the panel's `Default for` the map launch config. */
 export function lowTickDefault(text = src(PANEL_CONFIG)): boolean {
@@ -64,8 +85,11 @@ export function clientOpts(text = src(OPT_REGISTRY)): ClientOpt[] {
   return out;
 }
 
-/** One side of an A/B: the arkfix mask and the empty-map 3 Hz switch for the run. */
-export interface Side { mask: bigint; idle: 0 | 1 }
+/** One side of an A/B: the arkfix mask, the empty-map 3 Hz switch and, when set, the
+ *  `NetServerMaxTickRate` for the run (unset: the testmap's own, the live maps' rate). */
+export interface Side { mask: bigint; idle: 0 | 1; tick?: number }
+
+export const sameSide = (x: Side, y: Side) => x.mask === y.mask && x.idle === y.idle && x.tick === y.tick;
 
 export interface Case {
   id: string;
@@ -82,6 +106,7 @@ export interface Case {
 
 export function cases(b = arkfixBits()): Case[] {
   const defaults = defaultArkfixBits(b);
+  const sameTick = sameTickBits(b);
   const stock: Side = { mask: 0n, idle: 1 };
   const list: Case[] = [
     {
@@ -102,12 +127,32 @@ export function cases(b = arkfixBits()): Case[] {
     },
     {
       id: "arkfix-defaults",
-      says: "every arkfix bit a server runs with by default, against all fixes off",
+      says: "every arkfix bit a server runs with by default (but the tick companions), against all fixes off at the same tick",
       a: stock,
-      b: { mask: U64 & ~maskOf(b.shortcuts, b), idle: 1 },
+      b: { mask: maskOf(sameTick, b), idle: 1 },
       expect: "pass",
       covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: sameTick,
+    },
+    {
+      // Stage 96 (Jon 12/14: "I just wanted shit to be quicker. I didn't necessarily want shit to
+      // spawn more"): live maps tick at the panel's rate, stock ARK at 30, and stock rules that
+      // count frames (zone refill, stuck-in-floor) must run per world second as stock's do.
+      id: "tick-vs-stock-30",
+      says: `every default arkfix bit at the panel's tick rate against stock ARK at its own ${STOCK_TICK} Hz`,
+      a: { ...stock, tick: STOCK_TICK },
+      b: { mask: maskOf(defaults, b), idle: 1, tick: panelTickRate() },
+      expect: "pass",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES, PANEL_CONFIG],
       bits: defaults,
+    },
+    {
+      id: "stock-tick-vs-stock-30",
+      says: `stock at the panel's tick rate against stock at ${STOCK_TICK} Hz: what frame-counted rules do at a faster tick`,
+      a: { ...stock, tick: STOCK_TICK },
+      b: { ...stock, tick: panelTickRate() },
+      expect: "measure",
+      covers: [...PROBE_FILES, PANEL_CONFIG],
     },
     {
       id: "behavior-shortcuts",
@@ -120,7 +165,7 @@ export function cases(b = arkfixBits()): Case[] {
     },
   ];
   // Bisect halves for when arkfix-defaults fails and the culprit is a combination, not a single bit.
-  const byBit = [...defaults].sort((x, y) => b.bits.get(x)! - b.bits.get(y)!);
+  const byBit = [...sameTick].sort((x, y) => b.bits.get(x)! - b.bits.get(y)!);
   const mid = Math.ceil(byBit.length / 2);
   for (const [id, half] of [
     ["arkfix-defaults-lo", byBit.slice(0, mid)],

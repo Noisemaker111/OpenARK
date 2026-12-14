@@ -23,6 +23,9 @@ export interface StartRow {
   world_time?: number;
   /** The world time the runner asked every side to start at. */
   start_world?: number | null;
+  /** `NetServerMaxTickRate` before and during the run (absent before Stage 96). */
+  tick_before?: number | null;
+  tick?: number | null;
 }
 
 export interface SampleRow {
@@ -42,6 +45,12 @@ export interface SampleRow {
   crates_fall_cm: number;
   structures: number;
   actors: number;
+  /** Wild dinos and supply drops that appeared/vanished since the last row; the removal witness's
+   *  stuck-in-floor destroys so far (absent before Stage 96: read as 0). */
+  wild_born?: number;
+  wild_gone?: number;
+  crates_born?: number;
+  stuck_total?: number;
 }
 
 export interface EndRow { kind: "end"; run: string; t: number; reason: string }
@@ -90,12 +99,23 @@ export interface PhaseSummary {
   crate_fall_rate: number;
   dinos_end: number;
   structures_end: number;
+  /** Per world minute: wild dinos spawned, wild dinos gone (deaths, despawns), supply drops spawned,
+   *  stuck-in-floor destroys. Frame-counted rules at a faster tick show here (Stage 96). */
+  wild_spawns_per_min: number;
+  wild_gone_per_min: number;
+  crate_spawns_per_min: number;
+  stuck_per_min: number;
   /** Denominators behind the ratio metrics, so a ratio over ~nothing moved is not judged. */
   moving_total: number;
   near_moving_total: number;
   crates_moving_total: number;
   awake_total: number;
   near_awake_total: number;
+  /** Counts behind the per-minute rates. */
+  wild_spawns_total: number;
+  wild_gone_total: number;
+  crate_spawns_total: number;
+  stuck_total: number;
 }
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
@@ -109,6 +129,13 @@ export function summarize(run: ProbeRun, phase: "empty" | "route"): PhaseSummary
   const z = r[r.length - 1]!;
   const wall = Math.max(z.t - a.t, 1);
   const sum = (f: (s: SampleRow) => number) => r.reduce((n, s) => n + f(s), 0);
+  // Rates per world minute over the rows after the first (each row counts since the one before).
+  const worldMin = Math.max(z.world_time - a.world_time, 1) / 60;
+  const after = (f: (s: SampleRow) => number) => r.slice(1).reduce((n, s) => n + f(s), 0);
+  const wildSpawns = after((s) => s.wild_born ?? 0);
+  const wildGone = after((s) => s.wild_gone ?? 0);
+  const crateSpawns = after((s) => s.crates_born ?? 0);
+  const stuck = (z.stuck_total ?? 0) - (a.stuck_total ?? 0);
   return {
     seconds: r.length,
     world_rate: (z.world_time - a.world_time) / wall,
@@ -125,10 +152,18 @@ export function summarize(run: ProbeRun, phase: "empty" | "route"): PhaseSummary
     crate_fall_rate: ratio(sum((s) => s.crates_fall_cm), sum((s) => s.crates_moving)),
     dinos_end: z.dinos.total,
     structures_end: z.structures,
+    wild_spawns_per_min: wildSpawns / worldMin,
+    wild_gone_per_min: wildGone / worldMin,
+    crate_spawns_per_min: crateSpawns / worldMin,
+    stuck_per_min: stuck / worldMin,
     moving_total: sum((s) => s.dinos.moving),
     near_moving_total: sum((s) => s.near.moving),
     crates_moving_total: sum((s) => s.crates_moving),
     awake_total: sum((s) => s.dinos.awake),
     near_awake_total: sum((s) => s.near.awake),
+    wild_spawns_total: wildSpawns,
+    wild_gone_total: wildGone,
+    crate_spawns_total: crateSpawns,
+    stuck_total: stuck,
   };
 }

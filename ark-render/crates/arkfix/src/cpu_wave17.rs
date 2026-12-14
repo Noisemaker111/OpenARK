@@ -133,7 +133,8 @@ pub(crate) extern "C" fn fast_game_session_tick(session: usize, delta: f32) {
         let failed_conns = unsafe { *((session + FAILED_AUTH_CONNECTIONS_NUM) as *const i32) };
         let failed_ids = unsafe { *((session + FAILED_AUTH_IDS_NUM) as *const i32) };
         let pending_bcast = unsafe { *((session + SESSION_PENDING_BROADCAST) as *const u8) };
-        if !game_session_should_tick(failed_conns, failed_ids, pending_bcast, gframe_counter()) {
+        let busy = game_session_should_tick(failed_conns, failed_ids, pending_bcast, 1);
+        if !busy && !crate::stock_cadence::idle_poll_due(gframe_counter(), GAME_SESSION_IDLE_STRIDE) {
             return;
         }
     }
@@ -146,7 +147,7 @@ pub(crate) extern "C" fn fast_process_streaming_volumes(world: usize, override_v
         unsafe { std::mem::transmute(STREAMING_VOLUMES_ORIG.load(Ordering::Relaxed)) };
     if override_view_loc == 0
         && active_gt_fast(BIT_WORLD_TICK_OPT)
-        && (gframe_counter() % STREAMING_VOLUMES_STRIDE) != 0
+        && !crate::stock_cadence::idle_poll_due(gframe_counter(), STREAMING_VOLUMES_STRIDE)
     {
         return;
     }

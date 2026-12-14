@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { shQuote } from "../../ark-render/tools/lib/ssh.ts";
-import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault } from "./cases.ts";
+import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault, maskOf, panelTickRate, sameTickBits, STOCK_TICK, TICK_COMPANIONS } from "./cases.ts";
 import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, parseSettle, peekScript, planStart, PROGRESS_LINE, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, upWithMask, waveRoom } from "./run.ts";
+import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, parseSettle, peekScript, planStart, PROGRESS_LINE, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -104,6 +104,18 @@ describe("cases read today's defaults from the code", () => {
     expect(clientOpts().find((o) => o.id === "chat")?.on).toBe(false);
     expect(clientOpts().find((o) => o.id === "wheel")?.tags).toEqual(["ui", "input"]);
   });
+  test("tick companions are judged against stock at 30, not against stock at the same tick", () => {
+    const b = arkfixBits();
+    for (const n of TICK_COMPANIONS) {
+      expect(defaultArkfixBits(b)).toContain(n);
+      expect(sameTickBits(b)).not.toContain(n);
+    }
+    const t = findCase("tick-vs-stock-30");
+    expect([t.a.tick, t.a.mask, t.b.tick]).toEqual([STOCK_TICK, 0n, panelTickRate()]);
+    expect(t.b.mask).toBe(maskOf(defaultArkfixBits(b), b));
+    expect(findCase("arkfix-defaults").b.mask).toBe(maskOf(sameTickBits(b), b));
+    expect(findCase("arkfix-defaults").b.tick).toBeUndefined();
+  });
   test("every case id is unique", () => {
     const ids = cases().map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -117,7 +129,7 @@ function rec(c: string, pass: boolean, extra: Partial<ParityRecord> = {}): Parit
 
 describe("gate", () => {
   const opts = clientOpts().filter((o) => o.on).map((o) => o.id);
-  const good: Ledger = { client_opts_unproven: { why: "", opts }, records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true)] };
+  const good: Ledger = { client_opts_unproven: { why: "", opts }, records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true), rec("tick-vs-stock-30", true)] };
   test("a ui opt on by default needs no parity record; a perf opt does", { timeout: 30_000 }, () => {
     const l: Ledger = { ...good, client_opts_unproven: { why: "", opts: opts.filter((o) => o !== "wheel" && o !== "cpufix") } };
     const errs = parityGate(true, l).errors.join();
@@ -127,6 +139,13 @@ describe("gate", () => {
   // parityGate shells out to git (codeHash) several times; give these tests room on a busy box.
   test("passing, current records open it", { timeout: 30_000 }, () => {
     expect(parityGate(true, good).errors).toEqual([]);
+  });
+  test("a server ticking faster than stock needs the stock-30 case with every default bit", { timeout: 30_000 }, () => {
+    expect(panelTickRate()).toBeGreaterThan(STOCK_TICK);
+    const missing = { ...good, records: good.records.filter((r) => r.case !== "tick-vs-stock-30") };
+    expect(parityGate(false, missing).errors.join()).toMatch(/tick-vs-stock-30: panel maps tick at \d+ Hz/);
+    const fewer = { ...good, records: good.records.map((r) => (r.case === "tick-vs-stock-30" ? { ...r, bits: sameTickBits() } : r)) };
+    expect(parityGate(false, fewer).errors.join()).toMatch(/tick-vs-stock-30/);
   });
   test("no record for today's default bits closes it", { timeout: 30_000 }, () => {
     const l = { ...good, records: good.records.map((r) => (r.case === "arkfix-defaults" ? { ...r, bits: ["BIT_CORES"] } : r)) };
@@ -190,6 +209,13 @@ describe("run plumbing", () => {
     expect(waveRoom(14745)).toBe(1); // Dec 14 with Jon playing: stock A + one case
     expect(waveRoom(35726)).toBe(MAX_MAPS - 1);
     expect(caseArgs(["a", "--empty", "30", "b", "--keep", "c"])).toEqual(["a", "b", "c"]);
+  });
+  test("a side with its own tick rate boots at it and asks for it in the request", () => {
+    const t = tickAtBoot("par-x-a", 30);
+    expect(t).toContain("TestMap_par-x-a/Config/LinuxServer/Engine.ini");
+    expect(t).toContain("grep -qx 'NetServerMaxTickRate=30'");
+    expect(t).toContain("systemctl --user restart ark-test-par-x-a.service");
+    expect(requestText("x-a", { mask: 0n, idle: 1, tick: 30 }, { empty: 5, route: 9, seed: 2 })).toContain("\ntick 30\n");
   });
   test("a host ark without --arkfix-mask still boots the testmap with the mask", () => {
     const s = upWithMask("par-x-b", "--owner parity --map TheIsland", "acf7f");
@@ -277,8 +303,9 @@ describe("boot settles before the empty window", () => {
   ];
 
   test("a side waits for its post-boot reclaim only when arkfix runs both RAM_OPT and RAM_COLD", () => {
-    // Cold reclaim is off by default since Dec 14 (it paged game memory to swap).
+    // Cold reclaim is off by default (lib.rs BEHAVIOR_SHORTCUTS, Dec 14), so a defaults side does not wait.
     expect(bootReclaims(findCase("arkfix-defaults").b.mask)).toBe(false);
+    expect(bootReclaims(maskOf(["BIT_RAM_OPT", "BIT_RAM_COLD"], arkfixBits()))).toBe(true);
     expect(bootReclaims(0n)).toBe(false);
     expect(bootReclaims(findCase("arkfix-ram-cold").b.mask)).toBe(false);
     expect(bootReclaims(findCase("arkfix-ram-opt").b.mask)).toBe(false);

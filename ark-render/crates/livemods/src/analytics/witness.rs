@@ -285,6 +285,11 @@ fn flush(st: &mut State, dir: &Path) {
     }
 }
 
+/// Wild dinos the stuck-in-floor rule destroyed since the server started (the parity probe's rows).
+pub fn stuck_in_floor_removals() -> u64 {
+    with(|st| st.by_cause.iter().filter(|(c, _)| c.as_str() == "stuck-in-floor").map(|(_, n)| *n).sum()).unwrap_or(0)
+}
+
 fn is_wild_dino(a: usize) -> bool {
     a != 0
         && reflect::is_a(a, "PrimalDinoCharacter")

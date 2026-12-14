@@ -29,6 +29,7 @@ mod rejoin;
 mod save;
 mod stasis;
 mod stasis_timers;
+mod stock_cadence;
 mod taps;
 mod tick_diag;
 mod tick_exec;
@@ -152,6 +153,10 @@ pub(crate) const BIT_RAM_HIBERNATION_COMPAT: u64 = 1 << 50;
 /// Software prefetch of tick targets and due timers (prefetch.rs): same work, same order, only
 /// earlier memory. Stage 88.
 pub(crate) const BIT_PREFETCH: u64 = 1 << 51;
+/// Frame-counted stock rules (zone spawn refill, structure destroy queue, friendly-structure tags,
+/// harvest regrowth checks, stuck-in-floor count) step at stock-30 pace per world second while the
+/// server ticks faster (stock_cadence.rs). Stage 96.
+pub(crate) const BIT_STOCK_CADENCE: u64 = 1 << 52;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -274,6 +279,7 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         }
     }
     let original: extern "C" fn(usize, f32) = unsafe { std::mem::transmute(GAME_MODE_TICK_ORIG.load(Ordering::Relaxed)) };
+    stock_cadence::begin_frame(delta);
     let gm_eff = cpu_wave17::step_game_mode_tick(gm, delta, active_gt_fast(BIT_WAVE19_OPT));
     if let Some(eff_dt) = gm_eff {
         cpu_wave14::enter_game_mode_tick(eff_dt);
@@ -780,6 +786,7 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
         Err(e) => eprintln!("arkfix: skipped movie scene level-scan guard: {e}"),
     }
     let taps_ok = taps::install();
+    hooks_ok += stock_cadence::install();
     hooks_ok += save::install();
     hooks_ok += loadfix::install();
     hooks_ok += ram::activate();

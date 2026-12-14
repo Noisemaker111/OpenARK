@@ -7,7 +7,10 @@
 // managers refill the area over and over. Counted: dinos created in the radius during the run, how
 // many of them the stuck-in-floor rule destroyed, and every bad_floor row (what a floor sweep started
 // inside) from the livemods witness. Compare `stuck_per_100_spawns` between stock and a change.
-// Run: openark sim run spawn-in-rock --testmap <name> --json [-- --seconds 600 --every 30 --radius 30000 --at x,y,z]
+// `--tick-hz N` runs the map at NetServerMaxTickRate N meanwhile (stock ARK 30, live maps 120): stock's zone
+// refill and stuck-in-floor rule count frames, so spawns per world minute follow the tick rate unless
+// arkfix's stock cadence (BIT_STOCK_CADENCE) keeps them at stock-30 pace (Stage 96).
+// Run: openark sim run spawn-in-rock --testmap <name> --json [-- --seconds 600 --every 30 --radius 30000 --at x,y,z --tick-hz 30]
 import type { SimClient, SimScenarioContext, SimScenarioResult, Vec3 } from "../rpc.ts";
 import { badFloors, flag, host, parseWitness, type WitnessRow } from "./wild-removal.ts";
 
@@ -70,6 +73,13 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
   const witnessFile = ctx.testmap ? `/srv/ark/testmaps/${ctx.testmap}/state/witness.jsonl` : null;
   const linesAtStart = witnessFile ? Number(host(`wc -l < ${witnessFile} 2>/dev/null || echo 0`).trim().split("\n").pop()) || 0 : 0;
   const classes = Object.keys((await c.census()).dinos).filter((k) => !k.startsWith("Mega"));
+  const tickHz = flag(ctx.args, "--tick-hz");
+  if (tickHz) {
+    const RATE = "NetDriver.NetServerMaxTickRate";
+    const before = (await c.getProps<Record<string, number>>("world", [RATE]))[RATE];
+    await c.setProp("world", RATE, Number(tickHz));
+    ctx.cleanup(async () => void (await c.setProp("world", RATE, before)));
+  }
 
   const { pc, pawn } = await ctx.step("spawn_player_above_the_spot", async () => {
     const above: Vec3 = [at[0], at[1], at[2] + 3000];
