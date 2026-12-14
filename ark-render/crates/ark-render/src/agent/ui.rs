@@ -303,6 +303,11 @@ pub fn forget_classes() {
     *CLASS_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// An object's class name (`WeapCrossbow_C`), cached per class.
+pub fn class_name(obj: usize) -> String {
+    object_names(obj).0
+}
+
 fn object_names(obj: usize) -> (String, String) {
     ptr_at(obj, UObjectBase_Class).map(class_names).unwrap_or_default()
 }

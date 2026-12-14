@@ -209,6 +209,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             crate::pings::forget();
             crate::map::forget();
             crate::hitreg::forget();
+            crate::weapons::forget();
             crate::mod_disable::forget();
             crate::buildfix::forget();
             crate::dino_collision::forget();
@@ -253,6 +254,8 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                 }
             }
             "pinged" | "unping" => crate::pings::on_message(verb, arg),
+            "weapons" => crate::weapons::on_weapons(arg),
+            "reload_refused" => crate::weapons::on_refused(arg),
             v if is_map_ui_verb(v) => {
                 if crate::hud::custom_map_ui_enabled() {
                     crate::map::on_message(verb, arg);
@@ -337,6 +340,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         crate::buildfix::tick(cur_pc as *mut c_void);
     }
     crate::dino_collision::tick(cur_pc as *mut c_void, speaks);
+    crate::weapons::tick(cur_pc);
     let mut d = DOWNLOAD.lock().unwrap();
     if let Some((pc, install)) = d.as_mut() {
         if *pc != cur_pc {

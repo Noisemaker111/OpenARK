@@ -35,8 +35,7 @@ mod probe;
 mod rpc;
 #[cfg(target_os = "linux")]
 mod sampler;
-#[cfg(target_os = "linux")]
-mod weapons;
+pub mod weapons;
 
 /// Hooks whose classes load late retry every this many 100 ms passes (~8.5 s), 8 times.
 #[cfg(target_os = "linux")]
@@ -475,6 +474,7 @@ mod tick {
     fn tick(st: &mut State, gm: usize) {
         crate::sampler::end_frame();
         crate::hitreg::settle_if_waiting();
+        crate::weapons::frame();
         crate::probe::step(&st.dir);
         crate::spawns::kill_test_step(&st.dir);
         let now = Instant::now();
@@ -547,7 +547,7 @@ mod tick {
         crate::atlas::tick(&st.dir, ch);
         crate::census::tick(&st.dir, ch);
         crate::probe::tick(&st.dir, ch);
-        crate::weapons::tick(&st.dir, ch);
+        crate::weapons::tick(&st.dir, ch, &st.sync.capable);
         crate::crafting::tick();
         crate::hitreg::tick(&st.dir);
         crate::netrate::tick(&st.dir, gm, ch);
