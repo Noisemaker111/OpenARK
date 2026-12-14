@@ -8,6 +8,7 @@
 mod args;
 mod game;
 mod game_agent;
+mod game_screens;
 mod install;
 mod launch;
 mod logs;
@@ -152,6 +153,7 @@ pub static COMMANDS: &[Entry] = &[
     entry::<game_agent::Click>(),
     entry::<game_agent::Fill>(),
     entry::<game_agent::Close>(),
+    entry::<game_agent::Goto>(),
     entry::<game_agent::Events>(),
     entry::<game_agent::Console>(),
     entry::<game_agent::Settings>(),

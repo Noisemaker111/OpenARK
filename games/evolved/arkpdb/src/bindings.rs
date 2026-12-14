@@ -409,7 +409,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("UUI_Spawn", "RespawnButton"), ("UUI_Spawn", "CreateNewPlayerButton"), ("UUI_Spawn", "DoCreateNewPlayerButton"), ("UUI_Spawn", "CloseButton"), ("UUI_Spawn", "CharacterNameBox"),
     ("UUI_Inventory", "ViewingInventoryComp"), ("UUI_Inventory", "bHasRemoteInventory"), ("UUI_Inventory", "PlayerCharacterPanel"),
     ("UUI_Inventory", "PlayerInventoryPanel"), ("UUI_Inventory", "RemoteInventoryPanel"), ("UUI_Inventory", "StatsPanel"),
-    ("UUI_Hub", "InventoryUITemplate"), ("UUI_Hub", "TribeManagerUITemplate"), ("UUI_Hub", "EngramsMenuUITemplate"),
+    ("UUI_Hub", "InventoryUITemplate"), ("UUI_Hub", "TribeManagerUITemplate"), ("UUI_Hub", "EngramsMenuUITemplate"), ("UUI_Hub", "CloseHubButton"), ("UUI_Hub", "InventoryMenuButton"), ("UUI_Hub", "EngramsMenuButton"), ("UUI_Hub", "TribeManagerMenuButton"), ("UUI_Hub", "OptionsMenuButton"), ("UUI_OptionsMenu", "CancelButton"), ("UUI_OptionsMenu", "ApplyButton"), ("UUI_OptionsMenu", "SaveButton"),
     ("UUI_MapMarkersEntry", "ColorSetMarkers"),
     ("UUI_MapMarkersEntry", "MaxOpenTime"),
 

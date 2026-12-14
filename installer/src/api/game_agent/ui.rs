@@ -8,7 +8,10 @@ use ark_contracts::agent::{AgentRequest, AgentResponse};
 use serde::Deserialize;
 use serde_json::Value;
 
-/// Text lines for an `AgentResponse::ui`.
+/// Text lines for an `AgentResponse::ui`: the named screen, dialog text,
+/// every control with its stable `<panel>:<name>` id and enabled state,
+/// then the plain button/field names (what `game click`/`game fill`
+/// accept). Stage 56: an unknown screen still lists everything visible.
 pub(super) fn ui_lines(ui: &Value) -> Vec<String> {
     if !ui.is_object() {
         return Vec::new();
@@ -18,6 +21,15 @@ pub(super) fn ui_lines(ui: &Value) -> Vec<String> {
     let d = &ui["dialog"];
     if d.is_object() {
         lines.push(format!("dialog ({}): {} {}", d["kind"].as_str().unwrap_or("-"), d["title"].as_str().unwrap_or(""), d["message"].as_str().unwrap_or("")).trim_end().to_string());
+    }
+    for c in ui["controls"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "control: {} ({}, {}, {})",
+            c["id"].as_str().unwrap_or("-"),
+            c["kind"].as_str().unwrap_or("-"),
+            c["label"].as_str().unwrap_or("-"),
+            if c["enabled"].as_bool() == Some(true) { "enabled" } else { "not built yet" }
+        ));
     }
     for (label, key) in [("buttons", "buttons"), ("fields", "fields")] {
         let v = list(key);
@@ -51,7 +63,7 @@ impl Command for Ui {
     type Args = UiArgs;
     type Output = AgentResponse;
     const NAME: &'static str = "game ui";
-    const SUMMARY: &'static str = "What ARK shows: screen (menu, browser, password/error/mod dialogs, loading, spawn, world, inventory, map, pause), dialog text, buttons and fields";
+    const SUMMARY: &'static str = "What ARK shows: named screen (menu, browser, password/timeout/mod dialogs, loading, mod download, spawn/death, world, inventory, map, chat, pause, options), dialog text, and every control with its stable id, kind and enabled state";
     const ARGS: &'static [Arg] = &[PID_ARG, TIMEOUT_ARG];
     fn run(ctx: &Ctx, a: UiArgs) -> Result<AgentResponse, String> {
         call(ctx, a.pid, a.timeout, AgentRequest::Ui, 10)

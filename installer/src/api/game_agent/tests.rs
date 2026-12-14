@@ -28,6 +28,9 @@ fn run(ctx: &Ctx, name: &str, args: Value) -> Result<Value, String> {
 
 type Recorded = Arc<Mutex<Vec<String>>>;
 type FakeSettings = Arc<Mutex<Vec<(String, String)>>>;
+/// The screen the fake `ui` answers, so goto can be driven through steps
+/// (accept leaves the password screen, like the real game).
+type FakeScreen = Arc<Mutex<String>>;
 
 #[cfg(windows)]
 fn fake_state() -> Value {
@@ -41,7 +44,7 @@ fn fake_state() -> Value {
 }
 
 #[cfg(windows)]
-fn canned(req: &Value, settings: &FakeSettings) -> Value {
+fn canned(req: &Value, settings: &FakeSettings, screen: &FakeScreen) -> Value {
     match req["op"].as_str().unwrap_or("") {
         "hello" => json!({ "ok": true, "text": "fake payload protocol 1" }),
         "state" => json!({ "ok": true, "state": fake_state() }),
@@ -79,18 +82,29 @@ fn canned(req: &Value, settings: &FakeSettings) -> Value {
             "engrams": [{
                 "name": "Stone Pick", "blueprint": "/Game/PrimalEarth/CoreBlueprints/Items/Tools/StonePick",
                 "level": 1, "cost": 3, "learned": true, "learnable": false }] }),
-        "ui" | "ui_click" | "ui_fill" | "ui_close" => json!({ "ok": true, "ui": {
-            "screen": "password", "phase": "main_menu", "top": "UI_ListSessions",
-            "widgets": [{ "class": "MainMenu_C", "native": "UI_MainMenu", "visible": true },
-                        { "class": "ListSessions_C", "native": "UI_ListSessions", "visible": true }],
-            "dialog": { "kind": "password", "title": "", "message": "", "buttons": ["accept", "cancel"], "fields": ["password"] },
-            "buttons": ["accept", "cancel"], "fields": ["password"] } }),
+        op @ ("ui" | "ui_click" | "ui_fill" | "ui_close") => {
+            // Accepting the password enters the world; cancelling/closing
+            // returns to the menu (so `game goto` can be driven end to end).
+            let mut cur = screen.lock().unwrap();
+            match (op, req["target"].as_str()) {
+                ("ui_click", Some("accept")) => *cur = "in_world".into(),
+                ("ui_click", Some("cancel")) | ("ui_close", _) => *cur = "main_menu".into(),
+                _ => {}
+            }
+            let now = cur.clone();
+            json!({ "ok": true, "ui": {
+                "screen": now, "phase": "main_menu", "top": "UI_ListSessions",
+                "widgets": [{ "class": "MainMenu_C", "native": "UI_MainMenu", "visible": true },
+                            { "class": "ListSessions_C", "native": "UI_ListSessions", "visible": true }],
+                "dialog": { "kind": "password", "title": "", "message": "", "buttons": ["accept", "cancel"], "fields": ["password"] },
+                "buttons": ["accept", "cancel"], "fields": ["password"] } })
+        }
         other => json!({ "ok": true, "text": format!("fake {other} ok") }),
     }
 }
 
 #[cfg(windows)]
-fn start_fake_server(requests: Recorded, settings: FakeSettings) {
+fn start_fake_server(requests: Recorded, settings: FakeSettings, screen: FakeScreen) {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
@@ -123,14 +137,14 @@ fn start_fake_server(requests: Recorded, settings: FakeSettings) {
             unsafe { CloseHandle(handle) };
             continue;
         }
-        let (reqs, st) = (Arc::clone(&requests), Arc::clone(&settings));
+        let (reqs, st, sc) = (Arc::clone(&requests), Arc::clone(&settings), Arc::clone(&screen));
         let h = handle as usize;
-        std::thread::spawn(move || serve_conn(h, reqs, st));
+        std::thread::spawn(move || serve_conn(h, reqs, st, sc));
     }
 }
 
 #[cfg(windows)]
-fn serve_conn(handle: usize, requests: Recorded, settings: FakeSettings) {
+fn serve_conn(handle: usize, requests: Recorded, settings: FakeSettings, screen: FakeScreen) {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Pipes::DisconnectNamedPipe;
@@ -152,7 +166,7 @@ fn serve_conn(handle: usize, requests: Recorded, settings: FakeSettings) {
                 let line: String = buf.drain(..=nl).collect();
                 requests.lock().unwrap().push(line.trim().to_string());
                 let req: Value = serde_json::from_str(line.trim()).unwrap_or_else(|_| json!({}));
-                let mut out = canned(&req, &settings).to_string();
+                let mut out = canned(&req, &settings, &screen).to_string();
                 out.push('\n');
                 let mut written = 0u32;
                 unsafe { WriteFile(handle, out.as_ptr(), out.len() as u32, &mut written, std::ptr::null_mut()) };
@@ -166,19 +180,20 @@ fn serve_conn(handle: usize, requests: Recorded, settings: FakeSettings) {
 }
 
 #[cfg(windows)]
-static FAKE: OnceLock<(Recorded, FakeSettings)> = OnceLock::new();
+static FAKE: OnceLock<(Recorded, FakeSettings, FakeScreen)> = OnceLock::new();
 
 #[cfg(windows)]
-fn fake() -> (Recorded, FakeSettings) {
+fn fake() -> (Recorded, FakeSettings, FakeScreen) {
     let pair = FAKE.get_or_init(|| {
         let requests: Recorded = Arc::new(Mutex::new(Vec::new()));
         let settings: FakeSettings = Arc::new(Mutex::new(vec![
             ("FOV".into(), "90".into()),
             ("ResolutionSizeX".into(), "1920".into()),
         ]));
-        let (r, s) = (Arc::clone(&requests), Arc::clone(&settings));
+        let screen: FakeScreen = Arc::new(Mutex::new("password".into()));
+        let (r, s, sc) = (Arc::clone(&requests), Arc::clone(&settings), Arc::clone(&screen));
         let name = pipe_name(std::process::id());
-        std::thread::spawn(move || start_fake_server(r, s));
+        std::thread::spawn(move || start_fake_server(r, s, sc));
         // Wait until the first instance exists so the first client never races CreateNamedPipeW.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while std::time::Instant::now() < deadline {
@@ -187,9 +202,9 @@ fn fake() -> (Recorded, FakeSettings) {
                 break;
             }
         }
-        (requests, settings)
+        (requests, settings, screen)
     });
-    (Arc::clone(&pair.0), Arc::clone(&pair.1))
+    (Arc::clone(&pair.0), Arc::clone(&pair.1), Arc::clone(&pair.2))
 }
 
 #[cfg(windows)]
@@ -298,7 +313,8 @@ fn last_request(requests: &Recorded) -> Value {
 fn every_game_command_talks_to_the_fake_pipe() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = fake_ctx(dir.path(), false);
-    let (requests, _settings) = fake();
+    let (requests, _settings, screen) = fake();
+    *screen.lock().unwrap() = "password".into();
     let pid = std::process::id() as u64;
 
     let out = run(&ctx, "game hello", json!({ "pid": pid })).unwrap();
@@ -452,7 +468,17 @@ fn every_game_command_talks_to_the_fake_pipe() {
     run(&ctx, "game close", json!({ "pid": pid })).unwrap();
     assert_eq!(last_request(&requests)["op"], "ui_close");
 
+    // Stage 56: `game goto` from the password screen fills, accepts, and
+    // lands in-world (the fake accept answers screen in_world).
+    *screen.lock().unwrap() = "password".into();
+    let out = run(&ctx, "game goto", json!({ "pid": pid, "goal": "server:Ragnarok", "password": "goto-secret-test", "timeout": 30 })).unwrap();
+    assert_eq!(out["screen"], "in-world", "{out}");
+    let steps = out["steps"].to_string();
+    assert!(steps.contains("fill:password") && steps.contains("click:accept"), "{steps}");
+    assert!(!out.to_string().contains("goto-secret-test"), "goto echoed the password: {out}");
+
     // `game wait` on an event spec: the screen already up answers from one `ui` call.
+    *screen.lock().unwrap() = "password".into();
     let out = run(&ctx, "game wait", json!({ "pid": pid, "what": "screen:password" })).unwrap();
     assert_eq!(last_request(&requests)["op"], "ui");
     assert!(out["text"].as_str().unwrap().contains("screen password"), "{out}");
@@ -470,17 +496,25 @@ fn pipe_smoke_raw_client() {
     let _settings = fake();
     let name = pipe_name(std::process::id());
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-    let h = unsafe {
-        CreateFileW(
-            wide.as_ptr(),
-            0x8000_0000 | 0x4000_0000,
-            0,
-            std::ptr::null(),
-            3,
-            128,
-            std::ptr::null_mut(),
-        )
-    };
+    // The parallel fake-pipe test may hold the single instance briefly; retry.
+    let mut h = windows_sys::Win32::Foundation::HANDLE::default();
+    for _ in 0..50 {
+        h = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                0x8000_0000 | 0x4000_0000,
+                0,
+                std::ptr::null(),
+                3,
+                128,
+                std::ptr::null_mut(),
+            )
+        };
+        if !h.is_null() && h != INVALID_HANDLE_VALUE {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     assert!(!h.is_null() && h != INVALID_HANDLE_VALUE, "client open failed");
     let req = "{\"op\":\"hello\"}\n";
     let mut written = 0u32;

@@ -74,7 +74,7 @@ pub fn diff(prev: Option<&Sample>, next: &Sample, t: &mut Tracker) -> Vec<Emit> 
     if dialog_key(&prev.dialog) != dialog_key(&next.dialog) {
         match &next.dialog {
             Some(d) => {
-                if matches!(d.kind.as_str(), "error" | "mod_mismatch" | "password") {
+                if matches!(d.kind.as_str(), "error" | "timeout" | "mod_mismatch" | "password") {
                     t.last_error = Some(format!("{} {}", d.title, d.message).trim().to_string());
                 }
                 out.push(emit(diag_kind::DIALOG, d.kind.clone(), json!({ "dialog": d })));
@@ -123,6 +123,12 @@ pub fn diff(prev: Option<&Sample>, next: &Sample, t: &mut Tracker) -> Vec<Emit> 
 pub fn extra_fields(v: &Value) -> String {
     let s = v.to_string();
     s.strip_prefix('{').and_then(|s| s.strip_suffix('}')).unwrap_or("").to_string()
+}
+
+/// True after the tracker saw the player die in this world and before a pawn
+/// returns (Stage 56: the spawn widget then means respawn, not first spawn).
+pub fn survivor_died_here() -> bool {
+    STATE.try_lock().map(|st| st.tracker.dead).unwrap_or(false)
 }
 
 struct State {

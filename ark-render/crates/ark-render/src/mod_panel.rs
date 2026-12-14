@@ -300,6 +300,13 @@ pub fn on_game_tick(now_ms: u64) {
     sync_native_patch(now_ms);
 }
 
+/// True while mods are still downloading (Stage 56: the loading screen is
+/// then the mod_download screen). Unlike [`view`] this ignores the panel
+/// toggle, so detection works with the panel off too.
+pub fn downloading(now_ms: u64) -> bool {
+    with_model(|m| m.view(now_ms)).flatten().is_some_and(|v| !v.finished)
+}
+
 /// Overlay-thread frame (window thread via `tiny_overlay::window`).
 pub fn view(now_ms: u64) -> Option<ModView> {
     if !ENABLED.load(Ordering::Acquire) {
