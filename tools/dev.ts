@@ -37,6 +37,15 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, read
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { versionCode, versionLabel } from "./release-version.ts";
+import {
+  defaultRigHome,
+  detectRigSlot,
+  LEASE_ENV_VAR,
+  StageMismatchError,
+  stampVerifiedLeaseBuild,
+  verifyStageLease,
+  type RigSlotName,
+} from "./accept/lease.ts";
 
 const root = resolve(import.meta.dir, "..");
 const TRIGGER = "swap-now.txt";
@@ -358,6 +367,29 @@ interface Flags {
   note: string;
 }
 
+/**
+ * Staging into a rig slot (under OPENARK_ACCEPT_RIG / %LOCALAPPDATA%\OpenARK-accept) MUST:
+ * 1. write loader + payload together as one matched pair (`--loader` required; lone payload or loader is refused), and
+ * 2. hold an active, unexpired lease on that slot (verified via OPENARK_RIG_LEASE or caller pid).
+ * Returns the RigSlotName when `win64` is a rig slot, or null for non-rig installs (Jon's Tiny / Steam).
+ */
+export function assertRigStageAllowed(
+  win64: string,
+  includeLoader: boolean,
+  opts: { rigHome?: string; envToken?: string; callerPid?: number } = {},
+): RigSlotName | null {
+  const home = opts.rigHome ?? defaultRigHome();
+  const slot = detectRigSlot(win64, home);
+  if (!slot) return null;
+  if (!includeLoader) {
+    throw new StageMismatchError(
+      `refusing lone payload stage into ${slot}: staging into a rig requires a matched loader + payload pair from one build (pass --loader)`,
+    );
+  }
+  verifyStageLease(slot, opts.envToken ?? process.env[LEASE_ENV_VAR], home, Date.now(), undefined, opts.callerPid ?? process.pid);
+  return slot;
+}
+
 /** Client leg: build, sign, stage into Tiny (and the full install with --full), follow each running ARK. */
 async function clientLeg(f: Flags): Promise<Row[]> {
   const { has, opt } = f;
@@ -368,6 +400,11 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     const tinyOk = existsSync(join(win64, "ShooterGame.exe"));
     if (!tinyOk && !has("--full")) throw new Error(`no Tiny ShooterGame.exe in ${win64} (pass --tiny <dir>)`);
     const targets = [...(tinyOk ? [{ name: "tiny", dir: win64 }] : []), ...(has("--full") ? [{ name: "full", dir: fullWin64() }] : [])];
+    const rigSlots = new Map<string, RigSlotName>();
+    for (const t of targets) {
+      const slot = assertRigStageAllowed(t.dir, has("--loader"));
+      if (slot) rigSlots.set(t.dir, slot);
+    }
     let tinyTag: string | null = null;
     try {
       tinyTag = (JSON.parse(readFileSync(join(win64, "ark-stream.json"), "utf8")) as { version?: string }).version ?? null;
@@ -382,7 +419,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     say(`  client ${targets.map((t) => `${t.name} ${t.dir}`).join(" + ")}`);
     say(`  code ${code} (${versionLabel(code)}; released ${versionLabel(released)}), source ${f.note}`);
     say(`  ${running.length ? `ARK running: ${live.length ? "live swap" : "other folder; files go live at next launch"}` : "ARK closed: files go live at next launch"}`);
-    return { win64, targets, live, tinyTag, code };
+    return { win64, targets, rigSlots, live, tinyTag, code };
   });
   const label = (t: { name: string }) => `client ${t.name}`;
   const logs = new Map(plan.live.map((d) => {
@@ -447,19 +484,40 @@ async function clientLeg(f: Flags): Promise<Row[]> {
   const stagedAtMs = Date.now();
   await step(leg, "stage", () => {
     for (const { dir: t } of plan.targets) {
+      const rigSlot = plan.rigSlots.get(t);
+      if (rigSlot) assertRigStageAllowed(t, has("--loader"));
+      const loaderFile = join(relDir, "d3d11.dll");
+      if (rigSlot && !existsSync(loaderFile)) {
+        throw new StageMismatchError(`refusing lone payload stage into ${rigSlot}: missing matched loader ${loaderFile}`);
+      }
       const pdir = join(t, "ark-payload");
       mkdirSync(pdir, { recursive: true });
-      writeAtomic(join(t, "ark_symbols.bin"), tables.get(t)!);
-      recordInReceipt(t, "ark_symbols.bin", tables.get(t)!);
+      const symBytes = tables.get(t)!;
+      writeAtomic(join(t, "ark_symbols.bin"), symBytes);
+      recordInReceipt(t, "ark_symbols.bin", symBytes);
       copyFileSync(dll, join(pdir, `payload-v${plan.code}.dll.dev-tmp`));
       renameSync(join(pdir, `payload-v${plan.code}.dll.dev-tmp`), join(pdir, `payload-v${plan.code}.dll`));
       writeAtomic(join(pdir, `payload-v${plan.code}.manifest.json`), `${JSON.stringify(manifest)}\n`);
+      let loaderSha12: string | undefined;
       if (has("--loader")) {
-        const loaderBytes = readFileSync(join(relDir, "d3d11.dll"));
+        const loaderBytes = readFileSync(loaderFile);
+        loaderSha12 = createHash("sha256").update(loaderBytes).digest("hex").slice(0, 12);
         writeAtomic(join(t, "d3d11.dll"), loaderBytes);
         say(`  d3d11.dll replaced in ${t}; ${recordLoaderInReceipt(t, loaderBytes)}`);
       }
       writeAtomic(join(pdir, TRIGGER), `${plan.code}\n`);
+      if (rigSlot && loaderSha12) {
+        const symSha12 = createHash("sha256").update(symBytes).digest("hex").slice(0, 12);
+        const verLabel = versionLabel(plan.code);
+        stampVerifiedLeaseBuild(rigSlot, {
+          buildId: `${verLabel}-${loaderSha12}-${sha12}`,
+          version: verLabel,
+          loaderSha12,
+          payloadSha12: sha12,
+          symbolsSha12: symSha12,
+          stagedAt: new Date().toISOString(),
+        });
+      }
     }
   });
 
