@@ -42,13 +42,14 @@ export interface SampleRow {
 
 export interface EndRow { kind: "end"; run: string; t: number; reason: string }
 
-export interface ProbeRun { start: StartRow; samples: SampleRow[]; end: EndRow | null; errors: string[] }
+export interface ProbeRun { start: StartRow; samples: SampleRow[]; end: EndRow | null; errors: string[]; player_ok: boolean | null }
 
 export const SCHEMA = 1;
 
 export function parseProbe(text: string): ProbeRun {
   let start: StartRow | null = null;
   let end: EndRow | null = null;
+  let player_ok: boolean | null = null;
   const samples: SampleRow[] = [];
   const errors: string[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -57,11 +58,12 @@ export function parseProbe(text: string): ProbeRun {
     if (row.kind === "start") start = row;
     else if (row.kind === "s") samples.push(row);
     else if (row.kind === "end") end = row;
+    else if (row.kind === "player") player_ok = row.ok === true;
     else if (row.kind === "error") errors.push(String(row.error));
   }
   if (!start) throw new Error(`no start row${errors.length ? ` (probe said: ${errors.join("; ")})` : ""}`);
   if (start.schema !== SCHEMA) throw new Error(`probe schema ${start.schema}, this reader knows ${SCHEMA}`);
-  return { start, samples, end, errors };
+  return { start, samples, end, errors, player_ok };
 }
 
 /** Seconds at the start of each phase left out while the world settles (the first row has no speeds). */

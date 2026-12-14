@@ -21,7 +21,7 @@ function synth(frozen = false, worldRate = 1): ProbeRun {
     const g = { total: 1000, tamed: 50, awake: still ? 2 : 200, moving: still ? 0 : 60 + (t % 3), speed_sum: still ? 0 : 60 * 300 };
     samples.push({ ...s0, t, phase, world_time: 1000 + t * worldRate, frames: 30, dinos: g, near: { ...g, total: 80, awake: still ? 0 : 40, moving: still ? 0 : 15, speed_sum: still ? 0 : 15 * 350 }, tamed_food: 5000 - t * 2, crates: 3, crates_moving: still ? 0 : 1, crates_fall_cm: still ? 0 : 500, structures: 4000, actors: 50000 });
   }
-  return { ...r, start: { ...r.start, empty_secs: 20, route_secs: 40 }, samples };
+  return { ...r, start: { ...r.start, empty_secs: 20, route_secs: 40 }, samples, player_ok: true };
 }
 
 describe("probe rows", () => {

@@ -46,6 +46,7 @@ export function sameWorld(a: ProbeRun, b: ProbeRun): string[] {
   if (JSON.stringify(a.start.waypoints) !== JSON.stringify(b.start.waypoints)) p.push("different routes (save or seed differ)");
   for (const [n, r] of [["A", a], ["B", b]] as const) {
     if (!r.start.tick_stasis_ok) p.push(`${n}: TickStasisForCharacter not found, the route woke nothing`);
+    if (r.start.route_secs > 0 && !r.player_ok) p.push(`${n}: test player pawn did not spawn, dinos wake but do not move for a bare viewer`);
     if (!r.start.idle_ok) p.push(`${n}: the empty-map switch address is wrong for this build`);
     if (!r.end || r.end.reason !== "done") p.push(`${n}: run did not finish (${r.end?.reason ?? "no end row"})`);
     if (r.errors.length) p.push(`${n}: ${r.errors.join("; ")}`);

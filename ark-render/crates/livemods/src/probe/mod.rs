@@ -120,7 +120,7 @@ fn get_hp(ch: usize) -> f32 {
     reflect::get::<f32>(ch, "ReplicatedCurrentHealth").unwrap_or(100.0)
 }
 
-fn heal_player(ch: usize) {
+pub(crate) fn heal_player(ch: usize) {
     let mut target_hp = 100.0f32;
     if let Some(sc) = reflect::get::<usize>(ch, "MyCharacterStatusComponent").filter(|&p| p != 0) {
         if let Some(max_off) = reflect::offset(sc, "MaxStatusValues") {
@@ -197,7 +197,7 @@ fn destroy_actor(actor: usize) {
     destroy(actor, false, true);
 }
 
-fn destroy_stand_ins(world: usize) -> usize {
+pub(crate) fn destroy_stand_ins(world: usize) -> usize {
     let mut found = vec![];
     for_each_actor_while(world, |a| {
         if reflect::class_name(a) == "PlayerPawnTest_C"
@@ -214,7 +214,7 @@ fn destroy_stand_ins(world: usize) -> usize {
     found.len()
 }
 
-fn spawn_test_player(world: usize, loc: FVector) -> usize {
+pub(crate) fn spawn_test_player(world: usize, loc: FVector) -> usize {
     let gm = unsafe { *((world + WORLD_AUTH_GAME_MODE) as *const usize) };
     if gm == 0 {
         return 0;
@@ -309,7 +309,7 @@ pub(crate) fn controller(dino: usize) -> usize {
         .unwrap_or(0)
 }
 
-fn teleport(actor: usize, loc: FVector) {
+pub(crate) fn teleport(actor: usize, loc: FVector) {
     let f: extern "C" fn(usize, *const FVector, *const FRotator, bool, bool) -> bool = unsafe { std::mem::transmute(TELEPORT_TO) };
     let rot = FRotator::default();
     f(actor, &loc, &rot, false, true);

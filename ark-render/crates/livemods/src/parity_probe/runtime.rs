@@ -35,6 +35,10 @@ struct Run {
     idle_before: Option<bool>,
     tracker: Tracker,
     kinds: HashMap<usize, Kind>,
+    /// Test pawn standing at the hover spot during the route (0 until spawned). Unstasised dinos
+    /// without a character present measured awake-but-stationary live; a pawn is what makes them move.
+    player: usize,
+    player_ok: bool,
 }
 
 struct State {
@@ -97,7 +101,7 @@ pub fn on_tick(dir: &Path) {
             && let Some(since) = run.route_started
             && let Some(at) = route_position(&run.waypoints, now.duration_since(since).as_secs_f32())
         {
-            tick_stasis_at(game_world(), FVector { x: at[0], y: at[1], z: at[2] });
+            tick_stasis_at(game_world(), run.player, FVector { x: at[0], y: at[1], z: at[2] });
         }
         if st.last_req_check.is_some_and(|t| now.duration_since(t).as_millis() < 1_000) {
             return;
@@ -177,6 +181,8 @@ fn start(st: &mut State, dir: &Path, req: Request) {
         idle_before,
         tracker: Tracker::default(),
         kinds: std::mem::take(&mut st.kinds),
+        player: 0,
+        player_ok: false,
     });
 }
 
@@ -186,6 +192,9 @@ fn finish(run: Run, reason: &str) {
     }
     if let Some(before) = run.idle_before {
         set_low_fps_when_empty(before);
+    }
+    if run.player != 0 {
+        crate::probe::destroy_stand_ins(game_world());
     }
     let end = serde_json::json!({"kind": "end", "run": run.req.run, "t": run.started.elapsed().as_secs(), "reason": reason});
     append(&run.out, &end.to_string());
@@ -199,12 +208,27 @@ fn step(run: &mut Run, now: Instant) -> bool {
     if elapsed >= empty + route {
         return false;
     }
-    if elapsed >= empty && run.route_started.is_none() {
+    if elapsed >= empty && route > 0 && run.route_started.is_none() {
         run.route_started = Some(now);
         // A player on the map: the empty-map switch no longer applies (stock behavior).
         if run.idle_before.is_some() {
             set_low_fps_when_empty(false);
         }
+        // Stand-in pawn at the hover spot: it is the character-presence the world wakes and moves for.
+        if let Some(at) = run.waypoints.first().copied() {
+            run.player = crate::probe::spawn_test_player(game_world(), FVector { x: at[0] + 400.0, y: at[1], z: at[2] + 300.0 });
+        }
+        run.player_ok = run.player != 0;
+        let row = serde_json::json!({"kind": "player", "ok": run.player_ok, "spawned": run.player != 0});
+        append(&run.out, &row.to_string());
+        eprintln!("parity: run {} test player {}", run.req.run, if run.player_ok { "spawned" } else { "FAILED to spawn" });
+    }
+    if run.player != 0
+        && let Some(since) = run.route_started
+        && let Some(at) = route_position(&run.waypoints, now.duration_since(since).as_secs_f32())
+    {
+        crate::probe::teleport(run.player, FVector { x: at[0] + 400.0, y: at[1], z: at[2] + 300.0 });
+        crate::probe::heal_player(run.player);
     }
     let world = game_world();
     if world == 0 {

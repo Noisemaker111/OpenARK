@@ -17,14 +17,15 @@ pub fn tick_stasis_ok() -> bool {
     })
 }
 
-/// Wakes the world around `at` the way a player's character does each tick (no character: a
-/// viewer only). Goes through arkfix's hook when it has one, like a real player. Game thread only.
-pub fn tick_stasis_at(world: usize, at: FVector) -> bool {
+/// Wakes the world around `at` the way a player's character does each tick: `character` is the
+/// pawn whose tick this is (0 = a bare position, which measured inert live). Goes through arkfix's
+/// hook when it has one, like a real player. Game thread only.
+pub fn tick_stasis_at(world: usize, character: usize, at: FVector) -> bool {
     if !is_canonical_ptr(world) || !tick_stasis_ok() {
         return false;
     }
     let f: extern "C" fn(usize, usize, FVector) = unsafe { std::mem::transmute(TICK_STASIS_FOR_CHARACTER) };
-    f(world, 0, at);
+    f(world, character, at);
     true
 }
 
