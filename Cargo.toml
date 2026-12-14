@@ -14,6 +14,10 @@ exclude = [
     "installer",
 ]
 
+# tools/check.ts: ark-contracts' wire-format tests need its serde derives.
+[workspace.metadata.openark]
+test-features = ["ark-contracts/serde"]
+
 [workspace.lints.rust]
 warnings = "deny"
 

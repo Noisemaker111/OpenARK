@@ -1,4 +1,6 @@
 //! Live mod installation, hot-reloadable server features, and game-thread tick orchestrator for Linux ARK.
+// Ships only on Linux (Linux CI denies warnings with no allow); elsewhere only its tests build.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 pub mod atlas;
 pub mod build_rules;
 pub mod census;

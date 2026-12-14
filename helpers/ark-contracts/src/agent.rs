@@ -48,8 +48,8 @@ pub const AGENT_PROTOCOL: u32 = 2;
 
 /// Movement/look input held for `ms` milliseconds (client-side, as a player would press it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct MoveInput {
     /// -1..1 forward/back.
     pub forward: f32,
@@ -65,8 +65,8 @@ pub struct MoveInput {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(tag = "op", rename_all = "snake_case"))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(tag = "op", rename_all = "snake_case"))]
 pub enum AgentRequest {
     /// Protocol version, payload version, pid.
     Hello,
@@ -125,8 +125,8 @@ pub enum AgentRequest {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct PlayerStats {
     pub level: u32,
     pub xp: f32,
@@ -137,8 +137,8 @@ pub struct PlayerStats {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct GameState {
     /// "main_menu" | "loading" | "character_creation" | "in_world" | "dead".
     pub phase: String,
@@ -151,8 +151,8 @@ pub struct GameState {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct ServerRow {
     pub name: String,
     pub address: String,
@@ -164,8 +164,8 @@ pub struct ServerRow {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct EngramRow {
     pub name: String,
     pub blueprint: String,
@@ -177,8 +177,8 @@ pub struct EngramRow {
 
 /// One response line. `ok=false` carries `error` (plain words + next step).
 #[derive(Clone, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
 pub struct AgentResponse {
     pub ok: bool,
     pub error: Option<String>,

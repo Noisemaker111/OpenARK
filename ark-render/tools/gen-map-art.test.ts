@@ -206,9 +206,10 @@ describe("end-to-end 6-map generation", () => {
     }
   });
 
-  test("extracts real ARK TheIsland UTexture2D .uasset when Steam install is present", () => {
-    const p = join(resolveArkDir(), "ShooterGame/Content", MAP_ART_SPECS.TheIsland.uassetRel);
-    if (!existsSync(p)) return;
+  const theIsland = join(resolveArkDir(), "ShooterGame/Content", MAP_ART_SPECS.TheIsland.uassetRel);
+  // Needs a real ARK install: skipped, and counted as skipped, without one.
+  test.skipIf(!existsSync(theIsland))("extracts real ARK TheIsland UTexture2D .uasset when Steam install is present", () => {
+    const p = theIsland;
     const tex = extractTexture2DFromUasset(readFileSync(p));
     expect(tex.width).toBe(2048);
     expect(tex.height).toBe(2048);

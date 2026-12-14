@@ -7,6 +7,9 @@ import { fileURLToPath } from "node:url";
 import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, formatHygieneActionPlan, isRailsExemptPath, tightenRailsBaseline } from "./openark-hygiene.ts";
 import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
 
+/** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
+const REAL_GIT_MS = 60_000;
+
 test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
   const checkout = path.join(temp, "checkout");
@@ -387,7 +390,7 @@ describe("prune-worktrees", () => {
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
-  });
+  }, REAL_GIT_MS);
 });
 
 describe("fast-check", () => {

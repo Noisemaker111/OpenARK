@@ -252,12 +252,14 @@ export function probeFreeDiskBytesCore(targetPath: string, impl: "spawn" | "stat
 }
 
 export function probeGpuVram(): { available: boolean; name: string; vramMib: number; detail: string } {
-  const nv = Bun.spawnSync([
+  // Bun.spawnSync throws ENOENT for a missing executable: a PC without the NVIDIA driver (or Linux CI)
+  // is "no NVIDIA GPU detected", not a crash of the whole preflight.
+  const nv = Bun.which("nvidia-smi") ? Bun.spawnSync([
     "nvidia-smi",
     "--query-gpu=name,memory.total",
     "--format=csv,noheader,nounits",
-  ]);
-  if (nv.exitCode === 0) {
+  ]) : null;
+  if (nv?.exitCode === 0) {
     const first = nv.stdout
       .toString()
       .split(/\r?\n/)

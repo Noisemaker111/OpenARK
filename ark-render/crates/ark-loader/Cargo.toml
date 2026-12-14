@@ -30,3 +30,10 @@ windows-sys = { version = "0.59", features = [
 [dev-dependencies]
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
+
+[lints]
+workspace = true
+
+# A Windows d3d11 proxy (Win32 VirtualAlloc etc.): it cannot link on Linux, so its tests run on Windows (tools/gate/plan.ts).
+[package.metadata.openark]
+test-os = ["windows"]

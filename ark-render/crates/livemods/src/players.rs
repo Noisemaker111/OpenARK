@@ -315,14 +315,6 @@ pub fn sync_allowed_admins(gm: usize, on: &[Player]) {
     }
 }
 
-/// Resolves `(survivor_shooter_character, ridden_dino)` for a player controller without ever
-/// returning a dino/mount as the survivor pointer. Raw-tuple form of Block 1;
-/// prefer [`Player::survivor`]/[`Player::resolve`] (the handle) in new code.
-/// The resolution itself lives in `ark_server_abi::survivor`.
-pub fn resolve_survivor(pc: usize) -> (usize, usize) {
-    ark_server_abi::survivor::resolve_survivor(pc)
-}
-
 /// Resolves `AShooterPlayerController::LastControlledPlayerCharacter` (reflected or Linux `+0x0a54`).
 pub fn last_controlled_character(pc: usize) -> usize {
     ark_server_abi::survivor::last_controlled_character(pc)

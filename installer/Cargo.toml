@@ -2,6 +2,10 @@
 
 [workspace]
 
+# OpenARK.exe is Windows-only (it does not build on Linux): its tests run in tools/check.ts on the PC.
+[workspace.metadata.openark]
+test-os = ["windows"]
+
 [package]
 name = "ark-patcher"
 version = "0.1.0"
@@ -75,6 +79,9 @@ codegen-units = 16
 incremental = true
 strip = false
 panic = "unwind"
+
+[lints.rust]
+warnings = "deny"
 
 [features]
 standalone = []

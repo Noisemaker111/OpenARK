@@ -1,5 +1,8 @@
 //! `ark` binary entrypoint: process verbs (serve, init, supervise, mcp, save tools) here;
 //! every owner action goes through the command table (`api::COMMANDS`).
+// The Linux server panel ships only on Linux; elsewhere only its tests build, so its
+// Linux-only paths read as dead there. Linux CI builds it with `warnings = "deny"` and no allow.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 mod analytics;
 mod api;
 mod arksplit;

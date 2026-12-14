@@ -9,3 +9,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 ark-contracts = { path = "../../../helpers/ark-contracts" }
 ark-server-abi = { path = "../../../games/evolved/ark-server-abi" }
+
+[lints]
+workspace = true
+
+# The whole crate is `#![cfg(target_os = "linux")]`: its tests run on Linux (CI), never as "0 tests" elsewhere (tools/gate/plan.ts).
+[package.metadata.openark]
+test-os = ["linux"]

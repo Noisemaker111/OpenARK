@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-// Run installer (OpenARK.exe) Rust tests on this PC with visible progress.
+// Run every installer (OpenARK.exe) Rust test (lib, integration tests, bin) on this PC with visible
+// progress. tools/check.ts runs the same suites as part of the one gate; this is the focused loop.
 //
 //   bun tools/installer-test.ts [filter] [--timeout 600]
 //
@@ -52,7 +53,7 @@ const emit = (line: string) => {
 };
 
 const cargo = process.platform === "win32" ? "cargo.exe" : "cargo";
-const cmd = [cargo, "test", "--lib", "--color", "never", ...filters];
+const cmd = [cargo, "test", "--profile", "fast", "--color", "never", ...filters];
 emit(`$ ${cmd.join(" ")}  (cwd installer, timeout ${timeoutSec}s, log ${logPath})`);
 const proc = Bun.spawn(cmd, { cwd: installer, stdout: "pipe", stderr: "pipe" });
 

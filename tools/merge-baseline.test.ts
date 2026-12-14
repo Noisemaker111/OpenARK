@@ -16,6 +16,9 @@ import {
   runBaselineMergeDriver,
 } from "./merge-baseline.ts";
 
+/** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
+const REAL_GIT_MS = 60_000;
+
 const keepAll = () => true;
 const scriptPath = fileURLToPath(new URL("./merge-baseline.ts", import.meta.url));
 
@@ -204,5 +207,5 @@ describe("two branches edit the baseline and the tick list (Stage 57 done-when p
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, REAL_GIT_MS);
 });
