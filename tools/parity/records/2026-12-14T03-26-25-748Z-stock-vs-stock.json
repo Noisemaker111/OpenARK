@@ -1,0 +1,235 @@
+{
+  "case": "stock-vs-stock",
+  "at": "2026-12-14T03:26:25.748Z",
+  "commit": "cf08675",
+  "code_hash": "2fe3cb4aea19f6fc",
+  "pass": false,
+  "expect": "pass",
+  "a": {
+    "mask": "0",
+    "idle": 1
+  },
+  "b": {
+    "mask": "0",
+    "idle": 1
+  },
+  "map": "TheIsland",
+  "save_sha256": "b916c04f2ea57975b1e8ee9076ef5c4685050abe911155fee1692490737e9dd3",
+  "seconds": {
+    "empty": 10,
+    "route": 120
+  },
+  "resources": {
+    "a": {
+      "cpu_pct_empty": 8.2,
+      "cpu_pct_route": 40.2,
+      "rss_mb": 3077,
+      "pss_mb": 2985,
+      "save_mb": 74
+    },
+    "b": {
+      "cpu_pct_empty": 10.6,
+      "cpu_pct_route": 39.6,
+      "rss_mb": 3078,
+      "pss_mb": 2985,
+      "save_mb": 74
+    }
+  },
+  "problems": [],
+  "failed": [
+    {
+      "phase": "empty",
+      "metric": "world_rate",
+      "a": 1.0002499999827705,
+      "b": 0.7667500000097789,
+      "ok": false,
+      "why": "world clock seconds per wall second; a skipped tick slows it"
+    }
+  ],
+  "metrics": [
+    {
+      "phase": "empty",
+      "metric": "world_rate",
+      "a": 1.0002499999827705,
+      "b": 0.7667500000097789,
+      "ok": false,
+      "why": "world clock seconds per wall second; a skipped tick slows it"
+    },
+    {
+      "phase": "empty",
+      "metric": "awake",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "dinos out of stasis; stasis shortcuts park them"
+    },
+    {
+      "phase": "empty",
+      "metric": "moving_frac",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "share of awake dinos that moved in the last second; frozen dinos"
+    },
+    {
+      "phase": "empty",
+      "metric": "speed",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "cm/s of moving dinos; throttled movement ticks"
+    },
+    {
+      "phase": "empty",
+      "metric": "tamed_food_rate",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "tamed food per second, a timer that stasis shortcuts stop"
+    },
+    {
+      "phase": "empty",
+      "metric": "crates",
+      "a": 23,
+      "b": 23,
+      "ok": true,
+      "why": "supply drops present"
+    },
+    {
+      "phase": "empty",
+      "metric": "crates_moving_frac",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "supply drops falling; frozen supply drops"
+    },
+    {
+      "phase": "empty",
+      "metric": "crate_fall_rate",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "cm/s a falling supply drop comes down"
+    },
+    {
+      "phase": "empty",
+      "metric": "dinos_end",
+      "a": 27017,
+      "b": 27017,
+      "ok": true,
+      "why": "dinos alive at the end (spawns, repopulation)"
+    },
+    {
+      "phase": "empty",
+      "metric": "structures_end",
+      "a": 338,
+      "b": 338,
+      "ok": true,
+      "why": "structures at the end (decay, crates)"
+    },
+    {
+      "phase": "route",
+      "metric": "world_rate",
+      "a": 0.9950438596485918,
+      "b": 1.0042017543864061,
+      "ok": true,
+      "why": "world clock seconds per wall second; a skipped tick slows it"
+    },
+    {
+      "phase": "route",
+      "metric": "awake",
+      "a": 150.28070175438597,
+      "b": 151,
+      "ok": true,
+      "why": "dinos out of stasis; stasis shortcuts park them"
+    },
+    {
+      "phase": "route",
+      "metric": "moving_frac",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "share of awake dinos that moved in the last second; frozen dinos"
+    },
+    {
+      "phase": "route",
+      "metric": "speed",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "cm/s of moving dinos; throttled movement ticks"
+    },
+    {
+      "phase": "route",
+      "metric": "near_awake",
+      "a": 123.29824561403508,
+      "b": 123.87826086956522,
+      "ok": true,
+      "why": "awake within 250 m of the route; what a flying player sees"
+    },
+    {
+      "phase": "route",
+      "metric": "near_moving_frac",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "dinos moving around the route"
+    },
+    {
+      "phase": "route",
+      "metric": "near_speed",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "speed around the route"
+    },
+    {
+      "phase": "route",
+      "metric": "tamed_food_rate",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "tamed food per second, a timer that stasis shortcuts stop"
+    },
+    {
+      "phase": "route",
+      "metric": "crates",
+      "a": 39.026315789473685,
+      "b": 37.36521739130435,
+      "ok": true,
+      "why": "supply drops present"
+    },
+    {
+      "phase": "route",
+      "metric": "crates_moving_frac",
+      "a": 0.3996403686221623,
+      "b": 0.37584361182220155,
+      "ok": true,
+      "why": "supply drops falling; frozen supply drops"
+    },
+    {
+      "phase": "route",
+      "metric": "crate_fall_rate",
+      "a": 334.22187851518555,
+      "b": 323.67126934984515,
+      "ok": true,
+      "why": "cm/s a falling supply drop comes down"
+    },
+    {
+      "phase": "route",
+      "metric": "dinos_end",
+      "a": 27058,
+      "b": 27058,
+      "ok": true,
+      "why": "dinos alive at the end (spawns, repopulation)"
+    },
+    {
+      "phase": "route",
+      "metric": "structures_end",
+      "a": 405,
+      "b": 404,
+      "ok": true,
+      "why": "structures at the end (decay, crates)"
+    }
+  ]
+}

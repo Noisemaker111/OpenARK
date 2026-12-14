@@ -9,7 +9,7 @@
 // is recorded apart), writes parity.req to all at once (A = stock, B, C, ... = the changes;
 // `arkfix-mask-<hex>` is any ad-hoc mask, for bisecting), samples CPU and RAM at each phase edge on
 // the probe's own rows, pulls both parity.jsonl, diffs them and appends the record to
-// tools/parity/ledger.json.
+// tools/parity/records/ (one file per record).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parsePass } from "../../ark-render/tools/vps/profile-live.ts";
@@ -18,7 +18,7 @@ import { shQuote, sshRun } from "../../ark-render/tools/lib/ssh.ts";
 import { ARKFIX_LIB, type ArkfixBits, arkfixBits, type Case, cases, findCase, hex, ROOT, type Side } from "./cases.ts";
 import { compare, verdictTable } from "./diff.ts";
 import { gateText, parityGate } from "./gate.ts";
-import { type Boot, codeHash, type Ledger, type ParityRecord, readLedger, type Resources, sideOf, writeLedger } from "./ledger.ts";
+import { type Boot, codeHash, type ParityRecord, type Resources, sideOf, writeRecord } from "./ledger.ts";
 import { parseProbe } from "./probe.ts";
 
 const OUT = resolve(ROOT, "target/parity");
@@ -377,7 +377,6 @@ async function run(list: Case[], args: string[]) {
     const base = resolve(OUT, `run-${id}`);
     for (const [lb, body] of Object.entries(m.files)) writeFileSync(`${base}-${lb.toLowerCase()}.jsonl`, body);
     const pa = parseProbe(m.files.A ?? "");
-    const l: Ledger = readLedger();
     const commit = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: ROOT }).stdout.toString().trim();
     const ra = resources(m, "A");
     const summary: string[] = [];
@@ -403,7 +402,7 @@ async function run(list: Case[], args: string[]) {
         failed: v.metrics.filter((x) => !x.ok),
         metrics: v.metrics,
       };
-      l.records.push(rec);
+      writeRecord(rec);
       const rb = rec.resources.b;
       console.log(`\n== ${c.id} (A vs ${lb})\n${verdictTable(v)}`);
       console.log(`  CPU % empty/route  A ${ra.cpu_pct_empty}/${ra.cpu_pct_route}  B ${rb.cpu_pct_empty}/${rb.cpu_pct_route}`);
@@ -417,9 +416,8 @@ async function run(list: Case[], args: string[]) {
       const fails = rec.failed.map((x) => `${x.phase} ${x.metric} ${+x.a.toFixed(2)}->${+x.b.toFixed(2)}`);
       summary.push(`${v.pass ? "PASS" : "FAIL"} ${c.id}${unexpected ? " (UNEXPECTED)" : ""}${fails.length || v.problems.length ? `: ${[...v.problems, ...fails].join(", ")}` : ""} | CPU B ${rb.cpu_pct_empty}/${rb.cpu_pct_route} RSS ${rb.rss_mb}`);
     }
-    writeLedger(l);
     console.log(`\nsummary (A CPU ${ra.cpu_pct_empty}/${ra.cpu_pct_route} RSS ${ra.rss_mb})\n${summary.join("\n")}`);
-    console.log(`  files ${base}-{a..${sideLabel(list.length).toLowerCase()}}.jsonl; recorded in tools/parity/ledger.json`);
+    console.log(`  files ${base}-{a..${sideLabel(list.length).toLowerCase()}}.jsonl; recorded in tools/parity/records/`);
   } finally {
     if (!args.includes("--keep")) await ssh(names.map((n) => `ark testmap down ${n} --purge`).join("; ")).catch((e) => console.error(`testmap down: ${e}`));
   }
