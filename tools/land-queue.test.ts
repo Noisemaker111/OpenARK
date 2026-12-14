@@ -1,8 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
+import { droppedLine, enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
 
 // Each scratch repo is ~20 git processes; on Windows that is several seconds.
 setDefaultTimeout(60_000);
@@ -57,7 +57,8 @@ describe("land queue", () => {
       { sha: a, how: "fast-forward", commits: 1 },
       { sha: b, how: "rebased", commits: 1 },
     ]);
-    expect(r.dropped).toEqual([{ sha: c, why: "conflicts with the stack in a.txt" }]);
+    expect(r.dropped).toEqual([{ sha: c, why: "conflicts in a.txt" }]);
+    expect(droppedLine(r.dropped[0]!)).toBe(`DROPPED ${c.slice(0, 10)}: conflicts in a.txt; rebase it on origin/main (openark ready) and queue it again`);
     expect(s.run(s.work, "status", "--porcelain")).toBe(""); // the aborted pick left nothing behind
     expect(s.run(s.work, "rev-parse", "HEAD~1")).toBe(a); // w1 kept its SHA (its check pass is reused)
     s.run(s.work, "push", "-q", "origin", "main:main");
@@ -90,6 +91,27 @@ describe("land queue", () => {
     enqueue(s.queue, { sha: "aaaa", at: "" });
     writeFileSync(s.queue, `${JSON.stringify({ sha: "aaaa", at: "" })}\n{"sha":"bb`);
     expect(queued(s.queue).map((e) => e.sha)).toEqual(["aaaa"]);
+  });
+});
+
+describe("the real land with a dropped SHA", () => {
+  // Dec 14: a batch whose only SHA (1183e692) conflicted in arksave.rs printed "nothing to land" and exited 0.
+  test("a batch whose only SHA conflicts exits 1 naming it, and main stays on origin/main", () => {
+    const s = scratch();
+    const dropped = s.worker("w1", "a.txt", "MINE\na2\na3\n");
+    s.worker("other", "a.txt", "THEIRS\na2\na3\n", "landed first");
+    s.run(s.work, "push", "-q", "origin", "other:main");
+    enqueue(s.queue, { sha: dropped, at: "" });
+    const land = join(import.meta.dir, "land.ts");
+    const p = Bun.spawnSync([process.execPath, land], { cwd: s.work, stdout: "pipe", stderr: "pipe", env: { ...process.env, OPENARK_LAND_ROOT: s.work } });
+    const err = p.stderr.toString();
+    expect(p.exitCode).toBe(1);
+    expect(err).toContain(`DROPPED ${dropped.slice(0, 10)}: conflicts in a.txt; rebase it on origin/main`);
+    expect(err).toContain("1 queued SHA(s) dropped; nothing else to land");
+    expect(p.stdout.toString()).not.toContain("nothing to land");
+    expect(s.run(s.work, "rev-parse", "main")).toBe(s.run(s.work, "rev-parse", "origin/main"));
+    const lines = readFileSync(join(s.work, "target", "land-runs.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.at(-1)).toMatchObject({ event: "result", ok: false, batch: { landed: [], dropped: [{ sha: dropped, why: "conflicts in a.txt" }] } });
   });
 });
 
