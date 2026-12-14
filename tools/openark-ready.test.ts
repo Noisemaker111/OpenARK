@@ -1,0 +1,155 @@
+// `openark ready`: pure plan/blockers plus real-git CLI runs (dry-run, dirty refusal, rebase).
+import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseReadyArgs, planReady, readyBlockers, type ReadyFacts } from "./openark-ready.ts";
+
+const facts = (over: Partial<ReadyFacts> = {}): ReadyFacts => ({
+  branch: "t3/worker", head: "a".repeat(40), base: "b".repeat(40),
+  baseIsAncestor: true, clean: true, inRebase: false, ...over,
+});
+
+describe("ready plan", () => {
+  test("clean worker branch on top of origin/main needs no rebase", () => {
+    expect(readyBlockers(facts())).toEqual([]);
+    const plan = planReady(facts(), parseReadyArgs([]));
+    expect(plan.needsRebase).toBe(false);
+    expect(plan.steps.join("\n")).toContain("already on top");
+    expect(plan.steps.join("\n")).toContain("tools/check.ts");
+  });
+
+  test("stale base needs a rebase; unknown base says so until fetch", () => {
+    expect(planReady(facts({ baseIsAncestor: false }), parseReadyArgs([])).needsRebase).toBe(true);
+    const unknown = planReady(facts({ base: null, baseIsAncestor: null }), parseReadyArgs([]));
+    expect(unknown.needsRebase).toBe(false);
+    expect(unknown.steps.join("\n")).toContain("base unknown until fetch");
+  });
+
+  test("blockers: main, detached, dirty, mid-rebase, no HEAD", () => {
+    expect(readyBlockers(facts({ branch: "main" })).join(" ")).toContain("branch main");
+    expect(readyBlockers(facts({ branch: null })).join(" ")).toContain("detached");
+    expect(readyBlockers(facts({ clean: false })).join(" ")).toContain("uncommitted");
+    expect(readyBlockers(facts({ inRebase: true })).join(" ")).toContain("rebase is already in progress");
+    expect(readyBlockers(facts({ head: null })).join(" ")).toContain("no HEAD");
+  });
+
+  test("args: flags parse, unknown flags throw", () => {
+    expect(parseReadyArgs(["--json", "--no-fetch", "--skip-checks", "--dry-run"]))
+      .toEqual({ json: true, dryRun: true, noFetch: true, skipChecks: true });
+    expect(() => parseReadyArgs(["--bogus"])).toThrow('unexpected argument "--bogus"');
+  });
+});
+
+const openarkScript = fileURLToPath(new URL("./openark.ts", import.meta.url));
+function git(cwd: string, args: string[]): { code: number; out: string } {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+}
+const gitOk = (cwd: string, args: string[]) => {
+  const r = git(cwd, args);
+  if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.out}`);
+  return r.out.trim();
+};
+function readyCli(cwd: string, ...args: string[]) {
+  const r = spawnSync(process.execPath, [openarkScript, "ready", ...args], { cwd, encoding: "utf8" });
+  return { code: r.status ?? 1, out: `${r.stdout ?? ""}`, err: `${r.stderr ?? ""}` };
+}
+
+describe("openark ready CLI on a real git repo", () => {
+  test("dry-run reports the plan without mutating; dirty tree refuses; --json parses", { timeout: 60_000 }, () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-"));
+    try {
+      gitOk(root, ["init", "-q", "-b", "main"]);
+      gitOk(root, ["config", "user.name", "OpenARK test"]);
+      gitOk(root, ["config", "user.email", "test@example.invalid"]);
+      writeFileSync(path.join(root, "f.txt"), "base\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "base"]);
+      const base = gitOk(root, ["rev-parse", "HEAD"]);
+      gitOk(root, ["update-ref", "refs/remotes/origin/main", base]);
+      gitOk(root, ["checkout", "-qb", "t3/worker"]);
+      mkdirSync(path.join(root, "tools"), { recursive: true });
+      writeFileSync(path.join(root, "tools", "merge-baseline.ts"), "// driver stub\n");
+      writeFileSync(path.join(root, "g.txt"), "worker\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "worker"]);
+
+      const dry = readyCli(root, "--dry-run", "--json", "--no-fetch");
+      expect(dry.code).toBe(0);
+      const plan = JSON.parse(dry.out);
+      expect(plan).toMatchObject({ ok: true, dryRun: true, branch: "t3/worker", base, needsRebase: false });
+      expect(plan.mergeDriver.action).toBe("would-register");
+      expect(plan.steps.join("\n")).toContain("already on top");
+      // Dry-run wrote no merge-driver config.
+      expect(git(root, ["config", "--get", "merge.openark-baseline.driver"]).code).not.toBe(0);
+
+      writeFileSync(path.join(root, "g.txt"), "dirty\n");
+      const dirty = readyCli(root, "--dry-run", "--json", "--no-fetch");
+      expect(dirty.code).toBe(1);
+      expect(JSON.parse(dirty.out).blockers.join(" ")).toContain("uncommitted");
+      const dirtyRun = readyCli(root, "--json", "--no-fetch");
+      expect(dirtyRun.code).toBe(1);
+      expect(JSON.parse(dirtyRun.out).error).toContain("uncommitted");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("non-dry ready rebases on origin/main, registers the driver, runs checks, prints the SHA", { timeout: 60_000 }, () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-"));
+    try {
+      gitOk(root, ["init", "-q", "-b", "main"]);
+      gitOk(root, ["config", "user.name", "OpenARK test"]);
+      gitOk(root, ["config", "user.email", "test@example.invalid"]);
+      mkdirSync(path.join(root, "tools"), { recursive: true });
+      const marker = path.join(root, "check-ran.txt");
+      writeFileSync(path.join(root, "tools", "check.ts"),
+        `Bun.write(${JSON.stringify(marker)}, "ran");\nconsole.log("stub-checks pass");\n`);
+      writeFileSync(path.join(root, "f.txt"), "base\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "base"]);
+      gitOk(root, ["update-ref", "refs/remotes/origin/main", gitOk(root, ["rev-parse", "HEAD"])]);
+
+      gitOk(root, ["checkout", "-qb", "t3/worker"]);
+      writeFileSync(path.join(root, "g.txt"), "worker\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "worker"]);
+
+      // origin/main advances on a different file: worker base is now stale.
+      gitOk(root, ["checkout", "-q", "main"]);
+      writeFileSync(path.join(root, "h.txt"), "main-advance\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "advance"]);
+      gitOk(root, ["update-ref", "refs/remotes/origin/main", gitOk(root, ["rev-parse", "HEAD"])]);
+      gitOk(root, ["checkout", "-q", "t3/worker"]);
+
+      const run = readyCli(root, "--json", "--no-fetch");
+      expect(run.code).toBe(0);
+      const out = JSON.parse(run.out);
+      const head = gitOk(root, ["rev-parse", "HEAD"]);
+      expect(out).toMatchObject({ ok: true, sha: head, branch: "t3/worker", rebased: true, checks: "pass" });
+      expect(out.onTopOfOriginMain).toBe(true);
+      expect(readFileSync(marker, "utf8")).toBe("ran");
+      expect(existsSync(path.join(root, "h.txt"))).toBe(true);
+      expect(readFileSync(path.join(root, "g.txt"), "utf8")).toBe("worker\n");
+      // Driver registration was attempted; the temp repo has no driver script, so it skips cleanly.
+      expect(["skipped", "registered"]).toContain(out.mergeDriver.action);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("--help and unknown commands behave", () => {
+    const cwd = fileURLToPath(new URL("../", import.meta.url));
+    const run = (...a: string[]) => spawnSync(process.execPath, [openarkScript, ...a], { cwd, encoding: "utf8" });
+    const help = run("ready", "--help");
+    expect(help.status).toBe(0);
+    expect(help.stdout.toString()).toContain("openark ready");
+    const bad = run("ready", "--bogus", "--json");
+    expect(bad.status).toBe(2);
+    expect(JSON.parse(bad.stdout.toString()).error).toContain('invalid option "--bogus" for ready');
+  });
+});
