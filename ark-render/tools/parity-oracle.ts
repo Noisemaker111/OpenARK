@@ -275,7 +275,7 @@ export function parseOptRegistrySource(src: string): OptRegistryEntry[] {
   };
   const entries: OptRegistryEntry[] = [];
   const descRe =
-    /OptDescriptor::new\(\s*([^,]+),\s*OptTier::(Tier0|Tier1|Tier2OptIn),\s*ReloadScope::(HotToggle|BootOnly),\s*&\[([^\]]*)\],\s*&\[([^\]]*)\],\s*(true|false),?\s*\)/g;
+    /OptDescriptor::(?:new|feature)\(\s*([^,]+),\s*OptTier::(Tier0|Tier1|Tier2OptIn),\s*ReloadScope::(HotToggle|BootOnly),\s*&\[([^\]]*)\],\s*&\[([^\]]*)\],\s*(true|false),?\s*\)/g;
   // Only the static registry, not test-local descriptors.
   const start = src.indexOf("pub static OPT_REGISTRY");
   const end = start >= 0 ? src.indexOf("];", start) : -1;

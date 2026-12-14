@@ -2,6 +2,7 @@
 // behaving like stock. `bun tools/check.ts` runs it (a default with no passing record fails; a record
 // whose code changed since is a warning), `openark app-release` runs it with --release (stale fails too).
 import { type Case, clientOpts, defaultArkfixBits, findCase, lowTickDefault, panelTickRate, STOCK_TICK, sameTickBits } from "./cases.ts";
+import { recordExercised } from "./floor.ts";
 import { codeHash, type Ledger, latest, readLedger } from "./ledger.ts";
 
 /** `rerun`: cases `openark land` runs because their record is missing, failed or stale. */
@@ -27,14 +28,17 @@ export function parityGate(release: boolean, l: Ledger = readLedger(), pending: 
       r.errors.push(`${c.id}: ${why}, and no passing parity record${last ? ` (last run ${last.at} failed: ${[...last.problems, ...last.failed.map((m) => `${m.phase} ${m.metric}`)].slice(0, 4).join(", ")})` : ""}. Prove it: openark parity run ${c.id}`);
       return;
     }
-    const now = codeHash(c.covers);
+    // Each record is compared in the hash version it was written with.
+    const now = codeHash(c.covers, rec.hash_v ?? 1);
     if (rec.code_hash !== now) {
       r.rerun.push(c.id);
       (release ? r.errors : r.warnings).push(`${c.id}: passed ${rec.at} on code ${rec.code_hash}; its files changed since (now ${now}). Re-run: openark parity run ${c.id}`);
     } else r.ok.push(`${c.id}: passed ${rec.at} (${rec.code_hash})`);
+    if (recordExercised(rec) === false) r.warnings.push(`${c.id}: the passing record's route moved no dinos (E21, tools/parity/floor.ts): it proves nothing about movement, speed or AI throttles`);
   };
 
-  const calib = latest(l, "stock-vs-stock");
+  // An INVALID run (different worlds, a route that moved nothing) says nothing about the tolerances.
+  const calib = latest(l, "stock-vs-stock", (x) => !x.problems.length);
   if (!calib) r.rerun.push("stock-vs-stock");
   if (!calib) {
     if (!pending.has("stock-vs-stock")) r.errors.push("stock-vs-stock: the tolerances were never checked against two stock runs. Run: openark parity run stock-vs-stock");
@@ -52,10 +56,12 @@ export function parityGate(release: boolean, l: Ledger = readLedger(), pending: 
   if (tick !== STOCK_TICK) need(findCase("tick-vs-stock-30"), `panel maps tick at ${tick} Hz, stock ARK at ${STOCK_TICK}`, (b) => same(b, bits));
 
   const unproven = new Set(l.client_opts_unproven.opts);
-  // UI opts (a wheel, chat) add screens, not work: nothing for a world A/B to measure.
-  const fresh = clientOpts().filter((o) => o.on && !unproven.has(o.id) && !o.tags.includes("ui"));
+  // Feature opts (a wheel, chat, hit agreement) change the game on purpose: a stock A/B can't prove
+  // them equal, so only perf opts (the same game, faster) need a record (OptKind in the registry).
+  const perf = clientOpts().filter((o) => o.kind === "perf");
+  const fresh = perf.filter((o) => o.on && !unproven.has(o.id));
   for (const o of fresh) r.errors.push(`client opt '${o.id}' is on by default with no parity record (the client view check comes first; ark-render/crates/ark-render/src/opt_registry.rs)`);
-  const stillUnproven = clientOpts().filter((o) => o.on && unproven.has(o.id)).map((o) => o.id);
+  const stillUnproven = perf.filter((o) => o.on && unproven.has(o.id)).map((o) => o.id);
   if (stillUnproven.length) r.warnings.push(`${stillUnproven.length} client opts on by default from before the gate, not yet A/B'd on a client: ${stillUnproven.join(", ")}`);
   return r;
 }

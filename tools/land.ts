@@ -6,7 +6,8 @@
 //
 // The one gate runs every proof the change needs at the same time, then pushes main (fast-forward):
 //   check     tools/check.ts on this PC (skipped when the same tree already passed here)
-//   linux     `openark vps test <crate>` for the Linux-only crates (test-os linux) the commits touch
+//   linux     the Linux-only crates (test-os linux) the commits touch, tested + fast-built on the box (gate/linux.ts):
+//             inside check.ts on Windows, a land proof of its own elsewhere
 //   accept    `accept run`: rig scenarios not PROVEN on these files (rig slots run beside Jon's game)
 //   parity    never run here (it took a median 592 s of every land, Dec 14): the record for the code being landed
 //             must already exist (tools/parity/records/; a worker's `openark ready` runs it when its change needs
@@ -25,11 +26,11 @@
 // if more was queued meanwhile. A failed gate puts main back as it was before the batch. Landing never touches
 // players: what landed waits for `openark train`, which the Lead runs on Jon's word (tools/train.ts); a commit
 // with a `Hotfix: <why>` trailer is named here and listed first in `openark train status`.
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
-import { gateOs } from "./gate/plan.ts";
+import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
 import { enqueue, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
@@ -234,25 +235,11 @@ if (nothing) {
   process.exit(0);
 }
 
-/** Linux-only crates (Cargo.toml says test-os = ["linux"]); the Windows check skips them, so the box runs them. */
-function linuxCrates(): { name: string; dir: string }[] {
-  const crates = join(root, "ark-render", "crates");
-  const out: { name: string; dir: string }[] = [];
-  for (const name of Bun.spawnSync(["git", "ls-files", "ark-render/crates/*/Cargo.toml"], { cwd: root }).stdout.toString().split("\n").filter(Boolean)) {
-    const toml = readFileSync(join(root, name), "utf8");
-    if (/test-os\s*=\s*\[\s*"linux"\s*\]/.test(toml)) {
-      const dir = name.replace(/\/Cargo\.toml$/, "");
-      out.push({ name: /^name\s*=\s*"([^"]+)"/m.exec(toml)?.[1] ?? dir.split("/").pop()!, dir });
-    }
-  }
-  return existsSync(crates) ? out : [];
-}
-
-// Shared code the Linux crates build from: a change there needs them tested too.
-const SHARED = ["helpers/", "games/", "Cargo.lock", "ark-render/Cargo.lock", "ark-render/Cargo.toml", "rust-toolchain"];
 /** The one gate on the tree checked out now, for the files `changed` against origin/main; fails the land on any red proof. */
 async function gate(changed: string[], label = "gate") {
-  const linux = linuxCrates().filter((c) => changed.some((f) => f.startsWith(`${c.dir}/`) || SHARED.some((s) => f.startsWith(s))));
+  // Linux-only crates the commits touch (gate/plan.ts). On Windows check.ts runs them on the box itself
+  // (its Linux lane), so a reused or fresh check covers them; elsewhere land runs the lane.
+  const linux = linuxCratesTouched(linuxCrates(root), changed);
   const parity = parityGate(true);
   const rerun = [...new Set(parity.rerun)];
   if (rerun.length) {
@@ -278,8 +265,8 @@ async function gate(changed: string[], label = "gate") {
       proofs.push(proof("check", [bun, "tools/check.ts"]));
     }
   }
-  // One `vps test` for all of them: they share the box's workspace and its build lock.
-  if (linux.length) proofs.push(proof("linux", [bun, "tools/openark.ts", "vps", "test", ...linux.map((c) => c.name)]));
+  // One lane for all of them: they share the box's workspace and its build lock.
+  if (linux.length && process.platform !== "win32") proofs.push(proof("linux", [bun, "tools/gate/linux.ts", ...linux.map((c) => c.name)]));
   if (acceptOpen) proofs.push(proof("accept", ["accept", "run", "--repo", root]));
   const failures = (await Promise.all(proofs)).filter((x): x is string => x !== null);
   if (failures.length) fail(`${label} FAILED; nothing pushed:\n\n${failures.join("\n\n")}`);

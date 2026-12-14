@@ -59,9 +59,29 @@ impl ReloadScope {
     }
 }
 
+/// What an opt is for. A `Perf` opt claims the same game, faster, so it is on by default only with
+/// a passing parity record (`tools/parity/gate.ts`); a `Feature` opt changes what the player gets on
+/// purpose (a wheel, chat, hit agreement), which no stock-vs-change A/B can prove equal, so the parity
+/// gate does not gate it (Dec 14: the ammo wheel shipped off because the gate counted it as perf).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OptKind {
+    Perf,
+    Feature,
+}
+
+impl OptKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Perf => "perf",
+            Self::Feature => "feature",
+        }
+    }
+}
+
 /// Static + live atomic descriptor for one client optimization.
 pub struct OptDescriptor {
     pub id: &'static str,
+    pub kind: OptKind,
     pub tier: OptTier,
     pub reload_scope: ReloadScope,
     pub subsystems: &'static [&'static str],
@@ -79,7 +99,21 @@ impl OptDescriptor {
         deps: &'static [&'static str],
         default_enabled: bool,
     ) -> Self {
-        Self { id, tier, reload_scope, subsystems, deps, default_enabled, enabled: AtomicBool::new(default_enabled) }
+        Self { id, kind: OptKind::Perf, tier, reload_scope, subsystems, deps, default_enabled, enabled: AtomicBool::new(default_enabled) }
+    }
+
+    /// A `Feature` opt (`OptKind`): same arguments as `new`.
+    pub const fn feature(
+        id: &'static str,
+        tier: OptTier,
+        reload_scope: ReloadScope,
+        subsystems: &'static [&'static str],
+        deps: &'static [&'static str],
+        default_enabled: bool,
+    ) -> Self {
+        let mut d = Self::new(id, tier, reload_scope, subsystems, deps, default_enabled);
+        d.kind = OptKind::Feature;
+        d
     }
 }
 
@@ -115,19 +149,19 @@ pub static OPT_REGISTRY: [OptDescriptor; 18] = [
     OptDescriptor::new(ids::CPUFIX, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "game_thread"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::CPUFIX_GC_INCREMENTAL_PURGE, OptTier::Tier1, ReloadScope::HotToggle, &["memory", "gc"], &[ids::CPUFIX], true),
     OptDescriptor::new(ids::BROWSERFIX, OptTier::Tier0, ReloadScope::HotToggle, &["ui", "browser"], &[ids::HOOKS_ROOT], true),
-    OptDescriptor::new(ids::GRAPHICS, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["graphics", "settings"], &[ids::HOOKS_ROOT], true),
-    OptDescriptor::new(ids::HITREG, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["net", "combat"], &[ids::HOOKS_ROOT], true),
-    OptDescriptor::new(ids::DINO_COLLISION, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["physics", "net"], &[ids::HOOKS_ROOT], true),
-    OptDescriptor::new(ids::BUILDFIX, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["gameplay", "lighting"], &[ids::HOOKS_ROOT], true),
+    OptDescriptor::feature(ids::GRAPHICS, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["graphics", "settings"], &[ids::HOOKS_ROOT], true),
+    OptDescriptor::feature(ids::HITREG, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["net", "combat"], &[ids::HOOKS_ROOT], true),
+    OptDescriptor::feature(ids::DINO_COLLISION, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["physics", "net"], &[ids::HOOKS_ROOT], true),
+    OptDescriptor::feature(ids::BUILDFIX, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["gameplay", "lighting"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::LOADFIX, OptTier::Tier0, ReloadScope::BootOnly, &["data", "load"], &[], true),
     OptDescriptor::new(ids::LOADFIX_STREAM_FILE, OptTier::Tier0, ReloadScope::BootOnly, &["data", "streaming"], &[ids::LOADFIX], true),
     OptDescriptor::new(ids::BOOT_MALLOCFIX, OptTier::Tier0, ReloadScope::BootOnly, &["memory", "boot"], &[], true),
     OptDescriptor::new(ids::BOOT_TICKFIX, OptTier::Tier0, ReloadScope::BootOnly, &["computations", "boot"], &[], true),
     OptDescriptor::new(ids::BOOT_CHUNKMERGE, OptTier::Tier1, ReloadScope::BootOnly, &["graphics", "boot"], &[], true),
-    OptDescriptor::new(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "chat"], &[ids::HOOKS_ROOT], false),
-    OptDescriptor::new(ids::WHEEL, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "input"], &[ids::HOOKS_ROOT], true),
+    OptDescriptor::feature(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "chat"], &[ids::HOOKS_ROOT], false),
+    OptDescriptor::feature(ids::WHEEL, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "input"], &[ids::HOOKS_ROOT], true),
     // A handover reconnect without LoadMap (loadfix/keep_world.rs): off until proven on testmaps.
-    OptDescriptor::new(ids::KEEP_WORLD, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["net", "load"], &[ids::HOOKS_ROOT], false),
+    OptDescriptor::feature(ids::KEEP_WORLD, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["net", "load"], &[ids::HOOKS_ROOT], false),
 ];
 
 /// Parsed override spec (`ARK_ALL_OPTS`, `ARK_OPT_DISABLE`, `ARK_OPT_ENABLE`, `ARK_OPT_BISECT_*`).
@@ -490,6 +524,22 @@ mod tests {
         for d in OPT_REGISTRY.iter() {
             assert_eq!(d.default_enabled, !OFF_BY_DEFAULT.contains(&d.id), "{} default", d.id);
         }
+    }
+
+    #[test]
+    fn perf_opts_claim_same_game_and_features_are_opt_in_tier() {
+        // A Tier0/Tier1 opt claims identical (or bounded) behavior: that is a perf claim the parity
+        // gate must see. A feature changes the game on purpose, which only Tier2OptIn may do.
+        for d in OPT_REGISTRY.iter() {
+            if d.kind == OptKind::Feature {
+                assert_eq!(d.tier, OptTier::Tier2OptIn, "feature {} must be Tier2OptIn", d.id);
+            }
+            if d.tier != OptTier::Tier2OptIn {
+                assert_eq!(d.kind, OptKind::Perf, "{} is {} so it is a perf opt", d.id, d.tier.as_str());
+            }
+        }
+        assert_eq!(OPT_REGISTRY[idx(ids::WHEEL)].kind, OptKind::Feature);
+        assert_eq!(OPT_REGISTRY[idx(ids::CPUFIX)].kind, OptKind::Perf);
     }
 
     /// Opts that ship off until proven in the real game; everything else defaults on.
