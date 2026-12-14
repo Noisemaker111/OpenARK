@@ -12,9 +12,12 @@ pub const OPTIONS: &[(&str, &[&str])] = &[
     ("Building fixes", &["buildfix"]),
     ("Skip splash screen", &[]),
     ("Mod download panel", &[]),
+    ("Live updates", &[]),
 ];
 pub const SPLASH: usize = 7;
 pub const MOD_PANEL: usize = 8;
+/// A running game takes a newly published OpenARK release by itself (Stage 94, on by default).
+pub const AUTO_UPDATE: usize = 9;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Options(pub [bool; OPTIONS.len()]);
@@ -46,12 +49,16 @@ impl Options {
             .unwrap_or_default()
     }
     pub fn toggle(&mut self, index: usize) -> io::Result<()> {
+        let on = !Self::load().0.get(index).ok_or_else(|| io::Error::other("Unknown setting"))?;
+        self.set(index, on)
+    }
+    pub fn set(&mut self, index: usize, on: bool) -> io::Result<()> {
         let mut updated = Self::load();
         let value = updated
             .0
             .get_mut(index)
             .ok_or_else(|| io::Error::other("Unknown setting"))?;
-        *value = !*value;
+        *value = on;
         let file = path()?;
         fs::create_dir_all(file.parent().unwrap())?;
         let tmp = file.with_extension(format!("{}.tmp", std::process::id()));

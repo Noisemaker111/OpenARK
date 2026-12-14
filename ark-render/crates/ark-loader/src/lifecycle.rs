@@ -19,7 +19,7 @@ use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 use crate::host_abi::{
     ACTIVE_ENGINE_TICK, ACTIVE_VERSION, HAS_PENDING_SWAP, ON_DEVICE_CB, PROBE_CONFIRMED,
-    TICKS_SINCE_ACTIVATION, UPDATE_COORD, UPDATE_STATE, host_request_update, prepare_host,
+    UPDATE_COORD, UPDATE_STATE, host_request_update, prepare_host,
 };
 use crate::updater::{FetchOutcome, LoaderState, VerifiedPayload};
 use crate::{BOOT, diag_event, exe, exe_dir, hook_registry, local_swap, log, updater, verify};
@@ -60,9 +60,11 @@ pub(crate) fn runtime() -> &'static Mutex<Runtime> {
     })
 }
 
-/// First-chance VEH: if a fatal hardware exception fires inside the active payload DLL,
-/// marks `pending_probe` on disk so the next launch automatically rolls back to the
-/// previous good payload and reports the crash. Always returns CONTINUE_SEARCH.
+/// First-chance VEH: if a fatal hardware exception fires inside the active payload DLL, marks
+/// `pending_probe` on disk so the next launch rolls back to the previous good payload and
+/// reports the crash. A fatal exception anywhere while a new payload's probe is still open is
+/// recorded as `probe_crash`, the witness that tells a crash inside the probe from a player
+/// closing the game inside it. Always returns CONTINUE_SEARCH.
 unsafe extern "system" fn on_payload_exception(info: *mut EXCEPTION_POINTERS) -> i32 {
     if info.is_null() {
         return 0;
@@ -75,17 +77,41 @@ unsafe extern "system" fn on_payload_exception(info: *mut EXCEPTION_POINTERS) ->
     let base = ACTIVE_MODULE_BASE.load(Ordering::Acquire);
     let end = ACTIVE_MODULE_END.load(Ordering::Acquire);
     let pc = rec.ExceptionAddress as usize;
-    if base != 0 && pc >= base && pc < end {
-        let ver = ACTIVE_VERSION.load(Ordering::Acquire);
-        if ver > 0 {
-            let pdir = updater::payload_dir(&exe_dir());
-            if let Ok(mut rt) = runtime().try_lock() {
+    let in_payload = base != 0 && pc >= base && pc < end;
+    let probing = !PROBE_CONFIRMED.load(Ordering::Acquire);
+    let ver = ACTIVE_VERSION.load(Ordering::Acquire);
+    if ver > 0 && (in_payload || probing) {
+        let pdir = updater::payload_dir(&exe_dir());
+        if let Ok(mut rt) = runtime().try_lock() {
+            // Mid-activation the module range is already the new payload's while ACTIVE_VERSION
+            // is still the old one: keep the pending probe the swap set.
+            if in_payload && rt.state.pending_probe == 0 {
                 rt.state.pending_probe = ver;
-                rt.state.save(&pdir);
             }
+            if rt.state.pending_probe != 0 {
+                rt.state.probe_crash = rt.state.pending_probe;
+            }
+            rt.state.save(&pdir);
         }
     }
     0
+}
+
+/// What a launch does with a `pending_probe` the last run left behind.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ProbeVerdict {
+    /// It crashed inside the probe (witnessed), or was left unconfirmed twice: roll back, mark failed.
+    Rollback,
+    /// The game closed inside the probe with no crash seen: keep it and probe it again this launch.
+    ProbeAgain,
+}
+
+pub(crate) fn probe_verdict(state: &LoaderState) -> ProbeVerdict {
+    if state.probe_crash == state.pending_probe || state.probe_strikes >= 1 {
+        ProbeVerdict::Rollback
+    } else {
+        ProbeVerdict::ProbeAgain
+    }
 }
 
 fn tag_str(info: &PayloadInfoV1) -> String {
@@ -248,8 +274,11 @@ pub(crate) fn perform_hotswap_between_frames() {
     {
         let mut rt = runtime().lock().unwrap();
         rt.state.pending_probe = new_ver;
+        rt.state.probe_crash = 0;
+        rt.state.probe_strikes = 0;
         rt.state.save(&pdir);
     }
+    PROBE_CONFIRMED.store(false, Ordering::Release);
 
     match load_and_activate_dll(&candidate, true) {
         Ok(act) => {
@@ -257,7 +286,7 @@ pub(crate) fn perform_hotswap_between_frames() {
             let swap_ms = t0.elapsed().as_secs_f64() * 1000.0;
             let tag = tag_str(&act.info);
             ACTIVE_VERSION.store(new_ver, Ordering::Release);
-            TICKS_SINCE_ACTIVATION.store(0, Ordering::Release);
+            crate::host_abi::start_probe_clock();
             PROBE_CONFIRMED.store(false, Ordering::Release);
             {
                 let mut rt = runtime().lock().unwrap();
@@ -315,7 +344,11 @@ pub(crate) fn perform_hotswap_between_frames() {
             diag_event("payload_rollback", &why, &format!("\"failed_version\":{new_ver},\"rollback_to\":{old_ver}"));
             {
                 let mut rt = runtime().lock().unwrap();
-                rt.state.mark_failed(new_ver);
+                // Same code (a dev rebuild): the bytes failed, not the version the game keeps running;
+                // marking it would leave active_version in failed_versions (the app then refuses Join).
+                if new_ver != old_ver {
+                    rt.state.mark_failed(new_ver);
+                }
                 rt.state.pending_probe = 0;
                 rt.state.active_version = old_ver;
                 rt.state.save(&pdir);
@@ -340,6 +373,7 @@ pub(crate) fn perform_hotswap_between_frames() {
                     rolled_back = true;
                     hook_registry::finish_handover();
                     ACTIVE_VERSION.store(prev.manifest.version, Ordering::Release);
+                    PROBE_CONFIRMED.store(true, Ordering::Release);
                     let mut rt = runtime().lock().unwrap();
                     rt.active_payload = Some(prev);
                     rt.active_deactivate = Some(act.deactivate);
@@ -351,6 +385,7 @@ pub(crate) fn perform_hotswap_between_frames() {
                 // No generation took the hooks over: back to the game's original code.
                 hook_registry::detach_all();
             }
+            PROBE_CONFIRMED.store(true, Ordering::Release);
             UPDATE_STATE.store(UPDATE_FAILED, Ordering::Release);
         }
     }
@@ -389,7 +424,16 @@ pub(crate) fn init_loader_once() {
         state.pending_probe
     ));
 
-    if state.pending_probe > 0 {
+    // A version kept after a close inside its probe is probed again on this launch.
+    let mut reprobe = 0;
+    if state.pending_probe > 0 && probe_verdict(&state) == ProbeVerdict::ProbeAgain {
+        reprobe = state.pending_probe;
+        log(&format!("loader: last launch closed inside payload v{reprobe}'s probe with no crash seen; keeping it and probing it again"));
+        diag_event("payload_probe_retry", &format!("v{reprobe} closed inside its probe"), &format!("\"version\":{reprobe}"));
+        state.probe_strikes += 1;
+        state.pending_probe = 0;
+        state.save(&pdir);
+    } else if state.pending_probe > 0 {
         let bad = state.pending_probe;
         let fallback = if state.prev_version > 0 && state.prev_version != bad {
             state.prev_version
@@ -400,6 +444,8 @@ pub(crate) fn init_loader_once() {
         diag_event("payload_rollback", &format!("boot crash on v{bad}; rolling back to v{fallback}"), &format!("\"failed_version\":{bad},\"rollback_to\":{fallback}"));
         state.mark_failed(bad);
         state.pending_probe = 0;
+        state.probe_crash = 0;
+        state.probe_strikes = 0;
         state.active_version = fallback;
         state.save(&pdir);
         updater::report_status_async(
@@ -488,7 +534,7 @@ pub(crate) fn init_loader_once() {
     for cand in candidates {
         let ver = cand.manifest.version;
         let prev = state.active_version;
-        let needs_probe = ver != prev;
+        let needs_probe = ver != prev || ver == reprobe;
         if needs_probe {
             state.pending_probe = ver;
             state.save(&pdir);
@@ -499,7 +545,7 @@ pub(crate) fn init_loader_once() {
             Ok(act) => {
                 let tag = tag_str(&act.info);
                 ACTIVE_VERSION.store(ver, Ordering::Release);
-                TICKS_SINCE_ACTIVATION.store(0, Ordering::Release);
+                crate::host_abi::start_probe_clock();
                 PROBE_CONFIRMED.store(!needs_probe, Ordering::Release);
                 if prev > 0 && prev != ver {
                     state.prev_version = prev;
@@ -603,6 +649,8 @@ mod tests {
             prev_version: 0,
             pending_probe: 0,
             failed_versions: vec![],
+            probe_crash: 0,
+            probe_strikes: 0,
         };
         let floor = state
             .highest_version
@@ -612,5 +660,21 @@ mod tests {
         assert!(candidate >= floor, "code 1001 must clear the legacy v17 floor");
         assert!(candidate > state.active_version, "1001 must read as an upgrade over active v17");
         assert!(!state.is_failed(candidate));
+    }
+
+    /// A player closing ARK inside a fresh payload's probe is not a crash (the accept rig and
+    /// players closing right after a live update rolled back and blocked that version for good).
+    #[test]
+    fn a_close_inside_the_probe_is_probed_again_a_crash_rolls_back() {
+        let closed = LoaderState { active_version: 1016, prev_version: 1015, pending_probe: 1016, ..Default::default() };
+        assert_eq!(probe_verdict(&closed), ProbeVerdict::ProbeAgain);
+        let crashed = LoaderState { probe_crash: 1016, ..closed.clone() };
+        assert_eq!(probe_verdict(&crashed), ProbeVerdict::Rollback);
+        // Unconfirmed again on the next launch, still with no witness: roll back anyway.
+        let twice = LoaderState { probe_strikes: 1, ..closed.clone() };
+        assert_eq!(probe_verdict(&twice), ProbeVerdict::Rollback);
+        // A witness for another version does not count against this one.
+        let other = LoaderState { probe_crash: 1015, ..closed };
+        assert_eq!(probe_verdict(&other), ProbeVerdict::ProbeAgain);
     }
 }

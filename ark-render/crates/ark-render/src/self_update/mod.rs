@@ -1,12 +1,25 @@
-//! The payload brings itself up to the server's version (Stage 93). When a server says it wants
-//! payload v<N> (`arkmods ping v<N>` / `payload v<N>`, livemods `sync.rs`) and this is older, the
-//! loader is asked first (`host::request_update`); OpenARK's `d3d11.dll` only fetches with
-//! `-arkupdates`, which no launcher passes, so unless the loader starts a fetch this downloads the
-//! server's signed payload from the panel feed (`/api/client/payload/v/<N>/{manifest,dll}`, kept
-//! on the latest release by `panel/src/client_feed.rs`) into `Win64/ark-payload/` and writes
-//! `swap-now.txt` last. The loader's local-swap watcher (`ark-loader/src/local_swap.rs`) verifies
-//! the owner's Ed25519 signature and the bytes, then swaps between frames, as `openark dev` and
-//! the app's `update live` do. Nothing unsigned can load: this only moves files.
+//! The payload keeps itself on the current client release while the game runs.
+//!
+//! Live updates (`auto.rs`, Stage 94): a newly published release reaches every running game by
+//! itself, on any screen, with no click or relaunch (opt-out: `client_options::AUTO_UPDATE`).
+//!
+//! Server push (Stage 93): when a server says it wants payload v<N> (`arkmods ping v<N>` /
+//! `payload v<N>`, livemods `sync.rs`) and this is older, the loader is asked first
+//! (`host::request_update`; OpenARK's `d3d11.dll` only fetches with `-arkupdates`, which no
+//! launcher passes) and the live updater checks GitHub at once (it brings the release's own
+//! `ark_symbols.bin`, so Tiny, which has no ShooterGame.pdb, updates too). Where ShooterGame.pdb
+//! exists the server's signed payload is also fetched from the panel feed
+//! (`/api/client/payload/v/<N>/{manifest,dll}`, `panel/src/client_feed.rs`), which also covers dev
+//! payloads `vps ship` published that are not on GitHub. Either way the files land in
+//! `Win64/ark-payload/` with `swap-now.txt` last, and the loader's local-swap watcher
+//! (`ark-loader/src/local_swap.rs`) verifies the owner's Ed25519 signature and the bytes, then
+//! swaps between frames. Nothing unsigned can load: this only moves files.
+mod auto;
+mod receipt;
+mod release;
+
+pub use auto::{start, symbols_for};
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -30,7 +43,7 @@ fn manifest_fields(json: &str) -> Option<(u64, String)> {
     (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some((num("version")?, sha))
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -40,7 +53,7 @@ fn files(pdir: &Path, ver: u64) -> [PathBuf; 3] {
     [pdir.join(format!("payload-v{ver}.dll")), pdir.join(format!("payload-v{ver}.manifest.json")), pdir.join("swap-now.txt")]
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, path).map_err(|e| {
@@ -50,7 +63,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Checks the fetched pair and stages it for the loader: DLL, manifest, then the trigger.
-fn stage(pdir: &Path, ver: u64, manifest: &str, dll: &[u8]) -> Result<(), String> {
+pub(super) fn stage(pdir: &Path, ver: u64, manifest: &str, dll: &[u8]) -> Result<(), String> {
     let (mver, sha) = manifest_fields(manifest).ok_or("manifest has no version/sha256")?;
     if mver != ver {
         return Err(format!("manifest is v{mver}, wanted v{ver}"));
@@ -68,17 +81,17 @@ fn stage(pdir: &Path, ver: u64, manifest: &str, dll: &[u8]) -> Result<(), String
 /// The server wants payload `wanted` and this one runs `have`: ask the loader, and fetch it
 /// ourselves once when the loader does not start a fetch.
 pub fn on_server_wants(wanted: u64, have: u64) {
-    if wanted <= have {
+    if wanted <= have || !auto::enabled() {
         return;
     }
+    auto::check_now();
     let st = crate::host::request_update(wanted);
     if st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING || FETCHING.fetch_max(wanted, Ordering::AcqRel) >= wanted {
         return;
     }
-    // Without ShooterGame.pdb (Tiny) symbols come from `ark_symbols.bin`, which must match the
-    // payload; the app's Update brings both, so this leaves it to the server's notice.
+    // Without ShooterGame.pdb (Tiny) the payload needs its own `ark_symbols.bin`, which the panel
+    // feed does not carry: the live updater's GitHub check (woken above) brings both.
     if !crate::pdb_path().is_some_and(|p| p.is_file()) {
-        crate::log(&format!("self-update: no ShooterGame.pdb here; payload v{wanted} comes with the app's Update (it carries the matching ark_symbols.bin)"));
         return;
     }
     crate::hud::activity::push_local(
