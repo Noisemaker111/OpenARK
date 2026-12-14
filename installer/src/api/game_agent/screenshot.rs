@@ -7,6 +7,11 @@
 //! rect as fallback. The result is encoded as PNG and verified on disk before reporting.
 //! A game on another desktop of this window station (the accept rig starts ARK on a hidden
 //! desktop) is found with `EnumDesktopWindows`; PrintWindow renders it there too (Stage 75).
+//!
+//! OpenARK's own overlays (the Tiny loading panel and strip, the mod panel) are separate
+//! layered windows of the same process, so a grab of the game window alone never showed them
+//! (Dec 14 2026: Jon's screenshot had the panel, the agents' had none). Each visible layered
+//! window of the pid over the game is grabbed with its alpha and composited on top.
 
 use std::path::Path;
 
@@ -30,6 +35,28 @@ fn bgra_to_rgba(bgra: &[u8]) -> Vec<u8> {
         rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
     }
     rgba
+}
+
+/// Source-over of a premultiplied BGRA layer (a layered window's pixels) onto an RGBA frame
+/// `fw` wide, the layer's top-left at `(ox, oy)` frame pixels; what falls outside is dropped.
+fn composite_layer(frame: &mut [u8], fw: usize, layer: &[u8], lw: usize, ox: i64, oy: i64) {
+    let fh = frame.len() / 4 / fw.max(1);
+    for (y, row) in layer.chunks_exact(lw * 4).enumerate() {
+        let fy = oy + y as i64;
+        if fy < 0 || fy >= fh as i64 {
+            continue;
+        }
+        for (x, s) in row.chunks_exact(4).enumerate() {
+            let (fx, a) = (ox + x as i64, s[3] as u32);
+            if a == 0 || fx < 0 || fx >= fw as i64 {
+                continue;
+            }
+            let d = &mut frame[(fy as usize * fw + fx as usize) * 4..][..3];
+            for (i, si) in [(0, 2), (1, 1), (2, 0)] {
+                d[i] = (s[si] as u32 + d[i] as u32 * (255 - a) / 255).min(255) as u8;
+            }
+        }
+    }
 }
 
 /// True when every pixel is black — the PrintWindow failure mode for DXGI windows.
@@ -78,7 +105,9 @@ mod win {
     use windows_sys::Win32::System::StationsAndDesktops::{
         CloseDesktop, EnumDesktopWindows, EnumDesktopsW, GetProcessWindowStation, OpenDesktopW,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, WS_EX_LAYERED,
+    };
     /// `DESKTOP_READOBJECTS | DESKTOP_ENUMERATE`.
     const DESKTOP_READ_ENUM: u32 = 0x0001 | 0x0040;
 
@@ -118,6 +147,52 @@ mod win {
             }
             1
         })
+    }
+
+    thread_local! {
+        /// `(pid, layered windows of it, top of the z-order first)` while collecting overlays.
+        static OVERLAYS: std::cell::RefCell<(u32, Vec<HWND>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+    }
+
+    unsafe extern "system" fn each_overlay(hwnd: HWND, _lp: LPARAM) -> i32 {
+        OVERLAYS.with(|cell| {
+            let mut o = cell.borrow_mut();
+            let mut owner = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, &mut owner) };
+            let layered = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_LAYERED != 0;
+            if owner == o.0 && layered && unsafe { IsWindowVisible(hwnd) } != 0 {
+                o.1.push(hwnd);
+            }
+            1
+        })
+    }
+
+    /// The pid's visible layered windows (OpenARK's overlays) on the game's desktop (`desk`
+    /// open, else this one).
+    fn overlay_windows(pid: u32, desk: Option<&OpenDesktop>) -> Vec<HWND> {
+        OVERLAYS.with(|cell| *cell.borrow_mut() = (pid, Vec::new()));
+        match desk {
+            Some(d) => unsafe { EnumDesktopWindows(d.0, Some(each_overlay), 0) },
+            None => unsafe { EnumWindows(Some(each_overlay), 0) },
+        };
+        OVERLAYS.with(|cell| std::mem::take(&mut cell.borrow_mut().1))
+    }
+
+    /// Composites the pid's overlays over `rgba` (the frame of `frame_rect`), bottom-most first.
+    fn add_overlays(pid: u32, game: HWND, desk: Option<&OpenDesktop>, frame_rect: RECT, rgba: &mut [u8]) -> usize {
+        let fw = (frame_rect.right - frame_rect.left) as usize;
+        let mut n = 0;
+        for hwnd in overlay_windows(pid, desk).into_iter().rev().filter(|&h| h != game) {
+            let Ok((w, h, r)) = window_dims(hwnd) else { continue };
+            if w <= 0 || h <= 0 || r.right <= frame_rect.left || r.left >= frame_rect.right || r.bottom <= frame_rect.top || r.top >= frame_rect.bottom {
+                continue;
+            }
+            if let Some(bgra) = unsafe { grab_bgra(hwnd, w, h, r, true) } {
+                super::composite_layer(rgba, fw, &bgra, w as usize, (r.left - frame_rect.left) as i64, (r.top - frame_rect.top) as i64);
+                n += 1;
+            }
+        }
+        n
     }
 
     thread_local! {
@@ -180,9 +255,15 @@ mod win {
         Ok((rect.right - rect.left, rect.bottom - rect.top, rect))
     }
 
-    /// One capture attempt into a fresh top-down DIB: `print_window` renders the window
-    /// off-screen; otherwise BitBlt copies the window's current screen pixels.
+    /// One capture attempt as opaque RGBA (see [`grab_bgra`]).
     unsafe fn grab(hwnd: HWND, width: i32, height: i32, screen_rect: RECT, print_window: bool) -> Option<Vec<u8>> {
+        unsafe { grab_bgra(hwnd, width, height, screen_rect, print_window) }.map(|bgra| bgra_to_rgba(&bgra))
+    }
+
+    /// One capture attempt into a fresh top-down DIB, raw BGRA with the window's alpha:
+    /// `print_window` renders the window off-screen; otherwise BitBlt copies the window's
+    /// current screen pixels.
+    unsafe fn grab_bgra(hwnd: HWND, width: i32, height: i32, screen_rect: RECT, print_window: bool) -> Option<Vec<u8>> {
         unsafe {
             let screen_dc = GetDC(std::ptr::null_mut());
             if screen_dc.is_null() {
@@ -223,8 +304,7 @@ mod win {
                 BitBlt(mem_dc, 0, 0, width, height, screen_dc, screen_rect.left, screen_rect.top, SRCCOPY) != 0
             };
             let rgba = if ok && !bits.is_null() {
-                let bgra = std::slice::from_raw_parts(bits.cast::<u8>(), (width as usize) * (height as usize) * 4);
-                Some(bgra_to_rgba(bgra))
+                Some(std::slice::from_raw_parts(bits.cast::<u8>(), (width as usize) * (height as usize) * 4).to_vec())
             } else {
                 None
             };
@@ -237,7 +317,7 @@ mod win {
     }
 
     pub(super) fn capture(pid: u32, dest: &Path) -> Result<String, String> {
-        let (hwnd, _desktop) = main_window(pid).ok_or_else(|| {
+        let (hwnd, desktop) = main_window(pid).ok_or_else(|| {
             format!("Found no visible game window for pid {pid}. Is ARK running and not minimized?")
         })?;
         let (width, height, rect) = window_dims(hwnd)?;
@@ -247,12 +327,16 @@ mod win {
         let (w, h) = (width as u32, height as u32);
 
         let printed = unsafe { grab(hwnd, width, height, rect, true) };
-        // PrintWindow failed or came back black: copy the on-screen pixels.
-        let fallback = unsafe { grab(hwnd, width, height, rect, false) };
-        let rgba = pick_capture(printed, fallback).ok_or_else(|| {
+        // PrintWindow failed or came back black: copy the on-screen pixels, but only for a
+        // window on this desktop. A hidden desktop (the accept rig) is never on screen, so a
+        // screen copy there is whatever the player has open (Dec 14 2026: it caught Jon's
+        // desktop and Task Manager under the rig's strip).
+        let fallback = if desktop.is_none() { unsafe { grab(hwnd, width, height, rect, false) } } else { None };
+        let mut rgba = pick_capture(printed, fallback).ok_or_else(|| {
             "Capturing the game window produced a blank image (the world may still be loading its first presented frame; retry in a few seconds)."
                 .to_string()
         })?;
+        let overlays = add_overlays(pid, hwnd, desktop.as_ref(), rect, &mut rgba);
 
         let png = encode_png(w, h, &rgba)?;
         if let Some(parent) = dest.parent() {
@@ -266,13 +350,29 @@ mod win {
         if meta.len() <= 8 {
             return Err(format!("Screenshot {} is empty.", dest.display()));
         }
-        Ok(format!("{} ({w}x{h}, {} bytes)", dest.display(), meta.len()))
+        Ok(format!("{} ({w}x{h}, {} bytes, {overlays} OpenARK overlay(s))", dest.display(), meta.len()))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{bgra_to_rgba, encode_png, is_blank_rgba, pick_capture};
+    use super::{bgra_to_rgba, composite_layer, encode_png, is_blank_rgba, pick_capture};
+
+    #[test]
+    fn overlay_layers_composite_premultiplied_and_clip_to_the_frame() {
+        // 3x1 grey frame; a 2x1 layer (opaque red BGRA, half-alpha white premultiplied) at x=2.
+        let mut frame = vec![100, 100, 100, 255].repeat(3);
+        let layer = [0, 0, 255, 255, 128, 128, 128, 128];
+        composite_layer(&mut frame, 3, &layer, 2, 2, 0);
+        assert_eq!(&frame[..8], &[100, 100, 100, 255, 100, 100, 100, 255], "left of the layer untouched");
+        assert_eq!(&frame[8..], &[255, 0, 0, 255], "opaque red lands at x=2, the rest is clipped");
+        let mut f2 = vec![100, 100, 100, 255];
+        composite_layer(&mut f2, 1, &layer, 2, -1, 0);
+        assert_eq!(f2, vec![177, 177, 177, 255], "128 + 100 * 127/255");
+        let mut f3 = vec![100, 100, 100, 255];
+        composite_layer(&mut f3, 1, &[9, 9, 9, 0], 1, 0, 0);
+        assert_eq!(f3, vec![100, 100, 100, 255], "fully transparent pixels change nothing");
+    }
 
     #[test]
     fn bgra_swaps_to_rgba_with_opaque_alpha() {
