@@ -16,8 +16,27 @@ fn default_owner() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<(), String> {
-    valid_name(name)?;
+/// `ark testmap up` options.
+#[derive(Debug)]
+struct UpOpts {
+    owner: String,
+    map: String,
+    from_save: Option<String>,
+    mods: Vec<String>,
+    mods_explicit: bool,
+    livemods_override: Option<PathBuf>,
+    arkfix_override: Option<PathBuf>,
+    arkfix_mask: Option<String>,
+    no_dinos: bool,
+    offpc_client: bool,
+    lan_match: bool,
+    supervised: bool,
+    prod_gate: bool,
+    do_wait: bool,
+    force: bool,
+}
+
+fn parse_up_opts(opts: &[&str]) -> Result<UpOpts, String> {
     let mut owner = default_owner();
     let mut map = "TheIsland".to_string();
     let mut from_save: Option<String> = None;
@@ -27,7 +46,9 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
     let mut arkfix_override: Option<PathBuf> = None;
     let mut arkfix_mask: Option<String> = None;
     let mut no_dinos = false;
-    let mut offpc_client = false;
+    // On by default: the rig slots and the off-PC client run Goldberg Steam identities whose ticket never
+    // validates, and only liboffpc keeps them (tools/accept/identity.ts). `--no-offpc-client` tests real Steam auth.
+    let mut offpc_client = true;
     let mut lan_match = false;
     let mut supervised = false;
     let mut prod_gate = false;
@@ -79,6 +100,10 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
                 offpc_client = true;
                 i += 1;
             }
+            "--no-offpc-client" => {
+                offpc_client = false;
+                i += 1;
+            }
             "--lan" => {
                 lan_match = true;
                 i += 1;
@@ -102,6 +127,12 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
             other => return Err(format!("unknown option '{other}' for 'ark testmap up'")),
         }
     }
+    Ok(UpOpts { owner, map, from_save, mods, mods_explicit, livemods_override, arkfix_override, arkfix_mask, no_dinos, offpc_client, lan_match, supervised, prod_gate, do_wait, force })
+}
+
+pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<(), String> {
+    valid_name(name)?;
+    let UpOpts { owner, mut map, from_save, mut mods, mods_explicit, livemods_override, arkfix_override, arkfix_mask, no_dinos, offpc_client, lan_match, supervised, prod_gate, do_wait, force } = parse_up_opts(opts)?;
 
     // Resolve `--from-save <Map>` to a real cluster map name and inherit its mods if not overridden.
     let source_save_map = if let Some(ref raw_src) = from_save {
@@ -842,6 +873,14 @@ pub fn own_lib_matches(src: &Path, dst: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_testmap_keeps_goldberg_clients_unless_told_not_to() {
+        assert!(parse_up_opts(&[]).unwrap().offpc_client);
+        assert!(parse_up_opts(&["--owner", "w", "--offpc-client"]).unwrap().offpc_client);
+        assert!(!parse_up_opts(&["--no-offpc-client", "--wait"]).unwrap().offpc_client);
+        assert!(parse_up_opts(&["--bogus"]).unwrap_err().contains("unknown option '--bogus'"));
+    }
 
     #[test]
     fn a_testmap_library_copy_must_match_its_source_byte_for_byte() {

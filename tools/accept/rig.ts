@@ -37,8 +37,6 @@ import {
   detectRigSlot,
   formatDuration,
   formatHeldMessage,
-  goldbergJoinNote,
-  goldbergSteamId,
   isPidAlive,
   isRigExe,
   LEASE_ENV_VAR,
@@ -68,6 +66,7 @@ import {
   type SlotPaths,
   type StagePairInput,
 } from "./lease.ts";
+import { assertJoinable, ensureSlotIdentity, goldbergSteamId } from "./identity.ts";
 
 export {
   allSlotPaths,
@@ -238,6 +237,7 @@ export function prepareSlot(slot: RigSlotName, refresh = false, opts: { srcTiny?
     const linked = linkStreamCache(shared, join(sp.win64, "ark-stream-cache"));
     say(`[${slot}] stream cache linked (${linked.mode} -> ${shared})`);
   }
+  ensureSlotIdentity(slot, { home, srcTiny: src, log: say });
   const cfg = join(sp.dir, "ShooterGame", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
   mkdirSync(join(cfg, ".."), { recursive: true });
   writeFileSync(cfg, setIni(existsSync(cfg) ? readFileSync(cfg, "utf8") : "", RIG_SETTINGS));
@@ -297,6 +297,7 @@ export type Built = { version: string; sha12: string; loaderSha12?: string; buil
 export function install(lease: RigLease): Built {
   lease.assertValid();
   if (rigPid(lease.slot)) down(lease);
+  ensureSlotIdentity(lease.slot, { home: rigHome, log: say });
   say(`[${lease.slot}] build OpenARK.exe (installer, fast)`);
   sh(["cargo.exe", "build", "-q", "--profile", "fast", "--bin", "ark-patcher"], { cwd: join(root, "installer") });
   mkdirSync(dirname(slotExe(lease.slot)), { recursive: true });
@@ -457,7 +458,7 @@ export function up(
   writeFileSync(lease.paths.stateFile, JSON.stringify({ pid: started.pid, startedAt: new Date().toISOString(), slot: lease.slot } satisfies RigState));
   say(`[${lease.slot}] launched rig ARK pid ${started.pid}: ${started.args.join(" ")}`);
   const gb = goldbergSteamId(lease.paths.dir);
-  if (gb) say(`[${lease.slot}] Steam: Goldberg identity ${gb}; joins only --offpc-client testmaps`);
+  if (gb) say(`[${lease.slot}] Steam: Goldberg identity ${gb}; joins only offpc_client testmaps (every testmap unless --no-offpc-client)`);
   if (!waitForMenu) return started.pid;
   const boundedWait = Math.max(1, Math.min(timeoutS, lease.remainingS()));
   const ev = openarkJson<{ matched?: { kind: string; value?: string }; stopped: string }>(
@@ -601,8 +602,12 @@ async function main(argv: string[]): Promise<number> {
         slot = s;
         pass.splice(idx, 2);
       }
-      const note = goldbergJoinNote(slotPaths(slot, rigHome).dir, pass);
-      if (note) say(`[${slot}] ${note}`);
+      try {
+        assertJoinable(slotPaths(slot, rigHome).dir, pass);
+      } catch (e) {
+        console.error(`[${slot}] ${(e as Error).message}`);
+        return 2;
+      }
       const { cmd, env } = openarkArgs(pass, slot);
       const p = Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
       return p.exitCode ?? 1;

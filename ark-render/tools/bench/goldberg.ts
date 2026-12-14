@@ -1,6 +1,7 @@
-// The off-PC Wine client's Steam side: the goldberg emulator's interface list and the Workshop
-// mods it reports as installed. `vps.ts` ships this file next to winclient.ts (syncWinclient).
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+// Steam emulator (Goldberg) helpers shared by the off-PC Wine client (`winclient.ts`, synced by
+// `vps.ts`) and the Windows accept rig (`tools/accept/rig.ts`). Node built-ins only so this file
+// runs standalone on the VPS too.
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const isDir = (p: string) => {
@@ -52,9 +53,139 @@ export function extractSteamInterfaces(dllBytes: Uint8Array): string[] {
   return [...found].sort(ascii);
 }
 
+/** Steamworks 1.32 Win64 folder inside a client game tree (holds `steam_api64.dll` and `steam_settings/`). */
+export function goldbergSteamDir(gameDir: string): string {
+  return join(gameDir, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64");
+}
+
 /** Goldberg's Workshop folder inside a client game tree (what its UGC reports as installed). */
 export function goldbergModsDir(gameDir: string): string {
-  return join(gameDir, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_settings", "mods");
+  return join(goldbergSteamDir(gameDir), "steam_settings", "mods");
+}
+
+export interface RigIdentity {
+  accountName: string;
+  steamId: string;
+  listenPort: number;
+  appId?: number;
+}
+
+export interface GoldbergInstallResult {
+  steamDir: string;
+  interfaces: number;
+  accountName: string;
+  steamId: string;
+  listenPort: number;
+}
+
+/** Per-slot Steam identity for the Windows accept rig so rig-1, rig-2 and Jon never collide. */
+export function rigSlotIdentity(slot: "rig-1" | "rig-2"): RigIdentity {
+  if (slot === "rig-1") {
+    return { accountName: "openark-rig-1", steamId: "76561198999000001", listenPort: 47585, appId: 346110 };
+  }
+  return { accountName: "openark-rig-2", steamId: "76561198999000002", listenPort: 47586, appId: 346110 };
+}
+
+function readTrim(p: string): string | null {
+  try {
+    return readFileSync(p, "utf8").trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when `gameDir` already has Goldberg installed with `identity`'s exact SteamID, account
+ * name, listen port, local save dir, and non-empty `steam_interfaces.txt`.
+ */
+export function isGoldbergIdentityInstalled(gameDir: string, identity: RigIdentity, goldbergDllPath?: string): boolean {
+  const steamDir = goldbergSteamDir(gameDir);
+  const dll = join(steamDir, "steam_api64.dll");
+  const settings = join(steamDir, "steam_settings");
+  if (!existsSync(dll)) return false;
+  if (goldbergDllPath && existsSync(goldbergDllPath)) {
+    try {
+      if (statSync(dll).size !== statSync(goldbergDllPath).size) return false;
+    } catch {
+      return false;
+    }
+  }
+  const ifaces = readTrim(join(steamDir, "steam_interfaces.txt"));
+  if (!ifaces || !ifaces.includes("SteamUser")) return false;
+  if (readTrim(join(steamDir, "local_save.txt")) !== "goldberg_saves") return false;
+  if (readTrim(join(settings, "force_account_name.txt")) !== identity.accountName) return false;
+  if (readTrim(join(settings, "force_steamid.txt")) !== identity.steamId) return false;
+  if (readTrim(join(settings, "force_listen_port.txt")) !== String(identity.listenPort)) return false;
+  return true;
+}
+
+/**
+ * Installs Goldberg `steam_api64.dll` and a slot-isolated Steam identity into `gameDir` only
+ * (never touches Jon's Steam install or %APPDATA%). Preserves the original Valve DLL as
+ * `steam_api64.orig.dll` so `steam_interfaces.txt` is always extracted from real Steamworks 1.32
+ * bytes. Intentionally omits `steam_settings/mods` so UE4's `InstallSubscriptions` exits with
+ * zero items (mods come from `Content/Mods` via anonymous SteamCMD / modsync).
+ */
+export function installGoldbergIdentity(
+  gameDir: string,
+  goldbergDllPath: string,
+  identity: RigIdentity,
+  opts?: { origDllPath?: string },
+): GoldbergInstallResult {
+  if (!existsSync(goldbergDllPath)) {
+    throw new Error(`Goldberg steam_api64.dll missing at ${goldbergDllPath}`);
+  }
+  const steamDir = goldbergSteamDir(gameDir);
+  mkdirSync(steamDir, { recursive: true });
+  const dllPath = join(steamDir, "steam_api64.dll");
+  const origBackup = join(steamDir, "steam_api64.orig.dll");
+  const gbSize = statSync(goldbergDllPath).size;
+
+  // Preserve the original Valve steam_api64.dll before replacing it so interface extraction is idempotent.
+  if (!existsSync(origBackup)) {
+    if (opts?.origDllPath && existsSync(opts.origDllPath)) {
+      copyFileSync(opts.origDllPath, origBackup);
+    } else if (existsSync(dllPath) && statSync(dllPath).size !== gbSize) {
+      copyFileSync(dllPath, origBackup);
+    }
+  }
+
+  const ifaceSource = existsSync(origBackup) ? origBackup : opts?.origDllPath;
+  let ifaces: string[] = [];
+  if (ifaceSource && existsSync(ifaceSource)) {
+    ifaces = extractSteamInterfaces(readFileSync(ifaceSource));
+  }
+  if (!ifaces.length) {
+    const existing = readTrim(join(steamDir, "steam_interfaces.txt"));
+    if (existing) ifaces = existing.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  }
+  if (!ifaces.length) {
+    throw new Error(`could not extract Steamworks 1.32 interfaces for ${gameDir} (no original steam_api64.dll found)`);
+  }
+
+  const appId = String(identity.appId ?? 346110);
+  const settingsDir = join(steamDir, "steam_settings");
+  mkdirSync(settingsDir, { recursive: true });
+  // Remove any leftover steam_settings/mods so UE4's InstallSubscriptions sees 0 Steam items.
+  rmSync(join(settingsDir, "mods"), { recursive: true, force: true });
+
+  copyFileSync(goldbergDllPath, dllPath);
+  writeFileSync(join(steamDir, "steam_interfaces.txt"), `${ifaces.join("\n")}\n`, "utf8");
+  writeFileSync(join(steamDir, "steam_appid.txt"), `${appId}\n`, "utf8");
+  writeFileSync(join(steamDir, "local_save.txt"), "goldberg_saves\n", "utf8");
+  writeFileSync(join(settingsDir, "steam_appid.txt"), `${appId}\n`, "utf8");
+  writeFileSync(join(settingsDir, "force_account_name.txt"), `${identity.accountName}\n`, "utf8");
+  writeFileSync(join(settingsDir, "force_steamid.txt"), `${identity.steamId}\n`, "utf8");
+  writeFileSync(join(settingsDir, "force_listen_port.txt"), `${identity.listenPort}\n`, "utf8");
+  writeFileSync(join(settingsDir, "disable_overlay.txt"), "", "utf8");
+
+  return {
+    steamDir,
+    interfaces: ifaces.length,
+    accountName: identity.accountName,
+    steamId: identity.steamId,
+    listenPort: identity.listenPort,
+  };
 }
 
 /**

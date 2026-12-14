@@ -5,8 +5,8 @@
 //
 //   bun tools/accept/handover-timeline.ts --testmap <name> [--slot rig-2] [--label before] [--out file.json]
 //
-// Setup: a supervised `--offpc-client --from-save TheIsland` testmap (the rig's Goldberg identity
-// joins only those) and the rig slot in the world on it (`rig.ts up`, `rig.ts openark game join
+// Setup: a supervised `--from-save TheIsland` testmap (offpc by default, which the rig's Goldberg
+// identity needs; tools/accept/identity.ts) and the rig slot in the world on it (`rig.ts up`, `rig.ts openark game join
 // <host>:<qport>`, `game spawn`). Runs `ark gate handover <testmap>` on the game host.
 import { readFileSync, statSync, watch, writeFileSync } from "node:fs";
 import { sshExec } from "../../ark-render/tools/lib/ssh.ts";

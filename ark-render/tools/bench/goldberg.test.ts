@@ -4,7 +4,20 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stageClientModeArgs, stageHoldArgs } from "../vps/stage.ts";
-import { goldbergModsDir, installServerMods, linkWorkshopMods, parseModIds, waitsForLiveMount, wineSteamcmdDir, withholdMods, withLiveAdds } from "./goldberg.ts";
+import {
+  goldbergModsDir,
+  goldbergSteamDir,
+  installGoldbergIdentity,
+  installServerMods,
+  isGoldbergIdentityInstalled,
+  linkWorkshopMods,
+  parseModIds,
+  rigSlotIdentity,
+  waitsForLiveMount,
+  wineSteamcmdDir,
+  withholdMods,
+  withLiveAdds,
+} from "./goldberg.ts";
 
 /** Symlinks need Developer Mode or admin on Windows; the winclient slots run on Linux, where CI runs these for real. */
 const canSymlink = (() => {
@@ -111,5 +124,62 @@ describe("the staging copy matches the client that checks it", () => {
     expect(waitsForLiveMount("[   89s] [in_world] bench: waiting on step 8: Open { name: \"StorageBox\", secs: 45.0 }")).toBe(false);
     expect(withLiveAdds("", ["731604991"])).toBe("731604991\n");
     expect(withLiveAdds("1404697612\n731604991\n", ["731604991", "569786012"])).toBe("1404697612\n731604991\n569786012\n");
+  });
+});
+
+describe("rig slot Goldberg identity", () => {
+  test("rig-1 and rig-2 get distinct SteamIDs, account names, and listen ports", () => {
+    const id1 = rigSlotIdentity("rig-1");
+    const id2 = rigSlotIdentity("rig-2");
+    expect(id1.steamId).not.toBe(id2.steamId);
+    expect(id1.accountName).not.toBe(id2.accountName);
+    expect(id1.listenPort).not.toBe(id2.listenPort);
+    expect(id1.steamId).toMatch(/^7656119\d{10}$/);
+    expect(id2.steamId).toMatch(/^7656119\d{10}$/);
+  });
+
+  test("installGoldbergIdentity backs up Valve DLL, extracts interfaces, writes isolated settings, and is idempotent", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-rig-goldberg-"));
+    try {
+      const gameDir = join(root, "rig-1", "ARK (Stream)");
+      const steamDir = goldbergSteamDir(gameDir);
+      mkdirSync(steamDir, { recursive: true });
+      const fakeOrig = Buffer.from("\0SteamUser018\0SteamFriends015\0STEAMUGC_INTERFACE_VERSION003\0");
+      writeFileSync(join(steamDir, "steam_api64.dll"), fakeOrig);
+      // Pre-existing mods dir should be removed so InstallSubscriptions sees 0 Steam items.
+      mkdirSync(join(steamDir, "steam_settings", "mods", "12345"), { recursive: true });
+
+      const fakeGb = join(root, "goldberg", "steam_api64.dll");
+      mkdirSync(join(root, "goldberg"), { recursive: true });
+      const gbBytes = Buffer.alloc(4096, 0x47);
+      writeFileSync(fakeGb, gbBytes);
+
+      const id = rigSlotIdentity("rig-1");
+      expect(isGoldbergIdentityInstalled(gameDir, id, fakeGb)).toBe(false);
+
+      const res = installGoldbergIdentity(gameDir, fakeGb, id);
+      expect(res.interfaces).toBe(3);
+      expect(res.steamId).toBe(id.steamId);
+      expect(isGoldbergIdentityInstalled(gameDir, id, fakeGb)).toBe(true);
+      expect(readFileSync(join(steamDir, "steam_api64.dll")).equals(gbBytes)).toBe(true);
+      expect(readFileSync(join(steamDir, "steam_api64.orig.dll")).equals(fakeOrig)).toBe(true);
+      expect(readFileSync(join(steamDir, "steam_interfaces.txt"), "utf8").trim().split("\n")).toEqual([
+        "STEAMUGC_INTERFACE_VERSION003",
+        "SteamFriends015",
+        "SteamUser018",
+      ]);
+      expect(readFileSync(join(steamDir, "local_save.txt"), "utf8").trim()).toBe("goldberg_saves");
+      expect(readFileSync(join(steamDir, "steam_settings", "force_steamid.txt"), "utf8").trim()).toBe(id.steamId);
+      expect(readFileSync(join(steamDir, "steam_settings", "force_account_name.txt"), "utf8").trim()).toBe(id.accountName);
+      expect(readFileSync(join(steamDir, "steam_settings", "force_listen_port.txt"), "utf8").trim()).toBe(String(id.listenPort));
+      expect(readdirSync(join(steamDir, "steam_settings"))).not.toContain("mods");
+
+      // Idempotent re-run still succeeds using steam_api64.orig.dll and preserves interfaces.
+      const res2 = installGoldbergIdentity(gameDir, fakeGb, id);
+      expect(res2.interfaces).toBe(3);
+      expect(isGoldbergIdentityInstalled(gameDir, id, fakeGb)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
