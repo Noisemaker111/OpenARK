@@ -292,15 +292,23 @@ mod runtime {
             let mut st = cell.borrow_mut();
             if !st.initialized {
                 st.initialized = true;
+                let t0 = Instant::now();
                 apply_game_rules(world, gm, &plan);
+                let t1 = Instant::now();
                 let (cdo_n, _) = scan_uobject_range(&mut st, 0, cur_num, &plan, false);
                 st.last_uobject_num = cur_num;
+                let t2 = Instant::now();
                 let (extra_cdos, actor_n) = scan_live_structures(&mut st, world, &plan);
                 st.last_actor_scan = Some(now);
+                let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1000.0;
                 eprintln!(
-                    "livemods/build_rules: unrestricted placement active ({} structure CDOs, {} live structures patched)",
+                    "livemods/build_rules: unrestricted placement active ({} structure CDOs, {} live structures patched) in {:.0} ms (rules {:.0}, {cur_num} objects {:.0}, actors {:.0})",
                     cdo_n + extra_cdos,
-                    actor_n
+                    actor_n,
+                    ms(t0, Instant::now()),
+                    ms(t0, t1),
+                    ms(t1, t2),
+                    ms(t2, Instant::now()),
                 );
                 return;
             }
