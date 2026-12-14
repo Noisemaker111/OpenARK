@@ -129,17 +129,17 @@ const LIVE = "671146fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 describe("ship plan", () => {
   test("deploys only when HEAD is not live, builds the client only when client crates changed", () => {
-    const same = planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["crates/panel/src/gate.rs"], skipClient: false });
+    const same = planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["ark-render/crates/panel/src/gate/mod.rs"], skipClient: false });
     expect(same.deploy).toBe(false);
     expect(same.buildClient).toBe(false);
 
-    const both = planShip({ headSha: HEAD, liveSha: LIVE, clientSha: "abc1234", changedSinceClient: ["crates/ark-render/src/hooks.rs", "crates/arkfix/src/lib.rs"], skipClient: false });
+    const both = planShip({ headSha: HEAD, liveSha: LIVE, clientSha: "abc1234", changedSinceClient: ["ark-render/crates/ark-render/src/lib.rs", "ark-render/crates/arkfix/src/lib.rs"], skipClient: false });
     expect(both.deploy).toBe(true);
     expect(both.buildClient).toBe(true);
 
-    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["crates\\dxbc\\src\\spirv.rs"], skipClient: false }).buildClient).toBe(true);
-    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["../helpers/ark-contracts/src/lib.rs"], skipClient: false }).buildClient).toBe(true);
-    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["crates/arkpdb-tools/x.rs"], skipClient: false }).buildClient).toBe(false);
+    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["ark-render\\crates\\dxbc\\src\\spirv.rs"], skipClient: false }).buildClient).toBe(true);
+    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["helpers/ark-contracts/src/lib.rs"], skipClient: false }).buildClient).toBe(true);
+    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["games/evolved/arkpdb-tools/x.rs"], skipClient: false }).buildClient).toBe(false);
   });
 
   test("an unknown live payload commit builds the client (bytes decide publishing); --skip-client never builds", () => {
@@ -377,7 +377,7 @@ describe("remote workspaces & shared crates", () => {
 
   test("suggestVerifyCommands maps matched crates and web files to 1-line VPS commands", () => {
     const cmds = suggestVerifyCommands(
-      ["crates/ark-loader/src/verify.rs", "crates/arkswarm/src/lib.rs", "crates/panel/web/src/App.tsx", "tools/vps/build.ts"],
+      ["ark-render/crates/ark-loader/src/verify.rs", "ark-render/crates/arkswarm/src/lib.rs", "ark-render/crates/panel/web/src/views/PerformanceView.tsx", "ark-render/tools/vps/build.ts"],
       [],
     );
     expect(cmds).toContain("bun tools/vps.ts test arkswarm");
