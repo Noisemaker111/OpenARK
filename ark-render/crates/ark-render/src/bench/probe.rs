@@ -26,8 +26,9 @@ pub(super) fn poll_diag_context(e: &Engine) {
             }
             crate::loadfix::stream_file::on_game_context(&cur.map, cur.loading, cur.pawn);
             crate::tiny_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
-            *guard = Some(cur);
         }
+        crate::tiny_overlay::on_game_poll(&cur.map, cur.loading, cur.pawn);
+        *guard = Some(cur);
     }
     if let (Some(f), Some(pc)) = (fields(), any_controller(e)) {
         let pos = place(f, pc);

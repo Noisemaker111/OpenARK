@@ -10,6 +10,10 @@
 //! through; `-noarkmaterialize` disables the feature. Writes stop while the Tiny drive has
 //! less than `MIN_FREE_BYTES` free (the file keeps streaming from the packed cache).
 //!
+//! Workers read through `open_read_background`, so their reads are not the game's: before
+//! Dec 14 2026 they went through `open_read` and the Tiny panel counted Jon's first unpack
+//! (34,313 files, 39,349 MiB, world spawn +114 s to +514 s) as the game loading.
+//!
 //! Until Dec 14 2026 the gate compared asset paths with the exe dir (`...\Binaries\Win64`)
 //! instead of the Tiny root, so nothing ever materialized: Jon's 7-mod join re-decoded
 //! 12.3 GiB from the packed cache every launch (load_game_mods 73 s, decode 492 s summed).
@@ -207,7 +211,8 @@ pub(super) fn materialize_one(client: &Arc<OriginClient>, norm: &str) -> bool {
     if dest.exists() {
         return true;
     }
-    let Some(mut fh) = client.open_read(norm) else { return false };
+    // A background open: the game's counters (and the Tiny panel) never see this read.
+    let Some(mut fh) = client.open_read_background(norm) else { return false };
     let size = fh.size();
     if size <= 0 {
         return false;

@@ -505,9 +505,9 @@ pub fn on_loading_mods(mod_count: usize) {
 }
 
 pub fn on_loading_map(map: &str) {
-    let now = crate::diag::elapsed_ms();
-    let opened = crate::loadfix::file_index_stats().assets_opened;
+    let (now, opened) = (crate::diag::elapsed_ms(), crate::loadfix::file_index_stats().assets_opened);
     with_machine(|m| m.on_loading_map(map, opened, now));
+    crate::tiny_overlay::on_load_map(map); // the Tiny panel's map step starts here too
 }
 
 pub fn on_spawning(map: &str) {

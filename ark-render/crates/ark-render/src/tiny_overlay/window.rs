@@ -806,8 +806,13 @@ fn thread_main(stop: *mut c_void) {
         let (gw, gh) = (r.right - r.left, r.bottom - r.top);
         let anim = t0.elapsed().as_millis() as u64;
 
-        // Centred: the mod download panel wins over the stage panel.
-        let units = match (&mods, &frames.panel) {
+        // Centred: the mod download panel wins over the stage panel, which is centred only on a
+        // full-screen loading step (`View::compact` draws it in the top layer instead).
+        let (big, mini) = match &frames.panel {
+            Some(v) if v.compact => (None, Some(v)),
+            other => (other.as_ref(), None),
+        };
+        let units = match (&mods, big) {
             (Some(mv), _) => Some((BASE_W as f32, super::modpaint::height_units(mv))),
             (None, Some(_)) => Some((BASE_W as f32, BASE_H as f32)),
             _ => None,
@@ -815,7 +820,7 @@ fn thread_main(stop: *mut c_void) {
         match units {
             Some(units) => {
                 let centre = |pw: i32, ph: i32| (r.left + (gw - pw) / 2, r.top + ((gh - ph) as f32 * 0.55) as i32);
-                panel.draw(&place, fit_scale(gw, gh, units), units, centre, |p| match (&mods, &frames.panel) {
+                panel.draw(&place, fit_scale(gw, gh, units), units, centre, |p| match (&mods, big) {
                     (Some(mv), _) => {
                         super::modpaint::paint_mods(p, mv, anim);
                         mv.alpha
@@ -830,18 +835,29 @@ fn thread_main(stop: *mut c_void) {
             None => panel.hide(),
         }
 
-        // Top: the join strip.
-        match &frames.strip {
-            Some(sv) => {
+        // Top: the join strip, else the stage panel's compact strip.
+        let top_at = |units: (f32, f32), top_units: f32| {
+            let scale = fit_scale(gw, gh, units);
+            (scale, move |pw: i32, _ph: i32| (r.left + (gw - pw) / 2, r.top + (top_units * scale) as i32))
+        };
+        match (&frames.strip, mini) {
+            (Some(sv), _) => {
                 let units = (super::strippaint::STRIP_W, super::strippaint::STRIP_H);
-                let scale = fit_scale(gw, gh, units);
-                let top = |pw: i32, _ph: i32| (r.left + (gw - pw) / 2, r.top + (super::strippaint::STRIP_TOP * scale) as i32);
+                let (scale, top) = top_at(units, super::strippaint::STRIP_TOP);
                 strip.draw(&place, scale, units, top, |p| {
                     super::strippaint::paint_strip(p, sv, anim);
                     sv.alpha
                 });
             }
-            None => strip.hide(),
+            (None, Some(v)) => {
+                let units = (super::ministrip::MINI_W, super::ministrip::MINI_H);
+                let (scale, top) = top_at(units, super::ministrip::MINI_TOP);
+                strip.draw(&place, scale, units, top, |p| {
+                    super::ministrip::paint_mini(p, v, anim);
+                    v.alpha
+                });
+            }
+            (None, None) => strip.hide(),
         }
     }
     drop((panel.painter.take(), strip.painter.take()));

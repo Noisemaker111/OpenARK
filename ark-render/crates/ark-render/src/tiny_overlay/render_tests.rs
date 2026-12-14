@@ -43,7 +43,7 @@ pub(super) fn strip_frames() -> Vec<(&'static str, StripView)> {
     let mut t = JoinTracker::default();
     let connect = snap(JoinPhase::Connecting, "", None);
     t.update(3_000, Some(&connect), c(300, 40, 30), &mut sizes);
-    out.push(("strip-1-connecting", t.view(4_000, Some(&connect), &sizes).unwrap()));
+    out.push(("strip-1-connecting", t.view(4_000, Some(&connect)).unwrap()));
 
     // The before.png moment: 6 mods, 1:12 in, mostly from the local cache.
     let mods = snap(JoinPhase::LoadingMods { mod_count: 6 }, "", None);
@@ -51,26 +51,26 @@ pub(super) fn strip_frames() -> Vec<(&'static str, StripView)> {
     for i in 0..=62u64 {
         t.update(10_000 + i * 1_000, Some(&mods), c(300 + 1_412 * i / 62, 40 + 232 * i / 62, 30 + 170 * i / 62), &mut sizes);
     }
-    out.push(("strip-2-loading-mods", t.view(72_000, Some(&mods), &sizes).unwrap()));
+    out.push(("strip-2-loading-mods", t.view(72_000, Some(&mods)).unwrap()));
 
     let map = snap(JoinPhase::LoadingMap, "TheIsland", None);
     t.update(80_000, Some(&map), c(1_712, 272, 210), &mut sizes);
     for i in 0..=20u64 {
         t.update(80_000 + i * 1_000, Some(&map), c(1_712 + 412 * i / 20, 272 + 120 * i / 20, 210 + 90 * i / 20), &mut sizes);
     }
-    out.push(("strip-3-loading-map", t.view(100_000, Some(&map), &sizes).unwrap()));
+    out.push(("strip-3-loading-map", t.view(100_000, Some(&map)).unwrap()));
 
     let spawning = snap(JoinPhase::Spawning, "TheIsland", None);
     t.update(104_000, Some(&spawning), c(2_124, 392, 300), &mut sizes);
     t.update(110_000, Some(&spawning), c(2_200, 400, 310), &mut sizes);
     let done = snap(JoinPhase::Spawning, "TheIsland", Some(112_000));
     t.update(110_000, Some(&done), c(2_200, 400, 310), &mut sizes);
-    out.push(("strip-4-in-the-world", t.view(110_500, Some(&done), &sizes).unwrap()));
+    out.push(("strip-4-in-the-world", t.view(110_500, Some(&done)).unwrap()));
 
     let failed = snap(JoinPhase::Failed { reason: "Server unreachable via A2S".into() }, "", Some(9_000));
     let mut t2 = JoinTracker::default();
     t2.update(4_000, Some(&failed), c(0, 0, 0), &mut sizes);
-    out.push(("strip-5-failed", t2.view(4_000, Some(&failed), &sizes).unwrap()));
+    out.push(("strip-5-failed", t2.view(4_000, Some(&failed)).unwrap()));
     out
 }
 
@@ -84,24 +84,34 @@ fn render_panel_pngs() {
     let frames = [
         ("1-boot-first-run", View { stage_index: 0, map_name: None, title: "Starting ARK".into(),
             progress: progress(96 * MB, 70 * MB, None, 31.0 * MB as f64, false), elapsed_s: 3,
-            now_path: Some("PrimalEarth/CoreBlueprints/…/PrimalItem_Base.uasset".into()), finished: false, alpha: 1.0 }, 900),
+            now_path: Some("PrimalEarth/CoreBlueprints/…/PrimalItem_Base.uasset".into()), finished: false, alpha: 1.0, compact: false }, 900),
         ("2-menu-ready", View { stage_index: 1, map_name: None, title: "Main menu ready".into(),
-            progress: progress(223 * MB, 0, Some(223 * MB), 0.0, true), elapsed_s: 4, now_path: None, finished: true, alpha: 1.0 }, 0),
+            progress: progress(223 * MB, 0, Some(223 * MB), 0.0, true), elapsed_s: 4, now_path: None, finished: true, alpha: 1.0, compact: true }, 0),
         ("3-loading-island-known-size", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
             progress: progress(412 * MB, 260 * MB, Some(870 * MB), 18.4 * MB as f64, false), elapsed_s: 23,
-            now_path: path.clone(), finished: false, alpha: 1.0 }, 700),
+            now_path: path.clone(), finished: false, alpha: 1.0, compact: false }, 700),
         ("4-loading-island-first-run", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
             progress: progress(412 * MB, 412 * MB, None, 18.4 * MB as f64, false), elapsed_s: 23,
-            now_path: path, finished: false, alpha: 1.0 }, 1500),
+            now_path: path, finished: false, alpha: 1.0, compact: false }, 1500),
+        ("6-loading-island-world-on-screen", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
+            progress: progress(612 * MB, 300 * MB, Some(870 * MB), 18.4 * MB as f64, false), elapsed_s: 30,
+            now_path: None, finished: false, alpha: 1.0, compact: true }, 700),
         ("5-in-the-world", View { stage_index: 3, map_name: island, title: "Welcome to The Island".into(),
-            progress: progress(870 * MB, 300 * MB, Some(870 * MB), 0.0, true), elapsed_s: 48, now_path: None, finished: true, alpha: 1.0 }, 0),
+            progress: progress(870 * MB, 300 * MB, Some(870 * MB), 0.0, true), elapsed_s: 48, now_path: None, finished: true, alpha: 1.0, compact: true }, 0),
     ];
     let strips = strip_frames();
     for scale in [1.0f32, 1.3] {
         let mut p = Painter::new(scale, BASE_W as f32, BASE_H as f32).expect("GDI surfaces");
+        let mut mini = Painter::new(scale, super::ministrip::MINI_W, super::ministrip::MINI_H).expect("GDI surfaces");
         for (name, v, anim) in &frames {
-            p.paint(v, *anim);
-            std::fs::write(dir.join(format!("panel-{name}@{scale}x.png")), composite_png(&mut p)).unwrap();
+            // Compact views are what the window draws as the top strip.
+            let (kind, painter) = if v.compact { ("mini", &mut mini) } else { ("panel", &mut p) };
+            if v.compact {
+                super::ministrip::paint_mini(painter, v, *anim);
+            } else {
+                painter.paint(v, *anim);
+            }
+            std::fs::write(dir.join(format!("{kind}-{name}@{scale}x.png")), composite_png(painter)).unwrap();
         }
         let mut sp = Painter::new(scale, super::strippaint::STRIP_W, super::strippaint::STRIP_H).expect("GDI surfaces");
         for (name, v) in &strips {

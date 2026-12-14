@@ -14,9 +14,26 @@ pub struct OriginFileHandle {
     pub(super) pos: u64,
     pub(super) last_end_blk: Option<u32>,
     pub(super) seq_streak: u32,
+    /// Opened by [`OriginClient::open_read_background`]: reads stay out of the game's counters.
+    background: bool,
+}
+
+impl OriginClient {
+    /// Opens a file for a background reader (the unpack-to-disk workers, `materialize.rs`):
+    /// same bytes as [`OriginClient::open_read`], but it is not the game opening a file, so it
+    /// leaves the live counters the Tiny panel shows alone (opens, newest path, `.umap` opens,
+    /// bytes served) and triggers no map or sibling prefetch. Origin bytes its reads fetch are
+    /// counted apart in `background_from_origin`.
+    pub fn open_read_background(self: &Arc<Self>, raw_path: &str) -> Option<OriginFileHandle> {
+        self.resolve_meta(raw_path).map(|meta| OriginFileHandle::new(self, meta, true))
+    }
 }
 
 impl OriginFileHandle {
+    pub(super) fn new(client: &Arc<OriginClient>, meta: &OriginFileMeta, background: bool) -> Self {
+        Self { client: Arc::clone(client), file_id: meta.file_id, file_size: meta.size, pos: 0, last_end_blk: None, seq_streak: 0, background }
+    }
+
     #[inline]
     pub fn tell(&self) -> i64 {
         self.pos as i64
@@ -131,6 +148,16 @@ impl OriginFileHandle {
             OriginClient::add_stage_ns(&self.client.read_net_ns, net_start);
             if !fetched {
                 return false;
+            }
+            if self.background {
+                // Bytes of the blocks this read had to fetch (the last block may be short).
+                let blk = ORIGIN_BLOCK_SIZE as u64;
+                let missing: u64 = (first_blk..end_blk)
+                    .zip(&snaps)
+                    .filter(|(_, s)| s.is_none())
+                    .map(|(b, _)| blk.min(self.file_size.saturating_sub(b as u64 * blk)))
+                    .sum();
+                self.client.background_from_origin.fetch_add(missing, Ordering::Relaxed);
             }
             // Re-snapshot the missing blocks after the batched fetch (brief lock).
             let snap_start = Instant::now();
@@ -262,9 +289,9 @@ impl OriginFileHandle {
         OriginClient::add_stage_ns(&self.client.read_copy_ns, copy_start);
         self.pos += written as u64;
         self.client.read_calls.fetch_add(1, Ordering::Relaxed);
-        self.client
-            .raw_bytes_served
-            .fetch_add(written as u64, Ordering::Relaxed);
+        if !self.background {
+            self.client.raw_bytes_served.fetch_add(written as u64, Ordering::Relaxed);
+        }
         let us = t0.elapsed().as_micros() as u64;
         if let Ok(mut lat) = self.client.latencies.lock() {
             lat.record(us);
