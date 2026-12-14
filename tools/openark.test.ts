@@ -769,10 +769,12 @@ describe("REGISTRY", () => {
 
   test("no ASA delegations or removed internal commands remain registered", () => {
     const names = REGISTRY.map((e) => e.name);
-    for (const gone of ["manifest", "perf", "parity", "prove", "play", "pulse", "recon", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
+    for (const gone of ["manifest", "perf", "parity", "prove", "pulse", "recon", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
       expect(names).not.toContain(gone);
     }
     expect(names).toContain("usage");
+    // Stage 71: the play suite is a real verb family now (play = Jon's own launch).
+    for (const v of ["launch", "play", "ps", "stop", "doctor", "game"] as const) expect(names).toContain(v);
     // `server` is the ASE panel's command table over HTTPS now, not the removed ASA tool.
     expect(REGISTRY.find((e) => e.name === "server")?.script).toEqual({ ark: "../tools/server-mcp.ts" });
   });

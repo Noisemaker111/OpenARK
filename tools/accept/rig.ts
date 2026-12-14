@@ -247,8 +247,10 @@ export function lock(owner: string): () => void {
   return () => rmSync(LOCK, { force: true });
 }
 
-/** Start the rig's ARK through the rig's OpenARK.exe on the hidden desktop; wait for the main menu. */
-export function up(timeoutS = 300): number {
+/** Start the rig's ARK through the rig's OpenARK.exe on the hidden desktop; wait for the main menu.
+ *  `extraLaunchArgs` are appended to `launch` (the play suite passes --fps when
+ *  the exe supports Stage 70); `waitForMenu=false` returns right after launch. */
+export function up(timeoutS = 300, extraLaunchArgs: string[] = [], desktop: string | null = DESKTOP, waitForMenu = true): number {
   const already = rigPid();
   if (already) {
     say(`rig ARK already running (pid ${already})`);
@@ -259,9 +261,10 @@ export function up(timeoutS = 300): number {
   const ram = freeRamGiB();
   if (ram < RIG_MIN_RAM_GIB) throw new Error(`only ${ram.toFixed(1)} GiB RAM free (< ${RIG_MIN_RAM_GIB}); not starting the rig`);
   say(`guards ok: VRAM free ${vram ?? "?"} MiB, RAM free ${ram.toFixed(1)} GiB, Jon's ARK pids [${jonPids().join(", ")}] untouched`);
-  const started = openarkJson<{ pid: number; args: string[] }>(["launch", "--tiny", "--desktop", DESKTOP]);
+  const started = openarkJson<{ pid: number; args: string[] }>(["launch", "--tiny", ...(desktop ? ["--desktop", desktop] : []), ...extraLaunchArgs]);
   writeFileSync(STATE, JSON.stringify({ pid: started.pid, startedAt: new Date().toISOString() } satisfies RigState));
   say(`launched rig ARK pid ${started.pid}: ${started.args.join(" ")}`);
+  if (!waitForMenu) return started.pid;
   const ev = openarkJson<{ matched?: { kind: string; value?: string }; stopped: string }>(
     ["game", "events", "--until", "screen:main_menu", "--pid", String(started.pid), "--timeout", String(timeoutS)],
   );

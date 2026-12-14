@@ -409,6 +409,12 @@ export const REGISTRY: Delegation[] = [
   { name: "tiny-bench", group: "run", blurb: "Tiny Install stage charts, metrics and recorded sessions", script: { ark: "../tools/tiny-bench.ts" } },
   { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { ark: "tools/bench/run.ts" } },
   { name: "load-profile", group: "run", blurb: "ranked game-thread table for ARK's synchronous map/mods loads (--win64 <dir> [--map <name>] [--json])", script: { ark: "../tools/load-profile.ts" }, ownsFlags: true },
+  { name: "launch", group: "run", blurb: "one front door to a running game: `openark launch client --test` = rig on the hidden desktop joined to a VPS testmap, in-world with screenshot (--fps 30 default, --perf uncapped); or `openark launch server --test --map <Map>`", script: { ark: "../tools/play/launch.ts" }, prefix: ["launch"], ownsFlags: true },
+  { name: "play", group: "run", blurb: "Jon's own launch only: visible, uncapped, his install (agents use launch client --test)", script: { ark: "../tools/play/launch.ts" }, prefix: ["play"], ownsFlags: true },
+  { name: "ps", group: "run", blurb: "every ARK on this PC (owner jon|rig|bench, pid, install, map, phase, fps, cap, uptime, presence) + every VPS testmap", script: { ark: "../tools/play/instances.ts" }, prefix: ["ps"], ownsFlags: true },
+  { name: "stop", group: "run", blurb: "stop the test game (default), one --pid, or one --testmap; never Jon's unless presence says may-close", script: { ark: "../tools/play/instances.ts" }, prefix: ["stop"], ownsFlags: true },
+  { name: "doctor", group: "run", blurb: "Steam, Tiny, payload versions, mod cache, VPS, testmap, disk, rig copy, pipe — ok/fail per line with the exact fix", script: { ark: "../tools/play/doctor.ts" }, ownsFlags: true },
+  { name: "game", group: "run", blurb: "drive the test game (OpenARK.exe game passthrough); --jon targets Jon's game, read-only verbs only", script: { ark: "../tools/play/launch.ts" }, prefix: ["game"], ownsFlags: true },
   { name: "agent-e2e", group: "run", blurb: "end-to-end in-game agent driver: launch -> settings/console/browser/join/play steps with timed JSON report (--dry-run uses a fake pipe)", script: { ark: "../tools/agent-e2e.ts" }, ownsFlags: true },
   // server & live
   { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
