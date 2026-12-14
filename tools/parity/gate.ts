@@ -1,7 +1,7 @@
 // The parity gate: no performance change is on by default unless a recorded A/B run showed the world
 // behaving like stock. `bun tools/check.ts` runs it (a default with no passing record fails; a record
 // whose code changed since is a warning), `openark app-release` runs it with --release (stale fails too).
-import { type Case, clientOpts, defaultArkfixBits, findCase, lowTickDefault } from "./cases.ts";
+import { type Case, clientOpts, defaultArkfixBits, findCase, lowTickDefault, panelTickRate, STOCK_TICK, sameTickBits } from "./cases.ts";
 import { codeHash, type Ledger, latest, readLedger } from "./ledger.ts";
 
 /** `rerun`: cases `openark land` runs because their record is missing, failed or stale. */
@@ -43,8 +43,13 @@ export function parityGate(release: boolean, l: Ledger = readLedger(), pending: 
   if (blind?.pass) r.errors.push(`behavior-shortcuts passed ${blind.at}: the harness can't see frozen dinos or supply drops, so no record can be trusted`);
 
   const bits = defaultArkfixBits();
-  need(findCase("arkfix-defaults"), `${bits.length} arkfix bits are on by default`, (b) => same(b, bits));
+  const sameTick = sameTickBits();
+  need(findCase("arkfix-defaults"), `${sameTick.length} arkfix bits are on by default (judged at one tick)`, (b) => same(b, sameTick));
   if (lowTickDefault()) need(findCase("low-tick-when-empty"), "panel maps launch with low_tick_when_empty on");
+  // A faster tick than stock is itself a change: stock rules that count frames must still run per
+  // world second as stock's do at 30 (Stage 96).
+  const tick = panelTickRate();
+  if (tick !== STOCK_TICK) need(findCase("tick-vs-stock-30"), `panel maps tick at ${tick} Hz, stock ARK at ${STOCK_TICK}`, (b) => same(b, bits));
 
   const unproven = new Set(l.client_opts_unproven.opts);
   // UI opts (a wheel, chat) add screens, not work: nothing for a world A/B to measure.

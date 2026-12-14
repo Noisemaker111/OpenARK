@@ -8,7 +8,7 @@ import { summarize } from "./probe.ts";
 export interface Tolerance { abs: number; rel: number; why: string; slowerOnly?: boolean }
 
 export const TOLERANCE: Record<
-  Exclude<keyof PhaseSummary, "seconds" | "fps" | "moving_total" | "near_moving_total" | "crates_moving_total" | "awake_total" | "near_awake_total">,
+  Exclude<keyof PhaseSummary, "seconds" | "fps" | "moving_total" | "near_moving_total" | "crates_moving_total" | "awake_total" | "near_awake_total" | "wild_spawns_total" | "wild_gone_total" | "crate_spawns_total" | "stuck_total">,
   Tolerance
 > = {
   world_rate: { abs: 0.02, rel: 0, slowerOnly: true, why: "world clock seconds per wall second; a skipped tick slows it" },
@@ -26,12 +26,20 @@ export const TOLERANCE: Record<
   // stock-vs-stock |diff| <= 3 over 8 runs, every other single bit within 24 (2026-12-14 ledger).
   dinos_end: { abs: 30, rel: 0, why: "wild dinos alive at the end (spawns, repopulation; stock-vs-stock noise measured 3)" },
   structures_end: { abs: 10, rel: 0.01, why: "structures at the end (decay, crates; stock-vs-stock empty-phase noise measured 7)" },
+  // Stage 96: frame-counted stock rules (zone refill once per frame per zone, stuck-in-floor after 11
+  // frames) at a faster tick spawn and remove more per world minute. Rates are Poisson counts: the
+  // tolerances are ~2 standard errors at a few hundred per run, to be narrowed once stock-vs-stock
+  // runs record them.
+  wild_spawns_per_min: { abs: 3, rel: 0.25, why: "wild dinos spawned per world minute (zone managers' refill)" },
+  wild_gone_per_min: { abs: 3, rel: 0.25, why: "wild dinos gone per world minute (deaths, despawns, auto-kills)" },
+  crate_spawns_per_min: { abs: 1, rel: 0.5, why: "supply drops appearing per world minute" },
+  stuck_per_min: { abs: 0.5, rel: 0.5, why: "wild dinos destroyed as stuck in their floor per world minute" },
 };
 
 /** Numbers that need the route viewer; an empty map has none. */
 const ROUTE_ONLY = new Set(["near_awake", "near_moving_frac", "near_speed"]);
 
-type Denom = "moving_total" | "near_moving_total" | "crates_moving_total" | "awake_total" | "near_awake_total";
+type Denom = "moving_total" | "near_moving_total" | "crates_moving_total" | "awake_total" | "near_awake_total" | "wild_spawns_total" | "wild_gone_total" | "crate_spawns_total" | "stuck_total";
 
 /** Ratio metrics, the summed count behind each and the count below which (on both sides) it is not
  *  judged: a speed over 3 moving dino-seconds (stock-vs-stock: A 3, B 0) is noise, not a freeze. A
@@ -43,6 +51,12 @@ const RATIO_DENOM: Record<string, { denom: Denom; min: number }> = {
   speed: { denom: "moving_total", min: 20 },
   near_speed: { denom: "near_moving_total", min: 20 },
   crate_fall_rate: { denom: "crates_moving_total", min: 20 },
+  wild_spawns_per_min: { denom: "wild_spawns_total", min: 20 },
+  wild_gone_per_min: { denom: "wild_gone_total", min: 20 },
+  // A supply drop lands every few world minutes and a stuck spawn is rarer: a rate over one or two
+  // of them is noise (Dec 14: one drop in a 55 s empty window read as 1.1 a minute against 0).
+  crate_spawns_per_min: { denom: "crate_spawns_total", min: 5 },
+  stuck_per_min: { denom: "stuck_total", min: 5 },
 };
 
 export interface MetricDiff { phase: string; metric: string; a: number; b: number; ok: boolean; why: string }

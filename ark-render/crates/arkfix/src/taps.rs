@@ -16,6 +16,9 @@ fn livemods_tap_fn() -> usize {
 }
 
 extern "C" fn tap(regs: *const Regs, kind: u32) {
+    if kind == TAP_PENETRATION {
+        crate::stock_cadence::on_penetration(unsafe { (*regs).rdi });
+    }
     let f = livemods_tap_fn();
     if f != 0 {
         let f: unsafe extern "C" fn(u32, *const Regs) = unsafe { std::mem::transmute(f) };

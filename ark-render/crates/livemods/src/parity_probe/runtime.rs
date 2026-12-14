@@ -33,6 +33,8 @@ struct Run {
     route_started: Option<Instant>,
     mask_before: Option<u64>,
     idle_before: Option<bool>,
+    /// The server's `NetServerMaxTickRate` before the run set its own.
+    tick_before: Option<i32>,
     tracker: Tracker,
     kinds: HashMap<usize, Kind>,
     /// Test pawn standing at the hover spot during the route (0 until spawned). Unstasised dinos
@@ -87,6 +89,19 @@ fn tamed(a: usize) -> bool {
 fn food(a: usize) -> Option<f32> {
     let sc = reflect::get::<usize>(a, "MyCharacterStatusComponent").filter(|&p| is_canonical_ptr(p))?;
     reflect::get::<[f32; 12]>(sc, "CurrentStatusValues").map(|v| v[STATUS_FOOD])
+}
+
+/// The world's net driver: `NetServerMaxTickRate` there caps the frames a second (stock 30).
+fn net_driver(world: usize) -> Option<usize> {
+    reflect::get::<usize>(world, "NetDriver").filter(|&d| is_canonical_ptr(d))
+}
+
+fn tick_rate(world: usize) -> Option<i32> {
+    reflect::get::<i32>(net_driver(world)?, "NetServerMaxTickRate")
+}
+
+fn set_tick_rate(world: usize, hz: i32) -> bool {
+    net_driver(world).is_some_and(|d| reflect::set::<i32>(d, "NetServerMaxTickRate", hz))
 }
 
 fn loc(actor: usize) -> Option<[f32; 3]> {
@@ -188,6 +203,12 @@ fn start(st: &mut State, dir: &Path, req: Request) {
     if let (Some(_), Some(want)) = (idle_before, req.idle) {
         set_low_fps_when_empty(want);
     }
+    let tick_before = tick_rate(world);
+    if let Some(hz) = req.tick
+        && !set_tick_rate(world, hz as i32)
+    {
+        eprintln!("parity: run {} could not set NetServerMaxTickRate {hz}", req.run);
+    }
     let out = dir.join(PARITY_JSONL);
     let _ = std::fs::remove_file(&out);
     let head = serde_json::json!({
@@ -199,6 +220,7 @@ fn start(st: &mut State, dir: &Path, req: Request) {
         "empty_secs": req.empty_secs, "route_secs": req.route_secs, "seed": req.seed,
         "tick_stasis_ok": tick_stasis_ok(), "wild_spots": spots.len(), "waypoints": waypoints,
         "world_time": world_time_seconds(world), "start_world": req.start_world,
+        "tick_before": tick_before, "tick": tick_rate(world),
     });
     append(&out, &head.to_string());
     eprintln!("parity: run {} started ({} waypoints from {} wild dinos)", req.run, waypoints.len(), spots.len());
@@ -212,6 +234,7 @@ fn start(st: &mut State, dir: &Path, req: Request) {
         route_started: None,
         mask_before,
         idle_before,
+        tick_before,
         tracker: Tracker::default(),
         kinds: std::mem::take(&mut st.kinds),
         player: 0,
@@ -225,6 +248,9 @@ fn finish(run: Run, reason: &str) {
     }
     if let Some(before) = run.idle_before {
         set_low_fps_when_empty(before);
+    }
+    if let (Some(_), Some(before)) = (run.req.tick, run.tick_before) {
+        set_tick_rate(game_world(), before);
     }
     if run.player != 0 {
         crate::probe::destroy_stand_ins(game_world());
@@ -306,7 +332,8 @@ fn step(run: &mut Run, now: Instant) -> bool {
             }
         }
     });
-    tracker.finish_sample();
+    ((s.wild_born, s.wild_gone), (s.crates_born, _)) = tracker.finish_sample();
+    s.stuck_total = crate::analytics::witness::stuck_in_floor_removals();
     append(&run.out, &super::sample_json(&s));
     true
 }

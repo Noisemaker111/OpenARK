@@ -166,6 +166,10 @@ static LAST_REPOP: GtConstCell<Option<Instant>> = GtConstCell::new(None);
 
 pub(crate) extern "C" fn fast_check_repopulation(gm: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(CHECK_REPOP_ORIG.load(Ordering::Relaxed)) };
+    // Stock checks 50 harvested nodes a frame; with the stock cadence, a stock step (stock_cadence.rs).
+    if !crate::stock_cadence::step_due() {
+        return;
+    }
     if !active_gt_fast(BIT_FAST_REPOP) {
         original(gm);
         return;
