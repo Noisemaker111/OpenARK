@@ -2,6 +2,7 @@
 //   openark vps profile [--map TheIsland] [--sides stock,default] [--empty 30] [--route 120] [--seed 1] [--keep]
 //   openark vps profile show <target/server-profile/run-<id>.json>
 //   openark vps profile again <run-<id>.out> [<arkfix .so on the box> <livemods .so>]   re-classify a saved run
+//   openark vps profile live [--secs 20] [--hours 12]   running maps, read-only (profile-live.ts)
 // One testmap per side from one save copy (like `openark parity`, built from this checkout), the parity
 // probe's empty phase then its route, and during the route: arkfix's game-thread stack sampler
 // (`tick-profile.req`, bootprof.rs) plus every thread's CPU from /proc. The box runs
@@ -16,6 +17,7 @@ import { bootScript, bootVerdict, parseMeasure, peekScript, planStart, PROGRESS_
 import { shQuote, sshRun, stripMsysPrefix } from "../lib/ssh.ts";
 import { buildServerLibs } from "./live.ts";
 import { breakdown, formatRows, loadSyms, parseProfileHeader, parseStacks, type Breakdown, threadCpu } from "./profile-classify.ts";
+import { cmdProfileLive } from "./profile-live.ts";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const OUT = resolve(ROOT, "target/server-profile");
@@ -244,6 +246,7 @@ async function run(o: ProfileOpts) {
 }
 
 export async function cmdProfile(args: string[]) {
+  if (args[0] === "live") return cmdProfileLive(args.slice(1));
   if (args[0] === "show") {
     const j = JSON.parse(readFileSync(args[1]!, "utf8"));
     console.log(formatReport(j.sides));
