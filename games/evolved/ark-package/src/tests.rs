@@ -5,7 +5,7 @@ use super::*;
 /// so the tests need no game files: summary, names, imports, exports, depends, string asset
 /// references, an empty asset registry block, export data, and the trailing tag.
 fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
-    let names: Vec<ArkStr> = ["/Script/CoreUObject", "Class", "Package", "PrimalGameData_BP", "Default__PrimalGameData_BP", "None"].map(ArkStr::from_str).to_vec();
+    let names: Vec<ArkStr> = ["/Script/CoreUObject", "Class", "Package", "PrimalGameData_BP", "Default__PrimalGameData_BP", "None"].map(ArkStr::new).to_vec();
     let n = |index| NameRef { index, instance: 0 };
     let imports = vec![
         Import { class_package: n(0), class_name: n(2), outer: 0, object_name: n(0) },
@@ -35,7 +35,7 @@ fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
         file_version_licensee_ue4: 10,
         custom_versions: vec![],
         total_header_size: 0,
-        folder_name: ArkStr::from_str("None"),
+        folder_name: ArkStr::new("None"),
         package_flags: 0x8000_0000,
         name_count: names.len() as i32,
         name_offset: 0,
@@ -67,7 +67,7 @@ fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
         imports,
         exports: exports.clone(),
         depends: vec![vec![-1]; bodies.len()],
-        string_asset_refs: vec![ArkStr::from_str("/Game/PrimalEarth/UI/Icons/HUD")],
+        string_asset_refs: vec![ArkStr::new("/Game/PrimalEarth/UI/Icons/HUD")],
         asset_registry: vec![],
         world_tile: None,
         regions: regions.iter().map(|r| (0, 0, r.clone())).collect(),
@@ -184,7 +184,7 @@ mod props {
 
     fn pkg() -> Package {
         let mut p = Package::read(&build(&[b"x"], 0)).unwrap();
-        p.names.extend(NAMES.iter().map(|s| ArkStr::from_str(s)));
+        p.names.extend(NAMES.iter().map(|s| ArkStr::new(s)));
         p
     }
 
@@ -251,10 +251,10 @@ mod props {
         assert_eq!(*v[3], Value::Byte(9));
         assert_eq!(*v[4], Value::Enum(n(&p, "EKind::Big")));
         assert_eq!(*v[5], Value::Name(n(&p, "Vector")));
-        assert_eq!(*v[6], Value::Str(ArkStr::from_str("Rex")));
+        assert_eq!(*v[6], Value::Str(ArkStr::new("Rex")));
         assert_eq!(*v[7], Value::Object(-1));
         assert_eq!(*v[8], Value::Lazy([5; 16]));
-        assert_eq!(*v[9], Value::Asset(ArkStr::from_str("/G")));
+        assert_eq!(*v[9], Value::Asset(ArkStr::new("/G")));
         assert_eq!(*v[10], Value::Delegate(1, n(&p, "Handler")));
         assert_eq!(*v[11], Value::Multicast(vec![(2, n(&p, "Handler"))]));
         assert_eq!(*v[12], Value::Binary(vec![1; 12]));
@@ -319,6 +319,208 @@ mod props {
             for e in &p.exports {
                 let (_, c) = p.check_body(&b, e).unwrap_or_else(|err| panic!("{} {}: {err}", f.path().display(), p.name(e.object_name)));
                 assert_eq!(c.first_diff, None, "{} {}", f.path().display(), p.name(e.object_name));
+            }
+        }
+    }
+}
+
+mod fields {
+    use super::*;
+    use crate::fields::{read_field, write_field, Extra, Field, Layout, PropertyExtra, FUNC_NET};
+    use crate::script::count_tokens;
+    use ue_archive::Writer;
+
+    /// Bytecode written with each operand's on-disk and in-memory size spelled out (objects 4 and
+    /// 8, names 8 and 12, everything else the same), independent of the reader's token table.
+    #[derive(Default)]
+    struct Code {
+        disk: Vec<u8>,
+        mem: usize,
+    }
+
+    impl Code {
+        fn tok(&mut self, t: u8) -> &mut Self {
+            self.raw(&[t])
+        }
+        fn obj(&mut self, i: i32) -> &mut Self {
+            self.disk.extend(i.to_le_bytes());
+            self.mem += 8;
+            self
+        }
+        fn name(&mut self, n: NameRef) -> &mut Self {
+            self.disk.extend(n.index.to_le_bytes());
+            self.disk.extend(n.instance.to_le_bytes());
+            self.mem += 12;
+            self
+        }
+        fn raw(&mut self, b: &[u8]) -> &mut Self {
+            self.disk.extend_from_slice(b);
+            self.mem += b.len();
+            self
+        }
+        /// `UStruct`'s part: next, super, children, then both sizes and the tokens.
+        fn as_struct(&self, w: &mut Writer, mem: usize) {
+            for v in [0, -1, 3] {
+                w.i32(v);
+            }
+            w.i32(mem as i32);
+            w.count(self.disk.len());
+            w.bytes(&self.disk);
+        }
+    }
+
+    const NAME: NameRef = NameRef { index: 5, instance: 2 };
+
+    /// Every operand kind the table has, nested the way the compiler nests them.
+    fn every_operand_kind() -> Code {
+        let mut c = Code::default();
+        c.tok(0x0f).tok(0x00).obj(-3).tok(0x1d).raw(&7i32.to_le_bytes()); // Let(local, IntConst)
+        c.tok(0x1b).name(NAME).tok(0x1f).raw(b"hi\0").tok(0x34).raw(&[0xe9, 0, 0, 0]).tok(0x23).raw(&[0; 12]).tok(0x16); // VirtualFunction(..)
+        c.tok(0x19).tok(0x17).raw(&9u32.to_le_bytes()).obj(0).raw(&[1]).tok(0x1c).obj(-2).tok(0x26).tok(0x16); // Context(Self, .., FinalFunction(IntOne))
+        c.tok(0x07).raw(&40u32.to_le_bytes()).tok(0x27).tok(0x09).raw(&12u16.to_le_bytes()).raw(&[0]).tok(0x28); // JumpIfNot(True), Assert(False)
+        c.tok(0x2f).obj(-1).raw(&4u32.to_le_bytes()).tok(0x1e).raw(&1f32.to_le_bytes()).tok(0x30); // StructConst(FloatConst)
+        c.tok(0x31).tok(0x00).obj(1).tok(0x25).tok(0x32); // SetArray(local, IntZero)
+        c.tok(0x2b).raw(&[0; 40]).tok(0x38).raw(&[0x46]).tok(0x2a).tok(0x61).name(NAME).tok(0x17).tok(0x2a); // TransformConst, PrimitiveCast, BindDelegate
+        c.tok(0x29).tok(0x1f).raw(b"a\0").tok(0x1f).raw(b"\0").tok(0x1f).raw(b"\0"); // TextConst
+        c.tok(0x64).raw(&[7; 8]).tok(0x65).tok(0x17).tok(0x17).tok(0x50).tok(0x04).tok(0x0b).tok(0x53); // ARK 0x64, 0x65, Breakpoint, Return(Nothing), EndOfScript
+        c
+    }
+
+    fn round_trip(data: &[u8], layout: Layout) -> Field {
+        let f = read_field(data, layout).unwrap_or_else(|e| panic!("{layout:?}: {e}"));
+        let mut w = Writer::default();
+        write_field(&mut w, &f);
+        assert_eq!(w.as_slice(), data, "{layout:?} written back");
+        f
+    }
+
+    #[test]
+    fn a_function_script_decodes_to_tokens_with_both_stored_sizes_and_writes_back() {
+        let c = every_operand_kind();
+        let mut w = Writer::default();
+        c.as_struct(&mut w, c.mem);
+        w.u32(FUNC_NET | 0x1);
+        w.u16(0x30);
+        let data = w.into_vec();
+        let f = round_trip(&data, Layout::Function);
+        let Field::Function { st, flags, rep_offset } = &f else { panic!("{f:?}") };
+        assert_eq!((st.next, st.super_struct, st.children, *flags, *rep_offset), (0, -1, 3, FUNC_NET | 0x1, Some(0x30)));
+        assert_eq!((st.script.memory_size as usize, st.script.exprs.len()), (c.mem, 16));
+        let mut counts = [0u64; 256];
+        count_tokens(&st.script.exprs, &mut counts);
+        assert_eq!((counts[0x17], counts[0x1f], counts[0x16], counts[0x00]), (4, 4, 2, 2));
+        assert_eq!(counts.iter().sum::<u64>(), 42);
+    }
+
+    #[test]
+    fn scripts_whose_tokens_do_not_add_up_to_both_stored_sizes_are_refused() {
+        let c = every_operand_kind();
+        for (mem, disk_delta) in [(c.mem - 1, 0), (c.mem + 1, 0), (c.mem, 1)] {
+            let mut w = Writer::default();
+            for v in [0, -1, 3] {
+                w.i32(v);
+            }
+            w.i32(mem as i32);
+            w.count(c.disk.len() + disk_delta);
+            w.bytes(&c.disk);
+            w.u32(0);
+            let err = read_field(w.as_slice(), Layout::Function).unwrap_err();
+            assert!(err.contains("add up to") || err.contains("past the end") || err.contains("bytecode"), "{mem} {disk_delta}: {err}");
+        }
+    }
+
+    #[test]
+    fn class_struct_enum_and_property_layouts_round_trip_and_use_every_byte() {
+        let empty = Code::default();
+        let mut w = Writer::default();
+        empty.as_struct(&mut w, 0);
+        w.count(2);
+        for (n, f) in [(NAME, 4), (NameRef { index: 1, instance: 0 }, 5)] {
+            w.name(n);
+            w.i32(f);
+        }
+        for v in [0x0020_0000u32, 0xffff_fffe] {
+            w.u32(v); // ClassFlags, then ClassWithin (an import)
+        }
+        w.name(NAME); // ClassConfigName
+        w.i32(0); // ClassGeneratedBy
+        w.count(1);
+        for v in [-7i32, 0x40, 1] {
+            w.i32(v); // interface class, pointer offset, implemented by K2
+        }
+        w.u32(0);
+        w.name(NameRef { index: 0, instance: 0 });
+        w.u32(1); // bCooked
+        w.i32(9); // the class default object
+        let class = w.into_vec();
+        let Field::Class(c) = round_trip(&class, Layout::Class) else { panic!() };
+        assert_eq!((c.func_map.len(), c.interfaces[0].pointer_offset, c.cooked, c.default_object), (2, 0x40, 1, 9));
+
+        let mut w = Writer::default();
+        empty.as_struct(&mut w, 0);
+        w.u32(0x201);
+        assert!(matches!(round_trip(w.as_slice(), Layout::ScriptStruct), Field::ScriptStruct { flags: 0x201, .. }));
+
+        let mut w = Writer::default();
+        w.i32(0);
+        w.count(2);
+        w.name(NAME);
+        w.name(NameRef { index: 1, instance: 0 });
+        w.u8(1);
+        assert!(matches!(round_trip(w.as_slice(), Layout::Enum), Field::Enum { ref names, cpp_form: 1, .. } if names.len() == 2));
+
+        for (extra, tail, want) in [
+            (Extra::None, vec![], PropertyExtra::None),
+            (Extra::Bool, vec![1, 1], PropertyExtra::Bool { size: 1, native: 1 }),
+            (Extra::Object, (-4i32).to_le_bytes().to_vec(), PropertyExtra::Object(-4)),
+            (Extra::Class, [(-4i32).to_le_bytes(), (-5i32).to_le_bytes()].concat(), PropertyExtra::Class(-4, -5)),
+        ] {
+            let mut w = Writer::default();
+            w.i32(6);
+            w.i32(1);
+            w.u64(0x0018_0000_0000_0005);
+            w.name(NAME);
+            w.bytes(&tail);
+            let f = round_trip(w.as_slice(), Layout::Property(extra));
+            assert!(matches!(f, Field::Property { next: 6, array_dim: 1, extra, .. } if extra == want), "{f:?}");
+            w.u8(0);
+            assert!(read_field(w.as_slice(), Layout::Property(extra)).unwrap_err().contains("1 bytes after"));
+        }
+    }
+
+    /// Layouts come from native classes only: an import named `Function` from a content package
+    /// is someone's Blueprint, not `UFunction`.
+    #[test]
+    fn the_layout_follows_native_class_imports_and_old_packages_are_refused() {
+        let mut p = Package::read(&build(&[b"x"], 0)).unwrap();
+        let base = p.names.len() as i32;
+        p.names.extend(["Function", "IntProperty", "/Game/Mods/Thing"].map(ArkStr::new));
+        let n = |i: i32| NameRef { index: base + i, instance: 0 };
+        let class = NameRef { index: 1, instance: 0 };
+        p.imports.push(Import { class_package: n(0), class_name: class, outer: -1, object_name: n(0) }); // -3
+        p.imports.push(Import { class_package: n(0), class_name: class, outer: -1, object_name: n(1) }); // -4
+        p.imports.push(Import { class_package: n(0), class_name: NameRef { index: 2, instance: 0 }, outer: 0, object_name: n(2) }); // -5
+        p.imports.push(Import { class_package: n(0), class_name: class, outer: -5, object_name: n(0) }); // -6
+        let with = |class| Export { class, ..p.exports[0].clone() };
+        let got: Vec<_> = [-3, -4, -6, -2, 0, 1].iter().map(|&c| p.layout(&with(c))).collect();
+        assert_eq!(got, [Some(Layout::Function), Some(Layout::Property(Extra::None)), None, None, Some(Layout::Class), None]);
+        p.summary.file_version_ue4 = 399;
+        assert!(p.check_field(&[], Layout::Enum).unwrap_err().contains("not decoded"));
+    }
+
+    /// Every class-definition export of the pulled stock samples, when present.
+    #[test]
+    fn stock_sample_fields_write_back_when_present() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/pkg-samples");
+        let Ok(rd) = std::fs::read_dir(&dir) else { return };
+        for f in rd.flatten() {
+            let b = std::fs::read(f.path()).unwrap();
+            let p = Package::read(&b).unwrap();
+            for e in &p.exports {
+                let Some(layout) = p.layout(e) else { continue };
+                let (body, _) = p.check_body(&b, e).unwrap();
+                let (_, diff) = p.check_field(body.native, layout).unwrap_or_else(|err| panic!("{} {}: {err}", f.path().display(), p.name(e.object_name)));
+                assert_eq!(diff, None, "{} {}", f.path().display(), p.name(e.object_name));
             }
         }
     }

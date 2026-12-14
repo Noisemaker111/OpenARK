@@ -1,9 +1,12 @@
 //! `arkpkg`: ASE cooked packages through ark-package.
 //!   arkpkg roundtrip <file|dir>...   every .uasset/.umap: header written back byte for byte, exports tile the data
 //!   arkpkg props <file|dir>...       every export written back from its decoded properties; what stays raw
+//!   arkpkg fields <file|dir>...      every class, function, property, struct and enum export decoded, its
+//!                                    bytecode checked against both stored sizes, written back byte for byte
 //!   arkpkg show <file>               summary, imports, exports and their properties of one package
+use ark_package::fields::Field;
 use ark_package::props::Value;
-use ark_package::Package;
+use ark_package::{script, Package};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -185,6 +188,91 @@ fn props(paths: &[String]) -> bool {
     failures.is_empty()
 }
 
+/// Step 3 over every class-definition export.
+fn fields(paths: &[String]) -> bool {
+    let mut files = Vec::new();
+    for p in paths {
+        walk(Path::new(p), &mut files);
+    }
+    let t0 = Instant::now();
+    let (mut count, mut identical, mut bytes, mut scripts, mut with_code, mut disk, mut memory) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut by_class = Tally::default();
+    let mut tokens = [0u64; 256];
+    let mut failures: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for f in &files {
+        let Ok(b) = std::fs::read(f) else { continue };
+        let Ok(p) = Package::read(&b) else { continue };
+        for e in &p.exports {
+            let Some(layout) = p.layout(e) else { continue };
+            count += 1;
+            let class = p.class_of(e);
+            let at = || format!("{} {}", f.display(), p.name(e.object_name));
+            let body = match p.check_body(&b, e) {
+                Ok((body, _)) => body,
+                Err(err) => {
+                    failures.entry(format!("properties: {} ({class})", kind(&err))).or_default().push(format!("{}: {err}", at()));
+                    continue;
+                }
+            };
+            bytes += body.native.len() as u64;
+            by_class.add(class.clone(), body.native.len());
+            match p.check_field(body.native, layout) {
+                Err(err) => failures.entry(format!("decode: {} ({class})", kind(&err))).or_default().push(format!("{}: {err}", at())),
+                Ok((field, diff)) => {
+                    if let Some(s) = field.script() {
+                        scripts += 1;
+                        if s.memory_size > 0 {
+                            with_code += 1;
+                        }
+                        memory += s.memory_size as u64;
+                        let mut w = ue_archive::Writer::default();
+                        script::write_script(&mut w, s);
+                        disk += (w.len() - 8) as u64;
+                        script::count_tokens(&s.exprs, &mut tokens);
+                    }
+                    match diff {
+                        None => identical += 1,
+                        Some(at_byte) => failures.entry(format!("written back differs ({class})")).or_default().push(format!("{}: first difference at byte {at_byte}", at())),
+                    }
+                }
+            }
+        }
+    }
+    let mb = |v: u64| v as f64 / 1e6;
+    println!(
+        "{} packages, {count} class-definition exports ({:.1} MB of class data): {identical} decoded and written back identical, {} not, in {:.1} s",
+        files.len(),
+        mb(bytes),
+        count - identical,
+        t0.elapsed().as_secs_f64()
+    );
+    let total: u64 = tokens.iter().sum();
+    println!("  scripts: {scripts} ({with_code} with bytecode), {total} tokens, {:.1} MB on disk and {:.1} MB in memory, each equal to its stored sizes", mb(disk), mb(memory));
+    println!("  by class: {}", by_class.top(30));
+    let mut seen: Vec<(u64, u8)> = (0..=255u8).map(|t| (tokens[usize::from(t)], t)).filter(|&(c, _)| c > 0).collect();
+    seen.sort_by_key(|&(c, t)| (std::cmp::Reverse(c), t));
+    println!("  tokens: {}", seen.iter().map(|&(c, t)| format!("{:02x} {} {c}", t, script::token_name(t))).collect::<Vec<_>>().join(", "));
+    for (why, list) in &failures {
+        println!("  {why}: {}", list.len());
+        for l in list.iter().take(5) {
+            println!("    {l}");
+        }
+    }
+    failures.is_empty()
+}
+
+/// A class-definition export in one line.
+fn field_brief(f: &Field) -> String {
+    let code = |s: &script::Script| format!("script {} B in memory, {} expressions", s.memory_size, s.exprs.len());
+    match f {
+        Field::Property { array_dim, flags, extra, .. } => format!("property dim {array_dim} flags {flags:#x} {extra:?}"),
+        Field::Function { st, flags, rep_offset } => format!("function flags {flags:#x}{}, {}", rep_offset.map_or(String::new(), |o| format!(" rep offset {o}")), code(&st.script)),
+        Field::ScriptStruct { st, flags } => format!("struct flags {flags:#x}, {}", code(&st.script)),
+        Field::Class(c) => format!("class flags {:#x}, {} functions, {} interfaces, default object {}, {}", c.flags, c.func_map.len(), c.interfaces.len(), c.default_object, code(&c.st.script)),
+        Field::Enum { names, cpp_form, .. } => format!("enum of {} names, form {cpp_form}", names.len()),
+    }
+}
+
 fn show(path: &str) -> Result<(), String> {
     let b = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let p = Package::read(&b)?;
@@ -222,6 +310,12 @@ fn show(path: &str) -> Result<(), String> {
                 }
                 let guid = body.guid.map_or("no GUID flag (class default object)".to_string(), |(f, _)| format!("GUID flag {f}"));
                 println!("    {guid}, class data {} B, written back {}", c.native_bytes, c.first_diff.map_or("identical".into(), |at| format!("differs at {at}")));
+                if let Some(layout) = p.layout(e) {
+                    match p.check_field(body.native, layout) {
+                        Ok((f, diff)) => println!("    {}, written back {}", field_brief(&f), diff.map_or("identical".into(), |at| format!("differs at {at}"))),
+                        Err(err) => println!("    {layout:?}: {err}"),
+                    }
+                }
             }
         }
     }
@@ -256,9 +350,10 @@ fn main() {
     let ok = match args.first().map(String::as_str) {
         Some("roundtrip") if args.len() > 1 => roundtrip(&args[1..]),
         Some("props") if args.len() > 1 => props(&args[1..]),
+        Some("fields") if args.len() > 1 => fields(&args[1..]),
         Some("show") if args.len() == 2 => show(&args[1]).map_err(|e| eprintln!("{e}")).is_ok(),
         _ => {
-            eprintln!("usage: arkpkg roundtrip <file|dir>... | arkpkg props <file|dir>... | arkpkg show <file>");
+            eprintln!("usage: arkpkg roundtrip <file|dir>... | arkpkg props <file|dir>... | arkpkg fields <file|dir>... | arkpkg show <file>");
             false
         }
     };
