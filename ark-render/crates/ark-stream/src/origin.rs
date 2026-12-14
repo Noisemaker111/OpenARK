@@ -1171,7 +1171,7 @@ pub struct BlockLruCache {
     pub l2_peak_bytes: usize,
     pub l2_restored_blocks: u64,
     pub l2_corrupt_recoveries: u64,
-    holes: Vec<(u64, u64)>,
+    mirror: Option<mirror::MirrorStore>,
 }
 
 impl BlockLruCache {
@@ -1272,13 +1272,14 @@ impl BlockLruCache {
             l2_peak_bytes: disk_bytes,
             l2_restored_blocks,
             l2_corrupt_recoveries,
-            holes: Vec::new(),
+            mirror: None,
         })
     }
 
     /// Atomically persists the live L2 ring index to `ark-stream-l2.idx` (temp file + rename)
     /// so subsequent launches hit >95–100% warm L2 cache with zero cold re-fetches.
     pub fn flush_index(&mut self) -> io::Result<()> {
+        self.persist_mirror();
         let (Some(dir), Some(f)) = (&self.disk_dir, &self.ring_file) else {
             return Ok(());
         };
@@ -1333,7 +1334,6 @@ impl BlockLruCache {
             out.flush()?;
         }
         fs::rename(&tmp_path, &idx_path)?;
-        self.punch_released();
         self.dirty_writes = 0;
         self.last_index_flush = Instant::now();
         Ok(())
@@ -1369,6 +1369,7 @@ impl BlockLruCache {
         if let Some(hit) = self.lookup_ram(key) {
             return Some(BlockSnapshot::Ram(hit));
         }
+        if let Some(s) = self.mirror_snapshot(key) { return Some(s); }
         let d = self.disk.get_mut(&key)?;
         let was_prefetch = d.from_prefetch && !d.counted_prefetch_hit;
         if was_prefetch {
@@ -1462,6 +1463,7 @@ impl BlockLruCache {
         }
         self.raw_bytes_fetched += raw.len() as u64;
         self.wire_bytes_fetched += wire_bytes.len() as u64;
+        if self.mirror_put(key, &raw) { self.insert_ram(key, raw, from_prefetch); return Ok(()); }
         // Store native raw/LZ4/Zstd representation in L2 so persisted warm reads require 0 ms
         // texture re-transcode (`docs/TEXTURE_WIRE_40X.md` Section 6).
         if codec.is_texwire() {
@@ -1877,6 +1879,8 @@ pub struct OriginClientConfig {
     /// In-process origin (e.g. `steam_origin::SteamOrigin`). When set it supplies the catalog
     /// and every byte; `server_addr` is then only a label.
     pub source: Option<Arc<dyn OriginSource>>,
+    /// Tiny folder: write every block the game reads into its file there (`origin/mirror.rs`).
+    pub mirror_root: Option<PathBuf>,
 }
 
 /// An origin that lives inside the client: it owns its catalog and serves raw byte ranges.
@@ -1997,6 +2001,7 @@ impl Default for OriginClientConfig {
             http_transport: None,
             texwire_decoder: None,
             source: None,
+            mirror_root: None,
         }
     }
 }
@@ -2221,8 +2226,9 @@ mod read_handle;
 pub use read_handle::OriginFileHandle;
 mod handoff;
 pub use handoff::HANDOFF_RAM_BYTES;
-mod local_copies;
-pub use local_copies::DedupeStats;
+pub mod local_copies;
+pub mod mirror;
+pub use mirror::{MirrorStats, MoveStats};
 
 #[cfg(test)]
 mod flight_tests;
@@ -2271,7 +2277,6 @@ pub struct OriginClient {
 
     prefetch_q: Arc<(Mutex<(VecDeque<PrefetchTask>, bool)>, Condvar)>,
     prefetch_worker: Mutex<Option<JoinHandle<()>>>,
-    local: local_copies::LocalCopies,
 }
 
 impl OriginClient {
@@ -2407,6 +2412,7 @@ impl OriginClient {
             fp,
         )?));
 
+        if let Some(r) = cfg.mirror_root.clone() { cache.lock().unwrap().attach_mirror(r, Arc::clone(&files)); }
         let flights = Arc::new(flights::FlightRegistry::new());
         let prefetch_q = Arc::new((Mutex::new((VecDeque::with_capacity(64), false)), Condvar::new()));
         let mut worker_handle = None;
@@ -2495,7 +2501,6 @@ impl OriginClient {
             background_from_origin: AtomicU64::new(0),
             prefetch_q,
             prefetch_worker: Mutex::new(worker_handle),
-            local: Default::default(),
         }))
     }
 

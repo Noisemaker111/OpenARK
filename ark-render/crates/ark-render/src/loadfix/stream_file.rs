@@ -12,7 +12,6 @@
 //! prefetch (spatial/thrash/telemetry).
 
 mod handle;
-mod materialize;
 mod prefetch;
 mod transport;
 
@@ -99,15 +98,21 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
         }
     };
 
+    // Tiny (Steam origin): what the game loads is the game. Every block it reads is written
+    // into its file in the Tiny folder (`ark_stream::origin::mirror`), and only blocks it reads
+    // are fetched: no read-ahead, no prefetch.
+    let mirror_root = mirror_root(&server_url, &exe_dir);
+    let speculate = mirror_root.is_none();
     let cfg = OriginClientConfig {
         server_addr: server_url.clone(),
         base_dir: Some(base_dir),
         disk_cache_dir: Some(cache_dir.clone()),
         max_ram_bytes: max_ram_mb.saturating_mul(1024 * 1024),
-        read_ahead_blocks: 8,
-        enable_bg_prefetch: true,
+        read_ahead_blocks: if speculate { 8 } else { 0 },
+        enable_bg_prefetch: speculate,
         http_transport,
         source,
+        mirror_root,
         ..Default::default()
     };
 
@@ -115,7 +120,7 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
     match OriginClient::connect(cfg) {
         Ok(client) => {
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
-            one_copy_on_disk(&client, &exe_dir);
+            keep_what_it_loads(&client);
             let m = client.metrics();
             let _ = STREAM_CLIENT.set(client);
             STREAM_ACTIVE.store(true, Ordering::Release);
@@ -145,33 +150,70 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
     }
 }
 
-/// Before the game reads anything: drop cached blocks of files already unpacked and give the
-/// freed cache space back (`OriginClient::dedupe_local_copies`), then unpack every file the
-/// game reads in full from here on. A hot-swapped generation skips the cleanup: the previous
-/// generation still reads this cache with its own index.
-fn one_copy_on_disk(client: &Arc<OriginClient>, exe_dir: &std::path::Path) {
-    client.on_file_complete(materialize::on_file_complete);
-    if crate::host::is_hotswap() || crate::has_switch("-noarkmaterialize") {
+/// The Tiny folder for a Steam origin (`-noarkmirror` turns the mirror off for A/B runs).
+fn mirror_root(url: &str, exe_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !url.trim().starts_with("steam://") || crate::has_switch("-noarkmirror") || !crate::in_shootergame() {
+        return None;
+    }
+    ark_stream::steam_origin::tiny_root_from_exe_dir(exe_dir)
+}
+
+static ROOT_LOWER: OnceLock<String> = OnceLock::new();
+
+/// A file just became complete at its real path: the directory index now answers it from disk.
+fn on_file_local(lower_rel: &str) {
+    let root = ROOT_LOWER.get().map(String::as_str).unwrap_or_default();
+    if !root.is_empty() {
+        super::file_index::note_local_file(&format!("{root}\\{}", lower_rel.replace('/', "\\")));
+    }
+}
+
+/// Blocks an older client parked in the packed cache move into their files and the packed cache
+/// is deleted (`OriginClient::move_cache_into_mirror`), on a background thread: until a block
+/// is moved the game still reads it from the packed cache. Jon's TheIsland state: 30,761 blocks
+/// of 6,544 files moved, 23.11 GiB cache deleted, 32 s. A hot-swapped generation skips the move:
+/// the previous generation still reads that cache.
+fn keep_what_it_loads(client: &Arc<OriginClient>) {
+    if client.mirror_stats().is_none() {
         return;
     }
-    let Some(root) = ark_stream::steam_origin::tiny_root_from_exe_dir(exe_dir) else { return };
+    if let Some(root) = ark_stream::steam_origin::tiny_root_from_exe_dir(&crate::exe_dir()) {
+        let _ = ROOT_LOWER.set(root.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase());
+    }
+    client.on_file_local(on_file_local);
+    if crate::host::is_hotswap() {
+        return;
+    }
+    let client = Arc::clone(client);
+    let _ = std::thread::Builder::new().name("ark-stream-move".into()).spawn(move || move_cache(&client));
+}
+
+fn move_cache(client: &OriginClient) {
     let t0 = std::time::Instant::now();
-    let s = client.dedupe_local_copies(&root);
+    let s = client.move_cache_into_mirror();
+    if s == ark_stream::origin::MoveStats::default() {
+        return;
+    }
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let gib = |b: u64| b as f64 / (1u64 << 30) as f64;
     crate::log(&format!(
-        "ark-stream: one copy on disk: {} unpacked file(s) dropped from the download cache ({} blocks, {:.2} GiB), cache on disk {:.2} -> {:.2} GiB in {ms:.0} ms",
-        s.files, s.blocks, gib(s.wire_bytes), gib(s.allocated_before), gib(s.allocated_after),
+        "ark-stream: keeps what it loads: {} block(s) of {} file(s) moved from the packed cache into their files, {} duplicate block(s) dropped, {:.2} GiB packed cache deleted, in {ms:.0} ms",
+        s.blocks, s.files, s.duplicate_blocks, s.ring_bytes_freed as f64 / (1u64 << 30) as f64,
     ));
     crate::diag::event(
-        "stream_dedupe",
-        "one copy on disk",
+        "stream_mirror_move",
+        "packed cache moved into files",
         &format!(
-            "\"files\":{},\"blocks\":{},\"wire_bytes\":{},\"punched_bytes\":{},\"cache_before\":{},\"cache_after\":{},\"ms\":{ms:.0}",
-            s.files, s.blocks, s.wire_bytes, s.punched_bytes, s.allocated_before, s.allocated_after
+            "\"files\":{},\"blocks\":{},\"duplicate_blocks\":{},\"ring_bytes_freed\":{},\"ms\":{ms:.0}",
+            s.files, s.blocks, s.duplicate_blocks, s.ring_bytes_freed
         ),
     );
 }
+
+// DEAD-END (Stage 95, Dec 14 2026): background workers unpacked whole files the game opened.
+// They fetched every unread byte (Jon's first TheIsland session opened 39 GB, the game read
+// 12.3 GiB, the cache grew 12.5 -> 23.1 GiB) and the cache kept a second copy (65 GiB folder).
+// Unpacking only fully read files from the cache still parked part-read files in the packed
+// cache. Replaced by writing each read block straight into its file (`origin/mirror.rs`).
 
 /// `steam://depot/<depot>/<gid>` -> the Steam-CDN source (key read from the local Steam client,
 /// held in memory only). Other URLs -> `None` (HTTP/TCP origin). Errors are the plain player
@@ -241,8 +283,6 @@ pub(crate) fn open_read(norm_path: &str) -> *mut c_void {
         return std::ptr::null_mut();
     };
     match c.open_read(norm_path) {
-        // A file the game reads in full is unpacked when its last handle closes
-        // (`materialize::on_file_complete`), not here: an open alone reads nothing.
         Some(fh) => FStreamFileHandle::into_raw_with_hash(fh, handle::fnv1a_path_hash(norm_path)),
         None => std::ptr::null_mut(),
     }
@@ -286,7 +326,6 @@ fn hand_off_client(c: &OriginClient, live_handles: usize) -> String {
 /// Logs final streaming telemetry and hands the client off on payload deactivation.
 pub(super) fn on_deactivate() {
     use prefetch::{EVICTION_GEN, THRASH_TRACKER, log_milestone};
-    materialize::stop();
     if !is_active() {
         return;
     }

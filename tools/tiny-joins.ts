@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // tiny-joins: per-map Tiny numbers measured from real joins (Stage 95), not modelled.
 //
-//   bun tools/tiny-joins.ts [--maps TheIsland,Ragnarok,...] [--slot rig-1|rig-2] [--out DIR] [--no-install]
+//   bun tools/tiny-joins.ts [--maps TheIsland,Ragnarok,...] [--slot rig-1|rig-2] [--out DIR] [--no-install] [--check]
 //
 // For each map: a cold Tiny (install files only, empty download cache: `ark-stream tiny-disk
 // --cold-copy`) on a leased rig slot boots to the main menu, joins an isolated `--offpc-client`
@@ -15,6 +15,11 @@
 // OPENARK_ACCEPT_RIG), so the shared accept slots and their warm caches are never touched, and
 // the game still counts as a rig ARK (under OpenARK-accept), never as Jon's. The cold Tiny is
 // made from Jon's Tiny folder, read only.
+//
+// `--check` is the rule as a test (accept scenario `tiny-keeps-what-it-loaded`, Jon Dec 14 2026:
+// what the player loads is the game, never a parked cache): every measured map must reach the
+// world cold, the re-join must fetch 0 bytes from Steam, the packed cache must hold nothing and
+// nothing may be stored twice. Exit 1 names each broken rule.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -41,8 +46,24 @@ export const MAPS: Record<string, string> = {
   Fjordur: "Fjordur",
 };
 
-export type Milestone = { milestone: string; map: string; chunk_net_bytes?: number; raw_served_bytes: number; wire_fetched_bytes: number; t_ms: number };
-export type Disk = { install_bytes: number; unpacked_bytes: number; cache_allocated: number; duplicate_wire_bytes: number };
+export type Milestone = {
+  milestone: string;
+  map: string;
+  chunk_net_bytes?: number;
+  raw_served_bytes: number;
+  wire_fetched_bytes: number;
+  t_ms: number;
+  mirror_blocks_served?: number;
+  mirror_bytes_written?: number;
+};
+export type Disk = {
+  install_bytes: number;
+  unpacked_bytes: number;
+  partial_bytes: number;
+  cache_allocated: number;
+  cache_files: number;
+  duplicate_wire_bytes: number;
+};
 export type Row = {
   map: string;
   menuNet: number | null;
@@ -53,6 +74,12 @@ export type Row = {
   duplicateAfter: number | null;
   rejoinNet: number | null;
   diskAfterRejoin: number | null;
+  /** Part files (sparse, allocated) and packed cache after the cold session. */
+  partialAfter?: number | null;
+  packedAfter?: number | null;
+  /** Bytes the cold session wrote into files; blocks the re-join served from part files. */
+  writtenCold?: number | null;
+  rejoinServedFromParts?: number | null;
   error?: string;
 };
 
@@ -83,7 +110,21 @@ export function sessionNumbers(ms: Milestone[]) {
     worldNet: net(world),
     gameReadToWorld: world ? world.raw_served_bytes : null,
     joinSeconds: menu && world ? (world.t_ms - menu.t_ms) / 1000 : null,
+    written: world?.mirror_bytes_written ?? null,
+    servedFromParts: world?.mirror_blocks_served ?? null,
   };
+}
+
+/** The rule `--check` enforces; one line per broken part, empty when the row passes. */
+export function ruleBreaks(r: Row): string[] {
+  const out: string[] = [];
+  if (r.error) out.push(`${r.map}: ${r.error}`);
+  if (r.worldNet == null) out.push(`${r.map}: the cold session never reached the world`);
+  if (r.rejoinNet == null) out.push(`${r.map}: the re-join never reached the world`);
+  else if (r.rejoinNet !== 0) out.push(`${r.map}: the re-join fetched ${r.rejoinNet} bytes from Steam (want 0: every loaded block is on disk)`);
+  if (r.packedAfter != null && r.packedAfter !== 0) out.push(`${r.map}: the packed cache holds ${r.packedAfter} bytes (want 0)`);
+  if (r.duplicateAfter != null && r.duplicateAfter !== 0) out.push(`${r.map}: ${r.duplicateAfter} bytes stored twice`);
+  return out;
 }
 
 const gb = (b: number | null) => (b == null ? "-" : (b / 1e9).toFixed(2));
@@ -100,7 +141,7 @@ function audit(dir: string): Disk {
   return JSON.parse(out).before as Disk;
 }
 
-const total = (d: Disk) => d.install_bytes + d.unpacked_bytes + d.cache_allocated;
+const total = (d: Disk) => d.install_bytes + d.unpacked_bytes + d.partial_bytes + d.cache_allocated;
 
 function vps(args: string[], stdin?: string): string {
   return rig.sh(["bun.exe", join(root, "tools", "openark.ts"), "vps", ...args], { stdin });
@@ -111,9 +152,24 @@ function testmapStatus(name: string): { query_port: number; server_password?: st
   return JSON.parse(out.slice(out.indexOf("{")));
 }
 
-/** The payload logs `world_spawn` on the same transition `game wait world` waits for; fails if the game exits. */
+/** The payload logs `world_spawn` when the pawn is in the world; fails if the game exits. A cold
+ * TheIsland load holds the game thread for many minutes, so this waits on the log, not on a
+ * game-thread round trip. */
 function waitWorldSpawn(diag: string, pid: number): void {
-  rig.sh(["watch-run", "wait", "--log", diag, "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"stream_failed"', "--pid", String(pid), "--stall", "300"]);
+  rig.sh(["watch-run", "wait", "--log", diag, "--until", '"milestone":"world_spawn"', "--fail-on", '"kind":"stream_failed"', "--pid", String(pid), "--stall", "0"]);
+}
+
+/** `game join` answers once the game thread takes the join; during a cold load it can time out
+ * with the join already under way, which is not a failure (the world wait decides). */
+function joinServer(lease: RigLease, target: string, pid: number, password: string | undefined): void {
+  const args = ["game", "join", target, "--pid", String(pid), "--timeout", "300"];
+  try {
+    if (password) rig.openark([...args, "--password-stdin"], [0], password, lease);
+    else rig.openark(args, [0], undefined, lease);
+  } catch (e) {
+    if (!/waiting for the game thread/.test((e as Error).message)) throw e;
+    rig.say(`join still loading on the game thread; waiting for the world`);
+  }
 }
 
 /** One launch: boot to the menu, join, reach the world; returns that session's milestones. */
@@ -122,11 +178,7 @@ function session(lease: RigLease, target: string, password: string | undefined):
   if (existsSync(diag)) rmSync(diag);
   const pid = rig.up(lease, 1200);
   try {
-    const pidArgs = ["--pid", String(pid)];
-    const join_ = ["game", "join", target, ...pidArgs, "--timeout", "900"];
-    if (password) rig.openark([...join_, "--password-stdin"], [0], password, lease);
-    else rig.openark(join_, [0], undefined, lease);
-    rig.openark(["game", "wait", "world", ...pidArgs, "--timeout", "1800"], [0], undefined, lease);
+    joinServer(lease, target, pid, password);
     waitWorldSpawn(diag, pid);
   } finally {
     rig.down(lease);
@@ -137,7 +189,7 @@ function session(lease: RigLease, target: string, password: string | undefined):
 async function main(argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
-    options: { maps: { type: "string" }, slot: { type: "string" }, out: { type: "string" }, "no-install": { type: "boolean" } },
+    options: { maps: { type: "string" }, slot: { type: "string" }, out: { type: "string" }, "no-install": { type: "boolean" }, check: { type: "boolean" } },
   });
   const maps = values.maps ? values.maps.split(",").map((m) => m.trim()) : Object.keys(MAPS);
   for (const m of maps) if (!MAPS[m]) throw new Error(`unknown map ${m} (one of ${Object.keys(MAPS).join(", ")})`);
@@ -178,12 +230,17 @@ async function main(argv: string[]): Promise<number> {
         vps(["testmap", "up", name, "--owner", "tiny-joins", "--ttl", "7200", "--map", MAPS[map]!, "--mods", "", "--offpc-client", "--wait"]);
         const st = testmapStatus(name);
         const target = `${HOST}:${st.query_port}`;
-        Object.assign(row, sessionNumbers(session(lease, target, st.server_password)));
+        const { written, servedFromParts: _, ...cold } = sessionNumbers(session(lease, target, st.server_password));
+        Object.assign(row, cold);
+        row.writtenCold = written;
         const d1 = audit(dir);
         row.diskAfter = total(d1);
         row.duplicateAfter = d1.duplicate_wire_bytes;
+        row.partialAfter = d1.partial_bytes;
+        row.packedAfter = d1.cache_allocated;
         const again = sessionNumbers(session(lease, target, st.server_password));
         row.rejoinNet = again.worldNet;
+        row.rejoinServedFromParts = again.servedFromParts;
         row.diskAfterRejoin = total(audit(dir));
         rig.say(`[${map}] ${JSON.stringify(row)}`);
       } catch (e) {
@@ -202,7 +259,11 @@ async function main(argv: string[]): Promise<number> {
     lease.release();
   }
   console.log(tableMd(rows));
-  return rows.some((r) => r.error) ? 1 : 0;
+  if (!values.check) return rows.some((r) => r.error) ? 1 : 0;
+  const breaks = rows.flatMap(ruleBreaks);
+  for (const b of breaks) console.log(`RULE BROKEN ${b}`);
+  if (!breaks.length) console.log(`RULE HOLDS for ${rows.map((r) => r.map).join(", ")}: re-join fetched 0 bytes, packed cache empty, nothing stored twice`);
+  return breaks.length ? 1 : 0;
 }
 
 if (import.meta.main) {

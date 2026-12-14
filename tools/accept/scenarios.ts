@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 // accept.json scenarios: each one builds this checkout into a leased rig slot (tools/accept/rig.ts), starts the
 // slot's own ARK the way Jon's app does, and passes only on what the game itself reports (its log, its events,
-// its screens). Jon's ARK is never started, stopped, clicked or joined, and no scenario logs in to a server, so
-// every one runs while he plays (Stage 82: nothing in the release path waits on his game or his Steam session).
+// its screens). Jon's ARK is never started, stopped, clicked or joined, and no scenario logs in with his Steam
+// account (tiny-keeps-what-it-loaded joins an --offpc-client testmap as the rig's Goldberg identity), so every
+// one runs while he plays (Stage 82: nothing in the release path waits on his game or his Steam session).
 //
 //   bun tools/accept/scenarios.ts <id>        run one scenario (accept runs them: `accept run <id>`)
 //   bun tools/accept/scenarios.ts list
@@ -178,6 +179,18 @@ const SCENARIOS: Record<string, Scenario> = {
       expect(f.mode === "both" && f.perfHooks, `Tiny boots with perf hooks and streaming (mode=${f.mode}, perf_hooks=${f.perfHooks})`);
       expect(f.hooks >= 90, `payload activated with ${f.hooks} hooks (>= 90)`);
       expect(f.loadfix >= 4, `${f.loadfix} loadfix CPU fixes active (>= 4)`);
+    },
+  },
+  "tiny-keeps-what-it-loaded": {
+    says: "Jon 12/14: what the player loads is the game, never a parked cache; a re-join downloads nothing",
+    run() {
+      // tools/tiny-joins.ts runs in its own rig home (a fresh Tiny, its own lease), so this
+      // scenario's slot stays untouched. It exits 1 naming each broken rule.
+      const out = join(rig.root, "target", "accept", "tiny-keeps-what-it-loaded");
+      const p = Bun.spawnSync(["bun.exe", join(rig.root, "tools", "tiny-joins.ts"), "--maps", "TheIsland", "--check", "--out", out], { stdout: "pipe", stderr: "pipe" });
+      const text = p.stdout.toString() + p.stderr.toString();
+      say(text.split(/\r?\n/).filter((l) => /RULE|\| TheIsland/.test(l)).join("\n"));
+      expect(p.exitCode === 0, `fresh Tiny joins TheIsland, re-join fetches 0 bytes from Steam, packed cache empty, nothing stored twice (${out}\\tiny-joins.md)`);
     },
   },
   "tiny-not-stale": {
