@@ -46,6 +46,8 @@ const SYM_MOVE_RIGHT: &str = "?MoveRight@APrimalCharacter@@UEAAXM@Z";
 const SYM_START_FIRE: &str = "?OnStartFire@AShooterPlayerController@@QEAAXXZ";
 const SYM_STOP_FIRE: &str = "?OnStopFire@AShooterPlayerController@@QEAAXXZ";
 const SYM_ON_RELOAD: &str = "?OnReload@AShooterCharacter@@QEAAXXZ";
+/// What the inventory key runs: opens the hub on the inventory tab (`game click engrams` next).
+const SYM_SHOW_INVENTORY: &str = "?ShowMyInventory@AShooterPlayerController@@QEAAXXZ";
 const SYM_PLAY_EMOTE: &str = "?PlayEmoteAnimation@AShooterCharacter@@QEAAXE@Z";
 const SYM_SERVER_LEVEL_UP: &str = "?ServerRequestLevelUp@AShooterPlayerController@@QEAAXPEAVUPrimalCharacterStatusComponent@@W4Type@EPrimalCharacterStatusValue@@@Z";
 const SYM_GET_NUM_LEVEL_UPS: &str = "?GetNumLevelUpsAvailable@UPrimalCharacterStatusComponent@@QEAAHXZ";
@@ -79,6 +81,7 @@ struct Fns {
     start_fire: Option<PlayerInput>,
     stop_fire: Option<PlayerInput>,
     on_reload: Option<PlayerInput>,
+    show_inventory: Option<PlayerInput>,
     play_emote: Option<PlayEmote>,
     server_level_up: Option<ServerLevelUp>,
     get_num_level_ups: Option<GetNumLevelUps>,
@@ -100,6 +103,7 @@ fn fns() -> Option<&'static Fns> {
             start_fire: at(SYM_START_FIRE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             stop_fire: at(SYM_STOP_FIRE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             on_reload: at(SYM_ON_RELOAD).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            show_inventory: at(SYM_SHOW_INVENTORY).and_then(GameFn::from_addr).map(GameFn::as_fn),
             play_emote: at(SYM_PLAY_EMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             server_level_up: at(SYM_SERVER_LEVEL_UP).and_then(GameFn::from_addr).map(GameFn::as_fn),
             get_num_level_ups: at(SYM_GET_NUM_LEVEL_UPS).and_then(GameFn::from_addr).map(GameFn::as_fn),
@@ -376,6 +380,7 @@ enum ParsedAction {
     Eat,
     Drink,
     Suicide,
+    Inventory,
     /// Named in the contract but needs a trace/target we do not have: answer honestly.
     Unsupported(String),
     Unknown,
@@ -389,7 +394,8 @@ fn parse_action(raw: &str) -> ParsedAction {
         "eat" => ParsedAction::Eat,
         "drink" => ParsedAction::Drink,
         "suicide" => ParsedAction::Suicide,
-        "use" | "pickup" | "inventory" => ParsedAction::Unsupported(name),
+        "inventory" => ParsedAction::Inventory,
+        "use" | "pickup" => ParsedAction::Unsupported(name),
         _ => {
             if let Some(n) = name.strip_prefix("hotbar:") {
                 return n.parse::<u8>().ok().filter(|v| *v <= 9).map_or(ParsedAction::Unknown, ParsedAction::Hotbar);
@@ -402,7 +408,7 @@ fn parse_action(raw: &str) -> ParsedAction {
     }
 }
 
-const KNOWN_ACTIONS: &str = "fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide";
+const KNOWN_ACTIONS: &str = "fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory";
 
 fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
@@ -879,6 +885,13 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
         ParsedAction::Eat => use_consumable(f, pc, p, true),
         ParsedAction::Drink => use_consumable(f, pc, p, false),
         ParsedAction::Suicide => suicide(f, pc),
+        ParsedAction::Inventory => match f.show_inventory {
+            Some(show) => {
+                unsafe { show(pc) };
+                AgentResponse::ok()
+            }
+            None => AgentResponse::err("ShowMyInventory not in this build's symbols"),
+        },
         ParsedAction::Unsupported(what) => AgentResponse::err(format!(
             "action {what:?} needs a trace target/UI and is not wired yet; known actions: {KNOWN_ACTIONS}"
         )),
