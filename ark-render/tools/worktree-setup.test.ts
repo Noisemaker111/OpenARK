@@ -1,4 +1,4 @@
-// Offline tests for `tools/worktree-setup.ts` (pdbscan hardlink, pdbscan-index junction, web node_modules junction, kache detection, baseline merge driver).
+// Offline tests for `tools/worktree-setup.ts` (pdbscan hardlink, pdbscan-index junction, kache detection, baseline merge driver).
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,13 +8,11 @@ import {
   formatWorktreeSetupReport,
   linkPdbscan,
   linkPdbscanIndex,
-  linkSharedDir,
-  SHARED_ENGINE_DIRS,
   setupWorktree,
 } from "./worktree-setup.ts";
 
 describe("worktree-setup bootstrapper", () => {
-  test("links pdbscan binary, junctions pdbscan-index & web node_modules in a fresh worktree", () => {
+  test("links pdbscan binary and junctions pdbscan-index in a fresh worktree", () => {
     const root = mkdtempSync(join(tmpdir(), "ark-wt-setup-"));
     try {
       const mainRepo = join(root, "main");
@@ -41,13 +39,11 @@ describe("worktree-setup bootstrapper", () => {
       expect(dry.isWorktree).toBe(true);
       expect(dry.pdbscan.action).toBe("would-link");
       expect(dry.pdbscanIndex.action).toBe("would-link");
-      expect(dry.webNodeModules.action).toBe("would-link");
 
       const first = setupWorktree(wtRepo, { mainDir: mainRepo, homeDir: fakeHome });
       expect(first.isWorktree).toBe(true);
       expect(["hardlink", "copy"]).toContain(first.pdbscan.action);
       expect(first.pdbscanIndex.action).toBe("junction");
-      expect(first.webNodeModules.action).toBe("junction");
       expect(existsSync(join(wtRepo, "target", "release", binName))).toBe(true);
       expect(readFileSync(join(wtRepo, "target", "pdbscan-index", "ShooterGame.winidx"), "utf8")).toBe("idx-stub");
       expect(first.kache.installed).toBe(true);
@@ -58,7 +54,6 @@ describe("worktree-setup bootstrapper", () => {
       const second = setupWorktree(wtRepo, { mainDir: mainRepo, homeDir: fakeHome });
       expect(second.pdbscan.action).toBe("present");
       expect(second.pdbscanIndex.action).toBe("present");
-      expect(second.webNodeModules.action).toBe("present");
       expect(second.ok).toBe(true);
 
       const text = formatWorktreeSetupReport(first);
@@ -70,30 +65,6 @@ describe("worktree-setup bootstrapper", () => {
     }
   });
 
-  test("an OpenARK worktree borrows the engine's and the repo root's node_modules", () => {
-    const root = mkdtempSync(join(tmpdir(), "openark-wt-shared-"));
-    try {
-      const mainAse = join(root, "OpenARK", "ark-render");
-      const wtAse = join(root, "wt", "ark-render");
-      mkdirSync(join(mainAse, "node_modules", "typescript"), { recursive: true });
-      mkdirSync(join(mainAse, "..", "node_modules", "@types"), { recursive: true });
-      mkdirSync(wtAse, { recursive: true });
-
-      const dry = SHARED_ENGINE_DIRS.map((rel) => linkSharedDir(wtAse, mainAse, rel, { check: true }));
-      expect(dry.map((d) => d.action)).toEqual(["would-link", "would-link"]);
-      expect(existsSync(join(wtAse, "node_modules"))).toBe(false);
-
-      const linked = SHARED_ENGINE_DIRS.map((rel) => linkSharedDir(wtAse, mainAse, rel));
-      expect(linked.map((d) => d.action)).toEqual(["junction", "junction"]);
-      expect(existsSync(join(wtAse, "node_modules", "typescript"))).toBe(true);
-      expect(existsSync(join(wtAse, "..", "node_modules", "@types"))).toBe(true);
-
-      const again = SHARED_ENGINE_DIRS.map((rel) => linkSharedDir(wtAse, mainAse, rel));
-      expect(again.map((d) => d.action)).toEqual(["present", "present"]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
 
   test("main checkout reports main-checkout without copying over itself", () => {
     const root = mkdtempSync(join(tmpdir(), "ark-wt-main-"));

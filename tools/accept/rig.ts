@@ -23,7 +23,7 @@
 //   stamped into lease.json (lone loader or lone payload is refused).
 // - Screen: slot 1 uses hidden desktop `openark-accept`, slot 2 uses `openark-accept-2`.
 // - GPU/RAM: refuses to start under RIG_MIN_VRAM_MIB free VRAM or RIG_MIN_RAM_GIB free RAM; slot 2 only opens
-//   when free RAM covers both slots (~6-8 GiB per ARK).
+//   when free RAM and VRAM cover both slots (~6-8 GiB per ARK).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -49,6 +49,7 @@ import {
   MAX_LEASE_TTL_S,
   readLease,
   RIG_MIN_RAM_GIB,
+  RIG_MIN_VRAM_MIB,
   RIG_SLOTS,
   sharedStreamCache,
   slotPaths,
@@ -86,6 +87,7 @@ export {
   MAX_LEASE_TTL_S,
   readLease,
   RIG_MIN_RAM_GIB,
+  RIG_MIN_VRAM_MIB,
   RIG_SLOTS,
   sharedStreamCache,
   slotPaths,
@@ -111,7 +113,6 @@ export const rigDir = slot1.dir;
 export const rigWin64 = slot1.win64;
 export const rigAppData = slot1.appData;
 export const DESKTOP = slot1.desktop;
-export const RIG_MIN_VRAM_MIB = 2560;
 /** OpenARK.exe built from this checkout (`cargo build --profile fast --bin ark-patcher` in installer/). */
 export const openarkExe = join(root, "target", "fast", "ark-patcher.exe");
 
@@ -386,6 +387,7 @@ export function acquire(owner: string, ttlS: number = DEFAULT_LEASE_TTL_S, opts:
   return acquireRigLease(owner, ttlS, {
     home: rigHome,
     freeRamGiB,
+    freeVramMiB,
     slotRunning: (s) => rigPid(s) !== null,
     log: say,
     onExpire: (l) => {
@@ -401,6 +403,7 @@ export async function acquireOrWait(owner: string, ttlS: number = DEFAULT_LEASE_
   return await acquireRigLeaseOrWait(owner, ttlS, {
     home: rigHome,
     freeRamGiB,
+    freeVramMiB,
     slotRunning: (s) => rigPid(s) !== null,
     log: say,
     onExpire: (l) => {

@@ -110,7 +110,7 @@ import { cmdCpuPriority } from "./vps/cpu-priority.ts";
 import { cmdLive } from "./vps/live.ts";
 import { cmdPanel } from "./vps/panel.ts";
 import { cmdWarm, cmdProve } from "./vps/warm.ts";
-import { cmdContext, cmdWeb, ensureWebNodeModules, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
+import { cmdContext, cmdWeb, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
 export {
   BENCH_TESTMAP_MARKER,
@@ -130,7 +130,6 @@ export {
   devWorkspace,
   discoverWorkspace,
   dllMembers,
-  ensureWebNodeModules,
   formatBenchTestmapSummary,
   formatTestSummary,
   formatTimings,

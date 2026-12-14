@@ -59,7 +59,6 @@ import {
   defaultTestTargets,
   devWorkspace,
   dllMembers,
-  ensureWebNodeModules,
   formatBenchTestmapSummary,
   formatTestSummary,
   formatTimings,
@@ -350,30 +349,6 @@ describe("remote workspaces & shared crates", () => {
     expect(wineSnippet).toContain("flock ");
   });
 
-  test("ensureWebNodeModules creates a 0ms worktree junction to main checkout node_modules", () => {
-    const root = mkdtempSync(join(tmpdir(), "ark-web-junction-"));
-    try {
-      const mainRepo = join(root, "main");
-      const wtRepo = join(root, "wt");
-      const mainBin = join(mainRepo, "crates", "panel", "web", "node_modules", ".bin");
-      mkdirSync(mainBin, { recursive: true });
-      writeFileSync(join(mainBin, process.platform === "win32" ? "tsc.exe" : "tsc"), "stub");
-      mkdirSync(join(wtRepo, "crates", "panel", "web"), { recursive: true });
-
-      const first = ensureWebNodeModules(wtRepo, mainRepo);
-      expect(first.action).toBe("junction");
-      expect(hasTscBin(first.path)).toBe(true);
-
-      const second = ensureWebNodeModules(wtRepo, mainRepo);
-      expect(second.action).toBe("present");
-
-      const emptyRoot = join(root, "empty");
-      mkdirSync(join(emptyRoot, "crates", "panel", "web"), { recursive: true });
-      expect(ensureWebNodeModules(emptyRoot, emptyRoot).action).toBe("missing");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
 
   test("suggestVerifyCommands maps matched crates and web files to 1-line VPS commands", () => {
     const cmds = suggestVerifyCommands(
