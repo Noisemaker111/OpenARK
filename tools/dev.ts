@@ -390,22 +390,28 @@ interface Flags {
 
 /**
  * Staging into a rig slot (under OPENARK_ACCEPT_RIG / %LOCALAPPDATA%\OpenARK-accept) MUST:
- * 1. write loader + payload together as one matched pair (`--loader` required; lone payload or loader is refused), and
+ * 1. leave loader + payload a matched pair from one build: `--loader` writes both, or (the live swap, `rig.ts dev`)
+ *    the slot's d3d11.dll is byte-identical to this build's loader (`builtLoader`; "later" defers that check to the
+ *    stage step, after the build). A lone payload next to another build's loader is refused, and
  * 2. hold an active, unexpired lease on that slot (verified via OPENARK_RIG_LEASE or caller pid).
  * Returns the RigSlotName when `win64` is a rig slot, or null for non-rig installs (Jon's Tiny / Steam).
  */
 export function assertRigStageAllowed(
   win64: string,
   includeLoader: boolean,
-  opts: { rigHome?: string; envToken?: string; callerPid?: number } = {},
+  opts: { rigHome?: string; envToken?: string; callerPid?: number; builtLoader?: string | "later" } = {},
 ): RigSlotName | null {
   const home = opts.rigHome ?? defaultRigHome();
   const slot = detectRigSlot(win64, home);
   if (!slot) return null;
   if (!includeLoader) {
-    throw new StageMismatchError(
-      `refusing lone payload stage into ${slot}: staging into a rig requires a matched loader + payload pair from one build (pass --loader)`,
-    );
+    const built = opts.builtLoader;
+    const slotLoader = join(win64, "d3d11.dll");
+    if (built === undefined || (built !== "later" && (!existsSync(built) || !existsSync(slotLoader) || sha256(built) !== sha256(slotLoader)))) {
+      throw new StageMismatchError(
+        `refusing lone payload stage into ${slot}: staging into a rig requires a matched loader + payload pair from one build (pass --loader with its ARK closed, or \`rig.ts install\`); the slot's d3d11.dll is not this build's loader`,
+      );
+    }
   }
   verifyStageLease(slot, opts.envToken ?? process.env[LEASE_ENV_VAR], home, Date.now(), undefined, opts.callerPid ?? process.pid);
   return slot;
@@ -423,7 +429,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     const targets = [...(tinyOk ? [{ name: "tiny", dir: win64 }] : []), ...(has("--full") ? [{ name: "full", dir: fullWin64() }] : [])];
     const rigSlots = new Map<string, RigSlotName>();
     for (const t of targets) {
-      const slot = assertRigStageAllowed(t.dir, has("--loader"));
+      const slot = assertRigStageAllowed(t.dir, has("--loader"), { builtLoader: "later" });
       if (slot) rigSlots.set(t.dir, slot);
     }
     let tinyTag: string | null = null;
@@ -506,8 +512,8 @@ async function clientLeg(f: Flags): Promise<Row[]> {
   await step(leg, "stage", () => {
     for (const { dir: t } of plan.targets) {
       const rigSlot = plan.rigSlots.get(t);
-      if (rigSlot) assertRigStageAllowed(t, has("--loader"));
       const loaderFile = join(relDir, "d3d11.dll");
+      if (rigSlot) assertRigStageAllowed(t, has("--loader"), { builtLoader: loaderFile });
       if (rigSlot && !existsSync(loaderFile)) {
         throw new StageMismatchError(`refusing lone payload stage into ${rigSlot}: missing matched loader ${loaderFile}`);
       }
@@ -528,6 +534,8 @@ async function clientLeg(f: Flags): Promise<Row[]> {
         loaderSha12 = createHash("sha256").update(loaderBytes).digest("hex").slice(0, 12);
         writeAtomic(join(t, "d3d11.dll"), loaderBytes);
         say(`  d3d11.dll replaced in ${t}; ${recordLoaderInReceipt(t, loaderBytes)}`);
+      } else if (rigSlot) {
+        loaderSha12 = sha256(join(t, "d3d11.dll")).slice(0, 12); // checked equal to this build's loader above
       }
       writeAtomic(join(pdir, TRIGGER), `${plan.code}\n`);
       if (!plan.live.includes(t)) clearStaleProbe(pdir, plan.code);

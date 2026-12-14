@@ -111,13 +111,32 @@ export function joinRefusal(target: string, testmaps: TestmapRow[], steamId: str
   return null;
 }
 
-/** The game host's testmap registry, as rows. */
-export function fetchTestmaps(): TestmapRow[] {
+type RegistryEntry = { query_port: number; offpc_client?: boolean; server_password?: string };
+
+function fetchRegistry(): Record<string, RegistryEntry> {
   const out = vpsSh(`cat ${VPS_TESTMAP_REGISTRY}`);
   const start = out.indexOf("{");
   if (start < 0) throw new Error(`no testmap registry from the game host:\n${out.slice(-400)}`);
-  const reg = JSON.parse(out.slice(start)) as { maps?: Record<string, { query_port: number; offpc_client?: boolean }> };
-  return Object.entries(reg.maps ?? {}).map(([name, e]) => ({ name, query_port: e.query_port, offpc_client: e.offpc_client }));
+  return (JSON.parse(out.slice(start)) as { maps?: Record<string, RegistryEntry> }).maps ?? {};
+}
+
+/** The game host's testmap registry, as rows. */
+export function fetchTestmaps(): TestmapRow[] {
+  return Object.entries(fetchRegistry()).map(([name, e]) => ({ name, query_port: e.query_port, offpc_client: e.offpc_client }));
+}
+
+/**
+ * What `game join --testmap <name>` joins: host:query_port and the testmap's server password, from the registry
+ * itself (Dec 14: a rig join failed "Invalid Server Password" until the worker dug the password out of status JSON).
+ */
+export function testmapJoinOf(name: string, maps: Record<string, RegistryEntry>): { target: string; password: string } {
+  const e = maps[name];
+  if (!e) throw new Error(`no testmap '${name}' on ${GAME_HOST} (up: ${Object.keys(maps).join(", ") || "none"}); bring one up: openark vps testmap up ${name} --owner <who> --wait`);
+  return { target: `${GAME_HOST}:${e.query_port}`, password: e.server_password ?? "" };
+}
+
+export function testmapJoin(name: string): { target: string; password: string } {
+  return testmapJoinOf(name, fetchRegistry());
 }
 
 function vpsSh(cmd: string): string {

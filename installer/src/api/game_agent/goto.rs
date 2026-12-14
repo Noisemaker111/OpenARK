@@ -351,6 +351,8 @@ fn join_server(
         use_saved_password: false,
         pid: Some(u64::from(pid)),
         timeout: Some(left_secs(deadline)),
+        // goto drives to the world itself: follow the join there.
+        wait: true,
     };
     let joined = <super::Join as Command>::run(ctx, args)?;
     let from = steps.last().map(|s| s.from.clone()).unwrap_or_else(|| "menu".into());

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { acquireRigLease, IDLE_LEASE_S, LeaseHeldError, slotPaths } from "./lease.ts";
 
 const base = (home: string, now: number, running: boolean) => ({
-  home, slot: "rig-1" as const, branch: "t3/x", now: () => now, isPidAlive: () => true, slotRunning: () => running, log: () => {},
+  home, slot: "rig-1" as const, only: true, branch: "t3/x", now: () => now, isPidAlive: () => true, slotRunning: () => running, log: () => {},
 });
 
 test("an idle lease (no rig ARK, no activity for IDLE_LEASE_S) is taken over; a busy or recent one is not", () => {

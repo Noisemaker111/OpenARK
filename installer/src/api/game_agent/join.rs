@@ -36,7 +36,13 @@ pub struct JoinArgs {
     pub use_saved_password: bool,
     pub pid: Option<u64>,
     pub timeout: Option<u64>,
+    /// Follow the join until the player is in the world (the old default; `game goto` uses it).
+    pub wait: bool,
 }
+
+/// How long the payload keeps the join request open before answering "sent" (it answers sooner when
+/// already in the world). The join itself goes on in the game; `game wait world` follows it.
+const SENT_MS: u32 = 4_000;
 
 #[derive(Serialize)]
 pub struct Joined {
@@ -84,12 +90,13 @@ impl Command for Join {
     type Output = Joined;
     const NAME: &'static str = "game join";
     const SUMMARY: &'static str =
-        "Join a server in the running game: waits for the menu, streams states, stops at the first failure or crash";
+        "Join a server in the running game: waits for the menu, sends the join and returns (then `game wait world`); --wait follows it into the world";
     const ARGS: &'static [Arg] = &[
         Arg::positional("server", "Map or server name from `servers`, or host:query_port"),
         Arg::flag("password-stdin", "Read the server password from one line of stdin (CLI only)"),
         Arg::text("password", "Server password (MCP; CLI prefers --password-stdin)"),
         Arg::flag("use-saved-password", "Use the password saved by the OpenARK app for this server"),
+        Arg::flag("wait", "Follow the join until the player is in the world, stopping at the first failure or crash"),
         PID_ARG,
         TIMEOUT_ARG,
     ];
@@ -129,6 +136,23 @@ impl Command for Join {
         //    2026-12-13: in game at 77 s, then a 296 s pipe timeout) never holds the caller.
         f.say(&format!("joining {address} (query port {query_port})"));
         f.mark_joining();
+        if !a.wait {
+            // Sent, not followed: the pipe is free again in seconds, so `game wait world` / `game spawn` can
+            // run (Dec 14: a join held the caller 895 s through a cold map load, then the tool closed the game).
+            let req = AgentRequest::Join { address: address.clone(), password: send_pw, timeout_ms: Some(SENT_MS), query_port: Some(query_port) };
+            let result = f.call(req, u64::from(SENT_MS / 1000) + 10);
+            crate::gui::passwords::wipe(&mut password);
+            let response = match result {
+                Ok(r) => r,
+                Err(e) if is_join_pending(&e) => AgentResponse {
+                    text: Some(format!("join sent to {address}; follow it with `OpenARK.exe game wait world --pid {pid}`")),
+                    ..AgentResponse::ok()
+                },
+                Err(e) => return Err(e),
+            };
+            f.settle();
+            return Ok(Joined { address, password_sent, stages: f.stages, response });
+        }
         let left = left_secs(deadline);
         let req = AgentRequest::Join { address: address.clone(), password: send_pw, timeout_ms: Some((left * 1000) as u32), query_port: Some(query_port) };
         let result = f.call_until_in_game(req, left);
@@ -151,6 +175,12 @@ impl Command for Join {
         out.push_str(&resp_text(&v["response"]));
         out
     }
+}
+
+/// The payload's answer when its join request window closed with the join still under way (the
+/// payload's `PendingKind::Join` deadline text, or the pipe's own deadline on a busy game thread).
+pub(super) fn is_join_pending(err: &str) -> bool {
+    err.contains("join timed out") || err.contains("No answer from ARK")
 }
 
 fn request_line(req: &AgentRequest) -> Result<String, String> {

@@ -375,6 +375,8 @@ fn every_game_command_talks_to_the_fake_pipe() {
     let req = last_request(&requests);
     assert_eq!(req["op"], "join");
     assert_eq!(req["password"], "sekrit-test");
+    // Sent, not followed: the payload holds the request only a few seconds (`game wait world` follows).
+    assert_eq!(req["timeout_ms"], 4_000, "{req}");
     // The game port as listed (7783), the query port (27018) only for A2S: joining the query
     // port as a game port timed out at 65 s live (2026-12-13).
     assert_eq!(req["address"], "play.ark.noisemakerjon.com:7783", "{req}");
@@ -392,9 +394,11 @@ fn every_game_command_talks_to_the_fake_pipe() {
     let err = run(&ctx, "game join", json!({ "pid": pid, "server": "Ragnarok", "password_stdin": true })).unwrap_err();
     assert!(err.contains("CLI only"), "{err}");
 
+    // Already in the world (the fake state says in_world): spawn answers from `state` at once.
     let out = run(&ctx, "game spawn", json!({ "pid": pid })).unwrap();
-    assert_eq!(last_request(&requests)["timeout_ms"], 120_000);
+    assert_eq!(last_request(&requests)["op"], "state");
     assert_eq!(out["ok"], true);
+    assert_eq!(out["text"], "already in the world");
 
     run(&ctx, "game move", json!({ "pid": pid, "forward": "1", "ms": 500 })).unwrap();
     let req = last_request(&requests);
@@ -424,7 +428,14 @@ fn every_game_command_talks_to_the_fake_pipe() {
     run(&ctx, "game action", json!({ "pid": pid, "name": "inventory" })).unwrap();
     assert_eq!(last_request(&requests)["name"], "inventory");
 
-    run(&ctx, "game wait", json!({ "pid": pid, "what": "world" })).unwrap();
+    // `wait world` on a game already in the world answers from one `state` round-trip (< 2 s live).
+    let t = std::time::Instant::now();
+    let out = run(&ctx, "game wait", json!({ "pid": pid, "what": "world" })).unwrap();
+    assert_eq!(last_request(&requests)["op"], "state");
+    assert!(out["text"].as_str().unwrap().starts_with("already in the world: in_world after"), "{out}");
+    assert!(t.elapsed() < std::time::Duration::from_secs(2));
+    // The payload's own conditions still go over `wait_for`.
+    run(&ctx, "game wait", json!({ "pid": pid, "what": "pawn" })).unwrap();
     let req = last_request(&requests);
     assert_eq!(req["op"], "wait_for");
     assert_eq!(req["timeout_ms"], 60_000);

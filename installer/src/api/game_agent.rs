@@ -455,11 +455,17 @@ impl Command for Spawn {
     type Args = PipeArgs;
     type Output = AgentResponse;
     const NAME: &'static str = "game spawn";
-    const SUMMARY: &'static str = "Spawn a default character (character creation) or confirm already in the world";
+    const SUMMARY: &'static str = "Spawn a default character (character creation) and return once in the world (at once if already there)";
     const ARGS: &'static [Arg] = &[PID_ARG, TIMEOUT_ARG];
     fn run(ctx: &Ctx, a: PipeArgs) -> Result<AgentResponse, String> {
+        let pid = resolve_pid(ctx, a.pid)?;
+        if let Some(mut r) = events::phase_now(pid, &["in_world"]) {
+            r.text = Some("already in the world".into());
+            return Ok(r);
+        }
         let ms = (secs(a.timeout, 120) * 1000) as u32;
-        call(ctx, a.pid, a.timeout, AgentRequest::Spawn { timeout_ms: Some(ms) }, 120)
+        // The payload answers once the pawn exists, which is the `in_world` phase (`game state` agrees at once).
+        call(ctx, Some(u64::from(pid)), a.timeout, AgentRequest::Spawn { timeout_ms: Some(ms) }, 120)
     }
     fn text(v: &Value) -> String {
         resp_text(v)
@@ -529,13 +535,13 @@ pub struct WaitArgs {
     pub pid: Option<u64>,
     pub timeout: Option<u64>,
 }
-/// Conditions the payload itself waits for (`WaitFor`); anything else is an event spec.
-const PAYLOAD_WAITS: [&str; 4] = ["world", "menu", "pawn", "loading_done"];
+/// Conditions the payload itself waits for (`WaitFor`); `world` and anything else are waited here.
+const PAYLOAD_WAITS: [&str; 3] = ["menu", "pawn", "loading_done"];
 impl Command for Wait {
     type Args = WaitArgs;
     type Output = AgentResponse;
     const NAME: &'static str = "game wait";
-    const SUMMARY: &'static str = "Wait until world, menu, pawn, loading_done, or any game event (screen:main_menu, dialog:password, connected, death, ...)";
+    const SUMMARY: &'static str = "Wait until world (character creation or spawned; at once if already there; a crash or exit ends it), menu, pawn, loading_done, or any game event (screen:main_menu, dialog:password, connected, death, ...)";
     const ARGS: &'static [Arg] = &[
         Arg::positional("what", "world | menu | pawn | loading_done | an event: kind[:value] as in `game events --until`"),
         PID_ARG,
@@ -544,6 +550,9 @@ impl Command for Wait {
     fn run(ctx: &Ctx, a: WaitArgs) -> Result<AgentResponse, String> {
         let what = non_empty("Wait condition", &a.what)?;
         let s = secs(a.timeout, 60);
+        if what == "world" {
+            return events::wait_world(ctx, a.pid, s);
+        }
         if !PAYLOAD_WAITS.contains(&what.as_str()) {
             let out = events::wait_event(ctx, a.pid, &what, s)?;
             let mut r = AgentResponse::ok();

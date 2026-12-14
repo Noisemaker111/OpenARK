@@ -96,6 +96,12 @@ pub fn from_diag(v: &Value) -> Option<AgentEvent> {
     })
 }
 
+/// A crash event's text: the headline plus the crash files, so a wait that ends on it names the dump.
+pub fn crash_text(c: &super::Crash) -> String {
+    let files: Vec<String> = [&c.dump, &c.crashstack].into_iter().flatten().map(|p| p.display().to_string()).collect();
+    if files.is_empty() { c.headline() } else { format!("{} (crash files: {})", c.headline(), files.join(", ")) }
+}
+
 /// Agent events for one game: diag lines in order, then stage changes, crash and exit.
 pub struct EventStream {
     watch: Watch,
@@ -130,7 +136,7 @@ impl EventStream {
         match snap.stage {
             Stage::Crashed => vec![AgentEvent {
                 kind: "crash".into(),
-                text: Some(snap.crash.as_ref().map_or_else(|| snap.line.clone(), |c| c.headline())),
+                text: Some(snap.crash.as_ref().map_or_else(|| snap.line.clone(), crash_text)),
                 ..base
             }],
             Stage::Closed => vec![AgentEvent {
