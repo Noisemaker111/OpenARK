@@ -188,37 +188,41 @@ impl OriginFileHandle {
                 // written by index). The game thread still blocks, but on all cores.
                 let client = Arc::clone(&self.client);
                 let jobs = std::mem::take(&mut disk_jobs);
-                let results: Vec<(usize, Option<Arc<Vec<u8>>>)> = std::thread::scope(|scope| {
+                // Results carry their own (snap idx, key, was_prefetch): idx is a position
+                // in `decoded`, not in `jobs` (a read with RAM hits has fewer jobs than
+                // snaps; indexing jobs by snap idx panicked OOB, Dec 13 2026 rig joins).
+                let results: Vec<(usize, u64, bool, Option<Arc<Vec<u8>>>)> = std::thread::scope(|scope| {
                     let mut handles = Vec::new();
                     for job in &jobs {
                         let client = Arc::clone(&client);
                         handles.push(scope.spawn(move || {
-                            let (idx, _key, file, offset, wire_len, raw_len, codec, _) = job;
+                            let (idx, key, file, offset, wire_len, raw_len, codec, was_prefetch) = job;
                             let d_start = Instant::now();
                             let out = BlockLruCache::load_disk_snapshot(file, *offset, *wire_len, *raw_len, *codec)
                                 .ok()
                                 .map(Arc::new);
                             OriginClient::add_stage_ns(&client.read_decode_ns, d_start);
-                            (*idx, out)
+                            (*idx, *key, *was_prefetch, out)
                         }));
                     }
-                    handles.into_iter().map(|h| h.join().unwrap_or((0, None))).collect()
+                    handles
+                        .into_iter()
+                        .zip(jobs.iter())
+                        .map(|(h, job)| h.join().unwrap_or((job.0, job.1, job.7, None)))
+                        .collect()
                 });
-                for (idx, data) in results {
+                for (idx, key, was_prefetch, data) in results {
                     match data {
                         Some(arc) => {
-                            let (_, key, _, _, _, _, _, was_prefetch) = &jobs[idx];
                             {
                                 let mut c = self.client.cache.lock().unwrap();
-                                c.finish_disk_hit(*key, Arc::clone(&arc), *was_prefetch);
+                                c.finish_disk_hit(key, Arc::clone(&arc), was_prefetch);
                             }
                             decoded[idx] = Some(arc);
-                            let _ = idx;
                         }
                         None => {
-                            let (_, key, _, _, _, _, _, _) = &jobs[idx];
                             let mut c = self.client.cache.lock().unwrap();
-                            c.evict_disk_block(*key);
+                            c.evict_disk_block(key);
                         }
                     }
                 }

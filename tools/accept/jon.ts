@@ -69,7 +69,18 @@ while ($true) {
   Remove-Event -EventIdentifier $e.EventIdentifier
   $p = $e.SourceEventArgs.NewEvent.TargetInstance
   $path = $p.ExecutablePath
-  if (-not $path) { $path = (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue).Path }
+  # At process birth the path can be unreadable for a beat (the rig launch's second
+  # ShooterGame pid read as Jon's, Dec 13: rig 23744 vs false "Jon" 38092); retry briefly.
+  for ($i = 0; $i -lt 10 -and -not $path; $i++) {
+    Start-Sleep -Milliseconds 200 # watch-run: ok - bounded retry until the OS publishes the new process path
+    $path = (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue).Path
+  }
+  # The rig game spawns a child ShooterGame whose own path never resolves (Dec 13 birth
+  # probe: child of the rig exe, path empty after 3 s). Classify it by its parent's path:
+  # a rig parent means ours, a Jon parent would still read as Jon's.
+  if (-not $path) {
+    $path = (Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)" -ErrorAction SilentlyContinue).ExecutablePath
+  }
   [Console]::Out.WriteLine("$($p.ProcessId)|$path"); [Console]::Out.Flush()
 }`;
 
