@@ -21,6 +21,7 @@ use arkhook as hook;
 mod hotswap;
 mod loadfix;
 mod netfast;
+mod netrec;
 mod physx;
 mod platform;
 mod prefetch;
@@ -295,6 +296,7 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
             ram::on_tick(gm);
         }
         class_defaults::on_tick();
+        netrec::on_tick();
         unsafe { (hotswap::host().tick_livemods_fn)(gm) };
     }
 }
@@ -816,6 +818,7 @@ pub unsafe extern "C" fn arkfix_activate_v1(host_ptr: *const ArkfixHostV1, out_h
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn arkfix_deactivate_v1() {
     // First: the exe's recvfrom/sendto GOT slots must stop pointing into this generation.
+    netrec::deactivate();
     netfast::deactivate();
     bootprof::deactivate_runtime();
     stasis_timers::flush_parked_timers();
