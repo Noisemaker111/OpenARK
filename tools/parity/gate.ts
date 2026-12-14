@@ -5,13 +5,21 @@ import { type Case, clientOpts, defaultArkfixBits, findCase, lowTickDefault } fr
 import { codeHash, type Ledger, latest, readLedger } from "./ledger.ts";
 
 /** `rerun`: cases `openark land` runs because their record is missing, failed or stale. */
+/** Set by `openark land` for the check it runs beside its parity proof. */
+export const PARITY_PENDING_ENV = "OPENARK_PARITY_PENDING";
 export interface GateResult { errors: string[]; warnings: string[]; ok: string[]; rerun: string[] }
 
 const same = (a: string[] = [], b: string[] = []) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
-export function parityGate(release: boolean, l: Ledger = readLedger()): GateResult {
+/** `pending`: cases `openark land` is running right now (its check runs beside them and land
+ *  re-checks the gate once their records are written), so check.ts only warns about them. */
+export function parityGate(release: boolean, l: Ledger = readLedger(), pending: ReadonlySet<string> = new Set()): GateResult {
   const r: GateResult = { errors: [], warnings: [], ok: [], rerun: [] };
   const need = (c: Case, why: string, match: (bits?: string[]) => boolean = () => true) => {
+    if (pending.has(c.id)) {
+      r.warnings.push(`${c.id}: ${why}; openark land is running it now`);
+      return;
+    }
     const rec = latest(l, c.id, (x) => x.pass && match(x.bits));
     if (!rec) {
       r.rerun.push(c.id);
@@ -28,8 +36,9 @@ export function parityGate(release: boolean, l: Ledger = readLedger()): GateResu
 
   const calib = latest(l, "stock-vs-stock");
   if (!calib) r.rerun.push("stock-vs-stock");
-  if (!calib) r.errors.push("stock-vs-stock: the tolerances were never checked against two stock runs. Run: openark parity run stock-vs-stock");
-  else if (!calib.pass) r.errors.push(`stock-vs-stock failed ${calib.at}: the tolerances are tighter than stock's own noise (tools/parity/diff.ts TOLERANCE)`);
+  if (!calib) {
+    if (!pending.has("stock-vs-stock")) r.errors.push("stock-vs-stock: the tolerances were never checked against two stock runs. Run: openark parity run stock-vs-stock");
+  } else if (!calib.pass) r.errors.push(`stock-vs-stock failed ${calib.at}: the tolerances are tighter than stock's own noise (tools/parity/diff.ts TOLERANCE)`);
   const blind = latest(l, "behavior-shortcuts");
   if (blind?.pass) r.errors.push(`behavior-shortcuts passed ${blind.at}: the harness can't see frozen dinos or supply drops, so no record can be trusted`);
 
@@ -51,7 +60,7 @@ export function gateText(g: GateResult): string {
 }
 
 if (import.meta.main) {
-  const g = parityGate(process.argv.includes("--release"));
+  const g = parityGate(process.argv.includes("--release"), readLedger(), new Set((process.env[PARITY_PENDING_ENV] ?? "").split(",").filter(Boolean)));
   console.log(gateText(g));
   process.exit(g.errors.length ? 1 : 0);
 }

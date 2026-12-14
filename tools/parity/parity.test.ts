@@ -246,3 +246,12 @@ test("world_rate fails only when the change runs slower, not when stock stalls",
   expect(within(1.0, 0.97, TOLERANCE.world_rate)).toBe(false);
   expect(within(1.0, 0.99, TOLERANCE.world_rate)).toBe(true);
 });
+
+test("cases openark land is running right now only warn in the check beside them", () => {
+  const { parityGate } = require("./gate");
+  const empty = { records: [], client_opts_unproven: { opts: [] } };
+  const without = parityGate(false, empty);
+  expect(without.errors.some((e: string) => e.startsWith("arkfix-defaults:"))).toBe(true);
+  const pending = parityGate(false, empty, new Set(["arkfix-defaults", "stock-vs-stock"]));
+  expect(pending.errors.some((e: string) => e.startsWith("arkfix-defaults:") || e.startsWith("stock-vs-stock:"))).toBe(false);
+});
