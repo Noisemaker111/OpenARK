@@ -229,6 +229,25 @@ export function recordLoaderInReceipt(win64: string, bytes: Buffer): string {
   return recordInReceipt(win64, "d3d11.dll", bytes);
 }
 
+/**
+ * Staging a build with ARK closed is an explicit pick of that build. A launch closed within the
+ * loader's 5-frame probe (the accept rig closes right after a swap) leaves `pending_probe` set,
+ * and the next launch would roll back and mark the staged build failed, again on every run.
+ */
+export function clearStaleProbe(pdir: string, code: number): boolean {
+  const file = join(pdir, "state.json");
+  if (!existsSync(file)) return false;
+  const st = JSON.parse(readFileSync(file, "utf8")) as { pending_probe?: number; active_version?: number; highest_version?: number; failed_versions?: number[] };
+  const failed = st.failed_versions ?? [];
+  if (!st.pending_probe && !failed.includes(code)) return false;
+  st.pending_probe = 0;
+  st.failed_versions = failed.filter((v) => v !== code);
+  st.active_version = code;
+  st.highest_version = Math.max(st.highest_version ?? 0, code);
+  writeAtomic(file, `${JSON.stringify(st)}\n`);
+  return true;
+}
+
 /** Record any file dev writes under Win64 (d3d11.dll, ark_symbols.bin, ark-payload/payload-vN.*) so Join's integrity check accepts it. */
 export function recordInReceipt(win64: string, fileName: string, bytes: Buffer): string {
   const root = resolve(win64, "..", "..", "..");
@@ -509,6 +528,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
         say(`  d3d11.dll replaced in ${t}; ${recordLoaderInReceipt(t, loaderBytes)}`);
       }
       writeAtomic(join(pdir, TRIGGER), `${plan.code}\n`);
+      if (!plan.live.includes(t)) clearStaleProbe(pdir, plan.code);
       if (rigSlot && loaderSha12) {
         const symSha12 = createHash("sha256").update(symBytes).digest("hex").slice(0, 12);
         const verLabel = versionLabel(plan.code);
