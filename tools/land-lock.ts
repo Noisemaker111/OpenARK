@@ -60,7 +60,7 @@ export function releaseLock(file: string, pid = process.pid): void {
 export type LandEvent =
   | { run: string; stage: string; event: "start"; at: string; pid: number }
   | { run: string; stage: string; event: "end"; at: string; ms: number; ok: boolean }
-  | { run: string; stage: "land"; event: "result"; at: string; ms: number; ok: boolean; why?: string };
+  | { run: string; stage: "land"; event: "result"; at: string; ms: number; ok: boolean; why?: string; batch?: { landed: string[]; dropped: { sha: string; why: string }[]; failed?: string[] } };
 
 /** A run's state from its ledger lines: finished (and how) or which stages are still running. */
 export function runState(lines: LandEvent[], run: string): { done: boolean; ok?: boolean; running: string[]; failed: string[] } {
