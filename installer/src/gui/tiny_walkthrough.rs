@@ -606,6 +606,7 @@ impl AppState {
             Step::Unlock | Step::StopDownload => {
                 // Copy manifests the moment Steam writes them: step 2 deletes Steam's copies.
                 if let Err(e) = copy_manifests(&walk.steam, &walk.tiny) {
+                    crate::app_crash::note(format!("tiny step failed: {e}"));
                     walk.step = Step::Failed(e);
                     return true;
                 }
@@ -621,6 +622,7 @@ impl AppState {
                     walk.opened_at = Some(Instant::now());
                     open_steam(&format!("steam://uninstall/{ASE_APP_ID}"));
                 }
+                crate::app_crash::note(format!("tiny step {:?} -> {next:?}", walk.step));
                 walk.step = next;
                 self.start_tiny_install_job();
                 true
@@ -640,6 +642,7 @@ impl AppState {
                 // Path A: say so when the player's optional Steam uninstall is done.
                 let snap = walk.observe();
                 let Some(next) = advance(&walk.step, &snap) else { return false };
+                crate::app_crash::note(format!("tiny step {:?} -> {next:?}", walk.step));
                 walk.step = next;
                 true
             }
@@ -658,6 +661,14 @@ impl AppState {
     pub(super) fn tiny_walk_action(&mut self) {
         let Some(walk) = self.tiny_walk.as_mut() else { return };
         match walk.step {
+            Step::Unlock if walk.steam_opened() => {
+                // Next: look at Steam now; if ARK is still locked, bring Steam's Install page back.
+                self.tick_tiny_walkthrough();
+                if let Some(walk) = self.tiny_walk.as_mut().filter(|w| w.step == Step::Unlock) {
+                    walk.opened_at = Some(Instant::now());
+                    open_steam(&format!("steam://install/{ASE_APP_ID}"));
+                }
+            }
             Step::Unlock => {
                 walk.opened_at = Some(Instant::now());
                 open_steam(&format!("steam://install/{ASE_APP_ID}"));

@@ -456,6 +456,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 }
             });
             if let Some(id) = clicked {
+                crate::app_crash::note(format!("click {id:?}{}", STATE.with(|c| c.borrow().as_ref().and_then(|s| s.tiny_walk.as_ref().map(|w| format!(" on {:?}", w.step))).unwrap_or_default())));
                 if matches!(id, ControlId::PerfAction | ControlId::StreamAction) {
                     if crate::steam::process_running("ShooterGame.exe") {
                         STATE.with(|c| {

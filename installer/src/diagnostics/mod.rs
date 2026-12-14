@@ -17,7 +17,7 @@ pub mod queue;
 
 use crate::game::Game;
 use crate::patcher::{inspect_status, PatcherConfig};
-use ark_contracts::diag_report::{scrub::Scrubber, DiagReport, SCHEMA};
+use ark_contracts::diag_report::{scrub::Scrubber, DiagEvent, DiagReport, SCHEMA};
 use queue::DiagState;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -258,7 +258,11 @@ pub fn run_once(cfg: &PatcherConfig, game: Game) -> Result<usize, String> {
         return Ok(0);
     }
     let insts = installs(cfg, game);
-    let built = collect_into(&mut st, &insts, &local_scrubber(cfg), SystemTime::now(), true);
+    let scrubber = local_scrubber(cfg);
+    let mut built = collect_into(&mut st, &insts, &scrubber, SystemTime::now(), true);
+    if let Some(c) = crate::app_crash::take_pending() {
+        built.push(app_crash_report(&st, &c, &scrubber));
+    }
     for r in built {
         st.enqueue(r);
     }
@@ -270,10 +274,34 @@ pub fn run_once(cfg: &PatcherConfig, game: Game) -> Result<usize, String> {
     res
 }
 
-/// App background thread: collect and send on a slow timer while the switch is on.
+/// The app's own crash (`crate::app_crash`) as a `crash` event: OpenARK.exe, not the game.
+pub fn app_crash_report(st: &DiagState, c: &crate::app_crash::AppCrash, scrubber: &Scrubber) -> DiagReport {
+    let mut ev = DiagEvent::new("crash", c.at, format!("OpenARK app {} {}", c.version, c.message));
+    ev.detail = Some(if c.kind == "panic" { "app_panic".into() } else { format!("app {}", c.kind) });
+    ev.frames = c.frames.iter().cloned().chain(c.trail.iter().rev().take(12).map(|t| format!("trail: {t}"))).collect();
+    let mut report = DiagReport {
+        schema: SCHEMA,
+        source: "client".into(),
+        install_id: st.install_id.clone(),
+        app_version: c.version.clone(),
+        payload_version: None,
+        payload_sha: None,
+        mode: "app".into(),
+        sent_at: c.at,
+        events: vec![ev],
+    };
+    report.sanitize(scrubber);
+    report
+}
+
+/// App background thread: collect and send on a slow timer while the switch is on. A crash
+/// the last run left goes out at once, not after the first 30 s.
 pub fn spawn_background(cfg: PatcherConfig, game: Game) {
     let _ = std::thread::Builder::new().name("openark-diagnostics".into()).spawn(move || {
-        std::thread::sleep(FIRST_COLLECT);
+        let pending = crate::app_crash::crash_path().is_some_and(|p| p.exists());
+        if !pending {
+            std::thread::sleep(FIRST_COLLECT);
+        }
         loop {
             let _ = run_once(&cfg, game);
             std::thread::sleep(COLLECT_EVERY);

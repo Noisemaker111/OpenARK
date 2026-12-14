@@ -10,9 +10,10 @@ pub(super) fn copy(walk: &Walkthrough) -> (&'static str, String, Option<&'static
         Step::Unlock => (
             "Unlock ARK in Steam",
             "Press Open Steam. Steam shows an Install window for ARK: click the blue Install button. \
-             ARK will not really download — a few seconds later OpenARK asks Steam to stop."
+             ARK will not really download — a few seconds later OpenARK asks Steam to stop. \
+             Steam already open? Press Open Steam anyway, then Next."
                 .into(),
-            Some("Open Steam"),
+            Some(if walk.steam_opened() { "Next" } else { "Open Steam" }),
         ),
         Step::StopDownload => (
             "Stop Steam's download",
