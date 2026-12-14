@@ -46,7 +46,7 @@ fn open(pc: *mut c_void, kind: Kind) -> Result<(), String> {
         Kind::Ammo => {
             let scan = game::scan_ammo(pc).ok_or("no weapon with ammo in hand")?;
             let n = with_state(|st| {
-                st.ammo = build_options(&scan.stacks, scan.loaded_class);
+                st.ammo = build_options(&scan.stacks, &scan.loaded);
                 st.weapon_item = scan.weapon_item;
                 if st.ammo.len() >= 2 {
                     st.open_wheel(Kind::Ammo);
@@ -112,15 +112,23 @@ fn status(pc: *mut c_void) -> String {
         return format!("no weapon with ammo in hand (ammo switch in progress: {watching})");
     };
     let seen = game::weapon_seen(pc, scan.weapon_item);
-    let opts = build_options(&scan.stacks, scan.loaded_class);
-    let loaded = scan.stacks.iter().find(|s| s.class == scan.loaded_class).map_or("(none in inventory)".to_string(), |s| s.name.clone());
-    let types: Vec<String> = opts.iter().map(|o| format!("{} x{}", o.name, o.count)).collect();
+    let opts = build_options(&scan.stacks, &scan.loaded);
+    let in_bag: i32 = scan.stacks.iter().filter(|s| s.class == scan.loaded.class).map(|s| s.quantity.max(0)).sum();
+    let types: Vec<String> = opts.iter().map(|o| format!("{} x{}{}", o.name, o.count, if o.loaded { " (loaded)" } else { "" })).collect();
+    // Every stack the scan matched, with why, so a missing type is visible from one command.
+    let stacks: Vec<String> = scan
+        .stacks
+        .iter()
+        .map(|s| format!("{} x{} drops={} names_weapon={}", s.name.trim(), s.quantity, s.drops_onto_weapon, s.has_ammo_weapon))
+        .collect();
     format!(
-        "in hand: {} | loaded: {loaded} | clip {} | reloading {} | ammo types: [{}] | ammo switch in progress: {watching}",
+        "in hand: {} | loaded: {} (x{in_bag} in inventory) | clip {} | reloading {} | ammo types: [{}] | stacks: [{}] | ammo switch in progress: {watching}",
         game::item_name(scan.weapon_item),
+        scan.loaded.name.trim(),
         seen.clip,
         seen.reloading,
-        types.join(", ")
+        types.join(", "),
+        stacks.join(", ")
     )
 }
 

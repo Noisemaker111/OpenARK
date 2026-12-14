@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 use game_toolkit::call::GameFn;
 use game_toolkit::ptr::GamePtr;
 
-use super::ammo::StackFacts;
+use super::ammo::{LoadedAmmo, StackFacts};
 use super::hold::Ring;
 use super::reequip::Seen;
 use super::tame::Command;
@@ -29,7 +29,7 @@ use crate::game::field::{
     AShooterWeapon_bPendingReload, AShooterWeapon_bPendingReload_MASK, FMultiUseEntry_DefaultEntryActivationTimer,
     FMultiUseEntry_ForComponent, FMultiUseEntry_Priority, FMultiUseEntry_UseIndex, FMultiUseEntry_UseString,
     FMultiUseEntry_WheelCategory, FMultiUseEntry_bClientSideOnly, FMultiUseEntry_bClientSideOnly_MASK, FMultiUseEntry_bDisableUse,
-    FMultiUseEntry_bDisableUse_MASK, FMultiUseEntry_bHideFromUI, FMultiUseEntry_bHideFromUI_MASK, UObjectBase_Class,
+    FMultiUseEntry_bDisableUse_MASK, FMultiUseEntry_bHideFromUI, FMultiUseEntry_bHideFromUI_MASK, UClass_ClassDefaultObject, UObjectBase_Class,
     UPrimalInventoryComponent_InventoryItems, UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplate,
     UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplates, UPrimalItem_DescriptiveNameBase, UPrimalItem_ItemIcon,
     UPrimalItem_ItemQuantity, UPrimalItem_SupportDragOntoItemClasses, UPrimalItem_bIsEngram, UPrimalItem_bIsEngram_MASK,
@@ -276,8 +276,14 @@ fn names_ammo_weapon(item: GamePtr<u8>) -> bool {
 /// The equipped weapon and what the ammo wheel needs about it.
 pub struct WeaponAmmo {
     pub weapon_item: usize,
-    pub loaded_class: usize,
+    pub loaded: LoadedAmmo,
     pub stacks: Vec<StackFacts>,
+}
+
+/// The loaded ammo type from its class default object (name and icon), stack or no stack.
+fn loaded_ammo(class: usize) -> LoadedAmmo {
+    let cdo = obj(class).and_then(|c| c.read_at::<usize>(UClass_ClassDefaultObject)).and_then(obj);
+    LoadedAmmo { class, name: cdo.map(|c| item_name(c.addr())).unwrap_or_default(), icon_res: cdo.map_or(0, icon_resource) }
 }
 
 /// Reads the equipped weapon and every inventory stack (game thread). None when nothing with
@@ -320,7 +326,7 @@ pub fn scan_ammo(pc: *mut c_void) -> Option<WeaponAmmo> {
             has_ammo_weapon: names_ammo_weapon(item),
         });
     }
-    Some(WeaponAmmo { weapon_item: weapon_item.addr(), loaded_class, stacks })
+    Some(WeaponAmmo { weapon_item: weapon_item.addr(), loaded: loaded_ammo(loaded_class), stacks })
 }
 
 /// Loads `ammo_item` into `weapon_item` the way dropping it on the weapon in the inventory does.
