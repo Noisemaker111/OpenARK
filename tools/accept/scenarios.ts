@@ -160,7 +160,11 @@ function afterAction(lease: rig.RigLease, pid: number, spec: string, act: () => 
   return r.matched ?? since();
 }
 
-type Scenario = { says: string; run: (lease: rig.RigLease) => Promise<void> | void };
+/** `ownRig`: the scenario runs in its own rig home under its own lease (tools/tiny-joins.ts), so it
+ * holds no shared slot (no VRAM wait for one, no closing a shared slot's idle game). */
+type Scenario =
+  | { says: string; ownRig?: false; run: (lease: rig.RigLease) => Promise<void> | void }
+  | { says: string; ownRig: true; run: () => Promise<void> | void };
 
 const SCENARIOS: Record<string, Scenario> = {
   "hooks-match-shipping-exe": {
@@ -183,9 +187,10 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   "tiny-keeps-what-it-loaded": {
     says: "Jon 12/14: what the player loads is the game, never a parked cache; a re-join downloads nothing",
+    ownRig: true,
     run() {
-      // tools/tiny-joins.ts runs in its own rig home (a fresh Tiny, its own lease), so this
-      // scenario's slot stays untouched. It exits 1 naming each broken rule.
+      // tools/tiny-joins.ts runs in its own rig home (a fresh Tiny, its own lease) and exits 1
+      // naming each broken rule.
       const out = join(rig.root, "target", "accept", "tiny-keeps-what-it-loaded");
       const p = Bun.spawnSync(["bun.exe", join(rig.root, "tools", "tiny-joins.ts"), "--maps", "TheIsland", "--check", "--out", out], { stdout: "pipe", stderr: "pipe" });
       const text = p.stdout.toString() + p.stderr.toString();
@@ -254,15 +259,27 @@ async function main(argv: string[]): Promise<number> {
   rmSync(ev, { recursive: true, force: true });
   mkdirSync(ev, { recursive: true });
   say(`scenario ${id}: ${s.says}`);
-  const lease = await rig.acquireOrWait(`accept:${id}`, rig.DEFAULT_LEASE_TTL_S, { wait: true });
   let result: { id: string; ok: boolean; why: string } = { id, ok: false, why: "" };
+  const attempt = async (run: () => Promise<void> | void) => {
+    try {
+      await run();
+      result = { id, ok: true, why: "passed" };
+    } catch (e) {
+      result = { id, ok: false, why: e instanceof Error ? e.message : String(e) };
+      console.error(`FAIL ${result.why}`);
+      if (!(e instanceof Fail) && e instanceof Error && e.stack) console.error(e.stack);
+    }
+  };
+  if (s.ownRig) {
+    await attempt(s.run);
+    writeFileSync(join(ev, "result.json"), JSON.stringify(result, null, 2));
+    say(`${result.ok ? "PASS" : "FAIL"} ${id}; evidence ${ev}`);
+    return result.ok ? 0 : 1;
+  }
+  const run = s.run;
+  const lease = await rig.acquireOrWait(`accept:${id}`, rig.DEFAULT_LEASE_TTL_S, { wait: true });
   try {
-    await s.run(lease);
-    result = { id, ok: true, why: "passed" };
-  } catch (e) {
-    result = { id, ok: false, why: e instanceof Error ? e.message : String(e) };
-    console.error(`FAIL ${result.why}`);
-    if (!(e instanceof Fail) && e instanceof Error && e.stack) console.error(e.stack);
+    await attempt(() => run(lease));
   } finally {
     // A pass leaves the run's session game up for the next scenario (closed after an idle window); anything
     // else closes it, so a broken game is never reused.

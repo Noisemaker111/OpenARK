@@ -183,11 +183,19 @@ function waitWorldSpawn(diag: string, pid: number): "world" | "dropped" | "creat
  * already in the files, so the next join loads from disk. Counted, never hidden. */
 const MAX_JOINS = 3;
 
-/** `game join` returns once the join is sent; the world wait decides how it ends. */
+/** `game join` returns once the join is sent, but the game thread must take it first; a cold load
+ * that starts at once holds the game thread past that wait (Dec 14: "timed out after 4000 ms
+ * waiting for the game thread (op join)" with "Loading The Island" in the log). The world wait
+ * decides how the join ends. */
 function joinServer(lease: RigLease, target: string, pid: number, password: string | undefined): void {
   const args = ["game", "join", target, "--pid", String(pid), "--timeout", "300"];
-  if (password) rig.openark([...args, "--password-stdin"], [0], password, lease);
-  else rig.openark(args, [0], undefined, lease);
+  try {
+    if (password) rig.openark([...args, "--password-stdin"], [0], password, lease);
+    else rig.openark(args, [0], undefined, lease);
+  } catch (e) {
+    if (!/waiting for the game thread/.test((e as Error).message)) throw e;
+    rig.say(`join taken; the game thread is loading the world`);
+  }
 }
 
 /** The GPU holds two ARKs. While the shared accept slots run theirs, wait for them to exit
