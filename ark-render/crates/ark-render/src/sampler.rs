@@ -166,6 +166,15 @@ impl Sampler {
     /// Samples the given threads (by id) every `period_ms`, counting functions of the
     /// module at `base..end`.
     pub fn start(thread_ids: &[u32], base: u64, end: u64, period_ms: u32) -> Option<Sampler> {
+        Self::start_gated(thread_ids, base, end, period_ms, None)
+    }
+
+    /// Like [`Sampler::start`], but while `gate` is `Some` and false the sampler thread
+    /// only waits: no thread is ever suspended. That makes the sampler cheap enough to
+    /// leave running for the whole session and switch on for a synchronous load, where
+    /// the game-thread tick that would otherwise start it never returns until the load
+    /// is over.
+    pub fn start_gated(thread_ids: &[u32], base: u64, end: u64, period_ms: u32, gate: Option<Arc<AtomicBool>>) -> Option<Sampler> {
         let mut targets = vec![];
         for &id in thread_ids {
             let h = unsafe { OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, id) };
@@ -199,6 +208,7 @@ impl Sampler {
             });
         }
         let (c, s) = (counts.clone(), stop.clone());
+        let gate = gate.unwrap_or_else(|| Arc::new(AtomicBool::new(true)));
         let suspended_ns = Arc::new(AtomicU64::new(0));
         let held = suspended_ns.clone();
         std::thread::spawn(move || {
@@ -217,6 +227,9 @@ impl Sampler {
                         SetWaitableTimer(timer, &due, 0, None, std::ptr::null(), 0);
                         WaitForSingleObject(timer, INFINITE);
                     }
+                }
+                if !gate.load(Relaxed) {
+                    continue;
                 }
                 for (i, t) in targets.iter().enumerate() {
                     suspended.store(i as u64, Release);

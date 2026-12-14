@@ -1,8 +1,11 @@
 //! Structured JSONL event bus, hitch/heartbeat worker, live PDB profiler, and F1 console hotkey.
 mod crash;
 mod failures;
+pub mod loadprofile;
 pub mod report;
 pub mod telemetry;
+
+pub use loadprofile::LoadProfileScope;
 
 pub use crate::ue::win::json_escape;
 pub use failures::take_last_failure;
@@ -14,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use crate::sampler::{Counts, Sampler};
+use crate::sampler::Counts;
 use crate::ue::{FString, ark_has_focus, function_name, is_key_down, redact_secrets};
 
 static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -24,13 +27,6 @@ static LAST_HITCH_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_SNAPSHOT_MS: AtomicU64 = AtomicU64::new(0);
 static HITCH_COUNT: AtomicU64 = AtomicU64::new(0);
 
-struct LiveSampler {
-    sampler: Sampler,
-    prev: Vec<Counts>,
-}
-
-static LIVE_SAMPLER: Mutex<Option<LiveSampler>> = Mutex::new(None);
-static LIVE_SAMPLER_INIT: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Default)]
 struct GameContext {
@@ -350,22 +346,13 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     }
 }
 
-/// How often the live `SuspendThread` profiler samples the game and render threads:
-/// opt-in only via `-arkprofile` (50 Hz). Normal play never suspends Game/Render threads
-/// (eliminating `RtlLookupFunctionEntry` lock-inversion stutters and watchdog resume races).
-/// Benchmark mode starts its own 1000 Hz sampler via `bench::record::start_sampler()`.
-fn sampler_period_ms() -> Option<u32> {
-    static P: OnceLock<Option<u32>> = OnceLock::new();
-    *P.get_or_init(|| crate::has_switch("-arkprofile").then_some(20))
-}
-
 /// Time the profiler has held the sampled threads suspended so far.
 fn sampler_cost_ns() -> u64 {
-    LIVE_SAMPLER.try_lock().ok().and_then(|g| g.as_ref().map(|s| s.sampler.suspended_ns())).unwrap_or(0)
+    loadprofile::sampler_cost_ns()
 }
 
-/// Called from `UGameEngine::Tick` on the game thread: starts the profiler when
-/// `sampler_period_ms` asks for it and handles the `F1` console hotkey.
+/// Called from `UGameEngine::Tick` on the game thread: starts the profiler when wanted
+/// (see `loadprofile::maybe_start_from_tick`) and handles the `F1` console hotkey.
 pub fn on_game_tick(engine: *mut c_void) {
     if IN_WORLD.load(Relaxed) {
         let frames = WORLD_FRAMES.fetch_add(1, Relaxed) + 1;
@@ -377,32 +364,7 @@ pub fn on_game_tick(engine: *mut c_void) {
         crate::graphics::on_game_tick();
         crate::report::upload_pending();
     }
-    if crate::in_shootergame()
-        && sampler_period_ms().is_some()
-        && (!crate::bench::is_bench_mode() || crate::has_switch("-arktimeline"))
-        && !LIVE_SAMPLER_INIT.swap(true, Relaxed)
-    {
-        if let Some(s) = crate::symbols() {
-            let base = crate::exe_base();
-            let size = unsafe { crate::ue::pe_image_size(base) } as u64;
-            let gt = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
-            let mut ids = vec![gt];
-            if let Some(r) = s.rva("?GRenderThreadId@@3IA") {
-                let rt = unsafe { *((base + r as usize) as *const u32) };
-                if rt != 0 && rt != gt {
-                    ids.push(rt);
-                }
-            }
-            let period = sampler_period_ms().unwrap_or(20);
-            if let Some(sampler) = Sampler::start(&ids, base as u64, base as u64 + size, period) {
-                let prev = sampler.counts();
-                if let Ok(mut g) = LIVE_SAMPLER.lock() {
-                    *g = Some(LiveSampler { sampler, prev });
-                }
-                crate::log(&format!("diag: live {}Hz PDB profiler active ({} thread(s))", 1000 / period, ids.len()));
-            }
-        }
-    }
+    loadprofile::maybe_start_from_tick();
 
     // F1 (VK_F1 = 0x70) opens UConsole::StartTyping directly even when Slate menus swallow Tab.
     if crate::in_shootergame() && !engine.is_null() {
@@ -526,18 +488,7 @@ pub(crate) fn top_chains(c: &Counts, k: usize) -> Vec<String> {
 }
 
 fn take_sampler_diff() -> (Counts, Counts) {
-    let Ok(mut g) = LIVE_SAMPLER.try_lock() else {
-        return (Counts::default(), Counts::default());
-    };
-    let Some(ls) = g.as_mut() else {
-        return (Counts::default(), Counts::default());
-    };
-    let now = ls.sampler.counts();
-    let prev = std::mem::replace(&mut ls.prev, now.clone());
-    let empty = Counts::default();
-    let gt_diff = now.first().map(|c| c.since(prev.first().unwrap_or(&empty))).unwrap_or_default();
-    let rt_diff = now.get(1).map(|c| c.since(prev.get(1).unwrap_or(&empty))).unwrap_or_default();
-    (gt_diff, rt_diff)
+    loadprofile::take_sampler_diff()
 }
 
 pub(crate) fn flush_final_sample() {
@@ -786,9 +737,7 @@ pub fn on_deactivate() {
     IS_LOADING.store(false, Relaxed);
     WORLD_FRAMES.store(0, Relaxed);
     let _ = WORLD_CLOCK.try_with(|c| c.borrow_mut().reset());
-    if let Ok(mut g) = LIVE_SAMPLER.lock() {
-        *g = None;
-    }
+    loadprofile::on_deactivate();
 }
 
 pub fn install() {
