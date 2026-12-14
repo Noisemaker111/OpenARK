@@ -129,6 +129,7 @@ fn every_former_ark_invocation_still_parses() {
         &["vigil", "status"],
         &["save-census", "a.ark", "b.ark"],
         &["backup"],
+        &["backup", "offsite"],
         &["backups"],
         &["restore-map", "island"],
         &["restore-map", "island", "latest"],
