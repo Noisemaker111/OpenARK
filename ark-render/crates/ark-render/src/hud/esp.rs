@@ -762,7 +762,6 @@ mod local_scan {
     const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
 
     type GetWorldFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
-    type GetPlayerCharFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
     type StaticClassFn = unsafe extern "system" fn() -> *mut c_void;
     type GetAllActorsFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut TArray<*mut c_void>);
     type WeakGetFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
@@ -770,7 +769,6 @@ mod local_scan {
 
     struct LocalPawnFns {
         get_world: GetWorldFn,
-        get_player_char: Option<GetPlayerCharFn>,
         shooter_char_class: StaticClassFn,
         get_all_actors: GetAllActorsFn,
         weak_get: Option<WeakGetFn>,
@@ -793,7 +791,6 @@ mod local_scan {
                 Some(unsafe {
                     LocalPawnFns {
                         get_world: std::mem::transmute(gw),
-                        get_player_char: sym(SYM_GET_PLAYER_CHAR).map(|a| std::mem::transmute(a)),
                         shooter_char_class: std::mem::transmute(cls),
                         get_all_actors: std::mem::transmute(get_all),
                         weak_get: sym(SYM_WEAK_PTR_GET).map(|a| std::mem::transmute(a)),
@@ -854,9 +851,8 @@ mod local_scan {
             return Vec::new();
         }
         let local_pawn = pawn_of(pc) as usize;
-        let local_surv = f
-            .get_player_char
-            .map(|g| unsafe { g(pc) } as usize)
+        let local_surv = crate::ue::player_character(pc)
+            .map(|s| s.ptr() as usize)
             .filter(|&p| p >= 0x10000)
             .unwrap_or(local_pawn);
 

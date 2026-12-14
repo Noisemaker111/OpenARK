@@ -821,7 +821,8 @@ mod live {
     fn snapshot_player(p: Player) -> Option<PlayerSnapshot> {
         let id = identity_of(p);
         let name = clean_wire_name(&players::name(p), 32);
-        let (survivor, dino) = players::resolve_survivor(p.pc);
+        let (survivor, dino) = p.resolve();
+        let survivor = survivor.map_or(0, ark_modkit::Survivor::ptr);
         let dead = survivor == 0 || reflect::get_bool(survivor, "bIsDead").unwrap_or(false);
         let alive = !dead && survivor != 0;
         let loc_actor = if dino != 0 { dino } else { survivor };
@@ -945,7 +946,7 @@ mod live {
                 return PawnResolution::Survivor { ptr: pawn, is_dead };
             }
             if reflect::is_a(pawn, "PrimalDinoCharacter") {
-                let (survivor, _) = players::resolve_survivor(pc);
+                let survivor = ark_server_abi::survivor::survivor(pc).map_or(0, ark_modkit::Survivor::ptr);
                 let rider = (survivor != 0 && survivor != pawn && reflect::is_a(survivor, "ShooterCharacter"))
                     .then(|| (survivor, reflect::get_bool(survivor, "bIsDead").unwrap_or(false)));
                 return PawnResolution::Mount { mount_ptr: pawn, rider };
@@ -1092,7 +1093,8 @@ mod live {
 
     fn handle_admin_tp_xy(gm: usize, p: Player, x: f32, y: f32) {
         let is_adm = players::is_admin(p);
-        let (ssurv, sdino) = players::resolve_survivor(p.pc);
+        let (ssurv, sdino) = p.resolve();
+        let ssurv = ssurv.map_or(0, ark_modkit::Survivor::ptr);
         let sender_alive = ssurv != 0 && !reflect::get_bool(ssurv, "bIsDead").unwrap_or(false);
         let actor_to_move = if sdino != 0 { sdino } else { ssurv };
         let (cur_pos, cur_yaw) = if actor_to_move != 0 {
@@ -1137,7 +1139,8 @@ mod live {
         let target_player = on.iter().copied().find(|&cand| identity_of(cand).matches_query(target_query));
         let (target_id, target_alive, target_loc, target_yaw) = match target_player {
             Some(tp) => {
-                let (tsurv, tdino) = players::resolve_survivor(tp.pc);
+                let (tsurv, tdino) = tp.resolve();
+                let tsurv = tsurv.map_or(0, ark_modkit::Survivor::ptr);
                 let alive = tsurv != 0 && !reflect::get_bool(tsurv, "bIsDead").unwrap_or(false);
                 let anchor = if tdino != 0 { tdino } else { tsurv };
                 let (loc, yaw) = if anchor != 0 {
@@ -1150,7 +1153,8 @@ mod live {
             None => (None, false, None, 0.0),
         };
 
-        let (ssurv, sdino) = players::resolve_survivor(p.pc);
+        let (ssurv, sdino) = p.resolve();
+        let ssurv = ssurv.map_or(0, ark_modkit::Survivor::ptr);
         let sender_alive = ssurv != 0 && !reflect::get_bool(ssurv, "bIsDead").unwrap_or(false);
         let (anchor_loc, anchor_yaw, extra_z) = if bring {
             let s_actor = if sdino != 0 { sdino } else { ssurv };
@@ -1183,7 +1187,8 @@ mod live {
 
         let actor_to_move = if bring {
             let tp = target_player.unwrap();
-            let (tsurv, tdino) = players::resolve_survivor(tp.pc);
+            let (tsurv, tdino) = tp.resolve();
+            let tsurv = tsurv.map_or(0, ark_modkit::Survivor::ptr);
             if tdino != 0 { tdino } else { tsurv }
         } else {
             if !sender_alive {

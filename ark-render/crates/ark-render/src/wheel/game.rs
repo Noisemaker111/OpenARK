@@ -33,7 +33,6 @@ const SYM_GET_PLAYER_CHAR: &str = "?GetPlayerCharacter@AShooterPlayerController@
 
 type TriggerActionFn = unsafe extern "system" fn(*mut c_void, i32);
 type TryMoveToFn = unsafe extern "system" fn(*mut c_void);
-type GetPlayerCharFn = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
 type UseOntoFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void);
 
 /// Biggest inventory we walk (ARK's cap is 300 slots plus engrams).
@@ -104,7 +103,6 @@ impl Order {
 struct Fns {
     trigger_action: TriggerActionFn,
     try_move_to: TryMoveToFn,
-    get_player_char: GetPlayerCharFn,
 }
 
 fn fns() -> Option<&'static Fns> {
@@ -113,7 +111,6 @@ fn fns() -> Option<&'static Fns> {
         Some(Fns {
             trigger_action: GameFn::<TriggerActionFn>::from_addr(sym(SYM_TRIGGER_ACTION)?)?.as_fn(),
             try_move_to: GameFn::<TryMoveToFn>::from_addr(sym(SYM_TRY_MOVE_TO)?)?.as_fn(),
-            get_player_char: GameFn::<GetPlayerCharFn>::from_addr(sym(SYM_GET_PLAYER_CHAR)?)?.as_fn(),
         })
     })
     .as_ref()
@@ -136,10 +133,11 @@ fn obj(addr: usize) -> Option<GamePtr<u8>> {
     GamePtr::<u8>::new(addr)
 }
 
+/// The survivor (Block 1 handle via `ue::player_character`, never the dino
+/// pawn) as a typed pointer for this module's field reads.
 fn player_character(pc: *mut c_void) -> Option<GamePtr<u8>> {
-    let f = fns()?;
-    let pc = GamePtr::<c_void>::from_ptr(pc)?;
-    obj(unsafe { (f.get_player_char)(pc.as_mut_ptr()) } as usize)
+    let survivor = crate::ue::player_character(pc)?;
+    obj(survivor.ptr() as usize)
 }
 
 /// Runs one dino order on the game thread. Returns false when there is no player character.

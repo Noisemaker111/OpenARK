@@ -1830,15 +1830,12 @@ unsafe fn tick_inspect_3d_preview(
 ) -> usize {
     use crate::game::field::{ACharacter_Mesh, APrimalCharacter_MountedDino, AShooterCharacter_RidingDino};
     type GetWorldFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
-    type GetPlayerCharFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
     type WeakGetFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
 
-    static SYMS: OnceLock<(Option<GetWorldFn>, Option<GetPlayerCharFn>, Option<WeakGetFn>)> = OnceLock::new();
-    let &(get_world, get_char, weak_get) = SYMS.get_or_init(|| unsafe {
+    static SYMS: OnceLock<(Option<GetWorldFn>, Option<WeakGetFn>)> = OnceLock::new();
+    let &(get_world, weak_get) = SYMS.get_or_init(|| unsafe {
         (
             sym("?GetWorld@AActor@@UEBAPEAVUWorld@@XZ").map(|a| std::mem::transmute(a)),
-            sym("?GetPlayerCharacter@AShooterPlayerController@@QEBAPEAVAShooterCharacter@@XZ")
-                .map(|a| std::mem::transmute(a)),
             sym("?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ").map(|a| std::mem::transmute(a)),
         )
     });
@@ -1849,8 +1846,8 @@ unsafe fn tick_inspect_3d_preview(
     if (world as usize) < 0x10000 {
         return host.render_target_res();
     }
-    let local_survivor = get_char
-        .map(|g| unsafe { g(pc) })
+    let local_survivor = crate::ue::player_character(pc)
+        .map(ark_modkit::Survivor::ptr)
         .filter(|p| (*p as usize) >= 0x10000)
         .unwrap_or_else(|| crate::ue::pawn_of(pc));
 

@@ -784,6 +784,9 @@ fn main() {
     let mut pack_threads: Option<usize> = None;
     let mut pack_dedup = true;
     let mut pack_codec = WireCodec::Zstd;
+    let mut read_bench_blocks = 20_000usize;
+    let mut read_bench_threads = 0usize;
+    let mut read_bench_jsonl: Option<PathBuf> = None;
 
     let mut i = 2;
     while i < args.len() {
@@ -869,6 +872,10 @@ fn main() {
                 i += 2;
                 continue;
             }
+            ("--cache-dir", Some(v)) => { ark_root = PathBuf::from(v); i += 2; continue; }
+            ("--blocks", Some(v)) => { read_bench_blocks = v.parse().unwrap_or(read_bench_blocks); i += 2; continue; }
+            ("--jsonl", Some(v)) => { read_bench_jsonl = Some(PathBuf::from(v)); i += 2; continue; }
+            ("--read-threads", Some(v)) => { read_bench_threads = v.parse().unwrap_or(read_bench_threads); i += 2; continue; }
             ("--in-process", _) => {
                 bench_in_process = true;
                 i += 1;
@@ -965,9 +972,10 @@ fn main() {
         "lint" | "lint-maps" => run_lint(&ark_root, json_out),
         "dedup" => run_dedup(&ark_root, mb_per_group),
         "bench" => run_bench(&ark_root, max_mib, cache_mib),
+        "read-bench" => ark_stream::read_bench::run_cli(&ark_root, read_bench_blocks, read_bench_threads.max(pack_threads.unwrap_or(0)), read_bench_jsonl.as_deref()),
         _ => {
             eprintln!(
-                "Usage: ark-stream <pack-origin|serve|bench-http|lint|lint-maps|bench|dedup> [--ark-root|--root PATH] [--json]\n  pack-origin: --root PATH --out DIR [--codec zstd|lz4|raw] [--texwire off|lossless|rdo] [--threads N] [--no-dedup] [--skip-sm4|--include-sm4]\n  serve: [--bind 127.0.0.1:17780|none] [--http-bind 0.0.0.0:8792] [--pack-dir DIR] [--server-cache-mb 128] [--max-conns 512] [--idle-timeout-s 30] [--envelope-dir DIR] [--http-codec zstd|lz4] [--static-mirror] [--codec lz4|zstd|raw] [--skip-sm4|--include-sm4]\n  bench-http: [--corpus-mib 512] [--workers 16] [--requests 250] [--bench-cache-mb 256] [--prepack] [--in-process] [--keep] [--json]\n  bench: [--max-mib 160] [--cache-mib 24]   dedup: [--mb-per-group 128]"
+                "Usage: ark-stream <pack-origin|serve|bench-http|lint|lint-maps|bench|read-bench|dedup> [--ark-root|--root PATH] [--json]\n  pack-origin: --root PATH --out DIR [--codec zstd|lz4|raw] [--texwire off|lossless|rdo] [--threads N] [--no-dedup] [--skip-sm4|--include-sm4]\n  serve: [--bind 127.0.0.1:17780|none] [--http-bind 0.0.0.0:8792] [--pack-dir DIR] [--server-cache-mb 128] [--max-conns 512] [--idle-timeout-s 30] [--envelope-dir DIR] [--http-codec zstd|lz4] [--static-mirror] [--codec lz4|zstd|raw] [--skip-sm4|--include-sm4]\n  bench-http: [--corpus-mib 512] [--workers 16] [--requests 250] [--bench-cache-mb 256] [--prepack] [--in-process] [--keep] [--json]\n  read-bench: [--cache-dir DIR] [--blocks 20000] [--threads N] [--jsonl PATH]\n  bench: [--max-mib 160] [--cache-mib 24]   dedup: [--mb-per-group 128]"
             );
             std::process::exit(2);
         }

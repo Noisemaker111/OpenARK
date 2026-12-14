@@ -430,21 +430,32 @@ impl Command for Backups {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackupArgs {
+    #[serde(default)]
+    reason: Option<String>,
+}
+
 pub struct Backup;
 impl Command for Backup {
-    type Args = NoArgs;
+    type Args = BackupArgs;
     type Output = Value;
     const NAME: &'static str = "backup";
     const SUMMARY: &'static str = "save every running map and back up every world now";
-    const ARGS: &'static [Arg] = &[];
+    const ARGS: &'static [Arg] = &[Arg::optional("reason", "backup reason in the file name (default manual, e.g. offsite)")];
     const ACCESS: Access = Access::Friend;
     const JOB: bool = true;
-    async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
+    async fn run(ctx: Ctx, a: BackupArgs) -> Result<Value, ApiError> {
+        let reason = a.reason.unwrap_or_else(|| "manual".into());
+        if reason.is_empty() || !reason.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.')) {
+            return Err(ApiError::bad("backup reason may only contain letters, numbers, '-', '_' and '.'"));
+        }
         start_job(&ctx.app, &ctx.who, "backup", None, |c| async move {
             for m in server::running(&c).await {
                 let _ = server::rcon(&c, &m, "SaveWorld").await;
             }
-            server::backup(&c, "manual").await.map(|_| ())
+            server::backup(&c, &reason).await.map(|_| ())
         })
     }
 }

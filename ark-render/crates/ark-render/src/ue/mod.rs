@@ -72,21 +72,46 @@ pub fn pawn_of(pc: *mut c_void) -> *mut c_void {
     unsafe { read(pc, AController_Pawn) }
 }
 
-/// The local survivor (`AShooterPlayerController::GetPlayerCharacter`): the pawn when it is
-/// an `AShooterCharacter`, else the last controlled survivor (the rider while riding), else
-/// null. Riding a Bronto possessed the dino and `pawn_of(pc) + AShooterCharacter_CurrentWeapon`
-/// read two dino ints as the pointer 0x100000001 (crash, Dec 13 2026).
-pub fn player_character(pc: *mut c_void) -> *mut c_void {
-    use game_toolkit::{call::GameFn, ptr::GamePtr};
-    type GetPlayerCharacter = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
-    static F: OnceLock<Option<GameFn<GetPlayerCharacter>>> = OnceLock::new();
-    let f = F.get_or_init(|| {
-        sym("?GetPlayerCharacter@AShooterPlayerController@@QEBAPEAVAShooterCharacter@@XZ").and_then(GameFn::from_addr)
-    });
-    let (Some(f), Some(pc)) = (f, GamePtr::<c_void>::from_ptr(pc)) else { return std::ptr::null_mut() };
-    let c = unsafe { f.as_fn()(pc.as_mut_ptr()) };
-    GamePtr::<c_void>::from_ptr(c).map_or(std::ptr::null_mut(), GamePtr::as_mut_ptr)
+/// Block 1 client adapter (`survivor-access`, `ark_modkit::survivor`): the
+/// only resolution of a player controller to its survivor in the payload.
+/// `GetPlayerCharacter` returns the pawn when it is an `AShooterCharacter`,
+/// else the last controlled survivor (the rider while riding) — never the
+/// possessed dino. Riding a Bronto possessed the dino and
+/// `pawn_of(pc) + AShooterCharacter_CurrentWeapon` read two dino ints as the
+/// pointer 0x100000001 (crash, Dec 13 2026); read survivor fields through
+/// the [`Survivor`] handle this mints, never through [`pawn_of`].
+pub struct ClientSurvivorAccess;
+
+impl ark_modkit::SurvivorAccess for ClientSurvivorAccess {
+    type PlayerController = *mut c_void;
+    type Ptr = *mut c_void;
+
+    fn resolve_survivor_ptr(pc: *mut c_void) -> Option<*mut c_void> {
+        use game_toolkit::{call::GameFn, ptr::GamePtr};
+        type GetPlayerCharacter = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
+        static F: OnceLock<Option<GameFn<GetPlayerCharacter>>> = OnceLock::new();
+        let f = F.get_or_init(|| {
+            sym("?GetPlayerCharacter@AShooterPlayerController@@QEBAPEAVAShooterCharacter@@XZ").and_then(GameFn::from_addr)
+        });
+        let (Some(f), Some(pc)) = (f, GamePtr::<c_void>::from_ptr(pc)) else { return None };
+        let c = unsafe { f.as_fn()(pc.as_mut_ptr()) };
+        GamePtr::<c_void>::from_ptr(c).and_then(|p| {
+            let ptr = p.as_mut_ptr();
+            (!ptr.is_null()).then_some(ptr)
+        })
+    }
 }
+
+/// The local survivor behind a player controller, as a handle for
+/// `AShooterCharacter_*` field reads; `None` in menus/spectate or when the
+/// symbol is missing. The only way to obtain a [`Survivor`] in the payload.
+pub fn player_character(pc: *mut c_void) -> Option<ark_modkit::Survivor<*mut c_void>> {
+    <ClientSurvivorAccess as ark_modkit::SurvivorAccess>::survivor(pc)
+}
+
+/// Re-exported so payload code names the handle without depending on the
+/// modkit path directly.
+pub use ark_modkit::Survivor;
 
 /// Reads an `AActor`'s world translation (`RootComponent->ComponentToWorld.Translation`).
 #[inline]

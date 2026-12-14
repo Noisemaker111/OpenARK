@@ -1702,7 +1702,8 @@ mod live {
                 let tribe = players::tribe_id(p);
                 let team_str = tribe.to_string();
                 let is_admin = players::is_admin(p) == Some(true);
-                let (survivor, dino) = players::resolve_survivor(p.pc);
+                let (survivor, dino) = p.resolve();
+                let survivor = survivor.map_or(0, ark_modkit::Survivor::ptr);
                 let pawn = reflect::get::<usize>(p.pc, "Pawn").unwrap_or(0);
                 let is_spectator = reflect::get_bool(p.state, "bIsSpectator").unwrap_or(false)
                     || (pawn != 0 && reflect::is_a(pawn, "SpectatorPawn"));
@@ -1989,7 +1990,8 @@ mod live {
             if attacker_sid == 0 || victim_sid == 0 || attacker_sid == victim_sid {
                 return;
             }
-            let (att_survivor, att_dino) = players::resolve_survivor(attacker_pc);
+            let (att_survivor, att_dino) = ark_server_abi::survivor::resolve(attacker_pc);
+            let att_survivor = att_survivor.map_or(0, ark_modkit::Survivor::ptr);
             let riding_dino = att_dino != 0;
             let raw_weapon = if riding_dino {
                 String::new()

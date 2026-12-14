@@ -1,7 +1,7 @@
 //! Connected player discovery, tribe/Steam64/admin identity, survivor resolution, and client console/travel RPC wrappers.
 use ark_server_abi::offsets::{FIELD_NAME, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, PROP_LINK_NEXT, PROP_OFFSET, SLOT_PROCESS_EVENT, STRUCT_PROPERTY_LINK, STRUCT_SUPER, WILD_TEAM_MAX, prologue_ok};
 use ark_server_abi::reflect;
-use ark_server_abi::ue::{FString, WeakPtr, is_valid_uobj, make_fstring, read_fstring, weak_get};
+use ark_server_abi::ue::{FString, is_valid_uobj, make_fstring, read_fstring};
 use ark_server_abi::world::{call_by_name, find_function};
 use std::sync::OnceLock;
 
@@ -9,14 +9,25 @@ use std::sync::OnceLock;
 const UNIQUE_NET_ID_UINT64_OFF: usize = 0x50;
 /// Verified offset of `FTribeData::TribeID` inside `AShooterPlayerState::MyTribeData`.
 const TRIBE_DATA_ID_OFF: usize = 0x1c;
-/// Verified Linux offset of `AShooterPlayerController::LastControlledPlayerCharacter`
-/// (`TWeakObjectPtr<AShooterCharacter>`, `ServerRequestFastTravelToPoint` at `0xf6d949`).
-const LINUX_PC_LAST_CONTROLLED_CHAR_OFF: usize = 0x0a54;
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Player {
     pub state: usize,
     pub pc: usize,
+}
+
+impl Player {
+    /// Block 1 handle (`ark_modkit::survivor`): this player's survivor — the
+    /// pawn on foot, the rider while riding, never the dino; `None` when the
+    /// player has no survivor. `gm` is accepted for symmetry with the other
+    /// `*_with_gm` resolvers; resolution needs only the controller.
+    pub fn survivor(self, _gm: usize) -> Option<ark_modkit::Survivor<usize>> {
+        ark_server_abi::survivor::survivor(self.pc)
+    }
+
+    /// [`Player::survivor`] plus the ridden dino (`0` on foot), one resolution.
+    pub fn resolve(self) -> (Option<ark_modkit::Survivor<usize>>, usize) {
+        ark_server_abi::survivor::resolve(self.pc)
+    }
 }
 
 pub fn connected(game_mode: usize) -> Vec<Player> {
@@ -180,9 +191,8 @@ pub fn player_data_id(p: Player) -> i64 {
     if let Some(id) = reflect::get::<i64>(p.pc, "LinkedPlayerID").filter(|&v| v > 0) {
         return id;
     }
-    let (survivor, _) = resolve_survivor(p.pc);
-    if survivor != 0
-        && let Some(id) = reflect::get::<u64>(survivor, "LinkedPlayerDataID").filter(|&v| v > 0)
+    if let Some(survivor) = p.survivor(0)
+        && let Some(id) = reflect::get::<u64>(survivor.ptr(), "LinkedPlayerDataID").filter(|&v| v > 0)
     {
         return id as i64;
     }
@@ -306,64 +316,16 @@ pub fn sync_allowed_admins(gm: usize, on: &[Player]) {
 }
 
 /// Resolves `(survivor_shooter_character, ridden_dino)` for a player controller without ever
-/// returning a dino/mount as the survivor pointer.
+/// returning a dino/mount as the survivor pointer. Raw-tuple form of Block 1;
+/// prefer [`Player::survivor`]/[`Player::resolve`] (the handle) in new code.
+/// The resolution itself lives in `ark_server_abi::survivor`.
 pub fn resolve_survivor(pc: usize) -> (usize, usize) {
-    if !unsafe { is_valid_uobj(pc) } {
-        return (0, 0);
-    }
-    let pawn = reflect::get::<usize>(pc, "Pawn").unwrap_or(0);
-    if unsafe { is_valid_uobj(pawn) } {
-        if reflect::is_a(pawn, "ShooterCharacter") {
-            let dino = reflect::get::<WeakPtr>(pawn, "RidingDino")
-                .map_or(0, |w| weak_get(&w));
-            let dino = if unsafe { is_valid_uobj(dino) } && reflect::is_a(dino, "PrimalDinoCharacter") {
-                dino
-            } else {
-                0
-            };
-            return (pawn, dino);
-        }
-        if reflect::is_a(pawn, "PrimalDinoCharacter") {
-            let rider = reflect::get::<WeakPtr>(pawn, "Rider")
-                .map_or(0, |w| weak_get(&w));
-            if unsafe { is_valid_uobj(rider) } && reflect::is_a(rider, "ShooterCharacter") && rider != pawn {
-                return (rider, pawn);
-            }
-            let last = last_controlled_character(pc);
-            if last != 0 && last != pawn {
-                return (last, pawn);
-            }
-            return (0, pawn);
-        }
-    }
-    let last = last_controlled_character(pc);
-    if last != 0 {
-        let dino = reflect::get::<WeakPtr>(last, "RidingDino")
-            .map_or(0, |w| weak_get(&w));
-        let dino = if unsafe { is_valid_uobj(dino) } && reflect::is_a(dino, "PrimalDinoCharacter") {
-            dino
-        } else {
-            0
-        };
-        return (last, dino);
-    }
-    (0, 0)
+    ark_server_abi::survivor::resolve_survivor(pc)
 }
 
 /// Resolves `AShooterPlayerController::LastControlledPlayerCharacter` (reflected or Linux `+0x0a54`).
 pub fn last_controlled_character(pc: usize) -> usize {
-    if !unsafe { is_valid_uobj(pc) } {
-        return 0;
-    }
-    let wp = reflect::get::<WeakPtr>(pc, "LastControlledPlayerCharacter").unwrap_or_else(|| unsafe {
-        *((pc + LINUX_PC_LAST_CONTROLLED_CHAR_OFF) as *const WeakPtr)
-    });
-    let ch = weak_get(&wp);
-    if unsafe { is_valid_uobj(ch) } && reflect::is_a(ch, "ShooterCharacter") {
-        ch
-    } else {
-        0
-    }
+    ark_server_abi::survivor::last_controlled_character(pc)
 }
 
 struct ClientCmdFunc {
