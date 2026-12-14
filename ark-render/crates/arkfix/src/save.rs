@@ -5,7 +5,7 @@ use ark_contracts::kv::{atomic_write_logged, now_unix_s};
 use ark_contracts::paths::{BACKGROUND_SAVE_JSON, resolve_state_dir};
 use ark_contracts::receipts::BackgroundSaveReceipt;
 use ark_server_abi::offsets::{EXIT_SAVE_PENDING, REQUESTING_EXIT};
-use ark_server_abi::ue::FString;
+use ark_server_abi::ue::{FString, make_fstring};
 use ark_server_abi::watch::DirWatch;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 
 pub const HANDOVER_SAVE_REQ: &str = "handover-save.req";
 pub const HANDOVER_SAVE_DONE: &str = "handover-save.done";
+/// The handover's save goes here (state dir), not over the map's save: it leaves out what the
+/// standby has from warm.ark, so the map's save stays the last whole-world autosave.
+pub const HANDOVER_SAVE_ARK: &str = "handover-save.ark";
 
 const SAVE_WORLD: usize = 0xe64830;
 const CHEAT_SAVE_WORLD: usize = 0xd91710;
@@ -93,6 +96,8 @@ struct Child {
 static CHILD: Mutex<Option<Child>> = Mutex::new(None);
 static REDO: AtomicUsize = AtomicUsize::new(0);
 static PENDING_HANDOVER_REQ: Mutex<Option<String>> = Mutex::new(None);
+/// Set while the handover's save runs: `SaveToFile` writes here instead of the map's save.
+static HANDOVER_SAVE_TO: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 struct HandoverSaveWatcher {
     dir: PathBuf,
@@ -213,6 +218,14 @@ extern "C" fn save_to_file(
     classes: usize,
 ) -> *mut [usize; 2] {
     let orig: SaveToFile = unsafe { std::mem::transmute(SAVE_TO_FILE_ORIG.load(Ordering::Relaxed)) };
+    if let Some(to) = HANDOVER_SAVE_TO.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let t0 = Instant::now();
+        let (_f, f) = make_fstring(&to.to_string_lossy());
+        let (_t, t) = make_fstring(&format!("{}.tmp", to.to_string_lossy()));
+        let r = orig(ret, world, &f, &t, classes);
+        eprintln!("arkfix: handover save: SaveToFile {} in {:.1} ms (map save left as is)", to.display(), t0.elapsed().as_secs_f64() * 1e3);
+        return r;
+    }
     if !forkable() {
         return orig(ret, world, file, temp, classes);
     }
@@ -442,28 +455,59 @@ fn poll_handover_save_req(gm: usize) {
         let req_path = w.dir.join(HANDOVER_SAVE_REQ);
         let raw = std::fs::read_to_string(&req_path).ok()?;
         let _ = std::fs::remove_file(&req_path);
-        let id = raw.trim().to_string();
-        (!id.is_empty()).then_some(id)
+        let mut lines = raw.lines().map(str::trim);
+        let id = lines.next().unwrap_or_default().to_string();
+        let fork = lines.next() == Some("fork");
+        (!id.is_empty()).then_some((id, fork))
     });
-    let Some(req_id) = req_id else { return };
+    let Some((req_id, fork)) = req_id else { return };
 
     finish_child(true);
     *PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()) = Some(req_id);
+    let save_world_now = |gm: usize| unsafe {
+        let vt = *(gm as *const usize);
+        let f: extern "C" fn(usize, u8) = std::mem::transmute(*((vt + SAVE_WORLD_VSLOT) as *const usize));
+        f(gm, 0);
+    };
+    if fork {
+        // `<id>\nfork`: the whole world, forked like an autosave (players keep playing), for the
+        // standby's warm.ark at the start of a warm-up. The child's end writes the done receipt.
+        save_world_now(gm);
+        // Not forked (a child still running, exit pending): it saved here; answer now.
+        if let Some(id) = PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            write_handover_save_done(&id, true, "sync_fallback", 0.0, 0.0, 0, "ok");
+        }
+        return;
+    }
     let t0 = Instant::now();
     // A handover's save runs on the game thread, not in a forked child: the players have been told
     // to reconnect and their input is off, so nobody waits on this process's frames, and the swap
     // waits on the save. TheIsland testmap, 39 MB: forked child serialises in 1.2-2.6 s
     // (copy-on-write after the fork), the game thread in 0.9-1.3 s. Autosaves stay forked.
-    SYNC.fetch_add(1, Ordering::Relaxed);
-    unsafe {
-        let vt = *(gm as *const usize);
-        let f: extern "C" fn(usize, u8) = std::mem::transmute(*((vt + SAVE_WORLD_VSLOT) as *const usize));
-        f(gm, 0);
+    let to = resolve_state_dir().map(|d| d.join(HANDOVER_SAVE_ARK));
+    if let Some(p) = &to {
+        let _ = std::fs::remove_file(p);
     }
+    *HANDOVER_SAVE_TO.lock().unwrap_or_else(|e| e.into_inner()) = to.clone();
+    let carried = crate::handover_carry::before_save();
+    SYNC.fetch_add(1, Ordering::Relaxed);
+    save_world_now(gm);
     SYNC.fetch_sub(1, Ordering::Relaxed);
+    *HANDOVER_SAVE_TO.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    crate::handover_carry::after_save(carried);
     if let Some(remaining_id) = PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let ms = t0.elapsed().as_secs_f64() * 1e3;
-        write_handover_save_done(&remaining_id, true, "sync", ms, ms, 0, "ok");
+        // The panel splits this file (`file=`); without it, the map's save as before.
+        // UE writes the file on a task thread after SaveWorld returns; the panel waits for it.
+        let written = to;
+        let bytes = written.as_ref().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+        let mut body = format_handover_save_done(&remaining_id, true, "sync", ms, ms, bytes, "ok");
+        if let Some(p) = written {
+            body.push_str(&format!("file={}\n", p.display()));
+        }
+        if let Some(dir) = resolve_state_dir() {
+            atomic_write_logged("arkfix", &dir.join(HANDOVER_SAVE_DONE), &body);
+        }
     }
 }
 

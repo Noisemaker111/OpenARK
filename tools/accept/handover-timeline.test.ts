@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseClientTimeline, parseServerSummary, parseStandbyLines, roundOk } from "./handover-timeline.ts";
+import { clockCheck, diffCensus, parseCensus, parseClientTimeline, parseServerSummary, parseStandbyLines, roundOk, type ClockSample } from "./handover-timeline.ts";
 
 // rig-2 on testmap rigauth, Dec 14 2026 13:39Z (lines trimmed).
 const CLIENT = `[+ 669909ms] diag: HITCH #8 107ms (GT 94.0ms, RT 5.4ms, GPU 8.3ms)
@@ -51,6 +51,51 @@ describe("handover timeline", () => {
     expect(roundOk({ server: { lost: "rig: 2 items" }, client: stock, new_crashes: [] })).toBe(false);
     expect(roundOk({ server, client: stock, new_crashes: ["Dump1.dmp"] })).toBe(false);
     expect(roundOk({ server: null, client: stock, new_crashes: [] })).toBe(false);
+  });
+
+  test("the world clock passes a handover at its rate and fails a jump", () => {
+    // wd1, Dec 14 2026: 15.1 game s per s by day, handover between the pairs.
+    const c = (day: number, day_time: number, network_time: number, wall_ms: number): ClockSample => ({ day, day_time, network_time, wall_ms });
+    const before: [ClockSample, ClockSample] = [c(176, 34153.55, 808521.28, 0), c(176, 34308.28, 808531.52, 10_240)];
+    const after: [ClockSample, ClockSample] = [c(176, 35414.8, 808604.3, 83_100), c(176, 35492.34, 808609.55, 88_230)];
+    const ok = clockCheck(before, after);
+    expect(ok.ok).toBe(true);
+    expect(ok.jump_s).toBe(0);
+    // Six game hours further on after the same wall time.
+    const jumped = clockCheck(before, [c(176, 35414.8 + 21600, 808604.3, 83_100), c(176, 35492.34 + 21600, 808609.55, 88_230)]);
+    expect(jumped.ok).toBe(false);
+    expect(jumped.jump_s).toBeGreaterThan(20_000);
+    // A new day counts on from the old one; a network clock that restarts fails too.
+    expect(clockCheck([c(1, 86_000, 100, 0), c(1, 86_150, 110, 10_000)], [c(2, 800, 180, 80_000), c(2, 950, 190, 90_000)]).ok).toBe(true);
+    expect(clockCheck(before, [c(176, 35414.8, 3.0, 83_100), c(176, 35492.34, 8.2, 88_230)]).ok).toBe(false);
+    expect(roundOk({ server: { lost: "nothing lost" }, client: { hello_ms: 1 }, new_crashes: [], clock: jumped })).toBe(false);
+    // The world stands still for the handover's save and swap (7 s here): allowed up to the pause.
+    const paused: [ClockSample, ClockSample] = [c(176, 35414.8 - 105, 808604.3 - 7, 83_100), c(176, 35492.34 - 105, 808609.55 - 7, 88_230)];
+    expect(clockCheck(before, paused).ok).toBe(false);
+    expect(clockCheck(before, paused, 6.5).ok).toBe(true);
+    expect(clockCheck(before, paused, 2).ok).toBe(false);
+  });
+
+  test("a census diff lists changed classes and which supply crates stayed", () => {
+    const a = parseCensus("world-census v1 world_time=100.0 actors=6\nC\t3\tDodo_C\nC\t2\tSupplyCrate_Level03_C\nC\t1\tSupplyCrate_Level15_C\nS\tSupplyCrate_Level03_C\t0\t0\t0\nS\tSupplyCrate_Level03_C\t500\t0\t0\nS\tSupplyCrate_Level15_C\t9000\t0\t0\n");
+    const b = parseCensus("world-census v1 world_time=110.0 actors=5\nC\t3\tDodo_C\nC\t2\tSupplyCrate_Level03_C\nS\tSupplyCrate_Level03_C\t40\t0\t0\nS\tSupplyCrate_Level03_C\t-7000\t0\t0\n");
+    expect(a.world_time).toBe(100);
+    const d = diffCensus(a, b);
+    expect(d.classes).toEqual([["SupplyCrate_Level15_C", 1, 0]]);
+    expect(d.crates_kept).toBe(1);
+    expect(d.crates_lost.map((k) => k.at[0])).toEqual([500, 9000]);
+    expect(d.crates_new.map((k) => k.at[0])).toEqual([-7000]);
+  });
+
+  test("named crates match by name: a crate the new server put elsewhere is moved, not lost and new", () => {
+    const a = parseCensus("world-census v1 world_time=1.0 actors=2\nS\tSupplyCrate_Level15_C\t100\t0\t0\tSupplyCrate_Level15_C_3\t0\tVol_1\nS\tSupplyCrate_Level03_C\t0\t0\t0\tSupplyCrate_Level03_C_9\t1\tVol_2\nV\tVol_1\t1\t1\nV\tVol_2\t1\t2\n");
+    const b = parseCensus("world-census v1 world_time=2.0 actors=2\nS\tSupplyCrate_Level15_C\t0\t0\t30811\tSupplyCrate_Level15_C_3\t0\t-\nS\tSupplyCrate_Level03_C\t10\t0\t0\tSupplyCrate_Level03_C_9\t1\tVol_2\nV\tVol_1\t0\t1\nV\tVol_2\t1\t2\n");
+    expect(a.crates[1]).toEqual({ class: "SupplyCrate_Level03_C", at: [0, 0, 0], name: "SupplyCrate_Level03_C_9", unsaved: true, volume: "Vol_2" });
+    const d = diffCensus(a, b);
+    expect(d.crates_kept).toBe(1);
+    expect(d.crates_moved.map((m) => m.after.at[2])).toEqual([30811]);
+    expect([d.crates_lost.length, d.crates_new.length]).toEqual([0, 0]);
+    expect(d.volume_fill).toEqual([2, 1]);
   });
 
   test("server summary and standby lines become numbers", () => {

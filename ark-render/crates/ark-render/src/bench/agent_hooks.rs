@@ -44,6 +44,20 @@ pub(crate) fn agent_place() -> (Option<[f32; 3]>, Option<[f32; 3]>) {
     (place(f, pc), Some(rot))
 }
 
+/// The replicated world clock (`World->GameState`: day, time of day, network time), if any.
+pub(crate) fn agent_clock() -> Option<ark_contracts::agent::WorldClock> {
+    use crate::game::field::{AShooterGameState_DayNumber, AShooterGameState_DayTime, AShooterGameState_NetworkTime, UWorld_GameState};
+    use game_toolkit::ptr::GamePtr;
+    let e = ENGINE.get()?;
+    let world = GamePtr::<u8>::new(e.world)?.read_at::<usize>(0).and_then(GamePtr::<u8>::new)?;
+    let gs = world.read_at::<usize>(UWorld_GameState).and_then(GamePtr::<u8>::new)?;
+    Some(ark_contracts::agent::WorldClock {
+        day: gs.read_at(AShooterGameState_DayNumber)?,
+        day_time: gs.read_at(AShooterGameState_DayTime)?,
+        network_time: gs.read_at(AShooterGameState_NetworkTime)?,
+    })
+}
+
 /// Runs a console command on the local controller and returns its captured output.
 pub(crate) fn agent_console(cmd: &str) -> String {
     match ENGINE.get().and_then(|e| any_controller(e).map(|pc| (e, pc))) {

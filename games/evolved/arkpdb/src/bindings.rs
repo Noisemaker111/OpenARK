@@ -235,6 +235,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     // --- World Settings, GameState, DayCycle, Biomes & Spawners ---
     ("AShooterGameState", "DayNumber"),
     ("AShooterGameState", "NetworkTime"),
+    ("AShooterGameState", "DayTime"),
     ("AShooterGameState", "bDisableStructurePlacementCollision"),
     ("AShooterGameState", "bPreventFloatingFoundationsInAir"),
     ("ADayCycleManager", "CurrentTime"),

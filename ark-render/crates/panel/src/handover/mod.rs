@@ -175,7 +175,7 @@ fn sync_testmap_libs_to_state(t: &SuperviseTarget) {
 fn strip_mod_from_url_file(url_path: &Path, bad_mod: &str) {
     let Ok(raw) = std::fs::read_to_string(url_path) else { return };
     let kept: Vec<String> = crate::mods::started_with(&format!("?{}", raw.trim())).into_iter().filter(|id| id != bad_mod).collect();
-    let _ = std::fs::write(url_path, format!("{}\n", boot_mods::url_with_mods(&raw, &kept)));
+    let _ = ark_contracts::kv::atomic_write(url_path, &format!("{}\n", boot_mods::url_with_mods(&raw, &kept)));
 }
 
 #[cfg(unix)]
@@ -218,7 +218,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
     let child_pid_file = map_dir.join(CHILD_PID);
     let run_script = &t.run_script;
     let hdir = &t.hdir;
-    let _ = std::fs::write(&sup_pid, format!("{}\n", std::process::id()));
+    let _ = ark_contracts::kv::atomic_write(&sup_pid, &format!("{}\n", std::process::id()));
 
     let spawn_server = |standby_spec: Option<(&str, Option<&str>, Option<&str>, i32)>| -> Result<Child, String> {
         let mut cmd = Command::new("/bin/sh");
@@ -497,7 +497,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 standby = None;
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
                 if !hdir.join(HANDOVER_ERROR).exists() {
-                    let _ = std::fs::write(hdir.join(HANDOVER_ERROR), format!("standby exited early ({status})\n"));
+                    let _ = ark_contracts::kv::atomic_write(&hdir.join(HANDOVER_ERROR), &format!("standby exited early ({status})\n"));
                 }
             } else if last_nice_check.elapsed() >= Duration::from_secs(2) {
                 last_nice_check = Instant::now();
@@ -511,7 +511,11 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
 
         if standby.is_none() {
             let req = hdir.join("request");
-            if let Ok(raw) = std::fs::read_to_string(&req) {
+            // An empty request is one still being written (a writer without the atomic rename):
+            // taking it would boot a cold standby without its warm/delta saves (wd1, Dec 14 2026).
+            if let Ok(raw) = std::fs::read_to_string(&req)
+                && !raw.trim().is_empty()
+            {
                 let _ = std::fs::remove_file(&req);
                 for f in [HANDOVER_READY, HANDOVER_GO, HANDOVER_LIVE, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "standby.pid"] {
                     let _ = std::fs::remove_file(hdir.join(f));
@@ -542,7 +546,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                         standby = Some(sb);
                     }
                     Err(e) => {
-                        let _ = std::fs::write(hdir.join(HANDOVER_ERROR), format!("{e}\n"));
+                        let _ = ark_contracts::kv::atomic_write(&hdir.join(HANDOVER_ERROR), &format!("{e}\n"));
                     }
                 }
             }
@@ -560,13 +564,13 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 // server sockets in <0.1 ms before _exit(0), so we signal `go` immediately
                 // and reap the old process's 6.8 GB exit_mmap asynchronously.
                 unsafe { libc::kill(active.id() as libc::pid_t, libc::SIGUSR2) };
-                let _ = std::fs::write(hdir.join(HANDOVER_GO), "go\n");
+                let _ = ark_contracts::kv::atomic_write(&hdir.join(HANDOVER_GO), "go\n");
                 let old = std::mem::replace(&mut active, standby.take().expect("standby checked above"));
                 active_since = gate::now_unix();
                 reaping.push((old, Instant::now()));
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
                 let _ = ark_contracts::kv::atomic_write(&child_pid_file, &format!("{}\n", active.id()));
-                let _ = std::fs::write(hdir.join("swapped"), format!("{}\n", active.id()));
+                let _ = ark_contracts::kv::atomic_write(&hdir.join("swapped"), &format!("{}\n", active.id()));
             }
         }
 
@@ -595,6 +599,16 @@ pub fn supervise_testmap(_c: &Config, _name: &str) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The supervisor wakes on the handover dir's inotify events and reads what is there: a plain
+    /// `fs::write` shows it an empty file first (a cold standby booted from an empty `request`).
+    #[test]
+    fn handover_files_are_written_with_an_atomic_rename() {
+        for (name, src) in [("mod.rs", include_str!("mod.rs")), ("switch.rs", include_str!("switch.rs")), ("boot_mods.rs", include_str!("boot_mods.rs"))] {
+            let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+            assert!(!code.contains(concat!("std::fs::", "write(")), "{name}: use ark_contracts::kv::atomic_write");
+        }
+    }
 
     #[test]
     fn parses_handover_ready_and_live_receipts_with_owning_id_and_legacy_pid() {

@@ -304,6 +304,17 @@ fn resp_text(v: &Value) -> String {
         if let Some(srv) = state["server"].as_str() {
             lines.push(format!("server: {srv}"));
         }
+        let c = &state["clock"];
+        if c.is_object() {
+            let t = c["day_time"].as_f64().unwrap_or(0.0);
+            lines.push(format!(
+                "clock: day {} {:02}:{:02} · network time {:.1} s",
+                c["day"],
+                (t / 3600.0) as u32,
+                ((t % 3600.0) / 60.0) as u32,
+                c["network_time"].as_f64().unwrap_or(0.0)
+            ));
+        }
         let p = &state["player"];
         if p.is_object() {
             lines.push(format!(
