@@ -148,6 +148,18 @@ fn steam_origin_install_tracks_copied_manifests_and_needs_the_base_one() {
     let rep = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
     let r = rep.stream_readiness.unwrap();
     assert!(r.runnable_ready, "missing={:?}", r.missing_items);
+    // Files the game loaded, kept unpacked by the payload (materialize.rs), land in the streamed
+    // trees, SeekFreeContent included; Tiny stays runnable (launch refused it, Dec 14 2026).
+    for rel in ["ShooterGame/SeekFreeContent/PrimalEarth/CoreBlueprints/MeshBundle.uasset", "ShooterGame/Content/PrimalEarth/Dinos/Rex/Rex_Character_BP.uasset"] {
+        let p = fx.ase_stream_dir.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, b"loaded").unwrap();
+    }
+    let r = inspect_status(&cfg, Game::Ase).stream_readiness.unwrap();
+    assert!(r.runnable_ready, "materialized files must keep Tiny runnable, missing={:?}", r.missing_items);
+    // Payload-written, untracked (like ark-stream-cache): uninstall below only removes tracked files.
+    fs::remove_dir_all(fx.ase_stream_dir.join("ShooterGame/SeekFreeContent")).unwrap();
+    fs::remove_dir_all(fx.ase_stream_dir.join("ShooterGame/Content/PrimalEarth")).unwrap();
     let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
     let sc: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(swin64.join(STREAM_CONFIG_FILENAME)).unwrap()).unwrap();
