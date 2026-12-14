@@ -2,7 +2,8 @@
 // the player pawn into core body vs tail using real UE4 PhysX capsule sweep
 // (`AActor::K2_SetActorLocation(bSweep=true)`), proving the new `dino_collision` server lib
 // blocks on core bodies and passes through tails.
-import type { ObjRef, SimScenarioContext, SimScenarioResult, Vec3 } from "../rpc.ts";
+import type { ObjRef, Vec3 } from "../rpc.ts";
+import type { SimScenarioContext, SimScenarioResult } from "../runner.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const PLAYER_PAWN_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTest_Male_C";

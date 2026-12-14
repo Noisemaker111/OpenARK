@@ -14,7 +14,8 @@
 import { spawnSync } from "node:child_process";
 import { sshExec } from "../../../ark-render/tools/lib/ssh.ts";
 import { versionCode } from "../../release-version.ts";
-import type { ObjRef, SimClient, SimScenarioContext, SimScenarioResult } from "../rpc.ts";
+import type { ObjRef, SimClient } from "../rpc.ts";
+import type { SimScenarioContext, SimScenarioResult } from "../runner.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const GRACE_S = 45;

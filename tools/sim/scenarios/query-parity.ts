@@ -14,7 +14,8 @@
 // Run: openark sim run query-parity --testmap <changed> --json -- --vs <stock> [--witness <changed>] [--at "x,y,z"]
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { SimClient, type SimScenarioContext, type SimScenarioResult, type Vec3 } from "../rpc.ts";
+import { SimClient, type Vec3 } from "../rpc.ts";
+import type { SimScenarioContext, SimScenarioResult } from "../runner.ts";
 
 const KSL = "cdo:/Script/Engine.KismetSystemLibrary";
 /** `EObjectTypeQuery`: ObjectTypeQuery1 = WorldStatic, ObjectTypeQuery2 = WorldDynamic. */
