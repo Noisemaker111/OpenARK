@@ -2,6 +2,7 @@
 use ark_server_abi::offsets::{EXE_END, FUNCTION_FUNC};
 use ark_server_abi::world::{find_function, find_shooter_class};
 use std::ffi::CString;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub type Thunk = extern "C" fn(usize, usize, usize);
@@ -34,6 +35,22 @@ pub enum Wrapped {
     Failed(String),
 }
 
+/// Wrappers this build installed, as `(UFunction*, wrapper)`. A second feature wrapping the same
+/// RPC chains onto the first one's wrapper instead of failing, so features can share an RPC
+/// (crafting and the wardrobe both watch `ServerRequestActorItems`).
+static INSTALLED: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+/// The registry key every feature shares for one RPC's native exec thunk.
+fn rpc_key(class: &str, func: &str) -> String {
+    format!("RPC_{class}_{func}")
+}
+
+/// Where a new wrapper's calls go on: another wrapper this build put on the same RPC, else the
+/// engine's native thunk (by this feature's key, then by the RPC's shared key).
+pub fn resolve_orig(ours: &[(usize, usize)], func: usize, current: usize, native: impl Fn() -> Option<usize>) -> Option<usize> {
+    if ours.iter().any(|&(f, w)| f == func && w == current) { Some(current) } else { native() }
+}
+
 pub fn wrap(class: &str, func: &str, key: &str, wrapper: Thunk, orig: &AtomicUsize) -> Wrapped {
     let c = find_shooter_class(class);
     if c == 0 {
@@ -46,11 +63,22 @@ pub fn wrap(class: &str, func: &str, key: &str, wrapper: Thunk, orig: &AtomicUsi
     let slot = (f + FUNCTION_FUNC) as *mut usize;
     let adj = unsafe { *((f + FUNCTION_FUNC + 8) as *const usize) };
     let current = unsafe { *slot };
-    let Some(o) = native_orig(key, current).filter(|_| adj == 0) else {
+    if current == wrapper as usize {
+        return Wrapped::Ok;
+    }
+    let shared = rpc_key(class, func);
+    let mut ours = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+    let resolved = resolve_orig(&ours, f, current, || native_orig(key, current).or_else(|| native_orig(&shared, current)));
+    let Some(o) = resolved.filter(|_| adj == 0) else {
         return Wrapped::Failed(format!("{class}::{func} exec {current:#x}/{adj:#x} unexpected"));
     };
+    if o < EXE_END {
+        // Lets whichever feature wraps this RPC first after a hot reload find the native thunk.
+        let _ = native_orig(&shared, o);
+    }
     orig.store(o, Ordering::Relaxed);
     unsafe { *slot = wrapper as usize };
+    ours.push((f, wrapper as usize));
     Wrapped::Ok
 }
 
@@ -83,5 +111,21 @@ impl RetryInstall {
             return true;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_orig;
+
+    #[test]
+    fn a_second_wrapper_chains_onto_this_builds_first_one() {
+        let (func, wardrobe, native) = (0x1000, 0x7f00_0000_1000usize, 0x40_0000usize);
+        let ours = [(func, wardrobe)];
+        assert_eq!(resolve_orig(&ours, func, wardrobe, || None), Some(wardrobe), "chains, never asks the registry");
+        assert_eq!(resolve_orig(&ours, 0x2000, wardrobe, || Some(native)), Some(native), "another RPC's wrapper is not ours to chain");
+        // An older build's wrapper (after a hot reload) is not ours: go to the native thunk.
+        assert_eq!(resolve_orig(&[], func, 0x7e00_0000_2000, || Some(native)), Some(native));
+        assert_eq!(resolve_orig(&[], func, 0x7e00_0000_2000, || None), None);
     }
 }

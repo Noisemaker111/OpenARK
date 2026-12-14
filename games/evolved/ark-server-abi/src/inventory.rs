@@ -1,7 +1,7 @@
 //! `UPrimalInventoryComponent` / `UPrimalItem` reads and calls on the Linux server: item lists,
 //! recipes, craft queues, crafting counts and ARK's own remote-inventory transfers. Game thread only.
 use crate::offsets::{
-    FRAME_LOCALS, FRAME_NODE, OBJ_CLASS, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY_PROLOGUE,
+    FRAME_LOCALS, FRAME_NODE, OBJ_CLASS, OBJ_OUTER, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY, PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY_PROLOGUE,
     PROP_LINK_NEXT, PROP_OFFSET, SERVER_TRANSFER_FROM_REMOTE_INV_IMPL, SERVER_TRANSFER_FROM_REMOTE_INV_IMPL_PROLOGUE,
     SERVER_TRANSFER_TO_REMOTE_INV_IMPL, SERVER_TRANSFER_TO_REMOTE_INV_IMPL_PROLOGUE, SLOT_PROCESS_EVENT, STRUCT_PROPERTY_LINK,
     STRUCT_SUPER, prologue_ok,
@@ -23,6 +23,15 @@ pub fn natives_ok() -> bool {
 
 pub fn valid(obj: usize) -> bool {
     unsafe { is_valid_uobj(obj) }
+}
+
+/// The actor an inventory component belongs to (its outer object), 0 when unknown.
+pub fn owner(inv: usize) -> usize {
+    if !valid(inv) {
+        return 0;
+    }
+    let outer = unsafe { *((inv + OBJ_OUTER) as *const usize) };
+    if valid(outer) { outer } else { 0 }
 }
 
 /// `(name, offset)` of each parameter of a `UFunction`, in property-link order.
@@ -114,39 +123,54 @@ pub fn recipe(item: usize) -> Vec<(usize, bool)> {
         .collect()
 }
 
-/// `UPrimalItem::GetCraftingResourceRequirement(index)` (a BlueprintCallable `UFunction`, called
-/// through `ProcessEvent`): how many of recipe line `index` one craft takes.
-pub fn crafting_requirement(item: usize, index: usize) -> i32 {
-    let mut cls = reflect::obj_class(item);
-    let mut f = 0;
+/// The `UFunction` named `name` on `obj`'s class or the nearest superclass that declares it.
+fn find_function_in_chain(obj: usize, name: &str) -> usize {
+    let mut cls = reflect::obj_class(obj);
     for _ in 0..32 {
         if !is_canonical_ptr(cls) {
-            break;
+            return 0;
         }
-        f = find_function(cls, "GetCraftingResourceRequirement");
+        let f = find_function(cls, name);
         if f != 0 {
-            break;
+            return f;
         }
         cls = unsafe { *((cls + STRUCT_SUPER) as *const usize) };
     }
+    0
+}
+
+/// Calls the one-argument reflected function `name` on `obj` through `ProcessEvent` (ARK's own
+/// code, Blueprint overrides included) and reads its `ReturnValue`; `None` when it isn't there.
+fn call_one<A: Copy, R: Copy>(obj: usize, name: &str, arg: A) -> Option<R> {
+    let f = find_function_in_chain(obj, name);
     let ps = ufunction_params(f);
-    let (Some(arg), Some(ret)) = (
-        ps.iter().find(|p| p.0 != "ReturnValue").map(|p| p.1),
-        ps.iter().find(|p| p.0 == "ReturnValue").map(|p| p.1),
-    ) else {
-        return 0;
-    };
-    let mut buf = [0u8; 32];
-    if arg + 4 > buf.len() || ret + 4 > buf.len() {
-        return 0;
+    let a = ps.iter().find(|p| p.0 != "ReturnValue")?.1;
+    let r = ps.iter().find(|p| p.0 == "ReturnValue")?.1;
+    let mut buf = [0u64; 8];
+    let bytes = size_of_val(&buf);
+    if a + size_of::<A>() > bytes || r + size_of::<R>() > bytes {
+        return None;
     }
-    buf[arg..arg + 4].copy_from_slice(&(index as i32).to_le_bytes());
+    let base = buf.as_mut_ptr() as usize;
     unsafe {
-        let vt = *(item as *const *const usize);
+        *((base + a) as *mut A) = arg;
+        let vt = *(obj as *const *const usize);
         let process: extern "C" fn(usize, usize, usize) = std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT));
-        process(item, f, buf.as_mut_ptr() as usize);
+        process(obj, f, base);
+        Some(*((base + r) as *const R))
     }
-    i32::from_le_bytes(buf[ret..ret + 4].try_into().unwrap_or([0; 4]))
+}
+
+/// `UPrimalItem::GetCraftingResourceRequirement(index)` (a BlueprintCallable `UFunction`, called
+/// through `ProcessEvent`): how many of recipe line `index` one craft takes.
+pub fn crafting_requirement(item: usize, index: usize) -> i32 {
+    call_one::<i32, i32>(item, "GetCraftingResourceRequirement", index as i32).unwrap_or(0)
+}
+
+/// ARK's own `UPrimalInventoryComponent::RemoteInventoryAllowViewing(PC)`: whether this player may
+/// open `inv` right now (tribe, ownership, range, locks: the check ARK runs when they open it).
+pub fn allow_viewing(inv: usize, pc: usize) -> bool {
+    valid(inv) && valid(pc) && call_one::<usize, u8>(inv, "RemoteInventoryAllowViewing", pc).is_some_and(|b| b != 0)
 }
 
 /// The count `UPrimalItem::MeetBlueprintCraftingRequirements` sees for one resource class:
