@@ -114,7 +114,9 @@ export const rigWin64 = slot1.win64;
 export const rigAppData = slot1.appData;
 export const DESKTOP = slot1.desktop;
 /** OpenARK.exe built from this checkout (`cargo build --profile fast --bin ark-patcher` in installer/). */
-export const openarkExe = join(root, "target", "fast", "ark-patcher.exe");
+const builtExe = join(root, "target", "fast", "ark-patcher.exe");
+/** Each slot runs its own copy: check.ts relinks target/fast/ark-patcher.exe while a rig uses it (Access is denied). */
+export const slotExe = (slot: RigSlotName) => join(root, "target", "accept", "bin", `ark-patcher-${slot}.exe`);
 
 const t0 = performance.now();
 export const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${s}`);
@@ -261,9 +263,10 @@ function resolveSlotPaths(slotOrLease: RigSlotName | RigLease = "rig-1"): SlotPa
 
 /** The rig's OpenARK.exe call: this checkout's build, the slot's settings, the slot's Tiny folder. */
 export function openarkArgs(args: string[], slotOrLease: RigSlotName | RigLease = "rig-1"): { cmd: string[]; env: Record<string, string> } {
-  if (!existsSync(openarkExe)) throw new Error(`${openarkExe} missing: run \`bun tools/accept/rig.ts install\``);
   const sp = resolveSlotPaths(slotOrLease);
-  return { cmd: [openarkExe, "--stream-dir", sp.dir, ...args], env: { LOCALAPPDATA: sp.appData } };
+  const exe = slotExe(typeof slotOrLease === "string" ? slotOrLease : slotOrLease.slot);
+  if (!existsSync(exe)) throw new Error(`${exe} missing: run \`bun tools/accept/rig.ts install\``);
+  return { cmd: [exe, "--stream-dir", sp.dir, ...args], env: { LOCALAPPDATA: sp.appData } };
 }
 
 export function openark(args: string[], ok: number[] = [0], stdin?: string, slotOrLease: RigSlotName | RigLease = "rig-1"): string {
@@ -290,6 +293,8 @@ export function install(lease: RigLease): Built {
   if (rigPid(lease.slot)) down(lease);
   say(`[${lease.slot}] build OpenARK.exe (installer, fast)`);
   sh(["cargo.exe", "build", "-q", "--profile", "fast", "--bin", "ark-patcher"], { cwd: join(root, "installer") });
+  mkdirSync(dirname(slotExe(lease.slot)), { recursive: true });
+  copyFileSync(builtExe, slotExe(lease.slot));
   say(`[${lease.slot}] build + sign + stage matched payload + loader + ark_symbols.bin (openark dev --loader)`);
   lease.assertValid();
   const out = sh(["bun", "tools/openark.ts", "dev", "--tiny", lease.paths.dir, "--loader", "--settle", "0"], {
