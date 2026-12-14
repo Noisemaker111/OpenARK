@@ -1,14 +1,22 @@
-//! Client-side dino tail & crowded-base collision agreement with `crates/livemods/src/dino_collision.rs`,
-//! plus `UCharacterMovementComponent::ClientAdjustPosition_Implementation` rubberband telemetry.
+//! Client-side dino appendage collision agreement with `crates/livemods/src/dino_collision.rs`
+//! (tails, wings, feathers, flukes and tentacles stop snagging players; capsules and core bodies of
+//! wild and tamed dinos block like stock), plus
+//! `UCharacterMovementComponent::ClientAdjustPosition_Implementation` rubberband telemetry.
+//!
+//! DEAD-END (Stage 76, Jon Dec 14 2026): tamed dinos' whole `Mesh` + `CapsuleComponent` ignoring
+//! `PlayerPawn` let players walk through every tame. Removed on both sides; the first scan after a
+//! payload swap puts any tame it left behind back to its class default.
 //!
 //! Runs ONLY in standalone single-player (`ENetMode::NM_Standalone == 0`) or while connected to an
 //! `arkmods`-speaking server (`speaks == true`), so client and server PhysX collision filters always
 //! agree 100% and third-party servers are never mismatched.
 use crate::game::field::{
-    AActor_TargetingTeam, ACharacter_CapsuleComponent, ACharacter_Mesh, UObjectBase_ObjectFlags,
+    AActor_TargetingTeam, ACharacter_CapsuleComponent, ACharacter_Mesh, UClass_ClassDefaultObject,
+    UObjectBase_Class, UObjectBase_ObjectFlags,
 };
 use crate::ue::{FString, TArray, actor_location, read, read_fstring, sym};
 use core::ffi::c_void;
+use game_toolkit::ptr::GamePtr;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering::Acquire};
 use std::sync::{Mutex, OnceLock};
@@ -18,6 +26,8 @@ use std::time::{Duration, Instant};
 pub const ECC_PLAYER_PAWN: u8 = 11;
 /// `ECollisionResponse::ECR_Ignore`.
 pub const ECR_IGNORE: u8 = 0;
+/// `ECollisionResponse::ECR_Block`.
+pub const ECR_BLOCK: u8 = 2;
 /// Wild creatures belong to teams `< 50_000`; players and tribes start at `50_000`.
 pub const WILD_TEAM_MAX: i32 = 50_000;
 
@@ -88,9 +98,15 @@ pub fn needs_custom_ignore_channel(channels: &[u8]) -> bool {
     !channels.contains(&ECC_PLAYER_PAWN)
 }
 
-/// Exact parity with `crates/livemods/src/dino_collision.rs::should_ignore_player_collision`.
-pub fn should_ignore_player_collision(targeting_team: i32, is_vehicle_or_raft: bool, is_dead: bool) -> bool {
+/// Exact parity with `crates/livemods/src/dino_collision.rs::was_tamed_passthrough_target`.
+pub fn was_tamed_passthrough_target(targeting_team: i32, is_vehicle_or_raft: bool, is_dead: bool) -> bool {
     targeting_team >= WILD_TEAM_MAX && !is_vehicle_or_raft && !is_dead
+}
+
+/// Exact parity with `crates/livemods/src/dino_collision.rs::restored_player_response`.
+#[inline]
+pub fn restored_player_response(live: u8, class_default: u8) -> Option<u8> {
+    (live == ECR_IGNORE && class_default != ECR_IGNORE && class_default <= ECR_BLOCK).then_some(class_default)
 }
 
 /// Client applies collision smoothing only when the server agrees (`speaks`) or in single-player
@@ -180,17 +196,20 @@ struct WalkTest {
     start_adjust_count: u64,
     start_big_count: u64,
     start_disp_cm: f64,
+    /// Near tamed dinos at START and the closest the player's centre came to each one's centre (cm):
+    /// a body that blocks keeps this near its capsule radius, a pass-through lets it reach ~0.
+    tamed: Vec<(usize, f32)>,
 }
 
 #[derive(Default)]
 struct State {
     last_scan: Option<Instant>,
+    restore_done: bool,
     patched_pgd: usize,
     checked_setups: HashSet<usize>,
     refreshed_meshes: HashSet<usize>,
     total_setups_flagged: usize,
     total_meshes_refreshed: usize,
-    total_tamed_patched: usize,
     walk: WalkTest,
 }
 
@@ -474,6 +493,38 @@ unsafe fn patch_dino_tail_bones(f: &Fns, st: &mut State, mesh: usize) -> (usize,
     (newly_flagged, needs_refresh)
 }
 
+/// The pointer stored at `base + off` when both are plausible game addresses.
+fn ptr_at(base: usize, off: usize) -> Option<usize> {
+    GamePtr::<u8>::new(base)?.read_at::<usize>(off).filter(|p| GamePtr::<u8>::new(*p).is_some())
+}
+
+/// The same component (at `comp_off` on the actor) on the actor's class default object.
+fn class_default_component(dino: usize, comp_off: usize) -> usize {
+    ptr_at(dino, UObjectBase_Class)
+        .and_then(|cls| ptr_at(cls, UClass_ClassDefaultObject))
+        .and_then(|cdo| ptr_at(cdo, comp_off))
+        .unwrap_or(0)
+}
+
+/// Puts a tamed dino's `Mesh`/`CapsuleComponent` `PlayerPawn` response back to its class default
+/// when the removed pass-through left it at `ECR_IGNORE`; returns how many components changed.
+unsafe fn restore_tamed_dino(f: &Fns, dino: usize) -> usize {
+    let mut n = 0;
+    for comp_off in [ACharacter_Mesh, ACharacter_CapsuleComponent] {
+        let comp = ptr_at(dino, comp_off).unwrap_or(0);
+        let def = class_default_component(dino, comp_off);
+        if !unsafe { is_valid_uobj(comp) } || def == 0 {
+            continue;
+        }
+        let (live, stock) = unsafe { (current_player_response(comp), current_player_response(def)) };
+        if let Some(resp) = restored_player_response(live, stock) {
+            unsafe { (f.set_resp)(comp as *mut c_void, ECC_PLAYER_PAWN as u32, resp as u32) };
+            n += 1;
+        }
+    }
+    n
+}
+
 pub fn tick(pc: *mut c_void, speaks: bool) {
     let Some(f) = FNS.get() else { return };
     if (pc as usize) < 0x10000 {
@@ -530,7 +581,9 @@ pub fn tick(pc: *mut c_void, speaks: bool) {
 
     let mut setups_n = 0usize;
     let mut refresh_n = 0usize;
-    let mut tamed_n = 0usize;
+    let mut restored_n = 0usize;
+    let restore = !st.restore_done;
+    st.restore_done = true;
 
     if !arr.data.is_null() && arr.num > 0 {
         let count = (arr.num as usize).min(16_384);
@@ -542,38 +595,23 @@ pub fn tick(pc: *mut c_void, speaks: bool) {
             let is_raft = !raft_cls.is_null() && unsafe { (f.is_a)(dino as *const c_void, raft_cls) };
             let is_veh = !vehicle_cls.is_null() && unsafe { (f.is_a)(dino as *const c_void, vehicle_cls) };
             let is_vehicle_or_raft = is_raft || is_veh;
-            let is_dead = (unsafe { read::<u8>(dino as *const c_void, OFF_PRIMAL_CHAR_IS_DEAD) }
-                & BIT_PRIMAL_CHAR_IS_DEAD)
-                != 0;
-            let team = unsafe { read::<i32>(dino as *const c_void, AActor_TargetingTeam) };
-
             let mesh = unsafe { read::<usize>(dino as *const c_void, ACharacter_Mesh) };
-            let capsule = unsafe { read::<usize>(dino as *const c_void, ACharacter_CapsuleComponent) };
+
+            if restore {
+                let is_dead = (unsafe { read::<u8>(dino as *const c_void, OFF_PRIMAL_CHAR_IS_DEAD) }
+                    & BIT_PRIMAL_CHAR_IS_DEAD)
+                    != 0;
+                let team = unsafe { read::<i32>(dino as *const c_void, AActor_TargetingTeam) };
+                if was_tamed_passthrough_target(team, is_vehicle_or_raft, is_dead) {
+                    restored_n += unsafe { restore_tamed_dino(f, dino) };
+                }
+            }
 
             if unsafe { is_valid_uobj(mesh) } && !is_vehicle_or_raft {
                 let (fl, rf) = unsafe { patch_dino_tail_bones(f, st, mesh) };
                 setups_n += fl;
                 if rf {
                     refresh_n += 1;
-                }
-            }
-
-            if should_ignore_player_collision(team, is_vehicle_or_raft, is_dead) {
-                let mut changed = false;
-                if unsafe { is_valid_uobj(mesh) }
-                    && unsafe { current_player_response(mesh) } != ECR_IGNORE
-                {
-                    unsafe { (f.set_resp)(mesh as *mut c_void, ECC_PLAYER_PAWN as u32, ECR_IGNORE as u32) };
-                    changed = true;
-                }
-                if unsafe { is_valid_uobj(capsule) }
-                    && unsafe { current_player_response(capsule) } != ECR_IGNORE
-                {
-                    unsafe { (f.set_resp)(capsule as *mut c_void, ECC_PLAYER_PAWN as u32, ECR_IGNORE as u32) };
-                    changed = true;
-                }
-                if changed {
-                    tamed_n += 1;
                 }
             }
         }
@@ -583,13 +621,15 @@ pub fn tick(pc: *mut c_void, speaks: bool) {
         unsafe { (f.free)(arr.data.cast()) };
     }
 
-    if setups_n > 0 || refresh_n > 0 || tamed_n > 0 {
+    if restore {
+        crate::log(&format!("dino_collision: restore components_restored={restored_n}"));
+    }
+    if setups_n > 0 || refresh_n > 0 {
         st.total_setups_flagged += setups_n;
         st.total_meshes_refreshed += refresh_n;
-        st.total_tamed_patched += tamed_n;
         crate::log(&format!(
-            "dino_collision: +{setups_n} appendage setups (total {}), +{refresh_n} mesh filter refreshes (total {}), +{tamed_n} tamed dinos (total {})",
-            st.total_setups_flagged, st.total_meshes_refreshed, st.total_tamed_patched
+            "dino_collision: +{setups_n} appendage setups (total {}), +{refresh_n} mesh filter refreshes (total {})",
+            st.total_setups_flagged, st.total_meshes_refreshed
         ));
     }
 }
@@ -616,9 +656,10 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
         let mut near_n = 0usize;
         let mut near_tamed = 0usize;
         let mut near_wild = 0usize;
+        let mut tamed_list: Vec<(usize, f32)> = Vec::new();
         let mut weapon_block_ok = 0usize;
-        let mut wild_torso_block_ok = 0usize;
-        let mut wild_tail_custom_ok = 0usize;
+        let mut core_block_ok = 0usize;
+        let mut tail_custom_ok = 0usize;
         if !arr.data.is_null() && arr.num > 0 {
             let count = (arr.num as usize).min(16_384);
             for i in 0..count {
@@ -639,6 +680,9 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
                             near_sum[1] += dloc[1] as f64;
                             near_sum[2] += dloc[2] as f64;
                             near_tamed += 1;
+                            if tamed_list.len() < 16 {
+                                tamed_list.push((d, f32::MAX));
+                            }
                         } else {
                             near_wild += 1;
                         }
@@ -653,34 +697,32 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
                             if w_resp == 2 && p_resp == 2 {
                                 weapon_block_ok += 1;
                             }
-                            if !is_tamed {
-                                if unsafe { current_player_response(mesh) } == 2 {
-                                    wild_torso_block_ok += 1;
+                            if unsafe { current_player_response(mesh) } == ECR_BLOCK {
+                                core_block_ok += 1;
+                            }
+                            let bdata = unsafe { *((mesh + OFF_SKEL_MESH_BODIES) as *const usize) };
+                            let bnum = unsafe { *((mesh + OFF_SKEL_MESH_BODIES + 8) as *const i32) };
+                            if bdata >= 0x10000 && bnum > 0 && bnum <= 512 {
+                                let mut has_custom = false;
+                                for bi in 0..(bnum as usize) {
+                                    let body = unsafe { *(bdata as *const usize).add(bi) };
+                                    if body < 0x10000 {
+                                        continue;
+                                    }
+                                    let setup = unsafe {
+                                        (f.weak_get)((body + OFF_BODY_SETUP_WEAK) as *const c_void)
+                                    } as usize;
+                                    if unsafe { is_valid_uobj(setup) }
+                                        && (unsafe { *((setup + OFF_BODY_SETUP_FLAGS) as *const u32) }
+                                            & BIT_USES_SKEL_CUSTOM_IGNORE)
+                                            != 0
+                                    {
+                                        has_custom = true;
+                                        break;
+                                    }
                                 }
-                                let bdata = unsafe { *((mesh + OFF_SKEL_MESH_BODIES) as *const usize) };
-                                let bnum = unsafe { *((mesh + OFF_SKEL_MESH_BODIES + 8) as *const i32) };
-                                if bdata >= 0x10000 && bnum > 0 && bnum <= 512 {
-                                    let mut has_custom = false;
-                                    for bi in 0..(bnum as usize) {
-                                        let body = unsafe { *(bdata as *const usize).add(bi) };
-                                        if body < 0x10000 {
-                                            continue;
-                                        }
-                                        let setup = unsafe {
-                                            (f.weak_get)((body + OFF_BODY_SETUP_WEAK) as *const c_void)
-                                        } as usize;
-                                        if unsafe { is_valid_uobj(setup) }
-                                            && (unsafe { *((setup + OFF_BODY_SETUP_FLAGS) as *const u32) }
-                                                & BIT_USES_SKEL_CUSTOM_IGNORE)
-                                                != 0
-                                        {
-                                            has_custom = true;
-                                            break;
-                                        }
-                                    }
-                                    if has_custom {
-                                        wild_tail_custom_ok += 1;
-                                    }
+                                if has_custom {
+                                    tail_custom_ok += 1;
                                 }
                             }
                         }
@@ -724,9 +766,10 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
             start_adjust_count: sc,
             start_big_count: sb,
             start_disp_cm: sd,
+            tamed: tamed_list,
         };
         crate::log(&format!(
-            "dino_collision: walk_test START near_dinos={near_n} (tamed={near_tamed} wild={near_wild} weapon_proj_block_ok={weapon_block_ok}/{near_n} wild_torso_block={wild_torso_block_ok}/{near_wild} wild_tail_ignore={wild_tail_custom_ok}/{near_wild}) centroid=({cx:.0},{cy:.0},{cz:.0}) player=({:.0},{:.0},{:.0})",
+            "dino_collision: walk_test START near_dinos={near_n} (tamed={near_tamed} wild={near_wild} weapon_proj_block_ok={weapon_block_ok}/{near_n} core_block={core_block_ok}/{near_n} tail_ignore={tail_custom_ok}/{near_n}) centroid=({cx:.0},{cy:.0},{cz:.0}) player=({:.0},{:.0},{:.0})",
             ploc[0], ploc[1], ploc[2]
         ));
     }
@@ -744,6 +787,13 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
         let adj_n = ec.saturating_sub(st.walk.start_adjust_count);
         let big_n = eb.saturating_sub(st.walk.start_big_count);
         let disp_cm = (ed - st.walk.start_disp_cm).max(0.0);
+        let per_dino: Vec<String> = st
+            .walk
+            .tamed
+            .iter()
+            .map(|&(d, min)| format!("{}:{min:.0}", crate::agent::ui::class_name(d)))
+            .collect();
+        crate::log(&format!("dino_collision: walk_test tamed_min_center_cm {}", per_dino.join(" ")));
         crate::log(&format!(
             "dino_collision: walk_test DONE secs={elapsed:.1} walked_cm={:.0} crossings={} backward_snaps={} client_adjust_count={adj_n} big_ge3cm={big_n} total_disp_cm={disp_cm:.1} max_disp_cm={emax:.1}",
             st.walk.walked_cm, st.walk.crossings, st.walk.backward_snaps
@@ -788,6 +838,15 @@ unsafe fn step_walk_test(f: &Fns, st: &mut State, pc: *mut c_void, world: *mut c
         }
     }
     st.walk.prev_loc = Some(ploc);
+    for (d, min) in st.walk.tamed.iter_mut() {
+        if !unsafe { is_valid_uobj(*d) } {
+            continue;
+        }
+        if let Some(dl) = actor_location(std::ptr::without_provenance(*d)) {
+            let (dx, dy) = (dl[0] - ploc[0], dl[1] - ploc[1]);
+            *min = min.min((dx * dx + dy * dy).sqrt());
+        }
+    }
 
     // Aim controller toward goal and sprint + move forward (exact match with bench/combat.rs).
     let pc_vt = unsafe { *(pc as *const *const usize) };
@@ -852,7 +911,7 @@ mod tests {
     }
 
     #[test]
-    fn appendage_and_tamed_policy_matches_server_parity() {
+    fn appendage_and_restore_policy_matches_server_parity() {
         assert!(is_non_blocking_appendage_bone("Cnt_Tail_007_JNT_SKL"));
         assert!(is_non_blocking_appendage_bone("c_tail3"));
         assert!(is_non_blocking_appendage_bone("l_Wing_Elbow1"));
@@ -863,10 +922,15 @@ mod tests {
         assert!(needs_custom_ignore_channel(&[12, 29, 1, 2, 20, 13, 28, 25]));
         assert!(!needs_custom_ignore_channel(&[12, 29, 1, 2, 20, 13, 28, 25, 11]));
 
-        assert!(!should_ignore_player_collision(0, false, false));
-        assert!(should_ignore_player_collision(50_000, false, false));
-        assert!(!should_ignore_player_collision(50_000, true, false));
-        assert!(!should_ignore_player_collision(50_000, false, true));
+        assert!(!was_tamed_passthrough_target(0, false, false));
+        assert!(was_tamed_passthrough_target(50_000, false, false));
+        assert!(!was_tamed_passthrough_target(50_000, true, false));
+        assert!(!was_tamed_passthrough_target(50_000, false, true));
+
+        assert_eq!(restored_player_response(ECR_IGNORE, ECR_BLOCK), Some(ECR_BLOCK));
+        assert_eq!(restored_player_response(ECR_IGNORE, ECR_IGNORE), None);
+        assert_eq!(restored_player_response(ECR_BLOCK, ECR_BLOCK), None);
+        assert_eq!(restored_player_response(ECR_IGNORE, 7), None);
     }
 
     #[test]
