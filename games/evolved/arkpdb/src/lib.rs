@@ -9,6 +9,7 @@ pub mod image;
 pub mod linux_bin_index;
 pub mod linux_index;
 pub mod linux_layout;
+pub mod prologue;
 pub mod map;
 pub mod matcher;
 pub mod modules;
