@@ -6,7 +6,7 @@ import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { caseArgs, MAX_MAPS, measureScript, parseMeasure, requestText, resources, START_LEAD_S, upWithMask, waveRoom } from "./run.ts";
+import { bootScript, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, PROGRESS_LINE, requestText, resources, START_LEAD_S, upWithMask, waveRoom } from "./run.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -179,5 +179,42 @@ describe("run plumbing", () => {
   test("arkfix-mask-<hex> names its bits and refuses undefined ones", () => {
     expect(findCase("arkfix-mask-7").bits).toEqual(["BIT_CORES", "BIT_FNAME", "BIT_HEARTBEAT"]);
     expect(() => findCase("arkfix-mask-400000")).toThrow(/does not define/);
+  });
+});
+
+describe("what a wave booted", () => {
+  const ark = "7bf03eff9366".padEnd(64, "0");
+  const lm = "598d96fa6c76".padEnd(64, "0");
+  const sides = [
+    { name: "par-x-a", label: "A", mask: "0" },
+    { name: "par-x-b", label: "B", mask: "fffbdef76f5acf7f" },
+  ];
+
+  test("the boot script reads each game process's own ARKFIX_MASK and library hashes", () => {
+    const s = bootScript(["par-x-a"]);
+    expect(s).toContain("/srv/ark/testmaps/par-x-a/state/child.pid");
+    expect(s).toContain("/proc/$p/environ");
+    expect(s).toContain("sha256sum /srv/ark/testmaps/par-x-a/libarkfix.so");
+  });
+
+  test("matching libraries and masks pass and are printed (host output from Dec 14)", () => {
+    const v = bootVerdict(`BOOT par-x-a ${ark} ${lm} 0\nBOOT par-x-b ${ark} ${lm} fffbdef76f5acf7f\n`, sides, { arkfix: ark, livemods: lm });
+    expect(v.errors).toEqual([]);
+    expect(v.lines[1]).toBe("B par-x-b: arkfix 7bf03eff9366 livemods 598d96fa6c76 mask fffbdef76f5acf7f");
+  });
+
+  test("a stale library or a missing mask aborts the wave before anything is measured", () => {
+    const stale = "f14a04717b0d".padEnd(64, "0");
+    const v = bootVerdict(`BOOT par-x-a ${stale} ${lm} 0\nBOOT par-x-b ${ark} ${lm} none\n`, sides, { arkfix: ark, livemods: lm });
+    expect(v.errors).toEqual([
+      "A par-x-a: arkfix f14a04717b0d is not the build 7bf03eff9366",
+      "B par-x-b: ARKFIX_MASK none, asked fffbdef76f5acf7f",
+    ]);
+    expect(bootVerdict("", sides.slice(0, 1), { arkfix: ark, livemods: lm }).errors).toEqual(["A par-x-a: no boot report"]);
+  });
+
+  test("progress lines from the box are shown, noise is not", () => {
+    for (const l of ["[wait 31.2s] [log] Full Startup: 129.77 seconds", "START_WORLD 1234.000", "SNAP route A 1.5 10 20 30", "NOSTART", "[testmap] libarkfix.so sha256 7bf03eff9366 from /x"]) expect(PROGRESS_LINE.test(l)).toBe(true);
+    for (const l of ["{\"kind\":\"sample\"}", "compiling arkfix"]) expect(PROGRESS_LINE.test(l)).toBe(false);
   });
 });
