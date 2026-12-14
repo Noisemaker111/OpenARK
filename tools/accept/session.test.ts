@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureLoaderLoads, loaderStateProblem, type Session, sessionMismatch } from "./session.ts";
+import { closeDue, ensureLoaderLoads, loaderStateProblem, type Session, sessionMismatch } from "./session.ts";
 
 const s: Session = { slot: "rig-1", tree: "t1", built: { version: "v0.1.16", sha12: "d61046ce769b" }, pid: 45984, at: "2026-12-14T17:45:00Z" };
 
@@ -33,5 +33,17 @@ describe("a fresh launch never inherits a rolled-back loader state", () => {
     const st = JSON.parse(readFileSync(f, "utf8"));
     expect(st).toMatchObject({ active_version: 1016, pending_probe: 0, failed_versions: [] });
     expect(ensureLoaderLoads(win64, 1016)).toBeNull();
+  });
+});
+
+describe("the idle closer", () => {
+  const t = Date.parse("2026-12-14T18:10:00Z");
+  test("closes only the same game, idle for the whole window", () => {
+    const idle = { ...s, idleSince: "2026-12-14T18:08:30Z" };
+    expect(closeDue(idle, s.pid, 90, t)).toBe(true);
+    expect(closeDue(idle, s.pid, 120, t)).toBe(false); // a newer pass moved idleSince on
+    expect(closeDue(idle, 1234, 90, t)).toBe(false); // the slot runs another game now
+    expect(closeDue(s, s.pid, 90, t)).toBe(false); // in use by a scenario (no idle mark)
+    expect(closeDue(null, s.pid, 90, t)).toBe(false);
   });
 });
