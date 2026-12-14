@@ -89,10 +89,11 @@ export function clientOpts(text = src(OPT_REGISTRY)): ClientOpt[] {
 }
 
 /** One side of an A/B: the arkfix mask, the empty-map 3 Hz switch and, when set, the
- *  `NetServerMaxTickRate` for the run (unset: the testmap's own, the live maps' rate). */
-export interface Side { mask: bigint; idle: 0 | 1; tick?: number }
+ *  `NetServerMaxTickRate` for the run (unset: the testmap's own, the live maps' rate). `freezeWild`:
+ *  the probe stops wild AI near the route on this side (the `wild-frozen` negative control). */
+export interface Side { mask: bigint; idle: 0 | 1; tick?: number; freezeWild?: true }
 
-export const sameSide = (x: Side, y: Side) => x.mask === y.mask && x.idle === y.idle && x.tick === y.tick;
+export const sameSide = (x: Side, y: Side) => x.mask === y.mask && x.idle === y.idle && x.tick === y.tick && !x.freezeWild === !y.freezeWild;
 
 export interface Case {
   id: string;
@@ -156,6 +157,16 @@ export function cases(b = arkfixBits()): Case[] {
       b: { ...stock, tick: panelTickRate() },
       expect: "measure",
       covers: [...PROBE_FILES, PANEL_CONFIG],
+    },
+    {
+      // Stage 105: the route's stand-in wakes wild AI, so a side whose wild dinos near the route stop
+      // ticking their AI and movement must FAIL; a pass means the harness is blind to frozen dinos.
+      id: "wild-frozen",
+      says: "negative control: wild AI near the route stops ticking on B; the harness must fail it",
+      a: stock,
+      b: { ...stock, freezeWild: true },
+      expect: "fail",
+      covers: PROBE_FILES,
     },
     {
       id: "behavior-shortcuts",

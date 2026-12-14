@@ -1,8 +1,8 @@
 //! World-parity probe for `openark parity` (Stage 55): a speedup only counts when the world behaves
 //! like stock. On a testmap, `parity.req` starts a run: it sets the arkfix mask and the empty-map
-//! 3 Hz switch for the run, keeps the map empty for `empty_secs`, then hovers at seeded wild-dino
-//! spots for `route_secs` (unstasising dinos near the hover each sample; a null-character
-//! `TickStasisForCharacter` wakes almost nothing, measured live) and writes
+//! 3 Hz switch for the run, keeps the map empty for `empty_secs`, then hovers a stand-in player
+//! (`parity_probe/stand_in.rs`: a pawn and a connectionless player controller, what wakes wild AI per
+//! `ark_server_abi::sim::WILD_AI_WAKE`) at seeded wild-dino spots for `route_secs` and writes
 //! one `parity.jsonl` row a second: dinos awake/moving/speed (all and near the route), tamed food,
 //! supply crates moving, structures, world clock and frames, and what came and went: wild dinos
 //! that appeared (spawns) and vanished (deaths, despawns), supply drops that appeared, and the
@@ -48,12 +48,16 @@ pub struct Request {
     pub route: Vec<[f32; 3]>,
     /// `NetServerMaxTickRate` for the run (restored after); `None` keeps the server's own.
     pub tick: Option<u32>,
+    /// Negative control: wild dinos near the route stop ticking their AI and movement (a side that
+    /// must FAIL against stock; `stand_in::freeze`).
+    pub freeze_wild: bool,
 }
 
 /// `run <id>`, `mask <hex>|keep`, `idle 0|1|keep`, `tick <hz>|keep`, `empty_secs N`, `route_secs N`, `seed N`,
-/// `waypoints N`, `start_world <secs>`, `waypoint <x> <y> <z>` (repeated); or `peek` (with `seed`).
+/// `waypoints N`, `start_world <secs>`, `waypoint <x> <y> <z>` (repeated), `freeze_wild 0|1`; or
+/// `peek` (with `seed`).
 pub fn parse_request(text: &str) -> Result<Request, String> {
-    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new(), tick: None };
+    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new(), tick: None, freeze_wild: false };
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (k, v) = line.split_once(char::is_whitespace).map(|(k, v)| (k, v.trim())).unwrap_or((line, ""));
         let num = |v: &str| v.parse::<u64>().map_err(|_| format!("{k}: '{v}' is not a number"));
@@ -71,6 +75,7 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
             "peek" => r.peek = true,
             "tick" if v == "keep" => r.tick = None,
             "tick" => r.tick = Some(num(v)?.clamp(1, 1_000) as u32),
+            "freeze_wild" => r.freeze_wild = num(v)? != 0,
             "waypoint" => {
                 let p: Vec<f32> = v.split_whitespace().filter_map(|x| x.parse::<f32>().ok().filter(|f| f.is_finite())).collect();
                 let [x, y, z] = p[..] else { return Err(format!("waypoint: '{v}' is not three numbers")) };
@@ -296,6 +301,10 @@ impl Sample {
 #[cfg(target_os = "linux")]
 mod runtime;
 #[cfg(target_os = "linux")]
+mod stand_in;
+#[cfg(target_os = "linux")]
+mod wake;
+#[cfg(target_os = "linux")]
 pub use runtime::on_tick;
 
 #[cfg(test)]
@@ -316,6 +325,8 @@ mod tests {
         assert_eq!(parse_request("run a\ntick 30").unwrap().tick, Some(30));
         assert_eq!(parse_request("run a\ntick keep").unwrap().tick, None);
         assert!(parse_request("run a\ntick fast").is_err());
+        assert!(parse_request("run a\nfreeze_wild 1").unwrap().freeze_wild);
+        assert!(!parse_request("run a").unwrap().freeze_wild);
     }
 
     #[test]

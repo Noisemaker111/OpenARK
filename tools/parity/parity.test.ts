@@ -222,6 +222,12 @@ describe("run plumbing", () => {
     expect(t).toContain("systemctl --user restart ark-test-par-x-a.service");
     expect(requestText("x-a", { mask: 0n, idle: 1, tick: 30 }, { empty: 5, route: 9, seed: 2 })).toContain("\ntick 30\n");
   });
+  test("the wild-frozen negative control asks the probe to stop wild AI on B only, and must fail", () => {
+    const c = findCase("wild-frozen");
+    expect(c.expect).toBe("fail");
+    expect(requestText("x-b", c.b, { empty: 5, route: 9, seed: 2 })).toContain("\nfreeze_wild 1\n");
+    expect(requestText("x-a", c.a, { empty: 5, route: 9, seed: 2 })).not.toContain("freeze_wild");
+  });
   test("a host ark without --arkfix-mask still boots the testmap with the mask", () => {
     const s = upWithMask("par-x-b", "--owner parity --map TheIsland", "acf7f");
     expect(s).toContain("ark testmap up par-x-b --owner parity --map TheIsland --arkfix-mask acf7f");
