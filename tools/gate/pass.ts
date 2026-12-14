@@ -2,7 +2,7 @@
 // does not run the same gate again on the same tree (Dec 13: workers ran check.ts and then
 // `ready` ran it again, ~2.5 h of duplicate gates across one day's workers).
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export interface CheckPass {
@@ -20,10 +20,29 @@ function git(root: string, args: string[], env?: Record<string, string>): string
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-/** Lives in the checkout's own git dir, never in the tree it describes. */
+/**
+ * Lives in the repo's common git dir, never in the tree it describes, and is shared by every worktree:
+ * a pass is keyed by the content tree id, so a worker's `ready` pass is reused by `land` on main once
+ * main fast-forwards to the same tree (Dec 14: each worktree kept its own pass, so land re-ran check
+ * every time, median 114 s).
+ */
 export function passFile(root: string): string | null {
-  const p = git(root, ["rev-parse", "--git-path", "openark-check-pass.json"]);
-  return p ? path.resolve(root, p) : null;
+  const p = git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  return p ? path.join(path.resolve(root, p), "openark-check-passes.json") : null;
+}
+
+/** Passes kept: enough for every worktree's latest few. */
+const KEEP = 64;
+
+export function readPasses(root: string): CheckPass[] {
+  const f = passFile(root);
+  if (!f || !existsSync(f)) return [];
+  try {
+    const v = JSON.parse(readFileSync(f, "utf8"));
+    return Array.isArray(v) ? (v as CheckPass[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -46,23 +65,22 @@ export function contentTree(root: string): string | null {
   }
 }
 
+/** The newest recorded pass from any worktree. */
 export function readPass(root: string): CheckPass | null {
-  const f = passFile(root);
-  if (!f || !existsSync(f)) return null;
-  try {
-    return JSON.parse(readFileSync(f, "utf8")) as CheckPass;
-  } catch {
-    return null;
-  }
+  return readPasses(root).at(-1) ?? null;
 }
 
 export function recordPass(root: string, pass: CheckPass): void {
   const f = passFile(root);
-  if (f) writeFileSync(f, `${JSON.stringify(pass, null, 1)}\n`);
+  if (!f) return;
+  const kept = readPasses(root).filter((p) => !(p.tree === pass.tree && p.os === pass.os));
+  const tmp = `${f}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify([...kept, pass].slice(-KEEP), null, 1)}\n`);
+  renameSync(tmp, f);
 }
 
-/** The recorded pass when it covers exactly `tree` on `os`, else null. */
+/** A recorded pass (from any worktree) that covers exactly `tree` on `os`, else null. */
 export function passFor(root: string, tree: string | null, os: string): CheckPass | null {
-  const p = readPass(root);
-  return tree && p && p.tree === tree && p.os === os ? p : null;
+  if (!tree) return null;
+  return readPasses(root).findLast((p) => p.tree === tree && p.os === os) ?? null;
 }

@@ -7,7 +7,9 @@
 //   check     tools/check.ts on this PC (skipped when the same tree already passed here)
 //   linux     `openark vps test <crate>` for the Linux-only crates (test-os linux) the commits touch
 //   accept    `accept run`: rig scenarios not PROVEN on these files (rig slots run beside Jon's game)
-//   parity    `openark parity run <case>` for every perf default whose record is missing or stale
+//   parity    never run here (it took a median 592 s of every land, Dec 14): the record for the code being landed
+//             must already exist (tools/parity/records/; a worker's `openark ready` runs it when its change needs
+//             one), else land stops in its first second and names the command
 // app-release then only reads the receipts these wrote (tools/accept/gate.ts), so a release adds no gate time.
 // Jon, Dec 14: "one gate", no PRs ("they are bloated ... these should be commits"). The GitHub ruleset
 // keeps main fast-forward only; CI still runs tools/check.ts on every push.
@@ -20,7 +22,7 @@ import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
 import { type LandEvent, releaseLock, takeLock } from "./land-lock.ts";
-import { PARITY_PENDING_ENV, parityGate } from "./parity/gate.ts";
+import { parityGate } from "./parity/gate.ts";
 
 const root = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
@@ -155,6 +157,13 @@ function linuxCrates(): { name: string; dir: string }[] {
 const SHARED = ["helpers/", "games/", "Cargo.lock", "ark-render/Cargo.lock", "ark-render/Cargo.toml", "rust-toolchain"];
 const linux = linuxCrates().filter((c) => changed.some((f) => f.startsWith(`${c.dir}/`) || SHARED.some((s) => f.startsWith(s))));
 const parity = parityGate(true);
+const rerun = [...new Set(parity.rerun)];
+if (rerun.length) {
+  fail(
+    `parity FAILED: no passing record for the code being landed:\n${parity.errors.map((e) => `  ${e}`).join("\n")}\n` +
+      `Land never runs parity (~10 min). Run it, then land again (the record file lands with this push):\n  bun tools/openark.ts parity run ${rerun.join(" ")}`,
+  );
+}
 let acceptOpen = false;
 try {
   acceptGate();
@@ -162,18 +171,19 @@ try {
   acceptOpen = true;
 }
 
-const rerun = [...new Set(parity.rerun)];
 const proofs: Promise<string | null>[] = [];
 say("── gate");
 if (process.platform === "win32") {
   const reused = passFor(root, contentTree(root), gateOs());
   if (reused) say(`   check: this tree already passed at ${reused.at} (${reused.wallS}s); not run again`);
-  else proofs.push(proof("check", [bun, "tools/check.ts"], { [PARITY_PENDING_ENV]: rerun.join(",") }));
+  else {
+    say("   check: no pass recorded for this exact tree (a worker's `openark ready` records one; fast-forward main to its SHA to reuse it)");
+    proofs.push(proof("check", [bun, "tools/check.ts"]));
+  }
 }
 // One `vps test` for all of them: they share the box's workspace and its build lock.
 if (linux.length) proofs.push(proof("linux", [bun, "tools/openark.ts", "vps", "test", ...linux.map((c) => c.name)]));
 if (acceptOpen) proofs.push(proof("accept", ["accept", "run", "--repo", root]));
-if (rerun.length) proofs.push(proof("parity", [bun, "tools/openark.ts", "parity", "run", ...rerun]));
 const failures = (await Promise.all(proofs)).filter((x): x is string => x !== null);
 if (failures.length) fail(`gate FAILED; nothing pushed:\n\n${failures.join("\n\n")}`);
 
@@ -181,8 +191,8 @@ if (failures.length) fail(`gate FAILED; nothing pushed:\n\n${failures.join("\n\n
 // later reset of main drops it and app-release finds the record missing (Dec 14, chain5).
 if (sh(["git", "status", "--porcelain", "--untracked-files=all", "--", PARITY_RECORDS])) {
   sh(["git", "add", "--", PARITY_RECORDS]);
-  sh(["git", "commit", "-q", "-m", `Parity record: ${rerun.join(", ") || "run outside land"}`, "--", PARITY_RECORDS]);
-  say(`   committed the parity record (${rerun.join(", ")})`);
+  sh(["git", "commit", "-q", "-m", "Parity record: run outside land", "--", PARITY_RECORDS]);
+  say("   committed the parity record");
 }
 
 // Every receipt app-release reads must now be green.
