@@ -481,6 +481,14 @@ fn wait_at_gate(point: GatePoint, game_mode: usize) {
         register_session_early(game_mode);
     }
     let ready_owning = wait_for_steam_logon();
+    // Parked from here to go, so the world stays as this snapshot has it: the old server carries
+    // only the warm.ark actors that differ from it.
+    if point == GatePoint::FirstTick {
+        let world = CAPTURED_WORLD.load(Ordering::Acquire);
+        crate::handover_carry::standby_snapshot(world);
+        crate::world_census::note_game_mode(game_mode);
+        crate::world_census::at_handover(world, ark_contracts::paths::HANDOVER_CENSUS_STANDBY, false);
+    }
     let body = format_handover_ready(std::process::id(), ready_owning);
     if let Err(e) = atomic_write(&dir.join(HANDOVER_READY), &body) {
         eprintln!("arkfix: handover could not write ready marker: {e}");
@@ -504,6 +512,7 @@ fn wait_at_gate(point: GatePoint, game_mode: usize) {
         let _ = atomic_write(&dir.join(HANDOVER_ERROR), &format!("{e}\n"));
         std::process::exit(1);
     }
+    crate::world_census::note_game_mode(game_mode);
     if point == GatePoint::FirstTick
         && let Err(e) = apply_delta_save()
     {
@@ -738,6 +747,10 @@ fn apply_delta_save() -> Result<(), String> {
         let tl = Instant::now();
         crate::handover_carry::after_delta_load(world, &delta);
         eprintln!("arkfix: handover carry: {carry_ms:.1} ms before the load, {:.1} ms after", tl.elapsed().as_secs_f64() * 1000.0);
+    }
+    // The world as the handover left it, before its first tick (when armed: a proof run).
+    if ok {
+        crate::world_census::at_handover(world, ark_contracts::paths::HANDOVER_CENSUS_NEW, true);
     }
 
     crate::invalidate_tick_caches();

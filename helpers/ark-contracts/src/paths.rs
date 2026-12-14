@@ -92,6 +92,20 @@ pub const HANDOVER_READY: &str = "ready";
 pub const HANDOVER_GO: &str = "go";
 pub const HANDOVER_ABORT: &str = "abort";
 pub const HANDOVER_ERROR: &str = "error";
+/// State dir: the actors in this handover's warm.ark, one object name per line after a
+/// `warm-actors v1` header (panel, at the warm-up split). The old server holds exactly these back
+/// from the handover's save and carries where they are now (arkfix `handover_carry`).
+pub const HANDOVER_WARM_ACTORS: &str = "handover-warm-actors.txt";
+/// State dir: each warm.ark actor's place and status as the parked standby loaded it, in warm
+/// list order (standby, before `ready`). The old server carries only the ones that differ.
+pub const HANDOVER_WARM_STATE: &str = "handover-warm-state.bin";
+/// State dir: arms a world census on both sides of the next handover, at the old server's save
+/// and right after the new server's delta load (`world-census-old.txt` / `world-census-new.txt`).
+pub const HANDOVER_CENSUS_ARM: &str = "world-census.handover";
+pub const HANDOVER_CENSUS_OLD: &str = "world-census-old.txt";
+pub const HANDOVER_CENSUS_NEW: &str = "world-census-new.txt";
+/// The standby's own census at its gate, before `ready` (what it loaded, before the delta).
+pub const HANDOVER_CENSUS_STANDBY: &str = "world-census-standby.txt";
 
 // Gate directory layout builders (shared with crates/panel).
 pub fn passes_dir(gate_dir: &Path) -> PathBuf {
