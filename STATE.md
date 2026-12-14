@@ -43,7 +43,7 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a
 ## Live infrastructure and shipping
 
 - Bare-metal host `147.135.6.166`: 6 ASE maps, low RAM (Xeon E3-1270 v6, 62 GiB). Operated with `bun tools/openark.ts vps`. Mods are cluster-wide (Jon, Dec 7).
-- Ship: `openark land` (local main → squash PR → `check` → merge → resync), then `openark app-release [--bump patch|minor]`. Payload-only when no `EXE_INPUTS` changed since the last v-tag. Stage times are in `target/app-release-runs.jsonl` and `target/land-runs.jsonl`.
+- Ship: `openark land` (the one gate: check + Linux crates on the box + accept + stale parity cases at once, then push plain commits to main), then `openark app-release [--bump patch|minor]`. Payload-only when no `EXE_INPUTS` changed since the last v-tag. Stage times are in `target/app-release-runs.jsonl` and `target/land-runs.jsonl`.
 - One version everywhere: tag `vX.Y.Z` = site = GitHub release = payload code `X*1_000_000 + Y*1_000 + Z` (`helpers/ark-contracts/src/release.rs`).
 - One build folder: repo-root `target/` for every workspace (`.cargo/config.toml`).
 
