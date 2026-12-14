@@ -1,4 +1,7 @@
-//! Per-map player analytics JSONL logger driven by 1 Hz player polling and arkfix gameplay taps.
+//! Per-map player analytics JSONL logger driven by 1 Hz player polling and arkfix gameplay taps;
+//! `witness` logs every wild dino removal from the same taps.
+mod witness;
+
 use crate::players::{self, Player};
 use ark_contracts::kv::{json_escape, now_unix_ms};
 use ark_contracts::paths::ANALYTICS_PROBE;
@@ -308,6 +311,7 @@ fn minute(st: &mut State) {
 
 /// Runs once per 100 ms livemods pass; polls connected players once per second.
 pub fn tick(dir: &Path, gm: usize, ch: &Changed) {
+    witness::tick(dir, gm);
     let t0 = Instant::now();
     STATE.with(|s| {
         let Ok(mut s) = s.try_borrow_mut() else { return };
@@ -344,6 +348,10 @@ pub fn tick(dir: &Path, gm: usize, ch: &Changed) {
 pub unsafe extern "C" fn livemods_tap_v1(kind: u32, regs: *const Regs) {
     let t0 = Instant::now();
     let r = unsafe { &*regs };
+    witness::on_tap(kind, r);
+    if kind > TAP_HARVEST {
+        return;
+    }
     if kind == TAP_DAMAGE || kind == TAP_DIE {
         crate::vigil::on_tap(kind, r);
     }

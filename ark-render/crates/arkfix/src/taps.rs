@@ -1,9 +1,13 @@
-//! Gameplay event taps forwarding damage, deaths, tames, engrams, levels, crafts, builds, and harvests to livemods.
+//! Gameplay event taps forwarding damage, deaths, tames, engrams, levels, crafts, builds, harvests,
+//! and every actor removal (DestroyActor, FellOutOfWorld, SetLifeSpan; livemods' removal witness) to livemods.
 use crate::hook::Prologue;
 use crate::hotswap::{attach_hook, attach_hook_tap};
 use ark_server_abi::abi::{
-    Regs, TAP_CRAFTED, TAP_DAMAGE, TAP_DIE, TAP_ENGRAM, TAP_HARVEST, TAP_LEVEL_UP, TAP_PLACE, TAP_TAME,
+    Regs, TAP_CRAFTED, TAP_DAMAGE, TAP_DESTROY, TAP_DIE, TAP_ENGRAM, TAP_FELL_OUT, TAP_HARVEST, TAP_LEVEL_UP,
+    TAP_LIFESPAN, TAP_PLACE, TAP_TAME,
 };
+use ark_server_abi::offsets::DESTROY_ACTOR;
+use ark_server_abi::removal;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[inline]
@@ -16,6 +20,26 @@ extern "C" fn tap(regs: *const Regs, kind: u32) {
     if f != 0 {
         let f: unsafe extern "C" fn(u32, *const Regs) = unsafe { std::mem::transmute(f) };
         unsafe { f(kind, regs) };
+    } else if kind == TAP_DESTROY {
+        early_removal(unsafe { &*regs });
+    }
+}
+
+static EARLY_REMOVALS: AtomicUsize = AtomicUsize::new(0);
+
+/// Wild dinos destroyed before livemods (and its removal witness) attaches at the first game-mode
+/// tick: world load and `BeginPlay` run stock despawn rules too, so boot-time removals print here.
+fn early_removal(r: &Regs) {
+    use ark_server_abi::{offsets::WILD_TEAM_MAX, reflect, symbols};
+    let a = r.rsi;
+    if !reflect::is_a(a, "PrimalDinoCharacter") || reflect::get::<i32>(a, "TargetingTeam").is_none_or(|t| t >= WILD_TEAM_MAX) {
+        return;
+    }
+    let n = EARLY_REMOVALS.fetch_add(1, Ordering::Relaxed) + 1;
+    if n <= 200 || n.is_power_of_two() {
+        let via: Vec<String> = removal::tap_callers(r, 6).into_iter().map(|a| symbols::name(a.saturating_sub(1))).collect();
+        let ids = (reflect::get::<u32>(a, "DinoID1").unwrap_or(0), reflect::get::<u32>(a, "DinoID2").unwrap_or(0));
+        eprintln!("arkfix: boot removal #{n}: wild {} {}:{} via {}", reflect::class_name(a), ids.0, ids.1, via.join(" < "));
     }
 }
 
@@ -49,7 +73,7 @@ macro_rules! frame {
     ($($sub:expr),*) => { Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, $($sub),*]) };
 }
 
-fn taps() -> [Tap; 7] {
+fn taps() -> [Tap; 10] {
     [
         Tap { name: "APrimalCharacter::Die", addr: 0xa07860, prologue: frame!(0x48, 0x81, 0xec, 0xc8, 0x01, 0, 0), kind: TAP_DIE },
         Tap { name: "APrimalDinoCharacter::TameDino", addr: 0xac62a0, prologue: frame!(0x48, 0x81, 0xec, 0x68, 0x02, 0, 0), kind: TAP_TAME },
@@ -68,6 +92,14 @@ fn taps() -> [Tap; 7] {
             kind: TAP_PLACE,
         },
         Tap { name: "UPrimalHarvestingComponent::GiveHarvestResource", addr: 0xb3c4d0, prologue: frame!(0x48, 0x81, 0xec, 0xd8, 0x02, 0, 0), kind: TAP_HARVEST },
+        Tap { name: "UWorld::DestroyActor", addr: DESTROY_ACTOR, prologue: Prologue(removal::DESTROY_ACTOR_PROLOGUE), kind: TAP_DESTROY },
+        Tap {
+            name: "APrimalCharacter::FellOutOfWorld",
+            addr: removal::FELL_OUT_OF_WORLD,
+            prologue: Prologue(removal::FELL_OUT_OF_WORLD_PROLOGUE),
+            kind: TAP_FELL_OUT,
+        },
+        Tap { name: "AActor::SetLifeSpan", addr: removal::SET_LIFE_SPAN, prologue: Prologue(removal::SET_LIFE_SPAN_PROLOGUE), kind: TAP_LIFESPAN },
     ]
 }
 
