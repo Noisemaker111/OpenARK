@@ -184,10 +184,12 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>) {
     }
 }
 
-/// One line each time the queue drains with new files written (any worker; no repeats).
+/// One line when the queue drains with at least 500 new files written since the last line
+/// (the queue drains many times during a load); `stop` logs the session total.
 fn log_progress() {
     let files = FILES_DONE.load(Relaxed);
-    if FILES_LOGGED.swap(files, Relaxed) == files {
+    let last = FILES_LOGGED.load(Relaxed);
+    if files < last + 500 || FILES_LOGGED.compare_exchange(last, files, Relaxed, Relaxed).is_err() {
         return;
     }
     crate::log(&format!(
