@@ -250,7 +250,7 @@ export function recordInReceipt(win64: string, fileName: string, bytes: Buffer):
   return `no receipt entry for ${fileName}`;
 }
 
-function writeAtomic(dst: string, data: Buffer | string) {
+export function writeAtomic(dst: string, data: Buffer | string) {
   const tmp = `${dst}.dev-tmp`;
   writeFileSync(tmp, data);
   renameSync(tmp, dst);
@@ -265,7 +265,7 @@ function loaderSourcesChanged(tag: string | null): boolean | null {
   return sh(["git", "diff", "--quiet", tag, "--", ...LOADER_SRC]).code !== 0;
 }
 
-async function waitForSwap(log: string, offset: number, version: number, sha12: string, timeoutS: number): Promise<SwapProgress> {
+export async function waitForSwap(log: string, offset: number, version: number, sha12: string, timeoutS: number): Promise<SwapProgress> {
   return await new Promise((resolveP) => {
     let last: SwapProgress = { staged: false, result: null };
     let stagedSaid = false;

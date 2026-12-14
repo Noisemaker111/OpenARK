@@ -66,14 +66,21 @@ pub(super) fn player_name(f: &Fields, pc: *mut c_void) -> Option<String> {
 }
 
 
+/// The local player's controller in a joined or hosted game, never the main menu's.
 pub(super) fn controller(e: &Engine) -> Option<*mut c_void> {
     let pc = any_controller(e)?;
-    // A client joining a server first stands in the main menu's world with a controller
-    // of its own; the script's player is the one in the joined game.
-    if !hosting() && e.net_mode.is_some_and(|f| unsafe { f(pc) } != NM_CLIENT) {
-        return None;
-    }
-    Some(pc)
+    let mode = e.net_mode.map(|f| unsafe { f(pc) });
+    in_game(hosting(), mode).then_some(pc)
+}
+
+/// Whether a controller in a world of net mode `mode` is the game's player. A client joining
+/// a server first stands in the main menu's world with a controller of its own; a listen host
+/// keeps `?listen` on its command line after it leaves for the main menu, whose controller
+/// (standalone, no ShooterPlayerController RPCs) once took a hot-swapped payload's `hello`
+/// and crashed ARK (Stage 86). Without `GetNetMode` every controller counts, as before.
+fn in_game(hosting: bool, mode: Option<i32>) -> bool {
+    let Some(mode) = mode else { return true };
+    mode == if hosting { NM_LISTEN_SERVER } else { NM_CLIENT }
 }
 
 /// The open Join ARK list (null while it isn't open); None without its symbols.
@@ -527,5 +534,27 @@ pub(super) fn write_serve_result(r: &Run, id: &str, ok: bool, ms: u64, ticks_del
     let tmp = dir.join("ark-bench-res.json.tmp");
     if std::fs::write(&tmp, &body).is_ok() {
         let _ = std::fs::rename(&tmp, dir.join("ark-bench-res.json"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `ENetMode::NM_Standalone`: the main menu's world.
+    const NM_STANDALONE: i32 = 0;
+
+    #[test]
+    fn the_main_menu_controller_is_never_the_game_player() {
+        // Dump-991477520: a listen host back at the main menu (`?listen` still on its
+        // command line) handed the menu's controller to livemods, whose hello crashed ARK.
+        assert!(!in_game(true, Some(NM_STANDALONE)));
+        assert!(in_game(true, Some(NM_LISTEN_SERVER)));
+        // A joining client: its menu world first, then the server's.
+        assert!(!in_game(false, Some(NM_STANDALONE)));
+        assert!(in_game(false, Some(NM_CLIENT)));
+        assert!(!in_game(false, Some(NM_LISTEN_SERVER)));
+        // No GetNetMode symbol: every controller counts, as before.
+        assert!(in_game(false, None) && in_game(true, None));
     }
 }

@@ -7,6 +7,7 @@
 //! makes for the mod list (ConvertIdsToModInfos, ActiveMods, LoadGameMods,
 //! PostLoadedMods) without loading a map.
 use crate::modsync::{self, Install, Progress};
+use crate::ue::rpc::Rpc;
 use crate::ue::{FString, TArray, read_fstring, sym, wide};
 use core::ffi::c_void;
 use std::sync::Mutex;
@@ -17,6 +18,9 @@ const SYM_RUN_LOCAL: &str = "?ClientRunLocalConsoleCommand_Implementation@AShoot
 const SYM_PC_VTABLE: &str = "??_7AShooterPlayerController@@6BAActor@@@";
 const SYM_GLOBAL_COMMAND: &str = "?ServerGlobalCommand@AShooterPlayerController@@QEAAXAEBVFString@@@Z";
 const SYM_CHEAT: &str = "?ServerCheat@ABasePlayerController@@QEAAXAEBVFString@@@Z";
+/// The `FName`s those two stubs look their `UFunction` up by (`ue::rpc`).
+const SYM_GLOBAL_COMMAND_NAME: &str = "?SHOOTERGAME_ServerGlobalCommand@@3VFName@@A";
+const SYM_CHEAT_NAME: &str = "?SHOOTERGAME_ServerCheat@@3VFName@@A";
 const SYM_GENGINE: &str = "?GEngine@@3PEAVUEngine@@EA";
 const SYM_ACTIVE_MODS: &str = "?ActiveMods@FPackageName@@0V?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@A";
 const SYM_ASSIGN: &str = "??4?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAAAEAV0@AEBV0@@Z";
@@ -39,8 +43,8 @@ type ServerRpc = unsafe extern "system" fn(*mut c_void, *const FString);
 
 struct Fns {
     run_local: RunLocal,
-    global_command: Option<ServerRpc>,
-    cheat: Option<ServerRpc>,
+    global_command: Option<Rpc<ServerRpc>>,
+    cheat: Option<Rpc<ServerRpc>>,
 }
 
 static FNS: OnceLock<Fns> = OnceLock::new();
@@ -89,8 +93,8 @@ pub fn install() {
     };
     let _ = FNS.set(Fns {
         run_local: unsafe { std::mem::transmute::<usize, RunLocal>(run_local) },
-        global_command: sym(SYM_GLOBAL_COMMAND).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
-        cheat: sym(SYM_CHEAT).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
+        global_command: Rpc::resolve(SYM_GLOBAL_COMMAND, SYM_GLOBAL_COMMAND_NAME),
+        cheat: Rpc::resolve(SYM_CHEAT, SYM_CHEAT_NAME),
     });
     if unsafe { crate::host::hook_vtable_cached(vt, 1200, run_local, run_local_hook as RunLocal as usize) }.is_ok() {
         crate::log("livemods: listening for the server's live mod installs");
@@ -119,10 +123,16 @@ fn answer(pc: usize, text: &str) {
     }
     let msg = wide(&format!("arkmods {text}"));
     let arg = FString::borrowed(&msg);
-    let (name, stub) = match (f.global_command, f.cheat) {
+    // Only a controller whose class has the RPC: the stub hands ProcessEvent whatever
+    // FindFunction returns, and a menu controller's null crashed ARK (Stage 86).
+    let stub_for = |rpc: &Option<Rpc<ServerRpc>>| rpc.as_ref().and_then(|r| r.stub_for(std::ptr::with_exposed_provenance(pc)));
+    let (name, stub) = match (stub_for(&f.global_command), stub_for(&f.cheat)) {
         (Some(s), _) => ("ServerGlobalCommand", s),
         (None, Some(s)) => ("ServerCheat", s),
-        (None, None) => return,
+        (None, None) => {
+            crate::log(&format!("livemods: not sent '{text}': this controller has no ServerGlobalCommand"));
+            return;
+        }
     };
     unsafe { stub(pc as *mut c_void, &arg) };
     crate::log(&format!("livemods: told the server '{text}' via {name}"));
