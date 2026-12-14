@@ -1,10 +1,10 @@
 // Delta-sync source pack, remote VPS Cargo build/check/test/sh/sync/pull/prune runner, and worktree workspace lifecycle.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
 import { mainCheckout, WINDOWS_ONLY_TESTS } from "../lib/env.ts";
-import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
+import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR, undoMsysPaths } from "../lib/ssh.ts";
 import {
   collectTransitiveDeps,
   crateArtifacts,
@@ -16,6 +16,7 @@ import {
   testBinPackageMap,
 } from "./workspace.ts";
 import { diskGuardPrelude, pruneWorkspacesScript } from "./disk.ts";
+import { callerPath } from "./host-files.ts";
 import { workspaceManifestScript, WORKSPACE_TOML } from "./manifest.ts";
 
 export { workspaceManifestScript, WORKSPACE_TOML };
@@ -59,8 +60,10 @@ export function standaloneTestCommand(spec: Pick<TargetSpec, "manifestPath">, pr
   // Standalone manifests define no `fast` profile: dev (lld-linked) for the inner loop, --release on request.
   const env = cargoEnv({ framePointers: true }, profile);
   const releaseFlag = profile === "release" ? " --release" : "";
-  const extraDash = cargoTestExtra.length ? " -- " + cargoTestExtra.map(shQuote).join(" ") : "";
-  return `CARGO_TARGET_DIR="$WS/${STANDALONE_TARGET_DIR}" ${env} nice -n 5 cargo test --manifest-path ${shQuote(spec.manifestPath)}${releaseFlag} --no-fail-fast${extraDash} 2>&1`;
+  const split = splitTestArgs(cargoTestExtra);
+  const cargoFlags = split.cargo.length ? " " + split.cargo.map(shQuote).join(" ") : "";
+  const extraDash = split.binary.length ? " -- " + split.binary.map(shQuote).join(" ") : "";
+  return `${env} CARGO_TARGET_DIR="$WS/${STANDALONE_TARGET_DIR}" nice -n 5 cargo test --manifest-path ${shQuote(spec.manifestPath)}${releaseFlag} --no-fail-fast${cargoFlags}${extraDash} 2>&1`;
 }
 
 /**
@@ -187,6 +190,20 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
   }
 
   const found = graph.byName.get(name);
+  if (found?.rootOnly) {
+    // Repo-root workspace crate: the host keeps that workspace at `$WS/..` (workspaceManifestScript
+    // writes its Cargo.toml), so cargo finds it from the crate's own manifest.
+    const closure = collectTransitiveDeps(graph, [found.dir]);
+    return {
+      packages: [found.pkg],
+      members: [],
+      paths: [...new Set([...BASE_SYNC_PATHS, "../Cargo.lock", ...closure.flatMap(pathsForCrate)])],
+      artifacts: crateArtifacts(found, false),
+      framePointers: true,
+      testBins: testBinPackageMap(closure),
+      manifestPath: `${found.dir}/Cargo.toml`,
+    };
+  }
   if (found?.standalone) {
     return {
       packages: [found.pkg],
@@ -406,11 +423,6 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
     console.error(String(e instanceof Error ? e.message : e));
     return 1;
   }
-  if (spec.manifestPath) {
-    console.error(`'${target}' is a standalone crate (${spec.manifestPath}); only 'vps.ts test ${target}' supports it`);
-    return 1;
-  }
-
   // Client DLLs default to fast release (parallel CGUs, no LTO -> ~18-22s); pass --release/--shrink for size-shrunk LTO builds.
   profile ||= spec.triple ? "release" : "fast";
   workspace ||= defaultWorkspace(spec.triple ? "dll" : "");
@@ -419,9 +431,13 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
   const { buf, rawBytes, wireBytes } = packWorkspaceFiles(files);
   const tPack = performance.now();
 
-  const pkgFlags = spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
-  const profileDir = (spec.triple ? `${spec.triple}/` : "") + (profile === "release" ? "release" : "fast");
-  const profileFlag = (profile === "release" ? "--release" : "--profile fast") + (spec.triple ? ` --target ${spec.triple}` : "");
+  // Standalone and repo-root crates build from their own manifest (no `fast` profile there: dev).
+  const standalone = Boolean(spec.manifestPath);
+  const pkgFlags = standalone ? `--manifest-path ${shQuote(spec.manifestPath!)}` : spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
+  const targetRoot = standalone ? STANDALONE_TARGET_DIR : "target";
+  const profileDir = (spec.triple ? `${spec.triple}/` : "") + (profile === "release" ? "release" : standalone ? "debug" : "fast");
+  const profileFlag = (profile === "release" ? "--release" : standalone ? "" : "--profile fast") + (spec.triple ? ` --target ${spec.triple}` : "");
+  const targetDirEnv = standalone ? `CARGO_TARGET_DIR="$WS/${STANDALONE_TARGET_DIR}" ` : "";
   const extraCargoArgs = resolveBuildCargoArgs(spec, { profile, shrink });
   const buildExtraFlags = extraCargoArgs.length ? " " + extraCargoArgs.map((a) => shQuote(a)).join(" ") : "";
   const env = cargoEnv(spec, profile);
@@ -447,37 +463,27 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
     }
   }
 
-  const installCmd =
-    installTo && spec.artifacts.length > 0
-      ? `
-t_inst0=$(date +%s%3N)
-mkdir -p $(dirname ${shQuote(installTo)})
-cp ${shQuote(`${workspace}/target/${profileDir}/${spec.artifacts[0].file}`)} ${shQuote(`${installTo}.new`)}
-mv ${shQuote(`${installTo}.new`)} ${shQuote(installTo)}
-t_inst1=$(date +%s%3N)
-echo "[vps] installed ${spec.artifacts[0].file} -> ${installTo} ($((t_inst1 - t_inst0)) ms)"
-`
-      : "";
+  const installCmd = installTo && spec.artifacts.length > 0 ? installScript(installTo, spec.artifacts.map((a) => `${workspace}/${targetRoot}/${profileDir}/${a.file}`)) : "";
 
   const testCmd = runTests
     ? spec.triple
       ? `
 ${buildWineTestRunnerSnippet()}
 t_tst0=$(date +%s%3N)
-${env} nice -n 5 cargo test ${profileFlag} ${pkgFlags} --lib
+${env} ${targetDirEnv}nice -n 5 cargo test ${profileFlag} ${pkgFlags} --lib
 t_tst1=$(date +%s%3N)
 echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
 `
       : `
 t_tst0=$(date +%s%3N)
-${env} nice -n 5 cargo test ${profileFlag} ${pkgFlags}
+${env} ${targetDirEnv}nice -n 5 cargo test ${profileFlag} ${pkgFlags}
 t_tst1=$(date +%s%3N)
 echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
 `
     : "";
 
   const lsCmd = spec.artifacts.length
-    ? `ls -lh ${spec.artifacts.map((a) => shQuote(`target/${profileDir}/${a.file}`)).join(" ")}`
+    ? `ls -lh ${spec.artifacts.map((a) => shQuote(`${targetRoot}/${profileDir}/${a.file}`)).join(" ")}`
     : "";
 
   const remoteStatsCmd =
@@ -493,15 +499,31 @@ echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
   const remoteScript = `${syncPrelude(workspace, wsMembers, "vps")}echo "[vps] unpack: $t_sync ms"
 ${formatExtraExports(extraEnv)}
 t2=$(date +%s%3N)
-${env} nice -n 5 cargo build ${profileFlag}${buildExtraFlags} ${pkgFlags}
+${env} ${targetDirEnv}nice -n 5 cargo build ${profileFlag}${buildExtraFlags} ${pkgFlags} 2>&1
 t3=$(date +%s%3N)
-echo "[vps] build (${profileFlag}${extraCargoArgs.length ? " +shrink" : ""} ${spec.packages.join(",")}): $((t3 - t2)) ms"
+echo "[vps] build (${profileFlag || "dev"}${extraCargoArgs.length ? " +shrink" : ""} ${spec.packages.join(",")}): $((t3 - t2)) ms"
 ${testCmd}${installCmd}
 ${remoteStatsCmd || lsCmd}
 `;
 
-  const r = await run(`bash -c ${shQuote(remoteScript)}`, { input: buf });
+  // `Compiling <crate>` lines say what this build rebuilt; none means it was up to date (Dec 14:
+  // workers checked binary mtimes to learn whether a 2.5 s build recompiled anything).
+  const compiled = new Set<string>();
+  let pending = "";
+  const r = await run(`bash -c ${shQuote(remoteScript)}`, {
+    input: buf,
+    onOutput: (chunk) => {
+      pending += chunk.toString("utf8");
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const l of lines) {
+        const m = l.match(/^\s*Compiling (\S+) v/);
+        if (m) compiled.add(m[1]!);
+      }
+    },
+  });
   let status = r.status ?? 1;
+  if (status === 0) console.log(compiled.size ? `[vps.ts] rebuilt: ${[...compiled].join(", ")}` : "[vps.ts] up to date: nothing recompiled");
   if (status === 0 && spec.triple && !noDownload) {
     for (const a of spec.artifacts) {
       const got = await run(`cat ${shQuote(`${workspace}/target/${profileDir}/${a.file}`)}`, { capture: true, binary: true });
@@ -523,14 +545,46 @@ ${remoteStatsCmd || lsCmd}
   const tEnd = performance.now();
   const totalMs = Math.round(tEnd - tStart);
   const packMs = Math.round(tPack - tStart);
-  const profileLabel = `${profile}${extraCargoArgs.length ? "+shrink" : ""}`;
+  const profileLabel = `${standalone && profile === "fast" ? "dev" : profile}${extraCargoArgs.length ? "+shrink" : ""}`;
   console.log(
     `[vps.ts] build ${status === 0 ? "ok" : `FAILED (exit ${status})`} target=${target} profile=${profileLabel} files=${files.length} (raw ${(rawBytes / 1024).toFixed(1)} KB -> wire ${(wireBytes / 1024).toFixed(1)} KB) pack=${packMs}ms total=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`,
   );
   return status;
 }
 
+/**
+ * Bash that installs built artifacts atomically (copy to `.new`, rename). `dst` ending in `/`, or an
+ * existing directory, gets every artifact by its own file name; otherwise the first artifact
+ * becomes `dst` (Dec 14: `--install-to <dir>` overwrote one file path with each crate in turn).
+ */
+export function installScript(dst: string, artifacts: string[]): string {
+  const names = artifacts.map((a) => a.slice(a.lastIndexOf("/") + 1));
+  return `
+t_inst0=$(date +%s%3N)
+DST=${shQuote(dst)}
+if [ "\${DST%/}" != "$DST" ] || [ -d "$DST" ]; then
+  mkdir -p "$DST"
+${artifacts.map((a, i) => `  cp ${shQuote(a)} "\${DST%/}/${names[i]}.new" && mv -f "\${DST%/}/${names[i]}.new" "\${DST%/}/${names[i]}" && echo "[vps] installed ${names[i]} -> \${DST%/}/${names[i]} sha256 $(sha256sum "\${DST%/}/${names[i]}" | cut -c1-12)"`).join("\n")}
+else
+  mkdir -p "$(dirname "$DST")"
+  cp ${shQuote(artifacts[0]!)} "$DST.new" && mv -f "$DST.new" "$DST"
+  echo "[vps] installed ${names[0]} -> $DST sha256 $(sha256sum "$DST" | cut -c1-12)"
+fi
+t_inst1=$(date +%s%3N)
+echo "[vps] install: $((t_inst1 - t_inst0)) ms"
+`;
+}
+
 export async function cmdBuild(args: string[]) {
+  // `build arkfix|livemods --testmap <name>` is `testmap swap`: it installs where the testmap loads
+  // the library (the modharness chain's liblivemods.real.so on sim testmaps) and waits for the
+  // testmap's receipt (Dec 14: workers could not tell whether a running testmap reloaded).
+  const ti = args.indexOf("--testmap");
+  const target = args.find((a, i) => !a.startsWith("-") && !["--testmap", "--workspace", "--install-to"].includes(args[i - 1] ?? "")) ?? "livemods";
+  if (ti >= 0 && args[ti + 1] && (target === "arkfix" || target === "livemods") && !args.includes("--install-to")) {
+    const { swapTestmap } = await import("./testmap-dev.ts");
+    process.exit(await swapTestmap(args[ti + 1]!, target, { profile: args.includes("--release") || args.includes("--shrink") ? "--release" : "--fast", handover: false, timeoutS: 120 }));
+  }
   process.exit(await runBuild(args));
 }
 
@@ -605,6 +659,46 @@ export function formatTestSummary(s: TestSummary): string {
   return lines.join("\n");
 }
 
+/** `cargo test` flags that select targets or features: after `--` they still go to cargo, not the test binary. */
+const CARGO_TEST_FLAGS = new Set(["--lib", "--bins", "--tests", "--doc", "--examples", "--benches", "--all-targets", "--all-features", "--no-default-features"]);
+const CARGO_TEST_FLAGS_WITH_VALUE = new Set(["--bin", "--test", "--example", "--bench", "--features", "-F"]);
+
+/**
+ * Splits what follows `vps test <crates> --`: cargo's own target/feature flags (`--lib`, `--test x`,
+ * `--features f`) go to cargo, everything else (name filters, `--nocapture`, `--exact`) to the test
+ * binary. Dec 14: `-- --lib` reached the binary ("Unrecognized option: 'lib'") three times.
+ */
+export function splitTestArgs(extra: string[]): { cargo: string[]; binary: string[] } {
+  const cargo: string[] = [];
+  const binary: string[] = [];
+  for (let i = 0; i < extra.length; i++) {
+    const a = extra[i]!;
+    if (a === "--") {
+      binary.push(...extra.slice(i + 1));
+      break;
+    }
+    if (CARGO_TEST_FLAGS.has(a)) cargo.push(a);
+    else if (CARGO_TEST_FLAGS_WITH_VALUE.has(a) && i + 1 < extra.length) cargo.push(a, extra[++i]!);
+    else if (/^--(?:features|bin|test)=/.test(a)) cargo.push(a);
+    else binary.push(a);
+  }
+  return { cargo, binary };
+}
+
+/** Names of the tests that ran (`test a::b ... ok|FAILED|ignored`), for filtered runs. */
+export function testNamesRan(output: string): string[] {
+  return [...output.matchAll(/^test (\S+) \.\.\. (?:ok|FAILED|ignored)/gm)].map((m) => m[1]!);
+}
+
+/** The lines a test run prints when it fails or a filter was given: which tests ran, and a reason when there is no output at all. */
+function explainTestRun(out: string, status: number | null, filtered: boolean): string[] {
+  const lines: string[] = [];
+  if (!out.trim()) lines.push(`[vps.ts] the host run exited ${status} with no output: ssh or the mux failed before cargo started (openark vps mux status)`);
+  const ran = testNamesRan(out);
+  if (filtered && (status === 0 || ran.length)) lines.push(ran.length ? `[vps.ts] ran ${ran.length}: ${ran.slice(0, 40).join(", ")}${ran.length > 40 ? ", ..." : ""}` : "[vps.ts] the filter matched no tests");
+  return lines;
+}
+
 export function isProgressLine(line: string): boolean {
   return /^\[vps\]/.test(line) || /^\s*Finished /.test(line) || /^error(\[E\d+\])?:/.test(line);
 }
@@ -636,13 +730,15 @@ async function runTestGroup(
   const targetFlag = opts.isWin ? " --target x86_64-pc-windows-msvc" : "";
   const libFlag = opts.isWin ? " --lib" : "";
   const pkgFlags = packages.map((p) => `-p ${shQuote(p)}`).join(" ");
-  const extraDash = opts.cargoTestExtra.length ? " -- " + opts.cargoTestExtra.map(shQuote).join(" ") : "";
+  const split = splitTestArgs(opts.cargoTestExtra);
+  const cargoFlags = split.cargo.length ? " " + split.cargo.map(shQuote).join(" ") : "";
+  const extraDash = split.binary.length ? " -- " + split.binary.map(shQuote).join(" ") : "";
   const winePrelude = opts.isWin ? `${buildWineTestRunnerSnippet()}\n` : "";
 
   const remoteScript = `${syncPrelude(ws, wsMembers, "vps")}echo "[vps] ${ws}: sync ${(wireBytes / 1024).toFixed(0)} KB in $t_sync ms"
 ${winePrelude}t0=$(date +%s%3N)
 set +e
-${env} nice -n 5 cargo test ${profileFlag}${targetFlag} --no-fail-fast ${pkgFlags}${libFlag}${extraDash} 2>&1
+${env} nice -n 5 cargo test ${profileFlag}${targetFlag} --no-fail-fast ${pkgFlags}${split.cargo.includes("--lib") ? "" : libFlag}${cargoFlags}${extraDash} 2>&1
 rc=$?
 echo "[vps] cargo test (${packages.join(", ")}${opts.isWin ? " via wine" : ""}): $(( $(date +%s%3N) - t0 )) ms, exit $rc"
 exit $rc
@@ -672,6 +768,7 @@ exit $rc
     console.log(out);
     if (missing.length) console.log(`[vps.ts] no test results for: ${missing.join(", ")}`);
   }
+  for (const l of explainTestRun(out, r.status, split.binary.length > 0)) console.log(l);
   const formatted = formatTestSummary(summary);
   if (formatted) console.log(formatted);
   return { ok: r.status === 0 && !missing.length, status: r.status ?? 1 };
@@ -711,6 +808,7 @@ exit $rc
     console.log(out);
     if (missing) console.log(`[vps.ts] no test results for: ${pkg}`);
   }
+  for (const l of explainTestRun(out, r.status, splitTestArgs(opts.cargoTestExtra).binary.length > 0)) console.log(l);
   const formatted = formatTestSummary(summary);
   if (formatted) console.log(formatted);
   return { ok: r.status === 0 && !missing, status: r.status ?? 1 };
@@ -913,10 +1011,11 @@ export async function cmdPull(args: string[]) {
     console.error("Usage: bun tools/vps.ts pull [--dll] [--workspace <dir>] <remote-path> <local-path>");
     process.exit(1);
   }
-  const [rawRemote, rawLocal] = positional;
+  const [rawRemoteArg, rawLocal] = positional;
+  const rawRemote = undoMsysPaths(rawRemoteArg!);
   const ws = workspace || defaultWorkspace(dll ? "dll" : "");
   const remotePath = rawRemote.startsWith("/") ? rawRemote : `${ws}/${rawRemote.replace(/^\/+/, "")}`;
-  const localPath = resolve(rawLocal);
+  const localPath = callerPath(rawLocal);
 
   const t0 = performance.now();
   const r = await sshRun(`cat ${shQuote(remotePath)}`, { capture: true, binary: true });
@@ -934,6 +1033,54 @@ export async function cmdPull(args: string[]) {
   );
 }
 
+/** Box facts `vps help sh` and the usage error print, so nobody probes for them (Dec 14: `sleep` was hook-blocked, inotifywait missing). */
+export const SH_USAGE_TAIL =
+  "On the host: wait on events with watch-run (/usr/local/bin/watch-run wait --log <file> --until <regex> --timeout <s>) or ark wait <map|testmap> <ready|stopped|players>; " +
+  "inotifywait is not installed; python3 is. Upload files with openark vps put, download with openark vps pull, read unit logs with openark vps logs.";
+
+/**
+ * Stdin when it is piped or redirected and something arrives within `waitMs` (a pipe nobody
+ * writes to, like an agent shell's, gives null instead of blocking forever). Returns null on a TTY.
+ */
+export async function readPipedStdin(waitMs: number): Promise<Buffer | null> {
+  if (process.stdin.isTTY) return null;
+  let st: ReturnType<typeof fstatSync> | null = null;
+  try {
+    st = fstatSync(0);
+  } catch {}
+  if (st && (st.isFile() || st.isCharacterDevice())) {
+    try {
+      return readFileSync(0);
+    } catch {
+      return null;
+    }
+  }
+  return await new Promise<Buffer | null>((done) => {
+    const chunks: Buffer[] = [];
+    let got = false;
+    const timer = setTimeout(() => {
+      if (!got) {
+        process.stdin.pause();
+        process.stdin.removeAllListeners();
+        process.stdin.unref?.();
+        done(null);
+      }
+    }, waitMs);
+    process.stdin.on("data", (d: Buffer) => {
+      got = true;
+      chunks.push(Buffer.from(d));
+    });
+    process.stdin.on("end", () => {
+      clearTimeout(timer);
+      done(Buffer.concat(chunks));
+    });
+    process.stdin.on("error", () => {
+      clearTimeout(timer);
+      done(got ? Buffer.concat(chunks) : null);
+    });
+  });
+}
+
 /**
  * Runs a shell script on the VPS inside the current worktree's workspace (`WS`), with `PATH`,
  * `ARK_DIR`, `CARGO_INCREMENTAL=0`, `SCCACHE_BASEDIRS`, and (with `--dll`) `WIN_ENV` pre-exported.
@@ -947,21 +1094,49 @@ export async function cmdSh(args: string[]) {
   let dll = false;
   let workspace = "";
   let inlineCmd: string | null = null;
+  const positional: string[] = [];
   for (let i = 0; i < ownArgs.length; i++) {
     const a = ownArgs[i];
     if (a === "--dll" || a === "--workspace-dll") dll = true;
     else if (a === "--workspace" && i + 1 < ownArgs.length) workspace = ownArgs[++i];
     else if (a === "--cmd" && i + 1 < ownArgs.length) inlineCmd = ownArgs[++i];
+    else if (!a.startsWith("--")) positional.push(a);
     else {
       console.error(`Unknown option for sh: ${a}`);
       process.exit(1);
     }
   }
+  // `vps sh "uname -a"` (or `vps sh uname -a`) is the same as --cmd: the positional form ran
+  // nothing before Dec 14, and workers re-read the help to learn --cmd.
+  if (positional.length && inlineCmd !== null) {
+    console.error("vps sh: give the command once, either positional or --cmd");
+    process.exit(2);
+  }
+  if (positional.length) inlineCmd = positional.join(" ");
 
   const ws = workspace || defaultWorkspace(dll ? "dll" : "");
   const isDllWs = dll || ws.endsWith("-dll");
-  const raw = inlineCmd !== null ? inlineCmd : readFileSync(0, "utf8");
-  const clean = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  // With a command, piped stdin is the command's own input (uploaded first); without one, stdin is
+  // the script. Nothing on stdin within a few seconds is a usage error, not a 120 s hang (Dec 14).
+  const piped = await readPipedStdin(inlineCmd !== null ? 1500 : 5000);
+  if (inlineCmd === null && !piped?.length) {
+    console.error(`vps sh needs a command: openark vps sh "uname -a", --cmd "<script>", or a script on stdin\n${SH_USAGE_TAIL}`);
+    process.exit(2);
+  }
+  let stdinRedirect = "";
+  if (inlineCmd !== null && piped?.length) {
+    const up = await sshRun(`f=$(mktemp /tmp/vps-stdin.XXXXXX) && cat > "$f" && echo "$f"`, { input: piped, capture: true });
+    const path = String(up.stdout).trim();
+    if (up.status !== 0 || !path.startsWith("/tmp/vps-stdin.")) {
+      console.error(`vps sh: could not forward stdin (${piped.length} bytes) to the host: ${String(up.stderr).trim()}`);
+      process.exit(1);
+    }
+    stdinRedirect = path;
+  }
+  const raw = inlineCmd !== null ? inlineCmd : piped!.toString("utf8");
+  const body = undoMsysPaths(raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n"));
+  // bash -s reads the script from its own stdin, so the command's input is a group redirect.
+  const clean = stdinRedirect ? `trap 'rm -f ${shQuote(stdinRedirect)}' EXIT\n{\n${body}\n} < ${shQuote(stdinRedirect)}\n` : body;
   const winFlags = buildWindowsRustflags(ws);
 
   const preamble = [

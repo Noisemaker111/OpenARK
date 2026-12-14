@@ -38,12 +38,35 @@ export function winQuote(arg: string): string {
   return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 
+/** Git for Windows install roots MSYS maps `/` to. */
+const MSYS_ROOT_RE = /[A-Za-z]:[\\/]Program Files(?: \(x86\))?[\\/]Git(?=[\\/'"\s:;]|$)((?:[\\/][^\s'";:]*)?)/g;
+
 /**
  * Git Bash rewrites an argument that starts with `/` into a Windows path under its own
- * install ("/srv/ark/x" arrives as "C:/Program Files/Git/srv/ark/x"); strip that prefix.
+ * install ("/srv/ark/x" arrives as "C:/Program Files/Git/srv/ark/x"); map every such path back,
+ * wherever it sits in the argument (`--x=/srv/...`, `a:/srv/b` lists). Local paths stay as they are.
  */
 export function stripMsysPrefix(arg: string): string {
-  return arg.replace(/^[A-Za-z]:[\\/]Program Files[\\/]Git(?=[\\/])/, "");
+  return arg.replace(MSYS_ROOT_RE, (_m, rest: string) => (rest ? rest.replace(/\\/g, "/") : "/"));
+}
+
+/** The local temp dir Git Bash maps `/tmp` to, as forward-slash text (`C:/Users/<you>/AppData/Local/Temp`). */
+function msysTmpRoot(): string {
+  return (process.env.TEMP || process.env.TMP || tmpdir()).replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+/**
+ * Undoes every Git Bash path rewrite in text bound for the Linux host (a remote command or
+ * script): the Git root becomes `/`, the local temp dir becomes `/tmp`. Every vps verb goes
+ * through this in sshRun/sshExec, so nobody types MSYS_NO_PATHCONV=1 (191 calls did, Dec 14).
+ */
+export function undoMsysPaths(text: string, tmpRoot: string = msysTmpRoot()): string {
+  let out = stripMsysPrefix(text);
+  if (tmpRoot.length > 3) {
+    const esc = tmpRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\//g, "[\\\\/]");
+    out = out.replace(new RegExp(`${esc}(?=[\\\\/'"\\s:;]|$)((?:[\\\\/][^\\s'";:]*)?)`, "gi"), (_m, rest: string) => `/tmp${rest.replace(/\\/g, "/")}`);
+  }
+  return out;
 }
 
 export interface SshResult {
@@ -74,7 +97,7 @@ export const SSH_OPTS: readonly string[] = [
 ];
 
 export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }): SshResult {
-  const r = spawnSync("ssh", [...SSH_OPTS, SSH_HOST, withCargoPath(remoteCmd)], {
+  const r = spawnSync("ssh", [...SSH_OPTS, SSH_HOST, withCargoPath(undoMsysPaths(remoteCmd))], {
     input: opts?.input,
     encoding: opts?.capture && !opts.binary ? "utf8" : undefined,
     stdio: opts?.capture ? ["pipe", "pipe", "pipe"] : [opts?.input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
@@ -671,7 +694,7 @@ export async function sshRun(
       method: "POST",
       headers: {
         Authorization: `Bearer ${st.token}`,
-        "X-Cmd": Buffer.from(withCargoPath(remoteCmd), "utf8").toString("base64"),
+        "X-Cmd": Buffer.from(withCargoPath(undoMsysPaths(remoteCmd)), "utf8").toString("base64"),
       },
       body: body as BodyInit | undefined, // Bun's fetch takes a Buffer body as-is
     });

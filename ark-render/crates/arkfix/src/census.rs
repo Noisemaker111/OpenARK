@@ -238,6 +238,7 @@ impl CensusState {
         }
         crate::bootprof::poll_runtime_request(&dir);
         ark_server_abi::coverage::poll_request(&dir);
+        crate::ram::cold::poll_reclaim_request(&dir);
         let req = dir.join(TICK_CENSUS_REQ);
         let Ok(body) = std::fs::read_to_string(&req) else { return };
         let _ = std::fs::remove_file(&req);

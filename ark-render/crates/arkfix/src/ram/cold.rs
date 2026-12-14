@@ -1332,6 +1332,52 @@ pub fn schedule_post_boot_reclaim(delay_before_clear_s: u64, observe_secs: u64) 
     notify_reclaim_needed(ReclaimReason::PostBoot, delay_before_clear_s, observe_secs);
 }
 
+/// `<state_dir>/ram-reclaim.req` (body: observe seconds, default 15): one cold pass now, for
+/// measurements on a cold process (`openark vps testmap reclaim <name>`). Workers waited up to
+/// 420 s for the post-boot pass per handover (Dec 14). Measurement only: it runs once per request
+/// whether or not the `ram_cold` mask bit is on and changes no default. Answer: `ram-reclaim.res`.
+pub const RECLAIM_REQ: &str = "ram-reclaim.req";
+pub const RECLAIM_RES: &str = "ram-reclaim.res";
+
+/// Called from the game thread's state-dir poll: takes the request and runs the pass on its own
+/// nice-19 thread (clear soft-dirty, observe, page out untouched pages), never on the game thread.
+pub fn poll_reclaim_request(dir: &std::path::Path) {
+    let req = dir.join(RECLAIM_REQ);
+    let Ok(body) = std::fs::read_to_string(&req) else { return };
+    let _ = std::fs::remove_file(&req);
+    let observe_s = parse_reclaim_request(&body);
+    let res = dir.join(RECLAIM_RES);
+    let _ = std::thread::Builder::new().name("arkfix-reclaim-now".into()).spawn(move || {
+        unsafe {
+            libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+        }
+        let rss0 = read_self_rss_bytes().unwrap_or(0);
+        let cleared = clear_soft_dirty();
+        std::thread::sleep(Duration::from_secs(observe_s));
+        let busy = RECLAIM_RUNNING.load(Ordering::Acquire);
+        let st = if busy { ColdReclaimStats::default() } else { reclaim_cold_pages(true) };
+        let rss1 = read_self_rss_bytes().unwrap_or(0);
+        let mb = |b: u64| b as f64 / 1_048_576.0;
+        let body = format!(
+            "{{\"ok\":{},\"busy\":{busy},\"cleared\":{cleared},\"observe_s\":{observe_s},\"rss_before_mb\":{:.1},\"rss_after_mb\":{:.1},\"paged_out_mb\":{:.1},\"scanned_mb\":{:.1},\"elapsed_ms\":{:.0},\"pid\":{}}}\n",
+            !busy && cleared,
+            mb(rss0),
+            mb(rss1),
+            mb(st.paged_out_bytes),
+            mb(st.scanned_bytes),
+            st.elapsed_ms,
+            std::process::id(),
+        );
+        eprintln!("arkfix: ram/cold on-demand pass: {}", body.trim());
+        ark_contracts::kv::atomic_write_logged("arkfix", &res, &body);
+    });
+}
+
+/// Observe window of a reclaim request: whole seconds in 1..=600, else 15.
+pub fn parse_reclaim_request(body: &str) -> u64 {
+    body.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()).filter(|s| (1..=600).contains(s)).unwrap_or(15)
+}
+
 /// Ensures the background reclaim worker is running after a hot-swap into an already-booted server
 /// so it immediately snapshots the steady-state read-hot working set and monitors RSS drift.
 pub fn ensure_steady_state_worker() {
@@ -1395,6 +1441,15 @@ pub fn swap_pressure_skips() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reclaim_request_observe_window_is_bounded() {
+        assert_eq!(parse_reclaim_request(""), 15);
+        assert_eq!(parse_reclaim_request("30\n"), 30);
+        assert_eq!(parse_reclaim_request("0"), 15);
+        assert_eq!(parse_reclaim_request("9999"), 15);
+        assert_eq!(parse_reclaim_request("abc"), 15);
+    }
 
     #[test]
     fn observe_window_spans_one_gc_cycle_only_with_clients() {

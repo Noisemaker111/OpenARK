@@ -369,7 +369,24 @@ export async function cmdStage(args: string[]) {
   process.exit(await runStage(args));
 }
 
+/**
+ * `vps client list` / `vps client stop [--slot N]`: the Wine client runs as user units
+ * `winclient-<slot>-<time>` (Dec 14: a worker looked for `ark-winclient*`, found nothing, and let a run race).
+ */
+export function clientUnitsScript(action: "list" | "stop", slot?: string): string {
+  const pattern = `winclient-${slot ? `${slot}-` : ""}*`;
+  const each = action === "stop" ? 'systemctl --user stop "$u" && echo "stopped $u"' : 'echo "$u $(systemctl --user show -p ActiveState --value "$u") since $(systemctl --user show -p ActiveEnterTimestamp --value "$u")"';
+  return `units=$(systemctl --user list-units --all --no-legend --plain ${shQuote(pattern)} | awk '{print $1}')
+[ -n "$units" ] || { echo "no Wine client units (${pattern})"; exit 0; }
+for u in $units; do ${each}; done`;
+}
+
 export async function cmdClient(args: string[]) {
+  if (args[0] === "list" || args[0] === "stop") {
+    const si = args.indexOf("--slot");
+    const r = await sshRun(clientUnitsScript(args[0], si >= 0 ? args[si + 1] : undefined));
+    process.exit(r.status ?? 1);
+  }
   const valued = ["--testmap", "--map", "--extra", "--payload", "--tiny-mods", "--live-add"];
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
