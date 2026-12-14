@@ -5,6 +5,8 @@
 //! compatible DC first, and if that yields a blank frame (DXGI flip-model windows such as
 //! ShooterGame's often render black through PrintWindow) a `BitBlt` of the window's screen
 //! rect as fallback. The result is encoded as PNG and verified on disk before reporting.
+//! A game on another desktop of this window station (the accept rig starts ARK on a hidden
+//! desktop) is found with `EnumDesktopWindows`; PrintWindow renders it there too (Stage 75).
 
 use std::path::Path;
 
@@ -73,7 +75,12 @@ mod win {
     unsafe extern "system" {
         fn PrintWindow(hwnd: HWND, hdc: HDC, flags: u32) -> i32;
     }
+    use windows_sys::Win32::System::StationsAndDesktops::{
+        CloseDesktop, EnumDesktopWindows, EnumDesktopsW, GetProcessWindowStation, OpenDesktopW,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible};
+    /// `DESKTOP_READOBJECTS | DESKTOP_ENUMERATE`.
+    const DESKTOP_READ_ENUM: u32 = 0x0001 | 0x0040;
 
     const PW_RENDERFULLCONTENT: u32 = 2;
 
@@ -113,10 +120,36 @@ mod win {
         })
     }
 
-    /// The pid's largest visible top-level window (the game surface, not a helper window).
+    thread_local! {
+        static DESKTOP_NAMES: std::cell::RefCell<Vec<Vec<u16>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    unsafe extern "system" fn each_desktop(name: *const u16, _lp: LPARAM) -> i32 {
+        let len = (0..256).take_while(|&i| unsafe { *name.add(i) } != 0).count();
+        let mut w: Vec<u16> = unsafe { std::slice::from_raw_parts(name, len) }.to_vec();
+        w.push(0);
+        DESKTOP_NAMES.with(|d| d.borrow_mut().push(w));
+        1
+    }
+
+    /// The pid's largest visible top-level window (the game surface, not a helper window): on
+    /// this desktop, else on any other desktop of the window station.
     fn main_window(pid: u32) -> Option<HWND> {
         WINDOW_SEARCH.with(|cell| *cell.borrow_mut() = Some(WindowSearch { pid, best: None }));
         unsafe { EnumWindows(Some(each_window), 0) };
+        let here = WINDOW_SEARCH.with(|cell| cell.borrow().as_ref().and_then(|s| s.best.map(|(hwnd, _)| hwnd)));
+        if here.is_none() {
+            DESKTOP_NAMES.with(|d| d.borrow_mut().clear());
+            unsafe { EnumDesktopsW(GetProcessWindowStation(), Some(each_desktop), 0) };
+            for name in DESKTOP_NAMES.with(|d| std::mem::take(&mut *d.borrow_mut())) {
+                let desk = unsafe { OpenDesktopW(name.as_ptr(), 0, 0, DESKTOP_READ_ENUM) };
+                if desk.is_null() {
+                    continue;
+                }
+                unsafe { EnumDesktopWindows(desk, Some(each_window), 0) };
+                unsafe { CloseDesktop(desk) };
+            }
+        }
         WINDOW_SEARCH.with(|cell| cell.borrow_mut().take()).and_then(|s| s.best.map(|(hwnd, _)| hwnd))
     }
 

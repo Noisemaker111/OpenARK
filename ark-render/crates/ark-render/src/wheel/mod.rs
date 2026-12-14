@@ -1,18 +1,26 @@
-//! Hold-for-wheel (opt `wheel`, live toggle). Hold the ping key (middle mouse) for a dino-order
-//! wheel; hold R with a weapon that has more than one ammo type in the inventory for an ammo
-//! wheel. A short press still pings / reloads. Move the mouse to pick, then release the key or
-//! click; Esc or right-click cancels. The camera holds still while a wheel is open.
+//! Hold-for-wheel (opt `wheel`, live toggle, on by default). Hold the ping key (middle mouse)
+//! for the command wheel: the left half is the player side (ping, map, weapon light, name tags),
+//! the right half the dino side (ARK's whistles: follow, stop, move here, attack, stances). Hold it
+//! while aiming at one of your own tames and that tame's stock commands open instead (`tame.rs`).
+//! Hold R with a weapon that has more than one ammo type in the inventory for an ammo wheel; a
+//! pick swaps the ammo and puts the weapon straight back in hand to reload (`reequip.rs`). A short
+//! press still pings / reloads. Move the mouse to pick, then release the key or click; Esc or
+//! right-click cancels. The camera holds still while a wheel is open. Every slice has ARK's icon.
 //!
 //! Wiring: `on_window_message` runs first in the map module's `ProcessMessage` detour (R key,
 //! mouse while open), `draw_on_hud` runs every `AShooterHUD::DrawHUD` (hold timing, game calls,
 //! drawing), and `pings::tick` takes the taps through `take_ping_tap` / `take_ping_order`.
 //! All of it is on the game thread.
 
+mod agent;
 pub mod ammo;
 pub mod draw;
 pub mod game;
 pub mod hold;
+pub mod icons;
 pub mod input;
+pub mod reequip;
+pub mod tame;
 
 use core::ffi::c_void;
 use std::sync::Mutex;
@@ -22,13 +30,17 @@ use std::time::Instant;
 use game_toolkit::ptr::GamePtr;
 
 use self::ammo::{AmmoOption, build_options, format_count};
-use self::draw::{SliceView, WheelLayout, WheelView, draw_wheel};
-use self::game::Order;
-use self::hold::{HoldEvent, HoldTimer, move_cursor, slice_at};
+use self::draw::{SliceView, Sides, WheelLayout, WheelView, draw_wheel};
+use self::game::{Order, TameTarget};
+use self::hold::{HoldEvent, HoldTimer, Ring, move_cursor};
 use self::input::{InputRouter, Route, RouteCtx, WM_INPUT, WheelInput};
+use self::reequip::{ReEquip, Step};
+use self::tame::Command;
 use crate::game::field::AHUD_PlayerOwner;
+use crate::hud::ark_ui::tex_ref;
+use crate::hud::ark_ui_tex::ArkUiTex;
 use crate::hud::canvas::CanvasCtx;
-use crate::hud::draw_cmd::DrawList;
+use crate::hud::draw_cmd::{DrawList, TextureRef};
 use crate::opt_registry::{ids, is_enabled};
 
 /// Raw mouse counts to wheel pixels at 1080p.
@@ -41,6 +53,7 @@ const OPEN_FADE_MS: f32 = 90.0;
 enum Kind {
     Orders,
     Ammo,
+    Tame,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -51,12 +64,32 @@ struct OpenWheel {
     opened_ms: u64,
     /// Raw mouse packets seen while open (in the close log: 0 means no movement reached us).
     moves: u32,
+    /// Stays open without the key held (a tame sub-menu): click picks, Esc / right-click / the
+    /// ping key closes.
+    sticky: bool,
+    /// Opened through the agent pipe (`agent.rs`): ARK's window focus does not close it (the rig
+    /// runs on a hidden desktop), the game UI still does.
+    agent: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Pending {
     Order(Order),
     Ammo { item: usize, weapon_item: usize },
+    Tame { actor: usize, cmd: Command },
+}
+
+/// The tame wheel's dino and its commands.
+#[derive(Clone, Debug, PartialEq)]
+struct TameMenu {
+    target: TameTarget,
+    /// Every command the dino offered (all categories).
+    all: Vec<Command>,
+    /// What the wheel shows (the current category).
+    shown: Vec<Command>,
+    category: i32,
+    /// ARK's radial category when the wheel opened; put back when it closes.
+    saved_category: i32,
 }
 
 struct State {
@@ -71,6 +104,12 @@ struct State {
     can_open: bool,
     layout: WheelLayout,
     pending: Option<Pending>,
+    tame: Option<TameMenu>,
+    /// ARK's radial category to restore on the next frame (the tame wheel closed).
+    restore_category: Option<i32>,
+    reequip: Option<ReEquip>,
+    /// An agent-pipe call is running: wheels it opens are `agent` wheels.
+    agent_driving: bool,
 }
 
 impl State {
@@ -87,6 +126,10 @@ impl State {
             can_open: false,
             layout: WheelLayout::for_screen(1920.0, 1080.0),
             pending: None,
+            tame: None,
+            restore_category: None,
+            reequip: None,
+            agent_driving: false,
         }
     }
 
@@ -94,17 +137,42 @@ impl State {
         self.started.elapsed().as_millis() as u64
     }
 
-    fn slice_count(&self, kind: Kind) -> usize {
+    fn ring(&self, kind: Kind) -> Ring {
         match kind {
-            Kind::Orders => Order::WHEEL.len(),
-            Kind::Ammo => self.ammo.len(),
+            Kind::Orders => Order::RING,
+            Kind::Ammo => Ring::Full(self.ammo.len()),
+            Kind::Tame => Ring::Full(self.tame.as_ref().map_or(0, |t| t.shown.len())),
         }
     }
 
     fn open_wheel(&mut self, kind: Kind) {
         let now = self.now_ms();
-        self.open = Some(OpenWheel { kind, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0 });
+        self.open = Some(OpenWheel { kind, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0, sticky: false, agent: self.agent_driving });
         crate::log(&format!("wheel: {} wheel open", kind_name(kind)));
+    }
+
+    /// Opens the tame wheel on `category` of `menu` (ARK's sub-menus are categories).
+    fn open_tame(&mut self, mut menu: TameMenu, category: i32, sticky: bool) {
+        menu.category = category;
+        menu.shown = tame::visible(&menu.all, category);
+        let labels: Vec<String> = menu.shown.iter().map(|c| format!("{}#{}", c.label, c.use_index)).collect();
+        crate::log(&format!(
+            "wheel: tame wheel open for {} (category {category}, {} of {} commands: {})",
+            tame::title(&menu.target.tamed_name, &menu.target.species),
+            menu.shown.len(),
+            menu.all.len(),
+            labels.join(", ")
+        ));
+        self.tame = Some(menu);
+        let now = self.now_ms();
+        self.open = Some(OpenWheel { kind: Kind::Tame, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0, sticky, agent: self.agent_driving });
+    }
+
+    /// The tame wheel is gone for good: ARK's radial category goes back to what it was.
+    fn close_tame(&mut self) {
+        if let Some(t) = self.tame.take() {
+            self.restore_category = Some(t.saved_category);
+        }
     }
 
     /// Confirms the hovered slice (if any) and closes.
@@ -115,7 +183,15 @@ impl State {
         let choice = w.hovered.and_then(|i| match w.kind {
             Kind::Orders => Order::WHEEL.get(i).map(|o| Pending::Order(*o)),
             Kind::Ammo => self.ammo.get(i).filter(|a| !a.loaded).map(|a| Pending::Ammo { item: a.item, weapon_item: self.weapon_item }),
+            Kind::Tame => self
+                .tame
+                .as_ref()
+                .and_then(|t| t.shown.get(i).filter(|c| !c.disabled).map(|c| Pending::Tame { actor: t.target.actor, cmd: c.clone() })),
         });
+        let client_only_tame = matches!(&choice, Some(Pending::Tame { cmd, .. }) if cmd.client_only);
+        if w.kind == Kind::Tame && !client_only_tame {
+            self.close_tame();
+        }
         match choice {
             Some(p) => self.pending = Some(p),
             None => crate::log(&format!(
@@ -132,6 +208,9 @@ impl State {
     fn cancel(&mut self, why: &str) {
         if let Some(w) = self.open.take() {
             crate::log(&format!("wheel: {} wheel cancelled ({why})", kind_name(w.kind)));
+            if w.kind == Kind::Tame {
+                self.close_tame();
+            }
         }
     }
 
@@ -169,9 +248,9 @@ impl State {
 
     fn update_hover(&mut self) {
         let dead = self.layout.dead_zone();
-        let counts = self.open.map(|w| self.slice_count(w.kind)).unwrap_or(0);
-        if let Some(w) = self.open.as_mut() {
-            w.hovered = slice_at(w.cursor[0], w.cursor[1], counts, dead);
+        let ring = self.open.map(|w| self.ring(w.kind));
+        if let (Some(w), Some(ring)) = (self.open.as_mut(), ring) {
+            w.hovered = ring.pick(w.cursor[0], w.cursor[1], dead);
         }
     }
 
@@ -184,8 +263,9 @@ impl State {
 
 fn kind_name(k: Kind) -> &'static str {
     match k {
-        Kind::Orders => "dino order",
+        Kind::Orders => "command",
         Kind::Ammo => "ammo",
+        Kind::Tame => "tame",
     }
 }
 
@@ -229,7 +309,7 @@ pub fn install() {
     RESOLVED.store(ok, Ordering::Release);
     if ok {
         crate::log(&format!(
-            "wheel: ready (hold ping key: dino orders; hold R: ammo; opt {})",
+            "wheel: ready (hold ping key: commands, or a tame's own commands while aiming at it; hold R: ammo; opt {})",
             if is_enabled(ids::WHEEL) { "on" } else { "off" }
         ));
     }
@@ -287,6 +367,8 @@ fn route_window_message(msg: u32, wparam: usize, lparam: isize) -> Route {
     .unwrap_or(Route::Pass)
 }
 
+pub use self::agent::agent_action;
+
 /// Every HUD frame: hold timing, queued game calls, and the open wheel.
 pub fn draw_on_hud(ctx: &CanvasCtx) {
     let on = enabled();
@@ -297,6 +379,10 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
     else {
         return;
     };
+    if let Some(c) = with_state(|st| st.restore_category.take()).flatten() {
+        game::set_wheel_category(pc, c);
+    }
+    tick_reequip(pc);
     if !on {
         with_state(|st| {
             if st.open.is_some() || st.middle.is_down() {
@@ -321,7 +407,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
     .unwrap_or(false);
     let scanned = rescan.then(|| game::scan_ammo(pc));
 
-    let pending = with_state(|st| {
+    let (pending, open_middle) = with_state(|st| {
         let now = st.now_ms();
         st.can_open = can_open;
         st.layout = WheelLayout::for_screen(ctx.clip_x, ctx.clip_y);
@@ -339,14 +425,21 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
             }
         }
         // Middle (ping key): polled, ARK keeps its own binding of the button.
-        if middle_down && !st.middle.is_down() && st.open.is_none_or(|w| w.kind == Kind::Orders) {
-            st.middle.press(now);
+        let mut open_middle = false;
+        if middle_down && !st.middle.is_down() {
+            if st.open.is_some_and(|w| w.sticky) {
+                st.cancel("ping key");
+                st.middle.press(now);
+                st.middle.swallow_release();
+            } else if st.open.is_none_or(|w| w.kind != Kind::Ammo) {
+                st.middle.press(now);
+            }
         }
-        let may_open_orders = can_open && st.open.is_none();
-        match st.middle.poll(now, middle_down, may_open_orders) {
+        let may_open_middle = can_open && st.open.is_none();
+        match st.middle.poll(now, middle_down, may_open_middle) {
             Some(HoldEvent::Tap) => PING_TAP.store(true, Ordering::Release),
-            Some(HoldEvent::Open) => st.open_wheel(Kind::Orders),
-            Some(HoldEvent::Release) if st.open.is_some_and(|w| w.kind == Kind::Orders) => st.confirm(),
+            Some(HoldEvent::Open) => open_middle = true,
+            Some(HoldEvent::Release) if st.open.is_some_and(|w| matches!(w.kind, Kind::Orders | Kind::Tame) && !w.sticky) => st.confirm(),
             _ => {}
         }
         // R: pressed and released by window messages; only the opening is timed here.
@@ -354,15 +447,19 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
         if st.reload.poll(now, st.router.holding_reload(), may_open_ammo) == Some(HoldEvent::Open) {
             st.open_wheel(Kind::Ammo);
         }
-        if st.open.is_some() && !can_open {
+        let lost = st.open.is_some_and(|w| if w.agent { blocked.is_some() } else { !can_open });
+        if lost {
             st.cancel(blocked.unwrap_or("ARK lost focus"));
             st.middle.swallow_release();
             st.reload.swallow_release();
         }
-        st.pending.take()
+        (st.pending.take(), open_middle)
     })
-    .flatten();
+    .unwrap_or((None, false));
 
+    if open_middle {
+        open_middle_wheel(pc);
+    }
     if let Some(p) = pending {
         run_pending(pc, p);
     }
@@ -372,6 +469,26 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
         draw_wheel(&mut list, &view, &layout);
         ctx.submit_draw_list(&list);
     }
+}
+
+/// Held past the tap time: the aimed tame's own commands, or the command wheel.
+fn open_middle_wheel(pc: *mut c_void) {
+    let menu = game::aimed_own_tame(pc).map(|target| {
+        let all = game::tame_commands(pc, target.actor);
+        let saved = game::wheel_category(pc);
+        TameMenu { target, all, shown: Vec::new(), category: 0, saved_category: saved }
+    });
+    with_state(|st| match menu {
+        Some(m) if !tame::visible(&m.all, m.saved_category.max(0)).is_empty() => {
+            let category = m.saved_category.max(0);
+            st.open_tame(m, category, false);
+        }
+        Some(m) => {
+            crate::log(&format!("wheel: aimed tame offers no wheel commands ({} read); command wheel instead", m.all.len()));
+            st.open_wheel(Kind::Orders);
+        }
+        None => st.open_wheel(Kind::Orders),
+    });
 }
 
 fn run_pending(pc: *mut c_void, p: Pending) {
@@ -390,34 +507,134 @@ fn run_pending(pc: *mut c_void, p: Pending) {
                 .unwrap_or_default();
             let ok = game::switch_ammo(pc, item, weapon_item);
             crate::log(&format!("wheel: load {name} ({})", if ok { "sent" } else { "weapon or ammo changed" }));
-            with_state(|st| st.ammo_scanned_ms = None);
+            with_state(|st| {
+                st.ammo_scanned_ms = None;
+                if ok {
+                    st.reequip = Some(ReEquip::new(weapon_item, st.now_ms()));
+                }
+            });
+        }
+        Pending::Tame { actor, cmd } => {
+            let before = game::wheel_category(pc);
+            let ok = game::run_command(pc, actor, &cmd);
+            let after = game::wheel_category(pc);
+            crate::log(&format!(
+                "wheel: tame {} #{} via {} ({}; category {before} -> {after})",
+                cmd.label,
+                cmd.use_index,
+                if cmd.client_only { "ClientDoMultiUse" } else { "ServerMultiUse" },
+                if ok { "sent" } else { "target gone" }
+            ));
+            // A client-only pick is ARK's sub-menu opener: show the new category, else close.
+            let all = (cmd.client_only && after != before && after >= 0).then(|| game::tame_commands(pc, actor));
+            with_state(|st| match (all, st.tame.take()) {
+                (Some(all), Some(mut menu)) => {
+                    menu.all = all;
+                    st.open_tame(menu, after, true);
+                }
+                (_, menu) => {
+                    st.tame = menu;
+                    st.close_tame();
+                }
+            });
         }
     }
 }
 
+/// After an ammo pick: watch the server swap the ammo, put the weapon back in hand, reload.
+fn tick_reequip(pc: *mut c_void) {
+    let Some(weapon_item) = with_state(|st| st.reequip.map(|r| r.weapon_item)).flatten() else {
+        return;
+    };
+    let seen = game::weapon_seen(pc, weapon_item);
+    let Some(step) = with_state(|st| {
+        let now = st.now_ms();
+        st.reequip.as_mut().map(|r| r.step(now, seen))
+    })
+    .flatten() else {
+        return;
+    };
+    let finished = match step {
+        Step::Wait => false,
+        Step::Equip => {
+            let ok = game::equip_item(pc, weapon_item);
+            crate::log(&format!("wheel: ammo swapped by the server; re-equipping the weapon ({})", if ok { "sent" } else { "failed" }));
+            !ok
+        }
+        Step::Reload => {
+            let ok = game::press_reload(pc);
+            crate::log(&format!("wheel: weapon back in hand with an empty clip; reload ({})", if ok { "pressed" } else { "failed" }));
+            true
+        }
+        Step::Done(what) => {
+            crate::log(&format!("wheel: ammo switch done: {what} (clip {})", seen.clip));
+            true
+        }
+        Step::GiveUp(why) => {
+            crate::log(&format!("wheel: ammo switch re-equip stopped: {why}"));
+            true
+        }
+    };
+    if finished {
+        with_state(|st| st.reequip = None);
+    }
+}
+
+fn icon(tex: ArkUiTex) -> TextureRef {
+    tex_ref(tex)
+}
+
 fn build_view(st: &State, w: OpenWheel) -> WheelView {
-    let slices = match w.kind {
-        Kind::Orders => Order::WHEEL
-            .iter()
-            .map(|o| SliceView { label: o.label().into(), sub: o.hint().into(), icon_res: 0, marked: false })
-            .collect(),
-        Kind::Ammo => st
-            .ammo
-            .iter()
-            .map(|a| SliceView {
-                label: a.name.clone(),
-                sub: if a.loaded { format!("LOADED  {}", format_count(a.count)) } else { format_count(a.count) },
-                icon_res: a.icon_res,
-                marked: a.loaded,
-            })
-            .collect(),
+    let slice = |label: &str, icon: TextureRef| SliceView { label: label.into(), sub: String::new(), icon, marked: false, disabled: false };
+    let (title, sides, centre_icon, slices) = match w.kind {
+        Kind::Orders => (
+            "COMMANDS".to_string(),
+            Some(Sides { right: "DINOS", left: "YOU" }),
+            TextureRef::White,
+            Order::WHEEL.iter().map(|o| slice(o.label(), icon(icons::order_icon(*o)))).collect(),
+        ),
+        Kind::Ammo => (
+            "AMMO".to_string(),
+            None,
+            TextureRef::White,
+            st.ammo
+                .iter()
+                .map(|a| SliceView {
+                    label: a.name.clone(),
+                    sub: if a.loaded { format!("LOADED  {}", format_count(a.count)) } else { format_count(a.count) },
+                    icon: if a.icon_res != 0 {
+                        TextureRef::ItemIcon { key: "wheel_ammo", native_res: a.icon_res }
+                    } else {
+                        icon(ArkUiTex::IconCrosshair)
+                    },
+                    marked: a.loaded,
+                    disabled: false,
+                })
+                .collect(),
+        ),
+        Kind::Tame => {
+            let t = st.tame.as_ref();
+            (
+                t.map_or_else(|| "YOUR TAME".to_string(), |t| tame::title(&t.target.tamed_name, &t.target.species)),
+                None,
+                t.filter(|t| t.target.icon_res != 0)
+                    .map_or(TextureRef::White, |t| TextureRef::ItemIcon { key: "dino_species", native_res: t.target.icon_res }),
+                t.map(|t| {
+                    t.shown
+                        .iter()
+                        .map(|c| SliceView { disabled: c.disabled, ..slice(c.label.trim(), icon(icons::command_icon(&c.label))) })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            )
+        }
     };
     let age = st.now_ms().saturating_sub(w.opened_ms) as f32;
     WheelView {
-        title: match w.kind {
-            Kind::Orders => "DINO ORDERS",
-            Kind::Ammo => "AMMO",
-        },
+        title,
+        ring: st.ring(w.kind),
+        sides,
+        centre_icon,
         slices,
         hovered: w.hovered,
         cursor: w.cursor,
@@ -434,14 +651,18 @@ mod tests {
     }
 
     #[test]
-    fn moving_up_then_releasing_picks_ping_and_click_never_double_fires() {
+    fn moving_up_left_then_releasing_picks_ping_and_click_never_double_fires() {
         let mut st = State::new();
         st.open_wheel(Kind::Orders);
-        st.on_input(WheelInput::MouseMove { dx: 0, dy: -400 });
-        assert_eq!(st.open.unwrap().hovered, Some(0));
+        st.on_input(WheelInput::MouseMove { dx: -100, dy: -400 });
+        assert_eq!(st.open.unwrap().hovered, Some(10));
         st.confirm();
         assert_eq!(st.pending.take(), Some(Pending::Order(Order::Ping)));
         assert!(st.open.is_none());
+        st.open_wheel(Kind::Orders);
+        st.on_input(WheelInput::MouseMove { dx: 30, dy: -400 });
+        st.confirm();
+        assert_eq!(st.pending.take(), Some(Pending::Order(Order::FollowAll)), "just right of the top: the dino side");
 
         st.middle.press(0);
         assert_eq!(st.middle.poll(300, true, true), Some(HoldEvent::Open));
@@ -501,8 +722,71 @@ mod tests {
         assert!(v.slices[0].marked && v.slices[0].sub.starts_with("LOADED"));
         assert_eq!(v.slices[1].sub, "x5");
         assert!(v.alpha <= 1.0);
-        let o = build_view(&st, OpenWheel { kind: Kind::Orders, cursor: [0.0, 0.0], hovered: None, opened_ms: 0, moves: 0 });
-        assert_eq!(o.slices.len(), 8);
-        assert_eq!(o.slices[1].label, "Move Here");
+        let o = build_view(&st, OpenWheel { kind: Kind::Orders, cursor: [0.0, 0.0], hovered: None, opened_ms: 0, moves: 0, sticky: false, agent: false });
+        assert_eq!(o.slices.len(), 11);
+        assert_eq!(o.slices[2].label, "Move Here");
+        assert_eq!(o.sides, Some(Sides { right: "DINOS", left: "YOU" }));
+        assert!(o.slices.iter().all(|s| s.icon != TextureRef::White), "every order slice has an icon");
+    }
+
+    fn cmd(idx: i32, label: &str, client_only: bool, category: i32) -> Command {
+        Command {
+            use_index: idx,
+            label: label.into(),
+            priority: 0,
+            category,
+            hidden: false,
+            disabled: false,
+            client_only,
+            hold_to_confirm: false,
+            component: 0,
+        }
+    }
+
+    fn menu(all: Vec<Command>) -> TameMenu {
+        let target = TameTarget { actor: 0x7000, tamed_name: "Rexy".into(), species: "Rex".into(), icon_res: 0 };
+        TameMenu { target, all, shown: Vec::new(), category: 0, saved_category: 3 }
+    }
+
+    #[test]
+    fn tame_wheel_runs_stock_commands_and_puts_arks_category_back() {
+        let mut st = State::new();
+        let all = vec![cmd(10, "Ride", false, 0), cmd(11, "Behaviours", true, 0), cmd(12, "Passive", false, 4)];
+        st.open_tame(menu(all.clone()), 0, false);
+        let v = build_view(&st, st.open.unwrap());
+        assert_eq!((v.title.as_str(), v.slices.len()), ("REXY", 2));
+        assert!(v.slices.iter().all(|s| s.icon != TextureRef::White));
+        // Slice 0 (Ride) is at the top: a server command closes the wheel and restores category 3.
+        st.on_input(WheelInput::MouseMove { dx: 0, dy: -400 });
+        st.confirm();
+        assert!(matches!(&st.pending, Some(Pending::Tame { actor: 0x7000, cmd }) if cmd.use_index == 10));
+        assert!(st.tame.is_none() && st.restore_category == Some(3));
+
+        // The sub-menu opener (client only) keeps the menu so the next category can open.
+        st.pending = None;
+        st.restore_category = None;
+        st.open_tame(menu(all), 0, false);
+        st.on_input(WheelInput::MouseMove { dx: 0, dy: 400 });
+        st.confirm();
+        assert!(matches!(&st.pending, Some(Pending::Tame { cmd, .. }) if cmd.client_only));
+        assert!(st.tame.is_some() && st.restore_category.is_none());
+        let m = st.tame.take().unwrap();
+        st.open_tame(m, 4, true);
+        assert!(st.open.unwrap().sticky);
+        assert_eq!(st.tame.as_ref().unwrap().shown.len(), 1, "category 4 holds Passive");
+        st.on_input(WheelInput::Cancel);
+        assert!(st.open.is_none() && st.restore_category == Some(3), "cancel restores too");
+    }
+
+    #[test]
+    fn disabled_tame_commands_are_shown_but_never_sent() {
+        let mut st = State::new();
+        let mut off = cmd(20, "Ride", false, 0);
+        off.disabled = true;
+        st.open_tame(menu(vec![off, cmd(21, "Pet", false, 0)]), 0, false);
+        assert!(build_view(&st, st.open.unwrap()).slices[0].disabled);
+        st.on_input(WheelInput::MouseMove { dx: 0, dy: -400 });
+        st.confirm();
+        assert_eq!(st.pending, None);
     }
 }
