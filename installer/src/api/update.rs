@@ -55,7 +55,7 @@ fn check(_: &Ctx) -> Result<Option<ReleaseCandidate>, String> {
 fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<(String, Vec<String>), String> {
     if c.payload.is_none() {
         let tag = releases::install_update(c)?;
-        let live = if crate::steam::process_running(ctx.game.exe_name()) { live_from_new_exe(ctx) } else { Vec::new() };
+        let live = if !super::launch::own_game_pids(ctx).is_empty() { live_from_new_exe(ctx) } else { Vec::new() };
         return Ok((tag, live));
     }
     let st = crate::patcher::inspect_status(&ctx.cfg, ctx.game);
@@ -63,7 +63,7 @@ fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<(String, Vec<String>), Str
     crate::payload_release::install(c, &targets)?;
     // ARK closed: stage the downloaded payload into every patched copy now (it is newest in
     // the payload roots). ARK open: `install` already dropped it in for a live swap.
-    if !targets.is_empty() && !crate::steam::process_running(ctx.game.exe_name()) {
+    if !targets.is_empty() && super::launch::own_game_pids(ctx).is_empty() {
         super::install::Repair::run(ctx, Default::default())?;
     }
     Ok((c.tag.clone(), Vec::new()))
@@ -175,7 +175,7 @@ pub struct UpdateLiveOut {
 pub fn live(ctx: &Ctx) -> Result<UpdateLiveOut, String> {
     let (src, code, sha) = crate::payload_release::bundled_for_live(ctx.cfg.payload_dir_override.as_deref())?;
     let payload = ark_contracts::release::version_label(code);
-    if !crate::steam::process_running(ctx.game.exe_name()) {
+    if super::launch::own_game_pids(ctx).is_empty() {
         return Ok(UpdateLiveOut { payload, ark_running: false, installs: Vec::new() });
     }
     let st = crate::patcher::inspect_status(&ctx.cfg, ctx.game);

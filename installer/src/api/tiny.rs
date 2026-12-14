@@ -333,7 +333,7 @@ impl Command for TinyInstall {
     const SUMMARY: &'static str = "Install Tiny without UI when Steam's key and file list are present; otherwise say which Steam step is needed";
     const ARGS: &'static [Arg] = &[];
     fn run(ctx: &Ctx, _: NoArgs) -> Result<TinyInstallOut, String> {
-        if crate::steam::process_running(ctx.game.exe_name()) {
+        if !super::launch::own_game_pids(ctx).is_empty() {
             return Err("Close ARK before installing Tiny (`OpenARK.exe stop`).".into());
         }
         let st = inspect_status(&ctx.cfg, ctx.game);

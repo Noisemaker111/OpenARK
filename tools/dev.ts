@@ -229,7 +229,7 @@ export function recordLoaderInReceipt(win64: string, bytes: Buffer): string {
   return recordInReceipt(win64, "d3d11.dll", bytes);
 }
 
-/** Record any Win64 file dev writes (d3d11.dll, ark_symbols.bin) so Join's integrity check accepts it. */
+/** Record any file dev writes under Win64 (d3d11.dll, ark_symbols.bin, ark-payload/payload-vN.*) so Join's integrity check accepts it. */
 export function recordInReceipt(win64: string, fileName: string, bytes: Buffer): string {
   const root = resolve(win64, "..", "..", "..");
   const hash = createHash("sha256").update(bytes).digest("hex");
@@ -498,6 +498,9 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       copyFileSync(dll, join(pdir, `payload-v${plan.code}.dll.dev-tmp`));
       renameSync(join(pdir, `payload-v${plan.code}.dll.dev-tmp`), join(pdir, `payload-v${plan.code}.dll`));
       writeAtomic(join(pdir, `payload-v${plan.code}.manifest.json`), `${JSON.stringify(manifest)}\n`);
+      // Overwriting a payload the install shipped (same version code) must keep the receipt true too.
+      recordInReceipt(t, `ark-payload/payload-v${plan.code}.dll`, readFileSync(dll));
+      recordInReceipt(t, `ark-payload/payload-v${plan.code}.manifest.json`, Buffer.from(`${JSON.stringify(manifest)}\n`));
       let loaderSha12: string | undefined;
       if (has("--loader")) {
         const loaderBytes = readFileSync(loaderFile);

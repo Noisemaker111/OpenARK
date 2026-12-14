@@ -108,7 +108,7 @@ impl Command for Repair {
         Arg::flag("tiny", "Only the Tiny install"),
     ];
     fn run(ctx: &Ctx, a: ScopeArgs) -> Result<RepairOut, String> {
-        if crate::steam::process_running(ctx.game.exe_name()) {
+        if !super::launch::own_game_pids(ctx).is_empty() {
             return Err("Close ARK first (`OpenARK.exe stop`).".into());
         }
         let st = inspect_status(&ctx.cfg, ctx.game);
