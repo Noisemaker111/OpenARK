@@ -446,6 +446,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
   "hygiene-check": { blurb: "fail-closed doc-drift + <=1,000-line module gate (banned stale phrases, enforced dirs/files)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (cap, ceiling, headroom, rails, banned patterns for one file) | --raise <path> --to <N> --why \"<reason>\" (the only way to lift a ceiling)" },
   pdb: { blurb: "pdbscan for client|server|payload: sym, disasm, fields, search (finds pdbscan, ARK_DIR and the payload dll itself)", usage: "openark pdb <client|server|payload> <sym|disasm|fields|search> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
+  ready: { blurb: "make a worker branch landable: fetch, rebase on origin/main, run the fast checks, print the SHA for the handoff report Commit:", usage: "openark ready [--no-fetch] [--skip-checks] [--dry-run] [--json]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -758,6 +759,7 @@ const internalFlags: Record<string, string[]> = {
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   release: ["--bump", "--rehearsal", "--dry-run"],
   "hygiene-check": ["--tighten", "--rules", "--raise", "--to", "--why"],
+  ready: ["--no-fetch", "--skip-checks", "--dry-run"],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -803,7 +805,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release"].includes(cmd)) {
+  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release", "ready"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
   if (cmd !== "handoff" && cmd !== "pdb") {
@@ -857,6 +859,9 @@ export async function main(argv: string[]): Promise<number> {
       return cmdHygieneCheck(rest);
     case "pdb":
       return (await import("./openark-pdb")).cmdPdb(rest);
+    case "ready":
+      // Dynamic import, like pdb: openark.test.ts copies a file subset to run handoff.
+      return (await import("./openark-ready")).cmdReady(rest);
   }
   return commandError(`missing command handler for ${cmd}`, json);
 }
