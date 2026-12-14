@@ -101,6 +101,7 @@ describe("cases read today's defaults from the code", () => {
     const ids = clientOpts().map((o) => o.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(clientOpts().find((o) => o.id === "chat")?.on).toBe(false);
+    expect(clientOpts().find((o) => o.id === "wheel")?.tags).toEqual(["ui", "input"]);
   });
   test("every case id is unique", () => {
     const ids = cases().map((c) => c.id);
@@ -116,6 +117,12 @@ function rec(c: string, pass: boolean, extra: Partial<ParityRecord> = {}): Parit
 describe("gate", () => {
   const opts = clientOpts().filter((o) => o.on).map((o) => o.id);
   const good: Ledger = { client_opts_unproven: { why: "", opts }, records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true)] };
+  test("a ui opt on by default needs no parity record; a perf opt does", { timeout: 30_000 }, () => {
+    const l: Ledger = { ...good, client_opts_unproven: { why: "", opts: opts.filter((o) => o !== "wheel" && o !== "cpufix") } };
+    const errs = parityGate(true, l).errors.join();
+    expect(errs).toMatch(/'cpufix'/);
+    expect(errs).not.toMatch(/'wheel'/);
+  });
   // parityGate shells out to git (codeHash) several times; give these tests room on a busy box.
   test("passing, current records open it", { timeout: 30_000 }, () => {
     expect(parityGate(true, good).errors).toEqual([]);

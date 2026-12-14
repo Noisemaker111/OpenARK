@@ -38,7 +38,8 @@ export function parityGate(release: boolean, l: Ledger = readLedger()): GateResu
   if (lowTickDefault()) need(findCase("low-tick-when-empty"), "panel maps launch with low_tick_when_empty on");
 
   const unproven = new Set(l.client_opts_unproven.opts);
-  const fresh = clientOpts().filter((o) => o.on && !unproven.has(o.id));
+  // UI opts (a wheel, chat) add screens, not work: nothing for a world A/B to measure.
+  const fresh = clientOpts().filter((o) => o.on && !unproven.has(o.id) && !o.tags.includes("ui"));
   for (const o of fresh) r.errors.push(`client opt '${o.id}' is on by default with no parity record (the client view check comes first; ark-render/crates/ark-render/src/opt_registry.rs)`);
   const stillUnproven = clientOpts().filter((o) => o.on && unproven.has(o.id)).map((o) => o.id);
   if (stillUnproven.length) r.warnings.push(`${stillUnproven.length} client opts on by default from before the gate, not yet A/B'd on a client: ${stillUnproven.join(", ")}`);

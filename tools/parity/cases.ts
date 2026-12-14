@@ -47,7 +47,8 @@ export function lowTickDefault(text = src(PANEL_CONFIG)): boolean {
   return m[1] === "true";
 }
 
-export interface ClientOpt { id: string; tier: string; on: boolean }
+/** `tags`: the registry's area tags; a `ui` opt adds screens, not work, so parity does not gate it. */
+export interface ClientOpt { id: string; tier: string; on: boolean; tags: string[] }
 
 /** Every `OptDescriptor::new(ids::X, OptTier::T, ..., default)` in the client opt registry. */
 export function clientOpts(text = src(OPT_REGISTRY)): ClientOpt[] {
@@ -55,8 +56,9 @@ export function clientOpts(text = src(OPT_REGISTRY)): ClientOpt[] {
   const table = /pub static OPT_REGISTRY: \[OptDescriptor; \d+\] = \[([\s\S]*?)\n\];/.exec(text)?.[1];
   if (!table) throw new Error(`${OPT_REGISTRY}: OPT_REGISTRY table not found`);
   const out: ClientOpt[] = [];
-  for (const m of table.matchAll(/OptDescriptor::new\(ids::([A-Z0-9_]+), OptTier::(\w+),[^\n]*?, (true|false)\),/g)) {
-    out.push({ id: ids.get(m[1]!) ?? m[1]!, tier: m[2]!, on: m[3] === "true" });
+  for (const m of table.matchAll(/OptDescriptor::new\(ids::([A-Z0-9_]+), OptTier::(\w+), ReloadScope::\w+, &\[([^\]]*)\],[^\n]*?, (true|false)\),/g)) {
+    const tags = [...m[3]!.matchAll(/"([^"]+)"/g)].map((t) => t[1]!);
+    out.push({ id: ids.get(m[1]!) ?? m[1]!, tier: m[2]!, on: m[4] === "true", tags });
   }
   if (!out.length) throw new Error(`${OPT_REGISTRY}: no OptDescriptor::new rows found`);
   return out;
