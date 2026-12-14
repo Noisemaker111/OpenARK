@@ -20,6 +20,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rig from "./rig.ts";
+import { clearSession, ensureLoaderLoads, readSession, sessionMismatch, startIdleCloser, treeNow, writeSession } from "./session.ts";
 
 const { say } = rig;
 
@@ -98,11 +99,30 @@ function enableChat(lease: rig.RigLease): void {
   writeFileSync(env, line ? text.replace(/^ARK_OPT_ENABLE=.*$/m, `ARK_OPT_ENABLE=${line[1]},chat`) : `${text}ARK_OPT_ENABLE=chat\n`);
 }
 
-/** Fresh build in the rig, fresh rig ARK at the main menu. */
+/**
+ * This checkout's build in the rig with its ARK at the main menu: the run's session (tools/accept/session.ts)
+ * when an earlier scenario already built and booted this exact tree on this slot, else a fresh build and boot.
+ */
 function bootToMenu(lease: rig.RigLease): { built: rig.Built; pid: number } {
+  const dir = lease.paths.dir;
+  const tree = treeNow(rig.root);
+  const s = readSession(dir);
+  const why = sessionMismatch(s, tree, rig.rigPid(lease.slot));
+  if (!why && s) {
+    say(`[${lease.slot}] reusing this run's rig ARK pid ${s.pid} (${s.built.version} ${s.built.sha12}, booted ${s.at})`);
+    return { built: s.built, pid: s.pid };
+  }
+  say(`[${lease.slot}] fresh build and boot: ${why}`);
+  clearSession(dir);
   const built = rig.install(lease);
   enableChat(lease);
+  const label = payloadLabel(built.version);
+  const problem = ensureLoaderLoads(lease.paths.win64, Number(label.slice(1)));
+  if (problem) say(`[${lease.slot}] the loader state would not load ${label} (${problem}); reset to ${label}`);
+  const stale = rig.rigPid(lease.slot);
+  if (stale) throw new Fail(`[${lease.slot}] rig ARK pid ${stale} still runs after install stopped it; it would run the old payload`);
   const pid = rig.up(lease);
+  if (tree) writeSession(dir, { slot: lease.slot, tree, built, pid, at: new Date().toISOString() });
   return { built, pid };
 }
 
@@ -231,10 +251,20 @@ async function main(argv: string[]): Promise<number> {
     console.error(`FAIL ${result.why}`);
     if (!(e instanceof Fail) && e instanceof Error && e.stack) console.error(e.stack);
   } finally {
-    try {
-      rig.down(lease);
-    } catch (e) {
-      console.error(`rig down failed: ${e}`);
+    // A pass leaves the run's session game up for the next scenario (closed after an idle window); anything
+    // else closes it, so a broken game is never reused.
+    const s = readSession(lease.paths.dir);
+    const pid = rig.rigPid(lease.slot);
+    if (result.ok && s && pid !== null && s.pid === pid && !sessionMismatch(s, treeNow(rig.root), pid)) {
+      say(`[${lease.slot}] leaving rig ARK pid ${pid} up for the next scenario (closes after an idle window)`);
+      startIdleCloser(lease.slot, pid);
+    } else {
+      clearSession(lease.paths.dir);
+      try {
+        rig.down(lease);
+      } catch (e) {
+        console.error(`rig down failed: ${e}`);
+      }
     }
     if (existsSync(lease.paths.logFile)) copyFileSync(lease.paths.logFile, join(ev, "ark-render.log"));
     writeFileSync(join(ev, "result.json"), JSON.stringify(result, null, 2));
