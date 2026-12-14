@@ -112,7 +112,7 @@ extern "C" fn on_crash(sig: c_int, info: *mut libc::siginfo_t, uctx: *mut c_void
     }
 }
 
-fn real_sigaction() -> Option<unsafe extern "C" fn(c_int, *const libc::sigaction, *mut libc::sigaction) -> c_int> {
+pub(crate) fn real_sigaction() -> Option<unsafe extern "C" fn(c_int, *const libc::sigaction, *mut libc::sigaction) -> c_int> {
     let mut p = REAL_SIGACTION.load(Ordering::Acquire);
     if p == 0 {
         p = unsafe { libc::dlsym(libc::RTLD_NEXT, c"sigaction".as_ptr()) } as usize;
@@ -167,6 +167,9 @@ fn save_prev(sig: c_int, old: libc::sigaction) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sigaction(signum: c_int, act: *const libc::sigaction, oldact: *mut libc::sigaction) -> c_int {
     let Some(real_sa) = real_sigaction() else { return -1 };
+    if signum == libc::SIGTRAP && ark_server_abi::coverage::guard_sigaction(act, oldact) {
+        return 0;
+    }
     if matches!(signum, libc::SIGSEGV | libc::SIGBUS | libc::SIGABRT) && !act.is_null() {
         let incoming = unsafe { *act };
         if incoming.sa_sigaction != (on_crash as *const () as usize)

@@ -247,6 +247,7 @@ pub(crate) extern "C" fn timer_manager_tick(mgr: usize, delta: f32) {
     if (gframe_counter() & 31) == 0 {
         unsafe { pace_overticking_loop_timers(mgr, wave25_on) };
     }
+    crate::prefetch::due_timers(mgr, delta);
     original(mgr, delta);
 }
 

@@ -5,7 +5,6 @@ use arkpdb::filter::{DisasmFilter, LineSpec};
 use arkpdb::image::{self, resolve_pdb_arg};
 use arkpdb::{atlas, linux_bin_index, linux_index, out, outln, parity, query, sdk, types, win_index};
 use pdb::{FallibleIterator, PDB};
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -38,7 +37,8 @@ const USAGE: &str = "pdbscan <pdb|client|server|payload> <command> [args...]   (
                                                 every function referencing a string containing text
   disasm [exe] <symbol|0xRVA> [n] [--lines <N|a:b>] [--match <pat>] [--context N]
                                                 disassembly of up to n functions with calls/strings/floats named
-  modules                                       object files grouped by engine module
+  modules [--size] [--funcs <tsv>]              object files grouped by engine module (--size: functions, code bytes;
+                                                --funcs: every function as module, bytes, name)
   export-symbols [exe] <out.bin> [--src <dir>] [--json <out.json>]
                                                 extract compact PE-keyed ark_symbols.bin from PDB
   parity-cvar [--ark-dir <dir>] [--out <file>] [--json] [--filter <pat>] [--class <Class>]
@@ -474,23 +474,8 @@ fn main() -> pdb::Result<()> {
             );
         }
         "modules" => {
-            let mut pdb = PDB::open(File::open(&pdb_path)?)?;
-            let dbi = pdb.debug_information()?;
-            let mut by_dir: BTreeMap<String, usize> = BTreeMap::new();
-            let mut it = dbi.modules()?;
-            while let Some(m) = it.next()? {
-                let name = m.object_file_name().to_string().replace('\\', "/");
-                let key = name
-                    .split("/Shipping/")
-                    .nth(1)
-                    .and_then(|r| r.split('/').next())
-                    .unwrap_or_else(|| name.rsplit('/').next().unwrap_or(&name))
-                    .to_string();
-                *by_dir.entry(key).or_default() += 1;
-            }
-            for (k, v) in by_dir {
-                outln!("{v:6} {k}");
-            }
+            let funcs_out = rest.iter().position(|a| a == "--funcs").and_then(|i| rest.get(i + 1)).map(PathBuf::from);
+            arkpdb::modules::print_modules(&pdb_path, rest.iter().any(|a| a == "--size"), funcs_out.as_deref())?;
         }
         "find" => {
             let mut needle: Option<&str> = None;
