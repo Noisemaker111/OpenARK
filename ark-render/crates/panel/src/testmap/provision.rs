@@ -169,7 +169,7 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
             let dst = dir.join(file);
             let src = so.unwrap_or_else(|| default_lib_source(&c.ark_dir, &map, file));
             copy_own_lib(&src, &dst)?;
-            println!("[testmap] {file} from {}", src.display());
+            println!("[testmap] {file} sha256 {} from {}", own_lib_matches(&src, &dst)?, src.display());
             Ok(dst)
         };
         let livemods_so = own_copy(livemods_override, "liblivemods.so")?;
@@ -824,9 +824,36 @@ pub fn copy_own_lib(src: &Path, dst: &Path) -> Result<(), String> {
     std::fs::copy(src, dst).map(|_| ()).map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))
 }
 
+/// The short sha of the testmap's own copy, after proving it is byte-for-byte the requested
+/// library: the line every `testmap up` prints names the build the testmap boots.
+pub fn own_lib_matches(src: &Path, dst: &Path) -> Result<String, String> {
+    let want = ark_contracts::sha256::sha256_file(src)?;
+    let got = ark_contracts::sha256::sha256_file(dst)?;
+    if want != got {
+        let short = ark_contracts::sha256::short_hash;
+        return Err(format!("{}: copy is {} but {} is {}; refusing to boot a different build", dst.display(), short(&got), src.display(), short(&want)));
+    }
+    Ok(ark_contracts::sha256::short_hash(&got).to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_testmap_library_copy_must_match_its_source_byte_for_byte() {
+        let dir = std::env::temp_dir().join(format!("tm-lib-sha-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, dst) = (dir.join("src.so"), dir.join("dst.so"));
+        std::fs::write(&src, b"what TheIsland runs").unwrap();
+        std::fs::write(&dst, b"stale Dec 9 copy").unwrap();
+        assert!(own_lib_matches(&src, &dst).unwrap_err().contains("refusing to boot a different build"));
+        copy_own_lib(&src, &dst).unwrap();
+        let want = ark_contracts::sha256::sha256_file(&src).unwrap();
+        assert_eq!(own_lib_matches(&src, &dst).unwrap(), want[..12]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn testmap_libraries_default_to_the_live_map_copy_not_the_release_bin() {
