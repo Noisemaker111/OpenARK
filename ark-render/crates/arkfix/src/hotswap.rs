@@ -661,20 +661,33 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
         }
         let got_event = std::mem::take(&mut rt.pending_livemods_fs);
         let fallback_interval = if rt.watcher.needs_polling() { Duration::from_millis(500) } else { PERIODIC_STAT_FALLBACK };
-        let periodic = now.duration_since(rt.last_livemods_poll) >= fallback_interval || rt.livemods_gen == 0;
+        let periodic = now.duration_since(rt.last_livemods_poll) >= fallback_interval
+            || rt.livemods_gen == 0
+            || crate::ram::reload_prefault::finished();
         if got_event || periodic {
             rt.last_livemods_poll = now;
             if let Some(lib) = crate::livemods_path() {
                 if let Some(parent) = lib.parent() {
                     rt.watcher.watch_dir(parent);
                 }
+                // A reload into a running server first faults the object headers its first pass
+                // scans back in (ram/reload_prefault.rs) while the old library keeps ticking.
+                let state_dir = resolve_state_dir(&mut rt);
                 if let Some(mtime) = file_mtime(&lib)
                     && mtime != rt.livemods_mtime
+                    && let Some(ready) = if rt.livemods_gen == 0 {
+                        Some(None)
+                    } else {
+                        crate::ram::reload_prefault::gate(mtime, &lib, state_dir.clone())
+                    }
                 {
                     let t0 = Instant::now();
-                    let state_dir = resolve_state_dir(&mut rt);
                     let ticks = TICKS_TOTAL.load(Ordering::Relaxed);
-                    match gate::verify_livemods_load(&lib, state_dir.as_deref()) {
+                    let (verdict, preloaded) = match ready {
+                        Some(r) => (r.verdict, r.lib),
+                        None => (gate::verify_livemods_load(&lib, state_dir.as_deref()), None),
+                    };
+                    match verdict {
                         Err(why) => {
                             eprintln!("arkfix: GATE REFUSED {}: {why}", lib.display());
                             rt.livemods_mtime = mtime;
@@ -690,10 +703,16 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
                                 mtime.1
                             ));
                             let loaded: Result<LiveModsFns, String> = (|| {
-                                std::fs::copy(&lib, &copy).map_err(|e| format!("copy: {e}"))?;
-                                let path = CString::new(copy.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
-                                let h = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-                                let _ = std::fs::remove_file(&copy);
+                                let h = match preloaded {
+                                    Some(pre) => pre.into_handle(),
+                                    None => {
+                                        std::fs::copy(&lib, &copy).map_err(|e| format!("copy: {e}"))?;
+                                        let path = CString::new(copy.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
+                                        let h = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+                                        let _ = std::fs::remove_file(&copy);
+                                        h
+                                    }
+                                };
                                 if h.is_null() {
                                     let err = unsafe {
                                         let p = libc::dlerror();
