@@ -13,6 +13,8 @@
 //!    using 1 MiB micro-batches with 3 ms yields so `mmap_read_lock` holds stay <2 ms (0 p99 tick spike).
 use super::cas;
 use super::cold_sets::{self, ColdSets};
+pub mod swap;
+use swap::{check_system_swap_headroom, format_headroom_block, CostMeter, PauseEnd};
 use std::ffi::{c_char, c_int, c_void};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -45,11 +47,6 @@ const DRIFT_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 pub const DRIFT_THRESHOLD_BYTES: u64 = 96 * 1024 * 1024;
 pub const DRIFT_MIN_COOLDOWN_S: u64 = 60;
 pub const DRIFT_HYSTERESIS_MIN_PAGED_OUT: u64 = 32 * 1024 * 1024;
-/// Default safe free-swap floor (2 GiB): stop calling `MADV_PAGEOUT` before saturating the swapfile
-/// or forcing zswap writeback onto slow disk swap. Override via `ARKFIX_SWAP_FLOOR_MB`.
-pub const DEFAULT_SWAP_FREE_FLOOR_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-/// Stop paging out before zswap hits its `accept_threshold_percent` (90%) and spills to disk swap.
-pub const ZSWAP_POOL_CEILING_PCT: u64 = 85;
 /// Re-check `/proc/meminfo` every 16 MiB of `MADV_PAGEOUT` calls during a pass.
 const SWAP_CHECK_STRIDE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -437,133 +434,28 @@ pub struct ColdReclaimStats {
     pub last_errno: i32,
     pub elapsed_ms: f64,
     pub stopped_swap_pressure: bool,
+    /// Thread CPU inside `MADV_PAGEOUT` per byte paged (the kernel's compression and slot cost).
+    pub cost: CostMeter,
+    /// Pauses at the swap-slot edge and their total length.
+    pub pauses: u32,
+    pub paused_ms: u64,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct SwapMemInfo {
-    pub mem_total_bytes: u64,
-    pub swap_total_bytes: u64,
-    pub swap_free_bytes: u64,
-    pub zswap_bytes: u64,
-    pub zswapped_bytes: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SwapHeadroom {
-    Ok,
-    NoSwap,
-    SwapFreeLow { free_bytes: u64, floor_bytes: u64 },
-    ZswapPoolHigh { zswap_bytes: u64, ceiling_bytes: u64 },
-}
-
-impl SwapHeadroom {
-    pub fn is_ok(self) -> bool {
-        matches!(self, Self::Ok)
+/// Paging got expensive (the swap-slot edge, see `swap`): wait it out. `false` stops the pass: on
+/// shutdown, on a join (the worker must prefault the busy set now), or once the pause budget is spent.
+fn pause_pass(st: &mut ColdReclaimStats, cost_ms_mb: f64, join0: u64) -> bool {
+    if st.pauses == 0 {
+        eprintln!("{}", swap::pause_note(cost_ms_mb, swap::pause_secs(0)));
     }
-}
-
-/// Parses `MemTotal`, `SwapTotal`, `SwapFree`, `Zswap`, and `Zswapped` from `/proc/meminfo` (in bytes).
-pub fn parse_meminfo_swap(text: &str) -> SwapMemInfo {
-    let mut info = SwapMemInfo::default();
-    for line in text.lines() {
-        let mut parts = line.split_whitespace();
-        let Some(key) = parts.next() else { continue };
-        let Some(kb) = parts.next().and_then(|v| v.parse::<u64>().ok()) else { continue };
-        let bytes = kb.saturating_mul(1024);
-        match key {
-            "MemTotal:" => info.mem_total_bytes = bytes,
-            "SwapTotal:" => info.swap_total_bytes = bytes,
-            "SwapFree:" => info.swap_free_bytes = bytes,
-            "Zswap:" => info.zswap_bytes = bytes,
-            "Zswapped:" => info.zswapped_bytes = bytes,
-            _ => {}
-        }
+    let end = swap::pause(st.pauses, &|| STOP_REQUESTED.load(Ordering::Acquire) || JOIN_EPOCH.load(Ordering::Acquire) != join0);
+    st.pauses += 1;
+    let (PauseEnd::Resume(ms) | PauseEnd::Abort(ms)) = end;
+    st.paused_ms += ms;
+    if st.paused_ms >= swap::PAUSE_BUDGET_MS {
+        st.stopped_swap_pressure = true;
+        return false;
     }
-    info
-}
-
-/// Pure swap-headroom check: returns `SwapHeadroom::Ok` only when swap exists, `SwapFree >= floor_bytes`,
-/// and (when `zswap_max_pool_pct` is configured) compressed `Zswap` stays below 85% of the zswap pool cap
-/// so `MADV_PAGEOUT` never stalls on full swap or spills cold pages onto slow disk swap.
-pub fn check_swap_headroom_info(
-    info: SwapMemInfo,
-    floor_bytes: u64,
-    zswap_max_pool_pct: Option<u64>,
-) -> SwapHeadroom {
-    if info.swap_total_bytes == 0 {
-        return SwapHeadroom::NoSwap;
-    }
-    if info.swap_free_bytes < floor_bytes {
-        return SwapHeadroom::SwapFreeLow {
-            free_bytes: info.swap_free_bytes,
-            floor_bytes,
-        };
-    }
-    if let Some(max_pct) = zswap_max_pool_pct
-        && max_pct > 0
-        && info.mem_total_bytes > 0
-    {
-        let pool_max = info.mem_total_bytes / 100 * max_pct;
-        let ceiling = pool_max / 100 * ZSWAP_POOL_CEILING_PCT;
-        if ceiling > 0 && info.zswap_bytes >= ceiling {
-            return SwapHeadroom::ZswapPoolHigh {
-                zswap_bytes: info.zswap_bytes,
-                ceiling_bytes: ceiling,
-            };
-        }
-    }
-    SwapHeadroom::Ok
-}
-
-fn configured_swap_floor_bytes() -> u64 {
-    std::env::var("ARKFIX_SWAP_FLOOR_MB")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .map(|mb| mb.saturating_mul(1024 * 1024))
-        .unwrap_or(DEFAULT_SWAP_FREE_FLOOR_BYTES)
-}
-
-fn read_zswap_max_pool_pct() -> Option<u64> {
-    let enabled = std::fs::read_to_string("/sys/module/zswap/parameters/enabled").ok()?;
-    if !enabled.trim().eq_ignore_ascii_case("Y") && enabled.trim() != "1" {
-        return None;
-    }
-    std::fs::read_to_string("/sys/module/zswap/parameters/max_pool_percent")
-        .ok()?
-        .trim()
-        .parse::<u64>()
-        .ok()
-}
-
-pub fn check_system_swap_headroom() -> (SwapHeadroom, SwapMemInfo) {
-    let Ok(raw) = std::fs::read_to_string("/proc/meminfo") else {
-        return (SwapHeadroom::Ok, SwapMemInfo::default());
-    };
-    let info = parse_meminfo_swap(&raw);
-    let floor = configured_swap_floor_bytes();
-    let zswap_pct = read_zswap_max_pool_pct();
-    (check_swap_headroom_info(info, floor, zswap_pct), info)
-}
-
-fn format_headroom_block(hr: SwapHeadroom, info: SwapMemInfo) -> String {
-    let mib = |b: u64| b as f64 / 1_048_576.0;
-    match hr {
-        SwapHeadroom::Ok => "ok".into(),
-        SwapHeadroom::NoSwap => "no swap configured (SwapTotal=0)".into(),
-        SwapHeadroom::SwapFreeLow { free_bytes, floor_bytes } => format!(
-            "SwapFree {:.1} MiB < floor {:.0} MiB (zswap={:.0} MiB holding {:.0} MiB)",
-            mib(free_bytes),
-            mib(floor_bytes),
-            mib(info.zswap_bytes),
-            mib(info.zswapped_bytes),
-        ),
-        SwapHeadroom::ZswapPoolHigh { zswap_bytes, ceiling_bytes } => format!(
-            "Zswap {:.0} MiB >= ceiling {:.0} MiB (SwapFree={:.0} MiB)",
-            mib(zswap_bytes),
-            mib(ceiling_bytes),
-            mib(info.swap_free_bytes),
-        ),
-    }
+    matches!(end, PauseEnd::Resume(_))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -758,6 +650,7 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
     let mut burst_bytes: usize = 0;
     let mut swap_check_bytes: usize = 0;
     let mut skip_cursor: usize = 0;
+    let join0 = JOIN_EPOCH.load(Ordering::Acquire);
 
     // Fast pre-check before touching pagemap or issuing any MADV_PAGEOUT.
     let (hr0, _) = check_system_swap_headroom();
@@ -811,7 +704,12 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
                         }
                     }
                     let step = rem.min(batch_limit);
+                    let cpu0 = swap::thread_cpu_ns();
                     let rc = unsafe { libc::madvise(cur as *mut c_void, step, MADV_PAGEOUT) };
+                    let cost = st.cost.record(swap::thread_cpu_ns().saturating_sub(cpu0), step.min(cold_p * PAGE_SIZE) as u64);
+                    if paced && let Some(c) = cost && c > swap::COST_PAUSE_MS_PER_MB && !pause_pass(st, c, join0) {
+                        return false;
+                    }
                     if rc == 0 {
                         st.madvise_calls += 1;
                     } else {
@@ -912,6 +810,8 @@ fn reclaim_cold_pages_internal(
         // Quick second pass catches any cold folios skipped on pass 1 (e.g. per-CPU LRU batch / active list).
         let st2 = reclaim_cold_pages_once(batch_limit, paced, skip_pages);
         st.stopped_swap_pressure |= st2.stopped_swap_pressure;
+        (st.cost.total_ns, st.cost.total_bytes) = (st.cost.total_ns + st2.cost.total_ns, st.cost.total_bytes + st2.cost.total_bytes);
+        (st.pauses, st.paused_ms) = (st.pauses + st2.pauses, st.paused_ms + st2.paused_ms);
         if st2.paged_out_bytes > 0 {
             st.paged_out_bytes = st.paged_out_bytes.saturating_add(st2.paged_out_bytes);
             st.madvise_calls = st.madvise_calls.saturating_add(st2.madvise_calls);
@@ -1277,7 +1177,7 @@ fn worker_loop() {
             }
         }
         eprintln!(
-            "arkfix: ram/cold {} reclaim (observe {observe_secs} s, clients={clients}): rss {:.1}->{:.1} MB paged_out={:.1} MB hot_dirty={:.1} MB hot_ws_kept={:.1} MB already_swapped={:.1} MB ({} madvise calls, {} errs={}, swap_stopped={}, {:.0} ms)",
+            "arkfix: ram/cold {} reclaim (observe {observe_secs} s, clients={clients}): rss {:.1}->{:.1} MB paged_out={:.1} MB hot_dirty={:.1} MB hot_ws_kept={:.1} MB already_swapped={:.1} MB ({} madvise calls, {} errs={}, swap_stopped={}, {:.0} ms, kernel {:.1} s = {:.1} ms/MB{})",
             job.reason.as_str(),
             rss_before as f64 / 1_048_576.0,
             rss_after as f64 / 1_048_576.0,
@@ -1290,6 +1190,9 @@ fn worker_loop() {
             st.last_errno,
             st.stopped_swap_pressure,
             st.elapsed_ms,
+            st.cost.total_ns as f64 / 1e9,
+            swap::ms_per_mb(st.cost.total_ns, st.cost.total_bytes),
+            if st.pauses > 0 { format!(", paused {} x {:.0} s at the swap-slot edge", st.pauses, st.paused_ms as f64 / 1000.0) } else { String::new() },
         );
         // Refault learning: wait one window after the pass, then every page it paged out that live
         // ticks already faulted back in is hot on a period longer than the observe window.
@@ -1693,58 +1596,6 @@ mod tests {
         assert!(!is_page_in_sorted(&ws, &mut cursor, 0x5000));
         assert!(is_page_in_sorted(&ws, &mut cursor, 0x9000));
         assert!(!is_page_in_sorted(&ws, &mut cursor, 0xa000));
-    }
-
-    #[test]
-    fn swap_headroom_guard_blocks_full_swap_and_high_zswap_pool() {
-        let full_swap = "\
-MemTotal:       49330576 kB
-MemFree:        28397480 kB
-MemAvailable:   29490704 kB
-SwapCached:      2847620 kB
-SwapTotal:      33554424 kB
-SwapFree:             24 kB
-Zswap:           5876700 kB
-Zswapped:       23507188 kB
-";
-        let info = parse_meminfo_swap(full_swap);
-        assert_eq!(info.mem_total_bytes, 49_330_576 * 1024);
-        assert_eq!(info.swap_total_bytes, 33_554_424 * 1024);
-        assert_eq!(info.swap_free_bytes, 24 * 1024);
-        assert_eq!(info.zswap_bytes, 5_876_700 * 1024);
-        assert_eq!(info.zswapped_bytes, 23_507_188 * 1024);
-        assert!(matches!(
-            check_swap_headroom_info(info, DEFAULT_SWAP_FREE_FLOOR_BYTES, Some(35)),
-            SwapHeadroom::SwapFreeLow { .. }
-        ));
-
-        // Healthy swap (10 GiB free) + healthy zswap (5.6 GiB / 16.4 GiB cap -> 34%) -> Ok
-        let healthy = SwapMemInfo {
-            swap_free_bytes: 10 * 1024 * 1024 * 1024,
-            ..info
-        };
-        assert_eq!(
-            check_swap_headroom_info(healthy, DEFAULT_SWAP_FREE_FLOOR_BYTES, Some(35)),
-            SwapHeadroom::Ok
-        );
-
-        // Healthy SwapFree, but Zswap >= 85% of 35% of 47 GiB (~14.0 GiB) -> ZswapPoolHigh
-        let zswap_high = SwapMemInfo {
-            swap_free_bytes: 10 * 1024 * 1024 * 1024,
-            zswap_bytes: 15 * 1024 * 1024 * 1024,
-            ..info
-        };
-        assert!(matches!(
-            check_swap_headroom_info(zswap_high, DEFAULT_SWAP_FREE_FLOOR_BYTES, Some(35)),
-            SwapHeadroom::ZswapPoolHigh { .. }
-        ));
-
-        // No swap at all -> NoSwap
-        let no_swap = SwapMemInfo { swap_total_bytes: 0, swap_free_bytes: 0, ..info };
-        assert_eq!(
-            check_swap_headroom_info(no_swap, DEFAULT_SWAP_FREE_FLOOR_BYTES, Some(35)),
-            SwapHeadroom::NoSwap
-        );
     }
 
     #[test]
