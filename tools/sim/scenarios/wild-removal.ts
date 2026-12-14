@@ -58,6 +58,8 @@ export interface WitnessRow {
   y: number;
   z: number;
   cause: string;
+  /** `destroy` rows: seconds since the dino was created (null when unknown). */
+  age_s?: number | null;
   script?: string[];
   callers: Array<[string, string]>;
   /** `bad_floor` rows: the dino's failed floor depenetrations so far and what its sweep started inside. */
@@ -78,13 +80,13 @@ export function badFloors(rows: WitnessRow[]): Record<string, { rows: number; di
   return Object.fromEntries(Object.entries(out).map(([k, g]) => [k, { rows: g.rows, dinos: g.dinos.size, max: g.max }]));
 }
 
-function flag(args: string[], name: string): string | undefined {
+export function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 }
 
 /** Runs a shell line on the game host (`openark vps sh`), returning stdout. */
-function host(cmd: string): string {
+export function host(cmd: string): string {
   const repo = path.resolve(import.meta.dir, "..", "..", "..");
   const r = spawnSync(process.execPath, [path.join(repo, "tools", "openark.ts"), "vps", "sh", "--cmd", cmd], {
     encoding: "utf8",
@@ -166,6 +168,7 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
   const fight = await ctx.step("fight", async () => {
     let hits = 0;
     let world = 0;
+    let ticks = 0;
     let lowest = 1;
     let gone = false;
     while (world < seconds) {
@@ -188,9 +191,13 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
         });
         hits++;
       }
-      world += (await c.stepTicks({ seconds: HIT_EVERY_S }, 60_000)).elapsed_world_s;
+      const step = await c.stepTicks({ seconds: HIT_EVERY_S }, 60_000);
+      world += step.elapsed_world_s;
+      ticks += step.ticks_elapsed;
     }
-    return { hits, world_s: Math.round(world), lowest_hp_pct: Math.round(lowest * 100), alpha_gone: gone };
+    // Server frames per world second: the stuck-in-floor rule counts frames, so compare it across builds.
+    const tick_hz = world > 0 ? Math.round((ticks / world) * 10) / 10 : 0;
+    return { hits, world_s: Math.round(world), ticks, tick_hz, lowest_hp_pct: Math.round(lowest * 100), alpha_gone: gone };
   });
 
   // The summary is rewritten at most every 10 s: run past that so it holds the whole fight.
@@ -224,7 +231,7 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
       witness_rows: rows.length,
     },
     notes: [
-      `world ran ${fight.world_s} s with ${fight.hits} hits; ${rows.length} witness rows on the testmap meanwhile`,
+      `world ran ${fight.world_s} s at ${fight.tick_hz} ticks/s with ${fight.hits} hits; ${rows.length} witness rows on the testmap meanwhile`,
       ...(witnessFile ? [] : ["no --testmap: witness rows not read"]),
     ],
   };
