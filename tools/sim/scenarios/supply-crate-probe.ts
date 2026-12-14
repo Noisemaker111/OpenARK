@@ -1,7 +1,8 @@
 // Zero-rebuild probe added AFTER libmodharness.so was built: spawns a real Level 60 Red Supply Crate,
 // reads CDO loot config via nested reflection, calls real `UPrimalInventoryComponent::GenerateCrateItems`
 // via `call_ufunc`, and inspects the generated loot items on the live server with zero .so rebuilds.
-import type { ObjRef, SimScenarioContext, SimScenarioResult } from "../rpc.ts";
+import type { ObjRef } from "../rpc.ts";
+import type { SimScenarioContext, SimScenarioResult } from "../runner.ts";
 
 const RED_CRATE_CLASS = "/Game/PrimalEarth/Structures/SupplyCrate_Level60.SupplyCrate_Level60_C";
 
