@@ -1,18 +1,21 @@
 //! Shared UWorld/ULevel traversal, actor transforms, socket bone lookup, CallFunctionByNameWithArguments, and live mod mounting.
 use crate::offsets::{
-    ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, DESTROY_ACTOR, EXE_END,
+    ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, CLASS_CDO, DESTROY_ACTOR, EXE_END,
     FCLASS_REMAPPING_SIZE, FIELD_NEXT, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMODINFO_SIZE, FNAME_INIT_ANSI,
     FNAME_INIT_ANSI_PROLOGUE, GENGINE, GET_GAME_WORLD, GET_GAME_WORLD_PROLOGUE, GWARN, LEVEL_ACTORS, LOAD_GAME_MODS,
     LOAD_GAME_MODS_PROLOGUE, LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE, OBJ_CLASS, OBJ_NAME, OBJ_OUTER,
     PGD_REMAP_ITEMS, PRIMAL_INV_REMOVE_ITEM, PRIMAL_INV_REMOVE_ITEM_PROLOGUE, PRIMAL_ITEM_ADD_NEW_ITEM,
-    PRIMAL_ITEM_ADD_NEW_ITEM_PROLOGUE, PROP_OFFSET, SCENE_COMP_CUSTOM_LOC_BYTE, SCENE_COMP_LOC, SET_MODS,
-    SET_MODS_PROLOGUE, SLOT_CONVERT_IDS, SLOT_LOAD_GAME_MODS, SLOT_POST_LOADED_MODS, SLOT_PRIMAL_BUFF_DEACTIVATE,
-    SLOT_PROCESS_EVENT, STATIC_FIND_OBJECT, STATIC_LOAD_CLASS, STEAM_CONVERT_IDS, STRUCT_CHILDREN, STRUCT_SUPER,
-    SUBSYSTEM_GET, SUBSYSTEM_GET_PROLOGUE, SUBSYSTEM_WORKSHOP, UPDATE_PUBLISHED_SESSION,
-    UPDATE_PUBLISHED_SESSION_PROLOGUE, WORLD_LEVELS, WORLD_PERSISTENT_LEVEL, prologue_ok,
+    PRIMAL_ITEM_ADD_NEW_ITEM_PROLOGUE, PRIMAL_ITEM_ID, PROP_OFFSET, SCENE_COMP_CUSTOM_LOC_BYTE, SCENE_COMP_LOC,
+    SET_MODS, SET_MODS_PROLOGUE, SLOT_CONVERT_IDS, SLOT_LOAD_GAME_MODS, SLOT_POST_LOADED_MODS,
+    SLOT_PRIMAL_BUFF_DEACTIVATE, SLOT_PROCESS_EVENT, SPAWN_ACTOR, STATIC_FIND_OBJECT, STATIC_LOAD_CLASS,
+    STEAM_CONVERT_IDS, STRUCT_CHILDREN, STRUCT_SUPER, SUBSYSTEM_GET, SUBSYSTEM_GET_PROLOGUE, SUBSYSTEM_WORKSHOP,
+    TELEPORT_TO, UPDATE_PUBLISHED_SESSION, UPDATE_PUBLISHED_SESSION_PROLOGUE, WORLD_LEVELS, WORLD_PERSISTENT_LEVEL,
+    WORLD_TIME_SECONDS, prologue_ok,
 };
 use crate::reflect;
-use crate::ue::{FVector, SharedPtr, TArray, is_canonical_ptr, is_valid_uobj, read_tarray, to_wide};
+use crate::ue::{
+    FActorSpawnParameters, FRotator, FVector, SharedPtr, TArray, is_canonical_ptr, is_valid_uobj, read_tarray, to_wide,
+};
 use std::ffi::{CString, c_char};
 use std::time::Instant;
 
@@ -724,6 +727,21 @@ pub fn add_new_item(
     force_no_blueprint: bool,
     dont_play_sound: bool,
 ) -> usize {
+    add_new_item_ex(item_class, inv, quantity, false, 0.0, force_no_blueprint, false, dont_play_sound)
+}
+
+/// Extended `UPrimalItem::AddNewItem` exposing `equip`, `quality`, and `force_blueprint`.
+#[allow(clippy::too_many_arguments)]
+pub fn add_new_item_ex(
+    item_class: usize,
+    inv: usize,
+    quantity: i32,
+    equip: bool,
+    quality: f32,
+    force_no_blueprint: bool,
+    force_blueprint: bool,
+    dont_play_sound: bool,
+) -> usize {
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let ok = *OK.get_or_init(|| unsafe { prologue_ok(PRIMAL_ITEM_ADD_NEW_ITEM, PRIMAL_ITEM_ADD_NEW_ITEM_PROLOGUE) });
     if !ok || !is_canonical_ptr(item_class) || !unsafe { is_valid_uobj(inv) } || quantity <= 0 {
@@ -752,12 +770,12 @@ pub fn add_new_item(
         f(
             item_class,
             inv,
+            u8::from(equip),
             0,
-            0,
-            0.0,
+            quality,
             u8::from(force_no_blueprint),
             quantity,
-            0,
+            u32::from(force_blueprint),
             0.0,
             0,
             0,
@@ -766,6 +784,96 @@ pub fn add_new_item(
             0,
         )
     }
+}
+
+/// Reads `UWorld::TimeSeconds` (`+0xad0`, `f64`).
+#[inline]
+pub fn world_time_seconds(world: usize) -> f64 {
+    if !is_canonical_ptr(world) {
+        return 0.0;
+    }
+    unsafe { *((world + WORLD_TIME_SECONDS) as *const f64) }
+}
+
+/// Reads a `UClass*`'s Class Default Object (`+0xf8`).
+#[inline]
+pub fn class_cdo(cls: usize) -> usize {
+    if !is_canonical_ptr(cls) {
+        return 0;
+    }
+    unsafe { *((cls + CLASS_CDO) as *const usize) }
+}
+
+/// Reads `UPrimalItem::ItemID` (`FItemNetID` `[ItemID1, ItemID2]` at `+0x254`).
+#[inline]
+pub fn item_id_of(item: usize) -> Option<[u32; 2]> {
+    if !unsafe { is_valid_uobj(item) } {
+        return None;
+    }
+    Some(unsafe { *((item + PRIMAL_ITEM_ID) as *const [u32; 2]) })
+}
+
+/// Spawns an actor of `cls` in `world` at `(loc, rot)` via `UWorld::SpawnActor` (game thread).
+pub fn spawn_actor(
+    world: usize,
+    cls: usize,
+    loc: FVector,
+    rot: FRotator,
+    owner: usize,
+    instigator: usize,
+    no_fail: bool,
+) -> Result<usize, String> {
+    if !is_canonical_ptr(world) {
+        return Err("invalid UWorld pointer".into());
+    }
+    if !is_canonical_ptr(cls) {
+        return Err("invalid UClass pointer".into());
+    }
+    let mut params = FActorSpawnParameters::no_fail(0x40);
+    params.owner = owner;
+    params.instigator = instigator;
+    if !no_fail {
+        params.flags = 0;
+    }
+    let spawn_fn: extern "C" fn(usize, usize, *const FVector, *const FRotator, *const FActorSpawnParameters) -> usize =
+        unsafe { std::mem::transmute(SPAWN_ACTOR) };
+    let actor = spawn_fn(world, cls, &loc, &rot, &params);
+    if actor == 0 {
+        Err(format!("SpawnActor returned null for class '{}'", reflect::obj_name(cls)))
+    } else {
+        Ok(actor)
+    }
+}
+
+/// Teleports `actor` via `AActor::TeleportTo(loc, rot, bIsATest=false, bNoCheck)` (game thread).
+pub fn teleport_actor(actor: usize, loc: FVector, rot: FRotator, no_check: bool) -> bool {
+    if !unsafe { is_valid_uobj(actor) } {
+        return false;
+    }
+    let f: extern "C" fn(usize, *const FVector, *const FRotator, bool, bool) -> bool =
+        unsafe { std::mem::transmute(TELEPORT_TO) };
+    f(actor, &loc, &rot, false, no_check)
+}
+
+/// Case-insensitive `UFunction*` lookup walking `cls` and its `SuperStruct` chain.
+pub fn find_function_in_hierarchy(cls: usize, func_name: &str) -> usize {
+    for c in reflect::class_chain(cls) {
+        let mut f = unsafe { *((c + STRUCT_CHILDREN) as *const usize) };
+        for _ in 0..4096 {
+            if f < 0x10000 {
+                break;
+            }
+            if reflect::name(unsafe { *((f + OBJ_NAME) as *const i32) })
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case(func_name))
+                && reflect::class_name(f) == "Function"
+            {
+                return f;
+            }
+            f = unsafe { *((f + FIELD_NEXT) as *const usize) };
+        }
+    }
+    0
 }
 
 /// Calls Linux `UPrimalInventoryComponent::RemoveItem` (`0x00b43a50`) on the game thread.

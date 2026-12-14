@@ -1,6 +1,6 @@
 //! UE4 C-ABI data types (FString, TArray, SharedPtr, WeakPtr, FVector, FRotator, FActorSpawnParameters) and pure 3D transforms.
 #[cfg(target_os = "linux")]
-use crate::offsets::GFRAME_COUNTER;
+use crate::offsets::{FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMEMORY_REALLOC, FMEMORY_REALLOC_PROLOGUE, GFRAME_COUNTER};
 use crate::offsets::{INVALID_OBJ_FLAGS, OBJ_CLASS, OBJ_FLAGS};
 #[cfg(target_os = "linux")]
 use crate::offsets::{WEAK_PTR_ASSIGN, WEAK_PTR_GET, WEAK_PTR_GET_PROLOGUE, prologue_ok};
@@ -227,6 +227,71 @@ pub fn weak_get(wp: &WeakPtr) -> usize {
     }
     let f: extern "C" fn(*const WeakPtr) -> usize = unsafe { std::mem::transmute(WEAK_PTR_GET) };
     f(wp)
+}
+
+/// Allocates or frees UE4-owned `FString` storage at `addr` via `FMemory::Realloc`/`Free`.
+///
+/// # Safety
+/// `addr` must point to a writable, initialized UE4 `FString` (`data`, `num`, `max`).
+#[cfg(target_os = "linux")]
+pub unsafe fn write_ue_fstring(addr: usize, s: &str) -> Result<(), String> {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ok = *OK.get_or_init(|| unsafe {
+        prologue_ok(FMEMORY_REALLOC, FMEMORY_REALLOC_PROLOGUE) && prologue_ok(FMEMORY_FREE, FMEMORY_FREE_PROLOGUE)
+    });
+    if !ok {
+        return Err("FMemory::Realloc/Free prologue mismatch".into());
+    }
+    let old_data = unsafe { *(addr as *const usize) };
+    let free_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+    if s.is_empty() {
+        if old_data != 0 {
+            free_fn(old_data);
+        }
+        unsafe {
+            *(addr as *mut usize) = 0;
+            *((addr + 8) as *mut i32) = 0;
+            *((addr + 12) as *mut i32) = 0;
+        }
+        return Ok(());
+    }
+    let wide = to_wide(s);
+    let bytes = wide.len() * std::mem::size_of::<u32>();
+    let realloc_fn: extern "C" fn(usize, usize, u32) -> usize = unsafe { std::mem::transmute(FMEMORY_REALLOC) };
+    let buf = realloc_fn(old_data, bytes, 4);
+    if buf == 0 {
+        return Err("FMemory::Realloc returned null".into());
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), buf as *mut u32, wide.len());
+        *(addr as *mut usize) = buf;
+        *((addr + 8) as *mut i32) = wide.len() as i32;
+        *((addr + 12) as *mut i32) = wide.len() as i32;
+    }
+    Ok(())
+}
+
+/// Frees UE4-owned `FString` storage at `addr` via `FMemory::Free` and zeros the header.
+///
+/// # Safety
+/// `addr` must point to a writable UE4 `FString`.
+#[cfg(target_os = "linux")]
+pub unsafe fn free_ue_fstring(addr: usize) {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ok = *OK.get_or_init(|| unsafe { prologue_ok(FMEMORY_FREE, FMEMORY_FREE_PROLOGUE) });
+    if !ok || addr < 0x10000 {
+        return;
+    }
+    let data = unsafe { *(addr as *const usize) };
+    if data != 0 {
+        let free_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+        free_fn(data);
+    }
+    unsafe {
+        *(addr as *mut usize) = 0;
+        *((addr + 8) as *mut i32) = 0;
+        *((addr + 12) as *mut i32) = 0;
+    }
 }
 
 /// Constructs an `FWeakObjectPtr` to `obj` via `FWeakObjectPtr::operator=(const UObject*)`.
