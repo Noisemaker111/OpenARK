@@ -87,16 +87,16 @@ describe("Stage 73: TTL bounds and no forever-hold API", () => {
   test("hanging holder automatically releases at TTL via unref'd expiry timer", async () => {
     const { home, cleanup } = makeTempRig();
     try {
-      let expiredFired = false;
+      let fired!: () => void;
+      const expired = new Promise<void>((r) => (fired = r));
       const lease = acquireRigLease("pid-probe", 0.15, {
         home,
         branch: "t3/probe",
         log: () => {},
-        onExpire: () => { expiredFired = true; },
+        onExpire: () => fired(),
       });
-      // validateTtl ceils 0.15 -> 1s; wait up to 1.6s for the unref'd timer to fire.
-      await new Promise((r) => setTimeout(r, 1250));
-      expect(expiredFired).toBe(true);
+      // validateTtl ceils 0.15 -> 1s; the test ends when the unref'd expiry timer fires (bun's timeout bounds a miss).
+      await expired;
       expect(readLease(lease.slot, home)).toBeNull();
       expect(() => lease.assertValid()).toThrow(LeaseInvalidError);
     } finally {
@@ -264,8 +264,8 @@ describe("Stage 73: rig slot leases, takeover, two slots and RAM guard", () => {
         log: (m) => logs.push(m),
       });
 
-      // Wait briefly so waiter registers, then kill the holder process.
-      await new Promise((r) => setTimeout(r, 250));
+      // The waiter arms fs.watch + Wait-Process before acquireRigLeaseOrWait returns its promise.
+      expect(logs.some((l) => l.startsWith("waiting for rig slot"))).toBe(true);
       const tKill = Date.now();
       holder.kill();
       await holder.exited;

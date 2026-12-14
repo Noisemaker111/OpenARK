@@ -71,7 +71,7 @@ describe("discovery", () => {
     expect(win.find((w) => w.dir === "ark-render")!.excluded.map((e) => e.name).sort()).toEqual(["arkfix", "arkhook", "modharness", "offpc"]);
     const linux = cargoWorkspaces(repo, "linux");
     expect(linux.find((w) => w.dir === "installer")!.skip).toBe("runs on windows only");
-    expect(linux.find((w) => w.dir === "ark-render")!.excluded.map((e) => e.name)).toEqual(["ark-render"]);
+    expect(linux.find((w) => w.dir === "ark-render")!.excluded.map((e) => e.name).sort()).toEqual(["ark-loader", "ark-render"]);
   });
 
   test("test binaries come from cargo's JSON artifacts (test profile + executable only)", () => {

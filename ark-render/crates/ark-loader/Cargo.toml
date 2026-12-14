@@ -33,3 +33,7 @@ object = { version = "0.36", default-features = false, features = ["read_core", 
 
 [lints]
 workspace = true
+
+# A Windows d3d11 proxy (Win32 VirtualAlloc etc.): it cannot link on Linux, so its tests run on Windows (tools/gate/plan.ts).
+[package.metadata.openark]
+test-os = ["windows"]
