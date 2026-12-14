@@ -31,6 +31,29 @@ pub const SET_LIFE_SPAN: usize = 0x2523970;
 /// `push rbp; mov rbp,rsp; push r15,r14,r12,rbx; sub rsp,0x60`.
 pub const SET_LIFE_SPAN_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x60];
 
+/// `UShooterCharacterMovement::ResolvePenetrationImpl` (Win 0xbbc2b0): the stuck-in-floor rule.
+pub const RESOLVE_PENETRATION: usize = 0xd8a590;
+/// `push rbp; mov rbp,rsp; push r15..rbx; sub rsp,0x1a8`.
+pub const RESOLVE_PENETRATION_PROLOGUE: &[u8] =
+    &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa8, 0x01, 0, 0];
+/// `UCharacterMovementComponent::CharacterOwner` (Win +0x148; `ResolvePenetrationImpl` 0xd8a5bf).
+pub const MOVEMENT_CHARACTER_OWNER: usize = 0x140;
+/// `UCharacterMovementComponent::BadFloorPenetrationCount` (Win +0x3e8; compared at 0xd8a8b0).
+pub const MOVEMENT_BAD_FLOOR_PENETRATIONS: usize = 0x3e0;
+/// More bad floor penetrations than this and stock destroys the wild dino.
+pub const BAD_FLOOR_PENETRATION_LIMIT: i32 = 10;
+
+/// `(CharacterOwner, BadFloorPenetrationCount)` of a character movement component.
+#[cfg(target_os = "linux")]
+pub fn bad_floor_penetrations(movement: usize) -> Option<(usize, i32)> {
+    if !crate::ue::is_canonical_ptr(movement) {
+        return None;
+    }
+    let owner = unsafe { ((movement + MOVEMENT_CHARACTER_OWNER) as *const usize).read() };
+    let count = unsafe { ((movement + MOVEMENT_BAD_FLOOR_PENETRATIONS) as *const i32).read() };
+    crate::ue::is_canonical_ptr(owner).then_some((owner, count))
+}
+
 /// `AActor::LastEnterStasisTime` (f64 world seconds; `HandleUnstasised` 0xa9af17 and 0xa9b308).
 pub const ACTOR_LAST_ENTER_STASIS_TIME: usize = 0x188;
 /// `AActor::OriginalCreationTime` (f64 world seconds, kept in saves; `HandleUnstasised` 0xa9b2c6).

@@ -4,12 +4,15 @@
 //! chain named from the server symbol map (and the Blueprint calls, when a script did it). Removals a player could notice (a living dino destroyed,
 //! anything within 300 m of a player, a fall out of the world) also print one `livemods: witness:`
 //! journal line, so the next vanished dino names what removed it. `witness-summary.json` counts
-//! removals by cause and caller (A/B runs compare it).
+//! removals by cause and caller, and wild dinos' failed floor depenetrations (the stuck-in-floor
+//! rule's precursor, far more frequent than its destroys), so A/B runs compare both.
 use crate::players;
 use ark_contracts::kv::{json_escape, now_unix_ms};
-use ark_server_abi::abi::{Regs, TAP_DESTROY, TAP_DIE, TAP_FELL_OUT, TAP_LIFESPAN};
+use ark_server_abi::abi::{Regs, TAP_DESTROY, TAP_DIE, TAP_FELL_OUT, TAP_LIFESPAN, TAP_PENETRATION};
 use ark_server_abi::offsets::WILD_TEAM_MAX;
-use ark_server_abi::removal::{damage_type_name, script_callers, stasis_clocks, tap_callers};
+use ark_server_abi::removal::{
+    BAD_FLOOR_PENETRATION_LIMIT, bad_floor_penetrations, damage_type_name, script_callers, stasis_clocks, tap_callers,
+};
 use ark_server_abi::sim::is_stasised;
 use ark_server_abi::ue::is_pending_kill;
 use ark_server_abi::world::{actor_location_arr, game_world, world_time_seconds};
@@ -124,6 +127,33 @@ pub fn cause_kind(cause: &str) -> &str {
     cause.split(':').next().unwrap_or(cause)
 }
 
+/// Wild dinos entering `ResolvePenetrationImpl`, by their `BadFloorPenetrationCount` at entry.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Penetrations {
+    pub calls: u64,
+    /// Entries with a count of at least half the limit.
+    pub half_limit: u64,
+    /// Entries past the limit: stock destroys the dino unless it is stuck in a character or structure.
+    pub past_limit: u64,
+    pub max: i32,
+}
+
+impl Penetrations {
+    pub fn add(&mut self, count: i32) {
+        self.calls += 1;
+        self.half_limit += u64::from(count >= BAD_FLOOR_PENETRATION_LIMIT / 2);
+        self.past_limit += u64::from(count > BAD_FLOOR_PENETRATION_LIMIT);
+        self.max = self.max.max(count);
+    }
+
+    pub fn json(&self) -> String {
+        format!(
+            "{{\"wild_calls\":{},\"half_limit\":{},\"past_limit\":{},\"max\":{}}}",
+            self.calls, self.half_limit, self.past_limit, self.max
+        )
+    }
+}
+
 /// At most `JOURNAL_PER_MINUTE` journal lines per minute; the rest are counted.
 #[derive(Default)]
 pub struct Limiter {
@@ -155,6 +185,7 @@ struct State {
     players: Vec<(String, [f32; 3])>,
     by_cause: BTreeMap<String, u64>,
     by_caller: BTreeMap<String, u64>,
+    penetrations: Penetrations,
     since_ms: u64,
     summary_dirty: bool,
     last_summary_ms: u64,
@@ -175,6 +206,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
             players: vec![],
             by_cause: BTreeMap::new(),
             by_caller: BTreeMap::new(),
+            penetrations: Penetrations::default(),
             since_ms: now_unix_ms(),
             summary_dirty: false,
             last_summary_ms: 0,
@@ -220,11 +252,12 @@ fn flush(st: &mut State, dir: &Path) {
             m.iter().map(|(k, v)| format!("\"{}\":{v}", json_escape(k))).collect::<Vec<_>>().join(",")
         };
         let body = format!(
-            "{{\"since_ms\":{},\"at_ms\":{now},\"journal_dropped\":{},\"by_cause\":{{{}}},\"by_caller\":{{{}}}}}\n",
+            "{{\"since_ms\":{},\"at_ms\":{now},\"journal_dropped\":{},\"by_cause\":{{{}}},\"by_caller\":{{{}}},\"penetration\":{}}}\n",
             st.since_ms,
             st.limit.dropped,
             map(&st.by_cause),
-            map(&st.by_caller)
+            map(&st.by_caller),
+            st.penetrations.json()
         );
         ark_contracts::kv::atomic_write_logged("livemods", &dir.join(WITNESS_SUMMARY), &body);
     }
@@ -243,6 +276,16 @@ pub fn on_tap(kind: u32, r: &Regs) {
         TAP_FELL_OUT if is_wild_dino(r.rdi) => event(r, r.rdi, "fell_out"),
         TAP_LIFESPAN if is_wild_dino(r.rdi) => lifespan(r),
         TAP_DESTROY if is_wild_dino(r.rsi) && !unsafe { is_pending_kill(r.rsi) } => event(r, r.rsi, "destroy"),
+        TAP_PENETRATION => {
+            if let Some((owner, count)) = bad_floor_penetrations(r.rdi)
+                && is_wild_dino(owner)
+            {
+                with(|st| {
+                    st.penetrations.add(count);
+                    st.summary_dirty = true;
+                });
+            }
+        }
         _ => {}
     }
 }
@@ -448,6 +491,16 @@ mod tests {
         assert_eq!(cause(&vm, &script, &Facts::default(), &Notes::default()), "destroyed-by: script Spawner_BP_C.CullDinos > K2_DestroyActor");
         assert_eq!(caller_key(&vm, &script), "script Spawner_BP_C.CullDinos");
         assert_eq!(caller_key(&vm, &[]), "UFunction::Invoke");
+    }
+
+    #[test]
+    fn penetrations_count_toward_the_stuck_in_floor_limit() {
+        let mut p = Penetrations::default();
+        for n in [0, 4, 5, 10, 11, 12] {
+            p.add(n);
+        }
+        assert_eq!(p, Penetrations { calls: 6, half_limit: 4, past_limit: 2, max: 12 });
+        assert_eq!(p.json(), r#"{"wild_calls":6,"half_limit":4,"past_limit":2,"max":12}"#);
     }
 
     #[test]

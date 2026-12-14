@@ -492,7 +492,9 @@ export function pickRepo(
   return available[0] ?? null;
 }
 
-function readDispatchFlags(args: string[], ownsFlags = false) {
+/** Dispatcher flags before `--`; a command that owns its flags also keeps `--` itself, which its
+ *  parser may use (`sim run x -- --seconds 150` dropped it, so the scenario never got its args). */
+export function readDispatchFlags(args: string[], ownsFlags = false) {
   const rest: string[] = [];
   let repo: RepoId | null = null;
   let dryRun = false;
@@ -501,7 +503,7 @@ function readDispatchFlags(args: string[], ownsFlags = false) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "--") {
-      return { repo, dryRun, help, json, rest: rest.concat(args.slice(i + 1)) };
+      return { repo, dryRun, help, json, rest: rest.concat(args.slice(ownsFlags ? i : i + 1)) };
     }
     const selector = /^(--engine|--repo)(?:=(.*))?$/.exec(arg);
     if (selector) {

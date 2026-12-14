@@ -1,6 +1,6 @@
 // Auto-derives Cargo workspace members, transitive local path deps, target triples, and build artifacts from Cargo.toml.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { REPO } from "../lib/ssh.ts";
 
 export interface CrateMeta {
@@ -22,6 +22,8 @@ export interface CrateMeta {
   directWindowsDep: boolean;
   /** Declares its own `[workspace]` (e.g. `crates/ark-texwire`): built/tested via `--manifest-path`, never a member. */
   standalone?: boolean;
+  /** Repo-relative files outside `src/` that `src/` pulls in with `include_str!`/`include_bytes!`. */
+  assets?: string[];
 }
 
 export interface WorkspaceGraph {
@@ -35,11 +37,37 @@ export interface WorkspaceGraph {
   byName: Map<string, CrateMeta>;
 }
 
-/** Non-Rust asset paths referenced by `include_str!`/`include_bytes!` outside `src/`. */
+/** Non-Rust paths a crate needs on the host that no `include_str!` names (`includedAssets` finds those). */
 export const CRATE_EXTRA_PATHS: Record<string, string[]> = {
-  "ark-loader": ["crates/ark-loader/signing-pubkey.txt"],
-  "ark-panel": ["crates/panel/static", "crates/panel/web/src/data/creatures.json"],
+  "ark-panel": ["crates/panel/static"],
 };
+
+/**
+ * Repo-relative files a crate's `src/` pulls in with `include_str!`/`include_bytes!` from outside
+ * `src/` (a key beside Cargo.toml, a fixture under the repo root's `tools/`). The host build needs
+ * them synced like the sources; a hand list missed `livemods`' `tools/parity/fixture.jsonl` (Dec 14)
+ * and every Linux livemods test failed to compile until someone copied it onto the host.
+ */
+export function includedAssets(relDir: string, repoDir: string): string[] {
+  const srcDir = join(repoDir, relDir, "src");
+  const inSrc = `${relDir}/src/`;
+  const out = new Set<string>();
+  const walk = (dir: string) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, ent.name);
+      if (ent.isDirectory()) walk(p);
+      else if (ent.name.endsWith(".rs")) {
+        for (const m of readFileSync(p, "utf8").matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)/g)) {
+          const abs = resolve(dirname(p), m[1]!);
+          const rel = relative(repoDir, abs).replace(/\\/g, "/");
+          if (!rel.startsWith(inSrc) && existsSync(abs)) out.add(rel);
+        }
+      }
+    }
+  };
+  if (existsSync(srcDir)) walk(srcDir);
+  return [...out].sort();
+}
 
 /** Linux server deploy targets built by `vps.ts build all`. */
 export const LINUX_DEPLOY_PACKAGES = ["arkfix", "offpc", "livemods", "ark-panel", "modharness"] as const;
@@ -197,6 +225,7 @@ export function parseCrateToml(toml: string, relDir: string, repoDir: string): C
     bins,
     localDeps: [...localDeps],
     directWindowsDep,
+    assets: includedAssets(normDir, repoDir),
   };
 }
 
@@ -341,5 +370,6 @@ export function pathsForCrate(meta: CrateMeta): string[] {
   if (meta.standalone) paths.push(`${meta.dir}/Cargo.lock`);
   const extra = CRATE_EXTRA_PATHS[meta.pkg];
   if (extra) paths.push(...extra);
+  if (meta.assets) paths.push(...meta.assets);
   return paths;
 }
