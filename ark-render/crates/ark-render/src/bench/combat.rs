@@ -551,16 +551,18 @@ pub(super) struct WeaponSnap {
     pub(super) last_fire_time: f64,
 }
 
-/// Local survivor for `AShooterCharacter_*` reads (`AController_Pawn` is the dino while riding; Dec 13 18:23 crash).
-fn survivor(pc: *mut c_void) -> *const u8 { crate::ue::player_character(pc) as *const u8 }
+/// Local survivor handle for `AShooterCharacter_*` reads (`AController_Pawn` is the dino while riding; Dec 13 18:23 crash).
+fn survivor(pc: *mut c_void) -> Option<crate::ue::Survivor<*mut c_void>> { crate::ue::player_character(pc) }
+/// The handle as a byte pointer for this module's offset reads (validity
+/// already proven by the handle; `GamePtr::from_ptr` would re-check per read).
+#[inline]
+fn surv_ptr(s: crate::ue::Survivor<*mut c_void>) -> *const u8 { s.ptr().cast_const().cast() }
 
 pub(super) fn read_weapon(e: &Engine, pc: *mut c_void) -> Option<WeaponSnap> {
     use crate::game::field::*;
-    let pawn = survivor(pc);
-    if pawn.is_null() {
-        return None;
-    }
-    let w = unsafe { *(pawn.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
+    let Some(survivor) = survivor(pc) else { return None };
+    let surv_ptr = surv_ptr(survivor);
+    let w = unsafe { *(surv_ptr.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
     if w.is_null() {
         return None;
     }
@@ -580,11 +582,8 @@ pub(super) fn read_weapon(e: &Engine, pc: *mut c_void) -> Option<WeaponSnap> {
 
 pub(super) fn press_reload(e: &Engine, pc: *mut c_void) -> bool {
     let Some(on_reload) = e.on_reload else { return false };
-    let pawn = survivor(pc) as *mut c_void;
-    if pawn.is_null() {
-        return false;
-    }
-    unsafe { on_reload(pawn) };
+    let Some(survivor) = survivor(pc) else { return false };
+    unsafe { on_reload(survivor.ptr()) };
     true
 }
 
@@ -653,7 +652,7 @@ pub(super) fn shoot_reload_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count:
     }
     let Some(me) = player_location(pc) else { return false };
     let pawn_ptr = fields().map(|f| unsafe { *((pc as *const u8).add(f.pawn) as *const *mut c_void) }).unwrap_or(std::ptr::null_mut());
-    let surv = survivor(pc);
+    let surv = survivor(pc).map_or(std::ptr::null(), |s| surv_ptr(s));
     if pawn_ptr.is_null() {
         return false;
     }
@@ -1157,22 +1156,18 @@ pub(super) fn movement_mode(pc: *mut c_void) -> i32 {
 }
 
 pub(super) fn current_weapon(pc: *mut c_void) -> Option<*mut c_void> {
-    let pawn = survivor(pc);
-    if pawn.is_null() {
-        return None;
-    }
-    let w = unsafe { *(pawn.add(crate::game::field::AShooterCharacter_CurrentWeapon) as *const *mut c_void) };
+    let Some(survivor) = survivor(pc) else { return None };
+    let surv_ptr = surv_ptr(survivor);
+    let w = unsafe { *(surv_ptr.add(crate::game::field::AShooterCharacter_CurrentWeapon) as *const *mut c_void) };
     (!w.is_null()).then_some(w)
 }
 
 /// The player's weapon in hand and the ammo loaded in it.
 pub(super) fn held_weapon(e: &Engine, pc: *mut c_void) -> (String, i32) {
     use crate::game::field::*;
-    let pawn = survivor(pc);
-    if pawn.is_null() {
-        return ("none".into(), 0);
-    }
-    let w = unsafe { *(pawn.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
+    let Some(survivor) = survivor(pc) else { return ("none".into(), 0) };
+    let surv_ptr = surv_ptr(survivor);
+    let w = unsafe { *(surv_ptr.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
     let clip = if w.is_null() { 0 } else { unsafe { *(w.add(AShooterWeapon_CurrentAmmoInClip) as *const i32) } };
     let item = if w.is_null() { std::ptr::null() } else { unsafe { *(w.add(AShooterWeapon_AssociatedPrimalItem) as *const *const u8) } };
     // A broken weapon in hand fires nothing; name it so `equip` takes another.
@@ -1192,11 +1187,9 @@ pub(super) fn weapon_kind(held: &str) -> String {
 pub(super) fn use_inventory_item(e: &Engine, pc: *mut c_void, name: &str) -> bool {
     use crate::game::field::*;
     let Some(use_item) = e.use_item else { return false };
-    let pawn = survivor(pc);
-    if pawn.is_null() {
-        return false;
-    }
-    let inv = unsafe { *(pawn.add(APrimalCharacter_MyInventoryComponent) as *const *mut u8) };
+    let Some(survivor) = survivor(pc) else { return false };
+    let surv_ptr = surv_ptr(survivor);
+    let inv = unsafe { *(surv_ptr.add(APrimalCharacter_MyInventoryComponent) as *const *mut u8) };
     if inv.is_null() {
         return false;
     }
@@ -1220,11 +1213,9 @@ pub(super) fn use_inventory_item(e: &Engine, pc: *mut c_void, name: &str) -> boo
 pub(super) fn attach_inventory_ammo(e: &Engine, pc: *mut c_void, ammo_name: &str, weapon_name: &str) -> bool {
     use crate::game::field::*;
     let Some(use_with) = e.use_item_with_item else { return false };
-    let pawn = survivor(pc);
-    if pawn.is_null() {
-        return false;
-    }
-    let inv = unsafe { *(pawn.add(APrimalCharacter_MyInventoryComponent) as *const *mut u8) };
+    let Some(survivor) = survivor(pc) else { return false };
+    let surv_ptr = surv_ptr(survivor);
+    let inv = unsafe { *(surv_ptr.add(APrimalCharacter_MyInventoryComponent) as *const *mut u8) };
     if inv.is_null() {
         return false;
     }
@@ -1257,12 +1248,10 @@ pub(super) fn attach_inventory_ammo(e: &Engine, pc: *mut c_void, ammo_name: &str
 pub(super) fn put_away_weapon(e: &Engine, pc: *mut c_void) {
     use crate::game::field::*;
     let Some(use_item) = e.use_item else { return };
-    let pawn = survivor(pc);
-    if pawn.is_null() {
-        return;
-    }
-    let w = unsafe { *(pawn.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
-    let inv = unsafe { *(pawn.add(APrimalCharacter_MyInventoryComponent) as *const *mut c_void) };
+    let Some(survivor) = survivor(pc) else { return };
+    let surv_ptr = surv_ptr(survivor);
+    let w = unsafe { *(surv_ptr.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
+    let inv = unsafe { *(surv_ptr.add(APrimalCharacter_MyInventoryComponent) as *const *mut c_void) };
     let item = if w.is_null() { std::ptr::null() } else { unsafe { *(w.add(AShooterWeapon_AssociatedPrimalItem) as *const *const u8) } };
     if item.is_null() || inv.is_null() {
         return;

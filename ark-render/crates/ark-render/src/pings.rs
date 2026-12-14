@@ -1029,7 +1029,6 @@ pub fn project_world_point(
 }
 
 type GetViewPointFn = unsafe extern "system" fn(*const c_void, *mut [f32; 3], *mut [f32; 3]);
-type GetPlayerCharFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
 type GetWorldFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
 type LineTraceFn = unsafe extern "system" fn(
     *const c_void,
@@ -1063,7 +1062,6 @@ type GetAllActorsFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut T
 
 struct TraceFns {
     get_view_point: GetViewPointFn,
-    get_player_char: Option<GetPlayerCharFn>,
     get_world: GetWorldFn,
     line_trace: LineTraceFn,
     params_ctor: QueryParamsCtorFn,
@@ -1225,7 +1223,6 @@ pub fn install() {
     let _ = FNS.set(unsafe {
         TraceFns {
             get_view_point: std::mem::transmute(a[0]),
-            get_player_char: sym(SYM_GET_PLAYER_CHAR).map(|p| std::mem::transmute(p)),
             get_world: std::mem::transmute(a[1]),
             line_trace: std::mem::transmute(a[2]),
             params_ctor: std::mem::transmute(a[3]),
@@ -2460,7 +2457,7 @@ unsafe fn trace_crosshair(f: &TraceFns, pc: *mut c_void) -> (Option<[f32; 3]>, O
     let end = trace_end(view_loc, view_rot[0], view_rot[1], TRACE_DIST_CM);
 
     let pawn = pawn_of(pc) as usize;
-    let survivor = f.get_player_char.map(|g| unsafe { g(pc) } as usize).unwrap_or(0);
+    let survivor = crate::ue::player_character(pc).map_or(0, |s| s.ptr() as usize);
     let riding_dino = if survivor >= 0x10000 {
         f.weak_get
             .map(|wg| unsafe { wg((survivor + AShooterCharacter_RidingDino) as *const c_void) } as usize)

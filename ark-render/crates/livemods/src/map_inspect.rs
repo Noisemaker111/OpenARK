@@ -915,7 +915,8 @@ mod live {
         let id = identity_of(target);
         let name = players::name(target);
         let tribe = players::tribe_name(target);
-        let (survivor, ridden_dino) = players::resolve_survivor(target.pc);
+        let (survivor, ridden_dino) = target.resolve();
+        let survivor = survivor.map_or(0, ark_modkit::Survivor::ptr);
         let alive = survivor != 0 && !reflect::get_bool(survivor, "bIsDead").unwrap_or(false);
         let stats = if survivor != 0 { read_character_stats(survivor) } else { CharacterStats::default() };
 
