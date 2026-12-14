@@ -24,6 +24,7 @@ mod hotswap;
 mod loadfix;
 mod netfast;
 mod physx;
+mod physx_bitmaps;
 mod platform;
 mod prefetch;
 mod ram;
@@ -49,7 +50,11 @@ pub static arkfix_enabled: AtomicBool = AtomicBool::new(true);
 
 /// Per-fix bitmask (`mask <hex>` in the bench control file or `ARKFIX_MASK=<hex>`).
 #[unsafe(no_mangle)]
-pub static arkfix_mask: AtomicU64 = AtomicU64::new(u64::MAX & !BEHAVIOR_SHORTCUTS);
+pub static arkfix_mask: AtomicU64 = AtomicU64::new(u64::MAX & !BEHAVIOR_SHORTCUTS & !MEASURING);
+
+/// Same-work speedups under measurement: off by default until their parity case against the
+/// defaults passes with a CPU number (tools/parity/cases.ts `<bit>-vs-defaults`), then moved out.
+pub(crate) const MEASURING: u64 = BIT_PHYSX_BITMAPS;
 
 /// Fixes that skip, park or slow game behavior instead of doing the same work faster (Jon 12/13:
 /// "even supply drops are frozen"). Off from now on; their code is being deleted (Stage 42.1).
@@ -159,11 +164,14 @@ pub(crate) const BIT_PREFETCH: u64 = 1 << 51;
 /// harvest regrowth checks, stuck-in-floor count) step at stock-30 pace per world second while the
 /// server ticks faster (stock_cadence.rs). Stage 96.
 pub(crate) const BIT_STOCK_CADENCE: u64 = 1 << 52;
+/// PhysX's AABB manager reads its handle bitmaps 64 bytes at a time (physx_bitmaps.rs): the same
+/// words, the same answer. Stage 107; in MEASURING.
+pub(crate) const BIT_PHYSX_BITMAPS: u64 = 1 << 53;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
 /// overhead in `-fPIC` cdylib) for hot game-thread hooks.
-static GT_FRAME_MASK: AtomicU64 = AtomicU64::new(u64::MAX);
+pub(crate) static GT_FRAME_MASK: AtomicU64 = AtomicU64::new(u64::MAX);
 
 #[inline]
 pub(crate) fn refresh_gt_frame_mask() -> u64 {
@@ -795,6 +803,7 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
     hooks_ok += loadfix::install();
     hooks_ok += ram::activate();
     hooks_ok += netfast::install();
+    hooks_ok += physx_bitmaps::install();
     match unsafe { platform::install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),

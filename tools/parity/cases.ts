@@ -15,9 +15,11 @@ const ARKFIX_FILES = ["ark-render/crates/arkfix", "ark-render/crates/arkhook", "
 
 const U64 = (1n << 64n) - 1n;
 
-export interface ArkfixBits { bits: Map<string, number>; shortcuts: string[] }
+/** `shortcuts`: fixes that change behavior (off, the harness must fail them). `measuring`: same-work
+ *  speedups off by default until their `<bit>-vs-defaults` case passes (Stage 107). */
+export interface ArkfixBits { bits: Map<string, number>; shortcuts: string[]; measuring: string[] }
 
-/** `pub(crate) const BIT_X: u64 = 1 << N;` and the `BEHAVIOR_SHORTCUTS` list from arkfix's lib.rs. */
+/** `pub(crate) const BIT_X: u64 = 1 << N;` and the `BEHAVIOR_SHORTCUTS` and `MEASURING` lists from arkfix's lib.rs. */
 export function arkfixBits(raw = src(ARKFIX_LIB)): ArkfixBits {
   // Comments first: a `;` or a BIT_ name in a DEAD-END note must not end or join the list.
   const text = raw.replace(/\/\/[^\n]*/g, "");
@@ -27,10 +29,17 @@ export function arkfixBits(raw = src(ARKFIX_LIB)): ArkfixBits {
   if (!expr || !bits.size) throw new Error(`${ARKFIX_LIB}: BIT_* constants or BEHAVIOR_SHORTCUTS not found`);
   const shortcuts = [...expr.matchAll(/BIT_[A-Z0-9_]+/g)].map((m) => m[0]);
   for (const s of shortcuts) if (!bits.has(s)) throw new Error(`${ARKFIX_LIB}: BEHAVIOR_SHORTCUTS names unknown ${s}`);
-  if (!/arkfix_mask: AtomicU64 = AtomicU64::new\(u64::MAX & !BEHAVIOR_SHORTCUTS\)/.test(text)) {
-    throw new Error(`${ARKFIX_LIB}: the default mask is no longer u64::MAX & !BEHAVIOR_SHORTCUTS; teach tools/parity/cases.ts the new rule`);
+  const measuringExpr = /const MEASURING: u64 =([^;]+);/.exec(text)?.[1];
+  if (measuringExpr === undefined) throw new Error(`${ARKFIX_LIB}: MEASURING not found`);
+  const measuring = [...measuringExpr.matchAll(/BIT_[A-Z0-9_]+/g)].map((m) => m[0]);
+  for (const s of measuring) {
+    if (!bits.has(s)) throw new Error(`${ARKFIX_LIB}: MEASURING names unknown ${s}`);
+    if (shortcuts.includes(s)) throw new Error(`${ARKFIX_LIB}: ${s} is in both BEHAVIOR_SHORTCUTS and MEASURING`);
   }
-  return { bits, shortcuts };
+  if (!/arkfix_mask: AtomicU64 = AtomicU64::new\(u64::MAX & !BEHAVIOR_SHORTCUTS & !MEASURING\)/.test(text)) {
+    throw new Error(`${ARKFIX_LIB}: the default mask is no longer u64::MAX & !BEHAVIOR_SHORTCUTS & !MEASURING; teach tools/parity/cases.ts the new rule`);
+  }
+  return { bits, shortcuts, measuring };
 }
 
 export const maskOf = (names: string[], b: ArkfixBits) => names.reduce((m, n) => m | (1n << BigInt(b.bits.get(n)!)), 0n);
@@ -46,9 +55,9 @@ export function sameTickBits(b = arkfixBits()): string[] {
   return defaultArkfixBits(b).filter((n) => !TICK_COMPANIONS.includes(n));
 }
 
-/** Bits a server runs with by default: every defined bit except the behavior shortcuts. */
+/** Bits a server runs with by default: every defined bit except the behavior shortcuts and the ones still measuring. */
 export function defaultArkfixBits(b = arkfixBits()): string[] {
-  return [...b.bits.keys()].filter((n) => !b.shortcuts.includes(n)).sort();
+  return [...b.bits.keys()].filter((n) => !b.shortcuts.includes(n) && !b.measuring.includes(n)).sort();
 }
 
 /** The panel's default `NetServerMaxTickRate` for maps (`fn default_tick_rate() -> u32 { N }`). */
@@ -167,6 +176,20 @@ export function cases(b = arkfixBits()): Case[] {
       bits: [...b.shortcuts].sort(),
     },
   ];
+  // Stage 107: a same-work speedup still measuring, on top of the defaults at one tick rate. Both
+  // sides run the live maps' empty-map setting (full tick, `low_tick_when_empty` off), so the
+  // empty phase runs the changed code too; one run gives the bit's own CPU, A vs B.
+  for (const name of b.measuring) {
+    list.push({
+      id: `${name.slice(4).toLowerCase().replace(/_/g, "-")}-vs-defaults`,
+      says: `arkfix ${name} on top of the defaults, against the defaults (empty map at full tick on both sides)`,
+      a: { mask: maskOf(sameTick, b), idle: 0 },
+      b: { mask: maskOf([...sameTick, name], b), idle: 0 },
+      expect: "pass",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: [name],
+    });
+  }
   // Bisect halves for when arkfix-defaults fails and the culprit is a combination, not a single bit.
   const byBit = [...sameTick].sort((x, y) => b.bits.get(x)! - b.bits.get(y)!);
   const mid = Math.ceil(byBit.length / 2);

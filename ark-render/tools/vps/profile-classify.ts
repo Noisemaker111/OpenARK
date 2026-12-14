@@ -208,6 +208,83 @@ export function threadCpu(text: string, side: string, from: string, to: string, 
   return [...byName.entries()].map(([name, g]) => ({ name, threads: g.threads, cpu_s: g.ticks / hz })).sort((x, y) => y.cpu_s - x.cpu_s);
 }
 
+/** Asm stubs in our libraries (`global_asm!` labels such as `arkfix_px_walk_added`) have an ELF
+ *  symbol but no debug info, so addr2line names their frames after a neighbouring Rust function
+ *  (Stage 107: 0.51 s of `read_exact_at` on a game thread were the PhysX bitmap stubs). From
+ *  `nm --defined-only -n` text: each offset whose nearest preceding code symbol is unmangled
+ *  (not `_R`/`_Z`) gets that symbol's name. */
+export function asmLabels(nmText: string, offsets: Map<string, string>): Record<string, string> {
+  const syms = nmText
+    .split(/\r?\n/)
+    .map((l) => /^([0-9a-f]+) [tT] (\S+)$/.exec(l.trim()))
+    .filter((m): m is RegExpExecArray => !!m)
+    .map((m) => ({ at: parseInt(m[1]!, 16), name: m[2]! }))
+    .sort((a, b) => a.at - b.at);
+  const out: Record<string, string> = {};
+  for (const [label, off] of offsets) {
+    const a = parseInt(off, 16);
+    let lo = 0;
+    let hi = syms.length - 1;
+    let best = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      if (syms[mid]!.at <= a) {
+        best = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    const s = best >= 0 ? syms[best]! : undefined;
+    if (s && !/^_[RZ]/.test(s.name)) out[label] = s.name;
+  }
+  return out;
+}
+
+/** How `fnTable` counts a sample: every distinct function on its stack (`incl`), its leaf (`self`),
+ *  for stacks through `under`, the `depth` named frames below its outermost match (`under`), or,
+ *  for leaves inside a function matching `addr`, the instruction address (`addr`: which loop of a
+ *  function holds its self time, e.g. the inlined `BitMap::findLast` scans in PhysX's AABB manager). */
+export type FnMode =
+  | { mode: "incl" }
+  | { mode: "self" }
+  | { mode: "under"; re: RegExp; depth: number }
+  | { mode: "callers"; re: RegExp; depth: number }
+  | { mode: "addr"; re: RegExp };
+
+/** Function-level CPU-seconds from a run's stacks (the `openark vps profile fns` view): what a
+ *  subsystem row hides, e.g. which callees fill `FTimerManager::Tick`. Unnamed exe frames keep their
+ *  raw `exe:0x..` label so a function the symbol map lacks still shows where it is. */
+export function fnTable(stacks: { count: number; frames: string[] }[], syms: Sym[], gtCpuS: number, how: FnMode, libs: Record<string, string> = {}): { name: string; samples: number; cpu_s: number; share: number }[] {
+  const total = stacks.reduce((a, s) => a + s.count, 0);
+  const m = new Map<string, number>();
+  const add = (k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
+  for (const s of stacks) {
+    const names = s.frames.map((f, i) => {
+      const n = frameName(f, syms, libs);
+      return n === "?exe" ? s.frames[i]! : n;
+    });
+    if (how.mode === "incl") for (const n of new Set(names)) add(n, s.count);
+    else if (how.mode === "self") add(names[0] ?? "?", s.count);
+    else if (how.mode === "addr") {
+      const a = /^exe:0x([0-9a-f]+)$/.exec(s.frames[0] ?? "");
+      const sym = a ? lookup(syms, parseInt(a[1]!, 16)) : undefined;
+      if (a && sym && how.re.test(sym.name)) add(`${sym.name}+0x${(parseInt(a[1]!, 16) - sym.start).toString(16)} (0x${a[1]})`, s.count);
+    } else if (how.mode === "callers") {
+      // Who calls it: the `depth` named frames above its innermost match, outermost first.
+      const i = names.findIndex((n) => how.re.test(n));
+      if (i < 0) continue;
+      add(names.slice(i + 1).filter((n) => !n.startsWith("exe:") && !n.startsWith("?")).slice(0, how.depth).reverse().join(" > ") || "(root)", s.count);
+    } else {
+      let i = -1;
+      for (let k = names.length - 1; k >= 0; k--) if (how.re.test(names[k]!)) { i = k; break; }
+      if (i < 0) continue;
+      add(names.slice(Math.max(0, i - how.depth), i).reverse().join(" > ") || "(self)", s.count);
+    }
+  }
+  return [...m.entries()]
+    .map(([name, n]) => ({ name, samples: n, cpu_s: total ? (n / total) * gtCpuS : 0, share: total ? n / total : 0 }))
+    .sort((a, b) => b.samples - a.samples);
+}
+
 /** A fixed-width table: one row per subsystem with CPU-seconds, % of one core over the window, and share. */
 export function formatRows(rows: Row[], windowS: number, max = 30): string {
   const lines = rows.slice(0, max).map((x) => {
