@@ -26,8 +26,8 @@ use ark_contracts::handover::{
 };
 use ark_contracts::kv::{atomic_write, kv_get};
 use ark_contracts::paths::{
-    ARKFIX_LOADED_JSON, HANDOVER_ABORT, HANDOVER_ERROR, HANDOVER_GO, HANDOVER_READY, LIVE_MODS_JSON, LIVE_RECONNECT_DONE,
-    LIVE_RECONNECT_TXT,
+    ARKFIX_LOADED_JSON, HANDOVER_ABORT, HANDOVER_ERROR, HANDOVER_GO, HANDOVER_READY, HANDOVER_WARM_ACTORS, HANDOVER_WARM_STATE, LIVE_MODS_JSON,
+    LIVE_RECONNECT_DONE, LIVE_RECONNECT_TXT,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -229,23 +229,34 @@ const SAVE_ON_DISK_LIMIT: Duration = Duration::from_secs(60);
 /// new save is complete on disk.
 /// With an arkfix that writes the handover's save to its own file (`file=` in its done receipt),
 /// that file is the one to split, and the map's save is left as the last whole-world autosave.
-async fn save_world(site: &Site, players: usize) -> Result<(String, Option<PathBuf>), String> {
+async fn save_world(site: &Site, players: usize) -> Result<Saved, String> {
     let before = crate::wait::snapshot_save_files(&site.save_paths);
-    let (how, file) = request_save(site, players).await?;
-    if let Some(f) = file {
+    let saved = request_save(site, players).await?;
+    if let Some(f) = saved.file.clone() {
         let (dir, name, f2) = (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), f.clone());
         let on_disk = tokio::task::spawn_blocking(move || wait_until_in_dir(&dir, &[name.as_str()], SAVE_ON_DISK_LIMIT, || f2.exists().then_some(()))).await.ok().flatten();
         return match on_disk {
-            Some(()) => Ok((how, Some(f))),
-            None => Err(format!("{} was not on disk within {} s ({how})", f.display(), SAVE_ON_DISK_LIMIT.as_secs())),
+            Some(()) => Ok(saved),
+            None => Err(format!("{} was not on disk within {} s ({})", f.display(), SAVE_ON_DISK_LIMIT.as_secs(), saved.how)),
         };
     }
     let b = before.clone();
     let on_disk = tokio::task::spawn_blocking(move || crate::wait::wait_save_file_advanced(&b, SAVE_ON_DISK_LIMIT)).await.unwrap_or(false);
     if !on_disk {
-        return Err(format!("the save was not on disk within {} s ({how})", SAVE_ON_DISK_LIMIT.as_secs()));
+        return Err(format!("the save was not on disk within {} s ({})", SAVE_ON_DISK_LIMIT.as_secs(), saved.how));
     }
-    Ok((how, None))
+    Ok(saved)
+}
+
+/// `handover-warm-actors.txt`: the actors in warm.ark, for the old server to hold back.
+pub fn format_warm_actors(names: &[String]) -> String {
+    let mut out = String::with_capacity(16 + names.iter().map(|n| n.len() + 1).sum::<usize>());
+    out.push_str("warm-actors v1\n");
+    for n in names {
+        out.push_str(n);
+        out.push('\n');
+    }
+    out
 }
 
 /// A forked whole-world save through arkfix (`handover-save.req` `<id>\nfork`), done once the map's
@@ -281,8 +292,18 @@ async fn fresh_world_save(site: &Site) -> Result<String, String> {
     Ok(format!("forked, {} ms, {} ms game-thread pause", ms(t0), kv_get(&got, "fork_ms").unwrap_or("?")))
 }
 
+/// What the handover's save holds.
+#[derive(Debug, Default)]
+struct Saved {
+    how: String,
+    /// arkfix's own file (`file=`), else the map's save.
+    file: Option<PathBuf>,
+    /// arkfix left out exactly warm.ark's actors (`delta=whole`): the file is the delta as it is.
+    whole: bool,
+}
+
 /// SaveWorld via arkfix's `handover-save.req` (on the game thread, no fork), else RCON SaveWorld.
-async fn request_save(site: &Site, players: usize) -> Result<(String, Option<PathBuf>), String> {
+async fn request_save(site: &Site, players: usize) -> Result<Saved, String> {
     let dir = &site.state_dir;
     if dir.join(ARKFIX_LOADED_JSON).exists() {
         let req_id = format!("hs-{}-{}", std::process::id(), gate::now_unix());
@@ -304,7 +325,8 @@ async fn request_save(site: &Site, players: usize) -> Result<(String, Option<Pat
                 Some(raw) if kv_get(&raw, "ok") == Some("true") => {
                     let _ = std::fs::remove_file(&done);
                     let how = format!("{} save, {} ms on the game thread", kv_get(&raw, "mode").unwrap_or("fork"), kv_get(&raw, "fork_ms").unwrap_or("?"));
-                    return Ok((how, kv_get(&raw, "file").filter(|f| !f.is_empty()).map(PathBuf::from)));
+                    let file = kv_get(&raw, "file").filter(|f| !f.is_empty()).map(PathBuf::from);
+                    return Ok(Saved { how, whole: file.is_some() && kv_get(&raw, "delta") == Some("whole"), file });
                 }
                 Some(_) => {
                     let _ = std::fs::remove_file(&done);
@@ -316,7 +338,7 @@ async fn request_save(site: &Site, players: usize) -> Result<(String, Option<Pat
         }
     }
     let reply = site.rcon("SaveWorld", Duration::from_secs(45)).await.map_err(|e| format!("SaveWorld failed with {players} player(s) on: {e}"))?;
-    Ok((format!("RCON SaveWorld: {}", reply.trim()), None))
+    Ok(Saved { how: format!("RCON SaveWorld: {}", reply.trim()), ..Saved::default() })
 }
 
 /// Ends a handover that stopped before the swap: the standby goes, the old server takes input again.
@@ -447,7 +469,7 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     for f in [HANDOVER_READY, HANDOVER_GO, HANDOVER_LIVE, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "warm.ark", "delta.ark"] {
         let _ = std::fs::remove_file(hdir.join(f));
     }
-    for f in [players_file("before"), players_file("after"), LIVE_RECONNECT_DONE.into(), HANDOVER_THAW_REQ.into()] {
+    for f in [players_file("before"), players_file("after"), LIVE_RECONNECT_DONE.into(), HANDOVER_THAW_REQ.into(), HANDOVER_WARM_ACTORS.into(), HANDOVER_WARM_STATE.into()] {
         let _ = std::fs::remove_file(site.state_dir.join(f));
     }
 
@@ -469,11 +491,16 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     let sig_before = save_sig(&save);
     let (warm, delta) = (hdir.join("warm.ark"), hdir.join("delta.ark"));
     let had_players = !site.player_ids().await?.is_empty();
+    let warm_actors = site.state_dir.join(HANDOVER_WARM_ACTORS);
     let diff_mode = had_players
         && match &save {
             Some(src) if arksplit::is_v9_save(src) => {
                 let (s, w) = (src.clone(), warm.clone());
-                tokio::task::spawn_blocking(move || arksplit::split_save(&s, Some(&w), None)).await.map_err(|e| e.to_string())?.is_ok()
+                match tokio::task::spawn_blocking(move || arksplit::split_save(&s, Some(&w), None)).await.map_err(|e| e.to_string())? {
+                    // The old server holds back exactly these from the handover's save.
+                    Ok(st) => atomic_write(&warm_actors, &format_warm_actors(&st.warm_actors)).is_ok(),
+                    Err(_) => false,
+                }
             }
             _ => false,
         };
@@ -560,12 +587,12 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     }
 
     let t_save = Instant::now();
-    let mut saved_to: Option<PathBuf> = None;
+    let mut saved = Saved::default();
     if tm.players > 0 || diff_mode {
         match save_world(site, tm.players).await {
-            Ok((how, file)) => {
-                say(format!("{label}: saved in {} ms ({how}{})", ms(t_save), file.as_ref().map_or(String::new(), |f| format!(", to {}", f.display()))));
-                saved_to = file;
+            Ok(s) => {
+                say(format!("{label}: saved in {} ms ({}{})", ms(t_save), s.how, s.file.as_ref().map_or(String::new(), |f| format!(", to {}", f.display()))));
+                saved = s;
             }
             Err(e) => {
                 cancel(site);
@@ -576,8 +603,20 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     tm.save_ms = ms(t_save);
 
     let t_delta = Instant::now();
-    if diff_mode {
-        let Some(src) = saved_to.clone().or_else(|| site.save_file()) else {
+    if diff_mode && saved.whole {
+        // arkfix left out exactly warm.ark's actors: what it wrote is the delta, wild creatures it
+        // could not hold back included (arksplit would drop those as warm).
+        let src = saved.file.clone().unwrap_or_default();
+        let moved = std::fs::rename(&src, &delta).or_else(|_| std::fs::copy(&src, &delta).map(|_| ()));
+        match moved {
+            Ok(()) => say(format!("{label}: delta is the handover save as written ({} KB) in {} ms", std::fs::metadata(&delta).map_or(0, |m| m.len() / 1024), ms(t_delta))),
+            Err(e) => {
+                cancel(site);
+                return Err(format!("{label}: handover cancelled, no delta: {e}"));
+            }
+        }
+    } else if diff_mode {
+        let Some(src) = saved.file.clone().or_else(|| site.save_file()) else {
             cancel(site);
             return Err(format!("{label}: save file vanished after SaveWorld"));
         };
@@ -638,7 +677,7 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
         tm.out_ms = Some(ms(t_out));
     }
     say(format!("{label}: new server live {} ms after the swap", tm.rcon_ms));
-    for f in [&warm, &delta, &hdir.join(HANDOVER_LIVE)] {
+    for f in [&warm, &delta, &hdir.join(HANDOVER_LIVE), &site.state_dir.join(HANDOVER_WARM_ACTORS), &site.state_dir.join(HANDOVER_WARM_STATE)] {
         let _ = std::fs::remove_file(f);
     }
     if let Some(map) = &site.cluster_map {
@@ -717,7 +756,7 @@ mod lock_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{Timings, livemods_player_ids};
+    use super::{Timings, format_warm_actors, livemods_player_ids};
 
     #[test]
     fn players_livemods_sees_count_when_list_players_names_nobody() {
@@ -725,6 +764,13 @@ mod tests {
         assert_eq!(livemods_player_ids(j), vec!["player:openark-rig-1".to_string()]);
         assert!(livemods_player_ids(r#"{"players":[]}"#).is_empty());
         assert!(livemods_player_ids("").is_empty());
+    }
+
+    #[test]
+    fn warm_actor_list_is_a_header_then_one_name_per_line() {
+        let names = vec!["Raptor_Character_BP_C_7".to_string(), "NPCZoneManagerBlueprint_Land_C_3".to_string()];
+        assert_eq!(format_warm_actors(&names), "warm-actors v1\nRaptor_Character_BP_C_7\nNPCZoneManagerBlueprint_Land_C_3\n");
+        assert_eq!(format_warm_actors(&[]), "warm-actors v1\n");
     }
 
     #[test]

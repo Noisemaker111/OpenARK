@@ -408,6 +408,7 @@ unsafe fn write_save(info: &WriteFileTaskInfo, file: &str, temp: &str) -> Exit {
 pub fn tick(gm: usize) {
     if gm != 0 {
         GAME_MODE.store(gm, Ordering::Relaxed);
+        crate::world_census::note_game_mode(gm);
     }
     finish_child(false);
     let redo = REDO.swap(0, Ordering::Relaxed);
@@ -494,6 +495,7 @@ fn poll_handover_save_req(gm: usize) {
     save_world_now(gm);
     SYNC.fetch_sub(1, Ordering::Relaxed);
     *HANDOVER_SAVE_TO.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let whole = carried.whole;
     crate::handover_carry::after_save(carried);
     if let Some(remaining_id) = PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let ms = t0.elapsed().as_secs_f64() * 1e3;
@@ -504,6 +506,10 @@ fn poll_handover_save_req(gm: usize) {
         let mut body = format_handover_save_done(&remaining_id, true, "sync", ms, ms, bytes, "ok");
         if let Some(p) = written {
             body.push_str(&format!("file={}\n", p.display()));
+            // It left out exactly warm.ark's actors: the panel loads the file as it is.
+            if whole {
+                body.push_str("delta=whole\n");
+            }
         }
         if let Some(dir) = resolve_state_dir() {
             atomic_write_logged("arkfix", &dir.join(HANDOVER_SAVE_DONE), &body);

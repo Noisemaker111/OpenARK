@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clockCheck, diffCensus, parseCensus, parseClientTimeline, parseServerSummary, parseStandbyLines, roundOk, type ClockSample } from "./handover-timeline.ts";
+import { clockCheck, diffCensus, diffPlaced, handoverCensusVerdict, parseCensus, parseClientTimeline, parseServerSummary, parseStandbyLines, roundOk, type ClockSample } from "./handover-timeline.ts";
 
 // rig-2 on testmap rigauth, Dec 14 2026 13:39Z (lines trimmed).
 const CLIENT = `[+ 669909ms] diag: HITCH #8 107ms (GT 94.0ms, RT 5.4ms, GPU 8.3ms)
@@ -96,6 +96,77 @@ describe("handover timeline", () => {
     expect(d.crates_moved.map((m) => m.after.at[2])).toEqual([30811]);
     expect([d.crates_lost.length, d.crates_new.length]).toEqual([0, 0]);
     expect(d.volume_fill).toEqual([2, 1]);
+  });
+
+  test("placed actors match by name within 50 cm, remade ones by class and place", () => {
+    const p = (cls: string, name: string, x: number) => ({ class: cls, name, at: [x, 0, 0] as [number, number, number] });
+    const before = [p("Raptor_C", "Raptor_C_1", 0), p("Raptor_C", "Raptor_C_2", 1000), p("Dodo_C", "Dodo_C_5", 0), p("Buff_Stego_C", "Buff_Stego_C_3", 77), p("BeeHive_C", "BeeHive_C_1", 5)];
+    const after = [p("Raptor_C", "Raptor_C_1", 49), p("Raptor_C", "Raptor_C_2", 1300), p("Buff_Stego_C", "Buff_Stego_C_40", 77), p("Dodo_C", "Dodo_C_9", 9000)];
+    const d = diffPlaced(before, after);
+    expect([d.kept, d.renamed]).toEqual([1, 1]);
+    expect(d.moved.map((m) => [m.before.name, Math.round(m.cm)])).toEqual([["Raptor_C_2", 300]]);
+    expect(d.lost.map((x) => x.name)).toEqual(["Dodo_C_5", "BeeHive_C_1"]);
+    expect(d.new.map((x) => x.name)).toEqual(["Dodo_C_9"]);
+    expect(Math.round(d.max_cm)).toBe(300);
+  });
+
+  test("health or torpor that moved is a changed creature; unsaved actors match by place, runtime classes do not count", () => {
+    const before = parseCensus(
+      "world-census v1 world_time=1.0 actors=5\nC\t1\tRaptor_C\t0\t0\t0\nC\t1\tRaptor_AIController_C\t0\t0\t2\nC\t2\tBuff_Stego_C\t0\t2\t0\nC\t1\tSPlusPersistentActor_C\t0\t0\t1\nA\tRaptor_C\tRaptor_C_1\t0.0\t0.0\t0.0\t0\t300.0\t0.0\nA\tBuff_Stego_C\tBuff_Stego_C_1\t100.0\t0.0\t0.0\t1\t-\t-\nA\tBuff_Stego_C\tBuff_Stego_C_2\t900.0\t0.0\t0.0\t1\t-\t-\n",
+    );
+    // The new server made the buffs again with each other's names; the raptor lost 40 health; the
+    // mod's own actor comes only with its first tick.
+    const after = parseCensus(
+      "world-census v1 world_time=1.0 actors=3\nC\t1\tRaptor_C\t0\t0\t0\nC\t2\tBuff_Stego_C\t0\t2\t0\nA\tRaptor_C\tRaptor_C_1\t0.0\t0.0\t0.0\t0\t260.0\t0.0\nA\tBuff_Stego_C\tBuff_Stego_C_2\t100.0\t0.0\t0.0\t1\t-\t-\nA\tBuff_Stego_C\tBuff_Stego_C_1\t900.0\t0.0\t0.0\t1\t-\t-\n",
+    );
+    expect(before.runtime).toEqual(new Map([["Raptor_AIController_C", 2], ["SPlusPersistentActor_C", 1]]));
+    expect(before.unsaved).toEqual(new Map([["Buff_Stego_C", 2]]));
+    const v = handoverCensusVerdict(before, after);
+    expect(v.runtime_classes).toEqual([["Raptor_AIController_C", 1, 0]]);
+    expect([v.placed.changed, v.placed.renamed, v.placed.moved, v.placed.lost, v.placed.new]).toEqual([1, 2, 0, 0, 0]);
+    // Without a live census the mod actor counts as lost.
+    expect(v.classes).toEqual([["SPlusPersistentActor_C", 1, 0]]);
+    expect(v.differences).toBe(2);
+    expect(v.placed.changed_top).toEqual(["Raptor_C_1 health 300 -> 260, torpor 0 -> 0"]);
+    // Once the player is back the mod has made it again: only the raptor's health is left.
+    const live = parseCensus("world-census v1 world_time=9.0 actors=4\nC\t1\tRaptor_C\t0\t0\t0\nC\t2\tBuff_Stego_C\t0\t2\t0\nC\t1\tSPlusPersistentActor_C\t0\t0\t1\n");
+    const withLive = handoverCensusVerdict(before, after, live);
+    expect(withLive.remade_classes).toEqual([["SPlusPersistentActor_C", 1, 0]]);
+    expect(withLive.differences).toBe(1);
+    // A tame whose health the load left low and the game set back on its first tick is settled.
+    const settledLive = parseCensus("world-census v1 world_time=9.0 actors=4\nC\t1\tRaptor_C\t0\t0\t0\nC\t2\tBuff_Stego_C\t0\t2\t0\nC\t1\tSPlusPersistentActor_C\t0\t0\t1\nA\tRaptor_C\tRaptor_C_1\t0.0\t0.0\t0.0\t0\t300.2\t0.0\n");
+    const settled = handoverCensusVerdict(before, after, settledLive);
+    expect([settled.differences, settled.placed.changed, settled.placed.settled]).toEqual([0, 0, 1]);
+    // A saved class that comes back later still counts: the delta should have had it.
+    const savedLate = handoverCensusVerdict(parseCensus("world-census v1 world_time=1.0 actors=1\nC\t1\tStorageBox_C\t0\t0\t0\n"), parseCensus("world-census v1 world_time=1.0 actors=0\n"), parseCensus("world-census v1 world_time=9.0 actors=1\nC\t1\tStorageBox_C\t0\t0\t0\n"));
+    expect(savedLate.differences).toBe(1);
+  });
+
+  test("the day and time of day must come through the handover", () => {
+    const c = (day: string) => parseCensus(`world-census v1 world_time=1.0 actors=0${day}\n`);
+    expect(c(" day=12 day_time=43200.5").day).toEqual({ day: 12, day_time: 43200.5 });
+    expect(handoverCensusVerdict(c(" day=12 day_time=43200.5"), c(" day=12 day_time=43230.0")).differences).toBe(0);
+    // One day ahead is a difference, and so is a time of day that slipped.
+    const ahead = handoverCensusVerdict(c(" day=12 day_time=43200.5"), c(" day=13 day_time=43200.5"));
+    expect([ahead.differences, ahead.clock.ok]).toEqual([1, false]);
+    expect(handoverCensusVerdict(c(" day=12 day_time=86390.0"), c(" day=13 day_time=10.0")).differences).toBe(0);
+    expect(handoverCensusVerdict(c(" day=12 day_time=100.0"), c(" day=12 day_time=400.0")).differences).toBe(1);
+    // A census without a game state does not judge the clock.
+    expect(handoverCensusVerdict(c(""), c(" day=13 day_time=0.0")).differences).toBe(0);
+  });
+
+  test("a handover census pair passes only with nothing different", () => {
+    const text = (extra: string) => `world-census v1 world_time=1.0 actors=2\nC\t1\tRaptor_C\t0\t0\nC\t1\tPlayerPawnTest_Male_C\t0\t0\nA\tRaptor_C\tRaptor_C_1\t0.0\t0.0\t0.0\n${extra}`;
+    const same = handoverCensusVerdict(parseCensus(text("")), parseCensus(text("")));
+    expect(same.differences).toBe(0);
+    expect(parseCensus(text("")).placed).toEqual([{ class: "Raptor_C", name: "Raptor_C_1", at: [0, 0, 0] }]);
+    const lostOne = handoverCensusVerdict(parseCensus(text("A\tDodo_C\tDodo_C_2\t1.0\t2.0\t3.0\n")), parseCensus(text("")));
+    expect(lostOne.differences).toBe(1);
+    expect(lostOne.placed.lost_by_class).toEqual([["Dodo_C", 1]]);
+    const server = { lost: "nothing lost" };
+    expect(roundOk({ server, client: { hello_ms: 1 }, new_crashes: [], handover_census: same })).toBe(true);
+    expect(roundOk({ server, client: { hello_ms: 1 }, new_crashes: [], handover_census: lostOne })).toBe(false);
+    expect(roundOk({ server, client: { hello_ms: 1 }, new_crashes: [], handover_census: null })).toBe(false);
   });
 
   test("server summary and standby lines become numbers", () => {
