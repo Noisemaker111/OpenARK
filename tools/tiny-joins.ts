@@ -183,17 +183,11 @@ function waitWorldSpawn(diag: string, pid: number): "world" | "dropped" | "creat
  * already in the files, so the next join loads from disk. Counted, never hidden. */
 const MAX_JOINS = 3;
 
-/** `game join` answers once the game thread takes the join; during a cold load it can time out
- * with the join already under way, which is not a failure (the world wait decides). */
+/** `game join` returns once the join is sent; the world wait decides how it ends. */
 function joinServer(lease: RigLease, target: string, pid: number, password: string | undefined): void {
   const args = ["game", "join", target, "--pid", String(pid), "--timeout", "300"];
-  try {
-    if (password) rig.openark([...args, "--password-stdin"], [0], password, lease);
-    else rig.openark(args, [0], undefined, lease);
-  } catch (e) {
-    if (!/waiting for the game thread/.test((e as Error).message)) throw e;
-    rig.say(`join still loading on the game thread; waiting for the world`);
-  }
+  if (password) rig.openark([...args, "--password-stdin"], [0], password, lease);
+  else rig.openark(args, [0], undefined, lease);
 }
 
 /** The GPU holds two ARKs. While the shared accept slots run theirs, wait for them to exit
@@ -244,21 +238,9 @@ function session(lease: RigLease, target: string, password: string | undefined):
       // `game join` waits for the game thread, which is back in the main menu by then.
     }
   } finally {
-    closeGame(lease, pid);
+    rig.down(lease);
   }
   return { milestones: milestonesOf(readFileSync(diag, "utf8")), joins };
-}
-
-/** After a long session ARK takes longer to exit than `rig.down` checks for (Dec 14: pid gone
- * within a minute of "still running after stop"); wait for the exit event, then check again. */
-function closeGame(lease: RigLease, pid: number): void {
-  try {
-    rig.down(lease);
-  } catch (e) {
-    if (!/still running after stop/.test((e as Error).message)) throw e;
-    rig.sh(["watch-run", "wait", "--pid", String(pid), "--exit", "--stall", "0"], { timeoutS: 300 });
-    rig.down(lease);
-  }
 }
 
 async function main(argv: string[]): Promise<number> {
