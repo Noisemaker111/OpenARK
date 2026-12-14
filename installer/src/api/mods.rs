@@ -347,16 +347,16 @@ impl Command for ModsInstall {
         std::fs::create_dir_all(&target_mods).map_err(|e| format!("Could not create {}: {e}", target_mods.display()))?;
         let sizes = sizes_for(&r.steam, args.offline);
         let mut server_mods = match &args.server {
-            Some(raw) => crate::server_info::query_server_mods(&super::servers::resolve(ctx, raw)?),
+            Some(raw) => crate::server_info::query_server_advertised(&super::servers::resolve(ctx, raw)?),
             None => Vec::new(),
         };
         for raw in args.id.as_deref().unwrap_or("").split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let id: u64 = raw.parse().map_err(|_| format!("Bad Workshop id '{raw}'."))?;
-            if !server_mods.contains(&id) {
-                server_mods.push(id);
+            if !server_mods.iter().any(|m| m.id == id) {
+                server_mods.push(steam_content::modcache::AdvertisedMod::bare(id));
             }
         }
-        let outcome = workshop_install::install_missing(&r.steam, &target_mods, &r.copies, &sizes, &server_mods, &|msg| {
+        let outcome = workshop_install::install_missing(&r.steam, &target_mods, &r.copies, &sizes, &server_mods, true, &|msg| {
             eprintln!("mods install: {msg}");
         });
         let mut downloaded_bytes = outcome.downloaded_bytes;

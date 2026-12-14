@@ -144,13 +144,26 @@ fn query_origin(sock: &UdpSocket, timeout: Duration) -> Option<StreamOriginAdver
 /// Workshop mod ids an ASE server requires, from its `MOD<n>_s` rules (`"<id>:<hash>"`).
 /// Empty when the server has no mods or does not answer.
 pub fn query_server_mods(server: &Server) -> Vec<u64> {
+    query_server_advertised(server).into_iter().map(|m| m.id).collect()
+}
+
+/// The server's required mods with their advertised GUID hashes (Stage 59):
+/// the hash is what a join version-checks the on-disk copy against, so it is
+/// kept instead of being split away.
+pub fn query_server_advertised(server: &Server) -> Vec<steam_content::modcache::AdvertisedMod> {
     connect(server)
         .and_then(|sock| query_rules(&sock, RULES_TIMEOUT))
-        .map(|p| parse_rules_mods(&p))
+        .map(|p| parse_rules_advertised(&p))
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 fn parse_rules_mods(packet: &[u8]) -> Vec<u64> {
+    parse_rules_advertised(packet).into_iter().map(|m| m.id).collect()
+}
+
+fn parse_rules_advertised(packet: &[u8]) -> Vec<steam_content::modcache::AdvertisedMod> {
+    use steam_content::modcache::AdvertisedMod;
     let Some(mut data) = packet.strip_prefix(b"\xff\xff\xff\xffE").and_then(|d| d.get(2..)) else {
         return Vec::new();
     };
@@ -158,14 +171,92 @@ fn parse_rules_mods(packet: &[u8]) -> Vec<u64> {
     while let (Some(key), Some(value)) = (take_string(&mut data), take_string(&mut data)) {
         let k = key.to_ascii_uppercase();
         if k.starts_with("MOD") && k.ends_with("_S") && k[3..k.len() - 2].chars().all(|c| c.is_ascii_digit()) {
-            if let Some(id) = value.split(':').next().and_then(|v| v.parse::<u64>().ok()) {
-                if !mods.contains(&id) {
-                    mods.push(id);
+            let (id_s, hash) = value.split_once(':').unwrap_or((value, ""));
+            if let Some(id) = id_s.parse::<u64>().ok().filter(|&id| id > 0) {
+                if !mods.iter().any(|m: &AdvertisedMod| m.id == id) {
+                    mods.push(AdvertisedMod::new(id, hash));
                 }
             }
         }
     }
     mods
+}
+
+/// `%LOCALAPPDATA%\OpenARK\server-mods-cache.json`: the last advertised mod
+/// list per server, so a repeat join starts its mod check at once instead of
+/// waiting on A2S_RULES (the payload re-checks in-game either way).
+fn server_mods_cache_path() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK/server-mods-cache.json"))
+}
+
+fn read_server_mods_cache() -> std::collections::BTreeMap<String, Vec<steam_content::modcache::AdvertisedMod>> {
+    let Some(path) = server_mods_cache_path() else { return Default::default() };
+    let Ok(bytes) = std::fs::read(path) else { return Default::default() };
+    let Ok(serde_json::Value::Object(rows)) = serde_json::from_slice(&bytes) else {
+        return Default::default();
+    };
+    let mut out: std::collections::BTreeMap<String, Vec<steam_content::modcache::AdvertisedMod>> = Default::default();
+    for (key, row) in rows {
+        let Some(list) = row.get("mods").and_then(|m| m.as_array()) else { continue };
+        let mods: Vec<steam_content::modcache::AdvertisedMod> = list
+            .iter()
+            .filter_map(|m| {
+                let id = m.get("id")?.as_u64()?;
+                let hash = m.get("hash")?.as_str().unwrap_or("");
+                Some(steam_content::modcache::AdvertisedMod::new(id, hash))
+            })
+            .collect();
+        if !mods.is_empty() {
+            out.insert(key, mods);
+        }
+    }
+    out
+}
+
+/// The mod list `server` advertised last time (empty when never recorded).
+pub fn cached_server_mods(server: &Server) -> Vec<steam_content::modcache::AdvertisedMod> {
+    read_server_mods_cache().get(&server.key()).cloned().unwrap_or_default()
+}
+
+fn remember_server_mods(server: &Server, mods: &[steam_content::modcache::AdvertisedMod]) {
+    if mods.is_empty() {
+        return;
+    }
+    let Some(path) = server_mods_cache_path() else { return };
+    let mut rows = read_server_mods_cache();
+    rows.insert(server.key(), mods.to_vec());
+    let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let json: std::collections::BTreeMap<&str, serde_json::Value> = rows
+        .iter()
+        .map(|(k, v)| {
+            (
+                k.as_str(),
+                serde_json::json!({"at": at, "mods": v.iter().map(|m| serde_json::json!({"id": m.id, "hash": m.hash})).collect::<Vec<_>>()}),
+            )
+        })
+        .collect();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, serde_json::to_vec(&json).unwrap_or_default());
+}
+
+/// Advertised mods for a join: the cached list at once (a background query
+/// refreshes it for next time), or a fresh query on the first join to a
+/// server. A dead/slow A2S_RULES reply then costs a repeat join nothing.
+pub fn query_server_advertised_cached(server: &Server) -> Vec<steam_content::modcache::AdvertisedMod> {
+    let cached = cached_server_mods(server);
+    if !cached.is_empty() {
+        let server = server.clone();
+        std::thread::spawn(move || {
+            let fresh = query_server_advertised(&server);
+            remember_server_mods(&server, &fresh);
+        });
+        return cached;
+    }
+    let fresh = query_server_advertised(server);
+    remember_server_mods(server, &fresh);
+    fresh
 }
 
 /// One complete A2S_RULES reply (split replies reassembled). Bounded by `timeout`
@@ -478,6 +569,14 @@ mod tests {
         }
         assert_eq!(parse_rules_mods(&p), vec![1404697612, 1967741708]);
         assert!(parse_rules_mods(b"junk").is_empty());
+        // Stage 59: the hash half of "<id>:<hash>" survives for version checks.
+        assert_eq!(
+            parse_rules_advertised(&p),
+            vec![
+                steam_content::modcache::AdvertisedMod::new(1404697612, "87CB9E1D490C5FA6D4F255B2952F8302"),
+                steam_content::modcache::AdvertisedMod::new(1967741708, "F29891664D0537B7ADDA19BEC378A1BC"),
+            ]
+        );
     }
 
     #[test]

@@ -37,6 +37,57 @@ fn a_split_rules_reply_with_seven_mods_lists_all_seven() {
     assert_eq!(super::parse_rules(&got.expect("two parts complete")), ids);
 }
 
+/// Stage 59: the GUID half of `MOD<n>_s` survives parsing, and a complete
+/// on-disk pair at the advertised GUID needs no fetch on a repeat join; a
+/// different GUID (a server-side mod update) does.
+#[test]
+fn rules_keep_advertised_hashes_and_repeat_join_needs_no_fetch() {
+    let mut r = vec![0xFF, 0xFF, 0xFF, 0xFF, b'E', 2, 0];
+    for (k, v) in [
+        ("MOD0_s", "1428596566:3B9811E442673A835CFFB4ABA96D186D"),
+        ("MOD1_s", "731604991:E3E2E41644CFFFCC8E42AA8B8D748948"),
+    ] {
+        r.extend_from_slice(k.as_bytes());
+        r.push(0);
+        r.extend_from_slice(v.as_bytes());
+        r.push(0);
+    }
+    let ext = super::parse_rules_ext(&r);
+    assert_eq!(
+        ext.advertised,
+        vec![
+            super::AdvertisedMod::new(1428596566, "3B9811E442673A835CFFB4ABA96D186D"),
+            super::AdvertisedMod::new(731604991, "E3E2E41644CFFFCC8E42AA8B8D748948"),
+        ]
+    );
+    // A real pair for 1428596566 at the advertised GUID (its golden .mod from
+    // the unpack test below, name trimmed to the parse): ready at once.
+    let root = std::env::temp_dir().join(format!("openark-modsync-ready59-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let mods = root.join("Mods");
+    std::fs::create_dir_all(mods.join("1428596566")).unwrap();
+    std::fs::write(mods.join("1428596566").join("mod.info"), b"info").unwrap();
+    let mut desc = 1428596566u64.to_le_bytes().to_vec();
+    let fs = |b: &mut Vec<u8>, s: &str| {
+        b.extend(((s.len() + 1) as u32).to_le_bytes());
+        b.extend(s.as_bytes());
+        b.push(0);
+    };
+    fs(&mut desc, "");
+    fs(&mut desc, "../../../ShooterGame/Content/Mods/1428596566");
+    desc.extend(0u32.to_le_bytes());
+    desc.extend_from_slice(&[0x33, 0xff, 0x22, 0xff, 0x02, 0x00, 0x00, 0x00]);
+    desc.push(1);
+    desc.extend(1u32.to_le_bytes());
+    fs(&mut desc, "GUID");
+    fs(&mut desc, "3B9811E442673A835CFFB4ABA96D186D");
+    std::fs::write(mods.join("1428596566.mod"), &desc).unwrap();
+    assert!(super::mod_ready_in(&mods, &ext.advertised[0]), "same GUID: no fetch");
+    assert!(!super::mod_ready_in(&mods, &super::AdvertisedMod::new(1428596566, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")), "new server version: fetch");
+    assert!(super::mod_ready_in(&mods, &super::AdvertisedMod::bare(1428596566)), "no hash advertised: presence decides");
+    assert!(!super::mod_ready_in(&mods, &ext.advertised[1]), "absent mod: fetch");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn wanted_mods_adds_what_the_engine_asked_for_after_the_advertised_list() {
     let advertised = [1404697612u64, 1967741708, 1428596566, 569786012];

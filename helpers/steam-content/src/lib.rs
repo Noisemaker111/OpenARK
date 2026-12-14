@@ -20,6 +20,7 @@
 
 pub mod a2s;
 mod cdn;
+pub mod modcache;
 mod chunk;
 mod key;
 mod manifest;
