@@ -1,13 +1,17 @@
-// The parity ledger (tools/parity/ledger.json, in Git so check.ts and CI read it): one record per
-// A/B run, keyed by a hash of the files the case covers, with the world diff and the speed/RAM/disk
-// numbers from the same run.
+// The parity ledger (in Git so check.ts and CI read it): one record per A/B run, keyed by a hash of the
+// files the case covers, with the world diff and the speed/RAM/disk numbers from the same run.
+// Each record is its own file, tools/parity/records/<at>-<case>.json, so two branches that each add a
+// record never touch the same file: a cherry-pick or rebase of a "Parity record" commit can't conflict
+// (one shared ledger.json conflicted on every cherry-pick, Dec 14). ledger.json keeps only the
+// hand-edited client_opts_unproven list.
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { ROOT, type Case, hex } from "./cases.ts";
 import type { MetricDiff } from "./diff.ts";
 
 export const LEDGER = resolve(import.meta.dir, "ledger.json");
+export const RECORDS = resolve(import.meta.dir, "records");
 
 /** A side's boot, from process start to the moment it settled: its boot reclaim work over (sides that
  *  run one; `SETTLE_RULES` in run.ts) or at once. The empty window starts after every side settled. */
@@ -49,12 +53,26 @@ export interface Ledger {
   records: ParityRecord[];
 }
 
-export function readLedger(path = LEDGER): Ledger {
-  return JSON.parse(readFileSync(path, "utf8"));
+/** ledger.json's client_opts_unproven plus every record file, oldest first (`latest` takes the last). */
+export function readLedger(path = LEDGER, dir = RECORDS): Ledger {
+  const head = JSON.parse(readFileSync(path, "utf8")) as Partial<Ledger>;
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
+  const records = [...(head.records ?? []), ...files.map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as ParityRecord)];
+  records.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  return { client_opts_unproven: head.client_opts_unproven ?? { why: "", opts: [] }, records };
 }
 
-export function writeLedger(l: Ledger, path = LEDGER) {
-  writeFileSync(path, JSON.stringify(l, null, 2) + "\n");
+/** The file one record lives in: unique per run and case, sorted by time. */
+export function recordFile(r: Pick<ParityRecord, "at" | "case">, dir = RECORDS): string {
+  return join(dir, `${r.at.replace(/[:.]/g, "-")}-${r.case}.json`);
+}
+
+/** Writes one new record as its own file (never rewrites another record). */
+export function writeRecord(r: ParityRecord, dir = RECORDS): string {
+  mkdirSync(dir, { recursive: true });
+  const f = recordFile(r, dir);
+  writeFileSync(f, JSON.stringify(r, null, 2) + "\n");
+  return f;
 }
 
 /** sha256 over the tracked and new files under `covers` (CRLF folded so Windows and Linux agree). */
@@ -81,4 +99,28 @@ export function latest(l: Ledger, caseId: string, pred: (r: ParityRecord) => boo
 
 export function sideOf(s: Case["a"]) {
   return { mask: hex(s.mask), idle: s.idle };
+}
+
+/**
+ * Moves any records still inside ledger.json (a branch made before the split, or a rebase that kept
+ * its ledger.json) into their own files and leaves ledger.json with client_opts_unproven only.
+ * Idempotent: `bun tools/parity/ledger.ts migrate` after resolving a ledger.json conflict with either side.
+ */
+export function migrateLedger(path = LEDGER, dir = RECORDS): number {
+  const head = JSON.parse(readFileSync(path, "utf8")) as Partial<Ledger>;
+  let moved = 0;
+  for (const r of head.records ?? []) {
+    if (!existsSync(recordFile(r, dir))) moved++;
+    writeRecord(r, dir);
+  }
+  writeFileSync(path, `${JSON.stringify({ client_opts_unproven: head.client_opts_unproven ?? { why: "", opts: [] } }, null, 2)}\n`);
+  return moved;
+}
+
+if (import.meta.main) {
+  if (process.argv[2] !== "migrate") {
+    console.error("usage: bun tools/parity/ledger.ts migrate");
+    process.exit(2);
+  }
+  console.log(`moved ${migrateLedger()} record(s) into tools/parity/records/`);
 }
