@@ -355,6 +355,13 @@ impl<P: Copy + Eq + Hash> Sync<P> {
         self.mount_failed.clear();
         self.last_mount = pd.wanted.clone();
         let msg = format!("mount {}", ids(&pd.wanted));
+        // Each player told to mount is mounting until it answers, so `catch_up` (which runs once
+        // the server's own mount clears `pending`) does not read its pre-install `hello` list
+        // and `get` the same mod again (testmap lms81, Dec 14 2026: a second `get 731604991`
+        // 0.1 s after the server mounted, 1 s before the client said `mounted`).
+        for &p in &capable {
+            self.catch_up.insert(p, CatchUp::Mounting { all: pd.wanted.clone() });
+        }
         capable.into_iter().map(|p| Out::Send(p, msg.clone())).collect()
     }
 }
@@ -456,6 +463,28 @@ mod tests {
         assert!(out.iter().all(|o| matches!(o, Out::Send(_, m) if m == "mount 7,9")));
         assert_eq!(s.step(true, t), vec![Out::Mount(vec![7, 9])]);
         assert!(s.pending.is_none());
+    }
+
+    /// The server's mount clears `pending` before the clients answer `mounted`: catch-up must
+    /// not read a player's pre-install `hello` list and send `get` again.
+    #[test]
+    fn players_told_to_mount_are_not_caught_up_until_they_answer() {
+        let t = Instant::now();
+        let mut s = Sync::<u32>::default();
+        s.players_with_payload(&[1], None);
+        s.reply(1, hello_with(1014, &[]));
+        s.want(vec![731604991], vec![731604991], t);
+        s.reply(1, Reply::Have);
+        assert_eq!(s.step(true, t), vec![Out::Send(1, "mount 731604991".into())]);
+        assert_eq!(s.step(true, t), vec![Out::Mount(vec![731604991])]);
+        assert!(s.catch_up(&[731604991]).is_empty(), "player 1 is mounting, not behind");
+        s.reply(1, Reply::Mounted(6335.0));
+        assert_eq!(s.client_mods.get(&1), Some(&vec![731604991]));
+        assert!(s.catch_up(&[731604991]).is_empty());
+        // A failed mount waits for the player's next hello, which then catches it up.
+        s.reply(1, Reply::Failed("mount: boom".into()));
+        s.reply(1, hello_with(1014, &[]));
+        assert_eq!(s.catch_up(&[731604991]), vec![Out::Send(1, "get 731604991".into())]);
     }
 
     #[test]

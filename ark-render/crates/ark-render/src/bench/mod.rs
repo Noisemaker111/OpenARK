@@ -802,6 +802,8 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     }
     crate::diag::on_game_tick(this);
     crate::agent::on_game_tick(dt);
+    // Tiny: mods load from Content/Mods, not Steam subscriptions (joins and live adds mount).
+    crate::modsync::local_mods::on_game_tick();
     poll_diag_context(e);
     if perf_on {
         poll_ipc_join(e);

@@ -4,6 +4,7 @@ pub mod promote;
 pub mod release;
 pub mod rollback;
 pub mod stage;
+mod staging_pick;
 pub mod status;
 pub mod store;
 pub mod swarm;
