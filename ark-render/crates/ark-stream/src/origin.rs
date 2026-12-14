@@ -1917,6 +1917,8 @@ pub struct LiveStreamCounters {
     pub files_opened: u64,
     /// `.umap` opens so far; a change means a map (or sublevel) started loading.
     pub umap_opens: u64,
+    /// Origin bytes fetched for background readers ([`OriginClient::open_read_background`]).
+    pub background_from_origin: u64,
 }
 
 /// One contiguous block run from an [`OriginSource`], split into LZ4 64 KiB wire blocks.
@@ -2270,6 +2272,7 @@ pub struct OriginClient {
     last_opened: AtomicU32,
     last_opened_umap: AtomicU32,
     umap_opens: AtomicU64,
+    background_from_origin: AtomicU64,
 
     prefetch_q: Arc<(Mutex<(VecDeque<PrefetchTask>, bool)>, Condvar)>,
     prefetch_worker: Mutex<Option<JoinHandle<()>>>,
@@ -2493,6 +2496,7 @@ impl OriginClient {
             last_opened: AtomicU32::new(NO_FILE),
             last_opened_umap: AtomicU32::new(NO_FILE),
             umap_opens: AtomicU64::new(0),
+            background_from_origin: AtomicU64::new(0),
             prefetch_q,
             prefetch_worker: Mutex::new(worker_handle),
         }))
@@ -2569,12 +2573,7 @@ impl OriginClient {
                 .unwrap_or(false);
             if should_trigger {
                 if let Some(fids) = self.map_sublevels.get(&group) {
-                    let blocks: Vec<(u32, u32)> = fids
-                        .iter()
-                        .take(32)
-                        .map(|&fid| (fid, 0u32))
-                        .collect();
-                    self.enqueue_prefetch_blocks(blocks);
+                    self.enqueue_prefetch_blocks(fids.iter().take(32).map(|&fid| (fid, 0u32)).collect());
                 }
             }
         } else if meta.size > 0
@@ -2603,14 +2602,7 @@ impl OriginClient {
                 }
             }
         }
-        Some(OriginFileHandle {
-            client: Arc::clone(self),
-            file_id: meta.file_id,
-            file_size: meta.size,
-            pos: 0,
-            last_end_blk: None,
-            seq_streak: 0,
-        })
+        Some(OriginFileHandle::new(self, meta, false))
     }
 
     /// Enqueues a non-blocking spatial prefetch hint (called periodically from Game Thread
@@ -2957,6 +2949,7 @@ impl OriginClient {
             network_bytes,
             files_opened: self.files_opened.load(Ordering::Relaxed),
             umap_opens: self.umap_opens.load(Ordering::Acquire),
+            background_from_origin: self.background_from_origin.load(Ordering::Relaxed),
         }
     }
 

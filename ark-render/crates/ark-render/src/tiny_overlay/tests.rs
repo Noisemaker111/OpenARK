@@ -160,6 +160,206 @@ fn direct_map_launch_and_failed_load() {
     assert_eq!(f.sizes.get("map:scorchedearth"), None);
 }
 
+const ISLAND_UMAP: &str = "shootergame/content/maps/theislandsubmaps/theisland.umap";
+
+/// Menu, then The Island's `.umap` opens at 10 s with a recorded size of 2489 MB.
+fn island_load(record_mb: u64) -> TinyModel {
+    let mut sizes = StageSizes::default();
+    sizes.record("map:theisland", record_mb * MB, 30_000);
+    let mut m = TinyModel::new(0, sizes);
+    m.on_game_context(1_000, "MainMenu", false, false);
+    m.on_counters(10_000, c(100 * MB, 0), Some((1, ISLAND_UMAP)));
+    m
+}
+
+#[test]
+fn loading_screen_is_the_big_panel_and_the_world_is_the_top_strip() {
+    let mut m = island_load(2_489);
+    // The game thread is blocked in LoadMap: no world poll, so the centred panel.
+    m.on_counters(12_000, c(600 * MB, 200 * MB), None);
+    let v = m.view(12_000).unwrap();
+    assert_eq!((v.title.as_str(), v.compact), ("Loading The Island", false));
+
+    // Jon's screenshot moment: the world is on screen with the player in it. The game's own
+    // state ends the step even when the change edge was missed, and the view is the strip.
+    m.on_game_poll(30_000, "TheIsland", true, true);
+    assert_eq!(m.stage, Stage::World { key: "theisland".into(), name: "The Island".into() });
+    let v = m.view(30_100).unwrap();
+    assert!(v.compact && v.finished, "in the world the finish shows as the top strip");
+    assert_eq!(ministrip::mini_caption(&v), "Done");
+    assert!(m.view(30_000 + HOLD_MS + FADE_MS).is_none(), "then nothing in the world");
+
+    // Later reads in the world (sublevels, background unpack) never bring a panel back.
+    for t in (32_000..600_000u64).step_by(500) {
+        m.on_game_poll(t, "TheIsland", t % 2_000 == 0, true);
+        m.on_counters(t, c(600 * MB + t * 1_000, 200 * MB), Some((2 + t / 7_000, "shootergame/content/maps/theislandsubmaps/terrain/ab_a1_near.umap")));
+        assert!(m.view(t).is_none(), "nothing in front of the game at {t} ms");
+    }
+}
+
+#[test]
+fn a_step_shows_the_games_true_state() {
+    // After LoadMap: still async loading with no pawn is a loading screen.
+    let mut m = island_load(870);
+    m.on_game_context(20_000, "TheIsland", true, false);
+    m.on_game_poll(20_000, "TheIsland", true, false);
+    assert!(matches!(m.stage, Stage::LoadingMap { .. }));
+    assert!(!m.view(20_000).unwrap().compact);
+    // Nothing loading and no body yet is the spawn screen: the world, not "Loading".
+    m.on_game_context(21_000, "TheIsland", false, false);
+    assert!(matches!(m.stage, Stage::World { .. }));
+    assert_eq!(m.view(21_000).unwrap().stage_index, 3);
+
+    // A map's .umap opened while the player stays in another map (not a travel): a top strip
+    // while the world is on screen, then the step ends unrecorded and nothing shows.
+    let mut w = TinyModel::new(0, StageSizes::default());
+    w.on_game_context(30_000, "Ragnarok", false, true);
+    assert!(matches!(w.stage, Stage::World { .. }));
+    w.on_counters(40_000, c(10 * MB, 0), Some((1, ISLAND_UMAP)));
+    w.on_game_poll(40_000, "Ragnarok", false, true);
+    assert!(matches!(w.stage, Stage::LoadingMap { .. }));
+    assert!(w.view(40_500).unwrap().compact, "world on screen: top strip, never the big panel");
+    w.on_game_poll(40_000 + MENU_GRACE_MS, "Ragnarok", false, true);
+    assert_eq!(w.stage, Stage::World { key: "ragnarok".into(), name: "Ragnarok".into() });
+    assert!(w.view(40_000 + MENU_GRACE_MS).is_none());
+    assert_eq!(w.sizes.get("map:theisland"), None, "not a real step, no record");
+
+    // The world going stale (game thread blocked in a real travel) brings the panel back.
+    let mut t = island_load(870);
+    t.on_game_poll(11_000, "MainMenu", false, false);
+    t.world_tick_ms = Some(11_000);
+    assert!(t.view(11_000 + WORLD_FRESH_MS).unwrap().compact);
+    assert!(!t.view(11_001 + WORLD_FRESH_MS).unwrap().compact);
+}
+
+#[test]
+fn the_total_never_grows_once_shown() {
+    let mut m = island_load(2_489);
+    let totals = |s: &str| s.split(" / ").nth(1).map(|t| t.split("  ·").next().unwrap_or("").to_string());
+    let mut seen = std::collections::BTreeSet::new();
+    // Reads run past the recorded size (Jon's 2409 -> 2600 MB), then the step ends and
+    // records the new size: no frame may show any total but the first.
+    for (i, mb) in (100..=2_700u64).step_by(50).enumerate() {
+        let t = 10_000 + i as u64 * 250;
+        m.on_counters(t, c(mb * MB, mb * MB / 4), None);
+        let (left, right) = bar_captions(&m.view(t).unwrap().progress, false);
+        seen.extend(totals(&left));
+        if mb - 100 >= 2_489 {
+            assert_eq!(left, format!("{} loaded", fmt_mb((mb - 100) * MB)), "past the record: no total");
+            assert!(right.ends_with("almost done"), "{right}");
+        }
+    }
+    m.on_game_context(30_000, "TheIsland", false, true);
+    assert_eq!(m.sizes.get("map:theisland").map(|s| s.bytes), Some(2_600 * MB), "next run expects 2600");
+    let done = m.view(30_100).unwrap();
+    assert_eq!(done.progress.expected, Some(2_489 * MB), "this run keeps the total it showed");
+    assert_eq!(bar_captions(&done.progress, true).0, "2600 MB loaded");
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec!["2489 MB".to_string()]);
+
+    // The next run's total is fixed from its start, too.
+    let mut next = TinyModel::new(0, m.sizes.clone());
+    next.on_game_context(1_000, "MainMenu", false, false);
+    next.on_counters(5_000, c(0, 0), Some((1, ISLAND_UMAP)));
+    next.on_counters(6_000, c(1_300 * MB, 0), None);
+    assert_eq!(bar_captions(&next.view(6_000).unwrap().progress, false).0, "1300 MB / 2600 MB  ·  50%");
+}
+
+#[test]
+fn the_engines_load_map_starts_the_map_step_even_with_the_map_unpacked_on_disk() {
+    // Rig, Dec 14 2026: every file local, the stream never saw the .umap, and the panel went
+    // from "Starting ARK" straight to the world. LoadMap itself is the start.
+    let mut sizes = StageSizes::default();
+    sizes.record("map:theisland", 870 * MB, 30_000);
+    let mut m = TinyModel::new(0, sizes);
+    m.on_counters(60_000, c(5 * MB, 0), None);
+    m.on_load_map(60_000, "/Game/Maps/TheIslandSubMaps/TheIsland");
+    let v = m.view(60_500).unwrap();
+    assert_eq!((v.title.as_str(), v.progress.expected, v.compact), ("Loading The Island", Some(870 * MB), false));
+    assert_eq!(m.sizes.get("boot"), None, "a direct map launch records no boot size");
+    m.on_counters(61_000, c(5 * MB, 0), Some((1, ISLAND_UMAP)));
+    assert_eq!(m.view(61_000).unwrap().elapsed_s, 1, "the umap open of the same map does not restart it");
+    m.on_game_poll(108_000, "TheIsland", false, true);
+    assert!(matches!(m.stage, Stage::World { .. }));
+    // A reconnect (server handover) reloads the same map behind a loading screen: a new step.
+    m.on_load_map(200_000, "TheIsland");
+    assert_eq!(m.view(200_000).unwrap().title, "Loading The Island");
+}
+
+#[test]
+fn the_join_strip_is_slim_once_the_map_is_up() {
+    // Rig, Dec 14 2026: the 4-step join strip stayed over the spawn screen saying
+    // "Spawning into The Island  0.0 MB / 4002 MB  0%".
+    let mut m = TinyModel::new(0, StageSizes::default());
+    m.on_game_context(1_000, "MainMenu", false, false);
+    let snap = |phase, hide: Option<u64>| JoinSnapshot { phase, target: "1.2.3.4:7777".into(), map: "TheIsland".into(), started_ms: 2_000, hide_at_ms: hide };
+    m.on_load_map(5_000, "TheIsland");
+    let f = m.frames(6_000, Some(&snap(JoinPhase::LoadingMap, None)));
+    assert!(f.strip.is_some() && f.panel.is_none(), "loading screen: the full join strip");
+
+    // LoadMap returned: the spawn screen is the map, not a loading screen.
+    m.on_game_context(60_000, "TheIsland", false, false);
+    let f = m.frames(60_500, Some(&snap(JoinPhase::Spawning, None)));
+    let v = f.panel.expect("slim strip");
+    assert!(f.strip.is_none() && v.compact);
+    assert_eq!((v.title.as_str(), ministrip::mini_caption(&v).as_str()), ("Spawning into The Island", "0.0 MB"));
+
+    // In body: join_overlay fades its snapshot out, then nothing is drawn.
+    m.on_game_poll(70_000, "TheIsland", false, true);
+    let f = m.frames(70_500, Some(&snap(JoinPhase::Spawning, Some(71_000))));
+    assert!(f.panel.is_some_and(|v| v.compact) && f.strip.is_none());
+    let f = m.frames(72_000, None);
+    assert!(f.panel.is_none() && f.strip.is_none());
+}
+
+#[test]
+fn a_run_that_read_little_replaces_a_big_old_total() {
+    // Files unpacked on disk: the stream reads ~0 for the map, so the old 10528 MB total goes.
+    let mut m = island_load(10_528);
+    m.on_counters(20_000, c(100 * MB + 200 * 1024, 0), None);
+    assert_eq!(bar_captions(&m.view(20_000).unwrap().progress, false).0, "0.2 MB / 10528 MB  ·  0%", "this run keeps the total it showed");
+    m.on_game_poll(30_000, "TheIsland", false, true);
+    assert_eq!(m.sizes.get("map:theisland").map(|s| s.bytes), Some(200 * 1024));
+    let mut next = TinyModel::new(0, m.sizes.clone());
+    next.on_load_map(1_000, "TheIsland");
+    let v = next.view(1_000).unwrap();
+    assert_eq!((v.progress.expected, v.progress.frac), (None, None), "under 1 MB is no total: indeterminate");
+}
+
+#[test]
+fn background_steam_bytes_are_not_the_games() {
+    let live = ark_stream::origin::LiveStreamCounters {
+        raw_bytes_served: 50 * MB,
+        raw_bytes_from_origin: Some(900 * MB),
+        network_bytes: None,
+        files_opened: 3,
+        umap_opens: 1,
+        background_from_origin: 880 * MB,
+    };
+    let got = Counters::from_live(&live, c(0, 7 * MB));
+    assert_eq!((got.served, got.from_origin, got.network), (50 * MB, 20 * MB, 7 * MB));
+    let busy = ark_stream::origin::LiveStreamCounters { raw_bytes_from_origin: None, ..live };
+    assert_eq!(Counters::from_live(&busy, c(0, 7 * MB)).from_origin, 7 * MB, "cache busy: keep the last value");
+}
+
+#[test]
+fn compact_strip_caption_is_one_short_number() {
+    let view = |done: u64, expected: Option<u64>, finished: bool| View {
+        stage_index: 2,
+        map_name: None,
+        title: String::new(),
+        progress: progress(done, 0, expected, 0.0, finished),
+        elapsed_s: 0,
+        now_path: None,
+        finished,
+        alpha: 1.0,
+        compact: true,
+    };
+    assert_eq!(ministrip::mini_caption(&view(400 * MB, Some(800 * MB), false)), "50%");
+    assert_eq!(ministrip::mini_caption(&view(900 * MB, Some(800 * MB), false)), "almost done");
+    assert_eq!(ministrip::mini_caption(&view(412 * MB, None, false)), "412 MB");
+    assert_eq!(ministrip::mini_caption(&view(412 * MB, None, true)), "Done");
+}
+
 #[test]
 fn stage_sizes_round_trip_and_bad_files() {
     let dir = std::env::temp_dir().join(format!("tiny-overlay-sizes-{}", std::process::id()));
@@ -240,7 +440,7 @@ fn join_strip_tracks_step_bytes_disk_vs_steam_speed_eta_and_records_sizes() {
     let mut t = JoinTracker::default();
     let connect = js(JoinPhase::Connecting, "1.2.3.4:7777", "", None);
     assert!(!t.update(0, Some(&connect), jc(100, 10, 5), &mut sizes));
-    let v = t.view(500, Some(&connect), &sizes).unwrap();
+    let v = t.view(500, Some(&connect)).unwrap();
     assert_eq!((v.step, v.bytes.is_none(), strip_frac(&v)), (0, true, None), "connecting: nothing streams, bar indeterminate");
     assert_eq!(strip_captions(&v), ("Network handshake".to_string(), "0:00".to_string()));
 
@@ -250,7 +450,7 @@ fn join_strip_tracks_step_bytes_disk_vs_steam_speed_eta_and_records_sizes() {
         let k = i as u64;
         t.update(now, Some(&mods), jc(100 + 100 * k, 10 + 20 * k, 5 + 10 * k), &mut sizes);
     }
-    let v = t.view(4_000, Some(&mods), &sizes).unwrap();
+    let v = t.view(4_000, Some(&mods)).unwrap();
     assert_eq!((v.step, v.title.as_str(), v.context.as_str()), (1, "Loading 6 mods", "1.2.3.4:7777"));
     let b = v.bytes.as_ref().unwrap();
     assert_eq!((b.progress.done, b.from_disk, b.from_steam), (300 * MB, 240 * MB, 60 * MB));
@@ -265,7 +465,7 @@ fn join_strip_tracks_step_bytes_disk_vs_steam_speed_eta_and_records_sizes() {
     assert!(t.update(5_000, Some(&map), jc(400, 70, 35), &mut sizes), "mods size recorded");
     assert_eq!(sizes.get("mods:1.2.3.4:7777").map(|s| s.bytes), Some(300 * MB));
     t.update(5_500, Some(&map), jc(450, 80, 40), &mut sizes);
-    let v = t.view(5_500, Some(&map), &sizes).unwrap();
+    let v = t.view(5_500, Some(&map)).unwrap();
     assert_eq!((v.title.as_str(), v.context.as_str()), ("Loading The Island", "1.2.3.4:7777  ·  The Island"));
     assert_eq!((v.bytes.as_ref().unwrap().progress.done, strip_frac(&v)), (50 * MB, None));
     assert!(strip_captions(&v).0.starts_with("50.0 MB read"));
@@ -276,13 +476,13 @@ fn join_strip_tracks_step_bytes_disk_vs_steam_speed_eta_and_records_sizes() {
     let done = js(JoinPhase::Spawning, "Server accepted connection", "TheIsland", Some(9_000));
     assert!(t.update(7_000, Some(&done), jc(500, 90, 45), &mut sizes), "world size recorded");
     assert_eq!(sizes.get("world:theisland").map(|s| s.bytes), Some(50 * MB));
-    let v = t.view(8_800, Some(&done), &sizes).unwrap();
+    let v = t.view(8_800, Some(&done)).unwrap();
     assert!(v.finished && v.title == "Welcome to The Island" && strip_frac(&v) == Some(1.0));
     assert_eq!(v.total, (400 * MB, 80 * MB));
     assert_eq!(strip_captions(&v), ("400 MB read  ·  80% from disk".to_string(), "Steam 80.0 MB  ·  joined in 0:07".to_string()));
     assert!((v.alpha - 0.5).abs() < 0.01, "fades over the last {FADE_MS} ms");
     assert!(!t.update(9_100, None, jc(500, 90, 45), &mut sizes));
-    assert!(t.view(9_100, None, &sizes).is_none());
+    assert!(t.view(9_100, None).is_none());
 }
 
 #[test]
@@ -291,7 +491,7 @@ fn failed_join_freezes_without_recording_and_mod_sync_counts_mods() {
     let mut t = JoinTracker::default();
     let sync = js(JoinPhase::DownloadingMods { ready: 2, total: 6, mb: 120 }, "1.2.3.4:7777", "", None);
     t.update(0, Some(&sync), jc(0, 0, 0), &mut sizes);
-    let v = t.view(0, Some(&sync), &sizes).unwrap();
+    let v = t.view(0, Some(&sync)).unwrap();
     assert_eq!((v.title.as_str(), strip_frac(&v)), ("Downloading mods  2/6", Some(2.0 / 6.0)));
     assert_eq!(strip_captions(&v), ("2 of 6 mods ready".to_string(), "120 MB from Steam Workshop".to_string()));
 
@@ -301,7 +501,7 @@ fn failed_join_freezes_without_recording_and_mod_sync_counts_mods() {
     let failed = js(JoinPhase::Failed { reason: "Server unreachable".into() }, "1.2.3.4:7777", "", Some(7_000));
     assert!(!t.update(2_500, Some(&failed), jc(60, 6, 6), &mut sizes));
     assert!(sizes.stages.is_empty(), "a failed step is not a size record");
-    let v = t.view(3_000, Some(&failed), &sizes).unwrap();
+    let v = t.view(3_000, Some(&failed)).unwrap();
     assert!(v.failed && !v.finished && v.bytes.is_none());
     assert_eq!((v.step, v.title.as_str()), (1, "Join failed: Server unreachable"));
     assert_eq!(strip_captions(&v), ("Back to the menu".to_string(), String::new()));
@@ -312,7 +512,7 @@ fn failed_join_freezes_without_recording_and_mod_sync_counts_mods() {
     t.update(0, Some(&map), jc(0, 0, 0), &mut sizes);
     let menu = js(JoinPhase::LoadingMap, "1.2.3.4:7777", "TheIsland", Some(3_000));
     assert!(!t.update(1_000, Some(&menu), jc(20, 0, 0), &mut sizes));
-    assert!(!t.view(1_000, Some(&menu), &sizes).unwrap().finished && sizes.stages.is_empty());
+    assert!(!t.view(1_000, Some(&menu)).unwrap().finished && sizes.stages.is_empty());
 
     // A retry after a failure is a new join (new start time): bytes and totals restart.
     let mut t = JoinTracker::default();
@@ -322,7 +522,7 @@ fn failed_join_freezes_without_recording_and_mod_sync_counts_mods() {
     let retry = JoinSnapshot { started_ms: 3_000, ..js(JoinPhase::LoadingMods { mod_count: 1 }, "1.2.3.4:7777", "", None) };
     t.update(3_000, Some(&retry), jc(40, 0, 0), &mut sizes);
     t.update(4_000, Some(&retry), jc(45, 0, 0), &mut sizes);
-    let v = t.view(4_000, Some(&retry), &sizes).unwrap();
+    let v = t.view(4_000, Some(&retry)).unwrap();
     assert_eq!((v.bytes.unwrap().progress.done, v.total.0), (5 * MB, 5 * MB));
 }
 

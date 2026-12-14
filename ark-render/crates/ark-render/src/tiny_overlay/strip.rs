@@ -4,9 +4,10 @@
 //!
 //! Bytes are the stream VFS counters, so the bar tracks bytes, not files. A step's expected
 //! size is what it read last time in `stage-sizes.json`: `mods:<server>` and `world:<map>` are
-//! recorded here, `map:<map>` by the stage machine. With no record the bar is indeterminate.
+//! recorded here, `map:<map>` by the stage machine. The expected size is read once when the
+//! step starts, so the total shown never moves. With no record the bar is indeterminate.
 
-use super::{Counters, FADE_MS, MIN_RECORD_BYTES, Progress, SpeedMeter, StageSizes, fmt_duration, fmt_mb, progress};
+use super::{Counters, FADE_MS, Progress, SpeedMeter, StageSizes, amount_caption, fmt_duration, fmt_mb, progress};
 use crate::join_overlay::JoinPhase;
 
 /// What the strip reads from `join_overlay` each frame (`join_overlay::snapshot`).
@@ -85,6 +86,8 @@ pub struct JoinTracker {
     frozen: Option<(Counters, u64)>,
     read: SpeedMeter,
     net: SpeedMeter,
+    /// This step's expected bytes, read once when it starts.
+    expected: Option<u64>,
 }
 
 fn is_address(t: &str) -> bool {
@@ -129,7 +132,7 @@ impl JoinTracker {
         self.frozen = Some((self.last, now_ms));
         let used = self.used();
         match self.record_key() {
-            Some(key) if record && used.served >= MIN_RECORD_BYTES => {
+            Some(key) if record => {
                 sizes.record(&key, used.served, now_ms.saturating_sub(self.step_start_ms));
                 true
             }
@@ -167,6 +170,7 @@ impl JoinTracker {
             }
             let (server, join_base, join_started) = (std::mem::take(&mut self.server), self.join_base, self.join_started);
             *self = Self { step, map_key, server, join_base, join_started, step_start_ms: now_ms, base: c, last: c, ..Self::default() };
+            self.expected = self.expected_key().and_then(|k| sizes.expected(&k));
         }
         if s.hide_at_ms.is_some() {
             // Hiding: in the world (a full step worth recording) or back at the menu (not).
@@ -179,7 +183,7 @@ impl JoinTracker {
         dirty
     }
 
-    pub fn view(&self, now_ms: u64, snap: Option<&JoinSnapshot>, sizes: &StageSizes) -> Option<StripView> {
+    pub fn view(&self, now_ms: u64, snap: Option<&JoinSnapshot>) -> Option<StripView> {
         let s = snap?;
         let failed = matches!(s.phase, JoinPhase::Failed { .. });
         let step = step_of(&s.phase).or(self.step).unwrap_or(0);
@@ -217,7 +221,7 @@ impl JoinTracker {
         let streams = step >= 1 && mod_sync.is_none() && !failed && self.step == Some(step);
         let bytes = streams.then(|| {
             let used = self.used();
-            let expected = self.expected_key().and_then(|k| sizes.get(&k)).map(|x| x.bytes);
+            let expected = self.expected;
             let done = self.frozen.is_some();
             let bps = if done { 0.0 } else { self.read.bytes_per_sec() };
             let from_steam = used.from_origin.min(used.served);
@@ -249,6 +253,24 @@ impl JoinTracker {
     }
 }
 
+impl StripView {
+    /// This frame as the slim top strip (`ministrip.rs`), for when the map is already up.
+    pub fn compact_view(&self) -> super::View {
+        let progress = self.bytes.as_ref().map_or_else(|| progress(0, 0, None, 0.0, self.finished), |b| b.progress.clone());
+        super::View {
+            stage_index: self.step,
+            map_name: None,
+            title: self.title.clone(),
+            progress,
+            elapsed_s: self.elapsed_s,
+            now_path: None,
+            finished: self.finished,
+            alpha: self.alpha,
+            compact: true,
+        }
+    }
+}
+
 /// Bar fill for the strip: bytes, mods ready, or indeterminate while connecting.
 pub fn strip_frac(v: &StripView) -> Option<f32> {
     if v.failed || v.finished {
@@ -275,10 +297,7 @@ pub fn strip_captions(v: &StripView) -> (String, String) {
     }
     if let Some(b) = &v.bytes {
         let p = &b.progress;
-        let left = match (p.expected, p.frac) {
-            (Some(e), Some(f)) => format!("{} / {}  ·  {:.0}%", fmt_mb(p.done), fmt_mb(e.max(p.done)), f * 100.0),
-            _ => format!("{} read", fmt_mb(p.done)),
-        };
+        let left = amount_caption(p, false, "read");
         let mut parts = Vec::new();
         if p.done > 0 {
             parts.push(format!("disk {} ({:.0}%)", fmt_mb(b.from_disk), disk_pct(p.done, b.from_steam)));

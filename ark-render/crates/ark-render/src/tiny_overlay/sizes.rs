@@ -9,6 +9,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 pub const FILE_NAME: &str = "stage-sizes.json";
+/// A recorded size below this is no total to show (the bar goes indeterminate): with the files
+/// unpacked on disk a stage reads almost nothing through the stream.
+pub const MIN_EXPECTED_BYTES: u64 = 1 << 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageSize {
@@ -53,7 +56,13 @@ impl StageSizes {
         self.stages.get(key).copied()
     }
 
-    /// Latest run wins: the game's read set for a stage is stable, and a patch can change it.
+    /// The bar's total for a step: its last recorded bytes, if big enough to mean anything.
+    pub fn expected(&self, key: &str) -> Option<u64> {
+        self.get(key).map(|s| s.bytes).filter(|&b| b >= MIN_EXPECTED_BYTES)
+    }
+
+    /// Latest run wins, however small: the game's read set for a stage is stable, a patch can
+    /// change it, and unpacking files to disk shrinks what the stream sees.
     pub fn record(&mut self, key: &str, bytes: u64, ms: u64) {
         self.version = VERSION;
         self.stages.insert(key.to_string(), StageSize { bytes, ms });

@@ -920,3 +920,42 @@ fn keep_all_appends_after_wrapped_data_and_restores_every_block() {
     drop(c);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// The unpack-to-disk workers read every loaded file in full; the Tiny panel must not show
+/// that as the game loading (Jon, Dec 14 2026: the panel sat over the world "downloading").
+#[test]
+fn background_reads_stay_out_of_the_games_live_counters() {
+    let base = std::env::temp_dir().join(format!("ark-bg-read-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let corpus = make_test_corpus(&base.join("ARK"));
+    let idx = Arc::new(OriginIndex::scan(&base.join("ARK"), true).unwrap());
+    let mut srv = OriginServerHandle::start(idx, "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+    let client = OriginClient::connect(OriginClientConfig {
+        server_addr: srv.addr.to_string(),
+        max_ram_bytes: 4 * 1024 * 1024,
+        max_disk_bytes: 0,
+        read_ahead_blocks: 0,
+        enable_bg_prefetch: false,
+        ..Default::default()
+    })
+    .unwrap();
+    let (umap, bytes) = &corpus[0];
+    let before = client.live_counters();
+    let mut fh = client.open_read_background(umap).expect("background open");
+    let mut got = vec![0u8; bytes.len()];
+    assert!(fh.read(&mut got));
+    assert_eq!(&got, bytes, "background reads return the same bytes");
+    let after = client.live_counters();
+    assert_eq!((after.raw_bytes_served, after.files_opened, after.umap_opens), (before.raw_bytes_served, before.files_opened, before.umap_opens));
+    assert_eq!(client.last_opened_path(), None, "the newest-path line shows only the game's opens");
+    assert_eq!(after.background_from_origin, bytes.len() as u64, "fetched blocks are counted apart");
+
+    // The game's own read of the same file counts as served (now from the cache).
+    assert_eq!(read_all_4k(&client, umap), *bytes);
+    let game = client.live_counters();
+    assert_eq!((game.raw_bytes_served, game.umap_opens), (bytes.len() as u64, 1));
+    assert_eq!(game.background_from_origin, bytes.len() as u64);
+    client.shutdown();
+    srv.stop();
+    let _ = fs::remove_dir_all(&base);
+}
