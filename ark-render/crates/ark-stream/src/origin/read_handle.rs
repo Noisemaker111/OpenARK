@@ -1,0 +1,270 @@
+//! `OriginFileHandle`: the UE4-facing read handle. `read` snapshots every overlapping
+//! block under one brief cache lock, then loads/decodes disk blocks lock-free (`pread`,
+//! parallel across blocks for large reads) and copies into the caller's buffer.
+//! Stage times land in the client's cumulative read-stage counters.
+
+use super::*;
+use std::sync::Arc;
+
+/// Virtual read-only file handle matching exact UE4 `FFileHandleWindows` semantics.
+pub struct OriginFileHandle {
+    pub(super) client: Arc<OriginClient>,
+    pub(super) file_id: u32,
+    pub(super) file_size: u64,
+    pub(super) pos: u64,
+    pub(super) last_end_blk: Option<u32>,
+    pub(super) seq_streak: u32,
+}
+
+impl OriginFileHandle {
+    #[inline]
+    pub fn tell(&self) -> i64 {
+        self.pos as i64
+    }
+
+    #[inline]
+    pub fn size(&self) -> i64 {
+        self.file_size as i64
+    }
+
+    #[inline]
+    pub fn seek(&mut self, new_pos: i64) -> bool {
+        if new_pos < 0 {
+            return false;
+        }
+        let target = new_pos as u64;
+        if target != self.pos {
+            self.seq_streak = 0;
+            self.last_end_blk = None;
+        }
+        self.pos = target;
+        true
+    }
+
+    #[inline]
+    pub fn seek_from_end(&mut self, rel_end: i64) -> bool {
+        if rel_end > 0 {
+            return false;
+        }
+        let Some(target) = (self.file_size as i64).checked_add(rel_end) else {
+            return false;
+        };
+        if target < 0 {
+            return false;
+        }
+        self.seq_streak = 0;
+        self.last_end_blk = None;
+        self.pos = target as u64;
+        true
+    }
+
+    #[inline]
+    pub fn write(&mut self, _src: &[u8]) -> bool {
+        false
+    }
+
+    /// Exact `FFileHandleWindows::Read` semantics:
+    /// - 0-byte read returns `true`.
+    /// - At/past EOF returns `false`.
+    /// - Partial read copies remaining bytes, advances `pos`, and returns `false`.
+    /// - Full read copies all requested bytes, advances `pos`, and returns `true`.
+    pub fn read(&mut self, dst: &mut [u8]) -> bool {
+        if dst.is_empty() {
+            return true;
+        }
+        let available = self.file_size.saturating_sub(self.pos) as usize;
+        if available == 0 {
+            return false;
+        }
+        let t0 = Instant::now();
+        let copy_len = dst.len().min(available);
+        let end_off = self.pos + copy_len as u64;
+
+        let first_blk = (self.pos / ORIGIN_BLOCK_SIZE as u64) as u32;
+        let end_blk = end_off.div_ceil(ORIGIN_BLOCK_SIZE as u64) as u32;
+
+        // Track sequential block progression so random seeks pay 0 read-ahead amplification
+        // while true sequential streams ramp smoothly to batched multi-block streaming.
+        if let Some(prev) = self.last_end_blk {
+            if first_blk == prev || first_blk + 1 == prev {
+                if end_blk > prev {
+                    self.seq_streak = self.seq_streak.saturating_add(1);
+                }
+            } else {
+                self.seq_streak = 0;
+            }
+        }
+        self.last_end_blk = Some(end_blk);
+
+        // One snapshot pass under a brief lock: classify every overlapping block as
+        // L1-hit / L2-disk / missing. Disk IO and decompression then happen with NO
+        // lock held (parallel across blocks for large reads), so concurrent readers
+        // never serialize behind one thread's pread+decode.
+        enum Snap {
+            Ram(Arc<Vec<u8>>),
+            Disk { key: u64, file: Arc<File>, offset: u64, wire_len: usize, raw_len: usize, codec: WireCodec, was_prefetch: bool },
+        }
+        let snap_start = Instant::now();
+        let mut snaps: Vec<Option<Snap>> = {
+            let mut cache = self.client.cache.lock().unwrap();
+            (first_blk..end_blk)
+                .map(|b| {
+                    let key = block_key(self.file_id, b);
+                    match cache.snapshot_block(key) {
+                        Some(BlockSnapshot::Ram(data)) => Some(Snap::Ram(data)),
+                        Some(BlockSnapshot::Disk { file, offset, wire_len, raw_len, codec, was_prefetch }) => {
+                            Some(Snap::Disk { key, file, offset, wire_len, raw_len, codec, was_prefetch })
+                        }
+                        None => None,
+                    }
+                })
+                .collect()
+        };
+        OriginClient::add_stage_ns(&self.client.read_lock_ns, snap_start);
+
+        if snaps.iter().any(Option::is_none) {
+            let net_start = Instant::now();
+            let fetched = self
+                .client
+                .fetch_blocks_batched(self.file_id, self.file_size, first_blk, end_blk, self.seq_streak)
+                .is_ok();
+            OriginClient::add_stage_ns(&self.client.read_net_ns, net_start);
+            if !fetched {
+                return false;
+            }
+            // Re-snapshot the missing blocks after the batched fetch (brief lock).
+            let snap_start = Instant::now();
+            {
+                let mut cache = self.client.cache.lock().unwrap();
+                for (i, slot) in snaps.iter_mut().enumerate() {
+                    if slot.is_none() {
+                        let key = block_key(self.file_id, first_blk + i as u32);
+                        *slot = match cache.snapshot_block(key) {
+                            Some(BlockSnapshot::Ram(data)) => Some(Snap::Ram(data)),
+                            Some(BlockSnapshot::Disk { file, offset, wire_len, raw_len, codec, was_prefetch }) => {
+                                Some(Snap::Disk { key, file, offset, wire_len, raw_len, codec, was_prefetch })
+                            }
+                            None => None,
+                        };
+                    }
+                }
+            }
+            OriginClient::add_stage_ns(&self.client.read_lock_ns, snap_start);
+        }
+
+        // All blocks present: decode disk blocks lock-free, then copy.
+        let mut decoded: Vec<Option<Arc<Vec<u8>>>> = Vec::with_capacity(snaps.len());
+        let mut disk_jobs: Vec<(usize, u64, Arc<File>, u64, usize, usize, WireCodec, bool)> = Vec::new();
+        for (i, snap) in snaps.into_iter().enumerate() {
+            match snap {
+                Some(Snap::Ram(data)) => decoded.push(Some(data)),
+                Some(Snap::Disk { key, file, offset, wire_len, raw_len, codec, was_prefetch }) => {
+                    decoded.push(None);
+                    disk_jobs.push((i, key, file, offset, wire_len, raw_len, codec, was_prefetch));
+                }
+                None => decoded.push(None),
+            }
+        }
+        if !disk_jobs.is_empty() {
+            let decode_into = |decoded: &mut Vec<Option<Arc<Vec<u8>>>>, job: &(usize, u64, Arc<File>, u64, usize, usize, WireCodec, bool)| {
+                let (idx, key, file, offset, wire_len, raw_len, codec, was_prefetch) = job;
+                let d_start = Instant::now();
+                match BlockLruCache::load_disk_snapshot(file, *offset, *wire_len, *raw_len, *codec) {
+                    Ok(raw) => {
+                        let arc = Arc::new(raw);
+                        let mut c = self.client.cache.lock().unwrap();
+                        c.finish_disk_hit(*key, Arc::clone(&arc), *was_prefetch);
+                        decoded[*idx] = Some(arc);
+                    }
+                    Err(_) => {
+                        let mut c = self.client.cache.lock().unwrap();
+                        c.evict_disk_block(*key);
+                    }
+                }
+                OriginClient::add_stage_ns(&self.client.read_decode_ns, d_start);
+            };
+            if disk_jobs.len() >= 4 {
+                // Parallel decode across the read's own blocks (scoped threads, results
+                // written by index). The game thread still blocks, but on all cores.
+                let client = Arc::clone(&self.client);
+                let jobs = std::mem::take(&mut disk_jobs);
+                let results: Vec<(usize, Option<Arc<Vec<u8>>>)> = std::thread::scope(|scope| {
+                    let mut handles = Vec::new();
+                    for job in &jobs {
+                        let client = Arc::clone(&client);
+                        handles.push(scope.spawn(move || {
+                            let (idx, _key, file, offset, wire_len, raw_len, codec, _) = job;
+                            let d_start = Instant::now();
+                            let out = BlockLruCache::load_disk_snapshot(file, *offset, *wire_len, *raw_len, *codec)
+                                .ok()
+                                .map(Arc::new);
+                            OriginClient::add_stage_ns(&client.read_decode_ns, d_start);
+                            (*idx, out)
+                        }));
+                    }
+                    handles.into_iter().map(|h| h.join().unwrap_or((0, None))).collect()
+                });
+                for (idx, data) in results {
+                    match data {
+                        Some(arc) => {
+                            let (_, key, _, _, _, _, _, was_prefetch) = &jobs[idx];
+                            {
+                                let mut c = self.client.cache.lock().unwrap();
+                                c.finish_disk_hit(*key, Arc::clone(&arc), *was_prefetch);
+                            }
+                            decoded[idx] = Some(arc);
+                            let _ = idx;
+                        }
+                        None => {
+                            let (_, key, _, _, _, _, _, _) = &jobs[idx];
+                            let mut c = self.client.cache.lock().unwrap();
+                            c.evict_disk_block(*key);
+                        }
+                    }
+                }
+            } else {
+                for job in &disk_jobs {
+                    decode_into(&mut decoded, job);
+                }
+            }
+        }
+        self.finish_read(dst, copy_len, first_blk, decoded, t0)
+    }
+
+    /// Copies decoded blocks into the caller's buffer and books the read:
+    /// `FFileHandleWindows::Read` semantics (full -> true, short/at-EOF -> false),
+    /// position advance, counters, and per-stage copy timing.
+    fn finish_read(
+        &mut self,
+        dst: &mut [u8],
+        copy_len: usize,
+        first_blk: u32,
+        blocks: Vec<Option<Arc<Vec<u8>>>>,
+        t0: Instant,
+    ) -> bool {
+        let copy_start = Instant::now();
+        let mut written = 0usize;
+        for (i, block) in blocks.iter().enumerate() {
+            let Some(blk_bytes) = block else { continue };
+            let blk_start = (first_blk as u64 + i as u64) * (ORIGIN_BLOCK_SIZE as u64);
+            let req_start = self.pos + written as u64;
+            let in_blk_start = (req_start - blk_start) as usize;
+            let in_blk_avail = blk_bytes.len().saturating_sub(in_blk_start);
+            let take = (copy_len - written).min(in_blk_avail);
+            dst[written..written + take]
+                .copy_from_slice(&blk_bytes[in_blk_start..in_blk_start + take]);
+            written += take;
+        }
+        OriginClient::add_stage_ns(&self.client.read_copy_ns, copy_start);
+        self.pos += written as u64;
+        self.client.read_calls.fetch_add(1, Ordering::Relaxed);
+        self.client
+            .raw_bytes_served
+            .fetch_add(written as u64, Ordering::Relaxed);
+        let us = t0.elapsed().as_micros() as u64;
+        if let Ok(mut lat) = self.client.latencies.lock() {
+            lat.record(us);
+        }
+        written == dst.len()
+    }
+}

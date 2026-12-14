@@ -91,6 +91,77 @@ pub const fn split_block_key(key: u64) -> (u32, u32) {
     ((key >> 32) as u32, key as u32)
 }
 
+/// Positional read (`pread`): no shared cursor, safe from many threads on handle clones.
+/// Every L2 read uses it so decode never needs the cache lock or a seek.
+pub(crate) fn read_at_exact(file: &File, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        let mut done = 0;
+        while done < buf.len() {
+            let n = file.seek_read(&mut buf[done..], offset + done as u64)?;
+            if n == 0 {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short pread"));
+            }
+            done += n;
+        }
+        Ok(())
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        let mut done = 0;
+        while done < buf.len() {
+            let n = file.read_at(&mut buf[done..], offset + done as u64)?;
+            if n == 0 {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short pread"));
+            }
+            done += n;
+        }
+        Ok(())
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = (file, offset, buf);
+        Err(io::Error::new(io::ErrorKind::Unsupported, "pread unsupported on this target"))
+    }
+}
+
+/// Positional write (`pwrite`): counterpart of `read_at_exact` for ring appends.
+pub(crate) fn write_at_exact(file: &File, offset: u64, buf: &[u8]) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        let mut done = 0;
+        while done < buf.len() {
+            let n = file.seek_write(&buf[done..], offset + done as u64)?;
+            if n == 0 {
+                return Err(io::Error::new(io::ErrorKind::WriteZero, "short pwrite"));
+            }
+            done += n;
+        }
+        Ok(())
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        let mut done = 0;
+        while done < buf.len() {
+            let n = file.write_at(&buf[done..], offset + done as u64)?;
+            if n == 0 {
+                return Err(io::Error::new(io::ErrorKind::WriteZero, "short pwrite"));
+            }
+            done += n;
+        }
+        Ok(())
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = (file, offset, buf);
+        Err(io::Error::new(io::ErrorKind::Unsupported, "pwrite unsupported on this target"))
+    }
+}
+
 fn write_u64(w: &mut impl Write, v: u64) -> io::Result<()> {
     w.write_all(&v.to_le_bytes())
 }
@@ -864,6 +935,13 @@ pub struct OriginClientMetrics {
     pub max_us: u64,
     /// Chunk-layer counters when the origin is an [`OriginSource`] such as the Steam CDN.
     pub chunk: Option<ChunkOriginStats>,
+    /// Cumulative read-path stage times (ms, summed across readers): lock wait/hold,
+    /// disk, decode, copy, origin fetch — the in-situ load attribution (`read_bench`).
+    pub read_lock_ms: f64,
+    pub read_disk_ms: f64,
+    pub read_decode_ms: f64,
+    pub read_copy_ms: f64,
+    pub read_net_ms: f64,
 }
 
 /// Chunk-origin telemetry (Steam CDN): whole-chunk GETs under the 64 KiB block cache.
@@ -1048,9 +1126,22 @@ fn try_load_ring_index(
     })
 }
 
+/// Block resolved under the lock: L1 hit, or disk slice to `pread`+decode after release.
+pub enum BlockSnapshot {
+    Ram(Arc<Vec<u8>>),
+    Disk {
+        file: Arc<File>,
+        offset: u64,
+        wire_len: usize,
+        raw_len: usize,
+        codec: WireCodec,
+        was_prefetch: bool,
+    },
+}
+
 pub struct BlockLruCache {
     disk_dir: Option<PathBuf>,
-    ring_file: Option<File>,
+    ring_file: Option<Arc<File>>,
     ring_write_pos: u64,
     max_ram_bytes: usize,
     max_disk_bytes: usize,
@@ -1130,7 +1221,7 @@ impl BlockLruCache {
                             disk = loaded.disk;
                             ring_order = loaded.ring_order;
                             disk_bytes = loaded.disk_bytes;
-                            ring_file = Some(f);
+                            ring_file = Some(Arc::new(f));
                         }
                     }
                     if ring_file.is_none() {
@@ -1140,14 +1231,14 @@ impl BlockLruCache {
                 }
 
                 if ring_file.is_none() {
-                    ring_file = Some(
+                    ring_file = Some(Arc::new(
                         OpenOptions::new()
                             .create(true)
                             .read(true)
                             .write(true)
                             .truncate(true)
                             .open(&bin_path)?,
-                    );
+                    ));
                 }
             }
         }
@@ -1187,10 +1278,10 @@ impl BlockLruCache {
     /// Atomically persists the live L2 ring index to `ark-stream-l2.idx` (temp file + rename)
     /// so subsequent launches hit >95–100% warm L2 cache with zero cold re-fetches.
     pub fn flush_index(&mut self) -> io::Result<()> {
-        let (Some(dir), Some(f)) = (&self.disk_dir, &mut self.ring_file) else {
+        let (Some(dir), Some(f)) = (&self.disk_dir, &self.ring_file) else {
             return Ok(());
         };
-        f.flush()?;
+        // Ring writes are positional `pwrite`s (unbuffered): nothing to flush.
         let bin_len = f.metadata()?.len();
 
         // Every live key has a queue entry. When lengths match there are no
@@ -1274,49 +1365,87 @@ impl BlockLruCache {
         None
     }
 
+    /// Resolves a block under the lock WITHOUT disk IO/decode: L1 clones, L2 becomes a
+    /// `Disk` snapshot loaded via `pread` after the lock drops. Hit accounting unchanged.
+    pub fn snapshot_block(&mut self, key: u64) -> Option<BlockSnapshot> {
+        if let Some(hit) = self.lookup_ram(key) {
+            return Some(BlockSnapshot::Ram(hit));
+        }
+        let d = self.disk.get_mut(&key)?;
+        let was_prefetch = d.from_prefetch && !d.counted_prefetch_hit;
+        if was_prefetch {
+            d.counted_prefetch_hit = true;
+        }
+        Some(BlockSnapshot::Disk {
+            file: Arc::clone(self.ring_file.as_ref()?),
+            offset: d.offset,
+            wire_len: d.wire_len,
+            raw_len: d.raw_len,
+            codec: d.codec,
+            was_prefetch,
+        })
+    }
+
+    /// Loads + decodes a `Disk` snapshot with NO lock held (`pread` + decompress).
+    /// `Raw` blocks reuse the wire buffer instead of copying it again.
+    pub fn load_disk_snapshot(
+        file: &File,
+        offset: u64,
+        wire_len: usize,
+        raw_len: usize,
+        codec: WireCodec,
+    ) -> io::Result<Vec<u8>> {
+        let mut wire = vec![0u8; wire_len];
+        read_at_exact(file, offset, &mut wire)?;
+        match codec {
+            WireCodec::Raw => {
+                if wire.len() != raw_len {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "raw len mismatch"));
+                }
+                Ok(wire)
+            }
+            other => decompress_block_with(&wire, raw_len, other),
+        }
+    }
+
+    /// Promotes a lock-free-decoded block into L1 and books the L2 hit. Brief lock only.
+    pub fn finish_disk_hit(&mut self, key: u64, raw: Arc<Vec<u8>>, was_prefetch: bool) {
+        self.insert_ram(key, raw, false);
+        self.l2_disk_hits += 1;
+        if was_prefetch {
+            self.prefetch_hits += 1;
+        }
+    }
+
+    /// Drops a disk entry whose bytes failed to load/decode so the caller re-fetches it.
+    pub fn evict_disk_block(&mut self, key: u64) {
+        if let Some(removed) = self.disk.remove(&key) {
+            self.disk_bytes = self.disk_bytes.saturating_sub(removed.wire_len);
+            self.dirty_writes += 1;
+        }
+    }
+
     /// Reads from L1 RAM or single-file L2 ring cache (promoting to L1 on L2 hit).
     /// If a persisted L2 block fails read/decompression, evicts that entry and returns `Ok(None)`
     /// so the caller transparently re-fetches from the origin.
     pub fn get(&mut self, key: u64) -> io::Result<Option<Arc<Vec<u8>>>> {
-        if let Some(hit) = self.lookup_ram(key) {
-            return Ok(Some(hit));
-        }
-        let disk_hit = self.disk.get_mut(&key).map(|d| {
-            let was_prefetch = d.from_prefetch && !d.counted_prefetch_hit;
-            if was_prefetch {
-                d.counted_prefetch_hit = true;
-            }
-            (d.offset, d.wire_len, d.raw_len, d.codec, was_prefetch)
-        });
-        if let Some((offset, wire_len, raw_len, codec, was_prefetch)) = disk_hit {
-            if let Some(ref mut f) = self.ring_file {
-                let mut wire = vec![0u8; wire_len];
-                let decoded = f
-                    .seek(SeekFrom::Start(offset))
-                    .and_then(|_| f.read_exact(&mut wire))
-                    .and_then(|_| decompress_block_with(&wire, raw_len, codec));
-                match decoded {
+        match self.snapshot_block(key) {
+            Some(BlockSnapshot::Ram(hit)) => Ok(Some(hit)),
+            Some(BlockSnapshot::Disk { file, offset, wire_len, raw_len, codec, was_prefetch }) => {
+                match Self::load_disk_snapshot(&file, offset, wire_len, raw_len, codec) {
                     Ok(raw_vec) => {
                         let raw = Arc::new(raw_vec);
-                        self.insert_ram(key, Arc::clone(&raw), false);
-                        self.l2_disk_hits += 1;
-                        if was_prefetch {
-                            self.prefetch_hits += 1;
-                        }
-                        return Ok(Some(raw));
+                        self.finish_disk_hit(key, Arc::clone(&raw), was_prefetch);
+                        Ok(Some(raw))
                     }
                     Err(_) => {
-                        // Corrupt on-disk block: drop entry so caller transparently re-fetches.
-                        if let Some(removed) = self.disk.remove(&key) {
-                            self.disk_bytes = self.disk_bytes.saturating_sub(removed.wire_len);
-                            self.dirty_writes += 1;
-                        }
-                        return Ok(None);
+                        self.evict_disk_block(key);
+                        Ok(None)
                     }
                 }
             }
+            None => Ok(None),
         }
-        Ok(None)
     }
 
     /// Inserts an already-decompressed block + its wire representation into L2 ring file and L1 RAM.
@@ -1448,9 +1577,8 @@ impl BlockLruCache {
             }
         }
 
-        if let Some(ref mut f) = self.ring_file {
-            f.seek(SeekFrom::Start(start))?;
-            f.write_all(wire_bytes)?;
+        if let Some(ref f) = self.ring_file {
+            write_at_exact(f, start, wire_bytes)?;
         }
         self.ring_write_pos = end;
         self.disk_bytes += wlen;
@@ -2095,6 +2223,8 @@ fn fetch_http_block_run(
 }
 
 mod flights;
+mod read_handle;
+pub use read_handle::OriginFileHandle;
 mod handoff;
 pub use handoff::HANDOFF_RAM_BYTES;
 
@@ -2127,6 +2257,12 @@ pub struct OriginClient {
     files_opened: AtomicU64,
     read_calls: AtomicU64,
     raw_bytes_served: AtomicU64,
+    /// Cumulative read-path stage nanoseconds (summed across reader threads).
+    read_lock_ns: AtomicU64,
+    read_disk_ns: AtomicU64,
+    read_decode_ns: AtomicU64,
+    read_copy_ns: AtomicU64,
+    read_net_ns: AtomicU64,
     rpc_round_trips: AtomicU64,
     http_range_requests: Arc<AtomicU64>,
     texwire_decoded_blocks: Arc<AtomicU64>,
@@ -2346,6 +2482,11 @@ impl OriginClient {
             files_opened: AtomicU64::new(0),
             read_calls: AtomicU64::new(0),
             raw_bytes_served: AtomicU64::new(0),
+            read_lock_ns: AtomicU64::new(0),
+            read_disk_ns: AtomicU64::new(0),
+            read_decode_ns: AtomicU64::new(0),
+            read_copy_ns: AtomicU64::new(0),
+            read_net_ns: AtomicU64::new(0),
             rpc_round_trips: AtomicU64::new(1), // catalog fetch
             http_range_requests,
             texwire_decoded_blocks,
@@ -2744,6 +2885,10 @@ impl OriginClient {
         self.cache.lock().map(|c| c.net_misses).unwrap_or(0)
     }
 
+    fn add_stage_ns(counter: &AtomicU64, t: Instant) {
+        counter.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    }
+
     pub fn metrics(&self) -> OriginClientMetrics {
         let c = self.cache.lock().unwrap();
         let (samples, p50, p95, p99, max) = self.latencies.lock().unwrap().percentiles();
@@ -2788,6 +2933,11 @@ impl OriginClient {
             p99_us: p99,
             max_us: max,
             chunk,
+            read_lock_ms: self.read_lock_ns.load(Ordering::Relaxed) as f64 / 1e6,
+            read_disk_ms: self.read_disk_ns.load(Ordering::Relaxed) as f64 / 1e6,
+            read_decode_ms: self.read_decode_ns.load(Ordering::Relaxed) as f64 / 1e6,
+            read_copy_ms: self.read_copy_ns.load(Ordering::Relaxed) as f64 / 1e6,
+            read_net_ms: self.read_net_ns.load(Ordering::Relaxed) as f64 / 1e6,
         }
     }
 
@@ -3038,156 +3188,6 @@ fn bg_prefetch_loop(
     }
 }
 
-/// Virtual read-only file handle matching exact UE4 `FFileHandleWindows` semantics.
-pub struct OriginFileHandle {
-    client: Arc<OriginClient>,
-    file_id: u32,
-    file_size: u64,
-    pos: u64,
-    last_end_blk: Option<u32>,
-    seq_streak: u32,
-}
-
-impl OriginFileHandle {
-    #[inline]
-    pub fn tell(&self) -> i64 {
-        self.pos as i64
-    }
-
-    #[inline]
-    pub fn size(&self) -> i64 {
-        self.file_size as i64
-    }
-
-    #[inline]
-    pub fn seek(&mut self, new_pos: i64) -> bool {
-        if new_pos < 0 {
-            return false;
-        }
-        let target = new_pos as u64;
-        if target != self.pos {
-            self.seq_streak = 0;
-            self.last_end_blk = None;
-        }
-        self.pos = target;
-        true
-    }
-
-    #[inline]
-    pub fn seek_from_end(&mut self, rel_end: i64) -> bool {
-        if rel_end > 0 {
-            return false;
-        }
-        let Some(target) = (self.file_size as i64).checked_add(rel_end) else {
-            return false;
-        };
-        if target < 0 {
-            return false;
-        }
-        self.seq_streak = 0;
-        self.last_end_blk = None;
-        self.pos = target as u64;
-        true
-    }
-
-    #[inline]
-    pub fn write(&mut self, _src: &[u8]) -> bool {
-        false
-    }
-
-    /// Exact `FFileHandleWindows::Read` semantics:
-    /// - 0-byte read returns `true`.
-    /// - At/past EOF returns `false`.
-    /// - Partial read copies remaining bytes, advances `pos`, and returns `false`.
-    /// - Full read copies all requested bytes, advances `pos`, and returns `true`.
-    pub fn read(&mut self, dst: &mut [u8]) -> bool {
-        if dst.is_empty() {
-            return true;
-        }
-        let available = self.file_size.saturating_sub(self.pos) as usize;
-        if available == 0 {
-            return false;
-        }
-        let t0 = Instant::now();
-        let copy_len = dst.len().min(available);
-        let end_off = self.pos + copy_len as u64;
-
-        let first_blk = (self.pos / ORIGIN_BLOCK_SIZE as u64) as u32;
-        let end_blk = end_off.div_ceil(ORIGIN_BLOCK_SIZE as u64) as u32;
-
-        // Track sequential block progression so random seeks pay 0 read-ahead amplification
-        // while true sequential streams ramp smoothly to batched multi-block streaming.
-        if let Some(prev) = self.last_end_blk {
-            if first_blk == prev || first_blk + 1 == prev {
-                if end_blk > prev {
-                    self.seq_streak = self.seq_streak.saturating_add(1);
-                }
-            } else {
-                self.seq_streak = 0;
-            }
-        }
-        self.last_end_blk = Some(end_blk);
-
-        // Fast check: are all overlapping blocks already in L1/L2?
-        let need_net = {
-            let cache = self.client.cache.lock().unwrap();
-            (first_blk..end_blk).any(|b| !cache.contains_any(block_key(self.file_id, b)))
-        };
-        if need_net
-            && self
-                .client
-                .fetch_blocks_batched(self.file_id, self.file_size, first_blk, end_blk, self.seq_streak)
-                .is_err()
-        {
-            return false;
-        }
-
-        let mut written = 0usize;
-        for b in first_blk..end_blk {
-            let blk_bytes = {
-                let mut cache = self.client.cache.lock().unwrap();
-                match cache.get(block_key(self.file_id, b)) {
-                    Ok(Some(data)) => data,
-                    _ => {
-                        drop(cache);
-                        // Block may have been evicted under heavy pressure; re-fetch once.
-                        if self
-                            .client
-                            .fetch_blocks_batched(self.file_id, self.file_size, b, b + 1, 0)
-                            .is_err()
-                        {
-                            return false;
-                        }
-                        let mut c2 = self.client.cache.lock().unwrap();
-                        match c2.get(block_key(self.file_id, b)) {
-                            Ok(Some(data)) => data,
-                            _ => return false,
-                        }
-                    }
-                }
-            };
-            let blk_start = (b as u64) * (ORIGIN_BLOCK_SIZE as u64);
-            let req_start = self.pos + written as u64;
-            let in_blk_start = (req_start - blk_start) as usize;
-            let in_blk_avail = blk_bytes.len().saturating_sub(in_blk_start);
-            let take = (copy_len - written).min(in_blk_avail);
-            dst[written..written + take]
-                .copy_from_slice(&blk_bytes[in_blk_start..in_blk_start + take]);
-            written += take;
-        }
-
-        self.pos += written as u64;
-        self.client.read_calls.fetch_add(1, Ordering::Relaxed);
-        self.client
-            .raw_bytes_served
-            .fetch_add(written as u64, Ordering::Relaxed);
-        let us = t0.elapsed().as_micros() as u64;
-        if let Ok(mut lat) = self.client.latencies.lock() {
-            lat.record(us);
-        }
-        written == dst.len()
-    }
-}
 
 #[cfg(test)]
 mod tests;
