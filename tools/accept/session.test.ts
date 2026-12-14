@@ -34,6 +34,18 @@ describe("a fresh launch never inherits a rolled-back loader state", () => {
     expect(st).toMatchObject({ active_version: 1016, pending_probe: 0, failed_versions: [] });
     expect(ensureLoaderLoads(win64, 1016)).toBeNull();
   });
+
+  test("an older active version left by another branch (highest below the build) is reset to a state the launcher accepts", () => {
+    const win64 = mkdtempSync(join(tmpdir(), "rig-win64-"));
+    mkdirSync(join(win64, "ark-payload"));
+    const f = join(win64, "ark-payload", "state.json");
+    // Dec 14 18:20Z: the launch refused "highest_version 1015 < active_version 1016" after a reset that set only active.
+    writeFileSync(f, JSON.stringify({ active_version: 1015, highest_version: 1015, pending_probe: 0, failed_versions: [] }));
+    expect(ensureLoaderLoads(win64, 1016)).toMatch(/active_version v1015/);
+    const st = JSON.parse(readFileSync(f, "utf8"));
+    expect(st.active_version).toBe(1016);
+    expect(st.highest_version).toBeGreaterThanOrEqual(st.active_version);
+  });
 });
 
 describe("the idle closer", () => {

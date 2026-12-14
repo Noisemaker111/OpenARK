@@ -93,6 +93,23 @@ fn valid_desktop(name: &str) -> Result<&str, String> {
     ok.then_some(name).ok_or_else(|| format!("Bad desktop name '{name}' (example: openark-accept)."))
 }
 
+/// Why Tiny can't launch, with the reasons named (Dec 14: workers hit a bare "Tiny is not ready" 30+ times and ran
+/// `tiny status` each time to find out which file was missing).
+fn tiny_not_ready(dir_valid: bool, missing: Option<&[String]>) -> String {
+    let mut why: Vec<String> = Vec::new();
+    if !dir_valid {
+        why.push("the Tiny folder is missing or not a Tiny install".into());
+    }
+    match missing {
+        None => why.push("no readiness report (Tiny was never installed here)".into()),
+        Some(m) => why.extend(m.iter().take(5).cloned()),
+    }
+    if why.is_empty() {
+        why.push("readiness check failed".into());
+    }
+    format!("Tiny is not ready: {}. Run `OpenARK.exe tiny status` for the full report.", why.join("; "))
+}
+
 fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>) -> Result<Started, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
     if !st.integrity_issues.is_empty() {
@@ -110,7 +127,7 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         }
         Install::Tiny => {
             if !st.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready) || !st.stream_dir_valid {
-                return Err("Tiny is not ready. Run `OpenARK.exe tiny status`.".into());
+                return Err(tiny_not_ready(st.stream_dir_valid, st.stream_readiness.as_ref().map(|r| r.missing_items.as_slice())));
             }
             let url = paths::tiny_origin(&st).ok_or("Tiny installation unavailable.")?;
             if !url.starts_with("https://") && parse_steam_origin(&url).is_none() {
@@ -369,6 +386,15 @@ pub fn own_game_pids(ctx: &Ctx) -> Vec<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tiny_not_ready_names_what_is_missing() {
+        let missing = vec!["Engine/Binaries/Win64/ShooterGame.exe".to_string(), "d3d11.dll".to_string()];
+        let msg = super::tiny_not_ready(true, Some(&missing));
+        assert!(msg.contains("ShooterGame.exe") && msg.contains("d3d11.dll"), "{msg}");
+        assert!(super::tiny_not_ready(false, None).contains("never installed"));
+        assert!(super::tiny_not_ready(false, Some(&[])).contains("not a Tiny install"));
+    }
+
     use super::*;
 
     #[test]
