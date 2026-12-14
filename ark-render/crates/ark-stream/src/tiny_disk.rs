@@ -3,7 +3,11 @@
 //!
 //! ```text
 //! ark-stream tiny-disk --tiny "<ARK (Stream)>" [--cache DIR] [--apply] [--json]
+//! ark-stream tiny-disk --tiny "<ARK (Stream)>" --cold-copy <DIR>
 //! ```
+//! `--cold-copy` writes a Tiny as a fresh install has it: every file except the ones the Steam
+//! catalog serves and Workshop mods, with an empty download cache (per-map cold join measurements,
+//! `tools/tiny-joins.ts`). It opens a throwaway empty cache, never the folder's own.
 //! Without `--apply` it only reports: install files (not in the Steam catalog), unpacked
 //! catalog files, the cache file (allocated and logical bytes, live blocks) and how much of
 //! the cache duplicates unpacked files. `--apply` then runs the launch cleanup and reports
@@ -54,11 +58,10 @@ pub fn audit(client: &OriginClient, tiny_root: &Path, cache_file: &Path) -> Tiny
     walk(tiny_root, &mut files);
     let mut unpacked: HashMap<u32, ()> = HashMap::new();
     for (path, len) in files {
-        let in_cache = |dir: &Path| path.parent().is_some_and(|p| p == dir || p.ends_with("ark-stream-cache"));
-        if in_cache(cache_file.parent().unwrap_or(tiny_root)) {
+        if in_cache_dir(&path, cache_file.parent().unwrap_or(tiny_root)) {
             continue;
         }
-        match client.file_id(&path.to_string_lossy().replace('/', "\\")) {
+        match catalog_id(client, &path) {
             Some(fid) if client.file_size_of(fid) == Some(len) => {
                 d.unpacked_files += 1;
                 d.unpacked_bytes += len;
@@ -84,6 +87,41 @@ pub fn audit(client: &OriginClient, tiny_root: &Path, cache_file: &Path) -> Tiny
     d
 }
 
+fn in_cache_dir(path: &Path, cache_dir: &Path) -> bool {
+    path.parent().is_some_and(|p| p == cache_dir || p.ends_with("ark-stream-cache"))
+}
+
+fn catalog_id(client: &OriginClient, path: &Path) -> Option<u32> {
+    client.file_id(&path.to_string_lossy().replace('/', "\\"))
+}
+
+/// Copies every non-catalog file of `tiny_root` to `dst` (an empty or missing folder) and makes
+/// an empty `ark-stream-cache`. Returns (files, bytes) copied.
+pub fn cold_copy(client: &OriginClient, tiny_root: &Path, dst: &Path) -> std::io::Result<(u64, u64)> {
+    let mut files = Vec::new();
+    walk(tiny_root, &mut files);
+    let (mut n, mut bytes) = (0u64, 0u64);
+    for (path, len) in files {
+        if in_cache_dir(&path, tiny_root) || catalog_id(client, &path).is_some() {
+            continue;
+        }
+        let rel = path.strip_prefix(tiny_root).map_err(std::io::Error::other)?;
+        // Workshop mods come from steamcmd after a join, not with a fresh install.
+        if rel.starts_with("ShooterGame/Content/Mods") {
+            continue;
+        }
+        let to = dst.join(rel);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(&path, &to)?;
+        n += 1;
+        bytes += len;
+    }
+    std::fs::create_dir_all(dst.join("ShooterGame/Binaries/Win64/ark-stream-cache"))?;
+    Ok((n, bytes))
+}
+
 /// The Steam origin and cache dir the payload would use for this Tiny folder.
 fn connect(tiny_root: &Path, cache: &Path) -> Result<Arc<OriginClient>, String> {
     let win64 = tiny_root.join("ShooterGame/Binaries/Win64");
@@ -106,12 +144,14 @@ fn connect(tiny_root: &Path, cache: &Path) -> Result<Arc<OriginClient>, String> 
 pub fn run_cli(args: &[String]) {
     let mut tiny = None;
     let mut cache = None;
+    let mut cold = None;
     let (mut apply, mut json) = (false, false);
     let mut i = 0;
     while i < args.len() {
         match (args[i].as_str(), args.get(i + 1)) {
             ("--tiny", Some(v)) => (tiny, i) = (Some(PathBuf::from(v)), i + 1),
             ("--cache", Some(v)) => (cache, i) = (Some(PathBuf::from(v)), i + 1),
+            ("--cold-copy", Some(v)) => (cold, i) = (Some(PathBuf::from(v)), i + 1),
             ("--apply", _) => apply = true,
             ("--json", _) => json = true,
             _ => {}
@@ -122,6 +162,23 @@ pub fn run_cli(args: &[String]) {
         eprintln!("usage: ark-stream tiny-disk --tiny <ARK (Stream) folder> [--cache DIR] [--apply] [--json]");
         std::process::exit(2);
     };
+    if let Some(dst) = cold {
+        let scratch = std::env::temp_dir().join(format!("ark-tiny-disk-{}", std::process::id()));
+        let result = connect(&tiny, &scratch).and_then(|c| {
+            let r = cold_copy(&c, &tiny, &dst).map_err(|e| e.to_string());
+            c.shutdown();
+            r
+        });
+        let _ = std::fs::remove_dir_all(&scratch);
+        match result {
+            Ok((n, bytes)) => println!("{{\"files\":{n},\"bytes\":{bytes},\"dst\":{:?}}}", dst.display().to_string()),
+            Err(e) => {
+                eprintln!("tiny-disk --cold-copy: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let cache = cache.unwrap_or_else(|| tiny.join("ShooterGame/Binaries/Win64/ark-stream-cache"));
     let cache_file = cache.join(crate::origin::L2_RING_FILE_NAME);
     let client = match connect(&tiny, &cache) {
