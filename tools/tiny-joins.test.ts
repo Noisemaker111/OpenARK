@@ -29,11 +29,11 @@ describe("tiny-joins", () => {
 
   test("table shows GB and the error", () => {
     const md = tableMd([
-      { map: "TheIsland", menuNet: 5e8, worldNet: 4.2e9, gameReadToWorld: 12e9, joinSeconds: 60, diskAfter: 13e9, duplicateAfter: 0, rejoinNet: 0, diskAfterRejoin: 13e9 },
+      { map: "TheIsland", menuNet: 5e8, worldNet: 4.2e9, gameReadToWorld: 12e9, joinSeconds: 60, diskAfter: 13e9, duplicateAfter: 0, rejoinNet: 0, diskAfterRejoin: 13e9, coldJoins: 2, rejoinJoins: 1 },
       { map: "Fjordur", menuNet: null, worldNet: null, gameReadToWorld: null, joinSeconds: null, diskAfter: null, duplicateAfter: null, rejoinNet: null, diskAfterRejoin: null, error: "testmap failed" },
     ]);
-    expect(md).toContain("| TheIsland | 0.50 | 4.20 | 12.00 | 13.00 | 0.00 | 0.00 | 13.00 |");
-    expect(md).toContain("| Fjordur | - | - | - | - | - | - | - | testmap failed");
+    expect(md).toContain("| TheIsland | 0.50 | 4.20 | 12.00 | 13.00 | 0.00 | 0.00 | 13.00 | 60 | 2, 1 |");
+    expect(md).toContain("| Fjordur | - | - | - | - | - | - | - | - | -, - | testmap failed");
   });
 
   test("the rule: re-join fetches nothing, packed cache empty, nothing twice", () => {
