@@ -45,7 +45,7 @@ journalctl --user --since "-${o.hours}h" --no-pager -o json 2>/dev/null | python
 }
 
 export interface SwapRow { name: string; size_kb: number; used_kb: number; prio: number }
-export interface Pass { map: string; t: number; reason: string; clients: number; out_mb: number; wall_s: number; kernel_s: number; logged: boolean }
+export interface Pass { map: string; t: number; reason: string; clients: number; out_mb: number; wall_s: number; kernel_s: number; logged: boolean; pauses: number }
 export interface MapCpu { map: string; pid: number; rss_mb: number; user_pct: number; kernel_pct: number; cold_pct: number; top: { name: string; pct: number }[] }
 export interface Live { window_s: number; nproc: number; maps: MapCpu[]; swaps: SwapRow[]; mem: Record<string, number>; vm: Record<string, number>; passes: Pass[] }
 
@@ -61,7 +61,8 @@ export function parsePass(unit: string, t: number, msg: string): Pass | null {
   const wall = Number(wallMs) / 1000;
   const batchKb = reason === "post-boot" ? 256 : 128;
   const est = Math.max(0, wall - ((outMb * 1024) / batchKb) * 0.00106);
-  return { map: mapName(unit), t, reason: reason!, clients: Number(clients), out_mb: outMb, wall_s: wall, kernel_s: kernel !== undefined ? Number(kernel) : est, logged: kernel !== undefined };
+  const pauses = Number(msg.match(/, paused (\d+) x [\d.]+ s at the swap-slot edge/)?.[1] ?? 0);
+  return { map: mapName(unit), t, reason: reason!, clients: Number(clients), out_mb: outMb, wall_s: wall, kernel_s: kernel !== undefined ? Number(kernel) : est, logged: kernel !== undefined, pauses };
 }
 
 export function parseLive(out: string): Live {

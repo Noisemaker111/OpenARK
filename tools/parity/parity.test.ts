@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { shQuote } from "../../ark-render/tools/lib/ssh.ts";
 import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault } from "./cases.ts";
 import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { bootScript, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, peekScript, planStart, PROGRESS_LINE, requestText, resources, START_LEAD_S, upWithMask, waveRoom } from "./run.ts";
+import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, parseSettle, peekScript, planStart, PROGRESS_LINE, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, upWithMask, waveRoom } from "./run.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -254,4 +255,83 @@ test("cases openark land is running right now only warn in the check beside them
   expect(without.errors.some((e: string) => e.startsWith("arkfix-defaults:"))).toBe(true);
   const pending = parityGate(false, empty, new Set(["arkfix-defaults", "stock-vs-stock"]));
   expect(pending.errors.some((e: string) => e.startsWith("arkfix-defaults:") || e.startsWith("stock-vs-stock:"))).toBe(false);
+});
+
+describe("boot settles before the empty window", () => {
+  // Side B of run ndiwey (Dec 14, the box at the swap-slot edge): a save during the 19-minute boot pass
+  // queued a save reclaim, the boot pass stopped at its pause budget and ran again 6 minutes later.
+  const pass1 = "arkfix: ram/cold post-boot reclaim (observe 15 s, clients=0): rss 3609.8->1625.1 MB paged_out=2970.0 MB hot_dirty=42.5 MB hot_ws_kept=0.0 MB already_swapped=0.0 MB (33565 madvise calls, 0 errs=0, swap_stopped=true, 1158802 ms, kernel 35.8 s = 11.2 ms/MB, paused 9 x 972 s at the swap-slot edge)";
+  const save = "arkfix: ram/cold save-world reclaim (observe 5 s, clients=0): rss 2155.4->1265.9 MB paged_out=959.5 MB hot_dirty=820.9 MB hot_ws_kept=295.0 MB already_swapped=1466.3 MB (38374 madvise calls, 0 errs=0, swap_stopped=false, 156936 ms, kernel 11.7 s = 11.3 ms/MB, paused 3 x 105 s at the swap-slot edge)";
+  const pass2 = "arkfix: ram/cold post-boot reclaim (observe 15 s, clients=0): rss 1284.3->179.0 MB paged_out=1390.2 MB hot_dirty=25.1 MB hot_ws_kept=0.0 MB already_swapped=3303.4 MB (28620 madvise calls, 0 errs=0, swap_stopped=false, 77357 ms, kernel 14.8 s = 6.0 ms/MB, paused 2 x 15 s at the swap-slot edge)";
+  const pause = "arkfix: ram/cold paging out costs 59 ms of kernel CPU per MB (normal 1-13): the slot target /swapfile-ark has 14 MB free; kernel 6.8 scans a nearly full device for every slot; pausing 15 s (swap: swapfile 8191/8191 MB p-2)";
+  const journal = [
+    pause,
+    "arkfix: ram/cold detected SaveWorld completion (t=858.1s); scheduling zero-drift re-reclaim",
+    pass1,
+    pause,
+    save,
+    "arkfix: ram/cold learned 75.6 MB refaulted within the window into the idle set (busy 0.0 MB, idle 75.6 MB)",
+    pause,
+    pass2,
+    "arkfix: ram/cold snapshotted read-hot working set: 164.4 MB (42092 pages, settled_rss=248.9 MB)",
+  ];
+
+  test("a side waits for its post-boot reclaim only when arkfix runs both RAM_OPT and RAM_COLD", () => {
+    const defaults = findCase("arkfix-defaults").b.mask;
+    expect(bootReclaims(defaults)).toBe(true);
+    expect(bootReclaims(0n)).toBe(false);
+    expect(bootReclaims(findCase("arkfix-ram-cold").b.mask)).toBe(false);
+    expect(bootReclaims(findCase("arkfix-ram-opt").b.mask)).toBe(false);
+  });
+
+  test("a side settles on its last unstopped boot pass with no queued re-reclaim left", () => {
+    expect(settleWalk(journal)).toEqual({ passes: [pass1, save, pass2], settledAt: 7 });
+    // Without the stop or the save, the first boot pass settles it.
+    expect(settleWalk([pass1.replace("swap_stopped=true", "swap_stopped=false")]).settledAt).toBe(0);
+    // A queued re-reclaim holds it until that job ran or was dropped.
+    const queued = ["arkfix: ram/cold detected livemods reload; scheduling zero-drift re-reclaim", pass2];
+    expect(settleWalk(queued).settledAt).toBe(null);
+    expect(settleWalk([...queued, "arkfix: ram/cold livemods-reload deferred (swap guard: low); purged jemalloc/CAS cleanly, backing off"]).settledAt).toBe(2);
+    expect(settleWalk(journal.slice(0, 7)).settledAt).toBe(null);
+  });
+
+  test("the rules read arkfix's own log formats", () => {
+    const cold = readFileSync(resolve(import.meta.dir, "../../ark-render/crates/arkfix/src/ram/cold.rs"), "utf8");
+    const ram = readFileSync(resolve(import.meta.dir, "../../ark-render/crates/arkfix/src/ram/mod.rs"), "utf8");
+    for (const f of ['"arkfix: ram/cold {} reclaim (observe', "swap_stopped={}", '"arkfix: ram/cold {} deferred (swap guard:', '"arkfix: ram/cold clear_refs failed ({}); skipping pass"', 'Self::PostBoot => "post-boot"', 'Self::SaveWorld => "save-world"', 'Self::LivemodsReload => "livemods-reload"'])
+      expect(cold).toContain(f);
+    expect(ram).toContain('"arkfix: ram/cold detected SaveWorld completion (t={save_t:.1}s); scheduling zero-drift re-reclaim"');
+    expect(ram).toContain('"arkfix: ram/cold detected livemods reload; scheduling zero-drift re-reclaim"');
+  });
+
+  test("the wait covers a boot pass stopped at the swap-slot edge and its re-run", () => {
+    expect(bootReclaimWaitS("pub const PAUSE_BUDGET_MS: u64 = 15 * 60 * 1000;")).toBe(2400);
+    expect(bootReclaimWaitS()).toBeGreaterThanOrEqual(600);
+    expect(() => bootReclaimWaitS("nothing here")).toThrow(/PAUSE_BUDGET_MS/);
+  });
+
+  test("the settle script follows the journal of reclaiming sides with awk built from the same rules", () => {
+    const s = settleScript(["p-a", "p-b", "p-c"], [false, true, true], 2400);
+    expect(s.match(/^settle [ABC] p-[abc] [01] /gm)).toEqual(["settle A p-a 0 ", "settle B p-b 1 ", "settle C p-c 1 "]);
+    // From this game process's start: a line from an earlier boot of the same unit never counts.
+    expect(s).toContain('journalctl --user -u "$1" --since "@$3" -o cat -n all -f > "$f"');
+    expect(s).toContain("follow ark-test-$2.service 2400 $(( BT + ${s:-0} / HZ ))");
+    expect(s).toContain("/proc/$p/smaps_rollup");
+    const awk = settleAwk("B");
+    for (const r of Object.values(SETTLE_RULES)) expect(awk).toContain(r.source);
+    expect(awk).toContain('print "RECLAIM B"');
+    expect(s).toContain(shQuote(awk));
+  });
+
+  test("boot cost per side sums every pass before it settled", () => {
+    const out = `HZ 100 BTIME 1797000000\nSETTLE A 1797257500.5 12000 25700000 4084436 4010788\n${[pass1, save, pass2].map((l) => `PASS B ${l}`).join("\n")}\nRECLAIM B\nSETTLE B 1797258718.2 30600 25700100 183296 170000\nSETTLE C 1797258718.0 9000 25700200 3000000 2900000\nNORECLAIM C\n`;
+    const b = parseSettle(out);
+    expect(b.A).toEqual({ secs: 500.5, cpu_s: 120, rss_mb: 3989, reclaim: null, settled: true });
+    expect(b.B!.reclaim).toEqual({ passes: 3, out_mb: 5319.7, wall_s: 1393.1, kernel_s: 62.3, kernel_logged: true, pauses: 14 });
+    expect(b.B!.secs).toBe(1717.2);
+    expect(b.C!.settled).toBe(false);
+    expect(bootText(b.B)).toBe("1717.2 s, 306 CPU-s, RSS 179 MB; reclaim 5320 MB in 3 pass(es), 1393.1 s, kernel 62.3 s, 14 pause(s) at the swap-slot edge");
+    expect(bootText(b.C)).toMatch(/NOT SETTLED/);
+    for (const l of ["SETTLE B 1.0 2 3 4 5", `PASS B ${pass1}`, "RECLAIM B", "NORECLAIM C"]) expect(PROGRESS_LINE.test(l)).toBe(true);
+  });
 });

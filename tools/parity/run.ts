@@ -4,18 +4,21 @@
 //   openark parity diff <a.jsonl> <b.jsonl>  compare two probe files
 //   openark parity gate [--release]          the check.ts / app-release gate
 // A run: builds this checkout's arkfix + livemods (the live build), brings up one stock testmap plus
-// one per case from the same save (hashes must match), writes parity.req to all at once (A = stock,
-// B, C, ... = the changes; `arkfix-mask-<hex>` is any ad-hoc mask, for bisecting),
-// samples CPU and RAM at each phase edge on the probe's own rows, pulls both parity.jsonl, diffs them
-// and appends the record to tools/parity/ledger.json.
+// one per case from the same save (hashes must match), waits until every side has settled (a side
+// whose arkfix pages out what boot touched finishes that work first, `SETTLE_RULES`; its boot cost
+// is recorded apart), writes parity.req to all at once (A = stock, B, C, ... = the changes;
+// `arkfix-mask-<hex>` is any ad-hoc mask, for bisecting), samples CPU and RAM at each phase edge on
+// the probe's own rows, pulls both parity.jsonl, diffs them and appends the record to
+// tools/parity/ledger.json.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parsePass } from "../../ark-render/tools/vps/profile-live.ts";
 import { buildServerLibs } from "../../ark-render/tools/vps/live.ts";
 import { shQuote, sshRun } from "../../ark-render/tools/lib/ssh.ts";
-import { type Case, cases, findCase, hex, ROOT, type Side } from "./cases.ts";
+import { ARKFIX_LIB, type ArkfixBits, arkfixBits, type Case, cases, findCase, hex, ROOT, type Side } from "./cases.ts";
 import { compare, verdictTable } from "./diff.ts";
 import { gateText, parityGate } from "./gate.ts";
-import { codeHash, type Ledger, type ParityRecord, readLedger, type Resources, sideOf, writeLedger } from "./ledger.ts";
+import { type Boot, codeHash, type Ledger, type ParityRecord, readLedger, type Resources, sideOf, writeLedger } from "./ledger.ts";
 import { parseProbe } from "./probe.ts";
 
 const OUT = resolve(ROOT, "target/parity");
@@ -58,6 +61,137 @@ export function planStart(peeks: { world_time: number; candidates: [string, numb
 
 /** Side labels in measure output: A is the stock side, B, C, ... one per change run with it. */
 export const sideLabel = (i: number) => String.fromCharCode(65 + i);
+
+/** A side boots one cold-reclaim pass when its arkfix runs RAM_OPT (which schedules the pass after
+ *  the post-stasis trim, ram/mod.rs) and RAM_COLD (which runs it, ram/cold.rs). */
+export function bootReclaims(mask: bigint, b: ArkfixBits = arkfixBits()): boolean {
+  return ["BIT_RAM_OPT", "BIT_RAM_COLD"].every((n) => {
+    const bit = b.bits.get(n);
+    if (bit === undefined) throw new Error(`${ARKFIX_LIB}: ${n} not found; teach tools/parity/run.ts which sides boot-reclaim`);
+    return ((mask >> BigInt(bit)) & 1n) === 1n;
+  });
+}
+
+/** How a side's journal says its boot reclaim work is over (ram/cold.rs, ram/mod.rs). arkfix keeps one
+ *  pending job; a post-boot pass that stops at the swap-slot edge (`swap_stopped=true`) is deferred
+ *  and runs again once swap frees up, and a world save or livemods reload queues a re-reclaim. A side
+ *  has settled when its last post-boot pass finished unstopped and no queued re-reclaim is left (Dec 14:
+ *  settling on the first post-boot line left a deferred boot pass and a save reclaim, queued by a save
+ *  during the 19-minute boot pass, inside the empty window: B 12.9% CPU against A 4.8%). Every rule is
+ *  a POSIX ERE as well, so the awk that waits on the box and `settleWalk` here read lines alike. */
+export const SETTLE_RULES = {
+  /** Any pass's end, with its numbers. */
+  pass: /arkfix: ram\/cold [a-z-]+ reclaim \(/,
+  /** A save or livemods reload queued a re-reclaim. */
+  queued: /arkfix: ram\/cold detected .*scheduling zero-drift re-reclaim/,
+  /** The queued job ran, or was dropped (swap guard, clear_refs failure). */
+  ran: /arkfix: ram\/cold (save-world|livemods-reload) (reclaim|deferred) \(|arkfix: ram\/cold clear_refs failed \((save-world|livemods-reload)\)/,
+  boot: /arkfix: ram\/cold post-boot reclaim \(/,
+  /** Of a post-boot line: it finished; `swap_stopped=true` means it will run again. */
+  bootDone: /swap_stopped=false/,
+} as const;
+
+/** `SETTLE_RULES` over journal lines: each pass's line and the index of the line the side settled on. */
+export function settleWalk(lines: string[]): { passes: string[]; settledAt: number | null } {
+  const passes: string[] = [];
+  let [queued, bootDone] = [false, false];
+  for (const [i, l] of lines.entries()) {
+    if (SETTLE_RULES.pass.test(l)) passes.push(l);
+    if (SETTLE_RULES.queued.test(l)) queued = true;
+    if (SETTLE_RULES.ran.test(l)) queued = false;
+    if (SETTLE_RULES.boot.test(l)) bootDone = SETTLE_RULES.bootDone.test(l);
+    if (bootDone && !queued) return { passes, settledAt: i };
+  }
+  return { passes, settledAt: null };
+}
+
+/** The awk the box runs on a side's journal: `PASS <label> <line>` per pass, `RECLAIM <label>` and exit 0
+ *  where `settleWalk` settles, exit 1 if the journal ends first (the wait timed out). */
+export function settleAwk(label: string): string {
+  const r = SETTLE_RULES;
+  return [
+    `/${r.pass.source}/ { print "PASS ${label} " $0; fflush() }`,
+    `/${r.queued.source}/ { q = 1 }`,
+    `/${r.ran.source}/ { q = 0 }`,
+    `/${r.boot.source}/ { d = ($0 ~ /${r.bootDone.source}/) }`,
+    `d && !q { print "RECLAIM ${label}"; ok = 1; exit 0 }`,
+    `END { if (!ok) exit 1 }`,
+  ].join("\n");
+}
+
+export const COLD_SWAP_RS = "ark-render/crates/arkfix/src/ram/cold/swap.rs";
+
+/** Seconds a side may take to settle: two post-boot passes (the first stopped at the swap-slot edge,
+ *  then its re-run), each up to arkfix's pause budget (read from swap.rs) plus 5 minutes of work. */
+export function bootReclaimWaitS(text = readFileSync(resolve(ROOT, COLD_SWAP_RS), "utf8")): number {
+  const m = /pub const PAUSE_BUDGET_MS: u64 = ([\d_ *]+);/.exec(text);
+  if (!m) throw new Error(`${COLD_SWAP_RS}: PAUSE_BUDGET_MS not found`);
+  return 2 * (Math.round(m[1]!.split("*").reduce((p, x) => p * Number(x.trim().replace(/_/g, "")), 1) / 1000) + 300);
+}
+
+/** Bash run on the box: each side that boot-reclaims follows its unit's journal from its game
+ *  process's start (through a FIFO, so the wait ends on the line itself) with `settleAwk`, up to
+ *  `waitS`; then each side is snapshotted at that moment (a side with no reclaim at once):
+ *  `SETTLE <label> <epoch> <cpu ticks> <start ticks since boot> <rss kB> <pss kB>`, after its
+ *  `PASS` lines and `RECLAIM <label>` or, on timeout, `NORECLAIM <label>`. */
+export function settleScript(names: string[], reclaims: boolean[], waitS: number): string {
+  const sides = names.map((n, i) => ({ n, l: sideLabel(i), r: reclaims[i] ? 1 : 0 }));
+  return `set -u
+HZ=$(getconf CLK_TCK); BT=$(awk '/^btime/{print $2}' /proc/stat)
+echo "HZ $HZ BTIME $BT"
+pid() { cat /srv/ark/testmaps/$1/state/child.pid 2>/dev/null || cat /srv/ark/testmaps/$1/child.pid 2>/dev/null || systemctl --user show -p MainPID --value ark-test-$1.service; }
+follow() {
+  f=$(mktemp -u); mkfifo "$f"
+  timeout "$2" journalctl --user -u "$1" --since "@$3" -o cat -n all -f > "$f" 2>/dev/null & j=$!
+  awk "$4" < "$f"; r=$?
+  kill $j 2>/dev/null; wait $j 2>/dev/null; rm -f "$f"; return $r
+}
+settle() {
+  p=$(pid $2)
+  if [ "$3" = 1 ]; then
+    s=$(awk '{print $22}' /proc/$p/stat 2>/dev/null)
+    follow ark-test-$2.service ${waitS} $(( BT + \${s:-0} / HZ )) "$4" || echo "NORECLAIM $1"
+  fi
+  echo "SETTLE $1 $(date +%s.%N) $(awk '{print $14+$15, $22}' /proc/$p/stat) $(awk '/^Rss:/{r=$2}/^Pss:/{p=$2}END{print r" "p}' /proc/$p/smaps_rollup)"
+}
+${sides.map((x) => `settle ${x.l} ${x.n} ${x.r} ${shQuote(settleAwk(x.l))} &`).join("\n")}
+wait
+`;
+}
+
+const tenth = (v: number) => Math.round(v * 10) / 10;
+
+/** Each side's boot from the settle step's output. */
+export function parseSettle(out: string): Record<string, Boot> {
+  const hz = Number(/^HZ (\d+)/m.exec(out)?.[1] ?? 100);
+  const btime = Number(/ BTIME (\d+)/.exec(out)?.[1] ?? Number.NaN);
+  const boots: Record<string, Boot> = {};
+  for (const m of out.matchAll(/^SETTLE ([A-Z]) ([\d.]+) (\d+) (\d+) (\d+) (\d+)$/gm)) {
+    const [, side, t, ticks, start, rss] = m as unknown as [string, string, string, string, string, string];
+    const passes = [...out.matchAll(new RegExp(`^PASS ${side} (.*)$`, "gm"))].flatMap((x) => parsePass("", Number(t), x[1]!) ?? []);
+    const sum = (f: (p: (typeof passes)[number]) => number) => tenth(passes.reduce((s, p) => s + f(p), 0));
+    boots[side] = {
+      secs: Number.isFinite(btime) ? tenth(Number(t) - (btime + Number(start) / hz)) : null,
+      cpu_s: tenth(Number(ticks) / hz),
+      rss_mb: Math.round(Number(rss) / 1024),
+      reclaim: passes.length
+        ? { passes: passes.length, out_mb: sum((p) => p.out_mb), wall_s: sum((p) => p.wall_s), kernel_s: sum((p) => p.kernel_s), kernel_logged: passes.every((p) => p.logged), pauses: passes.reduce((s, p) => s + p.pauses, 0) }
+        : null,
+      settled: !new RegExp(`^NORECLAIM ${side}$`, "m").test(out),
+    };
+  }
+  return boots;
+}
+
+/** One side's boot in a line. */
+export function bootText(b?: Boot): string {
+  if (!b) return "no boot snapshot";
+  const r = b.reclaim;
+  const reclaim = r
+    ? `; reclaim ${Math.round(r.out_mb)} MB in ${r.passes} pass(es), ${r.wall_s} s, kernel ${r.kernel_logged ? "" : "~"}${r.kernel_s} s${r.pauses ? `, ${r.pauses} pause(s) at the swap-slot edge` : ""}`
+    : "";
+  return `${b.secs ?? "?"} s, ${b.cpu_s} CPU-s, RSS ${b.rss_mb} MB${reclaim}${b.settled ? "" : " (NOT SETTLED: boot reclaim not over in time)"}`;
+}
 
 /** World seconds past the furthest-ahead side's clock that every side starts at (time to write the
  *  requests before the leader gets there). */
@@ -128,7 +262,7 @@ const t0 = performance.now();
 const say = (msg: string) => console.log(`  [${Math.round((performance.now() - t0) / 1000)}s] ${msg}`);
 
 /** Remote lines worth showing while a step runs: wait progress, probe phases, snapshots. */
-export const PROGRESS_LINE = /^(\[wait|\[testmap\]|started testmap|START_WORLD|SNAP |NO(PEEK|START|ROUTE|END)$|SAVE |host ark has no)/;
+export const PROGRESS_LINE = /^(\[wait|\[testmap\]|started testmap|START_WORLD|SNAP |SETTLE |PASS |RECLAIM |NORECLAIM |NO(PEEK|START|ROUTE|END)$|SAVE |host ark has no)/;
 
 /** Runs `cmd` on the box; lines matching `show` print as they arrive (Dec 14: a 10-min run printed nothing, then died). */
 async function ssh(cmd: string, show?: RegExp): Promise<string> {
@@ -225,6 +359,12 @@ async function run(list: Case[], args: string[]) {
     const boot = bootVerdict(await ssh(bootScript(names)), names.map((n, i) => ({ name: n, label: sideLabel(i), mask: hex(sides[i]!.mask) })), build.hashes);
     for (const l of boot.lines) say(l);
     if (boot.errors.length) throw new Error(`testmaps did not boot what this run asked for; nothing measured:\n  ${boot.errors.join("\n  ")}`);
+    // Boot cost apart from steady state: the empty window starts once every side has settled.
+    const reclaims = sides.map((s) => bootReclaims(s.mask));
+    const waitS = bootReclaimWaitS();
+    if (reclaims.some(Boolean)) say(`waiting for the boot reclaim to finish on ${names.filter((_, i) => reclaims[i]).join(", ")} (up to ${waitS} s); the empty window starts after it`);
+    const boots = parseSettle(await ssh(settleScript(names, reclaims, waitS), PROGRESS_LINE));
+    for (const [i, n] of names.entries()) say(`boot ${sideLabel(i)} ${n}: ${bootText(boots[sideLabel(i)])}`);
     const peekOut = await ssh(peekScript(names, o.seed), PROGRESS_LINE);
     const peekFiles = parseMeasure(peekOut).files;
     const plan = planStart(names.map((_, i) => JSON.parse(peekFiles[sideLabel(i)]?.trim() || "{}")));
@@ -258,7 +398,7 @@ async function run(list: Case[], args: string[]) {
         map,
         save_sha256: h[0]!,
         seconds: { empty: o.empty, route: o.route },
-        resources: { a: ra, b: resources(m, lb) },
+        resources: { a: { ...ra, boot: boots.A }, b: { ...resources(m, lb), boot: boots[lb] } },
         problems: v.problems,
         failed: v.metrics.filter((x) => !x.ok),
         metrics: v.metrics,
@@ -268,6 +408,7 @@ async function run(list: Case[], args: string[]) {
       console.log(`\n== ${c.id} (A vs ${lb})\n${verdictTable(v)}`);
       console.log(`  CPU % empty/route  A ${ra.cpu_pct_empty}/${ra.cpu_pct_route}  B ${rb.cpu_pct_empty}/${rb.cpu_pct_route}`);
       console.log(`  RSS MB A ${ra.rss_mb} B ${rb.rss_mb} | save MB A ${ra.save_mb} B ${rb.save_mb}`);
+      console.log(`  boot (process start to settled, before the empty window)\n    A ${bootText(boots.A)}\n    ${lb} ${bootText(rb.boot)}`);
       const unexpected = c.expect !== "measure" && (c.expect === "pass") !== v.pass;
       if (unexpected) {
         console.log(`  UNEXPECTED: ${c.id} should ${c.expect}`);
