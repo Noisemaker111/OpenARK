@@ -9,7 +9,20 @@ import type { MetricDiff } from "./diff.ts";
 
 export const LEDGER = resolve(import.meta.dir, "ledger.json");
 
-export interface Resources { cpu_pct_empty: number | null; cpu_pct_route: number | null; rss_mb: number | null; pss_mb: number | null; save_mb: number | null }
+/** A side's boot, from process start to the moment it settled: its boot reclaim work over (sides that
+ *  run one; `SETTLE_RULES` in run.ts) or at once. The empty window starts after every side settled. */
+export interface Boot {
+  /** Wall seconds from process start to settled. */
+  secs: number | null;
+  cpu_s: number;
+  rss_mb: number;
+  /** Every reclaim pass before it settled, summed as arkfix logged them (kernel_s estimated from wall time when not logged). */
+  reclaim: { passes: number; out_mb: number; wall_s: number; kernel_s: number; kernel_logged: boolean; pauses: number } | null;
+  /** False when a side's boot reclaim was not over within the wait: its boot cost leaks into the empty window. */
+  settled: boolean;
+}
+
+export interface Resources { cpu_pct_empty: number | null; cpu_pct_route: number | null; rss_mb: number | null; pss_mb: number | null; save_mb: number | null; boot?: Boot }
 
 export interface ParityRecord {
   case: string;
