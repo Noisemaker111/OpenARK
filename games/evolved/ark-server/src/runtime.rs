@@ -1,0 +1,641 @@
+//! Real 30 Hz UE 4.5 / ARK dedicated server simulation loop, live network/RCON/RPC dispatch,
+//! graceful `.ark` v9 save export, and structured `ark-server-diag/v1` summary finalization.
+
+use ark_ai::dino_ai::{DinoAttackEvent, UnstasisCaster};
+use ark_ai::perception::PerceivableActor;
+use ark_movement::server_move::{ClientAdjustment, ReconcileOutcome};
+use ark_native_diag::boot_diag::{PhaseStatus, SaveDiffEvent, TickSummaryEvent, VerdictStatus};
+use ark_server_net::bitstream::{Rotator as NetRotator, Vec3 as NetVec3};
+use ark_server_net::replayout::PropValue;
+use ark_server_net::server::ServerEvent;
+use ark_world::store::ObjectId;
+use ark_world::{TickGroup, TickHandler, TickId, TimerHandle, World};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::boot::BootedServer;
+use crate::diag::{sample_os_memory, summarize_ticks};
+use crate::gameplay_world::{GameplayWorld, tick_tags};
+use crate::net_bridge::PendingRpc;
+use crate::physics_bridge::PhysicsWorld;
+use crate::smoke_client::{SmokeReport, run_smoke_client};
+
+/// Final runtime summary returned when the server shuts down cleanly.
+#[derive(Clone, Debug)]
+pub struct RunSummary {
+    pub map_name: String,
+    pub cold_boot_ms: f64,
+    pub steady_rss_mib: f64,
+    pub tick_summary: TickSummaryEvent,
+    pub players_joined_total: u64,
+    pub rpcs_processed_total: u64,
+    pub rcon_commands_total: u64,
+    pub save_exported_bytes: Option<usize>,
+    pub save_export_byte_identical: Option<bool>,
+    pub smoke_report: Option<SmokeReport>,
+    pub verdict: VerdictStatus,
+}
+
+struct ServerTickHandler<'a> {
+    gameplay: &'a mut GameplayWorld,
+    physics: &'a PhysicsWorld,
+    casters: Vec<UnstasisCaster>,
+    perceivable: Vec<PerceivableActor>,
+    attacks_out: Vec<DinoAttackEvent>,
+}
+
+impl TickHandler for ServerTickHandler<'_> {
+    fn on_tick(
+        &mut self,
+        world: &mut World,
+        group: TickGroup,
+        _tick_id: TickId,
+        target: ObjectId,
+        tag: u32,
+        delta_seconds: f32,
+    ) {
+        match (group, tag) {
+            (TickGroup::PrePhysics, tick_tags::DINO_AI) => {
+                self.gameplay.tick_dino(
+                    world,
+                    self.physics,
+                    target,
+                    delta_seconds,
+                    &self.casters,
+                    &self.perceivable,
+                    &mut self.attacks_out,
+                );
+            }
+            (TickGroup::PostPhysics, tick_tags::CHARACTER_STATUS) => {
+                self.gameplay.tick_player_status(world, target, delta_seconds);
+            }
+            _ => {}
+        }
+    }
+
+    fn on_timer(
+        &mut self,
+        world: &mut World,
+        _handle: TimerHandle,
+        _owner: Option<ObjectId>,
+        callback_id: u64,
+    ) {
+        self.gameplay.handle_timer(world, callback_id);
+    }
+}
+
+impl BootedServer {
+    /// Runs the real UE 4.5 server tick loop until `--max-ticks` is reached, `stop_flag` is set,
+    /// or RCON `DoExit` is received. Performs graceful `.ark` v9 save export and writes diagnostics.
+    pub fn run(mut self, external_stop: Option<Arc<AtomicBool>>) -> Result<RunSummary, String> {
+        let target_hz = self.launch.tick_hz.max(1.0);
+        let dt_secs = 1.0 / target_hz;
+        let dt_f32 = dt_secs as f32;
+        let frame_budget = Duration::from_secs_f64(dt_secs);
+
+        // If `--smoke-client` is enabled, spawn the real loopback UDP + A2S + RCON client now
+        // while the server tick loop is about to drive the bound sockets!
+        let smoke_handle = if self.launch.smoke_client {
+            let game_addr = self.network.bound.game_udp;
+            let query_addr = self.network.bound.query_udp;
+            let rcon_addr = self.network.bound.rcon_tcp;
+            let rcon_pw = self.effective_rcon_password.clone();
+            let server_pw = self.effective_server_password.clone();
+            let expected_map = self.launch.map_name.clone();
+            let active_mods: Vec<u64> = self
+                .mod_runtime
+                .vfs
+                .mounted_mods()
+                .iter()
+                .map(|m| m.mod_id)
+                .collect();
+            Some(std::thread::spawn(move || {
+                run_smoke_client(
+                    game_addr,
+                    query_addr,
+                    rcon_addr,
+                    &rcon_pw,
+                    server_pw.as_deref(),
+                    &expected_map,
+                    &active_mods,
+                )
+            }))
+        } else {
+            None
+        };
+
+        let loop_started = Instant::now();
+        let mut tick_latencies_ms: Vec<f64> =
+            Vec::with_capacity(self.launch.max_ticks.unwrap_or(300).min(100_000) as usize);
+        let mut players_joined_total = 0u64;
+        let mut rpcs_processed_total = 0u64;
+        let mut rcon_commands_total = 0u64;
+        let mut stop_requested = false;
+        let mut tick_num = 0u64;
+
+        while !stop_requested {
+            if let Some(max) = self.launch.max_ticks
+                && tick_num >= max
+            {
+                break;
+            }
+            if let Some(ref flag) = external_stop
+                && flag.load(Ordering::Relaxed)
+            {
+                break;
+            }
+
+            let tick_start = Instant::now();
+            let sim_now = loop_started.elapsed().as_secs_f64();
+
+            // 1. Poll live UDP game socket, process control handshakes/RPCs, run replication.
+            let net_events = self.network.poll_and_tick(dt_secs, sim_now)?;
+            for ev in net_events {
+                match ev {
+                    ServerEvent::PlayerJoined {
+                        connection_id,
+                        steam_id,
+                        player_name,
+                        ..
+                    } => {
+                        players_joined_total += 1;
+                        self.on_player_joined(connection_id, steam_id, player_name)?;
+                    }
+                    ServerEvent::PlayerDisconnected { connection_id, .. } => {
+                        self.on_player_disconnected(connection_id);
+                    }
+                    ServerEvent::RpcReceived { .. } => {
+                        rpcs_processed_total += 1;
+                    }
+                }
+            }
+
+            // 2. Process decoded gameplay RPCs (`ServerMove`, `ServerChatMessage`, `ServerRequestRespawn`).
+            for rpc in self.network.drain_rpcs() {
+                self.dispatch_pending_rpc(rpc, sim_now)?;
+            }
+
+            // 3. Process queued RCON commands against live authoritative state.
+            while let Ok(req) = self.network.rcon_rx.try_recv() {
+                rcon_commands_total += 1;
+                let (reply, should_exit) = self.execute_rcon_command(&req.command);
+                let _ = req.reply_tx.send(reply);
+                if should_exit {
+                    stop_requested = true;
+                }
+            }
+
+            // 4. Reconcile spatial dino stasis/unstasis bubble (`WILD_AI_WAKE`), then advance
+            // UE 4.5 World tick groups + FTimerManager (`WorldClock` -> PrePhysics -> Timers -> PostPhysics).
+            let casters = self.gameplay.build_unstasis_casters();
+            if tick_num == 0 || tick_num.is_multiple_of(15) || !casters.is_empty() {
+                self.gameplay.update_stasis_bubble(&mut self.world, &casters);
+            }
+            let perceivable = self.gameplay.build_perceivable_actors();
+            let mut handler = ServerTickHandler {
+                gameplay: &mut self.gameplay,
+                physics: &self.physics,
+                casters,
+                perceivable,
+                attacks_out: Vec::new(),
+            };
+            let _report = self.world.tick_with(dt_f32, &mut handler);
+            self.gameplay.dino_attacks_emitted += handler.attacks_out.len() as u64;
+
+            // 5. Tick Blueprint world singletons & sync network actor transforms + A2S snapshot.
+            self.gameplay.tick_bp_singletons(dt_f32);
+            self.sync_live_state_to_net();
+
+            if self.gameplay.save_requested {
+                self.gameplay.save_requested = false;
+                if let Some(ref out_path) = self.launch.save_out {
+                    let bytes = self.world.export_save_bytes();
+                    let _ = write_file_atomic(out_path, &bytes);
+                }
+            }
+
+            let elapsed_ms = tick_start.elapsed().as_secs_f64() * 1_000.0;
+            tick_latencies_ms.push(elapsed_ms);
+            tick_num += 1;
+
+            if tick_num == 1 || tick_num.is_multiple_of(150) {
+                let phase = format!("tick_{tick_num}");
+                self.diag.record_rss(
+                    &phase,
+                    Some(self.world.memory_breakdown().total_mib()),
+                    Some(self.world.objects().len() as u64),
+                );
+            }
+
+            if !self.launch.no_sleep {
+                let spent = tick_start.elapsed();
+                if spent < frame_budget {
+                    std::thread::sleep(frame_budget - spent);
+                }
+            }
+        }
+
+        // Wait for `--smoke-client` if spawned and record its verification phase.
+        let mut smoke_report = None;
+        if let Some(handle) = smoke_handle {
+            let t_smoke = Instant::now();
+            let res = handle
+                .join()
+                .map_err(|_| "smoke client thread panicked".to_string())?;
+            match res {
+                Ok(rep) => {
+                    let detail = format!(
+                        "udp_handshake=ok welcome_map='{}' mods_rx={} replicated_bunches={} server_move_ack={} a2s_info=ok a2s_players={} a2s_rules={} rcon_list=ok rcon_save=ok",
+                        rep.welcome_map,
+                        rep.mod_infos_received,
+                        rep.replicated_actor_bunches,
+                        rep.server_move_ack_received,
+                        rep.a2s_player_count,
+                        rep.a2s_rules_count,
+                    );
+                    self.diag.record_phase(
+                        "smoke_client",
+                        PhaseStatus::Ok,
+                        t_smoke.elapsed().as_secs_f64() * 1_000.0,
+                        Some(detail),
+                        None,
+                        None,
+                    );
+                    smoke_report = Some(rep);
+                }
+                Err(e) => {
+                    self.diag.record_phase(
+                        "smoke_client",
+                        PhaseStatus::Fail,
+                        t_smoke.elapsed().as_secs_f64() * 1_000.0,
+                        Some(e.clone()),
+                        None,
+                        None,
+                    );
+                    self.network.shutdown();
+                    self.diag.flush_unhandled(32);
+                    self.diag
+                        .record_verdict(VerdictStatus::Fail, 1, Some(format!("smoke client failed: {e}")));
+                    if let Some(ref diag_path) = self.launch.diag_out {
+                        let _ = self.diag.write_to_file(diag_path);
+                    }
+                    return Err(format!("smoke client failed: {e}"));
+                }
+            }
+        }
+
+        // Sample true steady-state OS RSS at the end of the simulation loop (before shutdown export).
+        let steady_mem = self.diag.record_rss(
+            "steady",
+            Some(self.world.memory_breakdown().total_mib()),
+            Some(self.world.objects().len() as u64),
+        );
+
+        // Graceful shutdown: stop background sockets, export `.ark` v9 save, verify clean parse/round-trip.
+        self.network.shutdown();
+
+        let (save_exported_bytes, save_export_byte_identical) = if let Some(ref save_out) = self.launch.save_out {
+            let t_save = Instant::now();
+            let exported = self.world.export_save_bytes();
+            write_file_atomic(save_out, &exported)?;
+            // Re-parse the exported `.ark` v9 file once and verify byte-identical serialization.
+            let verify_t0 = Instant::now();
+            let parsed = ark_save::read(&exported)
+                .map_err(|e| format!("re-parse exported save {}: {e}", save_out.display()))?;
+            let obj_count = parsed.objects.len();
+            let re_written = ark_save::write(&parsed);
+            drop(parsed);
+            let sd = if exported == re_written {
+                SaveDiffEvent {
+                    save_path: save_out.display().to_string(),
+                    bytes_checked: exported.len() as u64,
+                    byte_identical: true,
+                    objects_checked: obj_count as u64,
+                    diff_count: 0,
+                    first_diff_offset: None,
+                    duration_ms: verify_t0.elapsed().as_secs_f64() * 1_000.0,
+                    detail: None,
+                }
+            } else {
+                SaveDiffEvent::from_save_bytes(
+                    save_out.display().to_string(),
+                    &exported,
+                    &re_written,
+                )?
+            };
+            let identical = sd.byte_identical && sd.diff_count == 0;
+            self.diag.record_phase(
+                "save_export",
+                if identical { PhaseStatus::Ok } else { PhaseStatus::Fail },
+                t_save.elapsed().as_secs_f64() * 1_000.0,
+                Some(format!(
+                    "path={} bytes={} objs={} reparse_byte_identical={identical}",
+                    save_out.display(),
+                    exported.len(),
+                    obj_count,
+                )),
+                Some(self.world.memory_breakdown().total_mib()),
+                Some(self.world.objects().len() as u64),
+            );
+            self.diag.record_save_diff(sd);
+            (Some(exported.len()), Some(identical))
+        } else {
+            (None, None)
+        };
+
+        let tick_summary = summarize_ticks(
+            &tick_latencies_ms,
+            target_hz,
+            self.world.objects().len() as u64,
+            self.world.timers().len() as u64,
+        );
+        self.diag.record_tick_summary(tick_summary.clone());
+        self.diag.flush_unhandled(32);
+
+        let verdict = if self.diag.checks_failed > 0 {
+            VerdictStatus::Fail
+        } else {
+            VerdictStatus::Pass
+        };
+        let exit_code = if verdict == VerdictStatus::Fail { 1 } else { 0 };
+        self.diag.record_verdict(
+            verdict,
+            exit_code,
+            Some(format!(
+                "boot={:.1}ms steady_rss={:.1}MiB ticks={} mean={:.3}ms p99={:.3}ms",
+                self.cold_boot_ms,
+                steady_mem.rss_mib,
+                tick_summary.ticks,
+                tick_summary.mean_ms,
+                tick_summary.p99_ms
+            )),
+        );
+
+        if let Some(ref diag_path) = self.launch.diag_out {
+            self.diag.write_to_file(diag_path)?;
+        }
+
+        let _ = sample_os_memory();
+        Ok(RunSummary {
+            map_name: self.launch.map_name.clone(),
+            cold_boot_ms: self.cold_boot_ms,
+            steady_rss_mib: steady_mem.rss_mib,
+            tick_summary,
+            players_joined_total,
+            rpcs_processed_total,
+            rcon_commands_total,
+            save_exported_bytes,
+            save_export_byte_identical,
+            smoke_report,
+            verdict,
+        })
+    }
+
+    fn on_player_joined(
+        &mut self,
+        connection_id: u32,
+        steam_id: u64,
+        player_name: String,
+    ) -> Result<(), String> {
+        let spawn_pos = [0.0f32, 0.0f32, 96.0f32];
+        let pc_guid = self.network.udp.net.spawn_actor(
+            "ShooterPlayerController",
+            self.network.archetype_player_controller,
+            format!("ShooterPlayerController_{connection_id}"),
+            NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
+            NetRotator::ZERO,
+        )?;
+        let pawn_guid = self.network.udp.net.spawn_actor(
+            "PlayerPawnTest_Male_C",
+            self.network.archetype_player_pawn,
+            format!("PlayerPawn_{connection_id}"),
+            NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
+            NetRotator::ZERO,
+        )?;
+
+        if let Some(pc) = self.network.udp.net.actors.get_mut(&pc_guid) {
+            pc.meta.owner_connection = Some(connection_id);
+            pc.meta.only_relevant_to_owner = true;
+            pc.properties[0] = PropValue::Byte(3); // ROLE_Authority
+            pc.properties[1] = PropValue::Byte(2); // ROLE_AutonomousProxy
+            pc.properties[2] = PropValue::Object(pawn_guid);
+            pc.properties[3] = PropValue::Str(player_name.clone());
+        }
+        if let Some(pawn) = self.network.udp.net.actors.get_mut(&pawn_guid) {
+            pawn.meta.owner_connection = Some(connection_id);
+            pawn.meta.always_relevant = true;
+            pawn.properties[0] = PropValue::Byte(3);
+            pawn.properties[1] = PropValue::Byte(2);
+            pawn.properties[3] = PropValue::Float(100.0);
+            pawn.properties[4] = PropValue::Str(player_name.clone());
+        }
+        if let Some(client) = self.network.udp.net.clients.get_mut(&connection_id) {
+            client.player_controller_guid = Some(pc_guid);
+            client.viewer.location = NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]);
+        }
+
+        self.gameplay.spawn_player_for_connection(
+            &mut self.world,
+            connection_id,
+            steam_id,
+            player_name,
+            pc_guid,
+            pawn_guid,
+            spawn_pos,
+        );
+        self.network.sync_a2s(self.world.clock().world_time_seconds());
+        Ok(())
+    }
+
+    fn on_player_disconnected(&mut self, connection_id: u32) {
+        if let Some(player) = self.gameplay.players.get(&connection_id) {
+            self.network.udp.net.actors.remove(&player.net_pawn_guid);
+            self.network
+                .udp
+                .net
+                .actors
+                .remove(&player.net_controller_guid);
+        }
+        self.gameplay
+            .despawn_player_for_connection(&mut self.world, connection_id);
+        self.network.sync_a2s(self.world.clock().world_time_seconds());
+    }
+
+    fn dispatch_pending_rpc(&mut self, rpc: PendingRpc, sim_now: f64) -> Result<(), String> {
+        match rpc {
+            PendingRpc::ServerMove {
+                connection_id,
+                actor_guid,
+                input,
+            } => {
+                if let Some(outcome) = self.gameplay.handle_server_move(
+                    &mut self.world,
+                    &self.physics,
+                    connection_id,
+                    input,
+                    sim_now,
+                ) {
+                    match outcome {
+                        ReconcileOutcome::Accepted {
+                            adjustment: ClientAdjustment::AckGoodMove { timestamp },
+                            ..
+                        } => {
+                            let _ = self.network.udp.net.send_client_rpc(
+                                connection_id,
+                                actor_guid,
+                                "ClientAckGoodMove",
+                                &[PropValue::Float(timestamp)],
+                            );
+                        }
+                        ReconcileOutcome::Corrected { adjustment, .. }
+                        | ReconcileOutcome::Rejected {
+                            adjustment: Some(adjustment),
+                            ..
+                        } => match adjustment {
+                            ClientAdjustment::AckGoodMove { timestamp } => {
+                                let _ = self.network.udp.net.send_client_rpc(
+                                    connection_id,
+                                    actor_guid,
+                                    "ClientAckGoodMove",
+                                    &[PropValue::Float(timestamp)],
+                                );
+                            }
+                            ClientAdjustment::VeryShortAdjustPosition {
+                                timestamp,
+                                new_loc,
+                                server_movement_mode,
+                                ..
+                            } => {
+                                let _ = self.network.udp.net.send_client_rpc(
+                                    connection_id,
+                                    actor_guid,
+                                    "ClientAdjustPosition",
+                                    &[
+                                        PropValue::Float(timestamp),
+                                        PropValue::Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
+                                        PropValue::Vector(NetVec3::ZERO),
+                                        PropValue::Byte(server_movement_mode),
+                                    ],
+                                );
+                            }
+                            ClientAdjustment::AdjustPosition {
+                                timestamp,
+                                new_loc,
+                                new_vel,
+                                server_movement_mode,
+                                ..
+                            } => {
+                                let _ = self.network.udp.net.send_client_rpc(
+                                    connection_id,
+                                    actor_guid,
+                                    "ClientAdjustPosition",
+                                    &[
+                                        PropValue::Float(timestamp),
+                                        PropValue::Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
+                                        PropValue::Vector(NetVec3::new(new_vel.x, new_vel.y, new_vel.z)),
+                                        PropValue::Byte(server_movement_mode),
+                                    ],
+                                );
+                            }
+                        },
+                        _ => {}
+                    }
+                }
+            }
+            PendingRpc::ServerChat {
+                connection_id,
+                message,
+            } => {
+                let sender = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .map(|p| p.player_name.clone())
+                    .unwrap_or_else(|| format!("Conn_{connection_id}"));
+                self.network
+                    .udp
+                    .net
+                    .chat_log
+                    .push(format!("{sender}: {message}"));
+            }
+            PendingRpc::ServerRequestRespawn { connection_id } => {
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                    p.movement.location = ark_movement::math::Vec3::new(0.0, 0.0, 96.0);
+                    p.movement.velocity = ark_movement::math::Vec3::ZERO;
+                    p.status.set_all_stats_to_max();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn execute_rcon_command(&mut self, cmd: &str) -> (String, bool) {
+        let trimmed = cmd.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        match lower.as_str() {
+            "saveworld" => {
+                // Export snapshot without blocking the real-time tick loop on disk fsync.
+                if let Some(ref out_path) = self.launch.save_out {
+                    let bytes = self.world.export_save_bytes();
+                    let dest = out_path.clone();
+                    let _ = std::thread::spawn(move || {
+                        let _ = write_file_atomic(&dest, &bytes);
+                    });
+                }
+                ("World Saved".into(), false)
+            }
+            "doexit" => ("Exiting...".into(), true),
+            "serverstatus" => {
+                let mem = sample_os_memory();
+                let s = format!(
+                    "map={} players={} objects={} dinos={} awake_dinos={} structs={} rss={:.1}MiB",
+                    self.launch.map_name,
+                    self.gameplay.players.len(),
+                    self.world.objects().len(),
+                    self.gameplay.dino_stubs.len(),
+                    self.gameplay.active_dinos.len(),
+                    self.gameplay.structures.len(),
+                    mem.rss_mib,
+                );
+                (s, false)
+            }
+            _ => (self.network.udp.net.handle_rcon_command(trimmed), false),
+        }
+    }
+
+    fn sync_live_state_to_net(&mut self) {
+        let world_time = self.world.clock().world_time_seconds();
+        self.network.update_game_state(world_time);
+        for p in self.gameplay.players.values() {
+            let loc = p.movement.location;
+            let vel = p.movement.velocity;
+            let rot = p.movement.rotation;
+            self.network.sync_actor_transform(
+                p.net_pawn_guid,
+                [loc.x, loc.y, loc.z],
+                [vel.x, vel.y, vel.z],
+                [rot.pitch, rot.yaw, rot.roll],
+            );
+            if let Some(c) = self.network.udp.net.clients.get_mut(&p.connection_id) {
+                c.viewer.location = NetVec3::new(loc.x, loc.y, loc.z);
+            }
+        }
+        self.network.sync_a2s(world_time);
+    }
+}
+
+fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("create dir {}: {e}", parent.display()))?;
+    }
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("ark.{}.{seq}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path)
+        .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), path.display()))
+}

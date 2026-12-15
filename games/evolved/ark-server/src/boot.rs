@@ -1,0 +1,753 @@
+//! Structured 8-phase boot orchestrator for `ark-server`.
+//!
+//! Emits `ark-server-diag/v1` JSONL phase timings, `/proc/self/status` `VmRSS` snapshots,
+//! save fidelity checks, and ranked unhandled symbol diagnostics at every stage:
+//! 1. `mount_vfs` — mounts base `ShooterGame/Content` + `SeekFreeContent` + ordered `-ActiveMods`
+//! 2. `load_config` — parses `GameUserSettings.ini` + `Game.ini` + `Engine.ini` + CLI overrides
+//! 3. `stack_pgd` — stacks base + mod `PrimalGameData` remaps & builds O(1) `EngramOverrideIndex`
+//! 4. `load_save_world` — loads `.ark` v9 world save + `.arkprofile`/`.arktribe` into `ark-world`
+//! 5. `hydrate_gameplay` — hydrates `ark-gameplay` + `ark-ai` + `ark-world` tick/timer registrations
+//! 6. `load_physics_nav` — extracts cooked `.umap` PhysX collision/heightfields + Recast navmesh
+//! 7. `bind_bpvm` — loads mod/singleton Blueprint bytecode into `ark-bpvm` + thunk census
+//! 8. `bind_network` — binds real UDP game port, UDP A2S query port, and TCP Source RCON port
+
+use ark_ai::navmesh::{DtNavMeshParams, NavMesh};
+use ark_bpvm::load_package_bytes;
+use ark_mods_runtime::ini::{EngramOverrideIndex, ServerConfig};
+use ark_mods_runtime::pgd::PrimalGameDataStack;
+use ark_mods_runtime::vfs::VirtualFs;
+use ark_mods_runtime::ModRuntime;
+use ark_native_diag::boot_diag::{PhaseStatus, SaveDiffEvent, Severity, UnhandledKind};
+use ark_native_diag::thunk_census::CensusBuilder;
+use ark_package::Package;
+use ark_physics::channel::CollisionFilter;
+use ark_physics::geometry::{GeometryStore, ShapeId};
+use ark_physics::math::Transform as PhysTransform;
+use ark_physics::package::extract_package_collision;
+use ark_physics::scene::StaticSceneBuilder;
+use ark_server_net::bitstream::{Rotator as NetRotator, Vec3 as NetVec3};
+use ark_world::store::ObjectKind;
+use ark_world::World;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use crate::cli::LaunchConfig;
+use crate::diag::DiagRecorder;
+use crate::gameplay_world::{GameplayWorld, HydrationReport};
+use crate::net_bridge::NetworkRuntime;
+use crate::physics_bridge::PhysicsWorld;
+
+pub const SERVER_VERSION: &str = "0.1.0-native-ase";
+const BASE_PGD_VPATH: &str = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP";
+
+/// Fully booted native ASE dedicated server ready for the 30 Hz simulation loop.
+pub struct BootedServer {
+    pub launch: LaunchConfig,
+    pub mod_runtime: ModRuntime,
+    pub engram_index: EngramOverrideIndex,
+    pub world: World,
+    pub gameplay: GameplayWorld,
+    pub physics: PhysicsWorld,
+    pub network: NetworkRuntime,
+    pub diag: DiagRecorder,
+    pub hydration: HydrationReport,
+    pub effective_rcon_password: String,
+    pub effective_server_password: Option<String>,
+    pub source_save_path: Option<PathBuf>,
+    pub cold_boot_ms: f64,
+    pub bp_classes_loaded: usize,
+    pub bp_functions_loaded: usize,
+}
+
+impl BootedServer {
+    /// Executes the full 8-phase structured server boot sequence.
+    pub fn boot(mut launch: LaunchConfig) -> Result<Self, String> {
+        let boot_started = Instant::now();
+        let build_sha = option_env!("OPENARK_BUILD_SHA").unwrap_or("dev");
+        let mut diag = DiagRecorder::new(&launch.map_name, SERVER_VERSION, build_sha, launch.tick_hz);
+
+        // ------------------------------------------------------------------
+        // Phase 1: Mount VFS (base Content + SeekFreeContent + -ActiveMods)
+        // ------------------------------------------------------------------
+        let t0 = Instant::now();
+        let mut vfs = VirtualFs::new();
+        let mut base_files = 0usize;
+        let mut seek_files = 0usize;
+        let mut mounted_mod_count = 0usize;
+        let mut vfs_status = PhaseStatus::Ok;
+        let mut vfs_notes: Vec<String> = Vec::new();
+
+        // First peek at INI config if CLI didn't specify `-ActiveMods=` so we mount INI mods too.
+        let pre_config = load_ini_bundle(&launch);
+        if launch.active_mods.is_empty() && !pre_config.user_settings.active_mods.is_empty() {
+            launch.active_mods = pre_config.user_settings.active_mods.clone();
+        }
+
+        if let Some(content_dir) = &launch.content_dir {
+            match vfs.mount_base_dir(content_dir) {
+                Ok(n) => base_files = n,
+                Err(e) => {
+                    vfs_status = PhaseStatus::Warn;
+                    vfs_notes.push(format!("base_content: {e}"));
+                }
+            }
+            if let Some(shooter_game) = content_dir.parent() {
+                let seek_free = shooter_game.join("SeekFreeContent");
+                if seek_free.is_dir()
+                    && let Ok(n) = vfs.mount_seek_free_dir(&seek_free)
+                {
+                    seek_files = n;
+                }
+            }
+            if !launch.active_mods.is_empty() {
+                let mods_dir = content_dir.join("Mods");
+                match vfs.mount_mods_dir(&mods_dir, &launch.active_mods) {
+                    Ok(ms) => mounted_mod_count = ms.len(),
+                    Err(e) => {
+                        vfs_status = PhaseStatus::Warn;
+                        vfs_notes.push(format!("mods: {e}"));
+                    }
+                }
+            }
+        } else {
+            vfs_notes.push("no --content-dir specified (headless/synthetic mode)".into());
+        }
+
+        let vfs_stats = vfs.stats();
+        let vfs_detail = format!(
+            "base={base_files} seek_free={seek_files} mods={mounted_mod_count} total_entries={} shadowed={}{}",
+            vfs_stats.total_entries,
+            vfs_stats.shadowed_paths,
+            if vfs_notes.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", vfs_notes.join("; "))
+            }
+        );
+        diag.record_phase(
+            "mount_vfs",
+            vfs_status,
+            t0.elapsed().as_secs_f64() * 1_000.0,
+            Some(vfs_detail),
+            Some(vfs_stats.estimated_heap_bytes as f64 / (1024.0 * 1024.0)),
+            None,
+        );
+
+        // ------------------------------------------------------------------
+        // Phase 2: Load & merge INI configuration
+        // ------------------------------------------------------------------
+        let t0 = Instant::now();
+        let mut config = pre_config;
+        if !launch.active_mods.is_empty() {
+            config.user_settings.active_mods = launch.active_mods.clone();
+        }
+        if let Some(ref sn) = launch.session_name {
+            config.user_settings.session_name = sn.clone();
+        }
+        if let Some(ref pw) = launch.server_password {
+            config.user_settings.server_password = pw.clone();
+        }
+        if let Some(ref apw) = launch.server_admin_password {
+            config.user_settings.server_admin_password = apw.clone();
+        }
+        if let Some(mp) = launch.max_players {
+            config.user_settings.max_players = mp;
+        }
+        if config.user_settings.session_name.is_empty() {
+            config.user_settings.session_name = format!("OpenARK Native {}", launch.map_name);
+        }
+
+        let effective_rcon_password = if !config.user_settings.server_admin_password.is_empty() {
+            config.user_settings.server_admin_password.clone()
+        } else {
+            "openark-native-rcon".to_string()
+        };
+        let effective_server_password = (!config.user_settings.server_password.is_empty())
+            .then(|| config.user_settings.server_password.clone());
+
+        let cfg_status = if config.game.parse_warnings.is_empty() {
+            PhaseStatus::Ok
+        } else {
+            PhaseStatus::Warn
+        };
+        let cfg_detail = format!(
+            "session='{}' max_players={} pve={} mods={} engram_overrides={} npc_replacements={} xp={:.2}x tame={:.2}x harvest={:.2}x warnings={}",
+            config.user_settings.session_name,
+            config.user_settings.max_players,
+            config.user_settings.server_pve,
+            config.user_settings.active_mods.len(),
+            config.game.override_engram_entries.len(),
+            config.game.npc_replacements.len(),
+            config.user_settings.xp_multiplier,
+            config.user_settings.taming_speed_multiplier,
+            config.user_settings.harvest_amount_multiplier,
+            config.game.parse_warnings.len(),
+        );
+        diag.record_phase(
+            "load_config",
+            cfg_status,
+            t0.elapsed().as_secs_f64() * 1_000.0,
+            Some(cfg_detail),
+            Some(config.estimated_heap_bytes() as f64 / (1024.0 * 1024.0)),
+            None,
+        );
+
+        // ------------------------------------------------------------------
+        // Phase 3: Stack PrimalGameData layers & build O(1) EngramOverrideIndex
+        // ------------------------------------------------------------------
+        let t0 = Instant::now();
+        let (pgd, pgd_status, pgd_err) = if vfs.is_empty() {
+            (PrimalGameDataStack::new(), PhaseStatus::Ok, None)
+        } else {
+            match PrimalGameDataStack::load_from_vfs(&vfs, Some(BASE_PGD_VPATH)) {
+                Ok(stack) => (stack, PhaseStatus::Ok, None),
+                Err(e) => (PrimalGameDataStack::new(), PhaseStatus::Warn, Some(e)),
+            }
+        };
+        let pgd_stats = pgd.stats();
+        let mod_runtime = ModRuntime::new(vfs, config, pgd);
+        let engram_index = mod_runtime.build_engram_index();
+        let pgd_detail = format!(
+            "layers={} engrams={} removed={} items={} extra_structs={} singletons={} remaps(item={},npc={},engram={},spawn={}){}",
+            pgd_stats.layers_loaded,
+            pgd_stats.total_engrams,
+            pgd_stats.removed_engrams,
+            pgd_stats.master_items,
+            pgd_stats.extra_structures,
+            pgd_stats.world_singletons,
+            pgd_stats.item_remaps,
+            pgd_stats.npc_remaps,
+            pgd_stats.engram_remaps,
+            pgd_stats.spawn_entry_remaps,
+            pgd_err
+                .as_deref()
+                .map(|e| format!(" warn={e}"))
+                .unwrap_or_default(),
+        );
+        diag.record_phase(
+            "stack_pgd",
+            pgd_status,
+            t0.elapsed().as_secs_f64() * 1_000.0,
+            Some(pgd_detail),
+            Some(mod_runtime.estimated_heap_bytes() as f64 / (1024.0 * 1024.0)),
+            None,
+        );
+
+        // ------------------------------------------------------------------
+        // Phase 4: Load `.ark` v9 world save + `.arkprofile` / `.arktribe`
+        // ------------------------------------------------------------------
+        let t0 = Instant::now();
+        let rules = GameplayWorld::rules_from_config(&mod_runtime.config);
+        let mut gameplay = GameplayWorld::new(rules);
+
+        let source_save_path = launch.resolved_save_file();
+        let (mut world, save_detail, save_verify_ev) = if let Some(ref save_path) = source_save_path {
+            let raw_bytes = std::fs::read(save_path)
+                .map_err(|e| format!("read save {}: {e}", save_path.display()))?;
+            let (world, stats) = World::load_save_bytes(&raw_bytes)
+                .map_err(|e| format!("parse save {}: {e}", save_path.display()))?;
+            // Verify byte-identical `.ark` v9 round-trip right after load before any ticks mutate state.
+            // Fast path: when raw bytes match exactly, skip allocating two extra `ark_save::Save` DOMs.
+            let verify_t0 = Instant::now();
+            let exported = world.export_save_bytes();
+            let sd = if raw_bytes == exported {
+                SaveDiffEvent {
+                    save_path: save_path.display().to_string(),
+                    bytes_checked: raw_bytes.len() as u64,
+                    byte_identical: true,
+                    objects_checked: stats.objects_loaded as u64,
+                    diff_count: 0,
+                    first_diff_offset: None,
+                    duration_ms: verify_t0.elapsed().as_secs_f64() * 1_000.0,
+                    detail: None,
+                }
+            } else {
+                SaveDiffEvent::from_save_bytes(
+                    save_path.display().to_string(),
+                    &raw_bytes,
+                    &exported,
+                )?
+            };
+            let detail = format!(
+                "path={} bytes={} objs={} links={} game_time={:.1}s byte_identical={}",
+                save_path.display(),
+                raw_bytes.len(),
+                stats.objects_loaded,
+                stats.hierarchy_links,
+                world.clock().world_time_seconds(),
+                sd.byte_identical,
+            );
+            (world, detail, Some(sd))
+        } else {
+            let w = World::new();
+            (w, "fresh empty world (no .ark save file)".to_string(), None)
+        };
+
+        let (profiles_loaded, tribes_loaded) = match launch.resolved_save_dir() {
+            Some(ref dir) => gameplay.load_profiles_and_tribes(dir),
+            None => (0, 0),
+        };
+        let world_mem = world.memory_breakdown();
+        let full_save_detail = format!(
+            "{save_detail} profiles={profiles_loaded} tribes={tribes_loaded} struct_mem={:.2}MiB",
+            world_mem.total_mib()
+        );
+        diag.record_phase(
+            "load_save_world",
+            PhaseStatus::Ok,
+            t0.elapsed().as_secs_f64() * 1_000.0,
+            Some(full_save_detail),
+            Some(world_mem.total_mib()),
+            Some(world.objects().len() as u64),
+        );
+        if let Some(sd) = save_verify_ev {
+            diag.record_save_diff(sd);
+        }
+
+        // ------------------------------------------------------------------
+        // Phase 5: Hydrate `ark-gameplay` + `ark-ai` + tick/timer graph
+        // ------------------------------------------------------------------
+        let t0 = Instant::now();
+        let hydration = gameplay.hydrate_from_world(
+            &mut world,
+            mod_runtime.config.user_settings.auto_save_period_minutes,
+        );
+        for (cls, &cnt) in &hydration.unhandled_classes {
+            diag.record_unhandled(
+                UnhandledKind::Class,
+                cls.clone(),
+                cnt,
+                None,
+                Some("hydrate_gameplay".into()),
+                Severity::Warn,
+            );
+        }
+        let hyd_detail = format!(
+            "objs={} dinos={}(tamed={},wild={}) structs={} items={} statuses={} invs={} spawners={} ticks={} timers={} unknown_classes={}",
+            hydration.total_world_objects,
+            hydration.dinos_hydrated,
+            hydration.tamed_dinos,
+            hydration.wild_dinos,
+            hydration.structures_hydrated,
+            hydration.items_hydrated,
+            hydration.status_components_hydrated,
+            hydration.inventories_hydrated,
+            hydration.spawners_hydrated,
+            hydration.tick_functions_registered,
+            hydration.timers_scheduled,
+            hydration.unhandled_classes.len(),
+        );
+        diag.record_phase(
+            "hydrate_gameplay",
+            PhaseStatus::Ok,
+            t0.elapsed().as_secs_f64() * 1_000.0,
+            Some(hyd_detail),
+            Some(world.memory_breakdown().total_mib()),
+            Some(world.objects().len() as u64),
+        );
+
+        // ------------------------------------------------------------------
+        // Phase 6: Load cooked map collision / heightfields & Recast navmesh
+        // ------------------------------------------------------------------
+        let t0 = Instant::now();
+        let physics = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
+            PhysicsWorld::empty_with_fallback_floor(0.0)
+        } else {
+            load_map_physics_and_navmesh(
+                &mod_runtime.vfs,
+                &launch.map_name,
+                launch.physics_max_submaps,
+            )
+        };
+        let phys_stats = physics.scene.memory_stats();
+        let phys_detail = format!(
+            "submaps={} bodies={} bvh_nodes={} heightfields={} body_setups={} static_meshes={} isms={} nav_tiles={} nav_polys={} static={:.2}MiB geom={:.2}MiB bytes_per_body={:.1}",
+            physics.submaps_scanned,
+            phys_stats.body_count,
+            phys_stats.bvh_node_count,
+            physics.heightfields_loaded,
+            physics.body_setups_loaded,
+            physics.static_meshes_loaded,
+            physics.instanced_meshes_loaded,
+            physics.navmesh_tiles_loaded,
+            physics.navmesh.total_polys(),
+            phys_stats.static_scene_bytes as f64 / (1024.0 * 1024.0),
+            phys_stats.shared_geometry_bytes as f64 / (1024.0 * 1024.0),
+            phys_stats.bytes_per_body,
+        );
+        diag.record_phase(
+            "load_physics_nav",
+            PhaseStatus::Ok,
+            t0.elapsed().as_secs_f64() * 1_000.0,
+            Some(phys_detail),
+            Some(physics.estimated_heap_bytes() as f64 / (1024.0 * 1024.0)),
+            None,
+        );
+
+        // ------------------------------------------------------------------
+        // Phase 7: Bind `ark-bpvm` Blueprint script host & census mod thunks
+        // ------------------------------------------------------------------
+        let t0 = Instant::now();
+        let (bp_classes_loaded, bp_functions_loaded, bp_pkgs_loaded, bp_census_thunks) =
+            bind_bpvm_from_runtime(&mod_runtime, &mut world, &mut gameplay, &mut diag);
+        let bp_detail = format!(
+            "packages={} classes={} functions={} singletons={} native_thunks_seen={}",
+            bp_pkgs_loaded,
+            bp_classes_loaded,
+            bp_functions_loaded,
+            gameplay.bp_singletons.len(),
+            bp_census_thunks,
+        );
+        diag.record_phase(
+            "bind_bpvm",
+            PhaseStatus::Ok,
+            t0.elapsed().as_secs_f64() * 1_000.0,
+            Some(bp_detail),
+            None,
+            None,
+        );
+
+        // ------------------------------------------------------------------
+        // Phase 8: Bind live UDP Game + UDP A2S + TCP RCON sockets
+        // ------------------------------------------------------------------
+        let t0 = Instant::now();
+        let mut network = NetworkRuntime::bind(
+            &launch.bind_ip,
+            launch.game_port,
+            launch.query_port,
+            launch.rcon_port,
+            launch.rcon_enabled,
+            effective_rcon_password.clone(),
+            mod_runtime.config.user_settings.session_name.clone(),
+            launch.map_name.clone(),
+            launch.ue_map_path(),
+            effective_server_password.clone(),
+            mod_runtime.config.user_settings.max_players,
+            mod_runtime.config.user_settings.server_pve,
+            !launch.no_battleye,
+            mod_runtime.vfs.mounted_mods(),
+        )?;
+
+        // Register a representative slice of live world dinos into `DedicatedNetServer`
+        // so joined clients immediately receive replicated world actors on `NMT_Join`.
+        let mut net_world_actors = 0usize;
+        for id in world.objects().iter_ids() {
+            if net_world_actors >= 64 {
+                break;
+            }
+            if world.objects().kind_of(id) == Some(ObjectKind::Dino)
+                && let Some(loc) = world.objects().location_of(id)
+            {
+                let name = world
+                    .objects()
+                    .full_name(id, world.names())
+                    .unwrap_or_else(|| format!("Dino_{}", id.index));
+                if let Ok(guid) = network.udp.net.spawn_actor(
+                    "Dino_Character_BP_C",
+                    network.archetype_dino,
+                    name,
+                    NetVec3::new(loc[0], loc[1], loc[2]),
+                    NetRotator {
+                        pitch: loc[3],
+                        yaw: loc[4],
+                        roll: loc[5],
+                    },
+                ) {
+                    if let Some(a) = network.udp.net.actors.get_mut(&guid) {
+                        a.meta.always_relevant = net_world_actors < 8;
+                    }
+                    net_world_actors += 1;
+                }
+            }
+        }
+        network.sync_a2s(world.clock().world_time_seconds());
+
+        let net_detail = format!(
+            "udp={} a2s={} rcon={} net_actors={} mods_advertised={}",
+            network.bound.game_udp,
+            network.bound.query_udp,
+            network
+                .bound
+                .rcon_tcp
+                .map_or_else(|| "disabled".to_string(), |a| a.to_string()),
+            network.udp.net.actors.len(),
+            mod_runtime.vfs.mounted_mods().len(),
+        );
+        diag.record_phase(
+            "bind_network",
+            PhaseStatus::Ok,
+            t0.elapsed().as_secs_f64() * 1_000.0,
+            Some(net_detail),
+            None,
+            None,
+        );
+
+        let cold_boot_ms = boot_started.elapsed().as_secs_f64() * 1_000.0;
+
+        Ok(Self {
+            launch,
+            mod_runtime,
+            engram_index,
+            world,
+            gameplay,
+            physics,
+            network,
+            diag,
+            hydration,
+            effective_rcon_password,
+            effective_server_password,
+            source_save_path,
+            cold_boot_ms,
+            bp_classes_loaded,
+            bp_functions_loaded,
+        })
+    }
+}
+
+fn load_ini_bundle(launch: &LaunchConfig) -> ServerConfig {
+    let Some(cfg_dir) = launch.resolved_config_dir() else {
+        return ServerConfig::default();
+    };
+    let gus = std::fs::read_to_string(cfg_dir.join("GameUserSettings.ini")).unwrap_or_default();
+    let game = std::fs::read_to_string(cfg_dir.join("Game.ini")).unwrap_or_default();
+    let engine = std::fs::read_to_string(cfg_dir.join("Engine.ini")).ok();
+    ServerConfig::from_ini_texts(&gus, &game, engine.as_deref())
+}
+
+/// Scans cooked `.umap` packages for `<map_name>` in `vfs`, building a compact `ark-physics`
+/// SAH BVH `StaticScene` (heightfields, body setups, static meshes, instanced meshes) and
+/// loading any cooked `ARecastNavMesh` tiles into `ark-ai`'s `NavMesh`.
+fn load_map_physics_and_navmesh(
+    vfs: &VirtualFs,
+    map_name: &str,
+    max_submaps: Option<usize>,
+) -> PhysicsWorld {
+    let prefixes = [
+        format!("/Game/Maps/{map_name}SubMaps/"),
+        format!("/Game/Mods/{map_name}/"),
+        format!("/Game/{map_name}/"),
+    ];
+    let mut umap_paths: Vec<String> = Vec::new();
+    for pfx in &prefixes {
+        for entry in vfs.list_prefix(pfx) {
+            if entry.virtual_path.to_ascii_lowercase().ends_with(".umap") {
+                umap_paths.push(entry.virtual_path.clone());
+            }
+        }
+    }
+    if umap_paths.is_empty() {
+        // Fallback: check single persistent map package `/Game/Maps/<map_name>.umap`.
+        let single = format!("/Game/Maps/{map_name}.umap");
+        if let Some(e) = vfs.resolve(&single) {
+            umap_paths.push(e.virtual_path.clone());
+        }
+    }
+    umap_paths.sort();
+    umap_paths.dedup();
+    if let Some(cap) = max_submaps {
+        umap_paths.truncate(cap);
+    }
+
+    let mut builder = StaticSceneBuilder::new(GeometryStore::new());
+    let mut mesh_shape_cache: HashMap<String, Option<ShapeId>> = HashMap::new();
+    let mut navmesh = NavMesh::new(7, DtNavMeshParams::default());
+
+    let mut submaps_scanned = 0usize;
+    let mut heightfields_loaded = 0usize;
+    let mut body_setups_loaded = 0usize;
+    let mut static_meshes_loaded = 0usize;
+    let mut instanced_meshes_loaded = 0usize;
+    let mut navmesh_tiles_loaded = 0usize;
+    let mut next_user_id = 1u32;
+
+    for vpath in &umap_paths {
+        let Ok(bytes) = vfs.read_bytes(vpath) else {
+            continue;
+        };
+        submaps_scanned += 1;
+
+        if let Ok(col) = extract_package_collision(&bytes) {
+            for hf in col.heightfields {
+                let shape_id = builder.geometry_mut().add_heightfield(hf.heightfield);
+                builder.add_body(shape_id, hf.transform, hf.filter, next_user_id);
+                next_user_id = next_user_id.wrapping_add(1);
+                heightfields_loaded += 1;
+            }
+            for bs in col.body_setups {
+                let filter = bs.default_filter;
+                let shape_id = builder.geometry_mut().add_body_setup(bs);
+                if builder.add_body(shape_id, PhysTransform::IDENTITY, filter, next_user_id) {
+                    next_user_id = next_user_id.wrapping_add(1);
+                    body_setups_loaded += 1;
+                }
+            }
+            for sm in col.static_meshes {
+                let shape_opt = resolve_mesh_shape(vfs, &sm.mesh_path, &mut builder, &mut mesh_shape_cache);
+                if let Some(shape_id) = shape_opt
+                    && builder.add_body(shape_id, sm.transform, sm.filter, next_user_id)
+                {
+                    next_user_id = next_user_id.wrapping_add(1);
+                    static_meshes_loaded += 1;
+                }
+            }
+            for ism in col.instanced_meshes {
+                let shape_opt =
+                    resolve_mesh_shape(vfs, &ism.mesh_path, &mut builder, &mut mesh_shape_cache);
+                if let Some(shape_id) = shape_opt {
+                    let filter = if ism.filter.enabled == ark_physics::CollisionEnabled::NoCollision {
+                        CollisionFilter::block_all()
+                    } else {
+                        ism.filter
+                    };
+                    for inst_xf in ism.instances {
+                        let world_xf = compose_transform(ism.component_transform, inst_xf);
+                        if builder.add_body(shape_id, world_xf, filter, next_user_id) {
+                            next_user_id = next_user_id.wrapping_add(1);
+                            instanced_meshes_loaded += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check for cooked `ARecastNavMesh` tiles in this `.umap`.
+        if let Ok(pkg) = Package::read(&bytes)
+            && let Ok(sub_nav) = NavMesh::from_umap_package(&pkg, &bytes)
+        {
+            if navmesh.tiles.is_empty() {
+                navmesh.navmesh_version = sub_nav.navmesh_version;
+                navmesh.params = sub_nav.params;
+                navmesh.props = sub_nav.props;
+            }
+            for tile in sub_nav.tiles {
+                navmesh.add_tile(tile);
+                navmesh_tiles_loaded += 1;
+            }
+        }
+    }
+
+    let scene = builder.build();
+    PhysicsWorld::from_built(
+        scene,
+        navmesh,
+        submaps_scanned,
+        heightfields_loaded,
+        body_setups_loaded,
+        static_meshes_loaded,
+        instanced_meshes_loaded,
+        navmesh_tiles_loaded,
+    )
+}
+
+fn resolve_mesh_shape(
+    vfs: &VirtualFs,
+    mesh_path: &str,
+    builder: &mut StaticSceneBuilder,
+    cache: &mut HashMap<String, Option<ShapeId>>,
+) -> Option<ShapeId> {
+    if mesh_path.is_empty() {
+        return None;
+    }
+    let key = mesh_path.to_ascii_lowercase();
+    if let Some(&cached) = cache.get(&key) {
+        return cached;
+    }
+    let loaded = vfs
+        .read_bytes(mesh_path)
+        .ok()
+        .and_then(|bytes| extract_package_collision(&bytes).ok())
+        .and_then(|col| col.body_setups.into_iter().next())
+        .map(|bs| builder.geometry_mut().add_body_setup(bs));
+    cache.insert(key, loaded);
+    loaded
+}
+
+fn compose_transform(parent: PhysTransform, child: PhysTransform) -> PhysTransform {
+    let scaled = ark_physics::math::Vec3::new(
+        child.translation.x * parent.scale.x,
+        child.translation.y * parent.scale.y,
+        child.translation.z * parent.scale.z,
+    );
+    let translation = parent.translation + parent.rotation.rotate(scaled);
+    let rotation = parent.rotation.mul(child.rotation).normalize();
+    let scale = ark_physics::math::Vec3::new(
+        parent.scale.x * child.scale.x,
+        parent.scale.y * child.scale.y,
+        parent.scale.z * child.scale.z,
+    );
+    PhysTransform::new(translation, rotation, scale)
+}
+
+fn bind_bpvm_from_runtime(
+    mod_runtime: &ModRuntime,
+    world: &mut World,
+    gameplay: &mut GameplayWorld,
+    diag: &mut DiagRecorder,
+) -> (usize, usize, usize, usize) {
+    let mut classes_loaded = 0usize;
+    let mut functions_loaded = 0usize;
+    let mut pkgs_loaded = 0usize;
+    let mut census = CensusBuilder::new();
+    let census_started = Instant::now();
+
+    // Load Blueprint bytecode for mod PrimalGameData packages and ServerExtraWorldSingletonActorClasses.
+    let mut target_paths: Vec<(String, bool)> = Vec::new();
+    for layer in mod_runtime.pgd.layers() {
+        if layer.mod_id.is_some() {
+            target_paths.push((layer.package_path.clone(), false));
+        }
+    }
+    for singleton in mod_runtime.pgd.server_extra_world_singletons() {
+        target_paths.push((singleton.path.clone(), true));
+    }
+
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (vpath, is_singleton) in target_paths {
+        let key = vpath.to_ascii_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        let Ok(bytes) = mod_runtime.vfs.read_bytes(&vpath) else {
+            continue;
+        };
+        census.scan_bytes(&vpath, &bytes);
+        if let Ok(loaded) = load_package_bytes(&bytes, &mut gameplay.bp_host) {
+            pkgs_loaded += 1;
+            classes_loaded += loaded.classes.len();
+            functions_loaded += loaded.functions.len();
+            if is_singleton
+                && let Some(cls_name) = loaded.classes.first()
+            {
+                let world_id = world.spawn_actor(cls_name, [0.0; 6]);
+                let vm_id = gameplay.bp_host.spawn_object(cls_name, cls_name);
+                gameplay
+                    .bp_singletons
+                    .push((world_id, vm_id, cls_name.clone()));
+            }
+        }
+    }
+
+    let report = census.finish(census_started);
+    let mut unhandled_thunks = 0usize;
+    for t in &report.thunks {
+        let fn_key = t.function_name.to_ascii_lowercase();
+        if !gameplay.bp_host.custom_natives.contains_key(&fn_key)
+            && !t.class_name.to_ascii_lowercase().contains("kismetmath")
+            && !t.class_name.to_ascii_lowercase().contains("kismetstring")
+            && !t.class_name.to_ascii_lowercase().contains("kismetarray")
+        {
+            unhandled_thunks += 1;
+            diag.record_unhandled(
+                UnhandledKind::Thunk,
+                t.full_path.clone(),
+                t.call_sites,
+                t.sample_packages.first().cloned(),
+                Some("bind_bpvm".into()),
+                Severity::Warn,
+            );
+        }
+    }
+
+    (classes_loaded, functions_loaded, pkgs_loaded, unhandled_thunks)
+}
