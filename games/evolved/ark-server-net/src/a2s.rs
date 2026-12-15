@@ -44,10 +44,20 @@ pub struct A2sPlayer {
     pub duration_secs: f32,
 }
 
+/// Default ARK server build version advertised in `A2S_INFO` server name (`- (v361.7)`).
+pub const ARK_A2S_BUILD_VERSION: &str = "361.7";
+/// Default stock Steam `A2S_INFO` version field (`1.0.0.0`).
+pub const ARK_A2S_STEAM_VERSION: &str = "1.0.0.0";
+/// Default stock `SESSIONFLAGS` value (`683`).
+pub const ARK_DEFAULT_SESSION_FLAGS: u32 = 683;
+
 /// Live server snapshot advertised over A2S.
 #[derive(Clone, Debug)]
 pub struct A2sState {
     pub server_name: String,
+    /// Optional ARK build suffix (e.g. `Some("361.7")`), appended in `A2S_INFO` as
+    /// `"<server_name> - (v361.7)"` to match stock `ShooterGameServer`.
+    pub ark_version: Option<String>,
     pub map_name: String,
     pub folder: String,
     pub game_name: String,
@@ -63,9 +73,37 @@ pub struct A2sState {
     pub version: String,
     pub day_time: String,
     pub keywords: String,
+    /// Optional cluster ID (`ClusterId_s` in `A2S_RULES` when non-empty).
+    pub cluster_id: Option<String>,
+    /// Stock `GameMode_s` rule (default `"TestGameMode_C"`).
+    pub game_mode: String,
+    /// Stock `SEARCHKEYWORDS_s` rule (default `"Custom"`).
+    pub search_keywords: String,
+    /// Stock `MATCHTIMEOUT_f` rule (default `120.0`).
+    pub match_timeout: f32,
+    /// Stock `SESSIONFLAGS` rule (default `683`).
+    pub session_flags: u32,
+    /// Stock `Networking_i` rule: `true` -> `"1"` (raw UDP sockets, required for direct UDP),
+    /// `false` -> `"0"` (SteamSockets / GameNetworkingSockets).
+    pub raw_sockets: bool,
+    /// Stock `ALLOWDOWNLOADCHARS_i` rule.
+    pub allow_download_chars: bool,
+    /// Stock `ALLOWDOWNLOADITEMS_i` rule.
+    pub allow_download_items: bool,
+    /// Stock `OFFICIALSERVER_i` rule.
+    pub official_server: bool,
+    /// Stock `LEGACY_i` rule (advertised in both `A2S_INFO` keywords and `A2S_RULES`).
+    pub legacy: bool,
+    /// Stock `ModId_l` rule (total conversion mod ID, `0` for standard servers).
+    pub mod_id_tc: u64,
+    /// Optional cap on how many `MOD{i}_s` entries are emitted in `A2S_RULES` (`None` = all mods;
+    /// stock `ShooterGameServer` caps at `Some(4)`).
+    pub max_advertised_mods: Option<usize>,
+    /// Optional OS environment byte override (`b'l'` Linux, `b'w'` Windows); `None` uses host OS.
+    pub environment_override: Option<u8>,
     /// Active Workshop mods `(mod_id, guid)` advertised as `MOD0_s`, `MOD1_s`, ...
     pub mods: Vec<(u64, Guid)>,
-    /// Extra rules (e.g. `ARKSTREAM_s`, `OPENARK_PAYLOAD_s`, `CLUSTERID_s`).
+    /// Extra rules (e.g. `ARKSTREAM_s`, `OPENARK_PAYLOAD_s`, `OPENARK_NATIVE_i`).
     pub extra_rules: BTreeMap<String, String>,
     /// Online players for `A2S_INFO` count and `A2S_PLAYER`.
     pub players: Vec<A2sPlayer>,
@@ -80,6 +118,7 @@ impl Default for A2sState {
     fn default() -> Self {
         Self {
             server_name: "OpenARK Native Server".into(),
+            ark_version: None,
             map_name: "TheIsland".into(),
             folder: "ark_survival_evolved".into(),
             game_name: "ARK: Survival Evolved".into(),
@@ -89,12 +128,25 @@ impl Default for A2sState {
             max_players: 70,
             bots: 0,
             password_protected: false,
-            vac_secure: false,
+            vac_secure: true,
             is_pve: true,
             battleye: false,
-            version: "358.25".into(),
-            day_time: "12:00".into(),
+            version: ARK_A2S_STEAM_VERSION.into(),
+            day_time: "0".into(),
             keywords: String::new(),
+            cluster_id: None,
+            game_mode: "TestGameMode_C".into(),
+            search_keywords: "Custom".into(),
+            match_timeout: 120.0,
+            session_flags: ARK_DEFAULT_SESSION_FLAGS,
+            raw_sockets: true,
+            allow_download_chars: true,
+            allow_download_items: true,
+            official_server: false,
+            legacy: false,
+            mod_id_tc: 0,
+            max_advertised_mods: None,
+            environment_override: None,
             mods: Vec::new(),
             extra_rules: BTreeMap::new(),
             players: Vec::new(),
@@ -105,18 +157,54 @@ impl Default for A2sState {
 }
 
 impl A2sState {
-    /// Builds the full ARK `A2S_RULES` key-value table matching ARK's server browser + OpenARK's
-    /// `MOD0_s..MOD<n>_s` convention (`livemods/src/mod_rules.rs`).
+    /// Builds an `A2sState` pre-configured to match stock Linux `ShooterGameServer` wire output
+    /// (including `" - (v361.7)"` name suffix, 4-mod `A2S_RULES` cap, and `Networking_i = 1`).
+    pub fn stock_ark(
+        server_name: impl Into<String>,
+        map_name: impl Into<String>,
+        game_port: u16,
+        server_steam_id: u64,
+    ) -> Self {
+        Self {
+            server_name: server_name.into(),
+            ark_version: Some(ARK_A2S_BUILD_VERSION.into()),
+            map_name: map_name.into(),
+            game_port,
+            server_steam_id,
+            max_advertised_mods: Some(4),
+            ..Self::default()
+        }
+    }
+
+    fn open_public_slots(&self) -> u8 {
+        self.max_players
+            .saturating_sub(self.players.len().min(255) as u8)
+    }
+
+    /// Builds the full ARK `A2S_RULES` key-value table matching stock `ShooterGameServer`
+    /// (`UpdatePublishedSettings`) + OpenARK's `MOD0_s..MOD<n>_s` convention, sorted ASCII
+    /// case-insensitively exactly as Steam's `ISteamGameServer` emits them.
     pub fn build_rules(&self) -> Vec<(String, String)> {
-        let mut rules = Vec::new();
-        rules.push(("CUSTOMSERVERNAME_s".into(), self.server_name.clone()));
-        rules.push(("DAYTIME_s".into(), self.day_time.clone()));
+        let mut rules: Vec<(String, String)> = Vec::with_capacity(28 + self.mods.len());
+        let open_conn = self.open_public_slots().to_string();
+        let steam_id = self.server_steam_id.to_string();
+
+        rules.push(("ALLOWDOWNLOADCHARS_i".into(), if self.allow_download_chars { "1" } else { "0" }.into()));
+        rules.push(("ALLOWDOWNLOADITEMS_i".into(), if self.allow_download_items { "1" } else { "0" }.into()));
+        if let Some(ref cid) = self.cluster_id
+            && !cid.is_empty()
+        {
+            rules.push(("ClusterId_s".into(), cid.clone()));
+        }
+        rules.push(("CUSTOMSERVERNAME_s".into(), self.server_name.to_ascii_lowercase()));
+        rules.push(("DayTime_s".into(), self.day_time.clone()));
+        rules.push(("GameMode_s".into(), self.game_mode.clone()));
         rules.push(("HASACTIVEMODS_i".into(), if self.mods.is_empty() { "0" } else { "1" }.into()));
-        rules.push(("OWNINGID".into(), self.server_steam_id.to_string()));
-        rules.push(("OWNINGNAME".into(), self.server_steam_id.to_string()));
-        rules.push(("SERVERUSESBATTLEYE_b".into(), if self.battleye { "true" } else { "false" }.into()));
-        rules.push(("SESSIONISPVE_i".into(), if self.is_pve { "1" } else { "0" }.into()));
-        for (i, &(id, guid)) in self.mods.iter().enumerate() {
+        rules.push(("LEGACY_i".into(), if self.legacy { "1" } else { "0" }.into()));
+        rules.push(("MATCHTIMEOUT_f".into(), format!("{:.6}", self.match_timeout)));
+
+        let mod_limit = self.max_advertised_mods.unwrap_or(self.mods.len());
+        for (i, &(id, guid)) in self.mods.iter().take(mod_limit).enumerate() {
             let val = if guid == Guid::ZERO {
                 id.to_string()
             } else {
@@ -124,19 +212,48 @@ impl A2sState {
             };
             rules.push((format!("MOD{i}_s"), val));
         }
+
+        rules.push(("ModId_l".into(), self.mod_id_tc.to_string()));
+        rules.push(("Networking_i".into(), if self.raw_sockets { "1" } else { "0" }.into()));
+        rules.push(("NUMOPENPUBCONN".into(), open_conn));
+        rules.push(("OFFICIALSERVER_i".into(), if self.official_server { "1" } else { "0" }.into()));
+        rules.push(("OWNINGID".into(), steam_id.clone()));
+        rules.push(("OWNINGNAME".into(), steam_id.clone()));
+        rules.push(("P2PADDR".into(), steam_id));
+        rules.push(("P2PPORT".into(), self.game_port.to_string()));
+        rules.push(("SEARCHKEYWORDS_s".into(), self.search_keywords.clone()));
+        rules.push(("ServerPassword_b".into(), if self.password_protected { "true" } else { "false" }.into()));
+        rules.push(("SERVERUSESBATTLEYE_b".into(), if self.battleye { "true" } else { "false" }.into()));
+        rules.push(("SESSIONFLAGS".into(), self.session_flags.to_string()));
+        rules.push(("SESSIONISPVE_i".into(), if self.is_pve { "1" } else { "0" }.into()));
+
         for (k, v) in &self.extra_rules {
-            rules.push((k.clone(), v.clone()));
+            if let Some(existing) = rules.iter_mut().find(|(ek, _)| ek.eq_ignore_ascii_case(k)) {
+                existing.0 = k.clone();
+                existing.1 = v.clone();
+            } else {
+                rules.push((k.clone(), v.clone()));
+            }
         }
+
+        rules.sort_by_key(|a| a.0.to_ascii_lowercase());
         rules
     }
 
-    /// Encodes the single-packet `A2S_INFO` reply (`FF FF FF FF 'I' ...`).
+    /// Encodes the single-packet `A2S_INFO` reply (`FF FF FF FF 'I' ...`) matching stock
+    /// `ShooterGameServer` byte-for-byte.
     pub fn encode_info(&self) -> Vec<u8> {
         let mut p = Vec::with_capacity(256);
         p.extend_from_slice(&SINGLE_HEADER);
         p.push(b'I');
         p.push(0x11); // Protocol version 17
-        write_cstr(&mut p, &self.server_name);
+        let display_name = match &self.ark_version {
+            Some(ver) if !ver.is_empty() && !self.server_name.contains(" - (v") => {
+                format!("{} - (v{ver})", self.server_name)
+            }
+            _ => self.server_name.clone(),
+        };
+        write_cstr(&mut p, &display_name);
         write_cstr(&mut p, &self.map_name);
         write_cstr(&mut p, &self.folder);
         write_cstr(&mut p, &self.game_name);
@@ -146,14 +263,26 @@ impl A2sState {
         p.push(self.max_players);
         p.push(self.bots);
         p.push(b'd'); // Dedicated server
-        p.push(if cfg!(target_os = "windows") { b'w' } else { b'l' });
+        let env = self.environment_override.unwrap_or(if cfg!(target_os = "windows") { b'w' } else { b'l' });
+        p.push(env);
         p.push(u8::from(self.password_protected));
         p.push(u8::from(self.vac_secure));
         write_cstr(&mut p, &self.version);
 
-        // Extra Data Flag (EDF): Port (0x80) | SteamID (0x10) | Keywords (0x20) | GameID (0x01).
+        // Extra Data Flag (EDF): Port (0x80) | SteamID (0x10) | Keywords (0x20) | GameID (0x01) = 0xB1.
+        // Stock SteamGameServer emits a leading comma before `OWNINGID:...` and includes
+        // `P2PADDR`, `P2PPORT`, and `LEGACY_i`.
         let keywords = if self.keywords.is_empty() {
-            format!("OWNINGID:{},OWNINGNAME:{},NUMOPENPUBCONN:{}", self.server_steam_id, self.server_steam_id, self.max_players.saturating_sub(self.players.len().min(255) as u8))
+            let legacy_i = u8::from(self.legacy);
+            format!(
+                ",OWNINGID:{},OWNINGNAME:{},NUMOPENPUBCONN:{},P2PADDR:{},P2PPORT:{},LEGACY_i:{}",
+                self.server_steam_id,
+                self.server_steam_id,
+                self.open_public_slots(),
+                self.server_steam_id,
+                self.game_port,
+                legacy_i,
+            )
         } else {
             self.keywords.clone()
         };

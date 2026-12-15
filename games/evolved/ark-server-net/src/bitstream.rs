@@ -94,6 +94,7 @@ impl Vec3 {
         self.x * other.x + self.y * other.y + self.z * other.z
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn sub(self, other: Self) -> Self {
         Self::new(self.x - other.x, self.y - other.y, self.z - other.z)
     }
@@ -119,23 +120,34 @@ impl Rotator {
     }
 }
 
-/// Replicated movement state (`FRepMovement`).
+/// UE 4.5 `UPackageMap::SerializeName` (`0x01f876f8`) hardcoded name table ceiling (`MAX_NETWORKED_HARDCODED_NAME = 0x19B`).
+pub const MAX_NETWORKED_HARDCODED_NAME: u32 = 0x19B;
+
+/// Replicated movement state (`FRepMovement`, verified against `FRepMovement::NetSerialize` `0x02d4e810`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RepMovement {
     pub simulated_physic_sleep: bool,
     pub rep_physics: bool,
+    /// ARK custom flag (`+0x30 bit 2`): compress rotation to 8-bit yaw (+ optional 8-bit pitch).
+    pub compressed_rotation: bool,
+    /// ARK custom flag (`+0x30 bit 3`): when `compressed_rotation`, also serialize 8-bit pitch.
+    pub compressed_rotation_pitch: bool,
+    /// ARK custom flag (`+0x30 bit 4`): serialize `linear_velocity` with `<1, 20>` instead of `<1, 11>`.
+    pub linear_velocity_hq: bool,
     pub location: Vec3,
     pub rotation: Rotator,
     pub linear_velocity: Vec3,
     pub angular_velocity: Vec3,
 }
 
-/// Precision for `FVector_NetQuantize*` packing.
+/// Precision for `FVector_NetQuantize*` packing (`WritePackedVector<Scale, MaxBits>`, `0x0264c9b0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorQuantize {
-    /// Whole units (`scale = 1`, `max_bits = 20`).
+    /// ARK `FVector_NetQuantizeLow` (`scale = 1`, `max_bits = 11`, verified at `0x02d4eaa2`).
+    Low,
+    /// Whole units (`scale = 1`, `max_bits = 20`, verified at `0x02d4e8e6`).
     Whole,
-    /// 0.1 unit precision (`scale = 10`, `max_bits = 24`).
+    /// 0.1 unit precision (`scale = 10`, `max_bits = 24`, verified at `0x0264c9b0`).
     Tenth,
     /// 0.01 unit precision (`scale = 100`, `max_bits = 30`).
     Hundredth,
@@ -144,7 +156,7 @@ pub enum VectorQuantize {
 impl VectorQuantize {
     pub const fn scale(self) -> f32 {
         match self {
-            Self::Whole => 1.0,
+            Self::Low | Self::Whole => 1.0,
             Self::Tenth => 10.0,
             Self::Hundredth => 100.0,
         }
@@ -152,6 +164,7 @@ impl VectorQuantize {
 
     pub const fn max_bits(self) -> u32 {
         match self {
+            Self::Low => 11,
             Self::Whole => 20,
             Self::Tenth => 24,
             Self::Hundredth => 30,
@@ -348,12 +361,12 @@ impl BitWriter {
         self.write_ark_str(&ArkStr::new(s));
     }
 
-    /// Writes a UE 4.5 networked `FName`.
+    /// Writes a UE 4.5 networked `FName` (`UPackageMap::SerializeName`, `0x01f876b0`).
     pub fn write_net_name(&mut self, name: &NetName) {
         match name {
             NetName::Hardcoded(idx) => {
                 self.write_bit(true);
-                self.write_int_packed(*idx);
+                self.write_int_wrapped(*idx, MAX_NETWORKED_HARDCODED_NAME);
             }
             NetName::Dynamic { name, number } => {
                 self.write_bit(false);
@@ -384,37 +397,45 @@ impl BitWriter {
         self.write_f32(v.z);
     }
 
-    /// Writes a UE 4.5 `SerializePackedVector<ScaleFactor, MaxBitsPerComponent>`.
+    /// Writes a UE 4.5 `WritePackedVector<ScaleFactor, MaxBitsPerComponent>` (`0x0264c9b0`):
+    /// - `bits = clamp(floor_log2(max(|x|, |y|, |z|)) + 1, 1, max_bits)` (with 0 -> 1)
+    /// - `WriteIntWrapped(bits - 1, max_bits)`
+    /// - `bias = 1 << bits`, `max_val = 1 << (bits + 1)`
+    /// - Each component clamped to `[0, max_val - 1]` and written with `WriteIntWrapped(val, max_val)`.
     pub fn write_packed_vec3(&mut self, v: Vec3, q: VectorQuantize) {
         let scale = q.scale();
         let max_bits = q.max_bits();
-        let max_val = (1i64 << (max_bits - 1)) - 1;
-        let sx = (v.x * scale).round() as i64;
-        let sy = (v.y * scale).round() as i64;
-        let sz = (v.z * scale).round() as i64;
-
-        let in_bounds = sx.abs() <= max_val && sy.abs() <= max_val && sz.abs() <= max_val;
-        if in_bounds {
-            let max_abs = sx.abs().max(sy.abs()).max(sz.abs()) as u64;
-            let bits: u32 = if max_abs == 0 {
-                1
-            } else {
-                // +1 for sign bit (bias = 1 << (bits - 1)).
-                (64 - max_abs.leading_zeros()) + 1
-            };
-            let bits = bits.min(max_bits);
-            self.write_int_packed(bits);
-            let bias = 1i64 << (bits - 1);
-            let ux = (sx + bias) as u64;
-            let uy = (sy + bias) as u64;
-            let uz = (sz + bias) as u64;
-            self.write_u64_bits(ux, bits as usize);
-            self.write_u64_bits(uy, bits as usize);
-            self.write_u64_bits(uz, bits as usize);
+        let (x, y, z) = if v.x.is_finite() && v.y.is_finite() && v.z.is_finite() {
+            (v.x, v.y, v.z)
         } else {
-            // Out of quantized range: signal fallback with `bits == 0`, followed by raw floats.
-            self.write_int_packed(0);
-            self.write_vec3(v);
+            (0.0, 0.0, 0.0)
+        };
+        let sx = (x * scale).round() as i64;
+        let sy = (y * scale).round() as i64;
+        let sz = (z * scale).round() as i64;
+
+        let max_abs = sx.unsigned_abs().max(sy.unsigned_abs()).max(sz.unsigned_abs());
+        let needed_bits: u32 = if max_abs == 0 {
+            1
+        } else {
+            (64 - max_abs.leading_zeros()).clamp(1, max_bits)
+        };
+        let bits = needed_bits.clamp(1, max_bits);
+        self.write_int_wrapped(bits - 1, max_bits);
+
+        let bias = 1i64 << bits;
+        let max_val = 1u64 << (bits + 1);
+        let max_u32 = max_val as u32;
+        for comp in [sx, sy, sz] {
+            let shifted = comp + bias;
+            let clamped = if shifted < 0 {
+                0u32
+            } else if (shifted as u64) >= max_val {
+                max_u32 - 1
+            } else {
+                shifted as u32
+            };
+            self.write_int_wrapped(clamped, max_u32);
         }
     }
 
@@ -452,14 +473,39 @@ impl BitWriter {
         }
     }
 
-    /// Writes `FRepMovement::NetSerialize`.
+    /// Writes ARK's `FRepMovement::NetSerialize` (`0x02d4e810`):
+    /// - `bRepCompressedRotation` (1 bit)
+    /// - If `!bRepCompressedRotation`: `bSimulatedPhysicSleep` (1 bit), `bRepPhysics` (1 bit)
+    ///   Else: `bRepCompressedRotationPitch` (1 bit)
+    /// - `Location`: `WritePackedVector<1, 20>`
+    /// - `Rotation`: `FRotator::SerializeCompressedShort` if `!bRepCompressedRotation`, else
+    ///   8-bit signed yaw (+ optional 8-bit signed pitch)
+    /// - `bRepLinearVelocityHQ` (1 bit)
+    /// - `LinearVelocity`: `WritePackedVector<1, 20>` if HQ else `WritePackedVector<1, 11>`
+    /// - If `!bRepCompressedRotation && bRepPhysics`: `AngularVelocity` (`WritePackedVector<1, 20>`)
     pub fn write_rep_movement(&mut self, m: &RepMovement) {
-        self.write_bit(m.simulated_physic_sleep);
-        self.write_bit(m.rep_physics);
+        self.write_bit(m.compressed_rotation);
+        let rep_physics = if !m.compressed_rotation {
+            self.write_bit(m.simulated_physic_sleep);
+            self.write_bit(m.rep_physics);
+            m.rep_physics
+        } else {
+            self.write_bit(m.compressed_rotation_pitch);
+            false
+        };
         self.write_packed_vec3(m.location, VectorQuantize::Whole);
-        self.write_rotator_net(m.rotation, false);
-        self.write_packed_vec3(m.linear_velocity, VectorQuantize::Whole);
-        if m.rep_physics {
+        if !m.compressed_rotation {
+            self.write_rotator_net(m.rotation, true);
+        } else {
+            self.write_i8(compress_signed_angle_byte(m.rotation.yaw));
+            if m.compressed_rotation_pitch {
+                self.write_i8(compress_signed_angle_byte(m.rotation.pitch));
+            }
+        }
+        self.write_bit(m.linear_velocity_hq);
+        let vel_q = if m.linear_velocity_hq { VectorQuantize::Whole } else { VectorQuantize::Low };
+        self.write_packed_vec3(m.linear_velocity, vel_q);
+        if rep_physics {
             self.write_packed_vec3(m.angular_velocity, VectorQuantize::Whole);
         }
     }
@@ -674,7 +720,7 @@ impl<'a> BitReader<'a> {
 
     pub fn read_net_name(&mut self) -> Result<NetName, String> {
         if self.read_bit()? {
-            Ok(NetName::Hardcoded(self.read_int_packed()?))
+            Ok(NetName::Hardcoded(self.read_int_wrapped(MAX_NETWORKED_HARDCODED_NAME)?))
         } else {
             let name = self.read_fstring()?;
             let number = self.read_i32()?;
@@ -696,18 +742,17 @@ impl<'a> BitReader<'a> {
     }
 
     pub fn read_packed_vec3(&mut self, q: VectorQuantize) -> Result<Vec3, String> {
-        let bits = self.read_int_packed()?;
-        if bits == 0 {
-            return self.read_vec3();
+        let max_bits = q.max_bits();
+        let bits = self.read_int_wrapped(max_bits)? + 1;
+        if bits > max_bits || bits > 30 {
+            return Err(format!("packed vector bits {bits} exceeds max {max_bits}"));
         }
-        if bits > q.max_bits() || bits > 32 {
-            return Err(format!("packed vector bits {bits} exceeds max {}", q.max_bits()));
-        }
-        let bias = 1i64 << (bits - 1);
+        let bias = 1i64 << bits;
+        let max_val = 1u32 << (bits + 1);
         let scale = q.scale();
-        let ux = self.read_u64_bits(bits as usize)? as i64;
-        let uy = self.read_u64_bits(bits as usize)? as i64;
-        let uz = self.read_u64_bits(bits as usize)? as i64;
+        let ux = i64::from(self.read_int_wrapped(max_val)?);
+        let uy = i64::from(self.read_int_wrapped(max_val)?);
+        let uz = i64::from(self.read_int_wrapped(max_val)?);
         Ok(Vec3 {
             x: (ux - bias) as f32 / scale,
             y: (uy - bias) as f32 / scale,
@@ -741,11 +786,27 @@ impl<'a> BitReader<'a> {
     }
 
     pub fn read_rep_movement(&mut self) -> Result<RepMovement, String> {
-        let simulated_physic_sleep = self.read_bit()?;
-        let rep_physics = self.read_bit()?;
+        let compressed_rotation = self.read_bit()?;
+        let (simulated_physic_sleep, rep_physics, compressed_rotation_pitch) = if !compressed_rotation {
+            (self.read_bit()?, self.read_bit()?, false)
+        } else {
+            (false, false, self.read_bit()?)
+        };
         let location = self.read_packed_vec3(VectorQuantize::Whole)?;
-        let rotation = self.read_rotator_net(false)?;
-        let linear_velocity = self.read_packed_vec3(VectorQuantize::Whole)?;
+        let rotation = if !compressed_rotation {
+            self.read_rotator_net(true)?
+        } else {
+            let yaw = decompress_signed_angle_byte(self.read_i8()?);
+            let pitch = if compressed_rotation_pitch {
+                decompress_signed_angle_byte(self.read_i8()?)
+            } else {
+                0.0
+            };
+            Rotator::new(pitch, yaw, 0.0)
+        };
+        let linear_velocity_hq = self.read_bit()?;
+        let vel_q = if linear_velocity_hq { VectorQuantize::Whole } else { VectorQuantize::Low };
+        let linear_velocity = self.read_packed_vec3(vel_q)?;
         let angular_velocity = if rep_physics {
             self.read_packed_vec3(VectorQuantize::Whole)?
         } else {
@@ -754,6 +815,9 @@ impl<'a> BitReader<'a> {
         Ok(RepMovement {
             simulated_physic_sleep,
             rep_physics,
+            compressed_rotation,
+            compressed_rotation_pitch,
+            linear_velocity_hq,
             location,
             rotation,
             linear_velocity,
@@ -780,6 +844,23 @@ pub fn compress_axis_to_short(angle: f32) -> u16 {
 /// UE4 `FRotator::DecompressAxisFromShort`.
 pub fn decompress_axis_from_short(short: u16) -> f32 {
     (short as f32) * (360.0 / 65536.0)
+}
+
+/// ARK `FRepMovement` 8-bit signed angle compression (`[-180, 180] -> [-127, 127]`, `0x02d4e95a`).
+pub fn compress_signed_angle_byte(angle: f32) -> i8 {
+    let mut a = angle % 360.0;
+    if a < 0.0 {
+        a += 360.0;
+    }
+    if a > 180.0 {
+        a -= 360.0;
+    }
+    ((a / 180.0) * 127.0).trunc().clamp(-127.0, 127.0) as i8
+}
+
+/// ARK `FRepMovement` 8-bit signed angle decompression (`[-127, 127] -> [-180, 180]`, `0x02d4e988`).
+pub fn decompress_signed_angle_byte(b: i8) -> f32 {
+    (f32::from(b) / 127.0) * 180.0
 }
 
 #[cfg(test)]
@@ -854,12 +935,25 @@ mod tests {
         let mov = RepMovement {
             simulated_physic_sleep: false,
             rep_physics: true,
+            compressed_rotation: false,
+            compressed_rotation_pitch: false,
+            linear_velocity_hq: false,
             location: Vec3::new(-40000.0, 12500.0, 820.0),
             rotation: Rotator::new(0.0, 90.0, 0.0),
             linear_velocity: Vec3::new(150.0, -25.0, 0.0),
             angular_velocity: Vec3::new(0.0, 5.0, 0.0),
         };
         w.write_rep_movement(&mov);
+        let mov_cmp = RepMovement {
+            compressed_rotation: true,
+            compressed_rotation_pitch: true,
+            linear_velocity_hq: true,
+            location: Vec3::new(100.0, -200.0, 50.0),
+            rotation: Rotator::new(45.0, -90.0, 0.0),
+            linear_velocity: Vec3::new(500.0, 0.0, -10.0),
+            ..Default::default()
+        };
+        w.write_rep_movement(&mov_cmp);
 
         let mut r = BitReader::new(w.as_bytes(), w.num_bits()).unwrap();
         assert!(r.read_bit().unwrap());
@@ -883,7 +977,13 @@ mod tests {
         assert_eq!(got_mov.location, mov.location);
         assert_eq!(got_mov.linear_velocity, mov.linear_velocity);
         assert_eq!(got_mov.angular_velocity, mov.angular_velocity);
-        assert!((got_mov.rotation.yaw - 90.0).abs() < 2.0);
+        assert!((got_mov.rotation.yaw - 90.0).abs() < 0.02);
+        let got_cmp = r.read_rep_movement().unwrap();
+        assert!(got_cmp.compressed_rotation && got_cmp.compressed_rotation_pitch && got_cmp.linear_velocity_hq);
+        assert_eq!(got_cmp.location, mov_cmp.location);
+        assert_eq!(got_cmp.linear_velocity, mov_cmp.linear_velocity);
+        assert!((got_cmp.rotation.yaw + 90.0).abs() < 2.0);
+        assert!((got_cmp.rotation.pitch - 45.0).abs() < 2.0);
         assert!(r.at_end());
     }
 }

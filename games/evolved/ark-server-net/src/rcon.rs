@@ -159,8 +159,9 @@ fn serve_client(mut stream: TcpStream, password: &str, handler: &RconCommandHand
 
         match pkt.kind {
             SERVERDATA_AUTH => {
-                // Source RCON convention: empty RESPONSE_VALUE, then AUTH_RESPONSE (id or -1).
-                let _ = RconPacket::new(pkt.id, SERVERDATA_RESPONSE_VALUE, "").write_to(&mut stream);
+                // Stock ARK `ShooterGameServer` replies with a single `SERVERDATA_AUTH_RESPONSE`
+                // frame (`size = 10, kind = 2, body = ""`, `id = pkt.id` or `-1` on failure) and
+                // does NOT send a leading empty `SERVERDATA_RESPONSE_VALUE`.
                 if !password.is_empty() && pkt.body == password {
                     authed = true;
                     if RconPacket::new(pkt.id, SERVERDATA_AUTH_RESPONSE, "").write_to(&mut stream).is_err() {
@@ -205,18 +206,20 @@ fn write_chunked_response<W: Write>(w: &mut W, id: i32, body: &str) -> std::io::
     Ok(())
 }
 
-/// Formats ARK's `ListPlayers` RCON output (matches `arkrcon::parse_players`):
-/// `0. Name, 76561198000000000\n` or `"No Players Connected"`.
+/// Formats ARK's `ListPlayers` RCON output matching stock `ShooterGameServer` wire format:
+/// `"No Players Connected \n "` when empty, or `"0. Name, 76561198000000000\n \n "` when populated.
 pub fn format_ark_list_players(players: &[(String, u64)]) -> String {
     if players.is_empty() {
-        return "No Players Connected".into();
+        return "No Players Connected \n ".into();
     }
-    players
+    let mut out = players
         .iter()
         .enumerate()
         .map(|(i, (name, steam_id))| format!("{i}. {name}, {steam_id}"))
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    out.push_str("\n \n ");
+    out
 }
 
 /// Minimal RCON client helper matching `arkrcon::command_at` (used for end-to-end tests).

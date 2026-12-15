@@ -5,7 +5,7 @@ use ark_mods_runtime::vfs::MountedMod;
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::ServerMoveInput;
 use ark_movement::types::CompressedFlags;
-use ark_server_net::a2s::{A2sState, A2sUdpServer};
+use ark_server_net::a2s::{ARK_A2S_BUILD_VERSION, A2sState, A2sUdpServer};
 use ark_server_net::bitstream::{Guid, RepMovement, Rotator as NetRotator, Vec3 as NetVec3, VectorQuantize};
 use ark_server_net::control::HandshakeConfig;
 use ark_server_net::netguid::NetworkGuid;
@@ -14,7 +14,7 @@ use ark_server_net::replayout::{
     ClassNetCache, LifetimeCondition, PropType, PropValue, RepLayout, RpcFunctionDef, func_flags,
 };
 use ark_server_net::server::{ServerEvent, UdpGameServer};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -97,11 +97,27 @@ impl NetworkRuntime {
             })
             .collect();
 
+        let mod_names: BTreeMap<u64, String> = mounted_mods
+            .iter()
+            .filter_map(|m| {
+                let name = m
+                    .dot_mod
+                    .as_ref()
+                    .map(|d| d.name.to_string_lossy())
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| m.folder_name.clone())?;
+                Some((m.mod_id, name))
+            })
+            .collect();
+
         let handshake_cfg = HandshakeConfig {
             map_name: ue_map_path,
             server_password: server_password.clone().filter(|s| !s.is_empty()),
             max_players: max_players as usize,
             active_mods: active_mods.clone(),
+            mod_names,
+            battleye_enabled: battleye,
+            active_event: Some("None".into()),
             ..HandshakeConfig::default()
         };
 
@@ -114,18 +130,17 @@ impl NetworkRuntime {
 
         let mut a2s_state = A2sState {
             server_name,
+            ark_version: Some(ARK_A2S_BUILD_VERSION.into()),
             map_name,
             game_port: game_addr.port(),
             max_players: max_players.min(255) as u8,
             password_protected: server_password.as_deref().is_some_and(|p| !p.is_empty()),
             is_pve,
             battleye,
+            raw_sockets: true,
             mods: active_mods,
             ..A2sState::default()
         };
-        a2s_state
-            .extra_rules
-            .insert("OPENARK_NATIVE_i".into(), "1".into());
         udp.net.sync_a2s_state(&mut a2s_state);
 
         let query_bind = format!("{bind_ip}:{query_port}");
@@ -151,9 +166,15 @@ impl NetworkRuntime {
                 if tx.send(req).is_err() {
                     return "Server shutting down".into();
                 }
-                reply_rx
+                let reply = reply_rx
                     .recv_timeout(Duration::from_secs(5))
-                    .unwrap_or_else(|_| "RCON command timed out".into())
+                    .unwrap_or_else(|_| "RCON command timed out".into());
+                // Match stock `ShooterGameServer`'s `" \n "` trailer on `SaveWorld` reply.
+                if reply == "World Saved" {
+                    "World Saved \n ".into()
+                } else {
+                    reply
+                }
             })
             .map_err(|e| format!("bind RCON TCP port {rcon_bind}: {e}"))?;
             Some(srv)
@@ -231,12 +252,13 @@ impl NetworkRuntime {
         q.drain(..).collect()
     }
 
-    /// Synchronizes live player roster, world day time, and active mods into `A2sUdpServer`.
+    /// Synchronizes live player roster, world day counter, and active mods into `A2sUdpServer`.
     pub fn sync_a2s(&self, world_time_secs: f64) {
         if let Ok(mut guard) = self.a2s.state().write() {
             self.udp.net.sync_a2s_state(&mut guard);
-            let total_mins = ((720.0 + world_time_secs * 0.5) as u64) % 1440;
-            guard.day_time = format!("{:02}:{:02}", total_mins / 60, total_mins % 60);
+            // Stock `ShooterGameServer` publishes `DayTime_s` as the integer in-game day number.
+            let day_num = (world_time_secs.max(0.0) / 2880.0).floor() as u64;
+            guard.day_time = day_num.to_string();
         }
     }
 
@@ -271,6 +293,7 @@ impl NetworkRuntime {
                     angular_velocity: NetVec3::ZERO,
                     simulated_physic_sleep: false,
                     rep_physics: false,
+                    ..RepMovement::default()
                 };
             }
         }

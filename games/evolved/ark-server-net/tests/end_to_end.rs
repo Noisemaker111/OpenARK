@@ -453,6 +453,7 @@ fn end_to_end_handshake_replication_rpcs_and_packet_loss_recovery() {
             rotation: Rotator::new(0.0, 45.0, 0.0),
             linear_velocity: Vec3::new(10.0, 0.0, 0.0),
             angular_velocity: Vec3::ZERO,
+            ..RepMovement::default()
         });
     }
 
@@ -545,7 +546,8 @@ fn end_to_end_handshake_replication_rpcs_and_packet_loss_recovery() {
         other => panic!("expected PlayerJoined event, got {other:?}"),
     };
     assert_eq!(server.clients[&cid].handshake.state, HandshakeState::Joined);
-    assert_eq!(server.clients[&cid].conn.current_net_speed, 65_000);
+    // Stock `UWorld::NotifyControlMessage` clamps NMT_Netspeed to `[14_000, 60_000]`.
+    assert_eq!(server.clients[&cid].conn.current_net_speed, 60_000);
 
     // Spawn PlayerController owned by this client.
     let pc_arch = server.guid_cache.register_static_path(
@@ -919,16 +921,16 @@ fn live_loopback_tcp_source_rcon_auth_commands_and_chunking() {
     let bad = rcon_client_command(addr, "wrong", "ListPlayers", timeout);
     assert!(bad.is_err());
 
-    // 2. Valid auth + ListPlayers + ServerChat + GetChat + SaveWorld.
+    // 2. Valid auth + ListPlayers + ServerChat + GetChat + SaveWorld (exact stock `" \n "` trailers).
     let players = rcon_client_command(addr, "supersecret", "ListPlayers", timeout).unwrap();
-    assert_eq!(players, "0. SurvivorOne, 76561198099999999");
+    assert_eq!(players, "0. SurvivorOne, 76561198099999999\n \n ");
 
     let _ = rcon_client_command(addr, "supersecret", "ServerChat Hello Island", timeout).unwrap();
     let chat = rcon_client_command(addr, "supersecret", "GetChat", timeout).unwrap();
-    assert_eq!(chat, "SERVER: Hello Island");
+    assert_eq!(chat, "SERVER: Hello Island\n \n ");
     assert_eq!(
         rcon_client_command(addr, "supersecret", "SaveWorld", timeout).unwrap(),
-        "World Saved"
+        "World Saved \n "
     );
 
     // 3. Multi-packet (>4KB) chunked response.
@@ -953,7 +955,7 @@ fn live_loopback_tcp_source_rcon_auth_commands_and_chunking() {
     let kick = rcon_client_command(addr, "supersecret", "KickPlayer 76561198099999999", timeout).unwrap();
     assert_eq!(kick, "Kicked 76561198099999999");
     let after = rcon_client_command(addr, "supersecret", "ListPlayers", timeout).unwrap();
-    assert_eq!(after, "No Players Connected");
+    assert_eq!(after, "No Players Connected \n ");
 
     rcon.stop();
 }

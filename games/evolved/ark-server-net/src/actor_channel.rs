@@ -3,10 +3,10 @@
 //! subobject replication, and RPC bunches.
 //!
 //! Verified against `ShooterGameServer.pdb`:
-//! - `UActorChannel::ProcessBunch` (`0x024fc1d0`):
+//! - `UActorChannel::ProcessBunch` (`0x024fc1d0`) & `UPackageMapClient::SerializeNewActor` (`0x02615530`):
 //!   - On an `open` bunch (`bOpen = 1`), begins with `SerializeNewActor`: actor `NetGUID`, then for
-//!     dynamic actors: archetype `NetGUID` + conditional `Location` (`FVector_NetQuantize`),
-//!     `Rotation` (`FRotator`), `Scale` (`FVector_NetQuantize`), `Velocity` (`FVector_NetQuantize`).
+//!     dynamic actors: archetype `NetGUID` followed unconditionally by `Location` (`WritePackedVector<10, 24>`),
+//!     `Rotation` (`FRotator::SerializeCompressedShort`), and `Velocity` (`WritePackedVector<10, 24>`).
 //!   - Followed by zero or more content blocks until end-of-bunch:
 //!     - `bHasRepLayout` (1 bit: `1` = `FRepLayout` property delta, `0` = RPC)
 //!     - `bIsActor` (1 bit: `1` = channel's root actor, `0` = subobject `NetGUID`)
@@ -21,7 +21,7 @@ use crate::replayout::{
 };
 
 /// Initial spawn header written at the start of an actor channel's `bOpen` bunch
-/// (`UPackageMapClient::SerializeNewActor`).
+/// (`UPackageMapClient::SerializeNewActor`, `0x02615530`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActorSpawnHeader {
     pub actor_guid: NetworkGuid,
@@ -40,7 +40,7 @@ impl ActorSpawnHeader {
             location: Some(location),
             rotation: Some(rotation),
             scale: None,
-            velocity: None,
+            velocity: Some(Vec3::ZERO),
         }
     }
 
@@ -55,26 +55,16 @@ impl ActorSpawnHeader {
         }
     }
 
+    /// Serializes matching UE 4.5 / ARK `UPackageMapClient::SerializeNewActor` (`0x02615530`):
+    /// actor NetGUID, and if dynamic: archetype NetGUID, `WritePackedVector<10, 24>(Location)`,
+    /// `FRotator::SerializeCompressedShort(Rotation)`, `WritePackedVector<10, 24>(Velocity)`.
     pub fn write_to(&self, w: &mut BitWriter, pm: &mut PackageMapClient, cache: &NetGuidCache) {
         pm.write_object(w, self.actor_guid, cache);
         if self.actor_guid.is_dynamic() {
             pm.write_object(w, self.archetype_guid, cache);
-            w.write_bit(self.location.is_some());
-            if let Some(loc) = self.location {
-                w.write_packed_vec3(loc, VectorQuantize::Whole);
-            }
-            w.write_bit(self.rotation.is_some());
-            if let Some(rot) = self.rotation {
-                w.write_rotator_net(rot, false);
-            }
-            w.write_bit(self.scale.is_some());
-            if let Some(scale) = self.scale {
-                w.write_packed_vec3(scale, VectorQuantize::Tenth);
-            }
-            w.write_bit(self.velocity.is_some());
-            if let Some(vel) = self.velocity {
-                w.write_packed_vec3(vel, VectorQuantize::Whole);
-            }
+            w.write_packed_vec3(self.location.unwrap_or(Vec3::ZERO), VectorQuantize::Tenth);
+            w.write_rotator_net(self.rotation.unwrap_or(Rotator::ZERO), true);
+            w.write_packed_vec3(self.velocity.unwrap_or(Vec3::ZERO), VectorQuantize::Tenth);
         }
     }
 
@@ -88,27 +78,10 @@ impl ActorSpawnHeader {
             return Ok(Self::stably_named(actor_guid));
         }
         let archetype_guid = pm.read_object(r, cache)?;
-        let location = if r.read_bit()? {
-            Some(r.read_packed_vec3(VectorQuantize::Whole)?)
-        } else {
-            None
-        };
-        let rotation = if r.read_bit()? {
-            Some(r.read_rotator_net(false)?)
-        } else {
-            None
-        };
-        let scale = if r.read_bit()? {
-            Some(r.read_packed_vec3(VectorQuantize::Tenth)?)
-        } else {
-            None
-        };
-        let velocity = if r.read_bit()? {
-            Some(r.read_packed_vec3(VectorQuantize::Whole)?)
-        } else {
-            None
-        };
-        Ok(Self { actor_guid, archetype_guid, location, rotation, scale, velocity })
+        let location = Some(r.read_packed_vec3(VectorQuantize::Tenth)?);
+        let rotation = Some(r.read_rotator_net(true)?);
+        let velocity = Some(r.read_packed_vec3(VectorQuantize::Tenth)?);
+        Ok(Self { actor_guid, archetype_guid, location, rotation, scale: None, velocity })
     }
 }
 
