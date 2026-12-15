@@ -11,6 +11,7 @@ use ark_bpvm::program::CompiledFunction;
 use ark_bpvm::value::{ObjectId as VmObjectId, Value as VmValue};
 use ark_bpvm::{Vm, VmHost};
 use ark_gameplay::buffs::BuffContainer;
+use ark_gameplay::combat::{ArmorConfig, DamageInput, DamageTypeConfig, apply_damage_to_status};
 use ark_gameplay::inventory::{ContainerSpoilPreset, Inventory, PrimalItem};
 use ark_gameplay::spawners::{DifficultyConfig, NpcSpawnEntry, NpcZoneManager};
 use ark_gameplay::status::{
@@ -21,7 +22,7 @@ use ark_gameplay::{DeterministicRng, Rotator as GpRotator, ServerRules, Vec3 as 
 use ark_handover::parity_probe::{DINO_FLAG_FLYER, DINO_FLAG_WATER, META_FLAGS_PREFIX};
 use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::ini::ServerConfig;
-use ark_mods_runtime::profiles::{ArkProfile, ArkTribe};
+use ark_mods_runtime::profiles::{ArkProfile, ArkTribe, StrProperty};
 use ark_movement::collision::CollisionQuery;
 use ark_movement::component::CharacterMovement;
 use ark_movement::config::{MovementConfig, NetworkConfig};
@@ -63,8 +64,10 @@ pub struct LivePlayer {
     pub connection_id: u32,
     pub steam_id: u64,
     pub player_name: String,
+    pub targeting_team: i32,
     pub world_pawn_id: ObjectId,
     pub world_controller_id: ObjectId,
+    pub world_inventory_id: ObjectId,
     pub net_pawn_guid: NetworkGuid,
     pub net_controller_guid: NetworkGuid,
     pub movement: CharacterMovement,
@@ -72,8 +75,62 @@ pub struct LivePlayer {
     pub status: CharacterStatus,
     pub buffs: BuffContainer,
     pub inventory: Inventory,
+    pub hotbar_slots: HashMap<u64, u8>,
+    pub equipped_item_id: Option<u64>,
+    pub unlocked_engrams: Vec<String>,
+    pub engram_points_remaining: i32,
     pub server_moves_processed: u64,
     pub server_moves_corrected: u64,
+}
+
+/// Outcome of a crafting RPC (`ServerCraftItem`).
+#[derive(Clone, Debug)]
+pub struct CraftOutcome {
+    pub crafted_item: PrimalItem,
+    pub consumed_updates: Vec<(u64, u32)>,
+    pub removed_item_ids: Vec<u64>,
+}
+
+/// Outcome of a melee combat or harvest swing (`ServerStartWeaponFire` / `ServerMultiUse`).
+#[derive(Clone, Debug)]
+pub enum MeleeHarvestOutcome {
+    HitDino {
+        dino_id: ObjectId,
+        damage_dealt: f32,
+        new_health: f32,
+        killed: bool,
+        loot_added: Vec<PrimalItem>,
+    },
+    Harvested {
+        items_added: Vec<PrimalItem>,
+    },
+    NoEffect,
+}
+
+/// Outcome of placing a structure (`ServerRequestPlaceStructure`).
+#[derive(Clone, Debug)]
+pub struct PlacedStructureOutcome {
+    pub world_id: ObjectId,
+    pub structure_class: String,
+    pub location: [f32; 3],
+    pub rotation: [f32; 3],
+    pub consumed_item_id: Option<u64>,
+    pub remaining_item_qty: u32,
+}
+
+/// Restored persistent player state loaded from `.ark` v9 + `.arkprofile` on rejoin.
+#[derive(Clone, Debug)]
+pub struct RestoredPlayerState {
+    pub existing_pawn_id: Option<ObjectId>,
+    pub existing_inv_id: Option<ObjectId>,
+    pub location: [f32; 3],
+    pub rotation: [f32; 3],
+    pub extra_level: u16,
+    pub xp: f32,
+    pub level_up_points: [u8; STAT_COUNT],
+    pub engram_points_remaining: i32,
+    pub unlocked_engrams: Vec<String>,
+    pub items: Vec<(PrimalItem, Option<u8>)>,
 }
 
 /// Hydration telemetry produced during boot phase `hydrate_gameplay`.
@@ -262,6 +319,10 @@ pub struct GameplayWorld {
     pub stand_in_viewer: Option<(ObjectId, ObjectId)>,
     /// Monotonic counter for synthetic `DinoID1`/`DinoID2` on runtime-spawned wild dinos.
     pub next_spawned_dino_id: u32,
+    /// Monotonic counter for live `PrimalItem::id` allocations.
+    pub next_live_item_id: u64,
+    /// Monotonic counter for live `Structure::id` allocations.
+    pub next_live_structure_id: StructureId,
     /// Tribe & alliance registry populated from `.arktribe` files.
     pub tribes: TribeRegistry,
     /// Loaded `.arkprofile` player profiles keyed by SteamID string (or filename stem).
@@ -340,6 +401,8 @@ impl GameplayWorld {
             stuck_in_floor_removals: 0,
             stand_in_viewer: None,
             next_spawned_dino_id: 900_000_001,
+            next_live_item_id: 100_001,
+            next_live_structure_id: 500_001,
             tribes: TribeRegistry::new(),
             profiles: HashMap::new(),
             tribe_files: HashMap::new(),
@@ -837,7 +900,126 @@ impl GameplayWorld {
         report
     }
 
-    /// Spawns a live survivor pawn + controller for a newly joined client connection.
+    /// Allocates a unique 64-bit live item ID.
+    pub fn alloc_item_id(&mut self) -> u64 {
+        let id = self.next_live_item_id;
+        self.next_live_item_id = self.next_live_item_id.wrapping_add(1).max(1);
+        id
+    }
+
+    /// Allocates a unique live structure ID.
+    pub fn alloc_structure_id(&mut self) -> StructureId {
+        let id = self.next_live_structure_id;
+        self.next_live_structure_id = self.next_live_structure_id.wrapping_add(1).max(1);
+        id
+    }
+
+    /// Looks up a previously saved survivor pawn + `.arkprofile` for `steam_id` so rejoining
+    /// restores exact coordinates, rotation, stats, learned engrams, and inventory items.
+    pub fn find_saved_player(&self, world: &World, steam_id: u64) -> Option<RestoredPlayerState> {
+        let sid_str = steam_id.to_string();
+        let profile = self.profiles.get(&sid_str);
+
+        // Search `World` for a saved `PlayerPawnTest_Male_C` linked to this SteamID.
+        let mut found_pawn: Option<(ObjectId, [f32; 6])> = None;
+        for id in world.objects().iter_ids() {
+            if !world.objects().is_active(id) {
+                continue;
+            }
+            let Some(cls_ref) = world.objects().class_of(id) else {
+                continue;
+            };
+            let cls = world.names().resolve(cls_ref);
+            if !cls.contains("PlayerPawn") {
+                continue;
+            }
+            let linked = world
+                .objects()
+                .get_str(id, world.names(), "OpenArkSteamId")
+                .and_then(|s| s.parse::<u64>().ok());
+            if linked == Some(steam_id)
+                && let Some(loc) = world.objects().location_of(id)
+            {
+                found_pawn = Some((id, loc));
+                break;
+            }
+        }
+
+        let (existing_pawn_id, loc) = found_pawn?;
+
+        // Find saved inventory component & saved items owned by this player (`OpenArkOwnerSteamId`).
+        let mut existing_inv_id = None;
+        let mut items = Vec::new();
+        for id in world.objects().iter_ids() {
+            if !world.objects().is_active(id) {
+                continue;
+            }
+            let owner_sid = world
+                .objects()
+                .get_str(id, world.names(), "OpenArkOwnerSteamId")
+                .and_then(|s| s.parse::<u64>().ok());
+            if owner_sid != Some(steam_id) {
+                continue;
+            }
+            let Some(cls_ref) = world.objects().class_of(id) else {
+                continue;
+            };
+            let cls = world.names().resolve(cls_ref);
+            if cls.contains("PrimalInventory") {
+                existing_inv_id = Some(id);
+                continue;
+            }
+            if cls.contains("PrimalItem") {
+                let qty = world
+                    .objects()
+                    .get_u32(id, world.names(), "ItemQuantity")
+                    .unwrap_or(1)
+                    .max(1);
+                let saved_id = world
+                    .objects()
+                    .get_str(id, world.names(), "OpenArkItemId")
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(u64::from(id.index) + 10_000);
+                let slot = world
+                    .objects()
+                    .get_i32(id, world.names(), "SlotIndex")
+                    .filter(|&s| (0..10).contains(&s))
+                    .map(|s| s as u8);
+                let mut item = make_survival_item(saved_id, &cls, qty);
+                if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
+                    item.uses_durability = true;
+                    item.durability = dur;
+                    item.max_durability = item.max_durability.max(dur);
+                }
+                items.push((item, slot));
+            }
+        }
+
+        let extra_level = profile.and_then(ArkProfile::extra_character_level).unwrap_or(0);
+        let xp = profile.and_then(ArkProfile::experience_points).unwrap_or(0.0);
+        let level_up_points = profile
+            .map(ArkProfile::level_up_points_applied)
+            .unwrap_or([0u8; STAT_COUNT]);
+        let total_ep = profile.and_then(ArkProfile::total_engram_points).unwrap_or(24);
+        let purchased_ep = profile.and_then(ArkProfile::purchased_engram_points).unwrap_or(0);
+        let unlocked_engrams = profile.map(ArkProfile::engram_blueprints).unwrap_or_default();
+
+        Some(RestoredPlayerState {
+            existing_pawn_id: Some(existing_pawn_id),
+            existing_inv_id,
+            location: [loc[0], loc[1], loc[2]],
+            rotation: [loc[3], loc[4], loc[5]],
+            extra_level,
+            xp,
+            level_up_points,
+            engram_points_remaining: (total_ep - purchased_ep).max(0),
+            unlocked_engrams,
+            items,
+        })
+    }
+
+    /// Spawns a live survivor pawn + controller for a newly joined client connection,
+    /// restoring any persisted `.ark` + `.arkprofile` state or seeding starter survival items.
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_player_for_connection(
         &mut self,
@@ -849,10 +1031,33 @@ impl GameplayWorld {
         net_pawn_guid: NetworkGuid,
         spawn_pos: [f32; 3],
     ) -> ObjectId {
-        let loc = [spawn_pos[0], spawn_pos[1], spawn_pos[2], 0.0, 0.0, 0.0];
+        let restored = self.find_saved_player(world, steam_id);
+        let (eff_pos, eff_rot) = restored
+            .as_ref()
+            .map(|r| (r.location, r.rotation))
+            .unwrap_or((spawn_pos, [0.0; 3]));
+        let loc = [eff_pos[0], eff_pos[1], eff_pos[2], eff_rot[0], eff_rot[1], eff_rot[2]];
         let controller_id = world.spawn_actor("ShooterPlayerController", loc);
-        let pawn_id = world.spawn_actor("PlayerPawnTest_Male_C", loc);
+        let pawn_id = restored
+            .as_ref()
+            .and_then(|r| r.existing_pawn_id)
+            .filter(|&id| world.objects().is_active(id))
+            .unwrap_or_else(|| world.spawn_actor("PlayerPawnTest_Male_C", loc));
+        let _ = world.objects_mut().set_location(pawn_id, loc);
         let _ = world.set_prop_str(pawn_id, "PlayerName", &player_name);
+        let _ = world.set_prop_str(pawn_id, "OpenArkSteamId", &steam_id.to_string());
+        set_world_u64_prop(world, pawn_id, "LinkedPlayerDataID", steam_id);
+        set_world_bool_prop(world, pawn_id, "bIsSleeping", false);
+
+        let inv_id = restored
+            .as_ref()
+            .and_then(|r| r.existing_inv_id)
+            .filter(|&id| world.objects().is_active(id))
+            .unwrap_or_else(|| {
+                let id = world.spawn_actor("PrimalInventoryBP_Player_C", loc);
+                let _ = world.set_prop_str(id, "OpenArkOwnerSteamId", &steam_id.to_string());
+                id
+            });
 
         let mut tc = TickConfig::new(pawn_id, TickGroup::PrePhysics);
         tc.tag = tick_tags::PLAYER_MOVEMENT;
@@ -864,8 +1069,14 @@ impl GameplayWorld {
 
         // Ensure an `.arkprofile` exists in memory for this SteamID.
         let sid_key = steam_id.to_string();
+        let targeting_team = self
+            .profiles
+            .get(&sid_key)
+            .and_then(ArkProfile::tribe_id)
+            .filter(|&t| t != 0)
+            .unwrap_or(50_000 + connection_id as i32);
         self.profiles.entry(sid_key.clone()).or_insert_with(|| {
-            ArkProfile::new_minimal(&sid_key, steam_id, &player_name, &player_name, None, "TheIsland")
+            ArkProfile::new_minimal(&sid_key, steam_id, &player_name, &player_name, Some(targeting_team), "TheIsland")
         });
 
         // Stock `PlayerPawnTest_Male_C` base walk speed (442 cm/s).
@@ -874,43 +1085,579 @@ impl GameplayWorld {
             ..MovementConfig::default()
         };
         let mut movement = CharacterMovement::new(
-            MoveVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
+            MoveVec3::new(eff_pos[0], eff_pos[1], eff_pos[2]),
             CapsuleShape::default(),
             move_cfg,
         );
+        movement.rotation = ark_movement::math::Rotator {
+            pitch: eff_rot[0],
+            yaw: eff_rot[1],
+            roll: eff_rot[2],
+        };
         movement.set_movement_mode(MovementMode::Walking, 0);
 
-        let status = CharacterStatus::new(
+        let mut status = CharacterStatus::new(
             StatusSpeciesDefaults::human_player(),
             [0u8; STAT_COUNT],
             false,
             &self.rules.stat_multipliers,
         );
+        let mut inventory = Inventory::new(300, 300.0, ContainerSpoilPreset::PlayerOrGround);
+        let mut hotbar_slots = HashMap::new();
+        let mut unlocked_engrams = Vec::new();
+        let mut engram_points_remaining = 24i32;
+
+        if let Some(ref r) = restored {
+            status.extra_character_level = r.extra_level;
+            status.experience_points = r.xp;
+            status.tamed_points = r.level_up_points;
+            status.rescale_all_max_stats(&self.rules.stat_multipliers);
+            status.set_all_stats_to_max();
+            unlocked_engrams = r.unlocked_engrams.clone();
+            engram_points_remaining = r.engram_points_remaining;
+            let global_spoil = self.rules.global_spoiling_time_multiplier;
+            for (item, slot) in &r.items {
+                if item.id >= self.next_live_item_id {
+                    self.next_live_item_id = item.id.wrapping_add(1);
+                }
+                if let Some(s) = *slot {
+                    hotbar_slots.insert(item.id, s);
+                }
+                let _ = inventory.add_item(item.clone(), global_spoil);
+            }
+        }
 
         let player = LivePlayer {
             connection_id,
             steam_id,
             player_name,
+            targeting_team,
             world_pawn_id: pawn_id,
             world_controller_id: controller_id,
+            world_inventory_id: inv_id,
             net_pawn_guid,
             net_controller_guid,
             movement,
             prediction: ServerPredictionData::default(),
             status,
             buffs: BuffContainer::new(),
-            inventory: Inventory::new(300, 300.0, ContainerSpoilPreset::PlayerOrGround),
+            inventory,
+            hotbar_slots,
+            equipped_item_id: None,
+            unlocked_engrams,
+            engram_points_remaining,
             server_moves_processed: 0,
             server_moves_corrected: 0,
         };
         self.players.insert(connection_id, player);
+
+        // If this is a brand-new survivor with an empty inventory, seed starter survival tools,
+        // basic resources, and buildable structures so the hotbar & inventory are immediately playable.
+        if self.players[&connection_id].inventory.items.is_empty() {
+            self.seed_starter_inventory(connection_id);
+        }
         pawn_id
     }
 
-    /// Removes a disconnected player from the live world and marks their transient actors pending-kill.
+    /// Seeds starter survival items onto hotbar slots 0..3 and backpack for a fresh survivor.
+    pub fn seed_starter_inventory(&mut self, connection_id: u32) {
+        let global_spoil = self.rules.global_spoiling_time_multiplier;
+        let starter_specs: &[(&str, u32, Option<u8>)] = &[
+            ("PrimalItem_WeaponStonePick_C", 1, Some(0)),
+            ("PrimalItem_WeaponTorch_C", 1, Some(1)),
+            ("PrimalItemStructure_Campfire_C", 1, Some(2)),
+            ("PrimalItemStructure_ThatchFloor_C", 2, Some(3)),
+            ("PrimalItemResource_Thatch_C", 20, None),
+            ("PrimalItemResource_Wood_C", 15, None),
+            ("PrimalItemResource_Stone_C", 12, None),
+            ("PrimalItemResource_Fibers_C", 20, None),
+            ("PrimalItemResource_Flint_C", 8, None),
+        ];
+        let mut items = Vec::with_capacity(starter_specs.len());
+        for &(cls, qty, slot) in starter_specs {
+            let id = self.alloc_item_id();
+            let item = make_survival_item(id, cls, qty);
+            items.push((item, slot));
+        }
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            for (item, slot) in items {
+                if let Some(s) = slot {
+                    p.hotbar_slots.insert(item.id, s);
+                }
+                let _ = p.inventory.add_item(item, global_spoil);
+            }
+        }
+    }
+
+    /// Persists a connected player's exact transform, stats, engrams, and inventory items into
+    /// `World` (for `.ark` v9 export) and `self.profiles` (for `.arkprofile` export).
+    pub fn persist_player_to_world_and_profile(
+        &mut self,
+        world: &mut World,
+        connection_id: u32,
+        map_name: &str,
+    ) {
+        let Some(p) = self.players.get(&connection_id) else {
+            return;
+        };
+        let loc = [
+            p.movement.location.x,
+            p.movement.location.y,
+            p.movement.location.z,
+            p.movement.rotation.pitch,
+            p.movement.rotation.yaw,
+            p.movement.rotation.roll,
+        ];
+        let _ = world.objects_mut().set_location(p.world_pawn_id, loc);
+        let _ = world.set_prop_str(p.world_pawn_id, "PlayerName", &p.player_name);
+        let _ = world.set_prop_str(p.world_pawn_id, "OpenArkSteamId", &p.steam_id.to_string());
+        set_world_u64_prop(world, p.world_pawn_id, "LinkedPlayerDataID", p.steam_id);
+        set_world_i32_prop(world, p.world_pawn_id, "TargetingTeam", p.targeting_team);
+        set_world_f32_prop(world, p.world_pawn_id, "Health", p.status.current_values[0]);
+
+        // Replace saved item actors for this SteamID in `World` with the live inventory snapshot.
+        let sid_str = p.steam_id.to_string();
+        let old_items: Vec<ObjectId> = world
+            .objects()
+            .iter_ids()
+            .filter(|&id| {
+                world.objects().is_active(id)
+                    && world
+                        .objects()
+                        .class_of(id)
+                        .is_some_and(|c| world.names().resolve(c).contains("PrimalItem"))
+                    && world
+                        .objects()
+                        .get_str(id, world.names(), "OpenArkOwnerSteamId")
+                        .as_deref()
+                        == Some(sid_str.as_str())
+            })
+            .collect();
+        for old_id in old_items {
+            world.destroy(old_id);
+        }
+        world.flush_pending_kill();
+
+        for item in &p.inventory.items {
+            let item_obj = world.spawn_actor(&item.class_name, loc);
+            let _ = world.set_prop_str(item_obj, "OpenArkOwnerSteamId", &sid_str);
+            let _ = world.set_prop_str(item_obj, "OpenArkItemId", &item.id.to_string());
+            set_world_u32_prop(world, item_obj, "ItemQuantity", item.quantity.max(1));
+            if let Some(&slot) = p.hotbar_slots.get(&item.id) {
+                set_world_i32_prop(world, item_obj, "SlotIndex", i32::from(slot));
+            }
+            if item.uses_durability {
+                set_world_f32_prop(world, item_obj, "ItemDurability", item.durability);
+            }
+        }
+
+        // Update `.arkprofile` in memory with live level, XP, stat points, and learned engrams.
+        let extra_level = p.status.extra_character_level;
+        let xp = p.status.experience_points;
+        let level_pts = p.status.tamed_points;
+        let engrams = p.unlocked_engrams.clone();
+        let remaining_ep = p.engram_points_remaining;
+        let player_name = p.player_name.clone();
+        let steam_id = p.steam_id;
+        let team = p.targeting_team;
+
+        let profile = self.profiles.entry(sid_str.clone()).or_insert_with(|| {
+            ArkProfile::new_minimal(&sid_str, steam_id, &player_name, &player_name, Some(team), map_name)
+        });
+        if let Some(root) = profile.container.root_mut() {
+            let _ = root.properties.mutate_struct("MyData", |md| {
+                md.upsert(StrProperty::new_str("PlayerName", &player_name));
+                md.upsert(StrProperty::new_i32("TribeID", team));
+                let _ = md.mutate_struct("MyPersistentCharacterStats", |st| {
+                    st.upsert(StrProperty::new_u16(
+                        "CharacterStatusComponent_ExtraCharacterLevel",
+                        extra_level,
+                    ));
+                    st.upsert(StrProperty::new_f32(
+                        "CharacterStatusComponent_ExperiencePoints",
+                        xp,
+                    ));
+                    st.upsert(StrProperty::new_i32(
+                        "PlayerState_TotalEngramPoints",
+                        remaining_ep.max(0) + (engrams.len() as i32 * 3),
+                    ));
+                    st.upsert(StrProperty::new_i32(
+                        "PlayerState_PurchasedEngramPoints",
+                        engrams.len() as i32 * 3,
+                    ));
+                    for (idx, &pts) in level_pts.iter().enumerate() {
+                        if pts > 0 {
+                            st.upsert(StrProperty::new_byte(
+                                "CharacterStatusComponent_NumberOfLevelUpPointsApplied",
+                                idx as i32,
+                                pts,
+                            ));
+                        }
+                    }
+                    if !engrams.is_empty() {
+                        st.upsert(StrProperty::new_object_path_array(
+                            "PlayerState_EngramBlueprints",
+                            &engrams,
+                        ));
+                    }
+                    Ok(())
+                });
+                Ok(())
+            });
+        }
+    }
+
+    /// Persists all currently connected players into `World` + `self.profiles`.
+    pub fn persist_all_players(&mut self, world: &mut World, map_name: &str) {
+        let cids: Vec<u32> = self.players.keys().copied().collect();
+        for cid in cids {
+            self.persist_player_to_world_and_profile(world, cid, map_name);
+        }
+    }
+
+    /// Writes all in-memory `.arkprofile` files atomically into `save_dir`.
+    pub fn write_profiles_to_dir(&self, save_dir: &std::path::Path) -> Result<usize, String> {
+        std::fs::create_dir_all(save_dir)
+            .map_err(|e| format!("create save dir {}: {e}", save_dir.display()))?;
+        let mut written = 0usize;
+        for (sid, profile) in &self.profiles {
+            if sid.is_empty() {
+                continue;
+            }
+            let dest = save_dir.join(format!("{sid}.arkprofile"));
+            let tmp = save_dir.join(format!("{sid}.arkprofile.{}.tmp", std::process::id()));
+            let bytes = profile.write();
+            std::fs::write(&tmp, &bytes)
+                .map_err(|e| format!("write {}: {e}", tmp.display()))?;
+            std::fs::rename(&tmp, &dest)
+                .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), dest.display()))?;
+            written += 1;
+        }
+        Ok(written)
+    }
+
+    /// Unlocks an engram class for `connection_id`, deducting engram points when available.
+    pub fn unlock_engram(&mut self, connection_id: u32, engram_class: &str) -> bool {
+        let Some(p) = self.players.get_mut(&connection_id) else {
+            return false;
+        };
+        if p.unlocked_engrams
+            .iter()
+            .any(|e| e.eq_ignore_ascii_case(engram_class))
+        {
+            return false;
+        }
+        let cost = 3i32;
+        if p.engram_points_remaining < cost {
+            return false;
+        }
+        p.engram_points_remaining -= cost;
+        p.unlocked_engrams.push(engram_class.to_string());
+        true
+    }
+
+    /// Crafts a survival item (by recipe class name or blueprint item ID), consuming real
+    /// ingredients from `player.inventory` and adding the crafted output item.
+    pub fn craft_item_by_class(
+        &mut self,
+        connection_id: u32,
+        target_class: &str,
+    ) -> Option<CraftOutcome> {
+        let recipe = survival_recipe_for(target_class)?;
+        let global_spoil = self.rules.global_spoiling_time_multiplier;
+        let new_id = self.alloc_item_id();
+
+        let p = self.players.get_mut(&connection_id)?;
+        // Verify all required ingredients are present before mutating.
+        for &(req_cls, req_qty) in recipe.ingredients {
+            let have: u32 = p
+                .inventory
+                .items
+                .iter()
+                .filter(|it| it.class_name.eq_ignore_ascii_case(req_cls))
+                .map(|it| it.quantity)
+                .sum();
+            if have < req_qty {
+                return None;
+            }
+        }
+
+        let mut consumed_updates = Vec::new();
+        let mut removed_item_ids = Vec::new();
+        for &(req_cls, mut need) in recipe.ingredients {
+            let mut idx = 0usize;
+            while idx < p.inventory.items.len() && need > 0 {
+                if p.inventory.items[idx].class_name.eq_ignore_ascii_case(req_cls) {
+                    let take = p.inventory.items[idx].quantity.min(need);
+                    p.inventory.items[idx].quantity -= take;
+                    need -= take;
+                    if p.inventory.items[idx].quantity == 0 {
+                        let rem = p.inventory.items.remove(idx);
+                        removed_item_ids.push(rem.id);
+                        continue;
+                    } else {
+                        consumed_updates.push((p.inventory.items[idx].id, p.inventory.items[idx].quantity));
+                    }
+                }
+                idx += 1;
+            }
+        }
+
+        let crafted_item = make_survival_item(new_id, recipe.output_class, recipe.output_qty);
+        let _ = p.inventory.add_item(crafted_item.clone(), global_spoil);
+        p.status.experience_points += 2.0 * self.rules.xp_multiplier;
+        Some(CraftOutcome {
+            crafted_item,
+            consumed_updates,
+            removed_item_ids,
+        })
+    }
+
+    /// Executes an authoritative melee swing or harvest action in front of `connection_id`:
+    /// hits the nearest living wild dino within 420 cm (applying `ark_gameplay::combat::resolve_damage`,
+    /// updating dino health, triggering flee/aggro, and granting meat/hide on kill), or harvests
+    /// beach resources (`Stone`, `Wood`, `Thatch`, `Fibers`) scaled by `harvest_amount_multiplier`.
+    pub fn perform_melee_or_harvest(
+        &mut self,
+        world: &mut World,
+        connection_id: u32,
+    ) -> MeleeHarvestOutcome {
+        let Some((ppos, pawn_id, melee_mult, stamina_idx)) = self.players.get(&connection_id).map(|p| {
+            let l = p.movement.location;
+            (
+                [l.x, l.y, l.z],
+                p.world_pawn_id,
+                p.status.current_values[Stat::MeleeDamageMultiplier.index()].max(1.0),
+                Stat::Stamina.index(),
+            )
+        }) else {
+            return MeleeHarvestOutcome::NoEffect;
+        };
+
+        // Drain a small stamina cost per swing.
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            p.status.current_values[stamina_idx] =
+                (p.status.current_values[stamina_idx] - 3.0).max(0.0);
+        }
+
+        // 1. Check for any living wild dino within 420 cm melee reach.
+        let mut nearest_dino: Option<(f32, ObjectId)> = None;
+        for id in world.objects().query_radius(ppos, 420.0) {
+            if !world.objects().is_active(id) || !self.dino_stubs.contains_key(&id) {
+                continue;
+            }
+            let Some(dloc) = world.objects().location_of(id) else {
+                continue;
+            };
+            let dx = dloc[0] - ppos[0];
+            let dy = dloc[1] - ppos[1];
+            let dz = dloc[2] - ppos[2];
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if nearest_dino.is_none_or(|(bd2, _)| d2 < bd2) {
+                nearest_dino = Some((d2, id));
+            }
+        }
+
+        if let Some((_, dino_id)) = nearest_dino {
+            let status = self.statuses.entry(dino_id).or_insert_with(|| {
+                let mut s = CharacterStatus::new(
+                    StatusSpeciesDefaults::rex(),
+                    [0u8; STAT_COUNT],
+                    false,
+                    &self.rules.stat_multipliers,
+                );
+                s.max_values[0] = 120.0;
+                s.current_values[0] = 120.0;
+                s
+            });
+            let dmg_in = DamageInput {
+                base_damage: 20.0 * melee_mult,
+                damage_type: DamageTypeConfig::default(),
+                ..DamageInput::default()
+            };
+            let world_time = world.clock().world_time_seconds();
+            let res = apply_damage_to_status(status, &dmg_in, &ArmorConfig::default(), world_time);
+            let new_health = status.current_values[0].max(0.0);
+            let killed = new_health <= 0.0;
+
+            // Trigger aggro/flee reaction in `DinoAIController` when awake.
+            if let Some(ai) = self.active_dinos.get_mut(&dino_id) {
+                ai.perception.notify_damage(
+                    world_time,
+                    AiActorId(dino_id.index as u64),
+                    AiActorId(pawn_id.index as u64),
+                    TargetingTeam::Tribe(connection_id),
+                    AiVec3::new(ppos[0], ppos[1], ppos[2]),
+                    res.final_damage,
+                );
+            }
+
+            let mut loot_added = Vec::new();
+            if killed {
+                world.destroy(dino_id);
+                let meat_id = self.alloc_item_id();
+                let hide_id = self.alloc_item_id();
+                let mult = self.rules.harvest_amount_multiplier.max(1.0);
+                let meat = make_survival_item(
+                    meat_id,
+                    "PrimalItemConsumable_RawMeat_C",
+                    (3.0 * mult).round().max(1.0) as u32,
+                );
+                let hide = make_survival_item(
+                    hide_id,
+                    "PrimalItemResource_Hide_C",
+                    (4.0 * mult).round().max(1.0) as u32,
+                );
+                let global_spoil = self.rules.global_spoiling_time_multiplier;
+                if let Some(p) = self.players.get_mut(&connection_id) {
+                    let _ = p.inventory.add_item(meat.clone(), global_spoil);
+                    let _ = p.inventory.add_item(hide.clone(), global_spoil);
+                    p.status.experience_points += 15.0 * self.rules.xp_multiplier;
+                }
+                loot_added.push(meat);
+                loot_added.push(hide);
+            }
+
+            return MeleeHarvestOutcome::HitDino {
+                dino_id,
+                damage_dealt: res.final_damage,
+                new_health,
+                killed,
+                loot_added,
+            };
+        }
+
+        // 2. No dino hit -> harvest beach resources (`Stone`, `Wood`, `Thatch`, `Fibers`).
+        let mult = self.rules.harvest_amount_multiplier.max(1.0);
+        let roll = (self.rng.next_u64() % 4) as usize;
+        let harvest_table: &[(&str, u32)] = &[
+            ("PrimalItemResource_Stone_C", 2),
+            ("PrimalItemResource_Wood_C", 3),
+            ("PrimalItemResource_Thatch_C", 4),
+            ("PrimalItemResource_Fibers_C", 5),
+        ];
+        let (cls, base_qty) = harvest_table[roll];
+        let qty = (base_qty as f32 * mult).round().max(1.0) as u32;
+        let id = self.alloc_item_id();
+        let harvested = make_survival_item(id, cls, qty);
+        let global_spoil = self.rules.global_spoiling_time_multiplier;
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            let _ = p.inventory.add_item(harvested.clone(), global_spoil);
+            p.status.experience_points += 1.0 * self.rules.xp_multiplier;
+        }
+        MeleeHarvestOutcome::Harvested {
+            items_added: vec![harvested],
+        }
+    }
+
+    /// Places an authoritative `APrimalStructure` into `World` and `self.structures` so it
+    /// replicates immediately to clients and persists in `.ark` v9 saves.
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_structure(
+        &mut self,
+        world: &mut World,
+        physics: &PhysicsWorld,
+        connection_id: u32,
+        structure_class: &str,
+        raw_location: [f32; 3],
+        rotation: [f32; 3],
+        using_item_id: Option<u64>,
+        snapped: bool,
+    ) -> Option<PlacedStructureOutcome> {
+        let (owner_name, team, fallback_loc) = self.players.get(&connection_id).map(|p| {
+            let l = p.movement.location;
+            (p.player_name.clone(), p.targeting_team, [l.x + 200.0, l.y, l.z - 90.0])
+        })?;
+
+        let mut loc = if raw_location[0].abs() < 1.0 && raw_location[1].abs() < 1.0 && raw_location[2].abs() < 1.0 {
+            fallback_loc
+        } else {
+            raw_location
+        };
+        // Ground on terrain if not snapped and physics BVH is loaded.
+        if !snapped
+            && physics.scene.body_count() > 0
+            && let Some(hit) = physics.line_trace(
+                MoveVec3::new(loc[0], loc[1], loc[2] + 500.0),
+                MoveVec3::new(loc[0], loc[1], loc[2] - 1000.0),
+            )
+            && !hit.start_penetrating
+        {
+            loc[2] = hit.impact_point.z + 10.0;
+        }
+
+        // Consume 1 structure item from inventory if `using_item_id` matches.
+        let mut consumed_item_id = None;
+        let mut remaining_item_qty = 0u32;
+        if let Some(item_id) = using_item_id
+            && let Some(p) = self.players.get_mut(&connection_id)
+            && let Some(pos) = p.inventory.items.iter().position(|it| it.id == item_id)
+        {
+            consumed_item_id = Some(item_id);
+            if p.inventory.items[pos].quantity > 1 {
+                p.inventory.items[pos].quantity -= 1;
+                remaining_item_qty = p.inventory.items[pos].quantity;
+            } else {
+                p.inventory.items.remove(pos);
+                remaining_item_qty = 0;
+            }
+        }
+
+        let sid = self.alloc_structure_id();
+        let lower = structure_class.to_ascii_lowercase();
+        let mat = infer_structure_material(&lower);
+        let is_foundation = lower.contains("floor") || lower.contains("foundation") || lower.contains("pillar");
+        let max_hp = match mat {
+            StructureMaterial::Thatch => 1_600.0,
+            StructureMaterial::Wood => 5_000.0,
+            StructureMaterial::Stone => 10_000.0,
+            StructureMaterial::Metal => 15_000.0,
+            StructureMaterial::Tek => 25_000.0,
+            StructureMaterial::Greenhouse => 100.0,
+        };
+        let world_time = world.clock().world_time_seconds();
+        let world_id = world.spawn_actor(
+            structure_class,
+            [loc[0], loc[1], loc[2], rotation[0], rotation[1], rotation[2]],
+        );
+        set_world_f32_prop(world, world_id, "Health", max_hp);
+        set_world_f32_prop(world, world_id, "MaxHealth", max_hp);
+        set_world_i32_prop(world, world_id, "TargetingTeam", team);
+        set_world_u32_prop(world, world_id, "StructureID", sid);
+        let _ = world.set_prop_str(world_id, "OwnerName", &owner_name);
+
+        let mut st = Structure::new(
+            sid,
+            structure_class.to_string(),
+            mat,
+            GpVec3::new(loc[0], loc[1], loc[2]),
+            team,
+            0,
+            max_hp,
+            is_foundation,
+            world_time,
+        );
+        st.owner_name = owner_name;
+        st.rotation = GpRotator::new(rotation[0], rotation[1], rotation[2]);
+        st.was_placement_snapped = snapped;
+        self.structures.insert(world_id, st);
+
+        Some(PlacedStructureOutcome {
+            world_id,
+            structure_class: structure_class.to_string(),
+            location: loc,
+            rotation,
+            consumed_item_id,
+            remaining_item_qty,
+        })
+    }
+
+    /// Removes a disconnected player's transient controller while keeping their sleeping survivor
+    /// pawn & persisted inventory intact in `World` and `self.profiles` for seamless rejoin.
     pub fn despawn_player_for_connection(&mut self, world: &mut World, connection_id: u32) {
+        self.persist_player_to_world_and_profile(world, connection_id, "TheIsland");
         if let Some(p) = self.players.remove(&connection_id) {
-            world.destroy(p.world_pawn_id);
+            set_world_bool_prop(world, p.world_pawn_id, "bIsSleeping", true);
             world.destroy(p.world_controller_id);
         }
     }
@@ -1680,9 +2427,32 @@ impl GameplayWorld {
             && (dino.pos.x != before.x || dino.pos.y != before.y || dino.pos.z != before.z)
             && let Some(mut loc) = world.objects().location_of(dino_id)
         {
+            let dx = dino.pos.x - before.x;
+            let dy = dino.pos.y - before.y;
             loc[0] = dino.pos.x;
             loc[1] = dino.pos.y;
             loc[2] = dino.pos.z;
+            if dx * dx + dy * dy > 0.01 {
+                loc[4] = dy.atan2(dx).to_degrees();
+            }
+            if let Some(stub) = self.dino_stubs.get_mut(&dino_id) {
+                if stub.is_land_walker
+                    && physics.scene.body_count() > 0
+                    && let Some(hit) = physics.line_trace(
+                        MoveVec3::new(loc[0], loc[1], loc[2] + 150.0),
+                        MoveVec3::new(loc[0], loc[1], loc[2] - 400.0),
+                    )
+                    && !hit.start_penetrating
+                    && hit.impact_normal.z >= 0.71
+                {
+                    let clearance = *stub
+                        .ground_clearance_z
+                        .get_or_insert((loc[2] - hit.impact_point.z).clamp(25.0, 220.0));
+                    loc[2] = hit.impact_point.z + clearance;
+                    dino.pos.z = loc[2];
+                }
+                stub.pos = [loc[0], loc[1], loc[2]];
+            }
             let _ = world.objects_mut().set_location(dino_id, loc);
         }
     }
@@ -1984,6 +2754,171 @@ fn set_world_i32_prop(world: &mut World, id: ObjectId, prop_name: &str, value: i
             value: value.to_le_bytes().to_vec(),
         },
     );
+}
+
+fn set_world_u64_prop(world: &mut World, id: ObjectId, prop_name: &str, value: u64) {
+    let name = world.names_mut().intern(prop_name);
+    let ty = world.names_mut().intern("UInt64Property");
+    let _ = world.objects_mut().set_property(
+        id,
+        TaggedProp {
+            name,
+            ty,
+            size: 8,
+            index: 0,
+            tag: TaggedTag::None,
+            value: value.to_le_bytes().to_vec(),
+        },
+    );
+}
+
+fn set_world_f32_prop(world: &mut World, id: ObjectId, prop_name: &str, value: f32) {
+    let name = world.names_mut().intern(prop_name);
+    let ty = world.names_mut().intern("FloatProperty");
+    let _ = world.objects_mut().set_property(
+        id,
+        TaggedProp {
+            name,
+            ty,
+            size: 4,
+            index: 0,
+            tag: TaggedTag::None,
+            value: value.to_le_bytes().to_vec(),
+        },
+    );
+}
+
+fn set_world_bool_prop(world: &mut World, id: ObjectId, prop_name: &str, value: bool) {
+    let name = world.names_mut().intern(prop_name);
+    let ty = world.names_mut().intern("BoolProperty");
+    let _ = world.objects_mut().set_property(
+        id,
+        TaggedProp {
+            name,
+            ty,
+            size: 0,
+            index: 0,
+            tag: TaggedTag::Bool(u8::from(value)),
+            value: Vec::new(),
+        },
+    );
+}
+
+/// Built-in survival crafting recipe table for immediate interactive play.
+pub struct SurvivalRecipe {
+    pub output_class: &'static str,
+    pub output_qty: u32,
+    pub ingredients: &'static [(&'static str, u32)],
+}
+
+pub fn survival_recipe_for(class_name: &str) -> Option<SurvivalRecipe> {
+    match class_name.to_ascii_lowercase().as_str() {
+        "primalitem_weaponstonepick_c" => Some(SurvivalRecipe {
+            output_class: "PrimalItem_WeaponStonePick_C",
+            output_qty: 1,
+            ingredients: &[
+                ("PrimalItemResource_Stone_C", 1),
+                ("PrimalItemResource_Wood_C", 1),
+                ("PrimalItemResource_Thatch_C", 10),
+            ],
+        }),
+        "primalitem_weaponstonehatchet_c" => Some(SurvivalRecipe {
+            output_class: "PrimalItem_WeaponStoneHatchet_C",
+            output_qty: 1,
+            ingredients: &[
+                ("PrimalItemResource_Flint_C", 1),
+                ("PrimalItemResource_Wood_C", 1),
+                ("PrimalItemResource_Thatch_C", 10),
+            ],
+        }),
+        "primalitem_weapontorch_c" => Some(SurvivalRecipe {
+            output_class: "PrimalItem_WeaponTorch_C",
+            output_qty: 1,
+            ingredients: &[
+                ("PrimalItemResource_Flint_C", 1),
+                ("PrimalItemResource_Stone_C", 1),
+                ("PrimalItemResource_Wood_C", 1),
+            ],
+        }),
+        "primalitem_weaponspear_c" => Some(SurvivalRecipe {
+            output_class: "PrimalItem_WeaponSpear_C",
+            output_qty: 1,
+            ingredients: &[
+                ("PrimalItemResource_Wood_C", 8),
+                ("PrimalItemResource_Fibers_C", 12),
+                ("PrimalItemResource_Flint_C", 2),
+            ],
+        }),
+        "primalitemstructure_campfire_c" => Some(SurvivalRecipe {
+            output_class: "PrimalItemStructure_Campfire_C",
+            output_qty: 1,
+            ingredients: &[
+                ("PrimalItemResource_Thatch_C", 12),
+                ("PrimalItemResource_Flint_C", 1),
+                ("PrimalItemResource_Stone_C", 16),
+                ("PrimalItemResource_Wood_C", 2),
+            ],
+        }),
+        "primalitemstructure_thatchfloor_c" => Some(SurvivalRecipe {
+            output_class: "PrimalItemStructure_ThatchFloor_C",
+            output_qty: 1,
+            ingredients: &[
+                ("PrimalItemResource_Thatch_C", 20),
+                ("PrimalItemResource_Wood_C", 6),
+                ("PrimalItemResource_Fibers_C", 15),
+            ],
+        }),
+        "primalitemstructure_thatchwall_c" => Some(SurvivalRecipe {
+            output_class: "PrimalItemStructure_ThatchWall_C",
+            output_qty: 1,
+            ingredients: &[
+                ("PrimalItemResource_Thatch_C", 10),
+                ("PrimalItemResource_Wood_C", 2),
+                ("PrimalItemResource_Fibers_C", 7),
+            ],
+        }),
+        "primalitemstructure_storagebox_small_c" => Some(SurvivalRecipe {
+            output_class: "PrimalItemStructure_StorageBox_Small_C",
+            output_qty: 1,
+            ingredients: &[
+                ("PrimalItemResource_Wood_C", 25),
+                ("PrimalItemResource_Thatch_C", 20),
+                ("PrimalItemResource_Fibers_C", 10),
+            ],
+        }),
+        _ => None,
+    }
+}
+
+/// Maps a structure inventory item class (e.g. `PrimalItemStructure_Campfire_C`) to its world
+/// `APrimalStructure` Blueprint class (`Campfire_C`).
+pub fn structure_class_for_item(item_class: &str) -> &'static str {
+    match item_class.to_ascii_lowercase().as_str() {
+        "primalitemstructure_campfire_c" => "Campfire_C",
+        "primalitemstructure_thatchfloor_c" => "Thatch_Floor_C",
+        "primalitemstructure_thatchwall_c" => "Thatch_Wall_C",
+        "primalitemstructure_woodfloor_c" => "Floor_Wood_SM_New_C",
+        "primalitemstructure_storagebox_small_c" => "StorageBox_Small_C",
+        "primalitemstructure_bed_simple_c" => "SimpleBed_C",
+        "primalitemstructure_standingtorch_c" => "StandingTorch_C",
+        _ => "Campfire_C",
+    }
+}
+
+/// Constructs an authoritative `PrimalItem` with realistic stack size, weight, and durability.
+pub fn make_survival_item(id: u64, class_name: &str, quantity: u32) -> PrimalItem {
+    let lower = class_name.to_ascii_lowercase();
+    let is_tool = lower.contains("weapon") || lower.contains("tool");
+    let is_struct = lower.contains("structure");
+    let max_stack = if is_tool { 1 } else { 100 };
+    let weight = if is_tool { 2.0 } else if is_struct { 4.0 } else { 0.1 };
+    let mut item = PrimalItem::resource(id, class_name.to_string(), quantity.max(1), max_stack, weight);
+    if is_tool {
+        item.uses_durability = true;
+        item.durability = 40.0;
+        item.max_durability = 40.0;
+    }
+    item
 }
 
 fn infer_structure_material(lower_class: &str) -> StructureMaterial {

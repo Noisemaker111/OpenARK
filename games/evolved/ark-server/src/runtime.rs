@@ -25,8 +25,10 @@ use std::time::{Duration, Instant};
 use crate::boot::BootedServer;
 use crate::cli::LaunchConfig;
 use crate::diag::{sample_os_memory, summarize_ticks};
-use crate::gameplay_world::{GameplayWorld, tick_tags, timer_ids};
-use crate::net_bridge::PendingRpc;
+use crate::gameplay_world::{
+    GameplayWorld, MeleeHarvestOutcome, structure_class_for_item, tick_tags, timer_ids,
+};
+use crate::net_bridge::{PendingRpc, combine_item_id, split_item_id};
 use crate::physics_bridge::PhysicsWorld;
 use crate::smoke_client::{SmokeReport, run_smoke_client};
 
@@ -563,10 +565,7 @@ impl BootedServer {
 
             if self.gameplay.save_requested {
                 self.gameplay.save_requested = false;
-                if let Some(ref out_path) = self.launch.save_out {
-                    let bytes = self.world.export_save_bytes();
-                    let _ = write_file_atomic(out_path, &bytes);
-                }
+                self.persist_world_and_profiles_to_disk();
             }
 
             let elapsed_ms = tick_start.elapsed().as_secs_f64() * 1_000.0;
@@ -696,6 +695,11 @@ impl BootedServer {
 
         let (save_exported_bytes, save_export_byte_identical) = if let Some(ref save_out) = self.launch.save_out {
             let t_save = Instant::now();
+            self.gameplay
+                .persist_all_players(&mut self.world, &self.launch.map_name);
+            if let Some(save_dir) = save_out.parent().filter(|p| !p.as_os_str().is_empty()) {
+                let _ = self.gameplay.write_profiles_to_dir(save_dir);
+            }
             let exported = self.world.export_save_bytes();
             write_file_atomic(save_out, &exported)?;
             // Re-parse the exported `.ark` v9 file once and verify byte-identical serialization.
@@ -824,55 +828,67 @@ impl BootedServer {
         })
     }
 
-    /// Resolves a grounded beach/terrain spawn position using cooked `APlayerStart`s (when
-    /// present), curated `TheIsland` South/West beach coordinates, and live land-walker wild dino
-    /// locations, tracing straight down onto `PhysicsWorld`'s cooked heightfield/collision BVH.
+    /// Resolves a grounded beach/terrain spawn position using `--spawn-at`, populated South Beach
+    /// wild dino / structure clusters (`--spawn-near-populated`, default `true`), cooked
+    /// `APlayerStart`s, and curated `TheIsland` South/West beach coordinates, tracing straight down
+    /// onto `PhysicsWorld`'s cooked heightfield/collision BVH.
     pub fn resolve_grounded_spawn_point(&self) -> [f32; 3] {
+        self.resolve_grounded_spawn_with_yaw().0
+    }
+
+    /// Resolves `(spawn_pos, initial_yaw_deg)` facing the nearest visible wild dino or structure.
+    pub fn resolve_grounded_spawn_with_yaw(&self) -> ([f32; 3], f32) {
         use ark_movement::collision::CollisionQuery;
         use ark_movement::math::Vec3 as MoveVec3;
 
         const HUMAN_SPAWN_Z_OFFSET: f32 = 98.0; // capsule half_height (96 cm) + 2 cm clearance
         const ISLAND_WATER_Z: f32 = -14_150.0;
 
+        if let Some(explicit) = self.launch.spawn_at {
+            return (explicit, 0.0);
+        }
+
         if self.physics.scene.body_count() == 0 {
-            return [0.0, 0.0, HUMAN_SPAWN_Z_OFFSET];
+            return ([0.0, 0.0, HUMAN_SPAWN_Z_OFFSET], 0.0);
         }
 
         let is_island = self.launch.map_name.eq_ignore_ascii_case("theisland");
         let mut candidates: Vec<[f32; 2]> = Vec::new();
-        // 1. Cooked `PlayerStart`s from map `.umap`s (on `TheIsland`, prefer South Beach
-        // `Y > 160_000` ahead of northern mountain starts like Winter's Mouth).
+
+        // When `--spawn-near-populated` is active and saved wild dinos or structures exist,
+        // prioritize grounded beach positions offset ~1,400 cm (14 m) from South Beach wild land
+        // dinos & player structures so real moving dinos/structures are immediately visible on screen!
+        if self.launch.spawn_near_populated {
+            for s in self.gameplay.structures.values().take(16) {
+                let p = s.location;
+                if !is_island || (p.y > 140_000.0 && p.z > ISLAND_WATER_Z && p.z < -10_000.0) {
+                    candidates.push([p.x - 1_200.0, p.y - 600.0]);
+                }
+            }
+            for d in self.gameplay.dino_stubs.values() {
+                if d.is_land_walker
+                    && !d.is_tamed
+                    && (!is_island
+                        || (d.pos[1] > 140_000.0
+                            && d.pos[2] > ISLAND_WATER_Z + 100.0
+                            && d.pos[2] < -11_000.0))
+                {
+                    // Offset 12 m back from the dino so the player spawns facing it cleanly.
+                    candidates.push([d.pos[0] - 1_200.0, d.pos[1]]);
+                    if candidates.len() >= 48 {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Cooked `PlayerStart`s from map `.umap`s (on `TheIsland`, prefer South Beach `Y > 160_000`).
         if is_island {
             for ps in &self.player_starts {
                 if ps[1] > 160_000.0 {
                     candidates.push([ps[0], ps[1]]);
                 }
             }
-        } else {
-            for ps in &self.player_starts {
-                candidates.push([ps[0], ps[1]]);
-            }
-        }
-        // 2. Prefer South Beach / South Zone 1-2 coastal land-walker wild dinos from the loaded
-        // `.ark` save (`Y > 180_000` -> Lat 72.5..85.0) so we spawn on sunny South Beach right next
-        // to live wild dinos!
-        if is_island {
-            let mut south_dino_xy: Vec<[f32; 2]> = self
-                .gameplay
-                .dino_stubs
-                .values()
-                .filter(|d| {
-                    d.is_land_walker
-                        && !d.is_tamed
-                        && d.pos[1] > 180_000.0
-                        && d.pos[2] > ISLAND_WATER_Z
-                        && d.pos[2] < -11_000.0
-                })
-                .take(24)
-                .map(|d| [d.pos[0], d.pos[1]])
-                .collect();
-            candidates.append(&mut south_dino_xy);
-            // Curated `TheIsland` South Zone 1 / South Zone 2 sandy beach coordinates.
             for xy in [
                 [-40_000.0, 225_000.0],
                 [-20_000.0, 230_000.0],
@@ -889,20 +905,30 @@ impl BootedServer {
                     candidates.push([ps[0], ps[1]]);
                 }
             }
+        } else {
+            for ps in &self.player_starts {
+                candidates.push([ps[0], ps[1]]);
+            }
         }
-        // 3. Any other coastal land-walker wild dino as fallback.
-        let mut dino_xy: Vec<[f32; 2]> = self
-            .gameplay
-            .dino_stubs
-            .values()
-            .filter(|d| d.is_land_walker && !d.is_tamed && d.pos[2] > ISLAND_WATER_Z && d.pos[2] < -11_500.0)
-            .take(24)
-            .map(|d| [d.pos[0], d.pos[1]])
-            .collect();
-        candidates.append(&mut dino_xy);
 
-        // Pass 1: Prefer a flat, dry beach spot (`normal.z >= 0.85`, coastal elevation).
+        // Any other coastal land-walker wild dino as fallback.
+        for d in self.gameplay.dino_stubs.values() {
+            if d.is_land_walker
+                && !d.is_tamed
+                && d.pos[2] > ISLAND_WATER_Z
+                && d.pos[2] < -11_500.0
+            {
+                candidates.push([d.pos[0] - 1_200.0, d.pos[1]]);
+                if candidates.len() >= 96 {
+                    break;
+                }
+            }
+        }
+
+        let mut best_populated: Option<(usize, [f32; 3])> = None;
+        let mut first_beach: Option<[f32; 3]> = None;
         let mut fallback_walkable: Option<[f32; 3]> = None;
+
         for [x, y] in candidates {
             let Some(hit) = self.physics.line_trace(
                 MoveVec3::new(x, y, 50_000.0),
@@ -923,11 +949,72 @@ impl BootedServer {
             }
             let is_beach = !is_island || (z > ISLAND_WATER_Z + 100.0 && z < -10_000.0);
             if is_beach && hit.impact_normal.z >= 0.85 {
-                return spawn;
+                if first_beach.is_none() {
+                    first_beach = Some(spawn);
+                }
+                if !self.launch.spawn_near_populated || self.gameplay.dino_stubs.is_empty() {
+                    let yaw = self.yaw_toward_nearest_actor(spawn);
+                    return (spawn, yaw);
+                }
+                // Count visible wild land dinos & structures within 80 m (4..80 m).
+                let mut score = 0usize;
+                for id in self.world.objects().query_radius(spawn, 8_000.0) {
+                    if !self.world.objects().is_active(id) {
+                        continue;
+                    }
+                    if let Some(dloc) = self.world.objects().location_of(id) {
+                        let dx = dloc[0] - spawn[0];
+                        let dy = dloc[1] - spawn[1];
+                        let dist2 = dx * dx + dy * dy;
+                        if dist2 < 400.0 * 400.0 {
+                            continue;
+                        }
+                        if self.gameplay.dino_stubs.get(&id).is_some_and(|d| d.is_land_walker) {
+                            score += if dist2 <= 3_500.0 * 3_500.0 { 4 } else { 2 };
+                        } else if self.gameplay.structures.contains_key(&id) {
+                            score += 3;
+                        }
+                    }
+                }
+                if score > 0 && best_populated.is_none_or(|(bs, _)| score > bs) {
+                    best_populated = Some((score, spawn));
+                    if score >= 10 {
+                        break;
+                    }
+                }
             }
         }
 
-        fallback_walkable.unwrap_or([0.0, 0.0, HUMAN_SPAWN_Z_OFFSET])
+        let chosen = best_populated
+            .map(|(_, s)| s)
+            .or(first_beach)
+            .or(fallback_walkable)
+            .unwrap_or([0.0, 0.0, HUMAN_SPAWN_Z_OFFSET]);
+        let yaw = self.yaw_toward_nearest_actor(chosen);
+        (chosen, yaw)
+    }
+
+    fn yaw_toward_nearest_actor(&self, from: [f32; 3]) -> f32 {
+        let mut nearest: Option<(f32, f32, f32)> = None;
+        for id in self.world.objects().query_radius(from, 8_000.0) {
+            if !self.world.objects().is_active(id) {
+                continue;
+            }
+            if !self.gameplay.dino_stubs.contains_key(&id)
+                && !self.gameplay.structures.contains_key(&id)
+            {
+                continue;
+            }
+            if let Some(loc) = self.world.objects().location_of(id) {
+                let dx = loc[0] - from[0];
+                let dy = loc[1] - from[1];
+                let d2 = dx * dx + dy * dy;
+                if d2 > 200.0 * 200.0 && nearest.is_none_or(|(bd2, _, _)| d2 < bd2) {
+                    nearest = Some((d2, dx, dy));
+                }
+            }
+        }
+        nearest.map(|(_, dx, dy)| dy.atan2(dx).to_degrees()).unwrap_or(0.0)
     }
 
     fn on_player_joined(
@@ -936,7 +1023,27 @@ impl BootedServer {
         steam_id: u64,
         player_name: String,
     ) -> Result<(), String> {
-        let spawn_pos = self.resolve_grounded_spawn_point();
+        let restored = self.gameplay.find_saved_player(&self.world, steam_id);
+        let (spawn_pos, spawn_rot) = if let Some(ref r) = restored {
+            (
+                r.location,
+                NetRotator {
+                    pitch: r.rotation[0],
+                    yaw: r.rotation[1],
+                    roll: r.rotation[2],
+                },
+            )
+        } else {
+            let (pos, yaw) = self.resolve_grounded_spawn_with_yaw();
+            (
+                pos,
+                NetRotator {
+                    pitch: 0.0,
+                    yaw,
+                    roll: 0.0,
+                },
+            )
+        };
         let Some(ref mut net) = self.network else {
             return Ok(());
         };
@@ -955,6 +1062,7 @@ impl BootedServer {
             .and_then(|tid| self.gameplay.tribes.tribes.get(&tid))
             .map(|t| t.name.clone())
             .unwrap_or_default();
+        let base_level = 1 + restored.as_ref().map(|r| i32::from(r.extra_level)).unwrap_or(0);
 
         let guids = net.spawn_stock_post_join_player(&PostJoinPlayerConfig {
             connection_id,
@@ -964,11 +1072,11 @@ impl BootedServer {
             tribe_name,
             targeting_team,
             spawn_location: NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
-            spawn_rotation: NetRotator::ZERO,
+            spawn_rotation: spawn_rot,
             max_health: 100.0,
             current_health: 100.0,
             max_inventory_weight: 200.0,
-            base_character_level: 1,
+            base_character_level: base_level,
             include_unique_id: true,
         })?;
         net.player_guids.insert(connection_id, guids);
@@ -982,23 +1090,90 @@ impl BootedServer {
             guids.character,
             spawn_pos,
         );
-        net.sync_nearby_world_actors(&self.world, &self.gameplay);
-        net.sync_a2s(self.world.clock().world_time_seconds());
+        // Send initial inventory + hotbar snapshot so starter or restored items appear immediately!
+        self.send_full_inventory_snapshot(connection_id, guids.inventory_component, false);
+        if let Some(ref mut net) = self.network {
+            net.sync_nearby_world_actors(&self.world, &self.gameplay);
+            net.sync_a2s(self.world.clock().world_time_seconds());
+        }
         Ok(())
     }
 
+    fn send_full_inventory_snapshot(
+        &mut self,
+        connection_id: u32,
+        inv_guid: NetworkGuid,
+        equipped_only: bool,
+    ) {
+        let Some(ref mut net) = self.network else {
+            return;
+        };
+        let Some(g) = net.player_guids.get(&connection_id).copied() else {
+            return;
+        };
+        let target_inv = if inv_guid.is_valid() {
+            inv_guid
+        } else {
+            g.inventory_component
+        };
+        let world_time = self.world.clock().world_time_seconds();
+        let net_items: Vec<ark_server_net::replayout::ItemNetInfo> = if equipped_only {
+            Vec::new()
+        } else if let Some(p) = self.gameplay.players.get(&connection_id) {
+            p.inventory
+                .items
+                .iter()
+                .filter_map(|it| {
+                    net.build_item_net_info(it, p.hotbar_slots.get(&it.id).copied(), world_time)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let _ = net.udp.net.send_client_inventory_snapshot(
+            connection_id,
+            g.player_controller,
+            g.character,
+            target_inv,
+            &net_items,
+            equipped_only,
+        );
+    }
+
+    fn persist_world_and_profiles_to_disk(&mut self) {
+        self.gameplay
+            .persist_all_players(&mut self.world, &self.launch.map_name);
+        if let Some(ref out_path) = self.launch.save_out {
+            let bytes = self.world.export_save_bytes();
+            let _ = write_file_atomic(out_path, &bytes);
+            if let Some(dir) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                let _ = self.gameplay.write_profiles_to_dir(dir);
+            }
+        } else if let Some(dir) = self.launch.resolved_save_dir() {
+            let _ = self.gameplay.write_profiles_to_dir(&dir);
+        }
+    }
+
     fn on_player_disconnected(&mut self, connection_id: u32) {
+        self.gameplay
+            .despawn_player_for_connection(&mut self.world, connection_id);
+        if let Some(dir) = self
+            .launch
+            .save_out
+            .as_deref()
+            .and_then(|p| p.parent())
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(PathBuf::from)
+            .or_else(|| self.launch.resolved_save_dir())
+        {
+            let _ = self.gameplay.write_profiles_to_dir(&dir);
+        }
         if let Some(ref mut net) = self.network {
             if let Some(guids) = net.player_guids.remove(&connection_id) {
                 net.udp.net.actors.remove(&guids.character);
                 net.udp.net.actors.remove(&guids.player_state);
                 net.udp.net.actors.remove(&guids.player_controller);
-            } else if let Some(player) = self.gameplay.players.get(&connection_id) {
-                net.udp.net.actors.remove(&player.net_pawn_guid);
-                net.udp.net.actors.remove(&player.net_controller_guid);
             }
-            self.gameplay
-                .despawn_player_for_connection(&mut self.world, connection_id);
             net.sync_a2s(self.world.clock().world_time_seconds());
         }
     }
@@ -1232,21 +1407,187 @@ impl BootedServer {
                 inventory_items,
                 ..
             } => {
-                if let Some(g) = net.player_guids.get(&connection_id).copied() {
-                    let inv = if inventory_guid.is_valid() {
-                        inventory_guid
+                let _ = net;
+                self.send_full_inventory_snapshot(connection_id, inventory_guid, !inventory_items);
+            }
+            PendingRpc::ServerEquipPawnItem {
+                connection_id,
+                item_id1,
+                item_id2,
+            } => {
+                let item_id = combine_item_id(item_id1, item_id2);
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                    && p.inventory.items.iter().any(|it| it.id == item_id)
+                {
+                    p.equipped_item_id = Some(item_id);
+                }
+            }
+            PendingRpc::ServerAddItemToSlot {
+                connection_id,
+                item_id1,
+                item_id2,
+                slot_index,
+            } => {
+                let item_id = combine_item_id(item_id1, item_id2);
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                    && p.inventory.items.iter().any(|it| it.id == item_id)
+                {
+                    if (0..10).contains(&slot_index) {
+                        p.hotbar_slots.insert(item_id, slot_index as u8);
                     } else {
-                        g.inventory_component
-                    };
-                    let _ = net.udp.net.send_client_rpc(
+                        p.hotbar_slots.remove(&item_id);
+                    }
+                    if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                        let _ = net.udp.net.send_net_add_item_to_slot(
+                            connection_id,
+                            g.character,
+                            g.inventory_component,
+                            item_id1,
+                            item_id2,
+                            slot_index,
+                            true,
+                        );
+                    }
+                }
+            }
+            PendingRpc::ServerRemoveItemFromSlot {
+                connection_id,
+                item_id1,
+                item_id2,
+            } => {
+                let item_id = combine_item_id(item_id1, item_id2);
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                    p.hotbar_slots.remove(&item_id);
+                }
+            }
+            PendingRpc::ServerCraftItem {
+                connection_id,
+                item_id1,
+                item_id2,
+                ..
+            } => {
+                let item_id = combine_item_id(item_id1, item_id2);
+                let target_class = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id))
+                    .map(|it| it.class_name.clone())
+                    .unwrap_or_else(|| "PrimalItem_WeaponStonePick_C".into());
+                let world_time = self.world.clock().world_time_seconds();
+                if let Some(outcome) = self.gameplay.craft_item_by_class(connection_id, &target_class)
+                    && let Some(g) = net.player_guids.get(&connection_id).copied()
+                {
+                    for (uid, new_qty) in outcome.consumed_updates {
+                        let (u1, u2) = split_item_id(uid);
+                        let _ = net.udp.net.send_client_update_item_quantity(
+                            connection_id,
+                            g.player_controller,
+                            g.inventory_component,
+                            u1,
+                            u2,
+                            new_qty as i32,
+                        );
+                    }
+                    for rid in outcome.removed_item_ids {
+                        let (r1, r2) = split_item_id(rid);
+                        let _ = net.udp.net.send_client_remove_actor_item(
+                            connection_id,
+                            g.player_controller,
+                            g.inventory_component,
+                            r1,
+                            r2,
+                            false,
+                        );
+                    }
+                    if let Some(info) =
+                        net.build_item_net_info(&outcome.crafted_item, None, world_time)
+                    {
+                        let _ = net.udp.net.send_client_add_actor_item(
+                            connection_id,
+                            g.player_controller,
+                            g.inventory_component,
+                            info,
+                            false,
+                            true,
+                        );
+                    }
+                }
+            }
+            PendingRpc::ServerRequestApplyEngramPoints {
+                connection_id,
+                engram_class_guid,
+            } => {
+                let class_name = net
+                    .udp
+                    .net
+                    .guid_cache
+                    .full_path(engram_class_guid)
+                    .unwrap_or_else(|| "PrimalItem_WeaponStoneHatchet_C".into());
+                if self.gameplay.unlock_engram(connection_id, &class_name)
+                    && let Some(g) = net.player_guids.get(&connection_id).copied()
+                {
+                    let _ = net.udp.net.send_client_notify_unlocked_engram(
                         connection_id,
                         g.player_controller,
-                        "ClientFinishedReceivingActorItems",
-                        &[PropValue::Object(inv), PropValue::Bool(!inventory_items)],
+                        engram_class_guid,
+                        false,
                     );
                 }
             }
-            PendingRpc::ServerEquipPawnItem { .. } | PendingRpc::ServerCraftItem { .. } => {}
+            PendingRpc::ServerRequestInventoryUseItem {
+                connection_id,
+                item_id1,
+                item_id2,
+                ..
+            } => {
+                let item_id = combine_item_id(item_id1, item_id2);
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                    && let Some(pos) = p.inventory.items.iter().position(|it| it.id == item_id)
+                {
+                    let is_consumable = p.inventory.items[pos]
+                        .class_name
+                        .to_ascii_lowercase()
+                        .contains("consumable");
+                    if is_consumable {
+                        let food_idx = ark_gameplay::status::Stat::Food.index();
+                        p.status.current_values[food_idx] = (p.status.current_values[food_idx]
+                            + 15.0)
+                            .min(p.status.max_values[food_idx]);
+                        let rem = if p.inventory.items[pos].quantity > 1 {
+                            p.inventory.items[pos].quantity -= 1;
+                            p.inventory.items[pos].quantity
+                        } else {
+                            p.inventory.items.remove(pos);
+                            0
+                        };
+                        net.sync_player_status(connection_id, &p.status);
+                        if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                            if rem > 0 {
+                                let _ = net.udp.net.send_client_update_item_quantity(
+                                    connection_id,
+                                    g.player_controller,
+                                    g.inventory_component,
+                                    item_id1,
+                                    item_id2,
+                                    rem as i32,
+                                );
+                            } else {
+                                let _ = net.udp.net.send_client_remove_actor_item(
+                                    connection_id,
+                                    g.player_controller,
+                                    g.inventory_component,
+                                    item_id1,
+                                    item_id2,
+                                    false,
+                                );
+                            }
+                        }
+                    } else {
+                        p.equipped_item_id = Some(item_id);
+                    }
+                }
+            }
             PendingRpc::ServerRequestLevelUp {
                 connection_id,
                 stat_index,
@@ -1263,13 +1604,250 @@ impl BootedServer {
                     }
                 }
             }
-            PendingRpc::ServerMultiUse { connection_id, .. } => {
-                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                    // Spend a small stamina pulse on interact/harvest and replicate updated status.
-                    let stamina_idx = ark_gameplay::status::Stat::Stamina.index();
-                    p.status.current_values[stamina_idx] =
-                        (p.status.current_values[stamina_idx] - 2.0).max(0.0);
+            PendingRpc::ServerStartWeaponFire { connection_id, .. }
+            | PendingRpc::ServerMultiUse { connection_id, .. } => {
+                let outcome = self
+                    .gameplay
+                    .perform_melee_or_harvest(&mut self.world, connection_id);
+                let world_time = self.world.clock().world_time_seconds();
+                if let Some(p) = self.gameplay.players.get(&connection_id) {
                     net.sync_player_status(connection_id, &p.status);
+                }
+                if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                    match outcome {
+                        MeleeHarvestOutcome::HitDino { loot_added, .. } => {
+                            for item in loot_added {
+                                if let Some(info) =
+                                    net.build_item_net_info(&item, None, world_time)
+                                {
+                                    let _ = net.udp.net.send_client_add_actor_item(
+                                        connection_id,
+                                        g.player_controller,
+                                        g.inventory_component,
+                                        info,
+                                        false,
+                                        true,
+                                    );
+                                }
+                            }
+                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                        }
+                        MeleeHarvestOutcome::Harvested { items_added } => {
+                            let _ = net.udp.net.send_client_rpc(
+                                connection_id,
+                                g.character,
+                                "ClientPlayHarvestAnim",
+                                &[],
+                            );
+                            for item in items_added {
+                                if let Some(info) =
+                                    net.build_item_net_info(&item, None, world_time)
+                                {
+                                    let _ = net.udp.net.send_client_add_actor_item(
+                                        connection_id,
+                                        g.player_controller,
+                                        g.inventory_component,
+                                        info,
+                                        false,
+                                        true,
+                                    );
+                                }
+                            }
+                        }
+                        MeleeHarvestOutcome::NoEffect => {}
+                    }
+                }
+            }
+            PendingRpc::ServerRequestPlaceStructure {
+                connection_id,
+                build_location,
+                build_rotation,
+                item_id1,
+                item_id2,
+                snapped,
+                ..
+            } => {
+                let item_id = combine_item_id(item_id1, item_id2);
+                let struct_cls = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id))
+                    .map(|it| structure_class_for_item(&it.class_name))
+                    .unwrap_or("Campfire_C");
+                if let Some(placed) = self.gameplay.place_structure(
+                    &mut self.world,
+                    &self.physics,
+                    connection_id,
+                    struct_cls,
+                    build_location,
+                    build_rotation,
+                    (item_id > 0).then_some(item_id),
+                    snapped,
+                ) {
+                    if let Some(cid_item) = placed.consumed_item_id
+                        && let Some(g) = net.player_guids.get(&connection_id).copied()
+                    {
+                        let (i1, i2) = split_item_id(cid_item);
+                        if placed.remaining_item_qty > 0 {
+                            let _ = net.udp.net.send_client_update_item_quantity(
+                                connection_id,
+                                g.player_controller,
+                                g.inventory_component,
+                                i1,
+                                i2,
+                                placed.remaining_item_qty as i32,
+                            );
+                        } else {
+                            let _ = net.udp.net.send_client_remove_actor_item(
+                                connection_id,
+                                g.player_controller,
+                                g.inventory_component,
+                                i1,
+                                i2,
+                                false,
+                            );
+                        }
+                    }
+                    net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                }
+            }
+            PendingRpc::ServerCheatCommand {
+                connection_id,
+                command,
+            } => {
+                let mut parts = command.split_whitespace();
+                let verb = parts.next().unwrap_or("").to_ascii_lowercase();
+                match verb.as_str() {
+                    "saveworld" => {
+                        let _ = net;
+                        self.persist_world_and_profiles_to_disk();
+                    }
+                    "openarkaction" => {
+                        let sub = parts.next().unwrap_or("").to_ascii_lowercase();
+                        let arg = parts.next().unwrap_or("");
+                        match sub.as_str() {
+                            "harvest" | "attack" => {
+                                let outcome = self
+                                    .gameplay
+                                    .perform_melee_or_harvest(&mut self.world, connection_id);
+                                let world_time = self.world.clock().world_time_seconds();
+                                if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                                    match outcome {
+                                        MeleeHarvestOutcome::HitDino { loot_added, .. } => {
+                                            for it in loot_added {
+                                                if let Some(info) = net.build_item_net_info(&it, None, world_time) {
+                                                    let _ = net.udp.net.send_client_add_actor_item(
+                                                        connection_id,
+                                                        g.player_controller,
+                                                        g.inventory_component,
+                                                        info,
+                                                        false,
+                                                        true,
+                                                    );
+                                                }
+                                            }
+                                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                                        }
+                                        MeleeHarvestOutcome::Harvested { items_added } => {
+                                            for it in items_added {
+                                                if let Some(info) = net.build_item_net_info(&it, None, world_time) {
+                                                    let _ = net.udp.net.send_client_add_actor_item(
+                                                        connection_id,
+                                                        g.player_controller,
+                                                        g.inventory_component,
+                                                        info,
+                                                        false,
+                                                        true,
+                                                    );
+                                                }
+                                            }
+                                        }
+                                        MeleeHarvestOutcome::NoEffect => {}
+                                    }
+                                }
+                            }
+                            "craft" => {
+                                let cls = if arg.is_empty() {
+                                    "PrimalItem_WeaponStoneHatchet_C"
+                                } else {
+                                    arg
+                                };
+                                let world_time = self.world.clock().world_time_seconds();
+                                if let Some(outcome) =
+                                    self.gameplay.craft_item_by_class(connection_id, cls)
+                                    && let Some(g) = net.player_guids.get(&connection_id).copied()
+                                {
+                                    for (uid, new_qty) in outcome.consumed_updates {
+                                        let (u1, u2) = split_item_id(uid);
+                                        let _ = net.udp.net.send_client_update_item_quantity(
+                                            connection_id,
+                                            g.player_controller,
+                                            g.inventory_component,
+                                            u1,
+                                            u2,
+                                            new_qty as i32,
+                                        );
+                                    }
+                                    if let Some(info) =
+                                        net.build_item_net_info(&outcome.crafted_item, None, world_time)
+                                    {
+                                        let _ = net.udp.net.send_client_add_actor_item(
+                                            connection_id,
+                                            g.player_controller,
+                                            g.inventory_component,
+                                            info,
+                                            false,
+                                            true,
+                                        );
+                                    }
+                                }
+                            }
+                            "engram" => {
+                                let cls = if arg.is_empty() {
+                                    "PrimalItem_WeaponStoneHatchet_C"
+                                } else {
+                                    arg
+                                };
+                                if self.gameplay.unlock_engram(connection_id, cls)
+                                    && let Some(g) = net.player_guids.get(&connection_id).copied()
+                                    && let Some(cls_guid) = net.resolve_blueprint_class_guid(cls)
+                                {
+                                    let _ = net.udp.net.send_client_notify_unlocked_engram(
+                                        connection_id,
+                                        g.player_controller,
+                                        cls_guid,
+                                        false,
+                                    );
+                                }
+                            }
+                            "build" => {
+                                let cls = if arg.is_empty() {
+                                    "Campfire_C"
+                                } else {
+                                    arg
+                                };
+                                if self
+                                    .gameplay
+                                    .place_structure(
+                                        &mut self.world,
+                                        &self.physics,
+                                        connection_id,
+                                        cls,
+                                        [0.0; 3],
+                                        [0.0; 3],
+                                        None,
+                                        false,
+                                    )
+                                    .is_some()
+                                {
+                                    net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1281,13 +1859,21 @@ impl BootedServer {
         let lower = trimmed.to_ascii_lowercase();
         match lower.as_str() {
             "saveworld" => {
-                // Export snapshot without blocking the real-time tick loop on disk fsync.
+                // Persist live player pawns, inventories, placed structures & `.arkprofile`s,
+                // then export `.ark` v9 cleanly without stalling the tick loop.
+                self.gameplay
+                    .persist_all_players(&mut self.world, &self.launch.map_name);
                 if let Some(ref out_path) = self.launch.save_out {
+                    if let Some(dir) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                        let _ = self.gameplay.write_profiles_to_dir(dir);
+                    }
                     let bytes = self.world.export_save_bytes();
                     let dest = out_path.clone();
                     let _ = std::thread::spawn(move || {
                         let _ = write_file_atomic(&dest, &bytes);
                     });
+                } else if let Some(dir) = self.launch.resolved_save_dir() {
+                    let _ = self.gameplay.write_profiles_to_dir(&dir);
                 }
                 ("World Saved".into(), false)
             }

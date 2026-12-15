@@ -14,7 +14,8 @@ use ark_server_net::control::HandshakeConfig;
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::rcon::RconServer;
 use ark_server_net::replayout::{
-    ClassNetCache, LifetimeCondition, PropType, PropValue, RepLayout, RpcFunctionDef, func_flags,
+    ClassNetCache, ItemNetInfo, LifetimeCondition, PropType, PropValue, RepLayout, RpcFunctionDef,
+    func_flags,
 };
 use ark_server_net::server::{
     PostJoinPlayerConfig, PostJoinPlayerGuids, ServerEvent, UdpGameServer, WorldSingletonGuids,
@@ -76,6 +77,45 @@ pub enum PendingRpc {
         target_guid: NetworkGuid,
         use_index: i32,
     },
+    ServerRequestApplyEngramPoints {
+        connection_id: u32,
+        engram_class_guid: NetworkGuid,
+    },
+    ServerRequestInventoryUseItem {
+        connection_id: u32,
+        inventory_guid: NetworkGuid,
+        item_id1: u32,
+        item_id2: u32,
+    },
+    ServerRequestPlaceStructure {
+        connection_id: u32,
+        structure_index: i32,
+        build_location: [f32; 3],
+        build_rotation: [f32; 3],
+        item_id1: u32,
+        item_id2: u32,
+        snapped: bool,
+    },
+    ServerStartWeaponFire {
+        connection_id: u32,
+        weapon_guid: NetworkGuid,
+        alt_fire: bool,
+    },
+    ServerAddItemToSlot {
+        connection_id: u32,
+        item_id1: u32,
+        item_id2: u32,
+        slot_index: i32,
+    },
+    ServerRemoveItemFromSlot {
+        connection_id: u32,
+        item_id1: u32,
+        item_id2: u32,
+    },
+    ServerCheatCommand {
+        connection_id: u32,
+        command: String,
+    },
 }
 
 /// Per-connection state updated by stock post-`NMT_Join` inbound RPCs
@@ -99,6 +139,11 @@ pub struct ConnectionRpcState {
     pub craft_item_count: u64,
     pub level_up_count: u64,
     pub multi_use_count: u64,
+    pub unlock_engram_count: u64,
+    pub use_item_count: u64,
+    pub place_structure_count: u64,
+    pub weapon_fire_count: u64,
+    pub slot_change_count: u64,
     pub exec_commands: Vec<String>,
 }
 
@@ -144,6 +189,8 @@ pub struct NetworkRuntime {
     pub class_vpaths: HashMap<String, String>,
     /// Cached real cooked Blueprint archetype NetGUIDs keyed by short class name (`Dodo_Character_BP_C`).
     pub blueprint_archetypes: HashMap<String, NetworkGuid>,
+    /// Cached real cooked Blueprint `UClass` NetGUIDs keyed by short class name (`PrimalItemResource_Stone_C`).
+    pub blueprint_classes: HashMap<String, NetworkGuid>,
     /// Live `ark-world` `ObjectId` -> replicated `DedicatedNetServer` `NetworkGuid` for nearby
     /// wild/tamed dinos and structures.
     pub world_to_net_guid: HashMap<ObjectId, NetworkGuid>,
@@ -324,6 +371,7 @@ impl NetworkRuntime {
             game_state_guid,
             class_vpaths: HashMap::new(),
             blueprint_archetypes: HashMap::new(),
+            blueprint_classes: HashMap::new(),
             world_to_net_guid: HashMap::new(),
         })
     }
@@ -484,6 +532,32 @@ impl NetworkRuntime {
         if let Some(&g) = self.blueprint_archetypes.get(class_name) {
             return Some(g);
         }
+        let (_, cls_guid, arch_guid) = self.register_blueprint_pair(class_name)?;
+        self.blueprint_classes
+            .insert(class_name.to_string(), cls_guid);
+        self.blueprint_archetypes
+            .insert(class_name.to_string(), arch_guid);
+        Some(arch_guid)
+    }
+
+    /// Resolves the cooked Blueprint `UClass` NetGUID (`TSubclassOf<UPrimalItem>` etc.) for
+    /// `class_name` (e.g., `PrimalItemResource_Stone_C`).
+    pub fn resolve_blueprint_class_guid(&mut self, class_name: &str) -> Option<NetworkGuid> {
+        if let Some(&g) = self.blueprint_classes.get(class_name) {
+            return Some(g);
+        }
+        let (_, cls_guid, arch_guid) = self.register_blueprint_pair(class_name)?;
+        self.blueprint_classes
+            .insert(class_name.to_string(), cls_guid);
+        self.blueprint_archetypes
+            .insert(class_name.to_string(), arch_guid);
+        Some(cls_guid)
+    }
+
+    fn register_blueprint_pair(
+        &mut self,
+        class_name: &str,
+    ) -> Option<(NetworkGuid, NetworkGuid, NetworkGuid)> {
         if !class_name.ends_with("_C") {
             return None;
         }
@@ -496,14 +570,51 @@ impl NetworkRuntime {
             .get(&stem_lower)
             .cloned()
             .or_else(|| canonical_blueprint_package_path(&stem_lower).map(str::to_string))?;
-        let (_, _, arch_guid) = self.udp.net.guid_cache.register_class_and_archetype(
-            &pkg_path,
-            class_name,
-            Guid::ZERO,
-        );
-        self.blueprint_archetypes
-            .insert(class_name.to_string(), arch_guid);
-        Some(arch_guid)
+        Some(
+            self.udp
+                .net
+                .guid_cache
+                .register_class_and_archetype(&pkg_path, class_name, Guid::ZERO),
+        )
+    }
+
+    /// Converts an authoritative `ark_gameplay::inventory::PrimalItem` into a wire-exact
+    /// `FItemNetInfo` for `ClientAddActorItem`.
+    pub fn build_item_net_info(
+        &mut self,
+        item: &ark_gameplay::inventory::PrimalItem,
+        slot_index: Option<u8>,
+        world_time: f64,
+    ) -> Option<ItemNetInfo> {
+        let cls_guid = self.resolve_blueprint_class_guid(&item.class_name)?;
+        let (id1, id2) = split_item_id(item.id);
+        let lower = item.class_name.to_ascii_lowercase();
+        let use_item_stats = item.uses_durability
+            || lower.contains("weapon")
+            || lower.contains("armor")
+            || lower.contains("saddle")
+            || lower.contains("tool");
+        Some(ItemNetInfo {
+            item_archetype: cls_guid,
+            item_id1: id1,
+            item_id2: id2,
+            item_quantity: item.quantity.max(1),
+            custom_item_id: 0,
+            slot_index: slot_index.map(i32::from).unwrap_or(-1),
+            creation_time: world_time,
+            custom_item_name: String::new(),
+            custom_item_description: String::new(),
+            is_blueprint: item.is_blueprint,
+            is_engram: false,
+            allow_removal_from_inventory: true,
+            hide_from_inventory_display: false,
+            durability: if item.uses_durability { item.durability } else { 0.0 },
+            default_durability: if item.uses_durability { item.max_durability } else { 0.0 },
+            item_rating: item.rating,
+            item_quality_index: 0,
+            use_item_stats,
+            item_stat_values: [0; 8],
+        })
     }
 
     /// Synchronizes nearby live wild/tamed dinos and structures within net relevancy distance
@@ -575,6 +686,23 @@ impl NetworkRuntime {
                     .map(|ai| [ai.velocity.x, ai.velocity.y, ai.velocity.z])
                     .unwrap_or([0.0; 3]);
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
+                if let Some(st) = gameplay.statuses.get(&id) {
+                    let cur_hp = st.current_values[0].max(0.0);
+                    let max_hp = st.max_values[0].max(1.0);
+                    self.udp.net.set_actor_property(
+                        guid,
+                        "ReplicatedCurrentHealth",
+                        PropValue::Float(cur_hp),
+                    );
+                    self.udp.net.set_actor_property(
+                        guid,
+                        "ReplicatedMaxHealth",
+                        PropValue::Float(max_hp),
+                    );
+                    self.udp
+                        .net
+                        .set_actor_property(guid, "bIsDead", PropValue::Bool(cur_hp <= 0.0));
+                }
                 continue;
             }
             let Some(cls_ref) = world.objects().class_of(id) else {
@@ -600,6 +728,36 @@ impl NetworkRuntime {
                     a.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
                     a.meta.net_priority = 2.0;
                 }
+                let (cur_hp, max_hp, cur_torp, max_torp) = gameplay
+                    .statuses
+                    .get(&id)
+                    .map(|s| {
+                        (
+                            s.current_values[0].max(0.0),
+                            s.max_values[0].max(1.0),
+                            s.current_values[2].max(0.0),
+                            s.max_values[2].max(1.0),
+                        )
+                    })
+                    .unwrap_or((120.0, 120.0, 0.0, 150.0));
+                let team = world
+                    .objects()
+                    .get_i32(id, world.names(), "TargetingTeam")
+                    .unwrap_or(1);
+                let dino_id1 = world
+                    .objects()
+                    .get_u32(id, world.names(), "DinoID1")
+                    .unwrap_or(id.index.wrapping_add(10_000));
+                let dino_id2 = world
+                    .objects()
+                    .get_u32(id, world.names(), "DinoID2")
+                    .unwrap_or(1);
+                let wild_scale = world
+                    .objects()
+                    .get_f32(id, world.names(), "WildRandomScale")
+                    .filter(|s| s.is_finite() && *s > 0.25 && *s < 4.0)
+                    .unwrap_or(1.0);
+                self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
                 self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
                 self.udp
@@ -607,13 +765,40 @@ impl NetworkRuntime {
                     .set_actor_property(guid, "bReplicateMovement", PropValue::Bool(true));
                 self.udp
                     .net
-                    .set_actor_property(guid, "ReplicatedCurrentHealth", PropValue::Float(100.0));
+                    .set_actor_property(guid, "bCanBeDamaged", PropValue::Bool(true));
                 self.udp
                     .net
-                    .set_actor_property(guid, "ReplicatedMaxHealth", PropValue::Float(100.0));
+                    .set_actor_property(guid, "ReplicatedMovementMode", PropValue::Byte(1));
                 self.udp
                     .net
-                    .set_actor_property(guid, "TargetingTeam", PropValue::Int32(1));
+                    .set_actor_property(guid, "bIsSleeping", PropValue::Bool(false));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "bIsDead", PropValue::Bool(cur_hp <= 0.0));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "WildRandomScale", PropValue::Float(wild_scale));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "ReplicatedCurrentHealth", PropValue::Float(cur_hp));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "ReplicatedMaxHealth", PropValue::Float(max_hp));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "ReplicatedCurrentTorpor", PropValue::Float(cur_torp));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "ReplicatedMaxTorpor", PropValue::Float(max_torp));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "TargetingTeam", PropValue::Int32(team));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "DinoID1", PropValue::UInt32(dino_id1));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "DinoID2", PropValue::UInt32(dino_id2));
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
                 self.world_to_net_guid.insert(id, guid);
             }
@@ -650,13 +835,29 @@ impl NetworkRuntime {
                     a.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
                     a.meta.net_priority = 1.5;
                 }
-                let (cur_hp, max_hp, team) = gameplay
+                let (cur_hp, max_hp, team, struct_id, owner_name, is_foundation) = gameplay
                     .structures
                     .get(&id)
-                    .map(|s| (s.health, s.max_health, s.targeting_team))
-                    .unwrap_or((1000.0, 1000.0, 50_000));
+                    .map(|s| {
+                        (
+                            s.health,
+                            s.max_health,
+                            s.targeting_team,
+                            s.id,
+                            s.owner_name.clone(),
+                            s.is_foundation,
+                        )
+                    })
+                    .unwrap_or((1000.0, 1000.0, 50_000, id.index, String::new(), false));
+                self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
                 self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "bCanBeDamaged", PropValue::Bool(true));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "bIsFoundation", PropValue::Bool(is_foundation));
                 self.udp
                     .net
                     .set_actor_property(guid, "ReplicatedHealth", PropValue::Float(cur_hp));
@@ -666,6 +867,21 @@ impl NetworkRuntime {
                 self.udp
                     .net
                     .set_actor_property(guid, "TargetingTeam", PropValue::Int32(team));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "StructureID", PropValue::UInt32(struct_id));
+                if !owner_name.is_empty() {
+                    self.udp.net.set_actor_property(
+                        guid,
+                        "OwnerName",
+                        PropValue::Str(owner_name.clone()),
+                    );
+                    self.udp.net.set_actor_property(
+                        guid,
+                        "OwningPlayerName",
+                        PropValue::Str(owner_name),
+                    );
+                }
                 self.world_to_net_guid.insert(id, guid);
             }
         }
@@ -1325,6 +1541,20 @@ fn register_core_ark_net_classes(
     udp.net
         .rpc_router
         .register("ShooterCharacter", "ServerSetRunning", |_ctx, _args| Ok(()));
+    udp.net.rpc_router.register(
+        "ShooterCharacter",
+        "ServerClearSwitchingWeapon",
+        |_ctx, _args| Ok(()),
+    );
+    for pc_weapon_noop in [
+        "ServerStopWeaponFire",
+        "ServerStopWeaponAltFire",
+        "ServerVerifyStructurePlacementItemData",
+    ] {
+        udp.net
+            .rpc_router
+            .register("ShooterPlayerController", pc_weapon_noop, |_ctx, _args| Ok(()));
+    }
 
     {
         let st = Arc::clone(&client_rpc_state);
@@ -1354,6 +1584,11 @@ fn register_core_ark_net_classes(
                             connection_id: ctx.connection_id,
                             message: msg,
                             send_mode: 0,
+                        });
+                    } else if !trimmed.is_empty() {
+                        q.lock().unwrap().push_back(PendingRpc::ServerCheatCommand {
+                            connection_id: ctx.connection_id,
+                            command: trimmed.to_string(),
                         });
                     }
                 }
@@ -1574,6 +1809,203 @@ fn register_core_ark_net_classes(
     }
 
     {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerState",
+            "ServerRequestApplyEngramPoints",
+            move |ctx, args| {
+                let engram_class_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .unlock_engram_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerRequestApplyEngramPoints {
+                    connection_id: ctx.connection_id,
+                    engram_class_guid,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerRequestInventoryUseItem",
+            move |ctx, args| {
+                let inventory_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                let (item_id1, item_id2) = match args.get(1) {
+                    Some(PropValue::Struct(fields)) => (
+                        match fields.first() { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                        match fields.get(1) { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                    ),
+                    _ => (0, 0),
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .use_item_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerRequestInventoryUseItem {
+                    connection_id: ctx.connection_id,
+                    inventory_guid,
+                    item_id1,
+                    item_id2,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerRequestPlaceStructure",
+            move |ctx, args| {
+                let structure_index = match args.first() {
+                    Some(PropValue::Int32(v)) => *v,
+                    _ => 0,
+                };
+                let build_location = match args.get(1) {
+                    Some(PropValue::Vector(v)) => [v.x, v.y, v.z],
+                    _ => [0.0; 3],
+                };
+                let build_rotation = match args.get(2) {
+                    Some(PropValue::Rotator(r)) => [r.pitch, r.yaw, r.roll],
+                    _ => [0.0; 3],
+                };
+                let (item_id1, item_id2) = match args.get(8) {
+                    Some(PropValue::Struct(fields)) => (
+                        match fields.first() { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                        match fields.get(1) { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                    ),
+                    _ => (0, 0),
+                };
+                let snapped = matches!(args.get(9), Some(PropValue::Bool(true)));
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .place_structure_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerRequestPlaceStructure {
+                    connection_id: ctx.connection_id,
+                    structure_index,
+                    build_location,
+                    build_rotation,
+                    item_id1,
+                    item_id2,
+                    snapped,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    for (rpc_name, alt_fire) in [
+        ("ServerStartWeaponFire", false),
+        ("ServerStartWeaponAltFire", true),
+    ] {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            rpc_name,
+            move |ctx, args| {
+                let weapon_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .weapon_fire_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerStartWeaponFire {
+                    connection_id: ctx.connection_id,
+                    weapon_guid,
+                    alt_fire,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "PrimalInventoryComponent",
+            "ServerAddItemToSlot",
+            move |ctx, args| {
+                let (item_id1, item_id2) = match args.first() {
+                    Some(PropValue::Struct(fields)) => (
+                        match fields.first() { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                        match fields.get(1) { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                    ),
+                    _ => (0, 0),
+                };
+                let slot_index = match args.get(1) {
+                    Some(PropValue::Int32(v)) => *v,
+                    _ => -1,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .slot_change_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerAddItemToSlot {
+                    connection_id: ctx.connection_id,
+                    item_id1,
+                    item_id2,
+                    slot_index,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "PrimalInventoryComponent",
+            "ServerRemoveItemFromSlot",
+            move |ctx, args| {
+                let (item_id1, item_id2) = match args.first() {
+                    Some(PropValue::Struct(fields)) => (
+                        match fields.first() { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                        match fields.get(1) { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                    ),
+                    _ => (0, 0),
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .slot_change_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerRemoveItemFromSlot {
+                    connection_id: ctx.connection_id,
+                    item_id1,
+                    item_id2,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
         let st = Arc::clone(&client_rpc_state);
         udp.net.rpc_router.register(
             "ShooterPlayerState",
@@ -1717,13 +2149,51 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
         "baryonyx_character_bp" => Some("/Game/PrimalEarth/Dinos/Baryonyx/Baryonyx_Character_BP"),
         "thatchfoundation" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Floor"),
         "thatch_floor" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Floor"),
-        "wood_floor" => Some("/Game/PrimalEarth/Structures/Wooden/Floor_Wood_SM_New"),
+        "thatch_wall" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Wall"),
+        "thatch_doorframe" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_WallWithDoor"),
+        "thatch_ceiling" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Ceiling"),
+        "wood_floor" | "floor_wood_sm_new" => Some("/Game/PrimalEarth/Structures/Wooden/Floor_Wood_SM_New"),
         "stone_floor" => Some("/Game/PrimalEarth/Structures/Stone/Stone_Floor/Stone_Floor"),
         "campfire" => Some("/Game/PrimalEarth/Structures/Campfire"),
         "storagebox_small" => Some("/Game/PrimalEarth/Structures/StorageBox_Small"),
         "storagebox_large" => Some("/Game/PrimalEarth/Structures/StorageBox_Large"),
         "simplebed" => Some("/Game/PrimalEarth/Structures/SimpleBed"),
+        "standingtorch" => Some("/Game/PrimalEarth/Structures/StandingTorch"),
+        // Core survival items & weapons (`UPrimalItem` Blueprints)
+        "primalitem_weaponstonepick" => Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick"),
+        "primalitem_weaponstonehatchet" => Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet"),
+        "primalitem_weapontorch" => Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch"),
+        "primalitem_weaponspear" => Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponSpear"),
+        "primalitemresource_stone" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Stone"),
+        "primalitemresource_wood" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood"),
+        "primalitemresource_thatch" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Thatch"),
+        "primalitemresource_fibers" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Fibers"),
+        "primalitemresource_flint" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Flint"),
+        "primalitemresource_hide" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Hide"),
+        "primalitemconsumable_rawmeat" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_RawMeat"),
+        "primalitemconsumable_berry_amarberry" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Amarberry"),
+        "primalitemstructure_campfire" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire"),
+        "primalitemstructure_thatchfloor" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchFloor"),
+        "primalitemstructure_thatchwall" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchWall"),
+        "primalitemstructure_woodfloor" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Wooden/PrimalItemStructure_WoodFloor"),
+        "primalitemstructure_storagebox_small" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_StorageBox_Small"),
+        "primalitemstructure_bed_simple" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Bed_Simple"),
+        "primalitemstructure_standingtorch" => Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_StandingTorch"),
         _ => None,
+    }
+}
+
+/// Splits a 64-bit `PrimalItem::id` into UE 4.5 `FItemNetID { ItemID1, ItemID2 }`.
+pub fn split_item_id(id: u64) -> (u32, u32) {
+    ((id & 0xFFFF_FFFF) as u32, ((id >> 32) as u32).max(1))
+}
+
+/// Combines UE 4.5 `FItemNetID { ItemID1, ItemID2 }` back to our 64-bit `PrimalItem::id`.
+pub fn combine_item_id(id1: u32, id2: u32) -> u64 {
+    if id2 <= 1 {
+        u64::from(id1)
+    } else {
+        (u64::from(id2) << 32) | u64::from(id1)
     }
 }
 
