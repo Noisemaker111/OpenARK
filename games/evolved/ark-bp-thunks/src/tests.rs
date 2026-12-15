@@ -80,23 +80,24 @@ fn actor_transform_timers_and_spatial_queries_backed_by_ark_world() {
     );
     assert_eq!(active_after, Some(Value::Bool(false)));
 
-    // Spatial octree overlap
+    // Spatial octree overlap: UVictoryCore::ServerOctreeOverlapActors @ 0x1412871e0
+    // (UWorld*, Origin, Radius, Group, bIncludeHibernated) -> TArray<AActor*>
     let world_id = host.singleton_world;
-    let (_, out_args) = call(
+    let (overlap_res, _) = call(
         &mut host,
         None,
         Some("VictoryCore"),
         "ServerOctreeOverlapActors",
         vec![
-            Value::Array(Vec::new()),
             Value::Object(Some(world_id)),
             Value::Vector(Vec3::new(500.0, 0.0, 25.0)),
             Value::Float(100.0),
-            Value::Int(0),
+            Value::Byte(0),
+            Value::Bool(false),
         ],
     );
-    match &out_args[0] {
-        Value::Array(found) => assert!(found.contains(&Value::Object(Some(dino)))),
+    match overlap_res {
+        Some(Value::Array(found)) => assert!(found.contains(&Value::Object(Some(dino)))),
         other => panic!("expected array, got {other:?}"),
     }
 }
@@ -136,7 +137,9 @@ fn physics_line_trace_and_break_hit_result_backed_by_ark_physics() {
     );
     assert_eq!(hit_bool, Some(Value::Bool(true)));
 
-    // BreakHitResult extracts blocking_hit, impact_point (z == 10.0), and hit actor.
+    // UE 4.5 UGameplayStatics::BreakHitResult @ 0x142546800 (11 params):
+    // [0]=Hit, [1]=Location, [2]=Normal, [3]=ImpactPoint, [4]=ImpactNormal,
+    // [5]=PhysMat, [6]=HitActor, [7]=HitComponent, [8]=HitBoneName, [9]=HitItem, [10]=bBlockingHit
     let (_, broken) = call(
         &mut host,
         None,
@@ -144,9 +147,6 @@ fn physics_line_trace_and_break_hit_result_backed_by_ark_physics() {
         "BreakHitResult",
         vec![
             out[7].clone(),
-            Value::Bool(false),
-            Value::Bool(false),
-            Value::Float(0.0),
             Value::Vector(Vec3::ZERO),
             Value::Vector(Vec3::ZERO),
             Value::Vector(Vec3::ZERO),
@@ -155,11 +155,13 @@ fn physics_line_trace_and_break_hit_result_backed_by_ark_physics() {
             Value::Object(None),
             Value::Object(None),
             Value::Name("None".into()),
+            Value::Int(-1),
+            Value::Bool(false),
         ],
     );
-    assert_eq!(broken[1], Value::Bool(true));
-    assert!((broken[5].as_vector().z - 10.0).abs() < 1e-2);
-    assert_eq!(broken[9], Value::Object(Some(ground_actor)));
+    assert!((broken[3].as_vector().z - 10.0).abs() < 1e-2);
+    assert_eq!(broken[6], Value::Object(Some(ground_actor)));
+    assert_eq!(broken[10], Value::Bool(true));
 }
 
 #[test]
@@ -425,7 +427,447 @@ fn top_census_thunks_are_registered() {
         ("VictoryCore", "ServerOctreeOverlapActors"),
         ("ShooterGameMode", "GetFloatOptionIni"),
         ("StructuresPlus", "SP_MessageClient"),
+        // Stage 88.25 mod singleton & top missing mod thunks
+        ("VictoryCore", "StringReferenceToClass"),
+        ("VictoryCore", "ClassRefToObjectRef"),
+        ("VictoryCore", "GetObjectPathName"),
+        ("VictoryCore", "GetClassPathName"),
+        ("VictoryCore", "BPLoadClass"),
+        ("VictoryCore", "GetSpecialActorList"),
+        ("VictoryCore", "GetPrimaryWorld"),
+        ("VictoryCore", "GetGroundLocation"),
+        ("ShooterPlayerState", "HasEngram"),
+        ("ShooterPlayerState", "ServerUnlockEngram"),
+        ("ShooterGameState", "GetNetworkTimeDelta"),
+        ("ShooterGameState", "IsEngramClassHidden"),
+        ("ShooterGameMode", "TryGetIntOptionIni"),
+        ("ShooterGameMode", "InitOptionBool"),
+        ("ShooterGameMode", "AreTribesAllied"),
+        ("PrimalItem", "BPGetItemID"),
+        ("PrimalItem", "BPMatchesItemID"),
+        ("PrimalInventoryComponent", "AddItemObjectEx"),
+        ("PrimalInventoryComponent", "FindAllItemsOfType"),
+        ("PrimalStructureDoor", "GetDoorState"),
+        ("PrimalStructureDoor", "BPSetDoorState"),
+        ("KismetMathLibrary", "MaxOfIntArray"),
+        ("KismetArrayLibrary", "Array_Shuffle"),
+        ("KismetStringLibrary", "GetCharacterAsNumber"),
     ] {
         assert!(is_supported_thunk(Some(cls), func), "expected {cls}:{func} to be supported");
     }
+}
+
+#[test]
+fn decompile_audit_victorycore_time_traces_and_curves() {
+    let mut host = ArkNativeHost::new();
+    let w = host.singleton_world;
+    host.tick_world(10.0);
+
+    // UVictoryCore::IsTimeSince @ 0x1412927c0: 4th param is bAllowZero; strict > check.
+    let (ok_zero_allowed, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "IsTimeSince",
+        vec![Value::Object(Some(w)), Value::Double(0.0), Value::Float(999.0), Value::Bool(true)],
+    );
+    assert_eq!(ok_zero_allowed, Some(Value::Bool(true)));
+    let (ok_zero_disallowed, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "IsTimeSince",
+        vec![Value::Object(Some(w)), Value::Double(0.0), Value::Float(999.0), Value::Bool(false)],
+    );
+    assert_eq!(ok_zero_disallowed, Some(Value::Bool(false)));
+    // Strict >: elapsed == 10.0, duration == 10.0 -> false; duration == 9.9 -> true.
+    let (eq_dur, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "IsTimeSince",
+        vec![Value::Object(Some(w)), Value::Double(0.0), Value::Float(10.0), Value::Bool(false)],
+    );
+    assert_eq!(eq_dur, Some(Value::Bool(false)));
+    let (lt_dur, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "IsTimeSince",
+        vec![Value::Object(Some(w)), Value::Double(0.0), Value::Float(9.5), Value::Bool(false)],
+    );
+    assert_eq!(lt_dur, Some(Value::Bool(true)));
+    // Null world returns false.
+    let (null_w, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "IsTimeSince",
+        vec![Value::Object(None), Value::Double(0.0), Value::Float(1.0), Value::Bool(true)],
+    );
+    assert_eq!(null_w, Some(Value::Bool(false)));
+
+    // TimeSince_Network @ 0x141292750 returns f32 (Float).
+    let (tsn, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "TimeSince_Network",
+        vec![Value::Object(Some(w)), Value::Double(4.0)],
+    );
+    assert!(matches!(tsn, Some(Value::Float(v)) if (v - 6.0).abs() < 1e-4));
+
+    // AShooterGameState::GetNetworkTimeDelta @ 0x140d8e610
+    let gs = host.singleton_game_state;
+    let (d_past, _) = call(
+        &mut host,
+        None,
+        Some("ShooterGameState"),
+        "GetNetworkTimeDelta",
+        vec![Value::Object(Some(gs)), Value::Double(3.5), Value::Bool(false)],
+    );
+    assert!(matches!(d_past, Some(Value::Double(v)) if (v - 6.5).abs() < 1e-6));
+    let (d_future, _) = call(
+        &mut host,
+        None,
+        Some("ShooterGameState"),
+        "GetNetworkTimeDelta",
+        vec![Value::Object(Some(gs)), Value::Double(15.0), Value::Bool(true)],
+    );
+    assert!(matches!(d_future, Some(Value::Double(v)) if (v - 5.0).abs() < 1e-6));
+
+    // UKismetSystemLibrary::execIsRunningOnServer @ 0x1429e2890 & execCanRunCosmeticEvents @ 0x1429ed4c0
+    let (_, srv_out) = call(
+        &mut host,
+        None,
+        Some("KismetSystemLibrary"),
+        "IsRunningOnServer",
+        vec![Value::Object(Some(w)), Value::Byte(99)],
+    );
+    assert_eq!(srv_out[1], Value::Byte(0)); // 0 = True (server)
+    let (_, cos_out) = call(
+        &mut host,
+        None,
+        Some("KismetSystemLibrary"),
+        "CanRunCosmeticEvents",
+        vec![Value::Object(Some(w)), Value::Byte(99)],
+    );
+    assert_eq!(cos_out[1], Value::Byte(1)); // 1 = False (dedicated server skips cosmetics)
+
+    // UVictoryCore::IsChildOfClasses @ 0x141292140 returns int index or -1
+    let (idx_hit, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "IsChildOfClasses",
+        vec![
+            Value::Class(Some("PrimalDinoCharacter".into())),
+            Value::Array(vec![
+                Value::Class(Some("PrimalStructure".into())),
+                Value::Class(Some("PrimalCharacter".into())),
+            ]),
+        ],
+    );
+    assert_eq!(idx_hit, Some(Value::Int(1)));
+    let (idx_miss, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "IsChildOfClasses",
+        vec![
+            Value::Class(Some("PrimalDinoCharacter".into())),
+            Value::Array(vec![Value::Class(Some("PrimalStructure".into()))]),
+        ],
+    );
+    assert_eq!(idx_miss, Some(Value::Int(-1)));
+
+    // UVictoryCore::SortActorsByDistance @ 0x14129eb80: (Origin, Actors) -> sorted array without nulls
+    let a_far = host.spawn_actor_at("Actor", Vec3::new(500.0, 0.0, 0.0), None);
+    let a_near = host.spawn_actor_at("Actor", Vec3::new(50.0, 0.0, 0.0), None);
+    let (sorted, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "SortActorsByDistance",
+        vec![
+            Value::Vector(Vec3::ZERO),
+            Value::Array(vec![Value::Object(Some(a_far)), Value::Object(None), Value::Object(Some(a_near))]),
+        ],
+    );
+    assert_eq!(
+        sorted,
+        Some(Value::Array(vec![Value::Object(Some(a_near)), Value::Object(Some(a_far))]))
+    );
+
+    // UVictoryCore::MapRangeToCurveClamped @ 0x14127f520 & UKismetMathLibrary::MapRange @ 0x1429bd000
+    let (unclamped, _) = call(
+        &mut host,
+        None,
+        Some("KismetMathLibrary"),
+        "MapRange",
+        vec![Value::Float(15.0), Value::Float(0.0), Value::Float(10.0), Value::Float(0.0), Value::Float(100.0)],
+    );
+    assert!((unclamped.unwrap().as_f32() - 150.0).abs() < 1e-3);
+    let (curved_lin, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "MapRangeToCurveClamped",
+        vec![
+            Value::Float(5.0),
+            Value::Float(0.0),
+            Value::Float(10.0),
+            Value::Float(100.0),
+            Value::Float(200.0),
+            Value::Byte(0), // Linear
+        ],
+    );
+    assert!((curved_lin.unwrap().as_f32() - 150.0).abs() < 1e-3);
+
+    // FQuat::Rotator @ 0x141ef41e0 round-trip with nonzero pitch, yaw, roll
+    let orig = Rotator::new(25.0, -45.0, 15.0);
+    let q = crate::math_ext::rotator_to_quat(orig);
+    let back = crate::math_ext::quat_to_rotator(q);
+    assert!((back.pitch - orig.pitch).abs() < 1e-2, "pitch mismatch: {back:?}");
+    assert!((back.yaw - orig.yaw).abs() < 1e-2, "yaw mismatch: {back:?}");
+    assert!((back.roll - orig.roll).abs() < 1e-2, "roll mismatch: {back:?}");
+
+    // UVictoryCore::BPFastTrace @ 0x1412812f0 (true = clear, false = blocked) + VTraceSingleBP @ 0x14128cdd0 + GetGroundLocation @ 0x141286130
+    let mut geom = GeometryStore::new();
+    let wall = geom.add_box(ark_physics::Vec3::new(500.0, 500.0, 10.0));
+    let mut builder = StaticSceneBuilder::new(geom);
+    let floor_id = host.spawn_actor_at("PrimalStructure", Vec3::ZERO, None);
+    builder.add_body(wall, ark_physics::Transform::IDENTITY, CollisionFilter::block_all(), floor_id.0 as u32);
+    host.set_physics_scene(builder.build());
+
+    let (blocked, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "BPFastTrace",
+        vec![
+            Value::Object(Some(w)),
+            Value::Vector(Vec3::new(0.0, 0.0, -100.0)),
+            Value::Vector(Vec3::new(0.0, 0.0, 100.0)),
+            Value::Object(None),
+            Value::Float(0.0),
+        ],
+    );
+    assert_eq!(blocked, Some(Value::Bool(false))); // blocked -> false
+    let (clear, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "BPFastTrace",
+        vec![
+            Value::Object(Some(w)),
+            Value::Vector(Vec3::new(0.0, 0.0, 200.0)),
+            Value::Vector(Vec3::new(0.0, 0.0, 100.0)),
+            Value::Object(None),
+            Value::Float(0.0),
+        ],
+    );
+    assert_eq!(clear, Some(Value::Bool(true))); // clear -> true
+
+    let (vt_ok, vt_out) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "VTraceSingleBP",
+        vec![
+            Value::Object(Some(w)),
+            Value::None,
+            Value::Vector(Vec3::new(0.0, 0.0, 100.0)),
+            Value::Vector(Vec3::new(0.0, 0.0, -100.0)),
+            Value::Byte(2),
+            Value::Int(0),
+            Value::Name("None".into()),
+            Value::Bool(false),
+            Value::Object(None),
+            Value::Float(0.0),
+        ],
+    );
+    assert_eq!(vt_ok, Some(Value::Bool(true)));
+    assert_eq!(vt_out[1].get_struct_field("Actor"), Value::Object(Some(floor_id)));
+
+    let (gl_ok, gl_out) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "GetGroundLocation",
+        vec![
+            Value::Object(Some(w)),
+            Value::Vector(Vec3::ZERO),
+            Value::Vector(Vec3::new(0.0, 0.0, 0.0)),
+            Value::Vector(Vec3::new(0.0, 0.0, 100.0)),
+            Value::Vector(Vec3::new(0.0, 0.0, -100.0)),
+        ],
+    );
+    assert_eq!(gl_ok, Some(Value::Bool(true)));
+    assert!((gl_out[1].as_vector().z - 10.0).abs() < 1e-2);
+}
+
+#[test]
+fn decompile_audit_ini_primal_inventory_and_mod_singletons() {
+    let mut host = ArkNativeHost::new();
+    host.mods.config = ServerConfig::from_ini_texts(
+        "[ServerSettings]\nServerPVE=true\nSharedKey=from_server\n[StructuresPlus]\nPullRange=5000\nEnableFlag=Yes\n",
+        "[/script/shootergame.shootergamemode]\nOverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_TekTurret_C\",EngramHidden=true)\n",
+        None,
+    );
+    let gm = host.singleton_game_mode;
+    let gs = host.singleton_game_state;
+    let w = host.singleton_world;
+
+    // AShooterGameMode::GetStringOption @ 0x140cdc050 (2-arg Section, Option) — no ServerSettings leak!
+    let (s_miss, _) = call(
+        &mut host,
+        Some(gm),
+        Some("ShooterGameMode"),
+        "GetStringOption",
+        vec![Value::Str("StructuresPlus".into()), Value::Str("SharedKey".into())],
+    );
+    assert_eq!(s_miss, Some(Value::Str(String::new())));
+    let (s_hit, _) = call(
+        &mut host,
+        Some(gm),
+        Some("ShooterGameMode"),
+        "GetStringOption",
+        vec![Value::Str("StructuresPlus".into()), Value::Str("PullRange".into())],
+    );
+    assert_eq!(s_hit, Some(Value::Str("5000".into())));
+
+    // TryGetIntOptionIni @ 0x140cdbcb0 & FCString::ToBool ("Yes" -> true)
+    let (try_ok, try_out) = call(
+        &mut host,
+        Some(gm),
+        Some("ShooterGameMode"),
+        "TryGetIntOptionIni",
+        vec![Value::Str("StructuresPlus".into()), Value::Str("PullRange".into()), Value::Int(-1)],
+    );
+    assert_eq!(try_ok, Some(Value::Bool(true)));
+    assert_eq!(try_out[2], Value::Int(5000));
+    let (b_yes, _) = call(
+        &mut host,
+        Some(gm),
+        Some("ShooterGameMode"),
+        "GetBoolOptionIni",
+        vec![Value::Str("StructuresPlus".into()), Value::Str("EnableFlag".into()), Value::Bool(false)],
+    );
+    assert_eq!(b_yes, Some(Value::Bool(true)));
+
+    // IsPVEServer @ 0x141292480 & IsEngramClassHidden @ 0x140d96090 & PlayerState engrams
+    let (pve, _) = call(&mut host, None, Some("VictoryCore"), "IsPVEServer", vec![Value::Object(Some(w))]);
+    assert_eq!(pve, Some(Value::Bool(true)));
+    let (hidden, _) = call(
+        &mut host,
+        Some(gs),
+        Some("ShooterGameState"),
+        "IsEngramClassHidden",
+        vec![Value::Class(Some("EngramEntry_TekTurret_C".into()))],
+    );
+    assert_eq!(hidden, Some(Value::Bool(true)));
+
+    let ps = host.spawn_actor_at("ShooterPlayerState", Vec3::ZERO, None);
+    call(&mut host, Some(ps), Some("ShooterPlayerState"), "ServerUnlockEngram", vec![Value::Class(Some("PrimalItem_TekRifle_C".into())), Value::Bool(false), Value::Bool(false)]);
+    let (has_en, _) = call(&mut host, Some(ps), Some("ShooterPlayerState"), "HasEngram", vec![Value::Class(Some("PrimalItem_TekRifle_C".into()))]);
+    assert_eq!(has_en, Some(Value::Bool(true)));
+    call(&mut host, Some(ps), Some("ShooterPlayerState"), "DoRespec", vec![Value::Object(None), Value::Object(None), Value::Bool(false)]);
+    let (has_en2, _) = call(&mut host, Some(ps), Some("ShooterPlayerState"), "HasEngram", vec![Value::Class(Some("PrimalItem_TekRifle_C".into()))]);
+    assert_eq!(has_en2, Some(Value::Bool(false)));
+
+    // APrimalCharacter::IsWildSlow @ 0x1404fa6f0 & GetBuffs @ 0x14052e890 (out param) & ModifyCurrentStatusValue bSetValue @ 0x14056be90
+    let wild_dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3::ZERO, None);
+    let (is_wild, _) = call(&mut host, Some(wild_dino), Some("PrimalCharacter"), "IsWildSlow", vec![]);
+    assert_eq!(is_wild, Some(Value::Bool(true)));
+    call(&mut host, Some(wild_dino), Some("PrimalDinoCharacter"), "TameDino", vec![Value::Object(None), Value::Bool(true), Value::Int(50_005), Value::Bool(false), Value::Bool(false), Value::Bool(false)]);
+    let (is_wild2, _) = call(&mut host, Some(wild_dino), Some("PrimalCharacter"), "IsWildSlow", vec![]);
+    assert_eq!(is_wild2, Some(Value::Bool(false)));
+
+    let (buff_v, _) = call(
+        &mut host,
+        None,
+        Some("PrimalBuff"),
+        "StaticAddBuff",
+        vec![Value::Class(Some("Buff_Shiny_C".into())), Value::Object(Some(wild_dino)), Value::Object(None), Value::Object(None), Value::Bool(false)],
+    );
+    let buff_id = buff_v.unwrap().as_object().expect("buff added");
+    let (_, buffs_out) = call(&mut host, Some(wild_dino), Some("PrimalCharacter"), "GetBuffs", vec![Value::Array(Vec::new())]);
+    assert_eq!(buffs_out[0], Value::Array(vec![Value::Object(Some(buff_id))]));
+
+    let (set_hp, _) = call(
+        &mut host,
+        Some(wild_dino),
+        Some("PrimalCharacterStatusComponent"),
+        "ModifyCurrentStatusValue",
+        vec![
+            Value::Byte(Stat::Health.index() as u8),
+            Value::Float(123.0),
+            Value::Bool(false),
+            Value::Bool(false),
+            Value::Bool(false),
+            Value::Bool(true), // bSetValue = true
+        ],
+    );
+    assert_eq!(set_hp, Some(Value::Float(123.0)));
+
+    // UPrimalItem::BPGetItemID @ 0x14082a2b0 & BPMatchesItemID @ 0x14082a2f0 & GetItemWeight @ 0x1407cd430
+    let (added_item, _) = call(
+        &mut host,
+        Some(wild_dino),
+        Some("PrimalInventoryComponent"),
+        "AddItem",
+        vec![Value::Class(Some("PrimalItemResource_Stone_C".into())), Value::Int(10)],
+    );
+    let item_obj = added_item.unwrap().as_object().expect("item");
+    let (_, id_out) = call(&mut host, Some(item_obj), Some("PrimalItem"), "BPGetItemID", vec![Value::Int(0), Value::Int(0)]);
+    let (id_match, _) = call(&mut host, Some(item_obj), Some("PrimalItem"), "BPMatchesItemID", vec![id_out[0].clone(), id_out[1].clone()]);
+    assert_eq!(id_match, Some(Value::Bool(true)));
+    let (w_all, _) = call(&mut host, Some(item_obj), Some("PrimalItem"), "GetItemWeight", vec![Value::Bool(false), Value::Bool(false)]);
+    let (w_one, _) = call(&mut host, Some(item_obj), Some("PrimalItem"), "GetItemWeight", vec![Value::Bool(true), Value::Bool(false)]);
+    assert!((w_all.unwrap().as_f32() - 1.0).abs() < 1e-4);
+    assert!((w_one.unwrap().as_f32() - 0.1).abs() < 1e-4);
+
+    // VictoryCore mod singleton helpers: StringReferenceToClass, MaxOfIntArray, GetCharacterAsNumber, SP_GetSpecialMenuColor
+    let (cls_ref, _) = call(
+        &mut host,
+        None,
+        Some("VictoryCore"),
+        "StringReferenceToClass",
+        vec![Value::Str("Blueprint'/Game/Mods/StructuresPlus/SPlusGlobalActor.SPlusGlobalActor_C'".into())],
+    );
+    assert_eq!(cls_ref, Some(Value::Class(Some("SPlusGlobalActor_C".into()))));
+
+    let (_, max_out) = call(
+        &mut host,
+        None,
+        Some("KismetMathLibrary"),
+        "MaxOfIntArray",
+        vec![Value::Array(vec![Value::Int(4), Value::Int(19), Value::Int(7)]), Value::Int(-1), Value::Int(0)],
+    );
+    assert_eq!(max_out[1], Value::Int(1));
+    assert_eq!(max_out[2], Value::Int(19));
+
+    let (ch_num, _) = call(
+        &mut host,
+        None,
+        Some("KismetStringLibrary"),
+        "GetCharacterAsNumber",
+        vec![Value::Str("ARK".into()), Value::Int(1)],
+    );
+    assert_eq!(ch_num, Some(Value::Int(i32::from(b'R'))));
+
+    let (sp_col, _) = call(&mut host, None, Some("StructuresPlus"), "SP_GetSpecialMenuColor", vec![]);
+    let (r, g, b, a_ch) = crate::math_ext::as_linear_color(&sp_col.unwrap());
+    assert!((r - 0.5).abs() < 1e-5 && (g - 1.0).abs() < 1e-5 && (b - 0.5).abs() < 1e-5 && (a_ch - 1.0).abs() < 1e-5);
+
+    // BeginSpawningActorFromClass @ 0x1425459a0: null class returns None
+    let (null_spawn, _) = call(
+        &mut host,
+        None,
+        Some("GameplayStatics"),
+        "BeginSpawningActorFromClass",
+        vec![Value::Object(Some(w)), Value::Class(None), Value::Transform(Transform::IDENTITY), Value::Bool(false)],
+    );
+    assert_eq!(null_spawn, Some(Value::Object(None)));
 }

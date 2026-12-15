@@ -33,10 +33,21 @@ pub fn has(lower_name: &str) -> bool {
             | "greaterequal_doubledouble"
             | "equalequal_doubledouble"
             | "notequal_doubledouble"
+            | "nearlyequal_doubledouble"
             | "conv_doubletofloat"
             | "conv_floattodouble"
             | "conv_inttodouble"
             | "conv_doubletoint"
+            | "conv_doubletostring"
+            // Array min/max/shuffle & string character helpers
+            | "maxofintarray"
+            | "minofintarray"
+            | "maxoffloatarray"
+            | "minoffloatarray"
+            | "array_shuffle"
+            | "setarraypropertybyname"
+            | "getcharacterasnumber"
+            | "getcharacterarrayfromstring"
             // Mixed arithmetic & range helpers
             | "multiplymultiply_intint"
             | "multiply_intfloat"
@@ -171,6 +182,8 @@ pub fn has(lower_name: &str) -> bool {
             | "utcnow"
             | "now"
             | "timespanfromseconds"
+            | "fromseconds"
+            | "astimespan_timespan"
             | "gettotalseconds"
     )
 }
@@ -253,15 +266,29 @@ pub fn rotator_to_quat(r: Rotator) -> Quat {
     )
 }
 
+/// Converts a UE4 `FQuat` to `FRotator` matching `FQuat::Rotator` (`0x141ef41e0`).
 pub fn quat_to_rotator(q: Quat) -> Rotator {
-    let sinp = (2.0 * (q.w * q.y - q.z * q.x)).clamp(-1.0, 1.0);
-    let pitch = sinp.asin().to_degrees();
-    let yaw = (2.0 * (q.w * q.z + q.x * q.y))
-        .atan2(1.0 - 2.0 * (q.y * q.y + q.z * q.z))
-        .to_degrees();
-    let roll = (2.0 * (q.w * q.x + q.y * q.z))
-        .atan2(1.0 - 2.0 * (q.x * q.x + q.y * q.y))
-        .to_degrees();
+    let singularity_test = q.x * q.z - q.y * q.w;
+    let yaw_y = 2.0 * (q.w * q.z + q.x * q.y);
+    let yaw_x = 1.0 - 2.0 * (q.y * q.y + q.z * q.z);
+    const SINGULARITY_THRESHOLD: f32 = 0.499_999_5;
+
+    let (pitch, yaw, roll) = if singularity_test < -SINGULARITY_THRESHOLD {
+        let yaw = yaw_y.atan2(yaw_x).to_degrees();
+        let roll = normalize_axis(-yaw - (2.0 * q.x.atan2(q.w).to_degrees()));
+        (-90.0, yaw, roll)
+    } else if singularity_test > SINGULARITY_THRESHOLD {
+        let yaw = yaw_y.atan2(yaw_x).to_degrees();
+        let roll = normalize_axis(yaw - (2.0 * q.x.atan2(q.w).to_degrees()));
+        (90.0, yaw, roll)
+    } else {
+        let pitch = (2.0 * singularity_test).clamp(-1.0, 1.0).asin().to_degrees();
+        let yaw = yaw_y.atan2(yaw_x).to_degrees();
+        let roll = (-2.0 * (q.w * q.x + q.y * q.z))
+            .atan2(1.0 - 2.0 * (q.x * q.x + q.y * q.y))
+            .to_degrees();
+        (pitch, yaw, roll)
+    };
     Rotator::new(pitch, yaw, roll)
 }
 
@@ -443,9 +470,158 @@ pub fn call(
         "greaterequal_doubledouble" => Some(Value::Bool(a(args, 0).as_f64() >= a(args, 1).as_f64())),
         "equalequal_doubledouble" => Some(Value::Bool(a(args, 0).as_f64() == a(args, 1).as_f64())),
         "notequal_doubledouble" => Some(Value::Bool(a(args, 0).as_f64() != a(args, 1).as_f64())),
+        "nearlyequal_doubledouble" => {
+            // UKismetMathLibrary::execNearlyEqual_DoubleDouble @ 0x1429ba670
+            let tol = args.get(2).map_or(1e-4, Value::as_f64);
+            Some(Value::Bool((a(args, 0).as_f64() - a(args, 1).as_f64()).abs() < tol))
+        }
         "conv_doubletofloat" => Some(Value::Float(a(args, 0).as_f64() as f32)),
         "conv_floattodouble" | "conv_inttodouble" => Some(Value::Double(a(args, 0).as_f64())),
         "conv_doubletoint" => Some(Value::Int(a(args, 0).as_f64() as i32)),
+        "conv_doubletostring" => {
+            // UKismetStringLibrary::Conv_DoubleToString @ 0x1425b1f30
+            Some(Value::Str(format!("{}", a(args, 0).as_f64())))
+        }
+        "maxofintarray" => {
+            // UKismetMathLibrary::execMaxOfIntArray @ 0x1429bc920
+            let (idx, val) = match args.first() {
+                Some(Value::Array(items)) if !items.is_empty() => {
+                    let mut best_i = 0i32;
+                    let mut best_v = items[0].as_i32();
+                    for (i, it) in items.iter().enumerate().skip(1) {
+                        let v = it.as_i32();
+                        if v > best_v {
+                            best_v = v;
+                            best_i = i as i32;
+                        }
+                    }
+                    (best_i, best_v)
+                }
+                _ => (-1, 0),
+            };
+            if args.len() > 1 {
+                args[1] = Value::Int(idx);
+            }
+            if args.len() > 2 {
+                args[2] = Value::Int(val);
+            }
+            None
+        }
+        "minofintarray" => {
+            // UKismetMathLibrary::execMinOfIntArray @ 0x1429bbe10
+            let (idx, val) = match args.first() {
+                Some(Value::Array(items)) if !items.is_empty() => {
+                    let mut best_i = 0i32;
+                    let mut best_v = items[0].as_i32();
+                    for (i, it) in items.iter().enumerate().skip(1) {
+                        let v = it.as_i32();
+                        if v < best_v {
+                            best_v = v;
+                            best_i = i as i32;
+                        }
+                    }
+                    (best_i, best_v)
+                }
+                _ => (-1, 0),
+            };
+            if args.len() > 1 {
+                args[1] = Value::Int(idx);
+            }
+            if args.len() > 2 {
+                args[2] = Value::Int(val);
+            }
+            None
+        }
+        "maxoffloatarray" => {
+            // UKismetMathLibrary::MaxOfFloatArray @ 0x1425ad260
+            let (idx, val) = match args.first() {
+                Some(Value::Array(items)) if !items.is_empty() => {
+                    let mut best_i = 0i32;
+                    let mut best_v = items[0].as_f32();
+                    for (i, it) in items.iter().enumerate().skip(1) {
+                        let v = it.as_f32();
+                        if v > best_v {
+                            best_v = v;
+                            best_i = i as i32;
+                        }
+                    }
+                    (best_i, best_v)
+                }
+                _ => (-1, 0.0),
+            };
+            if args.len() > 1 {
+                args[1] = Value::Int(idx);
+            }
+            if args.len() > 2 {
+                args[2] = Value::Float(val);
+            }
+            None
+        }
+        "minoffloatarray" => {
+            // UKismetMathLibrary::MinOfFloatArray @ 0x1425ad350
+            let (idx, val) = match args.first() {
+                Some(Value::Array(items)) if !items.is_empty() => {
+                    let mut best_i = 0i32;
+                    let mut best_v = items[0].as_f32();
+                    for (i, it) in items.iter().enumerate().skip(1) {
+                        let v = it.as_f32();
+                        if v < best_v {
+                            best_v = v;
+                            best_i = i as i32;
+                        }
+                    }
+                    (best_i, best_v)
+                }
+                _ => (-1, 0.0),
+            };
+            if args.len() > 1 {
+                args[1] = Value::Int(idx);
+            }
+            if args.len() > 2 {
+                args[2] = Value::Float(val);
+            }
+            None
+        }
+        "array_shuffle" => {
+            // UKismetArrayLibrary::execArray_Shuffle @ 0x1429ab350 (Fisher-Yates)
+            if let Some(Value::Array(items)) = args.first_mut() {
+                let n = items.len();
+                if n > 1 {
+                    for i in 0..n {
+                        let j = host.rng.range_i32(0, (n - 1) as i32) as usize;
+                        items.swap(i, j);
+                    }
+                }
+            }
+            None
+        }
+        "setarraypropertybyname" => {
+            // UKismetArrayLibrary::execSetArrayPropertyByName @ 0x1429acff0
+            use ark_bpvm::VmHost;
+            if let Some(obj) = a(args, 0).as_object() {
+                let prop = a(args, 1).as_str_value();
+                let val = a(args, 2);
+                let _ = host.set_property(obj, &prop, val);
+            }
+            None
+        }
+        "getcharacterasnumber" => {
+            // UKismetStringLibrary::execGetCharacterAsNumber @ 0x1429d35e0
+            let s = a(args, 0).as_str_value();
+            let idx = a(args, 1).as_i32();
+            let code = if idx >= 0 {
+                s.encode_utf16().nth(idx as usize).map_or(0, i32::from)
+            } else {
+                0
+            };
+            Some(Value::Int(code))
+        }
+        "getcharacterarrayfromstring" => {
+            // UKismetStringLibrary::GetCharacterArrayFromString @ 0x1425b4350
+            let s = a(args, 0).as_str_value();
+            let chars: Vec<Value> = s.chars().map(|c| Value::Str(c.to_string())).collect();
+            Some(Value::Array(chars))
+        }
 
         // --- Mixed math & interpolation ---
         "multiplymultiply_intint" => {
@@ -460,6 +636,7 @@ pub fn call(
             Some(Value::Float(if d == 0.0 { 0.0 } else { (a(args, 0).as_i32() as f32) / d }))
         }
         "maprange" => {
+            // UKismetMathLibrary::execMapRange @ 0x1429bd000 (UNCLAMPED linear remap)
             let (val, in_a, in_b, out_a, out_b) = (
                 a(args, 0).as_f32(),
                 a(args, 1).as_f32(),
@@ -467,19 +644,24 @@ pub fn call(
                 a(args, 3).as_f32(),
                 a(args, 4).as_f32(),
             );
-            let span = in_b - in_a;
-            let pct = if span == 0.0 { 0.0 } else { ((val - in_a) / span).clamp(0.0, 1.0) };
-            Some(Value::Float(out_a + (out_b - out_a) * pct))
+            let out = if in_b == in_a {
+                out_a
+            } else {
+                out_a + ((out_b - out_a) * (val - in_a)) / (in_b - in_a)
+            };
+            Some(Value::Float(out))
         }
         "fmod" => {
-            // FMod(Dividend, Divisor, Remainder out) -> int quotient
+            // UKismetMathLibrary::FMod @ 0x1425ad130: FMod(Dividend, Divisor, Remainder out) -> int quotient
             let dividend = a(args, 0).as_f32();
             let divisor = a(args, 1).as_f32();
             let (q, rem) = if divisor == 0.0 {
                 (0, 0.0)
             } else {
-                let q = (dividend / divisor).trunc();
-                (q as i32, dividend - q * divisor)
+                let quot_f = dividend / divisor;
+                let sign = if quot_f < 0.0 { -1 } else { 1 };
+                let q = (quot_f.abs().floor() as i32) * sign;
+                (q, dividend % divisor)
             };
             if args.len() > 2 {
                 args[2] = Value::Float(rem);
@@ -1135,10 +1317,27 @@ pub fn call(
             fields.insert("Ticks".into(), Value::Int64((host.world_time_seconds() * 10_000_000.0) as i64));
             Some(Value::Struct { type_name: "DateTime".into(), fields })
         }
-        "timespanfromseconds" => {
+        "timespanfromseconds" | "fromseconds" => {
+            // UKismetMathLibrary::execFromSeconds @ 0x1429c3db0
             let mut fields = BTreeMap::new();
             fields.insert("Ticks".into(), Value::Int64((a(args, 0).as_f32() as f64 * 10_000_000.0) as i64));
             Some(Value::Struct { type_name: "Timespan".into(), fields })
+        }
+        "astimespan_timespan" => {
+            // UKismetTextLibrary::AsTimespan_Timespan @ 0x1425c1ed0
+            let ticks = a(args, 0).get_struct_field("Ticks").as_i64();
+            let neg = ticks < 0;
+            let total_secs = ticks.unsigned_abs() / 10_000_000;
+            let h = total_secs / 3600;
+            let m = (total_secs % 3600) / 60;
+            let s = total_secs % 60;
+            let prefix = if neg { "-" } else { "" };
+            let txt = if h > 0 {
+                format!("{prefix}{h:02}:{m:02}:{s:02}")
+            } else {
+                format!("{prefix}{m:02}:{s:02}")
+            };
+            Some(Value::Text(FText::from_string(txt)))
         }
         "gettotalseconds" => {
             let ticks = a(args, 0).get_struct_field("Ticks").as_i64();

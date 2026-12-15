@@ -51,6 +51,9 @@ pub fn has(lower_name: &str) -> bool {
             | "getaccuraterealtime"
             | "getplatformname"
             | "doesgameexist"
+            | "loadgamefromslot"
+            | "savegametoslot"
+            | "doessavegameexist"
     )
 }
 
@@ -103,44 +106,39 @@ pub fn call(
 ) -> Result<Option<Option<Value>>, VmError> {
     let v: Option<Value> = match lower_name {
         "breakhitresult" => {
-            // UE 4.5 GameplayStatics::BreakHitResult(Hit, bBlockingHit, bInitialOverlap, Time, Location, ImpactPoint, Normal, ImpactNormal, PhysMat, HitActor, HitComponent, HitBoneName, [HitItem])
+            // UE 4.5 UGameplayStatics::BreakHitResult @ 0x142546800 (11 params):
+            // (Hit, Location, Normal, ImpactPoint, ImpactNormal, PhysMat, HitActor, HitComponent, HitBoneName, HitItem, bBlockingHit)
             let hit = a(args, 0);
             if args.len() > 1 {
-                args[1] = Value::Bool(hit.get_struct_field("bBlockingHit").as_bool());
+                args[1] = Value::Vector(hit.get_struct_field("Location").as_vector());
             }
             if args.len() > 2 {
-                args[2] = Value::Bool(hit.get_struct_field("bStartPenetrating").as_bool());
+                args[2] = Value::Vector(hit.get_struct_field("Normal").as_vector());
             }
             if args.len() > 3 {
-                args[3] = Value::Float(hit.get_struct_field("Time").as_f32());
+                args[3] = Value::Vector(hit.get_struct_field("ImpactPoint").as_vector());
             }
             if args.len() > 4 {
-                args[4] = Value::Vector(hit.get_struct_field("Location").as_vector());
+                args[4] = Value::Vector(hit.get_struct_field("ImpactNormal").as_vector());
             }
             if args.len() > 5 {
-                args[5] = Value::Vector(hit.get_struct_field("ImpactPoint").as_vector());
+                args[5] = Value::Object(hit.get_struct_field("PhysMaterial").as_object());
             }
             if args.len() > 6 {
-                args[6] = Value::Vector(hit.get_struct_field("Normal").as_vector());
+                args[6] = Value::Object(hit.get_struct_field("Actor").as_object());
             }
             if args.len() > 7 {
-                args[7] = Value::Vector(hit.get_struct_field("ImpactNormal").as_vector());
+                args[7] = Value::Object(hit.get_struct_field("Component").as_object());
             }
             if args.len() > 8 {
-                args[8] = Value::Object(hit.get_struct_field("PhysMaterial").as_object());
+                let bn = hit.get_struct_field("BoneName").as_str_value();
+                args[8] = Value::Name(if bn.is_empty() { "None".into() } else { bn });
             }
             if args.len() > 9 {
-                args[9] = Value::Object(hit.get_struct_field("Actor").as_object());
+                args[9] = Value::Int(hit.get_struct_field("Item").as_i32());
             }
             if args.len() > 10 {
-                args[10] = Value::Object(hit.get_struct_field("Component").as_object());
-            }
-            if args.len() > 11 {
-                let bn = hit.get_struct_field("BoneName").as_str_value();
-                args[11] = Value::Name(if bn.is_empty() { "None".into() } else { bn });
-            }
-            if args.len() > 12 {
-                args[12] = Value::Int(hit.get_struct_field("Item").as_i32());
+                args[10] = Value::Bool(hit.get_struct_field("bBlockingHit").as_bool());
             }
             None
         }
@@ -191,7 +189,9 @@ pub fn call(
         }
         "getcurrentlevelname" => Some(Value::Str(host.map_name.clone())),
         "getplatformname" => Some(Value::Str("Linux".into())),
-        "doesgameexist" => Some(Value::Bool(true)),
+        "doesgameexist" | "doessavegameexist" => Some(Value::Bool(false)),
+        "loadgamefromslot" => Some(Value::Object(None)),
+        "savegametoslot" => Some(Value::Bool(true)),
 
         // --- Singletons & Players ---
         "getgamemode" => Some(Value::Object(Some(host.singleton_game_mode))),
@@ -219,24 +219,41 @@ pub fn call(
 
         // --- Deferred & Immediate Spawning ---
         "beginspawningactorfromclass" | "begindeferredactorspawnfromclass" | "spawnactor" => {
-            // (WorldContextObject, ActorClass, SpawnTransform, bNoCollisionFail/CollisionHandling, [Owner])
+            // UGameplayStatics::BeginSpawningActorFromClass @ 0x1425459a0:
+            // (WorldContextObject, ActorClass, SpawnTransform, bNoCollisionFail, [Owner]) -> AActor*
             let class_name = match a(args, 1) {
-                Value::Class(Some(c)) => c,
-                Value::Str(s) if !s.is_empty() => s,
-                Value::Name(n) if !n.is_empty() => n,
-                _ => "Actor".to_string(),
+                Value::Class(Some(c)) if !c.is_empty() => Some(c),
+                Value::Str(s) if !s.is_empty() => Some(s),
+                Value::Name(n) if !n.is_empty() && !n.eq_ignore_ascii_case("None") => Some(n),
+                _ => None,
+            };
+            let Some(class_name) = class_name else {
+                return Ok(Some(Some(Value::Object(None))));
             };
             let transform = a(args, 2).as_transform();
             let owner = args.get(4).and_then(Value::as_object);
             let spawned = host.spawn_actor_with_transform(&class_name, transform, owner);
+            // Propagate Instigator from WorldContextObject (Pawn or Actor::Instigator) per 0x1425459a0.
+            if let Some(ctx_id) = a(args, 0).as_object() {
+                let instigator = if host.is_a(ctx_id, "Pawn") {
+                    Some(ctx_id)
+                } else {
+                    host.get_property(ctx_id, "Instigator").ok().and_then(|v| v.as_object())
+                };
+                if let Some(inst) = instigator {
+                    let _ = host.set_property(spawned, "Instigator", Value::Object(Some(inst)));
+                }
+            }
             host.pending_deferred_spawns.insert(spawned, transform);
             Some(Value::Object(Some(spawned)))
         }
         "finishspawningactor" => {
-            // (Actor, SpawnTransform) -> Actor
+            // UGameplayStatics::FinishSpawningActor @ 0x142545b10: (Actor, SpawnTransform) -> Actor
             let actor = a(args, 0).as_object();
             let transform = if args.len() >= 2 { a(args, 1).as_transform() } else { Transform::IDENTITY };
-            if let Some(id) = actor {
+            if let Some(id) = actor
+                && host.is_valid_object(id)
+            {
                 host.pending_deferred_spawns.remove(&id);
                 host.set_actor_transform(id, transform);
             }
@@ -245,16 +262,21 @@ pub fn call(
 
         // --- Actor Queries ---
         "getallactorsofclass" => {
-            // (WorldContextObject, ActorClass, OutActors)
+            // UGameplayStatics::GetAllActorsOfClass @ 0x1425464d0: (WorldContext, ActorClass, OutActors)
             let class_name = match a(args, 1) {
                 Value::Class(Some(c)) => c,
-                other => other.as_str_value(),
+                Value::Str(s) => s,
+                Value::Name(n) if !n.eq_ignore_ascii_case("None") => n,
+                _ => String::new(),
             };
-            let found: Vec<Value> = host
-                .find_actors_by_class(&class_name)
-                .into_iter()
-                .map(|id| Value::Object(Some(id)))
-                .collect();
+            let found: Vec<Value> = if class_name.is_empty() {
+                Vec::new()
+            } else {
+                host.find_actors_by_class(&class_name)
+                    .into_iter()
+                    .map(|id| Value::Object(Some(id)))
+                    .collect()
+            };
             if args.len() > 2 {
                 args[2] = Value::Array(found.clone());
             }
@@ -274,18 +296,24 @@ pub fn call(
             Some(Value::Array(found))
         }
         "getallactorswithinterface" => {
+            // UGameplayStatics::GetAllActorsWithInterface @ 0x142546600
             let iface = match a(args, 1) {
                 Value::Class(Some(c)) => c,
                 other => other.as_str_value(),
             };
-            let found: Vec<Value> = host
-                .memory
-                .objects
-                .keys()
-                .copied()
-                .filter(|&id| host.implements_interface(id, &iface))
-                .map(|id| Value::Object(Some(id)))
-                .collect();
+            let found: Vec<Value> = if iface.is_empty() {
+                Vec::new()
+            } else {
+                let mut ids: Vec<ObjectId> = host
+                    .memory
+                    .objects
+                    .keys()
+                    .copied()
+                    .filter(|&id| host.is_valid_object(id) && host.implements_interface(id, &iface))
+                    .collect();
+                ids.sort_by_key(|id| id.0);
+                ids.into_iter().map(|id| Value::Object(Some(id))).collect()
+            };
             if args.len() > 2 {
                 args[2] = Value::Array(found.clone());
             }
@@ -309,8 +337,9 @@ pub fn call(
             let dealt = victim.map_or(0.0, |v| host.apply_gameplay_damage(v, base_dmg, causer));
             Some(Value::Float(dealt))
         }
-        "applyradialdamage" | "applyradialdamagewithfalloff" => {
-            // ApplyRadialDamage(WorldContextObject, BaseDamage, Origin, DamageRadius, DamageTypeClass, IgnoreActors, DamageCauser, Instigator, bDoFullDamage, ...) -> bool
+        "applyradialdamage" => {
+            // UGameplayStatics::ApplyRadialDamage @ 0x142543cd0:
+            // (WorldContext, BaseDamage, Origin, DamageRadius, DamageTypeClass, IgnoreActors, DamageCauser, Instigator, bDoFullDamage, ...) -> bool
             let base_dmg = a(args, 1).as_f32();
             let origin = a(args, 2).as_vector();
             let radius = a(args, 3).as_f32().max(0.0);
@@ -319,6 +348,7 @@ pub fn call(
                 _ => Vec::new(),
             };
             let causer = args.get(6).and_then(Value::as_object);
+            let full_damage = args.get(8).is_some_and(Value::as_bool);
             let victims = host.query_actors_in_radius(origin, radius);
             let mut hit_any = false;
             for v in victims {
@@ -327,8 +357,46 @@ pub fn call(
                 }
                 let loc = host.get_actor_location(v);
                 let dist = Vec3::new(loc.x - origin.x, loc.y - origin.y, loc.z - origin.z).len();
-                let scale = if radius > 1e-4 { (1.0 - (dist / radius).clamp(0.0, 1.0)).max(0.1) } else { 1.0 };
-                if host.apply_gameplay_damage(v, base_dmg * scale, causer) > 0.0 {
+                let dmg = if full_damage || radius <= 1e-4 {
+                    base_dmg
+                } else {
+                    base_dmg * (1.0 - (dist / radius).clamp(0.0, 1.0))
+                };
+                if dmg > 0.0 && host.apply_gameplay_damage(v, dmg, causer) > 0.0 {
+                    hit_any = true;
+                }
+            }
+            Some(Value::Bool(hit_any))
+        }
+        "applyradialdamagewithfalloff" => {
+            // UGameplayStatics::ApplyRadialDamageWithFalloff @ 0x142543e70:
+            // (WorldContext, BaseDamage, MinimumDamage, Origin, InnerRadius, OuterRadius, Falloff, DamageTypeClass, IgnoreActors, Causer, Instigator, ...) -> bool
+            let base_dmg = a(args, 1).as_f32();
+            let min_dmg = a(args, 2).as_f32().max(0.0);
+            let origin = a(args, 3).as_vector();
+            let inner_r = a(args, 4).as_f32().max(0.0);
+            let outer_r = a(args, 5).as_f32().max(inner_r);
+            let falloff = a(args, 6).as_f32();
+            let ignore: Vec<ObjectId> = match args.get(8) {
+                Some(Value::Array(list)) => list.iter().filter_map(Value::as_object).collect(),
+                _ => Vec::new(),
+            };
+            let causer = args.get(9).and_then(Value::as_object);
+            let victims = host.query_actors_in_radius(origin, outer_r);
+            let mut hit_any = false;
+            for v in victims {
+                if ignore.contains(&v) {
+                    continue;
+                }
+                let loc = host.get_actor_location(v);
+                let dist = Vec3::new(loc.x - origin.x, loc.y - origin.y, loc.z - origin.z).len();
+                let dmg = if dist <= inner_r || falloff <= 0.0 || (outer_r - inner_r) <= 1e-4 {
+                    base_dmg
+                } else {
+                    let pct = (1.0 - ((dist - inner_r) / (outer_r - inner_r)).clamp(0.0, 1.0)).powf(falloff);
+                    min_dmg + (base_dmg - min_dmg) * pct
+                };
+                if dmg > 0.0 && host.apply_gameplay_damage(v, dmg, causer) > 0.0 {
                     hit_any = true;
                 }
             }

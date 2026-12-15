@@ -41,6 +41,8 @@ pub struct ArkNativeHost {
     pub statuses: HashMap<ObjectId, CharacterStatus>,
     pub inventories: HashMap<ObjectId, Inventory>,
     pub buffs: HashMap<ObjectId, BuffContainer>,
+    /// Active `APrimalBuff` actor instances per character, mirroring `APrimalCharacter::Buffs`.
+    pub buff_actors: HashMap<ObjectId, Vec<ObjectId>>,
     pub tribes: TribeRegistry,
     pub rules: ServerRules,
     pub stat_multipliers: StatMultipliers,
@@ -57,6 +59,12 @@ pub struct ArkNativeHost {
     pub controllers: HashMap<ObjectId, ObjectId>,
     pub pawns: HashMap<ObjectId, ObjectId>,
     pub actor_tags: HashMap<ObjectId, Vec<String>>,
+    pub actor_custom_tags: HashMap<ObjectId, String>,
+    pub actor_paths: HashMap<ObjectId, String>,
+    pub unlocked_engrams: HashMap<ObjectId, HashSet<String>>,
+    pub structure_links: HashMap<ObjectId, Vec<ObjectId>>,
+    pub dino_colors: HashMap<ObjectId, [u8; 6]>,
+    pub runtime_ini_overrides: HashMap<(String, String), String>,
     pub custom_item_data: HashMap<ObjectId, HashMap<String, Value>>,
     pub item_object_links: HashMap<ObjectId, (ObjectId, u64)>,
     pub item_id_to_vm: HashMap<(ObjectId, u64), ObjectId>,
@@ -86,6 +94,7 @@ pub struct ArkNativeHost {
     pub is_dedicated_server: bool,
     pub is_server: bool,
     pub is_loading_save: bool,
+    pub is_pve: bool,
     pub map_name: String,
     pub time_dilation: f32,
     pub paused: bool,
@@ -141,6 +150,7 @@ impl ArkNativeHost {
             statuses: HashMap::new(),
             inventories: HashMap::new(),
             buffs: HashMap::new(),
+            buff_actors: HashMap::new(),
             tribes: TribeRegistry::new(),
             rules: ServerRules::default(),
             stat_multipliers: StatMultipliers::official_defaults(),
@@ -155,6 +165,12 @@ impl ArkNativeHost {
             controllers: HashMap::new(),
             pawns: HashMap::new(),
             actor_tags: HashMap::new(),
+            actor_custom_tags: HashMap::new(),
+            actor_paths: HashMap::new(),
+            unlocked_engrams: HashMap::new(),
+            structure_links: HashMap::new(),
+            dino_colors: HashMap::new(),
+            runtime_ini_overrides: HashMap::new(),
             custom_item_data: HashMap::new(),
             item_object_links: HashMap::new(),
             item_id_to_vm: HashMap::new(),
@@ -175,6 +191,7 @@ impl ArkNativeHost {
             is_dedicated_server: true,
             is_server: true,
             is_loading_save: false,
+            is_pve: false,
             map_name: "TheIsland".to_string(),
             time_dilation: 1.0,
             paused: false,
@@ -242,10 +259,19 @@ impl ArkNativeHost {
             self.controllers.remove(&id);
             self.pawns.remove(&id);
             self.actor_tags.remove(&id);
+            self.actor_custom_tags.remove(&id);
+            self.actor_paths.remove(&id);
+            self.unlocked_engrams.remove(&id);
+            self.structure_links.remove(&id);
+            self.dino_colors.remove(&id);
             self.movement.remove(&id);
             self.statuses.remove(&id);
             self.inventories.remove(&id);
             self.buffs.remove(&id);
+            self.buff_actors.remove(&id);
+            for list in self.buff_actors.values_mut() {
+                list.retain(|&bid| bid != id);
+            }
             self.blackboards.remove(&id);
             self.ai_controllers.remove(&id);
             self.memory.objects.remove(&id);
@@ -264,6 +290,77 @@ impl ArkNativeHost {
 
     pub fn network_time_seconds(&self) -> f64 {
         self.world.clock().world_time_seconds() + self.network_time_offset
+    }
+
+    /// True if server PvE mode is enabled on host or in `GameUserSettings.ini` (`UVictoryCore::IsPVEServer` `0x141292480`).
+    pub fn is_pve_server(&self) -> bool {
+        self.is_pve || self.mods.config.user_settings.server_pve
+    }
+
+    /// Returns a UE4-style object path name (`UVictoryCore::GetObjectPathName` `0x1412a0710`).
+    pub fn get_object_path_name(&self, id: ObjectId) -> String {
+        if let Some(p) = self.actor_paths.get(&id) {
+            return p.clone();
+        }
+        if let Some(obj) = self.memory.objects.get(&id) {
+            if !obj.name.is_empty() {
+                return format!("/Game/PersistentLevel.{}", obj.name);
+            }
+            if !obj.class_name.is_empty() {
+                return format!("/Script/ShooterGame.{}", obj.class_name);
+            }
+        }
+        String::new()
+    }
+
+    /// Normalizes a UE4 `Blueprint'/Game/Path/Asset.Asset_C'` or `/Game/Path/Asset.Asset_C` string
+    /// reference into a clean class name (`UVictoryCore::StringReferenceToClass` `0x1412a0ef0`,
+    /// `UVictoryCore::BPLoadClass` `0x14129fc90`).
+    pub fn normalize_class_reference(&self, raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("None") {
+            return None;
+        }
+        let mut s = trimmed;
+        for prefix in ["Blueprint'", "BlueprintGeneratedClass'", "Class'", "Object'"] {
+            if let Some(rest) = s.strip_prefix(prefix) {
+                s = rest;
+                break;
+            }
+        }
+        let s = s.trim_matches('\'').trim();
+        if s.is_empty() {
+            return None;
+        }
+        let short = s.rsplit(['.', '/', ':']).next().unwrap_or(s);
+        if short.is_empty() {
+            None
+        } else {
+            Some(short.to_string())
+        }
+    }
+
+    /// Returns an actor/component `CustomTag` (`AActor::GetComponentByCustomTag` `0x14246edb0`,
+    /// `APrimalCharacter::GetBuffWithCustomTag` `0x14052e620`).
+    pub fn get_custom_tag(&self, id: ObjectId) -> Option<String> {
+        if let Some(t) = self.actor_custom_tags.get(&id)
+            && !t.is_empty()
+        {
+            return Some(t.clone());
+        }
+        if let Ok(v) = self.memory.get_property(id, "CustomTag") {
+            let s = v.as_str_value();
+            if !s.is_empty() && !s.eq_ignore_ascii_case("None") {
+                return Some(s);
+            }
+        }
+        None
+    }
+
+    pub fn set_custom_tag(&mut self, id: ObjectId, tag: impl Into<String>) {
+        let s = tag.into();
+        let _ = self.memory.set_property(id, "CustomTag", Value::Name(s.clone()));
+        self.actor_custom_tags.insert(id, s);
     }
 
     /// Spawns an actor in both `MemoryHost` and `ark_world::World` at `location`.
@@ -513,6 +610,21 @@ impl ArkNativeHost {
         self.owners.get(&child).copied()
     }
 
+    /// Returns all active, non-pending-kill buff actor IDs on `character` (`APrimalCharacter::Buffs`).
+    pub fn active_buff_actors(&self, character: ObjectId) -> Vec<ObjectId> {
+        let mut out: Vec<ObjectId> = self
+            .buff_actors
+            .get(&character)
+            .map(|v| v.iter().copied().filter(|&id| self.is_valid_object(id)).collect())
+            .unwrap_or_default();
+        for c in self.children_of(character) {
+            if self.is_a(c, "PrimalBuff") && !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        out
+    }
+
     pub fn children_of(&self, parent: ObjectId) -> Vec<ObjectId> {
         let mut out: Vec<ObjectId> = self
             .owners
@@ -733,11 +845,20 @@ fn native_super_class(lower_cls: &str) -> Option<&'static str> {
         "primalstructure" => Some("actor"),
         "primalstructureitemcontainer" => Some("primalstructure"),
         "primalstructureturret" => Some("primalstructure"),
+        "primalstructuredoor" => Some("primalstructure"),
+        "primalstructureunderwaterbase" => Some("primalstructure"),
         "primalbuff" => Some("actor"),
+        "primalbuff_companion" => Some("primalbuff"),
         "shooterweapon" => Some("actor"),
-        "primalprojectilearrow" => Some("actor"),
+        "shooterweapon_climb" => Some("shooterweapon"),
+        "primalprojectilearrow" | "shooterprojectile" => Some("actor"),
         "shooterplayercontroller" => Some("playercontroller"),
         "playercontroller" => Some("controller"),
+        "shooterplayerstate" => Some("playerstate"),
+        "playerstate" => Some("info"),
+        "shooterhud" => Some("hud"),
+        "hud" => Some("actor"),
+        "customactorlist" | "missiontype" => Some("actor"),
         "primaldinoaicontroller" => Some("aicontroller"),
         "aicontroller" => Some("controller"),
         "controller" => Some("actor"),
@@ -749,9 +870,9 @@ fn native_super_class(lower_cls: &str) -> Option<&'static str> {
         "emitter" => Some("actor"),
         "matineeactor" => Some("actor"),
         "daycyclemanager" => Some("actor"),
-        "biomezonevolume" => Some("volume"),
+        "biomezonevolume" | "physicsvolume" => Some("volume"),
         "volume" => Some("actor"),
-        "playercameramanager" => Some("actor"),
+        "playercameramanager" | "shooterplayercameramanager" => Some("actor"),
         "actor" => Some("object"),
         "primalinventorycomponent" => Some("actorcomponent"),
         "primalcharacterstatuscomponent" => Some("actorcomponent"),
@@ -762,8 +883,12 @@ fn native_super_class(lower_cls: &str) -> Option<&'static str> {
         "staticmeshcomponent" => Some("meshcomponent"),
         "meshcomponent" => Some("primitivecomponent"),
         "particlesystemcomponent" => Some("primitivecomponent"),
+        "splinecomponent" | "textrendercomponent" => Some("primitivecomponent"),
+        "capsulecomponent" | "boxcomponent" | "spherecomponent" => Some("shapecomponent"),
+        "shapecomponent" => Some("primitivecomponent"),
         "primitivecomponent" => Some("scenecomponent"),
         "audiocomponent" => Some("scenecomponent"),
+        "pointlightcomponent" => Some("lightcomponent"),
         "lightcomponent" => Some("scenecomponent"),
         "decalcomponent" => Some("scenecomponent"),
         "scenecomponent" => Some("actorcomponent"),
@@ -774,10 +899,13 @@ fn native_super_class(lower_cls: &str) -> Option<&'static str> {
         "materialinstance" => Some("materialinterface"),
         "materialinterface" => Some("object"),
         "animinstance" => Some("object"),
-        "textblock" | "image" | "checkbox" | "slider" | "editabletextbox" | "border" | "panelwidget" | "userwidget" => {
+        "textblock" | "image" | "checkbox" | "slider" | "editabletextbox" | "border"
+        | "panelwidget" | "userwidget" | "widgetswitcher" | "hudcustomstatuswidget" => {
             Some("widget")
         }
         "widget" => Some("object"),
+        "canvaspanelslot" | "scaleboxslot" => Some("panelslot"),
+        "panelslot" => Some("object"),
         "world" => Some("object"),
         _ => None,
     }
