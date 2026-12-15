@@ -12,8 +12,8 @@
 //      traces directly into `tools/parity/diff.ts`, and produces a complete JSON + text report.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { shQuote, SSH_OPTS, withCargoPath } from "../../ark-render/tools/lib/ssh.ts";
 import {
   BOX_TRIPLE,
@@ -104,6 +104,168 @@ export interface RustEnginePlan {
   host?: string;
   /** Optional explicit comma-separated Workshop mod IDs (or `""` for vanilla) passed to both sides. */
   mods?: string;
+  /** `"baseline-replay"` when Side A is a saved Stock trace (debug iteration only; never an official record). */
+  mode?: "live" | "baseline-replay";
+  /** Pass `--no-sleep` to `ark-server` (baseline-replay fast Rust iteration). */
+  fastRust?: boolean;
+  /** A live run also emits the Stock baseline report the PC files under `--save-stock-baseline <dir>`. */
+  saveStockBaseline?: boolean;
+  /** The saved Stock ground truth a baseline-replay run grades against (embedded by the PC). */
+  baseline?: StockBaseline;
+}
+
+/** Printed in every baseline-replay run: the saved trace is for fast iteration, never a landing proof. */
+export const BASELINE_REPLAY_HEADER = "[baseline-replay — debug iteration only; run live A/B for final proof]";
+
+/** TTL for a remote `ark-server` systemd unit: an interrupted run can never leave an orphan behind. */
+export const RUST_UNIT_RUNTIME_MAX_SEC = 1800;
+
+export interface StockBaselineSideA {
+  boot_ms?: number | null;
+  boot_cpu_s?: number | null;
+  cpu_pct_empty?: number | null;
+  cpu_pct_route?: number | null;
+  cpu_s_empty?: number | null;
+  cpu_s_route?: number | null;
+  cpu_pin?: string | null;
+  rss_mb?: number | null;
+  rss_peak_mb?: number | null;
+  save_bytes?: number | null;
+}
+
+/** Saved Stock C++ ground truth for one map: `<dir>/<map>.json` from `--save-stock-baseline`. */
+export interface StockBaseline {
+  schema: 1;
+  mode: "stock-baseline";
+  map: string;
+  seed: number;
+  seconds: { empty: number; route: number };
+  tick_hz: number;
+  start_world: number;
+  waypoints: number[][];
+  /** Full Stock C++ probe trace (`stock-trace.jsonl` content), graded verbatim by `diff.ts`. */
+  stock_trace_jsonl: string;
+  save_sha256?: string;
+  save_bytes?: number | null;
+  /** Remote `.ark` on the parity host the saving run booted Rust from (replay starts from the same bytes). */
+  save_file_remote?: string;
+  config_dir_remote?: string;
+  active_mods?: string;
+  commit?: string;
+  saved_at: string;
+  side_a?: StockBaselineSideA;
+}
+
+export const OFFICIAL_RECORDS_DIR = resolve(ROOT, "tools", "parity", "records");
+
+/** Baseline dirs are explicit user-chosen ground-truth stores, never the official parity records. */
+export function assertNotOfficialRecordsDir(dir: string): string {
+  const abs = isAbsolute(dir) ? resolve(dir) : resolve(ROOT, dir);
+  if (abs === OFFICIAL_RECORDS_DIR || abs.startsWith(`${OFFICIAL_RECORDS_DIR}${sep}`)) {
+    throw new Error(`refusing to use the official parity records dir as a stock baseline dir: ${abs} (baseline-replay is debug iteration only, never an official record)`);
+  }
+  return abs;
+}
+
+export const baselineFileName = (map: string) => `${map}.json`;
+export const stockBaselineReportName = (map: string) => `stock-baseline-${map.toLowerCase()}.json`;
+export const baselinePath = (dir: string, map: string) => join(assertNotOfficialRecordsDir(dir), baselineFileName(map));
+
+function baselineFlagValue(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  if (i < 0) return undefined;
+  const v = (args[i + 1] ?? "").trim();
+  if (!v || v.startsWith("--")) throw new Error(`${name} needs a directory value`);
+  return v;
+}
+
+/** `--save-stock-baseline <dir>` / `--against-baseline <dir>` / `--fast-rust` from CLI args. */
+export function parseBaselineArgs(args: string[]): { saveDir?: string; againstDir?: string; fastRust: boolean } {
+  const saveDir = baselineFlagValue(args, "--save-stock-baseline");
+  const againstDir = baselineFlagValue(args, "--against-baseline");
+  const fastRust = args.includes("--fast-rust");
+  if (saveDir && againstDir) throw new Error("--save-stock-baseline and --against-baseline are mutually exclusive (save from a live run, or replay a saved one)");
+  if (fastRust && !againstDir) throw new Error("--fast-rust passes --no-sleep to ark-server and only makes sense with --against-baseline <dir>");
+  if (saveDir) assertNotOfficialRecordsDir(saveDir);
+  if (againstDir) assertNotOfficialRecordsDir(againstDir);
+  return { ...(saveDir ? { saveDir } : {}), ...(againstDir ? { againstDir } : {}), fastRust };
+}
+
+export function validateStockBaseline(raw: unknown, map?: string): StockBaseline {
+  const b = raw as Partial<StockBaseline> | null;
+  if (!b || b.schema !== 1 || b.mode !== "stock-baseline") throw new Error("not a stock baseline (schema 1, mode 'stock-baseline' expected)");
+  if (!b.map || typeof b.map !== "string") throw new Error("stock baseline has no map");
+  if (map && b.map !== map) throw new Error(`stock baseline is for map ${b.map}, not ${map}`);
+  if (!Number.isFinite(b.start_world)) throw new Error(`stock baseline for ${b.map} has no finite start_world`);
+  if (!Array.isArray(b.waypoints) || !b.waypoints.every((w) => Array.isArray(w) && w.length >= 3 && w.every((n) => Number.isFinite(n)))) {
+    throw new Error(`stock baseline for ${b.map} has malformed waypoints`);
+  }
+  if (!b.stock_trace_jsonl?.trim()) throw new Error(`stock baseline for ${b.map} carries no stock trace`);
+  if (!Number.isFinite(b.seed) || !b.seconds || !Number.isFinite(b.seconds.empty) || !Number.isFinite(b.seconds.route)) {
+    throw new Error(`stock baseline for ${b.map} has no seed/seconds timing config`);
+  }
+  return b as StockBaseline;
+}
+
+/** Builds the baseline object a live Stock run saves for later `--against-baseline` replay. */
+export function buildStockBaseline(input: {
+  map: string;
+  seed: number;
+  seconds: { empty: number; route: number };
+  tickHz: number;
+  startWorld: number;
+  waypoints: number[][];
+  stockTraceJsonl: string;
+  saveSha256?: string;
+  saveBytes?: number | null;
+  saveFileRemote?: string;
+  configDirRemote?: string;
+  activeMods?: string;
+  commit?: string;
+  savedAt?: string;
+  sideA?: StockBaselineSideA;
+}): StockBaseline {
+  return validateStockBaseline({
+    schema: 1,
+    mode: "stock-baseline",
+    map: input.map,
+    seed: input.seed,
+    seconds: input.seconds,
+    tick_hz: input.tickHz,
+    start_world: input.startWorld,
+    waypoints: input.waypoints,
+    stock_trace_jsonl: input.stockTraceJsonl,
+    ...(input.saveSha256 ? { save_sha256: input.saveSha256 } : {}),
+    ...(input.saveBytes !== undefined ? { save_bytes: input.saveBytes } : {}),
+    ...(input.saveFileRemote ? { save_file_remote: input.saveFileRemote } : {}),
+    ...(input.configDirRemote ? { config_dir_remote: input.configDirRemote } : {}),
+    ...(input.activeMods !== undefined ? { active_mods: input.activeMods } : {}),
+    ...(input.commit ? { commit: input.commit } : {}),
+    saved_at: input.savedAt ?? new Date().toISOString(),
+    ...(input.sideA ? { side_a: input.sideA } : {}),
+  });
+}
+
+/** Reads `<dir>/<map>.json` (refusing the official records dir) and validates it for `map`. */
+export function readStockBaseline(dir: string, map: string): StockBaseline {
+  const path = baselinePath(dir, map);
+  if (!existsSync(path)) throw new Error(`no stock baseline at ${path} (save one first: openark parity run --engine-b rust --save-stock-baseline <dir>)`);
+  return validateStockBaseline(JSON.parse(readFileSync(path, "utf8")) as unknown, map);
+}
+
+/** Writes `<dir>/<map>.json`, creating the dir; never the official records dir. Returns the path. */
+export function writeStockBaseline(dir: string, map: string, baseline: StockBaseline): string {
+  const valid = validateStockBaseline(baseline, map);
+  const path = baselinePath(dir, map);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(valid, null, 2)}\n`);
+  return path;
+}
+
+/** The `systemd-run --user` prefix for a remote `ark-server` unit, TTL-bounded so no orphan survives. */
+export function rustSystemdRunPrefix(unitName: string, cpuPin: string, workDir: string, runtimeMaxSec = RUST_UNIT_RUNTIME_MAX_SEC): string {
+  const unit = `ark-test-${unitName}.service`;
+  return `systemd-run --user --quiet --unit=${shQuote(unit)} -p RemainAfterExit=yes -p RuntimeMaxSec=${runtimeMaxSec} -p AllowedCPUs=${shQuote(cpuPin)} -p CPUAccounting=yes -p MemoryAccounting=yes -p WorkingDirectory=${shQuote(workDir)}`;
 }
 
 export type ParityRunPlan = RunPlan & { rust?: RustEnginePlan };
@@ -202,6 +364,8 @@ export interface StockVsRustReport {
   map: string;
   active_mods?: string;
   freeze_wild?: boolean;
+  /** `"baseline-replay"` for saved-baseline debug runs (never an official record). */
+  mode?: "baseline-replay";
   save_sha256: string;
   seconds: { empty: number; route: number };
   seed: number;
@@ -494,6 +658,8 @@ export interface RustLaunchOpts {
   startWorld?: number;
   waypoints?: number[][];
   freezeWild?: boolean;
+  /** Baseline-replay `--fast-rust`: pass `--no-sleep` so Rust runs as fast as it can tick. */
+  fastRust?: boolean;
 }
 
 /** Builds the exact `ark-server` command line executed on Side B. */
@@ -532,6 +698,7 @@ export function rustServerArgs(o: RustLaunchOpts): string[] {
     ...startWorldArgs,
     ...waypointArgs,
     ...(o.freezeWild ? ["--freeze-wild"] : []),
+    ...(o.fastRust ? ["--no-sleep"] : []),
     "--save-out",
     `${o.workDir}/out.ark`,
     "--diag-out",
@@ -570,7 +737,7 @@ systemctl --user reset-failed ${shQuote(unit)} 2>/dev/null || true
 T0=$(date +%s.%N)
 echo "HZ $HZ"
 echo "RUST_T0 $T0"
-systemd-run --user --quiet --unit=${shQuote(unit)} -p RemainAfterExit=yes -p AllowedCPUs=${shQuote(o.cpuPin)} -p CPUAccounting=yes -p MemoryAccounting=yes -p WorkingDirectory=${shQuote(o.workDir)} /bin/bash ${shQuote(`${o.workDir}/run.sh`)}
+${rustSystemdRunPrefix(o.unitName, o.cpuPin, o.workDir)} /bin/bash ${shQuote(`${o.workDir}/run.sh`)}
 echo "PINNED ${o.unitName} cpu=${o.cpuPin}"
 PB=""
 for _i in $(seq 1 60); do
@@ -811,6 +978,7 @@ export function formatStockVsRustReport(rep: Omit<StockVsRustReport, "table">): 
   const a = rep.side_a;
   const b = rep.side_b;
   const lines: string[] = [
+    ...(rep.mode === "baseline-replay" ? [BASELINE_REPLAY_HEADER] : []),
     `=== Stock C++ ShooterGameServer (A) vs Native Rust ark-server (B) ===`,
     `run=${rep.run_id}  host=${rep.host}  map=${rep.map}  mods=${rep.active_mods || "none"}${rep.freeze_wild ? "  freeze_wild=true" : ""}  window=${rep.seconds.empty}s empty + ${rep.seconds.route}s route  seed=${rep.seed}`,
     `commit=${rep.commit}  save_sha256=${rep.save_sha256.slice(0, 16)}  rust_bin=${rep.rust_binary_sha256.slice(0, 16)} (${(rep.rust_binary_bytes / 1_048_576).toFixed(2)} MiB, ${rep.rust_build_place})`,
@@ -1008,6 +1176,128 @@ export function buildStockVsRustReport(input: {
 }
 
 /**
+ * Baseline-replay debug run: boots ONLY Rust `ark-server` (never Stock Side A) from the exact save,
+ * start world, and waypoints of a saved Stock baseline, grades it against the saved trace with
+ * `diff.ts`, and returns NO record — the result can never land in `tools/parity/records/` or the
+ * parity gate; a live A/B run is still required for final proof.
+ */
+export async function runBaselineReplayPlan(plan: ParityRunPlan, dir: string, exec: Exec, h: WaveHooks): Promise<RustPlanResult> {
+  if (h.stopping()) throw new Error("stopped");
+  const rust = plan.rust;
+  if (!rust) throw new Error("runBaselineReplayPlan called without plan.rust");
+  const baseline = validateStockBaseline(rust.baseline, plan.map);
+  const c = plan.cases[0]!;
+  const map = plan.map;
+  const o = { empty: baseline.seconds.empty, route: baseline.seconds.route, seed: baseline.seed };
+  h.say(BASELINE_REPLAY_HEADER);
+
+  const host = parseHost(await exec(hostScript(1)));
+  const busy = hostBusy(host, testmapPrefix(plan.id));
+  if (busy.length) throw new Error(`host busy: ${busy.join("; ")} (${hostText(host)})`);
+  if (ramSlots(host.mem_available_mb) < 1) throw new Error(`host has ${host.mem_available_mb} MB available (need room for Rust Side B)`);
+
+  const nameB = `${testmapPrefix(plan.id)}1b`;
+  const topology = host.cpu_topology ?? Array.from({ length: host.cores }, (_, i) => [i]);
+  const pins = parseClaimCpus(await exec(claimCpusScript(plan.id, [nameB], topology)));
+  if (!pins) throw new Error(`could not claim 1 disjoint CPU on host (${hostText(host)})`);
+  const cpuB = pins[nameB]!;
+  h.onTestmaps?.([nameB], []);
+
+  const rustWorkDir = `${dir}/rust-side`;
+  const rustSaveFile = baseline.save_file_remote ?? `${rustWorkDir}/save/${map}.ark`;
+  const rustConfigDir = baseline.config_dir_remote ?? `${rustWorkDir}/config`;
+  try {
+    h.status({ state: "measuring", wave: 1, step: `baseline-replay ${map}: Rust only on cpu${cpuB} against saved Stock trace (start_world ${baseline.start_world.toFixed(3)})` });
+    const saveCheck = await exec(`test -s ${shQuote(rustSaveFile)} && sha256sum ${shQuote(rustSaveFile)} | cut -c1-64`);
+    const saveSha = saveCheck.trim().split(/\s+/).at(-1) ?? "";
+    if (baseline.save_sha256 && saveSha !== baseline.save_sha256) {
+      throw new Error(`baseline save on this host does not match the saved Stock run: ${rustSaveFile} sha256 ${saveSha.slice(0, 12) || "missing"}, expected ${baseline.save_sha256.slice(0, 12)} (re-run the live save on this host)`);
+    }
+    const activeMods = baseline.active_mods ?? rust.mods;
+    const rawB = await exec(
+      rustMeasureScript({
+        unitName: nameB,
+        cpuPin: cpuB,
+        binary: rust.binary,
+        workDir: rustWorkDir,
+        map,
+        saveFile: rustSaveFile,
+        configDir: rustConfigDir,
+        activeMods: activeMods || undefined,
+        tickHz: baseline.tick_hz || rust.tick_hz || c.b.tick || STOCK_TICK,
+        emptySecs: o.empty,
+        routeSecs: o.route,
+        seed: o.seed,
+        startWorld: baseline.start_world,
+        waypoints: baseline.waypoints,
+        freezeWild: Boolean(c.b.freeze_wild),
+        fastRust: Boolean(rust.fastRust),
+      }),
+      /^(PINNED |RUST_T|RUST_EXIT|RUST_SAVE_BYTES|RUST_TIMEOUT)/,
+    );
+    const mB = parseRustMeasure(rawB);
+    if (mB.exitCode !== 0 && !mB.parityJsonl.trim()) {
+      throw new Error(`Rust ark-server exited ${mB.exitCode} without writing parity.jsonl:\n${mB.stdout.trim().split("\n").slice(-20).join("\n")}`);
+    }
+    const pa = parseProbe(baseline.stock_trace_jsonl);
+    const pb = parseProbe(mB.parityJsonl);
+    const v = compare(pa, pb);
+    const sa = baseline.side_a ?? {};
+    const resA: Resources = {
+      cpu_pct_empty: sa.cpu_pct_empty ?? null,
+      cpu_pct_route: sa.cpu_pct_route ?? null,
+      cpu_s_empty: sa.cpu_s_empty ?? null,
+      cpu_s_route: sa.cpu_s_route ?? null,
+      cpu_pin: sa.cpu_pin ?? null,
+      rss_mb: sa.rss_mb ?? null,
+      pss_mb: null,
+      save_mb: sa.save_bytes != null ? Math.round(sa.save_bytes / 1_048_576) : null,
+    };
+    const rbBundle = rustResources(mB, o);
+    const report = buildStockVsRustReport({
+      plan: { ...plan, empty: o.empty, route: o.route, seed: o.seed },
+      saveSha256: baseline.save_sha256 ?? saveSha,
+      activeMods,
+      probeA: pa,
+      probeB: pb,
+      verdict: v,
+      resA,
+      bootA: { secs: sa.boot_ms != null ? sa.boot_ms / 1000 : null, cpu_s: sa.boot_cpu_s ?? 0, rss_mb: sa.rss_mb ?? 0, reclaim: null, settled: true },
+      peakRssA: sa.rss_peak_mb ?? sa.rss_mb ?? null,
+      saveBytesA: sa.save_bytes ?? baseline.save_bytes ?? null,
+      resB: rbBundle.resources,
+      bootB: rbBundle.boot,
+      peakRssB: rbBundle.peakRssMb,
+      totalCpuB: rbBundle.totalCpuS,
+      rustParsed: mB,
+    });
+    report.mode = "baseline-replay";
+    report.table = `${BASELINE_REPLAY_HEADER}\n${formatStockVsRustReport(report)}`;
+    h.say(`== ${c.id} (${BASELINE_REPLAY_HEADER})\n${verdictTable(v)}`);
+    h.say(`\n${report.table}`);
+    const slug = `baseline-replay-${map.toLowerCase()}`;
+    const summaryLine = `baseline-replay ${map} ${report.verdict.status} (debug only) | boot B ${report.side_b.boot_ms ?? "?"}ms | CPU route B ${rbBundle.resources.cpu_pct_route ?? "?"}% (${rbBundle.resources.cpu_s_route ?? "?"}s) | RSS B ${rbBundle.resources.rss_mb ?? "?"}MB (peak ${rbBundle.peakRssMb ?? "?"}MB)`;
+    return {
+      // No record: baseline replay never writes an official parity record.
+      records: [],
+      summary: [summaryLine],
+      unexpected: v.pass ? [] : [`baseline-replay ${map}: Rust diverges from the saved Stock trace`],
+      files: { "w1-b": mB.parityJsonl },
+      reports: {
+        [`${slug}.json`]: `${JSON.stringify(report, null, 2)}\n`,
+        [`${slug}.txt`]: `${report.table}\n`,
+        "rust-stdout.log": mB.stdout,
+        ...(mB.diagJsonl.trim() ? { "rust-diag.jsonl": mB.diagJsonl } : {}),
+      },
+    };
+  } finally {
+    await exec(rustTeardownScript(nameB)).catch((e) => h.say(`rust teardown ${nameB}: ${e}`));
+    await exec(releaseCpusScript(plan.id, [nameB])).catch((e) => h.say(`release cpus: ${e}`));
+    h.onTestmaps?.([], [nameB]);
+  }
+}
+
+/**
  * Executes a Stock C++ (Side A) vs Native Rust `ark-server` (Side B) parity plan on the host
  * (`box.ts` dispatches here when `plan.rust?.engine_b === "rust"`).
  */
@@ -1020,6 +1310,7 @@ export async function runRustParityPlan(
   if (h.stopping()) throw new Error("stopped");
   const rust = plan.rust;
   if (!rust) throw new Error("runRustParityPlan called without plan.rust");
+  if (rust.mode === "baseline-replay" || rust.baseline) return runBaselineReplayPlan(plan, dir, exec, h);
   const c = plan.cases[0]!;
   const map = plan.map;
   const o = { empty: plan.empty, route: plan.route, seed: plan.seed };
@@ -1221,6 +1512,41 @@ echo "ACTIVE_MODS $mods"
         [`${slug}.txt`]: `${report.table}\n`,
         "rust-stdout.log": mB.stdout,
         ...(mB.diagJsonl.trim() ? { "rust-diag.jsonl": mB.diagJsonl } : {}),
+        ...(rust.saveStockBaseline
+          ? {
+              [stockBaselineReportName(map)]: `${JSON.stringify(
+                buildStockBaseline({
+                  map,
+                  seed: o.seed,
+                  seconds: { empty: o.empty, route: o.route },
+                  tickHz: c.a.tick ?? STOCK_TICK,
+                  startWorld: at.startWorld,
+                  waypoints: at.route,
+                  stockTraceJsonl: mA.files.A ?? "",
+                  saveSha256: saveShaA,
+                  saveBytes: saveBytesA,
+                  saveFileRemote: rustSaveFile,
+                  configDirRemote: rustConfigDir,
+                  activeMods,
+                  commit: plan.commit,
+                  sideA: {
+                    boot_ms: report.side_a.boot_ms,
+                    boot_cpu_s: report.side_a.boot_cpu_s,
+                    cpu_pct_empty: report.side_a.cpu_pct_empty,
+                    cpu_pct_route: report.side_a.cpu_pct_route,
+                    cpu_s_empty: report.side_a.cpu_s_empty,
+                    cpu_s_route: report.side_a.cpu_s_route,
+                    cpu_pin: report.side_a.cpu_pin,
+                    rss_mb: report.side_a.rss_mb,
+                    rss_peak_mb: report.side_a.rss_peak_mb,
+                    save_bytes: saveBytesA,
+                  },
+                }),
+                null,
+                2,
+              )}\n`,
+            }
+          : {}),
       },
     };
   } finally {

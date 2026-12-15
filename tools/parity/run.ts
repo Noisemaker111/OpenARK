@@ -1,6 +1,9 @@
 // `openark parity`: A/B a performance change against stock on testmaps booted from one save copy.
 //   openark parity list                      cases and what the gate needs
 //   openark parity run <case> [<case>...] [--map TheIsland] [--empty 60] [--route 240] [--seed 1] [--libs <dir>] [--host <ssh>] [--keep] [--background]
+//   openark parity run --engine-b rust [--maps TheIsland,Gen2,...]   concurrent multi-map batch, one scoreboard
+//   openark parity run --engine-b rust --save-stock-baseline <dir>   live run that also saves Stock ground truth (<dir>/<map>.json)
+//   openark parity run --engine-b rust --against-baseline <dir> [--fast-rust]  Rust-only replay vs the saved trace (debug only, never a record)
 //   openark parity status [<id>]             concurrent runs on the box (state, pinned CPUs, last lines); collects finished runs
 //   openark parity wait <id>                 follows a run to its end, collects it, ends with one PARITY line
 //   openark parity collect <id>              copies a finished run's records into tools/parity/records/
@@ -26,14 +29,20 @@ import { codeHash, HASH_V } from "./ledger.ts";
 import { parseProbe } from "./probe.ts";
 import { boxStatus, type CollectResult, collect, collected, down, follow, launch, OUT, owner, parityBuildEnv, selectParityHost } from "./remote.ts";
 import {
+  BASELINE_REPLAY_HEADER,
   buildRustServerOffBox,
   DEFAULT_RUST_PARITY_HOST,
   hasRustSide,
+  parseBaselineArgs,
   parseEngineB,
   type ParityRunPlan,
+  readStockBaseline,
   resolveHostServerLibs,
   RUST_ENGINE_BIN,
+  stockBaselineReportName,
   uploadRustBinary,
+  validateStockBaseline,
+  writeStockBaseline,
 } from "./rust-engine.ts";
 import { bootReclaims, bootReclaimWaitS, groupByBaseline, type PlanSide, runDir, unitOf } from "./steps.ts";
 
@@ -42,13 +51,76 @@ export * from "./steps.ts";
 
 /** Case ids in `run` args: everything that is not a flag or a flag's value (incl. `--engine-b`, `--rust-bin`, `--report-out`). */
 export function caseArgs(rest: string[]): string[] {
-  const valued = new Set(["--map", "--empty", "--route", "--seed", "--libs", "--host", "--mods", "--engine-b", "--rust-bin", "--report-out"]);
+  const valued = new Set(["--map", "--maps", "--empty", "--route", "--seed", "--libs", "--host", "--mods", "--engine-b", "--rust-bin", "--report-out", "--save-stock-baseline", "--against-baseline"]);
   return rest.filter((x, i) => !x.startsWith("--") && !valued.has(rest[i - 1] ?? ""));
 }
 
 function flag(args: string[], name: string, dflt: string): string {
   const i = args.indexOf(name);
   return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
+}
+
+/** `--maps Map1,Map2,...` from CLI args: trimmed, de-duplicated, order-preserving; `[]` when absent. */
+export function parseMaps(args: string[]): string[] {
+  const i = args.indexOf("--maps");
+  if (i < 0) return [];
+  const raw = (args[i + 1] ?? "").trim();
+  if (!raw || raw.startsWith("--")) throw new Error("--maps needs a comma-separated map list (e.g. --maps TheIsland,Gen2)");
+  const maps = [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
+  if (!maps.length) throw new Error("--maps needs at least one map name");
+  return maps;
+}
+
+function stripValuedFlag(args: string[], name: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === name) {
+      i++;
+      continue;
+    }
+    out.push(args[i]!);
+  }
+  return out;
+}
+
+export interface MapBatchRow {
+  map: string;
+  id: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** The one compact scoreboard a `--maps` batch prints on exit. */
+export function formatMapsScoreboard(rows: MapBatchRow[]): string {
+  const lines = ["maps scoreboard:", `  ${"map".padEnd(20)} ${"run".padEnd(10)} status detail`];
+  for (const r of rows) lines.push(`  ${r.map.padEnd(20)} ${r.id.padEnd(10)} ${r.ok ? "PASS" : "FAIL"}   ${r.detail}`);
+  const passed = rows.filter((r) => r.ok).length;
+  lines.push(`${passed}/${rows.length} map(s) passed`);
+  return lines.join("\n");
+}
+
+/** Runs one plan per map concurrently (the box claim allocator keeps CPUs disjoint) and collects rows in plan order. */
+export async function runMapsBatch(
+  plans: ParityRunPlan[],
+  launchOne: (plan: ParityRunPlan) => Promise<{ ok: boolean; detail: string }>,
+): Promise<MapBatchRow[]> {
+  return await Promise.all(
+    plans.map(async (plan) => {
+      try {
+        const r = await launchOne(plan);
+        return { map: plan.map, id: plan.id, ok: r.ok, detail: r.detail };
+      } catch (e) {
+        return { map: plan.map, id: plan.id, ok: false, detail: (e instanceof Error ? e.message : String(e)).split("\n")[0]! };
+      }
+    }),
+  );
+}
+
+/** Files a collected `stock-baseline-<map>.json` report as `<dir>/<map>.json` (never the official records dir). */
+export function copyStockBaselineReport(reportPath: string, dir: string, map: string): string {
+  if (!existsSync(reportPath)) throw new Error(`no stock baseline report at ${reportPath}; the live run did not save one`);
+  const baseline = validateStockBaseline(JSON.parse(readFileSync(reportPath, "utf8")) as unknown, map);
+  return writeStockBaseline(dir, map, baseline);
 }
 
 const DONE_STATES = new Set(["done", "failed", "stopped"]);
@@ -68,6 +140,13 @@ export function planRun(ids: string[], args: string[], quiet = false): ParityRun
   if (useRust && list.length !== 1) {
     throw new Error("--engine-b rust runs one comparison case at a time (e.g. openark parity run --engine-b rust --map TheIsland)");
   }
+  const baselineArgs = parseBaselineArgs(args);
+  if ((baselineArgs.saveDir || baselineArgs.againstDir) && !useRust) {
+    throw new Error("--save-stock-baseline / --against-baseline are Rust-baseline flags: pass --engine-b rust");
+  }
+  const mapName = flag(args, "--map", "TheIsland");
+  const baseline = baselineArgs.againstDir ? readStockBaseline(baselineArgs.againstDir, mapName) : undefined;
+  if (baseline && !quiet) console.log(BASELINE_REPLAY_HEADER);
   const bits = arkfixBits();
   const side = (s: Side): PlanSide => ({ mask: hex(s.mask), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}), ...(s.freezeWild ? { freeze_wild: true as const } : {}), reclaims: bootReclaims(s.mask, bits) });
   const commit = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: ROOT }).stdout.toString().trim();
@@ -80,10 +159,10 @@ export function planRun(ids: string[], args: string[], quiet = false): ParityRun
     at: new Date().toISOString(),
     commit,
     owner: owner(),
-    map: flag(args, "--map", "TheIsland"),
-    empty: Number(flag(args, "--empty", "60")),
-    route: Number(flag(args, "--route", "240")),
-    seed: Number(flag(args, "--seed", "1")),
+    map: mapName,
+    empty: baseline && !args.includes("--empty") ? baseline.seconds.empty : Number(flag(args, "--empty", "60")),
+    route: baseline && !args.includes("--route") ? baseline.seconds.route : Number(flag(args, "--route", "240")),
+    seed: baseline && !args.includes("--seed") ? baseline.seed : Number(flag(args, "--seed", "1")),
     keep: args.includes("--keep"),
     build: { arkfix: "", livemods: "", hashes: { arkfix: "", livemods: "" } },
     waitS: bootReclaimWaitS(),
@@ -109,6 +188,8 @@ export function planRun(ids: string[], args: string[], quiet = false): ParityRun
             tick_hz: list[0]!.b.tick ?? STOCK_TICK,
             host: flag(args, "--host", "") || DEFAULT_RUST_PARITY_HOST,
             ...(mods !== undefined ? { mods } : {}),
+            ...(baselineArgs.saveDir ? { saveStockBaseline: true as const } : {}),
+            ...(baseline ? { mode: "baseline-replay" as const, fastRust: baselineArgs.fastRust, baseline } : {}),
           },
         }
       : {}),
@@ -121,6 +202,15 @@ export function planRun(ids: string[], args: string[], quiet = false): ParityRun
     }
   }
   return plan;
+}
+
+/** One plan per `--maps` entry (each with its own `--map` and run id), or the single plan without `--maps`. */
+export function plansForMaps(ids: string[], args: string[], quiet = false): ParityRunPlan[] {
+  const maps = parseMaps(args);
+  if (!maps.length) return [planRun(ids, args, quiet)];
+  if (args.includes("--map")) throw new Error("--maps and --map together are ambiguous: use --maps <m1,m2,...> alone");
+  const base = stripValuedFlag(args, "--maps");
+  return maps.map((m) => planRun(ids, [...base, "--map", m], quiet));
 }
 
 const SERVER_BUILD_PATHS = [
@@ -479,23 +569,46 @@ async function main(argv: string[]) {
   }
   if (sub === "run") {
     const ids = caseArgs(rest);
-    const plan = planRun(ids, rest);
+    const baselineArgs = parseBaselineArgs(rest);
+    const plans = plansForMaps(ids, rest, parseMaps(rest).length > 0);
     const opts: LaunchOpts = {
       libs: flag(rest, "--libs", "") || undefined,
       host: flag(rest, "--host", "") || undefined,
       rustBin: flag(rest, "--rust-bin", "") || undefined,
       reportOut: flag(rest, "--report-out", "") || undefined,
     };
-    const caseLabel = plan.cases.map((c) => c.id).join(" ");
+    const saveBaselineFor = (plan: ParityRunPlan) => {
+      if (!baselineArgs.saveDir) return;
+      const from = resolve(OUT, stockBaselineReportName(plan.map));
+      console.log(`  saved stock baseline -> ${copyStockBaselineReport(from, baselineArgs.saveDir, plan.map)}`);
+    };
     if (rest.includes("--background")) {
-      launchDetached(plan, opts);
-      console.log(`PARITY ${plan.id} STARTED: builds off-box, then runs concurrently (unit ${unitOf(plan.id)}): ${caseLabel}`);
-      console.log(`  progress: openark parity status ${plan.id}\n  its end (one PARITY line; files the records): openark parity wait ${plan.id}\n  stop it: openark parity down ${plan.id}`);
+      for (const plan of plans) {
+        launchDetached(plan, opts);
+        const caseLabel = plan.cases.map((c) => c.id).join(" ");
+        console.log(`PARITY ${plan.id} STARTED: builds off-box, then runs concurrently (unit ${unitOf(plan.id)}): ${caseLabel} map=${plan.map}`);
+        console.log(`  progress: openark parity status ${plan.id}\n  its end (one PARITY line; files the records): openark parity wait ${plan.id}\n  stop it: openark parity down ${plan.id}`);
+      }
+      if (plans.length > 1) console.log(formatMapsScoreboard(plans.map((p) => ({ map: p.map, id: p.id, ok: true, detail: "STARTED (background)" }))));
       return;
     }
+    if (plans.length > 1) {
+      const rows = await runMapsBatch(plans, async (plan) => {
+        const host = await buildAndLaunch(plan, opts, (s) => console.log(`  [${plan.map}] ${s}`));
+        console.log(`PARITY ${plan.id} STARTED on ${host} (unit ${unitOf(plan.id)}): ${plan.cases.map((c) => c.id).join(" ")} map=${plan.map}`);
+        const code = await followToEnd(plan.id, host, opts.reportOut);
+        if (code === 0) saveBaselineFor(plan);
+        return { ok: code === 0, detail: code === 0 ? "done" : `exit ${code} (see PARITY line)` };
+      });
+      console.log(formatMapsScoreboard(rows));
+      process.exit(rows.every((r) => r.ok) ? 0 : 1);
+    }
+    const plan = plans[0]!;
     const host = await buildAndLaunch(plan, opts, (s) => console.log(`  ${s}`));
-    console.log(`PARITY ${plan.id} STARTED on ${host} (unit ${unitOf(plan.id)}): ${caseLabel}`);
-    process.exit(await followToEnd(plan.id, host, opts.reportOut));
+    console.log(`PARITY ${plan.id} STARTED on ${host} (unit ${unitOf(plan.id)}): ${plan.cases.map((c) => c.id).join(" ")}`);
+    const code = await followToEnd(plan.id, host, opts.reportOut);
+    if (code === 0) saveBaselineFor(plan);
+    process.exit(code);
   }
   if (sub === "_build-libs") {
     // Child of `buildLibsOnHost` (Stage 120): spawned with `ARK_SSH_HOST=<parity host>` so this process's
@@ -544,7 +657,7 @@ async function main(argv: string[]) {
     process.exit(g.errors.length ? 1 : 0);
   }
   throw new Error(
-    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | gate [--release]",
+    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M | --maps M,M,...] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] [--save-stock-baseline DIR] [--against-baseline DIR [--fast-rust]] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | gate [--release]",
   );
 }
 

@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { shQuote } from "../../ark-render/tools/lib/ssh.ts";
 import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault, maskOf, panelTickRate, sameTickBits, STOCK_TICK, TICK_COMPANIONS } from "./cases.ts";
 import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, buildLibsChildSpec, BUILD_LIBS_MARKER, caseArgs, measureScript, parseBuildLibsOutput, parseMeasure, parseSettle, peekScript, planRun, planStart, PROGRESS_LINE, ramSlots, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
-import { buildStockVsRustReport, hasRustSide, parseEngineB, parseRustBootDiag, parseRustMeasure, parseRustStdout, RUST_COMPUTE_NEED, rustBuildScript, rustComputeArgs, rustResources, rustServerArgs } from "./rust-engine.ts";
+import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, buildLibsChildSpec, BUILD_LIBS_MARKER, caseArgs, copyStockBaselineReport, formatMapsScoreboard, measureScript, parseBuildLibsOutput, parseMaps, parseMeasure, parseSettle, peekScript, planRun, plansForMaps, planStart, PROGRESS_LINE, ramSlots, requestText, resources, runMapsBatch, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
+import { assertNotOfficialRecordsDir, BASELINE_REPLAY_HEADER, buildStockBaseline, buildStockVsRustReport, hasRustSide, OFFICIAL_RECORDS_DIR, parseBaselineArgs, parseEngineB, parseRustBootDiag, parseRustMeasure, parseRustStdout, readStockBaseline, runBaselineReplayPlan, RUST_COMPUTE_NEED, RUST_UNIT_RUNTIME_MAX_SEC, rustBuildScript, rustComputeArgs, rustMeasureScript, rustResources, rustServerArgs, rustSystemdRunPrefix, writeStockBaseline } from "./rust-engine.ts";
+import type { Exec } from "./wave.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -633,5 +635,200 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     const frozenPlan = planRun(["wild-frozen"], ["--engine-b", "rust", "--map", "Gen2", "--host", "ark-contabo"], true);
     expect(frozenPlan.cases[0]?.b.freeze_wild).toBe(true);
     expect(frozenPlan.map).toBe("Gen2");
+  });
+});
+
+describe("stock baseline save / fast replay (--save-stock-baseline / --against-baseline --fast-rust)", () => {
+  const trace = () => {
+    const s = synth(false);
+    return [s.start, ...s.samples, { kind: "player", ok: true }, ...(s.end ? [s.end] : [])].map((r) => JSON.stringify(r)).join("\n") + "\n";
+  };
+  const baseline = () =>
+    buildStockBaseline({
+      map: "TheIsland",
+      seed: 7,
+      seconds: { empty: 20, route: 40 },
+      tickHz: 30,
+      startWorld: 12345.678,
+      waypoints: [[1, 2, 3], [4, 5, 6]],
+      stockTraceJsonl: trace(),
+      saveSha256: "e".repeat(64),
+      saveBytes: 39_430_000,
+      saveFileRemote: "/srv/ark/parity/runs/save1/rust-side/save/TheIsland.ark",
+      configDirRemote: "/srv/ark/parity/runs/save1/rust-side/config",
+      activeMods: "731604991",
+      sideA: { boot_ms: 105_200, rss_mb: 3980, cpu_pct_route: 40, save_bytes: 39_430_000 },
+    });
+
+  test("baseline save/load round-trips <dir>/<map>.json and copyStockBaselineReport files a collected report", () => {
+    const dir = mkdtempSync(join(tmpdir(), "parity-baseline-"));
+    const b = baseline();
+    const path = writeStockBaseline(dir, "TheIsland", b);
+    expect(path).toBe(join(dir, "TheIsland.json"));
+    const back = readStockBaseline(dir, "TheIsland");
+    expect(back).toMatchObject({ schema: 1, mode: "stock-baseline", map: "TheIsland", seed: 7, start_world: 12345.678, save_sha256: "e".repeat(64) });
+    expect(back.waypoints).toEqual([[1, 2, 3], [4, 5, 6]]);
+    expect(back.stock_trace_jsonl).toContain('"kind":"start"');
+    expect(() => readStockBaseline(dir, "Gen2")).toThrow(/no stock baseline/);
+
+    const reportDir = mkdtempSync(join(tmpdir(), "parity-baseline-report-"));
+    const reportPath = join(reportDir, "stock-baseline-theisland.json");
+    writeFileSync(reportPath, JSON.stringify(b));
+    const dir2 = mkdtempSync(join(tmpdir(), "parity-baseline-2-"));
+    expect(copyStockBaselineReport(reportPath, dir2, "TheIsland")).toBe(join(dir2, "TheIsland.json"));
+    expect(readStockBaseline(dir2, "TheIsland").map).toBe("TheIsland");
+  });
+
+  test("baseline dirs refuse the official records dir; flags are exclusive and --fast-rust needs a baseline", () => {
+    expect(() => assertNotOfficialRecordsDir(OFFICIAL_RECORDS_DIR)).toThrow(/official parity records/);
+    expect(() => writeStockBaseline(OFFICIAL_RECORDS_DIR, "TheIsland", baseline())).toThrow(/official parity records/);
+    expect(() => parseBaselineArgs(["--fast-rust"])).toThrow(/only makes sense with --against-baseline/);
+    expect(() => parseBaselineArgs(["--save-stock-baseline", "/tmp/a", "--against-baseline", "/tmp/b"])).toThrow(/mutually exclusive/);
+    expect(parseBaselineArgs(["--against-baseline", "/tmp/base", "--fast-rust"])).toEqual({ againstDir: "/tmp/base", fastRust: true });
+    expect(() => planRun([], ["--engine-b", "rust", "--save-stock-baseline", "/tmp/base"], true)).not.toThrow();
+    expect(() => planRun(["stock-vs-stock"], ["--save-stock-baseline", "/tmp/base"], true)).toThrow(/--engine-b rust/);
+    expect(caseArgs(["--engine-b", "rust", "--against-baseline", "/tmp/base", "--fast-rust", "--save-stock-baseline", "/tmp/b2"])).toEqual([]);
+  });
+
+  test("--against-baseline plan embeds the baseline, takes its timing, and --fast-rust adds --no-sleep argv", () => {
+    const dir = mkdtempSync(join(tmpdir(), "parity-baseline-plan-"));
+    writeStockBaseline(dir, "TheIsland", baseline());
+    const plan = planRun([], ["--engine-b", "rust", "--map", "TheIsland", "--against-baseline", dir, "--fast-rust"], true);
+    expect(plan.rust?.mode).toBe("baseline-replay");
+    expect(plan.rust?.fastRust).toBe(true);
+    expect(plan.rust?.baseline?.start_world).toBe(12345.678);
+    expect({ empty: plan.empty, route: plan.route, seed: plan.seed }).toEqual({ empty: 20, route: 40, seed: 7 });
+
+    const baseOpts = {
+      unitName: "par-x-1b",
+      cpuPin: "1",
+      binary: "/srv/ark/parity/runs/x/ark-server",
+      workDir: "/srv/ark/parity/runs/x/rust-side",
+      map: "TheIsland",
+      saveFile: "/srv/ark/parity/runs/x/rust-side/save/TheIsland.ark",
+      configDir: "/srv/ark/parity/runs/x/rust-side/config",
+      tickHz: 30,
+      emptySecs: 20,
+      routeSecs: 40,
+      seed: 7,
+      startWorld: plan.rust!.baseline!.start_world,
+      waypoints: plan.rust!.baseline!.waypoints,
+    };
+    expect(rustServerArgs(baseOpts)).not.toContain("--no-sleep");
+    const fast = rustServerArgs({ ...baseOpts, fastRust: true });
+    expect(fast).toContain("--no-sleep");
+    expect(fast[fast.indexOf("--parity-start-world") + 1]).toBe("12345.678");
+    expect(fast[fast.indexOf("--parity-waypoints") + 1]).toBe("1,2,3;4,5,6");
+  });
+
+  test("baseline replay boots no Stock testmap, grades Rust against the saved trace, and returns no record", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "parity-baseline-replay-"));
+    writeStockBaseline(dir, "TheIsland", baseline());
+    const plan = planRun([], ["--engine-b", "rust", "--map", "TheIsland", "--against-baseline", dir, "--fast-rust"], true);
+    plan.rust!.sha256 = "f".repeat(64);
+    const calls: string[] = [];
+    const exec: Exec = async (cmd) => {
+      calls.push(cmd);
+      if (cmd.includes("pswpout")) return "HOST 0.2 12 45000 44 0 0.1\nCPU 0 0\nCPU 1 1\n";
+      if (cmd.includes("set -o noclobber")) return `CLAIMED par-${plan.id}-1b 1\n`;
+      if (cmd.includes("test -s")) return `${"e".repeat(64)}\n`;
+      if (cmd.includes("RUST_T0")) {
+        return [
+          "HZ 100",
+          "RUST_T0 1.0",
+          "RSAMPLE 5.0 300 280000 260000 310000 1000 1",
+          "RSAMPLE 65.0 420 296960 276480 340000 3000 1",
+          "RUST_TEND 66.0",
+          "RUST_EXIT 0",
+          "RUST_CGROUP_CPU_NS 4500000000",
+          "RUST_CGROUP_MEM_PEAK [not set]",
+          "RUST_SAVE_BYTES 39430000",
+          "@@STDOUT",
+          "ark-server [PASS] map=TheIsland boot=4000.0ms steady_rss=290.0MiB ticks=1800@30Hz mean=0.160ms p95=0.250ms p99=0.400ms max=0.900ms players_joined=0 rpcs=0 rcon=0",
+          "@@PARITY",
+          trace(),
+          "@@DIAG",
+          '{"event":"verdict","status":"pass"}',
+          "@@END",
+        ].join("\n");
+      }
+      return "";
+    };
+    const lines: string[] = [];
+    const res = await runBaselineReplayPlan(plan, "/srv/ark/parity/runs/replay1", exec, { say: (m) => lines.push(m), status: () => {}, stopping: () => false });
+    expect(res.records).toEqual([]);
+    expect(res.unexpected).toEqual([]);
+    expect(lines[0]).toBe(BASELINE_REPLAY_HEADER);
+    expect(calls.some((c) => c.includes("ark testmap up"))).toBe(false);
+    expect(calls.some((c) => c.includes("--no-sleep"))).toBe(true);
+    expect(calls.some((c) => c.includes(`RuntimeMaxSec=${RUST_UNIT_RUNTIME_MAX_SEC}`))).toBe(true);
+    expect(calls.some((c) => c.includes("systemctl --user stop 'ark-test-par-"))).toBe(true);
+    const rep = JSON.parse(res.reports["baseline-replay-theisland.json"]!);
+    expect(rep.mode).toBe("baseline-replay");
+    expect(rep.verdict.status).toBe("PASS");
+    expect(rep.table).toContain(BASELINE_REPLAY_HEADER);
+    expect(Object.keys(res.reports).sort()).toContain("baseline-replay-theisland.txt");
+  });
+});
+
+describe("remote ark-server TTL scope and --maps batch", () => {
+  test("remote ark-server runs under a RuntimeMaxSec=1800 systemd-run unit (and teardown stops it)", () => {
+    expect(RUST_UNIT_RUNTIME_MAX_SEC).toBe(1800);
+    const prefix = rustSystemdRunPrefix("par-x-1b", "1", "/srv/ark/parity/runs/x/rust-side");
+    expect(prefix).toContain("systemd-run --user --quiet --unit='ark-test-par-x-1b.service'");
+    expect(prefix).toContain("-p RuntimeMaxSec=1800");
+    expect(prefix).toContain("-p AllowedCPUs='1'");
+    const script = rustMeasureScript({
+      unitName: "par-x-1b",
+      cpuPin: "1",
+      binary: "/srv/ark/parity/runs/x/ark-server",
+      workDir: "/srv/ark/parity/runs/x/rust-side",
+      map: "TheIsland",
+      saveFile: "/srv/ark/parity/runs/x/rust-side/save/TheIsland.ark",
+      configDir: "/srv/ark/parity/runs/x/rust-side/config",
+      tickHz: 30,
+      emptySecs: 20,
+      routeSecs: 40,
+      seed: 1,
+    });
+    expect(script).toContain("-p RuntimeMaxSec=1800");
+    expect(script).toContain("systemctl --user stop 'ark-test-par-x-1b.service'");
+  });
+
+  test("--maps parsing, per-map plans, concurrent fan-out, scoreboard, and failure propagation", async () => {
+    expect(parseMaps([])).toEqual([]);
+    expect(parseMaps(["--maps", " TheIsland, Gen2 ,TheIsland,ScorchedEarth "])).toEqual(["TheIsland", "Gen2", "ScorchedEarth"]);
+    expect(() => parseMaps(["--maps"])).toThrow(/needs a comma-separated/);
+    expect(() => parseMaps(["--maps", " , "])).toThrow(/at least one map/);
+    expect(caseArgs(["--engine-b", "rust", "--maps", "TheIsland,Gen2"])).toEqual([]);
+
+    const plans = plansForMaps([], ["--engine-b", "rust", "--maps", "TheIsland,Gen2,ScorchedEarth", "--empty", "5", "--route", "9"], true);
+    expect(plans.map((p) => p.map)).toEqual(["TheIsland", "Gen2", "ScorchedEarth"]);
+    expect(new Set(plans.map((p) => p.id)).size).toBe(3);
+    expect(plans.every((p) => hasRustSide(p) && p.empty === 5 && p.route === 9)).toBe(true);
+    expect(() => plansForMaps([], ["--engine-b", "rust", "--maps", "TheIsland", "--map", "Gen2"], true)).toThrow(/ambiguous/);
+
+    let active = 0;
+    let maxActive = 0;
+    const rows = await runMapsBatch(plans, async (plan) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 15));
+      active--;
+      if (plan.map === "Gen2") throw new Error("Gen2 blew up");
+      return { ok: true, detail: "done" };
+    });
+    expect(maxActive).toBeGreaterThan(1);
+    expect(rows.map((r) => [r.map, r.ok])).toEqual([
+      ["TheIsland", true],
+      ["Gen2", false],
+      ["ScorchedEarth", true],
+    ]);
+    expect(rows[1]!.detail).toContain("Gen2 blew up");
+    const board = formatMapsScoreboard(rows);
+    expect(board).toContain("maps scoreboard:");
+    expect(board).toContain("Gen2");
+    expect(board).toContain("FAIL");
+    expect(board).toContain("2/3 map(s) passed");
   });
 });
