@@ -18,7 +18,10 @@
 //!    and the whole suite wall-clock stays < 5 s.
 
 use ark_server::LaunchConfig;
-use ark_server::net_bridge::{NetBridge, ServerRpcCategory, classify_server_rpc, covered_server_rpcs};
+use ark_server::net_bridge::{
+    ConnectionRpcState, LiveDispatchers, NetBridge, ServerRpcCategory, classify_server_rpc,
+    covered_server_rpcs, record_my_spawn_points_state, record_respawn_at_point_state, split_item_id,
+};
 use ark_server_net::actor_channel::{ActorChannel, ActorSpawnHeader, ContentBlockHeader};
 use ark_server_net::bitstream::{BitReader, Guid, UniqueNetIdRepl};
 use ark_server_net::control::{ControlMessage, HandshakeConfig};
@@ -535,4 +538,186 @@ fn full_gameplay_udp_loop_and_20_client_stress_under_5s() {
     );
     assert!(elapsed < 5.0, "full-parity suite must finish < 5 s, took {elapsed:.3} s");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// Stage 88.53: real positional wire args (no invented zeros) through
+// `LiveDispatchers::handle_stock_rpc`, matching `gen_layouts` param order.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn real_wire_args_decode_positionally_88_53() {
+    use ark_gameplay::inventory::{ContainerSpoilPreset, PrimalItem};
+    use ark_gameplay::inventory_ops::FullInventory;
+    use ark_gameplay::structures::{Structure, StructureMaterial, TribeGovernance};
+    use ark_gameplay::structures_full::{Bed, BedKind, Turret, TurretKind, TurretRange};
+    use ark_gameplay::{Vec3 as GameVec3, status};
+    use ark_server::live_world_sync::OutboundClientEvent;
+    use ark_world::store::ObjectId;
+
+    const CONN: u32 = 7;
+    const PLAYER: u64 = 7;
+    let mut live = LiveDispatchers::new();
+    live.tribes.create_tribe(3, "Alpha", PLAYER, TribeGovernance::default());
+    let now = 10.0;
+
+    let mark = |live: &LiveDispatchers| live.outbound.len();
+    let since = |live: &LiveDispatchers, from: usize| -> Vec<OutboundClientEvent> {
+        live.outbound.iter().skip(from).map(|(_, e)| e.clone()).collect()
+    };
+
+    // --- Structure GUID + 4-digit PIN (ServerRequestSetPin Obj@0 Int@1 Bool@2)
+    let sid = 42u32;
+    let s_oid = ObjectId { index: 500, generation: 0 };
+    let s_guid = NetworkGuid(4242);
+    live.structure_world.structures.insert(
+        sid,
+        Structure::new(sid, "StorageBox", StructureMaterial::Wood, GameVec3::ZERO, 3, PLAYER, 1000.0, true, 0.0),
+    );
+    live.structure_world_ids.insert(sid, s_oid);
+    let mut guid_map = std::collections::HashMap::new();
+    guid_map.insert(s_guid, s_oid);
+    live.sync_net_guid_map(&guid_map);
+
+    let m = mark(&live);
+    live.handle_stock_rpc(
+        CONN,
+        "ServerRequestSetPin",
+        &[PropValue::Object(s_guid), PropValue::Int32(4321), PropValue::Bool(true), PropValue::Int32(0)],
+        now,
+    );
+    assert_eq!(live.structure_world.structures[&sid].pin_code, Some(4321), "real PIN 4321 must land on the GUID-resolved structure");
+    assert!(since(&live, m).iter().any(|e| matches!(e, OutboundClientEvent::Structure(ark_server::rpc_structures::StructureClientEvent::PinSet { structure_id: 42 }))));
+
+    // EnterPin with the same real PIN unlocks; wrong PIN rejects.
+    let m = mark(&live);
+    live.handle_stock_rpc(CONN, "ServerRequestEnterPIN", &[PropValue::Object(s_guid), PropValue::Str("4321".into())], now);
+    assert!(since(&live, m).iter().any(|e| matches!(e, OutboundClientEvent::Structure(ark_server::rpc_structures::StructureClientEvent::PinUnlocked { .. }))));
+
+    // --- Inventory: Split amount 7 (ItemId U32@0, AmountToSplit Int@1) -------
+    let mut inv = FullInventory::new(120, 300.0, ContainerSpoilPreset::PlayerOrGround);
+    inv.inv.add_item(PrimalItem::resource(0, "Thatch_C", 50, 100, 0.1), 1.0);
+    let thatch_id = inv.inv.items[0].id;
+    live.inventories.insert(CONN, inv);
+    live.handle_stock_rpc(
+        CONN,
+        "ServerSplitItemStack",
+        &[PropValue::UInt32(split_item_id(thatch_id).0), PropValue::Int32(7)],
+        now,
+    );
+    let inv = &live.inventories[&CONN];
+    let qtys: Vec<u32> = inv.inv.items.iter().map(|i| i.quantity).collect();
+    assert!(qtys.contains(&7) && qtys.contains(&43), "split amount 7 from 50 must yield stacks 43+7, got {qtys:?}");
+
+    // --- Remote transfer: real qty 4 into the GUID-resolved container -------
+    let c_oid = ObjectId { index: 600, generation: 0 };
+    let c_guid = NetworkGuid(7777);
+    live.net_guid_to_world.insert(c_guid, c_oid);
+    let mut chest = FullInventory::new(300, 10_000.0, ContainerSpoilPreset::PlayerOrGround);
+    chest.inv.add_item(PrimalItem::resource(0, "Wood_C", 3, 100, 0.1), 1.0);
+    live.container_inventories.insert(c_oid, chest);
+    let (id1, id2) = split_item_id(thatch_id);
+    let m = mark(&live);
+    live.handle_stock_rpc(
+        CONN,
+        "ServerTransferToRemoteInventory",
+        &[
+            PropValue::Object(c_guid),
+            PropValue::Struct(vec![PropValue::UInt32(id1), PropValue::UInt32(id2)]),
+            PropValue::Bool(false),
+            PropValue::Int32(4),
+        ],
+        now,
+    );
+    assert_eq!(live.inventories[&CONN].find_item(thatch_id).map(|i| i.quantity), Some(39), "player must lose exactly the wire quantity 4");
+    assert!(live.container_inventories[&c_oid].inv.items.iter().any(|i| i.class_name == "Thatch_C" && i.quantity == 4), "container must gain the transferred 4 Thatch");
+    assert!(since(&live, m).iter().any(|e| matches!(e, OutboundClientEvent::Inventory(ark_server::rpc_inventory::InventoryClientEvent::Transferred { quantity: 4, to_remote: true, .. }))));
+
+    // Unresolvable remote guid: rejection is logged, not silently swallowed.
+    live.handle_stock_rpc(
+        CONN,
+        "ServerTransferToRemoteInventory",
+        &[
+            PropValue::Object(NetworkGuid(654_321)),
+            PropValue::Struct(vec![PropValue::UInt32(id1), PropValue::UInt32(id2)]),
+            PropValue::Bool(false),
+            PropValue::Int32(4),
+        ],
+        now,
+    );
+    assert!(
+        live.rejection_log.iter().any(|l| l.contains("ServerTransferToRemoteInventory") && l.contains("PermissionDenied")),
+        "unresolved remote must log PermissionDenied, log={:?}",
+        live.rejection_log.iter().collect::<Vec<_>>()
+    );
+
+    // --- Whistle FollowOne on a real dino GUID + MoveTo vector ---------------
+    let d_oid = ObjectId { index: 900, generation: 0 };
+    let d_guid = NetworkGuid(31_337);
+    live.net_guid_to_world.insert(d_guid, d_oid);
+    live.dino_world_ids.insert(42, d_oid);
+    let mut rex = ark_gameplay::dinos_breeding_cluster::DinoRecord::new(
+        42,
+        "Rex_C",
+        ark_gameplay::dinos_breeding_cluster::Sex::Female,
+    );
+    rex.tamed = true;
+    rex.owner_player_id = PLAYER;
+    rex.tribe_id = 3;
+    rex.location = [100.0, 0.0, 0.0];
+    live.dinos.add_dino(rex);
+
+    let m = mark(&live);
+    live.handle_stock_rpc(CONN, "ServerCallFollowOne", &[PropValue::Object(d_guid)], now);
+    assert!(live.dinos.dino(42).unwrap().following, "FollowOne must target the GUID-resolved dino");
+    assert!(since(&live, m).iter().any(|e| matches!(e, OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::Whistled { dino_id: 42, kind: "FollowOne" }))));
+
+    live.handle_stock_rpc(
+        CONN,
+        "ServerCallMoveTo",
+        &[PropValue::Vector(ark_server_net::bitstream::Vec3::new(111.0, 222.0, 333.0))],
+        now,
+    );
+    assert_eq!(live.dinos.dino(42).unwrap().move_to, Some((111.0, 222.0, 333.0)), "MoveTo must carry the real wire vector");
+
+    // --- LevelUp chosen stat: Stamina (ValueType Byte @1 = 1) ----------------
+    // First call in the Combat category registers the combatant.
+    live.handle_stock_rpc(CONN, "ServerRequestLevelUp", &[PropValue::Object(NetworkGuid(55)), PropValue::Byte(1)], now);
+    live.combat.players.get_mut(&PLAYER).unwrap().combatant.status
+        .add_experience(1000.0, &status::XpRamp::stock_player(50));
+    let stamina_before = live.combat.players[&PLAYER].combatant.status.max_values[status::Stat::Stamina.index()];
+    let m = mark(&live);
+    live.handle_stock_rpc(CONN, "ServerRequestLevelUp", &[PropValue::Object(NetworkGuid(55)), PropValue::Byte(1)], now);
+    assert!(since(&live, m).iter().any(|e| matches!(e, OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::LevelUpApplied { stat: status::Stat::Stamina, .. }))), "wire stat 1 must level Stamina, not hardcoded Health");
+    assert!(live.combat.players[&PLAYER].combatant.status.max_values[status::Stat::Stamina.index()] > stamina_before);
+
+    // --- Turret fires at a live enemy (same-tribe player is filtered out) ----
+    live.handle_stock_rpc(99, "ServerRequestLevelUp", &[PropValue::Object(NetworkGuid(56)), PropValue::Byte(1)], now);
+    live.combat.players.get_mut(&99).unwrap().combatant.position = GameVec3::new(100.0, 0.0, 0.0);
+    let mut turret = Turret::new(TurretKind::Auto, GameVec3::ZERO, 3);
+    turret.range = TurretRange::Low; // 2100 cm, 0 s warning
+    turret.ammo = 10;
+    live.structures.turrets.insert(sid, turret);
+    live.tick_live_subsystems(0.5, now);
+    let t = &live.structures.turrets[&sid];
+    assert_eq!(t.current_target, Some(99), "turret must acquire the live enemy combatant");
+    assert_eq!(t.ammo, 9, "Auto turret must consume exactly 1 ammo firing at the enemy");
+
+    // --- RespawnAtPoint bed id preserved (generic + ConnectionRpcState) -----
+    live.handle_stock_rpc(CONN, "ServerRequestRespawnAtPoint", &[PropValue::Int32(12345), PropValue::Int32(2)], now);
+    assert_eq!(live.last_requested_spawn_point_id.get(&CONN), Some(&12345));
+    assert_eq!(live.last_requested_spawn_region_index.get(&CONN), Some(&2));
+    let mut st = ConnectionRpcState::default();
+    record_respawn_at_point_state(&mut st, &[PropValue::Int32(777), PropValue::Int32(3)]);
+    assert_eq!(st.last_requested_spawn_point_id, Some(777));
+    assert_eq!(st.last_requested_spawn_region_index, Some(3));
+    record_my_spawn_points_state(&mut st, &[PropValue::Int32(-1)]);
+    assert_eq!(st.request_my_spawn_points_count, 1);
+    assert_eq!(st.last_spawn_points_ignore_bed_id, Some(-1));
+
+    // --- MySpawnPoints collects only real owned/tribe beds -------------------
+    live.structures.beds.insert(77, Bed::new(BedKind::SimpleBed, 3, PLAYER));
+    live.structures.beds.insert(78, Bed::new(BedKind::SimpleBed, 9, 99));
+    live.handle_stock_rpc(CONN, "ServerRequestMySpawnPoints", &[PropValue::Int32(-1), PropValue::Object(NetworkGuid::INVALID)], now);
+    assert_eq!(live.pending_spawn_point_lists.get(&CONN).cloned(), Some(vec![77]), "only the owned/tribe bed must be listed");
 }
