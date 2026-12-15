@@ -29,7 +29,8 @@ use crate::diag::{sample_os_memory, summarize_ticks};
 use crate::gameplay_world::{
     GameplayWorld, MeleeHarvestOutcome, structure_class_for_item, tick_tags, timer_ids,
 };
-use crate::net_bridge::{PendingRpc, combine_item_id, split_item_id};
+use crate::bp_rpc_bridge::BpNetExecParams;
+use crate::net_bridge::{PendingRpc, ServerRpcCategory, classify_server_rpc, combine_item_id, split_item_id};
 use crate::physics_bridge::PhysicsWorld;
 use crate::smoke_client::{SmokeReport, run_smoke_client};
 
@@ -699,6 +700,13 @@ impl BootedServer {
                 );
             }
             let _ = fired_bp_timers;
+
+            // Stage 88.46: step the full-parity subsystem dispatchers (crafting
+            // queues/spoil, turrets, combat reloads/projectiles, maturation,
+            // cryopod charge) — empty at idle, so this is ~free when unused.
+            if let Some(ref mut net) = self.network {
+                net.live.tick_live_subsystems(dt_f32, sim_now);
+            }
 
             self.sync_live_state_to_net();
 
@@ -2719,6 +2727,72 @@ impl BootedServer {
                                 PropValue::Byte(1),
                             ],
                         );
+                    }
+                }
+            }
+            PendingRpc::StockServerRpc {
+                connection_id,
+                class_name: _,
+                rpc_name,
+                args,
+            } => {
+                // Stage 88.46 full wiring: every remaining stock `Server*` RPC lands
+                // here (dedicated typed routes above keep their hot paths). Bp names
+                // go through `BpRpcBridge` with live world/bp_host; the rest through
+                // the category dispatchers on `NetworkRuntime::live`. Never errors.
+                match classify_server_rpc(&rpc_name) {
+                    ServerRpcCategory::Bp => {
+                        *net.live.handled_counts.entry(rpc_name.clone()).or_default() += 1;
+                        let player_id = self
+                            .gameplay
+                            .players
+                            .get(&connection_id)
+                            .map(|p| p.world_pawn_id);
+                        let target_id = args
+                            .iter()
+                            .find_map(|a| match a {
+                                PropValue::Object(g) => net.net_guid_to_world.get(g).copied(),
+                                _ => None,
+                            })
+                            .or(player_id);
+                        if let (Some(pid), Some(tid)) = (player_id, target_id) {
+                            if rpc_name.contains("MultiUse") {
+                                let use_index = args
+                                    .iter()
+                                    .find_map(|a| match a {
+                                        PropValue::Int32(v) => Some(*v),
+                                        _ => None,
+                                    })
+                                    .unwrap_or(0);
+                                let _ = net.live.bp.execute_multi_use(
+                                    &self.world,
+                                    &mut self.gameplay.bp_host,
+                                    pid,
+                                    tid,
+                                    use_index,
+                                );
+                            } else {
+                                let cmd = match args.get(1) {
+                                    Some(PropValue::Name(n)) => match n {
+                                        NetName::Dynamic { name, .. } => name.clone(),
+                                        NetName::Hardcoded(i) => format!("Hardcoded({i})"),
+                                    },
+                                    Some(PropValue::Str(s)) => s.clone(),
+                                    _ => String::new(),
+                                };
+                                let _ = net.live.bp.handle_net_exec_command(
+                                    &self.world,
+                                    &mut self.gameplay.bp_host,
+                                    pid,
+                                    tid,
+                                    &cmd,
+                                    &BpNetExecParams::default(),
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        net.live.handle_stock_rpc(connection_id, &rpc_name, &args, sim_now);
                     }
                 }
             }

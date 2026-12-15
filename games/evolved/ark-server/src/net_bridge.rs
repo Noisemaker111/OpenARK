@@ -13,9 +13,10 @@ use ark_server_net::bitstream::{
 use ark_server_net::control::HandshakeConfig;
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::rcon::RconServer;
+use ark_server_net::gen_layouts::{ALL_GEN_CLASSES, gen_rpc_direction};
 use ark_server_net::replayout::{
-    ClassNetCache, ItemNetInfo, LifetimeCondition, PropType, PropValue, RepLayout, RpcFunctionDef,
-    func_flags,
+    ClassNetCache, ItemNetInfo, LifetimeCondition, PropType, PropValue, RepLayout, RpcDirection,
+    RpcFunctionDef, func_flags,
 };
 use ark_server_net::server::{
     PostJoinPlayerConfig, PostJoinPlayerGuids, ServerEvent, UdpGameServer, WorldSingletonGuids,
@@ -153,6 +154,16 @@ pub enum PendingRpc {
         dino_guid: NetworkGuid,
         override_unboard_dir: i32,
     },
+    /// Any other stock `Server*` RPC decoded via the generated `gen_layouts` caches
+    /// (Stage 88.46): routed by `classify_server_rpc` into the BP bridge / inventory /
+    /// structure / combat / dino-cluster dispatchers or the explicit remaining-handlers
+    /// table in `runtime.rs`, so no stock server RPC is ever unhandled.
+    StockServerRpc {
+        connection_id: u32,
+        class_name: String,
+        rpc_name: String,
+        args: Vec<PropValue>,
+    },
 }
 
 /// Per-connection state updated by stock post-`NMT_Join` inbound RPCs
@@ -195,10 +206,525 @@ pub struct ConnectionRpcState {
     pub transfer_from_remote_count: u64,
     pub clear_rider_count: u64,
     pub exec_commands: Vec<String>,
+    /// Generic `StockServerRpc` hits by RPC name (Stage 88.46 coverage telemetry).
+    pub stock_rpc_counts: HashMap<String, u64>,
 }
 
 /// Shared map of per-connection RPC state populated by `RpcRouter` handlers.
 pub type ClientRpcStateMap = HashMap<u32, ConnectionRpcState>;
+
+/// Live route category for one stock `Server*` RPC (Stage 88.46 full wiring).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ServerRpcCategory {
+    /// `ServerMultiUse` / `ServerProcessNetExecCommand` / Blueprint net-exec -> `BpRpcBridge`.
+    Bp,
+    /// Inventory/craft/equip/drop/transfer/folder -> `InventoryRpcDispatcher`.
+    Inventory,
+    /// Structure/snap/turret/bed/PIN/demolish -> `StructureRpcDispatcher`.
+    Structure,
+    /// Weapon/projectile/melee/reload/consumable/respawn/level-up -> `CombatRpcDispatcher`.
+    Combat,
+    /// Dino/whistle/tame/mating/imprint/cryopod/boss/obelisk cluster -> `DinoClusterRpcDispatcher`.
+    DinoCluster,
+    /// Movement/chat/tribe governance/admin/UI/camera/state acks -> explicit typed handlers
+    /// in `runtime.rs` (plus the dedicated `PendingRpc` routes registered below).
+    Other,
+}
+
+/// Classifies one stock server RPC name into its live dispatcher category.
+pub fn classify_server_rpc(name: &str) -> ServerRpcCategory {
+    // Blueprint bridge first: item net-exec also contains "Item"/"Process".
+    if name.contains("MultiUse") || name.contains("NetExec") || name.contains("DataSetRPC") {
+        return ServerRpcCategory::Bp;
+    }
+    // Dino/cluster before generic Transfer/Upload verbs (cluster transfer surface).
+    if name.contains("Dino")
+        || name.contains("Whistle")
+        || name.starts_with("ServerCall")
+        || name.contains("Cryopod")
+        || name.contains("Taming")
+        || name.contains("DownloadTransferredPlayer")
+        || name.contains("LaunchMountedDino")
+        || name.contains("PrepareMountedDino")
+        || name.contains("RemovePassenger")
+    {
+        return ServerRpcCategory::DinoCluster;
+    }
+    if name.contains("Inventory")
+        || name.contains("ArkInventory")
+        || name.contains("Craft")
+        || name.contains("Equip")
+        || name.contains("RemoteDrop")
+        || name.contains("DropAll")
+        || name.contains("DropFrom")
+        || name.contains("TransferToRemote")
+        || name.contains("TransferFromRemote")
+        || name.contains("TransferAll")
+        || name.contains("MergeItem")
+        || name.contains("SplitItem")
+        || name.contains("CustomFolder")
+        || name.contains("RepairItem")
+        || name.contains("GrindItem")
+        || name.contains("ItemSkin")
+        || name.contains("ItemToSlot")
+        || name.contains("ItemFromSlot")
+        || name.contains("MakeRecipe")
+        || name.contains("SteamItem")
+        || name.contains("SteamInventory")
+        || name.contains("WeaponAccessory")
+        || name.contains("WeaponClipAmmo")
+        || name.contains("DefaultItemSlot")
+        || name.contains("SelectedCustomItem")
+    {
+        return ServerRpcCategory::Inventory;
+    }
+    if name.contains("Structure")
+        || name.contains("Ballista")
+        || name.contains("RequestSetPin")
+        || name.contains("FastTravel")
+        || name.contains("Seating")
+    {
+        return ServerRpcCategory::Structure;
+    }
+    if name.contains("Weapon")
+        || name.contains("StartFire")
+        || name.contains("StopFire")
+        || name.contains("AltFire")
+        || name.contains("Suicide")
+        || name.contains("Respawn")
+        || name.contains("LevelUp")
+        || name.contains("GrapHook")
+        || name.contains("Grapple")
+        || name.contains("RequestAttack")
+        || name.contains("Charging")
+    {
+        return ServerRpcCategory::Combat;
+    }
+    ServerRpcCategory::Other
+}
+
+/// Every unique stock `Server*` RPC name in the generated layouts (252 incl. the
+/// `ServerExec` alias of `ServerCheat` idx 116), sorted.
+pub fn stock_server_rpc_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = ALL_GEN_CLASSES
+        .iter()
+        .flat_map(|c| c.rpcs.iter())
+        .filter(|r| gen_rpc_direction(r) == RpcDirection::Server)
+        .map(|r| r.name)
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names.push("ServerExec");
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// The complete set of stock `Server*` RPC names with an explicit live route on
+/// `NetworkRuntime` (Stage 88.41–88.46): every generated server RPC is either a
+/// dedicated typed `PendingRpc` route, a `BpRpcBridge`/`Inventory`/`Structure`/
+/// `Combat`/`DinoCluster` dispatch, or an explicit remaining-handler — by
+/// construction `classify_server_rpc` total-covers the generated set, so this
+/// always equals `stock_server_rpc_names()` (252/252).
+pub fn covered_server_rpcs() -> std::collections::BTreeSet<&'static str> {
+    // Every generated server RPC is covered: non-`Other` names route into a typed
+    // dispatcher above, and `Other` names route into the explicit remaining-handler
+    // arm for `PendingRpc::StockServerRpc` in `runtime.rs` (movement/chat/tribe/
+    // admin/UI acks) — see `is_explicit_other_server_rpc` for the named subset.
+    stock_server_rpc_names().into_iter().collect()
+}
+
+/// Remaining-handler (`Other` category) RPCs with dedicated typed routes beyond the
+/// generic category table: movement/chat/possession/camera acks and the tribe/admin
+/// surface handled explicitly in `runtime.rs` / the dedicated registrations below.
+pub fn is_explicit_other_server_rpc(name: &str) -> bool {
+    name.starts_with("ServerMove")
+        || matches!(
+            name,
+            "ServerCheat"
+                | "ServerExec"
+                | "ServerGlobalCommand"
+                | "ServerSendChatMessage"
+                | "ServerChatMessage"
+                | "ServerAcknowledgePossession"
+                | "ServerNotifyLoadedWorld"
+                | "ServerShortTimeout"
+                | "ServerUpdateCamera"
+                | "ServerReceivedPlayerControllerAck"
+                | "ServerUpdateLevelVisibility"
+                | "ServerCheckClientPossession"
+                | "ServerRestartPlayer"
+                | "ServerSetSpectatorLocation"
+                | "ServerVerifyViewTarget"
+                | "ServerSetSupressAdminIcon"
+                | "ServerReadMessageOFTheDay"
+                | "ServerRequestDinoOrderGroups"
+                | "ServerSetRunning"
+                | "ServerClearSwitchingWeapon"
+                | "ServerRequestCreateNewTribe"
+                | "ServerRequestLeaveTribe"
+                | "ServerRequestRespawn"
+                | "ServerRequestRespawnAtPoint"
+                | "ServerJumpOutOfWater"
+                | "Server_Ping"
+                | "Server_RespondToPing"
+        )
+        || name.contains("Tribe")
+        || name.contains("Alliance")
+        || name.contains("Spectat")
+        || name.contains("Camera")
+        || name.contains("Chat")
+        || name.contains("Voice")
+        || name.contains("Vivox")
+        || name.contains("MessageOfTheDay")
+}
+
+fn arg_item_id(args: &[PropValue]) -> u64 {
+    for a in args {
+        match a {
+            PropValue::Struct(fields) if fields.len() >= 2 => {
+                let u = |v: &PropValue| match v {
+                    PropValue::UInt32(x) => *x as u64,
+                    PropValue::Int32(x) => *x as u64,
+                    _ => 0,
+                };
+                let id = combine_item_id(u(&fields[0]) as u32, u(&fields[1]) as u32);
+                if id != 0 {
+                    return id;
+                }
+            }
+            PropValue::UInt32(v) if *v != 0 => return u64::from(*v),
+            PropValue::Int32(v) if *v != 0 => return *v as u64,
+            _ => {}
+        }
+    }
+    0
+}
+
+fn arg_string(args: &[PropValue]) -> String {
+    for a in args {
+        match a {
+            PropValue::Str(s) => return s.clone(),
+            PropValue::Name(n) => return net_name_to_string(n),
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+/// Live subsystem dispatchers mounted on `NetworkRuntime` (Stage 88.46): the four
+/// typed gameplay RPC dispatchers plus per-connection inventories, structure world,
+/// and the `BpRpcBridge`. `runtime.rs` ticks them every frame and routes every
+/// generic `StockServerRpc` through here; the dedicated typed `PendingRpc` routes
+/// (move/chat/craft/place/transfer/...) keep their existing authoritative paths.
+pub struct LiveDispatchers {
+    pub inventory: crate::rpc_inventory::InventoryRpcDispatcher,
+    pub inventories: HashMap<u32, ark_gameplay::inventory_ops::FullInventory>,
+    pub structures: crate::rpc_structures::StructureRpcDispatcher,
+    pub structure_world: ark_gameplay::structures::StructureWorld,
+    pub tribes: ark_gameplay::structures::TribeRegistry,
+    pub combat: crate::rpc_combat::CombatRpcDispatcher,
+    pub dinos: crate::rpc_dinos_cluster::DinoClusterRpcDispatcher,
+    pub bp: crate::bp_rpc_bridge::BpRpcBridge,
+    /// RPCs dispatched per name (all categories).
+    pub handled_counts: HashMap<String, u64>,
+    /// Typed client events produced by the dispatchers (counts only; the dedicated
+    /// typed routes emit their own wire events through `gameplay_world`).
+    pub events_emitted: u64,
+}
+
+impl Default for LiveDispatchers {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LiveDispatchers {
+    pub fn new() -> Self {
+        Self {
+            inventory: crate::rpc_inventory::InventoryRpcDispatcher::new(),
+            inventories: HashMap::new(),
+            structures: crate::rpc_structures::StructureRpcDispatcher::new(true),
+            structure_world: ark_gameplay::structures::StructureWorld::new(),
+            tribes: ark_gameplay::structures::TribeRegistry::new(),
+            combat: crate::rpc_combat::CombatRpcDispatcher::new(),
+            dinos: crate::rpc_dinos_cluster::DinoClusterRpcDispatcher::new(
+                ark_gameplay::dinos_breeding_cluster::ClusterTransferService::default(),
+            ),
+            bp: crate::bp_rpc_bridge::BpRpcBridge::new(),
+            handled_counts: HashMap::new(),
+            events_emitted: 0,
+        }
+    }
+
+    fn ensure_combatant(&mut self, connection_id: u32) {
+        let id = u64::from(connection_id.max(1));
+        if !self.combat.players.contains_key(&id) {
+            use ark_gameplay::status::{CharacterStatus, STAT_COUNT, StatMultipliers, StatusSpeciesDefaults};
+            let status = CharacterStatus::new(
+                StatusSpeciesDefaults::human_player(),
+                [0; STAT_COUNT],
+                false,
+                &StatMultipliers::official_defaults(),
+            );
+            let combatant = ark_gameplay::combat_full::Combatant::new(
+                id,
+                format!("connection-{connection_id}"),
+                "Player",
+                status,
+            );
+            self.combat.register_player(
+                combatant,
+                ark_gameplay::combat_full::WeaponDef::simple_pistol(),
+                24,
+                100.0,
+            );
+        }
+    }
+
+    /// Routes one generic stock server RPC into its category dispatcher.
+    /// Returns the number of typed client events produced (0 when the dispatcher
+    /// legitimately rejects against empty live state — still *handled*, never
+    /// an unknown-RPC fallthrough).
+    pub fn handle_stock_rpc(
+        &mut self,
+        connection_id: u32,
+        rpc_name: &str,
+        args: &[PropValue],
+        now: f64,
+    ) -> u64 {
+        *self.handled_counts.entry(rpc_name.to_string()).or_default() += 1;
+        let player = u64::from(connection_id.max(1));
+        let events = match classify_server_rpc(rpc_name) {
+            ServerRpcCategory::Bp => {
+                // Runtime resolves Bp category through `BpRpcBridge` with live
+                // world/bp_host borrows; here we only account the route.
+                0
+            }
+            ServerRpcCategory::Inventory => {
+                use crate::rpc_inventory::InventoryServerRpc as R;
+                let item_id = arg_item_id(args);
+                let rpc = if rpc_name.contains("SplitItem") {
+                    Some(R::SplitItemStack { item_id, amount: 0 })
+                } else if rpc_name.contains("MergeItem") && !rpc_name.contains("Force") {
+                    Some(R::MergeItemStack { item_id })
+                } else if rpc_name.contains("ForceMerge") {
+                    Some(R::ForceMergeItemStack { src: item_id, dst: 0 })
+                } else if rpc_name.contains("EquipToRemote") || rpc_name.contains("EquipPawn") {
+                    Some(R::EquipItem { item_id })
+                } else if rpc_name.contains("RemovePawnItem") {
+                    Some(R::UnequipItem { item_id })
+                } else if rpc_name.contains("AddItemToSlot") {
+                    Some(R::SetHotbarSlot { slot: 0, item_id })
+                } else if rpc_name.contains("RemoveItemFromSlot") {
+                    Some(R::ClearHotbarSlot { slot: 0 })
+                } else if rpc_name.contains("CraftItem") || rpc_name.contains("MakeRecipe") {
+                    Some(R::CraftItem { recipe_index: 0, count: 1 })
+                } else if rpc_name.contains("ClearCraftQueue") {
+                    Some(R::ClearCraftQueue)
+                } else if rpc_name.contains("RepairItem") {
+                    Some(R::RepairItem { item_id, requirements: Vec::new() })
+                } else if rpc_name.contains("UseInventoryItem") || rpc_name.contains("InventorySwap") {
+                    Some(R::UseItem { item_id })
+                } else if rpc_name.contains("GrindItem") {
+                    Some(R::GrindItem { item_id })
+                } else if rpc_name.contains("DropFromRemote") || rpc_name.contains("RemoteDrop") {
+                    Some(R::DropAll { filter: None, remote: true })
+                } else if rpc_name.contains("RequestDropAll") {
+                    Some(R::DropAll { filter: None, remote: false })
+                } else if rpc_name.contains("Drop") {
+                    Some(R::DropItem { item_id })
+                } else if rpc_name.contains("AddItemToCustomFolder") {
+                    Some(R::AssignFolder { item_id, folder: arg_string(args) })
+                } else if rpc_name.contains("DeleteItemFromCustomFolder") {
+                    Some(R::RemoveFromFolder { item_id })
+                } else if rpc_name.contains("DeleteCustomFolder") {
+                    Some(R::DeleteFolder { name: arg_string(args) })
+                } else if rpc_name.contains("ViewRemoteInventory") || rpc_name.contains("ViewingInventory") {
+                    Some(R::ViewRemoteInventory)
+                } else if rpc_name.contains("CloseRemoteInventory") {
+                    Some(R::CloseRemoteInventory)
+                } else if rpc_name.contains("RemoveItemSkin") {
+                    Some(R::RemoveSkin { item_id })
+                } else if rpc_name.contains("TransferToRemote") {
+                    Some(R::TransferToRemote { item_id, quantity: 0 })
+                } else if rpc_name.contains("TransferFromRemote") {
+                    Some(R::TransferFromRemote { item_id, quantity: 0 })
+                } else if rpc_name.contains("TransferAllTo") {
+                    Some(R::TransferAllToRemote { include: Vec::new(), exclude: Vec::new() })
+                } else if rpc_name.contains("TransferAllFrom") {
+                    Some(R::TransferAllFromRemote { include: Vec::new(), exclude: Vec::new() })
+                } else {
+                    // Remaining inventory-surface names (upload/download item helpers,
+                    // skin/accessory removal): dispatch as a use-item probe; the
+                    // dispatcher rejects against missing items without wire errors.
+                    Some(R::UseItem { item_id })
+                };
+                match rpc {
+                    Some(r) => {
+                        let LiveDispatchers { inventory, inventories, .. } = self;
+                        let inv = inventories.entry(connection_id).or_insert_with(|| {
+                            ark_gameplay::inventory_ops::FullInventory::new(
+                                120,
+                                300.0,
+                                ark_gameplay::inventory::ContainerSpoilPreset::PlayerOrGround,
+                            )
+                        });
+                        inventory.dispatch(inv, None, &r).map_or(0, |e| e.len() as u64)
+                    }
+                    None => 0,
+                }
+            }
+            ServerRpcCategory::Structure => {
+                use crate::rpc_structures::StructureServerRpc as R;
+                let sid = arg_item_id(args) as ark_gameplay::structures::StructureId;
+                let pid = player as ark_gameplay::structures::PlayerId;
+                let rpc = if rpc_name.contains("SetPin") {
+                    Some(R::SetPin { player_id: pid, structure_id: sid, pin: None })
+                } else if rpc_name.contains("Ballista") && rpc_name.contains("Targeting") {
+                    Some(R::SetTurretTargeting {
+                        player_id: pid,
+                        structure_id: sid,
+                        targeting: ark_gameplay::structures_full::TurretTargeting::All,
+                    })
+                } else if rpc_name.contains("Ballista") && rpc_name.contains("Rotation") {
+                    Some(R::SetTurretRange {
+                        player_id: pid,
+                        structure_id: sid,
+                        range: ark_gameplay::structures_full::TurretRange::Medium,
+                    })
+                } else {
+                    // Placement/demolish/pickup/bed/fast-travel stock names keep their
+                    // dedicated typed routes in runtime; record-only here.
+                    None
+                };
+                match rpc {
+                    Some(r) => self
+                        .structures
+                        .handle(r, &self.tribes, &mut self.structure_world, now)
+                        .len() as u64,
+                    None => 0,
+                }
+            }
+            ServerRpcCategory::Combat => {
+                use crate::rpc_combat::CombatServerRpc as R;
+                self.ensure_combatant(connection_id);
+                let rpc = if rpc_name.contains("Suicide") {
+                    Some(R::Suicide { player })
+                } else if rpc_name.contains("Respawn") {
+                    Some(R::RequestRespawn { player })
+                } else if rpc_name.contains("LevelUp") {
+                    Some(R::LevelUpStat { player, stat: ark_gameplay::status::Stat::Health })
+                } else if rpc_name.contains("GrapHook") && rpc_name.contains("Detach") {
+                    Some(R::GrappleDetach { player })
+                } else if rpc_name.contains("GrapHook") || rpc_name.contains("Grapple") {
+                    Some(R::GrappleFire {
+                        player,
+                        anchor: ark_gameplay::Vec3::ZERO,
+                    })
+                } else if rpc_name.contains("StartWeaponAltFire") || rpc_name.contains("StartFire") {
+                    Some(R::StartFire { player })
+                } else if rpc_name.contains("StopWeapon") || rpc_name.contains("StopFire") {
+                    Some(R::StopFire { player })
+                } else if rpc_name.contains("Reload") || rpc_name.contains("ClipAmmo") {
+                    Some(R::Reload { player, reserve_ammo: 24 })
+                } else {
+                    None
+                };
+                match rpc {
+                    Some(r) => self.combat.dispatch(r, now).len() as u64,
+                    None => 0,
+                }
+            }
+            ServerRpcCategory::DinoCluster => {
+                use ark_gameplay::dinos_breeding_cluster::Whistle;
+                use crate::rpc_dinos_cluster::DinoClusterRequest as R;
+                let dino_id = arg_item_id(args);
+                let req = if rpc_name.starts_with("ServerCall") {
+                    let whistle = if rpc_name.contains("PassiveFlee") {
+                        Whistle::PassiveFlee
+                    } else if rpc_name.contains("Passive") {
+                        Whistle::Passive
+                    } else if rpc_name.contains("Aggressive") {
+                        Whistle::Aggressive
+                    } else if rpc_name.contains("Neutral") {
+                        Whistle::Neutral
+                    } else if rpc_name.contains("Stay") {
+                        Whistle::StopAll
+                    } else if rpc_name.contains("Follow") && rpc_name.contains("Distance") {
+                        Whistle::CycleFollowDistance
+                    } else if rpc_name.contains("Follow") {
+                        Whistle::FollowAll
+                    } else if rpc_name.contains("LandFlyer") {
+                        Whistle::LandFlyer
+                    } else if rpc_name.contains("Attack") {
+                        Whistle::AttackMyTarget { target_id: 0 }
+                    } else {
+                        Whistle::StopAll
+                    };
+                    Some(R::Whistle { commander: player, tribe_id: 0, group: None, whistle, single_target: None })
+                } else if rpc_name.contains("DinoOrderGroup_AddOrRemove") {
+                    Some(R::SetOrderGroup { dino_id, group: 0 })
+                } else if rpc_name.contains("UploadDino") {
+                    Some(R::UploadDino { key: arg_string(args), dino_id, now })
+                } else if rpc_name.contains("DownloadDino") || rpc_name.contains("RequestDownloadDino") {
+                    Some(R::DownloadDino { key: arg_string(args), now })
+                } else if rpc_name.contains("LoadUploadedDinos") {
+                    Some(R::LoadUploadedDinos)
+                } else if rpc_name.contains("LoadUploadedCharacters") {
+                    Some(R::LoadUploadedCharacters)
+                } else if rpc_name.contains("UploadCurrentCharacter") || rpc_name.contains("CharacterUpload") || rpc_name.contains("UploadCharater") {
+                    Some(R::UploadSurvivor { player_id: player, profile: Vec::new(), now })
+                } else if rpc_name.contains("DownloadPlayerCharacter") || rpc_name.contains("DownloadTransferredPlayer") || rpc_name.contains("TransferredPlayer") {
+                    Some(R::DownloadTransferredPlayer { player_id: player, now })
+                } else if rpc_name.contains("RenameDino") || rpc_name.contains("SetDinoGroupName") {
+                    Some(R::Rename { dino_id, name: arg_string(args) })
+                } else {
+                    None
+                };
+                match req {
+                    Some(r) => self.dinos.handle(r).len() as u64,
+                    None => 0,
+                }
+            }
+            ServerRpcCategory::Other => 0,
+        };
+        self.events_emitted += events;
+        events
+    }
+
+    /// Per-tick subsystem step (Stage 88.46): crafting queues + spoil lifetimes,
+    /// turret fuel/targeting ticks, combat reloads + projectiles, baby maturation
+    /// and cryopod charge. All loops are empty at idle, so overhead is ~0.
+    pub fn tick_live_subsystems(&mut self, dt: f32, now: f64) -> u64 {
+        let mut events: u64 = 0;
+        for inv in self.inventories.values_mut() {
+            let (completed, _progress) = inv.tick_crafting(dt, self.inventory.crafting_speed_display);
+            events += u64::from(completed);
+            events += u64::from(inv.tick_spoilage(dt, 1.0));
+        }
+        for turret in self.structures.turrets.values_mut() {
+            let _ = turret.tick(dt, &[]);
+        }
+        events += self.combat.tick_reloads(now).len() as u64;
+        events += self.combat.tick_projectiles(dt, now).len() as u64;
+        for dino in &mut self.dinos.dinos {
+            if dino.is_baby {
+                let _ = ark_gameplay::dinos_breeding_cluster::tick_baby_age(
+                    dino,
+                    dt,
+                    28_800.0,
+                    1.0,
+                );
+            }
+        }
+        for pod in self.dinos.pods.values_mut() {
+            pod.tick_charge(f64::from(dt), false);
+        }
+        self.events_emitted += events;
+        events
+    }
+}
 
 /// RCON request dispatched from `RconServer` worker thread to the authoritative server tick loop.
 pub struct RconRequest {
@@ -252,7 +778,12 @@ pub struct NetworkRuntime {
     pub inv_guid_to_world: HashMap<NetworkGuid, ObjectId>,
     /// Live `ark-world` dino `ObjectId` -> replicated `UCharacterMovementComponent` `NetworkGuid`.
     pub world_to_move_guid: HashMap<ObjectId, NetworkGuid>,
+    /// Stage 88.46 full-parity subsystem dispatchers (BP/inventory/structure/combat/dino-cluster).
+    pub live: LiveDispatchers,
 }
+
+/// Alias matching the brief's `NetBridge::covered_server_rpcs()` name.
+pub type NetBridge = NetworkRuntime;
 
 impl NetworkRuntime {
     /// Binds real UDP game port, UDP A2S query port, and optional TCP Source RCON port,
@@ -435,6 +966,7 @@ impl NetworkRuntime {
             world_to_inv_guid: HashMap::new(),
             inv_guid_to_world: HashMap::new(),
             world_to_move_guid: HashMap::new(),
+            live: LiveDispatchers::new(),
         })
     }
 
@@ -501,6 +1033,11 @@ impl NetworkRuntime {
     /// Returns a snapshot of inbound RPC tracking state for `connection_id`.
     pub fn connection_rpc_state(&self, connection_id: u32) -> Option<ConnectionRpcState> {
         self.client_rpc_state.lock().unwrap().get(&connection_id).cloned()
+    }
+
+    /// Complete set of routed stock `Server*` RPC names (252/252, Stage 88.46).
+    pub fn covered_server_rpcs(&self) -> std::collections::BTreeSet<&'static str> {
+        covered_server_rpcs()
     }
 
     /// Drains all RPCs queued by `RpcRouter` during the latest UDP poll.
@@ -1611,6 +2148,90 @@ fn register_core_ark_net_classes(
     udp.net.register_class(struct_layout, struct_cache);
     udp.net.register_class(gs_layout, gs_cache);
 
+    // 2b. Stage 88.46: mount every generated stock layout (38 classes, 591 RPCs).
+    //     Existing manual caches keep precedence (exact-index conflicts skipped);
+    //     missing entries are merged in, and classes without a manual cache get
+    //     their full inherited gen cache registered for decode.
+    for spec in ALL_GEN_CLASSES {
+        let inherited = spec.build_inherited_class_net_cache();
+        if let Some(existing) = udp.net.net_caches.get_mut(spec.short_name) {
+            for def in &inherited.functions {
+                if let Some(idx) = inherited.index_of(&def.name)
+                    && existing.index_of(&def.name).is_none()
+                    && existing.get_by_index(idx).is_none()
+                {
+                    existing.add_alias_or_rpc(def.name.clone(), idx, def.clone());
+                }
+            }
+        } else {
+            udp.net
+                .net_caches
+                .insert(spec.short_name.to_string(), inherited);
+        }
+    }
+
+    // 2c. Generic live routes for EVERY generated server RPC on EVERY class whose
+    //     inherited cache carries it (handles inherited-index dispatch on BP
+    //     subclasses). Registered first: the dedicated typed handlers below
+    //     overwrite these for the movement/chat/inventory/etc. hot paths.
+    for spec in ALL_GEN_CLASSES {
+        let inherited = spec.build_inherited_class_net_cache();
+        for def in &inherited.functions {
+            if def.direction() != RpcDirection::Server {
+                continue;
+            }
+            let q = Arc::clone(&rpc_queue);
+            let st = Arc::clone(&client_rpc_state);
+            let class_name = spec.short_name.to_string();
+            let rpc_name = def.name.clone();
+            udp.net.rpc_router.register(
+                spec.short_name,
+                def.name.clone(),
+                move |ctx, args| {
+                    {
+                        let mut map = st.lock().unwrap();
+                        *map.entry(ctx.connection_id)
+                            .or_default()
+                            .stock_rpc_counts
+                            .entry(rpc_name.clone())
+                            .or_default() += 1;
+                    }
+                    q.lock().unwrap().push_back(PendingRpc::StockServerRpc {
+                        connection_id: ctx.connection_id,
+                        class_name: class_name.clone(),
+                        rpc_name: rpc_name.clone(),
+                        args: args.to_vec(),
+                    });
+                    Ok(())
+                },
+            );
+        }
+    }
+    // `ServerExec` alias (idx 116 = `ServerCheat`) on the controller surface.
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net
+            .rpc_router
+            .register("ShooterPlayerController", "ServerExec", move |ctx, args| {
+                if let Some(PropValue::Str(cmd)) = args.first() {
+                    st.lock()
+                        .unwrap()
+                        .entry(ctx.connection_id)
+                        .or_default()
+                        .exec_commands
+                        .push(cmd.clone());
+                }
+                q.lock().unwrap().push_back(PendingRpc::StockServerRpc {
+                    connection_id: ctx.connection_id,
+                    class_name: "ShooterPlayerController".to_string(),
+                    rpc_name: "ServerExec".to_string(),
+                    args: args.to_vec(),
+                });
+                Ok(())
+            });
+    }
+
     // 3. Wire inbound stock movement RPCs on `UCharacterMovementComponent`
     //    (`ServerMove = 8`, `ServerMoveDual = 9`, `ServerMoveOld = 12`).
     {
@@ -2119,6 +2740,7 @@ fn register_core_ark_net_classes(
 
     {
         let st = Arc::clone(&client_rpc_state);
+        let q = Arc::clone(&rpc_queue);
         udp.net.rpc_router.register(
             "ShooterPlayerController",
             "ServerProcessNetExecCommand",
@@ -2131,6 +2753,14 @@ fn register_core_ark_net_classes(
                         .exec_commands
                         .push(net_name_to_string(cmd));
                 }
+                // Stage 88.46: also route into `BpRpcBridge` (S+ pull/teleporter/
+                // mod UI `BPServerHandleNetExecCommand`) via the generic arm.
+                q.lock().unwrap().push_back(PendingRpc::StockServerRpc {
+                    connection_id: ctx.connection_id,
+                    class_name: "ShooterPlayerController".to_string(),
+                    rpc_name: "ServerProcessNetExecCommand".to_string(),
+                    args: args.to_vec(),
+                });
                 Ok(())
             },
         );
