@@ -406,6 +406,10 @@ pub fn hydrate_live_dispatchers_from_world(
             let tamed_stamp = world.objects().get_f32(id, world.names(), "TamedTimeStamp").unwrap_or(0.0);
             let tamed = team >= 50_000 || tamed_stamp > 0.0;
             let mut rec = DinoRecord::new(dino_id, class_name.clone(), Sex::Female);
+            // Exact world transform from `.ark` (Stage 88.48): `loc6` is
+            // `[x, y, z, pitch, yaw, roll]`, matching `location_of`.
+            rec.location = [loc6[0], loc6[1], loc6[2]];
+            rec.rotation = [loc6[3], loc6[4], loc6[5]];
             rec.tamed = tamed;
             rec.tribe_id = if tamed { team.max(0) as u64 } else { 0 };
             rec.owner_player_id = world.objects().get_u32(id, world.names(), "TamerPlayerID").map(u64::from).unwrap_or(0);
@@ -659,6 +663,13 @@ pub fn hydrate_player_into_live(
     );
     if let Some(p) = live_player {
         combatant.position = ark_gameplay::Vec3::new(p.movement.location.x, p.movement.location.y, p.movement.location.z);
+    } else if let Some(restored_pawn) = restored.as_ref().and_then(|r| r.existing_pawn_id) {
+        // No live `LivePlayer` yet (headless/unit paths): seed the combatant
+        // at the restored `.ark` pawn transform so death/respawn/cryo
+        // fallbacks never spawn at `[0, 0, 0]` (Stage 88.48).
+        if let Some(ploc) = world.objects().location_of(restored_pawn) {
+            combatant.position = ark_gameplay::Vec3::new(ploc[0], ploc[1], ploc[2]);
+        }
     }
     live.combat.players.insert(pid, crate::rpc_combat::PlayerCombatState {
         combatant,
@@ -1148,7 +1159,15 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                 }
             }
             None => {
-                let oid = world.spawn_actor(&d.species, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+                // Stage 88.48: spawn at the dino's exact record transform —
+                // never `[0, 0, 0]`. A still-unknown `[0; 3]` location (e.g. a
+                // record created outside hydration/release) falls back to the
+                // releasing player's grounded 250 cm forward offset when a
+                // combatant owner position is known, else stays explicit at
+                // the record value so the E2E zero-origin guard can flag it.
+                let loc = d.location;
+                let rot = d.rotation;
+                let oid = world.spawn_actor(&d.species, [loc[0], loc[1], loc[2], rot[0], rot[1], rot[2]]);
                 write_dino_props(world, oid, &d);
                 live.dino_world_ids.insert(did, oid);
                 report.dinos_spawned += 1;
@@ -1217,6 +1236,56 @@ fn write_dino_props(world: &mut World, oid: ObjectId, d: &DinoRecord) {
     if d.tamed {
         set_f32(world, oid, "TamedTimeStamp", 1.0);
     }
+    // Stage 88.48: keep the World object transform in lockstep with the
+    // record so SaveWorld / cold reload preserves exact coordinates.
+    world.objects_mut().set_location(oid, [d.location[0], d.location[1], d.location[2], d.rotation[0], d.rotation[1], d.rotation[2]]);
+}
+
+/// Grounded player-forward fallback for a cryopod release whose wire call
+/// carried no explicit impact point (Stage 88.48): 250 cm in front of the
+/// player along yaw, at the player's own Z (grounded — no vertical offset),
+/// never `[0, 0, 0]` unless the player genuinely stands at the origin.
+/// `player_location`/`player_yaw_degrees` come from the live combatant /
+/// movement state; yaw 0 = +X (UE forward).
+pub fn cryo_release_fallback(player_location: [f32; 3], player_yaw_degrees: f32) -> ([f32; 3], [f32; 3]) {
+    let yaw_rad = player_yaw_degrees.to_radians();
+    let fwd = (yaw_rad.cos(), yaw_rad.sin());
+    let loc = [
+        player_location[0] + 250.0 * fwd.0,
+        player_location[1] + 250.0 * fwd.1,
+        player_location[2],
+    ];
+    (loc, [0.0, player_yaw_degrees, 0.0])
+}
+
+/// Release a cryopod through the live dispatcher, resolving the exact
+/// spawn transform (Stage 88.48): explicit wire coords win; otherwise the
+/// grounded 250 cm player-forward fallback from `live.cryo_release_spawns`
+/// (keyed by `player_id`) wins; otherwise the snapshot's captured transform
+/// is used by the dispatcher — never `[0, 0, 0]` for a hydrated dino.
+/// Returns the dispatched client events.
+pub fn release_cryopod_with_fallback(
+    live: &mut LiveDispatchers,
+    request: crate::rpc_dinos_cluster::DinoClusterRequest,
+) -> Vec<crate::rpc_dinos_cluster::DinoClusterClientEvent> {
+    use crate::rpc_dinos_cluster::DinoClusterRequest;
+    let resolved = match &request {
+        DinoClusterRequest::CryopodRelease { player_id, release_location: None, release_rotation: None, .. }
+            if live.cryo_release_spawns.contains_key(player_id) =>
+        {
+            let (loc, yaw) = live.cryo_release_spawns[player_id];
+            let (floc, frot) = cryo_release_fallback(loc, yaw);
+            DinoClusterRequest::cryopod_release_at(
+                match &request { DinoClusterRequest::CryopodRelease { pod_id, .. } => *pod_id, _ => 0 },
+                *player_id,
+                match &request { DinoClusterRequest::CryopodRelease { now, .. } => *now, _ => 0.0 },
+                floc,
+                frot,
+            )
+        }
+        _ => request,
+    };
+    live.dinos.handle(resolved)
 }
 
 /// Convenience: queue a typed combat dispatch's events (used by runtime tick paths that

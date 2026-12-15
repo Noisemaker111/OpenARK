@@ -23,7 +23,7 @@ use ark_mods_runtime::profiles::{ArkProfile, ArkTribe};
 use ark_server::LaunchConfig;
 use ark_server::gameplay_world::GameplayWorld;
 use ark_server::live_world_sync::{
-    flush_live_mutations_to_world, hydrate_live_dispatchers_from_world, hydrate_player_into_live,
+    cryo_release_fallback, flush_live_mutations_to_world, hydrate_live_dispatchers_from_world, hydrate_player_into_live,
 };
 use ark_server::net_bridge::LiveDispatchers;
 use ark_server::rpc_combat::CombatServerRpc;
@@ -240,6 +240,8 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     assert!(!ev.is_empty());
 
     let dino_id = u64::from(fx.dino.index + 1);
+    // Stage 88.48: hydration copied the exact `.ark` transform onto the record.
+    assert_eq!(live.dinos.dino(dino_id).map(|d| d.location), Some([600.0, 0.0, 100.0]), "hydrated dino location from World");
     let ev = live.dinos.handle(DinoClusterRequest::Rename { dino_id, name: "Perry II".into() });
     assert!(matches!(ev.first(), Some(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::Renamed { .. })), "dino renamed: {ev:?}");
     let ev = live.dinos.handle(DinoClusterRequest::Whistle { commander: PLAYER_DATA_ID, tribe_id: TRIBE_ID as u64, group: None, whistle: Whistle::FollowAll, single_target: None });
@@ -263,8 +265,16 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     assert!(flush1.dinos_destroyed >= 1, "captured dino removed from World: {flush1:?}");
     assert!(find_by_class(&world, "para_character").is_none(), "no live Parasaur in World after cryo capture");
 
-    let ev = live.dinos.handle(DinoClusterRequest::CryopodRelease { pod_id: 55, player_id: PLAYER_DATA_ID, now: 21.0 });
+    let ev = live.dinos.handle(DinoClusterRequest::cryopod_release_at(55, PLAYER_DATA_ID, 21.0, [1234.5, -678.25, 900.75], [0.0, 135.0, 0.0]));
     assert!(matches!(ev.first(), Some(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::CryopodReleased { .. })), "cryo release: {ev:?}");
+    assert_eq!(live.dinos.dinos.iter().filter(|d| d.id == dino_id).map(|d| (d.location, d.rotation)).next_back(), Some(([1234.5_f32, -678.25, 900.75], [0.0_f32, 135.0, 0.0])), "released dino carries exact impact transform");
+    assert!(live.dinos.dino(dino_id).is_some());
+    // Fallback math: yaw 0 = +X, 250 cm ahead, grounded Z preserved, never origin.
+    let (floc, frot) = cryo_release_fallback([100.0, 200.0, 50.0], 0.0);
+    assert_eq!(floc, [350.0, 200.0, 50.0]);
+    assert_eq!(frot, [0.0, 0.0, 0.0]);
+    let (floc90, _) = cryo_release_fallback([100.0, 200.0, 50.0], 90.0);
+    assert!((floc90[0] - 100.0).abs() < 1e-3 && (floc90[1] - 450.0).abs() < 1e-3 && floc90[2] == 50.0, "yaw-90 fallback: {floc90:?}");
 
     // Suicide -> death bag must land in World on flush.
     let _ = live.combat.dispatch(CombatServerRpc::Suicide { player: 1 }, 22.0);
@@ -286,6 +296,31 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     let dino2 = find_by_class(&reloaded, "para_character").expect("released dino after reload");
     assert_eq!(reloaded.objects().get_str(dino2, reloaded.names(), "TamedName").as_deref(), Some("Perry II"), "dino rename persisted");
     assert_eq!(reloaded.objects().get_i32(dino2, reloaded.names(), "TargetingTeam"), Some(TRIBE_ID), "dino team persisted");
+    // Stage 88.48: exact release coordinates survive SaveWorld + cold reload
+    // within < 1 cm, and no newly spawned dino/structure sits at `[0,0,0]`.
+    let dino_loc = reloaded.objects().location_of(dino2).expect("released dino location");
+    let expect_loc = [1234.5_f32, -678.25, 900.75];
+    for (got, want) in dino_loc[..3].iter().zip(expect_loc.iter()) {
+        assert!((got - want).abs() < 1.0, "released dino exact coord: got {dino_loc:?} want {expect_loc:?}");
+    }
+    assert!((dino_loc[4] - 135.0).abs() < 1.0, "released dino yaw persisted: {dino_loc:?}");
+    // Zero-origin spawn invariant over the whole reloaded world: every
+    // active structure/dino at `[0,0,0]` must be a fixture object legitimately
+    // placed there (foundation/generator at x=0,z=100 in build_fixture are
+    // NOT origin — z=100), so any exact-origin actor is a flush-spawn bug.
+    for id in reloaded.objects().iter_ids() {
+        if !reloaded.objects().is_active(id) {
+            continue;
+        }
+        let Some(c) = reloaded.objects().class_of(id) else { continue };
+        let lower = reloaded.names().resolve(c).to_ascii_lowercase();
+        let is_actor = lower.contains("para_character") || lower.contains("campfire") || lower.contains("droppeditem");
+        if !is_actor {
+            continue;
+        }
+        let loc = reloaded.objects().location_of(id).unwrap_or([f32::NAN; 6]);
+        assert!(loc[..3].iter().any(|v| v.abs() > 1e-6), "zero-origin spawn guard: {lower} at {loc:?}");
+    }
     assert!(find_by_class(&reloaded, "campfire").is_some(), "placed campfire persisted");
     assert!(find_by_class(&reloaded, "droppeditem").is_some(), "death bag persisted");
     let pawn2 = find_by_class(&reloaded, "playerpawn").expect("pawn after reload");

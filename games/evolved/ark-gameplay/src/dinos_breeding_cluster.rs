@@ -176,6 +176,10 @@ pub struct DinoRecord {
     pub harvesting: bool,
     pub prevent_upload: bool,
     pub drag_weight: f32,
+    /// World location `[x, y, z]` in cm (Stage 88.48: `[0; 3]` = unknown/hydrated-nowhere).
+    pub location: [f32; 3],
+    /// World rotation `[pitch, yaw, roll]` in degrees (matches `.ark` `loc[3..6]` order).
+    pub rotation: [f32; 3],
     pub mating_progress: f32,
     pub next_allowed_mating_time: f64,
     pub cryo_unconscious_vulnerable: bool,
@@ -183,7 +187,7 @@ pub struct DinoRecord {
 
 impl DinoRecord {
     pub fn new(id: u64, species: impl Into<String>, sex: Sex) -> Self {
-        Self { id, species: species.into(), sex, name: String::new(), owner_player_id: 0, tribe_id: 0, tamed: false, is_baby: false, baby_age: 1.0, wild_points: [0; STAT_COUNT], tamed_points: [0; STAT_COUNT], colors: [0; 6], xp: 0.0, level: 1, imprint_quality: 0.0, imprint_player_id: 0, next_cuddle_time: 0.0, neutered: false, has_rider: false, saddle_item: None, unconscious: false, aggression: AggressionLevel::Neutral, following: false, follow_target_id: None, attack_target_id: None, move_to: None, landed: false, ordering_group: 0, ignore_group_whistles: false, ignore_all_whistles: false, follow_preset: FollowDistancePreset::Medium, targeting_preset: TamedTargetingRangePreset::High, enable_wandering: false, enable_mating: false, turret_mode: false, harvesting: false, prevent_upload: false, drag_weight: 0.0, mating_progress: 0.0, next_allowed_mating_time: 0.0, cryo_unconscious_vulnerable: false }
+        Self { id, species: species.into(), sex, name: String::new(), owner_player_id: 0, tribe_id: 0, tamed: false, is_baby: false, baby_age: 1.0, wild_points: [0; STAT_COUNT], tamed_points: [0; STAT_COUNT], colors: [0; 6], xp: 0.0, level: 1, imprint_quality: 0.0, imprint_player_id: 0, next_cuddle_time: 0.0, neutered: false, has_rider: false, saddle_item: None, unconscious: false, aggression: AggressionLevel::Neutral, following: false, follow_target_id: None, attack_target_id: None, move_to: None, landed: false, ordering_group: 0, ignore_group_whistles: false, ignore_all_whistles: false, follow_preset: FollowDistancePreset::Medium, targeting_preset: TamedTargetingRangePreset::High, enable_wandering: false, enable_mating: false, turret_mode: false, harvesting: false, prevent_upload: false, drag_weight: 0.0, location: [0.0; 3], rotation: [0.0; 3], mating_progress: 0.0, next_allowed_mating_time: 0.0, cryo_unconscious_vulnerable: false }
     }
     pub fn baby(id: u64, species: impl Into<String>, sex: Sex, mother: &Self, father: &Self, rng: &mut DeterministicRng) -> Self {
         let mut d = Self::new(id, species, sex);
@@ -256,6 +260,8 @@ pub enum DinoClusterError {
     ItemSlotsFull, ElementTransferBlocked, TributeMissing(String),
     BossPlayerLimit, BossDinoLimit, DragWeightExceeded(u64), BossNotStarted,
     PassiveFeedTooSoon, PassiveTooFar, WakeRisk,
+    /// Release location/rotation had a non-finite component (NaN/inf) — Stage 88.48.
+    NonFiniteTransform,
 }
 impl std::fmt::Display for DinoClusterError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{self:?}") }
@@ -545,13 +551,28 @@ pub struct CryoRelease {
     pub player_cryo_sickness_until: f64,
 }
 
-/// Release `pod`. If the player already has cryo sickness active
-/// (`now < sickness_until`), the dino spawns unconscious with 10x incoming
-/// damage vulnerability; otherwise the player gains 300 s of cryo sickness.
+/// Release `pod` at the exact thrown impact point (`release_location` /
+/// `release_rotation`, Stage 88.48). The released dino's `DinoRecord`
+/// transform is overwritten with these values (never `[0; 3]` fallback —
+/// callers with no wire coords must compute a grounded point first, e.g.
+/// the 250 cm player-forward fallback in `live_world_sync`). A non-finite
+/// component is rejected before the pod is consumed. If the player already
+/// has cryo sickness active (`now < sickness_until`), the dino spawns
+/// unconscious with 10x incoming damage vulnerability; otherwise the
+/// player gains 300 s of cryo sickness.
 pub fn release_cryopod(pod: &mut Cryopod, player_sickness_until: f64, now: f64) -> Result<CryoRelease, DinoClusterError> {
+    release_cryopod_at(pod, player_sickness_until, now, pod.snapshot.as_ref().map(|s| s.dino.location).unwrap_or([0.0; 3]), pod.snapshot.as_ref().map(|s| s.dino.rotation).unwrap_or([0.0; 3]))
+}
+
+pub fn release_cryopod_at(pod: &mut Cryopod, player_sickness_until: f64, now: f64, release_location: [f32; 3], release_rotation: [f32; 3]) -> Result<CryoRelease, DinoClusterError> {
+    if !release_location.iter().all(|v| v.is_finite()) || !release_rotation.iter().all(|v| v.is_finite()) {
+        return Err(DinoClusterError::NonFiniteTransform);
+    }
     if pod.is_expired() { return Err(DinoClusterError::PodExpired); }
     let snap = pod.snapshot.take().ok_or(DinoClusterError::PodExpired)?;
     let mut dino = snap.dino;
+    dino.location = release_location;
+    dino.rotation = release_rotation;
     let sick_already = now < player_sickness_until;
     if sick_already { dino.unconscious = true; dino.cryo_unconscious_vulnerable = true; }
     let until = if sick_already { player_sickness_until } else { now + CRYO_SICKNESS_SECS };

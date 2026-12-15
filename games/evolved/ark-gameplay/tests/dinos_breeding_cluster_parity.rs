@@ -196,7 +196,7 @@ fn cryopod_round_trip_and_sickness() {
     capture_dino(&mut d2, &mut pod2, 0.0).unwrap();
     pod2.tick_charge(CRYOPOD_MAX_CHARGE_SECS + 1.0, false);
     assert!(pod2.is_expired());
-    assert_eq!(release_cryopod(&mut pod2, 0.0, 0.0), Err(DinoClusterError::PodExpired));
+    assert_eq!(release_cryopod_at(&mut pod2, 0.0, 0.0, [10.0, 20.0, 30.0], [0.0, 0.0, 0.0]), Err(DinoClusterError::PodExpired));
     // Cryofridge recharges.
     pod2.tick_charge(1.0, true);
     assert!(approx(pod2.charge_remaining_secs as f32, CRYOPOD_MAX_CHARGE_SECS as f32));
@@ -205,10 +205,23 @@ fn cryopod_round_trip_and_sickness() {
     let mut pod3 = Cryopod::new(3, 7);
     let mut d3 = DinoRecord::new(3, "Rex", Sex::Female); d3.tamed = true;
     capture_dino(&mut d3, &mut pod3, 0.0).unwrap();
-    let rel3 = release_cryopod(&mut pod3, 1000.0, 500.0).unwrap();
+    let rel3 = release_cryopod_at(&mut pod3, 1000.0, 500.0, [100.0, 200.0, 300.0], [0.0, 45.0, 0.0]).unwrap();
     assert!(rel3.spawned_unconscious && rel3.dino.unconscious && rel3.dino.cryo_unconscious_vulnerable);
     assert!(approx(rel3.dino.incoming_damage_multiplier(), 10.0));
     assert!((rel3.player_cryo_sickness_until - 1000.0).abs() < 1e-9);
+    // Exact transform overwrite (Stage 88.48).
+    assert_eq!(rel3.dino.location, [100.0, 200.0, 300.0]);
+    assert_eq!(rel3.dino.rotation, [0.0, 45.0, 0.0]);
+    // Non-finite coords are rejected before the pod is consumed.
+    let mut pod4 = Cryopod::new(4, 7);
+    let mut d4 = DinoRecord::new(4, "Rex", Sex::Female); d4.tamed = true;
+    d4.location = [1.0, 2.0, 3.0];
+    capture_dino(&mut d4, &mut pod4, 0.0).unwrap();
+    assert_eq!(release_cryopod_at(&mut pod4, 0.0, 10.0, [f32::INFINITY, 0.0, 0.0], [0.0; 3]), Err(DinoClusterError::NonFiniteTransform));
+    assert!(pod4.snapshot.is_some(), "pod survives non-finite reject");
+    // Legacy wrapper preserves the snapshot transform (capture-time location).
+    let rel4 = release_cryopod(&mut pod4, 0.0, 20.0).unwrap();
+    assert_eq!(rel4.dino.location, [1.0, 2.0, 3.0]);
 }
 
 #[test]
