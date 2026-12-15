@@ -361,6 +361,23 @@ impl BootedServer {
             }
         }
 
+        // Stage 88.47: hydrate the live gameplay dispatchers directly from the booted
+        // `.ark` world (+ `.arktribe`/`.arkprofile`) instead of starting them empty.
+        // Runs here (after boot) so standby `go` delta reloads are covered too.
+        if let Some(ref mut net) = self.network {
+            let report = crate::live_world_sync::hydrate_live_dispatchers_from_world(
+                &self.world,
+                &self.gameplay.profiles,
+                &self.gameplay.tribe_files,
+                &self.gameplay.tribes,
+                &mut net.live,
+            );
+            eprintln!(
+                "live_world_sync hydrate: structures={} turrets={} beds={} dinos={} tamed={} tribes={} container_items={}",
+                report.structures, report.turrets, report.beds, report.dinos, report.tamed_dinos, report.tribes, report.container_items
+            );
+        }
+
         // Synchronize world clock & cooked spawners up to `--parity-start-world` before emitting
         // the parity `StartRow` so both engines start at the exact same simulated world time.
         if self.launch.parity_out.is_some()
@@ -706,6 +723,12 @@ impl BootedServer {
             // cryopod charge) — empty at idle, so this is ~free when unused.
             if let Some(ref mut net) = self.network {
                 net.live.tick_live_subsystems(dt_f32, sim_now);
+                // Stage 88.47: encode queued typed client events (inventory/structure/
+                // combat/dino-cluster/BP notifications) onto real wire RPCs per client.
+                let conns: Vec<u32> = net.player_guids.keys().copied().collect();
+                for cid in conns {
+                    crate::live_world_sync::emit_queued_client_events(net, cid, sim_now);
+                }
             }
 
             self.sync_live_state_to_net();
@@ -850,6 +873,9 @@ impl BootedServer {
 
         let (save_exported_bytes, save_export_byte_identical) = if let Some(ref save_out) = self.launch.save_out {
             let t_save = Instant::now();
+            if let Some(ref mut net) = self.network {
+                let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
+            }
             self.gameplay
                 .persist_all_players(&mut self.world, &self.launch.map_name);
             if let Some(save_dir) = save_out.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -1283,6 +1309,9 @@ impl BootedServer {
             guids.character,
             spawn_pos,
         );
+        // Stage 88.47: seed this player's live FullInventory + combatant from their
+        // restored `.ark` pawn + `.arkprofile` (saved items, hotbar, level/XP/points).
+        crate::live_world_sync::hydrate_player_into_live(&self.world, &self.gameplay, connection_id, steam_id, &mut net.live);
         // Send initial inventory + hotbar snapshot so starter or restored items appear immediately!
         self.send_full_inventory_snapshot(connection_id, guids.inventory_component, false);
         if let Some(ref mut net) = self.network {
@@ -1374,6 +1403,10 @@ impl BootedServer {
     }
 
     fn persist_world_and_profiles_to_disk(&mut self) {
+        // Stage 88.47: flush every live dispatcher mutation back into `World` first.
+        if let Some(ref mut net) = self.network {
+            let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
+        }
         self.gameplay
             .persist_all_players(&mut self.world, &self.launch.map_name);
         if let Some(ref out_path) = self.launch.save_out {
@@ -1388,6 +1421,9 @@ impl BootedServer {
     }
 
     fn on_player_disconnected(&mut self, connection_id: u32) {
+        if let Some(ref mut net) = self.network {
+            let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
+        }
         self.gameplay
             .despawn_player_for_connection(&mut self.world, connection_id);
         if let Some(dir) = self
@@ -2764,13 +2800,16 @@ impl BootedServer {
                                         _ => None,
                                     })
                                     .unwrap_or(0);
-                                let _ = net.live.bp.execute_multi_use(
+                                let result = net.live.bp.execute_multi_use(
                                     &self.world,
                                     &mut self.gameplay.bp_host,
                                     pid,
                                     tid,
                                     use_index,
                                 );
+                                for note in result.notifications {
+                                    net.live.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(note)));
+                                }
                             } else {
                                 let cmd = match args.get(1) {
                                     Some(PropValue::Name(n)) => match n {
@@ -2789,10 +2828,12 @@ impl BootedServer {
                                     &BpNetExecParams::default(),
                                 );
                             }
+                            crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
                         }
                     }
                     _ => {
                         net.live.handle_stock_rpc(connection_id, &rpc_name, &args, sim_now);
+                        crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
                     }
                 }
             }
@@ -2807,6 +2848,9 @@ impl BootedServer {
             "saveworld" => {
                 // Persist live player pawns, inventories, placed structures & `.arkprofile`s,
                 // then export `.ark` v9 cleanly without stalling the tick loop.
+                if let Some(ref mut net) = self.network {
+                    let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
+                }
                 self.gameplay
                     .persist_all_players(&mut self.world, &self.launch.map_name);
                 if let Some(ref out_path) = self.launch.save_out {
