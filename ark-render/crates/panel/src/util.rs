@@ -38,7 +38,11 @@ pub fn stamp() -> String {
 /// when `pid > 0` and `/proc/<pid>` currently exists.
 pub fn read_live_pid(path: &Path) -> Option<u32> {
     let p = std::fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()?;
-    (p > 0 && Path::new(&format!("/proc/{p}")).exists()).then_some(p)
+    #[cfg(target_os = "linux")]
+    let alive = Path::new(&format!("/proc/{p}")).exists();
+    #[cfg(not(target_os = "linux"))]
+    let alive = p == std::process::id();
+    (p > 0 && alive).then_some(p)
 }
 
 pub fn random_token(bytes: usize) -> String {
