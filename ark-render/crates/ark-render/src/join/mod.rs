@@ -244,6 +244,7 @@ pub fn on_load_game_data(mod_count: usize, mod_ids: &[u64]) {
 }
 
 pub fn on_load_map(map: &str) {
+    crate::loadfix::stream_file::on_load_map(map);
     let (now_ms, unix_ms) = (crate::diag::elapsed_ms(), now_unix_ms());
     with_coord(|c| c.on_load_map(map, now_ms, unix_ms));
 }

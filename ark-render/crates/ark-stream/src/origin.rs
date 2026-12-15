@@ -1171,6 +1171,7 @@ pub struct BlockLruCache {
     pub l2_peak_bytes: usize,
     pub l2_restored_blocks: u64,
     pub l2_corrupt_recoveries: u64,
+    mirror: Option<mirror::MirrorStore>,
 }
 
 impl BlockLruCache {
@@ -1271,12 +1272,14 @@ impl BlockLruCache {
             l2_peak_bytes: disk_bytes,
             l2_restored_blocks,
             l2_corrupt_recoveries,
+            mirror: None,
         })
     }
 
     /// Atomically persists the live L2 ring index to `ark-stream-l2.idx` (temp file + rename)
     /// so subsequent launches hit >95–100% warm L2 cache with zero cold re-fetches.
     pub fn flush_index(&mut self) -> io::Result<()> {
+        self.persist_mirror();
         let (Some(dir), Some(f)) = (&self.disk_dir, &self.ring_file) else {
             return Ok(());
         };
@@ -1342,10 +1345,6 @@ impl BlockLruCache {
         g
     }
 
-    pub fn contains_any(&self, key: u64) -> bool {
-        self.ram.contains_key(&key) || self.disk.contains_key(&key)
-    }
-
     /// Looks up a block in L1 RAM.
     pub fn lookup_ram(&mut self, key: u64) -> Option<Arc<Vec<u8>>> {
         let gen_id = self.alloc_gen();
@@ -1370,6 +1369,7 @@ impl BlockLruCache {
         if let Some(hit) = self.lookup_ram(key) {
             return Some(BlockSnapshot::Ram(hit));
         }
+        if let Some(s) = self.mirror_snapshot(key) { return Some(s); }
         let d = self.disk.get_mut(&key)?;
         let was_prefetch = d.from_prefetch && !d.counted_prefetch_hit;
         if was_prefetch {
@@ -1463,6 +1463,7 @@ impl BlockLruCache {
         }
         self.raw_bytes_fetched += raw.len() as u64;
         self.wire_bytes_fetched += wire_bytes.len() as u64;
+        if self.mirror_put(key, &raw) { self.insert_ram(key, raw, from_prefetch); return Ok(()); }
         // Store native raw/LZ4/Zstd representation in L2 so persisted warm reads require 0 ms
         // texture re-transcode (`docs/TEXTURE_WIRE_40X.md` Section 6).
         if codec.is_texwire() {
@@ -1625,12 +1626,6 @@ impl BlockLruCache {
             live.sort_unstable_by_key(|(_, g)| *g);
             self.ram_lru = live.into();
         }
-    }
-
-    pub fn measure_disk_bytes_on_fs(&self) -> u64 {
-        let Some(ref dir) = self.disk_dir else { return 0 };
-        let p = dir.join(L2_RING_FILE_NAME);
-        fs::metadata(p).map(|m| m.len()).unwrap_or(0)
     }
 }
 
@@ -1884,6 +1879,8 @@ pub struct OriginClientConfig {
     /// In-process origin (e.g. `steam_origin::SteamOrigin`). When set it supplies the catalog
     /// and every byte; `server_addr` is then only a label.
     pub source: Option<Arc<dyn OriginSource>>,
+    /// Tiny folder: write every block the game reads into its file there (`origin/mirror.rs`).
+    pub mirror_root: Option<PathBuf>,
 }
 
 /// An origin that lives inside the client: it owns its catalog and serves raw byte ranges.
@@ -1921,12 +1918,15 @@ pub struct LiveStreamCounters {
     pub background_from_origin: u64,
 }
 
-/// One contiguous block run from an [`OriginSource`], split into LZ4 64 KiB wire blocks.
+/// One contiguous block run from an [`OriginSource`], split into 64 KiB wire blocks.
+/// In mirror mode (`raw_passthrough`), skips the LZ4 compress+decompress round-trip because
+/// blocks are written unpacked straight to disk and never enter the packed L2 ring.
 fn fetch_source_run(
     src: &dyn OriginSource,
     meta: &OriginFileMeta,
     first_blk: u32,
     last_blk: u32,
+    raw_passthrough: bool,
 ) -> io::Result<Vec<WireBlock>> {
     let start = first_blk as u64 * ORIGIN_BLOCK_SIZE as u64;
     let end = ((last_blk as u64 + 1) * ORIGIN_BLOCK_SIZE as u64).min(meta.size);
@@ -1939,6 +1939,20 @@ fn fetch_source_run(
             io::ErrorKind::UnexpectedEof,
             format!("origin source returned {} of {} B for {}", raw.len(), end - start, meta.rel_path),
         ));
+    }
+    if raw_passthrough {
+        let mut out = Vec::with_capacity((last_blk - first_blk + 1) as usize);
+        for (i, block) in raw.chunks(ORIGIN_BLOCK_SIZE).enumerate() {
+            out.push(WireBlock {
+                file_id: meta.file_id,
+                block_idx: first_blk + i as u32,
+                raw_len: block.len() as u32,
+                codec: WireCodec::Raw,
+                texwire: None,
+                wire_bytes: block.to_vec(),
+            });
+        }
+        return Ok(out);
     }
     raw_run_to_wire_blocks(meta.file_id, first_blk, last_blk, &raw)
 }
@@ -2004,6 +2018,7 @@ impl Default for OriginClientConfig {
             http_transport: None,
             texwire_decoder: None,
             source: None,
+            mirror_root: None,
         }
     }
 }
@@ -2228,6 +2243,11 @@ mod read_handle;
 pub use read_handle::OriginFileHandle;
 mod handoff;
 pub use handoff::HANDOFF_RAM_BYTES;
+pub mod local_copies;
+pub mod mirror;
+pub use mirror::{MirrorStats, MoveStats};
+mod prefetch_set;
+pub use prefetch_set::{PrefetchSetStats, DEFAULT_PREFETCH_WORKERS};
 
 #[cfg(test)]
 mod flight_tests;
@@ -2278,6 +2298,8 @@ pub struct OriginClient {
     prefetch_worker: Mutex<Option<JoinHandle<()>>>,
     #[cfg(windows)]
     workshop: Arc<crate::workshop_origin::WorkshopOverlay>,
+    active_readset: Mutex<Option<Arc<AtomicBool>>>,
+    has_mirror: bool,
 }
 
 impl OriginClient {
@@ -2413,6 +2435,7 @@ impl OriginClient {
             fp,
         )?));
 
+        if let Some(r) = cfg.mirror_root.clone() { cache.lock().unwrap().attach_mirror(r, Arc::clone(&files)); }
         let flights = Arc::new(flights::FlightRegistry::new());
         let prefetch_q = Arc::new((Mutex::new((VecDeque::with_capacity(64), false)), Condvar::new()));
         let mut worker_handle = None;
@@ -2503,6 +2526,8 @@ impl OriginClient {
             prefetch_worker: Mutex::new(worker_handle),
             #[cfg(windows)]
             workshop: Arc::new(crate::workshop_origin::WorkshopOverlay::new()),
+            active_readset: Mutex::new(None),
+            has_mirror: cfg.mirror_root.is_some(),
         }))
     }
 
@@ -2889,7 +2914,9 @@ impl OriginClient {
                             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "invalid file_id"))?;
                         self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
                         all.extend(match &self.transport {
-                            OriginTransport::Source(src) => fetch_source_run(src.as_ref(), meta, run_start, run_end)?,
+                            OriginTransport::Source(src) => {
+                                fetch_source_run(src.as_ref(), meta, run_start, run_end, self.has_mirror)?
+                            }
                             OriginTransport::Http { url, transport, blocks } => fetch_http_run(
                                 url,
                                 transport.as_ref(),
@@ -3225,7 +3252,7 @@ fn bg_prefetch_loop(
                             .map(|meta| fetch_http_run(url, ht.as_ref(), *blocks, meta, start, end, &http_range_requests)),
                         BgTransport::Source(src, files) => files
                             .get(fid as usize)
-                            .map(|meta| fetch_source_run(src.as_ref(), meta, start, end)),
+                            .map(|meta| fetch_source_run(src.as_ref(), meta, start, end, false)),
                         BgTransport::Tcp(_) => None,
                     };
                     if let Some(Ok(v)) = fetched {

@@ -29,7 +29,7 @@ struct BaseFileHandle {
 }
 
 impl OriginClient {
-    /// Opens a file for a background reader (the unpack-to-disk workers, `materialize.rs`):
+    /// Opens a file for a background reader:
     /// same bytes as [`OriginClient::open_read`], but it is not the game opening a file, so it
     /// leaves the live counters the Tiny panel shows alone (opens, newest path, `.umap` opens,
     /// bytes served) and triggers no map or sibling prefetch. Origin bytes its reads fetch are
@@ -66,6 +66,19 @@ impl OriginFileHandle {
     #[cfg(windows)]
     pub(super) fn from_workshop(handle: crate::workshop_origin::WorkshopFileHandle) -> Self {
         Self { inner: HandleInner::Workshop(handle) }
+    }
+
+    /// True when this handle is served from the dynamic Workshop CDN overlay rather than the base catalog.
+    #[inline]
+    pub fn is_workshop(&self) -> bool {
+        #[cfg(windows)]
+        {
+            matches!(self.inner, HandleInner::Workshop(_))
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
     }
 
     #[inline]
@@ -267,71 +280,101 @@ impl BaseFileHandle {
             }
         }
         if !disk_jobs.is_empty() {
-            let decode_into = |decoded: &mut Vec<Option<Arc<Vec<u8>>>>, job: &(usize, u64, Arc<File>, u64, usize, usize, WireCodec, bool)| {
-                let (idx, key, file, offset, wire_len, raw_len, codec, was_prefetch) = job;
-                let d_start = Instant::now();
-                match BlockLruCache::load_disk_snapshot(file, *offset, *wire_len, *raw_len, *codec) {
-                    Ok(raw) => {
-                        let arc = Arc::new(raw);
-                        let mut c = self.client.cache.lock().unwrap();
-                        c.finish_disk_hit(*key, Arc::clone(&arc), *was_prefetch);
-                        decoded[*idx] = Some(arc);
-                    }
-                    Err(_) => {
-                        let mut c = self.client.cache.lock().unwrap();
-                        c.evict_disk_block(*key);
-                    }
-                }
-                OriginClient::add_stage_ns(&self.client.read_decode_ns, d_start);
-            };
-            if disk_jobs.len() >= 4 {
-                // Parallel decode across the read's own blocks (scoped threads, results
-                // written by index). The game thread still blocks, but on all cores.
+            let any_compressed = disk_jobs.iter().any(|j| !matches!(j.6, WireCodec::Raw));
+            let results: Vec<(usize, u64, bool, Option<Arc<Vec<u8>>>)> = if any_compressed && disk_jobs.len() >= 4 {
+                // Parallel decode for compressed L2 ring blocks, capped at 8 threads so a multi-MiB
+                // read never spawns hundreds of OS threads.
                 let client = Arc::clone(&self.client);
-                let jobs = std::mem::take(&mut disk_jobs);
-                // Results carry their own (snap idx, key, was_prefetch): idx is a position
-                // in `decoded`, not in `jobs` (a read with RAM hits has fewer jobs than
-                // snaps; indexing jobs by snap idx panicked OOB, Dec 13 2026 rig joins).
-                let results: Vec<(usize, u64, bool, Option<Arc<Vec<u8>>>)> = std::thread::scope(|scope| {
-                    let mut handles = Vec::new();
-                    for job in &jobs {
-                        let client = Arc::clone(&client);
-                        handles.push(scope.spawn(move || {
-                            let (idx, key, file, offset, wire_len, raw_len, codec, was_prefetch) = job;
-                            let d_start = Instant::now();
-                            let out = BlockLruCache::load_disk_snapshot(file, *offset, *wire_len, *raw_len, *codec)
-                                .ok()
-                                .map(Arc::new);
-                            OriginClient::add_stage_ns(&client.read_decode_ns, d_start);
-                            (*idx, *key, *was_prefetch, out)
-                        }));
+                let workers = disk_jobs.len().min(8);
+                let chunk_sz = disk_jobs.len().div_ceil(workers);
+                std::thread::scope(|scope| {
+                    let handles: Vec<_> = disk_jobs
+                        .chunks(chunk_sz)
+                        .map(|chunk| {
+                            let client = Arc::clone(&client);
+                            scope.spawn(move || {
+                                chunk
+                                    .iter()
+                                    .map(|(idx, key, file, offset, wire_len, raw_len, codec, was_prefetch)| {
+                                        let d_start = Instant::now();
+                                        let out = BlockLruCache::load_disk_snapshot(file, *offset, *wire_len, *raw_len, *codec)
+                                            .ok()
+                                            .map(Arc::new);
+                                        OriginClient::add_stage_ns(&client.read_decode_ns, d_start);
+                                        (*idx, *key, *was_prefetch, out)
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                        })
+                        .collect();
+                    handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+                })
+            } else {
+                // Uncompressed mirror files (`WireCodec::Raw`) and tiny reads stay on the calling
+                // thread (zero thread-spawn overhead), coalescing contiguous runs on the same file
+                // into one `read_at_exact` syscall.
+                let mut out = Vec::with_capacity(disk_jobs.len());
+                let mut i = 0;
+                while i < disk_jobs.len() {
+                    let (idx, key, ref file, offset, wire_len, raw_len, codec, was_prefetch) = disk_jobs[i];
+                    let d_start = Instant::now();
+                    if matches!(codec, WireCodec::Raw) && wire_len == raw_len {
+                        let mut end = i + 1;
+                        let mut total_bytes = raw_len;
+                        while end < disk_jobs.len() {
+                            let next = &disk_jobs[end];
+                            if matches!(next.6, WireCodec::Raw)
+                                && next.4 == next.5
+                                && Arc::ptr_eq(file, &next.2)
+                                && next.3 == offset + total_bytes as u64
+                                && total_bytes + next.5 <= 4 * 1024 * 1024
+                            {
+                                total_bytes += next.5;
+                                end += 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        if end - i > 1 {
+                            let mut buf = vec![0u8; total_bytes];
+                            if super::read_at_exact(file, offset, &mut buf).is_ok() {
+                                let mut pos = 0;
+                                for j in &disk_jobs[i..end] {
+                                    let slice = buf[pos..pos + j.5].to_vec();
+                                    pos += j.5;
+                                    out.push((j.0, j.1, j.7, Some(Arc::new(slice))));
+                                }
+                                OriginClient::add_stage_ns(&self.client.read_decode_ns, d_start);
+                                i = end;
+                                continue;
+                            }
+                        }
                     }
-                    handles
-                        .into_iter()
-                        .zip(jobs.iter())
-                        .map(|(h, job)| h.join().unwrap_or((job.0, job.1, job.7, None)))
-                        .collect()
-                });
+                    let data = BlockLruCache::load_disk_snapshot(file, offset, wire_len, raw_len, codec)
+                        .ok()
+                        .map(Arc::new);
+                    OriginClient::add_stage_ns(&self.client.read_decode_ns, d_start);
+                    out.push((idx, key, was_prefetch, data));
+                    i += 1;
+                }
+                out
+            };
+            let lock_start = Instant::now();
+            {
+                let mut c = self.client.cache.lock().unwrap();
                 for (idx, key, was_prefetch, data) in results {
                     match data {
                         Some(arc) => {
-                            {
-                                let mut c = self.client.cache.lock().unwrap();
-                                c.finish_disk_hit(key, Arc::clone(&arc), was_prefetch);
-                            }
+                            c.finish_disk_hit(key, Arc::clone(&arc), was_prefetch);
                             decoded[idx] = Some(arc);
                         }
                         None => {
-                            let mut c = self.client.cache.lock().unwrap();
                             c.evict_disk_block(key);
                         }
                     }
                 }
-            } else {
-                for job in &disk_jobs {
-                    decode_into(&mut decoded, job);
-                }
             }
+            OriginClient::add_stage_ns(&self.client.read_lock_ns, lock_start);
         }
         self.finish_read(dst, copy_len, first_blk, decoded, t0)
     }

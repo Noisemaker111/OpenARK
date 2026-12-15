@@ -642,6 +642,17 @@ export function down(lease: RigLease): void {
   } else {
     stopSlotPidDirect(lease.slot, pid);
   }
+  if (rigPid(lease.slot) === pid) {
+    // After a long session ARK is still tearing down when `stop` reports its window closed (Dec 14:
+    // TheIsland after 22 min, "still running after stop", gone within a minute). Wait for the exit
+    // event, then end it: down means the slot's game is gone.
+    sh(["watch-run", "wait", "--pid", String(pid), "--exit", "--stall", "0", "--max", "90s", "--quiet"], { ok: [0, 3, 126], timeoutS: 120 });
+    if (rigPid(lease.slot) === pid) {
+      say(`[${lease.slot}] rig ARK pid ${pid} still running 90 s after stop: terminating it`);
+      sh(["taskkill", "/F", "/PID", String(pid)], { ok: [0, 1, 128] });
+      sh(["watch-run", "wait", "--pid", String(pid), "--exit", "--stall", "0", "--max", "30s", "--quiet"], { ok: [0, 3, 126], timeoutS: 60 });
+    }
+  }
   if (rigPid(lease.slot) === pid) throw new Error(`[${lease.slot}] rig ARK pid ${pid} is still running after stop`);
   say(`[${lease.slot}] rig ARK pid ${pid} closed`);
 }

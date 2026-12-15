@@ -16,12 +16,15 @@ pub mod pack;
 pub mod prefetch;
 pub mod protocol;
 pub mod read_bench;
+pub mod readset;
 pub mod server;
 #[cfg(windows)]
 pub mod steam_origin;
 #[cfg(windows)]
 pub mod workshop_origin;
 pub mod texwire_codec;
+#[cfg(windows)]
+pub mod tiny_disk;
 pub mod texwire_meta;
 pub mod vfs;
 

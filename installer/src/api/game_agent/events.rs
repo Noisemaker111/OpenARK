@@ -149,8 +149,23 @@ pub fn follow(
         let _ = tx.send(());
     });
     let wants_end = until.is_some_and(|u| u.starts_with("crash") || u.starts_with("closed") || u == "any");
+    let wants_screen = until.filter(|u| u.starts_with("screen:"));
+    // Periodic screen probe (like `wait_world`'s `WORLD_PROBE`): if `ui_screen` was logged right
+    // before `EventStream::new` opened the diag tail while the game thread was blocked loading
+    // MainMenu (so the upfront `already_on_screen` timed out), we still match as soon as the
+    // game thread answers instead of waiting out the entire timeout.
+    let mut next_screen_probe = Instant::now() + Duration::from_secs(5);
     let mut seen = Vec::new();
     loop {
+        if let Some(spec) = wants_screen {
+            if Instant::now() >= next_screen_probe {
+                if let Some(ev) = already_on_screen(pid, spec) {
+                    on_event(&ev);
+                    return Ok((seen, Some(ev), "matched".into()));
+                }
+                next_screen_probe = Instant::now() + Duration::from_secs(5);
+            }
+        }
         let running = process::is_alive(pid);
         let (_, events) = stream.poll(Poll { running, exit_code: None }, Instant::now());
         for ev in events {

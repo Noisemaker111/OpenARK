@@ -80,8 +80,9 @@ describe("nothing in the release gate waits on Jon's game (Stage 82)", () => {
     scenarios: { id: string; run: string[] }[];
     retired: { id: string }[];
   };
-  test("every gated scenario runs in a rig slot at the main menu; none logs in to a server", () => {
-    expect(ids).toEqual(["hooks-match-shipping-exe", "tiny-runs-with-fixes", "tiny-not-stale", "chat-and-click-real-exe", "update-button-offers-latest"]);
+  test("every gated scenario runs in a rig slot; none logs in with Jon's Steam account", () => {
+    // tiny-keeps-what-it-loaded joins an --offpc-client testmap as the rig's Goldberg identity.
+    expect(ids).toEqual(["hooks-match-shipping-exe", "tiny-runs-with-fixes", "tiny-keeps-what-it-loaded", "tiny-not-stale", "chat-and-click-real-exe", "update-button-offers-latest"]);
     for (const s of accept.scenarios) expect(ids).toContain(s.run.at(-1)!);
   });
   test("the Steam join scenarios are retired, not silently dropped", () => {

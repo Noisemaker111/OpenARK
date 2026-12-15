@@ -23,6 +23,7 @@ pub const HANDOFF_RAM_BYTES: usize = 32 * 1024 * 1024;
 impl OriginClient {
     /// Stops the background prefetch worker and drops queued work (idempotent).
     pub(super) fn stop_prefetch(&self) {
+        self.cancel_readset_prefetch();
         let (lock, cvar) = &*self.prefetch_q;
         if let Ok(mut g) = lock.lock() {
             g.1 = true;

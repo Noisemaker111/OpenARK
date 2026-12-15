@@ -30,10 +30,11 @@ use crate::origin::{
 
 /// The one message a player sees when Tiny cannot read from Steam.
 pub const TINY_STEAM_KEY_MESSAGE: &str = "Tiny needs ARK's Steam key — open OpenARK and press Install Tiny";
-/// Decompressed chunks kept in RAM (~1 MiB each).
-pub const DEFAULT_MEMO_CHUNKS: usize = 64;
+/// Decompressed chunks kept in RAM (~1 MiB each). Sized so 32 parallel read-set workers
+/// and foreground UE4 reads share boundary chunks without thrashing.
+pub const DEFAULT_MEMO_CHUNKS: usize = 192;
 /// Concurrent chunk GETs for one block run.
-pub const MAX_PARALLEL_CHUNKS: usize = 8;
+pub const MAX_PARALLEL_CHUNKS: usize = 16;
 const LATENCY_SAMPLES: usize = 4096;
 
 /// Fetches one chunk's verified plaintext. The real one is [`CdnFetcher`]; tests use fakes.

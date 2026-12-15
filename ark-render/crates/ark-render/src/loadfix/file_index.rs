@@ -135,6 +135,25 @@ pub(crate) fn note_local_file(norm: &str) {
     let Some((parent, leaf)) = split_parent_leaf(norm) else { return };
     let lock = dir_index();
     if let Ok(mut map) = lock.write() {
+        // Clear any cached `Missing` ancestors that MirrorStore just created on disk.
+        let mut cur = parent;
+        while let Some((anc, child)) = split_parent_leaf(cur) {
+            if !is_indexable_asset_path(cur) {
+                break;
+            }
+            match map.get_mut(anc) {
+                Some(DirEntry::Missing) => {
+                    let mut dirs = std::collections::HashSet::new();
+                    dirs.insert(child.to_ascii_lowercase());
+                    map.insert(anc.to_string(), DirEntry::Present { files: std::collections::HashSet::new(), dirs });
+                }
+                Some(DirEntry::Present { dirs, .. }) => {
+                    dirs.insert(child.to_ascii_lowercase());
+                }
+                None => {}
+            }
+            cur = anc;
+        }
         if let Some(entry) = map.get_mut(parent) {
             match entry {
                 DirEntry::Present { files, .. } => {

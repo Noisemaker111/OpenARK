@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 // accept.json scenarios: each one builds this checkout into a leased rig slot (tools/accept/rig.ts), starts the
 // slot's own ARK the way Jon's app does, and passes only on what the game itself reports (its log, its events,
-// its screens). Jon's ARK is never started, stopped, clicked or joined, and no scenario logs in to a server, so
-// every one runs while he plays (Stage 82: nothing in the release path waits on his game or his Steam session).
+// its screens). Jon's ARK is never started, stopped, clicked or joined, and no scenario logs in with his Steam
+// account (tiny-keeps-what-it-loaded joins an --offpc-client testmap as the rig's Goldberg identity), so every
+// one runs while he plays (Stage 82: nothing in the release path waits on his game or his Steam session).
 //
 //   bun tools/accept/scenarios.ts <id>        run one scenario (accept runs them: `accept run <id>`)
 //   bun tools/accept/scenarios.ts list
@@ -159,7 +160,11 @@ function afterAction(lease: rig.RigLease, pid: number, spec: string, act: () => 
   return r.matched ?? since();
 }
 
-type Scenario = { says: string; run: (lease: rig.RigLease) => Promise<void> | void };
+/** `ownRig`: the scenario runs in its own rig home under its own lease (tools/tiny-joins.ts), so it
+ * holds no shared slot (no VRAM wait for one, no closing a shared slot's idle game). */
+type Scenario =
+  | { says: string; ownRig?: false; run: (lease: rig.RigLease) => Promise<void> | void }
+  | { says: string; ownRig: true; run: () => Promise<void> | void };
 
 const SCENARIOS: Record<string, Scenario> = {
   "hooks-match-shipping-exe": {
@@ -178,6 +183,19 @@ const SCENARIOS: Record<string, Scenario> = {
       expect(f.mode === "both" && f.perfHooks, `Tiny boots with perf hooks and streaming (mode=${f.mode}, perf_hooks=${f.perfHooks})`);
       expect(f.hooks >= 90, `payload activated with ${f.hooks} hooks (>= 90)`);
       expect(f.loadfix >= 4, `${f.loadfix} loadfix CPU fixes active (>= 4)`);
+    },
+  },
+  "tiny-keeps-what-it-loaded": {
+    says: "Jon 12/14: what the player loads is the game, never a parked cache; a re-join downloads nothing",
+    ownRig: true,
+    run() {
+      // tools/tiny-joins.ts runs in its own rig home (a fresh Tiny, its own lease) and exits 1
+      // naming each broken rule.
+      const out = join(rig.root, "target", "accept", "tiny-keeps-what-it-loaded");
+      const p = Bun.spawnSync(["bun.exe", join(rig.root, "tools", "tiny-joins.ts"), "--maps", "TheIsland", "--check", "--out", out], { stdout: "pipe", stderr: "pipe" });
+      const text = p.stdout.toString() + p.stderr.toString();
+      say(text.split(/\r?\n/).filter((l) => /RULE|\| TheIsland/.test(l)).join("\n"));
+      expect(p.exitCode === 0, `fresh Tiny joins TheIsland, re-join fetches 0 bytes from Steam, packed cache empty, nothing stored twice (${out}\\tiny-joins.md)`);
     },
   },
   "tiny-not-stale": {
@@ -241,15 +259,27 @@ async function main(argv: string[]): Promise<number> {
   rmSync(ev, { recursive: true, force: true });
   mkdirSync(ev, { recursive: true });
   say(`scenario ${id}: ${s.says}`);
-  const lease = await rig.acquireOrWait(`accept:${id}`, rig.DEFAULT_LEASE_TTL_S, { wait: true });
   let result: { id: string; ok: boolean; why: string } = { id, ok: false, why: "" };
+  const attempt = async (run: () => Promise<void> | void) => {
+    try {
+      await run();
+      result = { id, ok: true, why: "passed" };
+    } catch (e) {
+      result = { id, ok: false, why: e instanceof Error ? e.message : String(e) };
+      console.error(`FAIL ${result.why}`);
+      if (!(e instanceof Fail) && e instanceof Error && e.stack) console.error(e.stack);
+    }
+  };
+  if (s.ownRig) {
+    await attempt(s.run);
+    writeFileSync(join(ev, "result.json"), JSON.stringify(result, null, 2));
+    say(`${result.ok ? "PASS" : "FAIL"} ${id}; evidence ${ev}`);
+    return result.ok ? 0 : 1;
+  }
+  const run = s.run;
+  const lease = await rig.acquireOrWait(`accept:${id}`, rig.DEFAULT_LEASE_TTL_S, { wait: true });
   try {
-    await s.run(lease);
-    result = { id, ok: true, why: "passed" };
-  } catch (e) {
-    result = { id, ok: false, why: e instanceof Error ? e.message : String(e) };
-    console.error(`FAIL ${result.why}`);
-    if (!(e instanceof Fail) && e instanceof Error && e.stack) console.error(e.stack);
+    await attempt(() => run(lease));
   } finally {
     // A pass leaves the run's session game up for the next scenario (closed after an idle window); anything
     // else closes it, so a broken game is never reused.

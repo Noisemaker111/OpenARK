@@ -4,8 +4,8 @@
 
 use std::fs::File;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
@@ -16,7 +16,8 @@ use crate::{Chunk, DepotKey, Error, ManifestFile, Result, decrypt_chunk, io_err}
 const DIRECTORY_URL: &str = "https://api.steampowered.com/IContentServerDirectoryService/GetServersForSteamPipe/v1/?cell_id=";
 /// Only the best few hosts are used, so keep-alive connections stay warm instead of a fresh
 /// TLS handshake per chunk across ~25 hosts (measured in-game: ~150 KB/s with per-chunk rotation).
-const PREFERRED_HOSTS: usize = 4;
+/// 8 hosts lets 32-48 parallel chunk workers hold 4-6 warm connections per edge cache.
+const PREFERRED_HOSTS: usize = 8;
 
 /// Used when the directory is unreachable or returns nothing usable.
 pub const FALLBACK_HOSTS: [&str; 2] = [
@@ -31,9 +32,54 @@ const MAX_CHUNK_BYTES: u64 = 4 << 20;
 /// Largest SteamPipe manifest response we accept (zipped manifests are a few hundred KiB to a few MiB).
 const MAX_MANIFEST_BYTES: u64 = 64 << 20;
 
-/// A SteamPipe CDN client with host failover. Cheap to share across threads.
+/// Per-host live latency & concurrency state for adaptive fastest-host selection.
+struct HostState {
+    /// EWMA latency in microseconds (`0` = not yet probed).
+    ewma_us: AtomicU64,
+    inflight: AtomicUsize,
+    ok: AtomicU64,
+    err: AtomicU64,
+}
+
+impl HostState {
+    fn new() -> Self {
+        Self {
+            ewma_us: AtomicU64::new(0),
+            inflight: AtomicUsize::new(0),
+            ok: AtomicU64::new(0),
+            err: AtomicU64::new(0),
+        }
+    }
+
+    fn record_ok(&self, us: u64) {
+        self.ok.fetch_add(1, Ordering::Relaxed);
+        let us = us.max(1_000);
+        let prev = self.ewma_us.load(Ordering::Relaxed);
+        let next = if prev == 0 { us } else { (prev * 3 + us) / 4 };
+        self.ewma_us.store(next, Ordering::Relaxed);
+    }
+
+    fn record_err(&self) {
+        self.err.fetch_add(1, Ordering::Relaxed);
+        let prev = self.ewma_us.load(Ordering::Relaxed);
+        let next = prev.max(500_000).saturating_mul(2).min(30_000_000);
+        self.ewma_us.store(next, Ordering::Relaxed);
+    }
+}
+
+/// Snapshot of one CDN host's live traffic and EWMA latency.
+#[derive(Clone, Debug)]
+pub struct HostStat {
+    pub host: String,
+    pub ewma_ms: f64,
+    pub ok: u64,
+    pub err: u64,
+}
+
+/// A SteamPipe CDN client with adaptive fastest-host scheduling and failover. Cheap to share across threads.
 pub struct Cdn {
     hosts: Vec<String>,
+    states: Vec<HostState>,
     agent: ureq::Agent,
     next: AtomicUsize,
 }
@@ -118,8 +164,10 @@ impl Cdn {
         } else {
             hosts
         };
+        let states = (0..hosts.len()).map(|_| HostState::new()).collect();
         Ok(Cdn {
             hosts,
+            states,
             agent,
             next: AtomicUsize::new(0),
         })
@@ -130,8 +178,10 @@ impl Cdn {
         if hosts.is_empty() {
             return Err(Error::Network("no CDN hosts given".into()));
         }
+        let states = (0..hosts.len()).map(|_| HostState::new()).collect();
         Ok(Cdn {
             hosts,
+            states,
             agent: agent(),
             next: AtomicUsize::new(0),
         })
@@ -139,6 +189,21 @@ impl Cdn {
 
     pub fn hosts(&self) -> &[String] {
         &self.hosts
+    }
+
+    /// Per-host traffic and EWMA latency snapshot for diagnostics/benchmarks.
+    pub fn host_stats(&self) -> Vec<HostStat> {
+        self.hosts
+            .iter()
+            .zip(&self.states)
+            .filter(|(_, s)| s.ok.load(Ordering::Relaxed) > 0 || s.err.load(Ordering::Relaxed) > 0)
+            .map(|(h, s)| HostStat {
+                host: h.clone(),
+                ewma_ms: s.ewma_us.load(Ordering::Relaxed) as f64 / 1000.0,
+                ok: s.ok.load(Ordering::Relaxed),
+                err: s.err.load(Ordering::Relaxed),
+            })
+            .collect()
     }
 
     fn get(&self, host: &str, depot: u32, chunk: &Chunk) -> std::result::Result<Vec<u8>, String> {
@@ -160,38 +225,59 @@ impl Cdn {
         Ok(body)
     }
 
-    /// Run `f` against up to [`MAX_ATTEMPTS`] hosts. Each thread sticks to one of the
-    /// [`PREFERRED_HOSTS`] best hosts (so its keep-alive connection is reused) and only moves on
-    /// when that host fails.
+    /// Picks the preferred host with the lowest expected completion time (`ewma_us * (1 + inflight)`),
+    /// so slow or rate-limited CDN nodes are automatically routed around while fast nodes share
+    /// load proportional to their live speed and keep warm TLS connections in `ureq`'s pool.
+    fn pick_host(&self) -> usize {
+        let preferred = self.hosts.len().min(PREFERRED_HOSTS).max(1);
+        if preferred == 1 {
+            return 0;
+        }
+        let rr = self.next.fetch_add(1, Ordering::Relaxed) % preferred;
+        let mut best_idx = rr;
+        let mut best_score = u64::MAX;
+        for off in 0..preferred {
+            let idx = (rr + off) % preferred;
+            let st = &self.states[idx];
+            let ewma = st.ewma_us.load(Ordering::Relaxed);
+            // Unprobed hosts get a low nominal cost (20 ms) so each preferred cache is probed once early.
+            let base = if ewma == 0 { 20_000 } else { ewma };
+            let inflight = st.inflight.load(Ordering::Relaxed) as u64;
+            let score = base.saturating_mul(inflight + 1);
+            if score < best_score {
+                best_score = score;
+                best_idx = idx;
+            }
+        }
+        best_idx
+    }
+
+    /// Run `f` against up to [`MAX_ATTEMPTS`] hosts, starting with the fastest least-loaded
+    /// preferred host and failing over on any error.
     fn with_failover_label<T>(
         &self,
         label: &str,
         mut f: impl FnMut(&str) -> std::result::Result<T, String>,
     ) -> Result<T> {
-        thread_local! {
-            static SLOT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
-        }
-        let preferred = self.hosts.len().min(PREFERRED_HOSTS).max(1);
-        let start = SLOT.with(|slot| match slot.get() {
-            Some(i) => i,
-            None => {
-                let i = self.next.fetch_add(1, Ordering::Relaxed) % preferred;
-                slot.set(Some(i));
-                i
-            }
-        });
+        let start = self.pick_host();
         let mut errors = Vec::new();
         for i in 0..self.hosts.len().min(MAX_ATTEMPTS) {
             let host = (start + i) % self.hosts.len();
-            match f(&self.hosts[host]) {
+            let st = &self.states[host];
+            st.inflight.fetch_add(1, Ordering::Relaxed);
+            let t0 = Instant::now();
+            let res = f(&self.hosts[host]);
+            let us = t0.elapsed().as_micros() as u64;
+            st.inflight.fetch_sub(1, Ordering::Relaxed);
+            match res {
                 Ok(v) => {
-                    if i > 0 {
-                        // That host worked: stay on it next time.
-                        SLOT.with(|slot| slot.set(Some(host % preferred)));
-                    }
+                    st.record_ok(us);
                     return Ok(v);
                 }
-                Err(e) => errors.push(e),
+                Err(e) => {
+                    st.record_err();
+                    errors.push(e);
+                }
             }
         }
         Err(Error::Network(format!("{label}: {}", errors.join("; "))))
@@ -403,7 +489,9 @@ fn agent() -> ureq::Agent {
                 .build(),
         )
         .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_global(Some(Duration::from_secs(60)))
+        .timeout_global(Some(Duration::from_secs(20)))
+        .max_idle_connections(128)
+        .max_idle_connections_per_host(32)
         .user_agent("steam-content/0.1")
         .build()
         .into()

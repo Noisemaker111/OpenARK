@@ -263,6 +263,13 @@ pub(super) fn log_milestone(tag: &str, map: &str) {
     log_workshop_line(tag, map, &ws);
     let mut extra = format_metrics_json(tag, map, &m, fs_bytes);
     append_workshop_json(&mut extra, &ws);
+    // Mirror (Tiny): blocks written into files, files completed, blocks served from them.
+    if let Some(ms) = c.mirror_stats() {
+        extra += &format!(
+            ",\"mirror_blocks_written\":{},\"mirror_bytes_written\":{},\"mirror_files_completed\":{},\"mirror_blocks_served\":{}",
+            ms.blocks_written, ms.bytes_written, ms.files_completed, ms.blocks_served
+        );
+    }
     crate::diag::event("stream_stats", &format!("stream milestone {tag}"), &extra);
 }
 
