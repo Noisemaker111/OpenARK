@@ -133,7 +133,7 @@ describe("ase-thin-seed file classifier & DepotDownloader regex parity", () => {
     }
   });
 
-  test("thin-base plan pulls ONLY base depot 346111 and optional --map adds DLC depot cleanly", () => {
+  test("thin-base plan pulls ONLY base depot 346111 and streams all 13 maps on demand", () => {
     const basePlan = buildDepotDownloaderPlan({
       outDir: "./thin-ark",
       filelistPath: "./thin-ark/filelist.txt",
@@ -143,19 +143,9 @@ describe("ase-thin-seed file classifier & DepotDownloader regex parity", () => {
     expect(basePlan.steps[0]!.appId).toBe(ASE_BASE_APP_ID);
     expect(basePlan.steps[0]!.depotId).toBe(ASE_BASE_WIN_DEPOT_ID);
     expect(basePlan.all13MapsStreamable).toBe(true);
-
-    const prewarmPlan = buildDepotDownloaderPlan({
-      outDir: "./thin-ark",
-      filelistPath: "./thin-ark/filelist.txt",
-      opts: { prewarmMaps: ["ragnarok", "gen2"] },
-    });
-    expect(prewarmPlan.mode).toBe("prewarm-maps");
-    expect(prewarmPlan.steps.length).toBe(3); // base + ragnarok (375354) + gen2 (473857)
-    const rx = compileDepotFilelistRegexes(prewarmPlan.filelistLines);
-    expect(rx.some((r) => r.test("ShooterGame/SeekFreeContent/Maps/Genesis2/Gen2.umap"))).toBe(true);
-    expect(rx.some((r) => r.test("ShooterGame/SeekFreeContent/Maps/Genesis2/Gen2.umap.sm4"))).toBe(false);
-    expect(rx.some((r) => r.test("ShooterGame/SeekFreeContent/Mods/Ragnarok/Ragnarok.umap"))).toBe(true);
-    expect(rx.some((r) => r.test("ShooterGame/SeekFreeContent/Maps/Aberration/Aberration_P.umap"))).toBe(false);
+    const rx = compileDepotFilelistRegexes(basePlan.filelistLines);
+    expect(rx.some((r) => r.test("ShooterGame/SeekFreeContent/Maps/Genesis2/Gen2.umap"))).toBe(false);
+    expect(rx.some((r) => r.test("ShooterGame/SeekFreeContent/Mods/Ragnarok/Ragnarok.umap"))).toBe(false);
   });
 
   test("inspectLocalArkInstall computes exact tiers & 0 regex mismatches on synthetic 13-map tree", () => {

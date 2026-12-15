@@ -2,7 +2,7 @@
 // Land local main commits on GitHub main as plain commits, behind one gate.
 //
 //   bun tools/openark.ts land                 land local main (and everything queued) now
-//   bun tools/openark.ts land --queue <sha>   queue a worker's `openark ready` SHA and return at once
+//   bun tools/openark.ts land --queue <sha> [<sha>...]   queue worker `openark ready` SHAs and return at once
 //
 // The one gate runs every proof the change needs at the same time, then pushes main (fast-forward):
 //   check     tools/check.ts on this PC (skipped when the same tree already passed here)
@@ -34,13 +34,12 @@ import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
 import { enqueue, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
-import { laneChanges, lanePaths } from "./ship-inputs.ts";
 
 const root = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
 if (args.includes("-h") || args.includes("--help")) {
   console.log("usage: openark land                 (runs the one gate on local main + everything queued, then pushes it to origin/main)\n" +
-    "       openark land --queue <sha>    (queue a worker's ready SHA; returns at once, a land takes every queued SHA in one run)");
+    "       openark land --queue <sha> [<sha>...]  (queue worker ready SHAs; returns at once, a land takes every queued SHA in one run)");
   process.exit(0);
 }
 const bun = process.execPath;
@@ -57,23 +56,36 @@ function startBackgroundLand(): string {
 }
 
 if (args.includes("--queue")) {
-  const sha = args[args.indexOf("--queue") + 1];
-  if (!sha || sha.startsWith("-")) {
-    console.error("usage: openark land --queue <sha>");
+  // Every SHA after --queue (or after each repeated --queue) is queued; `--queue A B` used to
+  // silently drop B (Stage 112, Dec 14). All are validated before any is enqueued.
+  const shas: string[] = [];
+  let badArg: string | null = null;
+  let afterQueue = false;
+  for (const a of args) {
+    if (a === "--queue") { afterQueue = true; continue; }
+    if (!afterQueue || a.startsWith("-")) { badArg = a; break; }
+    shas.push(a);
+  }
+  if (badArg !== null || !shas.length) {
+    console.error(badArg !== null ? `openark land --queue: unexpected argument "${badArg}"\nusage: openark land --queue <sha> [<sha>...]` : "usage: openark land --queue <sha> [<sha>...]");
     process.exit(2);
   }
-  const p = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${sha}^{commit}`], { cwd: root, stdout: "pipe" });
-  const full = p.stdout.toString().trim();
-  if (p.exitCode !== 0 || !full) {
-    console.error(`openark land --queue: ${sha} is not a commit in this repository`);
-    process.exit(1);
+  const resolved: { full: string; subject: string }[] = [];
+  for (const sha of shas) {
+    const p = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${sha}^{commit}`], { cwd: root, stdout: "pipe" });
+    const full = p.stdout.toString().trim();
+    if (p.exitCode !== 0 || !full) {
+      console.error(`openark land --queue: ${sha} is not a commit in this repository`);
+      process.exit(1);
+    }
+    const subject = Bun.spawnSync(["git", "log", "-1", "--format=%s", full], { cwd: root, stdout: "pipe" }).stdout.toString().trim();
+    resolved.push({ full, subject });
   }
-  const subject = Bun.spawnSync(["git", "log", "-1", "--format=%s", full], { cwd: root, stdout: "pipe" }).stdout.toString().trim();
   // Append first, look at the lock second: a land that is ending releases first and reads the queue second.
-  enqueue(queueFile, { sha: full, at: new Date().toISOString(), by: subject.slice(0, 120) });
+  for (const { full, subject } of resolved) enqueue(queueFile, { sha: full, at: new Date().toISOString(), by: subject.slice(0, 120) });
   const n = queued(queueFile).length;
   const held = readLock(lockFile);
-  console.log(`queued ${full.slice(0, 10)} ${subject} (${n} waiting)`);
+  for (const { full, subject } of resolved) console.log(`queued ${full.slice(0, 10)} ${subject} (${n} waiting)`);
   if (held && pidAlive(held.pid)) console.log(`land run ${held.run} (pid ${held.pid}) is running; when it ends the next land takes everything queued`);
   else console.log(startBackgroundLand());
   console.log(`Result: the land's {"event":"result"} line in target/land-runs.jsonl; batch.landed / batch.dropped name each SHA.`);
@@ -331,26 +343,7 @@ for (let attempt = 1; ; attempt++) {
   }
   fail(`push FAILED: git push origin main:main (${p.exitCode}):\n${out.slice(-1500)}`);
 }
-const landedSha = sh(["git", "rev-parse", "main"]);
 say(`landed ${sh(["git", "log", "-1", "--format=%h %s"])}`);
-
-// Off-box / GitHub prebuild in the background when player-facing files landed and no newer land is queued:
-//   - Server/panel: Boat off-box release build into local cache only (0% game-box CPU/disk/staging).
-//   - Client: signed payload bundle on this PC + GitHub Actions `release.yml` clean OpenARK.exe prebuild dispatch.
-// Tools, docs and tests alone trigger nothing.
-const touched = laneChanges(changed, lanePaths(root));
-const touchedLanes = (["server", "panel", "client"] as const).filter((l) => touched[l].length > 0);
-if (process.platform === "win32" && queued(queueFile).length === 0 && touchedLanes.length > 0) {
-  const trainLogDir = join(root, "target", "train");
-  mkdirSync(trainLogDir, { recursive: true });
-  const pbLog = join(trainLogDir, `prebuild-${landedSha.slice(0, 10)}-${stamp()}.log`);
-  const pid = spawnDetached(
-    [bun, join(root, "tools", "openark.ts"), "train", "prepare", "--sha", landedSha, "--from-land", "--lanes", touchedLanes.join(",")],
-    root,
-    pbLog,
-  );
-  say(`off-box prebuild started for ${landedSha.slice(0, 10)} (${touchedLanes.join(", ")}) in background (pid ${pid}, log ${pbLog}; 0% game-box load)`);
-}
 
 // Landing never touches players: it waits for `openark train` (Jon says when). A hotfix is named so the Lead asks.
 const hotfixes = sh(["git", "log", "--format=%H%x00%B%x01", `${gatedOn}..main`]).split("\x01").map((c) => {

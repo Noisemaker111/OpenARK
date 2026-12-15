@@ -1,31 +1,23 @@
 #!/usr/bin/env bun
 // The release train: what has landed waits here until Jon says ship.
 //
-//   bun tools/openark.ts train status                      what waits to ship + off-box / GitHub prebuild readiness
-//   bun tools/openark.ts train prepare [--rehearse]        prebuild on Boat (0% game-box load) + GitHub Actions clean exe
+//   bun tools/openark.ts train status                      what waits to ship
 //   bun tools/openark.ts train --dry-run                   what `train` would ship, in which order, and why
 //   bun tools/openark.ts train --rehearse                  full ship rehearsal (prod-gate testmap + GitHub drafts, never players)
 //   bun tools/openark.ts train                             ship it (the Lead runs this on Jon's word; runs from any checkout)
 //
-// Jon, Dec 14: "i dont think we should be updating people and servers 100 a day" and "let me control that",
-// and Stage 110.1: under 60 s from Jon's word to everything live, with ZERO local-PC installer builds and
-// ZERO game-box load on `openark land`.
-//   - Server prebuilds (`train prepare` / `--from-land`) compile strictly off-box on Boat (`offbox.ts`) into
-//     the shared local cache `<git-common-dir>/openark-prebuild/server/` (0% CPU/disk/staging on 203.0.113.11).
+// Jon, Dec 14: "i dont think we should be updating people and servers 100 a day" and "let me control that":
+//   - Server builds compile strictly off-box on Boat (`offbox.ts`, 0% game-box cargo) before hot-swap / handover.
 //   - Client installer (`OpenARK.exe`) is ALWAYS built cleanly on GitHub Actions (`.github/workflows/release.yml`),
-//     never compiled locally on Jon's PC: `train prepare` signs the payload bundle on this PC and dispatches
-//     `release.yml` (`prebuild=true`) into a SHA-keyed draft release that `openark train` verifies and promotes
-//     in-place in ~1 s (or joins/dispatches GitHub Actions on a miss).
+//     never compiled locally on Jon's PC.
 //   - At ship time, `train` syncs its own detached worktree (`target/train-worktree`) to origin/main — never
 //     moving local `main` — and runs Server (vps live -> vps panel -> health) || Client (app-release) in parallel.
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, watch } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { probeClientPrebuild } from "./app-release.ts";
 import { pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
 import { hotfixWhy, queued, spawnDetached } from "./land-queue.ts";
 import { httpClient } from "./server-mcp.ts";
 import { type Lane, LANES, lanePaths, under } from "./ship-inputs.ts";
-import { liveBuildFiles, liveSourceHash, probeLocalServerPrebuild, probeServerPrebuild } from "../ark-render/tools/vps/live.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 
 // ---------- ledger and what waits (pure) ----------
@@ -121,7 +113,7 @@ export function formatWaiting(w: Waiting, max = 15): string {
 /** The ship steps for these lanes: server -> panel -> health runs in parallel with client. */
 export function plan(lanes: Lane[]): string[] {
   const s: string[] = [];
-  if (lanes.includes("server")) s.push("server: openark vps live --maps all (Boat prebuild + hot swap / handover, players stay on)");
+  if (lanes.includes("server")) s.push("server: openark vps live --maps all (Boat off-box build + hot swap / handover, players stay on)");
   if (lanes.includes("panel")) s.push("panel: openark vps panel (website/API restart ~1 s, maps keep running)");
   if (lanes.includes("server") || lanes.includes("panel")) s.push("health: every enabled map online");
   if (lanes.includes("client")) s.push("client: openark app-release --bump patch (parallel with server lane; GitHub clean exe + live swap)");
@@ -145,36 +137,6 @@ export function formatTimingTable(stages: StageTiming[], totalMs: number): strin
   ];
   const widths = [0, 1, 2, 3].map((i) => Math.max(...rows.map((r) => r[i]!.length)));
   return rows.map((r) => `  ${r.slice(0, 4).map((x, i) => x.padEnd(widths[i]!)).join(" | ")}${r[4] ? ` | ${r[4]}` : ""}`).join("\n");
-}
-
-/**
- * Pure plan for `train prepare` so land-triggered prebuilds are provably zero-game-box:
- *   - `fromLand: true` ALWAYS disables VPS staging (`stageServer: false`) and dispatches GitHub
- *     Actions asynchronously (`waitForGitHub: false`).
- *   - Only lanes actually touched/waiting run (unless `rehearse` or `all`).
- */
-export function preparePlan(opts: {
-  waitingLanes: Lane[];
-  explicitLanes?: Lane[];
-  fromLand: boolean;
-  stageFlag: boolean;
-  rehearse: boolean;
-  allFlag: boolean;
-  fullFlag: boolean;
-  noWaitFlag: boolean;
-}): { doServer: boolean; stageServer: boolean; doClient: boolean; forceFull: boolean; waitForGitHub: boolean } {
-  const active = opts.explicitLanes?.length ? opts.explicitLanes : opts.waitingLanes;
-  const doServer = opts.rehearse || opts.allFlag || active.includes("server") || active.includes("panel");
-  const doClient = opts.rehearse || opts.allFlag || active.includes("client") || opts.fullFlag;
-  const stageServer = !opts.fromLand && (opts.stageFlag || opts.rehearse);
-  const waitForGitHub = !opts.fromLand && !opts.noWaitFlag;
-  return {
-    doServer,
-    stageServer,
-    doClient,
-    forceFull: opts.fullFlag || opts.rehearse,
-    waitForGitHub,
-  };
 }
 
 // ---------- git & canonical repo paths ----------
@@ -202,14 +164,13 @@ const target = join(mainRoot, "target");
 const ledgerFile = join(target, "train.jsonl");
 const landLock = join(target, "land.lock");
 const landQueue = join(target, "land-queue.jsonl");
-const prebuildLock = join(target, "train-prebuild.lock");
 const trainWorktreeDir = join(target, "train-worktree");
 
 const git = (args: string[], ok = false) => gitIn(callerRoot, args, ok);
 
 /**
- * Syncs `<mainRoot>/target/train-worktree` to detached `sha` so `train` and `train prepare`
- * run from ANY checkout without touching the caller's branch or moving local `main`.
+ * Syncs `<mainRoot>/target/train-worktree` to detached `sha` so `train`
+ * runs from ANY checkout without touching the caller's branch or moving local `main`.
  */
 function ensureTrainWorktree(sha: string, say: (s: string) => void): string {
   mkdirSync(target, { recursive: true });
@@ -383,34 +344,36 @@ async function rehearseHealth(testmap: string, say: (s: string) => void): Promis
  * pair that differs from the current checkout's build (so `ark promote --testmap` performs a real
  * hot-swap + canary window instead of saying "already current").
  */
-async function ensureRehearseTestmap(testmap: string, worktree: string, say: (s: string) => void): Promise<void> {
-  const files = liveBuildFiles(join(worktree, "ark-render"));
-  const sourceHash = liveSourceHash(files, join(worktree, "ark-render"));
+async function ensureRehearseTestmap(testmap: string, say: (s: string) => void): Promise<void> {
   const script = `set -euo pipefail
 TM=${shQuote(testmap)}
-CUR_H=""
-RF=${shQuote(`/srv/ark/dev-build-live/prebuild/${sourceHash}.json`)}
-if [ -f "$RF" ]; then
-  CUR_H=$(bun -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log((r.arkfixHash||"").slice(0,12)+"-"+(r.livemodsHash||"").slice(0,12));' "$RF" 2>/dev/null || true)
-fi
-# Check if testmap is already running with --prod-gate --supervised AND different libraries from CUR_H
+LATEST_H=""
+for d in $(ls -dt /srv/ark/dev-build-live/ark-render/live/*-* 2>/dev/null || true); do
+  name=$(basename "$d")
+  case "$name" in gate-*) continue ;; esac
+  if [ -f "$d/libarkfix.so" ] && [ -f "$d/liblivemods.so" ]; then
+    LATEST_H="$name"
+    break
+  fi
+done
+# Check if testmap is already running with --prod-gate --supervised AND different libraries from LATEST_H
 if st=$(/srv/ark/bin/ark testmap status "$TM" --json 2>/dev/null); then
   ok=$(bun -e 'const s=JSON.parse(process.argv[1]); console.log((s.running||s.state==="online") && s.prod_gate && s.supervised ? "1" : "0");' "$st" 2>/dev/null || echo 0)
   if [ "$ok" = "1" ]; then
     af=$(bun -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).sha256.slice(0,12))}catch{}' "/srv/ark/testmaps/$TM/state/arkfix-loaded.json")
     lm=$(bun -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).sha256.slice(0,12))}catch{}' "/srv/ark/testmaps/$TM/state/livemods-loaded.json")
-    if [ -n "$af" ] && [ -n "$lm" ] && [ "$af-$lm" != "$CUR_H" ]; then
+    if [ -n "$af" ] && [ -n "$lm" ] && [ "$af-$lm" != "$LATEST_H" ]; then
       echo "REHEARSE_TM_READY $TM ($af-$lm)"
       exit 0
     fi
   fi
 fi
-# Pick a recent hot-swap-capable live build dir different from CUR_H so promote does a real hot-swap.
+# Pick an older hot-swap-capable live build dir different from LATEST_H so promote does a real hot-swap.
 BASE_DIR=""
 for d in $(ls -dt /srv/ark/dev-build-live/ark-render/live/*-* 2>/dev/null || true); do
   name=$(basename "$d")
   case "$name" in gate-*) continue ;; esac
-  [ "$name" = "$CUR_H" ] && continue
+  [ "$name" = "$LATEST_H" ] && continue
   if [ -f "$d/libarkfix.so" ] && [ -f "$d/liblivemods.so" ]; then
     BASE_DIR="$d"
     break
@@ -419,7 +382,7 @@ done
 EXTRA=""
 if [ -n "$BASE_DIR" ]; then
   EXTRA="--arkfix $BASE_DIR/libarkfix.so --livemods $BASE_DIR/liblivemods.so"
-  echo "booting $TM with baseline $(basename "$BASE_DIR") (target is \${CUR_H:-fresh})"
+  echo "booting $TM with baseline $(basename "$BASE_DIR") (newest is \${LATEST_H:-none})"
 else
   echo "booting $TM with default /srv/ark/bin libraries"
 fi
@@ -456,169 +419,7 @@ async function status(): Promise<number> {
   console.log(`last train: ${last && last.event === "ship" ? `${last.at} ${last.ok ? "shipped" : "FAILED"} ${last.lanes.join(", ")} at ${last.sha.slice(0, 10)}${last.ok ? "" : ` (${last.why})`}` : "none yet"}`);
   const q = queued(landQueue);
   console.log(`land queue: ${q.length ? `${q.length} waiting to land (${q.map((e) => e.sha.slice(0, 10)).join(", ")})` : "empty"}`);
-
-  // Prebuild readiness for origin/main
-  const pbLock = readLock(prebuildLock);
-  if (pbLock && pidAlive(pbLock.pid)) {
-    console.log(`prebuild: running now (${pbLock.run}, pid ${pbLock.pid})`);
-  } else {
-    try {
-      const clientPb = probeClientPrebuild(callerRoot, sha);
-      const wt = existsSync(join(trainWorktreeDir, ".git")) && gitIn(trainWorktreeDir, ["rev-parse", "HEAD"], true) === sha ? trainWorktreeDir : null;
-      const localSrv = wt ? probeLocalServerPrebuild(join(wt, "ark-render")) : null;
-      const srvPb = wt ? await probeServerPrebuild(join(wt, "ark-render")).catch(() => null) : null;
-      const srvText = srvPb
-        ? srvPb.vpsBuilt && srvPb.staged
-          ? "ready (built+staged)"
-          : srvPb.localBuilt
-            ? `Boat-built (${srvPb.place ?? "offbox"}, not staged on box yet)`
-            : srvPb.vpsBuilt
-              ? "on VPS (not staged)"
-              : "miss"
-        : localSrv?.built
-          ? `Boat-built (${localSrv.place ?? "offbox"})`
-          : "unknown (run train prepare)";
-      console.log(
-        `prebuild (${sha.slice(0, 10)}): server ${srvText} | client ${clientPb.tag} (${clientPb.mode}) payload=${clientPb.payloadReady ? "ready" : "miss"} github-exe=${clientPb.githubState}${clientPb.why ? ` (${clientPb.why})` : ""}`,
-      );
-    } catch {}
-  }
-
   console.log(w.lanes.length ? `ship: Jon's word, then openark train (${plan(w.lanes).map((s) => s.split(":")[0]).join(" | ")})` : "nothing player-facing to ship");
-  return 0;
-}
-
-/**
- * Prebuilds off-box on Boat (0% game-box load by default) + signs payload locally and dispatches
- * GitHub Actions clean `OpenARK.exe` prebuild ahead of Jon's word.
- */
-async function prepare(args: string[]): Promise<number> {
-  const opt = (f: string) => {
-    const i = args.indexOf(f);
-    return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined;
-  };
-  const fromLand = args.includes("--from-land");
-  const rehearse = args.includes("--rehearse");
-  const testmap = opt("--testmap") ?? "train-rehearse";
-  const ciRef = opt("--ci-ref");
-  const explicitLanes = opt("--lanes")
-    ?.split(",")
-    .map((s) => s.trim())
-    .filter((s): s is Lane => LANES.includes(s as Lane));
-  const run = new Date().toISOString().replace(/[:.]/g, "-");
-  const t0 = performance.now();
-  mkdirSync(join(target, "train"), { recursive: true });
-  const logFile = join(target, "train", `prepare-${run}.log`);
-  const logStream = createWriteStream(logFile, { flags: "a" });
-  const log = (s: string) => {
-    try {
-      logStream.write(s);
-    } catch {}
-  };
-  const say = (s: string) => {
-    const line = `[${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${s}`;
-    console.log(line);
-    log(line + "\n");
-  };
-
-  git(["fetch", "-q", "origin", "main", "--tags"], true);
-  const refArg = opt("--sha") ?? opt("--ref") ?? (rehearse && git(["branch", "--show-current"]) !== "main" ? "HEAD" : "origin/main");
-  const sha = git(["rev-parse", refArg]);
-  say(`train prepare ${sha.slice(0, 10)} (${refArg})${fromLand ? " [from-land: 0% game-box load]" : ""}${rehearse ? ` + rehearse testmap ${testmap}` : ""} (log ${logFile})`);
-
-  const lock = takeLock(prebuildLock, { pid: process.pid, run: `prebuild-${sha.slice(0, 10)}`, at: new Date().toISOString() });
-  if (!lock.ok) {
-    const holder = readLock(prebuildLock);
-    if (holder?.run === `prebuild-${sha.slice(0, 10)}` && pidAlive(holder.pid)) {
-      say(`prebuild for ${sha.slice(0, 10)} already running (pid ${holder.pid}); waiting for it`);
-      await waitForLockFree(prebuildLock, 20 * 60_000, `prebuild ${sha.slice(0, 10)}`, say);
-      return 0;
-    }
-    say(`another prebuild is running (${lock.why}); waiting for it to finish`);
-    await waitForLockFree(prebuildLock, 20 * 60_000, "previous prebuild", say);
-    const retry = takeLock(prebuildLock, { pid: process.pid, run: `prebuild-${sha.slice(0, 10)}`, at: new Date().toISOString() });
-    if (!retry.ok) throw new Error(`could not acquire prebuild lock: ${retry.why}`);
-  }
-  const release = () => {
-    if (readLock(prebuildLock)?.pid === process.pid) releaseLock(prebuildLock);
-  };
-  process.on("exit", release);
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(130));
-
-  const wt = ensureTrainWorktree(sha, say);
-  const bun = process.execPath;
-  const openark = join(wt, "tools", "openark.ts");
-  const w = waiting(sha, readLedger(ledgerFile));
-  const prep = preparePlan({
-    waitingLanes: w.lanes,
-    explicitLanes,
-    fromLand,
-    stageFlag: args.includes("--stage"),
-    rehearse,
-    allFlag: args.includes("--all"),
-    fullFlag: args.includes("--full"),
-    noWaitFlag: args.includes("--no-wait"),
-  });
-  if (!prep.doServer && !prep.doClient) {
-    say("nothing player-facing waits to prebuild");
-    return 0;
-  }
-
-  const timings: StageTiming[] = [];
-  const jobs: Promise<boolean>[] = [];
-  if (prep.doServer) {
-    jobs.push(
-      runStep({
-        name: "server",
-        lane: "server",
-        sha,
-        run: `prepare-${run}`,
-        cwd: wt,
-        cmd: [bun, openark, "vps", "live", "--prebuild", ...(prep.stageServer ? ["--stage"] : [])],
-        env: { ARK_LIVE_MAIN_WS: "1" },
-        recordLedger: false,
-        say,
-        log,
-        timings,
-      }),
-    );
-  }
-  if (prep.doClient) {
-    jobs.push(
-      runStep({
-        name: "client",
-        lane: "client",
-        sha,
-        run: `prepare-${run}`,
-        cwd: wt,
-        cmd: [
-          bun, openark, "app-release", "--prebuild",
-          ...(prep.forceFull ? ["--full"] : []),
-          ...(prep.waitForGitHub ? [] : ["--no-wait"]),
-          ...(ciRef ? ["--ci-ref", ciRef] : []),
-        ],
-        env: { CARGO_TARGET_DIR: join(mainRoot, "target") },
-        recordLedger: false,
-        say,
-        log,
-        timings,
-      }),
-    );
-  }
-  const results = await Promise.all(jobs);
-  if (!results.every(Boolean)) {
-    say("prebuild FAILED");
-    console.log(formatTimingTable(timings, performance.now() - t0));
-    return 1;
-  }
-  if (rehearse && !fromLand) {
-    const tmStart = performance.now();
-    await ensureRehearseTestmap(testmap, wt, say);
-    timings.push({ name: "rehearse-tm", lane: "prep", ms: Math.round(performance.now() - tmStart), ok: true });
-  }
-  const totalMs = Math.round(performance.now() - t0);
-  console.log(formatTimingTable(timings, totalMs));
-  say(`prebuild ${prep.waitForGitHub ? "ready" : "dispatched"} for ${sha.slice(0, 10)} in ${(totalMs / 1000).toFixed(1)}s`);
   return 0;
 }
 
@@ -699,15 +500,9 @@ async function train(args: string[]): Promise<number> {
     return 0;
   }
 
-  // If a land-triggered prebuild for this exact SHA is already in flight, join it instead of duplicating work.
-  const pbLock = readLock(prebuildLock);
-  if (pbLock && pbLock.run === `prebuild-${sha.slice(0, 10)}` && pidAlive(pbLock.pid)) {
-    await waitForLockFree(prebuildLock, 20 * 60_000, `in-flight prebuild for ${sha.slice(0, 10)}`, say);
-  }
-
   // Always ship from our own detached worktree on `sha` — works from any checkout, never moves local main.
   const wt = ensureTrainWorktree(sha, say);
-  if (rehearse) await ensureRehearseTestmap(testmap, wt, say);
+  if (rehearse) await ensureRehearseTestmap(testmap, say);
   timings.push({ name: "prep", lane: "prep", ms: Math.round(performance.now() - prepStart), ok: true });
 
   say(`shipping ${lanes.join(", ")} (${why}) — server+panel+health || client`);
@@ -809,13 +604,12 @@ async function train(args: string[]): Promise<number> {
 async function main(args: string[]): Promise<number> {
   const sub = args[0];
   if (sub === "-h" || sub === "--help" || sub === "help") {
-    console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 9).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 8).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     return 0;
   }
   if (sub === "status") return status();
-  if (sub === "prepare") return prepare(args.slice(1));
   if (sub && !sub.startsWith("--")) {
-    console.error(`unknown train command "${sub}" (openark train status | prepare | [--dry-run] [--rehearse])`);
+    console.error(`unknown train command "${sub}" (openark train status | [--dry-run] [--rehearse])`);
     return 2;
   }
   return train(args);

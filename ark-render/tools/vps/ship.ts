@@ -351,7 +351,6 @@ export async function cmdShip(args: string[]) {
     process.exit(1);
   }
   const skipClient = has("--skip-client");
-  const keepWarm = has("--keep-warm");
   const withClient = has("--with-client");
   const forceLegacy = has("--legacy");
   const foreground = has("--foreground");
@@ -446,7 +445,6 @@ export async function cmdShip(args: string[]) {
     headSha,
     dryRun,
     offline,
-    keepWarm,
     maps,
     stageMap,
     note,
@@ -731,7 +729,6 @@ async function runLegacyShip(ctx: {
   headSha: string;
   dryRun: boolean;
   offline: boolean;
-  keepWarm: boolean;
   maps?: string;
   stageMap: string;
   note?: string;
@@ -742,7 +739,7 @@ async function runLegacyShip(ctx: {
   timed: <T>(name: string, f: () => Promise<T>) => Promise<T>;
   fail: (msg: string) => never;
 }) {
-  const { headSha, dryRun, offline, keepWarm, maps, stageMap, note, payload, plan, t0, timings, timed } = ctx;
+  const { headSha, dryRun, offline, maps, stageMap, note, payload, plan, t0, timings, timed } = ctx;
   const fail: (msg: string) => never = ctx.fail;
   const payloadDll = join(TARGET_DIR, "vps", "ark_payload.dll");
   if (dryRun) {
@@ -799,7 +796,7 @@ async function runLegacyShip(ctx: {
   if (needs.stage.length) {
     const tm = stageTestmapName(stageMap);
     if (dryRun) {
-      console.log(`[ship] would stage ${needs.stage.join(" + ")} with 'ark stage all' on warm testmap ${tm}${keepWarm ? " (kept warm)" : ""}`);
+      console.log(`[ship] would stage ${needs.stage.join(" + ")} with 'ark stage all' on testmap ${tm}`);
     } else {
       await timed("stage", async () => {
         const w = await queryVpsWarmStatus(tm);
@@ -809,7 +806,7 @@ async function runLegacyShip(ctx: {
           if (c) fail(`warm up failed (exit ${c})`);
         }
         const c = await runStage(["all", "--map", stageMap, "--testmap", tm]);
-        if (!warm && !keepWarm) await runWarm(["down", "--map", stageMap]);
+        if (!warm) await runWarm(["down", "--map", stageMap]);
         if (c) fail(`staging failed (exit ${c}); nothing was promoted`);
       });
     }

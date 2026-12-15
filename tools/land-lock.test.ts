@@ -106,4 +106,37 @@ describe("land --queue", () => {
       releaseLock(lock);
     }
   });
+
+  test("--queue A B enqueues both; one invalid SHA enqueues none; bare --queue exits 2", () => {
+    const root = resolve(import.meta.dir, "..");
+    const lock = join(root, "target", "land.lock");
+    const queue = join(root, "target", "land-queue.jsonl");
+    if (existsSync(lock) || existsSync(queue)) return; // a real land or queue in this checkout; never touch them
+    expect(takeLock(lock, me(process.pid, "test-holder")).ok).toBe(true);
+    try {
+      const gitSha = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: root, stdout: "pipe" }).stdout.toString().trim();
+      const [head, prev] = [gitSha("rev-parse", "HEAD"), gitSha("rev-parse", "HEAD~1")];
+      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", head, prev], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      expect(p.exitCode).toBe(0);
+      expect(p.stdout.toString()).toContain(`queued ${head.slice(0, 10)}`);
+      expect(p.stdout.toString()).toContain(`queued ${prev.slice(0, 10)}`);
+      expect(p.stdout.toString()).toContain("(2 waiting)");
+      const lines = () => readFileSync(queue, "utf8").trim().split("\n");
+      expect(lines()).toHaveLength(2);
+      expect(lines().join("\n")).toContain(`"sha":"${head}"`);
+      expect(lines().join("\n")).toContain(`"sha":"${prev}"`);
+
+      const bad = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "HEAD~2", "not-a-commit"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      expect(bad.exitCode).toBe(1);
+      expect(bad.stderr.toString()).toContain("not-a-commit is not a commit");
+      expect(lines()).toHaveLength(2); // nothing enqueued when any SHA is invalid
+
+      const bare = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      expect(bare.exitCode).toBe(2);
+      expect(lines()).toHaveLength(2);
+    } finally {
+      rmSync(queue, { force: true });
+      releaseLock(lock);
+    }
+  }, 60_000);
 });

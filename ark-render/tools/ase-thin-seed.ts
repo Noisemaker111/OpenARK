@@ -240,8 +240,6 @@ export interface ClassifyOptions {
   keepPdb?: boolean;
   /** Keep one locale locally under `Content/Localization/Game/<locale>` (default `en` streamed; set to `en` to keep local). */
   keepLocale?: string | null;
-  /** Optional map keys to pre-warm locally instead of streaming on demand. */
-  prewarmMaps?: readonly string[];
   /** Exclude local non-Steam runtime artifacts (`Saved/`, `ark-render-diag.jsonl`, `payload-*.dll`, `run-*.dll`). */
   ignoreLocalRuntime?: boolean;
 }
@@ -323,7 +321,6 @@ export function classifyAseFile(relPath: string, opts: ClassifyOptions = {}): Fi
   const lower = norm.toLowerCase();
   const keepPdb = opts.keepPdb ?? false;
   const keepLocale = opts.keepLocale?.toLowerCase() ?? null;
-  const prewarmSet = new Set((opts.prewarmMaps ?? []).map((m) => m.toLowerCase()));
 
   // 1. Dead-weight drops first (never downloaded for thin clients or SM5 DX11 origins).
   if (lower.endsWith(".sm4")) {
@@ -386,16 +383,9 @@ export function classifyAseFile(relPath: string, opts: ClassifyOptions = {}): Fi
     return { tier: "keep-core", bucket: "core:engine", reason: "UE4.5 Engine runtime/shaders/config" };
   }
 
-  // 3. All 13 official maps (streamed on demand unless explicitly pre-warmed via --map).
+  // 3. All 13 official maps (streamed on demand via -arkstream).
   for (const spec of ALL_13_ASE_MAPS) {
     if (spec.pathPrefixes.some((p) => hasDirPrefix(lower, p))) {
-      if (prewarmSet.has(spec.key)) {
-        return {
-          tier: "keep-core",
-          bucket: `map:${spec.key}`,
-          reason: `Pre-warmed map '${spec.displayName}' (--map)`,
-        };
-      }
       return {
         tier: "stream-on-demand",
         bucket: `map:${spec.key}`,
@@ -444,15 +434,10 @@ export function classifyAseFile(relPath: string, opts: ClassifyOptions = {}): Fi
  * `keep-core` files from base Depot `346111` (AppID `346110`), strictly excluding `.sm4`, `.pdb`,
  * `ShooterGameServer.exe`, `SeekFreeContent/`, `Content/Maps/*`, `Content/PrimalEarth/*`,
  * `Content/Mods/*`, `Content/Movies/*`, and all DLC map trees.
- *
- * Optionally appends map-specific SM5 regexes when `--map <MapName|all>` pre-warming is requested.
  */
 export function generateDepotFilelistRegexes(opts: ClassifyOptions = {}): string[] {
   const keepPdb = opts.keepPdb ?? false;
   const keepLocale = opts.keepLocale?.toLowerCase() ?? null;
-  const prewarmMaps = (opts.prewarmMaps ?? [])
-    .map((m) => resolveMapSpec(m))
-    .filter((m): m is AseMapSpec => m !== null);
 
   const lines: string[] = [
     // Root manifests & PackageInfo.bin
@@ -472,14 +457,6 @@ export function generateDepotFilelistRegexes(opts: ClassifyOptions = {}): string
   if (keepLocale) {
     const esc = keepLocale.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     lines.push(`regex:^(?i)ShooterGame/Content/Localization/Game/${esc}/.+$`);
-  }
-
-  // Optional per-map pre-warm rules (strictly SM5 — excludes .sm4!)
-  for (const spec of prewarmMaps) {
-    for (const prefix of spec.pathPrefixes) {
-      const esc = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      lines.push(`regex:^(?i)${esc}/(?!.*\\.sm4$).+$`);
-    }
   }
 
   return lines;
@@ -514,7 +491,7 @@ export interface DepotDownloadStep {
 }
 
 export interface SeedDownloadPlan {
-  mode: "thin-base-all-13-maps" | "prewarm-maps";
+  mode: "thin-base-all-13-maps";
   outDir: string;
   filelistLines: string[];
   steps: DepotDownloadStep[];
@@ -530,9 +507,6 @@ export function buildDepotDownloaderPlan(params: {
   useQr?: boolean;
 }): SeedDownloadPlan {
   const opts = params.opts ?? {};
-  const prewarmSpecs = (opts.prewarmMaps ?? [])
-    .map((m) => resolveMapSpec(m))
-    .filter((m): m is AseMapSpec => m !== null);
   const filelistLines = generateDepotFilelistRegexes(opts);
 
   const authArgs = params.username
@@ -566,38 +540,8 @@ export function buildDepotDownloaderPlan(params: {
     },
   ];
 
-  // If caller asked to pre-warm specific DLC maps locally, add each unique DLC depot step.
-  const seenDepots = new Set<number>([ASE_BASE_WIN_DEPOT_ID]);
-  for (const spec of prewarmSpecs) {
-    if (spec.steamDlcAppId === null) continue;
-    if (spec.steamWinDepotId !== null && seenDepots.has(spec.steamWinDepotId)) continue;
-    if (spec.steamWinDepotId !== null) seenDepots.add(spec.steamWinDepotId);
-    const args = [
-      "-app",
-      String(ASE_BASE_APP_ID),
-      ...(spec.steamWinDepotId !== null ? ["-depot", String(spec.steamWinDepotId)] : ["-all-platforms"]),
-      "-os",
-      "windows",
-      "-osarch",
-      "64",
-      "-filelist",
-      params.filelistPath,
-      "-dir",
-      params.outDir,
-      ...authArgs,
-    ];
-    steps.push({
-      label: `Optional Pre-Warm DLC: ${spec.displayName} (DLC AppID ${spec.steamDlcAppId}${spec.steamWinDepotId ? ` / Depot ${spec.steamWinDepotId}` : ""})`,
-      appId: ASE_BASE_APP_ID,
-      depotId: spec.steamWinDepotId,
-      dlcAppId: spec.steamDlcAppId,
-      filelistPath: params.filelistPath,
-      args,
-    });
-  }
-
   return {
-    mode: prewarmSpecs.length > 0 ? "prewarm-maps" : "thin-base-all-13-maps",
+    mode: "thin-base-all-13-maps",
     outDir: params.outDir,
     filelistLines,
     steps,
@@ -912,7 +856,6 @@ function parseCli(argv: string[]) {
     json: false,
     keepPdb: false,
     arkRoot: DEFAULT_ARK_ROOT,
-    map: undefined as string | undefined,
     outDir: "./ark-thin-client",
     writeManifest: undefined as string | undefined,
     username: undefined as string | undefined,
@@ -937,9 +880,6 @@ function parseCli(argv: string[]) {
       case "--ark-root":
       case "--root":
         args.arkRoot = argv[++i] ?? args.arkRoot;
-        break;
-      case "--map":
-        args.map = argv[++i];
         break;
       case "--out-dir":
       case "--dir":
@@ -970,7 +910,6 @@ function main() {
   --inspect-local           Read-only scan of local Steam ARK install across all 13 maps + Mods
   --ark-root <path>         ARK root for --inspect-local (default: ${DEFAULT_ARK_ROOT})
   --dry-run                 Print DepotDownloader commands & exact -filelist without downloading
-  --map <name[,name]|all>   Optional map(s) to pre-warm locally (default: none -> stream all 13 maps)
   --keep-pdb                Keep 336 MB ShooterGame.pdb instead of 22.8 KiB ark_symbols.bin
   --locale <code>           Keep one locale locally (default: stream en, drop other 25 locales)
   --out-dir <path>          Target directory for DepotDownloader plan (default: ./ark-thin-client)
@@ -980,11 +919,9 @@ function main() {
     return;
   }
 
-  const prewarmSpecs = parseMapSelection(cli.map);
   const opts: ClassifyOptions = {
     keepPdb: cli.keepPdb,
     keepLocale: cli.locale,
-    prewarmMaps: prewarmSpecs.map((m) => m.key),
   };
 
   if (cli.inspectLocal) {
