@@ -102,6 +102,8 @@ export interface RustEnginePlan {
   tick_hz: number;
   /** Optional host name recorded in the report. */
   host?: string;
+  /** Optional explicit comma-separated Workshop mod IDs (or `""` for vanilla) passed to both sides. */
+  mods?: string;
 }
 
 export type ParityRunPlan = RunPlan & { rust?: RustEnginePlan };
@@ -198,6 +200,8 @@ export interface StockVsRustReport {
   commit: string;
   host: string;
   map: string;
+  active_mods?: string;
+  freeze_wild?: boolean;
   save_sha256: string;
   seconds: { empty: number; route: number };
   seed: number;
@@ -208,6 +212,7 @@ export interface StockVsRustReport {
   livemods_sha256: string;
   side_a: SideReportMetrics;
   side_b: SideReportMetrics;
+  rust_boot_diag?: Record<string, string>;
   world: WorldComparisonRow[];
   verdict: {
     status: "PASS" | "FAIL" | "INVALID";
@@ -807,7 +812,7 @@ export function formatStockVsRustReport(rep: Omit<StockVsRustReport, "table">): 
   const b = rep.side_b;
   const lines: string[] = [
     `=== Stock C++ ShooterGameServer (A) vs Native Rust ark-server (B) ===`,
-    `run=${rep.run_id}  host=${rep.host}  map=${rep.map}  window=${rep.seconds.empty}s empty + ${rep.seconds.route}s route  seed=${rep.seed}`,
+    `run=${rep.run_id}  host=${rep.host}  map=${rep.map}  mods=${rep.active_mods || "none"}${rep.freeze_wild ? "  freeze_wild=true" : ""}  window=${rep.seconds.empty}s empty + ${rep.seconds.route}s route  seed=${rep.seed}`,
     `commit=${rep.commit}  save_sha256=${rep.save_sha256.slice(0, 16)}  rust_bin=${rep.rust_binary_sha256.slice(0, 16)} (${(rep.rust_binary_bytes / 1_048_576).toFixed(2)} MiB, ${rep.rust_build_place})`,
     `verdict=${rep.verdict.status}  (failed=${rep.verdict.failed_count}/${rep.verdict.total_metrics}, problems=${rep.verdict.problems.length})`,
     "",
@@ -842,15 +847,40 @@ export function formatStockVsRustReport(rep: Omit<StockVsRustReport, "table">): 
     const note = w.ok === false && w.why ? `delta=${dStr}  ${w.why}` : `delta=${dStr}`;
     lines.push(row(label, fmt(w.a, 3), fmt(w.b, 3), note));
   }
+  if (rep.rust_boot_diag && Object.keys(rep.rust_boot_diag).length > 0) {
+    lines.push("");
+    lines.push("Rust Boot Diagnostics (ark-server-diag/v1):");
+    for (const [phase, detail] of Object.entries(rep.rust_boot_diag)) {
+      lines.push(`  ${phase.padEnd(18)} ${detail}`);
+    }
+  }
   lines.push("");
   lines.push(rep.verdict.pass ? "PASS: native Rust ark-server matches stock C++ world parity" : `${rep.verdict.status}: ${rep.verdict.problems.length} problem(s), ${rep.verdict.failed_count} divergent metric(s)`);
   return lines.join("\n");
+}
+
+/** Extracts key boot phase detail strings from `ark-server-diag/v1` JSONL. */
+export function parseRustBootDiag(diagJsonl: string): Record<string, string> {
+  const want = new Set(["mount_vfs", "stack_pgd", "load_save_world", "hydrate_gameplay", "load_physics_nav", "bind_bpvm"]);
+  const out: Record<string, string> = {};
+  for (const line of diagJsonl.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t.startsWith("{")) continue;
+    try {
+      const obj = JSON.parse(t) as { event?: string; name?: string; detail?: string };
+      if (obj.event === "phase" && obj.name && want.has(obj.name) && typeof obj.detail === "string") {
+        out[obj.name] = obj.detail;
+      }
+    } catch {}
+  }
+  return out;
 }
 
 /** Builds a complete `StockVsRustReport` from Side A + Side B probe/resource captures and `diff.ts` verdict. */
 export function buildStockVsRustReport(input: {
   plan: ParityRunPlan;
   saveSha256: string;
+  activeMods?: string;
   probeA: ProbeRun;
   probeB: ProbeRun;
   verdict: ParityVerdict;
@@ -942,6 +972,7 @@ export function buildStockVsRustReport(input: {
 
   const failed = v.metrics.filter((m) => !m.ok);
   const status: "PASS" | "FAIL" | "INVALID" = v.problems.length ? "INVALID" : v.pass ? "PASS" : "FAIL";
+  const bootDiag = parseRustBootDiag(rustParsed.diagJsonl);
   const base: Omit<StockVsRustReport, "table"> = {
     schema: 1,
     run_id: plan.id,
@@ -949,6 +980,8 @@ export function buildStockVsRustReport(input: {
     commit: plan.commit,
     host: rust.host ?? DEFAULT_RUST_PARITY_HOST,
     map: plan.map,
+    ...(input.activeMods !== undefined ? { active_mods: input.activeMods } : {}),
+    ...(plan.cases[0]?.b.freeze_wild ? { freeze_wild: true } : {}),
     save_sha256: input.saveSha256,
     seconds: { empty: plan.empty, route: plan.route },
     seed: plan.seed,
@@ -959,6 +992,7 @@ export function buildStockVsRustReport(input: {
     livemods_sha256: plan.build.hashes.livemods,
     side_a: sideA,
     side_b: sideB,
+    ...(Object.keys(bootDiag).length > 0 ? { rust_boot_diag: bootDiag } : {}),
     world,
     verdict: {
       status,
@@ -1016,9 +1050,10 @@ export async function runRustParityPlan(
 
   try {
     // 1. Boot Side A (stock C++ ShooterGameServer) with ARKFIX_MASK=0 and stock tick rate, pinned to cpuA.
+    const modsFlag = rust.mods !== undefined ? ` --mods ${shQuote(rust.mods)}` : "";
     const maskedA = upWithMask(
       nameA,
-      `--owner parity --map ${map} --from-save ${map} --arkfix ${shQuote(plan.build.arkfix)} --livemods ${shQuote(plan.build.livemods)}`,
+      `--owner parity --map ${map} --from-save ${map}${modsFlag} --arkfix ${shQuote(plan.build.arkfix)} --livemods ${shQuote(plan.build.livemods)}`,
       c.a.mask,
     );
     const pinA = `${pinCpuScript(nameA, cpuA)} && { p=$(cat /srv/ark/testmaps/${nameA}/state/child.pid 2>/dev/null || cat /srv/ark/testmaps/${nameA}/child.pid 2>/dev/null || systemctl --user show -p MainPID --value ark-test-${nameA}.service); [ -n "$p" ] && taskset -apc ${cpuA} "$p" >/dev/null 2>&1 || true; }`;
@@ -1126,6 +1161,7 @@ echo "ACTIVE_MODS $mods"
     const report = buildStockVsRustReport({
       plan,
       saveSha256: saveShaA,
+      activeMods,
       probeA: pa,
       probeB: pb,
       verdict: v,

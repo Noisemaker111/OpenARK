@@ -8,7 +8,7 @@ import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
 import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, measureScript, parseMeasure, parseSettle, peekScript, planRun, planStart, PROGRESS_LINE, ramSlots, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
-import { buildStockVsRustReport, hasRustSide, parseEngineB, parseRustMeasure, parseRustStdout, RUST_COMPUTE_NEED, rustBuildScript, rustComputeArgs, rustResources, rustServerArgs } from "./rust-engine.ts";
+import { buildStockVsRustReport, hasRustSide, parseEngineB, parseRustBootDiag, parseRustMeasure, parseRustStdout, RUST_COMPUTE_NEED, rustBuildScript, rustComputeArgs, rustResources, rustServerArgs } from "./rust-engine.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -452,6 +452,17 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     const frozenPlan = planRun(["wild-frozen"], ["--engine-b", "rust"], true);
     expect(frozenPlan.cases[0]!.b.freeze_wild).toBe(true);
     expect(hasRustSide(frozenPlan)).toBe(true);
+
+    const moddedPlan = planRun(
+      [],
+      ["--engine-b", "rust", "--map", "TheIsland", "--mods", "731604991,2016338122", "--host", "game-server"],
+      true,
+    );
+    expect(moddedPlan.rust?.mods).toBe("731604991,2016338122");
+    expect(caseArgs(["--engine-b", "rust", "--map", "Gen2", "--mods", "none"])).toEqual([]);
+    const vanillaGen2 = planRun([], ["--engine-b", "rust", "--map", "Gen2", "--mods", "none"], true);
+    expect(vanillaGen2.map).toBe("Gen2");
+    expect(vanillaGen2.rust?.mods).toBe("");
   });
 
   test("off-box ark-server build script & compute args target Linux cloud compute only", () => {
@@ -560,6 +571,15 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     expect(rep.side_b.rss_peak_mb).toBe(350);
     expect(rep.table).toContain("Stock C++ ShooterGameServer (A) vs Native Rust ark-server (B)");
     expect(rep.table).toContain("FAIL route near_moving_frac");
+
+    const diag = parseRustBootDiag(
+      [
+        '{"event":"phase","name":"bind_bpvm","detail":"packages=29 classes=24 functions=68 singletons=8 boot_ok=8 boot_err=0 static_cov=100.00% missing_static=0 runtime_missing=0"}',
+        '{"event":"phase","name":"load_physics_nav","detail":"submaps=269 bodies=1347619 nav_tiles=1024 nav_indexed=242933"}',
+      ].join("\n"),
+    );
+    expect(diag.bind_bpvm).toContain("missing_static=0");
+    expect(diag.load_physics_nav).toContain("nav_indexed=242933");
   });
 
   test("rustServerArgs forwards synchronized startWorld and explicit waypoints when provided", () => {
@@ -594,5 +614,11 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     const wpIdx = withSync.indexOf("--parity-waypoints");
     expect(wpIdx).toBeGreaterThan(-1);
     expect(withSync[wpIdx + 1]).toBe("62812,-269782,-9000;-335226,105348,-45715");
+
+    const frozen = rustServerArgs({ ...base, freezeWild: true });
+    expect(frozen).toContain("--freeze-wild");
+    const frozenPlan = planRun(["wild-frozen"], ["--engine-b", "rust", "--map", "Gen2", "--host", "game-server"], true);
+    expect(frozenPlan.cases[0]?.b.freeze_wild).toBe(true);
+    expect(frozenPlan.map).toBe("Gen2");
   });
 });

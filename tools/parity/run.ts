@@ -41,7 +41,7 @@ export * from "./steps.ts";
 
 /** Case ids in `run` args: everything that is not a flag or a flag's value (incl. `--engine-b`, `--rust-bin`, `--report-out`). */
 export function caseArgs(rest: string[]): string[] {
-  const valued = new Set(["--map", "--empty", "--route", "--seed", "--libs", "--host", "--engine-b", "--rust-bin", "--report-out"]);
+  const valued = new Set(["--map", "--empty", "--route", "--seed", "--libs", "--host", "--mods", "--engine-b", "--rust-bin", "--report-out"]);
   return rest.filter((x, i) => !x.startsWith("--") && !valued.has(rest[i - 1] ?? ""));
 }
 
@@ -71,6 +71,9 @@ export function planRun(ids: string[], args: string[], quiet = false): ParityRun
   const side = (s: Side): PlanSide => ({ mask: hex(s.mask), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}), ...(s.freezeWild ? { freeze_wild: true as const } : {}), reclaims: bootReclaims(s.mask, bits) });
   const commit = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: ROOT }).stdout.toString().trim();
   const id = newRunId();
+  const modsIdx = args.indexOf("--mods");
+  const modsRaw = modsIdx >= 0 ? (args[modsIdx + 1] ?? "").trim() : undefined;
+  const mods = modsRaw === undefined ? undefined : /^(none|off|-)$/i.test(modsRaw) ? "" : modsRaw;
   const plan: ParityRunPlan = {
     id,
     at: new Date().toISOString(),
@@ -104,6 +107,7 @@ export function planRun(ids: string[], args: string[], quiet = false): ParityRun
             engine_b: "rust" as const,
             tick_hz: list[0]!.b.tick ?? STOCK_TICK,
             host: flag(args, "--host", "") || DEFAULT_RUST_PARITY_HOST,
+            ...(mods !== undefined ? { mods } : {}),
           },
         }
       : {}),
@@ -467,7 +471,7 @@ async function main(argv: string[]) {
     process.exit(g.errors.length ? 1 : 0);
   }
   throw new Error(
-    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | gate [--release]",
+    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | gate [--release]",
   );
 }
 
