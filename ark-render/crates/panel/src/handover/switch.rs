@@ -12,8 +12,12 @@
 //!   delta (floor: delta load, ~0.4-0.8 s); `rcon` is when it answers admin commands;
 //! - players: clients see the new Steam ID and rejoin (floor: the client's own map load);
 //!   then `lost` compares every player's position, level, mount and inventory before and after.
+//!
 //! Contract with livemods: `ark_contracts::handover`.
-use super::{HANDOVER_LIVE, HandoverLive, HandoverReady, parse_handover_live, parse_handover_ready};
+use super::engine::{
+    self, EngineKind, HandoverDirection, HandoverPhase, StandbyRequestSpec, SwapSignal,
+};
+use super::HANDOVER_LIVE;
 use crate::arksplit;
 use crate::config::{Config, ports};
 use crate::gate;
@@ -137,6 +141,8 @@ impl Site {
 pub struct Timings {
     pub site: String,
     pub mode: String,
+    pub outgoing_engine: EngineKind,
+    pub target_engine: EngineKind,
     pub players: usize,
     pub warm_ms: u64,
     pub pause_ms: Option<u64>,
@@ -153,6 +159,12 @@ pub struct Timings {
     /// The standby was logged on to Steam (its own Steam ID in `ready`) before the swap, so
     /// reconnecting clients, who wait for the new OWNINGID, find it right away.
     pub steam_id_before_swap: bool,
+    pub a2s_owning_id_before: Option<u64>,
+    pub a2s_owning_id_after: Option<u64>,
+    pub save_objects_before: Option<usize>,
+    pub live_objects_after: Option<usize>,
+    pub standby_rss_mb: Option<f64>,
+    pub live_rss_mb: Option<f64>,
     /// `player: difference` lines; empty = nothing lost.
     pub lost: Vec<String>,
     pub checked: bool,
@@ -168,8 +180,13 @@ impl Timings {
         } else {
             format!("LOST: {}", self.lost.join("; "))
         };
+        let engine_note = if self.outgoing_engine != EngineKind::Cpp || self.target_engine != EngineKind::Cpp {
+            format!(" | engine {}->{}", self.outgoing_engine, self.target_engine)
+        } else {
+            String::new()
+        };
         format!(
-            "{} ({}, {} player(s)): warm {} ms | pause {} ms | save {} ms | delta {} ms | swap {} ms (delta load {}) | rcon {} ms | steam id {} the swap | out {} ms | back {}/{} in {} ms | {lost}",
+            "{} ({}, {} player(s)): warm {} ms | pause {} ms | save {} ms | delta {} ms | swap {} ms (delta load {}) | rcon {} ms | steam id {} the swap | out {} ms | back {}/{} in {} ms | {lost}{engine_note}",
             self.site,
             self.mode,
             self.players,
@@ -209,12 +226,12 @@ async fn wait_in(dir: &Path, names: &'static [&'static str], timeout: Duration, 
 const SAVE_ON_DISK_LIMIT: Duration = Duration::from_secs(60);
 
 /// Saves the paused world and returns once the save file on disk is newer than before. The save
-/// answers once the world is serialised, while UE still writes the file on a task thread (temp
-/// file, then rename), and retiring the old process ends that write, so nothing swaps until the
-/// new save is complete on disk.
-async fn save_world(site: &Site, players: usize) -> Result<String, String> {
+/// answers once the world is serialised, while UE (or `ark-server`) still writes the file on a
+/// background thread (temp file, then rename), and retiring the old process ends that write, so
+/// nothing swaps until the new save is complete on disk.
+async fn save_world(site: &Site, players: usize, outgoing_engine: EngineKind) -> Result<String, String> {
     let before = crate::wait::snapshot_save_files(&site.save_paths);
-    let how = request_save(site, players).await?;
+    let how = request_save(site, players, outgoing_engine).await?;
     let b = before.clone();
     let on_disk = tokio::task::spawn_blocking(move || crate::wait::wait_save_file_advanced(&b, SAVE_ON_DISK_LIMIT)).await.unwrap_or(false);
     if !on_disk {
@@ -223,10 +240,11 @@ async fn save_world(site: &Site, players: usize) -> Result<String, String> {
     Ok(how)
 }
 
-/// SaveWorld via arkfix's `handover-save.req` (on the game thread, no fork), else RCON SaveWorld.
-async fn request_save(site: &Site, players: usize) -> Result<String, String> {
+/// SaveWorld via arkfix's `handover-save.req` (C++ game thread, no fork), else RCON SaveWorld
+/// (always used directly when the outgoing engine is Rust `ark-server`).
+async fn request_save(site: &Site, players: usize, outgoing_engine: EngineKind) -> Result<String, String> {
     let dir = &site.state_dir;
-    if dir.join(ARKFIX_LOADED_JSON).exists() {
+    if outgoing_engine == EngineKind::Cpp && dir.join(ARKFIX_LOADED_JSON).exists() {
         let req_id = format!("hs-{}-{}", std::process::id(), gate::now_unix());
         let (req, done) = (dir.join(HANDOVER_SAVE_REQ), dir.join(HANDOVER_SAVE_DONE));
         let _ = std::fs::remove_file(&done);
@@ -261,9 +279,11 @@ async fn request_save(site: &Site, players: usize) -> Result<String, String> {
 }
 
 /// Ends a handover that stopped before the swap: the standby goes, the old server takes input again.
-fn cancel(site: &Site) {
-    let _ = std::fs::write(site.hdir.join(HANDOVER_ABORT), "abort\n");
-    let _ = atomic_write(&site.state_dir.join(HANDOVER_THAW_REQ), "thaw\n");
+fn cancel(site: &Site, outgoing_engine: EngineKind) {
+    let _ = atomic_write(&site.hdir.join(HANDOVER_ABORT), "abort\n");
+    if outgoing_engine == EngineKind::Cpp {
+        let _ = atomic_write(&site.state_dir.join(HANDOVER_THAW_REQ), "thaw\n");
+    }
 }
 
 /// Cluster-map preparation: mods present, libraries seeded, known-good snapshot, start files.
@@ -299,10 +319,21 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
 
 /// Runs [`run`] on its own runtime and thread (callable from sync code and from inside a runtime).
 pub fn run_blocking(c: &Config, site: &Site, wait_players: Duration) -> Result<Timings, String> {
+    let target_engine = EngineKind::resolve(None)?;
+    run_blocking_with_engine(c, site, wait_players, target_engine)
+}
+
+/// Runs [`run_with_engine`] on its own runtime and thread.
+pub fn run_blocking_with_engine(
+    c: &Config,
+    site: &Site,
+    wait_players: Duration,
+    target_engine: EngineKind,
+) -> Result<Timings, String> {
     std::thread::scope(|s| {
         s.spawn(|| {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-            rt.block_on(run(c, site, wait_players))
+            rt.block_on(run_with_engine(c, site, wait_players, target_engine))
         })
         .join()
         .map_err(|_| "handover thread panicked".to_string())?
@@ -342,34 +373,61 @@ pub fn parse_standby_pid(raw: Option<&str>) -> StandbyPid {
 }
 
 /// Switches `site` to a freshly started server process with players on and nothing lost.
+/// Resolves target engine from `ARK_ENGINE` (defaulting to `EngineKind::Cpp`).
+pub async fn run(c: &Config, site: &Site, wait_players: Duration) -> Result<Timings, String> {
+    let target_engine = EngineKind::resolve(None)?;
+    run_with_engine(c, site, wait_players, target_engine).await
+}
+
+/// Switches `site` to a freshly started server process of `target_engine` (`Cpp` or `Rust`).
 /// `wait_players`: how long to wait for everyone to be back and check their state (0 = don't).
 /// Takes the map's handover lock, clears what an earlier run left (a standby waiting for a `go`
 /// that will never come, a `request` nobody waits on), and on any failure before the swap
-/// aborts its own standby, so a failed handover never leaves a server process behind.
-pub async fn run(c: &Config, site: &Site, wait_players: Duration) -> Result<Timings, String> {
+/// aborts its own standby (fail-closed!), leaving the outgoing server untouched.
+pub async fn run_with_engine(
+    c: &Config,
+    site: &Site,
+    wait_players: Duration,
+    target_engine: EngineKind,
+) -> Result<Timings, String> {
     let _lock = lock_site(&site.hdir, &site.label)?;
     let hdir = &site.hdir;
+    let outgoing_engine = engine::read_active_engine(hdir);
     let _ = std::fs::remove_file(hdir.join("request"));
     let sp = hdir.join("standby.pid");
     if read_live_pid(&sp).is_some() {
         say(format!("{}: a standby from an earlier handover is still up; stopping it first", site.label));
-        let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
+        let _ = atomic_write(&hdir.join(HANDOVER_ABORT), "abort\n");
         let sp2 = sp.clone();
         if !wait_in(hdir, &["standby.pid"], Duration::from_secs(15), move || !sp2.exists()).await {
             return Err(format!("{}: the earlier standby did not stop within 15 s", site.label));
         }
     }
-    let r = run_locked(c, site, wait_players).await;
+    let r = run_locked(c, site, wait_players, target_engine).await;
     if r.is_err() && !hdir.join("swapped").exists() {
         let _ = std::fs::remove_file(hdir.join("request"));
-        cancel(site);
+        cancel(site, outgoing_engine);
     }
     r
 }
 
-async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<Timings, String> {
+async fn run_locked(
+    c: &Config,
+    site: &Site,
+    wait_players: Duration,
+    target_engine: EngineKind,
+) -> Result<Timings, String> {
     let label = site.label.as_str();
-    let mut tm = Timings { site: label.to_string(), ..Default::default() };
+    let hdir = &site.hdir;
+    let outgoing_engine = engine::read_active_engine(hdir);
+    let direction = HandoverDirection::from_engines(outgoing_engine, target_engine);
+    let mut phase = HandoverPhase::Idle;
+    let mut tm = Timings {
+        site: label.to_string(),
+        outgoing_engine,
+        target_engine,
+        ..Default::default()
+    };
     match &site.cluster_map {
         Some(map) => {
             if !prepare_cluster(c, map).await? {
@@ -383,7 +441,6 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
             }
         }
     }
-    let hdir = &site.hdir;
     std::fs::create_dir_all(hdir).map_err(|e| e.to_string())?;
     for f in [HANDOVER_READY, HANDOVER_GO, HANDOVER_LIVE, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "warm.ark", "delta.ark"] {
         let _ = std::fs::remove_file(hdir.join(f));
@@ -392,49 +449,127 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
         let _ = std::fs::remove_file(site.state_dir.join(f));
     }
 
-    // Warm-up: with players on, the standby boots from the live save's wild creatures (~95% of
-    // objects) and at the switch loads everything else from the fresh save (players, tames,
-    // structures, items, clock: ~1-2 MB); an empty map boots straight from the live save.
+    // Best-effort pre-swap A2S OWNINGID snapshot (used to verify cutover on cross-engine hops).
+    let qport = site.qport;
+    tm.a2s_owning_id_before = tokio::task::spawn_blocking(move || {
+        engine::query_a2s_owning_id(qport, Duration::from_millis(400))
+            .ok()
+            .map(|p| p.owning_id)
+            .filter(|&id| id > 0)
+    })
+    .await
+    .unwrap_or(None);
+
+    // Warm-up:
+    // - C++ -> C++ (default): identical to existing behavior (split warm/delta with players, live save when empty).
+    // - C++ -> Rust / Rust -> Rust: `ark-server --standby-dir` warms physics/PGD/BP/save in background (~4 s)
+    //   without binding live ports, then reloads the fresh post-SaveWorld `.ark` + profiles/tribes on `go`.
+    // - Rust -> C++: flush Rust save via RCON `SaveWorld`, split wild dinos into `warm.ark` so C++ preloads them
+    //   in background, then at cutover flush Rust again, verify `.ark` v9, and load `delta.ark` on C++ in <1 s.
     // DEAD-END: a full warm copy + binary diff: 31,703 of 46,383 objects changed in a 53 s warm-up (wild dinos move), 29 MB, 20.5 s to apply (non-wild split: 0.9 MB in 78 ms).
-    let save = site.save_file();
     let save_sig = |p: &Option<PathBuf>| p.as_ref().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| Some((m.len(), m.modified().ok()?)));
-    let sig_before = save_sig(&save);
     let (warm, delta) = (hdir.join("warm.ark"), hdir.join("delta.ark"));
     let had_players = !site.player_ids().await?.is_empty();
-    let diff_mode = had_players
-        && match &save {
-            Some(src) if arksplit::is_v9_save(src) => {
-                let (s, w) = (src.clone(), warm.clone());
-                tokio::task::spawn_blocking(move || arksplit::split_save(&s, Some(&w), None)).await.map_err(|e| e.to_string())?.is_ok()
+
+    if direction == HandoverDirection::RustToCpp {
+        let t_pre = Instant::now();
+        match save_world(site, if had_players { 1 } else { 0 }, EngineKind::Rust).await {
+            Ok(how) => say(format!("{label}: pre-warm Rust save in {} ms ({how})", ms(t_pre))),
+            Err(e) => return Err(format!("{label}: handover cancelled before warm-up, Rust save failed: {e}")),
+        }
+        if let Some(src) = site.save_file() {
+            let s = src.clone();
+            tokio::task::spawn_blocking(move || engine::verify_save_handoff(&s))
+                .await
+                .map_err(|e| e.to_string())??;
+        }
+    }
+
+    let save = site.save_file();
+    let sig_before = save_sig(&save);
+
+    let (diff_mode, mode, req_spec) = match target_engine {
+        EngineKind::Rust => {
+            tm.mode = direction.as_str().into();
+            (
+                false,
+                "tick",
+                StandbyRequestSpec {
+                    mode: "tick".into(),
+                    engine: EngineKind::Rust,
+                    warm: None,
+                    delta: None,
+                    save: save.clone(),
+                },
+            )
+        }
+        EngineKind::Cpp => {
+            let want_split = had_players || direction == HandoverDirection::RustToCpp;
+            let diff_mode = want_split
+                && match &save {
+                    Some(src) if arksplit::is_v9_save(src) => {
+                        let (s, w) = (src.clone(), warm.clone());
+                        tokio::task::spawn_blocking(move || arksplit::split_save(&s, Some(&w), None))
+                            .await
+                            .map_err(|e| e.to_string())?
+                            .is_ok()
+                    }
+                    _ => false,
+                };
+            tm.mode = if direction == HandoverDirection::RustToCpp {
+                if diff_mode { "rust->cpp" } else { "rust->cpp-loadworld" }
+            } else if diff_mode {
+                "split"
+            } else if had_players {
+                "loadworld"
+            } else {
+                "empty"
             }
-            _ => false,
-        };
-    tm.mode = if diff_mode { "split" } else if had_players { "loadworld" } else { "empty" }.into();
-    let mode = if had_players && !diff_mode { "loadworld" } else { "tick" };
-    let req = if diff_mode { format!("tick\nwarm={}\ndelta={}\n", warm.display(), delta.display()) } else { format!("{mode}\n") };
-    std::fs::write(hdir.join("request"), req).map_err(|e| e.to_string())?;
-    say(format!("{label}: new server warming up in the background ({}); players keep playing", tm.mode));
+            .into();
+            let mode = if want_split && !diff_mode { "loadworld" } else { "tick" };
+            let spec = StandbyRequestSpec {
+                mode: mode.into(),
+                engine: EngineKind::Cpp,
+                warm: diff_mode.then(|| warm.clone()),
+                delta: diff_mode.then(|| delta.clone()),
+                save: None,
+            };
+            (diff_mode, mode, spec)
+        }
+    };
+    phase.advance(HandoverPhase::Warming)?;
+    std::fs::write(hdir.join("request"), req_spec.format()).map_err(|e| e.to_string())?;
+    say(format!(
+        "{label}: new {} server warming up in the background ({}); players keep playing",
+        target_engine, tm.mode
+    ));
 
     let t_warm = Instant::now();
     let (h, ready_f, err_f, spid) = (hdir.clone(), hdir.join(HANDOVER_READY), hdir.join(HANDOVER_ERROR), hdir.join("standby.pid"));
-    let ready: HandoverReady = tokio::task::spawn_blocking(move || -> Result<HandoverReady, String> {
+    let ready: engine::ReadyReceipt = tokio::task::spawn_blocking(move || -> Result<engine::ReadyReceipt, String> {
         let watch = crate::wait::DirWatch::open(&h);
         let mut saw_pid = false;
         loop {
-            if let Ok(err) = std::fs::read_to_string(&err_f) {
+            if let Ok(err) = std::fs::read_to_string(&err_f)
+                && !err.trim().is_empty()
+            {
                 return Err(format!("standby failed: {}", err.trim()));
             }
-            if ready_f.exists() {
-                return Ok(parse_handover_ready(&std::fs::read_to_string(&ready_f).unwrap_or_default()));
+            if let Ok(raw) = std::fs::read_to_string(&ready_f)
+                && !raw.trim().is_empty()
+            {
+                return Ok(engine::parse_ready_receipt(&raw));
             }
             // The supervisor writes standby.pid atomically; an empty or half-read file is "not
             // yet", never "exited" (that misread orphaned Genesis's standby on Dec 14 2026).
             match parse_standby_pid(std::fs::read_to_string(&spid).ok().as_deref()) {
                 StandbyPid::Pid(p) => {
                     saw_pid = true;
+                    #[cfg(target_os = "linux")]
                     if !Path::new(&format!("/proc/{p}")).exists() {
                         return Err("standby exited before it was ready".into());
                     }
+                    let _ = p;
                 }
                 StandbyPid::None if saw_pid && !spid.exists() => return Err("standby exited before it was ready".into()),
                 StandbyPid::None if !saw_pid && t_warm.elapsed() > Duration::from_secs(15) => {
@@ -454,28 +589,46 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| format!("{label}: {e}"))?;
+    phase.advance(HandoverPhase::Ready)?;
     tm.warm_ms = ms(t_warm);
-    say(format!("{label}: new server ready in {:.1} s (pid {:?})", tm.warm_ms as f64 / 1000.0, ready.pid));
+    tm.standby_rss_mb = ready.rss_mb;
+    say(format!(
+        "{label}: new {} server ready in {:.1} s (pid {:?}, steam_id {:?}, engine={:?}, ports={:?}/{:?}/{:?}, mods={}, boot_ms={:?})",
+        target_engine,
+        tm.warm_ms as f64 / 1000.0,
+        ready.pid,
+        ready.steam_id_str,
+        ready.engine,
+        ready.port,
+        ready.query_port,
+        ready.rcon_port,
+        ready.active_mods.len(),
+        ready.boot_ms,
+    ));
 
     let before_ids = match site.player_ids().await {
         Ok(ids) => ids,
         Err(e) => {
-            let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
+            cancel(site, outgoing_engine);
             return Err(format!("{e}; handover cancelled before anything changed"));
         }
     };
-    if !diff_mode && mode == "tick" && (!before_ids.is_empty() || save_sig(&site.save_file()) != sig_before) {
+    if direction == HandoverDirection::CppToCpp
+        && !diff_mode
+        && mode == "tick"
+        && (!before_ids.is_empty() || save_sig(&site.save_file()) != sig_before)
+    {
         say(format!("{label}: someone joined during the empty-map warm-up; starting over with a players-on handover"));
-        let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
+        let _ = atomic_write(&hdir.join(HANDOVER_ABORT), "abort\n");
         let sp = hdir.join("standby.pid");
         wait_in(hdir, &["standby.pid"], Duration::from_secs(10), move || !sp.exists()).await;
-        return Box::pin(run_locked(c, site, wait_players)).await;
+        return Box::pin(run_locked(c, site, wait_players, target_engine)).await;
     }
     tm.players = before_ids.len();
 
     // Pause: players are told to reconnect and their input stops before the save, so the save holds everything.
     let t_out = Instant::now();
-    if tm.players > 0 {
+    if tm.players > 0 && outgoing_engine == EngineKind::Cpp {
         let done = site.state_dir.join(LIVE_RECONNECT_DONE);
         atomic_write(&site.state_dir.join(LIVE_RECONNECT_TXT), &format_reconnect(&site.game_addr, site.qport, &site.server_password))?;
         let d = done.clone();
@@ -491,59 +644,134 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
         }
     }
 
+    let need_save = tm.players > 0 || diff_mode || direction.is_cross_engine() || target_engine == EngineKind::Rust;
     let t_save = Instant::now();
-    if tm.players > 0 || diff_mode {
-        match save_world(site, tm.players).await {
+    if need_save {
+        phase.advance(HandoverPhase::Saving)?;
+        match save_world(site, tm.players, outgoing_engine).await {
             Ok(how) => say(format!("{label}: saved in {} ms ({how})", ms(t_save))),
             Err(e) => {
-                cancel(site);
+                let _ = phase.advance(HandoverPhase::Aborted);
+                cancel(site, outgoing_engine);
                 return Err(format!("{label}: handover cancelled, the save failed: {e}"));
             }
         }
     }
     tm.save_ms = ms(t_save);
 
+    let fresh_save = site.save_file();
+    if direction.is_cross_engine() || target_engine == EngineKind::Rust {
+        let Some(ref src) = fresh_save else {
+            let _ = phase.advance(HandoverPhase::Aborted);
+            cancel(site, outgoing_engine);
+            return Err(format!("{label}: handover cancelled, no .ark save file on disk after SaveWorld"));
+        };
+        let s = src.clone();
+        match tokio::task::spawn_blocking(move || engine::verify_save_handoff(&s))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r)
+        {
+            Ok(census) => {
+                tm.save_objects_before = Some(census.objects);
+                say(format!(
+                    "{label}: verified .ark v9 ({} bytes, {} objs, {} wild, {} tamed, {} pawns, {} items, {} owned, {} profiles, {} tribes)",
+                    census.save_bytes,
+                    census.objects,
+                    census.wild_creatures,
+                    census.tamed_creatures,
+                    census.player_pawns,
+                    census.items,
+                    census.owned_other,
+                    census.profiles,
+                    census.tribes
+                ));
+            }
+            Err(e) => {
+                let _ = phase.advance(HandoverPhase::Aborted);
+                cancel(site, outgoing_engine);
+                return Err(format!("{label}: handover cancelled, save verification failed: {e}"));
+            }
+        }
+    }
+
     let t_delta = Instant::now();
     if diff_mode {
-        let Some(src) = site.save_file() else {
-            cancel(site);
+        let Some(src) = fresh_save.clone() else {
+            cancel(site, outgoing_engine);
             return Err(format!("{label}: save file vanished after SaveWorld"));
         };
         let d = delta.clone();
         match tokio::task::spawn_blocking(move || arksplit::split_save(&src, None, Some(&d))).await.map_err(|e| e.to_string()).and_then(|r| r) {
             Ok(st) => say(format!("{label}: delta {} KB ({} of {} objects) in {} ms", st.delta_bytes / 1024, st.delta_objects, st.total_objects, ms(t_delta))),
             Err(e) => {
-                cancel(site);
+                cancel(site, outgoing_engine);
                 return Err(format!("{label}: handover cancelled, no delta: {e}"));
             }
         }
     }
     tm.delta_ms = ms(t_delta);
 
-    // arkfix rewrites `ready` once the parked standby's Steam logon finishes.
-    tm.steam_id_before_swap = std::fs::read_to_string(hdir.join(HANDOVER_READY)).is_ok_and(|raw| parse_handover_ready(&raw).owning_id.is_some());
+    // arkfix rewrites `ready` once the parked standby's Steam logon finishes; ark-server sets steam_id on boot.
+    let ready_latest = engine::parse_ready_receipt(&std::fs::read_to_string(hdir.join(HANDOVER_READY)).unwrap_or_default());
+    tm.steam_id_before_swap = ready_latest.owning_id.is_some();
+
+    let swap_body = if target_engine == EngineKind::Rust {
+        let fresh_dir = fresh_save.as_deref().and_then(|p| p.parent().map(PathBuf::from));
+        SwapSignal {
+            save: fresh_save.clone(),
+            save_dir: fresh_dir,
+        }
+        .format_swap()
+    } else {
+        "swap\n".to_string()
+    };
+
+    phase.advance(HandoverPhase::Swapping)?;
     let t_swap = Instant::now();
-    std::fs::write(hdir.join("swap"), "swap\n").map_err(|e| e.to_string())?;
+    std::fs::write(hdir.join("swap"), swap_body).map_err(|e| e.to_string())?;
     let sf = hdir.join("swapped");
     if !wait_in(hdir, &["swapped"], Duration::from_secs(10), move || sf.exists()).await {
-        cancel(site);
+        let _ = phase.advance(HandoverPhase::Failed);
+        cancel(site, outgoing_engine);
         return Err(format!("{label}: supervisor did not confirm the swap within 10 s"));
     }
     let (h2, lf, ef) = (hdir.clone(), hdir.join(HANDOVER_LIVE), hdir.join(HANDOVER_ERROR));
     let live_wait = Duration::from_secs(if mode == "tick" { 15 } else { 5 });
-    let live: Option<Result<HandoverLive, String>> = tokio::task::spawn_blocking(move || {
+    let live: Option<Result<engine::LiveReceipt, String>> = tokio::task::spawn_blocking(move || {
         wait_until_in_dir(&h2, &[HANDOVER_LIVE, HANDOVER_ERROR], live_wait, || {
             if let Ok(err) = std::fs::read_to_string(&ef) {
                 return Some(Err(err));
             }
-            Some(Ok(parse_handover_live(&std::fs::read_to_string(&lf).ok()?)))
+            Some(Ok(engine::parse_live_receipt(&std::fs::read_to_string(&lf).ok()?)))
         })
     })
     .await
     .map_err(|e| e.to_string())?;
+    let mut live_owning_id: Option<u64> = None;
     match live {
-        Some(Ok(info)) => tm.resume_ms = info.resume_ms,
-        Some(Err(e)) => return Err(format!("{label}: new server failed after the swap: {}", e.trim())),
+        Some(Ok(info)) => {
+            tm.resume_ms = info.resume_ms;
+            tm.live_rss_mb = info.rss_mb;
+            tm.live_objects_after = info.objects_loaded;
+            live_owning_id = info.owning_id;
+            say(format!(
+                "{label}: live receipt pid={:?} steam_id={:?} engine={:?} resume_ms={:?} rss_mb={:?} objs={:?}",
+                info.pid, info.steam_id_str, info.engine, info.resume_ms, info.rss_mb, info.objects_loaded
+            ));
+            if let (Some(before_objs), Some(after_objs)) = (tm.save_objects_before, tm.live_objects_after)
+                && after_objs < before_objs
+            {
+                let _ = phase.advance(HandoverPhase::Failed);
+                return Err(format!(
+                    "{label}: incoming {target_engine} server loaded fewer objects ({after_objs}) than saved ({before_objs})"
+                ));
+            }
+        }
+        Some(Err(e)) => {
+            let _ = phase.advance(HandoverPhase::Failed);
+            return Err(format!("{label}: new server failed after the swap: {}", e.trim()));
+        }
         None => {}
     }
     tm.swap_ms = ms(t_swap);
@@ -554,24 +782,59 @@ async fn run_locked(c: &Config, site: &Site, wait_players: Duration) -> Result<T
             break;
         }
         if let Ok(err) = std::fs::read_to_string(hdir.join(HANDOVER_ERROR)) {
+            let _ = phase.advance(HandoverPhase::Failed);
             return Err(format!("{label}: new server failed after the swap: {}", err.trim()));
         }
         if Instant::now() > deadline {
+            let _ = phase.advance(HandoverPhase::Failed);
             return Err(format!("{label}: new server did not answer RCON within 90 s of the swap"));
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     tm.rcon_ms = ms(t_swap);
+
+    if direction.is_cross_engine() || target_engine == EngineKind::Rust {
+        let old_id = tm.a2s_owning_id_before;
+        let expected_id = live_owning_id.or(ready_latest.owning_id);
+        let probe = tokio::task::spawn_blocking(move || {
+            engine::wait_for_a2s_owning_id(qport, old_id, expected_id, Duration::from_secs(15))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        tm.a2s_owning_id_after = Some(probe.owning_id);
+        say(format!(
+            "{label}: A2S OWNINGID verified ({:?} -> {}) server='{}' map={} game_port={} players={}/{} rules={} on port {qport}",
+            old_id,
+            probe.owning_id,
+            probe.server_name,
+            probe.map_name,
+            probe.game_port,
+            probe.players,
+            probe.max_players,
+            probe.rules.len(),
+        ));
+    }
+    phase.advance(HandoverPhase::Live)?;
+
     if tm.players > 0 {
         tm.out_ms = Some(ms(t_out));
     }
-    say(format!("{label}: new server live {} ms after the swap", tm.rcon_ms));
+    say(format!("{label}: new {} server live {} ms after the swap", target_engine, tm.rcon_ms));
     for f in [&warm, &delta, &hdir.join(HANDOVER_LIVE)] {
         let _ = std::fs::remove_file(f);
     }
     if let Some(map) = &site.cluster_map {
         let h = gate::hash_file(&c.map_arkfix_so(map)).unwrap_or_default();
-        gate::record_live_change(c, &gate::default_actor(), map, "handover", "seamless handover", &h, "applied", &format!("players {} | out {:?} ms", tm.players, tm.out_ms));
+        gate::record_live_change(
+            c,
+            &gate::default_actor(),
+            map,
+            "handover",
+            &format!("seamless handover ({})", direction.as_str()),
+            &h,
+            "applied",
+            &format!("players {} | out {:?} ms", tm.players, tm.out_ms),
+        );
     }
 
     if tm.players > 0 && !wait_players.is_zero() {
@@ -645,13 +908,344 @@ mod lock_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::Timings;
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, UdpSocket};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     #[test]
     fn summary_says_whether_the_standby_had_its_steam_id_before_the_swap() {
         let mut tm = Timings { site: "testmap:hspeed".into(), mode: "empty".into(), ..Default::default() };
         assert!(tm.summary().contains("| rcon 0 ms | steam id after the swap | out - ms |"));
+        assert!(!tm.summary().contains("| engine "), "default C++ summary stays unchanged");
         tm.steam_id_before_swap = true;
         assert!(tm.summary().contains("| steam id before the swap |"));
+        tm.target_engine = EngineKind::Rust;
+        assert!(tm.summary().contains("| engine cpp->rust"));
+    }
+
+    fn synthetic_v9_save_bytes() -> Vec<u8> {
+        let push_fstr = |b: &mut Vec<u8>, s: &str| {
+            b.extend_from_slice(&((s.len() + 1) as i32).to_le_bytes());
+            b.extend_from_slice(s.as_bytes());
+            b.push(0);
+        };
+        let push_fname = |b: &mut Vec<u8>, idx: i32| {
+            b.extend_from_slice(&idx.to_le_bytes());
+            b.extend_from_slice(&0i32.to_le_bytes());
+        };
+        let names = ["None", "Dodo_Character_BP_C", "ShooterGameState"];
+        let mut prop_blobs = Vec::new();
+        for _ in 0..2 {
+            let mut b = Vec::new();
+            push_fname(&mut b, 1); // None terminator
+            prop_blobs.push(b);
+        }
+        let classes = [2i32, 3]; // 1 wild dino + 1 singleton
+        let mut out = Vec::new();
+        out.extend_from_slice(&9u16.to_le_bytes());
+        out.extend_from_slice(&0i32.to_le_bytes()); // hib_off
+        out.extend_from_slice(&0i32.to_le_bytes()); // should_hib
+        out.extend_from_slice(&0i32.to_le_bytes()); // name_off
+        out.extend_from_slice(&0i32.to_le_bytes()); // prop_off
+        out.extend_from_slice(&[0u8; 8]);
+        out.extend_from_slice(&0i32.to_le_bytes());
+        out.extend_from_slice(&0i32.to_le_bytes());
+        out.extend_from_slice(&0i32.to_le_bytes());
+        out.extend_from_slice(&(classes.len() as i32).to_le_bytes());
+        let mut poff = 0i32;
+        for (i, &cls) in classes.iter().enumerate() {
+            out.extend_from_slice(&[0u8; 16]);
+            push_fname(&mut out, cls);
+            out.extend_from_slice(&0i32.to_le_bytes());
+            out.extend_from_slice(&0i32.to_le_bytes());
+            out.extend_from_slice(&0i32.to_le_bytes());
+            out.extend_from_slice(&0i32.to_le_bytes());
+            out.extend_from_slice(&0i32.to_le_bytes());
+            out.extend_from_slice(&poff.to_le_bytes());
+            out.extend_from_slice(&0i32.to_le_bytes());
+            poff += prop_blobs[i].len() as i32;
+        }
+        let hib_off = out.len() as i32;
+        out.extend_from_slice(&[0u8; 16]);
+        let name_off = out.len() as i32;
+        out.extend_from_slice(&(names.len() as i32).to_le_bytes());
+        for n in names {
+            push_fstr(&mut out, n);
+        }
+        let prop_off = out.len() as i32;
+        for b in prop_blobs {
+            out.extend_from_slice(&b);
+        }
+        out[2..6].copy_from_slice(&hib_off.to_le_bytes());
+        out[10..14].copy_from_slice(&name_off.to_le_bytes());
+        out[14..18].copy_from_slice(&prop_off.to_le_bytes());
+        out
+    }
+
+    fn spawn_mock_rcon(save_path: PathBuf, stop: Arc<AtomicBool>) -> (u16, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let handle = std::thread::spawn(move || {
+            let save_bytes = synthetic_v9_save_bytes();
+            while !stop.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut sock, _)) => {
+                        let _ = sock.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut len_buf = [0u8; 4];
+                        while sock.read_exact(&mut len_buf).is_ok() {
+                            let len = i32::from_le_bytes(len_buf) as usize;
+                            let mut payload = vec![0u8; len];
+                            if sock.read_exact(&mut payload).is_err() {
+                                break;
+                            }
+                            let id = i32::from_le_bytes(payload[0..4].try_into().unwrap());
+                            let kind = i32::from_le_bytes(payload[4..8].try_into().unwrap());
+                            let body = String::from_utf8_lossy(&payload[8..len.saturating_sub(2)]).to_string();
+                            let write_pkt = |s: &mut std::net::TcpStream, pid: i32, pkind: i32, text: &str| {
+                                let mut p = Vec::new();
+                                let body_bytes = text.as_bytes();
+                                let pkt_len = (4 + 4 + body_bytes.len() + 2) as i32;
+                                p.extend_from_slice(&pkt_len.to_le_bytes());
+                                p.extend_from_slice(&pid.to_le_bytes());
+                                p.extend_from_slice(&pkind.to_le_bytes());
+                                p.extend_from_slice(body_bytes);
+                                p.extend_from_slice(&[0, 0]);
+                                let _ = s.write_all(&p);
+                            };
+                            if kind == 3 {
+                                // SERVERDATA_AUTH -> AUTH_RESPONSE
+                                write_pkt(&mut sock, id, 2, "");
+                            } else if kind == 2 {
+                                let reply = if body.eq_ignore_ascii_case("SaveWorld") {
+                                    // Advance mtime cleanly by writing a fresh temp + rename.
+                                    std::thread::sleep(Duration::from_millis(20));
+                                    let tmp = save_path.with_extension("tmp");
+                                    let _ = std::fs::write(&tmp, &save_bytes);
+                                    let _ = std::fs::rename(&tmp, &save_path);
+                                    "World Saved"
+                                } else {
+                                    "No Players Connected"
+                                };
+                                write_pkt(&mut sock, id, 0, reply);
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        (port, handle)
+    }
+
+    fn spawn_mock_a2s(owning_id: Arc<AtomicU64>, stop: Arc<AtomicBool>) -> (u16, std::thread::JoinHandle<()>) {
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = sock.local_addr().unwrap().port();
+        sock.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        let handle = std::thread::spawn(move || {
+            let mut buf = [0u8; 512];
+            while !stop.load(Ordering::Relaxed) {
+                if let Ok((n, from)) = sock.recv_from(&mut buf)
+                    && n >= 5
+                {
+                    let oid = owning_id.load(Ordering::Relaxed);
+                    if buf[4] == b'T' {
+                        let mut info = Vec::new();
+                        info.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, b'I', 17]);
+                        info.extend_from_slice(b"MockServer\0TheIsland\0ark\0ARK\0");
+                        info.extend_from_slice(&0u16.to_le_bytes());
+                        info.extend_from_slice(&[0, 10, 0, b'd', b'l', 0, 0]);
+                        info.extend_from_slice(b"361.7\0");
+                        info.push(0x80 | 0x10);
+                        info.extend_from_slice(&7821u16.to_le_bytes());
+                        info.extend_from_slice(&oid.to_le_bytes());
+                        let _ = sock.send_to(&info, from);
+                    } else if buf[4] == b'V' {
+                        let mut rules = Vec::new();
+                        rules.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, b'E']);
+                        rules.extend_from_slice(&1u16.to_le_bytes());
+                        rules.extend_from_slice(b"OWNINGID\0");
+                        rules.extend_from_slice(oid.to_string().as_bytes());
+                        rules.push(0);
+                        let _ = sock.send_to(&rules, from);
+                    }
+                }
+            }
+        });
+        (port, handle)
+    }
+
+    #[test]
+    fn mock_bidirectional_cpp_to_rust_to_cpp_and_fail_closed_abort() {
+        let root = std::env::temp_dir().join(format!("ark-bidir-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let state_dir = root.join("state");
+        let hdir = root.join("handover");
+        let save_dir = root.join("save");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        std::fs::create_dir_all(&hdir).unwrap();
+        std::fs::create_dir_all(&save_dir).unwrap();
+        let save_path = save_dir.join("TheIsland.ark");
+        std::fs::write(&save_path, synthetic_v9_save_bytes()).unwrap();
+        std::fs::write(save_dir.join("76561198000000001.arkprofile"), b"profile-bytes").unwrap();
+        std::fs::write(save_dir.join("12345.arktribe"), b"tribe-bytes").unwrap();
+        // Mark supervisor alive using current test process PID.
+        std::fs::write(state_dir.join("supervisor.pid"), format!("{}\n", std::process::id())).unwrap();
+        engine::write_active_engine(&hdir, EngineKind::Cpp).unwrap();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let a2s_id = Arc::new(AtomicU64::new(90200011111111111));
+        let (rcon_port, rcon_h) = spawn_mock_rcon(save_path.clone(), stop.clone());
+        let (qport, a2s_h) = spawn_mock_a2s(a2s_id.clone(), stop.clone());
+
+        let cfg = crate::config::tests::sample_config();
+        let site = Site {
+            label: "testmap:mockrt".into(),
+            cluster_map: None,
+            state_dir: state_dir.clone(),
+            hdir: hdir.clone(),
+            save_paths: vec![save_path.clone()],
+            rcon_port,
+            admin_password: "pw".into(),
+            game_addr: "127.0.0.1:7821".into(),
+            qport,
+            server_password: String::new(),
+        };
+
+        // --- 1. Fail-closed abort when standby reports error ---
+        {
+            let h = hdir.clone();
+            let sup = std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while Instant::now() < deadline {
+                    if h.join("request").exists() {
+                        let _ = std::fs::remove_file(h.join("request"));
+                        let _ = atomic_write(&h.join(HANDOVER_ERROR), "mock standby boot error\n");
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            });
+            let err = run_blocking_with_engine(&cfg, &site, Duration::ZERO, EngineKind::Rust).unwrap_err();
+            sup.join().unwrap();
+            assert!(err.contains("mock standby boot error"), "{err}");
+            assert!(hdir.join(HANDOVER_ABORT).exists(), "fail-closed abort must be written");
+            assert!(!hdir.join("swapped").exists(), "must not swap on error");
+            assert_eq!(engine::read_active_engine(&hdir), EngineKind::Cpp);
+        }
+
+        // --- 2. C++ -> Rust handover ---
+        {
+            let h = hdir.clone();
+            let a2s_id2 = a2s_id.clone();
+            let rust_sid = 90200022222222222u64;
+            let sup = std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let mut requested = false;
+                while Instant::now() < deadline {
+                    if !requested && let Ok(raw) = std::fs::read_to_string(h.join("request")) {
+                        let parsed = StandbyRequestSpec::parse(&raw);
+                        assert_eq!(parsed.engine, EngineKind::Rust);
+                        let _ = std::fs::remove_file(h.join("request"));
+                        let _ = std::fs::write(h.join("standby.pid"), format!("{}\n", std::process::id()));
+                        let ready_json = format!(
+                            "{{\"pid\":{},\"steam_id\":\"{rust_sid}\",\"owning_id\":\"{rust_sid}\",\"rss_mb\":612.5,\"boot_ms\":120.0,\"engine\":\"rust\",\"mode\":\"tick\"}}\n",
+                            std::process::id()
+                        );
+                        let _ = atomic_write(&h.join(HANDOVER_READY), &ready_json);
+                        requested = true;
+                    }
+                    if requested && let Ok(swap_raw) = std::fs::read_to_string(h.join("swap")) {
+                        let sig = SwapSignal::parse(&swap_raw);
+                        assert!(sig.save.is_some(), "Rust swap must pass fresh save path");
+                        let _ = std::fs::remove_file(h.join("swap"));
+                        let _ = std::fs::write(h.join(HANDOVER_GO), sig.format_go());
+                        let _ = engine::write_active_engine(&h, EngineKind::Rust);
+                        a2s_id2.store(rust_sid, Ordering::Relaxed);
+                        let _ = std::fs::remove_file(h.join("standby.pid"));
+                        let _ = std::fs::write(h.join("swapped"), format!("{}\n", std::process::id()));
+                        let live_json = format!(
+                            "{{\"pid\":{},\"owning_id\":\"{rust_sid}\",\"resume_ms\":310.5,\"rss_mb\":640.0,\"objects_loaded\":2,\"engine\":\"rust\"}}\n",
+                            std::process::id()
+                        );
+                        let _ = atomic_write(&h.join(HANDOVER_LIVE), &live_json);
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            });
+            let tm = run_blocking_with_engine(&cfg, &site, Duration::ZERO, EngineKind::Rust).unwrap();
+            sup.join().unwrap();
+            assert_eq!(tm.outgoing_engine, EngineKind::Cpp);
+            assert_eq!(tm.target_engine, EngineKind::Rust);
+            assert_eq!(tm.a2s_owning_id_before, Some(90200011111111111));
+            assert_eq!(tm.a2s_owning_id_after, Some(90200022222222222));
+            assert_eq!(tm.save_objects_before, Some(2));
+            assert_eq!(tm.live_objects_after, Some(2));
+            assert_eq!(tm.resume_ms, Some(310.5));
+            assert!(tm.steam_id_before_swap);
+            assert_eq!(engine::read_active_engine(&hdir), EngineKind::Rust);
+        }
+
+        // --- 3. Rust -> C++ handover ---
+        {
+            // Leave a stale arkfix-loaded.json to prove Rust outgoing ignores it and uses RCON SaveWorld directly.
+            std::fs::write(state_dir.join(ARKFIX_LOADED_JSON), "{\"pid\":1}\n").unwrap();
+            let h = hdir.clone();
+            let a2s_id3 = a2s_id.clone();
+            let cpp_sid = 90200033333333333u64;
+            let sup = std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let mut requested = false;
+                while Instant::now() < deadline {
+                    if !requested && let Ok(raw) = std::fs::read_to_string(h.join("request")) {
+                        let parsed = StandbyRequestSpec::parse(&raw);
+                        assert_eq!(parsed.engine, EngineKind::Cpp);
+                        assert!(parsed.warm.is_some(), "Rust -> C++ should split warm.ark");
+                        assert!(parsed.delta.is_some(), "Rust -> C++ should split delta.ark");
+                        let _ = std::fs::remove_file(h.join("request"));
+                        let _ = std::fs::write(h.join("standby.pid"), format!("{}\n", std::process::id()));
+                        let _ = atomic_write(
+                            &h.join(HANDOVER_READY),
+                            &format!("pid={}\nowning_id={cpp_sid}\n", std::process::id()),
+                        );
+                        requested = true;
+                    }
+                    if requested && h.join("swap").exists() {
+                        let _ = std::fs::remove_file(h.join("swap"));
+                        let _ = std::fs::write(h.join(HANDOVER_GO), "go\n");
+                        let _ = engine::write_active_engine(&h, EngineKind::Cpp);
+                        a2s_id3.store(cpp_sid, Ordering::Relaxed);
+                        let _ = std::fs::remove_file(h.join("standby.pid"));
+                        let _ = std::fs::write(h.join("swapped"), format!("{}\n", std::process::id()));
+                        let _ = atomic_write(
+                            &h.join(HANDOVER_LIVE),
+                            &format!("pid={}\nowning_id={cpp_sid}\nresume_ms=420.0\n", std::process::id()),
+                        );
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            });
+            let tm = run_blocking_with_engine(&cfg, &site, Duration::ZERO, EngineKind::Cpp).unwrap();
+            sup.join().unwrap();
+            assert_eq!(tm.outgoing_engine, EngineKind::Rust);
+            assert_eq!(tm.target_engine, EngineKind::Cpp);
+            assert_eq!(tm.a2s_owning_id_before, Some(90200022222222222));
+            assert_eq!(tm.a2s_owning_id_after, Some(90200033333333333));
+            assert_eq!(tm.save_objects_before, Some(2));
+            assert_eq!(tm.resume_ms, Some(420.0));
+            assert_eq!(engine::read_active_engine(&hdir), EngineKind::Cpp);
+        }
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = rcon_h.join();
+        let _ = a2s_h.join();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
