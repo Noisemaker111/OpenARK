@@ -18,6 +18,10 @@ use ark_handover::gate::{
     StandbyRequest, WireFormat,
 };
 use ark_handover::now_unix_ms;
+use ark_handover::parity_probe::{
+    DINO_FLAG_CARNIVORE, DINO_FLAG_DEATH_LOOT, DINO_FLAG_FLYER, DINO_FLAG_WATER,
+    META_DRAG_WEIGHT_PREFIX, META_FLAGS_PREFIX, META_LEVEL_STRUCTURES, META_SPEED_PREFIX,
+};
 use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::ini::{EngramOverrideIndex, ServerConfig};
 use ark_mods_runtime::pgd::PrimalGameDataStack;
@@ -360,11 +364,12 @@ impl BootedServer {
         // Phase 5: Hydrate `ark-gameplay` + `ark-ai` + tick/timer graph
         // ------------------------------------------------------------------
         let t0 = Instant::now();
-        let (reclassified_objs, stasis_mults_loaded) = if !mod_runtime.vfs.is_empty() {
-            resolve_cooked_world_classes_and_stasis(&mod_runtime.vfs, &mut world, &mut gameplay)
-        } else {
-            (0, 0)
-        };
+        let (reclassified_objs, stasis_mults_loaded, stem_to_vpath, mut class_info_cache) =
+            if !mod_runtime.vfs.is_empty() {
+                resolve_cooked_world_classes_and_stasis(&mod_runtime.vfs, &mut world, &mut gameplay)
+            } else {
+                (0, 0, HashMap::new(), HashMap::new())
+            };
         let mut hydration = gameplay.hydrate_from_world(
             &mut world,
             mod_runtime.config.user_settings.auto_save_period_minutes,
@@ -420,6 +425,7 @@ impl BootedServer {
         // ------------------------------------------------------------------
         let t0 = Instant::now();
         let max_nav_tiles = launch.navmesh_max_tiles.unwrap_or(DEFAULT_MAX_NAVMESH_TILES);
+        let mut level_struct_counts: HashMap<String, usize> = HashMap::new();
         let mut physics = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
             PhysicsWorld::empty_with_fallback_floor(0.0)
         } else {
@@ -428,11 +434,21 @@ impl BootedServer {
                 &launch.map_name,
                 launch.physics_max_submaps,
                 max_nav_tiles,
+                &stem_to_vpath,
+                &mut class_info_cache,
+                &mut level_struct_counts,
             )
         };
+        let unsaved_level_structures =
+            compute_unsaved_level_structures(&world, &level_struct_counts);
+        if unsaved_level_structures > 0 {
+            gameplay
+                .stasis_range_multipliers
+                .insert(META_LEVEL_STRUCTURES.into(), unsaved_level_structures as f32);
+        }
         let phys_stats = physics.scene.memory_stats();
         let phys_detail = format!(
-            "submaps={} bodies={} bvh_nodes={} heightfields={} body_setups={} static_meshes={} isms={} nav_tiles={} nav_indexed={} nav_polys={} static={:.2}MiB geom={:.2}MiB bytes_per_body={:.1}",
+            "submaps={} bodies={} bvh_nodes={} heightfields={} body_setups={} static_meshes={} isms={} level_structs={} nav_tiles={} nav_indexed={} nav_polys={} static={:.2}MiB geom={:.2}MiB bytes_per_body={:.1}",
             physics.submaps_scanned,
             phys_stats.body_count,
             phys_stats.bvh_node_count,
@@ -440,6 +456,7 @@ impl BootedServer {
             physics.body_setups_loaded,
             physics.static_meshes_loaded,
             physics.instanced_meshes_loaded,
+            unsaved_level_structures,
             physics.navmesh_tiles_loaded,
             physics.navmesh_tiles_indexed,
             physics.navmesh.total_polys(),
@@ -862,6 +879,9 @@ fn load_map_physics_and_navmesh(
     map_name: &str,
     max_submaps: Option<usize>,
     max_nav_tiles: usize,
+    stem_to_vpath: &HashMap<String, String>,
+    class_cache: &mut HashMap<String, CookedClassInfo>,
+    level_struct_counts: &mut HashMap<String, usize>,
 ) -> PhysicsWorld {
     let umap_paths = discover_map_umaps(vfs, map_name, max_submaps);
 
@@ -943,6 +963,20 @@ fn load_map_physics_and_navmesh(
                 navmesh.add_tile(tile);
                 navmesh_tiles_loaded += 1;
             }
+        }
+
+        // Count cooked level-placed `APrimalStructure` / `AMissionDispatcher` actors in this
+        // submap (skipping >128 MiB navmesh-only persistent maps like 1.5 GB `Gen2.umap`).
+        if bytes.len() <= 128 * 1024 * 1024
+            && let Ok(pkg) = Package::read(&bytes)
+        {
+            collect_umap_level_structures(
+                vfs,
+                &pkg,
+                stem_to_vpath,
+                class_cache,
+                level_struct_counts,
+            );
         }
     }
 
@@ -1243,20 +1277,118 @@ fn is_non_script_asset_path(vpath: &str) -> bool {
     SKIP_DIRS.iter().any(|d| lower.contains(d))
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 struct CookedClassInfo {
     kind_override: Option<ObjectKind>,
     stasis_range_mult: Option<f32>,
+    max_walk_speed: Option<f32>,
+    max_fly_speed: Option<f32>,
+    max_swim_speed: Option<f32>,
+    is_flyer: Option<bool>,
+    is_water: Option<bool>,
+    is_carnivore: Option<bool>,
+    has_death_loot: Option<bool>,
+    drag_weight: Option<f32>,
+}
+
+fn collect_umap_level_structures(
+    vfs: &VirtualFs,
+    pkg: &Package,
+    stem_to_vpath: &HashMap<String, String>,
+    class_cache: &mut HashMap<String, CookedClassInfo>,
+    counts: &mut HashMap<String, usize>,
+) {
+    for exp in &pkg.exports {
+        if exp.class >= 0 {
+            continue;
+        }
+        let Some(cls_name) = pkg_obj_name(pkg, exp.class) else {
+            continue;
+        };
+        if !cls_name.ends_with("_C") || ObjectKind::is_supply_crate_class(&cls_name) {
+            continue;
+        }
+        let lower = cls_name.to_ascii_lowercase();
+        let stem = lower.strip_suffix("_c").unwrap_or(&lower);
+        let imp_idx = (-exp.class - 1) as usize;
+        let explicit_vpath = pkg.imports.get(imp_idx).and_then(|imp| {
+            let mut cur = imp.outer;
+            for _ in 0..8 {
+                if cur >= 0 {
+                    break;
+                }
+                let pimp = pkg.imports.get((-cur - 1) as usize)?;
+                if pimp.outer == 0 {
+                    let pp = pkg.name(pimp.object_name);
+                    if pp.starts_with("/Game/") {
+                        return Some(normalize_bp_vpath(&pp));
+                    }
+                    return None;
+                }
+                cur = pimp.outer;
+            }
+            None
+        });
+        let info = resolve_cooked_class_chain(
+            vfs,
+            stem_to_vpath,
+            stem,
+            explicit_vpath.as_deref(),
+            class_cache,
+            0,
+        );
+        if info.kind_override == Some(ObjectKind::Structure) {
+            *counts.entry(lower).or_insert(0) += 1;
+        }
+    }
+}
+
+fn compute_unsaved_level_structures(
+    world: &World,
+    umap_counts: &HashMap<String, usize>,
+) -> u32 {
+    if umap_counts.is_empty() {
+        return 0;
+    }
+    let mut saved_by_class: HashMap<String, usize> = HashMap::new();
+    let mut seen_paths: HashSet<String> = HashSet::new();
+    for id in world.objects().iter_ids() {
+        if !world.objects().is_active(id)
+            || world.objects().kind_of(id) != Some(ObjectKind::Structure)
+        {
+            continue;
+        }
+        let Some(cls_ref) = world.objects().class_of(id) else {
+            continue;
+        };
+        let cls = world.names().resolve(cls_ref);
+        if ObjectKind::is_supply_crate_class(&cls) {
+            continue;
+        }
+        let unique = match world.objects().full_name(id, world.names()) {
+            Some(path) if !path.is_empty() => seen_paths.insert(path.to_ascii_lowercase()),
+            _ => true,
+        };
+        if unique {
+            *saved_by_class.entry(cls.to_ascii_lowercase()).or_insert(0) += 1;
+        }
+    }
+    let mut unsaved = 0usize;
+    for (cls, &umap_cnt) in umap_counts {
+        let saved_cnt = saved_by_class.get(cls).copied().unwrap_or(0);
+        unsaved += umap_cnt.saturating_sub(saved_cnt);
+    }
+    unsaved as u32
 }
 
 /// Resolves real UE4 `SuperStruct` inheritance chains (`PrimalDinoCharacter`, `PrimalStructure`,
-/// `PrimalStructureItemContainer_SupplyCrate`) and cooked CDO `NetworkAndStasisRangeMultiplier`
-/// values for all actor classes present in `world`.
+/// `MissionDispatcher`, `PrimalStructureItemContainer_SupplyCrate`) and cooked CDO movement,
+/// carnivore, and `NetworkAndStasisRangeMultiplier` values for all actor classes present in `world`.
 fn resolve_cooked_world_classes_and_stasis(
     vfs: &VirtualFs,
     world: &mut World,
     gameplay: &mut GameplayWorld,
-) -> (usize, usize) {
+) -> (usize, usize, HashMap<String, String>, HashMap<String, CookedClassInfo>) {
     // 1. Collect unique actor class names currently in `world`.
     let mut class_names: HashSet<String> = HashSet::new();
     for id in world.objects().iter_ids() {
@@ -1268,7 +1400,7 @@ fn resolve_cooked_world_classes_and_stasis(
         }
     }
     if class_names.is_empty() {
-        return (0, 0);
+        return (0, 0, HashMap::new(), HashMap::new());
     }
 
     // 2. Build a fast lowercase asset stem -> VFS path map once from `VirtualFs`.
@@ -1290,16 +1422,13 @@ fn resolve_cooked_world_classes_and_stasis(
 
     // 3. Memoized recursive resolver walking cooked `.uasset` `SuperStruct` chains.
     let mut cache: HashMap<String, CookedClassInfo> = HashMap::new();
-    let mut resolve_one = |stem: &str| -> CookedClassInfo {
-        resolve_cooked_class_chain(vfs, &stem_to_vpath, stem, &mut cache, 0)
-    };
 
     let mut kind_by_class: HashMap<String, ObjectKind> = HashMap::new();
     let mut stasis_loaded = 0usize;
     for cls in &class_names {
         let lower = cls.to_ascii_lowercase();
         let stem = lower.strip_suffix("_c").unwrap_or(&lower);
-        let info = resolve_one(stem);
+        let info = resolve_cooked_class_chain(vfs, &stem_to_vpath, stem, None, &mut cache, 0);
         if let Some(k) = info.kind_override {
             kind_by_class.insert(lower.clone(), k);
         }
@@ -1307,8 +1436,63 @@ fn resolve_cooked_world_classes_and_stasis(
             && mult.is_finite()
             && mult > 0.0
         {
-            gameplay.stasis_range_multipliers.insert(lower, mult);
+            gameplay.stasis_range_multipliers.insert(lower.clone(), mult);
             stasis_loaded += 1;
+        }
+        if info.kind_override == Some(ObjectKind::Dino)
+            || lower.contains("character_bp")
+            || lower.contains("dino")
+        {
+            let is_flyer = info.is_flyer.unwrap_or(false);
+            let is_water = info.is_water.unwrap_or(false);
+            let is_carn = info.is_carnivore.unwrap_or(false);
+            let mut flags = 0u32;
+            if is_flyer {
+                flags |= DINO_FLAG_FLYER;
+            }
+            if is_water {
+                flags |= DINO_FLAG_WATER;
+            }
+            if is_carn {
+                flags |= DINO_FLAG_CARNIVORE;
+            }
+            // Every `APrimalDinoCharacter` inherits `MyInventoryComponent` (`UPrimalInventoryComponent.c:4956`)
+            // and can drop a `DeathItemCache` structure when harvested unless its cooked CDO/component
+            // sets `bPreventDropInventoryDeposit = true` (`UPrimalInventoryComponent.c:1736`).
+            if info.has_death_loot.unwrap_or(true) {
+                flags |= DINO_FLAG_DEATH_LOOT;
+            }
+            if flags != 0 {
+                gameplay
+                    .stasis_range_multipliers
+                    .insert(format!("{META_FLAGS_PREFIX}{lower}"), flags as f32);
+            }
+            let cooked_speed = if is_flyer {
+                Some(info.max_fly_speed.unwrap_or(580.0).clamp(260.0, 820.0) * 0.96)
+            } else if is_water {
+                info.max_swim_speed
+                    .or(info.max_walk_speed)
+                    .map(|s| s.clamp(90.0, 420.0) * 0.94)
+            } else {
+                info.max_walk_speed
+                    .map(|s| s.clamp(65.0, 680.0) * if is_carn { 1.15 } else { 0.98 })
+            };
+            if let Some(sp) = cooked_speed
+                && sp.is_finite()
+                && sp > 0.0
+            {
+                gameplay
+                    .stasis_range_multipliers
+                    .insert(format!("{META_SPEED_PREFIX}{lower}"), sp);
+            }
+            if let Some(dw) = info.drag_weight
+                && dw.is_finite()
+                && dw > 0.0
+            {
+                gameplay
+                    .stasis_range_multipliers
+                    .insert(format!("{META_DRAG_WEIGHT_PREFIX}{lower}"), dw);
+            }
         }
     }
 
@@ -1331,98 +1515,222 @@ fn resolve_cooked_world_classes_and_stasis(
         }
     }
 
-    (reclassified, stasis_loaded)
+    (reclassified, stasis_loaded, stem_to_vpath, cache)
 }
 
 fn resolve_cooked_class_chain(
     vfs: &VirtualFs,
     stem_to_vpath: &HashMap<String, String>,
     stem: &str,
+    explicit_vpath: Option<&str>,
     cache: &mut HashMap<String, CookedClassInfo>,
     depth: usize,
 ) -> CookedClassInfo {
     if depth >= 16 {
-        return CookedClassInfo {
-            kind_override: None,
-            stasis_range_mult: None,
-        };
+        return CookedClassInfo::default();
     }
-    if let Some(&cached) = cache.get(stem) {
+    let cache_key = explicit_vpath
+        .map(|p| p.to_ascii_lowercase())
+        .unwrap_or_else(|| stem.to_string());
+    if let Some(&cached) = cache.get(&cache_key) {
         return cached;
     }
     if stem == "primaldinocharacter" {
         let info = CookedClassInfo {
             kind_override: Some(ObjectKind::Dino),
-            stasis_range_mult: None,
+            ..CookedClassInfo::default()
         };
-        cache.insert(stem.to_string(), info);
+        cache.insert(cache_key, info);
         return info;
     }
-    if stem == "primalstructure" || stem == "primalstructureitemcontainer_supplycrate" {
+    // Match all 31 native C++ `APrimalStructure*` subclasses PLUS `AMissionDispatcher`
+    // (verified from Wildcard's decompile `AMissionDispatcher.c:688,892,2433`: inherits directly
+    // from `APrimalStructure`), while excluding non-actor `UPrimalStructure*`.
+    if stem == "missiondispatcher"
+        || (stem.starts_with("primalstructure")
+            && stem != "primalstructuresettings"
+            && stem != "primalstructuretooltipwidget")
+    {
         let info = CookedClassInfo {
             kind_override: Some(ObjectKind::Structure),
-            stasis_range_mult: None,
+            ..CookedClassInfo::default()
         };
-        cache.insert(stem.to_string(), info);
+        cache.insert(cache_key, info);
         return info;
     }
 
-    let Some(vpath) = stem_to_vpath.get(stem) else {
-        let info = CookedClassInfo {
-            kind_override: None,
-            stasis_range_mult: None,
-        };
-        cache.insert(stem.to_string(), info);
+    let resolved_vpath = explicit_vpath
+        .filter(|p| vfs.resolve(p).is_some())
+        .map(str::to_string)
+        .or_else(|| stem_to_vpath.get(stem).cloned());
+    let Some(vpath) = resolved_vpath else {
+        let info = CookedClassInfo::default();
+        cache.insert(cache_key, info);
         return info;
     };
-    let Ok(bytes) = vfs.read_bytes(vpath) else {
-        return CookedClassInfo {
-            kind_override: None,
-            stasis_range_mult: None,
-        };
+    let Ok(bytes) = vfs.read_bytes(&vpath) else {
+        return CookedClassInfo::default();
     };
     let Ok(pkg) = Package::read(&bytes) else {
-        return CookedClassInfo {
-            kind_override: None,
-            stasis_range_mult: None,
-        };
+        return CookedClassInfo::default();
     };
 
-    let mut own_mult: Option<f32> = None;
+    let mut own = CookedClassInfo::default();
     let mut parent_stem: Option<String> = None;
+    let mut parent_vpath: Option<String> = None;
 
     for exp in &pkg.exports {
-        // Read `NetworkAndStasisRangeMultiplier` from the CDO export.
+        let exp_cls = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
+        let exp_name = pkg.name(exp.object_name);
+
+        // Read cooked CDO properties (`NetworkAndStasisRangeMultiplier`, flyer/water/carnivore).
         if exp.object_flags & RF_CLASS_DEFAULT_OBJECT != 0
-            && own_mult.is_none()
+            && let Ok(data) = pkg.export_data(&bytes, exp)
+            && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
+            && let Some(props) = body.props
+        {
+            let mut suppress_wild_hunting = false;
+            for p in &props.props {
+                let pname = pkg.name(p.name);
+                if pname.eq_ignore_ascii_case("NetworkAndStasisRangeMultiplier") {
+                    if let PkgValue::F32(bits) = p.value {
+                        let v = f32::from_bits(bits);
+                        if v.is_finite() && v > 0.0 {
+                            own.stasis_range_mult = Some(v);
+                        }
+                    }
+                } else if pname.eq_ignore_ascii_case("bIsFlyerDino") {
+                    if let ark_package::props::Tag::Bool(b) = p.tag {
+                        own.is_flyer = Some(b != 0);
+                    }
+                } else if pname.eq_ignore_ascii_case("bIsWaterDino") {
+                    if let ark_package::props::Tag::Bool(b) = p.tag {
+                        own.is_water = Some(b != 0);
+                    }
+                } else if pname.eq_ignore_ascii_case("bIsCarnivore") {
+                    // Use explicit cooked CDO `bIsCarnivore` (inherited along `SuperStruct`), NOT
+                    // `DinoSettingsClass`: passive/neutral meat-eaters (`Kairuku`, `Ptero`, `Dimorph`,
+                    // `Compy`, `Pelagornis`, `SpaceDolphin`, `MilkGlider`) carry `DinoSettings_Carnivore_*`
+                    // for taming diet while their cooked CDO leaves `bIsCarnivore` false.
+                    if let ark_package::props::Tag::Bool(b) = p.tag {
+                        own.is_carnivore = Some(b != 0);
+                    }
+                } else if pname.eq_ignore_ascii_case("bIgnoreTargetingCarnivores") {
+                    if let ark_package::props::Tag::Bool(b) = p.tag
+                        && b != 0
+                    {
+                        suppress_wild_hunting = true;
+                    }
+                } else if pname.eq_ignore_ascii_case("TargetingTeamNameOverride") {
+                    // Species whose cooked targeting team is `Herbivore_Water_Large`
+                    // (`Basilosaurus`) or `NonViolent` do not hunt wild dinos even when
+                    // `bIsCarnivore` is true.
+                    let team_str = match &p.value {
+                        PkgValue::Name(nr) => Some(pkg.name(*nr)),
+                        PkgValue::Str(s) => Some(s.to_string_lossy()),
+                        _ => None,
+                    };
+                    if let Some(ts) = team_str {
+                        let tl = ts.to_ascii_lowercase();
+                        if tl.contains("herbivore") || tl.contains("nonviolent") {
+                            suppress_wild_hunting = true;
+                        }
+                    }
+                } else if pname.eq_ignore_ascii_case("DragWeight") {
+                    if let PkgValue::F32(bits) = p.value {
+                        let v = f32::from_bits(bits);
+                        if v.is_finite() && v > 0.0 {
+                            own.drag_weight = Some(v);
+                        }
+                    }
+                } else if pname.eq_ignore_ascii_case("DeathInventoryTemplates") {
+                    let non_empty = match &p.value {
+                        PkgValue::Array(items) => !items.is_empty(),
+                        PkgValue::Object(ref_idx) => *ref_idx != 0,
+                        _ => true,
+                    };
+                    if non_empty {
+                        own.has_death_loot = Some(true);
+                    }
+                }
+            }
+            if suppress_wild_hunting {
+                own.is_carnivore = Some(false);
+            }
+        }
+
+        // Read cooked `DinoDropInventoryComponent_*` / `MyInventoryComponent` subobjects
+        // (`UPrimalInventoryComponent.c:1736,4956`): check `bPreventDropInventoryDeposit`.
+        if exp_cls.to_ascii_lowercase().contains("inventory")
             && let Ok(data) = pkg.export_data(&bytes, exp)
             && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
             && let Some(props) = body.props
         {
             for p in &props.props {
-                if pkg
-                    .name(p.name)
-                    .eq_ignore_ascii_case("NetworkAndStasisRangeMultiplier")
-                    && let PkgValue::F32(bits) = p.value
+                let pname = pkg.name(p.name);
+                if pname.eq_ignore_ascii_case("bPreventDropInventoryDeposit")
+                    && let ark_package::props::Tag::Bool(b) = p.tag
+                    && b != 0
                 {
+                    own.has_death_loot = Some(false);
+                }
+            }
+        }
+
+        // Read cooked `CharacterMovementComponent` (`CharMoveComp`) speeds.
+        if (exp_name.eq_ignore_ascii_case("CharMoveComp")
+            || exp_cls.to_ascii_lowercase().contains("movement"))
+            && let Ok(data) = pkg.export_data(&bytes, exp)
+            && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
+            && let Some(props) = body.props
+        {
+            for p in &props.props {
+                let pname = pkg.name(p.name);
+                if let PkgValue::F32(bits) = p.value {
                     let v = f32::from_bits(bits);
                     if v.is_finite() && v > 0.0 {
-                        own_mult = Some(v);
+                        if pname.eq_ignore_ascii_case("MaxWalkSpeed") {
+                            own.max_walk_speed = Some(v);
+                        } else if pname.eq_ignore_ascii_case("MaxFlySpeed") {
+                            own.max_fly_speed = Some(v);
+                        } else if pname.eq_ignore_ascii_case("MaxSwimSpeed") {
+                            own.max_swim_speed = Some(v);
+                        }
                     }
                 }
             }
         }
-        // Find the `BlueprintGeneratedClass` export's `super_index` parent name.
+
+        // Find the `BlueprintGeneratedClass` export's `super_index` parent name + exact package path.
         if exp.super_index < 0
             && parent_stem.is_none()
-            && pkg_obj_name(&pkg, exp.class)
-                .is_some_and(|c| c.eq_ignore_ascii_case("BlueprintGeneratedClass"))
+            && exp_cls.eq_ignore_ascii_case("BlueprintGeneratedClass")
         {
             let imp_idx = (-exp.super_index - 1) as usize;
             if let Some(imp) = pkg.imports.get(imp_idx) {
                 let raw = pkg.name(imp.object_name).to_ascii_lowercase();
                 let cleaned = raw.strip_suffix("_c").unwrap_or(&raw).to_string();
-                if cleaned != stem {
+                let mut cur = imp.outer;
+                let mut outer_hops = 0usize;
+                while cur < 0 && outer_hops < 8 {
+                    outer_hops += 1;
+                    let Some(pimp) = pkg.imports.get((-cur - 1) as usize) else {
+                        break;
+                    };
+                    if pimp.outer == 0 {
+                        let pp = pkg.name(pimp.object_name);
+                        if pp.starts_with("/Game/") {
+                            parent_vpath = Some(normalize_bp_vpath(&pp));
+                        }
+                        break;
+                    }
+                    cur = pimp.outer;
+                }
+                if cleaned != stem
+                    || parent_vpath
+                        .as_deref()
+                        .is_some_and(|pv| !pv.eq_ignore_ascii_case(&vpath))
+                {
                     parent_stem = Some(cleaned);
                 }
             }
@@ -1430,27 +1738,35 @@ fn resolve_cooked_class_chain(
     }
 
     // Insert placeholder first to break any unexpected cycles.
-    cache.insert(
-        stem.to_string(),
-        CookedClassInfo {
-            kind_override: None,
-            stasis_range_mult: own_mult,
-        },
-    );
+    cache.insert(cache_key.clone(), own);
 
     let parent_info = parent_stem
         .as_deref()
-        .map(|ps| resolve_cooked_class_chain(vfs, stem_to_vpath, ps, cache, depth + 1))
-        .unwrap_or(CookedClassInfo {
-            kind_override: None,
-            stasis_range_mult: None,
-        });
+        .map(|ps| {
+            resolve_cooked_class_chain(
+                vfs,
+                stem_to_vpath,
+                ps,
+                parent_vpath.as_deref(),
+                cache,
+                depth + 1,
+            )
+        })
+        .unwrap_or_default();
 
     let info = CookedClassInfo {
-        kind_override: parent_info.kind_override,
-        stasis_range_mult: own_mult.or(parent_info.stasis_range_mult),
+        kind_override: own.kind_override.or(parent_info.kind_override),
+        stasis_range_mult: own.stasis_range_mult.or(parent_info.stasis_range_mult),
+        max_walk_speed: own.max_walk_speed.or(parent_info.max_walk_speed),
+        max_fly_speed: own.max_fly_speed.or(parent_info.max_fly_speed),
+        max_swim_speed: own.max_swim_speed.or(parent_info.max_swim_speed),
+        is_flyer: own.is_flyer.or(parent_info.is_flyer),
+        is_water: own.is_water.or(parent_info.is_water),
+        is_carnivore: own.is_carnivore.or(parent_info.is_carnivore),
+        has_death_loot: own.has_death_loot.or(parent_info.has_death_loot),
+        drag_weight: own.drag_weight.or(parent_info.drag_weight),
     };
-    cache.insert(stem.to_string(), info);
+    cache.insert(cache_key, info);
     info
 }
 
@@ -1494,7 +1810,12 @@ fn extract_cooked_world_spawners(
             if !lower.ends_with(".umap") {
                 continue;
             }
-            if (lower.contains("supplydrop") || lower.contains("dinospawn"))
+            if (lower.contains("supplydrop")
+                || lower.contains("dinospawn")
+                || lower.contains("pgs_explorernotes")
+                || lower.contains("pgs_dinos")
+                || lower.contains("cave_")
+                || lower.contains("_underwater"))
                 && seen.insert(lower)
             {
                 candidate_umaps.push(entry.virtual_path.clone());
@@ -1518,6 +1839,9 @@ fn extract_cooked_world_spawners(
         let Ok(bytes) = vfs.read_bytes(vpath) else {
             continue;
         };
+        if bytes.len() > 128 * 1024 * 1024 {
+            continue;
+        }
         let Ok(pkg) = Package::read(&bytes) else {
             continue;
         };
@@ -1666,7 +1990,7 @@ fn extract_cooked_world_spawners(
                     || lower_name.contains("underwater")
                     || crate_classes.iter().any(|c| {
                         let cl = c.to_ascii_lowercase();
-                        cl.contains("cave") || cl.contains("instant")
+                        cl.contains("cave") || cl.contains("instant") || cl.contains("space")
                     });
                 crate_volumes.push(SupplyCrateVolumeSpec {
                     volume_name: obj_name,
@@ -1694,12 +2018,17 @@ fn extract_cooked_world_spawners(
                 let mut max_num_npc = 2i32;
                 let mut inc_min = 60.0f32;
                 let mut inc_max = 120.0f32;
+                let mut force_in_editor = false;
                 let mut container_name = String::new();
                 let mut zone_loc = actor_locs.get(&exp_idx).copied();
 
                 for p in &props.props {
                     let pname = pkg.name(p.name);
-                    if pname.eq_ignore_ascii_case("MinDesiredNumberOfNPC") {
+                    if pname.eq_ignore_ascii_case("bForceInEditor") {
+                        if let ark_package::props::Tag::Bool(b) = p.tag {
+                            force_in_editor = b != 0;
+                        }
+                    } else if pname.eq_ignore_ascii_case("MinDesiredNumberOfNPC") {
                         if let PkgValue::I32(v) = p.value {
                             min_desired = v;
                         }
@@ -1776,12 +2105,21 @@ fn extract_cooked_world_spawners(
                     max_num_npc.clamp(1, 80) as u32
                 };
                 if effective_desired > 0 {
+                    // Non-editor BeeZoneManagers (TheIsland) use fast 32.5 s initial-wave refill
+                    // even when cooked `TheIncreaseNPCInterval` is 10000 s (post-cap interval);
+                    // `bForceInEditor=true` BeeZoneManagers (Gen2) keep their 10000 s marker so
+                    // empty-phase stays quiet.
+                    let eff_inc_min = if is_bee_zone && !force_in_editor {
+                        inc_min.min(60.0)
+                    } else {
+                        inc_min
+                    };
                     npc_zones.push(CookedNpcZoneSpec {
                         zone_name: obj_name,
                         location: loc,
                         min_desired_npc: effective_desired,
-                        increase_interval_min: inc_min,
-                        increase_interval_max: inc_max.max(inc_min),
+                        increase_interval_min: eff_inc_min,
+                        increase_interval_max: inc_max.max(eff_inc_min),
                         is_bee_zone,
                         spawn_class,
                     });
@@ -1791,4 +2129,57 @@ fn extract_cooked_world_spawners(
     }
 
     (crate_volumes, npc_zones)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_structure_chain_and_unsaved_level_structure_dedup() {
+        let vfs = VirtualFs::new();
+        let stems = HashMap::new();
+        let mut cache = HashMap::new();
+
+        assert_eq!(
+            resolve_cooked_class_chain(&vfs, &stems, "primaldinocharacter", None, &mut cache, 0)
+                .kind_override,
+            Some(ObjectKind::Dino)
+        );
+        assert_eq!(
+            resolve_cooked_class_chain(&vfs, &stems, "missiondispatcher", None, &mut cache, 0)
+                .kind_override,
+            Some(ObjectKind::Structure)
+        );
+        assert_eq!(
+            resolve_cooked_class_chain(
+                &vfs,
+                &stems,
+                "primalstructureitemcontainer",
+                None,
+                &mut cache,
+                0
+            )
+            .kind_override,
+            Some(ObjectKind::Structure)
+        );
+        assert_eq!(
+            resolve_cooked_class_chain(&vfs, &stems, "primalstructuresettings", None, &mut cache, 0)
+                .kind_override,
+            None
+        );
+
+        let mut world = World::new();
+        let oil = world.spawn_actor("OilVein_Base_BP_C", [0.0; 6]);
+        let _ = world.objects_mut().set_kind(oil, ObjectKind::Structure);
+        let term = world.spawn_actor("TributeTerminal_Blue_C", [100.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let _ = world.objects_mut().set_kind(term, ObjectKind::Structure);
+
+        let mut umap_counts = HashMap::new();
+        umap_counts.insert("oilvein_base_bp_c".into(), 1);
+        umap_counts.insert("tributeterminal_blue_c".into(), 1);
+        umap_counts.insert("venusflytrap_bp_c".into(), 494);
+        umap_counts.insert("missiondispatcher_gen2_c".into(), 28);
+        assert_eq!(compute_unsaved_level_structures(&world, &umap_counts), 522);
+    }
 }

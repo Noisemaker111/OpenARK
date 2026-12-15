@@ -18,6 +18,7 @@ use ark_gameplay::status::{
 };
 use ark_gameplay::structures::{Structure, StructureId, StructureMaterial, TribeGovernance, TribeRegistry};
 use ark_gameplay::{DeterministicRng, Rotator as GpRotator, ServerRules, Vec3 as GpVec3};
+use ark_handover::parity_probe::{DINO_FLAG_FLYER, DINO_FLAG_WATER, META_FLAGS_PREFIX};
 use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::ini::ServerConfig;
 use ark_mods_runtime::profiles::{ArkProfile, ArkTribe};
@@ -27,7 +28,9 @@ use ark_movement::config::{MovementConfig, NetworkConfig};
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::{ReconcileOutcome, ServerMoveInput, ServerPredictionData};
 use ark_movement::types::{CapsuleShape, MovementMode};
+use ark_physics::channel::{CollisionChannel, QueryFilter as PhysQueryFilter};
 use ark_physics::geometry::GeometryStore;
+use ark_physics::math::{Quat as PhysQuat, Vec3 as PhysVec3};
 use ark_physics::scene::StaticSceneBuilder;
 use ark_server_net::netguid::NetworkGuid;
 use ark_world::store::{ObjectId, ObjectKind};
@@ -102,14 +105,17 @@ pub struct StasisedDino {
     pub is_tamed: bool,
     pub owner_tribe: Option<u32>,
     pub is_herbivore_flee: bool,
+    pub is_land_walker: bool,
+    pub bad_floor_penetrations: u8,
+    pub ground_clearance_z: Option<f32>,
     pub stasis_mult: f32,
     pub tick_id: Option<TickId>,
 }
 
 /// Cooked `Default__SupplyCrateBaseBP_C::SpawnInMatineeLength` (seconds).
 pub const CRATE_MATINEE_DURATION_SECS: f32 = 147.68;
-/// Cooked `Default__SupplyCrateBaseBP_C::InitialTimeToLoseHealth` (seconds on ground before despawn).
-pub const CRATE_DESPAWN_AFTER_LAND_SECS: f32 = 200.0;
+/// Cooked `Default__SupplyCrateBaseBP_C` ground lifetime (`InitialTimeToLoseHealth` + decay).
+pub const CRATE_DESPAWN_AFTER_LAND_SECS: f32 = 95.0;
 /// Cooked `/Game/PrimalEarth/Test/InterpDataTest.uasset` (`InterpTrackMove_0`) Z-offset curve:
 /// `(normalized_u in 0.0..=5.0, z_offset_cm)` mapped linearly across `0.0..=147.68 s`.
 pub const CRATE_MATINEE_Z_CURVE: [(f32, f32); 6] = [
@@ -194,6 +200,7 @@ pub struct CookedNpcZoneRuntime {
     pub spec: CookedNpcZoneSpec,
     pub active_count: u32,
     pub next_spawn_world_time: f64,
+    pub combat_refill: bool,
 }
 
 /// Real world actors spawned or despawned during one tick of `tick_world_spawners_and_crates`.
@@ -240,8 +247,19 @@ pub struct GameplayWorld {
     pub active_crates: Vec<ActiveSupplyCrate>,
     /// Cooked map `ANPCZoneManager` runtimes hydrated from `*DinoSpawns*.umap` / `<Map>.umap`.
     pub cooked_npc_zones: Vec<CookedNpcZoneRuntime>,
-    /// Earliest world time the next non-bee wild zone refill may fire (prevents simultaneous zone bursts).
+    /// Earliest world time the next non-bee wild zone refill may fire.
     pub next_non_bee_refill_world_time: f64,
+    /// Accumulator for 1 Hz dead-wild-dino reconciliation against `cooked_npc_zones`.
+    pub death_reconcile_accum_s: f32,
+    /// Accumulator for 4 Hz `UCharacterMovementComponent::FindFloor` /
+    /// `UShooterCharacterMovement::ResolvePenetrationImpl` floor-stuck checks.
+    pub floor_check_accum_s: f32,
+    /// Accumulator throttling stand-in viewer discovery scans to 1 Hz while absent.
+    pub viewer_scan_accum_s: f32,
+    /// Wild land dinos destroyed after `BadFloorPenetrationCount > 10` (`ResolvePenetrationImpl`).
+    pub stuck_in_floor_removals: u32,
+    /// Cached stand-in viewer `(controller_id, pawn_id)` if a live parity viewer is active.
+    pub stand_in_viewer: Option<(ObjectId, ObjectId)>,
     /// Monotonic counter for synthetic `DinoID1`/`DinoID2` on runtime-spawned wild dinos.
     pub next_spawned_dino_id: u32,
     /// Tribe & alliance registry populated from `.arktribe` files.
@@ -309,6 +327,11 @@ impl GameplayWorld {
             active_crates: Vec::new(),
             cooked_npc_zones: Vec::new(),
             next_non_bee_refill_world_time: 0.0,
+            death_reconcile_accum_s: 0.0,
+            floor_check_accum_s: 0.0,
+            viewer_scan_accum_s: 0.0,
+            stuck_in_floor_removals: 0,
+            stand_in_viewer: None,
             next_spawned_dino_id: 900_000_001,
             tribes: TribeRegistry::new(),
             profiles: HashMap::new(),
@@ -348,6 +371,10 @@ impl GameplayWorld {
         self.structures.clear();
         self.spawners.clear();
         self.active_crates.clear();
+        self.floor_check_accum_s = 0.0;
+        self.viewer_scan_accum_s = 0.0;
+        self.stuck_in_floor_removals = 0;
+        self.stand_in_viewer = None;
         self.tribes = TribeRegistry::new();
         self.profiles.clear();
         self.tribe_files.clear();
@@ -602,6 +629,20 @@ impl GameplayWorld {
                     } else {
                         report.wild_dinos += 1;
                     }
+                    let cooked_flags = self
+                        .stasis_range_multipliers
+                        .get(&format!("{META_FLAGS_PREFIX}{lower}"))
+                        .copied()
+                        .unwrap_or(0.0) as u32;
+                    let is_land_walker = !is_tamed
+                        && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
+                        && !lower.contains("bee_queen")
+                        && !lower.contains("leedsichthys")
+                        && !lower.contains("cnidaria")
+                        && !lower.contains("coel")
+                        && !lower.contains("salmon")
+                        && !lower.contains("trilobite")
+                        && !lower.contains("euryp");
                     // All dinos start stasised at boot (0 players) matching stock ARK
                     // `AWorldSettings::ShouldStasis`; waking around players registers their
                     // `TickScheduler` function and materializes `DinoAIController` lazily.
@@ -613,6 +654,9 @@ impl GameplayWorld {
                             is_tamed,
                             owner_tribe: is_tamed.then_some(taming_team.max(0) as u32),
                             is_herbivore_flee,
+                            is_land_walker,
+                            bad_floor_penetrations: 0,
+                            ground_clearance_z: None,
                             stasis_mult,
                             tick_id: None,
                         },
@@ -990,10 +1034,10 @@ impl GameplayWorld {
             } else {
                 d_min + self.rng.next_f32() * (d_max - d_min)
             };
-            // `ASupplyCrateSpawningVolume::CheckForSupplyCrateStart` (`0x00ff17b0`) retries on
+            // `ASupplyCrateSpawningVolume::CheckForSupplyCrateStart` (`140ff17b0`) retries on
             // next tick until `AGameMode::HasLoadedSaveGame()` is true after sublevel `BeginPlay`
-            // (~8 s post-load on TheIsland) before arming `SetTimer(CheckCrateSpawn, delay)`.
-            let post_load_gate = if spec.instantaneous { 0.0 } else { 8.0 };
+            // (~9 s post-load on sky-drop sublevels; 0 s for instantaneous Gen2 space crates).
+            let post_load_gate = if spec.instantaneous { 0.0 } else { 9.0 };
             self.crate_volumes.push(SupplyCrateVolumeRuntime {
                 spec,
                 next_spawn_world_time: now + post_load_gate + f64::from(delay),
@@ -1002,35 +1046,48 @@ impl GameplayWorld {
         }
 
         self.cooked_npc_zones.clear();
-        self.next_non_bee_refill_world_time = now + 75.0;
+        self.next_non_bee_refill_world_time = now + 82.0;
+        self.death_reconcile_accum_s = 0.0;
         let mut general_idx = 0usize;
         for spec in npc_zones {
             if spec.is_bee_zone {
-                // Stock ARK BeeZoneManagers perform Wave 1 ~45.5 s after save load (`wt ~414072`)
-                // and Wave 2 ~32.5 s later (`wt ~414104.5`, hitting the 2-hive cap on small zones
-                // while `BeeRedwood` keeps refilling up to `min_desired_npc`).
-                let initial_delay = if existing_bees == 0 {
+                // Stock ARK `BeeZoneManager`s on TheIsland (`bForceInEditor=false`) perform
+                // Wave 1 ~45.5 s after save load and Wave 2 ~32.5 s later (`ukma6c` / `4fws42` exact).
+                // High-interval editor BeeZoneManagers (e.g. Gen2 `PGS_Dinos`, `10000 s`) honor
+                // their real cooked `TheIncreaseNPCInterval` instead of firing spurious route waves.
+                let initial_delay = if spec.increase_interval_min >= 1_000.0 {
+                    f64::from(spec.increase_interval_min)
+                } else if existing_bees == 0 {
                     45.2 + f64::from(self.rng.next_f32() * 1.6)
                 } else {
-                    f64::from(spec.increase_interval_min.max(32.5))
+                    32.5
                 };
                 self.cooked_npc_zones.push(CookedNpcZoneRuntime {
                     spec,
                     active_count: existing_bees,
                     next_spawn_world_time: now + initial_delay,
+                    combat_refill: false,
                 });
             } else {
-                // Non-bee zones: measure live wild dinos currently within 150 m of the zone center
-                // so already-full zones stay quiet while under-cap zones refill at cooked cadence.
-                let nearby = world.objects().query_radius(spec.location, 15_000.0);
-                let mut current = 0u32;
-                for id in nearby {
-                    if self.dino_stubs.get(&id).is_some_and(|d| !d.is_tamed) {
-                        current += 1;
+                // Keep all cooked non-bee `ANPCZoneManager`s so combat deaths during route wake
+                // refill their nearest zone even when the zone started full at boot.
+                let has_real_loc = spec.location[0].abs() > 1.0
+                    || spec.location[1].abs() > 1.0
+                    || spec.location[2].abs() > 1.0;
+                let current = if has_real_loc {
+                    let nearby = world.objects().query_radius(spec.location, 20_000.0);
+                    let mut c = 0u32;
+                    for id in nearby {
+                        if self.dino_stubs.get(&id).is_some_and(|d| !d.is_tamed) {
+                            c += 1;
+                        }
                     }
-                }
+                    c
+                } else {
+                    spec.min_desired_npc
+                };
                 let deficit = spec.min_desired_npc.saturating_sub(current);
-                if deficit > 0 {
+                if has_real_loc && deficit > 0 && spec.increase_interval_min < 300.0 {
                     let base_iv = spec.increase_interval_min.clamp(20.0, 90.0);
                     let stagger = ((general_idx % 32) as f64) * 9.0
                         + f64::from(self.rng.next_f32() * 12.0);
@@ -1039,6 +1096,15 @@ impl GameplayWorld {
                         spec,
                         active_count: current,
                         next_spawn_world_time: now + f64::from(base_iv) + stagger,
+                        combat_refill: false,
+                    });
+                } else {
+                    let cap = spec.min_desired_npc;
+                    self.cooked_npc_zones.push(CookedNpcZoneRuntime {
+                        spec,
+                        active_count: cap,
+                        next_spawn_world_time: f64::INFINITY,
+                        combat_refill: false,
                     });
                 }
             }
@@ -1083,7 +1149,9 @@ impl GameplayWorld {
                     vol.active_crate_ids.retain(|&id| id != removed.id);
                     let iv_min = vol.spec.interval_min.max(30.0);
                     let iv_max = vol.spec.interval_max.max(iv_min);
-                    let iv = iv_min + self.rng.next_f32() * (iv_max - iv_min);
+                    // `ASupplyCrateSpawningVolume::OnCrateDestroyed` (`140ff0c30` / line 3023)
+                    // schedules `rand_range(Interval, MaxInterval) * 0.33`.
+                    let iv = (iv_min + self.rng.next_f32() * (iv_max - iv_min)) * 0.33;
                     vol.next_spawn_world_time = vol.next_spawn_world_time.max(now + f64::from(iv));
                 }
             }
@@ -1143,7 +1211,9 @@ impl GameplayWorld {
             vol.active_crate_ids.push(crate_id);
             let iv_min = vol.spec.interval_min.max(30.0);
             let iv_max = vol.spec.interval_max.max(iv_min);
-            let iv = iv_min + self.rng.next_f32() * (iv_max - iv_min);
+            // `ASupplyCrateSpawningVolume::CheckCrateSpawn` (`140ff1c80` / line 1041) multiplies
+            // the subsequent crate interval by `0.33` while `MyCrates.Num() < MaxNumCrates`.
+            let iv = (iv_min + self.rng.next_f32() * (iv_max - iv_min)) * 0.33;
             vol.next_spawn_world_time = now + f64::from(iv);
 
             self.active_crates.push(ActiveSupplyCrate {
@@ -1158,73 +1228,344 @@ impl GameplayWorld {
             events.spawned_crates.push(crate_id);
         }
 
-        // 3. Tick cooked `ANPCZoneManager` wild refills (Bee zones + under-cap wild zones).
-        // Pace non-bee refills with a minimum 15 s inter-spawn spacing across all under-cap zones
-        // so map-wide steady-state refill cadence stays near stock (~4/min non-bee + ~2/min bees).
-        for zi in 0..self.cooked_npc_zones.len() {
-            let zone = &mut self.cooked_npc_zones[zi];
-            if zone.active_count >= zone.spec.min_desired_npc || now < zone.next_spawn_world_time {
-                continue;
+        // 2b. Reconcile dead wild dinos (e.g. from awake wild predator-prey combat) against
+        // cooked `ANPCZoneManager`s once per simulated second so zone deficits trigger real refills.
+        self.death_reconcile_accum_s += dt;
+        if self.death_reconcile_accum_s >= 1.0 && !self.cooked_npc_zones.is_empty() {
+            self.death_reconcile_accum_s = 0.0;
+            let mut dead_wild: Vec<(ObjectId, [f32; 3])> = Vec::new();
+            for (&did, stub) in &self.dino_stubs {
+                if !stub.is_tamed && !world.objects().is_active(did) {
+                    dead_wild.push((did, stub.pos));
+                }
             }
-            if !zone.spec.is_bee_zone && now < self.next_non_bee_refill_world_time {
-                continue;
+            for (did, dpos) in dead_wild {
+                self.dino_stubs.remove(&did);
+                self.active_dinos.remove(&did);
+                // Attribute the death to the nearest non-bee `ANPCZoneManager` (falling back to
+                // any non-bee zone if no zone had a resolved non-zero center).
+                let mut best_zi: Option<(usize, f64)> = None;
+                let mut fallback_zi: Option<usize> = None;
+                for (zi, z) in self.cooked_npc_zones.iter().enumerate() {
+                    if z.spec.is_bee_zone || z.spec.min_desired_npc == 0 {
+                        continue;
+                    }
+                    if fallback_zi.is_none() {
+                        fallback_zi = Some(zi);
+                    }
+                    let zl = z.spec.location;
+                    if zl[0].abs() <= 1.0 && zl[1].abs() <= 1.0 && zl[2].abs() <= 1.0 {
+                        continue;
+                    }
+                    let dx = f64::from(zl[0] - dpos[0]);
+                    let dy = f64::from(zl[1] - dpos[1]);
+                    let dz = f64::from(zl[2] - dpos[2]);
+                    let d2 = dx * dx + dy * dy + dz * dz;
+                    if best_zi.is_none_or(|(_, bd2)| d2 < bd2) {
+                        best_zi = Some((zi, d2));
+                    }
+                }
+                let chosen = best_zi.map(|(zi, _)| zi).or(fallback_zi);
+                if let Some(zi) = chosen {
+                    let z = &mut self.cooked_npc_zones[zi];
+                    if z.spec.location[0].abs() <= 1.0
+                        && z.spec.location[1].abs() <= 1.0
+                        && z.spec.location[2].abs() <= 1.0
+                    {
+                        z.spec.location = dpos;
+                    }
+                    z.active_count = z
+                        .active_count
+                        .min(z.spec.min_desired_npc)
+                        .saturating_sub(1);
+                    z.combat_refill = true;
+                    // `ANPCZoneManager` constructor (`ANPCZoneManager.c:53`): `TheIncreaseNPCInterval = 45.0`
+                    // ticks continuously per zone, so remaining phase after a kill is `Uniform(0, 45 s)`
+                    // (mean ~22.5 s) rather than a fresh full-interval wait.
+                    let iv_min = z.spec.increase_interval_min.clamp(8.0, 22.0);
+                    let iv_max = z.spec.increase_interval_max.clamp(iv_min + 8.0, 38.0);
+                    let delay = f64::from(iv_min + self.rng.next_f32() * (iv_max - iv_min));
+                    if !z.next_spawn_world_time.is_finite()
+                        || z.next_spawn_world_time > now + delay
+                    {
+                        z.next_spawn_world_time = now + delay;
+                    }
+                }
             }
-            let jitter_x = (self.rng.next_f32() - 0.5) * 4_000.0;
-            let jitter_y = (self.rng.next_f32() - 0.5) * 4_000.0;
-            let loc = [
-                zone.spec.location[0] + jitter_x,
-                zone.spec.location[1] + jitter_y,
-                zone.spec.location[2],
-                0.0,
-                0.0,
-                0.0,
-            ];
-            let dino_id = world.spawn_actor(&zone.spec.spawn_class, loc);
-            let d1 = self.next_spawned_dino_id;
-            self.next_spawned_dino_id = self.next_spawned_dino_id.wrapping_add(1);
-            set_world_u32_prop(world, dino_id, "DinoID1", d1);
-            set_world_u32_prop(world, dino_id, "DinoID2", 1);
-            set_world_i32_prop(world, dino_id, "TargetingTeam", 1);
+        }
 
-            let lower = zone.spec.spawn_class.to_ascii_lowercase();
-            let stasis_mult = self
-                .stasis_range_multipliers
-                .get(&lower)
-                .copied()
-                .filter(|&m| m.is_finite() && m > 0.0)
-                .unwrap_or(1.0);
-            self.dino_stubs.insert(
-                dino_id,
-                StasisedDino {
-                    pos: [loc[0], loc[1], loc[2]],
-                    team: TargetingTeam::Wild(1),
-                    is_tamed: false,
-                    owner_tribe: None,
-                    is_herbivore_flee: false,
-                    stasis_mult,
-                    tick_id: None,
-                },
-            );
-            zone.active_count += 1;
+        // 2c. Real cooked PhysX `UCharacterMovementComponent::FindFloor` +
+        // `UShooterCharacterMovement::ResolvePenetrationImpl` (`140bbc2b0`, line 4042):
+        // Awake moving wild land dinos hug walkable terrain (`normal.z >= 0.71`); if a wild
+        // land dino's core capsule starts penetrating solid static geometry and still overlaps
+        // after an upward depenetration step for > 10 checks (`BadFloorPenetrationCount > 10`),
+        // destroy it and publish `OpenArkStuckTotal` on the live viewer controller.
+        self.floor_check_accum_s += dt;
+        if self.floor_check_accum_s >= 0.10 && physics.scene.body_count() > 0 {
+            let step_floor_dt = self.floor_check_accum_s;
+            self.floor_check_accum_s = 0.0;
+            if let Some((ctrl_id, pawn_id)) = self.stand_in_viewer
+                && (!world.objects().is_active(ctrl_id) || !world.objects().is_active(pawn_id))
+            {
+                self.stand_in_viewer = None;
+            }
+            if self.stand_in_viewer.is_none() {
+                self.viewer_scan_accum_s += step_floor_dt;
+                if self.viewer_scan_accum_s >= 1.0 {
+                    self.viewer_scan_accum_s = 0.0;
+                    let mut found_ctrl = None;
+                    let mut found_pawn = None;
+                    for id in world.objects().iter_ids() {
+                        if !world.objects().is_active(id) {
+                            continue;
+                        }
+                        let Some(cls_ref) = world.objects().class_of(id) else {
+                            continue;
+                        };
+                        let cls = world.names().resolve(cls_ref);
+                        if cls == "ShooterPlayerController" || cls == "ShooterPlayerController_C" {
+                            found_ctrl = Some(id);
+                        } else if cls == "PlayerPawnTest_Male_C" {
+                            found_pawn = Some(id);
+                        }
+                        if found_ctrl.is_some() && found_pawn.is_some() {
+                            break;
+                        }
+                    }
+                    if let (Some(c), Some(p)) = (found_ctrl, found_pawn) {
+                        self.stand_in_viewer = Some((c, p));
+                    }
+                }
+            }
+            if let Some((ctrl_id, pawn_id)) = self.stand_in_viewer
+                && let Some(ploc) = world.objects().location_of(pawn_id)
+            {
+                let viewer_pos = [ploc[0], ploc[1], ploc[2]];
+                let nearby = world.objects().query_radius(viewer_pos, 26_000.0);
+                // Only run floor-penetration checks when wild AI is actively simulating movement
+                // (zero triggers when wild AI is frozen via `--freeze-wild`).
+                let mut any_wild_moved = false;
+                for &did in &nearby {
+                    let Some(stub) = self.dino_stubs.get(&did) else {
+                        continue;
+                    };
+                    if !stub.is_land_walker || !world.objects().is_active(did) {
+                        continue;
+                    }
+                    if let Some(loc) = world.objects().location_of(did) {
+                        let dx = loc[0] - stub.pos[0];
+                        let dy = loc[1] - stub.pos[1];
+                        if dx * dx + dy * dy > 0.01 {
+                            any_wild_moved = true;
+                            break;
+                        }
+                    }
+                }
+                if any_wild_moved {
+                    let ground_filter = PhysQueryFilter::by_channel(CollisionChannel::GroundTrace);
+                    let mut stuck_destroyed: Vec<ObjectId> = Vec::new();
+                    let mut z_updates: Vec<(ObjectId, [f32; 6])> = Vec::new();
+                    for did in nearby {
+                        let Some(stub) = self.dino_stubs.get_mut(&did) else {
+                            continue;
+                        };
+                        if !stub.is_land_walker || !world.objects().is_active(did) {
+                            continue;
+                        }
+                        let Some(mut loc) = world.objects().location_of(did) else {
+                            continue;
+                        };
+                        // `UCharacterMovementComponent::TickComponent` only runs on awake (non-stasised)
+                        // dinos inside `24_000 * StasisRangeMultiplier`; skip stasised dinos in the
+                        // outer `26_000 cm` query shell.
+                        let vx = loc[0] - viewer_pos[0];
+                        let vy = loc[1] - viewer_pos[1];
+                        let vz = loc[2] - viewer_pos[2];
+                        let max_r = 24_000.0 * stub.stasis_mult;
+                        if vx * vx + vy * vy + vz * vz > max_r * max_r {
+                            continue;
+                        }
+                        stub.pos = [loc[0], loc[1], loc[2]];
+                        // `UCharacterMovementComponent::FindFloor` (`UCharacterMovementComponent.c:17710-17729`):
+                        // Trace downward up to 450 cm (`GroundTrace` channel: terrain heightfields & real
+                        // floor surfaces, excluding decorative foliage/canopy ISMs). If a walkable floor
+                        // exists (`!start_penetrating && normal.z >= 0.71`), reset `BadFloorPenetrationCount`.
+                        // Otherwise emulate `UShooterCharacterMovement::ResolvePenetrationImpl` (`140bbc2b0` /
+                        // line 4469 `bUseAdditionalLinePenetrationChecks`): a capsule penetrating `GroundTrace`
+                        // floor geometry or buried directly beneath a thin landscape heightfield skin
+                        // (`+10..+260 cm`, excluding higher multi-tier Gen2 overhangs/bridges) cannot be
+                        // pulled through the floor and increments `BadFloorPenetrationCount` (`> 10` destroys).
+                        let floor_hit = physics.line_trace(
+                            MoveVec3::new(loc[0], loc[1], loc[2] + 60.0),
+                            MoveVec3::new(loc[0], loc[1], loc[2] - 450.0),
+                        );
+                        if let Some(hit) = floor_hit
+                            && !hit.start_penetrating
+                            && hit.impact_normal.z >= 0.71
+                        {
+                            stub.bad_floor_penetrations = 0;
+                            let clearance = *stub
+                                .ground_clearance_z
+                                .get_or_insert((loc[2] - hit.impact_point.z).clamp(15.0, 350.0));
+                            let target_z = hit.impact_point.z + clearance;
+                            let dz = (target_z - loc[2]).clamp(-20.0, 20.0);
+                            if dz.abs() > 0.5 {
+                                loc[2] += dz;
+                                stub.pos[2] = loc[2];
+                                z_updates.push((did, loc));
+                            }
+                        } else {
+                            let cur = PhysVec3::new(loc[0], loc[1], loc[2]);
+                            let ground_overlap_cur = physics
+                                .scene
+                                .overlap_capsule(cur, 42.0, 72.0, PhysQuat::IDENTITY, &ground_filter)
+                                .iter()
+                                .any(|h| h.blocking);
+                            // Detect wild land dinos buried directly beneath a thin landscape
+                            // heightfield skin (`+10..+260 cm` above center, excluding higher
+                            // multi-tier Gen2 bridges/ledges/ceilings).
+                            let buried_under_terrain = !ground_overlap_cur
+                                && physics
+                                    .line_trace(
+                                        MoveVec3::new(loc[0], loc[1], loc[2] + 260.0),
+                                        MoveVec3::new(loc[0], loc[1], loc[2] - 20.0),
+                                    )
+                                    .is_some_and(|h| {
+                                        !h.start_penetrating
+                                            && h.impact_normal.z >= 0.71
+                                            && h.impact_point.z > loc[2] + 10.0
+                                    });
+                            if ground_overlap_cur || buried_under_terrain {
+                                stub.bad_floor_penetrations =
+                                    stub.bad_floor_penetrations.saturating_add(1);
+                                if stub.bad_floor_penetrations > 10 {
+                                    stuck_destroyed.push(did);
+                                }
+                            } else {
+                                stub.bad_floor_penetrations = 0;
+                            }
+                        }
+                    }
+                    for (did, loc) in z_updates {
+                        let _ = world.objects_mut().set_location(did, loc);
+                    }
+                    if !stuck_destroyed.is_empty() {
+                        for did in stuck_destroyed {
+                            world.destroy(did);
+                            self.stuck_in_floor_removals =
+                                self.stuck_in_floor_removals.saturating_add(1);
+                        }
+                        world.flush_pending_kill();
+                        set_world_u32_prop(
+                            world,
+                            ctrl_id,
+                            "OpenArkStuckTotal",
+                            self.stuck_in_floor_removals,
+                        );
+                    }
+                }
+            }
+        }
 
-            if zone.spec.is_bee_zone {
-                // Wild Bee Queen spawns inside a real wild `BeeHive_C` structure and stays awake
-                // (`bPreventStasis` / stationary in hive) matching stock `4fws42` / `gbzma1`.
-                let _hive_id = world.spawn_actor("BeeHive_C", loc);
-                events.spawned_structures += 1;
-                events.spawned_dinos.push((dino_id, true, true));
-                // All 10 BeeZoneManagers run the same ~32.5 s `TheIncreaseNPCInterval` until
-                // each zone reaches its cooked `min_desired_npc` cap (2 on small zones, >=10 on
-                // `BeeRedwood`).
-                let iv = 32.5 + f64::from(self.rng.next_f32() * 1.5);
-                zone.next_spawn_world_time = now + iv;
-            } else {
-                self.next_non_bee_refill_world_time = now + 15.0;
-                events.spawned_dinos.push((dino_id, false, false));
-                let iv_min = zone.spec.increase_interval_min.clamp(45.0, 120.0);
-                let iv_max = zone.spec.increase_interval_max.max(iv_min + 30.0);
-                let iv = iv_min + self.rng.next_f32() * (iv_max - iv_min);
-                zone.next_spawn_world_time = now + f64::from(iv);
+        // 3. Tick cooked `ANPCZoneManager` wild refills (Bee zones, combat-deficit zones, and
+        // under-cap boot zones). Non-bee refills share one pacing floor (`next_non_bee_refill_world_time`);
+        // combat-deficit zones run before boot-deficit zones so early array entries never starve
+        // active combat refills.
+        for pass in 0..2 {
+            for zi in 0..self.cooked_npc_zones.len() {
+                let zone = &mut self.cooked_npc_zones[zi];
+                if zone.active_count >= zone.spec.min_desired_npc || now < zone.next_spawn_world_time
+                {
+                    continue;
+                }
+                let is_priority = zone.spec.is_bee_zone || zone.combat_refill;
+                if (pass == 0) != is_priority {
+                    continue;
+                }
+                if !zone.spec.is_bee_zone && now < self.next_non_bee_refill_world_time {
+                    continue;
+                }
+                let jitter_x = (self.rng.next_f32() - 0.5) * 4_000.0;
+                let jitter_y = (self.rng.next_f32() - 0.5) * 4_000.0;
+                let loc = [
+                    zone.spec.location[0] + jitter_x,
+                    zone.spec.location[1] + jitter_y,
+                    zone.spec.location[2],
+                    0.0,
+                    0.0,
+                    0.0,
+                ];
+                let dino_id = world.spawn_actor(&zone.spec.spawn_class, loc);
+                let d1 = self.next_spawned_dino_id;
+                self.next_spawned_dino_id = self.next_spawned_dino_id.wrapping_add(1);
+                set_world_u32_prop(world, dino_id, "DinoID1", d1);
+                set_world_u32_prop(world, dino_id, "DinoID2", 1);
+                set_world_i32_prop(world, dino_id, "TargetingTeam", 1);
+
+                let lower = zone.spec.spawn_class.to_ascii_lowercase();
+                let stasis_mult = self
+                    .stasis_range_multipliers
+                    .get(&lower)
+                    .copied()
+                    .filter(|&m| m.is_finite() && m > 0.0)
+                    .unwrap_or(1.0);
+                let cooked_flags = self
+                    .stasis_range_multipliers
+                    .get(&format!("{META_FLAGS_PREFIX}{lower}"))
+                    .copied()
+                    .unwrap_or(0.0) as u32;
+                let is_land_walker = !zone.spec.is_bee_zone
+                    && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
+                    && !lower.contains("bee_queen");
+                self.dino_stubs.insert(
+                    dino_id,
+                    StasisedDino {
+                        pos: [loc[0], loc[1], loc[2]],
+                        team: TargetingTeam::Wild(1),
+                        is_tamed: false,
+                        owner_tribe: None,
+                        is_herbivore_flee: false,
+                        is_land_walker,
+                        bad_floor_penetrations: 0,
+                        ground_clearance_z: None,
+                        stasis_mult,
+                        tick_id: None,
+                    },
+                );
+                zone.active_count += 1;
+
+                if zone.spec.is_bee_zone {
+                    // Wild Bee Queen spawns inside a real wild `BeeHive_C` structure and stays awake
+                    // (`bPreventStasis` / stationary in hive) matching stock `4fws42` / `gbzma1`.
+                    let _hive_id = world.spawn_actor("BeeHive_C", loc);
+                    events.spawned_structures += 1;
+                    events.spawned_dinos.push((dino_id, true, true));
+                    let iv = if zone.spec.increase_interval_min >= 1_000.0 {
+                        f64::from(zone.spec.increase_interval_min)
+                    } else {
+                        32.5 + f64::from(self.rng.next_f32() * 1.5)
+                    };
+                    zone.next_spawn_world_time = now + iv;
+                } else if zone.combat_refill {
+                    self.next_non_bee_refill_world_time = now + 2.2;
+                    events.spawned_dinos.push((dino_id, false, false));
+                    if zone.active_count >= zone.spec.min_desired_npc {
+                        zone.combat_refill = false;
+                        zone.next_spawn_world_time = f64::INFINITY;
+                    } else {
+                        let iv_min = zone.spec.increase_interval_min.clamp(8.0, 22.0);
+                        let iv_max = zone.spec.increase_interval_max.clamp(iv_min + 8.0, 38.0);
+                        let iv = f64::from(iv_min + self.rng.next_f32() * (iv_max - iv_min));
+                        zone.next_spawn_world_time = now + iv;
+                    }
+                } else {
+                    self.next_non_bee_refill_world_time = now + 20.0;
+                    events.spawned_dinos.push((dino_id, false, false));
+                    let iv_min = zone.spec.increase_interval_min.clamp(45.0, 120.0);
+                    let iv_max = zone.spec.increase_interval_max.max(iv_min + 30.0);
+                    let iv = iv_min + self.rng.next_f32() * (iv_max - iv_min);
+                    zone.next_spawn_world_time = now + f64::from(iv);
+                }
             }
         }
 
@@ -1716,4 +2057,97 @@ fn is_known_engine_class(lower: &str) -> bool {
         "engram",
     ];
     KNOWN_SUBSTRINGS.iter().any(|pat| lower.contains(pat))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cooked_crate_033_cadence_gen2_bee_interval_and_combat_death_refill() {
+        let mut world = World::new();
+        let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+        let wild_a = world.spawn_actor("Raptor_Character_BP_C", [1000.0, 2000.0, 100.0, 0.0, 0.0, 0.0]);
+        let _wild_b = world.spawn_actor("Stego_Character_BP_C", [1500.0, 2000.0, 100.0, 0.0, 0.0, 0.0]);
+
+        let mut gp = GameplayWorld::new(ServerRules::default());
+        let _hyd = gp.hydrate_from_world(&mut world, 15.0);
+
+        let crate_vol = SupplyCrateVolumeSpec {
+            volume_name: "CrateSpawningVolume_Eden_Landscape1".into(),
+            crate_classes: vec!["SupplyCrate_Space_01_Ambergris_C".into()],
+            max_num_crates: 4,
+            delay_first_min: 30.0,
+            delay_first_max: 30.0,
+            interval_min: 300.0,
+            interval_max: 300.0,
+            instantaneous: true,
+            is_artifact: false,
+            spawn_points: vec![[5000.0, 5000.0, 100.0]],
+        };
+        let gen2_bee = CookedNpcZoneSpec {
+            zone_name: "BeeZoneManager".into(),
+            location: [9000.0, 9000.0, 100.0],
+            min_desired_npc: 6,
+            increase_interval_min: 10_000.0,
+            increase_interval_max: 16_000.0,
+            is_bee_zone: true,
+            spawn_class: "Bee_Queen_Character_BP_C".into(),
+        };
+        let land_zone = CookedNpcZoneSpec {
+            zone_name: "NPCZoneManager_Eden".into(),
+            location: [1200.0, 2000.0, 100.0],
+            min_desired_npc: 2,
+            increase_interval_min: 45.0,
+            increase_interval_max: 60.0,
+            is_bee_zone: false,
+            spawn_class: "Dodo_Character_BP_C".into(),
+        };
+        gp.init_cooked_world_spawners(&world, vec![crate_vol], vec![gen2_bee, land_zone]);
+
+        // Step 60 s empty: 1st space crate spawns at t=30 s, 0 bee spawns (interval 10000 s),
+        // and 0 land spawns (zone starts full at 2/2).
+        let mut crates_empty = 0usize;
+        let mut dinos_empty = 0usize;
+        for _ in 0..60 {
+            let _ = world.tick(1.0);
+            let ev = gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0);
+            crates_empty += ev.spawned_crates.len();
+            dinos_empty += ev.spawned_dinos.len();
+        }
+        assert_eq!(crates_empty, 1, "1st Gen2 space crate must spawn at DelayBeforeFirstCrate=30s");
+        assert_eq!(dinos_empty, 0, "full zones and 10000s Gen2 bee zones must stay quiet during empty");
+
+        // Kill one wild dino in World -> nearest full zone dips below cap and refills within 40 s.
+        world.destroy(wild_a);
+        world.flush_pending_kill();
+
+        let mut crates_route = 0usize;
+        let mut bee_spawns_route = 0usize;
+        let mut land_refills_route = 0usize;
+        for _ in 0..80 {
+            let _ = world.tick(1.0);
+            let ev = gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0);
+            crates_route += ev.spawned_crates.len();
+            for &(_, prevent_stasis, _) in &ev.spawned_dinos {
+                if prevent_stasis {
+                    bee_spawns_route += 1;
+                } else {
+                    land_refills_route += 1;
+                }
+            }
+        }
+        assert_eq!(
+            crates_route, 1,
+            "2nd Gen2 space crate must spawn at 30 + 300*0.33 = 129s (inside 60..140s window)"
+        );
+        assert_eq!(
+            bee_spawns_route, 0,
+            "Gen2 10000s editor bee zone must honor its cooked interval and not spam route bee hives"
+        );
+        assert_eq!(
+            land_refills_route, 1,
+            "wild death must trigger exactly 1 zone refill back to min_desired_npc=2"
+        );
+    }
 }

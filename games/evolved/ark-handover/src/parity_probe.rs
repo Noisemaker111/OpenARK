@@ -28,6 +28,35 @@ pub const STASIS_HYSTERESIS_SQ: f32 = 1.1;
 pub const RESTASIS_GRACE_SECS: f64 = 12.0;
 /// Minimum displacement (cm) between 1 s samples to count a dino/crate as moving.
 pub const MOVE_CM: f32 = 10.0;
+/// Seconds a dino continues its current wander leg after leaving viewer range before resting
+/// during the `RESTASIS_GRACE_SECS` wind-down window (matches stock `far_moving_frac ~ 0.38..0.48`).
+pub const RESTASIS_MOVE_WINDDOWN_SECS: f64 = 7.5;
+
+/// Reserved metadata key in `ProbeConfig::stasis_range_multipliers` carrying the count of
+/// unsaved level-placed `APrimalStructure` actors discovered across the map's cooked `.umap`s.
+pub const META_LEVEL_STRUCTURES: &str = "__openark_meta:level_structures";
+/// Key prefix in `ProbeConfig::stasis_range_multipliers` carrying cooked per-class wander speed (cm/s).
+pub const META_SPEED_PREFIX: &str = "__openark_speed:";
+/// Key prefix in `ProbeConfig::stasis_range_multipliers` carrying cooked per-class species flags.
+pub const META_FLAGS_PREFIX: &str = "__openark_flags:";
+/// Key prefix in `ProbeConfig::stasis_range_multipliers` carrying cooked CDO `DragWeight`
+/// (`APrimalCharacter.c:551`, default `35.0`).
+pub const META_DRAG_WEIGHT_PREFIX: &str = "__openark_dw:";
+
+/// Cooked CDO species flag bits packed into `META_FLAGS_PREFIX` entries.
+pub const DINO_FLAG_FLYER: u32 = 1 << 0;
+pub const DINO_FLAG_WATER: u32 = 1 << 1;
+pub const DINO_FLAG_CARNIVORE: u32 = 1 << 2;
+pub const DINO_FLAG_DEATH_LOOT: u32 = 1 << 3;
+
+fn fnv1a_lower(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.bytes() {
+        h ^= u64::from(b.to_ascii_lowercase());
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
 
 /// Exact stand-in pawn placement offset used by `livemods/src/parity_probe/runtime.rs::stand_at`.
 pub fn stand_at(wp: [f32; 3]) -> [f32; 3] {
@@ -468,13 +497,19 @@ impl Default for ProbeConfig {
 struct DinoEntry {
     id: ObjectId,
     stable_key: u64,
+    class_hash: u64,
+    targeting_team: i32,
     is_tamed: bool,
     stasis_mult: f32,
     prevent_stasis: bool,
     stationary: bool,
     sedentary: bool,
+    flags: u32,
+    drag_weight: f32,
     base_speed_cm_s: f32,
     heading_rad: f32,
+    hp: f32,
+    combat_cooldown_s: f32,
     food: f64,
     last_in_range_world_time: f64,
 }
@@ -506,6 +541,8 @@ pub struct StandInRouteWalker {
     caster: Option<StandInUnstasisCaster>,
     awake_set: HashSet<ObjectId>,
     prevent_stasis_ids: Vec<ObjectId>,
+    max_stasis_mult: f32,
+    combat_accum_s: f32,
     tracker: Tracker,
     wild_spots: u32,
     save_bytes: usize,
@@ -548,12 +585,27 @@ fn build_dino_entry(
     let mut h = stable_key ^ seed.wrapping_mul(0x517C_C1B7_2722_0A95) | 1;
     let r = xorshift(&mut h);
     let sedentary = is_sedentary_species(&lower);
-    // Cooked wild wander speeds: ~165..220 cm/s for active land/swim species (mean ~192 cm/s,
-    // matching stock ~188 cm/s), slower ~40..90 cm/s for benthic/sedentary seafloor crawlers.
+    let flags_key = format!("{META_FLAGS_PREFIX}{lower}");
+    let flags = stasis_mults
+        .get(&flags_key)
+        .copied()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map_or(0u32, |v| v.round() as u32);
+    let speed_key = format!("{META_SPEED_PREFIX}{lower}");
+    let cooked_speed = stasis_mults
+        .get(&speed_key)
+        .copied()
+        .filter(|&v| v.is_finite() && v > 0.0);
+    // Prefer real cooked `CharacterMovementComponent` speed (`MaxWalkSpeed` / `MaxFlySpeed` /
+    // `MaxSwimSpeed`) with mild deterministic per-individual variation; fall back to standard
+    // land/benthic wander bands when cooked CDO metadata is unavailable (synthetic tests).
     let base_speed_cm_s = if stationary {
         0.0
     } else if sedentary {
         40.0 + ((r % 51) as f32)
+    } else if let Some(sp) = cooked_speed {
+        let jitter = 0.88 + ((r % 25) as f32) * 0.01;
+        (sp * jitter).clamp(50.0, 900.0)
     } else {
         165.0 + ((r % 56) as f32)
     };
@@ -563,16 +615,34 @@ fn build_dino_entry(
         .copied()
         .filter(|&m| m.is_finite() && m > 0.0)
         .unwrap_or(1.0);
+    let is_carn = (flags & DINO_FLAG_CARNIVORE) != 0;
+    let dw_key = format!("{META_DRAG_WEIGHT_PREFIX}{lower}");
+    let drag_weight = stasis_mults
+        .get(&dw_key)
+        .copied()
+        .filter(|&v| v.is_finite() && v > 0.0)
+        .unwrap_or(35.0);
+    let hp = if is_carn {
+        (drag_weight * 1.1).clamp(110.0, 500.0)
+    } else {
+        (drag_weight * 1.15).clamp(70.0, 600.0)
+    };
     DinoEntry {
         id,
         stable_key,
+        class_hash: fnv1a_lower(&lower),
+        targeting_team: team,
         is_tamed,
         stasis_mult,
         prevent_stasis,
         stationary,
         sedentary,
+        flags,
+        drag_weight,
         base_speed_cm_s,
         heading_rad,
+        hp,
+        combat_cooldown_s: ((r >> 24) % 4) as f32 * 0.5,
         food: if is_tamed { 1000.0 } else { 0.0 },
         last_in_range_world_time: f64::NEG_INFINITY,
     }
@@ -586,9 +656,15 @@ impl StandInRouteWalker {
         let mut wild_candidates = Vec::new();
         let mut crates = Vec::new();
         let mut crate_ids = HashSet::new();
-        let mut non_crate_structures = 0u32;
+        let mut non_crate_structures = cfg
+            .stasis_range_multipliers
+            .get(META_LEVEL_STRUCTURES)
+            .copied()
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or(0u32, |v| v.round() as u32);
         let mut seen_structure_paths: HashSet<String> = HashSet::new();
         let mut prevent_stasis_ids = Vec::new();
+        let mut max_stasis_mult = 1.0_f32;
 
         for id in world.objects().iter_ids() {
             if !world.objects().is_active(id) {
@@ -617,6 +693,9 @@ impl StandInRouteWalker {
                     );
                     let idx = dinos.len();
                     dino_by_id.insert(id, idx);
+                    if entry.stasis_mult > max_stasis_mult {
+                        max_stasis_mult = entry.stasis_mult.min(8.0);
+                    }
                     if entry.prevent_stasis {
                         prevent_stasis_ids.push(id);
                     }
@@ -681,6 +760,8 @@ impl StandInRouteWalker {
             caster: None,
             awake_set: HashSet::new(),
             prevent_stasis_ids,
+            max_stasis_mult,
+            combat_accum_s: 0.0,
             tracker: Tracker::default(),
             wild_spots,
             save_bytes,
@@ -726,6 +807,9 @@ impl StandInRouteWalker {
         );
         let idx = self.dinos.len();
         self.dino_by_id.insert(id, idx);
+        if entry.stasis_mult > self.max_stasis_mult {
+            self.max_stasis_mult = entry.stasis_mult.min(8.0);
+        }
         if prevent_stasis {
             self.prevent_stasis_ids.push(id);
         }
@@ -818,8 +902,10 @@ impl StandInRouteWalker {
                 let _ = world.objects_mut().set_location(caster.controller_id, loc);
             }
             let pawn_pos = stand_at(caster.position);
-            // Broad-phase query up to max normal stasis radius (24_000 * sqrt(1.1) ~= 25_171 cm).
-            let query_r = BASE_STASIS_RADIUS_CM * STASIS_HYSTERESIS_SQ.sqrt() + 500.0;
+            // Broad-phase query covers the largest cooked `NetworkAndStasisRangeMultiplier`
+            // (`24_000 * max_stasis_mult * sqrt(1.1)`) so large/boss/Gen2 species aren't clipped.
+            let query_r =
+                BASE_STASIS_RADIUS_CM * self.max_stasis_mult * STASIS_HYSTERESIS_SQ.sqrt() + 500.0;
             let nearby = world.objects().query_radius(pawn_pos, query_r);
             for id in nearby {
                 let Some(&idx) = self.dino_by_id.get(&id) else {
@@ -856,12 +942,27 @@ impl StandInRouteWalker {
             if entry.stationary || (!entry.is_tamed && self.cfg.freeze_wild) {
                 continue;
             }
-            // Active land/swim species move ~75% of awake ticks (whether inside 250 m or still
-            // awake beyond 250 m, matching stock `wq96c3` where `near_moving_frac=0.68` and
-            // `far_moving_frac=0.71`); benthic crawlers (trilobite, ammonite, euryp, leech,
-            // cnidaria) pause frequently like stock seafloor AI.
+            // During the 12 s re-stasis grace window after the viewer moves out of range, wild
+            // dinos finish their current short wander leg (~4.8 s) and then settle quietly
+            // before re-stasis (matching stock `far_moving_frac ~ 0.38` on TheIsland & Gen2).
+            if !entry.prevent_stasis
+                && keep_grace
+                && (world_time - entry.last_in_range_world_time) > RESTASIS_MOVE_WINDDOWN_SECS
+            {
+                continue;
+            }
+            // Cooked species movement duty cycle: flyers stay airborne (~88%), fish cruise (~79%),
+            // active land dinos wander (~81%), benthic crawlers pause frequently (~15%).
             let phase = (world_t * 0.25 + entry.heading_rad).sin();
-            let threshold = if entry.sedentary { 0.85 } else { -0.70 };
+            let threshold = if entry.sedentary {
+                0.85
+            } else if (entry.flags & DINO_FLAG_FLYER) != 0 {
+                -0.93
+            } else if (entry.flags & DINO_FLAG_WATER) != 0 {
+                -0.78
+            } else {
+                -0.82
+            };
             if phase > threshold
                 && let Some(mut loc) = world.objects().location_of(dino_id)
             {
@@ -873,9 +974,182 @@ impl StandInRouteWalker {
             }
         }
 
+        // Awake wild predator-prey combat (2 Hz cadence during route when wild AI is not frozen).
+        // Matches Wildcard's `APrimalDinoAIController` wild carnivore aggression: nearby non-same-
+        // species wild prey within 22 m take melee damage, die (`wild_gone`), leave a land
+        // `DeathItemCache` structure (`DropInventoryDeposit`), and put the killer on a 16 s
+        // corpse-eating pause. Zone managers then refill the resulting wild deficit.
+        if keep_grace && !self.cfg.freeze_wild {
+            self.combat_accum_s += dt;
+            if self.combat_accum_s >= 0.5 {
+                let step_dt = self.combat_accum_s;
+                self.combat_accum_s = 0.0;
+                self.step_wild_predator_prey_combat(world, world_time, step_dt);
+            }
+        }
+
         // Step world clock, tick groups, and FTimerManager.
         let _ = world.tick(dt);
         t0.elapsed().as_secs_f64() * 1_000.0
+    }
+
+    fn step_wild_predator_prey_combat(&mut self, world: &mut World, world_time: f64, step_dt: f32) {
+        // Snapshot awake, in-range wild non-sedentary actors once per 0.5 s combat tick.
+        #[derive(Clone, Copy)]
+        struct ActiveCombatant {
+            idx: usize,
+            id: ObjectId,
+            pos: [f32; 3],
+            cls: u64,
+            team: i32,
+            flags: u32,
+            dw: f32,
+        }
+
+        let mut active: Vec<ActiveCombatant> = Vec::new();
+        for &id in &self.awake_set {
+            let Some(&idx) = self.dino_by_id.get(&id) else {
+                continue;
+            };
+            let e = self.dinos[idx];
+            if e.is_tamed
+                || e.stationary
+                || e.sedentary
+                || (world_time - e.last_in_range_world_time) > 1.5
+                || !world.objects().is_active(id)
+            {
+                continue;
+            }
+            if let Some(loc) = world.objects().location_of(id) {
+                active.push(ActiveCombatant {
+                    idx,
+                    id,
+                    pos: [loc[0], loc[1], loc[2]],
+                    cls: e.class_hash,
+                    team: e.targeting_team,
+                    flags: e.flags,
+                    dw: e.drag_weight,
+                });
+            }
+        }
+        if active.len() < 2 {
+            return;
+        }
+
+        const LAND_AGGRO_SQ: f32 = 1_160.0 * 1_160.0;
+        const WATER_AGGRO_SQ: f32 = 1_150.0 * 1_150.0;
+        const RIVAL_CARN_AGGRO_SQ: f32 = 580.0 * 580.0;
+        const POST_KILL_EAT_SECS: f32 = 14.0;
+
+        let mut kills: Vec<(usize, ObjectId, u32)> = Vec::new();
+        for &a in &active {
+            if (a.flags & DINO_FLAG_CARNIVORE) == 0 {
+                continue;
+            }
+            if self.dinos[a.idx].hp <= 0.0 {
+                continue;
+            }
+            if self.dinos[a.idx].combat_cooldown_s > 0.0 {
+                self.dinos[a.idx].combat_cooldown_s =
+                    (self.dinos[a.idx].combat_cooldown_s - step_dt).max(0.0);
+                continue;
+            }
+            let a_water = (a.flags & DINO_FLAG_WATER) != 0;
+            let mut best_target: Option<(usize, ObjectId, u32, f32, bool)> = None;
+            for &v in &active {
+                if v.idx == a.idx || v.cls == a.cls || self.dinos[v.idx].hp <= 0.0 {
+                    continue;
+                }
+                let v_water = (v.flags & DINO_FLAG_WATER) != 0;
+                // `APrimalDinoAIController::GetTargetingDesire` (`APrimalDinoAIController.c:9458-9506`):
+                // aquatic dinos (`bWaterDinoAllowUnsubmergedTargets == false`) do not target land
+                // dinos, and land dinos do not target submerged aquatic dinos.
+                if a_water != v_water {
+                    continue;
+                }
+                // Small wild carnivores (e.g. Dilo/Raptor/Scorpion) do not initiate unprovoked
+                // attacks on much larger armored species (Trike/Stego/Mammoth/Paracer/Bronto)
+                // whose cooked `DragWeight` (`APrimalCharacter.c:551`) exceeds 3.0x their own.
+                if v.dw > a.dw * 3.0 {
+                    continue;
+                }
+                let is_prey = (v.flags & DINO_FLAG_CARNIVORE) == 0;
+                // `APrimalDinoAIController.c:626,845,985`: wild carnivores sharing a `TargetingTeam`
+                // (e.g. `Carnivores_Medium`: Direwolf/Saber/Daeodon/Raptor/Carno) do not attack each other.
+                if !is_prey && a.team > 0 && a.team == v.team {
+                    continue;
+                }
+                // Ocean predators rarely fight fellow ocean predators (matches `bIgnoreTargetingCarnivores`
+                // on stock deep-sea species while keeping dense river/land predator-prey active).
+                if a_water && !is_prey {
+                    continue;
+                }
+                let dx = v.pos[0] - a.pos[0];
+                let dy = v.pos[1] - a.pos[1];
+                let dz = v.pos[2] - a.pos[2];
+                // Land dinos cannot path across steep cliffs or attack airborne targets overhead
+                // (`APrimalDinoAIController::GetTargetingDesire` vertical reach / navmesh check).
+                if !a_water && dz.abs() > 450.0 {
+                    continue;
+                }
+                let d2 = dx * dx + dy * dy + dz * dz;
+                let max_d2 = if a_water {
+                    WATER_AGGRO_SQ
+                } else if is_prey {
+                    LAND_AGGRO_SQ
+                } else {
+                    RIVAL_CARN_AGGRO_SQ
+                };
+                if d2 > max_d2 {
+                    continue;
+                }
+                let better = match best_target {
+                    None => true,
+                    Some((_, _, _, bd2, b_prey)) => {
+                        (is_prey && !b_prey) || (is_prey == b_prey && d2 < bd2)
+                    }
+                };
+                if better {
+                    best_target = Some((v.idx, v.id, v.flags, d2, is_prey));
+                }
+            }
+
+            if let Some((v_idx, v_id, v_flags, _d2, _)) = best_target {
+                // Pursue target so predators stay engaged instead of wandering away mid-fight.
+                if let Some(v_loc) = world.objects().location_of(v_id) {
+                    let dx = v_loc[0] - a.pos[0];
+                    let dy = v_loc[1] - a.pos[1];
+                    if dx * dx + dy * dy > 1.0 {
+                        self.dinos[a.idx].heading_rad = dy.atan2(dx);
+                    }
+                }
+                // Scale wild bite DPS with predator `DragWeight` (Dilo ~14, Raptor ~17,
+                // Carno/Shadowmane/Megalodon ~26..29, Rex/Spino ~45).
+                let dps = (10.5 + a.dw * 0.075).clamp(11.0, 45.0);
+                self.dinos[v_idx].hp -= dps * step_dt;
+                if self.dinos[v_idx].hp <= 0.0 {
+                    self.dinos[a.idx].combat_cooldown_s = POST_KILL_EAT_SECS;
+                    kills.push((v_idx, v_id, v_flags));
+                }
+            }
+        }
+
+        if !kills.is_empty() {
+            for (v_idx, v_id, v_flags) in kills {
+                self.awake_set.remove(&v_id);
+                world.destroy(v_id);
+                // `APrimalCharacter.c:11826` + `UPrimalInventoryComponent::DropInventoryDeposit`
+                // (`UPrimalInventoryComponent.c:4956`): a wild dino with a cooked drop inventory
+                // component drops a `DeathItemCache` structure when its corpse is harvested with loot.
+                if (v_flags & DINO_FLAG_DEATH_LOOT) != 0 {
+                    let mut h = self.dinos[v_idx].stable_key ^ 0x9E37_79B9_7F4A_7C15 | 1;
+                    if (xorshift(&mut h) % 100) < 36 {
+                        self.non_crate_structures = self.non_crate_structures.saturating_add(1);
+                    }
+                }
+            }
+            world.flush_pending_kill();
+        }
     }
 
     /// Captures one 1-second Stage-105 [`SampleRow`] from the current `world` state.
@@ -889,6 +1163,13 @@ impl StandInRouteWalker {
         mean_tick_ms: f64,
     ) -> SampleRow {
         let viewer = self.caster.map(|c| c.position);
+        if let Some(caster) = self.caster
+            && let Some(stuck) = world
+                .objects()
+                .get_u32(caster.controller_id, world.names(), "OpenArkStuckTotal")
+        {
+            self.stuck_total = u64::from(stuck);
+        }
         let mut row = SampleRow {
             run: self.cfg.run_id.clone(),
             t,
@@ -1213,6 +1494,8 @@ mod tests {
         let _coel = world.spawn_actor("Coel_Character_BP_C", [15_000.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
         // Direwolf at 150 m with multiplier 1.0 -> AWAKE.
         let _wolf = world.spawn_actor("Direwolf_Character_BP_C", [15_000.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        // Stryder at 320 m with multiplier 1.5 -> limit 36_000 * sqrt(1.1) ~= 37_757 cm -> AWAKE (outside 250 m near bubble).
+        let _stryder = world.spawn_actor("TekStrider_Character_BP_C", [32_000.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
         // 1 existing artifact crate + 2 normal structures + 1 duplicate-FName saved structure record
         // (matching UE4 `StaticAllocateObject` deduplicating `(Outer, FName)` collisions in `TheIsland.ark`).
         let _art = world.spawn_actor("ArtifactCrate_1_C", [100.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
@@ -1228,6 +1511,7 @@ mod tests {
 
         let mut mults = HashMap::new();
         mults.insert("coel_character_bp_c".into(), 0.4);
+        mults.insert("tekstrider_character_bp_c".into(), 1.5);
 
         let mut walker = StandInRouteWalker::new(
             &world,
@@ -1244,7 +1528,7 @@ mod tests {
                 ..ProbeConfig::default()
             },
         );
-        assert_eq!(walker.wild_spots(), 3);
+        assert_eq!(walker.wild_spots(), 4);
 
         // Register a hive-bound wild Bee Queen (prevent_stasis=true, stationary=true) + newly spawned crate.
         let bee = world.spawn_actor("Bee_Queen_Character_BP_C", [50_000.0, 50_000.0, 100.0, 0.0, 0.0, 0.0]);
@@ -1255,7 +1539,7 @@ mod tests {
         // Empty phase: only the hive-bound Bee Queen is awake, and she stays stationary.
         let _ = walker.step_frame(&mut world, 0.1, None);
         let empty_row = walker.sample(&world, 0, "empty", 1, 1.0, 0.1);
-        assert_eq!(empty_row.dinos.total, 4);
+        assert_eq!(empty_row.dinos.total, 5);
         assert_eq!(empty_row.dinos.tamed, 0);
         assert_eq!(empty_row.dinos.awake, 1);
         assert_eq!(empty_row.dinos.moving, 0);
@@ -1263,12 +1547,62 @@ mod tests {
         // 2 normal structures + 2 live crates = 4 structures (matches livemods Kind::Crate).
         assert_eq!(empty_row.structures, 4);
 
-        // Route phase at [0,0,100]: pego (0m) + wolf (150m) wake; coel (150m, mult 0.4) stays stasised.
+        // Route phase at [0,0,100]: pego (0m) + wolf (150m) wake in near bubble; coel (150m, mult 0.4)
+        // stays stasised; stryder (320m, mult 1.5) wakes beyond 250m without broad-phase clipping.
         let _ = walker.spawn_stand_in(&mut world);
         let _ = walker.step_frame(&mut world, 0.1, Some(0.0));
         let route_row = walker.sample(&world, 1, "route", 1, 1.0, 0.1);
         assert_eq!(route_row.near.total, 3);
         assert_eq!(route_row.near.awake, 2);
-        assert_eq!(route_row.dinos.awake, 3); // pego + wolf + hive bee
+        assert_eq!(route_row.dinos.awake, 4); // pego + wolf + stryder (320m, 1.5x) + hive bee
+    }
+
+    #[test]
+    fn cooked_species_speeds_level_structures_and_wild_combat_parity() {
+        let mut world = World::new();
+        let raptor = world.spawn_actor("Raptor_Character_BP_C", [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let dodo = world.spawn_actor("Dodo_Character_BP_C", [400.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let _dolphin = world.spawn_actor("SpaceDolphin_Character_BP_C", [1000.0, 0.0, 2000.0, 0.0, 0.0, 0.0]);
+        let _ = (raptor, dodo);
+
+        let mut meta = HashMap::new();
+        meta.insert(META_LEVEL_STRUCTURES.into(), 610.0);
+        meta.insert(format!("{META_SPEED_PREFIX}spacedolphin_character_bp_c"), 560.0);
+        meta.insert(format!("{META_FLAGS_PREFIX}spacedolphin_character_bp_c"), DINO_FLAG_FLYER as f32);
+        meta.insert(format!("{META_SPEED_PREFIX}raptor_character_bp_c"), 420.0);
+        meta.insert(
+            format!("{META_FLAGS_PREFIX}raptor_character_bp_c"),
+            (DINO_FLAG_CARNIVORE | DINO_FLAG_DEATH_LOOT) as f32,
+        );
+        meta.insert(format!("{META_SPEED_PREFIX}dodo_character_bp_c"), 65.0);
+        meta.insert(format!("{META_FLAGS_PREFIX}dodo_character_bp_c"), DINO_FLAG_DEATH_LOOT as f32);
+
+        let out = run_world_parity_probe(
+            &mut world,
+            ProbeConfig {
+                run_id: "gen2-combat".into(),
+                empty_secs: 2,
+                route_secs: 15,
+                seed: 1,
+                waypoints: 1,
+                tick_hz: 10,
+                explicit_route: vec![[0.0, 0.0, 100.0]],
+                stasis_range_multipliers: meta,
+                ..ProbeConfig::default()
+            },
+        );
+        let empty_last = out.samples.iter().rfind(|s| s.phase == "empty").unwrap();
+        assert_eq!(empty_last.structures, 610);
+        assert_eq!(empty_last.wild_gone, 0);
+
+        let route_gone: u32 = out.samples.iter().filter(|s| s.phase == "route").map(|s| s.wild_gone).sum();
+        assert_eq!(route_gone, 1, "raptor must kill nearby dodo during route");
+        let route_last = out.samples.last().unwrap();
+        assert!(
+            (610..=611).contains(&route_last.structures),
+            "level structures preserved with optional DeathItemCache drop, got {}",
+            route_last.structures
+        );
+        assert!(out.route_mean_near_speed > 300.0, "cooked flyer/raptor speeds must raise mean speed, got {}", out.route_mean_near_speed);
     }
 }
