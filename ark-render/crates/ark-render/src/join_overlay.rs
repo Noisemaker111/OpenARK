@@ -83,10 +83,6 @@ pub struct FailureContext {
     pub milestones: Option<JoinPhaseMilestones>,
 }
 
-pub fn on_downloading_mods(ready: usize, total: usize, mb: u64) {
-    crate::join::on_downloading_mods(ready, total, mb);
-}
-
 pub fn on_connecting(target: &str) {
     crate::join::on_connecting(target, JoinSource::InGameBrowser, StageSubstate::ConnectOpenSent);
 }

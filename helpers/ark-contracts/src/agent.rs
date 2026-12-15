@@ -90,7 +90,15 @@ pub enum AgentRequest {
     /// With `query_port`, `address` is the game address (`host:game_port`; `host:0` means
     /// "read the game port from A2S_INFO on `query_port`"). Without it (older clients),
     /// `address` is `host:query_port` and the game port always comes from A2S_INFO.
-    Join { address: String, password: Option<String>, timeout_ms: Option<u32>, query_port: Option<u16> },
+    /// Optional `join_id` preserves one continuous join identifier from App/CLI into Payload.
+    Join {
+        address: String,
+        password: Option<String>,
+        timeout_ms: Option<u32>,
+        query_port: Option<u16>,
+        #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
+        join_id: Option<String>,
+    },
     /// Character creation: spawn a default character (first region) if not already in the world.
     Spawn { timeout_ms: Option<u32> },
     /// Return to the main menu.
@@ -148,6 +156,8 @@ pub struct GameState {
     pub rotation: Option<[f32; 3]>,
     pub player: Option<PlayerStats>,
     pub fps: f32,
+    #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
+    pub join: Option<crate::join::JoinSnapshot>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -252,14 +262,53 @@ mod tests {
     }
 
     #[test]
-    fn join_query_port_is_optional_on_the_wire() {
-        // Older CLIs send no query_port: the address is host:query_port (payload resolves A2S).
+    fn join_query_port_and_join_id_are_optional_on_the_wire() {
+        // Older CLIs send no query_port or join_id: the address is host:query_port (payload resolves A2S).
         let old: AgentRequest = serde_json::from_str(r#"{"op":"join","address":"h:27015"}"#).unwrap();
-        assert_eq!(old, AgentRequest::Join { address: "h:27015".into(), password: None, timeout_ms: None, query_port: None });
-        let new = AgentRequest::Join { address: "h:7777".into(), password: None, timeout_ms: Some(5), query_port: Some(27015) };
+        assert_eq!(old, AgentRequest::Join { address: "h:27015".into(), password: None, timeout_ms: None, query_port: None, join_id: None });
+        let new = AgentRequest::Join {
+            address: "h:7777".into(),
+            password: None,
+            timeout_ms: Some(5),
+            query_port: Some(27015),
+            join_id: Some("j-app-42".into()),
+        };
         let line = serde_json::to_string(&new).unwrap();
         assert!(line.contains("\"query_port\":27015"), "{line}");
+        assert!(line.contains("\"join_id\":\"j-app-42\""), "{line}");
         assert_eq!(serde_json::from_str::<AgentRequest>(&line).unwrap(), new);
+    }
+
+    #[test]
+    fn game_state_join_snapshot_round_trips_and_defaults_to_none() {
+        let old: GameState = serde_json::from_str(r#"{"phase":"main_menu","map":"MainMenu","fps":60.0}"#).unwrap();
+        assert!(old.join.is_none());
+
+        let snap = crate::join::JoinSnapshot {
+            schema: crate::join::JOIN_STATE_SCHEMA,
+            join_id: "j-state-1".into(),
+            seq: 7,
+            owner: crate::join::JoinOwner::Payload,
+            source: crate::join::JoinSource::AgentPipe,
+            stage: crate::join::JoinStage::LoadGameData,
+            map: Some("TheIsland".into()),
+            ..Default::default()
+        };
+        let state = GameState {
+            phase: "loading".into(),
+            map: "TheIsland".into(),
+            server: Some("TheIsland".into()),
+            location: None,
+            rotation: None,
+            player: None,
+            fps: 42.0,
+            join: Some(snap.clone()),
+        };
+        let line = serde_json::to_string(&state).unwrap();
+        assert!(!line.contains('\n'));
+        let decoded: GameState = serde_json::from_str(&line).unwrap();
+        assert_eq!(decoded, state);
+        assert_eq!(decoded.join, Some(snap));
     }
 
     #[test]

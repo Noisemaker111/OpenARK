@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use ark_contracts::join::{
-    FailureKind, InstallMode, JoinFailure, JoinSnapshot, JoinSource, JoinStage, ModSyncSummary, StageSubstate,
+    FailureKind, InstallMode, JoinFailure, JoinRequest, JoinSnapshot, JoinSource, JoinStage, ModSyncSummary,
+    StageSubstate,
 };
 
 use crate::join_overlay::{FailureContext, JoinPhaseMilestones};
@@ -202,9 +203,9 @@ pub(crate) fn save_sizes_if_dirty() {
 // Public event entry points called from hooks, autojoin, bench, diag, modsync
 // ---------------------------------------------------------------------------
 
-pub fn on_querying_server(target: &str, source: JoinSource, expected_map: Option<&str>) {
+pub fn on_join_request(req: &JoinRequest) {
     let (now_ms, unix_ms) = (crate::diag::elapsed_ms(), now_unix_ms());
-    with_coord(|c| c.on_querying_server(target, source, expected_map, now_ms, unix_ms));
+    with_coord(|c| c.on_join_request(req, now_ms, unix_ms));
 }
 
 pub fn on_handover_waiting(target: &str) {
@@ -217,12 +218,6 @@ pub fn on_updating_payload() {
     with_coord(|c| c.on_updating_payload(now_ms, unix_ms));
 }
 
-pub fn on_downloading_mods(ready: usize, total: usize, mb: u64) {
-    let (now_ms, unix_ms) = (crate::diag::elapsed_ms(), now_unix_ms());
-    with_coord(|c| c.on_downloading_mods(ready, total, mb, now_ms, unix_ms));
-}
-
-#[allow(dead_code)]
 pub fn on_mod_summary(summary: ModSyncSummary) {
     let (now_ms, unix_ms) = (crate::diag::elapsed_ms(), now_unix_ms());
     with_coord(|c| c.on_mod_summary(summary, now_ms, unix_ms));

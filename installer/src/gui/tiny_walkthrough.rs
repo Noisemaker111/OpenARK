@@ -942,8 +942,10 @@ impl AppState {
                             }],
                         });
                         self.tiny_walk = None;
-                        let password = self.password.clone();
-                        match self.launch(Some(&server), &password, Some(&url)) {
+                        let mut password = self.password.clone();
+                        let res = self.launch(Some(&server), &password, Some(&url));
+                        super::passwords::wipe(&mut password);
+                        match res {
                             Ok(l) => self.launched_with(Some(&server), l),
                             Err(e) => {
                                 self.pending_join_handoff = None;

@@ -7,9 +7,9 @@
 use std::collections::VecDeque;
 
 use ark_contracts::join::{
-    FailureKind, InstallMode, JOIN_STATE_SCHEMA, JoinFailure, JoinOwner, JoinSnapshot, JoinSource, JoinStage,
-    ModItemPhase, ModItemProgress, ModSyncSummary, ModTransferSource, ProgressMetric, StageSubstate, StageTiming,
-    StreamTotals, canonical_map_key, clean_map_name, cold_baseline, compute_progress,
+    FailureKind, InstallMode, JOIN_STATE_SCHEMA, JoinFailure, JoinOwner, JoinRequest, JoinSnapshot, JoinSource,
+    JoinStage, ModItemPhase, ModItemProgress, ModSyncSummary, ModTransferSource, ProgressMetric, StageSubstate,
+    StageTiming, StreamTotals, canonical_map_key, clean_map_name, cold_baseline, compute_progress,
 };
 
 use super::stuck::{QuietSample, StuckTracker};
@@ -234,6 +234,8 @@ impl JoinCoordinator {
             prev.stage
         };
         let next_sub = if prev.stage == JoinStage::LaunchGame { StageSubstate::None } else { prev.substate };
+        // Clear any initial `BootGame` from `new()` so `enter_stage` does not push a bogus 0 ms stage.
+        self.snap.stage = JoinStage::Idle;
         self.enter_stage(next_stage, next_sub, now_ms, now_unix_ms, false);
         true
     }
@@ -475,6 +477,108 @@ impl JoinCoordinator {
     // Stage transition events from hooks, autojoin, modsync, failures, probe
     // -----------------------------------------------------------------------
 
+    /// Unified join intake: adopts a typed [`JoinRequest`] from `openark-join-request.json`,
+    /// the agent pipe, Steam `+connect`, handover reconnect, or a legacy shim.
+    ///
+    /// Preserves `join_id`, `started_unix_ms`, and `completed_stages` when `req.join_id` matches
+    /// the already-adopted snapshot (e.g. `SetupTiny` -> `LaunchGame` -> `BootGame` -> `QueryServer`,
+    /// or a missing-mod retry on the same join). Otherwise starts a fresh join adopting `req.join_id`.
+    pub fn on_join_request(&mut self, req: &JoinRequest, now_ms: u64, now_unix_ms: u64) {
+        let (addr, clean_label) = clean_target(&req.address);
+        let label = if !req.server_label.trim().is_empty() {
+            req.server_label.trim().to_string()
+        } else {
+            clean_label
+        };
+        let expected_map = req
+            .expected_map
+            .as_deref()
+            .map(clean_map_name)
+            .filter(|m| !m.is_empty());
+        let incoming_id = req.join_id.trim();
+        let same_join = !incoming_id.is_empty() && self.snap.join_id == incoming_id;
+        let substate = if req.source == JoinSource::HandoverReconnect {
+            StageSubstate::HandoverWaitingNewOwner
+        } else {
+            StageSubstate::None
+        };
+
+        if same_join && self.snap.stage == JoinStage::QueryServer {
+            if !label.is_empty() {
+                self.snap.target_label = label;
+            }
+            if !addr.is_empty() {
+                self.snap.target_address = Some(addr);
+            }
+            if let Some(m) = expected_map {
+                self.snap.map = Some(m);
+            }
+            self.snap.source = req.source;
+            self.overlay_hide_after_ms = None;
+            if substate != StageSubstate::None {
+                self.set_substate(substate, now_ms, now_unix_ms);
+            }
+            return;
+        }
+
+        if same_join {
+            self.snap.owner = JoinOwner::Payload;
+            self.snap.source = req.source;
+            self.snap.pid = Some(self.pid);
+            self.snap.payload_version = Some(self.payload_version);
+            if !label.is_empty() {
+                self.snap.target_label = label;
+            }
+            if !addr.is_empty() {
+                self.snap.target_address = Some(addr);
+            }
+            if let Some(m) = expected_map {
+                self.snap.map = Some(m);
+            }
+            if req.started_unix_ms > 0
+                && (self.snap.started_unix_ms == 0 || req.started_unix_ms < self.snap.started_unix_ms)
+            {
+                self.snap.started_unix_ms = req.started_unix_ms;
+                self.snap.elapsed_ms = now_unix_ms.saturating_sub(self.snap.started_unix_ms);
+                self.join_started_ms = now_ms.saturating_sub(self.snap.elapsed_ms);
+            }
+            self.snap.stuck = None;
+            self.snap.failure = None;
+            self.overlay_hide_after_ms = None;
+            self.boot_done_at_ms = None;
+            let record_prev = self.snap.stage == JoinStage::BootGame;
+            self.enter_stage(JoinStage::QueryServer, substate, now_ms, now_unix_ms, record_prev);
+        } else {
+            let record_boot = self.snap.stage == JoinStage::BootGame;
+            if record_boot {
+                self.finalize_current_stage(now_ms, true);
+            }
+            let carried_boot = if record_boot {
+                self.snap.completed_stages.clone()
+            } else {
+                Vec::new()
+            };
+            self.begin_new_join(req.source, &req.address, expected_map.as_deref(), now_ms, now_unix_ms);
+            if !incoming_id.is_empty() {
+                self.snap.join_id = incoming_id.to_string();
+            }
+            if !label.is_empty() {
+                self.snap.target_label = label;
+            }
+            if req.started_unix_ms > 0 {
+                self.snap.started_unix_ms = req.started_unix_ms;
+                self.snap.elapsed_ms = now_unix_ms.saturating_sub(req.started_unix_ms);
+                self.join_started_ms = now_ms.saturating_sub(self.snap.elapsed_ms);
+            }
+            if !carried_boot.is_empty() {
+                self.snap.completed_stages = carried_boot;
+            }
+            self.snap.stage = JoinStage::Idle;
+            self.enter_stage(JoinStage::QueryServer, substate, now_ms, now_unix_ms, false);
+        }
+    }
+
+    #[cfg(test)]
     pub fn on_querying_server(&mut self, target: &str, source: JoinSource, expected_map: Option<&str>, now_ms: u64, now_unix_ms: u64) {
         if self.snap.stage == JoinStage::QueryServer {
             let (addr, label) = clean_target(target);
@@ -509,38 +613,8 @@ impl JoinCoordinator {
         self.enter_stage(JoinStage::UpdatePayload, StageSubstate::None, now_ms, now_unix_ms, true);
     }
 
-    pub fn on_downloading_mods(&mut self, ready: usize, total: usize, mb: u64, now_ms: u64, now_unix_ms: u64) {
-        let source = if self.install_mode == InstallMode::Tiny {
-            ModTransferSource::SteamCmd
-        } else {
-            ModTransferSource::SteamWorkshop
-        };
-        if self.snap.stage != JoinStage::SyncMods {
-            if !self.snap.stage.is_active() || self.snap.stage == JoinStage::BootGame {
-                self.begin_new_join(JoinSource::AppButton, "", None, now_ms, now_unix_ms);
-            }
-            self.enter_stage(JoinStage::SyncMods, StageSubstate::None, now_ms, now_unix_ms, true);
-        }
-        let bytes = mb.saturating_mul(1_048_576);
-        self.snap.progress.bytes_done = self.snap.progress.bytes_done.max(bytes);
-        self.snap.progress.bytes_from_network = self.snap.progress.bytes_done;
-        self.snap.progress.items_done = ready as u64;
-        if total > 0 {
-            self.snap.progress.items_expected = Some(total as u64);
-        }
-        let summary = self.snap.mods.get_or_insert_with(|| ModSyncSummary {
-            ready: ready as u32,
-            total: total as u32,
-            source,
-            items: Vec::new(),
-        });
-        summary.ready = ready as u32;
-        summary.total = summary.total.max(total as u32);
-        summary.source = source;
-        self.overlay_hide_after_ms = None;
-    }
-
-    /// Structured mod progress intake (used once Stage 114.1 wires `ModSyncSummary` directly).
+    /// Structured mod progress intake fed directly from `modsync` (Workshop CDN, SteamCMD,
+    /// mod cache, or Steam Workshop).
     pub fn on_mod_summary(&mut self, summary: ModSyncSummary, now_ms: u64, now_unix_ms: u64) {
         if summary.total > 0 && summary.ready < summary.total && self.snap.stage != JoinStage::SyncMods {
             if !self.snap.stage.is_active() || self.snap.stage == JoinStage::BootGame {
@@ -564,6 +638,21 @@ impl JoinCoordinator {
         self.snap.progress.items_done = summary.ready as u64;
         if summary.total > 0 {
             self.snap.progress.items_expected = Some(summary.total as u64);
+        }
+        let any_unpacking = summary.items.iter().any(|i| i.phase == ModItemPhase::Unpacking);
+        if summary.ready < summary.total {
+            self.overlay_hide_after_ms = None;
+            if summary.source == ModTransferSource::StreamOnDemand {
+                self.snap.progress.current_item = Some("Mounting Workshop mods (streaming)".to_string());
+            } else if any_unpacking {
+                self.snap.progress.current_item = Some("Unpacking mods".to_string());
+            } else if self.snap.progress.bytes_done == 0 {
+                self.snap.progress.current_item = Some(format!("Starting {}...", summary.source.display_name()));
+            } else {
+                self.snap.progress.current_item = None;
+            }
+        } else {
+            self.snap.progress.current_item = None;
         }
         self.snap.mods = Some(summary);
     }
@@ -987,19 +1076,24 @@ impl JoinCoordinator {
     }
 
     fn mod_quiet_signals(&self, dl: Option<crate::modsync::DownloadProgress>) -> (u64, u64, u64) {
-        if let Some(d) = dl {
-            let sig = ((d.ready as u64) << 32) ^ ((d.downloaded as u64) << 16) ^ (d.unpacking as u64);
-            return (d.bytes, d.ready as u64, sig);
-        }
+        let mut bytes = self.snap.progress.bytes_done;
+        let mut files = self.snap.progress.items_done;
+        let mut sig = 0u64;
         if let Some(m) = &self.snap.mods {
-            let bytes: u64 = m.items.iter().map(|i| i.bytes_done).sum::<u64>().max(self.snap.progress.bytes_done);
-            let mut sig = (m.ready as u64) << 32 | (m.total as u64);
+            let item_bytes: u64 = m.items.iter().map(|i| i.bytes_done).sum();
+            bytes = bytes.max(item_bytes);
+            files = files.max(m.ready as u64);
+            sig = (m.ready as u64) << 32 | (m.total as u64);
             for item in &m.items {
                 sig = sig.wrapping_mul(31).wrapping_add(item.phase as u64);
             }
-            return (bytes, m.ready as u64, sig);
         }
-        (self.snap.progress.bytes_done, self.snap.progress.items_done, 0)
+        if let Some(d) = dl {
+            bytes = bytes.max(d.bytes);
+            files = files.max(d.ready as u64);
+            sig ^= ((d.ready as u64) << 32) ^ ((d.downloaded as u64) << 16) ^ (d.unpacking as u64);
+        }
+        (bytes, files, sig)
     }
 
     fn update_totals_from_counters(&mut self, ram_mb: u64, gt_quiet_ms: u64) {
@@ -1280,9 +1374,26 @@ mod tests {
         assert_eq!(c.stage(), JoinStage::QueryServer);
         assert_eq!(c.snapshot().target_label, "203.0.113.11");
 
-        c.on_downloading_mods(2, 8, 120, 12_000, 1_700_000_012_000);
+        let summary = ModSyncSummary {
+            ready: 2,
+            total: 8,
+            source: ModTransferSource::StreamOnDemand,
+            items: (0..8)
+                .map(|i| ModItemProgress {
+                    id: 100 + i,
+                    title: String::new(),
+                    source: ModTransferSource::StreamOnDemand,
+                    phase: if i < 2 { ModItemPhase::Ready } else { ModItemPhase::Downloading },
+                    bytes_done: if i == 0 { 120 * MIB } else { 0 },
+                    bytes_total: None,
+                    error: None,
+                })
+                .collect(),
+        };
+        c.on_mod_summary(summary, 12_000, 1_700_000_012_000);
         assert_eq!(c.stage(), JoinStage::SyncMods);
         assert_eq!(c.snapshot().mods.as_ref().unwrap().total, 8);
+        assert_eq!(c.snapshot().mods.as_ref().unwrap().source, ModTransferSource::StreamOnDemand);
 
         c.on_connecting("203.0.113.11:7777", JoinSource::AppButton, StageSubstate::ConnectOpenSent, 20_000, 1_700_000_020_000);
         assert_eq!(c.stage(), JoinStage::ConnectServer);
@@ -1402,5 +1513,92 @@ mod tests {
         assert_eq!(c2.stage(), JoinStage::LoadGameData);
         assert_eq!(c2.snapshot().payload_version, Some(11));
         assert!(c2.snapshot().seq > saved.seq);
+    }
+
+    #[test]
+    fn join_request_preserves_app_join_id_from_setup_tiny_through_in_world() {
+        // App completed SetupTiny and published LaunchGame with join_id "j-app-99".
+        let app_snap = JoinSnapshot {
+            schema: JOIN_STATE_SCHEMA,
+            join_id: "j-app-99".into(),
+            seq: 5,
+            owner: JoinOwner::App,
+            source: JoinSource::AppButton,
+            install_mode: InstallMode::Tiny,
+            pid: Some(4242),
+            target_label: "The Island".into(),
+            target_address: Some("203.0.113.11:7777".into()),
+            map: Some("TheIsland".into()),
+            stage: JoinStage::LaunchGame,
+            started_unix_ms: 1_700_000_000_000,
+            completed_stages: vec![StageTiming {
+                stage: JoinStage::SetupTiny,
+                duration_ms: 12_000,
+                bytes_served: 324 * MIB,
+                bytes_network: 324 * MIB,
+                assets_opened: 0,
+            }],
+            ..Default::default()
+        };
+        let mut c = JoinCoordinator::new(InstallMode::Tiny, 4242, 100, 100, 1_700_000_015_000, StageSizes::default());
+        assert!(c.adopt_persisted(app_snap, 100, 1_700_000_015_000));
+        assert_eq!(c.snapshot().join_id, "j-app-99");
+        assert_eq!(c.stage(), JoinStage::BootGame);
+
+        // Payload reads openark-join-request.json carrying the exact same join_id.
+        let req = JoinRequest {
+            schema: JOIN_STATE_SCHEMA,
+            join_id: "j-app-99".into(),
+            source: JoinSource::AppButton,
+            server_label: "The Island".into(),
+            address: "203.0.113.11:7777".into(),
+            query_port: 27015,
+            expected_map: Some("TheIsland".into()),
+            password: Some("pw".into()),
+            started_unix_ms: 1_700_000_000_000,
+        };
+        c.on_join_request(&req, 2_000, 1_700_000_017_000);
+        assert_eq!(c.snapshot().join_id, "j-app-99");
+        assert_eq!(c.stage(), JoinStage::QueryServer);
+        assert_eq!(c.snapshot().started_unix_ms, 1_700_000_000_000);
+        assert_eq!(c.snapshot().completed_stages.len(), 2);
+        assert_eq!(c.snapshot().completed_stages[0].stage, JoinStage::SetupTiny);
+        assert_eq!(c.snapshot().completed_stages[1].stage, JoinStage::BootGame);
+
+        // Workshop CDN modsync feeds directly into on_mod_summary on the same join_id.
+        let ready_set = std::collections::HashSet::from([731604991]);
+        let summary = crate::modsync::build_mod_summary(&crate::modsync::ModBatchView {
+            mods: &[731604991, 1404697612],
+            ready_ids: Some(&ready_set),
+            wcdn_ids: &[731604991, 1404697612],
+            wcdn_bytes: 512 * 1024,
+            ..Default::default()
+        });
+        c.on_mod_summary(summary, 3_000, 1_700_000_018_000);
+        assert_eq!(c.stage(), JoinStage::SyncMods);
+        assert_eq!(c.snapshot().join_id, "j-app-99");
+        assert_eq!(c.snapshot().mods.as_ref().unwrap().ready, 1);
+        assert_eq!(c.snapshot().mods.as_ref().unwrap().total, 2);
+        assert_eq!(c.snapshot().mods.as_ref().unwrap().source, ModTransferSource::StreamOnDemand);
+        assert_eq!(c.snapshot().progress.bytes_done, 512 * 1024);
+
+        // Pipe Join while ARK is running starts a fresh join_id and clears any prior state.
+        let pipe_req = JoinRequest {
+            schema: JOIN_STATE_SCHEMA,
+            join_id: "j-pipe-100".into(),
+            source: JoinSource::AgentPipe,
+            server_label: "Ragnarok".into(),
+            address: "203.0.113.11:7783".into(),
+            query_port: 27018,
+            expected_map: Some("Ragnarok".into()),
+            password: None,
+            started_unix_ms: 1_700_000_050_000,
+        };
+        c.on_join_request(&pipe_req, 50_000, 1_700_000_050_000);
+        assert_eq!(c.snapshot().join_id, "j-pipe-100");
+        assert_eq!(c.stage(), JoinStage::QueryServer);
+        assert_eq!(c.snapshot().source, JoinSource::AgentPipe);
+        assert_eq!(c.snapshot().map.as_deref(), Some("Ragnarok"));
+        assert!(c.snapshot().completed_stages.is_empty());
     }
 }

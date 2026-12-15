@@ -138,10 +138,17 @@ impl Command for Join {
         //    2026-12-13: in game at 77 s, then a 296 s pipe timeout) never holds the caller.
         f.say(&format!("joining {address} (query port {query_port})"));
         f.mark_joining();
+        let join_id = crate::join_observer::new_join_id();
         if !a.wait {
             // Sent, not followed: the pipe is free again in seconds, so `game wait world` / `game spawn` can
             // run (Dec 14: a join held the caller 895 s through a cold map load, then the tool closed the game).
-            let req = AgentRequest::Join { address: address.clone(), password: send_pw, timeout_ms: Some(SENT_MS), query_port: Some(query_port) };
+            let req = AgentRequest::Join {
+                address: address.clone(),
+                password: send_pw,
+                timeout_ms: Some(SENT_MS),
+                query_port: Some(query_port),
+                join_id: Some(join_id),
+            };
             let result = f.call(req, u64::from(SENT_MS / 1000) + 10);
             crate::gui::passwords::wipe(&mut password);
             let response = match result {
@@ -156,7 +163,13 @@ impl Command for Join {
             return Ok(Joined { address, password_sent, stages: f.stages, response });
         }
         let left = left_secs(deadline);
-        let req = AgentRequest::Join { address: address.clone(), password: send_pw, timeout_ms: Some((left * 1000) as u32), query_port: Some(query_port) };
+        let req = AgentRequest::Join {
+            address: address.clone(),
+            password: send_pw,
+            timeout_ms: Some((left * 1000) as u32),
+            query_port: Some(query_port),
+            join_id: Some(join_id),
+        };
         let result = f.call_until_in_game(req, left);
         crate::gui::passwords::wipe(&mut password);
         let response = result?;
@@ -181,7 +194,7 @@ impl Command for Join {
 
 /// The payload's answer when its join request window closed with the join still under way (the
 /// payload's `PendingKind::Join` deadline text, or the pipe's own deadline on a busy game thread).
-pub(super) fn is_join_pending(err: &str) -> bool {
+pub(crate) fn is_join_pending(err: &str) -> bool {
     err.contains("join timed out") || err.contains("No answer from ARK")
 }
 

@@ -7,10 +7,10 @@
 
 mod args;
 mod game;
-mod game_agent;
+pub(crate) mod game_agent;
 mod game_screens;
 mod install;
-mod launch;
+pub(crate) mod launch;
 mod game_log;
 mod logs;
 mod mods;

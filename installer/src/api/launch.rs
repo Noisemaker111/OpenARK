@@ -6,12 +6,11 @@ use super::process::{self, DetachVia};
 use super::{paths, servers, Arg, Command, Ctx};
 use crate::launcher::{self, Server};
 use crate::patcher::{inspect_status, parse_steam_origin, GameStatus};
+use ark_contracts::join::{InstallMode, JoinRequest, JoinSource, JOIN_REQUEST_FILE, JOIN_STATE_SCHEMA};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// Join ticket read by the payload (`ark-render` `bench/autojoin.rs` `check_ipc_join_file`).
-const JOIN_TICKET: &str = "ark-join-now.txt";
-/// How long the CLI holds a password ticket for the payload before deleting it.
+/// How long the CLI holds a passworded `openark-join-request.json` before releasing it.
 const TICKET_WAIT_MS: u32 = 120_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -30,7 +29,10 @@ pub struct Started {
     /// Arguments passed to ShooterGame.exe (passwords never appear here).
     pub args: Vec<String>,
     pub server: Option<String>,
-    /// Password handed over through the join ticket and consumed by the payload.
+    /// Continuous join identifier shared between OpenARK and the in-game payload.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub join_id: Option<String>,
+    /// Join request file handed to the payload (`openark-join-request.json`) when a password is set.
     pub password_ticket: Option<&'static str>,
 }
 
@@ -156,14 +158,43 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
     let exe = ctx.game.exe_path(&root);
     let mut prefs = paths::read_prefs();
     prefs.skip_intro = ark_contracts::client_options::Options::load().0[ark_contracts::client_options::SPLASH];
-    let ticket = match server.filter(|_| !password.is_empty()) {
-        Some(s) => Some(write_ticket(&dir, s, password)?),
-        None => None,
+    let started_unix_ms = crate::join_observer::now_unix_ms();
+    let join_id = server.map(|_| crate::join_observer::new_join_id());
+    let ticket = match (server, join_id.as_ref()) {
+        (Some(s), Some(jid)) => {
+            let mut req = build_join_request(jid.clone(), JoinSource::CliJoin, s, password, started_unix_ms);
+            let res = write_join_request_file(&dir, &req);
+            req.scrub_password();
+            res?
+        }
+        _ => None,
     };
-    let args = game_args(prefs, origin.as_deref(), map, server.filter(|_| ticket.is_none()));
+    // Both passworded and blank-password joins travel in `openark-join-request.json` carrying `join_id`.
+    let args = game_args(prefs, origin.as_deref(), map, None);
     let spawned = process::spawn_detached_on(&exe, &args, &dir, desktop)?;
+    if let (Some(s), Some(jid)) = (server, join_id.as_ref()) {
+        let mode = match install {
+            Install::Tiny => InstallMode::Tiny,
+            Install::Full => InstallMode::Full,
+        };
+        let target_label = if !s.map.is_empty() { s.map.clone() } else { s.name.clone() };
+        let snap = crate::join_observer::build_launch_snapshot(
+            jid.clone(),
+            1,
+            started_unix_ms,
+            crate::join_observer::now_unix_ms(),
+            mode,
+            JoinSource::CliJoin,
+            Some(spawned.pid),
+            target_label,
+            Some(s.address.clone()),
+            (!s.map.is_empty()).then(|| s.map.clone()),
+            Vec::new(),
+        );
+        let _ = crate::join_observer::write_snapshot_file(&crate::join_observer::state_file_path(&dir), &snap);
+    }
     if let Some(file) = ticket {
-        hold_ticket(file, &dir, spawned.pid);
+        hold_join_request(file, &dir, spawned.pid);
     }
     Ok(Started {
         pid: spawned.pid,
@@ -172,34 +203,101 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         exe,
         args,
         server: server.map(servers::target_of),
-        password_ticket: (!password.is_empty() && server.is_some()).then_some(JOIN_TICKET),
+        join_id,
+        password_ticket: (!password.is_empty() && server.is_some()).then_some(JOIN_REQUEST_FILE),
     })
 }
 
+/// Builds a typed [`JoinRequest`] for `<win64>/openark-join-request.json`.
+pub(crate) fn build_join_request(
+    join_id: String,
+    source: JoinSource,
+    s: &Server,
+    password: &str,
+    started_unix_ms: u64,
+) -> JoinRequest {
+    let server_label = if !s.map.is_empty() {
+        s.map.clone()
+    } else if !s.name.is_empty() {
+        s.name.clone()
+    } else {
+        s.address.clone()
+    };
+    JoinRequest {
+        schema: JOIN_STATE_SCHEMA,
+        join_id,
+        source,
+        server_label,
+        address: s.address.clone(),
+        query_port: s.query,
+        expected_map: (!s.map.is_empty()).then(|| s.map.clone()),
+        password: (!password.is_empty()).then(|| password.to_string()),
+        started_unix_ms,
+    }
+}
+
+/// Writes `<dir>/openark-join-request.json`.
+///
+/// - When `req.has_password()` is true (Windows): opens with `DELETE_ON_CLOSE` so the file
+///   vanishes even if the launcher crashes before the payload reads it, and returns `Some(File)`
+///   for the caller to hold until the payload consumes and scrubs it (or the child exits).
+/// - When no password is set: writes atomically via temp file + rename and returns `None`
+///   (the payload still deletes it immediately on read).
 #[cfg(windows)]
-fn write_ticket(dir: &std::path::Path, s: &Server, password: &str) -> Result<std::fs::File, String> {
+pub(crate) fn write_join_request_file(dir: &Path, req: &JoinRequest) -> Result<Option<std::fs::File>, String> {
     use std::io::Write;
     use std::os::windows::fs::OpenOptionsExt;
-    // DELETE_ON_CLOSE: the ticket disappears when this process lets go, even if it is killed.
-    const DELETE_ON_CLOSE: u32 = 0x0400_0000;
-    let mut file = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .custom_flags(DELETE_ON_CLOSE)
-        .open(dir.join(JOIN_TICKET))
-        .map_err(|_| "Could not queue this join (a previous join ticket is still pending?).")?;
-    write!(file, "{}|{}|{}", s.address, s.query, password).map_err(|_| "Could not prepare join.")?;
-    Ok(file)
+
+    std::fs::create_dir_all(dir).map_err(|_| "Could not queue this join. Check the game folder.")?;
+    let path = dir.join(JOIN_REQUEST_FILE);
+    let _ = std::fs::remove_file(&path);
+    let mut bytes = serde_json::to_vec(req).map_err(|_| "Could not prepare join.")?;
+    if req.has_password() {
+        // DELETE_ON_CLOSE: the request disappears when this process lets go, even if it is killed.
+        const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+        let open_res = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .custom_flags(DELETE_ON_CLOSE)
+            .open(&path);
+        let mut file = match open_res {
+            Ok(f) => f,
+            Err(_) => {
+                bytes.fill(0);
+                return Err("Could not queue this join (a previous join request is still pending?).".into());
+            }
+        };
+        let write_res = file.write_all(&bytes).and_then(|_| file.flush());
+        bytes.fill(0);
+        write_res.map_err(|_| "Could not prepare join.")?;
+        Ok(Some(file))
+    } else {
+        let tmp = dir.join(format!(".{JOIN_REQUEST_FILE}.{}.tmp", std::process::id()));
+        let write_res = std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &path));
+        bytes.fill(0);
+        if write_res.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            return Err("Could not prepare join.".into());
+        }
+        Ok(None)
+    }
 }
 
 #[cfg(not(windows))]
-fn write_ticket(_: &std::path::Path, _: &Server, _: &str) -> Result<std::fs::File, String> {
-    Err("Joining requires Windows.".into())
+pub(crate) fn write_join_request_file(dir: &Path, req: &JoinRequest) -> Result<Option<std::fs::File>, String> {
+    std::fs::create_dir_all(dir).map_err(|_| "Could not queue this join. Check the game folder.")?;
+    let path = dir.join(JOIN_REQUEST_FILE);
+    let mut bytes = serde_json::to_vec(req).map_err(|_| "Could not prepare join.")?;
+    let res = std::fs::write(&path, &bytes);
+    bytes.fill(0);
+    res.map_err(|_| "Could not prepare join.")?;
+    Ok(None)
 }
 
-/// Keep the ticket until the payload consumed it, the game exited, or 120 s passed.
-fn hold_ticket(file: std::fs::File, dir: &std::path::Path, pid: u32) {
-    let path = dir.join(JOIN_TICKET);
+/// Keep a passworded `DELETE_ON_CLOSE` request handle until the payload consumes it,
+/// the game exits, or 120 s passes.
+pub(crate) fn hold_join_request(file: std::fs::File, dir: &Path, pid: u32) {
+    let path = dir.join(JOIN_REQUEST_FILE);
     let mut waited = 0;
     while waited < TICKET_WAIT_MS && path.exists() {
         if process::wait_exit(pid, 250) {
@@ -433,5 +531,37 @@ mod tests {
         assert_eq!(saved_password_in(Some(&store), island), "saved-test");
         assert_eq!(saved_password_in(Some(&store), &launcher::cluster()[1]), "", "per server");
         assert_eq!(saved_password_in(None, island), "");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn join_request_file_handles_passworded_delete_on_close_and_blank_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let island = &launcher::cluster()[0];
+
+        // 1. Passworded join writes openark-join-request.json with DELETE_ON_CLOSE and join_id.
+        let pw_req = build_join_request("j-pw-42".into(), JoinSource::AppButton, island, "my-secret", 1_700_000_000_000);
+        let handle = write_join_request_file(dir.path(), &pw_req).unwrap().expect("DELETE_ON_CLOSE handle");
+        let path = dir.path().join(JOIN_REQUEST_FILE);
+        assert!(path.is_file());
+        let decoded: JoinRequest = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(decoded.join_id, "j-pw-42");
+        assert_eq!(decoded.address, island.address);
+        assert_eq!(decoded.query_port, island.query);
+        assert_eq!(decoded.expected_map.as_deref(), Some("The Island"));
+        assert_eq!(decoded.password.as_deref(), Some("my-secret"));
+        assert!(!format!("{decoded:?}").contains("my-secret"), "Debug must redact password");
+        drop(handle);
+        assert!(!path.exists(), "DELETE_ON_CLOSE must remove passworded request when handle drops");
+
+        // 2. Blank-password join writes openark-join-request.json without password field or handle hold.
+        let open_req = build_join_request("j-open-43".into(), JoinSource::CliJoin, island, "", 1_700_000_001_000);
+        let none = write_join_request_file(dir.path(), &open_req).unwrap();
+        assert!(none.is_none());
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("\"password\""), "blank password must omit password field: {raw}");
+        let decoded2: JoinRequest = serde_json::from_str(&raw).unwrap();
+        assert_eq!(decoded2.join_id, "j-open-43");
+        assert_eq!(decoded2.password, None);
     }
 }

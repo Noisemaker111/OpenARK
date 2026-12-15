@@ -25,6 +25,7 @@ mod ui;
 pub use events::Events;
 pub use goto::Goto;
 pub use join::Join;
+pub(crate) use join::is_join_pending;
 pub use ui::{Click, Close, Fill, Ui};
 
 const PID_ARG: Arg = Arg::number("pid", "Game process id (default: the running ShooterGame.exe)");
@@ -262,6 +263,21 @@ fn call(ctx: &Ctx, pid: Option<u64>, timeout: Option<u64>, req: AgentRequest, de
     let s = secs(timeout, default_s);
     let line = serde_json::to_string(&req).map_err(|e| e.to_string())?;
     exchange_checked(pid, &line, s)
+}
+
+/// Send one typed request to a specific running game PID, wiping the serialized JSON line
+/// afterwards (so passwords never linger on the heap).
+pub(crate) fn send_request(pid: u32, req: &AgentRequest, timeout_secs: u64) -> Result<AgentResponse, String> {
+    let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
+    let res = exchange_checked(pid, &line, timeout_secs);
+    #[cfg(windows)]
+    crate::gui::passwords::wipe(&mut line);
+    #[cfg(not(windows))]
+    {
+        unsafe { line.as_bytes_mut().fill(0) };
+        line.clear();
+    }
+    res
 }
 
 /// One request line with an `s`-second budget; a payload `ok=false` becomes the error.

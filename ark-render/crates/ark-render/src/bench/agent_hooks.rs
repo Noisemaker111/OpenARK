@@ -252,10 +252,24 @@ pub(crate) fn agent_spawn_press(pc: usize, created_done: bool) -> (bool, bool) {
     (true, created_done || created)
 }
 
-/// Queues a join through the same IPC path as `ark-join-now.txt` (mods check, Steam ticket,
-/// `open <address>` on the game thread). The password travels in memory only, never logged.
-pub(crate) fn agent_join(addr: &str, query_port: Option<u16>, password: &str) {
-    accept_ipc_join_line(&format!("{}|{password}", agent_join_target(addr, query_port)), "agent");
+/// Queues a join through the unified [`JoinRequest`] / `JoinCoordinator` intake (mods check,
+/// Steam ticket, `open <address>` on the game thread). Password stays in memory only, never logged.
+pub(crate) fn agent_join(addr: &str, query_port: Option<u16>, password: &str, join_id: Option<&str>) {
+    let target = agent_join_target(addr, query_port);
+    let (clean_addr, qport_str) = target.split_once('|').unwrap_or((addr, "27015"));
+    let qport = qport_str.parse::<u16>().ok().filter(|&p| p > 0).unwrap_or(27015);
+    let req = ark_contracts::join::JoinRequest {
+        schema: ark_contracts::join::JOIN_STATE_SCHEMA,
+        join_id: join_id.unwrap_or("").trim().to_string(),
+        source: ark_contracts::join::JoinSource::AgentPipe,
+        server_label: clean_addr.strip_suffix(":0").unwrap_or(clean_addr).to_string(),
+        address: clean_addr.to_string(),
+        query_port: qport,
+        expected_map: None,
+        password: (!password.is_empty()).then(|| password.to_string()),
+        started_unix_ms: crate::join::now_unix_ms(),
+    };
+    accept_join_request(req, "agent");
 }
 
 /// The join line (`host:game_port|query_port`) for an agent `Join`. The game connects to the
