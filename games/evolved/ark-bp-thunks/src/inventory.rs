@@ -13,16 +13,21 @@ pub fn has(lower_name: &str) -> bool {
             | "bpincrementitemtemplatequantity"
             | "removeitem"
             | "getequippeditemoftype"
+            | "getequippeditemofclass"
             | "finditem"
             | "finditemoftemplate"
+            | "findallitemsoftype"
             | "bpgetitemoftemplate"
             | "bpfinditemwithid"
             | "additem"
             | "additemobject"
+            | "additemobjectex"
             | "bpadditem"
             | "bpadditemwithinfo"
             | "inventoryrefresh"
             | "bpremoveitemoftemplate"
+            | "bpdropinventorydeposit"
+            | "hasitemsequipped"
             | "gettotalweight"
             | "getmaxinventoryweight"
             | "getinventoryitemcount"
@@ -35,6 +40,15 @@ pub fn has(lower_name: &str) -> bool {
             // PrimalItem
             | "getcustomitemdata"
             | "setcustomitemdata"
+            | "bpgetitemid"
+            | "bpmatchesitemid"
+            | "additemdurability"
+            | "getitemweight"
+            | "canfullycraft"
+            | "getcraftingresourcerequirement"
+            | "staticgetcolorforitemcolorid"
+            | "bpcanuse"
+            | "getweapontemplateharvestdamagemultiplier"
             | "getinitializeitemownerinventory"
             | "getownerinventory"
             | "getitemquantity"
@@ -103,8 +117,12 @@ pub fn call(
     let v: Option<Value> = match lower_name {
         // --- UPrimalInventoryComponent ---
         "getitemtemplatequantity" => {
-            // GetItemTemplateQuantity(ItemClass, bIgnoreBlueprints, bCheckExactClass, ...) -> int
+            // UPrimalInventoryComponent::GetItemTemplateQuantity @ 0x140777e70:
+            // (ItemClass, IgnoreItem, bIgnoreBlueprints, bCheckExactClass, bCheckEquipped, bReverse) -> int
             let cls = class_arg_name(&a(args, 0));
+            if cls.is_empty() {
+                return Ok(Some(Some(Value::Int(0))));
+            }
             let resolved = host.mods.resolve_item_class(&cls);
             let qty = target
                 .and_then(|id| host.inventories.get(&id))
@@ -193,7 +211,7 @@ pub fn call(
             Some(Value::Int(removed as i32))
         }
         "getequippeditemoftype" => {
-            // GetEquippedItemOfType(EquipmentType) -> PrimalItem*
+            // UPrimalInventoryComponent::GetEquippedItemOfType @ 0x140775050 -> PrimalItem*
             let slot = equipment_slot_from_u8(a(args, 0).as_u8());
             let found = target.and_then(|inv_id| {
                 let item_cls = host.inventories.get(&inv_id).and_then(|inv| {
@@ -205,6 +223,102 @@ pub fn call(
                 Some(host.ensure_item_object(inv_id, item_cls.0, &item_cls.1))
             });
             Some(Value::Object(found))
+        }
+        "getequippeditemofclass" => {
+            // UPrimalInventoryComponent::GetEquippedItemOfClass @ 0x140775190 -> PrimalItem*
+            let cls = class_arg_name(&a(args, 0));
+            let found = if cls.is_empty() {
+                None
+            } else {
+                target.and_then(|inv_id| {
+                    let item_cls = host.inventories.get(&inv_id).and_then(|inv| {
+                        inv.equipped
+                            .iter()
+                            .find(|it| {
+                                it.class_name.eq_ignore_ascii_case(&cls)
+                                    || host.class_is_child_of(&it.class_name, &cls)
+                            })
+                            .map(|it| (it.id, it.class_name.clone()))
+                    })?;
+                    Some(host.ensure_item_object(inv_id, item_cls.0, &item_cls.1))
+                })
+            };
+            Some(Value::Object(found))
+        }
+        "findallitemsoftype" => {
+            // UPrimalInventoryComponent::FindAllItemsOfType @ 0x1407771d0 -> TArray<UPrimalItem*>
+            let cls = class_arg_name(&a(args, 0));
+            let ignore_bp = args.get(1).is_some_and(Value::as_bool);
+            let items: Vec<Value> = if cls.is_empty() {
+                Vec::new()
+            } else if let Some(inv_id) = target {
+                let matches: Vec<(u64, String)> = host
+                    .inventories
+                    .get(&inv_id)
+                    .map(|inv| {
+                        inv.items
+                            .iter()
+                            .filter(|it| !(ignore_bp && it.is_blueprint))
+                            .filter(|it| {
+                                it.class_name.eq_ignore_ascii_case(&cls)
+                                    || host.class_is_child_of(&it.class_name, &cls)
+                            })
+                            .map(|it| (it.id, it.class_name.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                matches
+                    .into_iter()
+                    .map(|(iid, cname)| Value::Object(Some(host.ensure_item_object(inv_id, iid, &cname))))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Some(Value::Array(items))
+        }
+        "additemobjectex" => {
+            // UPrimalInventoryComponent::AddItemObjectEx @ 0x140796610 -> UPrimalItem*
+            let item_obj = a(args, 0).as_object();
+            if let (Some(inv_id), Some(obj_id)) = (target, item_obj) {
+                host.set_owner(obj_id, inv_id);
+                if let Some(existing) = host.lookup_item(obj_id) {
+                    let cls = existing.class_name.clone();
+                    let global_spoil = host.rules.global_spoiling_time_multiplier;
+                    let inv = host.ensure_inventory(inv_id);
+                    inv.add_item(existing, global_spoil);
+                    if let Some(stored_id) = inv
+                        .items
+                        .iter()
+                        .rev()
+                        .find(|i| i.class_name.eq_ignore_ascii_case(&cls))
+                        .map(|i| i.id)
+                    {
+                        host.item_object_links.insert(obj_id, (inv_id, stored_id));
+                        host.item_id_to_vm.insert((inv_id, stored_id), obj_id);
+                    }
+                }
+            }
+            Some(Value::Object(item_obj))
+        }
+        "bpdropinventorydeposit" => None,
+        "hasitemsequipped" => {
+            // UPrimalInventoryComponent::HasItemsEquipped @ 0x140794970
+            let classes: Vec<String> = match args.first() {
+                Some(Value::Array(arr)) => arr.iter().map(class_arg_name).filter(|s| !s.is_empty()).collect(),
+                _ => Vec::new(),
+            };
+            let has_all = !classes.is_empty()
+                && target
+                    .and_then(|id| host.inventories.get(&id))
+                    .is_some_and(|inv| {
+                        classes.iter().all(|cls| {
+                            inv.equipped.iter().any(|it| {
+                                it.class_name.eq_ignore_ascii_case(cls)
+                                    || host.class_is_child_of(&it.class_name, cls)
+                            })
+                        })
+                    });
+            Some(Value::Bool(has_all))
         }
         "finditem" | "finditemoftemplate" | "bpgetitemoftemplate" => {
             let cls = class_arg_name(&a(args, 0));
@@ -242,12 +356,17 @@ pub fn call(
         "addnewitem" => {
             let cls = class_arg_name(&a(args, 0));
             let inv_id = a(args, 1).as_object().or(target);
-            let obj = inv_id.map(|iid| {
+            let obj = inv_id.and_then(|iid| {
                 let global_spoil = host.rules.global_spoiling_time_multiplier;
                 let inv = host.ensure_inventory(iid);
-                let item_id = inv.alloc_id();
-                inv.add_item(PrimalItem::resource(item_id, cls.clone(), 1, 100, 0.1), global_spoil);
-                host.ensure_item_object(iid, item_id, &cls)
+                inv.add_item(PrimalItem::resource(0, cls.clone(), 1, 100, 0.1), global_spoil);
+                let stored_id = inv
+                    .items
+                    .iter()
+                    .rev()
+                    .find(|i| i.class_name.eq_ignore_ascii_case(&cls))
+                    .map(|i| i.id)?;
+                Some(host.ensure_item_object(iid, stored_id, &cls))
             });
             Some(Value::Object(obj))
         }
@@ -269,10 +388,14 @@ pub fn call(
             let obj = if let Some(inv_id) = target {
                 let global_spoil = host.rules.global_spoiling_time_multiplier;
                 let inv = host.ensure_inventory(inv_id);
-                let item_id = inv.alloc_id();
-                let item = PrimalItem::resource(item_id, cls.clone(), qty, 100, 0.1);
+                let item = PrimalItem::resource(0, cls.clone(), qty, 100, 0.1);
                 inv.add_item(item, global_spoil);
-                Some(host.ensure_item_object(inv_id, item_id, &cls))
+                inv.items
+                    .iter()
+                    .rev()
+                    .find(|i| i.class_name.eq_ignore_ascii_case(&cls))
+                    .map(|i| i.id)
+                    .map(|stored_id| host.ensure_item_object(inv_id, stored_id, &cls))
             } else {
                 None
             };
@@ -370,6 +493,69 @@ pub fn call(
             } else {
                 Some(Value::Bool(false))
             }
+        }
+        "bpgetitemid" => {
+            // UPrimalItem::BPGetItemID @ 0x14082a2b0: (int& OutItemID1, int& OutItemID2)
+            let raw_id = target
+                .and_then(|id| host.item_object_links.get(&id).map(|&(_, iid)| iid).or(Some(id.0)))
+                .unwrap_or(0);
+            let id1 = (raw_id >> 32) as i32;
+            let id2 = (raw_id & 0xFFFF_FFFF) as i32;
+            if !args.is_empty() {
+                args[0] = Value::Int(id1);
+            }
+            if args.len() > 1 {
+                args[1] = Value::Int(id2);
+            }
+            None
+        }
+        "bpmatchesitemid" => {
+            // UPrimalItem::BPMatchesItemID @ 0x14082a2f0: (int ID1, int ID2) -> bool
+            let q1 = a(args, 0).as_i32();
+            let q2 = a(args, 1).as_i32();
+            let matches = target.is_some_and(|id| {
+                let raw_id = host.item_object_links.get(&id).map_or(id.0, |&(_, iid)| iid);
+                ((raw_id >> 32) as i32) == q1 && ((raw_id & 0xFFFF_FFFF) as i32) == q2
+            });
+            Some(Value::Bool(matches))
+        }
+        "additemdurability" => {
+            // UPrimalItem::AddItemDurability @ 0x1407a8b10
+            let delta = a(args, 0).as_f32();
+            if let Some(obj_id) = target
+                && let Some(&(inv_id, item_id)) = host.item_object_links.get(&obj_id)
+                && let Some(inv) = host.inventories.get_mut(&inv_id)
+                && let Some(it) = inv.items.iter_mut().chain(inv.equipped.iter_mut()).find(|i| i.id == item_id)
+            {
+                let max_d = it.max_durability.max(0.0);
+                it.durability = (it.durability + delta).clamp(0.0, max_d);
+            }
+            None
+        }
+        "getitemweight" => {
+            // UPrimalItem::GetItemWeight @ 0x1407cd430: (bool bIgnoreQuantity, bool bIgnoreBlueprintAndEngram) -> float
+            let ignore_qty = a(args, 0).as_bool();
+            let ignore_bp_engram = a(args, 1).as_bool();
+            let w = target.and_then(|id| host.lookup_item(id)).map_or(0.0, |it| {
+                if !ignore_bp_engram {
+                    if it.is_engram {
+                        return 0.0;
+                    }
+                    if it.is_blueprint {
+                        return 0.01;
+                    }
+                }
+                let qty = if ignore_qty { 1.0 } else { it.quantity.max(1) as f32 };
+                it.base_weight * qty
+            });
+            Some(Value::Float(w))
+        }
+        "canfullycraft" | "bpcanuse" => Some(Value::Bool(target.is_some())),
+        "getcraftingresourcerequirement" => Some(Value::Int(0)),
+        "staticgetcolorforitemcolorid" => Some(crate::math_ext::make_linear_color(1.0, 1.0, 1.0, 1.0)),
+        "getweapontemplateharvestdamagemultiplier" => {
+            // UPrimalItem::GetWeaponTemplateHarvestDamageMultiplier @ 0x140825850 (0.0 if no weapon template)
+            Some(Value::Float(0.0))
         }
         "getinitializeitemownerinventory" | "getownerinventory" => {
             let inv = target.and_then(|id| host.get_owner(id));

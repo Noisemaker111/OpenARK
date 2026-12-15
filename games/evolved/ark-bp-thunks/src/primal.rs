@@ -59,15 +59,86 @@ pub fn has(lower_name: &str) -> bool {
             | "gettargetingteam"
             | "settargetingteam"
             | "getcharacterstatuscomponent"
+            | "getallbuffs"
+            | "hasbuffwithcustomtag"
+            | "bpdeactivated"
+            | "reducebufftime"
+            | "isprimalcharswimming"
+            | "isprimalcharflying"
+            | "isprimalcharfalling"
+            | "isprimalcharwalking"
+            | "getprimalcharmovementmode"
+            | "getrole"
+            | "immobilize"
+            | "ismeshgameplayrelevant"
+            | "getmybiomezonevolume"
+            | "isunderwaterwalkingtoggledon"
+            | "forceupdateaimedcharacters"
+            | "applycustomfalldamage"
+            | "getsnapshotcomponent"
+            | "staticgetsnapshotposecount"
+            | "getcolorizationdata"
+            | "getdinocolor"
+            | "forceupdatecolorsets"
+            | "assertcolornames"
+            | "refreshcolorization"
+            | "spawnfromdinodata"
+            | "tamedino"
+            | "setbabyage"
+            | "getpassengerperseat"
+            | "clearcarriedcharacter"
+            | "clearpassengers"
+            | "bpgetcurrentattackindex"
+            | "iscurrentlyplayingattackanimation"
+            | "gettamedfollowtarget"
+            | "getdragweight"
+            | "hastarget"
+            | "isfleeing"
+            | "setstasiscomponentradius"
+            | "bpisvalidunstasiscaster"
+            | "bpresetclone"
+            | "getaffinityincreaseforfooditem"
+            | "getaimoffsets"
+            | "linkedplayeridstring"
+            | "getfacialhairindex"
+            | "getheadhairindex"
+            | "getpercentageoffacialhairgrowth"
+            | "getpercentageofheadhairgrowth"
+            | "netsetoverridefacialhaircolor"
+            | "netsetoverrideheadhaircolor"
+            | "getweapon"
+            | "getweaponmesh"
+            | "islocallycontrolledbyplayer"
+            | "isfirstperson"
+            | "isusingshield"
+            | "islocallyowned"
+            | "bpstartequippednotify"
+            | "getweapondamagemultiplier"
+            | "setammoinclip"
+            | "stopanimex"
+            | "stopweaponanimation"
+            | "getviewdirection"
+            | "isclimbinghanging"
+            | "releaseclimbinganchor"
+            | "bpattachedrootcomponent"
             // PrimalCharacterStatusComponent
             | "bpgetcurrentstatusvalue"
             | "bpgetmaxstatusvalue"
+            | "bpgetpercentstatusvalue"
             | "bpsetcurrentstatusvalue"
+            | "bpdirectsetcurrentstatusvalue"
             | "bpmodifystatusvalue"
             | "getleveluppoints"
             | "getcharacterlevel"
             | "getexperiencepoints"
             | "addexperience"
+            | "serversyncreplicatedvalues"
+            | "rescaleallstats"
+            | "updateweightstat"
+            | "setallstatstomaximum"
+            | "setextracharacterlevel"
+            | "getrawstatusvaluerecoveryrate"
+            | "isatmaxlevel"
             // PrimalBuff
             | "staticaddbuff"
             | "getbuff"
@@ -78,22 +149,81 @@ pub fn has(lower_name: &str) -> bool {
             | "deactivatebuffs"
             | "bpclienthandlenetexeccommand"
             | "bpserverhandlenetexeccommand"
-            // ShooterPlayerController & StructuresPlus / UI notifications
+            // PrimalStructure & StructuresPlus
+            | "getdoorstate"
+            | "bpsetdoorstate"
+            | "canpickupstructurefromrecentplacement"
+            | "allowstructureaccess"
+            | "bpallowpickupgiveitem"
+            | "bpgetstructureid"
+            | "disablestructurepickup"
+            | "linkstructure"
+            | "bpinventoryrefresh"
+            | "trymultiuse"
+            | "sp_getspecialmenucolor"
+            | "sp_getcentralpointforflexibleconnection"
+            | "sp_getnearbystructuresforflexibleconnection"
+            | "bpunstasis"
+            | "bptriggerstasisevent"
+            | "bpstasis"
+            | "bppreventstasis"
+            | "bpplaydying"
+            // ShooterPlayerController / PlayerState / GameState / UI notifications
             | "clientservernotification"
             | "clientservernotificationsingle"
             | "setmultiusewheelcategory"
             | "sp_messageclient"
-            // ShooterGameMode INI options (backed by ark-mods-runtime::ModRuntime)
+            | "getinventoryuiselecteditemremote"
+            | "clientplaylocalsound"
+            | "allowtribegrouppermission"
+            | "getlinkedplayerid"
+            | "getactivemission"
+            | "isviewinginventoryui"
+            | "forceunstasisatlocation"
+            | "endcustomwheelradialselector"
+            | "bpshowuiscene"
+            | "getcamerastyle"
+            | "hasengram"
+            | "serverunlockengram"
+            | "isalliedwith"
+            | "dorespec"
+            | "getnetworktimedelta"
+            | "isengramclasshidden"
+            | "allowdinoclasstame"
+            // ShooterGameMode INI options & rules (backed by ark-mods-runtime::ModRuntime)
             | "getfloatoptionini"
             | "getbooloptionini"
             | "getintoptionini"
             | "getstringoptionini"
-            // PrimalGameData / PrimalGlobals / MissionType / BiomeZoneVolume
+            | "trygetintoptionini"
+            | "trygetbooloptionini"
+            | "trygetfloatoptionini"
+            | "trygetstringoptionini"
+            | "initoptionbool"
+            | "aretribesallied"
+            | "isplayerallowedtocheat"
+            | "allowtaming"
+            | "allowdamage"
+            // PrimalGameData / PrimalGlobals / DayCycleManager / MissionType / BiomeZoneVolume
             | "bpgetgamedata"
             | "getdaycyclemanager"
+            | "isdaytime"
             | "ispointunderwater"
             | "getallplayersonmission"
             | "getallmissionserversidepointswithkey"
+            | "getcurrentmissionphasename"
+            | "getcurrentmissionphaseindex"
+            | "getmissionbuff"
+            | "getmissiondataforcharacter"
+            | "getremainingtime"
+            | "updateworldindicators"
+            | "updaterequirements"
+            | "getallmissiontriggerswithkey"
+            | "spawnmissiondino"
+            | "addcompanionreaction"
+            | "getabilityinfo"
+            | "raceplayerdata_gettargetcheckpoint"
+            | "raceplayerdata_indexofcontroller"
             // AIModule & PrimalDinoAIController (backed by ark-ai)
             | "finishexecute"
             | "finishconditioncheck"
@@ -118,6 +248,8 @@ pub fn has(lower_name: &str) -> bool {
             | "gettarget"
             | "getcontrolleddino"
             | "getcontrollerpawn"
+            | "addtoaggro"
+            | "iswithinattackrange"
     )
 }
 
@@ -143,7 +275,14 @@ fn bb_key_name(val: &Value) -> String {
     }
 }
 
+/// Looks up a key in `GameUserSettings.ini` (plus runtime overrides from `InitOptionBool`)
+/// matching `AShooterGameMode::Get*OptionIni` (`0x140cdbab0`, `0x140cdb9b0`, `0x140cdbbb0`, `0x140cdc050`),
+/// with fallback to exact section in `Game.ini` — never leaking unrelated `[ServerSettings]` keys.
 fn lookup_ini_str<'a>(host: &'a ArkNativeHost, section: &str, option: &str) -> Option<&'a str> {
+    let key = (section.to_ascii_lowercase(), option.to_ascii_lowercase());
+    if let Some(ov) = host.runtime_ini_overrides.get(&key) {
+        return Some(ov.as_str());
+    }
     host.mods
         .config
         .user_settings
@@ -158,14 +297,18 @@ fn lookup_ini_str<'a>(host: &'a ArkNativeHost, section: &str, option: &str) -> O
                 .section(section)
                 .and_then(|s| s.get_last(option))
         })
-        .or_else(|| {
-            host.mods
-                .config
-                .user_settings
-                .raw
-                .section("ServerSettings")
-                .and_then(|s| s.get_last(option))
-        })
+}
+
+/// Parses a UE4 INI boolean matching `FCString::ToBool` (`True`/`Yes`/`On`/`1` or nonzero numeric).
+fn parse_ue_bool(raw: &str) -> bool {
+    let t = raw.trim();
+    if t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes") || t.eq_ignore_ascii_case("on") {
+        return true;
+    }
+    if t.eq_ignore_ascii_case("false") || t.eq_ignore_ascii_case("no") || t.eq_ignore_ascii_case("off") || t.is_empty() {
+        return false;
+    }
+    t.parse::<i64>().is_ok_and(|n| n != 0)
 }
 
 pub fn call(
@@ -216,7 +359,19 @@ pub fn call(
             });
             Some(Value::Bool(dead))
         }
-        "iswildslow" => Some(Value::Bool(false)),
+        "iswildslow" => {
+            // APrimalCharacter::IsWildSlow @ 0x1404fa6f0: TargetingTeam < 50000
+            let wild = target.is_some_and(|id| {
+                if let Some(st) = host.statuses.get(&id) {
+                    !st.is_tamed
+                } else {
+                    host.get_property(id, "TargetingTeam")
+                        .ok()
+                        .is_none_or(|v| v.as_i32() < 50_000)
+                }
+            });
+            Some(Value::Bool(wild))
+        }
         "isrunning" => {
             let running = target.is_some_and(|id| host.get_actor_velocity(id).len_sq() > 100.0);
             Some(Value::Bool(running))
@@ -240,8 +395,13 @@ pub fn call(
         }
         "getstructurecolor" => Some(crate::math_ext::make_linear_color(1.0, 1.0, 1.0, 1.0)),
         "getstringoption" => {
-            let opt = a(args, 0).as_str_value();
-            let val = lookup_ini_str(host, "ServerSettings", &opt)
+            // AShooterGameMode::GetStringOption @ 0x140cdc050: (FString Section, FString OptionName) -> FString
+            let (sec, opt) = if args.len() >= 2 {
+                (a(args, 0).as_str_value(), a(args, 1).as_str_value())
+            } else {
+                ("ServerSettings".to_string(), a(args, 0).as_str_value())
+            };
+            let val = lookup_ini_str(host, &sec, &opt)
                 .map(str::to_string)
                 .unwrap_or_default();
             Some(Value::Str(val))
@@ -308,12 +468,13 @@ pub fn call(
         }
         "isowningclient" => Some(Value::Bool(!host.is_dedicated_server)),
         "isalliedwithotherteam" => {
-            // IsAlliedWithOtherTeam(OtherTeam) -> bool
+            // APrimalCharacter::IsAlliedWithOtherTeam @ 0x140545030:
+            // Same team always returns true, otherwise checks tribe alliances.
             let other_team = a(args, 0).as_i32();
             let my_team = target
                 .and_then(|id| host.get_property(id, "TargetingTeam").ok())
                 .map_or(0, |v| v.as_i32());
-            let allied = host.tribes.is_same_or_allied(my_team, other_team);
+            let allied = my_team == other_team || host.tribes.is_same_or_allied(my_team, other_team);
             Some(Value::Bool(allied))
         }
         "getdinovelocity" => {
@@ -353,7 +514,8 @@ pub fn call(
         }
         "ismontageplaying" => Some(Value::Bool(false)),
         "getcharacterviewlocationanddirection" => {
-            // GetCharacterViewLocationAndDirection(OutLoc, OutDir, ...)
+            // APrimalCharacter::GetCharacterViewLocationAndDirection @ 0x1404ec9c0:
+            // (OutLoc, OutDir, OutIsFirstPerson, OverrideOffset)
             let loc = target.map_or(Vec3::ZERO, |id| host.get_actor_location(id));
             let rot = target.map_or(ark_bpvm::Rotator::ZERO, |id| host.get_actor_rotation(id));
             let dir = rotator_axes(rot).0;
@@ -363,16 +525,29 @@ pub fn call(
             if args.len() > 1 {
                 args[1] = Value::Vector(dir);
             }
+            if args.len() > 2 {
+                args[2] = Value::Bool(false);
+            }
             None
         }
         "modifycurrentstatusvalue" => {
-            // ModifyCurrentStatusValue(ValueType, Amount, ...) -> float (new value)
+            // UPrimalCharacterStatusComponent::ModifyCurrentStatusValue @ 0x14056be90:
+            // (ValueType, Amount, ..., bSetValue [5], ...) -> float
             let stat = stat_from_u8(a(args, 0).as_u8());
             let amount = a(args, 1).as_f32();
+            let set_value = args.get(5).is_some_and(Value::as_bool);
             let new_val = if let Some(id) = target {
+                let frozen = host.get_property(id, "bFreezeStatusValues").ok().is_some_and(|v| v.as_bool());
                 let st = host.ensure_status(id);
                 let i = stat.index();
-                st.current_values[i] = (st.current_values[i] + amount).clamp(0.0, st.max_values[i].max(0.0));
+                if !frozen {
+                    let max_v = st.max_values[i].max(0.0);
+                    st.current_values[i] = if set_value {
+                        amount.clamp(0.0, max_v.max(amount))
+                    } else {
+                        (st.current_values[i] + amount).clamp(0.0, max_v)
+                    };
+                }
                 st.current_values[i]
             } else {
                 0.0
@@ -418,12 +593,31 @@ pub fn call(
                 .unwrap_or(0.0);
             Some(Value::Float(val))
         }
+        "bpgetpercentstatusvalue" => {
+            // UPrimalCharacterStatusComponent::BPGetPercentStatusValue @ 0x140584010
+            let stat = stat_from_u8(a(args, 0).as_u8());
+            let pct = target.map_or(0.0, |id| {
+                let st = host.ensure_status(id);
+                let max_v = st.max_values[stat.index()];
+                if max_v > 0.0 { st.current_values[stat.index()] / max_v } else { 0.0 }
+            });
+            Some(Value::Float(pct))
+        }
         "bpsetcurrentstatusvalue" => {
             let stat = stat_from_u8(a(args, 0).as_u8());
             let val = a(args, 1).as_f32();
             if let Some(id) = target {
                 let st = host.ensure_status(id);
                 st.current_values[stat.index()] = val.clamp(0.0, st.max_values[stat.index()].max(val));
+            }
+            None
+        }
+        "bpdirectsetcurrentstatusvalue" => {
+            // UPrimalCharacterStatusComponent::BPDirectSetCurrentStatusValue @ 0x140583f50 (unclamped)
+            let stat = stat_from_u8(a(args, 0).as_u8());
+            let val = a(args, 1).as_f32();
+            if let Some(id) = target {
+                host.ensure_status(id).current_values[stat.index()] = val;
             }
             None
         }
@@ -472,107 +666,145 @@ pub fn call(
 
         // --- APrimalBuff (backed by ark-gameplay::buffs::BuffContainer) ---
         "staticaddbuff" => {
-            // PrimalBuff::StaticAddBuff(BuffClass, ForCharacter, DamageCauser, Instigator, ...) -> PrimalBuff*
+            // APrimalBuff::StaticAddBuff @ 0x14043c800:
+            // (BuffClass, ForCharacter, FromItem, DamageCauser, bAllowOnClient) -> PrimalBuff*
             let buff_cls = match a(args, 0) {
-                Value::Class(Some(c)) => c,
-                other => other.as_str_value(),
+                Value::Class(Some(c)) if !c.is_empty() => Some(c),
+                Value::Str(s) if !s.is_empty() => Some(s),
+                _ => None,
             };
-            let for_char = a(args, 1).as_object().or(target);
-            let causer = a(args, 2).as_object().map_or(0, |o| o.0);
-            let out_buff = for_char.and_then(|char_id| {
-                let is_dino = host.is_a(char_id, "PrimalDinoCharacter");
-                let target_kind = BuffTargetKind {
-                    is_player: !is_dino,
-                    is_dino,
-                    is_wild_dino: is_dino && !host.statuses.get(&char_id).is_some_and(|s| s.is_tamed),
-                    is_boss_dino: false,
-                };
-                let cls_name = if buff_cls.is_empty() { "PrimalBuff".to_string() } else { buff_cls };
-                let def = BuffDef::new(cls_name.clone(), 0.0);
-                let added = host.buffs.entry(char_id).or_default().add_buff(def, target_kind, causer);
-                if added {
-                    let buff_obj = host.spawn_actor_at(&cls_name, host.get_actor_location(char_id), Some(char_id));
-                    Some(buff_obj)
-                } else {
-                    None
+            let for_char = a(args, 1).as_object();
+            let causer = a(args, 3).as_object().or_else(|| a(args, 2).as_object()).map_or(0, |o| o.0);
+            let out_buff = match (buff_cls, for_char) {
+                (Some(cls_name), Some(char_id)) if host.is_valid_object(char_id) => {
+                    let is_dino = host.is_a(char_id, "PrimalDinoCharacter");
+                    let target_kind = BuffTargetKind {
+                        is_player: !is_dino,
+                        is_dino,
+                        is_wild_dino: is_dino && !host.statuses.get(&char_id).is_some_and(|s| s.is_tamed),
+                        is_boss_dino: false,
+                    };
+                    let def = BuffDef::new(cls_name.clone(), 0.0);
+                    let added = host.buffs.entry(char_id).or_default().add_buff(def, target_kind, causer);
+                    if added {
+                        let buff_obj = host.spawn_actor_at(&cls_name, host.get_actor_location(char_id), Some(char_id));
+                        host.buff_actors.entry(char_id).or_default().push(buff_obj);
+                        Some(buff_obj)
+                    } else {
+                        None
+                    }
                 }
-            });
+                _ => None,
+            };
             Some(Value::Object(out_buff))
         }
         "getbuff" => {
-            // PrimalCharacter::GetBuff(BuffClass) -> PrimalBuff*
+            // APrimalCharacter::GetBuff @ 0x14052e540: null class returns nullptr.
             let buff_cls = match a(args, 0) {
-                Value::Class(Some(c)) => c,
-                other => other.as_str_value(),
+                Value::Class(Some(c)) if !c.is_empty() => Some(c),
+                Value::Str(s) if !s.is_empty() => Some(s),
+                _ => None,
             };
-            let found = target.and_then(|char_id| {
-                host.children_of(char_id)
+            let found = match (target, buff_cls) {
+                (Some(char_id), Some(cls)) => host
+                    .active_buff_actors(char_id)
                     .into_iter()
-                    .find(|&c| {
-                        host.is_a(c, "PrimalBuff")
-                            && (buff_cls.is_empty() || host.is_a(c, &buff_cls))
-                    })
-            });
+                    .find(|&c| host.is_a(c, &cls)),
+                _ => None,
+            };
             Some(Value::Object(found))
         }
-        "getbuffs" => {
-            let buff_cls = match a(args, 0) {
-                Value::Class(Some(c)) => c,
-                other => other.as_str_value(),
-            };
+        "getbuffs" | "getallbuffs" => {
+            // APrimalCharacter::GetBuffs @ 0x14052e890 / GetAllBuffs @ 0x14052e780:
+            // void GetBuffs(TArray<APrimalBuff*>& OutBuffs)
             let found: Vec<Value> = target
                 .map(|char_id| {
-                    host.children_of(char_id)
+                    host.active_buff_actors(char_id)
                         .into_iter()
-                        .filter(|&c| {
-                            host.is_a(c, "PrimalBuff")
-                                && (buff_cls.is_empty() || host.is_a(c, &buff_cls))
-                        })
                         .map(|c| Value::Object(Some(c)))
                         .collect()
                 })
                 .unwrap_or_default();
-            Some(Value::Array(found))
+            if !args.is_empty() {
+                args[0] = Value::Array(found.clone());
+            }
+            None
         }
         "getbuffwithcustomtag" => {
+            // APrimalCharacter::GetBuffWithCustomTag @ 0x14052e620
             let tag = a(args, 0).as_str_value();
-            let found = target.and_then(|char_id| {
-                host.children_of(char_id)
-                    .into_iter()
-                    .find(|&c| host.is_a(c, "PrimalBuff") && host.actor_has_tag(c, &tag))
-            });
+            let found = if tag.is_empty() || tag.eq_ignore_ascii_case("None") {
+                None
+            } else {
+                target.and_then(|char_id| {
+                    host.active_buff_actors(char_id).into_iter().find(|&c| {
+                        host.get_custom_tag(c).is_some_and(|t| t.eq_ignore_ascii_case(&tag))
+                            || host.actor_has_tag(c, &tag)
+                    })
+                })
+            };
             Some(Value::Object(found))
         }
+        "hasbuffwithcustomtag" => {
+            // APrimalCharacter::HasBuffWithCustomTag @ 0x14052e1a0
+            let tag = a(args, 0).as_str_value();
+            let has_it = !tag.is_empty()
+                && !tag.eq_ignore_ascii_case("None")
+                && target.is_some_and(|char_id| {
+                    host.active_buff_actors(char_id).into_iter().any(|c| {
+                        host.get_custom_tag(c).is_some_and(|t| t.eq_ignore_ascii_case(&tag))
+                            || host.actor_has_tag(c, &tag)
+                    })
+                });
+            Some(Value::Bool(has_it))
+        }
         "hasbuff" => {
+            // APrimalCharacter::HasBuff @ 0x14052e010: (TSubclassOf<APrimalBuff> BuffClass, bool bExactClass) -> bool
             let buff_cls = match a(args, 0) {
-                Value::Class(Some(c)) => c,
-                other => other.as_str_value(),
+                Value::Class(Some(c)) if !c.is_empty() => Some(c),
+                Value::Str(s) if !s.is_empty() => Some(s),
+                _ => None,
             };
-            let has_it = target.is_some_and(|char_id| {
-                host.buffs.get(&char_id).is_some_and(|bc| bc.has_buff(&buff_cls))
-                    || host
-                        .children_of(char_id)
-                        .into_iter()
-                        .any(|c| host.is_a(c, "PrimalBuff") && host.is_a(c, &buff_cls))
-            });
+            let exact = args.get(1).is_some_and(Value::as_bool);
+            let has_it = match (target, buff_cls) {
+                (Some(char_id), Some(cls)) => {
+                    let in_container = !exact && host.buffs.get(&char_id).is_some_and(|bc| bc.has_buff(&cls));
+                    let in_actors = host.active_buff_actors(char_id).into_iter().any(|c| {
+                        if exact {
+                            host.get_class_name(c).is_some_and(|cn| cn.eq_ignore_ascii_case(&cls))
+                        } else {
+                            host.is_a(c, &cls)
+                        }
+                    });
+                    in_container || in_actors
+                }
+                _ => false,
+            };
             Some(Value::Bool(has_it))
         }
         "bpdeactivate" => {
             if let Some(buff_id) = target {
-                if let (Some(owner), Some(cls)) = (host.get_owner(buff_id), host.get_class_name(buff_id))
-                    && let Some(bc) = host.buffs.get_mut(&owner)
-                {
-                    bc.remove_buff(&cls);
+                if let Some(owner) = host.get_owner(buff_id) {
+                    if let Some(list) = host.buff_actors.get_mut(&owner) {
+                        list.retain(|&id| id != buff_id);
+                    }
+                    if let Some(cls) = host.get_class_name(buff_id)
+                        && let Some(bc) = host.buffs.get_mut(&owner)
+                    {
+                        bc.remove_buff(&cls);
+                    }
                 }
                 host.destroy_actor(buff_id);
             }
             None
         }
         "deactivatebuffs" => {
+            // APrimalCharacter::DeactivateBuffs @ 0x14053d740: (BuffClass, IgnoreItem, bExactClass)
             let buff_cls = match a(args, 0) {
                 Value::Class(Some(c)) => c,
                 other => other.as_str_value(),
             };
+            let exact = args.get(2).is_some_and(Value::as_bool);
             if let Some(char_id) = target {
                 if let Some(bc) = host.buffs.get_mut(&char_id) {
                     if buff_cls.is_empty() {
@@ -582,16 +814,27 @@ pub fn call(
                     }
                 }
                 let to_destroy: Vec<ObjectId> = host
-                    .children_of(char_id)
+                    .active_buff_actors(char_id)
                     .into_iter()
-                    .filter(|&c| host.is_a(c, "PrimalBuff") && (buff_cls.is_empty() || host.is_a(c, &buff_cls)))
+                    .filter(|&c| {
+                        buff_cls.is_empty()
+                            || if exact {
+                                host.get_class_name(c).is_some_and(|cn| cn.eq_ignore_ascii_case(&buff_cls))
+                            } else {
+                                host.is_a(c, &buff_cls)
+                            }
+                    })
                     .collect();
+                if let Some(list) = host.buff_actors.get_mut(&char_id) {
+                    list.retain(|id| !to_destroy.contains(id));
+                }
                 for bid in to_destroy {
                     host.destroy_actor(bid);
                 }
             }
             None
         }
+        "bpdeactivated" | "reducebufftime" => None,
         "bpclienthandlenetexeccommand" | "bpserverhandlenetexeccommand" => Some(Value::Bool(true)),
 
         // --- Notifications / S+ / MultiUse ---
@@ -609,9 +852,9 @@ pub fn call(
         }
         "setmultiusewheelcategory" => None,
 
-        // --- ShooterGameMode INI option lookups (backed by ark-mods-runtime) ---
+        // --- ShooterGameMode INI option lookups & rules (backed by ark-mods-runtime) ---
         "getfloatoptionini" => {
-            // GetFloatOptionIni(SectionName, OptionName, [DefaultVal]) -> float
+            // AShooterGameMode::GetFloatOptionIni @ 0x140cdbab0: (SectionName, OptionName) -> float (0.0 if absent)
             let sec = a(args, 0).as_str_value();
             let opt = a(args, 1).as_str_value();
             let default_v = args.get(2).map_or(0.0, Value::as_f32);
@@ -621,18 +864,17 @@ pub fn call(
             Some(Value::Float(val))
         }
         "getbooloptionini" => {
+            // AShooterGameMode::GetBoolOptionIni @ 0x140cdb9b0: (SectionName, OptionName, DefaultVal) -> bool
             let sec = a(args, 0).as_str_value();
             let opt = a(args, 1).as_str_value();
             let default_v = args.get(2).is_some_and(Value::as_bool);
             let val = lookup_ini_str(host, &sec, &opt)
-                .map(|s| {
-                    let t = s.trim();
-                    t.eq_ignore_ascii_case("true") || t == "1"
-                })
+                .map(parse_ue_bool)
                 .unwrap_or(default_v);
             Some(Value::Bool(val))
         }
         "getintoptionini" => {
+            // AShooterGameMode::GetIntOptionIni @ 0x140cdbbb0: (SectionName, OptionName) -> int (0 if absent)
             let sec = a(args, 0).as_str_value();
             let opt = a(args, 1).as_str_value();
             let default_v = args.get(2).map_or(0, Value::as_i32);
@@ -650,15 +892,495 @@ pub fn call(
                 .unwrap_or(default_v);
             Some(Value::Str(val))
         }
+        "trygetintoptionini" => {
+            // AShooterGameMode::TryGetIntOptionIni @ 0x140cdbcb0: (Section, Option, OutInt&) -> bool
+            let sec = a(args, 0).as_str_value();
+            let opt = a(args, 1).as_str_value();
+            if let Some(v) = lookup_ini_str(host, &sec, &opt).and_then(|s| s.trim().parse::<i32>().ok()) {
+                if args.len() > 2 {
+                    args[2] = Value::Int(v);
+                }
+                Some(Value::Bool(true))
+            } else {
+                Some(Value::Bool(false))
+            }
+        }
+        "trygetbooloptionini" => {
+            // AShooterGameMode::TryGetBoolOptionIni @ 0x140cdbda0: (Section, Option, OutBool&) -> bool
+            let sec = a(args, 0).as_str_value();
+            let opt = a(args, 1).as_str_value();
+            if let Some(s) = lookup_ini_str(host, &sec, &opt) {
+                if args.len() > 2 {
+                    args[2] = Value::Bool(parse_ue_bool(s));
+                }
+                Some(Value::Bool(true))
+            } else {
+                Some(Value::Bool(false))
+            }
+        }
+        "trygetfloatoptionini" => {
+            let sec = a(args, 0).as_str_value();
+            let opt = a(args, 1).as_str_value();
+            if let Some(v) = lookup_ini_str(host, &sec, &opt).and_then(|s| s.trim().parse::<f32>().ok()) {
+                if args.len() > 2 {
+                    args[2] = Value::Float(v);
+                }
+                Some(Value::Bool(true))
+            } else {
+                Some(Value::Bool(false))
+            }
+        }
+        "trygetstringoptionini" => {
+            let sec = a(args, 0).as_str_value();
+            let opt = a(args, 1).as_str_value();
+            if let Some(s) = lookup_ini_str(host, &sec, &opt) {
+                let owned = s.to_string();
+                if args.len() > 2 {
+                    args[2] = Value::Str(owned);
+                }
+                Some(Value::Bool(true))
+            } else {
+                Some(Value::Bool(false))
+            }
+        }
+        "initoptionbool" => {
+            // AShooterGameMode::InitOptionBool @ 0x140cc3fb0: (Options, SectionName, OptionName, DefaultVal)
+            let sec = a(args, 1).as_str_value();
+            let opt = a(args, 2).as_str_value();
+            let default_v = a(args, 3).as_bool();
+            if lookup_ini_str(host, &sec, &opt).is_none() {
+                host.runtime_ini_overrides.insert(
+                    (sec.to_ascii_lowercase(), opt.to_ascii_lowercase()),
+                    if default_v { "True".into() } else { "False".into() },
+                );
+            }
+            None
+        }
+        "aretribesallied" => {
+            // AShooterGameMode::AreTribesAllied: returns false when Tribe1 == Tribe2 (checks distinct allied tribes).
+            let t1 = a(args, 0).as_i32();
+            let t2 = a(args, 1).as_i32();
+            let allied = t1 != t2 && host.tribes.is_same_or_allied(t1, t2);
+            Some(Value::Bool(allied))
+        }
+        "isplayerallowedtocheat" => {
+            // AShooterGameMode::IsPlayerAllowedToCheat @ 0x140d2db30
+            let pc = a(args, 0).as_object();
+            let ok = pc.is_some_and(|id| {
+                host.get_property(id, "bIsAdmin").ok().is_some_and(|v| v.as_bool())
+            });
+            Some(Value::Bool(ok))
+        }
+        "allowtaming" => {
+            // AShooterGameMode::AllowTaming @ 0x140d302e0
+            Some(Value::Bool(true))
+        }
+        "allowdamage" => {
+            // AShooterGameMode::execAllowDamage @ 0x1416c5a70
+            Some(Value::Bool(true))
+        }
 
-        // --- Singletons / Biome / Missions ---
+        // --- ShooterGameState / ShooterPlayerState / ShooterPlayerController ---
+        "getnetworktimedelta" => {
+            // AShooterGameState::GetNetworkTimeDelta @ 0x140d8e610:
+            // (AShooterGameState* State, double TargetTime, bool bFromFuture) -> double (>= 0.0)
+            let gs = a(args, 0).as_object();
+            if gs.is_none() {
+                return Ok(Some(Some(Value::Double(0.0))));
+            }
+            let target_time = a(args, 1).as_f64();
+            let from_future = a(args, 2).as_bool();
+            let now = host.network_time_seconds();
+            let delta = if from_future { (target_time - now).max(0.0) } else { (now - target_time).max(0.0) };
+            Some(Value::Double(delta))
+        }
+        "isengramclasshidden" => {
+            // AShooterGameState::IsEngramClassHidden @ 0x140d96090
+            let cls = match a(args, 0) {
+                Value::Class(Some(c)) => c,
+                other => other.as_str_value(),
+            };
+            let hidden = !cls.is_empty()
+                && host.mods.config.game.override_engram_entries.iter().any(|e| {
+                    e.engram_hidden == Some(true)
+                        && e.engram_class_name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&cls))
+                });
+            Some(Value::Bool(hidden))
+        }
+        "allowdinoclasstame" => Some(Value::Bool(true)),
+        "hasengram" => {
+            // AShooterPlayerState::HasEngram @ 0x140f09be0
+            let cls = match a(args, 0) {
+                Value::Class(Some(c)) => c,
+                other => other.as_str_value(),
+            };
+            let has = !cls.is_empty()
+                && target.is_some_and(|ps| {
+                    host.unlocked_engrams
+                        .get(&ps)
+                        .is_some_and(|set| set.contains(&cls.to_ascii_lowercase()))
+                });
+            Some(Value::Bool(has))
+        }
+        "serverunlockengram" => {
+            // AShooterPlayerState::ServerUnlockEngram @ 0x140f03b10
+            let cls = match a(args, 0) {
+                Value::Class(Some(c)) => c,
+                other => other.as_str_value(),
+            };
+            if let Some(ps) = target
+                && !cls.is_empty()
+            {
+                host.unlocked_engrams
+                    .entry(ps)
+                    .or_default()
+                    .insert(cls.to_ascii_lowercase());
+            }
+            None
+        }
+        "isalliedwith" => {
+            // AShooterPlayerState::IsAlliedWith @ 0x140f044b0
+            let other_team = a(args, 0).as_i32();
+            let my_team = target
+                .and_then(|id| host.get_property(id, "TargetingTeam").ok())
+                .map_or(0, |v| v.as_i32());
+            Some(Value::Bool(my_team == other_team || host.tribes.is_same_or_allied(my_team, other_team)))
+        }
+        "dorespec" => {
+            // AShooterPlayerState::DoRespec @ 0x140f0c920
+            if let Some(ps) = target {
+                host.unlocked_engrams.remove(&ps);
+            }
+            None
+        }
+        "getinventoryuiselecteditemremote" | "getactivemission" => Some(Value::Object(None)),
+        "clientplaylocalsound" | "forceunstasisatlocation" | "endcustomwheelradialselector"
+        | "bpshowuiscene" => None,
+        "allowtribegrouppermission" => Some(Value::Bool(true)),
+        "getlinkedplayerid" => {
+            let pid = target
+                .and_then(|id| host.get_property(id, "LinkedPlayerDataID").ok())
+                .map_or(0, |v| v.as_i32());
+            Some(Value::Int(pid))
+        }
+        "isviewinginventoryui" => Some(Value::Bool(false)),
+        "getcamerastyle" => Some(Value::Name("Default".into())),
+
+        // --- PrimalStructure / Door / StructuresPlus ---
+        "getdoorstate" => {
+            // APrimalStructureDoor::GetDoorState @ 0x140990bc0
+            let state = target
+                .and_then(|id| host.get_property(id, "DoorOpenState").ok())
+                .map_or(0, |v| v.as_i32());
+            Some(Value::Int(state))
+        }
+        "bpsetdoorstate" => {
+            // APrimalStructureDoor::BPSetDoorState @ 0x140990be0
+            if let Some(id) = target {
+                let _ = host.set_property(id, "DoorOpenState", Value::Int(a(args, 0).as_i32()));
+            }
+            None
+        }
+        "canpickupstructurefromrecentplacement" => {
+            // APrimalStructure::CanPickupStructureFromRecentPlacement @ 0x14095ec00
+            let can = target.is_some_and(|id| {
+                host.get_property(id, "bAllowPickingUpStructureAfterPlacement")
+                    .ok()
+                    .is_some_and(|v| v.as_bool())
+            });
+            Some(Value::Bool(can))
+        }
+        "allowstructureaccess" | "bpallowpickupgiveitem" | "trymultiuse" => Some(Value::Bool(true)),
+        "bpgetstructureid" => {
+            // APrimalStructure::BPGetStructureID @ 0x1408e9bc0
+            let obj = a(args, 0).as_object().or(target);
+            let sid = obj.map_or(0, |id| {
+                host.get_property(id, "StructureID")
+                    .ok()
+                    .filter(|v| !matches!(v, Value::None))
+                    .map_or(id.0 as i32, |v| v.as_i32())
+            });
+            Some(Value::Int(sid))
+        }
+        "disablestructurepickup" => {
+            // APrimalStructure::DisableStructurePickup @ 0x14095ee80
+            if let Some(id) = target {
+                let _ = host.set_property(id, "bAllowPickingUpStructureAfterPlacement", Value::Bool(false));
+                let _ = host.set_property(id, "PickupAllowedBeforeNetworkTime", Value::Double(-1.0));
+                host.replication_events.push(format!("flush:{}", id.0));
+            }
+            None
+        }
+        "linkstructure" => {
+            // APrimalStructure::LinkStructure @ 0x140907ec0
+            if let (Some(a_id), Some(b_id)) = (target, a(args, 0).as_object()) {
+                host.structure_links.entry(a_id).or_default().push(b_id);
+                host.structure_links.entry(b_id).or_default().push(a_id);
+            }
+            None
+        }
+        "bpinventoryrefresh" | "bpunstasis" | "bptriggerstasisevent" | "bpstasis" | "bpplaydying" => None,
+        "bppreventstasis" => {
+            // APrimalCharacter::BPPreventStasis @ 0x141387660
+            let prevent = target.is_some_and(|id| {
+                host.get_property(id, "bPreventStasis").ok().is_some_and(|v| v.as_bool())
+            });
+            Some(Value::Bool(prevent))
+        }
+        "sp_getspecialmenucolor" => {
+            // UStructuresPlus::SP_GetSpecialMenuColor @ 0x140fec100 -> (0.5, 1.0, 0.5, 1.0)
+            Some(crate::math_ext::make_linear_color(0.5, 1.0, 0.5, 1.0))
+        }
+        "sp_getcentralpointforflexibleconnection" => {
+            // UStructuresPlus::SP_GetCentralPointForFlexibleConnection @ 0x140fed200:
+            // (Structures, SelfStruct, bIsPipe, OutPoints&, OutCenter&)
+            let mut sum = Vec3::ZERO;
+            let mut pts = Vec::new();
+            if let Some(Value::Array(structs)) = args.first() {
+                for s in structs {
+                    if let Some(sid) = s.as_object() {
+                        let p = host.get_actor_location(sid);
+                        sum = Vec3::new(sum.x + p.x, sum.y + p.y, sum.z + p.z);
+                        pts.push(Value::Vector(p));
+                    }
+                }
+            }
+            let center = if pts.is_empty() {
+                a(args, 1).as_object().map_or(Vec3::ZERO, |id| host.get_actor_location(id))
+            } else {
+                let n = pts.len() as f32;
+                Vec3::new(sum.x / n, sum.y / n, sum.z / n)
+            };
+            if args.len() > 3 {
+                args[3] = Value::Array(pts);
+            }
+            if args.len() > 4 {
+                args[4] = Value::Vector(center);
+            }
+            None
+        }
+        "sp_getnearbystructuresforflexibleconnection" => {
+            // UStructuresPlus::SP_GetNearbyStructuresForFlexibleConnection @ 0x140fec410:
+            // (SelfStruct, StructClass, Radius) -> TArray<APrimalStructure*>
+            let origin = a(args, 0).as_object().map_or(Vec3::ZERO, |id| host.get_actor_location(id));
+            let self_id = a(args, 0).as_object();
+            let cls = match a(args, 1) {
+                Value::Class(Some(c)) if !c.is_empty() => Some(c),
+                _ => None,
+            };
+            let radius = a(args, 2).as_f32().max(0.0);
+            let found: Vec<Value> = host
+                .query_actors_in_radius(origin, radius)
+                .into_iter()
+                .filter(|&id| Some(id) != self_id)
+                .filter(|&id| cls.as_deref().is_none_or(|c| host.is_a(id, c)))
+                .map(|id| Value::Object(Some(id)))
+                .collect();
+            Some(Value::Array(found))
+        }
+
+        // --- Extended PrimalCharacterStatusComponent / Character / Dino / Weapon ---
+        "serversyncreplicatedvalues" | "rescaleallstats" | "updateweightstat" => None,
+        "setallstatstomaximum" => {
+            // UPrimalCharacterStatusComponent::SetAllStatsToMaximum @ 0x140562130
+            if let Some(id) = target {
+                let st = host.ensure_status(id);
+                st.current_values = st.max_values;
+            }
+            None
+        }
+        "setextracharacterlevel" => {
+            // UPrimalCharacterStatusComponent::SetExtraCharacterLevel @ 0x14056be60
+            if let Some(id) = target {
+                let lvl = a(args, 0).as_i32().max(0);
+                let _ = host.set_property(id, "ExtraCharacterLevel", Value::Int(lvl));
+            }
+            None
+        }
+        "getrawstatusvaluerecoveryrate" => Some(Value::Float(0.0)),
+        "isatmaxlevel" => {
+            // UPrimalCharacterStatusComponent::IsAtMaxLevel @ 0x1405829f0
+            let at_max = target.is_some_and(|id| {
+                host.get_property(id, "ExtraCharacterLevel")
+                    .ok()
+                    .is_some_and(|v| v.as_i32() >= 105)
+            });
+            Some(Value::Bool(at_max))
+        }
+        "isprimalcharswimming" => {
+            // APrimalCharacter::IsPrimalCharSwimming @ 0x14054dc70
+            let ok = target
+                .and_then(|id| host.movement.get(&id))
+                .is_some_and(|m| m.movement_mode == ark_movement::MovementMode::Swimming);
+            Some(Value::Bool(ok))
+        }
+        "isprimalcharflying" => {
+            // APrimalCharacter::IsPrimalCharFlying @ 0x14054dd00
+            let ok = target
+                .and_then(|id| host.movement.get(&id))
+                .is_some_and(|m| m.movement_mode == ark_movement::MovementMode::Flying);
+            Some(Value::Bool(ok))
+        }
+        "isprimalcharfalling" => {
+            // APrimalCharacter::IsPrimalCharFalling @ 0x14054dbe0
+            let ok = target
+                .and_then(|id| host.movement.get(&id))
+                .is_some_and(|m| m.movement_mode == ark_movement::MovementMode::Falling);
+            Some(Value::Bool(ok))
+        }
+        "isprimalcharwalking" => {
+            // APrimalCharacter::IsPrimalCharWalking @ 0x14054db60
+            let ok = target.and_then(|id| host.movement.get(&id)).is_none_or(|m| {
+                m.movement_mode == ark_movement::MovementMode::Walking
+                    || m.movement_mode == ark_movement::MovementMode::NavWalking
+            });
+            Some(Value::Bool(ok))
+        }
+        "getprimalcharmovementmode" => {
+            // APrimalCharacter::GetPrimalCharMovementMode @ 0x14054dae0
+            let m = target
+                .and_then(|id| host.movement.get(&id))
+                .map_or(1u8, |mv| mv.movement_mode as u8);
+            Some(Value::Byte(m))
+        }
+        "getrole" => {
+            // APrimalCharacter::GetRole @ 0x140540330: 3 = ROLE_Authority on server
+            Some(Value::Byte(if host.is_server { 3 } else { 2 }))
+        }
+        "immobilize" | "forceupdateaimedcharacters" | "applycustomfalldamage"
+        | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
+        | "clearcarriedcharacter" | "clearpassengers" | "setstasiscomponentradius"
+        | "bpresetclone" | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
+        | "bpstartequippednotify" | "stopanimex" | "stopweaponanimation"
+        | "releaseclimbinganchor" | "bpattachedrootcomponent" => None,
+        "ismeshgameplayrelevant" => Some(Value::Bool(true)),
+        "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
+        | "gettamedfollowtarget" | "getweapon" | "getweaponmesh" => Some(Value::Object(None)),
+        "isunderwaterwalkingtoggledon" | "iscurrentlyplayingattackanimation"
+        | "isfleeing" | "isfirstperson" | "isusingshield" | "isclimbinghanging" => {
+            Some(Value::Bool(false))
+        }
+        "islocallycontrolledbyplayer" | "islocallyowned" => Some(Value::Bool(!host.is_dedicated_server)),
+        "bpisvalidunstasiscaster" => {
+            let valid = target.is_some_and(|id| host.is_a(id, "ShooterCharacter"));
+            Some(Value::Bool(valid))
+        }
+        "staticgetsnapshotposecount" | "getfacialhairindex" | "getheadhairindex" => Some(Value::Int(0)),
+        "bpgetcurrentattackindex" => Some(Value::Int(-1)),
+        "getpercentageoffacialhairgrowth" | "getpercentageofheadhairgrowth"
+        | "getaffinityincreaseforfooditem" => Some(Value::Float(0.0)),
+        "getdragweight" => {
+            let w = target
+                .and_then(|id| host.get_property(id, "DragWeight").ok())
+                .filter(|v| !matches!(v, Value::None))
+                .map_or(100.0, |v| v.as_f32());
+            Some(Value::Float(w))
+        }
+        "getweapondamagemultiplier" => {
+            // AShooterWeapon::GetWeaponDamageMultiplier @ 0x140f5e050 (defaults to 1.0 when no AssociatedPrimalItem)
+            let mult = target
+                .and_then(|id| host.get_property(id, "AssociatedPrimalItem").ok())
+                .and_then(|v| v.as_object())
+                .and_then(|item_id| host.lookup_item(item_id))
+                .map_or(1.0, |it| {
+                    let m = it.stat_modifier(ark_gameplay::inventory::ItemStat::WeaponDamagePercent);
+                    if m > 0.0 { m } else { 1.0 }
+                });
+            Some(Value::Float(mult))
+        }
+        "setammoinclip" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "CurrentAmmoInClip", Value::Int(a(args, 0).as_i32()));
+            }
+            None
+        }
+        "getviewdirection" => {
+            let rot = target.map_or(ark_bpvm::Rotator::ZERO, |id| host.get_actor_rotation(id));
+            Some(Value::Vector(rotator_axes(rot).0))
+        }
+        "getcolorizationdata" => {
+            // APrimalDinoCharacter::GetColorizationData @ 0x140680dd0 -> TArray<u8> (6 regions)
+            let cols = target
+                .and_then(|id| host.dino_colors.get(&id).copied())
+                .unwrap_or([0; 6]);
+            Some(Value::Array(cols.into_iter().map(Value::Byte).collect()))
+        }
+        "getdinocolor" => {
+            // APrimalDinoCharacter::GetDinoColor @ 0x1406d8290
+            Some(crate::math_ext::make_linear_color(1.0, 1.0, 1.0, 1.0))
+        }
+        "spawnfromdinodata" => {
+            // APrimalDinoCharacter::SpawnFromDinoData @ 0x1406d9620: (DinoData, World, Loc, Rot, ...) -> Dino*
+            let loc = a(args, 2).as_vector();
+            let rot = a(args, 3).as_rotator();
+            let dino = host.spawn_actor_at("PrimalDinoCharacter", loc, None);
+            host.set_actor_rotation(dino, rot);
+            Some(Value::Object(Some(dino)))
+        }
+        "tamedino" => {
+            // APrimalDinoCharacter::TameDino @ 0x14065ffd0: (TamingPC, bIgnoreMaxTamed, TeamOverride, ...)
+            if let Some(dino_id) = target {
+                let team_override = a(args, 2).as_i32();
+                let team = if team_override >= 50_000 { team_override } else { 50_000 };
+                let _ = host.set_property(dino_id, "TargetingTeam", Value::Int(team));
+                host.ensure_status(dino_id).is_tamed = true;
+            }
+            None
+        }
+        "setbabyage" => {
+            // APrimalDinoCharacter::SetBabyAge @ 0x1406c52c0
+            if let Some(dino_id) = target {
+                let age = a(args, 0).as_f32().clamp(0.0, 1.0);
+                let _ = host.set_property(dino_id, "BabyAge", Value::Float(age));
+            }
+            None
+        }
+        "hastarget" => {
+            let has = target.is_some_and(|id| {
+                host.get_controller_of(id)
+                    .and_then(|ai| host.ai_controllers.get(&ai))
+                    .is_some_and(|s| s.target.is_some())
+            });
+            Some(Value::Bool(has))
+        }
+        "getaimoffsets" => {
+            if args.len() > 4 {
+                args[4] = Value::Vector(Vec3::ZERO);
+            }
+            None
+        }
+        "linkedplayeridstring" => {
+            let s = target
+                .and_then(|id| host.get_property(id, "LinkedPlayerIDString").ok())
+                .filter(|v| !matches!(v, Value::None))
+                .map_or_else(String::new, |v| v.as_str_value());
+            Some(Value::Str(s))
+        }
+
+        // --- Singletons / DayCycle / Biome / Missions ---
         "bpgetgamedata" => Some(Value::Object(Some(host.singleton_game_data))),
         "getdaycyclemanager" => Some(Value::Object(Some(host.singleton_day_cycle))),
+        "isdaytime" => {
+            // ADayCycleManager::IsDaytime @ 0x140289d40
+            let cur = target
+                .and_then(|id| host.get_property(id, "CurrentTime").ok())
+                .filter(|v| !matches!(v, Value::None))
+                .map_or(12.0 * 3600.0, |v| v.as_f32());
+            Some(Value::Bool((5.5 * 3600.0..21.5 * 3600.0).contains(&cur)))
+        }
         "ispointunderwater" => {
             let pt = a(args, 0).as_vector();
             Some(Value::Bool(pt.z < host.water_level_z))
         }
-        "getallplayersonmission" | "getallmissionserversidepointswithkey" => Some(Value::Array(Vec::new())),
+        "getallplayersonmission" | "getallmissionserversidepointswithkey" | "getallmissiontriggerswithkey" => {
+            Some(Value::Array(Vec::new()))
+        }
+        "getcurrentmissionphasename" => Some(Value::Name("None".into())),
+        "getcurrentmissionphaseindex" | "raceplayerdata_indexofcontroller" => Some(Value::Int(-1)),
+        "getmissionbuff" | "spawnmissiondino" | "raceplayerdata_gettargetcheckpoint" => Some(Value::Object(None)),
+        "getremainingtime" => Some(Value::Float(0.0)),
+        "getmissiondataforcharacter" | "updateworldindicators" | "updaterequirements"
+        | "addcompanionreaction" | "getabilityinfo" => None,
 
         // --- AIModule & PrimalDinoAIController (backed by ark-ai) ---
         "finishexecute" | "finishconditioncheck" => {
@@ -808,6 +1530,30 @@ pub fn call(
         "getcontrolleddino" | "getcontrollerpawn" => {
             let pawn = target.and_then(|ai_id| host.get_controlled_pawn(ai_id));
             Some(Value::Object(pawn))
+        }
+        "addtoaggro" => {
+            // APrimalDinoAIController::AddToAggro @ 0x1405b0bf0: (Actor* Target, float AggroValue, ...)
+            let tgt = a(args, 0).as_object();
+            if let (Some(ai_id), Some(t)) = (target, tgt) {
+                let entry = host.ai_controllers.entry(ai_id).or_default();
+                if entry.target.is_none() {
+                    entry.target = Some(t);
+                }
+            }
+            None
+        }
+        "iswithinattackrange" => {
+            // APrimalDinoAIController::IsWithinAttackRange @ 0x1405b3980: (AActor* Target, bool bUseAttackRange) -> bool
+            let tgt = a(args, 0).as_object();
+            let in_range = match (target.and_then(|ai| host.get_controlled_pawn(ai)).or(target), tgt) {
+                (Some(me), Some(other)) => {
+                    let pa = host.get_actor_location(me);
+                    let pb = host.get_actor_location(other);
+                    Vec3::new(pa.x - pb.x, pa.y - pb.y, pa.z - pb.z).len() <= 350.0
+                }
+                _ => false,
+            };
+            Some(Value::Bool(in_range))
         }
         _ => return Ok(None),
     };

@@ -42,10 +42,18 @@ pub fn has(lower_name: &str) -> bool {
             | "getinstigatorcontroller"
             | "getdistanceto"
             | "gethorizontaldistanceto"
+            | "getactorbounds"
+            | "getactorviewdirection"
             | "actorhastag"
             | "bpisa"
+            | "isprimalcharacter"
+            | "isprimaldino"
+            | "bptrymultiuse"
+            | "getcharactercontroller"
+            | "unstasis"
             | "getcomponentsbyclass"
             | "getcomponentbyclass"
+            | "getcomponentbycustomtag"
             | "addcomponent"
             | "setactorhiddeningame"
             | "setactorenablecollision"
@@ -63,18 +71,32 @@ pub fn has(lower_name: &str) -> bool {
             | "k2_getpawn"
             | "casttoplayercontroller"
             | "islocalcontroller"
+            | "islocalplayercontroller"
             | "islocallycontrolled"
             | "getviewportsize"
             | "getcamerarotation"
             | "getlastmovementinputvector"
             | "getcontrolrotation"
             | "setcontrolrotation"
+            | "getbaseaimrotation"
+            | "setmovementtether"
+            | "getplayerviewpoint"
+            | "gethud"
+            | "getplayerowner"
+            | "deprojectscreenpositiontoworld"
+            | "getmouseposition"
+            | "isinputkeydown"
+            | "clientplaycamerashake"
+            | "drawtexture"
             | "getsocketlocation"
             | "getsocketrotation"
             | "getsockettransform"
             | "getcurrentmontage"
             | "clientsendnetexeccommandtoserver"
             | "getmovementcomponent"
+            | "getmovementbase"
+            | "setmovementmode"
+            | "getphysicsvolume"
             | "launchcharacter"
             // SceneComponent & ActorComponent
             | "k2_getcomponentlocation"
@@ -88,6 +110,8 @@ pub fn has(lower_name: &str) -> bool {
             | "k2_setworldlocation"
             | "setworldrotation"
             | "k2_setworldrotation"
+            | "setworldtransform"
+            | "k2_setworldtransform"
             | "setworldscale3d"
             | "k2_setworldscale3d"
             | "setrelativelocation"
@@ -101,7 +125,17 @@ pub fn has(lower_name: &str) -> bool {
             | "reregistercomponent"
             | "getoverlappingactors"
             | "getscaledcapsulehalfheight"
+            | "getscaledcapsuleradius"
             | "setsphereradius"
+            | "setboxextent"
+            | "setattenuationradius"
+            | "setcollisionprofilename"
+            | "ignoreactorwhenmoving"
+            | "setxscale"
+            | "setyscale"
+            | "getnumsplinepoints"
+            | "getsplinelength"
+            | "getworldlocationatdistancealongspline"
             | "getworldlocationatsplinepoint"
             | "k2_attachto"
             | "attachtocomponent"
@@ -122,18 +156,24 @@ pub fn has(lower_name: &str) -> bool {
             // Mesh / Material / Particle / Audio / Light / Timeline / Anim / Matinee / Canvas
             | "setmaterial"
             | "getmaterial"
+            | "getbasematerial"
             | "createdynamicmaterialinstance"
             | "setscalarparametervalue"
             | "getscalarparametervalue"
             | "k2_getscalarparametervalue"
             | "setvectorparametervalue"
             | "getvectorparametervalue"
+            | "k2_getvectorparametervalue"
             | "settextureparametervalue"
             | "setstaticmesh"
             | "setskeletalmesh"
             | "setmasterposecomponent"
+            | "setaniminstanceclass"
             | "getaniminstance"
             | "getowningactor"
+            | "getowningcomponent"
+            | "getcurvevalue"
+            | "getanimassetplayertimefromend"
             | "montage_play"
             | "montage_stop"
             | "montage_isplaying"
@@ -192,6 +232,32 @@ pub fn has(lower_name: &str) -> bool {
             | "create"
             | "slotascanvasslot"
             | "setposition_canvas"
+            | "setsize"
+            | "getsize"
+            | "setanchors"
+            | "getposition"
+            | "setzorder"
+            | "setalignment"
+            | "handled"
+            | "unhandled"
+            | "getdynamicmaterial"
+            | "setkeyboardfocus"
+            | "setbrushfrommaterial"
+            | "setverticalalignment"
+            | "sethorizontalalignment"
+            | "setstring"
+            | "getparent"
+            | "getvisibility"
+            | "setinputmode_gameonly"
+            | "setinputmode_uionly"
+            | "setinputmode_gameandui"
+            | "makebrushfromtexture"
+            | "getactivewidgetindex"
+            | "setactivewidgetindex"
+            | "setsliderbarcolor"
+            | "sethudelementprogress"
+            | "sethudelementprogresscolor"
+            | "sethudelementtitle"
     )
 }
 
@@ -391,12 +457,73 @@ pub fn call(
             Some(Value::Bool(has_tag))
         }
         "bpisa" => {
+            // AActor::BPIsA @ 0x1424755d0: null class returns false.
             let cls = match a(args, 0) {
                 Value::Class(Some(c)) => c,
                 other => other.as_str_value(),
             };
-            let ok = target.is_some_and(|id| host.is_a(id, &cls));
+            let ok = !cls.is_empty() && target.is_some_and(|id| host.is_a(id, &cls));
             Some(Value::Bool(ok))
+        }
+        "isprimalcharacter" => {
+            let ok = target.is_some_and(|id| host.is_a(id, "PrimalCharacter"));
+            Some(Value::Bool(ok))
+        }
+        "isprimaldino" => {
+            let ok = target.is_some_and(|id| host.is_a(id, "PrimalDinoCharacter"));
+            Some(Value::Bool(ok))
+        }
+        "getactorbounds" => {
+            // AActor::GetActorBounds @ 0x142471180: (bool bOnlyColliding, FVector& Origin, FVector& BoxExtent)
+            let origin = target.map_or(Vec3::ZERO, |id| host.get_actor_location(id));
+            let extent = Vec3::new(50.0, 50.0, 50.0);
+            if args.len() > 1 {
+                args[1] = Value::Vector(origin);
+            }
+            if args.len() > 2 {
+                args[2] = Value::Vector(extent);
+            }
+            None
+        }
+        "getactorviewdirection" => {
+            // AActor::GetActorViewDirection @ 0x14246e920
+            let rot = target.map_or(Rotator::ZERO, |id| {
+                host.get_property(id, "ControlRotation")
+                    .ok()
+                    .filter(|v| !matches!(v, Value::None))
+                    .map_or_else(|| host.get_actor_rotation(id), |v| v.as_rotator())
+            });
+            Some(Value::Vector(rotator_axes(rot).0))
+        }
+        "getcomponentbycustomtag" => {
+            // AActor::GetComponentByCustomTag @ 0x14246edb0
+            let tag = a(args, 0).as_str_value();
+            let found = if tag.is_empty() || tag.eq_ignore_ascii_case("None") {
+                None
+            } else {
+                target.and_then(|id| {
+                    host.children_of(id)
+                        .into_iter()
+                        .find(|&c| host.get_custom_tag(c).is_some_and(|t| t.eq_ignore_ascii_case(&tag)))
+                })
+            };
+            Some(Value::Object(found))
+        }
+        "bptrymultiuse" => {
+            // AActor::execBPTryMultiUse @ 0x142d91ab0: (APlayerController*, int UseIndex) -> bool
+            Some(Value::Bool(target.is_some()))
+        }
+        "getcharactercontroller" => {
+            // AActor::execGetCharacterController @ 0x142d90890
+            let ctrl = target.and_then(|id| host.get_controller_of(id));
+            Some(Value::Object(ctrl))
+        }
+        "unstasis" => {
+            // AActor::Unstasis @ 0x1424737b0
+            if let Some(id) = target {
+                let _ = host.set_property(id, "bPendingUnstasis", Value::Bool(false));
+            }
+            None
         }
         "getcomponentsbyclass" => {
             let cls = match a(args, 0) {
@@ -453,11 +580,14 @@ pub fn call(
             None
         }
         "setlifespan" => {
+            // AActor::SetLifeSpan @ 0x142472b20: clears lifespan timer when <= 0.0.
             let secs = a(args, 0).as_f32();
             if let Some(id) = target {
                 let _ = host.set_property(id, "InitialLifeSpan", Value::Float(secs));
                 if secs > 0.0 {
                     host.set_named_timer(id, "__lifespan_destroy", secs, false);
+                } else {
+                    host.clear_named_timer(id, "__lifespan_destroy");
                 }
             }
             None
@@ -468,7 +598,16 @@ pub fn call(
         }
         "receivebeginplay" | "receivetick" | "receivedestroyed" | "userconstructionscript"
         | "enableinput" | "disableinput" | "reregistercomponent" | "setsphereradius"
-        | "setrelativetransform" => None,
+        | "setrelativetransform" | "setboxextent" | "setattenuationradius"
+        | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
+        | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" | "setmovementtether" => None,
+        "setworldtransform" | "k2_setworldtransform" => {
+            let tf = a(args, 0).as_transform();
+            if let Some(id) = target {
+                host.set_actor_transform(id, tf);
+            }
+            None
+        }
         "getrelativetransform" => Some(Value::Transform(target.map_or(Transform::IDENTITY, |id| host.get_actor_transform(id)))),
         "getoverlappingactors" => {
             let found: Vec<Value> = target
@@ -487,12 +626,100 @@ pub fn call(
             Some(Value::Array(found))
         }
         "getscaledcapsulehalfheight" => Some(Value::Float(88.0)),
-        "getworldlocationatsplinepoint" => Some(Value::Vector(target.map_or(Vec3::ZERO, |id| host.get_actor_location(id)))),
+        "getscaledcapsuleradius" => Some(Value::Float(42.0)),
+        "getnumsplinepoints" => Some(Value::Int(0)),
+        "getsplinelength" => Some(Value::Float(0.0)),
+        "getworldlocationatsplinepoint" | "getworldlocationatdistancealongspline" => {
+            Some(Value::Vector(target.map_or(Vec3::ZERO, |id| host.get_actor_location(id))))
+        }
         "casttoplayercontroller" => {
             let ok = target.filter(|&id| host.is_a(id, "PlayerController"));
             Some(Value::Object(ok))
         }
-        "islocalcontroller" | "islocallycontrolled" => Some(Value::Bool(!host.is_dedicated_server)),
+        "islocalcontroller" | "islocalplayercontroller" | "islocallycontrolled" => {
+            Some(Value::Bool(!host.is_dedicated_server))
+        }
+        "getbaseaimrotation" => {
+            // APawn::GetBaseAimRotation @ 0x14261e450
+            let rot = target.map_or(Rotator::ZERO, |id| {
+                host.get_controller_of(id)
+                    .and_then(|c| host.get_property(c, "ControlRotation").ok())
+                    .filter(|v| !matches!(v, Value::None))
+                    .map_or_else(|| host.get_actor_rotation(id), |v| v.as_rotator())
+            });
+            Some(Value::Rotator(rot))
+        }
+        "getplayerviewpoint" => {
+            // AController::GetPlayerViewPoint @ 0x1424f0a10 / AShooterPlayerController::GetPlayerViewPoint @ 0x140e777a0
+            let loc = target.map_or(Vec3::ZERO, |id| {
+                host.get_controlled_pawn(id).map_or_else(|| host.get_actor_location(id), |p| host.get_actor_location(p))
+            });
+            let rot = target.map_or(Rotator::ZERO, |id| {
+                host.get_property(id, "ControlRotation")
+                    .ok()
+                    .filter(|v| !matches!(v, Value::None))
+                    .map_or_else(|| host.get_actor_rotation(id), |v| v.as_rotator())
+            });
+            if !args.is_empty() {
+                args[0] = Value::Vector(loc);
+            }
+            if args.len() > 1 {
+                args[1] = Value::Rotator(rot);
+            }
+            None
+        }
+        "gethud" => {
+            // APlayerController::GetHUD @ 0x14262a590
+            Some(Value::Object(None))
+        }
+        "getplayerowner" => {
+            let owner = target.and_then(|id| host.get_owner(id));
+            Some(Value::Object(owner))
+        }
+        "deprojectscreenpositiontoworld" => {
+            // APlayerController::DeprojectScreenPositionToWorld @ 0x14262c620: (ScreenX, ScreenY, OutWorldLoc, OutWorldDir) -> bool
+            if args.len() > 2 {
+                args[2] = Value::Vector(Vec3::ZERO);
+            }
+            if args.len() > 3 {
+                args[3] = Value::Vector(Vec3::new(1.0, 0.0, 0.0));
+            }
+            Some(Value::Bool(false))
+        }
+        "getmouseposition" => {
+            // APlayerController::GetMousePosition @ 0x1426348d0: (OutX, OutY, ...) -> bool
+            if !args.is_empty() {
+                args[0] = Value::Float(0.0);
+            }
+            if args.len() > 1 {
+                args[1] = Value::Float(0.0);
+            }
+            Some(Value::Bool(false))
+        }
+        "isinputkeydown" => Some(Value::Bool(false)),
+        "getmovementbase" => {
+            // UCharacterMovementComponent::GetMovementBase @ 0x1424b7e20
+            Some(Value::Object(None))
+        }
+        "setmovementmode" => {
+            // UCharacterMovementComponent::SetMovementMode(NewMode, NewCustomMode)
+            if let Some(id) = target {
+                let mode_u8 = a(args, 0).as_u8();
+                let custom_u8 = a(args, 1).as_u8();
+                let new_mode = match mode_u8 {
+                    1 => ark_movement::MovementMode::Walking,
+                    2 => ark_movement::MovementMode::Falling,
+                    3 => ark_movement::MovementMode::Swimming,
+                    4 => ark_movement::MovementMode::Flying,
+                    5 => ark_movement::MovementMode::Custom,
+                    6 => ark_movement::MovementMode::NavWalking,
+                    _ => ark_movement::MovementMode::None,
+                };
+                host.ensure_movement(id).set_movement_mode(new_mode, custom_u8);
+            }
+            None
+        }
+        "getphysicsvolume" => Some(Value::Object(None)),
         "getviewportsize" => {
             if !args.is_empty() {
                 args[0] = Value::Int(1920);
@@ -505,7 +732,9 @@ pub fn call(
         "getcamerarotation" => Some(Value::Rotator(target.map_or(Rotator::ZERO, |id| host.get_actor_rotation(id)))),
         "getlastmovementinputvector" => Some(Value::Vector(Vec3::ZERO)),
         "getscalarparametervalue" | "k2_getscalarparametervalue" => Some(Value::Float(0.0)),
-        "getvectorparametervalue" => Some(crate::math_ext::make_linear_color(0.0, 0.0, 0.0, 1.0)),
+        "getvectorparametervalue" | "k2_getvectorparametervalue" => {
+            Some(crate::math_ext::make_linear_color(0.0, 0.0, 0.0, 1.0))
+        }
 
         // --- Pawn / Controller / Character ---
         "getcontroller" => {
@@ -654,7 +883,7 @@ pub fn call(
         | "setsound" | "setlightcolor" | "setintensity" | "playfromstart" | "reverse"
         | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"
         | "bpdrawtextcentered" | "setdrawcolor" | "montage_stop" => None,
-        "getmaterial" => Some(Value::Object(None)),
+        "getmaterial" | "getbasematerial" => Some(Value::Object(target)),
         "getaniminstance" => {
             let anim = target.map(|id| {
                 if let Ok(Value::Object(Some(existing))) = host.get_property(id, "__AnimInstance") {
@@ -667,8 +896,8 @@ pub fn call(
             });
             Some(Value::Object(anim))
         }
-        "getowningactor" => Some(Value::Object(target.and_then(|id| host.get_owner(id)))),
-        "montage_play" => Some(Value::Float(0.0)),
+        "getowningactor" | "getowningcomponent" => Some(Value::Object(target.and_then(|id| host.get_owner(id)))),
+        "getcurvevalue" | "getanimassetplayertimefromend" | "montage_play" => Some(Value::Float(0.0)),
         "montage_isplaying" | "isplaying" => Some(Value::Bool(false)),
 
         // --- Headless UMG Widget thunks (server-safe stateful stubs) ---
@@ -678,10 +907,73 @@ pub fn call(
                 .or_else(|| host.find_actors_by_class("PlayerController").first().copied());
             Some(Value::Object(pc))
         }
-        "construct" | "setcolorandopacity" | "setbrushfromtexture" | "setbrushcolor"
-        | "removefromparent" | "removefromviewport" | "addtoviewport" | "setposition_canvas"
-        | "playanimation" | "setpercent" | "setselectedoption" | "setselectedindex"
-        | "addoption" | "setscrolloffset" => None,
+        "construct" | "setcolorandopacity" | "setbrushfromtexture" | "setbrushfrommaterial"
+        | "setbrushcolor" | "removefromparent" | "removefromviewport" | "addtoviewport"
+        | "setposition_canvas" | "playanimation" | "setpercent" | "setselectedoption"
+        | "setselectedindex" | "addoption" | "setscrolloffset" | "setanchors" | "setzorder"
+        | "setalignment" | "setkeyboardfocus" | "setverticalalignment" | "sethorizontalalignment"
+        | "setinputmode_gameonly" | "setinputmode_uionly" | "setinputmode_gameandui"
+        | "setsliderbarcolor" | "sethudelementprogress" | "sethudelementprogresscolor"
+        | "sethudelementtitle" => None,
+        "setsize" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "Size", a(args, 0));
+            }
+            None
+        }
+        "getsize" => {
+            let sz = target
+                .and_then(|id| host.get_property(id, "Size").ok())
+                .filter(|v| !matches!(v, Value::None))
+                .unwrap_or_else(|| crate::math_ext::make_vector2d(0.0, 0.0));
+            Some(sz)
+        }
+        "getposition" => {
+            let pos = target
+                .and_then(|id| host.get_property(id, "Position").ok())
+                .filter(|v| !matches!(v, Value::None))
+                .unwrap_or_else(|| crate::math_ext::make_vector2d(0.0, 0.0));
+            Some(pos)
+        }
+        "handled" | "unhandled" => {
+            let mut fields = std::collections::BTreeMap::new();
+            fields.insert("bHandled".into(), Value::Bool(lower_name == "handled"));
+            Some(Value::Struct { type_name: "EventReply".into(), fields })
+        }
+        "makebrushfromtexture" => {
+            let mut fields = std::collections::BTreeMap::new();
+            fields.insert("ResourceObject".into(), a(args, 0));
+            Some(Value::Struct { type_name: "SlateBrush".into(), fields })
+        }
+        "getdynamicmaterial" => {
+            let mid = host.spawn_actor_at("MaterialInstanceDynamic", Vec3::ZERO, target);
+            Some(Value::Object(Some(mid)))
+        }
+        "setstring" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "Text", Value::Text(FText::from_string(a(args, 0).as_str_value())));
+            }
+            None
+        }
+        "getparent" => Some(Value::Object(target.and_then(|id| host.get_owner(id)))),
+        "getvisibility" => {
+            let vis = target.map_or(0u8, |id| {
+                if host.get_property(id, "bVisible").ok().is_some_and(|v| !v.as_bool()) { 1 } else { 0 }
+            });
+            Some(Value::Byte(vis))
+        }
+        "setactivewidgetindex" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "ActiveWidgetIndex", Value::Int(a(args, 0).as_i32()));
+            }
+            None
+        }
+        "getactivewidgetindex" => {
+            let idx = target
+                .and_then(|id| host.get_property(id, "ActiveWidgetIndex").ok())
+                .map_or(0, |v| v.as_i32());
+            Some(Value::Int(idx))
+        }
         "getowningplayerpawn" => {
             let pawn = target
                 .and_then(|id| host.get_owner(id))
