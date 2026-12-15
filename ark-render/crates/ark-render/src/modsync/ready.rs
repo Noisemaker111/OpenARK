@@ -1,56 +1,47 @@
-//! Startup mod sync finishes for locally complete mods (Stage 24.4).
+//! Startup mod sync, join mod-status parity, and MainMenu freeze guard on Tiny.
 //!
-//! ASE's menu sync and the session browser gate on one counter: `FSteamWorkshop`
-//! `bCurrentlyInstalling` (+0x78), read by `FOnlineSubsystemSteam::IsInstallingAnyMod`
-//! (vtable slot 10; `UShooterGameViewportClient::PostRender` RVA 0x1075bc0 draws
-//! "Installing %d Mods (%s)" from that count, and `mod_panel` shows the same state).
-//! `FSteamWorkshop::Tick` (0x3aabe40) recomputes it every frame: for each `Items`
-//! entry, `UpdateItemInstall` returning true adds one.
-//!
-//! The block (ShooterGame.pdb, `~/.openark/ase-dev/ARK`, via `arkpdb` `pdbscan`):
-//! `UpdateItemInstall` (0x3aab860) calls `UGC_GetItemInstallInfo` (0x3aa8650) first.
-//! That asks Steam's `ISteamUGC::GetItemInstallInfo` (slot +0xe8) and, with ARK
-//! uninstalled in Steam (Tiny), it fails, so `UpdateItemInstall` returns true
-//! ("still working") forever. The local-files branch below it
-//! (`IsItemInstalledInGame` + `IsUpToDate` -> `Installed = 1` at +0xba) is never
-//! reached, `GetStatus` (0x3aab510) never sees `Installed`, and the browser never
-//! searches. `LoadInstalledMods` (0x3aa9f40) drops a `*.mod` the same way: it
-//! `Emplace`s into `Items` only when `UGC_GetItemInstallInfo` succeeds.
-//!
-//! Fix: detour `UpdateItemInstall`. When `Content/Mods/<id>.mod` parses for this id
-//! and `Content/Mods/<id>/mod.info` exists, run stock's own
-//! `FinializeItemInstall` (0x3aab2b0) — the routine every stock done path calls
-//! just before `Installed = 1` at +0xba — so the entry's metadata (`Title`,
-//! `InstallPath`, `InfoFilePath`, `MapNames`, `Version`, `ModType`, `ModMetaInfo`)
-//! is loaded exactly as after a Steam copy. Then set `Installed`, clear
-//! `HasError`, set `RetrievedInfo` (+0xb8, as `LoadInstalledMods` at 0x3aa9f40
-//! does for every entry it Emplaces), and return false ("done"). Anything not
-//! complete on disk goes straight to stock unchanged, so with ARK installed in
-//! Steam the behaviour is stock: Steam delivers, the copy runs, `Installed` is set.
-//!
-//! The 2026-12-12 live crash (Dump779215408.dmp) was NOT this field logic: the
-//! exception context is RIP=0 with the return address at
-//! `FSteamWorkshop::Tick`+0x1bd (0x3aac00d, right after the `UpdateItemInstall`
-//! call at Tick+0x1b8) and R13 holding Tick's own start (0x4c08848 is the
-//! `__scrt` thunk below WinMainCRTStartup that Tick was called from). The call
-//! jumped to address 0 because `install()` passed
-//! `game_toolkit::call::fn_addr(update_item_install_hook)` — `fn_addr` returns 0
-//! for a bare fn-item type (its `size_of::<F>()` check fails; only fn-pointer
-//! types pass), so the loader stub's target slot was ARMED WITH 0 at hook time
-//! and the first Tick call through the detour dereferenced null. The fix is a
-//! typed fn-pointer value passed to `fn_addr` (never the bare fn item) plus
-//! an install-time assertion that the resolved hook/trampoline addresses are
-//! non-zero, so a null target can never be armed.
+//! 1. `FSteamWorkshop::UpdateItemInstall` (0x3aab860):
+//!    - When `Content/Mods/<id>.mod` parses for `id` and `Content/Mods/<id>/mod.info`
+//!      exists, mark `RetrievedInfo=1`, `Installed=1`, `HasError=0` and return `false`
+//!      ("done") so `FSteamWorkshop::Tick` counts it ready and `GetStatus` reports
+//!      `IS_Ready`. Do NOT call `FinializeItemInstall` (0x3aab2b0): disassembly shows
+//!      it opens `InfoFilePath` with `CreateFileWriter` to overwrite `<id>.mod`, not
+//!      read it.
+//!    - On Tiny (ARK not installed in Steam), Steam never downloads Workshop items:
+//!      handing an uninstalled Steam subscription (e.g. a user's old Workshop sub not
+//!      used by the server) to stock makes `UpdateItemInstall` return `true` every
+//!      frame forever, sticking ARK's menu on "Installing 1 Mods (...)" and blocking
+//!      the session browser. Returning `false` with `Installed=0` stops that stall
+//!      without falsely marking the mod installed.
+//! 2. `FSteamWorkshop::GetStatus` (0x3aab510):
+//!    - `UEngine::TickWorldTravel` (0x2d7b9a0) checks `GetModInstallStatus(id)` before
+//!      advancing a join. If `id` is absent from `FSteamWorkshop::Items` or was already
+//!      in `Items` with `Installed=0`, stock returns `IS_None`/`IS_Waiting` and waits
+//!      on Steam forever. On Tiny, whenever stock does not return `IS_Ready` (1) and
+//!      the mod is complete on disk, answer `IS_Ready` (1) immediately.
+//! 3. `UShooterGameInstance::LoadGameMedia` (vtable slot 84 of `UShooterGameInstance`):
+//!    - Speculative MainMenu preload (`UPrimalGlobals::AsyncLoadGameMedia`) loads
+//!      `PrimalGameData_BP` (8,871 packages) synchronously via `VerifyImport ->
+//!      LoadPackage -> OpenRead`, freezing the MainMenu game thread for 74–104 s on
+//!      Tiny while mods download. Real joins and map loads call `AsyncLoadGameMedia`
+//!      directly via `UShooterEngine::LoadGameMods` (0xee64d1) and
+//!      `UPrimalGlobals::FinishLoadGameMedia` (0x82583f), so deferring the speculative
+//!      MainMenu call on Tiny eliminates the freeze with zero gameplay difference.
 
 use core::ffi::c_void;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use game_toolkit::call::{GameFn, OrigSlot};
 use game_toolkit::ptr::GamePtr;
 
 const SYM_UPDATE_ITEM_INSTALL: &str = "?UpdateItemInstall@FSteamWorkshop@@AEAA_NAEAUFInstalledItemInfo@@@Z";
-const SYM_FINIALIZE_ITEM_INSTALL: &str = "?FinializeItemInstall@FSteamWorkshop@@AEAA_NAEAUFInstalledItemInfo@@@Z";
+const SYM_GET_STATUS: &str = "?GetStatus@FSteamWorkshop@@QEAAX_KAEAW4ModItemStatus@@AEA_K2@Z";
+const SYM_VT_GAME_INSTANCE: &str = "??_7UShooterGameInstance@@6BUObject@@@";
+const SLOT_LOAD_GAME_MEDIA: usize = 84; // 0x2A0 / 8 -> UShooterGameInstance::LoadGameMedia (0x00f06340)
+
+const IS_READY: i32 = 1;
 /// `FInstalledItemInfo` is 224 bytes; flags follow `ModMetaInfo` (PDB `class FInstalledItemInfo`).
 const OFF_ID: usize = 0x00;
 const OFF_RETRIEVED_INFO: usize = 0xb8;
@@ -58,33 +49,60 @@ const OFF_INSTALLED: usize = 0xba;
 const OFF_HAS_ERROR: usize = 0xbb;
 /// Detour target prologue: push rbp; push rbx; push rdi; push r13; lea rbp,[rsp-26e8h].
 const UPDATE_ITEM_INSTALL_PROLOGUE: [u8; 14] = [0x40, 0x55, 0x53, 0x57, 0x41, 0x55, 0x48, 0x8d, 0xac, 0x24, 0x18, 0xd9, 0xff, 0xff];
+/// Detour target prologue (0x3aab510): mov [rsp+18h],rbx; push rbp; push rsi; push rdi; push r12; push r15; sub rsp,40h.
+const GET_STATUS_PROLOGUE: [u8; 16] = [0x48, 0x89, 0x5c, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x57, 0x48, 0x83, 0xec, 0x40];
 
 type UpdateItemInstallFn = unsafe extern "system" fn(*mut c_void, *mut u8) -> bool;
-type FinializeItemInstallFn = unsafe extern "system" fn(*mut c_void, *mut u8) -> bool;
+type GetStatusFn = unsafe extern "system" fn(*mut c_void, u64, *mut i32, *mut u64, *mut u64);
+type LoadGameMediaFn = unsafe extern "system" fn(*mut c_void);
 
 static ORIG: OrigSlot<UpdateItemInstallFn> = OrigSlot::new();
-/// Stock `FinializeItemInstall` address (0 until `install()` resolves it).
-static FINIALIZE: AtomicUsize = AtomicUsize::new(0);
+static ORIG_GET_STATUS: OrigSlot<GetStatusFn> = OrigSlot::new();
+static ORIG_LOAD_GAME_MEDIA: AtomicUsize = AtomicUsize::new(0);
 static HOOKED: AtomicBool = AtomicBool::new(false);
 static LOGGED_READY: AtomicBool = AtomicBool::new(false);
+static LOGGED_GET_STATUS: AtomicBool = AtomicBool::new(false);
+static LOGGED_DEFERRED_MEDIA: AtomicBool = AtomicBool::new(false);
+static ARK_IN_STEAM: OnceLock<bool> = OnceLock::new();
 
-/// What the detour does with one `Items` entry.
+fn ark_in_steam() -> bool {
+    *ARK_IN_STEAM.get_or_init(super::anon::ark_installed_in_steam)
+}
+
+/// What the `UpdateItemInstall` detour does with one `Items` entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     /// Complete on disk: set `Installed`, clear `HasError`, report done.
     MarkReady,
+    /// Tiny (ARK not in Steam) and absent on disk: Steam will never download it,
+    /// so report not-installing (`false`) without marking `Installed=1`.
+    SkipOnTiny,
     /// Hand the call to stock unchanged.
     Stock,
 }
 
 /// Pure decision: a complete local copy is ready even after a past error flag;
-/// anything else is stock's business (Steam download/copy/failure).
-pub fn decide(complete_on_disk: bool, _has_error: bool) -> Action {
+/// an absent item on Tiny skips Steam's stuck installer; full Steam installs stay stock.
+pub fn decide(complete_on_disk: bool, ark_installed_in_steam: bool) -> Action {
     if complete_on_disk {
         Action::MarkReady
+    } else if !ark_installed_in_steam {
+        Action::SkipOnTiny
     } else {
         Action::Stock
     }
+}
+
+/// Pure decision for `GetStatus`: on Tiny, a complete local mod always answers `IS_Ready`
+/// even when stock `FSteamWorkshop::GetStatus` does not know about it.
+pub fn should_override_status_ready(stock_status: i32, complete_on_disk: bool, ark_installed_in_steam: bool) -> bool {
+    stock_status != IS_READY && !ark_installed_in_steam && complete_on_disk
+}
+
+/// Pure decision for speculative MainMenu `LoadGameMedia`: defer on Tiny streaming or while
+/// `modsync` is actively downloading mods, so the MainMenu never freezes for 74–104 s.
+pub fn should_defer_menu_media(stream_active: bool, modsync_downloading: bool) -> bool {
+    stream_active || modsync_downloading
 }
 
 /// True when `Content/Mods/<id>.mod` is a descriptor for `id` (first u64 is the id,
@@ -104,48 +122,54 @@ pub fn complete_local_mod_in(mods_dir: &Path, id: u64) -> bool {
     header_ok && info_ok
 }
 
-fn complete_local_mod(id: u64) -> bool {
+pub(crate) fn complete_local_mod(id: u64) -> bool {
     super::mods_dir().is_some_and(|d| complete_local_mod_in(&d, id))
 }
 
 /// Live address handed to the loader stub. `fn_addr` over a typed fn-pointer
-/// value, never `fn_addr(hook_item)`: `fn_addr` returns 0 for a bare fn item
-/// (see module docs), which is what armed the 2026-12-12 null call.
+/// value, never `fn_addr(hook_item)`: `fn_addr` returns 0 for a bare fn item.
 fn hook_addr() -> usize {
     game_toolkit::call::fn_addr(update_item_install_hook as UpdateItemInstallFn)
 }
 
-/// Fields stock's done paths leave set, applied after `FinializeItemInstall`:
-/// the finalizer loaded the metadata from `<id>.mod`; `Installed` flips the
-/// gate (Tick's counter, `GetStatus` -> IS_Ready); `HasError` clears;
-/// `RetrievedInfo` records that the .mod was read, as `LoadInstalledMods` does.
+fn get_status_hook_addr() -> usize {
+    game_toolkit::call::fn_addr(get_status_hook as GetStatusFn)
+}
+
+fn load_game_media_hook_addr() -> usize {
+    game_toolkit::call::fn_addr(load_game_media_hook as LoadGameMediaFn)
+}
+
+/// Fields stock's done paths leave set: `Installed` flips the gate (Tick's counter,
+/// `GetStatus` -> IS_Ready); `HasError` clears; `RetrievedInfo` records that the `.mod`
+/// is known, as `LoadInstalledMods` does.
 const READY_FLAG_WRITES: [(usize, u8); 3] = [(OFF_RETRIEVED_INFO, 1), (OFF_INSTALLED, 1), (OFF_HAS_ERROR, 0)];
 
 unsafe extern "system" fn update_item_install_hook(workshop: *mut c_void, info: *mut u8) -> bool {
     if let Some(gp) = GamePtr::<u8>::from_ptr(info) {
         // Stock early-out: an already-installed entry is done (0x3aab860:
         // `cmp [rbx+0BAh]` -> return false). Checking first also keeps the
-        // per-frame disk probe and the finalize call to once per mod.
+        // per-frame disk probe to once per mod.
         if gp.read_at::<u8>(OFF_INSTALLED) == Some(1) {
             return false;
         }
-        if let (Some(id), Some(has_error)) = (gp.read_at::<u64>(OFF_ID), gp.read_at::<u8>(OFF_HAS_ERROR)) {
-            if decide(complete_local_mod(id), has_error != 0) == Action::MarkReady {
-                // Stock's own completion setup, exactly as its done paths call
-                // it immediately before `Installed = 1`. No-op (false) when
-                // InfoFilePath is empty/unreadable; the flags below still apply.
-                if let Some(f) = GameFn::<FinializeItemInstallFn>::from_addr(FINIALIZE.load(Ordering::Relaxed)) {
-                    let _ = unsafe { f.as_fn()(workshop, info) };
+        if let Some(id) = gp.read_at::<u64>(OFF_ID) {
+            match decide(complete_local_mod(id), ark_in_steam()) {
+                Action::MarkReady => {
+                    for (off, val) in READY_FLAG_WRITES {
+                        let _ = gp.write_at(off, val);
+                    }
+                    if !LOGGED_READY.swap(true, Ordering::Relaxed) {
+                        crate::log(&format!(
+                            "modsync: mod {id} complete on disk; startup sync counts it ready (no Steam copy)"
+                        ));
+                    }
+                    return false;
                 }
-                for (off, val) in READY_FLAG_WRITES {
-                    let _ = gp.write_at(off, val);
+                Action::SkipOnTiny => {
+                    return false;
                 }
-                if LOGGED_READY.swap(true, Ordering::Relaxed) == false {
-                    crate::log(&format!(
-                        "modsync: mod {id} complete on disk; startup sync counts it ready (no Steam copy)"
-                    ));
-                }
-                return false;
+                Action::Stock => {}
             }
         }
     }
@@ -155,9 +179,44 @@ unsafe extern "system" fn update_item_install_hook(workshop: *mut c_void, info: 
     }
 }
 
-/// Hooks `FSteamWorkshop::UpdateItemInstall` so locally complete subscribed mods
-/// finish the startup sync without Steam. No-op outside the client, in bench or
-/// headless runs (both have their own mod paths), and with `-nomodready`.
+unsafe extern "system" fn get_status_hook(
+    workshop: *mut c_void,
+    id: u64,
+    status: *mut i32,
+    got: *mut u64,
+    total: *mut u64,
+) {
+    if let Some(f) = ORIG_GET_STATUS.load() {
+        unsafe { f(workshop, id, status, got, total) };
+    }
+    if let Some(st_ptr) = GamePtr::<i32>::from_ptr(status) {
+        let cur = st_ptr.read_at::<i32>(0).unwrap_or(0);
+        if should_override_status_ready(cur, complete_local_mod(id), ark_in_steam()) {
+            let _ = st_ptr.write_at(0, IS_READY);
+            if !LOGGED_GET_STATUS.swap(true, Ordering::Relaxed) {
+                crate::log(&format!(
+                    "modsync: GetStatus({id}) stock={cur} -> IS_Ready (complete on disk, Tiny)"
+                ));
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn load_game_media_hook(this: *mut c_void) {
+    if should_defer_menu_media(crate::loadfix::stream_file::is_active(), super::is_downloading()) {
+        if !LOGGED_DEFERRED_MEDIA.swap(true, Ordering::Relaxed) {
+            crate::log("modsync: deferred speculative MainMenu LoadGameMedia (loaded on map/mod join)");
+        }
+        return;
+    }
+    if let Some(f) = GameFn::<LoadGameMediaFn>::from_addr(ORIG_LOAD_GAME_MEDIA.load(Ordering::Acquire)) {
+        unsafe { f.as_fn()(this) };
+    }
+}
+
+/// Hooks `FSteamWorkshop::UpdateItemInstall`, `FSteamWorkshop::GetStatus`, and
+/// `UShooterGameInstance::LoadGameMedia`. No-op outside the client, in bench or
+/// headless runs, and with `-nomodready`.
 pub fn install() {
     if !crate::in_shootergame()
         || crate::has_switch("-nomodready")
@@ -169,6 +228,12 @@ pub fn install() {
     if HOOKED.swap(true, Ordering::AcqRel) {
         return;
     }
+    install_update_item_install();
+    install_get_status();
+    install_load_game_media();
+}
+
+fn install_update_item_install() {
     let Some(addr) = crate::ue::sym(SYM_UPDATE_ITEM_INSTALL) else {
         crate::log("modsync: UpdateItemInstall symbol missing; startup sync stays stock");
         return;
@@ -177,18 +242,11 @@ pub fn install() {
         crate::log("modsync: UpdateItemInstall address invalid; startup sync stays stock");
         return;
     }
-    // A null replacement would make the loader stub jump to 0 on the first
-    // Tick call (the 2026-12-12 crash). Refuse to arm it.
     let replacement = hook_addr();
     if replacement == 0 {
         crate::log("modsync: UpdateItemInstall hook address is null; startup sync stays stock");
-        HOOKED.store(false, Ordering::Release);
         return;
     }
-    FINIALIZE.store(
-        crate::ue::sym(SYM_FINIALIZE_ITEM_INSTALL).filter(|a| *a != 0).unwrap_or(0),
-        Ordering::Relaxed,
-    );
     match unsafe {
         crate::host::hook_detour(
             addr,
@@ -200,15 +258,56 @@ pub fn install() {
         Ok(orig) if orig != 0 && ORIG.load().is_some() => {
             crate::log("modsync: UpdateItemInstall hooked (complete local mods count ready)")
         }
-        _ => {
-            HOOKED.store(false, Ordering::Release);
-            crate::log("modsync: UpdateItemInstall hook gave no trampoline; startup sync stays stock");
+        _ => crate::log("modsync: UpdateItemInstall hook gave no trampoline; startup sync stays stock"),
+    }
+}
+
+fn install_get_status() {
+    let Some(addr) = crate::ue::sym(SYM_GET_STATUS) else {
+        crate::log("modsync: GetStatus symbol missing; join mod status stays stock");
+        return;
+    };
+    if GameFn::<GetStatusFn>::from_addr(addr).is_none() {
+        return;
+    }
+    let replacement = get_status_hook_addr();
+    if replacement == 0 {
+        return;
+    }
+    match unsafe {
+        crate::host::hook_detour(
+            addr,
+            &GET_STATUS_PROLOGUE,
+            replacement,
+            ORIG_GET_STATUS.slot(),
+        )
+    } {
+        Ok(orig) if orig != 0 && ORIG_GET_STATUS.load().is_some() => {
+            crate::log("modsync: GetStatus hooked (complete local mods report IS_Ready on Tiny)")
         }
+        _ => crate::log("modsync: GetStatus hook failed; join mod status stays stock"),
+    }
+}
+
+fn install_load_game_media() {
+    let Some(vt) = crate::ue::sym(SYM_VT_GAME_INSTANCE) else {
+        return;
+    };
+    let replacement = load_game_media_hook_addr();
+    if replacement == 0 {
+        return;
+    }
+    match unsafe { crate::host::hook_vtable_slot(vt, SLOT_LOAD_GAME_MEDIA, replacement, &ORIG_LOAD_GAME_MEDIA) } {
+        Ok(_) => crate::log("modsync: LoadGameMedia vtable hooked (MainMenu preload deferred on Tiny)"),
+        Err(e) => crate::log(&format!("modsync: LoadGameMedia vtable hook skipped ({e})")),
     }
 }
 
 pub fn on_deactivate() {
+    super::clear_live_progress();
     LOGGED_READY.store(false, Ordering::Release);
+    LOGGED_GET_STATUS.store(false, Ordering::Release);
+    LOGGED_DEFERRED_MEDIA.store(false, Ordering::Release);
 }
 
 #[cfg(test)]
@@ -258,27 +357,38 @@ mod tests {
     }
 
     #[test]
-    fn decide_marks_complete_local_copies_ready_and_leaves_the_rest_to_stock() {
+    fn decide_marks_complete_local_copies_ready_and_skips_steam_on_tiny() {
+        assert_eq!(decide(true, true), Action::MarkReady);
         assert_eq!(decide(true, false), Action::MarkReady);
-        assert_eq!(decide(true, true), Action::MarkReady, "past error flag clears once disk is complete");
-        assert_eq!(decide(false, false), Action::Stock);
-        assert_eq!(decide(false, true), Action::Stock);
+        assert_eq!(decide(false, false), Action::SkipOnTiny, "Tiny never waits on Steam for uninstalled subs");
+        assert_eq!(decide(false, true), Action::Stock, "full Steam install stays stock");
     }
 
-    /// Regression for the 2026-12-12 null call: `fn_addr(bare_fn_item)` is 0,
-    /// so the stub targeted address 0. The hook address must be a real
-    /// fn-pointer cast and never zero.
     #[test]
-    fn hook_address_is_a_real_nonzero_pointer() {
+    fn get_status_overrides_to_ready_on_tiny_when_complete_on_disk() {
+        assert!(should_override_status_ready(0, true, false));
+        assert!(should_override_status_ready(4, true, false));
+        assert!(!should_override_status_ready(IS_READY, true, false), "already ready");
+        assert!(!should_override_status_ready(0, false, false), "not on disk");
+        assert!(!should_override_status_ready(0, true, true), "full Steam install stays stock");
+    }
+
+    #[test]
+    fn menu_media_preload_defers_on_tiny_or_active_mod_download() {
+        assert!(should_defer_menu_media(true, false));
+        assert!(should_defer_menu_media(false, true));
+        assert!(should_defer_menu_media(true, true));
+        assert!(!should_defer_menu_media(false, false));
+    }
+
+    #[test]
+    fn hook_addresses_are_real_nonzero_pointers() {
         assert_ne!(hook_addr(), 0, "loader stub must not be armed with a null target");
         assert_eq!(hook_addr(), game_toolkit::call::fn_addr(update_item_install_hook as UpdateItemInstallFn));
+        assert_ne!(get_status_hook_addr(), 0);
+        assert_ne!(load_game_media_hook_addr(), 0);
     }
 
-    /// Flag offsets/writes mirror PDB `FInstalledItemInfo` (224 bytes) and
-    /// stock's done paths: `LoadInstalledMods` sets RetrievedInfo (+0xb8) and
-    /// Installed (+0xba); every done path clears nothing else, and
-    /// `UpdateItemInstall`'s local branch sets only Installed (+0xba) with
-    /// HasError (+0xbb) already 0 on that path.
     #[test]
     fn ready_flag_writes_match_pdb_layout_and_stock_done_path() {
         assert_eq!(OFF_ID, 0x00);

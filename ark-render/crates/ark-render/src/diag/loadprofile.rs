@@ -17,18 +17,127 @@
 //!
 //! Opt out with `-arknoloadprofile` / `-arknosample`; bench mode keeps its own sampler.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
 
 use crate::sampler::{Counts, Sampler};
+
+/// Any game-thread hitch at or over this duration opens the sampler gate automatically.
+pub const HITCH_GATE_MS: u64 = 1_000;
+const HITCH_WATCH_POLL_MS: u64 = 100;
+const HITCH_REPORT_FIRST_MS: u64 = 5_000;
+const HITCH_REPORT_EVERY_MS: u64 = 15_000;
 
 fn load_gate() -> &'static Arc<AtomicBool> {
     static GATE: OnceLock<Arc<AtomicBool>> = OnceLock::new();
     GATE.get_or_init(|| Arc::new(AtomicBool::new(false)))
 }
 
+static LAST_GT_TICK_MS: AtomicU64 = AtomicU64::new(0);
+static IN_LOAD_SCOPE: AtomicBool = AtomicBool::new(false);
+static HITCH_GATE_OPEN: AtomicBool = AtomicBool::new(false);
+
+struct HitchWatch {
+    stop: Arc<(Mutex<bool>, Condvar)>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+static HITCH_WATCH: Mutex<Option<HitchWatch>> = Mutex::new(None);
+
+/// Pure gate decision for the live sampler: open while inside a `LoadProfileScope`,
+/// or whenever the game thread has not ticked for at least [`HITCH_GATE_MS`] (1 s).
+pub fn should_sample(in_load_scope: bool, last_tick_ms: u64, now_ms: u64) -> bool {
+    in_load_scope || (last_tick_ms > 0 && now_ms.saturating_sub(last_tick_ms) >= HITCH_GATE_MS)
+}
+
+fn sync_gate() {
+    let open = IN_LOAD_SCOPE.load(Relaxed) || HITCH_GATE_OPEN.load(Relaxed);
+    load_gate().store(open, Relaxed);
+}
+
 pub fn close_gate() {
+    IN_LOAD_SCOPE.store(false, Relaxed);
+    HITCH_GATE_OPEN.store(false, Relaxed);
     load_gate().store(false, Relaxed);
+}
+
+fn start_hitch_watch() {
+    let Ok(mut g) = HITCH_WATCH.lock() else { return };
+    if g.is_some() {
+        return;
+    }
+    let stop = Arc::new((Mutex::new(false), Condvar::new()));
+    let stop_bg = Arc::clone(&stop);
+    let handle = std::thread::Builder::new()
+        .name("ark-hitch-gate".into())
+        .spawn(move || {
+            let (lock, cv) = &*stop_bg;
+            let mut hitch_gt0 = Counts::default();
+            let mut next_report_ms = 0u64;
+            loop {
+                {
+                    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    if *guard || crate::host::is_deactivated() {
+                        break;
+                    }
+                    let (guard, _) = cv
+                        .wait_timeout(guard, Duration::from_millis(HITCH_WATCH_POLL_MS))
+                        .unwrap_or_else(|e| e.into_inner());
+                    if *guard || crate::host::is_deactivated() {
+                        break;
+                    }
+                }
+                let now = super::elapsed_ms();
+                let last = LAST_GT_TICK_MS.load(Relaxed);
+                let in_scope = IN_LOAD_SCOPE.load(Relaxed);
+                let hitching = should_sample(false, last, now);
+                if hitching {
+                    if !HITCH_GATE_OPEN.swap(true, Relaxed) {
+                        hitch_gt0 = live_counts().into_iter().next().unwrap_or_default();
+                        next_report_ms = last.saturating_add(HITCH_REPORT_FIRST_MS);
+                    }
+                    load_gate().store(true, Relaxed);
+                    if !in_scope && now >= next_report_ms {
+                        let gt = live_counts()
+                            .into_iter()
+                            .next()
+                            .map(|c| c.since(&hitch_gt0))
+                            .unwrap_or_default();
+                        if gt.samples > 0 {
+                            let dur_s = now.saturating_sub(last) as f64 / 1000.0;
+                            let incl = super::top_k_inclusive_names(&gt, 6).join(", ");
+                            let leaves = super::top_k_names(&gt, 6).join(", ");
+                            crate::log(&format!(
+                                "diag: HITCH_BLOCKED {dur_s:.1}s samples={} | incl: {incl} | leaves: {leaves}",
+                                gt.samples
+                            ));
+                        }
+                        next_report_ms = now.saturating_add(HITCH_REPORT_EVERY_MS);
+                    }
+                } else if HITCH_GATE_OPEN.swap(false, Relaxed) {
+                    sync_gate();
+                }
+            }
+        })
+        .ok();
+    if handle.is_some() {
+        *g = Some(HitchWatch { stop, handle });
+    }
+}
+
+fn stop_hitch_watch() {
+    let watch = HITCH_WATCH.lock().ok().and_then(|mut g| g.take());
+    if let Some(mut w) = watch {
+        {
+            let mut guard = w.stop.0.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = true;
+            w.stop.1.notify_all();
+        }
+        if let Some(h) = w.handle.take() {
+            let _ = h.join();
+        }
+    }
 }
 
 fn load_sampler_enabled() -> bool {
@@ -76,18 +185,26 @@ pub fn start_live_sampler(gt: u32) {
         if let Ok(mut g) = LIVE_SAMPLER.lock() {
             *g = Some(LiveSampler { sampler, prev });
         }
+        if ungated.is_none() {
+            start_hitch_watch();
+        }
         crate::log(&format!(
             "diag: live {}Hz PDB profiler active ({} thread(s), {})",
             1000 / period,
             ids.len(),
-            if ungated.is_some() { "ungated -arkprofile" } else { "gated to map loads" }
+            if ungated.is_some() { "ungated -arkprofile" } else { "gated to map loads + >1s hitches" }
         ));
     }
 }
 
-/// Tick entry: start the sampler once when profiling is wanted. Bench mode keeps its
-/// own sampler unless `-arktimeline` asks for this one too.
+/// Tick entry: records the game-thread heartbeat for the >1 s hitch gate and starts
+/// the sampler once when profiling is wanted. Bench mode keeps its own sampler unless
+/// `-arktimeline` asks for this one too.
 pub fn maybe_start_from_tick() {
+    LAST_GT_TICK_MS.store(super::elapsed_ms().max(1), Relaxed);
+    if HITCH_GATE_OPEN.swap(false, Relaxed) {
+        sync_gate();
+    }
     if !crate::in_shootergame() || !(profile_period_ms().is_some() || load_sampler_enabled()) {
         return;
     }
@@ -131,7 +248,10 @@ pub fn sampler_cost_ns() -> u64 {
 }
 
 pub fn on_deactivate() {
+    stop_hitch_watch();
     close_gate();
+    LAST_GT_TICK_MS.store(0, Relaxed);
+    LIVE_SAMPLER_INIT.store(false, Relaxed);
     if let Ok(mut g) = LIVE_SAMPLER.lock() {
         *g = None;
     }
@@ -197,6 +317,7 @@ impl LoadProfileScope {
             }
         };
         if outermost {
+            IN_LOAD_SCOPE.store(true, Relaxed);
             load_gate().store(true, Relaxed);
         }
         Self { outermost, part }
@@ -220,7 +341,8 @@ impl Drop for LoadProfileScope {
         if !self.outermost {
             return;
         }
-        close_gate();
+        IN_LOAD_SCOPE.store(false, Relaxed);
+        sync_gate();
         let Some(st) = LOAD_PROFILE.lock().ok().and_then(|mut g| g.take()) else { return };
         let dur_ms = super::elapsed_ms().saturating_sub(st.started_ms);
         // Short loads (menu transitions) are not worth a ranked table in the log.
@@ -285,5 +407,13 @@ mod tests {
         let parts = vec![("load_map:/Game/Maps/TheIsland".to_string(), 10, Some(52_000)), ("load_game_mods".to_string(), 20, Some(47_386)), ("open".to_string(), 30, None)];
         assert_eq!(super::parts_text(&parts), "load_map:/Game/Maps/TheIsland=52000ms load_game_mods=47386ms");
         assert_eq!(super::parts_text(&[]), "");
+    }
+
+    #[test]
+    fn hitch_gate_opens_on_load_or_one_second_stall() {
+        assert!(!super::should_sample(false, 0, 5_000), "no tick recorded yet");
+        assert!(!super::should_sample(false, 5_000, 5_999), "under 1 s stays gated off");
+        assert!(super::should_sample(false, 5_000, 6_000), "1 s stall opens the gate");
+        assert!(super::should_sample(true, 5_000, 5_010), "load scope always opens");
     }
 }

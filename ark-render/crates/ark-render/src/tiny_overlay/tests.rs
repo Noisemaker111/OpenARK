@@ -493,37 +493,75 @@ fn failed_join_freezes_without_recording_and_mod_sync_counts_mods() {
     t.update(0, Some(&sync), jc(0, 0, 0), &mut sizes);
     let v = t.view(0, Some(&sync)).unwrap();
     assert_eq!((v.title.as_str(), strip_frac(&v)), ("Downloading mods  2/6", Some(2.0 / 6.0)));
-    assert_eq!(strip_captions(&v), ("2 of 6 mods ready".to_string(), "120 MB from Steam Workshop".to_string()));
+    assert_eq!(strip_captions(&v), ("120 MB downloaded".to_string(), "2/6 mods  ·  Steam Workshop".to_string()));
 
     let mods = js(JoinPhase::LoadingMods { mod_count: 6 }, "1.2.3.4:7777", "", None);
     t.update(1_000, Some(&mods), jc(0, 0, 0), &mut sizes);
+    assert_eq!(sizes.get("moddl:1.2.3.4:7777").map(|s| s.bytes), Some(120 * MB), "mod download size recorded on transition");
     t.update(2_000, Some(&mods), jc(50, 5, 5), &mut sizes);
     let failed = js(JoinPhase::Failed { reason: "Server unreachable".into() }, "1.2.3.4:7777", "", Some(7_000));
     assert!(!t.update(2_500, Some(&failed), jc(60, 6, 6), &mut sizes));
-    assert!(sizes.stages.is_empty(), "a failed step is not a size record");
+    assert_eq!(sizes.get("mods:1.2.3.4:7777"), None, "a failed step is not a size record");
     let v = t.view(3_000, Some(&failed)).unwrap();
     assert!(v.failed && !v.finished && v.bytes.is_none());
     assert_eq!((v.step, v.title.as_str()), (1, "Join failed: Server unreachable"));
     assert_eq!(strip_captions(&v), ("Back to the menu".to_string(), String::new()));
 
     // Back at the menu mid-load (join_overlay hides without a spawn): frozen, not recorded, not "joined".
+    let mut sizes2 = StageSizes::default();
     let mut t = JoinTracker::default();
     let map = js(JoinPhase::LoadingMap, "1.2.3.4:7777", "TheIsland", None);
-    t.update(0, Some(&map), jc(0, 0, 0), &mut sizes);
+    t.update(0, Some(&map), jc(0, 0, 0), &mut sizes2);
     let menu = js(JoinPhase::LoadingMap, "1.2.3.4:7777", "TheIsland", Some(3_000));
-    assert!(!t.update(1_000, Some(&menu), jc(20, 0, 0), &mut sizes));
-    assert!(!t.view(1_000, Some(&menu)).unwrap().finished && sizes.stages.is_empty());
+    assert!(!t.update(1_000, Some(&menu), jc(20, 0, 0), &mut sizes2));
+    assert!(!t.view(1_000, Some(&menu)).unwrap().finished && sizes2.stages.is_empty());
 
     // A retry after a failure is a new join (new start time): bytes and totals restart.
     let mut t = JoinTracker::default();
     let fail = js(JoinPhase::Failed { reason: "x".into() }, "1.2.3.4:7777", "", Some(9_000));
-    t.update(1_000, Some(&js(JoinPhase::LoadingMods { mod_count: 1 }, "1.2.3.4:7777", "", None)), jc(10, 0, 0), &mut sizes);
-    t.update(2_000, Some(&fail), jc(30, 0, 0), &mut sizes);
+    t.update(1_000, Some(&js(JoinPhase::LoadingMods { mod_count: 1 }, "1.2.3.4:7777", "", None)), jc(10, 0, 0), &mut sizes2);
+    t.update(2_000, Some(&fail), jc(30, 0, 0), &mut sizes2);
     let retry = JoinSnapshot { started_ms: 3_000, ..js(JoinPhase::LoadingMods { mod_count: 1 }, "1.2.3.4:7777", "", None) };
-    t.update(3_000, Some(&retry), jc(40, 0, 0), &mut sizes);
-    t.update(4_000, Some(&retry), jc(45, 0, 0), &mut sizes);
+    t.update(3_000, Some(&retry), jc(40, 0, 0), &mut sizes2);
+    t.update(4_000, Some(&retry), jc(45, 0, 0), &mut sizes2);
     let v = t.view(4_000, Some(&retry)).unwrap();
     assert_eq!((v.bytes.unwrap().progress.done, v.total.0), (5 * MB, 5 * MB));
+}
+
+#[test]
+fn mod_download_strip_shows_live_bytes_speed_unpacking_and_clean_server() {
+    use crate::modsync::DownloadProgress;
+    let mut sizes = StageSizes::default();
+    let mut t = JoinTracker::default();
+    // Placeholder `:0` port before A2S resolves must not appear in context.
+    let s0 = js(JoinPhase::DownloadingMods { ready: 0, total: 8, mb: 0 }, "147.135.6.166:0", "", None);
+    let dl0 = DownloadProgress { ready: 0, downloaded: 0, total: 8, bytes: 0, unpacking: false };
+    t.update_with(0, Some(&s0), jc(0, 0, 0), Some(dl0), 0, &mut sizes);
+    let v0 = t.view(0, Some(&s0)).unwrap();
+    assert_eq!(v0.context, "147.135.6.166");
+    assert_eq!(strip_frac(&v0), None, "0 downloaded with no prior record glides instead of freezing at 0%");
+
+    let dl1 = DownloadProgress { ready: 0, downloaded: 1, total: 8, bytes: 20 * MB, unpacking: false };
+    t.update_with(1_000, Some(&s0), jc(0, 0, 0), Some(dl1), 0, &mut sizes);
+    let dl2 = DownloadProgress { ready: 0, downloaded: 2, total: 8, bytes: 40 * MB, unpacking: false };
+    t.update_with(2_000, Some(&s0), jc(0, 0, 0), Some(dl2), 0, &mut sizes);
+    let v2 = t.view(2_000, Some(&s0)).unwrap();
+    assert_eq!(v2.title, "Downloading mods  2/8");
+    assert_eq!(strip_captions(&v2), ("40.0 MB downloaded".to_string(), "2/8 mods  ·  ↓ 20.0 MB/s".to_string()));
+
+    let unpack = DownloadProgress { ready: 5, downloaded: 8, total: 8, bytes: 180 * MB, unpacking: true };
+    t.update_with(5_000, Some(&s0), jc(0, 0, 0), Some(unpack), 0, &mut sizes);
+    let vu = t.view(5_000, Some(&s0)).unwrap();
+    assert_eq!(vu.title, "Unpacking mods  5/8");
+    assert_eq!(strip_frac(&vu), Some(5.0 / 8.0));
+    assert_eq!(strip_captions(&vu), ("5 of 8 mods unpacked".to_string(), "180 MB from Steam Workshop  ·  unpacking".to_string()));
+
+    // Transition to LoadingMods with all files local (0 stream bytes, live asset count).
+    let lm = js(JoinPhase::LoadingMods { mod_count: 8 }, "147.135.6.166:7821", "", None);
+    t.update_with(6_000, Some(&lm), jc(0, 0, 0), None, 100, &mut sizes);
+    t.update_with(7_000, Some(&lm), jc(0, 0, 0), None, 4_350, &mut sizes);
+    let vl = t.view(7_000, Some(&lm)).unwrap();
+    assert_eq!(strip_captions(&vl), ("4250 assets loaded".to_string(), "from local disk".to_string()));
 }
 
 #[test]
