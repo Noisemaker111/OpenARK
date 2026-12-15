@@ -41,6 +41,7 @@ pub(crate) mod host;
 mod hud;
 mod hud_toast;
 pub mod invariants;
+mod join;
 mod join_overlay;
 mod livemods;
 mod loadfix;
@@ -413,17 +414,16 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             if opt_on(ids::DINO_COLLISION) {
                 dino_collision::install();
             }
-            join_overlay::install();
+        }
+        if plan.install_perf_hooks || plan.install_stream_vfs {
+            join::install();
         }
         if plan.install_loadfix_perf_hooks || plan.install_stream_vfs {
             loadfix::install(&plan, runtime_cfg.stream.as_ref());
         }
-        if plan.install_stream_vfs {
-            if let Some(cfg) = runtime_cfg.stream.as_ref() {
-                tiny_overlay::start(&cfg.cache_dir);
-            }
+        if plan.install_perf_hooks || plan.install_stream_vfs {
+            join::start(runtime_cfg.stream.as_ref().map(|c| c.cache_dir.as_path()));
         }
-        mod_panel::start();
         // Outside Own (Stage 24.4 wiring): startup sync must finish for complete local mods.
         modsync::ready::install();
         // Joining a modded server from Tiny: local .mod answers ConvertIdToModInfo (ModMisMatch fix).
@@ -509,10 +509,8 @@ pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -
 pub unsafe extern "C" fn ark_payload_deactivate_v1() {
     let _ = std::panic::catch_unwind(|| {
         host::mark_deactivated();
-        join_overlay::on_deactivate();
-        mod_panel::on_deactivate();
+        join::on_deactivate();
         modsync::ready::on_deactivate();
-        tiny_overlay::on_deactivate();
         loadfix::on_deactivate();
         browserfix::on_deactivate();
         mod_disable::forget();

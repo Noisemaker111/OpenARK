@@ -39,14 +39,6 @@ struct Msg {
     pt: Point,
 }
 
-#[repr(C)]
-struct Rect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
-
 #[link(name = "user32")]
 unsafe extern "system" {
     fn PeekMessageW(
@@ -63,8 +55,6 @@ unsafe extern "system" {
     fn IsWindow(hwnd: *mut c_void) -> i32;
     fn IsWindowVisible(hwnd: *mut c_void) -> i32;
     fn GetAncestor(hwnd: *mut c_void, ga_flags: u32) -> *mut c_void;
-    fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
-    fn GetWindowThreadProcessId(hwnd: *mut c_void, pid: *mut u32) -> u32;
 }
 
 /// Pure heartbeat gating policy: pumps strictly on `GameThread`, only while loading or stalled,
@@ -202,39 +192,6 @@ pub fn on_mouse_activate(hwnd: *mut c_void) {
             SetForegroundWindow(top);
         }
     }
-}
-
-/// Returns ARK's active top-level window rectangle `[left, top, right, bottom]` ONLY when
-/// ARK currently owns foreground focus and is visible (not minimized). Used by the join
-/// progress overlay so it tracks ARK's screen rect and hides immediately on Alt-Tab/minimize.
-pub fn ark_focused_window_rect() -> Option<[i32; 4]> {
-    let fg = unsafe { GetForegroundWindow() };
-    if fg.is_null() {
-        return None;
-    }
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(fg, &mut pid) };
-    if pid != std::process::id() {
-        return None;
-    }
-    let cached = ARK_HWND.load(Relaxed) as *mut c_void;
-    let hwnd = if !cached.is_null() && unsafe { IsWindow(cached) } != 0 {
-        cached
-    } else {
-        ARK_HWND.store(fg as usize, Relaxed);
-        fg
-    };
-    if unsafe { IsIconic(hwnd) } != 0 || unsafe { IsWindowVisible(hwnd) } == 0 {
-        return None;
-    }
-    let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
-    if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
-        return None;
-    }
-    if rect.right <= rect.left || rect.bottom <= rect.top {
-        return None;
-    }
-    Some([rect.left, rect.top, rect.right, rect.bottom])
 }
 
 #[cfg(test)]

@@ -2,16 +2,17 @@
 use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::Relaxed};
+use ark_contracts::join::FailureKind;
 use crate::ue::{FString, function_name, read_fstring, redact_secrets};
 use super::event;
 
-static LAST_FAILURE: Mutex<Option<String>> = Mutex::new(None);
+static LAST_FAILURE: Mutex<Option<(String, FailureKind)>> = Mutex::new(None);
 static EXIT_AT: AtomicUsize = AtomicUsize::new(0);
 static EXIT_BYTE: AtomicU8 = AtomicU8::new(0);
 pub(super) static ERROR_HIST: AtomicUsize = AtomicUsize::new(0);
 pub(super) static ERROR_DESC: AtomicUsize = AtomicUsize::new(0);
 
-pub fn take_last_failure() -> Option<String> {
+pub fn take_last_failure() -> Option<(String, FailureKind)> {
     LAST_FAILURE.lock().ok().and_then(|mut g| g.take())
 }
 
@@ -40,10 +41,13 @@ fn record_failure(event_kind: &str, code: i32, kname: &str, error: *const FStrin
     let summary = format!("{kname}: {reason}");
     crate::log(&format!("diag: {} {summary}", event_kind.to_ascii_uppercase()));
     crate::report::record_error(&format!("{event_kind}: {summary}"));
-    let ctx = crate::join_overlay::on_join_failed_context(&summary);
+    let failure = crate::join::classify_engine_failure(event_kind, code, kname, &reason);
+    let failure_kind = failure.kind;
+    let ctx = crate::join::on_failure(failure);
     let mut extra = format!(
-        "\"code\":{code},\"type\":\"{kname}\",\"reason\":\"{}\",\"stage\":\"{}\",\"elapsed_ms\":{},\"stage_ms\":{},\"bytes_read\":{},\"stream_wire_bytes\":{},\"stream_rate_bps\":{},\"mods_state\":\"{}\",\"mods_ready\":{},\"mods_total\":{},\"mods_mb\":{}",
+        "\"code\":{code},\"type\":\"{kname}\",\"reason\":\"{}\",\"failure_kind\":\"{}\",\"stage\":\"{}\",\"elapsed_ms\":{},\"stage_ms\":{},\"bytes_read\":{},\"stream_wire_bytes\":{},\"stream_rate_bps\":{},\"mods_state\":\"{}\",\"mods_ready\":{},\"mods_total\":{},\"mods_mb\":{}",
         crate::diag::json_escape(&reason),
+        failure_kind.as_str(),
         ctx.stage,
         ctx.elapsed_ms,
         ctx.stage_ms,
@@ -67,7 +71,7 @@ fn record_failure(event_kind: &str, code: i32, kname: &str, error: *const FStrin
     }
     event(event_kind, &summary, &extra);
     if let Ok(mut g) = LAST_FAILURE.lock() {
-        g.get_or_insert(summary);
+        g.get_or_insert((summary, failure_kind));
     }
 }
 

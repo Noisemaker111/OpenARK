@@ -3,7 +3,7 @@ mod access;
 mod autojoin;
 pub(crate) mod agent_hooks;
 mod combat;
-mod probe;
+pub(crate) mod probe;
 mod record;
 
 pub(crate) use autojoin::{has_pending_ipc_join, on_deactivate, queue_reconnect};
@@ -489,7 +489,7 @@ unsafe extern "system" fn get_session_token_hook(
     out: *mut FString,
     uid: *const c_void,
 ) -> *mut FString {
-    crate::join_overlay::on_signing_steam_ticket();
+    crate::join::on_connect_substate(ark_contracts::join::StageSubstate::ConnectTicketSigned);
     let orig = ORIG_GET_SESSION_TOKEN.get().expect("set before patching");
     let ret = unsafe { orig(this, out, uid) };
     // Normal server-browser joins already return a populated Steam ticket; leave untouched.
@@ -798,9 +798,6 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     LAST_TICK_MS.store(crate::diag::elapsed_ms(), Relaxed);
     if perf_on {
         crate::focusfix::record_game_thread();
-        if e.exe == Exe::Client {
-            crate::join_overlay::ensure_window_thread();
-        }
     }
     crate::diag::on_game_tick(this);
     crate::agent::on_game_tick(dt);
@@ -935,19 +932,23 @@ fn step(e: &Engine, r: &mut Run) {
         }
     }
     if r.next < r.steps.len() {
-        if let Some(why) = crate::diag::take_last_failure() {
-            // A join may fail before Steam has handed the client its login ticket
-            // (fetched in the background at startup); `join` tries again after each
-            // reported failure, three times in all.
-            if matches!(r.steps[r.next], Step::Join(_)) && r.join_failures < 2 {
+        if let Some((why, failure_kind)) = crate::diag::take_last_failure() {
+            // Player autojoin NEVER blindly retries server failures (e.g. Invalid Server Password,
+            // ModMisMatch, ConnectionLost): fail immediately, stay in menu, and let JoinCoordinator
+            // show the truthful failure. Scripted bench runs may retry only non-terminal transient
+            // pre-ticket errors.
+            if r.auto_join {
+                crate::log(&format!("autojoin: stopped after server reported {why} ({}); staying in menu", failure_kind.as_str()));
+                r.next = r.steps.len();
+                return;
+            } else if matches!(r.steps[r.next], Step::Join(_))
+                && !crate::join::is_terminal_failure(failure_kind)
+                && r.join_failures < 2
+            {
                 r.join_failures += 1;
                 r.join_sent = None;
                 r.join_retry_after = Some(Instant::now() + Duration::from_secs(4));
-                say(&format!("join attempt {} failed; retrying in 4 s", r.join_failures));
-            } else if r.auto_join {
-                crate::log(&format!("autojoin: stopped after server reported {why}; staying in menu"));
-                r.next = r.steps.len();
-                return;
+                say(&format!("join attempt {} failed ({}); retrying in 4 s", r.join_failures, failure_kind.as_str()));
             } else {
                 let at = redact_secrets(&format!("{:?}", r.steps[r.next]));
                 fail(e, r, &format!("the game reports {why} (at step {}: {at})", r.next + 1));
@@ -1146,13 +1147,22 @@ fn step(e: &Engine, r: &mut Run) {
                         // The server's mods first: an `open` without them only fails.
                         let (resolved, mods_ready, owner) = match crate::modsync::lookup(&clean_addr, qport) {
                             crate::modsync::Lookup::Pending => {
-                                crate::join_overlay::on_querying_server(&clean_addr);
+                                let src = if r.auto_join {
+                                    ark_contracts::join::JoinSource::AppButton
+                                } else {
+                                    ark_contracts::join::JoinSource::CliJoin
+                                };
+                                crate::join::on_querying_server(&clean_addr, src, None);
                                 (clean_addr.clone(), false, None)
                             }
                             crate::modsync::Lookup::Unreachable => {
                                 if clean_addr.ends_with(":0") || clean_addr.contains(":0?") {
                                     crate::log(&format!("steamjoin: {clean_addr} (qport {qport}) unreachable via A2S; stopping autojoin"));
-                                    crate::join_overlay::on_join_failed("Server unreachable via A2S");
+                                    crate::join::on_join_failed(
+                                        ark_contracts::join::FailureKind::ServerUnreachable,
+                                        "Server unreachable via A2S",
+                                        "Check that the server is online and its query port is reachable",
+                                    );
                                     if r.auto_join {
                                         r.next = r.steps.len();
                                     } else {
@@ -1180,7 +1190,12 @@ fn step(e: &Engine, r: &mut Run) {
                             crate::log(&format!("autojoin: {} ULocalPlayer::PasswordToEnter ({} chars, ok={ok})", if p.is_empty() { "cleared" } else { "set" }, p.len()));
                             crate::diag::event("autojoin_password", "set PasswordToEnter on ULocalPlayer", &format!("\"ok\":{ok},\"len\":{}", p.len()));
                             let shown = resolved.split('?').next().unwrap_or("");
-                            crate::join_overlay::on_connecting(shown);
+                            let src = if r.auto_join {
+                                ark_contracts::join::JoinSource::AppButton
+                            } else {
+                                ark_contracts::join::JoinSource::CliJoin
+                            };
+                            crate::join::on_connect_open_sent(shown, src);
                             say(&format!("joining {shown} (net mode {mode:?})"));
                             crate::diag::event("join", &format!("open {shown}"), "");
                             let out = console(e, menu, &format!("open {resolved}"));

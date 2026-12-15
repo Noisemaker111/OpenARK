@@ -222,6 +222,18 @@ fn live_counts() -> Vec<Counts> {
     LIVE_SAMPLER.try_lock().ok().and_then(|g| g.as_ref().map(|s| s.sampler.counts())).unwrap_or_default()
 }
 
+/// Top symbolized inclusive game-thread frames from the gated load/hitch sampler (for stuck diagnosis).
+pub(crate) fn current_top_frames(max: usize) -> Vec<String> {
+    let counts = live_counts();
+    let Some(gt) = counts.first() else {
+        return Vec::new();
+    };
+    if gt.samples == 0 {
+        return Vec::new();
+    }
+    super::top_k_inclusive_names(gt, max)
+}
+
 fn suspended_ns() -> u64 {
     LIVE_SAMPLER.try_lock().ok().and_then(|g| g.as_ref().map(|s| s.sampler.suspended_ns())).unwrap_or(0)
 }

@@ -10,8 +10,15 @@ pub(super) fn poll_diag_context(e: &Engine) {
     if now.saturating_sub(prev) < 500 || LAST_CTX_POLL_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_err() {
         return;
     }
+    let pc = any_controller(e);
+    let has_controller = pc.is_some();
     if let Ok(mut guard) = LAST_CTX_SHOWN.try_lock() {
         let cur = observe(e, guard.as_ref());
+        let spawn_ui = !cur.pawn
+            && !cur.loading
+            && !cur.map.is_empty()
+            && !crate::join::is_menu_map(&cur.map)
+            && spawn_ui_open(e, pc);
         if guard.as_ref() != Some(&cur) {
             let mode = match cur.mode {
                 Some(0) => "menu_or_sp",
@@ -21,16 +28,13 @@ pub(super) fn poll_diag_context(e: &Engine) {
                 _ => "boot",
             };
             crate::diag::update_context(&cur.map, mode, cur.loading, cur.pawn);
-            if crate::stream_config::perf_hooks_active() {
-                crate::join_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
-            }
+            crate::join::on_game_context(&cur.map, cur.loading, cur.pawn, cur.mode, has_controller, spawn_ui);
             crate::loadfix::stream_file::on_game_context(&cur.map, cur.loading, cur.pawn);
-            crate::tiny_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
         }
-        crate::tiny_overlay::on_game_poll(&cur.map, cur.loading, cur.pawn);
+        crate::join::on_game_poll(&cur.map, cur.loading, cur.pawn, cur.mode, has_controller, spawn_ui);
         *guard = Some(cur);
     }
-    if let (Some(f), Some(pc)) = (fields(), any_controller(e)) {
+    if let (Some(f), Some(pc)) = (fields(), pc) {
         let pos = place(f, pc);
         crate::timeline::set_place(pos, player_name(f, pc).as_deref());
         let active_map = LAST_CTX_SHOWN
@@ -39,6 +43,32 @@ pub(super) fn poll_diag_context(e: &Engine) {
             .and_then(|g| g.as_ref().map(|s| s.map.clone()))
             .unwrap_or_default();
         crate::loadfix::stream_file::tick_spatial_prefetch(pos, &active_map);
+    }
+}
+
+fn spawn_ui_open(e: &Engine, pc: Option<*mut c_void>) -> bool {
+    let (Some(get_vc), Some(get_ui), Some(cls_fn)) = (e.get_viewport_client, e.get_ui_scene, e.ui_spawn_class) else {
+        return false;
+    };
+    let Some(world) = game_toolkit::ptr::GamePtr::<*mut c_void>::new(e.world)
+        .and_then(|p| p.read_at::<*mut c_void>(0))
+        .filter(|w| !w.is_null())
+    else {
+        return false;
+    };
+    unsafe {
+        let vc = get_vc(world);
+        let cls = cls_fn();
+        if vc.is_null() || cls.is_null() {
+            return false;
+        }
+        let mut ui = get_ui(vc, cls, std::ptr::null_mut());
+        if ui.is_null() {
+            if let Some(p) = pc {
+                ui = get_ui(vc, cls, p);
+            }
+        }
+        !ui.is_null()
     }
 }
 
@@ -218,10 +248,32 @@ pub(super) fn say(msg: &str) {
     crate::diag::event("bench", msg, "");
 }
 
-/// When the engine last ticked (ms on the diag clock), for the watch thread.
+/// When the engine last ticked (ms on the diag clock), for the watch thread and join publisher.
 pub(super) static LAST_TICK_MS: AtomicU64 = AtomicU64::new(0);
 /// The main thread, sampled by `watch` until the engine's first tick.
 pub(super) static STARTUP_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Latest symbolized stack frames from startup / busy sampling (read by `join::publisher`).
+static LATEST_STUCK_FRAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub(crate) fn last_tick_ms() -> u64 {
+    LAST_TICK_MS.load(Relaxed)
+}
+
+pub(crate) fn latest_stuck_frames() -> Vec<String> {
+    LATEST_STUCK_FRAMES.try_lock().ok().map(|g| g.clone()).unwrap_or_default()
+}
+
+fn top_frames_from(c: &Counts) -> Vec<String> {
+    if c.samples == 0 {
+        return Vec::new();
+    }
+    let mut own: Vec<(u32, u64)> = c.exclusive.iter().map(|(k, v)| (*k, *v)).collect();
+    own.sort_by(|a, b| b.1.cmp(&a.1));
+    own.into_iter()
+        .take(6)
+        .map(|(f, n)| format!("{} ({:.0}%)", function_name(f), n as f64 * 100.0 / c.samples as f64))
+        .collect()
+}
 
 /// Every 5 s, from its own thread: an `alive` event while the game ticks, or a `busy`
 /// event saying where the game thread is and how much the process has read from disk
@@ -265,6 +317,14 @@ pub(super) fn watch() {
             }
             let place = startup.as_mut().map(|(s, then)| {
                 let now = s.counts();
+                if let (Some(n0), Some(t0)) = (now.first(), then.first()) {
+                    let frames = top_frames_from(&n0.since(t0));
+                    if !frames.is_empty() {
+                        if let Ok(mut g) = LATEST_STUCK_FRAMES.lock() {
+                            *g = frames;
+                        }
+                    }
+                }
                 let shown: Vec<String> = now
                     .iter()
                     .zip(then.iter())
@@ -289,7 +349,16 @@ pub(super) fn watch() {
                 let r = g.as_ref()?;
                 let (s, _) = r.sampler.as_ref()?;
                 let (_, then) = r.baseline.as_ref()?;
-                s.counts().first().map(|c| stuck_in(&c.since(then)))
+                s.counts().first().map(|c| {
+                    let diff = c.since(then);
+                    let frames = top_frames_from(&diff);
+                    if !frames.is_empty() {
+                        if let Ok(mut fg) = LATEST_STUCK_FRAMES.lock() {
+                            *fg = frames;
+                        }
+                    }
+                    stuck_in(&diff)
+                })
             });
             crate::diag::event(
                 "busy",

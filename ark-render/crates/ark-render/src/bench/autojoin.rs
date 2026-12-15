@@ -116,8 +116,14 @@ pub(super) fn accept_ipc_join_line(trimmed: &str, source: &str) {
         return;
     };
     let pw_len = pw.len();
+    let join_src = match source {
+        "steam_change" => ark_contracts::join::JoinSource::SteamConnect,
+        "reconnect" => ark_contracts::join::JoinSource::HandoverReconnect,
+        "agent" => ark_contracts::join::JoinSource::AgentPipe,
+        _ => ark_contracts::join::JoinSource::AppButton,
+    };
     JOIN_PAYLOAD_EPOCH.fetch_add(1, Release);
-    crate::join_overlay::on_querying_server(addr);
+    crate::join::on_querying_server(addr, join_src, None);
     crate::log(&format!(
         "arkjoin: received {source} join -> {addr} (qport {qport}, pw={pw_len} chars)"
     ));
@@ -234,7 +240,7 @@ pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
         Some((k, t0)) if *k == key => {
             let st = crate::host::poll_update();
             if (st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING) && t0.elapsed() < Duration::from_secs(10) {
-                crate::join_overlay::on_updating_patch();
+                crate::join::on_updating_payload();
                 return false;
             }
             true
@@ -248,7 +254,7 @@ pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
             *g = Some((key, Instant::now()));
             let busy = st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING;
             if busy {
-                crate::join_overlay::on_updating_patch();
+                crate::join::on_updating_payload();
             }
             !busy
         }
@@ -406,13 +412,17 @@ pub(super) fn poll_ipc_join(e: &Engine) {
     };
     let resolved = match found {
         crate::modsync::Lookup::Pending => {
-            crate::join_overlay::on_querying_server(addr);
+            crate::join::on_querying_server(addr, ark_contracts::join::JoinSource::AppButton, None);
             return;
         }
         crate::modsync::Lookup::Unreachable => {
             if addr.ends_with(":0") || addr.contains(":0?") {
                 crate::log(&format!("steamjoin: {addr} (qport {qport}) unreachable via A2S; cannot resolve game port"));
-                crate::join_overlay::on_join_failed("Server unreachable via A2S");
+                crate::join::on_join_failed(
+                    ark_contracts::join::FailureKind::ServerUnreachable,
+                    "Server unreachable via A2S",
+                    "Check that the server is online and its query port is reachable",
+                );
                 *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 IPC_JOIN_PENDING.store(false, Release);
                 return;
@@ -423,7 +433,7 @@ pub(super) fn poll_ipc_join(e: &Engine) {
         }
         crate::modsync::Lookup::Ready(s) => {
             if still_the_old_server(s.owning_id) {
-                crate::join_overlay::on_querying_server(addr);
+                crate::join::on_handover_waiting(addr);
                 let mut last = LAST_AWAY_ASK.lock().unwrap_or_else(|e| e.into_inner());
                 if last.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)) {
                     *last = Some(Instant::now());
@@ -455,7 +465,7 @@ pub(super) fn poll_ipc_join(e: &Engine) {
     } else {
         crate::log(&format!("arkjoin: set PasswordToEnter ({} chars, ok={ok})", pw.len()));
     }
-    crate::join_overlay::on_connecting(&resolved);
+    crate::join::on_connect_open_sent(&resolved, ark_contracts::join::JoinSource::AppButton);
     crate::log(&format!("arkjoin: switching to {resolved} (qport {qport})"));
     crate::diag::event("arkjoin_ipc", &format!("open {resolved}"), &format!("\"qport\":{qport}"));
     let _ = console(e, pc, &format!("open {resolved}"));
