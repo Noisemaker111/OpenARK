@@ -1,9 +1,5 @@
 // `openark parity` subcommands that do not run a wave. `explain` is the Stage 123 Stock-vs-Rust
-// diff-explainer (explain.ts); the wave verbs (list/run/status/wait/down/diff/gate) stay in run.ts.
-// NOTE for the Lead: run.ts (owned by Stage 121) needs its one-line dispatch —
-//   if (sub === "explain") return parityExplain(rest);
-// with `import { parityExplain } from "./parity.ts"` — after Stage 121 lands, since this stage must
-// not edit run.ts. Until then: `bun tools/parity/parity.ts explain <report> [--diag <jsonl>] [--json]`.
+// diff-explainer (explain.ts), dispatched from `tools/parity/run.ts` (`openark parity explain`).
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { explain, explainJson, explainText, parseExplainJson, parseExplainText, type ExplainInput } from "./explain.ts";
