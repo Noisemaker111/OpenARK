@@ -29,6 +29,7 @@ struct UpOpts {
     arkfix_mask: Option<String>,
     no_dinos: bool,
     offpc_client: bool,
+    stock_timeouts: bool,
     lan_match: bool,
     supervised: bool,
     prod_gate: bool,
@@ -49,6 +50,7 @@ fn parse_up_opts(opts: &[&str]) -> Result<UpOpts, String> {
     // On by default: the rig slots and the off-PC client run Goldberg Steam identities whose ticket never
     // validates, and only liboffpc keeps them (tools/accept/identity.ts). `--no-offpc-client` tests real Steam auth.
     let mut offpc_client = true;
+    let mut stock_timeouts = false;
     let mut lan_match = false;
     let mut supervised = false;
     let mut prod_gate = false;
@@ -104,6 +106,10 @@ fn parse_up_opts(opts: &[&str]) -> Result<UpOpts, String> {
                 offpc_client = false;
                 i += 1;
             }
+            "--stock-timeouts" => {
+                stock_timeouts = true;
+                i += 1;
+            }
             "--lan" => {
                 lan_match = true;
                 i += 1;
@@ -127,12 +133,12 @@ fn parse_up_opts(opts: &[&str]) -> Result<UpOpts, String> {
             other => return Err(format!("unknown option '{other}' for 'ark testmap up'")),
         }
     }
-    Ok(UpOpts { owner, map, from_save, mods, mods_explicit, livemods_override, arkfix_override, arkfix_mask, no_dinos, offpc_client, lan_match, supervised, prod_gate, do_wait, force })
+    Ok(UpOpts { owner, map, from_save, mods, mods_explicit, livemods_override, arkfix_override, arkfix_mask, no_dinos, offpc_client, stock_timeouts, lan_match, supervised, prod_gate, do_wait, force })
 }
 
 pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<(), String> {
     valid_name(name)?;
-    let UpOpts { owner, mut map, from_save, mut mods, mods_explicit, livemods_override, arkfix_override, arkfix_mask, no_dinos, offpc_client, lan_match, supervised, prod_gate, do_wait, force } = parse_up_opts(opts)?;
+    let UpOpts { owner, mut map, from_save, mut mods, mods_explicit, livemods_override, arkfix_override, arkfix_mask, no_dinos, offpc_client, stock_timeouts, lan_match, supervised, prod_gate, do_wait, force } = parse_up_opts(opts)?;
 
     // Resolve `--from-save <Map>` to a real cluster map name and inherit its mods if not overridden.
     let source_save_map = if let Some(ref raw_src) = from_save {
@@ -231,7 +237,7 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
             }
         }
 
-        if offpc_client {
+        if offpc_client && !stock_timeouts {
             set_offpc_timeouts(&c.saved_dir().join(&save_dir_name).join("Config/LinuxServer/Engine.ini"))?;
         }
 
@@ -485,35 +491,9 @@ pub(crate) fn down(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> 
 /// The off-PC client loads a map for about 6 minutes under Wine without sending a packet,
 /// and the server drops a connection silent for `ConnectionTimeout` (300 s in the game's
 /// DefaultEngine.ini): its first join always failed (PendingConnectionFailure, 2026-12-07).
-/// An off-PC testmap waits 30 minutes instead.
+/// An off-PC testmap waits 30 minutes instead (same writer as live map `Engine.ini`).
 fn set_offpc_timeouts(engine_ini: &Path) -> Result<(), String> {
-    const SECTION: &str = "[/Script/OnlineSubsystemUtils.IpNetDriver]";
-    const KEYS: [&str; 2] = ["InitialConnectTimeout=1800.0", "ConnectionTimeout=1800.0"];
-    let old = std::fs::read_to_string(engine_ini).unwrap_or_default();
-    let mut out: Vec<String> = Vec::new();
-    let mut placed = false;
-    for line in old.lines() {
-        let key = line.split('=').next().unwrap_or("").trim();
-        if key == "InitialConnectTimeout" || key == "ConnectionTimeout" {
-            continue;
-        }
-        out.push(line.to_string());
-        if line.trim() == SECTION {
-            out.extend(KEYS.iter().map(|k| k.to_string()));
-            placed = true;
-        }
-    }
-    if !placed {
-        if out.last().is_some_and(|l| !l.trim().is_empty()) {
-            out.push(String::new());
-        }
-        out.push(SECTION.to_string());
-        out.extend(KEYS.iter().map(|k| k.to_string()));
-    }
-    if let Some(d) = engine_ini.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("mkdir {}: {e}", d.display()))?;
-    }
-    std::fs::write(engine_ini, out.join("\n") + "\n").map_err(|e| format!("write {}: {e}", engine_ini.display()))
+    crate::config::write_connect_timeouts(engine_ini, crate::config::CONNECT_TIMEOUT_SECS)
 }
 
 /// Copies a map's live save with the profiles and tribes beside it from `src_dir`, and its
@@ -877,6 +857,8 @@ mod tests {
     #[test]
     fn every_testmap_keeps_goldberg_clients_unless_told_not_to() {
         assert!(parse_up_opts(&[]).unwrap().offpc_client);
+        assert!(!parse_up_opts(&[]).unwrap().stock_timeouts);
+        assert!(parse_up_opts(&["--stock-timeouts"]).unwrap().stock_timeouts);
         assert!(parse_up_opts(&["--owner", "w", "--offpc-client"]).unwrap().offpc_client);
         assert!(!parse_up_opts(&["--no-offpc-client", "--wait"]).unwrap().offpc_client);
         assert!(parse_up_opts(&["--bogus"]).unwrap_err().contains("unknown option '--bogus'"));
