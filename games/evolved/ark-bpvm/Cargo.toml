@@ -1,0 +1,35 @@
+[workspace]
+
+[package]
+name = "ark-bpvm"
+version = "0.1.0"
+edition = "2024"
+description = "Standalone UE 4.5 / ASE Kismet Blueprint bytecode VM (native server Module 7): executes all cooked ARK and Workshop mod Blueprint scripts"
+
+[dependencies]
+ark-package = { path = "../ark-package" }
+ue-archive = { path = "../ue-archive" }
+
+[[bin]]
+name = "arkbpvm"
+path = "src/bin/arkbpvm.rs"
+
+[lints.rust]
+warnings = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
