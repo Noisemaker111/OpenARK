@@ -9,6 +9,7 @@
 //   openark parity collect <id>              copies a finished run's records into tools/parity/records/
 //   openark parity down <id>                 stops a run; its testmaps are torn down and CPU pins released
 //   openark parity diff <a.jsonl> <b.jsonl>  compare two probe files
+//   openark parity explain <report> [--diag <jsonl>] [--json]  group Stock-vs-Rust diffs by subsystem
 //   openark parity gate [--release]          the check.ts / app-release gate
 // A run: this PC resolves the cases, hashes the code they cover and builds this checkout's arkfix +
 // livemods on the box; then the run itself (box.ts, bundled) starts immediately under systemd-run
@@ -26,6 +27,7 @@ import { arkfixBits, cases, findCase, hex, ROOT, STOCK_TICK, type Side } from ".
 import { compare, verdictTable } from "./diff.ts";
 import { gateText, parityGate } from "./gate.ts";
 import { codeHash, HASH_V } from "./ledger.ts";
+import { parityExplain } from "./parity.ts";
 import { parseProbe } from "./probe.ts";
 import { boxStatus, type CollectResult, collect, collected, down, follow, launch, OUT, owner, parityBuildEnv, selectParityHost } from "./remote.ts";
 import {
@@ -651,13 +653,16 @@ async function main(argv: string[]) {
     console.log(verdictTable(v));
     process.exit(v.pass ? 0 : 1);
   }
+  if (sub === "explain") {
+    process.exit(parityExplain(rest));
+  }
   if (sub === "gate") {
     const g = parityGate(rest.includes("--release"));
     console.log(gateText(g));
     process.exit(g.errors.length ? 1 : 0);
   }
   throw new Error(
-    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M | --maps M,M,...] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] [--save-stock-baseline DIR] [--against-baseline DIR [--fast-rust]] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | gate [--release]",
+    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M | --maps M,M,...] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] [--save-stock-baseline DIR] [--against-baseline DIR [--fast-rust]] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | explain <report-or-dir> [--diag <jsonl>] [--json] | gate [--release]",
   );
 }
 
