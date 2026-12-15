@@ -34,6 +34,7 @@ import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
 import { enqueue, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
+import { laneChanges, lanePaths } from "./ship-inputs.ts";
 
 const root = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
@@ -330,7 +331,26 @@ for (let attempt = 1; ; attempt++) {
   }
   fail(`push FAILED: git push origin main:main (${p.exitCode}):\n${out.slice(-1500)}`);
 }
+const landedSha = sh(["git", "rev-parse", "main"]);
 say(`landed ${sh(["git", "log", "-1", "--format=%h %s"])}`);
+
+// Off-box / GitHub prebuild in the background when player-facing files landed and no newer land is queued:
+//   - Server/panel: Boat off-box release build into local cache only (0% game-box CPU/disk/staging).
+//   - Client: signed payload bundle on this PC + GitHub Actions `release.yml` clean OpenARK.exe prebuild dispatch.
+// Tools, docs and tests alone trigger nothing.
+const touched = laneChanges(changed, lanePaths(root));
+const touchedLanes = (["server", "panel", "client"] as const).filter((l) => touched[l].length > 0);
+if (process.platform === "win32" && queued(queueFile).length === 0 && touchedLanes.length > 0) {
+  const trainLogDir = join(root, "target", "train");
+  mkdirSync(trainLogDir, { recursive: true });
+  const pbLog = join(trainLogDir, `prebuild-${landedSha.slice(0, 10)}-${stamp()}.log`);
+  const pid = spawnDetached(
+    [bun, join(root, "tools", "openark.ts"), "train", "prepare", "--sha", landedSha, "--from-land", "--lanes", touchedLanes.join(",")],
+    root,
+    pbLog,
+  );
+  say(`off-box prebuild started for ${landedSha.slice(0, 10)} (${touchedLanes.join(", ")}) in background (pid ${pid}, log ${pbLog}; 0% game-box load)`);
+}
 
 // Landing never touches players: it waits for `openark train` (Jon says when). A hotfix is named so the Lead asks.
 const hotfixes = sh(["git", "log", "--format=%H%x00%B%x01", `${gatedOn}..main`]).split("\x01").map((c) => {

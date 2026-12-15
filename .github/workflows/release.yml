@@ -1,8 +1,12 @@
 name: Release
-# Cuts (or rehearses) a GitHub Release shipping exactly OpenARK.exe + OpenARK.exe.sha256.
-# Releases happen only when Jon says so (docs/RELEASES.md): dispatch this workflow on main,
-# or preview it locally with `bun tools/openark.ts release --bump patch|minor --dry-run`.
-# Any non-main ref, or dry_run=true, is a rehearsal: build + prove everything, publish nothing.
+# Builds and proves OpenARK.exe cleanly on GitHub Windows runner from a clean checkout (never on Jon's PC).
+# Three modes:
+#   prebuild   (prebuild=true): builds + proves OpenARK.exe into a SHA-keyed draft release
+#              `prebuild-<tag>-<sha12>` + artifact, never tagging or publishing. Dispatched automatically
+#              by `openark train prepare` (after `openark land` when EXE_INPUTS changed) so `openark train`
+#              verifies and promotes GitHub's clean draft in ~1 s on Jon's word.
+#   rehearsal  (dry_run=true or non-main ref): builds + proves and uploads artifact only.
+#   publish    (prebuild=false, dry_run=false, ref=main): tags vX.Y.Z and publishes directly.
 on:
   workflow_dispatch:
     inputs:
@@ -19,11 +23,31 @@ on:
         required: true
         default: false
         type: boolean
+      prebuild:
+        description: Prebuild clean OpenARK.exe into a SHA-keyed draft release (never tags or publishes)
+        required: false
+        default: false
+        type: boolean
+      bundle_tag:
+        description: Optional GitHub release tag (draft or prerelease) holding openark-bundle-v*.zip
+        required: false
+        default: ""
+        type: string
+      bundle_sha256:
+        description: Expected SHA-256 of openark-bundle-v*.zip when bundle_tag is set
+        required: false
+        default: ""
+        type: string
+      target_sha:
+        description: Optional exact commit SHA this run must build (fails closed if ref moved)
+        required: false
+        default: ""
+        type: string
 permissions:
   contents: write
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ inputs.prebuild && 'release-prebuild' || format('release-{0}', github.ref) }}
+  cancel-in-progress: ${{ inputs.prebuild == true }}
 jobs:
   release:
     runs-on: windows-latest
@@ -51,52 +75,89 @@ jobs:
         env:
           BUMP: ${{ inputs.bump }}
           DRY_RUN: ${{ inputs.dry_run }}
+          PREBUILD: ${{ inputs.prebuild }}
+          TARGET_SHA: ${{ inputs.target_sha }}
           REF: ${{ github.ref }}
         run: |
+          if [ -n "$TARGET_SHA" ] && [ "$GITHUB_SHA" != "$TARGET_SHA" ]; then
+            echo "Ref moved: checked out $GITHUB_SHA != target_sha $TARGET_SHA" >&2
+            exit 1
+          fi
           bun tools/openark.ts release --bump "$BUMP" --dry-run --json > release-plan.json
           cat release-plan.json
           NEXT_TAG=$(bun -e 'const p = JSON.parse(await Bun.file("release-plan.json").text()); console.log(p.nextTag);')
-          if [ "$DRY_RUN" = "true" ] || [ "$REF" != "refs/heads/main" ]; then
+          SHA12="${GITHUB_SHA:0:12}"
+          if [ "$PREBUILD" = "true" ]; then
+            MODE=prebuild
+          elif [ "$DRY_RUN" = "true" ] || [ "$REF" != "refs/heads/main" ]; then
             MODE=rehearsal
           else
             MODE=publish
           fi
           echo "next_tag=$NEXT_TAG" >> "$GITHUB_OUTPUT"
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
-          echo "Release plan: tag=$NEXT_TAG mode=$MODE bump=$BUMP dry_run=$DRY_RUN ref=$REF"
-      - name: Install ASE tool dependencies
+          echo "sha12=$SHA12" >> "$GITHUB_OUTPUT"
+          echo "draft_tag=prebuild-${NEXT_TAG}-${SHA12}" >> "$GITHUB_OUTPUT"
+          bun -e '
+            import { createHash } from "node:crypto";
+            import { EXE_INPUTS, PAYLOAD_INPUTS } from "./tools/ship-inputs.ts";
+            const h = (paths: string[]) => createHash("sha256").update(paths.map((p) => {
+              const r = Bun.spawnSync(["git", "rev-parse", `HEAD:${p}`], { stdout: "pipe", stderr: "pipe" });
+              return `${p}:${r.exitCode === 0 ? r.stdout.toString().trim() : "missing"}`;
+            }).join("\n")).digest("hex").slice(0, 16);
+            console.log(`exe_inputs=${h(EXE_INPUTS)}`);
+            console.log(`payload_inputs=${h(PAYLOAD_INPUTS)}`);
+          ' >> "$GITHUB_OUTPUT"
+          echo "Release plan: tag=$NEXT_TAG mode=$MODE sha=$SHA12 bump=$BUMP prebuild=$PREBUILD dry_run=$DRY_RUN ref=$REF"
+      - name: Install tool dependencies
         shell: bash
-        run: |
-          bun install --frozen-lockfile
-          (cd ark-render && bun install --frozen-lockfile)
+        run: bun install --frozen-lockfile
       # No test step: main only moves through `openark land`, which ran the one gate (check on the
       # PC with the game PDB, Linux crates, accept, parity) on this exact commit. A second gate here
       # built ark-render without the PDB and failed v0.1.14 (Dec 14).
       - name: Verify the pre-signed ASE bundle from the build PC
         shell: pwsh
         env:
+          BUNDLE_TAG: ${{ inputs.bundle_tag }}
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
           BUNDLE_URL: ${{ vars.OPENARK_BUNDLE_URL }}
           BUNDLE_HASH: ${{ vars.OPENARK_BUNDLE_SHA256 }}
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if ($env:BUNDLE_URL -notmatch '^https://' -or $env:BUNDLE_HASH -notmatch '^[a-fA-F0-9]{64}$') {
-            throw 'Configure OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256 before release'
-          }
           # One version everywhere: bundle manifest version must equal code(next_tag)
           # (X*1_000_000 + Y*1_000 + Z, minor/patch < 1000; tools/release-version.ts).
           if ($env:NEXT_TAG -notmatch '^v(\d+)\.(\d+)\.(\d+)$') { throw "Bad next tag '$env:NEXT_TAG'" }
           $major = [uint64]$Matches[1]; $minor = [uint64]$Matches[2]; $patch = [uint64]$Matches[3]
           if ($minor -ge 1000 -or $patch -ge 1000) { throw "Tag $env:NEXT_TAG cannot encode as a payload version code" }
           $expected = $major * 1000000 + $minor * 1000 + $patch
-          Invoke-WebRequest -Uri $env:BUNDLE_URL -OutFile bundle.zip
-          if ((Get-FileHash bundle.zip).Hash -ne $env:BUNDLE_HASH) { throw 'Bundle checksum mismatch' }
-          Expand-Archive bundle.zip -DestinationPath bundle
+          if ($env:BUNDLE_TAG) {
+            if ($env:BUNDLE_SHA256 -notmatch '^[a-fA-F0-9]{64}$') {
+              throw 'bundle_sha256 must be a 64-hex SHA-256 when bundle_tag is set'
+            }
+            $expectedHash = $env:BUNDLE_SHA256.ToLowerInvariant()
+            gh release download $env:BUNDLE_TAG -R $env:GH_REPO -p "openark-bundle-v$expected.zip" -O bundle.zip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download openark-bundle-v$expected.zip from $env:BUNDLE_TAG" }
+          } else {
+            if ($env:BUNDLE_URL -notmatch '^https://' -or $env:BUNDLE_HASH -notmatch '^[a-fA-F0-9]{64}$') {
+              throw 'Configure OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256 (or pass bundle_tag + bundle_sha256) before release'
+            }
+            $expectedHash = $env:BUNDLE_HASH.ToLowerInvariant()
+            Invoke-WebRequest -Uri $env:BUNDLE_URL -OutFile bundle.zip
+          }
+          $actualHash = (Get-FileHash bundle.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) { throw "Bundle checksum mismatch: $actualHash != $expectedHash" }
+          New-Item -ItemType Directory -Force bundle | Out-Null
+          tar -xf bundle.zip -C bundle
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to extract bundle.zip' }
           $pairs = @(Get-ChildItem bundle -Filter 'payload-v*.manifest.json')
           if ($pairs.Count -ne 1) { throw 'Expected one signed payload' }
           $version = [uint64]((Get-Content $pairs[0].FullName -Raw | ConvertFrom-Json).version)
           if ($version -ne $expected) { throw "Bundle payload version $version != code($env:NEXT_TAG) = $expected (re-run app-release to sign the bundle for this tag)" }
           "OPENARK_VERSION=$expected" >> $env:GITHUB_ENV
           "OPENARK_BUNDLE=$PWD\bundle" >> $env:GITHUB_ENV
+          "OPENARK_BUNDLE_SHA256_VERIFIED=$actualHash" >> $env:GITHUB_ENV
       - name: Build standalone installer
         shell: bash
         env:
@@ -119,6 +180,7 @@ jobs:
         shell: bash
         run: bun tools/prove-standalone.ts
       - name: Stage OpenARK.exe and its SHA-256 manifest
+        id: stage
         shell: bash
         env:
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
@@ -134,8 +196,9 @@ jobs:
           printf '%s  OpenARK-%s.exe\n' "$HASH" "$NEXT_TAG" > "dist-release/OpenARK-${NEXT_TAG}.exe.sha256"
           cat "dist-release/OpenARK-${NEXT_TAG}.exe.sha256"
           (cd dist-release && sha256sum -c OpenARK.exe.sha256 && sha256sum -c "OpenARK-${NEXT_TAG}.exe.sha256")
+          echo "exe_sha256=$HASH" >> "$GITHUB_OUTPUT"
           ls -l dist-release
-      - name: Upload release assets (rehearsal output)
+      - name: Upload release assets (artifact output)
         uses: actions/upload-artifact@v4
         with:
           name: OpenARK-${{ steps.plan.outputs.next_tag }}
@@ -147,6 +210,52 @@ jobs:
             dist-release/ark-payload.dll
             dist-release/ark-payload.manifest.json
             dist-release/source-commit.txt
+      - name: Publish SHA-keyed prebuild draft release
+        if: steps.plan.outputs.mode == 'prebuild'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+          SHA12: ${{ steps.plan.outputs.sha12 }}
+          DRAFT_TAG: ${{ steps.plan.outputs.draft_tag }}
+          EXE_INPUTS: ${{ steps.plan.outputs.exe_inputs }}
+          PAYLOAD_INPUTS: ${{ steps.plan.outputs.payload_inputs }}
+          EXE_SHA256: ${{ steps.stage.outputs.exe_sha256 }}
+          BUNDLE_TAG: ${{ inputs.bundle_tag }}
+        run: |
+          # Replace any prior draft for this exact tag+SHA (by numeric id so duplicates are cleaned too).
+          gh api "repos/${GH_REPO}/releases?per_page=50" --jq ".[] | select(.draft == true and .tag_name == \"${DRAFT_TAG}\") | .id" | while read -r rid; do
+            [ -n "$rid" ] && gh api -X DELETE "repos/${GH_REPO}/releases/${rid}"
+          done
+          NOTES=$(cat <<EOF
+          openark-prebuild-v1
+          sha: ${GITHUB_SHA}
+          tag: ${NEXT_TAG}
+          code: ${OPENARK_VERSION}
+          exe_inputs: ${EXE_INPUTS}
+          payload_inputs: ${PAYLOAD_INPUTS}
+          bundle_sha256: ${OPENARK_BUNDLE_SHA256_VERIFIED}
+          exe_sha256: ${EXE_SHA256}
+          workflow_run_id: ${GITHUB_RUN_ID}
+          EOF
+          )
+          gh release create "$DRAFT_TAG" dist-release/* \
+            -R "$GH_REPO" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "Prebuild ${NEXT_TAG} (${SHA12})" \
+            --notes "$NOTES"
+          # Clean up the temporary input bundle draft now that it is embedded in the clean exe draft.
+          if [[ "$BUNDLE_TAG" == prebuild-bundle-* ]]; then
+            gh api "repos/${GH_REPO}/releases?per_page=50" --jq ".[] | select(.draft == true and .tag_name == \"${BUNDLE_TAG}\") | .id" | while read -r rid; do
+              [ -n "$rid" ] && gh api -X DELETE "repos/${GH_REPO}/releases/${rid}" || true
+            done
+          fi
+          # Keep the 4 newest prebuild-v* drafts so old landed commits do not accumulate.
+          gh api "repos/${GH_REPO}/releases?per_page=50" --jq '[.[] | select(.draft == true and (.tag_name | startswith("prebuild-v")))] | sort_by(.created_at) | reverse | .[4:] | .[].id' | while read -r rid; do
+            [ -n "$rid" ] && gh api -X DELETE "repos/${GH_REPO}/releases/${rid}" || true
+          done
       - name: Tag and publish GitHub Release
         if: steps.plan.outputs.mode == 'publish'
         shell: bash
@@ -166,14 +275,19 @@ jobs:
         env:
           MODE: ${{ steps.plan.outputs.mode }}
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+          DRAFT_TAG: ${{ steps.plan.outputs.draft_tag }}
+          EXE_SHA256: ${{ steps.stage.outputs.exe_sha256 }}
         run: |
           {
             echo "## Release ($MODE)"
             echo ""
             echo "- Next tag: \`$NEXT_TAG\`"
-            echo "- Assets: \`OpenARK.exe\`, \`OpenARK.exe.sha256\`"
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- OpenARK.exe SHA-256: \`$EXE_SHA256\`"
             if [ "$MODE" = "publish" ]; then
               echo "- Published: https://github.com/${{ github.repository }}/releases/tag/$NEXT_TAG"
+            elif [ "$MODE" = "prebuild" ]; then
+              echo "- Prebuild draft ready: \`$DRAFT_TAG\` (invisible to players; promoted by \`openark train\`)"
             else
               echo "- Rehearsal only: nothing tagged or published."
             fi
