@@ -1,13 +1,18 @@
 //! World rules, wild dino spawners, harvest resource repopulation, and supply crates
-//! (`ANPCZoneManager`, `FNPCSpawnEntry`, `FSupplyCrateItemSet`, `FSupplyCrateItemEntry`).
+//! (`ANPCZoneManager`, `FNPCSpawnEntry`, `ASupplyCrateSpawningVolume`,
+//! `APrimalStructureItemContainer_SupplyCrate`, `FSupplyCrateItemSet`, `FSupplyCrateItemEntry`).
 //!
-//! Verified against `ShooterGameServer.pdb`:
-//! - `ANPCZoneManager` (1536 bytes: `MinDesiredNumberOfNPC` +0x04dc, `MaxNumberOfNPC` +0x04e4,
-//!   `DesiredNumberOfNPCMultiplier` +0x04e8, `TheMinimumPlayerDistanceFromSpawnPoint` +0x04fc,
-//!   `TheMinimumTamedDinoDistanceFromSpawnPoint` +0x0530, `TheMinimumStructureDistanceFromSpawnPoint` +0x0534,
-//!   `NPCLerpToMaxRandomBaseLevel` +0x0538, `NPCSpawnEntries` +0x0570, `NPCSpawnLimits` +0x0580)
-//! - `FNPCSpawnEntry` (280 bytes: `EntryWeight` +0x00d0, min/max level offsets & multipliers)
-//! - `FSupplyCrateItemSet` (64 bytes) & `FSupplyCrateItemEntry` (144 bytes)
+//! Audited 1:1 against decompiled `ShooterGameServer.exe` C++ source:
+//! - `ANPCZoneManager::CheckIncreaseNPC` (`0x1403b0290`: randomized respawn interval `[min, max]`)
+//! - `ANPCZoneManager::IsValidNPCEntry` (`0x1403b0970`: `round(cap * pct).max(1)` per-class cap)
+//! - `ANPCZoneManager::SpawnFromEntries` (`0x1403b2250`) & `SpawnNPC` (`0x1403b94f0`)
+//! - `ASupplyCrateSpawningVolume::ASupplyCrateSpawningVolume` (`0x140ff0920`)
+//! - `APrimalStructureItemContainer_SupplyCrate::APrimalStructureItemContainer_SupplyCrate` (`0x1409dbaf0`:
+//!   `InitialTimeToLoseHealth = 120s`, `IntervalTimeToLoseHealth = 20s`, `IntervalPercentHealthToLose = 0.1`,
+//!   `AboveOneExtraQualityMultiplier = 1.2`)
+//! - `APrimalStructureItemContainer_SupplyCrate::GenerateCrateItems` (`0x1409dc9c0`)
+//! - `APrimalStructureItemContainer_SupplyCrate::LoseHealth` (`0x1409dc2f0`) & `StartLosingHealth` (`0x1409dc460`)
+//! - `UPrimalInventoryComponent::GenerateCrateItems` (`0x140789ea0`)
 
 use std::collections::HashMap;
 
@@ -129,6 +134,10 @@ pub struct NpcZoneManager {
     pub max_npcs: u32,
     pub desired_npc_multiplier: f32,
     pub increase_interval_secs: f32,
+    /// `TheIncreaseNPCIntervalMax` (`ANPCZoneManager::CheckIncreaseNPC` `0x1403b0290`):
+    /// when `> 0.0`, next interval is uniform in `[increase_interval_secs, increase_interval_max_secs]`.
+    pub increase_interval_max_secs: f32,
+    pub next_increase_interval_secs: f32,
     pub min_player_distance: f32,
     pub min_structure_distance: f32,
     pub min_tamed_dino_distance: f32,
@@ -146,6 +155,8 @@ impl NpcZoneManager {
             max_npcs,
             desired_npc_multiplier: 1.0,
             increase_interval_secs: 60.0,
+            increase_interval_max_secs: 0.0,
+            next_increase_interval_secs: -1.0,
             min_player_distance: 4500.0,
             min_structure_distance: 3500.0,
             min_tamed_dino_distance: 2500.0,
@@ -167,14 +178,18 @@ impl NpcZoneManager {
         scaled.min(self.max_npcs)
     }
 
-    /// Checks whether `dino_class` is below its `FNPCSpawnLimit` cap.
+    /// Checks whether `dino_class` is below its `FNPCSpawnLimit` cap, matching
+    /// `ANPCZoneManager::IsValidNPCEntry` (`0x1403b0970`, lines 4617-4622):
+    /// `max_for_class = round(UseDesiredNumberOfNPC * pct).max(1)`.
     pub fn is_class_under_limit(&self, dino_class: &str) -> bool {
         let cap = self.effective_desired_cap();
         if self.total_active() >= cap {
             return false;
         }
         if let Some(lim) = self.limits.iter().find(|l| l.dino_class == dino_class) {
-            let max_for_class = ((cap as f32) * lim.max_percentage_of_desired_num).ceil() as u32;
+            let max_for_class = ((cap as f32) * lim.max_percentage_of_desired_num)
+                .round()
+                .max(1.0) as u32;
             let current = self.active_counts.get(dino_class).copied().unwrap_or(0);
             return current < max_for_class;
         }
@@ -240,10 +255,20 @@ impl NpcZoneManager {
         if !self.enabled || candidate_points.is_empty() {
             return spawned;
         }
-        if (world_time - self.last_increase_time) < self.increase_interval_secs as f64 {
+        if self.next_increase_interval_secs < 0.0 {
+            self.next_increase_interval_secs = if self.increase_interval_max_secs > 0.0 {
+                self.increase_interval_secs
+                    + (self.increase_interval_max_secs - self.increase_interval_secs)
+                        * rng.next_f32()
+            } else {
+                self.increase_interval_secs
+            };
+        }
+        if (world_time - self.last_increase_time) < self.next_increase_interval_secs as f64 {
             return spawned;
         }
         self.last_increase_time = world_time;
+        self.next_increase_interval_secs = -1.0;
 
         let cap = self.effective_desired_cap();
         while self.total_active() < cap {
@@ -425,6 +450,40 @@ pub struct SupplyCrateDrop {
     pub is_blueprint: bool,
 }
 
+/// Exact `APrimalStructureItemContainer_SupplyCrate::GenerateCrateItems` (`0x1409dc9c0`, lines 738-751):
+/// scales a crate's quality multiplier above `1.0` by `AboveOneExtraQualityMultiplier` (default `1.2`).
+#[inline]
+pub fn scale_crate_quality_mult(raw_mult: f32, above_one_extra_mult: f32) -> f32 {
+    if raw_mult > 1.0 {
+        (raw_mult - 1.0) * above_one_extra_mult + 1.0
+    } else {
+        raw_mult
+    }
+}
+
+/// Computes remaining supply crate health fraction (`[0.0, 1.0]`) after `elapsed_since_landed_secs`,
+/// matching `APrimalStructureItemContainer_SupplyCrate::BeginPlay` (`0x1409dbf00`),
+/// `StartLosingHealth` (`0x1409dc460`), and `LoseHealth` (`0x1409dc2f0`):
+/// defaults `initial_delay = 120.0`, `interval = 20.0`, `pct_per_interval = 0.1`
+/// (first tick at `120s`, empty/destroyed at `300s`).
+#[inline]
+pub fn crate_health_fraction_at(
+    elapsed_since_landed_secs: f32,
+    initial_time_to_lose_health: f32,
+    interval_time_to_lose_health: f32,
+    interval_percent_health_to_lose: f32,
+) -> f32 {
+    if elapsed_since_landed_secs < initial_time_to_lose_health
+        || interval_time_to_lose_health <= 0.0
+        || interval_percent_health_to_lose <= 0.0
+    {
+        return 1.0;
+    }
+    let after_initial = elapsed_since_landed_secs - initial_time_to_lose_health;
+    let ticks = 1.0 + (after_initial / interval_time_to_lose_health).floor();
+    (1.0 - ticks * interval_percent_health_to_lose).max(0.0)
+}
+
 /// Power-curved interpolation matching UE4/ASE loot roll formula:
 /// `min + (max - min) * rng.powf(power)`.
 #[inline]
@@ -436,12 +495,28 @@ fn power_roll(min: f32, max: f32, power: f32, u: f32) -> f32 {
     min + (max - min) * u.clamp(0.0, 1.0).powf(p)
 }
 
+/// Exact `UPrimalInventoryComponent::GenerateCrateItems` (`0x140789ea0`) integer roll:
+/// `min + round((max - min) * rng.powf(power))` (MSVC half-up round).
+#[inline]
+fn power_roll_int(min: f32, max: f32, power: f32, u: f32) -> i32 {
+    if max <= min {
+        return min as i32;
+    }
+    let p = if power > 0.0 { power } else { 1.0 };
+    let delta = (max - min) * u.clamp(0.0, 1.0).powf(p);
+    (min + delta.round()) as i32
+}
+
 /// Supply crate loot generator & spawn timer (`APrimalStructureItemContainer_SupplyCrate`).
 #[derive(Clone, Debug)]
 pub struct SupplyCrateSpawner {
     pub sets: Vec<SupplyCrateItemSet>,
     pub spawn_interval_secs: f32,
     pub crate_lifetime_secs: f32,
+    /// `MinQualityMultiplier` / `MaxQualityMultiplier` / `AboveOneExtraQualityMultiplier` (`0x1409dbaf0`: 1.0, 1.0, 1.2).
+    pub min_quality_mult: f32,
+    pub max_quality_mult: f32,
+    pub above_one_extra_quality_mult: f32,
     pub last_spawn_time: f64,
     pub active_crate_despawn_time: Option<f64>,
 }
@@ -452,12 +527,16 @@ impl SupplyCrateSpawner {
             sets,
             spawn_interval_secs,
             crate_lifetime_secs,
+            min_quality_mult: 1.0,
+            max_quality_mult: 1.0,
+            above_one_extra_quality_mult: 1.2,
             last_spawn_time: -1e9,
             active_crate_despawn_time: None,
         }
     }
 
-    /// Generates loot items for one crate drop according to `FSupplyCrateItemSet` / `FSupplyCrateItemEntry`.
+    /// Generates loot items for one crate drop according to `APrimalStructureItemContainer_SupplyCrate::GenerateCrateItems`
+    /// (`0x1409dc9c0`) and `UPrimalInventoryComponent::GenerateCrateItems` (`0x140789ea0`).
     pub fn roll_loot(
         &self,
         loot_quality_mult: f32,
@@ -483,14 +562,22 @@ impl SupplyCrateSpawner {
             return drops;
         }
 
-        let num_items = power_roll(
+        let num_items = power_roll_int(
             chosen_set.min_num_items,
             chosen_set.max_num_items,
             chosen_set.num_items_power,
             rng.next_f32(),
         )
-        .round()
-        .max(1.0) as usize;
+        .max(1) as usize;
+
+        let eff_min_q_mult = scale_crate_quality_mult(
+            self.min_quality_mult,
+            self.above_one_extra_quality_mult,
+        ) * loot_quality_mult.max(0.0);
+        let eff_max_q_mult = scale_crate_quality_mult(
+            self.max_quality_mult,
+            self.above_one_extra_quality_mult,
+        ) * loot_quality_mult.max(0.0);
 
         let mut available: Vec<usize> = (0..chosen_set.entries.len()).collect();
         for _ in 0..num_items {
@@ -520,20 +607,16 @@ impl SupplyCrateSpawner {
                 available[picked_pos]
             };
             let entry = &chosen_set.entries[entry_idx];
-            let qty = power_roll(
+            let qty = power_roll_int(
                 entry.min_quantity,
                 entry.max_quantity,
                 entry.quantity_power,
                 rng.next_f32(),
             )
-            .round()
-            .max(1.0) as u32;
-            let quality = power_roll(
-                entry.min_quality,
-                entry.max_quality,
-                entry.quality_power,
-                rng.next_f32(),
-            ) * loot_quality_mult.max(0.0);
+            .max(1) as u32;
+            let q_lo = entry.min_quality * eff_min_q_mult;
+            let q_hi = entry.max_quality * eff_max_q_mult;
+            let quality = power_roll(q_lo, q_hi, entry.quality_power, rng.next_f32());
             let is_bp = entry.force_blueprint || rng.next_f32() < entry.chance_to_be_blueprint;
             drops.push(SupplyCrateDrop {
                 item_class: entry.item_class.clone(),

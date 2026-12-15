@@ -1,9 +1,16 @@
 //! Structures, tribes, alliances, snap-point validation, foundation support, and decay
 //! (`APrimalStructure`, `FPrimalStructureSnapPoint`).
 //!
-//! Verified against `ShooterGameServer.pdb`:
-//! - `APrimalStructure::GetStructureDemolishTime` (`0x00969100`)
-//! - `APrimalStructure` decay, pickup, demolish, foundation support, and tribe rank fields
+//! Audited 1:1 against decompiled `ShooterGameServer.exe` C++ source:
+//! - `APrimalStructure::AllowStructureAccess` (`0x140960350`)
+//! - `APrimalStructure::IsAllowedToDemolish` (`0x14097bf80`)
+//! - `APrimalStructure::Demolish` (`0x140950720`: health-fraction-scaled resource refund)
+//! - `APrimalStructure::GetStructureDemolishTime` (`0x140969100`: `bIsCoreStructure` fast decay)
+//! - `APrimalStructure::IsOnlyLinkedToFastDecayStructures` (`0x1409693e0`)
+//! - `APrimalStructure::CanPickupStructureFromRecentPlacement` (`0x14095ec00`: `hp/max >= 0.9999`, `<`)
+//! - `APrimalStructure::IsRepairAllowed` (`0x14097c4c0`) & `RepairCheckTimer` (`0x1409563e0`)
+//! - `UPrimalItem::TestMeetsCraftingRequirementsPercent` (`0x1407f96f0`: `RepairResourceRequirementMultiplier = 0.5`)
+//! - `APrimalStructure::TakeDamage` (`0x140943bb0`)
 //! - `FPrimalStructureSnapPoint` (200-byte struct)
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -61,6 +68,7 @@ pub struct TribeRegistry {
 }
 
 impl TribeRegistry {
+    #[allow(clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self::default()
     }
@@ -131,10 +139,8 @@ impl TribeRegistry {
         structure: &Structure,
         supplied_pin: Option<i32>,
     ) -> bool {
-        if structure.is_pin_locked() {
-            if supplied_pin == structure.pin_code {
-                return true;
-            }
+        if structure.is_pin_locked() && supplied_pin == structure.pin_code {
+            return true;
         }
         if structure.original_placer_player_id == player_id {
             return true;
@@ -259,7 +265,13 @@ pub struct Structure {
     pub max_health: f32,
     pub last_damaged_time: f64,
     pub repair_cooldown_secs: f32,
+    /// `UPrimalItem::RepairResourceRequirementMultiplier` (`UPrimalItem::UPrimalItem` `0x1407a4cb0` CDO default `0.5`).
+    pub repair_resource_requirement_mult: f32,
+    /// `APrimalStructure::RepairPercentPerInterval` (`0x1409563e0`: `0.033333` per 1 s tick).
+    pub repair_percent_per_sec: f32,
     pub is_foundation: bool,
+    /// `bIsCoreStructure` (`0x140969100`: fast decay applies to unsnapped core structures like pillars).
+    pub is_core_structure: bool,
     pub requires_foundation_support: bool,
     /// `MaximumFoundationSupport2DBuildDistance` (+0x0718), standard ASE `600.0` cm (2 ceilings).
     pub max_foundation_support_dist_2d: f32,
@@ -296,6 +308,7 @@ pub struct Structure {
 }
 
 impl Structure {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: StructureId,
         class_name: impl Into<String>,
@@ -320,7 +333,10 @@ impl Structure {
             max_health,
             last_damaged_time: -1e9,
             repair_cooldown_secs: 180.0,
+            repair_resource_requirement_mult: 0.5,
+            repair_percent_per_sec: 0.033_333,
             is_foundation,
+            is_core_structure: is_foundation,
             requires_foundation_support: !is_foundation,
             max_foundation_support_dist_2d: 600.0,
             snap_type_flags: if is_foundation { 0x1 } else { 0x2 },
@@ -350,7 +366,10 @@ impl Structure {
         self.pin_code.is_some()
     }
 
-    /// Exact `APrimalStructure::GetStructureDemolishTime` (`0x00969100`).
+    /// Exact `APrimalStructure::GetStructureDemolishTime` (`0x140969100`):
+    /// returns `fast_decay_interval_secs` when `bFastDecayUnsnappedCoreStructures` is enabled,
+    /// `bIsCoreStructure` is true, `!bRequiresGroundedPlacement`, and `linked_structures.is_empty()`
+    /// (`IsOnlyLinkedToFastDecayStructures` `0x1409693e0`).
     pub fn demolish_time_secs(
         &self,
         fast_decay_unsnapped_enabled: bool,
@@ -358,9 +377,8 @@ impl Structure {
         zone_decay_mult: f32,
         pve_decay_period_mult: f32,
     ) -> f32 {
-        // Fast-decay branch (0x00969144..0x009691e6): unsnapped lone structure gets FastDecayInterval.
         if fast_decay_unsnapped_enabled
-            && !self.was_placement_snapped
+            && self.is_core_structure
             && !self.requires_grounded_placement
             && self.linked_structures.is_empty()
         {
@@ -410,21 +428,25 @@ impl Structure {
         self.health <= 0.0
     }
 
-    /// Computes crafting resources required to repair missing HP (`ceil(cost * missing_frac)`),
-    /// or `None` if full HP or still within post-damage repair cooldown.
+    /// Computes crafting resources required to repair missing HP matching
+    /// `UPrimalItem::TestMeetsCraftingRequirementsPercent` (`0x1407f96f0`) and
+    /// `APrimalStructure::IsRepairAllowed` (`0x14097c4c0`):
+    /// `ceil(cost * RepairResourceRequirementMultiplier * (1.0 - health / max_health))`,
+    /// returning `None` if full HP or `world_time <= last_damaged_time + repair_cooldown_secs`.
     pub fn repair_cost(&self, world_time: f64) -> Option<Vec<CraftingRequirement>> {
         if self.health >= self.max_health || self.max_health <= 0.0 {
             return None;
         }
-        if (world_time - self.last_damaged_time) < self.repair_cooldown_secs as f64 {
+        if world_time <= self.last_damaged_time + self.repair_cooldown_secs as f64 {
             return None;
         }
-        let missing_frac = ((self.max_health - self.health) / self.max_health).clamp(0.0, 1.0);
+        let missing_frac = (1.0 - (self.health / self.max_health)).clamp(0.0, 1.0);
+        let mult = self.repair_resource_requirement_mult.max(0.0);
         let cost = self
             .crafting_cost
             .iter()
             .filter_map(|req| {
-                let q = ((req.quantity as f32) * missing_frac).ceil() as u32;
+                let q = ((req.quantity as f32) * mult * missing_frac).ceil() as u32;
                 (q > 0).then(|| CraftingRequirement {
                     item_class: req.item_class.clone(),
                     quantity: q,
@@ -434,12 +456,30 @@ impl Structure {
         Some(cost)
     }
 
-    /// Resources returned on demolish (`floor(cost * DemolishGiveItemCraftingResourcePercentage)`).
+    /// Advances gradual structure repair matching `APrimalStructure::RepairCheckTimer` (`0x1409563e0`):
+    /// restores `RepairPercentPerInterval * max_health` per second until full. Returns `true` when full.
+    pub fn tick_repair(&mut self, dt: f32) -> bool {
+        if dt <= 0.0 || self.max_health <= 0.0 || self.health >= self.max_health {
+            return self.health >= self.max_health;
+        }
+        self.health = (self.health + self.repair_percent_per_sec * self.max_health * dt)
+            .min(self.max_health);
+        self.health >= self.max_health
+    }
+
+    /// Resources returned on demolish matching `APrimalStructure::Demolish` (`0x140950720`):
+    /// `floor(DemolishGiveItemCraftingResourcePercentage * (health / max_health) * cost)`.
     pub fn demolish_returns(&self) -> Vec<CraftingRequirement> {
+        let hp_frac = if self.max_health > 0.0 {
+            (self.health / self.max_health).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         self.crafting_cost
             .iter()
             .filter_map(|req| {
-                let q = ((req.quantity as f32) * self.demolish_return_percentage).floor() as u32;
+                let q = ((req.quantity as f32) * self.demolish_return_percentage * hp_frac).floor()
+                    as u32;
                 (q > 0).then(|| CraftingRequirement {
                     item_class: req.item_class.clone(),
                     quantity: q,
@@ -448,10 +488,15 @@ impl Structure {
             .collect()
     }
 
-    /// Whether pickup is still allowed (`world_time <= PickupAllowedBeforeNetworkTime` or `always_allow_pickup`).
+    /// Whether pickup is still allowed matching `APrimalStructure::CanPickupStructureFromRecentPlacement`
+    /// (`0x14095ec00`): requires `health / max_health >= 0.9999` and (`always_allow_pickup` or
+    /// strict `world_time < PickupAllowedBeforeNetworkTime`).
     #[inline]
     pub fn can_pickup(&self, world_time: f64, always_allow_pickup: bool) -> bool {
-        self.health > 0.0 && (always_allow_pickup || world_time <= self.pickup_allowed_before_time)
+        if self.max_health <= 0.0 || (self.health / self.max_health) < 0.9999 {
+            return false;
+        }
+        always_allow_pickup || world_time < self.pickup_allowed_before_time
     }
 }
 
@@ -506,6 +551,7 @@ pub struct StructureWorld {
 }
 
 impl StructureWorld {
+    #[allow(clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
             structures: HashMap::new(),
@@ -566,12 +612,12 @@ impl StructureWorld {
         }
         let id = structure.id;
         let mut s = structure;
-        if let Some(parent_id) = link_to {
-            if let Some(parent) = self.structures.get_mut(&parent_id) {
-                parent.linked_structures.push(id);
-                s.linked_structures.push(parent_id);
-                s.was_placement_snapped = true;
-            }
+        if let Some(parent_id) = link_to
+            && let Some(parent) = self.structures.get_mut(&parent_id)
+        {
+            parent.linked_structures.push(id);
+            s.linked_structures.push(parent_id);
+            s.was_placement_snapped = true;
         }
         self.structures.insert(id, s);
         Ok(id)
@@ -609,14 +655,14 @@ impl StructureWorld {
                 ),
                 _ => false,
             };
-            if needs_collapse {
-                if let Some(collapsed) = self.structures.remove(&curr_id) {
-                    destroyed.push(curr_id);
-                    for n_id in collapsed.linked_structures {
-                        if let Some(n) = self.structures.get_mut(&n_id) {
-                            n.linked_structures.retain(|&x| x != curr_id);
-                            queue.push_back(n_id);
-                        }
+            if needs_collapse
+                && let Some(collapsed) = self.structures.remove(&curr_id)
+            {
+                destroyed.push(curr_id);
+                for n_id in collapsed.linked_structures {
+                    if let Some(n) = self.structures.get_mut(&n_id) {
+                        n.linked_structures.retain(|&x| x != curr_id);
+                        queue.push_back(n_id);
                     }
                 }
             }

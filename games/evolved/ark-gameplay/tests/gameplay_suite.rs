@@ -8,8 +8,8 @@ use ark_gameplay::combat::{
 };
 use ark_gameplay::inventory::{
     ContainerSpoilPreset, CraftingRecipe, CraftingRequirement, EngramBook, EngramEntry,
-    EngramOverride, EquipmentSlot, Inventory, ItemQualityTier, ItemStat, ItemStatInfo, PrimalItem,
-    quality_def_for_rating,
+    EngramOverride, EquipmentSlot, ITEM_STAT_COUNT, Inventory, ItemQualityTier, ItemStat,
+    ItemStatInfo, PrimalItem, compute_item_rating, quality_def_for_rating,
 };
 use ark_gameplay::save_bridge::{
     apply_cdo_status_defaults, item_from_save_object, status_from_save_object,
@@ -18,11 +18,12 @@ use ark_gameplay::save_bridge::{
 use ark_package::props::{Prop as PkgProp, Props as PkgProps, Tag as PkgTag, Value as PkgValue};
 use ark_gameplay::spawners::{
     DifficultyConfig, HarvestNode, NpcSpawnEntry, NpcSpawnLimit, NpcZoneManager,
-    SupplyCrateItemEntry, SupplyCrateItemSet, SupplyCrateSpawner,
+    SupplyCrateItemEntry, SupplyCrateItemSet, SupplyCrateSpawner, crate_health_fraction_at,
+    scale_crate_quality_mult,
 };
 use ark_gameplay::status::{
     CharacterStatus, STAT_COUNT, Stat, StatMultipliers, StatusSpeciesDefaults, StatusTickInput,
-    XpRamp, scale_insulation, tribe_shared_xp,
+    XpRamp, XpType, scale_insulation, tribe_shared_xp,
 };
 use ark_gameplay::structures::{
     SnapPoint, Structure, StructureMaterial, StructureWorld, TribeGovernance, TribeRegistry,
@@ -131,7 +132,11 @@ fn player_xp_levelup_encumbrance_temperature_and_torpor_lifecycle() {
     let r1 = p.tick_status(1.0, &tick_in);
     assert!(p.flags.encumbered && !p.flags.immobile);
     assert!(r1.movement_speed_modifier > 0.0 && r1.movement_speed_modifier < 0.5);
-    assert!(p.flags.hypothermic); // -20 + (100 + 9)*0.06 = -13.46 < 0
+    // RefreshTemperature (0x14056e190): hypo_insul = (100 + 2*2)*1.125 = 117.0,
+    // effective_hypo_threshold = 15.0 - 117.0 * 0.1 = 3.3 C; ambient -20.0 < 3.3 -> hypothermic.
+    assert!(p.flags.hypothermic);
+    approx_eq(p.hypo_insulation, 117.0, 1e-4);
+    approx_eq(p.effective_hypo_threshold, 3.3, 1e-4);
 
     tick_in.inventory_weight = 110.0;
     let r2 = p.tick_status(1.0, &tick_in);
@@ -139,13 +144,16 @@ fn player_xp_levelup_encumbrance_temperature_and_torpor_lifecycle() {
     approx_eq(r2.movement_speed_modifier, 0.0, 1e-6);
     approx_eq(r2.jump_z_modifier, 0.0, 1e-6);
 
-    // Unconsciousness entry & wake-up
+    // Unconsciousness entry & wake-up (0x14056ec70: KO threshold = 50 + fort * 0.5 = 51.0,
+    // wakes up at 0 torpor after 1s torpor recovery delay).
     p.modify_stat(Stat::Torpidity, 60.0, 12.0);
+    tick_in.world_time = 12.5;
     tick_in.inventory_weight = 0.0;
     tick_in.ambient_temperature_c = 22.0;
-    let r_ko = p.tick_status(1.0, &tick_in);
+    let r_ko = p.tick_status(0.25, &tick_in);
     assert!(r_ko.fell_unconscious && p.flags.unconscious);
-    let r_wake = p.tick_status(60.0, &tick_in);
+    tick_in.world_time = 14.0;
+    let r_wake = p.tick_status(70.0, &tick_in);
     assert!(r_wake.woke_up && !p.flags.unconscious);
 }
 
@@ -175,12 +183,13 @@ fn armor_mitigation_headshot_imprint_torpor_and_taming_formulas() {
         ..Default::default()
     };
     let res = resolve_damage(&hit, 0.0, 0.0, &armor_cfg);
-    // pre_armor = 35 * 3.0 * (1 - 0.3) = 73.5
+    // pre_armor = 35 * (1 - 0.3) * 3.0 = 73.5
     approx_eq(res.pre_armor_damage, 73.5, 1e-4);
-    // final = 73.5 * 0.5 = 36.75
+    // final = 35 * 0.7 * 0.5 * 3.0 = 36.75
     approx_eq(res.final_damage, 36.75, 1e-4);
-    // durability loss = (73.5 - 36.75) * 0.5 * 0.25 = 4.59375
-    approx_eq(res.armor_durability_loss, 4.59375, 1e-4);
+    // Exact APrimalCharacter::AdjustDamage (0x1404b9f40): armor durability loss runs BEFORE BoneDamageAdjusters!
+    // pre_bone = 35 * 0.7 = 24.5 -> post_armor_pre_bone = 12.25 -> blocked = 12.25 -> loss = 12.25 * 0.5 * 0.25 = 1.53125
+    approx_eq(res.armor_durability_loss, 1.53125, 1e-4);
     // instant torpor = 36.75 * 2.0 = 73.5; over-time = 36.75 * 2.5 = 91.875
     approx_eq(res.instant_torpor, 73.5, 1e-4);
     approx_eq(res.over_time_torpor, 91.875, 1e-4);
@@ -282,9 +291,10 @@ fn item_stat_modifier_spoilage_stacking_two_way_crafting_and_engrams() {
     assert_eq!(quality_def_for_rating(5.0).tier, ItemQualityTier::Journeyman);
     assert_eq!(quality_def_for_rating(12.0).tier, ItemQualityTier::Ascendant);
 
-    // Crafting skill bonus boosts blueprint roll monotonically
+    // Crafting skill bonus boosts blueprint roll monotonically (CraftingSkillQualityMultiplierMax = 0.05)
+    // extra_skill = 3.0 - 1.0 = 2.0; bonus = (0.05 * 1.0 * 0.5) * 2.0 = 0.05 -> floor(1000 * 1.05) = 1050
     let boosted = ItemStatInfo::apply_crafting_skill_bonus(1000, 3.0, 1.0, 0.5);
-    assert_eq!(boosted, 1500);
+    assert_eq!(boosted, 1050);
 
     // Inventory weight reduction, stack split/merge, spoilage across player -> fridge
     let mut player_inv = Inventory::new(100, 500.0, ContainerSpoilPreset::PlayerOrGround);
@@ -508,11 +518,14 @@ fn structures_tribes_snapping_support_cascade_and_decay() {
     assert!(f.can_pickup(1020.0, false));
     assert!(!f.can_pickup(1050.0, false));
     assert!(!f.take_damage(7500.0, 2000.0)); // 50% HP left
+    assert!(!f.can_pickup(1020.0, true)); // damaged structure cannot be picked up (0x14095ec00)
     assert!(f.repair_cost(2050.0).is_none()); // in cooldown
+    // RepairResourceRequirementMultiplier = 0.5 (0x1407f96f0): ceil(80 * 0.5 * 0.5) = 20, ceil(40 * 0.5 * 0.5) = 10
     let rep = f.repair_cost(2200.0).expect("repair allowed");
-    assert_eq!(rep[0].quantity, 40);
-    assert_eq!(rep[1].quantity, 20);
-    assert_eq!(f.demolish_returns()[0].quantity, 40);
+    assert_eq!(rep[0].quantity, 20);
+    assert_eq!(rep[1].quantity, 10);
+    // Demolish scales by current health fraction (0x140950720): floor(80 * 0.5 * 0.5) = 20
+    assert_eq!(f.demolish_returns()[0].quantity, 20);
 
     // Decay: Stone = 12 days = 1,036,800 s
     approx_eq(f.demolish_time_secs(true, 43_200.0, 1.0, 1.0), 1_036_800.0, 1e-1);
@@ -895,7 +908,7 @@ fn property_monotonicity_and_invariants_across_200_seeded_cases() {
         // 3. Damage blocked + final_damage == pre_armor_damage, durability loss >= 0
         let hit = DamageInput {
             base_damage: 1.0 + rng.next_f32() * 500.0,
-            victim_is_dino: rng.next_u32() % 2 == 0,
+            victim_is_dino: rng.next_u32().is_multiple_of(2),
             victim_armor: a1,
             bone_multiplier: 0.5 + rng.next_f32() * 3.0,
             damage_type: DamageTypeConfig::tranq_arrow(),
@@ -929,10 +942,11 @@ fn pdb_edge_cases_giga_negative_tame_add_fast_decay_engram_overrides_and_buff_po
     // Must be 80,000 - 63,000 = 17,000 (NOT 80,000 - 63,000 * 0.14 = 71,180!)
     approx_eq(giga.max_values[Stat::Health.index()], 17_000.0, 1e-2);
 
-    // 2. Unsnapped non-grounded lone structure gets FastDecayInterval (0x00969144..0x009691e6)
-    let lone_box = Structure::new(
+    // 2. Unsnapped non-grounded core structure (e.g., lone pillar) gets FastDecayInterval
+    //    (APrimalStructure::GetStructureDemolishTime 0x140969100).
+    let mut lone_pillar = Structure::new(
         99,
-        "StorageBox_Small",
+        "WoodPillar",
         StructureMaterial::Wood,
         Vec3::ZERO,
         100,
@@ -941,8 +955,9 @@ fn pdb_edge_cases_giga_negative_tame_add_fast_decay_engram_overrides_and_buff_po
         false,
         0.0,
     );
-    approx_eq(lone_box.demolish_time_secs(true, 43_200.0, 1.0, 1.0), 43_200.0, 1e-2);
-    approx_eq(lone_box.demolish_time_secs(false, 43_200.0, 1.0, 1.0), 8.0 * 86_400.0, 1e-1);
+    lone_pillar.is_core_structure = true;
+    approx_eq(lone_pillar.demolish_time_secs(true, 43_200.0, 1.0, 1.0), 43_200.0, 1e-2);
+    approx_eq(lone_pillar.demolish_time_secs(false, 43_200.0, 1.0, 1.0), 8.0 * 86_400.0, 1e-1);
 
     // 3. EngramOverride remove_prereq + level/cost override (first override wins)
     let mut book = EngramBook::new();
@@ -983,4 +998,231 @@ fn pdb_edge_cases_giga_negative_tame_add_fast_decay_engram_overrides_and_buff_po
     assert!(buffs.add_buff(b_replace, target, 20));
     assert_eq!(buffs.active[1].causer_id, 20);
     approx_eq(buffs.active[1].remaining_secs, 8.0, 1e-4);
+}
+
+// ============================================================================
+// 8. Stage 88.22 Decompiled C++ 1:1 Parity Tests
+// ============================================================================
+
+#[test]
+fn stage_88_22_status_decompile_parity_insulation_encumbrance_torpor_and_xp() {
+    let mults = StatMultipliers::official_defaults();
+    let mut p = CharacterStatus::new(StatusSpeciesDefaults::human_player(), [0; STAT_COUNT], false, &mults);
+    p.current_values[Stat::TemperatureFortitude.index()] = 20.0;
+
+    // 1. RefreshTemperature (0x14056e190): fort*2.0 + armor + default, whole sum * 1.125;
+    //    shifts thresholds by powf(insul, exp) * scaler.
+    let mut tick_in = StatusTickInput {
+        world_time: 100.0,
+        ambient_temperature_c: -5.0,
+        armor_hypo_insulation: 60.0,
+        armor_hyper_insulation: 20.0,
+        ..Default::default()
+    };
+    p.tick_status(1.0, &tick_in);
+    // hypo = (60 + 20*2) * 1.125 = 112.5 -> eff_hypo_thresh = 15.0 - 11.25 = 3.75 C
+    // hyper = (20 + 20*2) * 1.125 = 67.5 -> eff_hyper_thresh = 30.0 + 6.75 = 36.75 C
+    approx_eq(p.hypo_insulation, 112.5, 1e-4);
+    approx_eq(p.hyper_insulation, 67.5, 1e-4);
+    approx_eq(p.effective_hypo_threshold, 3.75, 1e-4);
+    approx_eq(p.effective_hyper_threshold, 36.75, 1e-4);
+    assert!(p.flags.hypothermic);
+    // TickStatus (0x140562300 @ 0x140563074): hp loss = Base*dt + PerDegree*(thresh - temp)
+    // = 0.1 * 1.0 + 0.02 * (3.75 - (-5.0)) = 0.1 + 0.175 = 0.275 (no dt on PerDegree!)
+    // At dt = 0.5: 0.1 * 0.5 + 0.02 * 8.75 = 0.225
+    let hp_before = p.current_values[Stat::Health.index()];
+    tick_in.world_time = 101.0;
+    p.tick_status(0.5, &tick_in);
+    approx_eq(hp_before - p.current_values[Stat::Health.index()], 0.225, 1e-4);
+
+    // 2. GetMovementSpeedModifier (0x14057ac90): speed *= 1 - frac^power, cutoff < 0.1 -> 0.0
+    p.flags.hypothermic = false;
+    p.flags.injured = false;
+    p.flags.winded = false;
+    p.current_values[Stat::Weight.index()] = 95.0; // frac = 0.95
+    // 1.0 - 0.95^12 = 0.45964...
+    approx_eq(p.movement_speed_modifier(false), 1.0 - 0.95f32.powf(12.0), 1e-5);
+    p.current_values[Stat::Weight.index()] = 99.5; // 1 - 0.995^12 = 0.058 < 0.1 -> 0.0
+    approx_eq(p.movement_speed_modifier(false), 0.0, 1e-6);
+
+    // 3. AdjustStatusValueModification (0x14056a6b0): 1.33 fortitude torpor resistance & decrease
+    let adj_inc = p.adjust_torpor_delta(100.0);
+    approx_eq(adj_inc, 100.0 / (0.017 * 1.33 * 20.0 + 1.0), 1e-4);
+    let adj_dec = p.adjust_torpor_delta(-10.0);
+    approx_eq(adj_dec, -10.0 * (0.012 * 1.33 * 20.0 + 1.0), 1e-4);
+
+    // 4. UpdatedCurrentStatusValue (0x14056ec70): KO threshold = 50 + clamp(fort * 0.5, 0, 199) = 60.0
+    p.current_values[Stat::Weight.index()] = 0.0;
+    p.modify_stat(Stat::Torpidity, 55.0, 200.0);
+    tick_in.world_time = 200.2;
+    tick_in.ambient_temperature_c = 22.0;
+    let r_awake = p.tick_status(0.1, &tick_in);
+    assert!(!r_awake.fell_unconscious && !p.flags.unconscious); // 55 < 60 (fortitude raised KO!)
+    // Also torpor must NOT decay within 1.0s of last increase (`UpdateStatusValue` 0x1405649d0)
+    approx_eq(p.current_values[Stat::Torpidity.index()], 55.0, 1e-5);
+
+    p.modify_stat(Stat::Torpidity, 5.0, 200.3); // now 60.0 == KO threshold
+    tick_in.world_time = 200.4;
+    let r_ko = p.tick_status(0.1, &tick_in);
+    assert!(r_ko.fell_unconscious && p.flags.unconscious);
+
+    // 5. GetStatusValueRecoveryRate (0x1405704b0): wild dino torpor decay scales by (max/orig)^0.525
+    let mut wild_pts = [0u8; STAT_COUNT];
+    wild_pts[Stat::Health.index()] = 99; // base level 100
+    let mut wild_rex = CharacterStatus::new(StatusSpeciesDefaults::rex(), wild_pts, false, &mults);
+    let max_t = wild_rex.max_values[Stat::Torpidity.index()];
+    let orig_t = wild_rex.original_max_torpor;
+    wild_rex.modify_stat(Stat::Torpidity, max_t, 0.0);
+    let rex_tick_in = StatusTickInput { world_time: 10.0, ..Default::default() };
+    wild_rex.tick_status(1.0, &rex_tick_in);
+    let expected_rate = -3.0 * 3.0 * (max_t / orig_t).powf(0.525);
+    approx_eq(wild_rex.current_values[Stat::Torpidity.index()], max_t + expected_rate, 1e-2);
+
+    // 6. AddExperience (0x140580d10): hardcoded * 4.0 official XP baseline
+    let ramp = XpRamp::stock_player(50);
+    let rules = ServerRules::default();
+    let (added, _) = p.add_experience_scaled(10.0, XpType::Kill, &rules, 2.0, &ramp);
+    // 10 * (1.0 * 4.0) * 1.0 (kill) * 2.0 (buff) = 80.0
+    approx_eq(added, 80.0, 1e-4);
+}
+
+#[test]
+fn stage_88_22_combat_taming_and_breeding_decompile_parity() {
+    let armor_cfg = ArmorConfig::default();
+
+    // 1. Mate boost outgoing (*1.33) and incoming (*0.67), plus Fortitude *1.33 torpor resistance
+    let hit = DamageInput {
+        base_damage: 100.0,
+        attacker_mate_boosted: true,
+        victim_mate_boosted: true,
+        victim_is_dino: false,
+        damage_type: DamageTypeConfig::tranq_arrow(),
+        ..Default::default()
+    };
+    let res = resolve_damage(&hit, 20.0, 0.017, &armor_cfg);
+    approx_eq(res.final_damage, 100.0 * 1.33 * 0.67, 1e-4);
+    let expected_fort_div = 1.0 + 0.017 * 1.33 * 20.0;
+    approx_eq(res.instant_torpor, (res.final_damage / expected_fort_div) * 2.0, 1e-4);
+
+    // 2. Taming ineffectiveness per bite divides by ACTUAL affinity gained
+    //    (APrimalDinoCharacter::ServerSleepingTick 0x140631e00 / TryMultiUse 0x140672d20)
+    let mults = StatMultipliers::official_defaults();
+    let mut rex = CharacterStatus::new(StatusSpeciesDefaults::rex(), [0; STAT_COUNT], false, &mults);
+    rex.flags.unconscious = true;
+    rex.modify_stat(Stat::Food, -500.0, 0.0);
+    let mut taming = TamingState::new(TamingConfig::rex(), 1, 1.0);
+    let kibble = TamingFoodPreference::standard(80.0, 5.0, 400.0);
+    // At stock base_tame_rate = 4.0, taming_speed = 1.0 -> gain = 1600.0;
+    // ineffectiveness += 20.0 / 1600.0 = 0.0125
+    taming.feed(&mut rex, &kibble, 1.0, 4.0, 1.0);
+    approx_eq(taming.current_affinity, 1600.0, 1e-3);
+    approx_eq(taming.ineffectiveness_modifier, 20.0 / 1600.0, 1e-6);
+
+    // 3. Waking tame damage resets CurrentTameAffinity (APrimalDinoCharacter::TakeDamage 0x14060b830)
+    let mut waking_cfg = TamingConfig::rex();
+    waking_cfg.is_waking_tame = true;
+    let mut waking = TamingState::new(waking_cfg, 10, 1.0);
+    waking.current_affinity = 500.0;
+    waking.on_damage_received(10.0, 1000.0);
+    approx_eq(waking.current_affinity, 0.0, 1e-6);
+
+    // 4. Baby food consumption lerp (`GetDinoFoodConsumptionRateMultiplier` 0x14056b8b0):
+    //    (1 - age) * 25.5 + age * 1.0 (NOT 1.0 + (1 - age) * 25.5!)
+    let mut breed = BreedingState::new(3600.0, 36_000.0, 9000.0);
+    approx_eq(breed.baby_food_consumption_multiplier(), 25.5, 1e-4);
+    approx_eq(breed.baby_stat_cap_fraction(0.1), 0.1, 1e-5);
+    breed.baby_age = 0.5;
+    approx_eq(breed.baby_food_consumption_multiplier(), 0.5 * 25.5 + 0.5, 1e-4);
+    approx_eq(breed.baby_stat_cap_fraction(0.1), 0.55, 1e-5);
+    breed.baby_age = 1.0;
+    approx_eq(breed.baby_food_consumption_multiplier(), 1.0, 1e-5);
+}
+
+#[test]
+fn stage_88_22_inventory_structures_buffs_and_spawners_decompile_parity() {
+    // 1. UPrimalGameData::GetItemQualityIndex (0x14072b4b0): strict `rating > threshold`
+    assert_eq!(quality_def_for_rating(1.25).tier, ItemQualityTier::Primitive);
+    assert_eq!(quality_def_for_rating(1.2501).tier, ItemQualityTier::Ramshackle);
+    assert_eq!(quality_def_for_rating(10.0).tier, ItemQualityTier::Mastercraft);
+    assert_eq!(quality_def_for_rating(10.01).tier, ItemQualityTier::Ascendant);
+
+    // 2. UPrimalItem::InitRandom ItemRating (Weight subtracts 0.3 * contrib, doesn't increment count)
+    let mut infos = [ItemStatInfo::default(); ITEM_STAT_COUNT];
+    infos[ItemStat::Armor.index()].used = true;
+    infos[ItemStat::MaxDurability.index()].used = true;
+    infos[ItemStat::Weight.index()].used = true;
+    let mut contribs = [0.0f32; ITEM_STAT_COUNT];
+    contribs[ItemStat::Armor.index()] = 4.0;
+    contribs[ItemStat::MaxDurability.index()] = 2.0;
+    contribs[ItemStat::Weight.index()] = 2.0;
+    // (4.0 + 2.0 - 2.0 * 0.3) / 2 = 5.4 / 2 = 2.7
+    approx_eq(compute_item_rating(&infos, &contribs), 2.7, 1e-5);
+
+    // 3. UPrimalInventoryComponent::ConsumeArmorDurability (0x1407797a0): full loss per piece
+    let mut inv = Inventory::new(50, 500.0, ContainerSpoilPreset::PlayerOrGround);
+    let armor_info = ItemStatInfo {
+        used: true,
+        initial_value_constant: 100.0,
+        ..Default::default()
+    };
+    for (name, slot) in [("Hat", EquipmentSlot::Hat), ("Shirt", EquipmentSlot::Shirt)] {
+        let mut piece = PrimalItem::resource(0, name, 1, 1, 1.0);
+        piece.uses_durability = true;
+        piece.durability = 100.0;
+        piece.max_durability = 100.0;
+        piece.equip_slot = Some(slot);
+        piece.stat_infos[ItemStat::Armor.index()] = armor_info;
+        inv.add_item(piece, 1.0);
+        let id = inv.items.last().unwrap().id;
+        assert!(inv.equip_item(id));
+    }
+    inv.consume_armor_durability(15.0);
+    // BOTH pieces lose 15.0 (NOT 7.5 each!)
+    approx_eq(inv.equipped[0].durability, 85.0, 1e-4);
+    approx_eq(inv.equipped[1].durability, 85.0, 1e-4);
+
+    // 4. Crafting skill bonus clamps to 0xFFFE and floors
+    assert_eq!(ItemStatInfo::apply_crafting_skill_bonus(65_000, 100.0, 1.0, 1.0), 0xFFFE);
+
+    // 5. Structure gradual repair (`RepairCheckTimer` 0x1409563e0)
+    let mut wall = Structure::new(1, "StoneWall", StructureMaterial::Stone, Vec3::ZERO, 1, 1, 10_000.0, false, 0.0);
+    wall.take_damage(5_000.0, 10.0);
+    assert!(!wall.tick_repair(1.0));
+    approx_eq(wall.health, 5_000.0 + 333.33, 1e-1);
+    assert!(wall.tick_repair(20.0));
+    approx_eq(wall.health, 10_000.0, 1e-3);
+
+    // 6. APrimalBuff::AddBuff (0x14043a5c0) stack cap rejection & bDeactivateAfterAddingXP (0x140431540)
+    let mut buffs = BuffContainer::new();
+    let player = BuffTargetKind { is_player: true, ..Default::default() };
+    let mut stacker = BuffDef::new("Buff_Stack2", 10.0);
+    stacker.stack_policy = BuffStackPolicy::StackUpTo(2);
+    assert!(buffs.add_buff(stacker.clone(), player, 1));
+    assert!(buffs.add_buff(stacker.clone(), player, 1));
+    assert!(!buffs.add_buff(stacker, player, 1)); // rejected at cap 2!
+
+    let mut xp_buff = BuffDef::new("Buff_InstantXP", 0.0);
+    xp_buff.xp_to_add = 50.0;
+    xp_buff.xp_to_add_rate = 25.0;
+    xp_buff.deactivate_after_adding_xp = true;
+    assert!(buffs.add_buff(xp_buff, player, 1));
+    let out = buffs.tick(2.0);
+    approx_eq(out.xp_granted, 50.0, 1e-4);
+    assert!(out.expired_classes.contains(&"Buff_InstantXP".to_string()));
+
+    // 7. ANPCZoneManager::IsValidNPCEntry (0x1403b0970): round(cap * pct).max(1)
+    let mut zone = NpcZoneManager::new(20, 20);
+    zone.limits.push(NpcSpawnLimit {
+        dino_class: "Rare_C".into(),
+        max_percentage_of_desired_num: 0.11, // 20 * 0.11 = 2.2 -> round = 2 (NOT ceil = 3!)
+    });
+    zone.active_counts.insert("Rare_C".into(), 2);
+    assert!(!zone.is_class_under_limit("Rare_C"));
+
+    // 8. Supply crate AboveOneExtraQualityMultiplier (1.2) & LoseHealth decay curve (120s + 9*20s = 300s)
+    approx_eq(scale_crate_quality_mult(2.0, 1.2), 2.2, 1e-5);
+    approx_eq(scale_crate_quality_mult(0.8, 1.2), 0.8, 1e-5);
+    approx_eq(crate_health_fraction_at(119.0, 120.0, 20.0, 0.1), 1.0, 1e-5);
+    approx_eq(crate_health_fraction_at(120.0, 120.0, 20.0, 0.1), 0.9, 1e-5);
+    approx_eq(crate_health_fraction_at(300.0, 120.0, 20.0, 0.1), 0.0, 1e-5);
 }

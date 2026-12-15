@@ -1,14 +1,14 @@
 //! Buffs & status effects (`APrimalBuff`).
 //!
-//! Verified against `ShooterGameServer.pdb`:
-//! - `APrimalBuff` fields (`DeactivateAfterTime` +0x0570, `ReceiveDamageMultiplier` +0x0578,
-//!   `MeleeDamageMultiplier` +0x057c, `ValuesToAddPerSecond[12]` +0x0584,
-//!   `CharacterAdd_DefaultHyperthermicInsulation` +0x0608, `CharacterAdd_DefaultHypothermicInsulation` +0x060c,
-//!   `UnsubmergedMaxSpeedModifier` +0x06c8, `SubmergedMaxSpeedModifier` +0x06c4,
-//!   `ActivePreventsBuffClasses` +0x07b0, `BuffToGiveOnDeactivation` +0x0798,
-//!   `XPEarningMultiplier` +0x07e0, `bAddExtendBuffTime` +0x07e9 bit 7,
-//!   `AddBuffMaxNumStacks` +0x08f4, `StaminaDrainMultiplier` +0x0984,
-//!   `ExtendBuffTimeOverride` +0x09a4).
+//! Audited 1:1 against decompiled `ShooterGameServer.exe` C++ source:
+//! - `APrimalBuff::AddBuff` (`0x14043a5c0`: `bPreventOn*` dino/player gates, `AddBuffMaxNumStacks`
+//!   rejection at cap, `bAddResetsBuffTime`, `bAddExtendBuffTime`)
+//! - `APrimalBuff::StaticAddBuff` (`0x14043c800`)
+//! - `APrimalBuff::ExtendBuffTime` (`0x14043df80`: requires `add > 0 && deactivate_after_time > 0`)
+//! - `APrimalBuff::Tick` (`0x140431540`: `XPtoAdd`, `bDeactivateAfterAddingXP`, `ValuesToAddPerSecond`)
+//! - `APrimalBuff::Deactivate` (`0x14042a370`: `BuffToGiveOnDeactivation`)
+//! - `APrimalBuff::SetupForInstigator` (`0x14042dc40`)
+//! - `APrimalBuff::BuffAdjustDamage` (`0x141394fe0`)
 
 use crate::status::STAT_COUNT;
 
@@ -80,6 +80,8 @@ pub struct BuffDef {
     /// `XPtoAdd` (+0x0624) & `XPtoAddRate` (+0x0628) (e.g., Explorer Note / Broth of Enlightenment).
     pub xp_to_add: f32,
     pub xp_to_add_rate: f32,
+    /// `bDeactivateAfterAddingXP` (`APrimalBuff::Tick` `0x140431540` line 11948).
+    pub deactivate_after_adding_xp: bool,
     pub prevent_jump: bool,
     pub prevent_dino_riding: bool,
     pub prevent_attack: bool,
@@ -112,24 +114,29 @@ impl BuffDef {
             values_to_add_per_sec: [0.0; STAT_COUNT],
             xp_to_add: 0.0,
             xp_to_add_rate: 0.0,
+            deactivate_after_adding_xp: false,
             prevent_jump: false,
             prevent_dino_riding: false,
             prevent_attack: false,
         }
     }
 
+    /// Exact `APrimalBuff::AddBuff` target checks (`0x14043a5c0`, lines 480-507):
+    /// `bPreventOnWildDino` and `bPreventOnBossDino` apply only when `target.is_dino`.
     pub fn allows_target(&self, target: BuffTargetKind) -> bool {
         if target.is_player && self.prevent_on_player {
             return false;
         }
-        if target.is_dino && self.prevent_on_dino {
-            return false;
-        }
-        if target.is_wild_dino && self.prevent_on_wild_dino {
-            return false;
-        }
-        if target.is_boss_dino && self.prevent_on_boss_dino {
-            return false;
+        if target.is_dino {
+            if self.prevent_on_dino {
+                return false;
+            }
+            if target.is_wild_dino && self.prevent_on_wild_dino {
+                return false;
+            }
+            if target.is_boss_dino && self.prevent_on_boss_dino {
+                return false;
+            }
         }
         true
     }
@@ -196,20 +203,28 @@ impl BuffContainer {
                     return true;
                 }
                 BuffStackPolicy::ExtendDuration => {
+                    // Exact `APrimalBuff::ExtendBuffTime` (0x14043df80):
+                    // fails if `existing.deactivate_after_time <= 0.0` or `add <= 0.0`.
                     let add = if def.extend_buff_time_override > 0.0 {
                         def.extend_buff_time_override
                     } else {
-                        def.deactivate_after_time
+                        existing.def.deactivate_after_time
                     };
+                    if existing.def.deactivate_after_time <= 0.0 || add <= 0.0 {
+                        return false;
+                    }
                     existing.remaining_secs += add;
                     existing.causer_id = causer_id;
                     return true;
                 }
                 BuffStackPolicy::StackUpTo(max_stacks) => {
+                    // Exact `APrimalBuff::AddBuff` (0x14043a5c0, lines 668-670):
+                    // rejects once `existing.stacks >= AddBuffMaxNumStacks`.
                     let cap = max_stacks.max(1);
-                    if existing.stacks < cap {
-                        existing.stacks += 1;
+                    if existing.stacks >= cap {
+                        return false;
                     }
+                    existing.stacks += 1;
                     existing.remaining_secs = def.deactivate_after_time;
                     existing.causer_id = causer_id;
                     return true;
@@ -266,12 +281,17 @@ impl BuffContainer {
                 b.remaining_xp -= grant;
                 out.xp_granted += grant;
             }
-            let expired = if b.def.deactivate_after_time > 0.0 {
+            let mut expired = if b.def.deactivate_after_time > 0.0 {
                 b.remaining_secs -= dt;
                 b.remaining_secs <= 0.0
             } else {
                 false
             };
+            // Exact `APrimalBuff::Tick` (0x140431540, line 11948):
+            // `if (bDeactivateAfterAddingXP && XPtoAdd <= 0.0) Deactivate()`.
+            if b.def.deactivate_after_adding_xp && b.remaining_xp <= 0.0 {
+                expired = true;
+            }
             if expired {
                 let removed = self.active.remove(i);
                 out.expired_classes.push(removed.def.class_name);
@@ -311,7 +331,7 @@ impl BuffContainer {
     pub fn combined_xp_mult(&self) -> f32 {
         self.active
             .iter()
-            .fold(1.0, |acc, b| acc * b.def.xp_earning_mult)
+            .fold(1.0, |acc, b| acc * b.def.xp_earning_mult.powi(b.stacks as i32))
     }
 
     pub fn combined_insulation(&self) -> (f32, f32) {
@@ -328,8 +348,8 @@ impl BuffContainer {
         let mut out = [0.0; STAT_COUNT];
         for b in &self.active {
             let s = b.stacks as f32;
-            for i in 0..STAT_COUNT {
-                out[i] += b.def.values_to_add_per_sec[i] * s;
+            for (slot, delta) in out.iter_mut().zip(b.def.values_to_add_per_sec) {
+                *slot += delta * s;
             }
         }
         out
