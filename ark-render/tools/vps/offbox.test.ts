@@ -133,11 +133,12 @@ describe("vps build with compute", () => {
     const root = mkdtempSync(join(tmpdir(), "offbox-out-"));
     mkdirSync(join(root, "target", "fast"), { recursive: true });
     writeFileSync(join(root, "target", "fast", "libarkfix.so"), "ELF1");
+    writeFileSync(join(root, "target", "fast", "difftest_replay"), "ELF1B");
     writeFileSync(join(root, "target", "fast", "liblivemods.so"), "ELF2");
     let gotReq: OffBoxRequest | null = null;
     const built: OffBoxBuilder = async (req) => {
       gotReq = req;
-      return { root, files: ["target/fast/libarkfix.so", "target/fast/liblivemods.so"], compiled: ["arkfix", "livemods"], place: "boat:test", ms: 1000 };
+      return { root, files: ["target/fast/libarkfix.so", "target/fast/difftest_replay", "target/fast/liblivemods.so"], compiled: ["arkfix", "livemods"], place: "boat:test", ms: 1000 };
     };
     const calls: { cmd: string; input?: Buffer }[] = [];
     const run = async (cmd: string, o?: { input?: string | Buffer }): Promise<SshResult> => {
@@ -146,12 +147,12 @@ describe("vps build with compute", () => {
     };
     expect(await runBuild(["arkfix", "livemods"], undefined, run, built)).toBe(0);
     expect(gotReq!.packages).toEqual(["arkfix", "livemods"]);
-    expect(gotReq!.artifacts).toEqual(["libarkfix.so", "liblivemods.so"]);
+    expect(gotReq!.artifacts).toEqual(["libarkfix.so", "difftest_replay", "liblivemods.so"]);
     const script = calls[0]!.cmd;
     expect(script).not.toMatch(/cargo build/);
     expect(script).toContain(".fingerprint");
     expect(script).toContain("on boat:test");
-    expect(packedPaths(calls[0]!.input!)).toEqual(["target/fast/libarkfix.so", "target/fast/liblivemods.so"]);
+    expect(packedPaths(calls[0]!.input!)).toEqual(["target/fast/libarkfix.so", "target/fast/difftest_replay", "target/fast/liblivemods.so"]);
     expect(logs.join("\n")).toContain("rebuilt: arkfix, livemods");
     expect(logs.at(-1)).toContain("build ok");
   });
@@ -175,7 +176,7 @@ describe("vps build with compute", () => {
   test("combineTargetSpecs merges packages and artifacts and rejects mixed OS targets", () => {
     const both = combineTargetSpecs(["arkfix", "livemods"]);
     expect(both.packages).toEqual(["arkfix", "livemods"]);
-    expect(both.artifacts.map((a) => a.file)).toEqual(["libarkfix.so", "liblivemods.so"]);
+    expect(both.artifacts.map((a) => a.file)).toEqual(["libarkfix.so", "difftest_replay", "liblivemods.so"]);
     expect(() => combineTargetSpecs(["arkfix", "dll"])).toThrow(/Cannot mix Windows and Linux/);
   });
 });
