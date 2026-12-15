@@ -414,7 +414,12 @@ pub mod stock_rpc_indices {
     pub const CLIENT_VERY_SHORT_ADJUST_POSITION: u32 = 6;
     pub const SERVER_MOVE: u32 = 8;
     pub const SERVER_MOVE_DUAL: u32 = 9;
+    pub const SERVER_MOVE_DUAL_ONLY_ROTATION: u32 = 10;
+    pub const SERVER_MOVE_DUAL_WITH_ROTATION: u32 = 11;
     pub const SERVER_MOVE_OLD: u32 = 12;
+    pub const SERVER_MOVE_OLD_WITH_ROTATION: u32 = 13;
+    pub const SERVER_MOVE_ONLY_ROTATION: u32 = 14;
+    pub const SERVER_MOVE_WITH_ROTATION: u32 = 15;
 }
 
 
@@ -721,6 +726,53 @@ const RPC_PARAMS_SERVERMOVEOLD: &[StockRpcParam] = &[
     StockRpcParam { name: "OldTimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
     StockRpcParam { name: "OldAccel", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
     StockRpcParam { name: "OldMoveFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERMOVEDUALONLYROTATION: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp0", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "View0", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "ClientRoll", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "View", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERMOVEDUALWITHROTATION: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp0", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "InAccel0", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "PendingFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "View0", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "InAccel", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "ClientLoc", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "NewFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "ClientRoll", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "View", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "ClientMovementBase", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ClientBaseBoneName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ClientMovementMode", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "InRotation0", prop_class: "StructProperty", detail: "Rotator", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "InRotation", prop_class: "StructProperty", detail: "Rotator", elem_size: 12, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERMOVEOLDWITHROTATION: &[StockRpcParam] = &[
+    StockRpcParam { name: "OldTimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "OldAccel", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "OldMoveFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "OldRotation", prop_class: "StructProperty", detail: "Rotator", elem_size: 12, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERMOVEONLYROTATION: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "ClientRoll", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "View", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERMOVEWITHROTATION: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "InAccel", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "ClientLoc", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "CompressedMoveFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "ClientRoll", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "View", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "ClientMovementBase", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ClientBaseBoneName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ClientMovementMode", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "ClientRotation", prop_class: "StructProperty", detail: "Rotator", elem_size: 12, struct_fields: &[] },
 ];
 
 const WORLD_SETTINGS_CMDS: &[StockRepCmd] = &[
@@ -1746,7 +1798,12 @@ const CHARACTER_MOVEMENT_COMPONENT_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 6, name: "ClientVeryShortAdjustPosition", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x01820c40, params: RPC_PARAMS_CLIENTVERYSHORTADJUSTPOSITION },
     StockRpcSpec { field_net_index: 8, name: "ServerMove", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80220c40, params: RPC_PARAMS_SERVERMOVE },
     StockRpcSpec { field_net_index: 9, name: "ServerMoveDual", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80220c40, params: RPC_PARAMS_SERVERMOVEDUAL },
+    StockRpcSpec { field_net_index: 10, name: "ServerMoveDualOnlyRotation", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80220c40, params: RPC_PARAMS_SERVERMOVEDUALONLYROTATION },
+    StockRpcSpec { field_net_index: 11, name: "ServerMoveDualWithRotation", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80a20c40, params: RPC_PARAMS_SERVERMOVEDUALWITHROTATION },
     StockRpcSpec { field_net_index: 12, name: "ServerMoveOld", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80220c40, params: RPC_PARAMS_SERVERMOVEOLD },
+    StockRpcSpec { field_net_index: 13, name: "ServerMoveOldWithRotation", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80a20c40, params: RPC_PARAMS_SERVERMOVEOLDWITHROTATION },
+    StockRpcSpec { field_net_index: 14, name: "ServerMoveOnlyRotation", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80220c40, params: RPC_PARAMS_SERVERMOVEONLYROTATION },
+    StockRpcSpec { field_net_index: 15, name: "ServerMoveWithRotation", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80a20c40, params: RPC_PARAMS_SERVERMOVEWITHROTATION },
 ];
 pub const CHARACTER_MOVEMENT_COMPONENT: StockClassSpec = StockClassSpec {
     short_name: "CharacterMovementComponent",
@@ -2117,7 +2174,23 @@ mod tests {
         assert_eq!(mv_cache.index_of("ClientAdjustPosition"), Some(stock_rpc_indices::CLIENT_ADJUST_POSITION));
         assert_eq!(mv_cache.index_of("ServerMove"), Some(stock_rpc_indices::SERVER_MOVE));
         assert_eq!(mv_cache.index_of("ServerMoveDual"), Some(stock_rpc_indices::SERVER_MOVE_DUAL));
+        assert_eq!(mv_cache.index_of("ServerMoveDualOnlyRotation"), Some(stock_rpc_indices::SERVER_MOVE_DUAL_ONLY_ROTATION));
+        assert_eq!(mv_cache.index_of("ServerMoveDualWithRotation"), Some(stock_rpc_indices::SERVER_MOVE_DUAL_WITH_ROTATION));
         assert_eq!(mv_cache.index_of("ServerMoveOld"), Some(stock_rpc_indices::SERVER_MOVE_OLD));
+        assert_eq!(mv_cache.index_of("ServerMoveOldWithRotation"), Some(stock_rpc_indices::SERVER_MOVE_OLD_WITH_ROTATION));
+        assert_eq!(mv_cache.index_of("ServerMoveOnlyRotation"), Some(stock_rpc_indices::SERVER_MOVE_ONLY_ROTATION));
+        assert_eq!(mv_cache.index_of("ServerMoveWithRotation"), Some(stock_rpc_indices::SERVER_MOVE_WITH_ROTATION));
+        // Exact stock param counts (raw-stock-netlayout.txt 8943-9028).
+        for (name, n) in [
+            ("ServerMoveDualOnlyRotation", 5usize),
+            ("ServerMoveDualWithRotation", 15),
+            ("ServerMoveOldWithRotation", 4),
+            ("ServerMoveOnlyRotation", 3),
+            ("ServerMoveWithRotation", 10),
+        ] {
+            let def = mv_cache.get_by_index(mv_cache.index_of(name).unwrap()).unwrap();
+            assert_eq!(def.params.len(), n, "{name} param count");
+        }
     }
 
     #[test]

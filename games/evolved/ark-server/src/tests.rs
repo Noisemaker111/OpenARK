@@ -1126,3 +1126,23 @@ fn multiplayer_tribe_taming_remote_inventory_and_riding_round_trip() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn stock_rotation_rpc_indices_registered_on_movement_component() {
+    use ark_server_net::stock_layouts::{CHARACTER_MOVEMENT_COMPONENT, stock_rpc_indices};
+    let cache = CHARACTER_MOVEMENT_COMPONENT.build_class_net_cache();
+    for (name, idx) in [
+        ("ServerMoveDualOnlyRotation", stock_rpc_indices::SERVER_MOVE_DUAL_ONLY_ROTATION),
+        ("ServerMoveDualWithRotation", stock_rpc_indices::SERVER_MOVE_DUAL_WITH_ROTATION),
+        ("ServerMoveOldWithRotation", stock_rpc_indices::SERVER_MOVE_OLD_WITH_ROTATION),
+        ("ServerMoveOnlyRotation", stock_rpc_indices::SERVER_MOVE_ONLY_ROTATION),
+        ("ServerMoveWithRotation", stock_rpc_indices::SERVER_MOVE_WITH_ROTATION),
+    ] {
+        assert_eq!(cache.index_of(name), Some(idx), "{name}");
+    }
+    assert_eq!(stock_rpc_indices::SERVER_MOVE_DUAL_ONLY_ROTATION, 10);
+    assert_eq!(stock_rpc_indices::SERVER_MOVE_DUAL_WITH_ROTATION, 11);
+    assert_eq!(stock_rpc_indices::SERVER_MOVE_OLD_WITH_ROTATION, 13);
+    assert_eq!(stock_rpc_indices::SERVER_MOVE_ONLY_ROTATION, 14);
+    assert_eq!(stock_rpc_indices::SERVER_MOVE_WITH_ROTATION, 15);
+}
