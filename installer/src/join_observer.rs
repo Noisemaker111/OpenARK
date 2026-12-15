@@ -1439,12 +1439,29 @@ mod tests {
         obs.start_watching(move || {
             let _ = tx.send(());
         });
-        // Give the watcher thread a brief moment to post ReadDirectoryChangesW.
-        std::thread::sleep(Duration::from_millis(50));
-        let snap = make_load_game_data_snapshot("wake-1", 1, 90_000);
-        write_snapshot_file(&state_file_path(&win64), &snap).unwrap();
+        // File changes made before the watcher thread posts ReadDirectoryChangesW
+        // are unobservable, and that thread's startup is not schedulable under
+        // parallel-load CPU saturation — a blind sleep therefore flakes. Re-pulse
+        // the state file until the watcher wakes us (or the deadline passes):
+        // once armed, the next pulse is guaranteed to be seen.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut seq = 1u64;
+        let mut woke = false;
+        while Instant::now() < deadline {
+            let snap = make_load_game_data_snapshot("wake-1", seq, 90_000);
+            seq += 1;
+            write_snapshot_file(&state_file_path(&win64), &snap).unwrap();
+            match rx.recv_timeout(Duration::from_millis(20)) {
+                Ok(()) => {
+                    woke = true;
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
         assert!(
-            rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+            woke,
             "ReadDirectoryChangesW should wake on openark-join-state.json write"
         );
     }
