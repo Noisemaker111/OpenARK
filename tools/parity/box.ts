@@ -1,18 +1,19 @@
 // The parity driver on the box: `remote.ts` bundles this file, copies it with the run's plan to
-// /srv/ark/parity/runs/<id>/ and starts it under `systemd-run --user` inside `flock measure.lock`, so a
-// run survives the PC, the agent shell and an interrupted session (C-77: an accidental interrupt killed
-// the PC-side driver and left 3 testmaps running), and only one run measures at a time (A51).
+// /srv/ark/parity/runs/<id>/ and starts it directly under `systemd-run --user` (no global flock
+// lease queue), so a run survives the PC, the agent shell and an interrupted session, and multiple
+// runs + waves measure concurrently on disjoint pinned CPU cores.
 //
 //   bun box.js <run dir>
 //
 // Writes, in the run dir: log (every progress line), status.json (state and step, for `parity status`),
-// records/<n>-<case>.json (one per case; `parity collect` files them under tools/parity/records/), files/w<wave>-<side>.jsonl (probe rows), result.json at the end.
-// SIGTERM/SIGINT (`openark parity down <id>`, `systemctl --user stop`) kills the running step and tears
-// the testmaps down; a SIGKILL is covered by the unit's ExecStopPost (down.sh).
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+// records/<n>-<case>.json (one per case; `parity collect` files them under tools/parity/records/),
+// files/w<wave>-<side>.jsonl (probe rows), result.json at the end.
+// SIGTERM/SIGINT (`openark parity down <id>`, `systemctl --user stop`) kills all active step processes
+// and tears the testmaps down; a SIGKILL is covered by the unit's ExecStopPost (down.sh).
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
-import { BOX_ROOT, type RunPlan } from "./steps.ts";
+import { BOX_ROOT, CPU_CLAIMS_DIR, type RunPlan } from "./steps.ts";
 import { type Exec, type PlanResult, runPlan, type RunStatus } from "./wave.ts";
 
 /** Seconds a quiet step may go without a log line: `parity wait` then shows a heartbeat, never silence. */
@@ -29,6 +30,35 @@ export function finalLine(id: string, state: RunStatus["state"], r: Pick<PlanRes
 
 export interface BoxResult { state: RunStatus["state"]; summary: string[]; unexpected: string[]; error?: string; line: string }
 
+/** Event-driven wait via kernel inotify on CPU claims and testmap registry (wakes in <5 ms when any
+ *  run releases a CPU or tears down a testmap; bounded by timeoutMs, zero sleep polling). */
+function waitBoxEvent(timeoutMs: number, stopping: () => boolean): Promise<void> {
+  if (stopping()) return Promise.resolve();
+  mkdirSync(CPU_CLAIMS_DIR, { recursive: true });
+  return new Promise<void>((resolve) => {
+    const watchers: ReturnType<typeof watch>[] = [];
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      for (const w of watchers) {
+        try {
+          w.close();
+        } catch {}
+      }
+      resolve();
+    };
+    const timer = setTimeout(done, Math.max(250, timeoutMs));
+    for (const dir of [CPU_CLAIMS_DIR, "/srv/ark/testmaps"]) {
+      if (!existsSync(dir)) continue;
+      try {
+        watchers.push(watch(dir, () => done()));
+      } catch {}
+    }
+  });
+}
+
 async function main(dir: string) {
   const plan = JSON.parse(readFileSync(join(dir, "plan.json"), "utf8")) as RunPlan;
   const t0 = performance.now();
@@ -42,16 +72,23 @@ async function main(dir: string) {
     console.log(line);
     appendFileSync(join(dir, "log"), `${line}\n`);
   };
-  let cur: RunStatus = { id: plan.id, state: "queued", step: "", wave: 0, cases: plan.cases.map((c) => c.id), testmaps: [], owner: plan.owner, started: new Date().toISOString(), updated: "", summary: [] };
+  const activeTestmaps = new Set<string>();
+  let cur: RunStatus = { id: plan.id, state: "starting", step: "host preflight", wave: 0, cases: plan.cases.map((c) => c.id), testmaps: [], owner: plan.owner, started: new Date().toISOString(), updated: "", summary: [] };
   const status = (patch: Partial<RunStatus>) => {
-    cur = { ...cur, ...patch, updated: new Date().toISOString() };
-    writeFileSync(join(dir, ".status.json"), JSON.stringify(cur, null, 2));
-    renameSync(join(dir, ".status.json"), join(dir, "status.json"));
+    cur = { ...cur, ...patch, testmaps: [...activeTestmaps].sort(), updated: new Date().toISOString() };
+    const tmp = join(dir, `.status.${process.pid}.${Math.random().toString(36).slice(2, 6)}.json`);
+    writeFileSync(tmp, JSON.stringify(cur, null, 2));
+    renameSync(tmp, join(dir, "status.json"));
+  };
+  const onTestmaps = (add: string[], remove: string[]) => {
+    for (const n of add) activeTestmaps.add(n);
+    for (const n of remove) activeTestmaps.delete(n);
+    status({});
   };
   setInterval(() => {
     if (performance.now() - lastSay >= HEARTBEAT_S * 1000) say(`still ${cur.state}: ${cur.step}`);
   }, 5000).unref();
-  let child: Subprocess | null = null;
+  const children = new Set<Subprocess>();
   let stopping = false;
   let stoppedBy = "";
   const stop = (sig: string) => {
@@ -59,39 +96,49 @@ async function main(dir: string) {
     stopping = true;
     stoppedBy = `${sig} while ${cur.state}: ${cur.step}`;
     say(`${sig}: stopping; tearing the testmaps down`);
-    child?.kill();
+    for (const p of children) {
+      try {
+        p.kill();
+      } catch {}
+    }
   };
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
   const exec: Exec = async (cmd, show) => {
     const p = Bun.spawn(["bash", "-c", `exec 2>&1\n${cmd}`], { stdout: "pipe", stderr: "ignore" });
-    child = p;
+    children.add(p);
     let out = "";
     let partial = "";
     const dec = new TextDecoder();
-    for await (const chunk of p.stdout) {
-      const text = dec.decode(chunk, { stream: true });
-      out += text;
-      if (!show) continue;
-      const lines = (partial + text).split("\n");
-      partial = lines.pop() ?? "";
-      for (const l of lines) if (show.test(l)) say(l.trim());
+    try {
+      for await (const chunk of p.stdout) {
+        const text = dec.decode(chunk, { stream: true });
+        out += text;
+        if (!show) continue;
+        const lines = (partial + text).split("\n");
+        partial = lines.pop() ?? "";
+        for (const l of lines) if (show.test(l)) say(l.trim());
+      }
+      const code = await p.exited;
+      if (code !== 0) throw new Error(`step failed (exit ${code}):\n${out.trim().split("\n").slice(-20).join("\n")}`);
+      return out;
+    } finally {
+      children.delete(p);
     }
-    const code = await p.exited;
-    child = null;
-    if (code !== 0) throw new Error(`step failed (exit ${code}):\n${out.trim().split("\n").slice(-20).join("\n")}`);
-    return out;
   };
 
-  // The lease is ours (flock); say whose it is for `parity status` and `parity lease`.
-  const lease = join(BOX_ROOT, "lease.json");
-  writeFileSync(lease, JSON.stringify({ id: plan.id, since: new Date().toISOString(), owner: plan.owner, cases: cur.cases }));
   pruneRuns(join(BOX_ROOT, "runs"), plan.id);
-  say(`run ${plan.id}: ${cur.cases.join(", ")} from ${plan.owner.host}:${plan.owner.root} (commit ${plan.commit}); holding the measurement lease`);
-  status({ state: "waiting-host", step: "host preflight" });
+  say(`run ${plan.id}: ${cur.cases.join(", ")} from ${plan.owner.host}:${plan.owner.root} (commit ${plan.commit}); concurrent lockless mode (0s queue wait)`);
+  status({ state: "starting", step: "host preflight" });
   let result: BoxResult;
   try {
-    const r = await runPlan(plan, exec, { say, status, stopping: () => stopping });
+    const r = await runPlan(plan, exec, {
+      say,
+      status,
+      stopping: () => stopping,
+      waitEvent: (ms) => waitBoxEvent(ms, () => stopping),
+      onTestmaps,
+    });
     mkdirSync(join(dir, "records"), { recursive: true });
     mkdirSync(join(dir, "files"), { recursive: true });
     for (const [i, rec] of r.records.entries()) writeFileSync(join(dir, "records", `${i}-${rec.case}.json`), `${JSON.stringify(rec, null, 2)}\n`);
@@ -103,10 +150,6 @@ async function main(dir: string) {
     const state = stopping ? "stopped" : "failed";
     result = { state, summary: cur.summary, unexpected: [], error, line: finalLine(plan.id, state, null, error.split("\n")[0]) };
     say(error);
-  } finally {
-    try {
-      if (JSON.parse(readFileSync(lease, "utf8")).id === plan.id) rmSync(lease);
-    } catch {}
   }
   writeFileSync(join(dir, "result.json"), JSON.stringify(result, null, 2));
   status({ state: result.state, step: result.line, summary: result.summary, ...(result.error ? { error: result.error } : {}) });

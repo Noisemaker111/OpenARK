@@ -409,7 +409,7 @@ export const REGISTRY: Delegation[] = [
   // run & prove
   { name: "dev", group: "run", blurb: "live sync, no release or restart: payload into the running Tiny ARK (--full: Steam install), --server <maps>: arkfix + livemods hot-swapped on maps; ends with a per-target table", script: { ark: "../tools/dev.ts" }, ownsFlags: true },
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
-  { name: "parity", group: "run", blurb: "A/B perf changes against stock on testmaps from one save, started at one world time, several cases per wave, run on the box under systemd-run in one measurement lease: world diff + CPU/RAM/disk into tools/parity/records/ (list | run <case>... [--background] | status | wait <id> | down <id> | lease | diff | gate)", script: { ark: "../tools/parity/run.ts" }, ownsFlags: true },
+  { name: "parity", group: "run", blurb: "A/B perf changes against stock on testmaps from one save, started at one world time, concurrent lockless waves with disjoint CPU pinning + per-unit PSI: world diff + CPU/RAM/disk into tools/parity/records/ (list | run <case>... [--background] | status | wait <id> | down <id> | diff | gate)", script: { ark: "../tools/parity/run.ts" }, ownsFlags: true },
   { name: "tiny-bench", group: "run", blurb: "Tiny Install stage charts, metrics and recorded sessions", script: { ark: "../tools/tiny-bench.ts" } },
   { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { ark: "tools/bench/run.ts" } },
   { name: "load-profile", group: "run", blurb: "ranked game-thread table for ARK's synchronous map/mods loads (--win64 <dir> [--map <name>] [--json])", script: { ark: "../tools/load-profile.ts" }, ownsFlags: true },

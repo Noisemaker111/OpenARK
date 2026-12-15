@@ -7,7 +7,7 @@ import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, MAX_MAPS, measureScript, parseMeasure, parseSettle, peekScript, planStart, PROGRESS_LINE, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
+import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, measureScript, parseMeasure, parseSettle, peekScript, planStart, PROGRESS_LINE, ramSlots, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -176,11 +176,24 @@ describe("run plumbing", () => {
   test("request text round-trips the side", () => {
     expect(requestText("x-a", { mask: 0xffn, idle: 0 }, { empty: 5, route: 9, seed: 2 })).toBe("run x-a\nmask ff\nidle 0\nempty_secs 5\nroute_secs 9\nseed 2\n");
   });
-  test("measure output gives CPU per phase, RSS and save size", () => {
-    const out = "HZ 100 PIDS 1 2\nSNAP start A 100.0 1000 2048000 1024000\nSNAP start B 100.0 1000 2048000 1024000\nSNAP route A 110.0 1500 2048000 1024000\nSNAP route B 110.0 1200 2048000 1024000\nSNAP end A 130.0 2500 3072000 1024000\nSNAP end B 130.0 1600 2048000 1024000\nSAVE A 104857600\nSAVE B 104857600\n@@A\n{a}\n@@B\n{b}\n@@END\n";
+  test("measure output gives per-process CPU%, CPU-s, per-unit PSI, CPU pin, RSS and save size", () => {
+    const out = "HZ 100 PIDS 1 2\nSNAP start A 100.0 1000 2048000 1024000 50000 0\nSNAP start B 100.0 1000 2048000 1024000 50000 1\nSNAP route A 110.0 1500 2048000 1024000 60000 0\nSNAP route B 110.0 1200 2048000 1024000 55000 1\nSNAP end A 130.0 2500 3072000 1024000 120000 0\nSNAP end B 130.0 1600 2048000 1024000 75000 1\nSAVE A 104857600\nSAVE B 104857600\n@@A\n{a}\n@@B\n{b}\n@@END\n";
     const m = parseMeasure(out);
-    expect(resources(m, "A")).toEqual({ cpu_pct_empty: 50, cpu_pct_route: 50, rss_mb: 3000, pss_mb: 1000, save_mb: 100 });
+    expect(resources(m, "A")).toEqual({
+      cpu_pct_empty: 50,
+      cpu_pct_route: 50,
+      cpu_s_empty: 5,
+      cpu_s_route: 10,
+      cpu_psi_some_pct_empty: 0.1,
+      cpu_psi_some_pct_route: 0.3,
+      cpu_pin: "0",
+      rss_mb: 3000,
+      pss_mb: 1000,
+      save_mb: 100,
+    });
     expect(resources(m, "B").cpu_pct_route).toBe(20);
+    expect(resources(m, "B").cpu_s_route).toBe(4);
+    expect(resources(m, "B").cpu_pin).toBe("1");
     expect([m.a, m.b]).toEqual(["{a}\n", "{b}\n"]);
   });
   test("three sides: every file and snapshot by label, @@END not read as a side", () => {
@@ -209,11 +222,13 @@ describe("run plumbing", () => {
     expect(s).not.toContain("peek");
     expect(s.match(/^side [ABC] /gm)?.length).toBe(3);
   });
-  test("a wave fits the box's free RAM, never more than MAX_MAPS testmaps, none under 8 GiB free", () => {
+  test("a wave fits the box's free RAM without an artificial 3-map cap, none under 8 GiB free", () => {
     expect(waveRoom(8000)).toBe(0);
     expect(waveRoom(14745)).toBe(1); // Dec 14 with Jon playing: stock A + one case
-    expect(waveRoom(35726)).toBe(MAX_MAPS - 1);
-    expect(caseArgs(["a", "--empty", "30", "b", "--keep", "c"])).toEqual(["a", "b", "c"]);
+    expect(ramSlots(35726)).toBe(6); // Scales with host RAM while keeping >= 8 GiB free for live maps
+    expect(waveRoom(35726)).toBe(5);
+    expect(waveRoom(35726, 4)).toBe(3);
+    expect(caseArgs(["a", "--empty", "30", "b", "--keep", "--libs", "/x", "--host", "ark2", "c"])).toEqual(["a", "b", "c"]);
   });
   test("a side with its own tick rate boots at it and asks for it in the request", () => {
     const t = tickAtBoot("par-x-a", 30);

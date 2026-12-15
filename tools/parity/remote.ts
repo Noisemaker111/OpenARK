@@ -1,35 +1,162 @@
-// The PC side of a box parity run: bundle box.ts, copy it with the plan to the host, start it under
-// systemd-run (in the measurement lease), follow it, collect its records, stop it. Nothing here
-// measures; the run lives on the box, so closing this process never stops or orphans one.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+// The PC side of a box parity run: bundle box.ts, pick dev-box or an off-box overflow host when
+// dev-box RAM/cores are full, copy the driver + plan to the host and start it directly under
+// systemd-run (no global flock lease queue). The run lives on the host, so closing this process
+// never stops or orphans one.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
-import { shQuote, sshRun } from "../../ark-render/tools/lib/ssh.ts";
+import { shQuote, SSH_HOST, SSH_OPTS, sshRun, withCargoPath } from "../../ark-render/tools/lib/ssh.ts";
 import { ROOT } from "./cases.ts";
 import { type ParityRecord, writeRecord } from "./ledger.ts";
-import { BOX_ROOT, LEASE_FILE, runDir, type RunPlan, testmapPrefix, unitOf } from "./steps.ts";
+import {
+  BOX_ROOT,
+  CPU_CLAIMS_DIR,
+  hostBusy,
+  hostScript,
+  type HostSnap,
+  parseHost,
+  ramSlots,
+  releaseCpusScript,
+  runDir,
+  type RunPlan,
+  testmapPrefix,
+  unitOf,
+} from "./steps.ts";
 import type { RunStatus } from "./wave.ts";
 import type { BoxResult } from "./box.ts";
 
 export const OUT = resolve(ROOT, "target/parity");
 const COLLECTED = resolve(OUT, "collected");
+const HOSTS = resolve(OUT, "hosts");
 
-async function ssh(cmd: string, o: { input?: string; onLine?: (l: string) => void } = {}): Promise<string> {
+export function saveRunHost(id: string, host: string) {
+  if (!host || host === SSH_HOST) return;
+  mkdirSync(HOSTS, { recursive: true });
+  writeFileSync(resolve(HOSTS, id), `${host}\n`);
+}
+
+export function runHost(id: string): string | undefined {
+  const f = resolve(HOSTS, id);
+  if (!existsSync(f)) return undefined;
+  return readFileSync(f, "utf8").trim() || undefined;
+}
+
+/** Runs bash on `host` (default SSH_HOST via persistent mux; overflow hosts via direct ssh). */
+async function ssh(cmd: string, o: { host?: string; input?: string; onLine?: (l: string) => void } = {}): Promise<string> {
+  const target = o.host && o.host !== SSH_HOST ? o.host : undefined;
   let partial = "";
-  const onOutput = o.onLine
+  const emit = o.onLine
     ? (chunk: Buffer) => {
         const lines = (partial + chunk.toString("utf8")).split("\n");
         partial = lines.pop() ?? "";
         for (const l of lines) o.onLine!(l);
       }
     : undefined;
-  const r = await sshRun(`bash -c ${shQuote(cmd)} 2>&1`, { capture: true, onOutput, ...(o.input !== undefined ? { input: o.input } : {}) });
-  const out = String(r.stdout);
-  if (r.status !== 0) throw new Error(`remote step failed (exit ${r.status}):\n${out.trim().split("\n").slice(-20).join("\n")}`);
-  return out;
+  if (!target) {
+    const r = await sshRun(`bash -c ${shQuote(cmd)} 2>&1`, { capture: true, onOutput: emit, ...(o.input !== undefined ? { input: o.input } : {}) });
+    const out = String(r.stdout);
+    if (r.status !== 0) throw new Error(`remote step failed (exit ${r.status}):\n${out.trim().split("\n").slice(-20).join("\n")}`);
+    return out;
+  }
+  return await new Promise<string>((ok, fail) => {
+    const p = spawn("ssh", [...SSH_OPTS, target, withCargoPath(`bash -c ${shQuote(cmd)} 2>&1`)], {
+      stdio: [o.input !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    const chunks: Buffer[] = [];
+    const take = (d: Buffer) => {
+      chunks.push(d);
+      emit?.(d);
+    };
+    p.stdout!.on("data", take);
+    p.stderr!.on("data", take);
+    if (o.input !== undefined) {
+      p.stdin!.write(o.input);
+      p.stdin!.end();
+    }
+    p.on("error", (e) => fail(new Error(`ssh ${target} failed: ${e.message}`)));
+    p.on("close", (code) => {
+      const out = Buffer.concat(chunks).toString("utf8");
+      if (code !== 0) fail(new Error(`remote step on ${target} failed (exit ${code}):\n${out.trim().split("\n").slice(-20).join("\n")}`));
+      else ok(out);
+    });
+  });
 }
 
 export const owner = (): RunPlan["owner"] => ({ host: hostname(), root: ROOT });
+
+/** Configured off-box SSH overflow hosts (`ARK_PARITY_OVERFLOW_HOSTS=host1,host2`). */
+export function overflowHosts(env: Record<string, string | undefined> = process.env): string[] {
+  return (env.ARK_PARITY_OVERFLOW_HOSTS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && s !== SSH_HOST);
+}
+
+export interface HostCapacity {
+  host: string;
+  snap: HostSnap;
+  busy: string[];
+  ramMaps: number;
+  freeCpus: number;
+}
+
+/** Pure capacity check: does this host need to spill a run needing `neededMaps` off-box right now? */
+export function needsSpillover(cap: Pick<HostCapacity, "busy" | "ramMaps" | "freeCpus">, neededMaps: number): { spill: boolean; reasons: string[] } {
+  const minWave = Math.min(Math.max(2, neededMaps), 2);
+  const reasons: string[] = [...cap.busy];
+  if (cap.ramMaps < minWave) reasons.push(`only ${cap.ramMaps} RAM slot(s) free (need >=${minWave})`);
+  if (cap.freeCpus < minWave) reasons.push(`only ${cap.freeCpus} unpinned CPU(s) free (need >=${minWave})`);
+  return { spill: reasons.length > 0, reasons };
+}
+
+/** `compute run` command line for off-box spillover onto Boat / GCP / fleet when an overflow image has `/srv/ark/server`. */
+export function computeSpilloverArgs(runDirOnTarget: string, neededMaps: number): string[] {
+  const ramGb = Math.max(16, neededMaps * 5 + 4);
+  const cores = Math.max(4, Math.min(16, neededMaps * 2));
+  return ["compute", "run", "--need", `quiet,os=linux,ram=${ramGb}g,cores=${cores}`, "--", "bun", `${runDirOnTarget}/box.js`, runDirOnTarget];
+}
+
+export async function probeHostCapacity(host?: string): Promise<HostCapacity> {
+  const snap = parseHost(await ssh(hostScript(1), { host }));
+  const busy = hostBusy(snap, "");
+  const ramMaps = ramSlots(snap.mem_available_mb);
+  const freeCpus = Math.max(0, snap.cores - (snap.pinned_cpus?.length ?? 0));
+  return { host: host ?? SSH_HOST, snap, busy, ramMaps, freeCpus };
+}
+
+/** Picks the best host immediately (dev-box first when it has RAM + unpinned CPUs, else the first
+ *  overflow host with room). Never queues behind a single-slot lock. */
+export async function selectParityHost(
+  neededMaps: number,
+  explicitHost?: string,
+  say?: (s: string) => void,
+): Promise<{ host: string; spilled: boolean; reasons: string[]; cap?: HostCapacity }> {
+  if (explicitHost) return { host: explicitHost, spilled: explicitHost !== SSH_HOST, reasons: [] };
+  const primary = await probeHostCapacity();
+  const check = needsSpillover(primary, neededMaps);
+  if (!check.spill) return { host: SSH_HOST, spilled: false, reasons: [], cap: primary };
+
+  const extras = overflowHosts();
+  for (const h of extras) {
+    try {
+      const cap = await probeHostCapacity(h);
+      if (!needsSpillover(cap, neededMaps).spill) {
+        say?.(`dev-box full (${check.reasons.join("; ")}); spilling parity run immediately to ${h} (${cap.ramMaps} RAM slots, ${cap.freeCpus} CPUs free)`);
+        return { host: h, spilled: true, reasons: check.reasons, cap };
+      }
+    } catch (e) {
+      say?.(`overflow host ${h} unreachable: ${e instanceof Error ? e.message.split("\n")[0] : e}`);
+    }
+  }
+  if (extras.length) {
+    say?.(`dev-box full (${check.reasons.join("; ")}) and overflow hosts (${extras.join(", ")}) full; starting on ${SSH_HOST} with kernel event wait`);
+  } else {
+    say?.(`dev-box tight (${check.reasons.join("; ")}); no ARK_PARITY_OVERFLOW_HOSTS configured, starting on ${SSH_HOST} with kernel event wait`);
+  }
+  return { host: SSH_HOST, spilled: false, reasons: check.reasons, cap: primary };
+}
 
 /** box.ts and what it imports as one file for the host's bun. */
 export async function bundleBox(): Promise<string> {
@@ -38,40 +165,60 @@ export async function bundleBox(): Promise<string> {
   return r.outputs[0]!.text();
 }
 
-/** Bash that tears down every testmap of run `id` (the unit's ExecStopPost and `parity down`). */
+/** Bash that tears down every testmap of run `id` and frees its CPU claims (ExecStopPost & `parity down`). */
 export function downScript(id: string): string {
   return `#!/bin/bash
 for n in $(ark testmap list 2>/dev/null | awk 'NR > 1 && index($1, "${testmapPrefix(id)}") == 1 {print $1}'); do ark testmap down "$n" --purge; done
+${releaseCpusScript(id)}
 `;
 }
 
-/** Bash that starts the uploaded run under systemd-run, inside the measurement lease. A queued run
- *  (another holds the lease) waits in flock; its status says so. */
+/** Bash that starts the uploaded run directly under systemd-run (no flock queue: 0 s lease wait). */
 export function launchScript(plan: RunPlan): string {
   const d = runDir(plan.id);
-  const queued: RunStatus = { id: plan.id, state: "queued", step: "waiting for the measurement lease", wave: 0, cases: plan.cases.map((c) => c.id), testmaps: [], owner: plan.owner, started: plan.at, updated: plan.at, summary: [] };
+  const initial: RunStatus = {
+    id: plan.id,
+    state: "starting",
+    step: "starting on host (lockless concurrent)",
+    wave: 0,
+    cases: plan.cases.map((c) => c.id),
+    testmaps: [],
+    owner: plan.owner,
+    started: plan.at,
+    updated: plan.at,
+    summary: [],
+  };
   const props = ["-p", `WorkingDirectory=${d}`, "-p", "TimeoutStopSec=240", ...(plan.keep ? [] : ["-p", `ExecStopPost=/bin/bash ${d}/down.sh`])];
   return `set -eu
 d=${d}
 test -s $d/box.js && test -s $d/plan.json
+mkdir -p ${CPU_CLAIMS_DIR}
 printf '%s' ${shQuote(downScript(plan.id))} > $d/down.sh
-printf '%s' ${shQuote(JSON.stringify(queued, null, 2))} > $d/status.json
-touch ${LEASE_FILE}
-systemd-run --user --quiet --collect --unit=${unitOf(plan.id)} ${props.map(shQuote).join(" ")} --setenv=PATH="$PATH" flock ${LEASE_FILE} bun $d/box.js $d
+printf '%s' ${shQuote(JSON.stringify(initial, null, 2))} > $d/status.json
+systemd-run --user --quiet --collect --unit=${unitOf(plan.id)} ${props.map(shQuote).join(" ")} --setenv=PATH="$PATH" bun $d/box.js $d
 echo "STARTED ${unitOf(plan.id)}"
 `;
 }
 
-/** Uploads the driver and the plan and starts the run; returns at once. */
-export async function launch(plan: RunPlan): Promise<void> {
+/** Uploads the driver and the plan, pins local copies of the built .so files inside the run dir
+ *  (so VPS workspace pruning can never delete them mid-run), and starts immediately; returns at once. */
+export async function launch(plan: RunPlan, host?: string): Promise<void> {
   const d = runDir(plan.id);
-  await ssh(`mkdir -p ${d}/records ${d}/files && cat > ${d}/box.js`, { input: await bundleBox() });
-  await ssh(`cat > ${d}/plan.json`, { input: JSON.stringify(plan, null, 2) });
-  const out = await ssh(launchScript(plan));
+  if (host) saveRunHost(plan.id, host);
+  await ssh(
+    `mkdir -p ${d}/records ${d}/files ${d}/libs && cp -f ${shQuote(plan.build.arkfix)} ${d}/libs/libarkfix.so && cp -f ${shQuote(plan.build.livemods)} ${d}/libs/liblivemods.so && cat > ${d}/box.js`,
+    { host, input: await bundleBox() },
+  );
+  const pinned: RunPlan = {
+    ...plan,
+    build: { ...plan.build, arkfix: `${d}/libs/libarkfix.so`, livemods: `${d}/libs/liblivemods.so` },
+  };
+  await ssh(`cat > ${d}/plan.json`, { host, input: JSON.stringify(pinned, null, 2) });
+  const out = await ssh(launchScript(pinned), { host });
   if (!out.includes(`STARTED ${unitOf(plan.id)}`)) throw new Error(`systemd-run did not start ${unitOf(plan.id)}:\n${out}`);
 }
 
-/** Bash: the run's log from the start, following it until the driver (the unit's flock) exits, then its status. */
+/** Bash: the run's log from the start, following it until the unit's main process exits, then its status. */
 export function followScript(id: string): string {
   const d = runDir(id);
   return `p=$(systemctl --user show -p MainPID --value ${unitOf(id)} 2>/dev/null); p=\${p:-0}
@@ -80,15 +227,16 @@ echo "@@STATUS"; cat ${d}/status.json 2>/dev/null; echo; echo "@@END"`;
 }
 
 /** Prints the run's log as it grows until it ends, then collects it. */
-export async function follow(id: string, print: (l: string) => void = (l) => console.log(`  ${l}`)): Promise<CollectResult> {
+export async function follow(id: string, print: (l: string) => void = (l) => console.log(`  ${l}`), host = runHost(id)): Promise<CollectResult> {
   let tail = true;
   await ssh(followScript(id), {
+    host,
     onLine: (l) => {
       if (l === "@@STATUS") tail = false;
       else if (tail) print(l);
     },
   });
-  return collect(id);
+  return collect(id, host);
 }
 
 export interface CollectResult { result: BoxResult | null; records: string[]; files: string[]; status: RunStatus | null }
@@ -103,10 +251,13 @@ export function sections(out: string): Record<string, string> {
 
 /** Copies a finished run's records into tools/parity/records/ (their usual files) and its probe rows
  *  to target/parity/run-<id>-<wave><side>.jsonl. Safe to repeat: a record file that exists is kept. */
-export async function collect(id: string): Promise<CollectResult> {
+export async function collect(id: string, host = runHost(id)): Promise<CollectResult> {
   const d = runDir(id);
-  const out = await ssh(`cd ${d} 2>/dev/null || { echo "no run ${id} on the host"; exit 3; }
-for f in records/*.json files/*.jsonl status.json result.json; do [ -f "$f" ] && { echo "@@FILE $f"; cat "$f"; echo; }; done; echo "@@END"`);
+  const out = await ssh(
+    `cd ${d} 2>/dev/null || { echo "no run ${id} on the host"; exit 3; }
+for f in records/*.json files/*.jsonl status.json result.json; do [ -f "$f" ] && { echo "@@FILE $f"; cat "$f"; echo; }; done; echo "@@END"`,
+    { host },
+  );
   const files = sections(out);
   const parse = <T>(name: string): T | null => (files[name]?.trim() ? (JSON.parse(files[name]!) as T) : null);
   const result = parse<BoxResult>("result.json");
@@ -126,7 +277,6 @@ for f in records/*.json files/*.jsonl status.json result.json; do [ -f "$f" ] &&
       }
     }
   }
-  // Finished (a run stopped while queued has no result): never collected again.
   if (result || status?.state === "stopped") {
     mkdirSync(COLLECTED, { recursive: true });
     writeFileSync(resolve(COLLECTED, id), `${result?.line ?? status?.step ?? ""}\n`);
@@ -137,18 +287,25 @@ for f in records/*.json files/*.jsonl status.json result.json; do [ -f "$f" ] &&
 export const collected = (id: string) => existsSync(resolve(COLLECTED, id));
 
 export interface BoxRun { id: string; active: string; status: RunStatus | null; log: string[] }
+export interface CpuClaim { cpu: string; run: string; testmap: string }
 
-/** Bash: the lease holder and the newest runs (status + last log lines). */
+/** Bash: active CPU claims and the newest runs (status + last log lines). */
 export function statusScript(id?: string, newest = 8): string {
   const list = id ? `echo ${shQuote(id)}` : `ls -1t ${BOX_ROOT}/runs 2>/dev/null | head -${newest}`;
-  return `echo "@@FILE lease"; cat ${BOX_ROOT}/lease.json 2>/dev/null; echo
+  return `echo "@@FILE cpus"
+for f in ${CPU_CLAIMS_DIR}/cpu-*.claim; do
+  [ -f "$f" ] || continue
+  c=\${f##*/cpu-}; c=\${c%.claim}
+  read -r rid tm < "$f" 2>/dev/null || continue
+  echo "$c $rid $tm"
+done
 for r in $(${list}); do
   echo "@@FILE run/$r/$(systemctl --user is-active ${unitOf("")}$r 2>/dev/null || true)"; cat ${BOX_ROOT}/runs/$r/status.json 2>/dev/null; echo
   echo "@@FILE log/$r"; tail -n 3 ${BOX_ROOT}/runs/$r/log 2>/dev/null
 done; echo "@@END"`;
 }
 
-export function parseStatus(out: string): { lease: { id: string; since: string; owner: RunPlan["owner"] } | null; runs: BoxRun[] } {
+export function parseStatus(out: string): { cpus: CpuClaim[]; runs: BoxRun[] } {
   const f = sections(out);
   const runs: BoxRun[] = [];
   for (const [k, body] of Object.entries(f)) {
@@ -160,29 +317,24 @@ export function parseStatus(out: string): { lease: { id: string; since: string; 
     } catch {}
     runs.push({ id: m[1]!, active: m[2] || "inactive", status, log: (f[`log/${m[1]}`] ?? "").split("\n").filter(Boolean) });
   }
-  let lease = null;
-  try {
-    lease = f.lease?.trim() ? JSON.parse(f.lease) : null;
-  } catch {}
-  return { lease, runs };
+  const cpus: CpuClaim[] = [];
+  for (const line of (f.cpus ?? "").split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const [cpu, run, testmap] = line.split(/\s+/);
+    if (cpu && run && testmap) cpus.push({ cpu, run, testmap });
+  }
+  return { cpus, runs };
 }
 
-export async function boxStatus(id?: string) {
-  return parseStatus(await ssh(statusScript(id)));
+export async function boxStatus(id?: string, host = id ? runHost(id) : undefined) {
+  return parseStatus(await ssh(statusScript(id), { host }));
 }
 
-/** Stops run `id` (the driver tears its testmaps down) and removes any testmap of it still up. */
-export async function down(id: string): Promise<string> {
-  // A run stopped while queued never ran its driver: its status says so, not "queued" forever.
-  const st = `${runDir(id)}/status.json`;
-  return ssh(`systemctl --user stop ${unitOf(id)} 2>/dev/null || true
+/** Stops run `id` (the driver tears its testmaps down), removes any testmap left up, and releases its CPU claims. */
+export async function down(id: string, host = runHost(id)): Promise<string> {
+  return ssh(
+    `systemctl --user stop ${unitOf(id)} 2>/dev/null || true
 ${downScript(id)}
-if grep -q '"state": "queued"' ${st} 2>/dev/null; then sed -i 's/"state": "queued"/"state": "stopped"/; s/"step": "waiting for the measurement lease"/"step": "stopped before it got the measurement lease"/' ${st}; fi
-echo "down: ${unitOf(id)} $(systemctl --user is-active ${unitOf(id)} 2>/dev/null || true); testmaps left: $(ark testmap list 2>/dev/null | awk 'index($1, "${testmapPrefix(id)}") == 1' | wc -l)"`);
-}
-
-/** Who holds the measurement lease; with `wait`, blocks until it is free (flock, no polling). */
-export async function lease(wait: boolean): Promise<string> {
-  if (wait) await ssh(`touch ${LEASE_FILE}; flock ${LEASE_FILE} true`);
-  return (await ssh(`cat ${BOX_ROOT}/lease.json 2>/dev/null || echo free`)).trim();
+echo "down: ${unitOf(id)} $(systemctl --user is-active ${unitOf(id)} 2>/dev/null || true); testmaps left: $(ark testmap list 2>/dev/null | awk 'index($1, "${testmapPrefix(id)}") == 1' | wc -l)"`,
+    { host },
+  );
 }

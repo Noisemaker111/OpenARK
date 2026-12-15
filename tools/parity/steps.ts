@@ -178,16 +178,20 @@ export function bootText(b?: Boot): string {
 export const START_LEAD_S = 15;
 
 /** Bash run on the box: request every side at once (each request holds the start world time and the
- *  route), CPU/RAM at each side's own start, route start and end (on its probe rows), save size,
- *  every file. names[0] is A; names[i] gets reqs[i]. */
+ *  route), per-process CPU ticks, per-unit cgroup CPU PSI, CPU pin and RAM at each side's own start,
+ *  route start and end (on its probe rows), save size, every file. names[0] is A; names[i] gets reqs[i]. */
 export function measureScript(names: string[], reqs: string[], o: { empty: number; route: number }): string {
   const sides = names.map((n, i) => ({ n, l: sideLabel(i), s: `/srv/ark/testmaps/${n}/state` }));
   const all = (f: (x: (typeof sides)[number]) => string) => sides.map(f).join("; ");
   return `set -u
-HZ=$(getconf CLK_TCK)
-pid() { cat /srv/ark/testmaps/$1/child.pid 2>/dev/null || systemctl --user show -p MainPID --value ark-test-$1.service; }
+HZ=$(getconf CLK_TCK); U=$(id -u)
+pid() { cat /srv/ark/testmaps/$1/state/child.pid 2>/dev/null || cat /srv/ark/testmaps/$1/child.pid 2>/dev/null || systemctl --user show -p MainPID --value ark-test-$1.service; }
 ${all((x) => `P${x.l}=$(pid ${x.n})`)}
-snap() { echo "SNAP $1 $2 $(date +%s.%N) $(awk '{print $14+$15}' /proc/$3/stat) $(awk '/^Rss:/{r=$2}/^Pss:/{p=$2}END{print r" "p}' /proc/$3/smaps_rollup)"; }
+snap() {
+  psi=$(awk '/^some /{for(i=1;i<=NF;i++) if($i~/^total=/){sub("total=","",$i); print $i}}' /sys/fs/cgroup/user.slice/user-$U.slice/user@$U.service/app.slice/ark-test-$4.service/cpu.pressure 2>/dev/null)
+  pin=$(awk '/^Cpus_allowed_list:/{print $2}' /proc/$3/status 2>/dev/null)
+  echo "SNAP $1 $2 $(date +%s.%N) $(awk '{print $14+$15}' /proc/$3/stat) $(awk '/^Rss:/{r=$2}/^Pss:/{p=$2}END{print r" "p}' /proc/$3/smaps_rollup) \${psi:--} \${pin:--}"
+}
 waitrow() { timeout "$3" tail -n +1 -F "$1" 2>/dev/null | grep -q -m1 -- "$2"; }
 ${all((x) => `rm -f ${x.s}/parity.jsonl`)}
 # Every request already holds the start world time (planStart): write them all at once.
@@ -196,24 +200,33 @@ ${all((x) => `mv ${x.s}/.parity.req ${x.s}/parity.req`)}
 echo "HZ $HZ PIDS ${sides.map((x) => `$P${x.l}`).join(" ")}"
 # Each side reaches the start world time at its own wall time: snapshot each on its own rows.
 side() {
-  waitrow $3/parity.jsonl '"kind":"start"' ${120 + START_LEAD_S * 4} && snap start $1 $2 || { echo NOSTART; return; }
-  waitrow $3/parity.jsonl '"phase":"route"' ${o.empty + 90} && snap route $1 $2 || { echo NOROUTE; return; }
-  waitrow $3/parity.jsonl '"kind":"end"' ${o.route + 90} && snap end $1 $2 || echo NOEND
+  waitrow $3/parity.jsonl '"kind":"start"' ${120 + START_LEAD_S * 4} && snap start $1 $2 $4 || { echo NOSTART; return; }
+  waitrow $3/parity.jsonl '"phase":"route"' ${o.empty + 90} && snap route $1 $2 $4 || { echo NOROUTE; return; }
+  waitrow $3/parity.jsonl '"kind":"end"' ${o.route + 90} && snap end $1 $2 $4 || echo NOEND
 }
-${sides.map((x) => `side ${x.l} $P${x.l} ${x.s} &`).join("\n")}
+${sides.map((x) => `side ${x.l} $P${x.l} ${x.s} ${x.n} &`).join("\n")}
 wait
 for x in ${sides.map((x) => `"${x.l} ${x.n}"`).join(" ")}; do set -- $x; echo "SAVE $1 $(du -sb /srv/ark/server/ShooterGame/Saved/TestMap_$2 | cut -f1)"; done
 ${sides.map((x) => `echo "@@${x.l}"; cat ${x.s}/parity.jsonl`).join("; ")}; echo "@@END"
 `;
 }
 
-interface Snap { label: string; side: string; t: number; ticks: number; rss_kb: number; pss_kb: number }
+interface Snap { label: string; side: string; t: number; ticks: number; rss_kb: number; pss_kb: number; psi_us: number | null; cpu_pin: string | null }
 
 export function parseMeasure(out: string): { hz: number; snaps: Snap[]; save: Record<string, number>; files: Record<string, string>; a: string; b: string; notes: string[] } {
   const hz = Number(/^HZ (\d+)/m.exec(out)?.[1] ?? 100);
   const snaps: Snap[] = [];
-  for (const m of out.matchAll(/^SNAP (\w+) ([A-Z]) ([\d.]+) (\d+) (\d+) (\d+)$/gm)) {
-    snaps.push({ label: m[1]!, side: m[2]!, t: Number(m[3]), ticks: Number(m[4]), rss_kb: Number(m[5]), pss_kb: Number(m[6]) });
+  for (const m of out.matchAll(/^SNAP (\w+) ([A-Z]) ([\d.]+) (\d+) (\d+) (\d+)(?: (\d+|-))?(?: (\S+))?$/gm)) {
+    snaps.push({
+      label: m[1]!,
+      side: m[2]!,
+      t: Number(m[3]),
+      ticks: Number(m[4]),
+      rss_kb: Number(m[5]),
+      pss_kb: Number(m[6]),
+      psi_us: m[7] && m[7] !== "-" ? Number(m[7]) : null,
+      cpu_pin: m[8] && m[8] !== "-" ? m[8] : null,
+    });
   }
   const save: Record<string, number> = {};
   for (const m of out.matchAll(/^SAVE ([A-Z]) (\d+)$/gm)) save[m[1]!] = Number(m[2]);
@@ -226,34 +239,54 @@ export function parseMeasure(out: string): { hz: number; snaps: Snap[]; save: Re
 
 export function resources(m: ReturnType<typeof parseMeasure>, side: string): Resources {
   const s = (l: string) => m.snaps.find((x) => x.label === l && x.side === side);
-  const cpu = (x?: Snap, y?: Snap) => (x && y && y.t > x.t ? Math.round(((y.ticks - x.ticks) / m.hz / (y.t - x.t)) * 1000) / 10 : null);
+  const start = s("start");
+  const route = s("route");
   const end = s("end");
+  const cpuPct = (x?: Snap, y?: Snap) => (x && y && y.t > x.t ? Math.round(((y.ticks - x.ticks) / m.hz / (y.t - x.t)) * 1000) / 10 : null);
+  const cpuSecs = (x?: Snap, y?: Snap) => (x && y && y.ticks >= x.ticks ? Math.round(((y.ticks - x.ticks) / m.hz) * 10) / 10 : null);
+  const psiPct = (x?: Snap, y?: Snap) =>
+    x && y && x.psi_us !== null && y.psi_us !== null && y.t > x.t && y.psi_us >= x.psi_us
+      ? Math.round((((y.psi_us - x.psi_us) / 1e6) / (y.t - x.t)) * 1000) / 10
+      : null;
+  const cpuPin = end?.cpu_pin ?? route?.cpu_pin ?? start?.cpu_pin ?? null;
   return {
-    cpu_pct_empty: cpu(s("start"), s("route")),
-    cpu_pct_route: cpu(s("route"), end),
+    cpu_pct_empty: cpuPct(start, route),
+    cpu_pct_route: cpuPct(route, end),
+    cpu_s_empty: cpuSecs(start, route),
+    cpu_s_route: cpuSecs(route, end),
+    cpu_psi_some_pct_empty: psiPct(start, route),
+    cpu_psi_some_pct_route: psiPct(route, end),
+    cpu_pin: cpuPin,
     rss_mb: end ? Math.round(end.rss_kb / 1024) : null,
     pss_mb: end ? Math.round(end.pss_kb / 1024) : null,
     save_mb: m.save[side] !== undefined ? Math.round(m.save[side]! / 1048576) : null,
   };
 }
 
-/** Remote lines worth showing while a step runs: wait progress, probe phases, snapshots. */
-export const PROGRESS_LINE = /^(\[wait|\[testmap\]|started testmap|START_WORLD|SNAP |SETTLE |PASS |RECLAIM |NORECLAIM |NO(PEEK|START|ROUTE|END)$|SAVE |host ark has no)/;
+/** Remote lines worth showing while a step runs: wait progress, probe phases, CPU pins, snapshots. */
+export const PROGRESS_LINE = /^(\[wait|\[testmap\]|started testmap|START_WORLD|SNAP |SETTLE |PASS |RECLAIM |NORECLAIM |PINNED |CLAIMED |NO(PEEK|START|ROUTE|END)$|SAVE |host ark has no)/;
 
 /** Resident MB a testmap needs (stock TheIsland measured 3941 MB RSS) plus slack for boot peaks. */
 export const MAP_MB = 4300;
 /** MB available on the box before a wave starts, or no wave starts: live maps people play on must
  *  never be pushed into swap (Lead, Dec 14). */
 export const KEEP_FREE_MB = 8192;
-/** MB left over once a wave's testmaps are up. */
+/** MB left over for a minimal 2-map wave when the host is tight (14.7 GiB free with Jon playing). */
 export const SLACK_MB = 2048;
-/** Testmaps up at once at most (stock A + 2 cases), next to live maps people play on (Dec 14). */
-export const MAX_MAPS = 3;
 
-/** Cases the next wave has room for (besides its stock A map), from the box's available MB. */
-export function waveRoom(freeMb: number): number {
+/** Total testmaps that fit in the host's available RAM while protecting live player maps from swap.
+ *  No artificial map cap: scales with host RAM and available CPUs. */
+export function ramSlots(freeMb: number): number {
   if (freeMb < KEEP_FREE_MB) return 0;
-  return Math.max(0, Math.min(MAX_MAPS, Math.floor((freeMb - SLACK_MB) / MAP_MB)) - 1);
+  const tight = Math.floor((freeMb - SLACK_MB) / MAP_MB);
+  if (tight <= 2) return tight;
+  return Math.max(2, Math.floor((freeMb - KEEP_FREE_MB) / MAP_MB));
+}
+
+/** Cases a single wave has room for (besides its 1 shared stock A map), from available RAM and optional CPU cap. */
+export function waveRoom(freeMb: number, maxMaps?: number): number {
+  const slots = maxMaps !== undefined ? Math.min(ramSlots(freeMb), maxMaps) : ramSlots(freeMb);
+  return Math.max(0, slots - 1);
 }
 
 
@@ -323,20 +356,183 @@ export function tickAtBoot(name: string, hz: number): string {
 
 /** Case ids in `run` args: everything that is not a flag or a flag's value. */
 export function caseArgs(rest: string[]): string[] {
-  const valued = new Set(["--map", "--empty", "--route", "--seed"]);
+  const valued = new Set(["--map", "--empty", "--route", "--seed", "--libs", "--host"]);
   return rest.filter((x, i) => !x.startsWith("--") && !valued.has(rest[i - 1] ?? ""));
 }
 
 
 /** Where box runs live on the host: one dir per run (plan, bundled driver, log, status, records). */
 export const BOX_ROOT = "/srv/ark/parity";
-/** The box measurement lease: one parity run measures at a time (A51: an A/B beside another A/B, a
- *  swap filler or a profile skews both). Hold it with `flock` on this file; `openark parity lease`. */
-export const LEASE_FILE = `${BOX_ROOT}/measure.lock`;
+/** Lock-free atomic per-CPU claim files (`cpu-<N>.claim`) so concurrent runs pin disjoint CPUs without a global queue. */
+export const CPU_CLAIMS_DIR = `${BOX_ROOT}/cpus`;
 export const runDir = (id: string) => `${BOX_ROOT}/runs/${id}`;
 export const unitOf = (id: string) => `openark-parity-${id}`;
 /** Every testmap of run `id` starts with this. */
 export const testmapPrefix = (id: string) => `par-${id}-`;
+
+/** Groups cases that share an identical A side (baseline), preserving first-seen order, so one stock
+ *  baseline testmap serves every case against that baseline instead of booting duplicates. */
+export function groupByBaseline(list: PlanCase[]): PlanCase[][] {
+  const groups: PlanCase[][] = [];
+  for (const c of list) {
+    const g = groups.find((x) => samePlanSide(x[0]!.a, c.a));
+    if (g) g.push(c);
+    else groups.push([c]);
+  }
+  return groups;
+}
+
+/** Parses Linux CPU list syntax ("0", "0,4", "0-3,6") into sorted unique logical CPU IDs. */
+export function parseCpuList(spec: string): number[] {
+  const out = new Set<number>();
+  for (const part of spec.split(",").map((s) => s.trim()).filter(Boolean)) {
+    const m = /^(\d+)-(\d+)$/.exec(part);
+    if (m) {
+      const lo = Number(m[1]);
+      const hi = Number(m[2]);
+      for (let c = lo; c <= hi; c++) out.add(c);
+    } else if (/^\d+$/.test(part)) {
+      out.add(Number(part));
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+/** Parses `CPU <logical> <physical_core>` lines (from `lscpu -p=CPU,CORE`) into physical-core groups. */
+export function parseCpuTopology(out: string, fallbackCores = 0): number[][] {
+  const byCore = new Map<number, number[]>();
+  for (const m of out.matchAll(/^CPU (\d+) (\d+)$/gm)) {
+    const cpu = Number(m[1]);
+    const core = Number(m[2]);
+    const list = byCore.get(core) ?? [];
+    if (!list.includes(cpu)) list.push(cpu);
+    byCore.set(core, list);
+  }
+  if (byCore.size) {
+    return [...byCore.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, cpus]) => cpus.sort((a, b) => a - b));
+  }
+  return Array.from({ length: Math.max(0, fallbackCores) }, (_, i) => [i]);
+}
+
+/** Orders logical CPUs physical-core-first (round-robin across cores: e.g. [0,1,2,3,4,5,6,7] on a 4c/8t box)
+ *  so the first `physCores` concurrent testmaps land on disjoint physical cores, and overflow lands on disjoint HT siblings. */
+export function orderCpuCandidates(topology: number[][]): number[] {
+  const out: number[] = [];
+  const maxDepth = Math.max(0, ...topology.map((c) => c.length));
+  for (let d = 0; d < maxDepth; d++) {
+    for (const core of topology) {
+      if (d < core.length) out.push(core[d]!);
+    }
+  }
+  return out;
+}
+
+/** Picks `count` disjoint logical CPUs, preferring completely unoccupied physical cores first, then unused HT siblings. */
+export function pickCpuPins(topology: number[][], inUse: ReadonlySet<number>, count: number): string[] | null {
+  if (count <= 0) return [];
+  const freeCoreFirst: number[] = [];
+  const siblingFallback: number[] = [];
+  for (const core of topology) {
+    const unused = core.filter((c) => !inUse.has(c));
+    if (!unused.length) continue;
+    if (unused.length === core.length) {
+      freeCoreFirst.push(unused[0]!);
+      siblingFallback.push(...unused.slice(1));
+    } else {
+      siblingFallback.push(...unused);
+    }
+  }
+  const ordered = [...freeCoreFirst, ...siblingFallback];
+  if (ordered.length < count) return null;
+  return ordered.slice(0, count).map(String);
+}
+
+/** Bash: atomically claims one disjoint logical CPU per testmap via `noclobber` files in CPU_CLAIMS_DIR
+ *  (zero global flock, zero queue). Stale claims whose owning parity unit and testmap unit are inactive are
+ *  reclaimed automatically. Prints `CLAIMED <name> <cpu>` on success, or releases partial claims and prints `NOCPUS <got>/<need>`. */
+export function claimCpusScript(runId: string, names: string[], topology: number[][]): string {
+  const candidates = orderCpuCandidates(topology);
+  return `set -u
+mkdir -p ${CPU_CLAIMS_DIR}
+# Reclaim stale claims from dead runs/testmaps.
+for f in ${CPU_CLAIMS_DIR}/cpu-*.claim; do
+  [ -f "$f" ] || continue
+  read -r rid tm < "$f" 2>/dev/null || { rm -f "$f"; continue; }
+  [ -n "$rid" ] || { rm -f "$f"; continue; }
+  u1=$(systemctl --user is-active ${unitOf("")}$rid.service 2>/dev/null || true)
+  u2=$(systemctl --user is-active ark-test-$tm.service 2>/dev/null || true)
+  if [ "$u1" != "active" ] && [ "$u1" != "activating" ] && [ "$u2" != "active" ] && [ "$u2" != "activating" ]; then
+    rm -f "$f"
+  fi
+done
+# Respect any live parity testmap pin even without a claim file.
+live_pins=""
+for u in $(systemctl --user list-units --type=service --state=running 'ark-test-par-*.service' --no-legend --plain 2>/dev/null | awk '{print $1}'); do
+  c=$(systemctl --user show -p AllowedCPUs --value "$u" 2>/dev/null)
+  [ -n "$c" ] && live_pins="$live_pins $c"
+done
+pinned_live() {
+  case " $(echo "$live_pins" | tr ',' ' ') " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+claimed_files=""
+claimed_lines=""
+got=0
+for name in ${names.map(shQuote).join(" ")}; do
+  found=""
+  for c in ${candidates.join(" ")}; do
+    pinned_live "$c" && continue
+    cf="${CPU_CLAIMS_DIR}/cpu-$c.claim"
+    if ( set -o noclobber; printf '%s %s\\n' ${shQuote(runId)} "$name" > "$cf" ) 2>/dev/null; then
+      found="$c"
+      claimed_files="$claimed_files $cf"
+      claimed_lines="$claimed_lines
+CLAIMED $name $c"
+      got=$((got + 1))
+      break
+    fi
+  done
+  if [ -z "$found" ]; then
+    for cf in $claimed_files; do rm -f "$cf"; done
+    echo "NOCPUS $got/${names.length}"
+    exit 0
+  fi
+done
+printf '%s\\n' "$claimed_lines" | sed '/^$/d'
+`;
+}
+
+export function parseClaimCpus(out: string): Record<string, string> | null {
+  if (/^NOCPUS /m.test(out)) return null;
+  const pins: Record<string, string> = {};
+  for (const m of out.matchAll(/^CLAIMED (\S+) (\S+)$/gm)) pins[m[1]!] = m[2]!;
+  return Object.keys(pins).length ? pins : null;
+}
+
+/** Bash: releases CPU claim files owned by `runId` (all of them, or only `names` when given). */
+export function releaseCpusScript(runId: string, names?: string[]): string {
+  const filter = names?.length
+    ? `case " ${names.join(" ")} " in *" $tm "*) rm -f "$f" ;; esac`
+    : `rm -f "$f"`;
+  return `for f in ${CPU_CLAIMS_DIR}/cpu-*.claim; do
+  [ -f "$f" ] || continue
+  read -r rid tm < "$f" 2>/dev/null || continue
+  if [ "$rid" = ${shQuote(runId)} ]; then ${filter}; fi
+done`;
+}
+
+/** Bash: pins testmap `name` to logical CPU set `cpu` via systemd cgroup AllowedCPUs (with taskset fallback). */
+export function pinCpuScript(name: string, cpu: string): string {
+  const unit = `ark-test-${name}.service`;
+  return `{ if systemctl --user set-property --runtime ${unit} AllowedCPUs=${cpu} 2>/dev/null; then true; else p=$(cat /srv/ark/testmaps/${name}/state/child.pid 2>/dev/null || cat /srv/ark/testmaps/${name}/child.pid 2>/dev/null || systemctl --user show -p MainPID --value ${unit}); [ -n "$p" ] && taskset -apc ${cpu} "$p" >/dev/null; fi; echo "PINNED ${name} cpu=${cpu}"; }`;
+}
+
+/** Bash: event-driven wait until any testmap or parity unit exits (kernel journald stream; zero polling). */
+export function waitHostEventScript(timeoutS: number): string {
+  return `timeout ${Math.max(1, Math.round(timeoutS))} journalctl --user -n 0 -f -u 'ark-test-*.service' -u 'openark-parity-*.service' -o cat 2>/dev/null | grep -q -m1 -E 'Deactivated|Stopped|Finished|Consumed' || true`;
+}
 
 /** One side of a planned case: arkfix mask (hex), empty-map switch, tick rate (unset: the testmap's
  *  own), and whether it boot-reclaims. */
@@ -370,16 +566,43 @@ export const recordSide = (s: PlanSide) => ({ mask: s.mask, idle: s.idle, ...(s.
 /** `cpu_some_avg10`: CPU pressure of the slice the testmaps run in (the ark login's app.slice, where every
  *  ark-test-*.service and this run's unit live): % of the last 10 s some testmap task waited for a CPU. null where the
  *  cgroup file is missing (not cgroup v2). */
-export interface HostSnap { load1: number; cores: number; mem_available_mb: number; swap_used_mb: number; swapout_kbps: number; cpu_some_avg10?: number | null; testmaps: string[] }
+export interface HostSnap {
+  load1: number;
+  cores: number;
+  mem_available_mb: number;
+  swap_used_mb: number;
+  swapout_kbps: number;
+  cpu_some_avg10?: number | null;
+  testmaps: string[];
+  /** Physical-core groups of logical CPUs from `lscpu -p=CPU,CORE` (e.g. [[0,4],[1,5],[2,6],[3,7]]). */
+  cpu_topology?: number[][];
+  /** Logical CPUs currently pinned/claimed by active parity testmaps. */
+  pinned_cpus?: number[];
+}
 
-/** Bash: `HOST <load1> <cores> <MemAvailable MB> <swap used MB> <swap-out KB/s over sampleS> <testmap slice cpu some avg10 | ->`
- *  and one `TESTMAP <name>` per testmap on the host. */
+/** Bash: `HOST <load1> <cores> <MemAvailable MB> <swap used MB> <swap-out KB/s over sampleS> <testmap slice cpu some avg10 | ->`,
+ *  `CPU <logical> <core>` topology, `PIN <unit> <cpus>` live pins, and `TESTMAP <name>` per testmap on the host. */
 export function hostScript(sampleS = 5): string {
   return `set -u
 v() { awk '/^pswpout /{print $2}' /proc/vmstat; }
 o1=$(v); sleep ${sampleS}; o2=$(v)
 u=$(id -u); psi=$(awk '/^some /{sub("avg10=", "", $2); print $2}' /sys/fs/cgroup/user.slice/user-$u.slice/user@$u.service/app.slice/cpu.pressure 2>/dev/null)
 echo "HOST $(cut -d' ' -f1 /proc/loadavg) $(nproc) $(awk '/^MemAvailable:/{a=$2}/^SwapTotal:/{t=$2}/^SwapFree:/{f=$2}END{print int(a/1024), int((t-f)/1024)}' /proc/meminfo) $(( (o2 - o1) * $(getconf PAGESIZE) / 1024 / ${sampleS} )) \${psi:--}"
+lscpu -p=CPU,CORE 2>/dev/null | awk -F, '!/^#/ && NF>=2 {print "CPU " $1 " " $2}'
+for unit in $(systemctl --user list-units --type=service --state=running 'ark-test-par-*.service' --no-legend --plain 2>/dev/null | awk '{print $1}'); do
+  c=$(systemctl --user show -p AllowedCPUs --value "$unit" 2>/dev/null)
+  [ -n "$c" ] && echo "PIN $unit $c"
+done
+for f in ${CPU_CLAIMS_DIR}/cpu-*.claim; do
+  [ -f "$f" ] || continue
+  c=\${f##*/cpu-}; c=\${c%.claim}
+  read -r rid tm < "$f" 2>/dev/null || continue
+  u1=$(systemctl --user is-active ${unitOf("")}$rid.service 2>/dev/null || true)
+  u2=$(systemctl --user is-active ark-test-$tm.service 2>/dev/null || true)
+  if [ "$u1" = "active" ] || [ "$u1" = "activating" ] || [ "$u2" = "active" ] || [ "$u2" = "activating" ]; then
+    echo "PIN claim-$tm $c"
+  fi
+done
 ark testmap list 2>/dev/null | awk 'NR > 1 && $1 != "" {print "TESTMAP " $1}'
 `;
 }
@@ -387,33 +610,43 @@ ark testmap list 2>/dev/null | awk 'NR > 1 && $1 != "" {print "TESTMAP " $1}'
 export function parseHost(out: string): HostSnap {
   const m = /^HOST ([\d.]+) (\d+) (\d+) (\d+) (-?\d+)(?: ([\d.]+|-))?$/m.exec(out);
   if (!m) throw new Error(`no HOST line from the host preflight:\n${out.trim().split("\n").slice(-5).join("\n")}`);
+  const cores = Number(m[2]);
+  const topology = parseCpuTopology(out, cores);
+  const pinned = new Set<number>();
+  for (const p of out.matchAll(/^PIN \S+ (\S+)$/gm)) {
+    for (const c of parseCpuList(p[1]!)) pinned.add(c);
+  }
+  const hasTopology = /^CPU \d+ \d+$/m.test(out);
   return {
-    load1: Number(m[1]), cores: Number(m[2]), mem_available_mb: Number(m[3]), swap_used_mb: Number(m[4]), swapout_kbps: Number(m[5]),
+    load1: Number(m[1]),
+    cores,
+    mem_available_mb: Number(m[3]),
+    swap_used_mb: Number(m[4]),
+    swapout_kbps: Number(m[5]),
     cpu_some_avg10: m[6] && m[6] !== "-" ? Number(m[6]) : null,
     testmaps: [...out.matchAll(/^TESTMAP (\S+)$/gm)].map((x) => x[1]!),
+    ...(hasTopology ? { cpu_topology: topology } : {}),
+    ...(pinned.size ? { pinned_cpus: [...pinned].sort((a, b) => a - b) } : {}),
   };
 }
 
-/** A wave starts only on a host that can measure: the testmaps' own slice not waiting for CPU (A24: 6 live maps + 6
- *  other testmaps on 8 cores), not paging (A62/A65: a side's boot reclaim waited 19 min at the swap edge), no other
- *  parity run's testmaps up (A51, A82-A89, A132). CPU is judged by the pressure the testmap slice itself sees, not
- *  load average: everything that is not a game or a testmap runs at idle CPU weight on the game host (compute
- *  host-share.mjs), so it raises load (Dec 14: 14.9 on 8 cores) without taking CPU from a testmap. Load is the
- *  judge only where the pressure file is missing. Measured Dec 14 21:11Z with idle weights on: load 41.7 on 8 cores,
- *  testmap slice 11% (one busy testmap alone 8-14%, a parity-style pair 2% each), so 20% holds a wave only when the
- *  testmaps themselves are short of CPU. */
+/** A wave starts on a host that is not paging out or CPU-starved. Concurrent parity runs are allowed
+ *  and pinned to disjoint CPUs (Stage 116: no single-slot lease queue or other-parity rejection).
+ *  CPU is judged by the pressure the testmap slice itself sees, not load average: everything that is not
+ *  a game or a testmap runs at idle CPU weight on the game host (compute host-share.mjs). */
 export const HOST_LIMITS = { cpuSomeAvg10: 20, loadPerCore: 1, swapoutKbps: 2048 } as const;
 
-/** Why the host can't measure now (empty: it can). `own`: this run's testmap prefix. */
-export function hostBusy(h: HostSnap, own: string): string[] {
+/** Why the host can't start a wave now (empty: it can). Concurrent parity runs never block each other. */
+export function hostBusy(h: HostSnap, _own = ""): string[] {
   const why: string[] = [];
   if (h.cpu_some_avg10 != null) {
     if (h.cpu_some_avg10 > HOST_LIMITS.cpuSomeAvg10) why.push(`testmaps waited for CPU ${h.cpu_some_avg10}% of the last 10 s (limit ${HOST_LIMITS.cpuSomeAvg10}%)`);
   } else if (h.load1 > h.cores * HOST_LIMITS.loadPerCore) why.push(`load ${h.load1} on ${h.cores} cores (limit ${h.cores * HOST_LIMITS.loadPerCore}; no testmap CPU pressure reading)`);
   if (h.swapout_kbps > HOST_LIMITS.swapoutKbps) why.push(`paging out ${h.swapout_kbps} KB/s (limit ${HOST_LIMITS.swapoutKbps})`);
-  const others = h.testmaps.filter((t) => t.startsWith("par-") && !t.startsWith(own));
-  if (others.length) why.push(`another parity run's testmaps are up: ${others.join(", ")}`);
   return why;
 }
 
-export const hostText = (h: HostSnap) => `load ${h.load1}/${h.cores} cores, testmap CPU wait ${h.cpu_some_avg10 ?? "?"}%, ${h.mem_available_mb} MB available, swap ${h.swap_used_mb} MB used, paging out ${h.swapout_kbps} KB/s, ${h.testmaps.length} testmaps`;
+export const hostText = (h: HostSnap) => {
+  const freeCpus = Math.max(0, h.cores - (h.pinned_cpus?.length ?? 0));
+  return `load ${h.load1}/${h.cores} cores (${freeCpus} unpinned), testmap CPU wait ${h.cpu_some_avg10 ?? "?"}%, ${h.mem_available_mb} MB available, swap ${h.swap_used_mb} MB used, paging out ${h.swapout_kbps} KB/s, ${h.testmaps.length} testmaps`;
+};
