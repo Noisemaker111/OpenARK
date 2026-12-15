@@ -402,6 +402,7 @@ export interface Delegation {
 export const REGISTRY: Delegation[] = [
   // build & check
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
+  { name: "native-check", group: "build", blurb: "batched cloud Linux cargo test (+clippy, +ark-server build) for games/evolved crates in ONE compute run: `--crates <a,b|all> --profile <fast|debug|release> [--clippy] [--build-server [--out <path>]] [--dry-run]`", script: { ark: "../tools/native-check.ts" }, ownsFlags: true },
   { name: "land", group: "build", blurb: "the one gate (check reused from ready, Linux crates, accept; parity records must exist), then push local main as plain commits; `--queue <sha>` queues a ready SHA and returns, one land takes everything queued (target/land-queue.jsonl, target/land.lock)", script: { ark: "../tools/land.ts" }, ownsFlags: true },
   { name: "train", group: "package", blurb: "ship what landed to players when Jon says: `status` lists what waits (hotfixes first, player-facing vs not), `--dry-run` the plan; ships server (vps live) -> panel -> maps healthy -> client (app-release); ledger target/train.jsonl", script: { ark: "../tools/train.ts" }, ownsFlags: true },
   { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
