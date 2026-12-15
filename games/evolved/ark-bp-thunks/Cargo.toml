@@ -1,0 +1,45 @@
+[workspace]
+
+[package]
+name = "ark-bp-thunks"
+version = "0.1.0"
+edition = "2024"
+description = "Full-game UE 4.5 / ASE Blueprint native C++ thunk bridge (Stage 88.14): implements top census /Script/* thunks backed by ark-world, ark-physics, ark-movement, ark-ai, ark-gameplay, and ark-mods-runtime"
+
+[[bin]]
+name = "arkthunks"
+path = "src/bin/arkthunks.rs"
+
+[dependencies]
+ark-ai = { path = "../ark-ai" }
+ark-bpvm = { path = "../ark-bpvm" }
+ark-gameplay = { path = "../ark-gameplay" }
+ark-mods-runtime = { path = "../ark-mods-runtime" }
+ark-movement = { path = "../ark-movement" }
+ark-native-diag = { path = "../ark-native-diag" }
+ark-package = { path = "../ark-package" }
+ark-physics = { path = "../ark-physics" }
+ark-world = { path = "../ark-world" }
+
+[lints.rust]
+warnings = "deny"
+
+[workspace.lints.rust]
+warnings = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
