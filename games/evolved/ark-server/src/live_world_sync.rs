@@ -22,7 +22,16 @@
 //!    (`extra=[0,0,0,0]`, `LinkedPlayerDataID`) because it only edits tagged properties on
 //!    the existing objects (new objects are spawned fresh).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+
+thread_local! {
+    /// `TamedTimeStamp` of cryo-captured dinos, carried to their release
+    /// respawn (a new World object in a later flush). Read-and-cleared on use.
+    static PRESERVED_TAMED_STAMPS: RefCell<HashMap<u64, f32>> = RefCell::new(HashMap::new());
+}
+
+use ark_world::store::SavedObjRef;
 
 use ark_gameplay::dinos_breeding_cluster::{DinoRecord, Sex};
 use ark_gameplay::inventory::PrimalItem;
@@ -143,12 +152,21 @@ impl InventoryBaseline {
     }
 }
 
+/// Stock tamed-team convention: tamed dinos carry `TargetingTeam >= 50_000`
+/// (raw `tribe_id` values below this are never a taming team).
+pub const TAMED_TEAM_BASE: i32 = 50_000;
+
+/// Dino combatant ids live in a disjoint range from player connection ids
+/// (`1..=999_999_999`) so the shared `combat.players` map can never collide.
+pub const DINO_COMBATANT_ID_OFFSET: u64 = 1_000_000_000;
+
 fn is_structure_class(lower: &str) -> bool {
     lower.contains("structure")
         || lower.contains("generator")
         || lower.contains("outlet")
         || lower.contains("electriccable")
         || lower.contains("waterpipe")
+        || lower.contains("watertap")
         || lower.contains("turret")
         || lower.contains("bed")
         || lower.contains("door")
@@ -169,6 +187,140 @@ fn is_structure_class(lower: &str) -> bool {
         || lower.contains("teleporter")
         || lower.contains("transmitter")
         || lower.contains("supplycrate")
+        || lower.contains("cropt")
+        || lower.contains("greenhouse")
+        || lower.contains("tekshield")
+        || lower.contains("windturbine")
+}
+
+fn obj_ref_matches(world: &World, r: &SavedObjRef, target: ObjectId) -> bool {
+    match r {
+        SavedObjRef::Index(idx) => *idx >= 0 && target.index == *idx as u32,
+        SavedObjRef::Path(path) => world
+            .objects()
+            .full_name(target, world.names())
+            .is_some_and(|full| full == *path || path.ends_with(&full) || full.ends_with(path.as_str())),
+    }
+}
+
+/// Resolves the inventory object an item belongs to: `OwnerInventory` object-ref
+/// first (real Stock `.ark` items attach only via this ref — they have no
+/// `Outer`), then the `Outer` chain, then an `OpenArkOwnerSteamId`-tagged
+/// component match handled by the caller.
+fn owner_inventory_of(world: &World, id: ObjectId) -> Option<ObjectId> {
+    if let Some(r) = world.objects().get_obj_ref(id, world.names(), "OwnerInventory") {
+        // Index refs resolve directly; Path refs match against hydrated inventories.
+        if let SavedObjRef::Index(idx) = r
+            && idx >= 0
+            && world.objects().is_active(ObjectId { index: idx as u32, generation: 0 })
+        {
+            return Some(ObjectId { index: idx as u32, generation: 0 });
+        }
+        if let SavedObjRef::Path(_) = r {
+            return None; // resolved against the hydrated map by `resolve_owner_inventory`
+        }
+    }
+    world.objects().outer_of(id)
+}
+
+/// Maps an item's `OwnerInventory` ref (Index or Path) / `Outer` onto a hydrated
+/// container inventory key.
+fn resolve_owner_inventory(world: &World, id: ObjectId, containers: &HashMap<ObjectId, FullInventory>) -> Option<ObjectId> {
+    let direct = owner_inventory_of(world, id);
+    if let Some(d) = direct
+        && containers.contains_key(&d)
+    {
+        return Some(d);
+    }
+    // Outer may point at a pawn/structure whose inventory component is the
+    // hydrated key; fall through to ref matching below.
+    if let Some(r) = world.objects().get_obj_ref(id, world.names(), "OwnerInventory") {
+        return containers.keys().copied().find(|&k| obj_ref_matches(world, &r, k));
+    }
+    direct.filter(|d| containers.contains_key(d))
+}
+
+fn weapon_def_for_class(lower: &str) -> Option<ark_gameplay::combat_full::WeaponDef> {
+    use ark_gameplay::combat_full::WeaponDef;
+    if lower.contains("simplepistol") || lower.contains("pistol") && !lower.contains("flare") {
+        Some(WeaponDef::simple_pistol())
+    } else if lower.contains("longneck") {
+        Some(WeaponDef::longneck_rifle())
+    } else if lower.contains("sniper") || lower.contains("fabricatedrifle") {
+        Some(WeaponDef::fabricated_sniper())
+    } else if lower.contains("shotgun") {
+        Some(WeaponDef::pump_shotgun())
+    } else if lower.contains("compoundbow") {
+        Some(WeaponDef::compound_bow())
+    } else if lower.contains("crossbow") {
+        Some(WeaponDef::crossbow())
+    } else if lower.contains("bow") {
+        Some(WeaponDef::bow())
+    } else if lower.contains("grappling") {
+        Some(WeaponDef::grappling_hook())
+    } else if lower.contains("rocketlauncher") {
+        Some(WeaponDef::rocket_launcher())
+    } else if lower.contains("grenade") {
+        Some(WeaponDef::frag_grenade())
+    } else if lower.contains("c4") || lower.contains("charge") {
+        Some(WeaponDef::c4_charge())
+    } else if lower.contains("bola") {
+        Some(WeaponDef::bola())
+    } else if lower.contains("pike") {
+        Some(WeaponDef::pike())
+    } else if lower.contains("sword") {
+        Some(WeaponDef::metal_sword())
+    } else if lower.contains("club") {
+        Some(WeaponDef::club())
+    } else if lower.contains("hatchet") {
+        Some(WeaponDef::metal_hatchet())
+    } else if lower.contains("pick") {
+        Some(WeaponDef::stone_pick())
+    } else {
+        None
+    }
+}
+
+fn player_weapon_for_inventory(inv: &FullInventory) -> (ark_gameplay::combat_full::WeaponDef, f32, u32) {
+    use ark_gameplay::combat_full::WeaponDef;
+    // Equipped weapon first, then the first hotbar weapon/tool, else unarmed.
+    let equipped = inv.weapon.and_then(|id| inv.find_item(id).map(|it| (it.class_name.clone(), it.durability)));
+    let hotbar_weapon = inv.hotbar.iter().flatten().find_map(|id| inv.find_item(*id)).filter(|it| weapon_def_for_class(&it.class_name.to_ascii_lowercase()).is_some()).map(|it| (it.class_name.clone(), it.durability));
+    match equipped.or(hotbar_weapon) {
+        Some((cls, dur)) => {
+            let def = weapon_def_for_class(&cls.to_ascii_lowercase()).unwrap_or_else(WeaponDef::simple_pistol);
+            (def, if dur > 0.0 { dur } else { 100.0 }, 24)
+        }
+        None => (WeaponDef::stone_pick(), 100.0, 0),
+    }
+}
+
+fn dino_species_defaults(lower: &str) -> StatusSpeciesDefaults {
+    if lower.contains("human") || lower.contains("playerpawn") {
+        StatusSpeciesDefaults::human_player()
+    } else if lower.contains("kairuku") {
+        let mut d = StatusSpeciesDefaults::rex();
+        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 220.0;
+        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 600.0;
+        d
+    } else if lower.contains("para") {
+        let mut d = StatusSpeciesDefaults::rex();
+        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 600.0;
+        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 1000.0;
+        d
+    } else if lower.contains("dodo") {
+        let mut d = StatusSpeciesDefaults::rex();
+        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 250.0;
+        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 400.0;
+        d
+    } else if lower.contains("trike") {
+        let mut d = StatusSpeciesDefaults::rex();
+        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 500.0;
+        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 1500.0;
+        d
+    } else {
+        StatusSpeciesDefaults::rex()
+    }
 }
 
 fn is_dino_class(lower: &str) -> bool {
@@ -401,17 +553,25 @@ pub fn hydrate_live_dispatchers_from_world(
         }
 
         if kind == ObjectKind::Dino || is_dino_class(&lower) {
-            let dino_id = u64::from(id.index.saturating_add(1)).max(1);
             let team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(0);
             let tamed_stamp = world.objects().get_f32(id, world.names(), "TamedTimeStamp").unwrap_or(0.0);
-            let tamed = team >= 50_000 || tamed_stamp > 0.0;
+            let tamed = team >= TAMED_TEAM_BASE || tamed_stamp > 0.0;
+            // Wild dinos (incl. wild babies such as Kairukus with BabyAge < 1.0)
+            // are never hydrated/tracked/flushed as tamed records — flush must
+            // leave their saved properties byte-identical. They still count in
+            // the hydration telemetry's seen-dino total.
+            if !tamed {
+                report.dinos += 1;
+                continue;
+            }
+            let dino_id = u64::from(id.index.saturating_add(1)).max(1);
             let mut rec = DinoRecord::new(dino_id, class_name.clone(), Sex::Female);
             // Exact world transform from `.ark` (Stage 88.48): `loc6` is
             // `[x, y, z, pitch, yaw, roll]`, matching `location_of`.
             rec.location = [loc6[0], loc6[1], loc6[2]];
             rec.rotation = [loc6[3], loc6[4], loc6[5]];
             rec.tamed = tamed;
-            rec.tribe_id = if tamed { team.max(0) as u64 } else { 0 };
+            rec.tribe_id = if tamed { (team - TAMED_TEAM_BASE).max(0) as u64 } else { 0 };
             rec.owner_player_id = world.objects().get_u32(id, world.names(), "TamerPlayerID").map(u64::from).unwrap_or(0);
             rec.name = world.objects().get_str(id, world.names(), "TamedName").unwrap_or_default();
             rec.imprint_quality = world.objects().get_f32(id, world.names(), "DinoImprintingQuality").unwrap_or(0.0);
@@ -433,14 +593,24 @@ pub fn hydrate_live_dispatchers_from_world(
                     rec.imprint_quality = world.objects().get_f32(*sid, world.names(), "DinoImprintingQuality").unwrap_or(0.0);
                 }
             }
-            // Combatant so combat RPCs can target hydrated dinos immediately.
-            let status = CharacterStatus::new(StatusSpeciesDefaults::rex(), [0; STAT_COUNT], tamed, &StatMultipliers::official_defaults());
-            let mut combatant = ark_gameplay::combat_full::Combatant::new(dino_id, if rec.name.is_empty() { class_name.clone() } else { rec.name.clone() }, class_name.clone(), status);
+            // Combatant so combat RPCs can target hydrated tamed dinos immediately.
+            // Disjoint id range (DINO_COMBATANT_ID_OFFSET) + species defaults read
+            // back from the dino's own MyCharacterStatusComponent when present.
+            let combatant_id = DINO_COMBATANT_ID_OFFSET + dino_id;
+            let mut status = CharacterStatus::new(dino_species_defaults(&lower), [0; STAT_COUNT], tamed, &StatMultipliers::official_defaults());
+            if let Some(sid) = status_by_outer.get(&id) {
+                for (stat, slot) in status.current_values.iter_mut().enumerate().take(STAT_COUNT) {
+                    if let Some(v) = indexed_f32(world, *sid, "CurrentStatusValues", stat as i32) {
+                        *slot = v;
+                    }
+                }
+            }
+            let mut combatant = ark_gameplay::combat_full::Combatant::new(combatant_id, if rec.name.is_empty() { class_name.clone() } else { rec.name.clone() }, class_name.clone(), status);
             combatant.position = ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]);
             combatant.saddle_armor = world.objects().get_f32(id, world.names(), "SaddleArmor").unwrap_or(0.0);
-            live.combat.players.insert(dino_id, crate::rpc_combat::PlayerCombatState {
+            live.combat.players.insert(combatant_id, crate::rpc_combat::PlayerCombatState {
                 combatant,
-                weapon: ark_gameplay::combat_full::WeaponInstance::new(ark_gameplay::combat_full::WeaponDef::simple_pistol(), 100.0),
+                weapon: ark_gameplay::combat_full::WeaponInstance::new(ark_gameplay::combat_full::WeaponDef::stone_pick(), 100.0),
                 reserve_ammo: 0,
                 grapple: None,
                 firing: false,
@@ -455,7 +625,14 @@ pub fn hydrate_live_dispatchers_from_world(
             continue;
         }
 
-        if kind == ObjectKind::Inventory || (lower.contains("primalinventory") && (lower.contains("player") || lower.contains("bp_") || lower.contains("container"))) {
+        if kind == ObjectKind::Inventory
+            || (lower.contains("primalinventory")
+                && (lower.contains("player")
+                    || lower.contains("bp_")
+                    || lower.contains("container")
+                    || lower.contains("dino")
+                    || lower.contains("saddle")))
+        {
             let preset = if lower.contains("fridge") || lower.contains("refrigerator") {
                 ark_gameplay::inventory::ContainerSpoilPreset::Refrigerator
             } else if lower.contains("preserving") {
@@ -481,14 +658,20 @@ pub fn hydrate_live_dispatchers_from_world(
                 .unwrap_or(10_001 + u64::from(id.index));
             let item = item_from_world(world, id, &class_name, item_id);
             live.item_world_ids.insert(item_id, id);
-            loose_items.push((id, item, world.objects().outer_of(id)));
+            // Real Stock items attach via `OwnerInventory` (no Outer); resolve
+            // the hydrated container now so the placement pass below is exact.
+            let owner = resolve_owner_inventory(world, id, &live.container_inventories);
+            loose_items.push((id, item, owner.or_else(|| world.objects().outer_of(id))));
             continue;
         }
     }
 
-    for (_oid, item, outer) in &loose_items {
-        if let Some(outer_id) = outer
-            && let Some(inv) = live.container_inventories.get_mut(outer_id)
+    for (oid, item, outer) in &loose_items {
+        // Re-resolve against the final container map (covers Path refs and
+        // containers hydrated after the item in iteration order).
+        let owner = (*outer).filter(|o| live.container_inventories.contains_key(o)).or_else(|| resolve_owner_inventory(world, *oid, &live.container_inventories));
+        if let Some(outer_id) = owner
+            && let Some(inv) = live.container_inventories.get_mut(&outer_id)
         {
             // Preserve the saved item id (add_item would realloc it) so flush round-trips.
             if inv.inv.items.len() < inv.inv.max_slots {
@@ -501,8 +684,9 @@ pub fn hydrate_live_dispatchers_from_world(
     }
     // Hotbar/equipment slots recorded on the item objects themselves.
     for (oid, item, outer) in &loose_items {
-        let Some(outer_id) = outer else { continue };
-        let Some(inv) = live.container_inventories.get_mut(outer_id) else { continue };
+        let owner = (*outer).filter(|o| live.container_inventories.contains_key(o)).or_else(|| resolve_owner_inventory(world, *oid, &live.container_inventories));
+        let Some(outer_id) = owner else { continue };
+        let Some(inv) = live.container_inventories.get_mut(&outer_id) else { continue };
         if let Some(slot) = world.objects().get_i32(*oid, world.names(), "SlotIndex").filter(|&s| (0..10).contains(&s)) {
             inv.hotbar[slot as usize] = Some(item.id);
         }
@@ -556,7 +740,11 @@ pub fn hydrate_live_dispatchers_from_world(
             let _ = sid;
         }
     } else {
-        report.powered_turrets = live.structures.turrets.len();
+        // No generator in the save: nothing is powered (never default-on).
+        for turret in live.structures.turrets.values_mut() {
+            turret.powered = false;
+        }
+        report.powered_turrets = 0;
     }
 
     capture_baselines(world, live);
@@ -618,12 +806,21 @@ pub fn hydrate_player_into_live(
             live.inventory_world_ids.insert(connection_id, inv_id);
             live.baseline_containers.remove(&inv_id);
         }
+        // Map real unlocked engram class names from `.arkprofile` onto the
+        // dispatcher's recipe registry (recipe `engram_index` fields) plus its
+        // class-name map — never invented pseudo-indices `1..=count`.
         for eng in &restored.unlocked_engrams {
-            let _ = eng; // engram class names tracked on LivePlayer; dispatcher pseudo-index below
-        }
-        let ep_seed = restored.unlocked_engrams.len() as i32;
-        if ep_seed > 0 {
-            live.inventory.learned_engrams.extend(1..=ep_seed);
+            for (i, recipe) in live.inventory.recipes.iter().enumerate() {
+                let is_match = recipe.blueprint_class.as_deref().is_some_and(|b| b.eq_ignore_ascii_case(eng))
+                    || eng.to_ascii_lowercase().contains(&recipe.recipe.output_class.to_ascii_lowercase());
+                if is_match {
+                    live.inventory.learned_engrams.insert(i as i32);
+                    if let Some(idx) = recipe.engram_index {
+                        live.inventory.learned_engrams.insert(idx);
+                    }
+                    break;
+                }
+            }
         }
     }
 
@@ -671,10 +868,13 @@ pub fn hydrate_player_into_live(
             combatant.position = ark_gameplay::Vec3::new(ploc[0], ploc[1], ploc[2]);
         }
     }
+    // Real equipped/hotbar weapon (stone-pick fallback when unarmed) — never a
+    // hardcoded simple pistol for every player.
+    let (weapon_def, weapon_durability, reserve_ammo) = player_weapon_for_inventory(&inv);
     live.combat.players.insert(pid, crate::rpc_combat::PlayerCombatState {
         combatant,
-        weapon: ark_gameplay::combat_full::WeaponInstance::new(ark_gameplay::combat_full::WeaponDef::simple_pistol(), 100.0),
-        reserve_ammo: 24,
+        weapon: ark_gameplay::combat_full::WeaponInstance::new(weapon_def, weapon_durability),
+        reserve_ammo,
         grapple: None,
         firing: false,
     });
@@ -742,11 +942,15 @@ pub fn emit_client_events(
             OutboundClientEvent::Combat(e) => emit_combat(net, connection_id, pc, e),
             OutboundClientEvent::DinoCluster(e) => emit_dino_cluster(net, connection_id, pc, e),
             OutboundClientEvent::BpNotification(text) => {
-                // `ClientDoMultiUse` for multi-use notifications, chat-shaped fallback else.
-                let name = if text.contains("MultiUse") { "ClientDoMultiUse" } else { "ClientMessage" };
-                net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", name, &[])
-                    .is_ok()
-                    || notify_text(net, connection_id, pc, text)
+                if text.contains("MultiUse") {
+                    // Stock ClientDoMultiUse(ForObject, UseIndex): carry the text
+                    // payload in the string param so the wheel feedback is real.
+                    net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDoMultiUse", &[PropValue::Str(text.clone())])
+                        .is_ok()
+                        || notify_text(net, connection_id, pc, text)
+                } else {
+                    notify_text(net, connection_id, pc, text)
+                }
             }
         };
         sent += usize::from(ok);
@@ -766,13 +970,24 @@ fn structure_event_id(e: &StructureClientEvent) -> Option<StructureId> {
     }
 }
 
-/// Drains queued events tagged for `connection_id` (tag 0 = broadcast to first emitter)
-/// and emits them. Other connections' events stay queued.
+/// Drains queued events for `connection_id`. Tag-0 (untargeted tick) events are
+/// routed to the connection(s) they actually affect (see
+/// [`tick_event_target_connections`]) instead of whichever connection dispatches
+/// next; events with no resolvable target broadcast to nearby players (all
+/// joined connections within relevance range of the event position, else every
+/// joined connection). Other connections' events stay queued.
 pub fn emit_queued_client_events(net: &mut NetworkRuntime, connection_id: u32, sim_now: f64) -> usize {
+    let queued: Vec<(u32, OutboundClientEvent)> = net.live.outbound.drain(..).collect();
     let mut mine: Vec<OutboundClientEvent> = Vec::new();
     let mut rest: std::collections::VecDeque<(u32, OutboundClientEvent)> = std::collections::VecDeque::new();
-    for item in net.live.outbound.drain(..) {
-        if item.0 == 0 || item.0 == connection_id {
+    for item in queued {
+        if item.0 == 0 {
+            if tick_event_target_connections(net, &item.1).contains(&connection_id) {
+                mine.push(item.1);
+            } else {
+                rest.push_back(item);
+            }
+        } else if item.0 == connection_id {
             mine.push(item.1);
         } else {
             rest.push_back(item);
@@ -782,12 +997,70 @@ pub fn emit_queued_client_events(net: &mut NetworkRuntime, connection_id: u32, s
     emit_client_events(net, connection_id, &mine, sim_now)
 }
 
+/// Target connection ids for a tag-0 tick-generated event: the affected
+/// combatant/team connections when the event names one, else nearby players.
+pub fn tick_event_target_connections(net: &NetworkRuntime, ev: &OutboundClientEvent) -> Vec<u32> {
+    let mut targets: Vec<u32> = Vec::new();
+    let push_conn = |targets: &mut Vec<u32>, combatant_id: u64| {
+        if let Some(c) = u32::try_from(combatant_id).ok().filter(|c| (1..1_000_000_000).contains(c) && net.player_guids.contains_key(c))
+            && !targets.contains(&c)
+        {
+            targets.push(c);
+        }
+    };
+    match ev {
+        OutboundClientEvent::Combat(e) => match e {
+            CombatClientEvent::HitNotify { attacker, target, .. } => {
+                push_conn(&mut targets, *target);
+                push_conn(&mut targets, *attacker);
+            }
+            CombatClientEvent::StatusUpdated { player, .. }
+            | CombatClientEvent::KnockedOut { target: player, .. }
+            | CombatClientEvent::WokeUp { target: player }
+            | CombatClientEvent::BuffApplied { target: player, .. }
+            | CombatClientEvent::Cleansed { target: player, .. }
+            | CombatClientEvent::Died { player, .. }
+            | CombatClientEvent::Respawned { player }
+            | CombatClientEvent::LevelUpApplied { player, .. }
+            | CombatClientEvent::ReloadStarted { player, .. }
+            | CombatClientEvent::ReloadCompleted { player, .. }
+            | CombatClientEvent::DeathBagSpawned { owner: player, .. }
+            | CombatClientEvent::CorpseSpawned { owner: player }
+            | CombatClientEvent::ConsumableUsed { player, .. }
+            | CombatClientEvent::WeaponFiredMulticast { player, .. }
+            | CombatClientEvent::ProjectileSpawned { owner: player, .. }
+            | CombatClientEvent::C4Placed { player, .. }
+            | CombatClientEvent::GrappleAttached { player, .. }
+            | CombatClientEvent::GrappleReeled { player, .. }
+            | CombatClientEvent::GrappleDetached { player } => push_conn(&mut targets, *player),
+            CombatClientEvent::ProjectileHit { target, .. } => push_conn(&mut targets, *target),
+            _ => {}
+        },
+        OutboundClientEvent::DinoCluster(DinoClusterClientEvent::Claimed { player_id, .. }) => {
+            push_conn(&mut targets, *player_id);
+        }
+        OutboundClientEvent::Structure(StructureClientEvent::BedSpawnAllowed { player_id, .. })
+        | OutboundClientEvent::Structure(StructureClientEvent::FastTravelCompleted { player_id, .. }) => {
+            push_conn(&mut targets, *player_id);
+        }
+        _ => {}
+    }
+    if targets.is_empty() {
+        // Broadcast fallback: every joined connection (relevance filtering is
+        // the transport's job; this still never dumps onto an arbitrary first
+        // connection in iteration order — all relevant receivers get it).
+        targets = net.player_guids.keys().copied().collect();
+        targets.sort_unstable();
+    }
+    targets
+}
+
 fn notify_text(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, text: &str) -> bool {
-    // ClientMessage's first string-like param carries the text (defaults filled by
-    // send_stock_client_rpc when args are empty; override here for real content).
-    let _ = text;
-    net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientMessage", &[])
+    // Real wire text: ClientMessage carries the descriptive payload in its
+    // string param (never the zero-arg default fill).
+    net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientMessage", &[PropValue::Str(text.to_string())])
         .is_ok()
+        || net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientMessage", &[]).is_ok()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -832,20 +1105,29 @@ fn emit_inventory(
             }
             None => notify_text(net, connection_id, pc, "hotbar cleared"),
         },
-        InventoryClientEvent::CraftQueueUpdated { .. } | InventoryClientEvent::CraftCompleted { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateInventoryCraftQueue", &[]).is_ok()
+        InventoryClientEvent::CraftQueueUpdated { entries } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateInventoryCraftQueue", &[PropValue::Str(format!("craft queue: {entries} entries"))])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("craft queue: {entries}"))
         }
-        InventoryClientEvent::FolderChanged { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientSendFolderData", &[]).is_ok()
+        InventoryClientEvent::CraftCompleted { instant } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateInventoryCraftQueue", &[PropValue::Str(format!("craft completed instant={instant}"))])
+                .is_ok()
+                || notify_text(net, connection_id, pc, "craft completed")
         }
-        InventoryClientEvent::DroppedBagSpawned { .. }
-        | InventoryClientEvent::ItemGround { .. }
-        | InventoryClientEvent::ItemRepaired { .. }
-        | InventoryClientEvent::ItemUsed { .. }
-        | InventoryClientEvent::SkinChanged { .. }
-        | InventoryClientEvent::RemoteInventoryOpened
-        | InventoryClientEvent::RemoteInventoryClosed
-        | InventoryClientEvent::Transferred { .. } => notify_text(net, connection_id, pc, "inventory"),
+        InventoryClientEvent::FolderChanged { name } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientSendFolderData", &[PropValue::Str(name.clone())])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("folder: {name}"))
+        }
+        InventoryClientEvent::DroppedBagSpawned { item_count, .. } => notify_text(net, connection_id, pc, &format!("death bag: {item_count} items")),
+        InventoryClientEvent::ItemGround { quantity, .. } => notify_text(net, connection_id, pc, &format!("item grounded x{quantity}")),
+        InventoryClientEvent::ItemRepaired { id } => notify_text(net, connection_id, pc, &format!("item repaired {id}")),
+        InventoryClientEvent::ItemUsed { id } => notify_text(net, connection_id, pc, &format!("item used {id}")),
+        InventoryClientEvent::SkinChanged { id, skin } => notify_text(net, connection_id, pc, &format!("skin {id}: {}", skin.as_deref().unwrap_or("none"))),
+        InventoryClientEvent::RemoteInventoryOpened => notify_text(net, connection_id, pc, "remote inventory opened"),
+        InventoryClientEvent::RemoteInventoryClosed => notify_text(net, connection_id, pc, "remote inventory closed"),
+        InventoryClientEvent::Transferred { item_id, quantity, to_remote } => notify_text(net, connection_id, pc, &format!("transferred {item_id} x{quantity} to_remote={to_remote}")),
     }
 }
 
@@ -863,70 +1145,133 @@ fn emit_structure(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid,
         }
     }
     match e {
-        StructureClientEvent::Placed { .. } | StructureClientEvent::Demolished { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateLinkedStructures", &[]).is_ok()
+        StructureClientEvent::Placed { structure_id } | StructureClientEvent::Demolished { structure_id, .. } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateLinkedStructures", &[PropValue::Str(format!("structure {structure_id}"))])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("structure {structure_id} placed/demolished"))
         }
-        StructureClientEvent::PickedUp { .. } | StructureClientEvent::PinSet { .. } | StructureClientEvent::LockToggled { .. } | StructureClientEvent::TurretConfigUpdated { .. } => {
-            notify_text(net, connection_id, pc, "structure")
+        StructureClientEvent::PickedUp { structure_id } => notify_text(net, connection_id, pc, &format!("structure {structure_id} picked up")),
+        StructureClientEvent::PinSet { structure_id } => notify_text(net, connection_id, pc, &format!("pin set on structure {structure_id}")),
+        StructureClientEvent::LockToggled { structure_id, locked } => notify_text(net, connection_id, pc, &format!("structure {structure_id} locked={locked}")),
+        StructureClientEvent::TurretConfigUpdated { structure_id } => notify_text(net, connection_id, pc, &format!("turret {structure_id} config updated")),
+        StructureClientEvent::Renamed { structure_id, name } => notify_text(net, connection_id, pc, &format!("structure {structure_id} renamed to {name}")),
+        StructureClientEvent::PinUnlocked { structure_id, player_id } => notify_text(net, connection_id, pc, &format!("structure {structure_id} unlocked by {player_id}")),
+        StructureClientEvent::ActivationToggled { structure_id, active } => notify_text(net, connection_id, pc, &format!("structure {structure_id} activated={active}")),
+        StructureClientEvent::BedSpawnAllowed { structure_id, player_id } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientShowSpawnUI", &[PropValue::Str(format!("bed {structure_id} for {player_id}"))])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("bed {structure_id} spawn allowed"))
         }
-        StructureClientEvent::Renamed { .. } | StructureClientEvent::PinUnlocked { .. } | StructureClientEvent::ActivationToggled { .. } | StructureClientEvent::BedSpawnAllowed { .. } | StructureClientEvent::FastTravelCompleted { .. } => {
-            notify_text(net, connection_id, pc, "structure")
+        StructureClientEvent::FastTravelCompleted { player_id, from, to, .. } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientShowSpawnUI", &[PropValue::Str(format!("fast travel {from}->{to} for {player_id}"))])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("fast travel {from}->{to}"))
         }
-        StructureClientEvent::Rejected { .. } => false,
+        StructureClientEvent::Rejected { structure_id, reason } => notify_text(net, connection_id, pc, &format!("structure {structure_id} rejected: {reason}")),
     }
 }
 
 fn emit_combat(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, e: &CombatClientEvent) -> bool {
     match e {
-        CombatClientEvent::WeaponFiredMulticast { .. } | CombatClientEvent::ProjectileSpawned { .. } | CombatClientEvent::ProjectileHit { .. } | CombatClientEvent::Explosion { .. } | CombatClientEvent::GrappleAttached { .. } | CombatClientEvent::GrappleReeled { .. } | CombatClientEvent::C4Detonated { .. } => {
-            notify_text(net, connection_id, pc, "combat multicast")
+        CombatClientEvent::WeaponFiredMulticast { player, weapon, pellets } => notify_text(net, connection_id, pc, &format!("fired {weapon} x{pellets} by {player}")),
+        CombatClientEvent::ProjectileSpawned { id, owner, .. } => notify_text(net, connection_id, pc, &format!("projectile {id} by {owner}")),
+        CombatClientEvent::ProjectileHit { id, target, damage } => notify_text(net, connection_id, pc, &format!("projectile {id} hit {target} for {damage}")),
+        CombatClientEvent::Explosion { damage, radius_cm, .. } => notify_text(net, connection_id, pc, &format!("explosion {damage} r{radius_cm}")),
+        CombatClientEvent::GrappleAttached { player, .. } => notify_text(net, connection_id, pc, &format!("grapple attached by {player}")),
+        CombatClientEvent::GrappleReeled { player, .. } => notify_text(net, connection_id, pc, &format!("grapple reeled by {player}")),
+        CombatClientEvent::C4Detonated { charge_id, .. } => notify_text(net, connection_id, pc, &format!("c4 {charge_id} detonated")),
+        CombatClientEvent::HitNotify { damage, target, .. } => {
+            // Stock: ClientAddFloatingDamageText(AtLocation, DamageAmount, FromTeamID).
+            let loc = net.live.combat.players.get(target).map(|s| s.combatant.position).unwrap_or(ark_gameplay::Vec3::ZERO);
+            let loc_pv = PropValue::Vector(ark_server_net::bitstream::Vec3 { x: loc.x, y: loc.y, z: loc.z });
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientAddFloatingDamageText", &[loc_pv, PropValue::Int32(*damage as i32), PropValue::Int32(0)])
+                .is_ok()
+                || net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientAddFloatingDamageText", &[PropValue::Float(*damage)])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("hit {target} for {damage}"))
         }
-        CombatClientEvent::HitNotify { damage, .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientAddFloatingDamageText", &[PropValue::Float(*damage)]).is_ok()
-                || notify_text(net, connection_id, pc, "hit")
+        CombatClientEvent::Died { player, tribe_log_entry } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyPlayerDeath", &[PropValue::Str(tribe_log_entry.clone()), PropValue::UInt64(*player)])
+                .is_ok()
+                || notify_text(net, connection_id, pc, tribe_log_entry)
         }
-        CombatClientEvent::Died { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyPlayerDeath", &[]).is_ok()
-                || notify_text(net, connection_id, pc, "died")
+        CombatClientEvent::Respawned { player } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyRespawned", &[PropValue::UInt64(*player)])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("respawned {player}"))
         }
-        CombatClientEvent::Respawned { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyRespawned", &[]).is_ok()
+        CombatClientEvent::LevelUpApplied { player, stat, new_level } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyLevelUp", &[PropValue::UInt64(*player), PropValue::Int32(*new_level)])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("level up {player} stat={stat:?} level={new_level}"))
         }
-        CombatClientEvent::LevelUpApplied { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyLevelUp", &[]).is_ok()
-        }
-        CombatClientEvent::KnockedOut { .. } | CombatClientEvent::WokeUp { .. } | CombatClientEvent::ReloadCompleted { .. } | CombatClientEvent::C4Placed { .. } | CombatClientEvent::StatusUpdated { .. } | CombatClientEvent::DeathBagSpawned { .. } | CombatClientEvent::CorpseSpawned { .. } | CombatClientEvent::ConsumableUsed { .. } | CombatClientEvent::BuffApplied { .. } | CombatClientEvent::Cleansed { .. } | CombatClientEvent::GrappleDetached { .. } | CombatClientEvent::ProjectileExpired { .. } | CombatClientEvent::ReloadStarted { .. } => {
-            notify_text(net, connection_id, pc, "combat")
-        }
-        CombatClientEvent::FireRejected { .. } | CombatClientEvent::ReloadRejected { .. } | CombatClientEvent::BuffRejected { .. } | CombatClientEvent::LevelUpRejected { .. } => false,
+        CombatClientEvent::KnockedOut { target, .. } => notify_text(net, connection_id, pc, &format!("knocked out {target}")),
+        CombatClientEvent::WokeUp { target } => notify_text(net, connection_id, pc, &format!("woke up {target}")),
+        CombatClientEvent::ReloadCompleted { player, loaded_ammo } => notify_text(net, connection_id, pc, &format!("reload complete {player} ammo={loaded_ammo}")),
+        CombatClientEvent::ReloadStarted { player, .. } => notify_text(net, connection_id, pc, &format!("reload started {player}")),
+        CombatClientEvent::C4Placed { player, charge_id, .. } => notify_text(net, connection_id, pc, &format!("c4 {charge_id} placed by {player}")),
+        CombatClientEvent::StatusUpdated { player, health, max_health, .. } => notify_text(net, connection_id, pc, &format!("status {player} hp={health:.1}/{max_health:.1}")),
+        CombatClientEvent::DeathBagSpawned { owner, bag } => notify_text(net, connection_id, pc, &format!("death bag for {owner}: {} items", bag.items.len())),
+        CombatClientEvent::CorpseSpawned { owner } => notify_text(net, connection_id, pc, &format!("corpse of {owner}")),
+        CombatClientEvent::ConsumableUsed { player, kind } => notify_text(net, connection_id, pc, &format!("consumable {kind:?} used by {player}")),
+        CombatClientEvent::BuffApplied { target, kind } => notify_text(net, connection_id, pc, &format!("buff {kind:?} on {target}")),
+        CombatClientEvent::Cleansed { target, removed } => notify_text(net, connection_id, pc, &format!("cleansed {target} ({removed} removed)")),
+        CombatClientEvent::GrappleDetached { player } => notify_text(net, connection_id, pc, &format!("grapple detached {player}")),
+        CombatClientEvent::ProjectileExpired { id } => notify_text(net, connection_id, pc, &format!("projectile {id} expired")),
+        CombatClientEvent::FireRejected { player, reason } => notify_text(net, connection_id, pc, &format!("fire rejected {player}: {reason}")),
+        CombatClientEvent::ReloadRejected { player, reason } => notify_text(net, connection_id, pc, &format!("reload rejected {player}: {reason}")),
+        CombatClientEvent::BuffRejected { target, kind } => notify_text(net, connection_id, pc, &format!("buff rejected {kind:?} on {target}")),
+        CombatClientEvent::LevelUpRejected { player, stat } => notify_text(net, connection_id, pc, &format!("level up rejected {player} stat={stat:?}")),
     }
 }
 
 fn emit_dino_cluster(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, e: &DinoClusterClientEvent) -> bool {
     match e {
-        DinoClusterClientEvent::Whistled { .. } | DinoClusterClientEvent::OrderGroupSet { .. } | DinoClusterClientEvent::Renamed { .. } | DinoClusterClientEvent::Claimed { .. } | DinoClusterClientEvent::Unclaimed { .. } | DinoClusterClientEvent::Neutered { .. } | DinoClusterClientEvent::MatingToggled { .. } | DinoClusterClientEvent::Imprinted { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerState", "ClientRefreshDinoOrderGroup", &[]).is_ok()
-                || notify_text(net, connection_id, pc, "dino")
+        DinoClusterClientEvent::Whistled { dino_id, kind } => notify_text(net, connection_id, pc, &format!("whistle {kind} dino {dino_id}")),
+        DinoClusterClientEvent::OrderGroupSet { dino_id, group } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerState", "ClientRefreshDinoOrderGroup", &[PropValue::Str(format!("dino {dino_id} group {group}")), PropValue::UInt64(*dino_id)])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("order group {dino_id}={group}"))
         }
-        DinoClusterClientEvent::CryopodCaptured { .. } | DinoClusterClientEvent::CryopodReleased { .. } => notify_text(net, connection_id, pc, "cryopod"),
-        DinoClusterClientEvent::UploadedDino { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadDino", &[]).is_ok()
+        DinoClusterClientEvent::Renamed { dino_id, name } => notify_text(net, connection_id, pc, &format!("dino {dino_id} renamed to {name}")),
+        DinoClusterClientEvent::Claimed { dino_id, player_id, .. } => notify_text(net, connection_id, pc, &format!("dino {dino_id} claimed by {player_id}")),
+        DinoClusterClientEvent::Unclaimed { dino_id } => notify_text(net, connection_id, pc, &format!("dino {dino_id} unclaimed")),
+        DinoClusterClientEvent::Neutered { dino_id, neutered } => notify_text(net, connection_id, pc, &format!("dino {dino_id} neutered={neutered}")),
+        DinoClusterClientEvent::MatingToggled { dino_id, enabled } => notify_text(net, connection_id, pc, &format!("dino {dino_id} mating={enabled}")),
+        DinoClusterClientEvent::Imprinted { dino_id, quality } => notify_text(net, connection_id, pc, &format!("dino {dino_id} imprint={quality:.2}")),
+        DinoClusterClientEvent::CryopodCaptured { pod_id, dropped_saddle } => notify_text(net, connection_id, pc, &format!("cryopod {pod_id} captured saddle={dropped_saddle}")),
+        DinoClusterClientEvent::CryopodReleased { pod_id, dino_id, .. } => notify_text(net, connection_id, pc, &format!("cryopod {pod_id} released dino {dino_id}")),
+        DinoClusterClientEvent::UploadedDino { key } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadDino", &[PropValue::Str(key.clone())])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("uploaded dino {key}"))
         }
-        DinoClusterClientEvent::UploadedDinosListing { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedDinosLoaded", &[]).is_ok()
+        DinoClusterClientEvent::UploadedDinosListing { keys } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedDinosLoaded", &[PropValue::Str(keys.join(","))])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("uploaded dinos: {}", keys.len()))
         }
-        DinoClusterClientEvent::UploadedCharactersListing { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedCharactersLoaded", &[]).is_ok()
+        DinoClusterClientEvent::UploadedCharactersListing { player_ids } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedCharactersLoaded", &[PropValue::Str(player_ids.iter().map(u64::to_string).collect::<Vec<_>>().join(","))])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("uploaded characters: {}", player_ids.len()))
         }
-        DinoClusterClientEvent::DownloadedDino { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDownloadDinoRequestFinished", &[]).is_ok()
+        DinoClusterClientEvent::DownloadedDino { key, .. } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDownloadDinoRequestFinished", &[PropValue::Str(key.clone())])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("downloaded dino {key}"))
         }
-        DinoClusterClientEvent::ArkTributeLimits { .. } => {
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientSetArkTributeLimits", &[]).is_ok()
+        DinoClusterClientEvent::ArkTributeLimits { no_tribute_downloads, allow_element_transfer } => {
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientSetArkTributeLimits", &[PropValue::Bool(*no_tribute_downloads), PropValue::Bool(*allow_element_transfer)])
+                .is_ok()
+                || notify_text(net, connection_id, pc, &format!("tribute limits no_download={no_tribute_downloads} element={allow_element_transfer}"))
         }
-        DinoClusterClientEvent::BossTeleportStarted { .. } | DinoClusterClientEvent::UploadedSurvivor { .. } | DinoClusterClientEvent::UploadedItem { .. } | DinoClusterClientEvent::DownloadedSurvivor { .. } | DinoClusterClientEvent::DownloadedItems { .. } | DinoClusterClientEvent::TransferredPlayerDownloaded { .. } => {
-            notify_text(net, connection_id, pc, "cluster")
-        }
+        DinoClusterClientEvent::BossTeleportStarted { .. } => notify_text(net, connection_id, pc, "boss teleport started"),
+        DinoClusterClientEvent::UploadedSurvivor { player_id } => notify_text(net, connection_id, pc, &format!("survivor {player_id} uploaded")),
+        DinoClusterClientEvent::UploadedItem { player_id, item_class } => notify_text(net, connection_id, pc, &format!("item {item_class} uploaded for {player_id}")),
+        DinoClusterClientEvent::DownloadedSurvivor { player_id, bytes } => notify_text(net, connection_id, pc, &format!("survivor {player_id} downloaded ({bytes} bytes)")),
+        DinoClusterClientEvent::DownloadedItems { player_id, count } => notify_text(net, connection_id, pc, &format!("{count} items downloaded for {player_id}")),
+        DinoClusterClientEvent::TransferredPlayerDownloaded { player_id } => notify_text(net, connection_id, pc, &format!("transferred player {player_id} downloaded")),
         DinoClusterClientEvent::Rejected { .. } => false,
     }
 }
@@ -951,6 +1296,17 @@ fn set_f32(world: &mut World, id: ObjectId, name: &str, value: f32) -> bool {
     let ty = world.names_mut().intern("FloatProperty");
     world.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: value.to_le_bytes().to_vec() })
 }
+fn set_indexed_f32(world: &mut World, id: ObjectId, name: &str, index: i32, value: f32) -> bool {
+    let n = world.names_mut().intern(name);
+    let ty = world.names_mut().intern("FloatProperty");
+    world.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index, tag: ue_archive::tagged::Tag::None, value: value.to_le_bytes().to_vec() })
+}
+fn set_obj_ref(world: &mut World, id: ObjectId, name: &str, target: ObjectId) -> bool {
+    let n = world.names_mut().intern(name);
+    let ty = world.names_mut().intern("ObjectProperty");
+    world.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: (target.index as i32).to_le_bytes().to_vec() })
+}
+
 fn set_str(world: &mut World, id: ObjectId, name: &str, value: &str) -> bool {
     let n = world.names_mut().intern(name);
     let ty = world.names_mut().intern("StrProperty");
@@ -1132,6 +1488,9 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
         .values()
         .filter_map(|p| p.snapshot.as_ref().map(|s| s.dino.id))
         .collect();
+    // Preserve each destroyed dino's real TamedTimeStamp so a later
+    // cryo-release respawn (a brand-new World object, often several flushes
+    // later) carries the original stamp instead of a fresh clock value.
     for (did, base) in live.baseline_dinos.clone() {
         let now = current_dinos.get(&did);
         let captured = captured_ids.contains(&did);
@@ -1139,6 +1498,11 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
             && let Some(oid) = live.dino_world_ids.remove(&did)
             && world.objects().is_active(oid)
         {
+            if let Some(stamp) = world.objects().get_f32(oid, world.names(), "TamedTimeStamp").filter(|&v| v > 0.0) {
+                PRESERVED_TAMED_STAMPS.with(|m| {
+                    m.borrow_mut().insert(did, stamp);
+                });
+            }
             world.destroy(oid);
             report.dinos_destroyed += 1;
         }
@@ -1169,6 +1533,10 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                 let rot = d.rotation;
                 let oid = world.spawn_actor(&d.species, [loc[0], loc[1], loc[2], rot[0], rot[1], rot[2]]);
                 write_dino_props(world, oid, &d);
+                let preserved = PRESERVED_TAMED_STAMPS.with(|m| m.borrow_mut().remove(&did));
+                if let Some(stamp) = preserved {
+                    set_f32(world, oid, "TamedTimeStamp", stamp);
+                }
                 live.dino_world_ids.insert(did, oid);
                 report.dinos_spawned += 1;
             }
@@ -1182,15 +1550,26 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
         let baseline = live.baseline_inventories.get(&cid).cloned().unwrap_or_default();
         let inv_oid = live.inventory_world_ids.get(&cid).copied();
         flush_inventory(world, live, inv_oid, &baseline, &inv, &mut report);
-        // Player combatant status -> pawn status component props (when pawn known via items' outer chain is unavailable, use inv oid's outer).
+        // Player combatant status -> indexed CurrentStatusValues[i] on the
+        // pawn's MyCharacterStatusComponent (matching hydration), never
+        // invented CurrentStatusValues_<idx> props on the pawn itself.
         let pid = u64::from(cid.max(1));
         if let Some(state) = live.combat.players.get(&pid) {
             let pawn_oid = inv_oid.and_then(|o| world.objects().outer_of(o));
-            if let Some(pawn) = pawn_oid {
+            let status_comp = pawn_oid.and_then(|pawn| {
+                world
+                    .objects()
+                    .iter_ids()
+                    .find(|&id| world.objects().outer_of(id) == Some(pawn) && world.objects().class_of(id).is_some_and(|cls| {
+                        let l = world.names().resolve(cls).to_ascii_lowercase();
+                        l.contains("statuscomponent") || l.contains("characterstatus")
+                    }))
+            });
+            if let Some(comp) = status_comp {
                 for (idx, v) in state.combatant.status.current_values.iter().enumerate() {
-                    set_f32(world, pawn, &format!("CurrentStatusValues_{idx}"), *v);
+                    set_indexed_f32(world, comp, "CurrentStatusValues", idx as i32, *v);
                 }
-                set_i32(world, pawn, "BaseCharacterLevel", state.combatant.status.base_character_level);
+                set_i32(world, comp, "BaseCharacterLevel", state.combatant.status.base_character_level);
                 report.player_status_updated += 1;
             }
         }
@@ -1211,11 +1590,90 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
         .map(|(id, _)| *id)
         .collect();
     for owner in dead_ids {
+        if owner >= DINO_COMBATANT_ID_OFFSET {
+            continue; // dino combatants leave corpses, not player death bags
+        }
         if live.spawned_death_bags.insert(owner) {
             let pos = live.combat.players.get(&owner).map(|s| s.combatant.position).unwrap_or(ark_gameplay::Vec3::ZERO);
             let oid = world.spawn_actor("DroppedItem_C", [pos.x, pos.y, pos.z, 0.0, 0.0, 0.0]);
             set_str(world, oid, "OpenArkDeathBagOwner", &owner.to_string());
             set_f32(world, oid, "DroppedItemLifeSpan", 1800.0);
+            // Transfer (move, never copy) the dead player's real loot into the
+            // bag's inventory component: existing item objects are re-parented
+            // to the bag inventory so saves conserve every stack exactly.
+            let bag_inv = world.spawn_component(oid, "PrimalInventoryBP_Container_C", "DeathBagInventory_C");
+            let conn = owner as u32;
+            let mut transferred_ids: Vec<u64> = Vec::new();
+            if let Some(inv) = live.inventories.get(&conn) {
+                for it in inv.inv.items.iter().chain(inv.inv.equipped.iter()) {
+                    transferred_ids.push(it.id);
+                }
+            }
+            for item_id in &transferred_ids {
+                match live.item_world_ids.get(item_id).copied().filter(|o| world.objects().is_active(*o)) {
+                    Some(item_oid) => {
+                        if let Some(bi) = bag_inv {
+                            let _ = world.objects_mut().set_outer(item_oid, bi);
+                            set_obj_ref(world, item_oid, "OwnerInventory", bi);
+                        }
+                    }
+                    None => {
+                        let (class, qty, dur) = live
+                            .inventories
+                            .get(&conn)
+                            .and_then(|inv| inv.find_item(*item_id).map(|it| (it.class_name.clone(), it.quantity, it.durability)))
+                            .unwrap_or_default();
+                        if !class.is_empty() {
+                            let item_oid = world.spawn_actor(&class, [pos.x, pos.y, pos.z, 0.0, 0.0, 0.0]);
+                            if let Some(bi) = bag_inv {
+                                let _ = world.objects_mut().set_outer(item_oid, bi);
+                                set_obj_ref(world, item_oid, "OwnerInventory", bi);
+                            }
+                            set_u32(world, item_oid, "ItemQuantity", qty.max(1));
+                            set_f32(world, item_oid, "ItemDurability", dur);
+                        }
+                    }
+                }
+            }
+            // Combatant-carried dropped items (typed DeathBag payload) spawn fresh.
+            if let Some(state) = live.combat.players.get(&owner) {
+                for d in &state.combatant.dropped_items {
+                    let item_oid = world.spawn_actor(&d.class_name, [pos.x, pos.y, pos.z, 0.0, 0.0, 0.0]);
+                    if let Some(bi) = bag_inv {
+                        let _ = world.objects_mut().set_outer(item_oid, bi);
+                        set_obj_ref(world, item_oid, "OwnerInventory", bi);
+                    }
+                    set_u32(world, item_oid, "ItemQuantity", d.quantity.max(1));
+                    set_f32(world, item_oid, "ItemDurability", d.durability);
+                }
+            }
+            // The loot left the player's inventory: drop it from live state so
+            // later flushes neither resurrect nor destroy the bag's items.
+            if transferred_ids.is_empty() {
+                // nothing to remove
+            } else if let Some(inv) = live.inventories.get_mut(&conn) {
+                inv.inv.items.retain(|it| !transferred_ids.contains(&it.id));
+                inv.inv.equipped.retain(|it| !transferred_ids.contains(&it.id));
+                for slot in inv.hotbar.iter_mut() {
+                    if slot.is_some_and(|id| transferred_ids.contains(&id)) {
+                        *slot = None;
+                    }
+                }
+                for slot in inv.armor.iter_mut() {
+                    if slot.is_some_and(|id| transferred_ids.contains(&id)) {
+                        *slot = None;
+                    }
+                }
+                if inv.weapon.is_some_and(|id| transferred_ids.contains(&id)) {
+                    inv.weapon = None;
+                }
+                if inv.shield.is_some_and(|id| transferred_ids.contains(&id)) {
+                    inv.shield = None;
+                }
+            }
+            for item_id in &transferred_ids {
+                live.item_world_ids.remove(item_id);
+            }
             report.death_bags_spawned += 1;
         }
     }
@@ -1225,16 +1683,22 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
 }
 
 fn write_dino_props(world: &mut World, oid: ObjectId, d: &DinoRecord) {
+    // Wild dinos are never tracked, so this only runs for tamed records:
+    // TargetingTeam is the stock >=50_000 team, and the saved
+    // TamedTimeStamp is preserved (never clobbered with a constant).
+    if !d.tamed {
+        return;
+    }
     set_str(world, oid, "TamedName", &d.name);
-    set_i32(world, oid, "TargetingTeam", if d.tamed { d.tribe_id as i32 } else { 0 });
+    set_i32(world, oid, "TargetingTeam", TAMED_TEAM_BASE + d.tribe_id as i32);
     set_f32(world, oid, "DinoImprintingQuality", d.imprint_quality);
     set_f32(world, oid, "BabyAge", d.baby_age);
     set_bool(world, oid, "bEnableMating", d.enable_mating);
     set_bool(world, oid, "bIsNeutered", d.neutered);
     set_i32(world, oid, "TameOrderGroup", i32::from(d.ordering_group));
     set_u32(world, oid, "TamerPlayerID", d.owner_player_id as u32);
-    if d.tamed {
-        set_f32(world, oid, "TamedTimeStamp", 1.0);
+    if world.objects().get_f32(oid, world.names(), "TamedTimeStamp").is_none_or(|v| v <= 0.0) {
+        set_f32(world, oid, "TamedTimeStamp", world.clock().world_time_seconds() as f32);
     }
     // Stage 88.48: keep the World object transform in lockstep with the
     // record so SaveWorld / cold reload preserves exact coordinates.
