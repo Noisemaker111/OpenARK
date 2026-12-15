@@ -1,0 +1,1266 @@
+//! UE 4.5 / ARK `FRepLayout` property delta replication, `FClassNetCache` RPC marshaling/dispatch,
+//! and reflection extraction from cooked `ark-package` class exports.
+//!
+//! Wire format verified against `ShooterGameServer.pdb`:
+//! - `FRepLayout::SendProperties` (`0x02662bb0`):
+//!   1. `bDoChecksum` (1 bit; if 1, appends debug sentinel `0xABADF00D`)
+//!   2. Sequence of `(SerializeIntPacked(relative_handle), value_bits)` for each changed property
+//!      (`relative_handle` is 1-based; `0` terminates the list).
+//!   3. Dynamic arrays (`FRepLayout::SendProperties_DynamicArray_r`, `0x02662630`):
+//!      - `u16` array length (`ArrayNum`), followed by 1-based changed element indices + element
+//!        value/sub-handle deltas, terminated by `SerializeIntPacked(0)`.
+//!   4. `Role` / `RemoteRole` swap (`FRepLayout::InitFromObjectClass`, `0x02665a5c..0x02665ad0`).
+//! - `FRepLayout::SendPropertiesForRPC` (`0x02666540`):
+//!   - For each parameter in order: if not a `BoolProperty` (or always-present), writes 1 bit
+//!     `bNonDefault`; if 1, writes the parameter value.
+//! - `UNetDriver::InternalProcessRemoteFunction` (`0x025f9cd2..0x025f9d73`):
+//!   - RPC block = `WriteIntWrapped(field_net_index, max_index)` + `SerializeIntPacked(params_bits)`
+//!     + `params_bits`.
+
+use crate::bitstream::{
+    BitReader, BitWriter, NetName, RepMovement, Rotator, Vec3, VectorQuantize,
+};
+use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
+use ark_package::fields::{self, Field, Layout, PropertyExtra};
+use ark_package::{Package, PackageIndex};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// UE 4.5 `EPropertyFlags` bits used by replication & RPC reflection.
+pub mod cpf {
+    /// Property is replicated over the network (`CPF_Net`).
+    pub const NET: u64 = 0x0000_0000_0000_0020;
+    /// Function parameter (`CPF_Parm`).
+    pub const PARM: u64 = 0x0000_0000_0000_0080;
+    /// Output parameter (`CPF_OutParm`).
+    pub const OUT_PARM: u64 = 0x0000_0000_0000_0100;
+    /// Return value parameter (`CPF_ReturnParm`).
+    pub const RETURN_PARM: u64 = 0x0000_0000_0000_0400;
+    /// Reference parameter (`CPF_ReferenceParm`).
+    pub const REFERENCE_PARM: u64 = 0x0000_0000_0800_0000;
+    /// Calls `RepNotifyFunc` on client when updated (`CPF_RepNotify`).
+    pub const REP_NOTIFY: u64 = 0x0000_0001_0000_0000;
+    /// Skipped by default `FRepLayout` replication (`CPF_RepSkip`).
+    pub const REP_SKIP: u64 = 0x0000_0080_0000_0000;
+}
+
+/// UE 4.5 `EFunctionFlags` bits used by RPC reflection (verified at `0x025f9375` and `ark-package`).
+pub mod func_flags {
+    pub const NET: u32 = ark_package::fields::FUNC_NET; // 0x0000_0040
+    pub const NET_RELIABLE: u32 = 0x0000_0080;
+    pub const NET_RESPONSE: u32 = 0x0000_0100;
+    pub const NET_MULTICAST: u32 = 0x0000_4000;
+    pub const NET_SERVER: u32 = 0x0020_0000;
+    pub const NET_CLIENT: u32 = 0x0100_0000;
+    pub const NET_VALIDATE: u32 = 0x8000_0000;
+}
+
+/// Debug sentinel written when `bDoChecksum = true` (`0x02662c88`).
+const REP_CHECKSUM_SENTINEL: u32 = 0xABAD_F00D;
+
+/// UE 4.5 `ELifetimeCondition` controlling which connections receive a replicated property.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LifetimeCondition {
+    #[default]
+    None,
+    InitialOnly,
+    OwnerOnly,
+    SkipOwner,
+    SimulatedOnly,
+    AutonomousOnly,
+    SimulatedOrPhysics,
+    InitialOrOwner,
+    Custom,
+    ReplayOrOwner,
+    ReplayOnly,
+    SimulatedOnlyNoReplay,
+    SimulatedOrPhysicsNoReplay,
+}
+
+impl LifetimeCondition {
+    /// Evaluates whether a property with this condition is active for `flags`.
+    pub fn matches(self, flags: ReplicationFlags) -> bool {
+        match self {
+            Self::None | Self::Custom => true,
+            Self::InitialOnly => flags.net_initial,
+            Self::OwnerOnly => flags.net_owner,
+            Self::SkipOwner => !flags.net_owner,
+            Self::SimulatedOnly => flags.net_simulated,
+            Self::AutonomousOnly => !flags.net_simulated,
+            Self::SimulatedOrPhysics => flags.net_simulated || flags.rep_physics,
+            Self::InitialOrOwner => flags.net_initial || flags.net_owner,
+            Self::ReplayOrOwner => flags.replay || flags.net_owner,
+            Self::ReplayOnly => flags.replay,
+            Self::SimulatedOnlyNoReplay => flags.net_simulated && !flags.replay,
+            Self::SimulatedOrPhysicsNoReplay => (flags.net_simulated || flags.rep_physics) && !flags.replay,
+        }
+    }
+}
+
+/// Per-connection replication context (`FReplicationFlags`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReplicationFlags {
+    pub net_initial: bool,
+    pub net_owner: bool,
+    pub net_simulated: bool,
+    pub rep_physics: bool,
+    pub replay: bool,
+}
+
+/// Replicated property wire type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PropType {
+    Bool,
+    Byte,
+    Enum { max_value: u32 },
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    UInt16,
+    UInt32,
+    UInt64,
+    Float,
+    Double,
+    Name,
+    Str,
+    Object,
+    Vector,
+    QuantizeVector(VectorQuantize),
+    Rotator { short_precision: bool },
+    RepMovement,
+    Struct { name: String, fields: Vec<(String, PropType)> },
+    DynamicArray(Box<PropType>),
+}
+
+impl PropType {
+    /// Default / zero-initialized value for a property of this type (used by RPC default-elision
+    /// and initial shadow state).
+    pub fn default_value(&self) -> PropValue {
+        match self {
+            Self::Bool => PropValue::Bool(false),
+            Self::Byte => PropValue::Byte(0),
+            Self::Enum { .. } => PropValue::Byte(0),
+            Self::Int8 => PropValue::Int8(0),
+            Self::Int16 => PropValue::Int16(0),
+            Self::Int32 => PropValue::Int32(0),
+            Self::Int64 => PropValue::Int64(0),
+            Self::UInt16 => PropValue::UInt16(0),
+            Self::UInt32 => PropValue::UInt32(0),
+            Self::UInt64 => PropValue::UInt64(0),
+            Self::Float => PropValue::Float(0.0),
+            Self::Double => PropValue::Double(0.0),
+            Self::Name => PropValue::Name(NetName::Hardcoded(0)),
+            Self::Str => PropValue::Str(String::new()),
+            Self::Object => PropValue::Object(NetworkGuid::INVALID),
+            Self::Vector | Self::QuantizeVector(_) => PropValue::Vector(Vec3::ZERO),
+            Self::Rotator { .. } => PropValue::Rotator(Rotator::ZERO),
+            Self::RepMovement => PropValue::RepMovement(RepMovement::default()),
+            Self::Struct { fields, .. } => {
+                PropValue::Struct(fields.iter().map(|(_, ty)| ty.default_value()).collect())
+            }
+            Self::DynamicArray(_) => PropValue::Array(Vec::new()),
+        }
+    }
+
+    pub fn is_bool(&self) -> bool {
+        matches!(self, Self::Bool)
+    }
+}
+
+/// Concrete replicated property value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PropValue {
+    Bool(bool),
+    Byte(u8),
+    Int8(i8),
+    Int16(i16),
+    Int32(i32),
+    Int64(i64),
+    UInt16(u16),
+    UInt32(u32),
+    UInt64(u64),
+    Float(f32),
+    Double(f64),
+    Name(NetName),
+    Str(String),
+    Object(NetworkGuid),
+    Vector(Vec3),
+    Rotator(Rotator),
+    RepMovement(RepMovement),
+    Struct(Vec<PropValue>),
+    Array(Vec<PropValue>),
+}
+
+impl PropValue {
+    /// Bit-exact equality (handles `f32`/`f64` via `to_bits` so `-0.0` / `NaN` don't cause infinite resends).
+    pub fn net_eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Byte(a), Self::Byte(b)) => a == b,
+            (Self::Int8(a), Self::Int8(b)) => a == b,
+            (Self::Int16(a), Self::Int16(b)) => a == b,
+            (Self::Int32(a), Self::Int32(b)) => a == b,
+            (Self::Int64(a), Self::Int64(b)) => a == b,
+            (Self::UInt16(a), Self::UInt16(b)) => a == b,
+            (Self::UInt32(a), Self::UInt32(b)) => a == b,
+            (Self::UInt64(a), Self::UInt64(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => a.to_bits() == b.to_bits(),
+            (Self::Double(a), Self::Double(b)) => a.to_bits() == b.to_bits(),
+            (Self::Name(a), Self::Name(b)) => a == b,
+            (Self::Str(a), Self::Str(b)) => a == b,
+            (Self::Object(a), Self::Object(b)) => a == b,
+            (Self::Vector(a), Self::Vector(b)) => {
+                a.x.to_bits() == b.x.to_bits()
+                    && a.y.to_bits() == b.y.to_bits()
+                    && a.z.to_bits() == b.z.to_bits()
+            }
+            (Self::Rotator(a), Self::Rotator(b)) => {
+                a.pitch.to_bits() == b.pitch.to_bits()
+                    && a.yaw.to_bits() == b.yaw.to_bits()
+                    && a.roll.to_bits() == b.roll.to_bits()
+            }
+            (Self::RepMovement(a), Self::RepMovement(b)) => {
+                a.simulated_physic_sleep == b.simulated_physic_sleep
+                    && a.rep_physics == b.rep_physics
+                    && Self::Vector(a.location).net_eq(&Self::Vector(b.location))
+                    && Self::Rotator(a.rotation).net_eq(&Self::Rotator(b.rotation))
+                    && Self::Vector(a.linear_velocity).net_eq(&Self::Vector(b.linear_velocity))
+                    && Self::Vector(a.angular_velocity).net_eq(&Self::Vector(b.angular_velocity))
+            }
+            (Self::Struct(a), Self::Struct(b)) | (Self::Array(a), Self::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.net_eq(y))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Serializes one `PropValue` according to `ty` onto `w` (matching UE 4.5 `UProperty::NetSerializeItem`).
+pub fn write_prop_value(
+    w: &mut BitWriter,
+    ty: &PropType,
+    val: &PropValue,
+    pm: &mut PackageMapClient,
+    cache: &NetGuidCache,
+) -> Result<(), String> {
+    match (ty, val) {
+        (PropType::Bool, PropValue::Bool(b)) => w.write_bit(*b),
+        (PropType::Byte, PropValue::Byte(b)) => w.write_u8(*b),
+        (PropType::Enum { max_value }, PropValue::Byte(b)) => {
+            if *max_value > 1 && *max_value <= 256 {
+                w.write_int_wrapped(u32::from(*b), *max_value);
+            } else {
+                w.write_u8(*b);
+            }
+        }
+        (PropType::Int8, PropValue::Int8(v)) => w.write_i8(*v),
+        (PropType::Int16, PropValue::Int16(v)) => w.write_i16(*v),
+        (PropType::Int32, PropValue::Int32(v)) => w.write_i32(*v),
+        (PropType::Int64, PropValue::Int64(v)) => w.write_i64(*v),
+        (PropType::UInt16, PropValue::UInt16(v)) => w.write_u16(*v),
+        (PropType::UInt32, PropValue::UInt32(v)) => w.write_u32(*v),
+        (PropType::UInt64, PropValue::UInt64(v)) => w.write_u64(*v),
+        (PropType::Float, PropValue::Float(v)) => w.write_f32(*v),
+        (PropType::Double, PropValue::Double(v)) => w.write_f64(*v),
+        (PropType::Name, PropValue::Name(n)) => w.write_net_name(n),
+        (PropType::Str, PropValue::Str(s)) => w.write_fstring(s),
+        (PropType::Object, PropValue::Object(g)) => pm.write_object(w, *g, cache),
+        (PropType::Vector, PropValue::Vector(v)) => w.write_vec3(*v),
+        (PropType::QuantizeVector(q), PropValue::Vector(v)) => w.write_packed_vec3(*v, *q),
+        (PropType::Rotator { short_precision }, PropValue::Rotator(r)) => {
+            w.write_rotator_net(*r, *short_precision)
+        }
+        (PropType::RepMovement, PropValue::RepMovement(m)) => w.write_rep_movement(m),
+        (PropType::Struct { fields, .. }, PropValue::Struct(vals)) => {
+            if fields.len() != vals.len() {
+                return Err(format!("struct field count mismatch: {} vs {}", fields.len(), vals.len()));
+            }
+            for ((_, fty), fv) in fields.iter().zip(vals.iter()) {
+                write_prop_value(w, fty, fv, pm, cache)?;
+            }
+        }
+        (PropType::DynamicArray(inner), PropValue::Array(items)) => {
+            // Full serialization (used in RPC params): packed count + elements.
+            w.write_int_packed(items.len() as u32);
+            for item in items {
+                write_prop_value(w, inner, item, pm, cache)?;
+            }
+        }
+        _ => return Err(format!("type/value mismatch: {ty:?} vs {val:?}")),
+    }
+    Ok(())
+}
+
+/// Deserializes one `PropValue` according to `ty` from `r`.
+pub fn read_prop_value(
+    r: &mut BitReader<'_>,
+    ty: &PropType,
+    pm: &mut PackageMapClient,
+    cache: &mut NetGuidCache,
+) -> Result<PropValue, String> {
+    Ok(match ty {
+        PropType::Bool => PropValue::Bool(r.read_bit()?),
+        PropType::Byte => PropValue::Byte(r.read_u8()?),
+        PropType::Enum { max_value } => {
+            if *max_value > 1 && *max_value <= 256 {
+                PropValue::Byte(r.read_int_wrapped(*max_value)? as u8)
+            } else {
+                PropValue::Byte(r.read_u8()?)
+            }
+        }
+        PropType::Int8 => PropValue::Int8(r.read_i8()?),
+        PropType::Int16 => PropValue::Int16(r.read_i16()?),
+        PropType::Int32 => PropValue::Int32(r.read_i32()?),
+        PropType::Int64 => PropValue::Int64(r.read_i64()?),
+        PropType::UInt16 => PropValue::UInt16(r.read_u16()?),
+        PropType::UInt32 => PropValue::UInt32(r.read_u32()?),
+        PropType::UInt64 => PropValue::UInt64(r.read_u64()?),
+        PropType::Float => PropValue::Float(r.read_f32()?),
+        PropType::Double => PropValue::Double(r.read_f64()?),
+        PropType::Name => PropValue::Name(r.read_net_name()?),
+        PropType::Str => PropValue::Str(r.read_fstring()?),
+        PropType::Object => PropValue::Object(pm.read_object(r, cache)?),
+        PropType::Vector => PropValue::Vector(r.read_vec3()?),
+        PropType::QuantizeVector(q) => PropValue::Vector(r.read_packed_vec3(*q)?),
+        PropType::Rotator { short_precision } => PropValue::Rotator(r.read_rotator_net(*short_precision)?),
+        PropType::RepMovement => PropValue::RepMovement(r.read_rep_movement()?),
+        PropType::Struct { fields, .. } => {
+            let mut vals = Vec::with_capacity(fields.len());
+            for (_, fty) in fields {
+                vals.push(read_prop_value(r, fty, pm, cache)?);
+            }
+            PropValue::Struct(vals)
+        }
+        PropType::DynamicArray(inner) => {
+            let count = r.read_int_packed()? as usize;
+            if count > 4096 {
+                return Err(format!("RPC array length {count} exceeds cap"));
+            }
+            let mut items = Vec::with_capacity(count);
+            for _ in 0..count {
+                items.push(read_prop_value(r, inner, pm, cache)?);
+            }
+            PropValue::Array(items)
+        }
+    })
+}
+
+/// One replicated property entry in [`RepLayout`] (`FRepParentCmd` + `FRepLayoutCmd`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepProperty {
+    /// 1-based `RelativeHandle` used on the wire.
+    pub handle: u16,
+    pub name: String,
+    pub array_index: u32,
+    pub ty: PropType,
+    pub condition: LifetimeCondition,
+    pub rep_notify: Option<String>,
+}
+
+/// Compiled UE 4.5 `FRepLayout` for one `UClass` or `UScriptStruct`.
+#[derive(Clone, Debug)]
+pub struct RepLayout {
+    pub class_name: String,
+    pub properties: Vec<RepProperty>,
+    by_name: HashMap<String, usize>,
+    /// Indices of `Role` and `RemoteRole` (swapped during remote replication per `0x02665a5c`).
+    pub role_index: Option<usize>,
+    pub remote_role_index: Option<usize>,
+    /// Optional debug checksum sentinel (`net.RepLayout.DoChecksum`).
+    pub do_checksum: bool,
+}
+
+impl RepLayout {
+    pub fn builder(class_name: impl Into<String>) -> RepLayoutBuilder {
+        RepLayoutBuilder {
+            class_name: class_name.into(),
+            properties: Vec::new(),
+            do_checksum: false,
+        }
+    }
+
+    /// Builds a [`RepLayout`] and [`ClassNetCache`] directly from a cooked `ark_package::Package`
+    /// class export (`UClass` / `BlueprintGeneratedClass`).
+    ///
+    /// Walks the class's `Children` linked list (`Field::Property` with `CPF_Net` and not
+    /// `CPF_RepSkip`, and `Field::Function` with `FUNC_Net`), resolving property types, static
+    /// `ArrayDim`, `RepNotifyFunc`, and RPC parameter lists directly from the package metadata.
+    pub fn from_package_class(
+        pkg: &Package,
+        raw_file: &[u8],
+        class_export_1based: PackageIndex,
+    ) -> Result<(Self, ClassNetCache), String> {
+        let cls_idx = usize::try_from(class_export_1based - 1)
+            .map_err(|_| format!("invalid class export index {class_export_1based}"))?;
+        let cls_exp = pkg
+            .exports
+            .get(cls_idx)
+            .ok_or_else(|| format!("class export {class_export_1based} out of range"))?;
+        let class_name = pkg.name(cls_exp.object_name);
+
+        let cls_field = read_export_field(pkg, raw_file, class_export_1based)?;
+        let Field::Class(cls) = cls_field else {
+            return Err(format!("export {class_export_1based} ({class_name}) is not a Class"));
+        };
+
+        let mut layout_builder = RepLayout::builder(&class_name);
+        let mut rpc_defs = Vec::new();
+
+        // Walk `UStruct::Children` linked list via `Next`.
+        let mut cur = cls.st.children;
+        let mut guard = 0usize;
+        while cur > 0 && guard < 4096 {
+            guard += 1;
+            let exp_idx = (cur - 1) as usize;
+            let exp = pkg
+                .exports
+                .get(exp_idx)
+                .ok_or_else(|| format!("child export {cur} out of range"))?;
+            let field_name = pkg.name(exp.object_name);
+            let field_class_name = pkg.class_of(exp);
+            let field = read_export_field(pkg, raw_file, cur)?;
+            match field {
+                Field::Property { next, array_dim, flags, rep_notify, extra } => {
+                    if (flags & cpf::NET) != 0 && (flags & cpf::REP_SKIP) == 0 {
+                        let ty = prop_type_from_package(pkg, raw_file, &field_class_name, extra)?;
+                        let notify = if (flags & cpf::REP_NOTIFY) != 0 && !pkg.is_none(rep_notify) {
+                            Some(pkg.name(rep_notify))
+                        } else {
+                            None
+                        };
+                        let dim = array_dim.max(1) as u32;
+                        for ai in 0..dim {
+                            let pname = if dim > 1 { format!("{field_name}[{ai}]") } else { field_name.clone() };
+                            layout_builder.add_with_index(pname, ai, ty.clone(), LifetimeCondition::None, notify.clone());
+                        }
+                    }
+                    cur = next;
+                }
+                Field::Function { st, flags, rep_offset: _ } => {
+                    if (flags & func_flags::NET) != 0 {
+                        let params = extract_function_params(pkg, raw_file, st.children)?;
+                        rpc_defs.push(RpcFunctionDef {
+                            name: field_name,
+                            flags,
+                            params,
+                        });
+                    }
+                    cur = st.next;
+                }
+                Field::ScriptStruct { st, .. } => cur = st.next,
+                Field::Class(c) => cur = c.st.next,
+                Field::Enum { next, .. } => cur = next,
+            }
+        }
+
+        let layout = layout_builder.build();
+        let cache = ClassNetCache::new(&class_name, 0, rpc_defs);
+        Ok((layout, cache))
+    }
+
+    pub fn property_index(&self, name: &str) -> Option<usize> {
+        self.by_name.get(name).copied()
+    }
+
+    pub fn property_by_handle(&self, handle: u16) -> Option<(usize, &RepProperty)> {
+        let idx = usize::from(handle.checked_sub(1)?);
+        self.properties.get(idx).map(|p| (idx, p))
+    }
+
+    pub fn default_values(&self) -> Vec<PropValue> {
+        self.properties.iter().map(|p| p.ty.default_value()).collect()
+    }
+
+    /// Compares `current` property values against `shadow`, writes changed handles in UE 4.5
+    /// `FRepLayout::SendProperties` format, updates `shadow` for sent properties, and returns the
+    /// number of changed properties written.
+    pub fn send_properties(
+        &self,
+        w: &mut BitWriter,
+        current: &[PropValue],
+        shadow: &mut RepState,
+        flags: ReplicationFlags,
+        pm: &mut PackageMapClient,
+        cache: &NetGuidCache,
+    ) -> Result<usize, String> {
+        if current.len() != self.properties.len() {
+            return Err(format!(
+                "RepLayout {}: expected {} values, got {}",
+                self.class_name,
+                self.properties.len(),
+                current.len()
+            ));
+        }
+        shadow.ensure_initialized(self);
+
+        // Compute changed indices first so we know whether anything actually changed.
+        let mut changed = Vec::new();
+        for (idx, prop) in self.properties.iter().enumerate() {
+            if !prop.condition.matches(flags) {
+                continue;
+            }
+            // Swap Role <-> RemoteRole when sending to a remote client (`0x02665a5c`).
+            let src_idx = self.swapped_index(idx);
+            let live_val = &current[src_idx];
+            if flags.net_initial || !live_val.net_eq(&shadow.values[idx]) {
+                // On initial replication, skip values that still equal the class default (UE4 CDO delta).
+                if flags.net_initial && live_val.net_eq(&prop.ty.default_value()) {
+                    shadow.values[idx] = live_val.clone();
+                    continue;
+                }
+                changed.push((idx, src_idx));
+            }
+        }
+
+        if changed.is_empty() {
+            return Ok(0);
+        }
+
+        // `FRepLayout::SendProperties` (`0x02662c1d`): bDoChecksum bit.
+        w.write_bit(self.do_checksum);
+
+        for &(idx, src_idx) in &changed {
+            let prop = &self.properties[idx];
+            let live_val = &current[src_idx];
+            w.write_int_packed(u32::from(prop.handle));
+
+            if let (PropType::DynamicArray(inner_ty), PropValue::Array(live_items)) = (&prop.ty, live_val) {
+                let shadow_items = match &shadow.values[idx] {
+                    PropValue::Array(v) => v.as_slice(),
+                    _ => &[],
+                };
+                write_dynamic_array_delta(
+                    w,
+                    inner_ty,
+                    live_items,
+                    shadow_items,
+                    flags.net_initial,
+                    self.do_checksum,
+                    pm,
+                    cache,
+                )?;
+            } else {
+                write_prop_value(w, &prop.ty, live_val, pm, cache)?;
+            }
+            shadow.values[idx] = live_val.clone();
+        }
+
+        // Terminator handle 0 (`0x02662c65`).
+        w.write_int_packed(0);
+        if self.do_checksum {
+            w.write_u32(REP_CHECKSUM_SENTINEL);
+        }
+        Ok(changed.len())
+    }
+
+    /// Reads a `FRepLayout::SendProperties` delta block, applies updates into `target`, and returns
+    /// the names of modified properties plus any `RepNotify` callbacks to fire.
+    pub fn receive_properties(
+        &self,
+        r: &mut BitReader<'_>,
+        target: &mut [PropValue],
+        pm: &mut PackageMapClient,
+        cache: &mut NetGuidCache,
+    ) -> Result<ReceivePropertiesResult, String> {
+        if target.len() != self.properties.len() {
+            return Err(format!(
+                "RepLayout {}: target len {} != {}",
+                self.class_name,
+                target.len(),
+                self.properties.len()
+            ));
+        }
+        let has_checksum = r.read_bit()?;
+        let mut res = ReceivePropertiesResult::default();
+
+        loop {
+            let handle = r.read_int_packed()?;
+            if handle == 0 {
+                break;
+            }
+            let Some((idx, prop)) = self.property_by_handle(handle as u16) else {
+                return Err(format!("RepLayout {}: unknown handle {handle}", self.class_name));
+            };
+            if let PropType::DynamicArray(inner_ty) = &prop.ty {
+                let items = match &mut target[idx] {
+                    PropValue::Array(v) => v,
+                    other => {
+                        *other = PropValue::Array(Vec::new());
+                        let PropValue::Array(v) = other else { unreachable!() };
+                        v
+                    }
+                };
+                read_dynamic_array_delta(r, inner_ty, items, has_checksum, pm, cache)?;
+            } else {
+                target[idx] = read_prop_value(r, &prop.ty, pm, cache)?;
+            }
+            res.changed_properties.push(prop.name.clone());
+            if let Some(notify) = &prop.rep_notify {
+                res.rep_notifies.push(notify.clone());
+            }
+        }
+
+        if has_checksum {
+            let sentinel = r.read_u32()?;
+            if sentinel != REP_CHECKSUM_SENTINEL {
+                return Err(format!("RepLayout checksum mismatch: {sentinel:#010x}"));
+            }
+        }
+        Ok(res)
+    }
+
+    fn swapped_index(&self, idx: usize) -> usize {
+        if Some(idx) == self.role_index {
+            self.remote_role_index.unwrap_or(idx)
+        } else if Some(idx) == self.remote_role_index {
+            self.role_index.unwrap_or(idx)
+        } else {
+            idx
+        }
+    }
+}
+
+/// Dynamic array delta wire format (`FRepLayout::SendProperties_DynamicArray_r`, `0x02662630`):
+/// `u16 ArrayNum`, then `(SerializeIntPacked(elem_index + 1), element_value)` for every changed
+/// element, terminated by `SerializeIntPacked(0)` (and optional checksum sentinel).
+#[allow(clippy::too_many_arguments)]
+fn write_dynamic_array_delta(
+    w: &mut BitWriter,
+    inner_ty: &PropType,
+    live: &[PropValue],
+    shadow: &[PropValue],
+    force_all: bool,
+    do_checksum: bool,
+    pm: &mut PackageMapClient,
+    cache: &NetGuidCache,
+) -> Result<(), String> {
+    let array_num = u16::try_from(live.len()).map_err(|_| "dynamic array exceeds u16::MAX")?;
+    w.write_u16(array_num);
+    for (i, item) in live.iter().enumerate() {
+        let changed = force_all || shadow.get(i).is_none_or(|s| !item.net_eq(s));
+        if changed {
+            w.write_int_packed((i + 1) as u32);
+            write_prop_value(w, inner_ty, item, pm, cache)?;
+        }
+    }
+    w.write_int_packed(0);
+    if do_checksum {
+        w.write_u32(REP_CHECKSUM_SENTINEL);
+    }
+    Ok(())
+}
+
+fn read_dynamic_array_delta(
+    r: &mut BitReader<'_>,
+    inner_ty: &PropType,
+    target: &mut Vec<PropValue>,
+    has_checksum: bool,
+    pm: &mut PackageMapClient,
+    cache: &mut NetGuidCache,
+) -> Result<(), String> {
+    let array_num = usize::from(r.read_u16()?);
+    if array_num > 4096 {
+        return Err(format!("dynamic array length {array_num} exceeds cap"));
+    }
+    target.resize_with(array_num, || inner_ty.default_value());
+    loop {
+        let elem_handle = r.read_int_packed()?;
+        if elem_handle == 0 {
+            break;
+        }
+        let elem_idx = (elem_handle - 1) as usize;
+        if elem_idx >= target.len() {
+            return Err(format!("dynamic array handle {elem_handle} out of bounds ({})", target.len()));
+        }
+        target[elem_idx] = read_prop_value(r, inner_ty, pm, cache)?;
+    }
+    if has_checksum {
+        let sentinel = r.read_u32()?;
+        if sentinel != REP_CHECKSUM_SENTINEL {
+            return Err(format!("dynamic array checksum mismatch: {sentinel:#010x}"));
+        }
+    }
+    Ok(())
+}
+
+/// Per-connection shadow state for one actor/subobject (`FRepState`).
+#[derive(Clone, Debug, Default)]
+pub struct RepState {
+    pub values: Vec<PropValue>,
+}
+
+impl RepState {
+    pub fn new(layout: &RepLayout) -> Self {
+        Self { values: layout.default_values() }
+    }
+
+    pub fn ensure_initialized(&mut self, layout: &RepLayout) {
+        if self.values.len() != layout.properties.len() {
+            self.values = layout.default_values();
+        }
+    }
+}
+
+/// Outcome of applying an incoming `FRepLayout` delta.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReceivePropertiesResult {
+    pub changed_properties: Vec<String>,
+    pub rep_notifies: Vec<String>,
+}
+
+/// Fluent builder for programmatic / native C++ class [`RepLayout`] definitions.
+pub struct RepLayoutBuilder {
+    class_name: String,
+    properties: Vec<RepProperty>,
+    do_checksum: bool,
+}
+
+impl RepLayoutBuilder {
+    pub fn do_checksum(mut self, enabled: bool) -> Self {
+        self.do_checksum = enabled;
+        self
+    }
+
+    pub fn add(
+        &mut self,
+        name: impl Into<String>,
+        ty: PropType,
+        condition: LifetimeCondition,
+        rep_notify: Option<String>,
+    ) -> &mut Self {
+        self.add_with_index(name, 0, ty, condition, rep_notify)
+    }
+
+    pub fn add_with_index(
+        &mut self,
+        name: impl Into<String>,
+        array_index: u32,
+        ty: PropType,
+        condition: LifetimeCondition,
+        rep_notify: Option<String>,
+    ) -> &mut Self {
+        let handle = (self.properties.len() + 1) as u16;
+        self.properties.push(RepProperty {
+            handle,
+            name: name.into(),
+            array_index,
+            ty,
+            condition,
+            rep_notify,
+        });
+        self
+    }
+
+    pub fn build(self) -> RepLayout {
+        let mut by_name = HashMap::with_capacity(self.properties.len());
+        let mut role_index = None;
+        let mut remote_role_index = None;
+        for (i, p) in self.properties.iter().enumerate() {
+            by_name.insert(p.name.clone(), i);
+            if p.name.eq_ignore_ascii_case("Role") {
+                role_index = Some(i);
+            } else if p.name.eq_ignore_ascii_case("RemoteRole") {
+                remote_role_index = Some(i);
+            }
+        }
+        RepLayout {
+            class_name: self.class_name,
+            properties: self.properties,
+            by_name,
+            role_index,
+            remote_role_index,
+            do_checksum: self.do_checksum,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RPC Reflection, ClassNetCache & Dispatch
+// ---------------------------------------------------------------------------
+
+/// RPC direction derived from `EFunctionFlags`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RpcDirection {
+    Server,
+    Client,
+    NetMulticast,
+}
+
+/// One RPC function entry in [`ClassNetCache`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RpcFunctionDef {
+    pub name: String,
+    pub flags: u32,
+    pub params: Vec<(String, PropType)>,
+}
+
+impl RpcFunctionDef {
+    pub fn is_reliable(&self) -> bool {
+        (self.flags & func_flags::NET_RELIABLE) != 0
+    }
+
+    pub fn direction(&self) -> RpcDirection {
+        if (self.flags & func_flags::NET_SERVER) != 0 {
+            RpcDirection::Server
+        } else if (self.flags & func_flags::NET_MULTICAST) != 0 {
+            RpcDirection::NetMulticast
+        } else {
+            RpcDirection::Client
+        }
+    }
+}
+
+/// Stable `FieldNetIndex` table for a class's networked RPCs (`FClassNetCache`, `0x01f87200`).
+#[derive(Clone, Debug)]
+pub struct ClassNetCache {
+    pub class_name: String,
+    pub fields_base: u32,
+    pub functions: Vec<RpcFunctionDef>,
+    by_name: HashMap<String, u32>,
+}
+
+impl ClassNetCache {
+    pub fn new(class_name: impl Into<String>, fields_base: u32, functions: Vec<RpcFunctionDef>) -> Self {
+        let mut by_name = HashMap::with_capacity(functions.len());
+        for (i, f) in functions.iter().enumerate() {
+            by_name.insert(f.name.clone(), fields_base + i as u32);
+        }
+        Self { class_name: class_name.into(), fields_base, functions, by_name }
+    }
+
+    /// Upper bound passed to `WriteIntWrapped(field_net_index, max_index)` (`0x025f9cdd`).
+    pub fn max_index(&self) -> u32 {
+        self.fields_base + self.functions.len() as u32 + 1
+    }
+
+    pub fn index_of(&self, name: &str) -> Option<u32> {
+        self.by_name.get(name).copied()
+    }
+
+    pub fn get_by_index(&self, field_net_index: u32) -> Option<&RpcFunctionDef> {
+        let local = field_net_index.checked_sub(self.fields_base)? as usize;
+        self.functions.get(local)
+    }
+
+    /// Encodes an RPC invocation block matching `InternalProcessRemoteFunction` (`0x025f9cd2`) +
+    /// `FRepLayout::SendPropertiesForRPC` (`0x02666540`).
+    pub fn encode_rpc(
+        &self,
+        func_name: &str,
+        args: &[PropValue],
+        pm: &mut PackageMapClient,
+        cache: &NetGuidCache,
+    ) -> Result<(bool, BitWriter), String> {
+        let field_idx = self
+            .index_of(func_name)
+            .ok_or_else(|| format!("RPC {func_name} not found in ClassNetCache {}", self.class_name))?;
+        let def = self.get_by_index(field_idx).unwrap();
+        if args.len() != def.params.len() {
+            return Err(format!(
+                "RPC {func_name}: expected {} params, got {}",
+                def.params.len(),
+                args.len()
+            ));
+        }
+
+        // Encode parameter stream (`FRepLayout::SendPropertiesForRPC`, `0x02666540`).
+        let mut param_bits = BitWriter::new();
+        for ((_, pty), val) in def.params.iter().zip(args.iter()) {
+            if pty.is_bool() {
+                // `BoolProperty` skips the non-default prefix bit (`0x026665aa`).
+                write_prop_value(&mut param_bits, pty, val, pm, cache)?;
+            } else {
+                let non_default = !val.net_eq(&pty.default_value());
+                param_bits.write_bit(non_default);
+                if non_default {
+                    write_prop_value(&mut param_bits, pty, val, pm, cache)?;
+                }
+            }
+        }
+
+        // Wrap in `FieldNetIndex` + `SerializeIntPacked(param_bits.num_bits)` + `param_bits`.
+        let mut out = BitWriter::new();
+        out.write_int_wrapped(field_idx, self.max_index());
+        out.write_int_packed(param_bits.num_bits() as u32);
+        out.write_bitwriter(&param_bits);
+        Ok((def.is_reliable(), out))
+    }
+
+    /// Decodes an RPC invocation block (`ReceivePropertiesForRPC`, `0x02666670`).
+    pub fn decode_rpc(
+        &self,
+        r: &mut BitReader<'_>,
+        pm: &mut PackageMapClient,
+        cache: &mut NetGuidCache,
+    ) -> Result<DecodedRpc, String> {
+        let field_idx = r.read_int_wrapped(self.max_index())?;
+        let def = self
+            .get_by_index(field_idx)
+            .ok_or_else(|| format!("unknown RPC field_net_index {field_idx} in {}", self.class_name))?;
+        let param_bit_len = r.read_int_packed()? as usize;
+        let raw_params = r.read_bits(param_bit_len)?;
+        let mut pr = BitReader::new(&raw_params, param_bit_len)?;
+
+        let mut args = Vec::with_capacity(def.params.len());
+        for (_, pty) in &def.params {
+            if pty.is_bool() {
+                args.push(read_prop_value(&mut pr, pty, pm, cache)?);
+            } else if pr.read_bit()? {
+                args.push(read_prop_value(&mut pr, pty, pm, cache)?);
+            } else {
+                args.push(pty.default_value());
+            }
+        }
+        Ok(DecodedRpc {
+            function_name: def.name.clone(),
+            field_net_index: field_idx,
+            reliable: def.is_reliable(),
+            direction: def.direction(),
+            args,
+        })
+    }
+}
+
+/// Decoded RPC ready for dispatch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecodedRpc {
+    pub function_name: String,
+    pub field_net_index: u32,
+    pub reliable: bool,
+    pub direction: RpcDirection,
+    pub args: Vec<PropValue>,
+}
+
+/// Context passed to registered RPC handlers.
+#[derive(Clone, Debug)]
+pub struct RpcContext {
+    pub connection_id: u32,
+    pub actor_guid: NetworkGuid,
+    pub target_guid: NetworkGuid,
+}
+
+type RpcHandler = Arc<dyn Fn(&RpcContext, &[PropValue]) -> Result<(), String> + Send + Sync>;
+
+/// Dispatches decoded RPCs by `(class_name, function_name)` to native server callbacks.
+#[derive(Default)]
+pub struct RpcRouter {
+    handlers: HashMap<(String, String), RpcHandler>,
+}
+
+impl RpcRouter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register<F>(&mut self, class_name: impl Into<String>, func_name: impl Into<String>, f: F)
+    where
+        F: Fn(&RpcContext, &[PropValue]) -> Result<(), String> + Send + Sync + 'static,
+    {
+        self.handlers.insert((class_name.into(), func_name.into()), Arc::new(f));
+    }
+
+    pub fn dispatch(
+        &self,
+        class_name: &str,
+        ctx: &RpcContext,
+        rpc: &DecodedRpc,
+    ) -> Result<bool, String> {
+        if let Some(h) = self.handlers.get(&(class_name.to_string(), rpc.function_name.clone())) {
+            h(ctx, &rpc.args)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers for `ark-package` reflection extraction
+// ---------------------------------------------------------------------------
+
+fn read_export_field(pkg: &Package, raw_file: &[u8], export_1based: PackageIndex) -> Result<Field, String> {
+    let idx = usize::try_from(export_1based - 1).map_err(|_| format!("bad export index {export_1based}"))?;
+    let exp = pkg.exports.get(idx).ok_or_else(|| format!("export {export_1based} missing"))?;
+    let layout = pkg
+        .layout(exp)
+        .ok_or_else(|| format!("export {} ({}) has no field layout", pkg.name(exp.object_name), pkg.class_of(exp)))?;
+    let start = usize::try_from(exp.serial_offset).map_err(|_| "negative serial_offset")?;
+    let len = usize::try_from(exp.serial_size).map_err(|_| "negative serial_size")?;
+    let end = start.checked_add(len).filter(|&e| e <= raw_file.len()).ok_or("export slice out of bounds")?;
+    let body = pkg.read_body(&raw_file[start..end], exp.class, exp.object_flags)?;
+    fields::read_field(body.native, layout)
+}
+
+fn extract_function_params(
+    pkg: &Package,
+    raw_file: &[u8],
+    first_child: PackageIndex,
+) -> Result<Vec<(String, PropType)>, String> {
+    let mut params = Vec::new();
+    let mut cur = first_child;
+    let mut guard = 0usize;
+    while cur > 0 && guard < 256 {
+        guard += 1;
+        let exp = pkg
+            .exports
+            .get((cur - 1) as usize)
+            .ok_or_else(|| format!("param export {cur} out of range"))?;
+        let pname = pkg.name(exp.object_name);
+        let pclass = pkg.class_of(exp);
+        let field = read_export_field(pkg, raw_file, cur)?;
+        match field {
+            Field::Property { next, flags, extra, .. } => {
+                if (flags & cpf::PARM) != 0 && (flags & cpf::RETURN_PARM) == 0 {
+                    let ty = prop_type_from_package(pkg, raw_file, &pclass, extra)?;
+                    params.push((pname, ty));
+                }
+                cur = next;
+            }
+            Field::Function { st, .. } | Field::ScriptStruct { st, .. } => cur = st.next,
+            Field::Class(c) => cur = c.st.next,
+            Field::Enum { next, .. } => cur = next,
+        }
+    }
+    Ok(params)
+}
+
+fn prop_type_from_package(
+    pkg: &Package,
+    raw_file: &[u8],
+    prop_class: &str,
+    extra: PropertyExtra,
+) -> Result<PropType, String> {
+    Ok(match prop_class {
+        "BoolProperty" => PropType::Bool,
+        "ByteProperty" => match extra {
+            PropertyExtra::Object(enum_ref) if enum_ref > 0 => {
+                if let Ok(Field::Enum { names, .. }) = read_export_field(pkg, raw_file, enum_ref) {
+                    PropType::Enum { max_value: names.len().max(1) as u32 }
+                } else {
+                    PropType::Byte
+                }
+            }
+            _ => PropType::Byte,
+        },
+        "Int8Property" => PropType::Int8,
+        "Int16Property" => PropType::Int16,
+        "IntProperty" => PropType::Int32,
+        "Int64Property" => PropType::Int64,
+        "UInt16Property" => PropType::UInt16,
+        "UInt32Property" => PropType::UInt32,
+        "UInt64Property" => PropType::UInt64,
+        "FloatProperty" => PropType::Float,
+        "DoubleProperty" => PropType::Double,
+        "NameProperty" => PropType::Name,
+        "StrProperty" | "TextProperty" => PropType::Str,
+        "ObjectProperty"
+        | "WeakObjectProperty"
+        | "LazyObjectProperty"
+        | "AssetObjectProperty"
+        | "InterfaceProperty"
+        | "ClassProperty"
+        | "AssetClassProperty" => PropType::Object,
+        "StructProperty" => {
+            let struct_name = match extra {
+                PropertyExtra::Object(idx) if idx < 0 => pkg
+                    .imports
+                    .get((-idx - 1) as usize)
+                    .map(|i| pkg.name(i.object_name))
+                    .unwrap_or_default(),
+                PropertyExtra::Object(idx) if idx > 0 => pkg
+                    .exports
+                    .get((idx - 1) as usize)
+                    .map(|e| pkg.name(e.object_name))
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
+            match struct_name.as_str() {
+                "Vector" => PropType::Vector,
+                "Vector_NetQuantize" => PropType::QuantizeVector(VectorQuantize::Whole),
+                "Vector_NetQuantize10" => PropType::QuantizeVector(VectorQuantize::Tenth),
+                "Vector_NetQuantize100" => PropType::QuantizeVector(VectorQuantize::Hundredth),
+                "Rotator" => PropType::Rotator { short_precision: false },
+                "RepMovement" => PropType::RepMovement,
+                _ => {
+                    // For user/blueprint structs exported in the same package, walk child properties.
+                    let mut fields = Vec::new();
+                    if let PropertyExtra::Object(idx) = extra {
+                        if idx > 0 {
+                            if let Ok(Field::ScriptStruct { st, .. }) = read_export_field(pkg, raw_file, idx) {
+                                let mut cur = st.children;
+                                let mut guard = 0;
+                                while cur > 0 && guard < 128 {
+                                    guard += 1;
+                                    if let Some(ce) = pkg.exports.get((cur - 1) as usize) {
+                                        let cname = pkg.name(ce.object_name);
+                                        let ccls = pkg.class_of(ce);
+                                        if let Ok(Field::Property { next, extra: ce_extra, .. }) =
+                                            read_export_field(pkg, raw_file, cur)
+                                        {
+                                            if let Ok(fty) = prop_type_from_package(pkg, raw_file, &ccls, ce_extra) {
+                                                fields.push((cname, fty));
+                                            }
+                                            cur = next;
+                                            continue;
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    PropType::Struct { name: struct_name, fields }
+                }
+            }
+        }
+        "ArrayProperty" => match extra {
+            PropertyExtra::Object(inner_idx) if inner_idx > 0 => {
+                let inner_exp = pkg
+                    .exports
+                    .get((inner_idx - 1) as usize)
+                    .ok_or_else(|| format!("array inner export {inner_idx} missing"))?;
+                let inner_cls = pkg.class_of(inner_exp);
+                let Field::Property { extra: inner_extra, .. } = read_export_field(pkg, raw_file, inner_idx)? else {
+                    return Err("ArrayProperty inner is not a Property".into());
+                };
+                let inner_ty = prop_type_from_package(pkg, raw_file, &inner_cls, inner_extra)?;
+                PropType::DynamicArray(Box::new(inner_ty))
+            }
+            _ => PropType::DynamicArray(Box::new(PropType::Byte)),
+        },
+        other => return Err(format!("unsupported replicated property class {other}")),
+    })
+}
+
+/// Ensures `Layout` import is used cleanly across crate builds.
+pub fn is_property_layout(layout: Layout) -> bool {
+    matches!(layout, Layout::Property(_))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delta_replication_shadow_state_conditions_role_swap_and_arrays() {
+        let mut b = RepLayout::builder("ADodoCharacter").do_checksum(true);
+        b.add("Health", PropType::Float, LifetimeCondition::None, Some("OnRep_Health".into()))
+            .add("OwnerSecret", PropType::Int32, LifetimeCondition::OwnerOnly, None)
+            .add("Role", PropType::Byte, LifetimeCondition::None, None)
+            .add("RemoteRole", PropType::Byte, LifetimeCondition::None, None)
+            .add(
+                "InventoryIds",
+                PropType::DynamicArray(Box::new(PropType::Int32)),
+                LifetimeCondition::None,
+                Some("OnRep_Inventory".into()),
+            );
+        let layout = b.build();
+
+        let mut server_cache = NetGuidCache::new();
+        let mut client_cache = NetGuidCache::new();
+        let mut server_pm = PackageMapClient::new();
+        let mut client_pm = PackageMapClient::new();
+
+        // Server live values: Role = 3 (Authority), RemoteRole = 1 (SimulatedProxy).
+        let mut live = vec![
+            PropValue::Float(100.0),
+            PropValue::Int32(999),
+            PropValue::Byte(3),
+            PropValue::Byte(1),
+            PropValue::Array(vec![PropValue::Int32(10), PropValue::Int32(20)]),
+        ];
+        let mut shadow = RepState::new(&layout);
+        let mut client_state = layout.default_values();
+
+        // Non-owner initial replication: must skip OwnerSecret, swap Role<->RemoteRole!
+        let flags_non_owner = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, ..Default::default() };
+        let mut w = BitWriter::new();
+        let n = layout
+            .send_properties(&mut w, &live, &mut shadow, flags_non_owner, &mut server_pm, &server_cache)
+            .unwrap();
+        assert_eq!(n, 4); // Health, Role, RemoteRole, InventoryIds (OwnerSecret skipped!)
+
+        let mut r = BitReader::new(w.as_bytes(), w.num_bits()).unwrap();
+        let res = layout.receive_properties(&mut r, &mut client_state, &mut client_pm, &mut client_cache).unwrap();
+        assert!(r.at_end());
+        assert_eq!(client_state[0], PropValue::Float(100.0));
+        assert_eq!(client_state[1], PropValue::Int32(0), "OwnerOnly must not reach non-owner");
+        assert_eq!(client_state[2], PropValue::Byte(1), "client Role gets server RemoteRole");
+        assert_eq!(client_state[3], PropValue::Byte(3), "client RemoteRole gets server Role");
+        assert_eq!(client_state[4], PropValue::Array(vec![PropValue::Int32(10), PropValue::Int32(20)]));
+        assert!(res.rep_notifies.contains(&"OnRep_Health".to_string()));
+
+        // No change -> 0 bits written!
+        let flags_steady = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, ..Default::default() };
+        let mut w_empty = BitWriter::new();
+        assert_eq!(
+            layout
+                .send_properties(&mut w_empty, &live, &mut shadow, flags_steady, &mut server_pm, &server_cache)
+                .unwrap(),
+            0
+        );
+        assert_eq!(w_empty.num_bits(), 0);
+
+        // Delta update: mutate only element 1 of InventoryIds and append element 2.
+        live[4] = PropValue::Array(vec![PropValue::Int32(10), PropValue::Int32(25), PropValue::Int32(30)]);
+        let mut w_delta = BitWriter::new();
+        assert_eq!(
+            layout
+                .send_properties(&mut w_delta, &live, &mut shadow, flags_steady, &mut server_pm, &server_cache)
+                .unwrap(),
+            1
+        );
+        let mut r_delta = BitReader::new(w_delta.as_bytes(), w_delta.num_bits()).unwrap();
+        let res2 = layout
+            .receive_properties(&mut r_delta, &mut client_state, &mut client_pm, &mut client_cache)
+            .unwrap();
+        assert_eq!(res2.changed_properties, vec!["InventoryIds"]);
+        assert_eq!(
+            client_state[4],
+            PropValue::Array(vec![PropValue::Int32(10), PropValue::Int32(25), PropValue::Int32(30)])
+        );
+        let _ = &mut server_cache;
+    }
+
+    #[test]
+    fn rpc_encode_decode_and_dispatch() {
+        let cache = ClassNetCache::new(
+            "AShooterPlayerController",
+            1,
+            vec![RpcFunctionDef {
+                name: "ServerSendChatMessage".into(),
+                flags: func_flags::NET | func_flags::NET_RELIABLE | func_flags::NET_SERVER,
+                params: vec![
+                    ("Message".into(), PropType::Str),
+                    ("Mode".into(), PropType::Byte),
+                    ("bIsGlobal".into(), PropType::Bool),
+                ],
+            }],
+        );
+        let guid_cache = NetGuidCache::new();
+        let mut client_cache = NetGuidCache::new();
+        let mut spm = PackageMapClient::new();
+        let mut cpm = PackageMapClient::new();
+
+        let (reliable, bits) = cache
+            .encode_rpc(
+                "ServerSendChatMessage",
+                &[PropValue::Str("hello world".into()), PropValue::Byte(0), PropValue::Bool(true)],
+                &mut spm,
+                &guid_cache,
+            )
+            .unwrap();
+        assert!(reliable);
+
+        let mut r = BitReader::new(bits.as_bytes(), bits.num_bits()).unwrap();
+        let decoded = cache.decode_rpc(&mut r, &mut cpm, &mut client_cache).unwrap();
+        assert!(r.at_end());
+        assert_eq!(decoded.function_name, "ServerSendChatMessage");
+        assert_eq!(decoded.direction, RpcDirection::Server);
+        assert_eq!(
+            decoded.args,
+            vec![PropValue::Str("hello world".into()), PropValue::Byte(0), PropValue::Bool(true)]
+        );
+    }
+}

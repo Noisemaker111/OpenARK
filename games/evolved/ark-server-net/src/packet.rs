@@ -1,0 +1,824 @@
+//! UE 4.5 / ARK reliable UDP packet framing, ACK/NAK recovery, channel state, and partial
+//! bunch splitting/reassembly (`UNetConnection` / `UChannel`).
+//!
+//! Wire constants verified against `ShooterGameServer.pdb`:
+//! - `UNetConnection::ReceivedPacket` (`0x025f4c60`): `MAX_PACKET_ID = 0x4000` (16384).
+//! - `UNetConnection::SendRawBunch` (`0x025f5e40`):
+//!   - `MAX_CHANNELS = 0x2800` (10240 — ARK expanded from stock UE4's 1024)
+//!   - `MAX_CH_SEQUENCE = 0x2000` (8192 — ARK expanded from stock UE4's 1024)
+//!   - `CHTYPE_MAX = 8`
+//!   - Bunch header bit order: `bControl`, [if control: `bOpen`, `bClose`, [if close: `bDormant`]],
+//!     `bReliable`, `ChIndex`, `bHasGUIDs`, `bHasMustBeMappedGUIDs`, `bPartial`,
+//!     [if reliable || partial: `ChSequence`, [if partial: `bPartialInitial`, `bPartialFinal`]],
+//!     [if reliable || open: `ChType`], `NumBits` (`WriteIntWrapped(_, max_packet * 8)`), payload bits.
+//! - `UNetConnection::FlushNet` (`0x025f4600`): trailing `1` termination bit + zero-padding.
+
+use crate::bitstream::{BitReader, BitWriter};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
+/// Packet sequence modulus (`0x4000`, verified at `0x025f4ce2`).
+pub const MAX_PACKET_ID: u32 = 0x4000;
+/// Maximum simultaneous channels per connection (`0x2800` = 10240, verified at `0x025f5fa6`).
+pub const MAX_CHANNELS: u32 = 0x2800;
+/// Reliable channel sequence modulus (`0x2000` = 8192, verified at `0x025f5ffd`).
+pub const MAX_CH_SEQUENCE: u32 = 0x2000;
+/// Channel type enum bound (`8`, verified at `0x025f604d`).
+pub const CHTYPE_MAX: u32 = 8;
+/// Default UE 4.5 UDP packet MTU in bytes (matches `MaxPacket` = 512..1024).
+pub const DEFAULT_MAX_PACKET_BYTES: usize = 512;
+/// Maximum reliable unacked bunches in flight per channel (`RELIABLE_BUFFER`).
+pub const RELIABLE_BUFFER_LIMIT: usize = 256;
+/// Control channel is always channel index 0.
+pub const CONTROL_CHANNEL_INDEX: u32 = 0;
+
+/// UE 4.5 `EChannelType`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u32)]
+pub enum ChannelType {
+    None = 0,
+    Control = 1,
+    Actor = 2,
+    File = 3,
+    Voice = 4,
+}
+
+impl ChannelType {
+    pub fn from_u32(v: u32) -> Result<Self, String> {
+        match v {
+            0 => Ok(Self::None),
+            1 => Ok(Self::Control),
+            2 => Ok(Self::Actor),
+            3 => Ok(Self::File),
+            4 => Ok(Self::Voice),
+            other => Err(format!("unknown UE4 channel type {other}")),
+        }
+    }
+}
+
+/// One framed bunch (either complete or a partial chunk).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bunch {
+    pub ch_index: u32,
+    pub ch_type: ChannelType,
+    pub ch_sequence: i32,
+    pub open: bool,
+    pub close: bool,
+    pub dormant: bool,
+    pub reliable: bool,
+    pub partial: bool,
+    pub partial_initial: bool,
+    pub partial_final: bool,
+    pub has_guids: bool,
+    pub has_must_be_mapped_guids: bool,
+    pub num_bits: usize,
+    pub data: Vec<u8>,
+}
+
+impl Bunch {
+    pub fn new(ch_index: u32, ch_type: ChannelType, reliable: bool, payload: BitWriter) -> Self {
+        let num_bits = payload.num_bits();
+        Self {
+            ch_index,
+            ch_type,
+            ch_sequence: 0,
+            open: false,
+            close: false,
+            dormant: false,
+            reliable,
+            partial: false,
+            partial_initial: false,
+            partial_final: false,
+            has_guids: false,
+            has_must_be_mapped_guids: false,
+            num_bits,
+            data: payload.into_bytes(),
+        }
+    }
+
+    pub fn reader(&self) -> Result<BitReader<'_>, String> {
+        BitReader::new(&self.data, self.num_bits)
+    }
+
+    /// Writes the exact `UNetConnection::SendRawBunch` (`0x025f5f30..0x025f6077`) header + payload.
+    pub fn write_to(&self, w: &mut BitWriter, max_packet_bits: u32) {
+        let control = self.open || self.close;
+        w.write_bit(control);
+        if control {
+            w.write_bit(self.open);
+            w.write_bit(self.close);
+            if self.close {
+                w.write_bit(self.dormant);
+            }
+        }
+        w.write_bit(self.reliable);
+        w.write_int_wrapped(self.ch_index, MAX_CHANNELS);
+        w.write_bit(self.has_guids);
+        w.write_bit(self.has_must_be_mapped_guids);
+        w.write_bit(self.partial);
+        if self.reliable || self.partial {
+            let seq = (self.ch_sequence as u32) & (MAX_CH_SEQUENCE - 1);
+            w.write_int_wrapped(seq, MAX_CH_SEQUENCE);
+            if self.partial {
+                w.write_bit(self.partial_initial);
+                w.write_bit(self.partial_final);
+            }
+        }
+        if self.reliable || self.open {
+            w.write_int_wrapped(self.ch_type as u32, CHTYPE_MAX);
+        }
+        w.write_int_wrapped(self.num_bits as u32, max_packet_bits);
+        w.write_bits(&self.data, self.num_bits);
+    }
+
+    /// Reads one bunch header + payload matching `UNetConnection::ReceivedPacket` (`0x025f50dc`).
+    pub fn read_from(r: &mut BitReader<'_>, max_packet_bits: u32, fallback_ch_type: ChannelType) -> Result<Self, String> {
+        let control = r.read_bit()?;
+        let (open, close, dormant) = if control {
+            let open = r.read_bit()?;
+            let close = r.read_bit()?;
+            let dormant = if close { r.read_bit()? } else { false };
+            (open, close, dormant)
+        } else {
+            (false, false, false)
+        };
+        let reliable = r.read_bit()?;
+        let ch_index = r.read_int_wrapped(MAX_CHANNELS)?;
+        let has_guids = r.read_bit()?;
+        let has_must_be_mapped_guids = r.read_bit()?;
+        let partial = r.read_bit()?;
+        let (ch_sequence, partial_initial, partial_final) = if reliable || partial {
+            let raw_seq = r.read_int_wrapped(MAX_CH_SEQUENCE)? as i32;
+            let (pi, pf) = if partial {
+                (r.read_bit()?, r.read_bit()?)
+            } else {
+                (false, false)
+            };
+            (raw_seq, pi, pf)
+        } else {
+            (0, false, false)
+        };
+        let ch_type = if reliable || open {
+            ChannelType::from_u32(r.read_int_wrapped(CHTYPE_MAX)?)?
+        } else {
+            fallback_ch_type
+        };
+        let num_bits = r.read_int_wrapped(max_packet_bits)? as usize;
+        let data = r.read_bits(num_bits)?;
+        Ok(Self {
+            ch_index,
+            ch_type,
+            ch_sequence,
+            open,
+            close,
+            dormant,
+            reliable,
+            partial,
+            partial_initial,
+            partial_final,
+            has_guids,
+            has_must_be_mapped_guids,
+            num_bits,
+            data,
+        })
+    }
+}
+
+/// Unwraps a modulo-`modulus` sequence number relative to `reference` (UE4 `MakeRelative`,
+/// verified at `0x025f4cf9..0x025f4d10`: `ref - half + ((val - ref - half) & (modulus - 1))`).
+#[inline]
+pub fn make_relative(value: i32, reference: i32, modulus: i32) -> i32 {
+    debug_assert!(modulus > 0 && (modulus as u32).is_power_of_two());
+    let half = modulus >> 1;
+    let mask = modulus - 1;
+    reference - half + ((value.wrapping_sub(reference).wrapping_sub(half)) & mask)
+}
+
+/// State of a single logical channel (`UChannel`).
+#[derive(Clone, Debug)]
+pub struct ChannelState {
+    pub ch_index: u32,
+    pub ch_type: ChannelType,
+    pub open: bool,
+    pub open_acked: bool,
+    pub open_packet_id: Option<i32>,
+    pub closing: bool,
+    pub dormant: bool,
+    pub in_reliable: i32,
+    pub out_reliable: i32,
+    /// Out-of-order incoming reliable bunches waiting for `in_reliable + 1`.
+    in_rec: BTreeMap<i32, Bunch>,
+    /// Partial bunch currently being reassembled.
+    in_partial: Option<PartialAssembly>,
+    /// Unacked outgoing reliable bunches keyed by `ch_sequence`.
+    out_rec: BTreeMap<i32, SentReliableBunch>,
+}
+
+#[derive(Clone, Debug)]
+struct PartialAssembly {
+    base: Bunch,
+    bits: BitWriter,
+    next_seq: i32,
+}
+
+#[derive(Clone, Debug)]
+struct SentReliableBunch {
+    bunch: Bunch,
+    packet_id: i32,
+    acked: bool,
+    needs_resend: bool,
+}
+
+impl ChannelState {
+    pub fn new(ch_index: u32, ch_type: ChannelType) -> Self {
+        Self {
+            ch_index,
+            ch_type,
+            open: true,
+            open_acked: false,
+            open_packet_id: None,
+            closing: false,
+            dormant: false,
+            in_reliable: 0,
+            out_reliable: 0,
+            in_rec: BTreeMap::new(),
+            in_partial: None,
+            out_rec: BTreeMap::new(),
+        }
+    }
+
+    pub fn unacked_reliable_count(&self) -> usize {
+        self.out_rec.len()
+    }
+
+    /// Reassembles partial bunches and delivers complete bunches strictly in order for reliable streams.
+    fn receive_bunch(&mut self, mut bunch: Bunch, delivered: &mut Vec<Bunch>) -> Result<(), String> {
+        if bunch.reliable {
+            let seq = make_relative(bunch.ch_sequence, self.in_reliable, MAX_CH_SEQUENCE as i32);
+            bunch.ch_sequence = seq;
+            if seq <= self.in_reliable {
+                // Duplicate of an already-processed reliable bunch; drop silently.
+                return Ok(());
+            }
+            if seq > self.in_reliable + 1 {
+                // Arrived out of order; buffer until preceding sequences arrive.
+                self.in_rec.entry(seq).or_insert(bunch);
+                return Ok(());
+            }
+            // In-order reliable bunch: process it and drain any buffered successors.
+            self.in_reliable = seq;
+            self.process_sequenced_bunch(bunch, delivered)?;
+            while let Some(next) = self.in_rec.remove(&(self.in_reliable + 1)) {
+                self.in_reliable = next.ch_sequence;
+                self.process_sequenced_bunch(next, delivered)?;
+            }
+            Ok(())
+        } else {
+            if bunch.partial {
+                let seq = make_relative(bunch.ch_sequence, self.in_reliable, MAX_CH_SEQUENCE as i32);
+                bunch.ch_sequence = seq;
+            }
+            self.process_sequenced_bunch(bunch, delivered)
+        }
+    }
+
+    fn process_sequenced_bunch(&mut self, bunch: Bunch, delivered: &mut Vec<Bunch>) -> Result<(), String> {
+        if !bunch.partial {
+            if bunch.close {
+                self.closing = true;
+                self.dormant = bunch.dormant;
+                self.open = false;
+            }
+            delivered.push(bunch);
+            return Ok(());
+        }
+
+        if bunch.partial_initial {
+            let mut bits = BitWriter::with_bit_capacity(bunch.num_bits * 2);
+            bits.write_bits(&bunch.data, bunch.num_bits);
+            let next_seq = bunch.ch_sequence + 1;
+            let mut base = bunch;
+            base.partial = false;
+            base.partial_initial = false;
+            base.partial_final = false;
+            self.in_partial = Some(PartialAssembly { base, bits, next_seq });
+            return Ok(());
+        }
+
+        let Some(ref mut asm) = self.in_partial else {
+            // Orphan partial chunk (e.g. initial unreliable chunk dropped); ignore safely.
+            return Ok(());
+        };
+        if bunch.ch_sequence != asm.next_seq {
+            if !bunch.reliable {
+                // Unreliable partial lost a piece; abandon partial.
+                self.in_partial = None;
+                return Ok(());
+            }
+            return Err(format!(
+                "channel {} partial sequence gap: expected {}, got {}",
+                self.ch_index, asm.next_seq, bunch.ch_sequence
+            ));
+        }
+        asm.bits.write_bits(&bunch.data, bunch.num_bits);
+        asm.next_seq += 1;
+        asm.base.close |= bunch.close;
+        asm.base.dormant |= bunch.dormant;
+        asm.base.has_guids |= bunch.has_guids;
+        asm.base.has_must_be_mapped_guids |= bunch.has_must_be_mapped_guids;
+
+        if bunch.partial_final {
+            let finished = self.in_partial.take().unwrap();
+            let mut full = finished.base;
+            full.num_bits = finished.bits.num_bits();
+            full.data = finished.bits.into_bytes();
+            if full.close {
+                self.closing = true;
+                self.dormant = full.dormant;
+                self.open = false;
+            }
+            delivered.push(full);
+        }
+        Ok(())
+    }
+}
+
+/// Summary of events produced while processing one incoming UDP datagram.
+#[derive(Clone, Debug, Default)]
+pub struct PacketReceiveResult {
+    pub packet_id: i32,
+    pub acked_packets: Vec<i32>,
+    pub naked_packets: Vec<i32>,
+    pub delivered_bunches: Vec<Bunch>,
+    pub closed_channels: Vec<(u32, bool)>,
+}
+
+/// Per-client UE 4.5 reliable UDP connection (`UNetConnection`).
+#[derive(Clone, Debug)]
+pub struct NetConnection {
+    pub max_packet_bytes: usize,
+    /// Enable ARK's 16th-packet ACK ping-hash field (`UNetConnection::ReceivedPacket` `0x025f4e82`).
+    pub ark_ack_hash_enabled: bool,
+    pub in_packet_id: i32,
+    pub out_packet_id: i32,
+    pub out_ack_packet_id: i32,
+    /// Pending ACK packet IDs to piggyback on the next outgoing packet.
+    pending_acks: VecDeque<i32>,
+    /// Queued bunches waiting to be packed into outgoing UDP packets.
+    queued_bunches: VecDeque<Bunch>,
+    /// Active channels indexed by `ch_index`.
+    channels: HashMap<u32, ChannelState>,
+    /// Outgoing packet timestamps (`packet_id -> send_time_secs`) for RTT calculation.
+    sent_times: HashMap<i32, f64>,
+    /// ARK 16th-packet hash table (`(packet_id % MAX_PACKET_ID) / 16 -> hash`).
+    packet_hashes: HashMap<i32, u32>,
+    /// Current negotiated bandwidth cap in bytes/sec (`CurrentNetSpeed`).
+    pub current_net_speed: u32,
+    /// Remaining queued bits in the leaky-bucket shaper (`QueuedBits`).
+    pub queued_bits: i64,
+    /// Running stats.
+    pub stats: ConnectionStats,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ConnectionStats {
+    pub packets_sent: u64,
+    pub packets_received: u64,
+    pub bytes_sent: u64,
+    pub bytes_received: u64,
+    pub packets_lost_in: u64,
+    pub packets_lost_out: u64,
+    pub bunches_retransmitted: u64,
+    pub avg_rtt_secs: f64,
+    pub last_recv_time: f64,
+    pub last_send_time: f64,
+}
+
+impl NetConnection {
+    pub fn new() -> Self {
+        let mut channels = HashMap::new();
+        channels.insert(CONTROL_CHANNEL_INDEX, ChannelState::new(CONTROL_CHANNEL_INDEX, ChannelType::Control));
+        Self {
+            max_packet_bytes: DEFAULT_MAX_PACKET_BYTES,
+            ark_ack_hash_enabled: false,
+            in_packet_id: -1,
+            out_packet_id: 1,
+            out_ack_packet_id: 0,
+            pending_acks: VecDeque::new(),
+            queued_bunches: VecDeque::new(),
+            channels,
+            sent_times: HashMap::new(),
+            packet_hashes: HashMap::new(),
+            current_net_speed: 10_000,
+            queued_bits: 0,
+            stats: ConnectionStats::default(),
+        }
+    }
+
+    pub fn max_packet_bits(&self) -> u32 {
+        (self.max_packet_bytes * 8) as u32
+    }
+
+    /// Maximum payload bits that fit inside one single bunch after packet + bunch headers.
+    pub fn max_single_bunch_bits(&self) -> usize {
+        // Reserve 64 bytes (512 bits) for packet header, ACKs, bunch header, and termination bit.
+        self.max_packet_bytes.saturating_sub(64).max(64) * 8
+    }
+
+    /// Updates leaky-bucket bandwidth allowance for a tick of `dt` seconds.
+    pub fn tick_bandwidth(&mut self, dt: f64) {
+        let drain = (self.current_net_speed as f64 * 8.0 * dt) as i64;
+        self.queued_bits = (self.queued_bits - drain).max(-((self.current_net_speed as i64) * 8 / 4));
+    }
+
+    /// True if sending more replication data this tick would exceed `current_net_speed`.
+    pub fn is_net_ready(&self, saturate: bool) -> bool {
+        if saturate {
+            true
+        } else {
+            self.queued_bits <= 0
+        }
+    }
+
+    pub fn open_channel(&mut self, ch_index: u32, ch_type: ChannelType) -> &mut ChannelState {
+        self.channels.entry(ch_index).or_insert_with(|| ChannelState::new(ch_index, ch_type))
+    }
+
+    pub fn channel(&self, ch_index: u32) -> Option<&ChannelState> {
+        self.channels.get(&ch_index)
+    }
+
+    pub fn channel_mut(&mut self, ch_index: u32) -> Option<&mut ChannelState> {
+        self.channels.get_mut(&ch_index)
+    }
+
+    pub fn close_channel(&mut self, ch_index: u32, dormant: bool) -> Result<(), String> {
+        let ch_type = self
+            .channels
+            .get(&ch_index)
+            .ok_or_else(|| format!("channel {ch_index} not open"))?
+            .ch_type;
+        let mut bunch = Bunch::new(ch_index, ch_type, true, BitWriter::new());
+        bunch.close = true;
+        bunch.dormant = dormant;
+        self.send_bunch(bunch)
+    }
+
+    /// Queues a bunch for transmission, splitting oversized bunches into `bPartial` chunks
+    /// (`UChannel::SendBunch`).
+    pub fn send_bunch(&mut self, mut bunch: Bunch) -> Result<(), String> {
+        let max_bits = self.max_single_bunch_bits();
+        let ch = self.channels.entry(bunch.ch_index).or_insert_with(|| ChannelState::new(bunch.ch_index, bunch.ch_type));
+        if bunch.reliable && ch.out_rec.len() >= RELIABLE_BUFFER_LIMIT {
+            return Err(format!("channel {} reliable send buffer overflow ({})", bunch.ch_index, ch.out_rec.len()));
+        }
+
+        if bunch.num_bits <= max_bits {
+            if bunch.reliable {
+                ch.out_reliable += 1;
+                bunch.ch_sequence = ch.out_reliable;
+            }
+            self.queued_bunches.push_back(bunch);
+            return Ok(());
+        }
+
+        // Split oversized bunch into partial chunks.
+        let mut reader = BitReader::new(&bunch.data, bunch.num_bits)?;
+        let total_bits = bunch.num_bits;
+        let mut remaining = total_bits;
+        let mut chunk_idx = 0usize;
+        while remaining > 0 {
+            let take = remaining.min(max_bits);
+            let chunk_data = reader.read_bits(take)?;
+            remaining -= take;
+            let is_first = chunk_idx == 0;
+            let is_last = remaining == 0;
+            chunk_idx += 1;
+
+            ch.out_reliable += 1;
+            let seq = ch.out_reliable;
+            let part = Bunch {
+                ch_index: bunch.ch_index,
+                ch_type: bunch.ch_type,
+                ch_sequence: seq,
+                open: is_first && bunch.open,
+                close: is_last && bunch.close,
+                dormant: is_last && bunch.dormant,
+                reliable: bunch.reliable,
+                partial: true,
+                partial_initial: is_first,
+                partial_final: is_last,
+                has_guids: is_first && bunch.has_guids,
+                has_must_be_mapped_guids: is_first && bunch.has_must_be_mapped_guids,
+                num_bits: take,
+                data: chunk_data,
+            };
+            self.queued_bunches.push_back(part);
+        }
+        Ok(())
+    }
+
+    /// Flushes all queued bunches, retransmits any NAKed reliable bunches, and piggybacks pending ACKs
+    /// into one or more wire-ready UDP datagrams.
+    pub fn flush_net(&mut self, now_secs: f64) -> Vec<(i32, Vec<u8>)> {
+        // First enqueue any reliable bunches that were NAKed and need resend (in sequence order).
+        let mut resends = Vec::new();
+        for ch in self.channels.values_mut() {
+            for entry in ch.out_rec.values_mut() {
+                if !entry.acked && entry.needs_resend {
+                    entry.needs_resend = false;
+                    resends.push(entry.bunch.clone());
+                }
+            }
+        }
+        for b in resends.into_iter().rev() {
+            self.stats.bunches_retransmitted += 1;
+            self.queued_bunches.push_front(b);
+        }
+
+        let mut packets = Vec::new();
+        let max_bits = self.max_packet_bits();
+        // Reserve room for trailing termination bit.
+        let packet_bit_budget = (self.max_packet_bytes * 8).saturating_sub(8);
+
+        while !self.queued_bunches.is_empty() || !self.pending_acks.is_empty() {
+            let packet_id = self.out_packet_id;
+            self.out_packet_id += 1;
+
+            let mut w = BitWriter::with_bit_capacity(self.max_packet_bytes * 8);
+            w.write_int_wrapped((packet_id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
+
+            // Pack pending ACKs first.
+            while let Some(&ack_id) = self.pending_acks.front() {
+                let ack_cost = if self.ark_ack_hash_enabled && (ack_id & 15) == 0 { 48 } else { 16 };
+                if w.num_bits() + ack_cost > packet_bit_budget {
+                    break;
+                }
+                self.pending_acks.pop_front();
+                w.write_bit(true); // IsAck = 1
+                w.write_int_wrapped((ack_id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
+                if self.ark_ack_hash_enabled && (ack_id & 15) == 0 {
+                    if let Some(&h) = self.packet_hashes.get(&((ack_id & (MAX_PACKET_ID as i32 - 1)) >> 4)) {
+                        w.write_bit(true);
+                        w.write_u32(h);
+                    } else {
+                        w.write_bit(false);
+                    }
+                }
+            }
+
+            // Pack queued bunches into remaining packet space.
+            let mut packed_any_bunch = false;
+            while let Some(bunch) = self.queued_bunches.front() {
+                let mut probe = BitWriter::with_bit_capacity(bunch.num_bits + 64);
+                probe.write_bit(false); // IsAck = 0
+                bunch.write_to(&mut probe, max_bits);
+                if w.num_bits() + probe.num_bits() > packet_bit_budget {
+                    if packed_any_bunch || w.num_bits() > 20 {
+                        // Start a new packet for this bunch.
+                        break;
+                    }
+                    // Single bunch barely fits in a fresh packet; allow it even if slightly over soft budget.
+                }
+                let bunch = self.queued_bunches.pop_front().unwrap();
+                w.write_bitwriter(&probe);
+                packed_any_bunch = true;
+
+                if let Some(ch) = self.channels.get_mut(&bunch.ch_index) {
+                    if bunch.open && ch.open_packet_id.is_none() {
+                        ch.open_packet_id = Some(packet_id);
+                    }
+                    if bunch.reliable {
+                        ch.out_rec.insert(
+                            bunch.ch_sequence,
+                            SentReliableBunch {
+                                bunch,
+                                packet_id,
+                                acked: false,
+                                needs_resend: false,
+                            },
+                        );
+                    }
+                }
+            }
+
+            let raw = w.finish_packet();
+            self.sent_times.insert(packet_id, now_secs);
+            self.stats.packets_sent += 1;
+            self.stats.bytes_sent += raw.len() as u64;
+            self.stats.last_send_time = now_secs;
+            self.queued_bits += (raw.len() as i64) * 8;
+            packets.push((packet_id, raw));
+        }
+
+        packets
+    }
+
+    /// Forces a keepalive / empty ACK packet if nothing has been sent recently.
+    pub fn send_keepalive(&mut self, now_secs: f64) -> (i32, Vec<u8>) {
+        let packet_id = self.out_packet_id;
+        self.out_packet_id += 1;
+        let mut w = BitWriter::with_bit_capacity(32);
+        w.write_int_wrapped((packet_id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
+        let raw = w.finish_packet();
+        self.sent_times.insert(packet_id, now_secs);
+        self.stats.packets_sent += 1;
+        self.stats.bytes_sent += raw.len() as u64;
+        self.stats.last_send_time = now_secs;
+        (packet_id, raw)
+    }
+
+    /// Processes one incoming UDP datagram (`UNetConnection::ReceivedPacket`, `0x025f4c60`).
+    pub fn received_packet(&mut self, raw: &[u8], now_secs: f64) -> Result<PacketReceiveResult, String> {
+        let mut r = BitReader::from_packet_bytes(raw)?;
+        let raw_pid = r.read_int_wrapped(MAX_PACKET_ID)? as i32;
+        let packet_id = if self.in_packet_id < 0 {
+            raw_pid
+        } else {
+            make_relative(raw_pid, self.in_packet_id, MAX_PACKET_ID as i32)
+        };
+
+        if self.in_packet_id >= 0 && packet_id <= self.in_packet_id {
+            // Out-of-order or duplicate packet: ignore (UE4 drops old packet IDs).
+            return Ok(PacketReceiveResult { packet_id, ..Default::default() });
+        }
+
+        if self.in_packet_id >= 0 {
+            let lost = (packet_id - self.in_packet_id - 1).max(0) as u64;
+            self.stats.packets_lost_in += lost;
+        }
+        self.in_packet_id = packet_id;
+        self.stats.packets_received += 1;
+        self.stats.bytes_received += raw.len() as u64;
+        self.stats.last_recv_time = now_secs;
+
+        let mut res = PacketReceiveResult { packet_id, ..Default::default() };
+        let max_bits = self.max_packet_bits();
+
+        while !r.at_end() {
+            let is_ack = r.read_bit()?;
+            if is_ack {
+                let raw_ack = r.read_int_wrapped(MAX_PACKET_ID)? as i32;
+                let ack_id = make_relative(raw_ack, self.out_ack_packet_id, MAX_PACKET_ID as i32);
+                if self.ark_ack_hash_enabled && (ack_id & 15) == 0 {
+                    let has_hash = r.read_bit()?;
+                    if has_hash {
+                        let _hash = r.read_u32()?;
+                    }
+                }
+                if ack_id > self.out_ack_packet_id {
+                    for nak_id in (self.out_ack_packet_id + 1)..ack_id {
+                        self.handle_nak(nak_id);
+                        res.naked_packets.push(nak_id);
+                    }
+                    self.out_ack_packet_id = ack_id;
+                }
+                self.handle_ack(ack_id, now_secs);
+                res.acked_packets.push(ack_id);
+            } else {
+                // Peek channel type fallback if channel already exists.
+                let pos_before = r.pos();
+                let bunch = match Bunch::read_from(&mut r, max_bits, ChannelType::Actor) {
+                    Ok(mut b) => {
+                        if !b.reliable && !b.open {
+                            if let Some(ch) = self.channels.get(&b.ch_index) {
+                                b.ch_type = ch.ch_type;
+                            }
+                        }
+                        b
+                    }
+                    Err(e) => return Err(format!("bunch decode error at bit {pos_before}: {e}")),
+                };
+
+                let ch_idx = bunch.ch_index;
+                let ch_type = bunch.ch_type;
+                let ch = self.channels.entry(ch_idx).or_insert_with(|| ChannelState::new(ch_idx, ch_type));
+                let was_open = ch.open;
+                ch.receive_bunch(bunch, &mut res.delivered_bunches)?;
+                if was_open && !ch.open {
+                    res.closed_channels.push((ch_idx, ch.dormant));
+                }
+            }
+        }
+
+        // Queue ACK for this received packet.
+        self.pending_acks.push_back(packet_id);
+        Ok(res)
+    }
+
+    fn handle_ack(&mut self, ack_id: i32, now_secs: f64) {
+        if let Some(sent_at) = self.sent_times.remove(&ack_id) {
+            let rtt = (now_secs - sent_at).max(0.0);
+            if self.stats.avg_rtt_secs == 0.0 {
+                self.stats.avg_rtt_secs = rtt;
+            } else {
+                self.stats.avg_rtt_secs = self.stats.avg_rtt_secs * 0.8 + rtt * 0.2;
+            }
+        }
+        for ch in self.channels.values_mut() {
+            if ch.open_packet_id == Some(ack_id) {
+                ch.open_acked = true;
+            }
+            for entry in ch.out_rec.values_mut() {
+                if entry.packet_id == ack_id {
+                    entry.acked = true;
+                    entry.needs_resend = false;
+                }
+            }
+            // Drain contiguous ACKed prefix from out_rec (UE4 `UChannel::ReceivedAcks`).
+            while let Some((&seq, first)) = ch.out_rec.iter().next() {
+                if first.acked {
+                    ch.out_rec.remove(&seq);
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn handle_nak(&mut self, nak_id: i32) {
+        self.sent_times.remove(&nak_id);
+        self.stats.packets_lost_out += 1;
+        for ch in self.channels.values_mut() {
+            for entry in ch.out_rec.values_mut() {
+                if !entry.acked && entry.packet_id == nak_id {
+                    entry.needs_resend = true;
+                }
+            }
+        }
+    }
+
+    /// True if any reliable bunch is awaiting ACK or resend.
+    pub fn has_unacked_reliable(&self) -> bool {
+        self.channels.values().any(|c| !c.out_rec.is_empty())
+    }
+}
+
+impl Default for NetConnection {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn make_relative_handles_wraparound_across_modulus() {
+        assert_eq!(make_relative(1, 0, 0x4000), 1);
+        assert_eq!(make_relative(0, 0x3FFF, 0x4000), 0x4000);
+        assert_eq!(make_relative(5, 0x3FFE, 0x4000), 0x4005);
+        assert_eq!(make_relative(0x3FFE, 1, 0x4000), -2);
+    }
+
+    #[test]
+    fn partial_bunch_splitting_and_reassembly_with_packet_loss_recovery() {
+        let mut server = NetConnection::new();
+        let mut client = NetConnection::new();
+
+        // Build a 1,500-byte reliable bunch (forces 4+ partial chunks at 512-byte MTU).
+        let mut payload = BitWriter::new();
+        for i in 0..375u32 {
+            payload.write_u32(i.wrapping_mul(2654435761));
+        }
+        let expected_bits = payload.num_bits();
+        let expected_bytes = payload.as_bytes().to_vec();
+
+        let mut b = Bunch::new(2, ChannelType::Actor, true, payload);
+        b.open = true;
+        server.send_bunch(b).unwrap();
+
+        let pkts = server.flush_net(0.1);
+        assert!(pkts.len() >= 3, "expected partial bunch to span multiple packets, got {}", pkts.len());
+
+        // Drop packet index 1 (second partial chunk) on the wire!
+        let mut delivered = Vec::new();
+        for (idx, (_, raw)) in pkts.iter().enumerate() {
+            if idx == 1 {
+                continue; // simulated loss
+            }
+            let res = client.received_packet(raw, 0.15).unwrap();
+            delivered.extend(res.delivered_bunches);
+        }
+        assert!(delivered.is_empty(), "must not deliver incomplete partial bunch");
+
+        // Client sends ACKs back; server sees gap -> NAKs packet 1 -> retransmits chunk 1.
+        let ack_pkts = client.flush_net(0.16);
+        for (_, raw) in ack_pkts {
+            let r = server.received_packet(&raw, 0.20).unwrap();
+            assert!(!r.naked_packets.is_empty(), "expected NAK for dropped packet");
+        }
+        let resend_pkts = server.flush_net(0.21);
+        assert_eq!(resend_pkts.len(), 1);
+        for (_, raw) in resend_pkts {
+            let res = client.received_packet(&raw, 0.25).unwrap();
+            delivered.extend(res.delivered_bunches);
+        }
+
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].num_bits, expected_bits);
+        assert_eq!(delivered[0].data, expected_bytes);
+        assert!(delivered[0].open);
+        assert!(!delivered[0].partial);
+    }
+}

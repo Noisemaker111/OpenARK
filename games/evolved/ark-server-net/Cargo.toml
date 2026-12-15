@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "ark-server-net"
+version = "0.1.0"
+edition = "2024"
+description = "UE 4.5 / ARK: Survival Evolved dedicated server network stack (Modules 3b & 10): bitstream, reliable UDP framing, control handshake, NetGUID cache, FRepLayout replication, RPCs, relevancy scheduler, A2S responder, and Source RCON server"
+
+[dependencies]
+ue-archive = { path = "../ue-archive" }
+ark-package = { path = "../ark-package" }
+
+[lints.rust]
+warnings = "deny"
