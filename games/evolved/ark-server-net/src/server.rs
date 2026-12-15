@@ -563,6 +563,9 @@ impl UdpGameServer {
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                // Windows Winsock returns WSAECONNRESET (10054) on unconnected UDP sockets
+                // when an earlier send_to hit a peer port that has since closed (ICMP unreachable).
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => continue,
                 Err(e) => return Err(format!("UDP recv_from error: {e}")),
             }
         }
