@@ -1,8 +1,8 @@
 // Stage 88 server profiling and sizing tools: frame naming, subsystem split, module table, parsers.
 import { describe, expect, test } from "bun:test";
 import { moduleTable, parseCoverage, parseFuncList } from "./coverage.ts";
-import { breakdown, classify, frameName, loadSyms, lookup, parseStacks } from "./profile-classify.ts";
-import { libFrames, sampleHz, sections, SAMPLE_CAP } from "./profile.ts";
+import { asmLabels, breakdown, classify, fnTable, frameName, loadSyms, lookup, parseStacks } from "./profile-classify.ts";
+import { libFrames, parseArgs, profileScript, sampleHz, sections, SAMPLE_CAP } from "./profile.ts";
 import { formatLive, parseLive, passTable, slotTarget } from "./profile-live.ts";
 import { areaOf, assignModules, moduleOf } from "./server-modules.ts";
 
@@ -21,6 +21,11 @@ describe("frames", () => {
     expect(frameName("arkfix-livemods-815183-1797246824-611172180.so+0xcf1d8", syms, libs)).toBe("liblivemods.so!livemods::parity_probe::Tracker::moved");
     expect(frameName("arkfix-livemods-815183-1797246824-611172180.so+0x1", syms, libs)).toBe("?liblivemods.so");
     expect(frameName("arkfix-livemods-1-2-3.so!livemods_tick_v2", syms)).toBe("liblivemods.so!livemods_tick_v2");
+  });
+  test("an asm stub's frames take its own ELF label, Rust frames keep addr2line's name", () => {
+    const nm = "00000000000eb850 t _RNvYNtNtCs6dJFaLZZr4u_3std2fs4File13read_exact_at\n00000000000eb98c t arkfix_px_find_last_added\n00000000000eba39 t arkfix_px_find_last_changed\n00000000000ebd40 T _RNvCs1_6arkfix4next\n0000000000200000 B some_bss\n";
+    const offs = new Map([["libarkfix.so+0xeb9b4", "0xeb9b4"], ["libarkfix.so+0xeba40", "0xeba40"], ["libarkfix.so+0xeb860", "0xeb860"], ["libarkfix.so+0xebd50", "0xebd50"]]);
+    expect(asmLabels(nm, offs)).toEqual({ "libarkfix.so+0xeb9b4": "arkfix_px_find_last_added", "libarkfix.so+0xeba40": "arkfix_px_find_last_changed" });
   });
   test("libFrames groups our libraries' frames by file, the livemods copy under liblivemods.so", () => {
     const out = "3 libarkfix.so+0xc22c5;exe:0x2921310\n2 arkfix-livemods-9-8-7.so+0xa3fb1;libarkfix.so+0x7e53b\n";
@@ -53,6 +58,31 @@ describe("subsystems", () => {
   });
   test("sections splits the script's labelled output", () => {
     expect(sections("x\n@@A\nrow\n@@ATXT\nhead\n@@ASTACKS\n1 exe:0x1\n@@END\n")).toEqual({ A: "row\n", ATXT: "head\n", ASTACKS: "1 exe:0x1\n" });
+  });
+  test("fnTable: inclusive, leaf, and the callees under a function", () => {
+    const syms = loadSyms(MAP);
+    const stacks = parseStacks("3 exe:0x3e47800;exe:0x2921400\n1 exe:0x5;exe:0x2921400\n2 exe:0x29200f0\n");
+    const incl = fnTable(stacks, syms, 6, { mode: "incl" });
+    expect(incl.find((r) => r.name === "FTimerManager::Tick")!.cpu_s).toBeCloseTo(4, 5);
+    expect(fnTable(stacks, syms, 6, { mode: "self" })[0]!.name).toBe("physx::Bp::BroadPhaseSap::batchUpdateFewUpdates");
+    // A frame the map cannot name keeps its address.
+    expect(fnTable(stacks, syms, 6, { mode: "under", re: /FTimerManager::Tick$/, depth: 1 }).map((r) => [r.name, r.samples])).toEqual([["physx::Bp::BroadPhaseSap::batchUpdateFewUpdates", 3], ["exe:0x5", 1]]);
+    // Which instruction of a function its self time sits on.
+    expect(fnTable(stacks, syms, 6, { mode: "addr", re: /batchUpdateFewUpdates/ })).toEqual([{ name: "physx::Bp::BroadPhaseSap::batchUpdateFewUpdates+0xd0 (0x3e47800)", samples: 3, cpu_s: 3, share: 0.5 }]);
+  });
+  test("--phase empty samples the empty window, live-map style with --idle 0 and --tick", () => {
+    const o = parseArgs(["--phase", "empty", "--idle", "0", "--tick", "120", "--empty", "90"]);
+    expect([o.phase, o.idle, o.tick, o.empty]).toEqual(["empty", 0, 120, 90]);
+    expect(parseArgs([])).toMatchObject({ phase: "route", idle: 1 });
+    expect(parseArgs([]).tick).toBeUndefined();
+    expect(() => parseArgs(["--phase", "boot"])).toThrow(/--phase/);
+    expect(() => parseArgs(["--idle", "2"])).toThrow(/--idle/);
+    const empty = profileScript(["n"], ["run x\n"], { empty: 90, route: 30, hz: 600, phase: "empty" });
+    const route = profileScript(["n"], ["run x\n"], { empty: 90, route: 30, hz: 600 });
+    // The sampler request rides on the probe's start for `empty`, on the route mark otherwise.
+    expect(empty).toMatch(/"kind":"start"[^\n]*printf '%s %s\\n' 90 600 > \$3\/\.tick-profile\.req/);
+    expect(empty).not.toMatch(/printf '%s %s\\n' 30 600/);
+    expect(route).toMatch(/"phase":"route"[^\n]*\n\s*printf '%s %s\\n' 30 600/);
   });
 });
 
