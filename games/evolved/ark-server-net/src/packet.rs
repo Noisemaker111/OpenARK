@@ -31,6 +31,60 @@ pub const RELIABLE_BUFFER_LIMIT: usize = 256;
 /// Control channel is always channel index 0.
 pub const CONTROL_CHANNEL_INDEX: u32 = 0;
 
+/// 16-byte ARK raw-UDP pre-connection handshake magic verified at `UIpNetDriver::TickDispatch`
+/// (`0x024323a0`, `.rdata` `0x1448D73B8`).
+pub const ARK_PRECONNECT_MAGIC: [u8; 16] = [
+    0xF5, 0x4F, 0xA4, 0xFF, 0xBA, 0x13, 0x22, 0x7E,
+    0x37, 0x11, 0xF8, 0xA4, 0x42, 0x2D, 0x95, 0x1D,
+];
+/// Minimum length of an ARK raw-UDP pre-connection handshake packet (`0x9C` = 156 bytes, `0x02432372`).
+pub const ARK_PRECONNECT_MIN_LEN: usize = 0x9C;
+/// Maximum length of an ARK raw-UDP pre-connection handshake packet (`0x240` = 576 bytes, `0x02432366`).
+pub const ARK_PRECONNECT_MAX_LEN: usize = 0x240;
+/// Current live ASE dedicated server BuildId verified in `UIpNetDriver::TickDispatch` (`0x024323e6`)
+/// and `UWorld::NotifyControlMessage` (`0x02751151`): `361` (`0x169`, v361.7).
+pub const ARK_BUILD_ID: u32 = 0x169;
+
+/// Parsed ARK raw-UDP pre-connection handshake packet (`UIpNetDriver::TickDispatch`, `0x02432351`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArkPreconnectPacket {
+    pub build_id: u32,
+    pub has_hmac: bool,
+    pub tiny_token: u32,
+}
+
+/// Parses an incoming raw UDP datagram as an ARK pre-connection handshake packet if it matches
+/// `UIpNetDriver::TickDispatch`'s exact magic/length checks (`0x02432372..0x024324a5`).
+pub fn parse_ark_preconnect(raw: &[u8]) -> Option<ArkPreconnectPacket> {
+    if raw.len() < ARK_PRECONNECT_MIN_LEN || raw.len() > ARK_PRECONNECT_MAX_LEN {
+        return None;
+    }
+    if raw[0x40..0x50] != ARK_PRECONNECT_MAGIC {
+        return None;
+    }
+    // Reject HTTP reflection probes (`"HTTP/1.1"`, verified at `0x02432467`).
+    if raw.windows(8).any(|w| w == b"HTTP/1.1") {
+        return None;
+    }
+    let build_id = u32::from_le_bytes(raw[0x50..0x54].try_into().ok()?);
+    let has_hmac = raw[0x54..0x68].iter().any(|&b| b != 0);
+    let tiny_token = if has_hmac {
+        u32::from_le_bytes(raw[0x84..0x88].try_into().ok()?)
+    } else {
+        0
+    };
+    Some(ArkPreconnectPacket { build_id, has_hmac, tiny_token })
+}
+
+/// Builds a valid 156-byte (`0x9C`) ARK raw-UDP pre-connection handshake packet accepted by stock
+/// `ShooterGameServer` (`UIpNetDriver::TickDispatch`, zero-HMAC fast path at `0x0243243c`).
+pub fn build_ark_preconnect(build_id: u32) -> Vec<u8> {
+    let mut pkt = vec![0u8; ARK_PRECONNECT_MIN_LEN];
+    pkt[0x40..0x50].copy_from_slice(&ARK_PRECONNECT_MAGIC);
+    pkt[0x50..0x54].copy_from_slice(&build_id.to_le_bytes());
+    pkt
+}
+
 /// UE 4.5 `EChannelType`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
@@ -356,8 +410,20 @@ pub struct PacketReceiveResult {
 #[derive(Clone, Debug)]
 pub struct NetConnection {
     pub max_packet_bytes: usize,
-    /// Enable ARK's 16th-packet ACK ping-hash field (`UNetConnection::ReceivedPacket` `0x025f4e82`).
+    /// Enable symmetric ARK 16th-packet ACK ping-hash (for backward compatibility in unit tests).
+    /// Prefer asymmetric [`Self::recv_ark_ack_hash`] / [`Self::send_ark_ack_hash`], which match
+    /// stock `ShooterGameServer` (`UNetConnection::ReceivedPacket` `0x025f4e7c` & `SendAck` `0x025f5da8`):
+    /// only Client -> Server ACKs carry the 16th-packet hash bit.
     pub ark_ack_hash_enabled: bool,
+    /// Read 1-bit `has_hash` (+ optional `u32`) on incoming ACKs with `ack_id % 16 == 0`
+    /// (`true` for real stock server receiving from `ShooterGame.exe`).
+    pub recv_ark_ack_hash: bool,
+    /// Write 1-bit `has_hash` (+ optional `u32`) on outgoing ACKs with `ack_id % 16 == 0`
+    /// (`true` for real stock client sending to `ShooterGameServer`).
+    pub send_ark_ack_hash: bool,
+    /// Strip 4-byte `PerPacketTinyToken` prefix on raw UDP packets (`UNetConnection +0x341ec`,
+    /// `ReceivedRawPacket` `0x025f43ce..0x025f4493`).
+    pub using_per_packet_tiny_token: bool,
     pub in_packet_id: i32,
     pub out_packet_id: i32,
     pub out_ack_packet_id: i32,
@@ -400,9 +466,14 @@ impl NetConnection {
         Self {
             max_packet_bytes: DEFAULT_MAX_PACKET_BYTES,
             ark_ack_hash_enabled: false,
+            recv_ark_ack_hash: false,
+            send_ark_ack_hash: false,
+            using_per_packet_tiny_token: false,
+            // Verified against `UNetConnection::UNetConnection` (`0x025f2ed6..0x025f2ee6`):
+            // InPacketId = -1, OutPacketId = 0, OutAckPacketId = -1.
             in_packet_id: -1,
-            out_packet_id: 1,
-            out_ack_packet_id: 0,
+            out_packet_id: 0,
+            out_ack_packet_id: -1,
             pending_acks: VecDeque::new(),
             queued_bunches: VecDeque::new(),
             channels,
@@ -412,6 +483,38 @@ impl NetConnection {
             queued_bits: 0,
             stats: ConnectionStats::default(),
         }
+    }
+
+    /// Creates a connection configured identically to a stock `ShooterGameServer` server-side
+    /// `UNetConnection` (`recv_ark_ack_hash = true`, `send_ark_ack_hash = false`).
+    pub fn new_ark_server() -> Self {
+        let mut c = Self::new();
+        c.recv_ark_ack_hash = true;
+        c
+    }
+
+    /// Creates a connection configured identically to a stock `ShooterGame.exe` client-side
+    /// `UNetConnection` (`send_ark_ack_hash = true`, `recv_ark_ack_hash = false`).
+    pub fn new_ark_client() -> Self {
+        let mut c = Self::new();
+        c.send_ark_ack_hash = true;
+        c
+    }
+
+    #[inline]
+    fn should_send_ark_ack_hash(&self) -> bool {
+        self.send_ark_ack_hash || self.ark_ack_hash_enabled
+    }
+
+    #[inline]
+    fn should_recv_ark_ack_hash(&self) -> bool {
+        self.recv_ark_ack_hash || self.ark_ack_hash_enabled
+    }
+
+    /// Enqueues a packet ACK explicitly (used when flushing control replies before queuing the
+    /// incoming packet's ACK, matching `UNetConnection::ReceivedPacket`).
+    pub fn queue_ack(&mut self, packet_id: i32) {
+        self.pending_acks.push_back(packet_id);
     }
 
     pub fn max_packet_bits(&self) -> u32 {
@@ -548,15 +651,16 @@ impl NetConnection {
             w.write_int_wrapped((packet_id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
 
             // Pack pending ACKs first.
+            let send_hash = self.should_send_ark_ack_hash();
             while let Some(&ack_id) = self.pending_acks.front() {
-                let ack_cost = if self.ark_ack_hash_enabled && (ack_id & 15) == 0 { 48 } else { 16 };
+                let ack_cost = if send_hash && (ack_id & 15) == 0 { 48 } else { 16 };
                 if w.num_bits() + ack_cost > packet_bit_budget {
                     break;
                 }
                 self.pending_acks.pop_front();
                 w.write_bit(true); // IsAck = 1
                 w.write_int_wrapped((ack_id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
-                if self.ark_ack_hash_enabled && (ack_id & 15) == 0 {
+                if send_hash && (ack_id & 15) == 0 {
                     if let Some(&h) = self.packet_hashes.get(&((ack_id & (MAX_PACKET_ID as i32 - 1)) >> 4)) {
                         w.write_bit(true);
                         w.write_u32(h);
@@ -572,12 +676,11 @@ impl NetConnection {
                 let mut probe = BitWriter::with_bit_capacity(bunch.num_bits + 64);
                 probe.write_bit(false); // IsAck = 0
                 bunch.write_to(&mut probe, max_bits);
-                if w.num_bits() + probe.num_bits() > packet_bit_budget {
-                    if packed_any_bunch || w.num_bits() > 20 {
-                        // Start a new packet for this bunch.
-                        break;
-                    }
-                    // Single bunch barely fits in a fresh packet; allow it even if slightly over soft budget.
+                if w.num_bits() + probe.num_bits() > packet_bit_budget
+                    && (packed_any_bunch || w.num_bits() > 20)
+                {
+                    // Start a new packet for this bunch.
+                    break;
                 }
                 let bunch = self.queued_bunches.pop_front().unwrap();
                 w.write_bitwriter(&probe);
@@ -627,9 +730,40 @@ impl NetConnection {
         (packet_id, raw)
     }
 
-    /// Processes one incoming UDP datagram (`UNetConnection::ReceivedPacket`, `0x025f4c60`).
+    /// Processes one incoming UDP datagram (`UNetConnection::ReceivedPacket`, `0x025f4c60`) and
+    /// queues an ACK for the received packet.
     pub fn received_packet(&mut self, raw: &[u8], now_secs: f64) -> Result<PacketReceiveResult, String> {
-        let mut r = BitReader::from_packet_bytes(raw)?;
+        let res = self.received_packet_without_ack(raw, now_secs)?;
+        if res.packet_id == self.in_packet_id {
+            self.pending_acks.push_back(res.packet_id);
+        }
+        Ok(res)
+    }
+
+    /// Processes one incoming raw UDP datagram matching `UNetConnection::ReceivedRawPacket`
+    /// (`0x025f4240`) + `ReceivedPacket` (`0x025f4c60`), without yet queuing `ACK(packet_id)` so
+    /// control-channel replies flushed during bunch dispatch match stock's exact packet layout.
+    pub fn received_packet_without_ack(
+        &mut self,
+        raw: &[u8],
+        now_secs: f64,
+    ) -> Result<PacketReceiveResult, String> {
+        // Strip ARK's 4-byte `PerPacketTinyToken` header when enabled (`0x025f43ce..0x025f4493`).
+        let payload = if self.using_per_packet_tiny_token {
+            if raw.len() < 5 {
+                return Ok(PacketReceiveResult { packet_id: self.in_packet_id, ..Default::default() });
+            }
+            let prefix = u32::from_le_bytes(raw[0..4].try_into().unwrap());
+            if (prefix & 0x8000_0000) != 0 {
+                // Full 0x48-byte token handover packet (`FNetControlMessage<23>`), not a UE4 bitstream packet.
+                return Ok(PacketReceiveResult { packet_id: self.in_packet_id, ..Default::default() });
+            }
+            &raw[4..]
+        } else {
+            raw
+        };
+
+        let mut r = BitReader::from_packet_bytes(payload)?;
         let raw_pid = r.read_int_wrapped(MAX_PACKET_ID)? as i32;
         let packet_id = if self.in_packet_id < 0 {
             raw_pid
@@ -648,18 +782,19 @@ impl NetConnection {
         }
         self.in_packet_id = packet_id;
         self.stats.packets_received += 1;
-        self.stats.bytes_received += raw.len() as u64;
+        self.stats.bytes_received += payload.len() as u64;
         self.stats.last_recv_time = now_secs;
 
         let mut res = PacketReceiveResult { packet_id, ..Default::default() };
         let max_bits = self.max_packet_bits();
+        let recv_hash = self.should_recv_ark_ack_hash();
 
         while !r.at_end() {
             let is_ack = r.read_bit()?;
             if is_ack {
                 let raw_ack = r.read_int_wrapped(MAX_PACKET_ID)? as i32;
                 let ack_id = make_relative(raw_ack, self.out_ack_packet_id, MAX_PACKET_ID as i32);
-                if self.ark_ack_hash_enabled && (ack_id & 15) == 0 {
+                if recv_hash && (ack_id & 15) == 0 {
                     let has_hash = r.read_bit()?;
                     if has_hash {
                         let _hash = r.read_u32()?;
@@ -679,10 +814,10 @@ impl NetConnection {
                 let pos_before = r.pos();
                 let bunch = match Bunch::read_from(&mut r, max_bits, ChannelType::Actor) {
                     Ok(mut b) => {
-                        if !b.reliable && !b.open {
-                            if let Some(ch) = self.channels.get(&b.ch_index) {
-                                b.ch_type = ch.ch_type;
-                            }
+                        if !b.reliable && !b.open
+                            && let Some(ch) = self.channels.get(&b.ch_index)
+                        {
+                            b.ch_type = ch.ch_type;
                         }
                         b
                     }
@@ -700,8 +835,6 @@ impl NetConnection {
             }
         }
 
-        // Queue ACK for this received packet.
-        self.pending_acks.push_back(packet_id);
         Ok(res)
     }
 
@@ -750,6 +883,16 @@ impl NetConnection {
     /// True if any reliable bunch is awaiting ACK or resend.
     pub fn has_unacked_reliable(&self) -> bool {
         self.channels.values().any(|c| !c.out_rec.is_empty())
+    }
+
+    /// True if outgoing bunches or NAKed reliable resends are waiting to flush (excluding passive
+    /// piggyback ACKs that wait for the next outgoing control/data packet or keepalive timer).
+    pub fn has_pending_data(&self) -> bool {
+        !self.queued_bunches.is_empty()
+            || self
+                .channels
+                .values()
+                .any(|ch| ch.out_rec.values().any(|e| !e.acked && e.needs_resend))
     }
 }
 

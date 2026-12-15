@@ -223,6 +223,9 @@ impl PropValue {
             (Self::RepMovement(a), Self::RepMovement(b)) => {
                 a.simulated_physic_sleep == b.simulated_physic_sleep
                     && a.rep_physics == b.rep_physics
+                    && a.compressed_rotation == b.compressed_rotation
+                    && a.compressed_rotation_pitch == b.compressed_rotation_pitch
+                    && a.linear_velocity_hq == b.linear_velocity_hq
                     && Self::Vector(a.location).net_eq(&Self::Vector(b.location))
                     && Self::Rotator(a.rotation).net_eq(&Self::Rotator(b.rotation))
                     && Self::Vector(a.linear_velocity).net_eq(&Self::Vector(b.linear_velocity))
@@ -904,9 +907,7 @@ impl ClassNetCache {
 
         let mut args = Vec::with_capacity(def.params.len());
         for (_, pty) in &def.params {
-            if pty.is_bool() {
-                args.push(read_prop_value(&mut pr, pty, pm, cache)?);
-            } else if pr.read_bit()? {
+            if pty.is_bool() || pr.read_bit()? {
                 args.push(read_prop_value(&mut pr, pty, pm, cache)?);
             } else {
                 args.push(pty.default_value());
@@ -1085,29 +1086,28 @@ fn prop_type_from_package(
                 _ => {
                     // For user/blueprint structs exported in the same package, walk child properties.
                     let mut fields = Vec::new();
-                    if let PropertyExtra::Object(idx) = extra {
-                        if idx > 0 {
-                            if let Ok(Field::ScriptStruct { st, .. }) = read_export_field(pkg, raw_file, idx) {
-                                let mut cur = st.children;
-                                let mut guard = 0;
-                                while cur > 0 && guard < 128 {
-                                    guard += 1;
-                                    if let Some(ce) = pkg.exports.get((cur - 1) as usize) {
-                                        let cname = pkg.name(ce.object_name);
-                                        let ccls = pkg.class_of(ce);
-                                        if let Ok(Field::Property { next, extra: ce_extra, .. }) =
-                                            read_export_field(pkg, raw_file, cur)
-                                        {
-                                            if let Ok(fty) = prop_type_from_package(pkg, raw_file, &ccls, ce_extra) {
-                                                fields.push((cname, fty));
-                                            }
-                                            cur = next;
-                                            continue;
-                                        }
+                    if let PropertyExtra::Object(idx) = extra
+                        && idx > 0
+                        && let Ok(Field::ScriptStruct { st, .. }) = read_export_field(pkg, raw_file, idx)
+                    {
+                        let mut cur = st.children;
+                        let mut guard = 0;
+                        while cur > 0 && guard < 128 {
+                            guard += 1;
+                            if let Some(ce) = pkg.exports.get((cur - 1) as usize) {
+                                let cname = pkg.name(ce.object_name);
+                                let ccls = pkg.class_of(ce);
+                                if let Ok(Field::Property { next, extra: ce_extra, .. }) =
+                                    read_export_field(pkg, raw_file, cur)
+                                {
+                                    if let Ok(fty) = prop_type_from_package(pkg, raw_file, &ccls, ce_extra) {
+                                        fields.push((cname, fty));
                                     }
-                                    break;
+                                    cur = next;
+                                    continue;
                                 }
                             }
+                            break;
                         }
                     }
                     PropType::Struct { name: struct_name, fields }

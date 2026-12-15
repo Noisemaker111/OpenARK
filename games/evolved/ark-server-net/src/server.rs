@@ -12,10 +12,12 @@ use crate::a2s::{A2sPlayer, A2sState};
 use crate::actor_channel::{ActorBunchBlock, ActorChannel, ActorSpawnHeader};
 use crate::bitstream::{Rotator, Vec3};
 use crate::control::{
-    ControlMessage, HandshakeConfig, HandshakeDriver, HandshakeEvent, HandshakeState,
+    ARK_PROJECT_ID, ControlMessage, HandshakeConfig, HandshakeDriver, HandshakeEvent, HandshakeState,
 };
 use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
-use crate::packet::{Bunch, CONTROL_CHANNEL_INDEX, ChannelType, NetConnection};
+use crate::packet::{
+    ARK_BUILD_ID, Bunch, CONTROL_CHANNEL_INDEX, ChannelType, NetConnection, parse_ark_preconnect,
+};
 use crate::relevancy::{NetActorMeta, RelevancyScheduler, Viewer};
 use crate::replayout::{ClassNetCache, PropValue, RepLayout, ReplicationFlags, RpcContext, RpcRouter};
 use crate::rcon::format_ark_list_players;
@@ -46,6 +48,9 @@ pub struct ClientSession {
     next_actor_channel: u32,
     pub joined_at_secs: Option<f64>,
     pub player_controller_guid: Option<NetworkGuid>,
+    /// True when this peer initiated with ARK's 156-byte raw-UDP pre-connection packet
+    /// (`UIpNetDriver::TickDispatch`), enabling strict stock BuildId/ProjectID validation.
+    pub strict_ark_hello: bool,
 }
 
 impl ClientSession {
@@ -62,6 +67,26 @@ impl ClientSession {
             next_actor_channel: 2, // 0 = Control, 1 = Voice/reserved, 2+ = Actor channels
             joined_at_secs: None,
             player_controller_guid: None,
+            strict_ark_hello: false,
+        }
+    }
+
+    fn new_ark_preconnect(id: u32, addr: SocketAddr, nonce: u64, using_tiny_token: bool) -> Self {
+        let mut conn = NetConnection::new_ark_server();
+        conn.using_per_packet_tiny_token = using_tiny_token;
+        Self {
+            id,
+            addr,
+            conn,
+            handshake: HandshakeDriver::new(id as i32, nonce),
+            package_map: PackageMapClient::new(),
+            viewer: Viewer::new(id, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)),
+            actor_channels: HashMap::new(),
+            channel_to_actor: HashMap::new(),
+            next_actor_channel: 2,
+            joined_at_secs: None,
+            player_controller_guid: None,
+            strict_ark_hello: true,
         }
     }
 
@@ -176,6 +201,7 @@ impl DedicatedNetServer {
 
     /// Feeds one incoming UDP datagram from `peer`, processes control messages / RPCs / ACKs,
     /// and returns `(outgoing_packets, server_events)`.
+    #[allow(clippy::type_complexity)]
     pub fn on_udp_packet(
         &mut self,
         peer: SocketAddr,
@@ -183,6 +209,27 @@ impl DedicatedNetServer {
         now_secs: f64,
     ) -> Result<(Vec<(SocketAddr, Vec<u8>)>, Vec<ServerEvent>), String> {
         self.sim_time = now_secs;
+
+        // Handle ARK's 156-byte raw-UDP pre-connection packet (`UIpNetDriver::TickDispatch`
+        // `0x02432351..0x0243290a`): stock accepts it silently (no UDP reply) and creates a
+        // server `UNetConnection` expecting client ACK ping-hashes and strict BuildId/ProjectID.
+        if let Some(pre) = parse_ark_preconnect(raw) {
+            let using_tiny = pre.tiny_token != 0;
+            if let Some(&id) = self.addr_to_client.get(&peer) {
+                if let Some(c) = self.clients.get_mut(&id) {
+                    c.conn.using_per_packet_tiny_token = using_tiny;
+                }
+            } else {
+                let id = self.next_client_id;
+                self.next_client_id += 1;
+                let nonce = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ now_secs.to_bits();
+                self.addr_to_client.insert(peer, id);
+                self.clients
+                    .insert(id, ClientSession::new_ark_preconnect(id, peer, nonce, using_tiny));
+            }
+            return Ok((Vec::new(), Vec::new()));
+        }
+
         let client_id = if let Some(&id) = self.addr_to_client.get(&peer) {
             id
         } else {
@@ -197,7 +244,7 @@ impl DedicatedNetServer {
         let joined_count = self.joined_player_count();
         let recv_res = {
             let client = self.clients.get_mut(&client_id).unwrap();
-            client.conn.received_packet(raw, now_secs)?
+            client.conn.received_packet_without_ack(raw, now_secs)?
         };
 
         // Propagate packet ACKs / NAKs to PackageMapClient so NetGUID exports are confirmed or re-sent.
@@ -213,6 +260,7 @@ impl DedicatedNetServer {
 
         let mut events = Vec::new();
         let mut disconnect_reason: Option<String> = None;
+        let mut had_control_reply = false;
 
         for bunch in recv_res.delivered_bunches {
             if bunch.ch_index == CONTROL_CHANNEL_INDEX && bunch.ch_type == ChannelType::Control {
@@ -220,11 +268,23 @@ impl DedicatedNetServer {
                 for msg in msgs {
                     let hs_events = {
                         let client = self.clients.get_mut(&client_id).unwrap();
-                        client.handshake.on_message(msg, &self.config, joined_count)
+                        if client.strict_ark_hello {
+                            let mut strict_cfg = self.config.clone();
+                            if strict_cfg.expected_checksum.is_none() {
+                                strict_cfg.expected_checksum = Some(ARK_BUILD_ID);
+                            }
+                            if strict_cfg.expected_project_id.is_none() {
+                                strict_cfg.expected_project_id = Some(ARK_PROJECT_ID);
+                            }
+                            client.handshake.on_message(msg, &strict_cfg, joined_count)
+                        } else {
+                            client.handshake.on_message(msg, &self.config, joined_count)
+                        }
                     };
                     for ev in hs_events {
                         match ev {
                             HandshakeEvent::SendControl(reply) => {
+                                had_control_reply = true;
                                 let client = self.clients.get_mut(&client_id).unwrap();
                                 client.conn.send_bunch(reply.to_bunch(false))?;
                             }
@@ -258,20 +318,39 @@ impl DedicatedNetServer {
             }
         }
 
-        // Flush any immediate control responses / ACKs / resends for this peer.
+        // Flush control replies / ACKs in exact stock `UNetConnection::ReceivedPacket` order:
+        // 1. Control messages flush BEFORE `SendAck(packet_id)` (so RECV[0] carries Challenge or
+        //    rejection without ACK(0), and ACK(0) rides on RECV[1]).
+        // 2. On disconnect, emit the rejection control packet first, then close Control Channel 0
+        //    as a second packet (`bClose=1, bReliable=1, num_bits=0`).
         let mut out_packets = Vec::new();
-        {
-            let client = self.clients.get_mut(&client_id).unwrap();
-            for (_pid, pkt) in client.conn.flush_net(now_secs) {
-                out_packets.push((peer, pkt));
-            }
-        }
-
         if let Some(reason) = disconnect_reason {
+            {
+                let client = self.clients.get_mut(&client_id).unwrap();
+                for (_pid, pkt) in client.conn.flush_net(now_secs) {
+                    out_packets.push((peer, pkt));
+                }
+                let _ = client.conn.close_channel(CONTROL_CHANNEL_INDEX, false);
+                for (_pid, pkt) in client.conn.flush_net(now_secs) {
+                    out_packets.push((peer, pkt));
+                }
+            }
             self.clients.remove(&client_id);
             self.addr_to_client.remove(&peer);
             self.scheduler.remove_connection(client_id);
             events.push(ServerEvent::PlayerDisconnected { connection_id: client_id, reason });
+        } else if had_control_reply {
+            let client = self.clients.get_mut(&client_id).unwrap();
+            for (_pid, pkt) in client.conn.flush_net(now_secs) {
+                out_packets.push((peer, pkt));
+            }
+            client.conn.queue_ack(recv_res.packet_id);
+        } else {
+            let client = self.clients.get_mut(&client_id).unwrap();
+            client.conn.queue_ack(recv_res.packet_id);
+            for (_pid, pkt) in client.conn.flush_net(now_secs) {
+                out_packets.push((peer, pkt));
+            }
         }
 
         Ok((out_packets, events))
@@ -444,19 +523,23 @@ impl DedicatedNetServer {
 
                 let c = self.clients.get_mut(&cid).unwrap();
                 let flushed = c.conn.flush_net(now_secs);
-                if let Some(&(first_pid, _)) = flushed.first() {
-                    if !pending_exports.is_empty() {
-                        c.package_map.record_packet_exports(first_pid, pending_exports);
-                    }
+                if let Some(&(first_pid, _)) = flushed.first()
+                    && !pending_exports.is_empty()
+                {
+                    c.package_map.record_packet_exports(first_pid, pending_exports);
                 }
                 for (_pid, pkt) in flushed {
                     outgoing.push((peer, pkt));
                 }
             } else {
-                // Flush pending ACKs/resends for handshaking clients too.
+                // Only flush handshaking clients when they have queued data/resends or after the
+                // stock keepalive interval (~0.5s), so passive ACKs piggyback on the next control
+                // reply (matching stock `UNetConnection::Tick` where `ACK(0)` rides on `RECV[1]`).
                 let c = self.clients.get_mut(&cid).unwrap();
-                for (_pid, pkt) in c.conn.flush_net(now_secs) {
-                    outgoing.push((peer, pkt));
+                if c.conn.has_pending_data() || (now_secs - c.conn.stats.last_send_time) >= 0.5 {
+                    for (_pid, pkt) in c.conn.flush_net(now_secs) {
+                        outgoing.push((peer, pkt));
+                    }
                 }
             }
         }
@@ -499,30 +582,29 @@ impl DedicatedNetServer {
             "serverchat" | "broadcast" => {
                 let msg = rest.trim();
                 self.chat_log.push(format!("SERVER: {msg}"));
-                "Server received, But no response!!".into()
+                "Server received, But no response!! \n ".into()
             }
             "getchat" => {
                 if self.chat_log.is_empty() {
-                    "Server received, But no response!!".into()
+                    "Server received, But no response!! \n ".into()
                 } else {
-                    std::mem::take(&mut self.chat_log).join("\n")
+                    format!("{}\n \n ", std::mem::take(&mut self.chat_log).join("\n"))
                 }
             }
-            "saveworld" => "World Saved".into(),
+            "saveworld" => "World Saved \n ".into(),
             "kickplayer" => {
                 let target = rest.trim().parse::<u64>().ok();
-                if let Some(steam_id) = target {
-                    if let Some((&cid, addr)) = self
+                if let Some(steam_id) = target
+                    && let Some((&cid, addr)) = self
                         .clients
                         .iter()
                         .find(|(_, c)| c.handshake.steam_id == Some(steam_id))
                         .map(|(k, c)| (k, c.addr))
-                    {
-                        self.clients.remove(&cid);
-                        self.addr_to_client.remove(&addr);
-                        self.scheduler.remove_connection(cid);
-                        return format!("Kicked {steam_id}");
-                    }
+                {
+                    self.clients.remove(&cid);
+                    self.addr_to_client.remove(&addr);
+                    self.scheduler.remove_connection(cid);
+                    return format!("Kicked {steam_id}");
                 }
                 "Player not found".into()
             }

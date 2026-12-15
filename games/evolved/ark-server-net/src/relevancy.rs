@@ -199,12 +199,12 @@ impl RelevancyScheduler {
             }
             // Frequency gate: skip if updated more recently than `1 / net_update_frequency`
             // (unless never sent or forced).
-            if !actor.force_net_update && actor.net_update_frequency > 0.0 {
-                if let Some(&last) = self.last_replicated.get(&(viewer.connection_id, actor.actor_guid)) {
-                    let min_dt = 1.0 / f64::from(actor.net_update_frequency);
-                    if now_secs - last + 1e-6 < min_dt {
-                        continue;
-                    }
+            if !actor.force_net_update && actor.net_update_frequency > 0.0
+                && let Some(&last) = self.last_replicated.get(&(viewer.connection_id, actor.actor_guid))
+            {
+                let min_dt = 1.0 / f64::from(actor.net_update_frequency);
+                if now_secs - last + 1e-6 < min_dt {
+                    continue;
                 }
             }
             let priority = self.compute_priority(actor, viewer, now_secs);

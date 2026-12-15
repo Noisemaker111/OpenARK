@@ -1,28 +1,68 @@
 //! UE 4.5 / ARK Control Channel (`ChIndex = 0`, `ChannelType::Control`) message codecs and
 //! connection handshake state machine (`Hello -> Challenge -> Login -> Welcome -> Netspeed -> Join`).
 //!
-//! Verified against `ShooterGameServer.pdb`:
+//! Verified against `ShooterGameServer.pdb` and live `ShooterGameServer` wire captures:
 //! - `FNetControlMessage<0>::Send` (`0x02430250`): `NMT_Hello` = `u8 IsLittleEndian`, `FString`
-//!   (ARK mod/version info), `i32 RemoteNetworkVersion`, `i32 RemoteNetworkFeatures`,
-//!   `FGuid ChecksumGuid`, `u32 ClientChecksum`.
+//!   (ARK client/HWID info), `i32 RemoteMinVersion` (`GEngineMinNetVersion = 7038`),
+//!   `i32 RemoteNetVersion` (`GEngineNetVersion = 7731592` Win / `0` Linux),
+//!   `FGuid ProjectID` (`B98903CA-42E70895-52924ABB-552F3FA1`), `u32 ArkBuildId` (`361` = `0x169`).
 //! - `FNetControlMessage<1>::Discard` (`0x024f7720`): `NMT_Welcome` = `FString LevelName`,
 //!   `FString GameName`.
-//! - `FNetControlMessage<2>::Send` (`0x02430430`): `NMT_Upgrade` = `i32 RemoteNetworkVersion`,
-//!   `i32 RemoteNetworkFeatures`.
-//! - `FNetControlMessage<3>::Send` (`0x027465a0`): `NMT_Challenge` = `i32 ClientId`,
-//!   `FString Challenge`.
-//! - `FNetControlMessage<4>::Send` (`0x02430650`): `NMT_Netspeed` = `i32 CurrentNetSpeed`.
-//! - `FNetControlMessage<5>::Discard` (`0x024f79b0`): `NMT_Login` = `FString ClientResponse`,
-//!   `FString RequestURL`, `FUniqueNetIdRepl UniqueId`, `u8 Flags`.
+//! - `FNetControlMessage<2>::Send` (`0x02430430`): `NMT_Upgrade` = `i32 EngineMinNetVersion`,
+//!   `i32 EngineNetVersion`.
+//! - `FNetControlMessage<3>::Send` (`0x027465a0`): `NMT_Challenge` = `i32 NegotiatedVer`,
+//!   `FString Challenge` (`"%08X"`).
+//! - `FNetControlMessage<4>::Send` (`0x02430650`): `NMT_Netspeed` = `i32 CurrentNetSpeed`
+//!   (clamped to `[14000, 60000]` at `0x027513cf..0x027513d8`).
+//! - `FNetControlMessage<5>::Discard` (`0x024f79b0`): `NMT_Login` = `FString ClientResponse`
+//!   (`<SteamAuthTicketHex>|||<ServerPassword>`), `FString RequestURL`, `FUniqueNetIdRepl UniqueId`,
+//!   `u8 Flags`.
 //! - `FNetControlMessage<6>::Send` (`0x00c89770`): `NMT_Failure` = `FString ErrorMsg`.
 //! - `FNetControlMessage<9>::Send` (`0x02614fe0`): `NMT_Join` = `u64 JoinToken` (ARK addition).
 //! - `FNetControlMessage<18>::Receive` (`0x024f7880`): `NMT_NetGUIDAssign` = `FNetworkGUID`, `FString Path`.
+//! - `FNetControlMessage<19>::Send` (`0x02430760`): `NMT_BuildIdMismatch` = `u32 ServerBuildId` (`361`).
 //! - `FNetControlMessage<20>::Send` (`0x00c5bee0`): `NMT_ArkModInfo` = `FString`, `u64 ModId`, `FGuid`.
+//! - `FNetControlMessage<21>::Discard` (`0x024f7d70`): `NMT_ArkTotalConversionInfo` = `FString`, `u64`, `FGuid`.
+//! - `FNetControlMessage<22>::Send` (`0x027466d0`): `NMT_BattlEye` = `FString`.
+//! - `FNetControlMessage<23>::Send` (`0x025dd850`): `NMT_TinyTokenAck` = `TArray<u8>`.
+//! - `FNetControlMessage<29>::Send` (`0x027467a0`): `NMT_ActiveEvent` = `FString` (e.g. `"None"`).
+//! - `FNetControlMessage<30>::Send` (`0x02746870`): `NMT_WorldModifier` = `FString`.
 
 use crate::bitstream::{BitReader, BitWriter, Guid, UniqueNetIdRepl};
 use crate::netguid::NetworkGuid;
-use crate::packet::{Bunch, CONTROL_CHANNEL_INDEX, ChannelType};
+use crate::packet::{ARK_BUILD_ID, Bunch, CONTROL_CHANNEL_INDEX, ChannelType};
 use std::collections::BTreeMap;
+
+/// Stock ASE `GEngineMinNetVersion` (`0x1448AFD34` = `7038` = `0x1B7E`, verified live in `NMT_Upgrade`).
+pub const ARK_ENGINE_MIN_NET_VERSION: i32 = 7038;
+/// Stock Linux `ShooterGameServer` `GEngineNetVersion` (`0`, verified live in `NMT_Upgrade` & `NMT_Challenge`).
+pub const ARK_ENGINE_NET_VERSION_LINUX: i32 = 0;
+/// Stock Win64 `ShooterGame.exe` / `ShooterGameServer.exe` `GEngineNetVersion` (`0x144913D60` = `7_731_592`).
+pub const ARK_ENGINE_NET_VERSION_WIN: i32 = 7_731_592;
+/// Stock ASE `DefaultGame.ini` `ProjectID=B98903CA42E7089552924ABB552F3FA1`.
+pub const ARK_PROJECT_ID: Guid = Guid([0xB989_03CA, 0x42E7_0895, 0x5292_4ABB, 0x552F_3FA1]);
+/// Stock `NMT_Netspeed` lower bound (`0x36B0` = `14_000`, verified at `0x027513cf`).
+pub const ARK_MIN_NET_SPEED: i32 = 14_000;
+/// Stock `NMT_Netspeed` upper bound (`0xEA60` = `60_000`, verified at `0x027513d8`).
+pub const ARK_MAX_NET_SPEED: i32 = 60_000;
+
+/// Exact stock UE 4.5 / ARK `IsNetworkCompatible(bRequireExact, RemoteNetVersion, RemoteMinVersion)`
+/// verified against `ShooterGameServer.pdb` (`0x02434570`).
+pub fn is_network_compatible(
+    require_exact: bool,
+    remote_net_version: i32,
+    remote_min_version: i32,
+    local_net_version: i32,
+    local_min_version: i32,
+) -> bool {
+    let exact_ok = !require_exact
+        || remote_net_version == local_net_version
+        || local_net_version == 0
+        || remote_net_version == 0;
+    let range_ok = (remote_net_version > local_min_version || remote_net_version == 0)
+        && (remote_min_version < local_net_version || local_net_version == 0);
+    exact_ok && range_ok
+}
 
 /// Exact ARK UE 4.5 control channel message opcodes (`NMT_*`).
 pub mod nmt {
@@ -38,12 +78,20 @@ pub mod nmt {
     pub const SKIP: u8 = 15;
     pub const ABORT: u8 = 16;
     pub const NET_GUID_ASSIGN: u8 = 18;
+    /// Opcode 19: `NMT_BuildIdMismatch` (`FNetControlMessage<19>::Send`, `0x02430760`).
+    pub const BUILD_ID_MISMATCH: u8 = 19;
+    /// Legacy alias for opcode 19 (`BUILD_ID_MISMATCH`).
     pub const SECURITY_VIOLATION: u8 = 19;
     pub const ARK_MOD_INFO: u8 = 20;
+    pub const ARK_TOTAL_CONVERSION_INFO: u8 = 21;
+    pub const BATTLEYE: u8 = 22;
+    pub const TINY_TOKEN_ACK: u8 = 23;
     pub const BEACON_WELCOME: u8 = 25;
     pub const BEACON_JOIN: u8 = 26;
     pub const BEACON_ASSIGN_GUID: u8 = 27;
     pub const BEACON_NET_GUID_ACK: u8 = 28;
+    pub const ACTIVE_EVENT: u8 = 29;
+    pub const WORLD_MODIFIER: u8 = 30;
 }
 
 /// Decoded UE 4.5 / ARK control channel message.
@@ -111,7 +159,7 @@ pub enum ControlMessage {
         net_guid: NetworkGuid,
         path: String,
     },
-    /// `NMT_SecurityViolation (19)`.
+    /// `NMT_BuildIdMismatch (19)` — server -> client expected ARK BuildId (`361`).
     SecurityViolation {
         code: u32,
     },
@@ -120,6 +168,20 @@ pub enum ControlMessage {
         mod_name: String,
         mod_id: u64,
         mod_guid: Guid,
+    },
+    /// `NMT_ArkTotalConversionInfo (21)` — ARK Total Conversion identity/GUID (`0x027506f3`).
+    ArkTotalConversionInfo {
+        tc_name: String,
+        tc_id: u64,
+        tc_guid: Guid,
+    },
+    /// `NMT_BattlEye (22)` — server -> client BattlEye requirement notice (`0x027466d0`).
+    BattlEye {
+        payload: String,
+    },
+    /// `NMT_TinyTokenAck (23)` — raw-UDP per-packet tiny token acknowledgement (`0x025dd850`).
+    TinyTokenAck {
+        token_bytes: Vec<u8>,
     },
     /// `NMT_BeaconWelcome (25)`.
     BeaconWelcome,
@@ -134,6 +196,14 @@ pub enum ControlMessage {
     /// `NMT_BeaconNetGUIDAck (28)`.
     BeaconNetGuidAck {
         beacon_type: String,
+    },
+    /// `NMT_ActiveEvent (29)` — server -> client active seasonal event name (`0x027467a0`).
+    ActiveEvent {
+        event_name: String,
+    },
+    /// `NMT_WorldModifier (30)` — server -> client `[ServerSettings] WorldModifier` (`0x02746870`).
+    WorldModifier {
+        modifier: String,
     },
 }
 
@@ -152,12 +222,17 @@ impl ControlMessage {
             Self::Skip { .. } => nmt::SKIP,
             Self::Abort { .. } => nmt::ABORT,
             Self::NetGuidAssign { .. } => nmt::NET_GUID_ASSIGN,
-            Self::SecurityViolation { .. } => nmt::SECURITY_VIOLATION,
+            Self::SecurityViolation { .. } => nmt::BUILD_ID_MISMATCH,
             Self::ArkModInfo { .. } => nmt::ARK_MOD_INFO,
+            Self::ArkTotalConversionInfo { .. } => nmt::ARK_TOTAL_CONVERSION_INFO,
+            Self::BattlEye { .. } => nmt::BATTLEYE,
+            Self::TinyTokenAck { .. } => nmt::TINY_TOKEN_ACK,
             Self::BeaconWelcome => nmt::BEACON_WELCOME,
             Self::BeaconJoin { .. } => nmt::BEACON_JOIN,
             Self::BeaconAssignGuid { .. } => nmt::BEACON_ASSIGN_GUID,
             Self::BeaconNetGuidAck { .. } => nmt::BEACON_NET_GUID_ACK,
+            Self::ActiveEvent { .. } => nmt::ACTIVE_EVENT,
+            Self::WorldModifier { .. } => nmt::WORLD_MODIFIER,
         }
     }
 
@@ -228,12 +303,30 @@ impl ControlMessage {
                 w.write_u64(*mod_id);
                 w.write_guid(*mod_guid);
             }
+            Self::ArkTotalConversionInfo { tc_name, tc_id, tc_guid } => {
+                w.write_fstring(tc_name);
+                w.write_u64(*tc_id);
+                w.write_guid(*tc_guid);
+            }
+            Self::BattlEye { payload } => {
+                w.write_fstring(payload);
+            }
+            Self::TinyTokenAck { token_bytes } => {
+                w.write_i32(token_bytes.len() as i32);
+                w.write_bytes(token_bytes);
+            }
             Self::BeaconWelcome => {}
             Self::BeaconJoin { beacon_type } | Self::BeaconNetGuidAck { beacon_type } => {
                 w.write_fstring(beacon_type);
             }
             Self::BeaconAssignGuid { net_guid } => {
                 w.write_u32(net_guid.0);
+            }
+            Self::ActiveEvent { event_name } => {
+                w.write_fstring(event_name);
+            }
+            Self::WorldModifier { modifier } => {
+                w.write_fstring(modifier);
             }
         }
     }
@@ -286,10 +379,26 @@ impl ControlMessage {
                 mod_id: r.read_u64()?,
                 mod_guid: r.read_guid()?,
             }),
+            nmt::ARK_TOTAL_CONVERSION_INFO => Ok(Self::ArkTotalConversionInfo {
+                tc_name: r.read_fstring()?,
+                tc_id: r.read_u64()?,
+                tc_guid: r.read_guid()?,
+            }),
+            nmt::BATTLEYE => Ok(Self::BattlEye { payload: r.read_fstring()? }),
+            nmt::TINY_TOKEN_ACK => {
+                let len = r.read_i32()?;
+                if !(0..=4096).contains(&len) {
+                    return Err(format!("invalid TinyTokenAck length {len}"));
+                }
+                let token_bytes = r.read_bytes(len as usize)?;
+                Ok(Self::TinyTokenAck { token_bytes })
+            }
             nmt::BEACON_WELCOME => Ok(Self::BeaconWelcome),
             nmt::BEACON_JOIN => Ok(Self::BeaconJoin { beacon_type: r.read_fstring()? }),
             nmt::BEACON_ASSIGN_GUID => Ok(Self::BeaconAssignGuid { net_guid: NetworkGuid(r.read_u32()?) }),
             nmt::BEACON_NET_GUID_ACK => Ok(Self::BeaconNetGuidAck { beacon_type: r.read_fstring()? }),
+            nmt::ACTIVE_EVENT => Ok(Self::ActiveEvent { event_name: r.read_fstring()? }),
+            nmt::WORLD_MODIFIER => Ok(Self::WorldModifier { modifier: r.read_fstring()? }),
             other => Err(format!("unknown NMT control message opcode {other}")),
         }
     }
@@ -333,17 +442,32 @@ pub fn parse_url_options(url: &str) -> BTreeMap<String, String> {
 /// Server-side configuration for validating incoming handshakes.
 #[derive(Clone, Debug)]
 pub struct HandshakeConfig {
+    /// Server `GEngineMinNetVersion` (`7038` on stock ASE v361.7).
     pub network_version: i32,
+    /// Server `GEngineNetVersion` (`0` on stock Linux `ShooterGameServer`, `7_731_592` on Win64).
     pub network_features: i32,
-    /// Optional server checksum; if `Some(c)`, client's `client_checksum` must match.
+    /// Require exact `GEngineNetVersion` match (`UNetDriver +0x74`, default `false` on stock).
+    pub require_exact_net_version: bool,
+    /// Expected ARK BuildId (`361` = `0x169`); if `Some(b)`, mismatch emits `NMT_BuildIdMismatch (19)`.
     pub expected_checksum: Option<u32>,
+    /// Expected UE4 `UGeneralProjectSettings::ProjectID` (`ARK_PROJECT_ID`); if `Some(g)`,
+    /// mismatch emits `NMT_Failure("Incompatible game connection.")`.
+    pub expected_project_id: Option<Guid>,
     /// Required active Workshop mod IDs (order-preserving).
     pub active_mods: Vec<(u64, Guid)>,
+    /// Optional friendly/folder names per mod ID advertised in `NMT_ArkModInfo`.
+    pub mod_names: BTreeMap<u64, String>,
     /// Map path sent in `NMT_Welcome` (e.g. `"/Game/Maps/TheIslandSubMaps/TheIsland"`).
     pub map_name: String,
     /// GameMode class sent in `NMT_Welcome` (e.g. `"/Game/PrimalEarth/CoreBlueprints/ShooterGameMode.ShooterGameMode_C"`).
     pub game_mode: String,
-    /// Optional server join password (`?Password=...` in `NMT_Login`).
+    /// Active seasonal event sent in `NMT_ActiveEvent (29)` before mods & Welcome (`Some("None")` on stock).
+    pub active_event: Option<String>,
+    /// Optional `[ServerSettings] WorldModifier` sent in `NMT_WorldModifier (30)`.
+    pub world_modifier: Option<String>,
+    /// Emit `NMT_BattlEye (22)` after `NMT_Welcome` when BattlEye is enabled (`false` with `-NoBattlEye`).
+    pub battleye_enabled: bool,
+    /// Optional server join password (checked against `ClientResponse` `<ticket>|||<password>` and `?Password=`).
     pub server_password: Option<String>,
     pub max_players: usize,
     pub min_net_speed: i32,
@@ -353,16 +477,34 @@ pub struct HandshakeConfig {
 impl Default for HandshakeConfig {
     fn default() -> Self {
         Self {
-            network_version: 358,
-            network_features: 0,
+            network_version: ARK_ENGINE_MIN_NET_VERSION,
+            network_features: ARK_ENGINE_NET_VERSION_LINUX,
+            require_exact_net_version: false,
             expected_checksum: None,
+            expected_project_id: None,
             active_mods: Vec::new(),
+            mod_names: BTreeMap::new(),
             map_name: "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
             game_mode: "/Game/PrimalEarth/CoreBlueprints/ShooterGameMode.ShooterGameMode_C".into(),
+            active_event: Some("None".into()),
+            world_modifier: None,
+            battleye_enabled: false,
             server_password: None,
             max_players: 70,
-            min_net_speed: 5_000,
-            max_net_speed: 100_000,
+            min_net_speed: ARK_MIN_NET_SPEED,
+            max_net_speed: ARK_MAX_NET_SPEED,
+        }
+    }
+}
+
+impl HandshakeConfig {
+    /// Strict stock ASE v361.7 server configuration matching live `ShooterGameServer` validation
+    /// (`BuildId = 361`, `ProjectID = ARK_PROJECT_ID`, `GEngineMinNetVersion = 7038`, `GEngineNetVersion = 0`).
+    pub fn stock_ark() -> Self {
+        Self {
+            expected_checksum: Some(ARK_BUILD_ID),
+            expected_project_id: Some(ARK_PROJECT_ID),
+            ..Self::default()
         }
     }
 }
@@ -412,15 +554,17 @@ impl HandshakeDriver {
         Self {
             state: HandshakeState::AwaitingHello,
             client_id,
-            challenge: format!("ARKCHAL:{client_id}:{challenge_nonce:016X}"),
+            // Verified against `UWorld::NotifyControlMessage` (`0x027512ec`): `FString::Printf(L"%08X", rand)`.
+            challenge: format!("{:08X}", challenge_nonce as u32),
             steam_id: None,
             player_name: String::new(),
             options: BTreeMap::new(),
-            net_speed: 10_000,
+            net_speed: 15_000,
         }
     }
 
-    /// Processes one client control message and returns the server's response actions.
+    /// Processes one client control message and returns the server's response actions, matching
+    /// `UWorld::NotifyControlMessage` (`0x02750c50`) and `AShooterGameSession::ApproveLogin` (`0x00d703f0`).
     pub fn on_message(
         &mut self,
         msg: ControlMessage,
@@ -435,13 +579,34 @@ impl HandshakeDriver {
                     client_info,
                     remote_network_version,
                     remote_network_features,
+                    checksum_guid,
                     client_checksum,
                     ..
                 },
             ) => {
-                if remote_network_version != cfg.network_version
-                    || remote_network_features != cfg.network_features
+                // 1. ARK BuildId check (`0x02751151`): mismatch emits `NMT_BuildIdMismatch (19)`.
+                if let Some(expected_build) = cfg.expected_checksum
+                    && client_checksum != expected_build
                 {
+                    self.state = HandshakeState::Rejected;
+                    out.push(HandshakeEvent::SendControl(ControlMessage::SecurityViolation {
+                        code: expected_build,
+                    }));
+                    out.push(HandshakeEvent::Disconnect {
+                        reason: format!(
+                            "ARK BuildId mismatch: client {client_checksum} != server {expected_build}"
+                        ),
+                    });
+                    return out;
+                }
+                // 2. UE4 `IsNetworkCompatible` check (`0x0275119f`): mismatch emits `NMT_Upgrade (2)`.
+                if !is_network_compatible(
+                    cfg.require_exact_net_version,
+                    remote_network_features,
+                    remote_network_version,
+                    cfg.network_features,
+                    cfg.network_version,
+                ) {
                     self.state = HandshakeState::Rejected;
                     out.push(HandshakeEvent::SendControl(ControlMessage::Upgrade {
                         remote_network_version: cfg.network_version,
@@ -449,51 +614,56 @@ impl HandshakeDriver {
                     }));
                     out.push(HandshakeEvent::Disconnect {
                         reason: format!(
-                            "network version mismatch: client {remote_network_version}/{remote_network_features}, server {}/{}",
+                            "network version mismatch: client min={remote_network_version} ver={remote_network_features}, server min={} ver={}",
                             cfg.network_version, cfg.network_features
                         ),
                     });
                     return out;
                 }
-                if let Some(expected) = cfg.expected_checksum {
-                    if client_checksum != expected {
-                        self.state = HandshakeState::Rejected;
-                        let reason = format!("checksum mismatch: client {client_checksum:#x} != server {expected:#x}");
-                        out.push(HandshakeEvent::SendControl(ControlMessage::Failure { error_msg: reason.clone() }));
-                        out.push(HandshakeEvent::Disconnect { reason });
-                        return out;
-                    }
+                // 3. `UGeneralProjectSettings::ProjectID` check (`0x027511dd`): mismatch emits exact stock `NMT_Failure`.
+                if let Some(expected_pid) = cfg.expected_project_id
+                    && checksum_guid != expected_pid
+                {
+                    self.state = HandshakeState::Rejected;
+                    let reason = "Incompatible game connection.".to_string();
+                    out.push(HandshakeEvent::SendControl(ControlMessage::Failure {
+                        error_msg: reason.clone(),
+                    }));
+                    out.push(HandshakeEvent::Disconnect { reason });
+                    return out;
                 }
-                // Validate required mods if the client advertised a mod list in `client_info` (`Mods=...`).
-                if !cfg.active_mods.is_empty() {
-                    if let Some(mod_csv) = extract_hello_mods(&client_info) {
-                        let client_mods: Vec<u64> = mod_csv
-                            .split(',')
-                            .filter_map(|s| s.trim().parse::<u64>().ok())
-                            .collect();
-                        for &(req_id, _) in &cfg.active_mods {
-                            if !client_mods.contains(&req_id) {
-                                self.state = HandshakeState::Rejected;
-                                let reason = format!("Mod Version Mismatch: missing mod {req_id}");
-                                out.push(HandshakeEvent::SendControl(ControlMessage::Failure {
-                                    error_msg: reason.clone(),
-                                }));
-                                out.push(HandshakeEvent::Disconnect { reason });
-                                return out;
-                            }
+                // 4. Validate required mods if the client advertised a mod list in `client_info` (`Mods=...`).
+                if !cfg.active_mods.is_empty()
+                    && let Some(mod_csv) = extract_hello_mods(&client_info)
+                {
+                    let client_mods: Vec<u64> = mod_csv
+                        .split(',')
+                        .filter_map(|s| s.trim().parse::<u64>().ok())
+                        .collect();
+                    for &(req_id, _) in &cfg.active_mods {
+                        if !client_mods.contains(&req_id) {
+                            self.state = HandshakeState::Rejected;
+                            let reason = format!("Mod Version Mismatch: missing mod {req_id}");
+                            out.push(HandshakeEvent::SendControl(ControlMessage::Failure {
+                                error_msg: reason.clone(),
+                            }));
+                            out.push(HandshakeEvent::Disconnect { reason });
+                            return out;
                         }
                     }
                 }
 
+                // 5. Negotiated version (`0x027511cb`): `min(GEngineNetVersion, RemoteNetVersion)`.
+                let negotiated_ver = cfg.network_features.min(remote_network_features);
                 self.state = HandshakeState::AwaitingLogin;
                 out.push(HandshakeEvent::SendControl(ControlMessage::Challenge {
-                    client_id: self.client_id,
+                    client_id: negotiated_ver,
                     challenge: self.challenge.clone(),
                 }));
             }
             (
                 HandshakeState::AwaitingLogin,
-                ControlMessage::Login { request_url, unique_id, .. },
+                ControlMessage::Login { client_response, request_url, unique_id, .. },
             ) => {
                 if current_players >= cfg.max_players {
                     self.state = HandshakeState::Rejected;
@@ -503,23 +673,35 @@ impl HandshakeDriver {
                     return out;
                 }
                 let opts = parse_url_options(&request_url);
-                if let Some(required_pw) = &cfg.server_password {
-                    if !required_pw.is_empty() {
-                        let got = opts.get("password").map(String::as_str).unwrap_or("");
-                        if got != required_pw {
-                            self.state = HandshakeState::Rejected;
-                            let reason = "Invalid Server Password".to_string();
-                            out.push(HandshakeEvent::SendControl(ControlMessage::Failure {
-                                error_msg: reason.clone(),
-                            }));
-                            out.push(HandshakeEvent::Disconnect { reason });
-                            return out;
-                        }
+                if let Some(required_pw) = &cfg.server_password
+                    && !required_pw.is_empty()
+                {
+                    // Stock `AShooterGameSession::ApproveLogin` (`0x00d70c08`): `ClientResponse` is
+                    // `<SteamAuthTicketHex>|||<ServerPassword>`. Also accept `?Password=` / `?ServerPassword=`
+                    // URL options for legacy/smoke clients.
+                    let got = extract_login_password(&client_response, &opts);
+                    if got.is_empty() {
+                        self.state = HandshakeState::Rejected;
+                        let reason = "Invalid Server Password(Empty Password Field).".to_string();
+                        out.push(HandshakeEvent::SendControl(ControlMessage::Failure {
+                            error_msg: reason.clone(),
+                        }));
+                        out.push(HandshakeEvent::Disconnect { reason });
+                        return out;
+                    }
+                    if got != required_pw {
+                        self.state = HandshakeState::Rejected;
+                        let reason = "Invalid Server Password.".to_string();
+                        out.push(HandshakeEvent::SendControl(ControlMessage::Failure {
+                            error_msg: reason.clone(),
+                        }));
+                        out.push(HandshakeEvent::Disconnect { reason });
+                        return out;
                     }
                 }
                 let Some(steam_id) = unique_id.as_steam_id() else {
                     self.state = HandshakeState::Rejected;
-                    let reason = "Invalid authentication token: missing SteamID".to_string();
+                    let reason = "A valid login was not provided.".to_string();
                     out.push(HandshakeEvent::SendControl(ControlMessage::Failure { error_msg: reason.clone() }));
                     out.push(HandshakeEvent::Disconnect { reason });
                     return out;
@@ -534,16 +716,36 @@ impl HandshakeDriver {
                 self.options = opts;
                 self.state = HandshakeState::AwaitingJoin;
 
-                // Advertise active mod GUIDs if present (ARK `NMT_ArkModInfo` before/with Welcome).
+                // Stock `UWorld::WelcomePlayer` (`0x02750410`) exact control-message sequence:
+                // 1. `NMT_ActiveEvent (29)`
+                if let Some(ref ev) = cfg.active_event {
+                    out.push(HandshakeEvent::SendControl(ControlMessage::ActiveEvent {
+                        event_name: ev.clone(),
+                    }));
+                }
+                // 2. `NMT_WorldModifier (30)` when configured
+                if let Some(ref wm) = cfg.world_modifier
+                    && !wm.is_empty()
+                {
+                    out.push(HandshakeEvent::SendControl(ControlMessage::WorldModifier {
+                        modifier: wm.clone(),
+                    }));
+                }
+                // 3. `NMT_ArkModInfo (20)` per active mod
                 for &(mod_id, mod_guid) in &cfg.active_mods {
+                    let mod_name = cfg
+                        .mod_names
+                        .get(&mod_id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("Mod_{mod_id}"));
                     out.push(HandshakeEvent::SendControl(ControlMessage::ArkModInfo {
-                        mod_name: format!("Mod_{mod_id}"),
+                        mod_name,
                         mod_id,
                         mod_guid,
                     }));
                 }
 
-                // Append `?GameModIds=...` to LevelName when mods are active (ARK Welcome convention).
+                // 4. `NMT_Welcome (1)` (with `?GameModIds=...` when mods are active).
                 let level_name = if cfg.active_mods.is_empty() {
                     cfg.map_name.clone()
                 } else {
@@ -554,6 +756,13 @@ impl HandshakeDriver {
                     level_name,
                     game_name: cfg.game_mode.clone(),
                 }));
+
+                // 5. `NMT_BattlEye (22)` when BattlEye is enabled
+                if cfg.battleye_enabled {
+                    out.push(HandshakeEvent::SendControl(ControlMessage::BattlEye {
+                        payload: String::new(),
+                    }));
+                }
             }
             (_, ControlMessage::Netspeed { net_speed }) => {
                 let clamped = net_speed.clamp(cfg.min_net_speed, cfg.max_net_speed) as u32;
@@ -582,12 +791,22 @@ impl HandshakeDriver {
     }
 }
 
+fn extract_login_password<'a>(client_response: &'a str, opts: &'a BTreeMap<String, String>) -> &'a str {
+    if let Some((_, pw)) = client_response.split_once("|||") {
+        return pw;
+    }
+    opts.get("serverpassword")
+        .or_else(|| opts.get("password"))
+        .map(String::as_str)
+        .unwrap_or("")
+}
+
 fn extract_hello_mods(client_info: &str) -> Option<&str> {
     for seg in client_info.split([';', '?']) {
-        if let Some((k, v)) = seg.split_once('=') {
-            if k.eq_ignore_ascii_case("mods") || k.eq_ignore_ascii_case("gamemodids") {
-                return Some(v);
-            }
+        if let Some((k, v)) = seg.split_once('=')
+            && (k.eq_ignore_ascii_case("mods") || k.eq_ignore_ascii_case("gamemodids"))
+        {
+            return Some(v);
         }
     }
     None
@@ -648,14 +867,31 @@ mod tests {
             ..Default::default()
         };
 
+        // Bad BuildId -> NMT_BuildIdMismatch (19).
+        let mut h_bad_build = HandshakeDriver::new(1, 99);
+        let evs = h_bad_build.on_message(
+            ControlMessage::Hello {
+                is_little_endian: 1,
+                client_info: String::new(),
+                remote_network_version: ARK_ENGINE_MIN_NET_VERSION,
+                remote_network_features: ARK_ENGINE_NET_VERSION_WIN,
+                checksum_guid: ARK_PROJECT_ID,
+                client_checksum: 0,
+            },
+            &cfg,
+            0,
+        );
+        assert_eq!(h_bad_build.state, HandshakeState::Rejected);
+        assert!(matches!(evs[0], HandshakeEvent::SendControl(ControlMessage::SecurityViolation { code: 0x1234 })));
+
         // Bad version -> Upgrade.
         let mut h_bad_ver = HandshakeDriver::new(1, 99);
         let evs = h_bad_ver.on_message(
             ControlMessage::Hello {
                 is_little_endian: 1,
                 client_info: String::new(),
-                remote_network_version: 999,
-                remote_network_features: 0,
+                remote_network_version: 1,
+                remote_network_features: 2,
                 checksum_guid: Guid::ZERO,
                 client_checksum: 0x1234,
             },
