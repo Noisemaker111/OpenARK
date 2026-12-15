@@ -538,7 +538,9 @@ async fn run_locked(
         }
     };
     phase.advance(HandoverPhase::Warming)?;
-    std::fs::write(hdir.join("request"), req_spec.format()).map_err(|e| e.to_string())?;
+    // Atomic: the supervisor must never observe a half-written/empty request
+    // (an empty read parses to the C++ default and would boot the wrong engine).
+    atomic_write(&hdir.join("request"), &req_spec.format())?;
     say(format!(
         "{label}: new {} server warming up in the background ({}); players keep playing",
         target_engine, tm.mode
@@ -729,7 +731,8 @@ async fn run_locked(
 
     phase.advance(HandoverPhase::Swapping)?;
     let t_swap = Instant::now();
-    std::fs::write(hdir.join("swap"), swap_body).map_err(|e| e.to_string())?;
+    // Atomic for the same reason as `request`: the swap body carries the fresh save path.
+    atomic_write(&hdir.join("swap"), &swap_body)?;
     let sf = hdir.join("swapped");
     if !wait_in(hdir, &["swapped"], Duration::from_secs(10), move || sf.exists()).await {
         let _ = phase.advance(HandoverPhase::Failed);
@@ -1153,7 +1156,7 @@ mod tests {
                         let parsed = StandbyRequestSpec::parse(&raw);
                         assert_eq!(parsed.engine, EngineKind::Rust);
                         let _ = std::fs::remove_file(h.join("request"));
-                        let _ = std::fs::write(h.join("standby.pid"), format!("{}\n", std::process::id()));
+                        let _ = atomic_write(&h.join("standby.pid"), &format!("{}\n", std::process::id()));
                         let ready_json = format!(
                             "{{\"pid\":{},\"steam_id\":\"{rust_sid}\",\"owning_id\":\"{rust_sid}\",\"rss_mb\":612.5,\"boot_ms\":120.0,\"engine\":\"rust\",\"mode\":\"tick\"}}\n",
                             std::process::id()
@@ -1165,11 +1168,11 @@ mod tests {
                         let sig = SwapSignal::parse(&swap_raw);
                         assert!(sig.save.is_some(), "Rust swap must pass fresh save path");
                         let _ = std::fs::remove_file(h.join("swap"));
-                        let _ = std::fs::write(h.join(HANDOVER_GO), sig.format_go());
+                        let _ = atomic_write(&h.join(HANDOVER_GO), &sig.format_go());
                         let _ = engine::write_active_engine(&h, EngineKind::Rust);
                         a2s_id2.store(rust_sid, Ordering::Relaxed);
                         let _ = std::fs::remove_file(h.join("standby.pid"));
-                        let _ = std::fs::write(h.join("swapped"), format!("{}\n", std::process::id()));
+                        let _ = atomic_write(&h.join("swapped"), &format!("{}\n", std::process::id()));
                         let live_json = format!(
                             "{{\"pid\":{},\"owning_id\":\"{rust_sid}\",\"resume_ms\":310.5,\"rss_mb\":640.0,\"objects_loaded\":2,\"engine\":\"rust\"}}\n",
                             std::process::id()
@@ -1210,7 +1213,7 @@ mod tests {
                         assert!(parsed.warm.is_some(), "Rust -> C++ should split warm.ark");
                         assert!(parsed.delta.is_some(), "Rust -> C++ should split delta.ark");
                         let _ = std::fs::remove_file(h.join("request"));
-                        let _ = std::fs::write(h.join("standby.pid"), format!("{}\n", std::process::id()));
+                        let _ = atomic_write(&h.join("standby.pid"), &format!("{}\n", std::process::id()));
                         let _ = atomic_write(
                             &h.join(HANDOVER_READY),
                             &format!("pid={}\nowning_id={cpp_sid}\n", std::process::id()),
@@ -1219,11 +1222,11 @@ mod tests {
                     }
                     if requested && h.join("swap").exists() {
                         let _ = std::fs::remove_file(h.join("swap"));
-                        let _ = std::fs::write(h.join(HANDOVER_GO), "go\n");
+                        let _ = atomic_write(&h.join(HANDOVER_GO), "go\n");
                         let _ = engine::write_active_engine(&h, EngineKind::Cpp);
                         a2s_id3.store(cpp_sid, Ordering::Relaxed);
                         let _ = std::fs::remove_file(h.join("standby.pid"));
-                        let _ = std::fs::write(h.join("swapped"), format!("{}\n", std::process::id()));
+                        let _ = atomic_write(&h.join("swapped"), &format!("{}\n", std::process::id()));
                         let _ = atomic_write(
                             &h.join(HANDOVER_LIVE),
                             &format!("pid={}\nowning_id={cpp_sid}\nresume_ms=420.0\n", std::process::id()),
