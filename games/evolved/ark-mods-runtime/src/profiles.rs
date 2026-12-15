@@ -558,6 +558,21 @@ impl ContainerObject {
     }
 }
 
+/// Maximum object count accepted by `UObjectSerializer::DeSerializeObject` (`0x1403c2c90`,
+/// `count < 0xf4241`, i.e., `1_000_000` objects).
+pub const MAX_CONTAINER_OBJECTS: usize = 1_000_000;
+
+/// Default `AShooterGameMode::MaxTribeLogs` (`0x140c8a090`).
+pub const DEFAULT_MAX_TRIBE_LOGS: usize = 400;
+
+/// Minimum player-created tribe ID accepted by `AShooterGameMode::AddToTribeLog` (`0x140d2f100`,
+/// `TribeID > 0x3b9b8d50` = `1_000_050_000`).
+pub const MIN_VALID_TRIBE_ID: i32 = 0x3b9b_8d50;
+
+/// Current `FPrimalPlayerDataStruct::PlayerDataVersion` stamped by `UPrimalPlayerData::LoadFromFile`
+/// (`0x140870bd0`).
+pub const PLAYER_DATA_VERSION_CURRENT: i32 = 3;
+
 /// ASE binary object container shared by `.arkprofile`, `.arktribe`, and cluster files.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArkObjectContainer {
@@ -573,7 +588,7 @@ impl ArkObjectContainer {
             return Err(format!("unexpected container version {version}"));
         }
         let count = r.count().map_err(|e| format!("container object count: {e}"))?;
-        if count == 0 || count > 65_536 {
+        if count == 0 || count > MAX_CONTAINER_OBJECTS {
             return Err(format!("invalid container object count {count}"));
         }
         let mut objects = Vec::with_capacity(count);
@@ -892,6 +907,56 @@ impl ArkProfile {
         self.my_data()?.find("LastLoginTime")?.as_f64()
     }
 
+    pub fn player_data_version(&self) -> Option<i32> {
+        self.my_data()?.find("PlayerDataVersion")?.as_i32()
+    }
+
+    pub fn use_spectator(&self) -> Option<bool> {
+        self.my_data()?.find("bUseSpectator")?.as_bool()
+    }
+
+    /// Mirrors `UPrimalPlayerData::LoadFromFile` (`0x140870bd0`):
+    /// - Clears `MyData.bUseSpectator = false`.
+    /// - If `level_engram_points` is non-empty, recomputes `PlayerState_TotalEngramPoints` as
+    ///   `sum(level_engram_points[1..=ExtraCharacterLevel]) + PlayerState_PurchasedEngramPoints`
+    ///   (clamping to `level_engram_points.len()`).
+    /// - Stamps `MyData.PlayerDataVersion = PLAYER_DATA_VERSION_CURRENT` (`3`).
+    pub fn normalize_on_load(&mut self, level_engram_points: &[i32]) -> Result<(), String> {
+        let root = self.container.root_mut().ok_or("empty ArkProfile container")?;
+        root.properties.mutate_struct("MyData", |md| {
+            md.upsert(StrProperty::new_bool("bUseSpectator", false));
+            md.upsert(StrProperty::new_i32(
+                "PlayerDataVersion",
+                PLAYER_DATA_VERSION_CURRENT,
+            ));
+            if !level_engram_points.is_empty() {
+                md.mutate_struct("MyPersistentCharacterStats", |st| {
+                    let extra_lvl = st
+                        .find("CharacterStatusComponent_ExtraCharacterLevel")
+                        .and_then(StrProperty::as_u16)
+                        .unwrap_or(0) as usize;
+                    let purchased = st
+                        .find("PlayerState_PurchasedEngramPoints")
+                        .and_then(StrProperty::as_i32)
+                        .unwrap_or(0);
+                    let end = (extra_lvl + 1).min(level_engram_points.len());
+                    let earned: i32 = level_engram_points
+                        .get(1..end)
+                        .unwrap_or(&[])
+                        .iter()
+                        .copied()
+                        .sum();
+                    st.upsert(StrProperty::new_i32(
+                        "PlayerState_TotalEngramPoints",
+                        earned.saturating_add(purchased),
+                    ));
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })
+    }
+
     /// Updates `MyData.TribeID` in place while keeping all other properties byte-identical.
     pub fn set_tribe_id(&mut self, tribe_id: i32) -> Result<(), String> {
         let root = self.container.root_mut().ok_or("empty ArkProfile container")?;
@@ -1042,6 +1107,13 @@ impl ArkTribe {
 
     /// Appends one entry to `TribeData.TribeLog` and increments `LogIndex`.
     pub fn append_tribe_log(&mut self, entry: &str) -> Result<(), String> {
+        self.append_tribe_log_capped(entry, usize::MAX)
+    }
+
+    /// Stock `AShooterGameMode::AddToTribeLog` (`0x140d2f100`):
+    /// Appends `entry` to `TribeData.TribeLog`, evicts oldest entries (FIFO from index 0) while
+    /// `TribeLog.len() > max_logs` (default `DEFAULT_MAX_TRIBE_LOGS = 400`), and increments `LogIndex`.
+    pub fn append_tribe_log_capped(&mut self, entry: &str, max_logs: usize) -> Result<(), String> {
         let root = self.container.root_mut().ok_or("empty ArkTribe container")?;
         root.properties.mutate_struct("TribeData", |td| {
             let mut logs = td
@@ -1049,6 +1121,10 @@ impl ArkTribe {
                 .and_then(|p| p.as_string_array().ok())
                 .unwrap_or_default();
             logs.push(entry.to_string());
+            if max_logs > 0 && logs.len() > max_logs {
+                let excess = logs.len() - max_logs;
+                logs.drain(0..excess);
+            }
             let next_idx = td
                 .find("LogIndex")
                 .and_then(StrProperty::as_i32)
@@ -1058,6 +1134,12 @@ impl ArkTribe {
             td.upsert(StrProperty::new_i32("LogIndex", next_idx));
             Ok(())
         })
+    }
+
+    /// Returns true when this tribe has a valid player tribe ID (`> MIN_VALID_TRIBE_ID`,
+    /// matching `AShooterGameMode::AddToTribeLog` @ `0x140d2f100`).
+    pub fn has_valid_tribe_id(&self) -> bool {
+        self.tribe_id().is_some_and(|id| id > MIN_VALID_TRIBE_ID)
     }
 }
 
@@ -1499,5 +1581,57 @@ mod tests {
         let raw_blob = ClusterTransferBlob::read(&raw_bytes).unwrap();
         assert_eq!(raw_blob.write(), raw_bytes, "raw stream cluster blob must round-trip byte-identically");
         assert_eq!(raw_blob.uploaded_dinos()[0].dino_name, "Skyhawk");
+    }
+
+    #[test]
+    fn load_from_file_normalization_and_tribe_log_fifo_cap() {
+        // `UPrimalPlayerData::LoadFromFile` (0x140870bd0): clears bUseSpectator, recomputes
+        // TotalEngramPoints from level table + purchased, stamps PlayerDataVersion = 3.
+        let mut prof = ArkProfile::new_minimal(
+            "76561198090749127",
+            42,
+            "Jon",
+            "Bob",
+            Some(1_500_000_000),
+            "TheIsland",
+        );
+        prof.container
+            .root_mut()
+            .unwrap()
+            .properties
+            .mutate_struct("MyData", |md| {
+                md.upsert(StrProperty::new_bool("bUseSpectator", true));
+                md.mutate_struct("MyPersistentCharacterStats", |st| {
+                    st.upsert(StrProperty::new_u16("CharacterStatusComponent_ExtraCharacterLevel", 3));
+                    st.upsert(StrProperty::new_i32("PlayerState_PurchasedEngramPoints", 5));
+                    st.upsert(StrProperty::new_i32("PlayerState_TotalEngramPoints", 999));
+                    Ok(())
+                })
+            })
+            .unwrap();
+        // level_engram_points[1..=3] = 8 + 8 + 12 = 28; + 5 purchased = 33.
+        prof.normalize_on_load(&[0, 8, 8, 12, 12]).unwrap();
+        assert_eq!(prof.use_spectator(), Some(false));
+        assert_eq!(prof.player_data_version(), Some(PLAYER_DATA_VERSION_CURRENT));
+        assert_eq!(prof.total_engram_points(), Some(33));
+
+        // `AShooterGameMode::AddToTribeLog` (0x140d2f100): FIFO eviction at cap & TribeID guard.
+        let mut tribe = ArkTribe::new_minimal(
+            MIN_VALID_TRIBE_ID + 1,
+            "FIFO Tribe",
+            1,
+            "Jon",
+            "TheIsland",
+        );
+        assert!(tribe.has_valid_tribe_id());
+        let npc_tribe = ArkTribe::new_minimal(1000, "NPC Tribe", 1, "NPC", "TheIsland");
+        assert!(!npc_tribe.has_valid_tribe_id());
+
+        tribe.append_tribe_log_capped("Entry 2", 3).unwrap();
+        tribe.append_tribe_log_capped("Entry 3", 3).unwrap();
+        tribe.append_tribe_log_capped("Entry 4", 3).unwrap();
+        let logs = tribe.tribe_log();
+        assert_eq!(logs, vec!["Entry 2", "Entry 3", "Entry 4"]);
+        assert_eq!(tribe.log_index(), Some(4));
     }
 }

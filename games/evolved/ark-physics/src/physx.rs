@@ -444,6 +444,9 @@ impl HeightFieldSample {
     }
 }
 
+/// One collidable heightfield cell triangle: `(v0, v1, v2, material_idx, face_index)`.
+pub type HeightFieldTriangle = (Vec3, Vec3, Vec3, u16, u32);
+
 /// Cooked PhysX 3.3/3.4 heightfield (`NXS\x01HFHF`) from `ULandscapeHeightfieldCollisionComponent`.
 ///
 /// Coordinate mapping verified directly on TheIsland's 729 adjacent landscape tiles
@@ -581,7 +584,7 @@ impl PxHeightField {
     /// where `qx in 0..(rows - 1)` runs along `+X` (`r = rows - 2 - qx`) and `qy in 0..(columns - 1)` runs along `+Y`.
     /// Each entry is `(v0, v1, v2, material_idx, face_index)` with upward-facing winding (`+Z`).
     #[inline]
-    pub fn cell_triangles(&self, qx: u32, qy: u32) -> [Option<(Vec3, Vec3, Vec3, u16, u32)>; 2] {
+    pub fn cell_triangles(&self, qx: u32, qy: u32) -> [Option<HeightFieldTriangle>; 2] {
         // qx=0 covers local x in [0, scale], which corresponds to PhysX rows [rows-1, rows-2] (r = rows-2, r+1 = rows-1).
         let r = self.rows - 2 - qx;
         let c = qy;

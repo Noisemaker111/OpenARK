@@ -297,60 +297,33 @@ fn extract_buff_additions(pkg: &Package, pkg_path: &str, v: &Value) -> Vec<BuffA
     out
 }
 
-/// O(1) flattened remap lookup table with cycle-safe transitive resolution.
-/// First-inserted entry wins for identical `FromClass` (matching ASE's linear `Remap_*` scan
-/// in `-ActiveMods` priority order).
+/// O(1) single-hop first-match remap lookup table matching `UPrimalGameData::GetRemappedClass`
+/// (`0x140734120`).
+///
+/// Stock ASE scans `TArray<FClassRemapping>` linearly from `0..ArrayNum` and returns `ToClass` on
+/// the first matching `FromClass` without transitive chaining; callers invoke `GetRemappedClass`
+/// once per lookup. `MergeModData` (`0x140734690`) appends mod `Remap_*` arrays in `-ActiveMods`
+/// order, so base / earlier mods win on duplicate `FromClass`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RemapTable {
     raw_pairs: Vec<ClassRemap>,
-    /// Lowercased full path -> resolved target `ClassRef`.
+    /// Lowercased full path -> first matching target `ClassRef`.
     by_path: HashMap<String, ClassRef>,
-    /// Lowercased short class name -> resolved target `ClassRef`.
+    /// Lowercased short class name -> first matching target `ClassRef`.
     by_short: HashMap<String, ClassRef>,
 }
 
 impl RemapTable {
     pub fn build(pairs: Vec<ClassRemap>) -> Self {
-        let mut direct_path: HashMap<String, ClassRef> = HashMap::with_capacity(pairs.len());
-        let mut direct_short: HashMap<String, ClassRef> = HashMap::with_capacity(pairs.len());
+        let mut by_path: HashMap<String, ClassRef> = HashMap::with_capacity(pairs.len());
+        let mut by_short: HashMap<String, ClassRef> = HashMap::with_capacity(pairs.len());
         for pair in &pairs {
-            direct_path
+            by_path
                 .entry(pair.from.path.to_ascii_lowercase())
                 .or_insert_with(|| pair.to.clone());
-            direct_short
+            by_short
                 .entry(pair.from.short_name.to_ascii_lowercase())
                 .or_insert_with(|| pair.to.clone());
-        }
-
-        // Pre-flatten transitive chains (`A -> B -> C`) with cycle guard so runtime lookup is pure O(1).
-        let resolve_chain = |start: &ClassRef| -> ClassRef {
-            let mut cur = start.clone();
-            let mut visited: HashSet<String> = HashSet::new();
-            for _ in 0..16 {
-                let key_path = cur.path.to_ascii_lowercase();
-                let key_short = cur.short_name.to_ascii_lowercase();
-                if !visited.insert(key_short.clone()) {
-                    break;
-                }
-                if let Some(next) = direct_path.get(&key_path).or_else(|| direct_short.get(&key_short)) {
-                    if next.path.eq_ignore_ascii_case(&cur.path) {
-                        break;
-                    }
-                    cur = next.clone();
-                } else {
-                    break;
-                }
-            }
-            cur
-        };
-
-        let mut by_path = HashMap::with_capacity(direct_path.len());
-        for (k, v) in &direct_path {
-            by_path.insert(k.clone(), resolve_chain(v));
-        }
-        let mut by_short = HashMap::with_capacity(direct_short.len());
-        for (k, v) in &direct_short {
-            by_short.insert(k.clone(), resolve_chain(v));
         }
 
         Self { raw_pairs: pairs, by_path, by_short }
@@ -524,23 +497,9 @@ impl PrimalGameDataStack {
             }
         };
 
+        // Pass 1 (`UPrimalGameData::MergeModData` @ 0x140734690):
+        // Merge all remap tables, removals, additions, and singletons in base + `-ActiveMods` order.
         for layer in &layers {
-            for e in &layer.engram_blueprint_classes {
-                let key = e.short_name.to_ascii_lowercase();
-                engram_index_by_short.entry(key).or_insert_with(|| {
-                    let idx = engram_entries.len();
-                    engram_entries.push(e.clone());
-                    idx
-                });
-            }
-            for e in &layer.additional_engram_blueprint_classes {
-                let key = e.short_name.to_ascii_lowercase();
-                engram_index_by_short.entry(key).or_insert_with(|| {
-                    let idx = engram_entries.len();
-                    engram_entries.push(e.clone());
-                    idx
-                });
-            }
             for r in &layer.remove_engram_blueprint_classes {
                 push_unique(&mut removed_engrams, &mut removed_engram_set, r);
             }
@@ -584,6 +543,50 @@ impl PrimalGameDataStack {
             }
         }
 
+        let remap_npc = RemapTable::build(remap_npc);
+        let remap_items = RemapTable::build(remap_items);
+        let remap_engrams = RemapTable::build(remap_engrams);
+        let remap_supply_crates = RemapTable::build(remap_supply_crates);
+        let remap_resource_components = RemapTable::build(remap_resource_components);
+        let remap_npc_spawn_entries = RemapTable::build(remap_npc_spawn_entries);
+
+        // Pass 2 (`UPrimalGameData::Initialize` @ 0x14072b530):
+        // 1. Only the base layer's `EngramBlueprintClasses` are iterated (`MergeModData` never
+        //    merges mod `EngramBlueprintClasses`). Original classes present in
+        //    `RemoveEngramBlueprintClasses` are skipped before adding to `EngramBlueprintEntries`;
+        //    surviving classes are single-hop remapped via `Remap_Engrams`.
+        // 2. All `AdditionalEngramBlueprintClasses` (base + mods in `-ActiveMods` order) are
+        //    appended afterwards WITHOUT checking `RemoveEngramBlueprintClasses` or `Remap_Engrams`.
+        if let Some(base) = layers.first() {
+            for e in &base.engram_blueprint_classes {
+                let orig_key = e.short_name.to_ascii_lowercase();
+                if removed_engram_set.contains(&orig_key) {
+                    continue;
+                }
+                let effective = remap_engrams
+                    .lookup(&e.path)
+                    .or_else(|| remap_engrams.lookup(&e.short_name))
+                    .cloned()
+                    .unwrap_or_else(|| e.clone());
+                let key = effective.short_name.to_ascii_lowercase();
+                engram_index_by_short.entry(key).or_insert_with(|| {
+                    let idx = engram_entries.len();
+                    engram_entries.push(effective);
+                    idx
+                });
+            }
+        }
+        for layer in &layers {
+            for e in &layer.additional_engram_blueprint_classes {
+                let key = e.short_name.to_ascii_lowercase();
+                engram_index_by_short.entry(key).or_insert_with(|| {
+                    let idx = engram_entries.len();
+                    engram_entries.push(e.clone());
+                    idx
+                });
+            }
+        }
+
         Self {
             layers,
             engram_entries,
@@ -595,12 +598,12 @@ impl PrimalGameDataStack {
             extra_structure_set,
             dino_entries,
             world_singletons,
-            remap_npc: RemapTable::build(remap_npc),
-            remap_items: RemapTable::build(remap_items),
-            remap_engrams: RemapTable::build(remap_engrams),
-            remap_supply_crates: RemapTable::build(remap_supply_crates),
-            remap_resource_components: RemapTable::build(remap_resource_components),
-            remap_npc_spawn_entries: RemapTable::build(remap_npc_spawn_entries),
+            remap_npc,
+            remap_items,
+            remap_engrams,
+            remap_supply_crates,
+            remap_resource_components,
+            remap_npc_spawn_entries,
             structure_engram_additions,
             default_buff_additions,
         }
@@ -1283,26 +1286,103 @@ mod tests {
             stack.resolve_item("PrimalItemResource_Metal_C"),
             "PrimalItemResource_Metal_Stack_C"
         );
-        // Transitive chain: Rex_Character_BP_C -> Rex_Mod1_C -> Rex_Shiny_C.
-        assert_eq!(stack.resolve_npc("Rex_Character_BP_C"), "Rex_Shiny_C");
+        // Stock `UPrimalGameData::GetRemappedClass` (0x140734120) is single-hop first-match:
+        // `Rex_Character_BP_C -> Rex_Mod1_C` does NOT transitively hop to `Rex_Shiny_C`,
+        // while `Rex_Mod1_C` directly resolves to `Rex_Shiny_C`.
+        assert_eq!(stack.resolve_npc("Rex_Character_BP_C"), "Rex_Mod1_C");
+        assert_eq!(stack.resolve_npc("Rex_Mod1_C"), "Rex_Shiny_C");
         assert_eq!(stack.structure_engram_additions("StorageBox_AnvilBench_C").len(), 1);
         assert_eq!(stack.default_buff_additions("PlayerPawnTest_C").len(), 1);
     }
 
     #[test]
-    fn remap_table_guards_against_cycles() {
+    fn remap_table_is_single_hop_first_match() {
         let table = RemapTable::build(vec![
             ClassRemap {
                 from: ClassRef::from_path("/Game/A.A_C"),
                 to: ClassRef::from_path("/Game/B.B_C"),
             },
             ClassRemap {
+                from: ClassRef::from_path("/Game/A.A_C"),
+                to: ClassRef::from_path("/Game/D.D_C"),
+            },
+            ClassRemap {
                 from: ClassRef::from_path("/Game/B.B_C"),
-                to: ClassRef::from_path("/Game/A.A_C"),
+                to: ClassRef::from_path("/Game/C.C_C"),
             },
         ]);
-        // Must terminate cleanly without hanging.
-        let resolved = table.resolve_short("A_C");
-        assert!(resolved == "A_C" || resolved == "B_C");
+        // First match wins and does not chain B -> C.
+        assert_eq!(table.resolve_short("A_C"), "B_C");
+        assert_eq!(table.resolve_short("B_C"), "C_C");
+        assert_eq!(table.resolve_short("C_C"), "C_C");
+    }
+
+    #[test]
+    fn pgd_initialize_applies_remaps_removals_and_ignores_mod_base_engrams() {
+        // Mirrors `UPrimalGameData::MergeModData` (0x140734690) + `Initialize` (0x14072b530):
+        // - Base `EngramBlueprintClasses` processed first: removed originals skipped, survivors remapped.
+        // - Mod `EngramBlueprintClasses` ignored.
+        // - `AdditionalEngramBlueprintClasses` (base + mods) appended afterwards without remap/removal.
+        let base = PrimalGameDataLayer {
+            class_name: "PrimalGameData_BP_C".into(),
+            engram_blueprint_classes: vec![
+                ClassRef::from_path("/Game/Base/Engram_Keep.Engram_Keep_C"),
+                ClassRef::from_path("/Game/Base/Engram_RemoveMe.Engram_RemoveMe_C"),
+                ClassRef::from_path("/Game/Base/Engram_RemapMe.Engram_RemapMe_C"),
+            ],
+            additional_engram_blueprint_classes: vec![
+                ClassRef::from_path("/Game/Base/Engram_BaseAdd.Engram_BaseAdd_C"),
+            ],
+            ..PrimalGameDataLayer::default()
+        };
+        let mod1 = PrimalGameDataLayer {
+            class_name: "Mod1_PGD_C".into(),
+            mod_id: Some(1001),
+            engram_blueprint_classes: vec![
+                // Must NOT be merged into `EngramBlueprintEntries`.
+                ClassRef::from_path("/Game/Mod1/Engram_IgnoredBase.Engram_IgnoredBase_C"),
+            ],
+            remove_engram_blueprint_classes: vec![
+                ClassRef::from_path("/Game/Base/Engram_RemoveMe.Engram_RemoveMe_C"),
+                // Removing an AdditionalEngram does NOT exclude it from AdditionalEngramBlueprintClasses.
+                ClassRef::from_path("/Game/Mod1/Engram_ModAdd.Engram_ModAdd_C"),
+            ],
+            remap_engrams: vec![
+                ClassRemap {
+                    from: ClassRef::from_path("/Game/Base/Engram_RemapMe.Engram_RemapMe_C"),
+                    to: ClassRef::from_path("/Game/Mod1/Engram_Remapped.Engram_Remapped_C"),
+                },
+                // AdditionalEngramBlueprintClasses are NOT passed through Remap_Engrams.
+                ClassRemap {
+                    from: ClassRef::from_path("/Game/Base/Engram_BaseAdd.Engram_BaseAdd_C"),
+                    to: ClassRef::from_path("/Game/Mod1/Engram_BaseAddRemapped.Engram_BaseAddRemapped_C"),
+                },
+            ],
+            additional_engram_blueprint_classes: vec![
+                ClassRef::from_path("/Game/Mod1/Engram_ModAdd.Engram_ModAdd_C"),
+            ],
+            ..PrimalGameDataLayer::default()
+        };
+
+        let stack = PrimalGameDataStack::from_layers(vec![base, mod1]);
+        let names: Vec<&str> = stack
+            .engram_blueprint_entries()
+            .iter()
+            .map(|c| c.short_name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "Engram_Keep_C",
+                "Engram_Remapped_C",
+                "Engram_BaseAdd_C",
+                "Engram_ModAdd_C",
+            ]
+        );
+        assert_eq!(stack.engram_index("Engram_RemoveMe_C"), None);
+        assert_eq!(stack.engram_index("Engram_IgnoredBase_C"), None);
+        assert_eq!(stack.engram_index("Engram_Remapped_C"), Some(1));
+        assert_eq!(stack.engram_index("Engram_BaseAdd_C"), Some(2));
+        assert_eq!(stack.engram_index("Engram_ModAdd_C"), Some(3));
     }
 }

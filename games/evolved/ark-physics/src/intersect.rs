@@ -303,6 +303,7 @@ pub fn ray_convex(origin: Vec3, delta: Vec3, t_max: f32, convex: &ConvexShape) -
 /// Exact Möller-Trumbore ray vs triangle (`origin + t * delta`, `t in [0, t_max]`).
 /// When `double_sided` is false, backfaces (`dot(delta, normal) > 0`) are culled (matching PhysX).
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub fn ray_triangle(
     origin: Vec3,
     delta: Vec3,

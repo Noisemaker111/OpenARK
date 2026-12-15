@@ -1,7 +1,7 @@
 use crate::channel::{CollisionChannel, CollisionFilter, CollisionTraceFlag, QueryFilter};
 use crate::geometry::{AcceleratedTriMesh, BodyGeometry, ConvexShape, GeometryStore, ShapeGeometry};
 use crate::intersect::ray_shape;
-use crate::math::{Quat, Transform, Vec3};
+use crate::math::{Aabb, Quat, Transform, Vec3};
 use crate::package::SphereElem;
 use crate::physx::{
     HEIGHTFIELD_MATERIAL_HOLE, HeightFieldSample, PhysXFormatData, PxConvexMesh, PxHeightField,
@@ -778,4 +778,199 @@ fn transform_matrix_and_heightfield_tess_diagonal() {
             h.impact_point.z
         );
     }
+}
+
+#[test]
+fn trimesh_face_remap_preserved_through_bvh_and_hit_result() {
+    // `SetHitResultFromShapeAndFaceIndex` (0x142820910) remaps cooked internal triangle index
+    // through `PxTriangleMesh::getTrianglesRemap()`.
+    let mesh = PxTriangleMesh {
+        version: 14,
+        mesh_flags: 0,
+        vertices: vec![
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(100.0, 0.0, 0.0),
+            Vec3::new(100.0, 100.0, 0.0),
+            Vec3::new(0.0, 100.0, 0.0),
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        materials: vec![5, 8],
+        face_remap: vec![42, 7],
+        bounds: Aabb::new(Vec3::ZERO, Vec3::new(100.0, 100.0, 0.0)),
+        geom_epsilon: 0.01,
+    };
+    let mut store = GeometryStore::new();
+    let sid = store.add_trimesh(AcceleratedTriMesh::from_physx(mesh, false));
+    let mut b = StaticSceneBuilder::new(store);
+    b.add_body(sid, Transform::IDENTITY, CollisionFilter::block_all(), 1);
+    let scene = b.build();
+    let vis = QueryFilter::by_channel(CollisionChannel::Visibility);
+
+    // Hit triangle 0 (x=80, y=20) -> remapped face_index == 42, material == 5.
+    let h0 = scene.line_trace_single(Vec3::new(80.0, 20.0, 50.0), Vec3::new(80.0, 20.0, -50.0), &vis).unwrap();
+    assert_eq!(h0.face_index, 42);
+    assert_eq!(h0.material_index, 5);
+
+    // Hit triangle 1 (x=20, y=80) -> remapped face_index == 7, material == 8.
+    let h1 = scene.line_trace_single(Vec3::new(20.0, 80.0, 50.0), Vec3::new(20.0, 80.0, -50.0), &vis).unwrap();
+    assert_eq!(h1.face_index, 7);
+    assert_eq!(h1.material_index, 8);
+}
+
+#[test]
+fn find_geom_opposing_normal_box_convex_and_double_sided_trimesh() {
+    let mut store = GeometryStore::new();
+    let bx = store.add_box(Vec3::new(50.0, 50.0, 50.0));
+    let cvx = store.add_convex(ConvexShape::from_box(Vec3::new(50.0, 50.0, 50.0)));
+    let single_tri = store.add_trimesh(AcceleratedTriMesh::new(
+        vec![
+            Vec3::new(-100.0, -100.0, 0.0),
+            Vec3::new(100.0, -100.0, 0.0),
+            Vec3::new(100.0, 100.0, 0.0),
+            Vec3::new(-100.0, 100.0, 0.0),
+        ],
+        vec![[0, 1, 2], [0, 2, 3]],
+        vec![0, 0],
+        false,
+    ));
+    let double_tri = store.add_trimesh(AcceleratedTriMesh::new(
+        vec![
+            Vec3::new(-100.0, -100.0, 0.0),
+            Vec3::new(100.0, -100.0, 0.0),
+            Vec3::new(100.0, 100.0, 0.0),
+            Vec3::new(-100.0, 100.0, 0.0),
+        ],
+        vec![[0, 1, 2], [0, 2, 3]],
+        vec![0, 0],
+        true,
+    ));
+
+    let mut b = StaticSceneBuilder::new(store);
+    let block = CollisionFilter::block_all();
+    b.add_body(bx, Transform::from_translation(Vec3::new(0.0, 0.0, 0.0)), block, 1);
+    b.add_body(cvx, Transform::from_translation(Vec3::new(400.0, 0.0, 0.0)), block, 2);
+    b.add_body(single_tri, Transform::from_translation(Vec3::new(800.0, 0.0, 0.0)), block, 3);
+    b.add_body(double_tri, Transform::from_translation(Vec3::new(1200.0, 0.0, 0.0)), block, 4);
+    let scene = b.build();
+    let vis = QueryFilter::by_channel(CollisionChannel::Visibility);
+
+    // Sphere (r=20) sweeping straight down onto the +X/+Z edge of the box (x=60 > 50, so contact
+    // hits the rounded edge at x=50, z=50): `normal` tilts outward in +X/+Z, while
+    // `FindBoxOpposingNormal` (0x14281f8a0) resolves `impact_normal == +Z` (walkable top face!).
+    let hb = scene
+        .sweep_sphere(Vec3::new(60.0, 0.0, 150.0), Vec3::new(60.0, 0.0, 0.0), 20.0, &vis)
+        .unwrap();
+    assert!(!hb.start_penetrating);
+    assert!(hb.normal.x > 0.3 && hb.normal.z > 0.3, "expected angled edge normal, got {:?}", hb.normal);
+    assert!((hb.impact_normal - Vec3::Z).len() < 1e-3, "expected top face +Z, got {:?}", hb.impact_normal);
+
+    // Same opposing face normal check on convex hull (`FindConvexMeshOpposingNormal` @ 0x14281ffa0).
+    let hc = scene
+        .sweep_sphere(Vec3::new(460.0, 0.0, 150.0), Vec3::new(460.0, 0.0, 0.0), 20.0, &vis)
+        .unwrap();
+    assert!(!hc.start_penetrating);
+    assert!((hc.impact_normal - Vec3::Z).len() < 1e-3, "expected convex top face +Z, got {:?}", hc.impact_normal);
+
+    // Single-sided triangle mesh culls upward sweep from behind (-Z -> +Z).
+    assert!(
+        scene
+            .sweep_sphere(Vec3::new(800.0, 0.0, -100.0), Vec3::new(800.0, 0.0, 100.0), 10.0, &vis)
+            .is_none()
+    );
+    // Double-sided triangle mesh hits from behind (-Z -> +Z) with `impact_normal == -Z`
+    // (`FindTriMeshOpposingNormal` @ 0x1428202e0).
+    let hd = scene
+        .sweep_sphere(Vec3::new(1200.0, 0.0, -100.0), Vec3::new(1200.0, 0.0, 100.0), 10.0, &vis)
+        .unwrap();
+    assert!((hd.impact_normal - Vec3::new(0.0, 0.0, -1.0)).len() < 1e-3, "got {:?}", hd.impact_normal);
+
+    // `FindGeomOpposingNormal` (0x142820790) only runs for `eSPHERE` and `eCAPSULE` sweeps
+    // (`(type & ~eCAPSULE) == eSPHERE`); `eBOX` sweeps preserve raw contact `normal` as `impact_normal`.
+    let rot_y = Quat::from_axis_angle(Vec3::Y, std::f32::consts::FRAC_PI_4);
+    let hbox = scene
+        .sweep_box(
+            Vec3::new(60.0, 0.0, 150.0),
+            Vec3::new(60.0, 0.0, 0.0),
+            Vec3::new(20.0, 20.0, 20.0),
+            rot_y,
+            &vis,
+        )
+        .unwrap();
+    assert!(!hbox.start_penetrating);
+    assert!(
+        (hbox.impact_normal - hbox.normal).len() < 1e-5,
+        "box sweep must keep raw contact normal (got impact_normal={:?}, normal={:?})",
+        hbox.impact_normal,
+        hbox.normal
+    );
+}
+
+#[test]
+fn ue4_query_edge_cases_min_len_degenerate_shape_start_pen_and_object_types() {
+    let mut store = GeometryStore::new();
+    let bx = store.add_box(Vec3::new(50.0, 50.0, 50.0));
+    let mut b = StaticSceneBuilder::new(store);
+    let mut only_dyn = CollisionFilter::block_all();
+    only_dyn.object_channel = CollisionChannel::WorldDynamic;
+    only_dyn.set_response(CollisionChannel::Visibility, crate::channel::CollisionResponse::Ignore);
+
+    b.add_body(bx, Transform::from_translation(Vec3::new(0.0, 0.0, 0.0)), CollisionFilter::block_all(), 1);
+    b.add_body(bx, Transform::from_translation(Vec3::new(10.0, 0.0, 0.0)), CollisionFilter::block_all(), 2);
+    b.add_body(bx, Transform::from_translation(Vec3::new(300.0, 0.0, 0.0)), only_dyn, 3);
+    b.add_body(bx, Transform::from_translation(Vec3::new(500.0, 0.0, 0.0)), only_dyn, 4);
+    let scene = b.build();
+
+    let vis = QueryFilter::by_channel(CollisionChannel::Visibility);
+
+    // 1. Minimum length (`<= 1e-4` = KINDA_SMALL_NUMBER): returns None (`RaycastSingle` / `GeomSweepSingle`).
+    assert!(scene.line_trace_single(Vec3::ZERO, Vec3::new(5e-5, 0.0, 0.0), &vis).is_none());
+    assert!(scene.sweep_sphere(Vec3::ZERO, Vec3::new(5e-5, 0.0, 0.0), 20.0, &vis).is_none());
+
+    // 2. Degenerate sweep shape (`radius <= 1e-4` / `half_extents <= 1e-4`) falls back to raycast
+    // (`UWorld::SweepSingle` @ 0x1428293d0).
+    let deg = scene
+        .sweep_sphere(Vec3::new(0.0, 0.0, 200.0), Vec3::new(0.0, 0.0, -200.0), 0.0, &vis)
+        .unwrap();
+    assert!((deg.impact_point.z - 50.0).abs() < 1e-3);
+
+    // 3. Start-penetrating raycast sets `location == impact_point == start` and `normal == -dir`
+    // (`ConvertQueryImpactHit` @ 0x142820de0).
+    let rpen = scene
+        .line_trace_single(Vec3::new(0.0, 0.0, 10.0), Vec3::new(0.0, 0.0, -100.0), &vis)
+        .unwrap();
+    assert!(rpen.start_penetrating);
+    assert_eq!(rpen.location, Vec3::new(0.0, 0.0, 10.0));
+    assert_eq!(rpen.impact_point, Vec3::new(0.0, 0.0, 10.0));
+    assert!((rpen.normal - Vec3::Z).len() < 1e-3);
+    assert!((rpen.impact_normal - Vec3::Z).len() < 1e-3);
+
+    // 4. `bFindInitialOverlaps == false` discards initial overlaps (`FPxQueryFilterCallbackSweep::postFilter`).
+    let no_init = QueryFilter::by_channel(CollisionChannel::Visibility).find_initial_overlaps(false);
+    assert!(
+        scene
+            .sweep_sphere(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 100.0), 10.0, &no_init)
+            .is_none()
+    );
+
+    // 5. Multi-sweep reports BOTH blocking initial overlaps at t == 0 (`0x142825bd0`), and
+    // `ConvertOverlappedShapeToImpactHit` sets `impact_point == start`.
+    let multi_pen = scene.sweep_sphere_multi(
+        Vec3::new(5.0, 0.0, 0.0),
+        Vec3::new(5.0, 0.0, 100.0),
+        10.0,
+        &vis,
+    );
+    let pen_ids: Vec<u32> = multi_pen.iter().map(|h| h.user_id).collect();
+    assert_eq!(pen_ids, vec![1, 2]);
+    assert!(multi_pen.iter().all(|h| h.start_penetrating && h.impact_point == Vec3::new(5.0, 0.0, 0.0)));
+    // `UMovementComponent::GetPenetrationAdjustment` (0x1425f0a10): fallback 0.125 when depth == 0.
+    let adj = rpen.penetration_adjustment(0.25);
+    assert!((adj.z - 0.375).abs() < 1e-4, "expected 0.125+0.25=0.375, got {:?}", adj);
+
+    // 6. Object-type query (`CalcQueryHitType` @ 0x142825a50, `word0 == 0`): ignores Visibility=Ignore
+    // on bodies 3 & 4 and hits BOTH in `line_trace_multi` (`RaycastMulti` @ 0x1428265f0).
+    let obj_filter = QueryFilter::by_object_types(CollisionChannel::WorldDynamic.bit());
+    let obj_hits = scene.line_trace_multi(Vec3::new(200.0, 0.0, 0.0), Vec3::new(600.0, 0.0, 0.0), &obj_filter);
+    let obj_ids: Vec<u32> = obj_hits.iter().map(|h| h.user_id).collect();
+    assert_eq!(obj_ids, vec![3, 4]);
 }

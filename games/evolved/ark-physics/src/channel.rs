@@ -326,21 +326,29 @@ impl CollisionFilter {
         }
     }
 
-    /// Evaluates symmetric UE4/PhysX query filtering between a trace/sweep/overlap query on
-    /// `query_channel` (with `query_block_mask`/`query_overlap_mask`) and this body.
-    ///
-    /// Matches UE4 `FCollisionQueryFilterCallback::preFilter`:
-    /// `response = min(body.response_to(query_channel), query.response_to(body.object_channel))`.
+    /// Evaluates UE4/PhysX query filtering between a trace/sweep/overlap query and this body,
+    /// matching `FPxQueryFilterCallback::CalcQueryHitType` (`0x142825a50`):
+    /// - Object-type queries (`query.object_type_query == true`, PhysX `word0 == 0`): ignore
+    ///   `body.response_to(query.channel)` and hit iff `body.object_channel` is in `query.block_mask`.
+    /// - Channel queries (`query.object_type_query == false`, PhysX `word0 == 1`): symmetric
+    ///   `min(body.response_to(query.channel), query.response_to(body.object_channel))`.
     #[inline]
     pub fn evaluate(self, query: &QueryFilter) -> CollisionResponse {
         if !self.enabled.query_enabled() {
             return CollisionResponse::Ignore;
         }
+        let obj_bit = self.object_channel.bit();
+        if query.object_type_query {
+            return if query.block_mask & obj_bit != 0 {
+                CollisionResponse::Block
+            } else {
+                CollisionResponse::Ignore
+            };
+        }
         let body_resp = self.response_to(query.channel);
         if body_resp == CollisionResponse::Ignore {
             return CollisionResponse::Ignore;
         }
-        let obj_bit = self.object_channel.bit();
         let query_resp = if query.block_mask & obj_bit != 0 {
             CollisionResponse::Block
         } else if query.overlap_mask & obj_bit != 0 {
@@ -350,6 +358,19 @@ impl CollisionFilter {
         };
         body_resp.min(query_resp)
     }
+
+    /// Evaluates query filtering for multi-hit traces/sweeps (`RaycastMulti` @ `0x1428265f0` /
+    /// `GeomSweepMulti_PhysX<0>` @ `0x142844420`), where object-type queries return `Overlap`
+    /// (`PxQueryHitType::eTOUCH`) so all matching objects along the segment are collected.
+    #[inline]
+    pub fn evaluate_multi(self, query: &QueryFilter) -> CollisionResponse {
+        let resp = self.evaluate(query);
+        if query.object_type_query && resp == CollisionResponse::Block {
+            CollisionResponse::Overlap
+        } else {
+            resp
+        }
+    }
 }
 
 /// Parameters controlling which bodies a scene query tests and whether simple or complex geometry is used.
@@ -357,13 +378,21 @@ impl CollisionFilter {
 pub struct QueryFilter {
     /// Trace/object channel of the query (e.g., `Visibility`, `WorldStatic`, `PlayerPawn`, `GroundTrace`).
     pub channel: CollisionChannel,
-    /// Object channels this query treats as blocking (default: `u32::MAX` for single-channel trace).
+    /// Object channels this query treats as blocking (default: `u32::MAX` for single-channel trace),
+    /// or the object-type bitmask when `object_type_query == true`.
     pub block_mask: u32,
     /// Object channels this query treats as overlapping.
     pub overlap_mask: u32,
     /// UE4 `FCollisionQueryParams::bTraceComplex`: when true, test complex `PxTriangleMesh` unless
     /// the body's `CollisionTraceFlag` overrides it (`UseSimpleAsComplex`).
     pub trace_complex: bool,
+    /// UE4 `FCollisionObjectQueryParams` mode (`PxFilterData::word0 == 0` in
+    /// `FPxQueryFilterCallback::CalcQueryHitType` @ `0x142825a50`).
+    pub object_type_query: bool,
+    /// UE4 `FCollisionQueryParams::bFindInitialOverlaps` (`FPxQueryFilterCallbackSweep::postFilter`
+    /// @ `0x142825bd0`): when `false`, sweep hits with `distance <= 0.0` (`start_penetrating`) are
+    /// discarded. Defaults to `true`.
+    pub find_initial_overlaps: bool,
     /// Optional body `user_id`s to skip (e.g. the querying pawn itself).
     pub ignore_user_ids: Vec<u32>,
 }
@@ -377,6 +406,22 @@ impl QueryFilter {
             block_mask: u32::MAX,
             overlap_mask: 0,
             trace_complex: false,
+            object_type_query: false,
+            find_initial_overlaps: true,
+            ignore_user_ids: Vec::new(),
+        }
+    }
+
+    /// Standard UE4 `LineTraceForObjects` / `SweepForObjects` / `OverlapForObjects` filter
+    /// (`FCollisionObjectQueryParams`, matching `CalcQueryHitType` @ `0x142825a50` `word0 == 0`).
+    pub fn by_object_types(object_type_mask: u32) -> Self {
+        Self {
+            channel: CollisionChannel::WorldStatic,
+            block_mask: object_type_mask,
+            overlap_mask: 0,
+            trace_complex: false,
+            object_type_query: true,
+            find_initial_overlaps: true,
             ignore_user_ids: Vec::new(),
         }
     }
@@ -388,12 +433,20 @@ impl QueryFilter {
             block_mask,
             overlap_mask,
             trace_complex: false,
+            object_type_query: false,
+            find_initial_overlaps: true,
             ignore_user_ids: Vec::new(),
         }
     }
 
     pub fn complex(mut self, trace_complex: bool) -> Self {
         self.trace_complex = trace_complex;
+        self
+    }
+
+    /// Sets `FCollisionQueryParams::bFindInitialOverlaps` (default `true`).
+    pub fn find_initial_overlaps(mut self, find: bool) -> Self {
+        self.find_initial_overlaps = find;
         self
     }
 
