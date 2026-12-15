@@ -7,6 +7,7 @@ pub mod diag_report;
 pub mod flags;
 pub mod gate;
 pub mod handover;
+pub mod join;
 pub mod kv;
 pub mod log_sink;
 pub mod map_social;
