@@ -6,12 +6,22 @@
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const TRAIL_MAX: usize = 40;
 const LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
+/// UI thread blocked longer than this is reported as an `app_freeze`.
+pub const FREEZE_THRESHOLD_MS: u64 = 2_000;
+const WATCHDOG_POLL: Duration = Duration::from_millis(500);
 
 static TRAIL: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+static WATCHDOG_EPOCH: OnceLock<Instant> = OnceLock::new();
+static WATCHDOG_SPAWNED: AtomicBool = AtomicBool::new(false);
+static UI_ACTIVE: AtomicBool = AtomicBool::new(false);
+static UI_PAUSED: AtomicBool = AtomicBool::new(false);
+static UI_BEAT_MS: AtomicU64 = AtomicU64::new(0);
 
 fn dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK"))
@@ -23,6 +33,11 @@ pub fn crash_path() -> Option<PathBuf> {
 
 pub fn log_path() -> Option<PathBuf> {
     dir().map(|d| d.join("app.log"))
+}
+
+/// Current byte length of `app.log` (opt-in starts here so pre-consent history is never sent).
+pub fn log_len() -> u64 {
+    log_path().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len())
 }
 
 fn unix_now() -> u64 {
@@ -47,6 +62,144 @@ pub fn note(line: impl Into<String>) {
             let _ = writeln!(f, "{line}");
         }
     }
+}
+
+/// Record an app error shown to the player or returned by a task, and wake diagnostics to send at once.
+pub fn note_error(source: &str, msg: &str) {
+    let clean = msg.replace(['\r', '\n'], " ");
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return;
+    }
+    note(format!("ERROR [{source}] {clean}"));
+    crate::diagnostics::wake_background();
+}
+
+/// Record a UI-thread freeze (> 2 s) detected by the watchdog thread, and wake diagnostics at once.
+pub fn note_freeze(blocked_ms: u64, ongoing: bool) {
+    let ctx = TRAIL
+        .try_lock()
+        .ok()
+        .and_then(|t| {
+            t.iter()
+                .rev()
+                .filter_map(|l| l.split_once(' ').map(|(_, body)| body))
+                .find(|body| !body.starts_with("FREEZE "))
+                .map(|s| s.chars().take(120).collect::<String>())
+        })
+        .unwrap_or_default();
+    let flag = u8::from(ongoing);
+    if ctx.is_empty() {
+        note(format!("FREEZE blocked_ms={blocked_ms} ongoing={flag}"));
+    } else {
+        note(format!("FREEZE blocked_ms={blocked_ms} ongoing={flag} last={ctx}"));
+    }
+    crate::diagnostics::wake_background();
+}
+
+/// Pure UI freeze state machine (unit-tested without sleeps).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FreezeWatchdog {
+    last_beat_ms: u64,
+    in_freeze: bool,
+    peak_ms: u64,
+    next_report_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreezeEvent {
+    Ongoing { blocked_ms: u64 },
+    Recovered { blocked_ms: u64 },
+}
+
+impl FreezeWatchdog {
+    pub fn poll(&mut self, now_ms: u64, beat_ms: u64, paused: bool) -> Option<FreezeEvent> {
+        if paused {
+            self.last_beat_ms = now_ms;
+            self.in_freeze = false;
+            self.peak_ms = 0;
+            self.next_report_ms = 0;
+            return None;
+        }
+        if beat_ms > self.last_beat_ms {
+            let was_frozen = self.in_freeze;
+            let peak = self.peak_ms.max(beat_ms.saturating_sub(self.last_beat_ms));
+            self.last_beat_ms = beat_ms;
+            self.in_freeze = false;
+            self.peak_ms = 0;
+            self.next_report_ms = 0;
+            return (was_frozen && peak >= FREEZE_THRESHOLD_MS).then_some(FreezeEvent::Recovered { blocked_ms: peak });
+        }
+        let blocked_ms = now_ms.saturating_sub(self.last_beat_ms);
+        if blocked_ms < FREEZE_THRESHOLD_MS {
+            return None;
+        }
+        self.peak_ms = self.peak_ms.max(blocked_ms);
+        if !self.in_freeze {
+            self.in_freeze = true;
+            self.next_report_ms = 10_000;
+            return Some(FreezeEvent::Ongoing { blocked_ms });
+        }
+        if blocked_ms >= self.next_report_ms {
+            self.next_report_ms = match self.next_report_ms {
+                0..=10_000 => 30_000,
+                10_001..=30_000 => 60_000,
+                n => n.saturating_add(60_000),
+            };
+            return Some(FreezeEvent::Ongoing { blocked_ms });
+        }
+        None
+    }
+}
+
+fn watchdog_now_ms() -> u64 {
+    WATCHDOG_EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+/// Called from the GUI message loop (`WM_TIMER`, `WM_PAINT`, `WM_JOB_DONE`) to mark the UI thread alive.
+pub fn ui_heartbeat() {
+    UI_BEAT_MS.store(watchdog_now_ms(), Relaxed);
+}
+
+/// Pause/resume freeze checks around blocking OS modal dialogs (e.g. folder picker).
+pub fn pause_ui_watchdog(paused: bool) {
+    UI_PAUSED.store(paused, Relaxed);
+    if !paused {
+        ui_heartbeat();
+    }
+}
+
+/// Spawn the UI freeze watchdog thread once (GUI mode only, not `--screenshot`).
+pub fn start_ui_watchdog() {
+    ui_heartbeat();
+    UI_ACTIVE.store(true, Relaxed);
+    if WATCHDOG_SPAWNED.swap(true, Relaxed) {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("openark-ui-watchdog".into()).spawn(|| {
+        let mut wd = FreezeWatchdog {
+            last_beat_ms: watchdog_now_ms(),
+            ..Default::default()
+        };
+        while UI_ACTIVE.load(Relaxed) {
+            std::thread::sleep(WATCHDOG_POLL);
+            if !UI_ACTIVE.load(Relaxed) {
+                break;
+            }
+            let now_ms = watchdog_now_ms();
+            let beat_ms = UI_BEAT_MS.load(Relaxed);
+            let paused = UI_PAUSED.load(Relaxed);
+            match wd.poll(now_ms, beat_ms, paused) {
+                Some(FreezeEvent::Ongoing { blocked_ms }) => note_freeze(blocked_ms, true),
+                Some(FreezeEvent::Recovered { blocked_ms }) => note_freeze(blocked_ms, false),
+                None => {}
+            }
+        }
+    });
+}
+
+pub fn stop_ui_watchdog() {
+    UI_ACTIVE.store(false, Relaxed);
 }
 
 fn trail() -> Vec<String> {
@@ -187,5 +340,19 @@ mod tests {
     fn frames_keep_our_code_and_drop_std() {
         let bt = "   0: std::backtrace::Backtrace::force_capture\n   1: ark_patcher::gui::tiny_walkthrough::advance\n             at src\\gui\\tiny_walkthrough.rs:12\n   2: core::ops::function::FnOnce::call_once\n";
         assert_eq!(frames_from(bt), vec!["ark_patcher::gui::tiny_walkthrough::advance".to_string()]);
+    }
+
+    #[test]
+    fn freeze_watchdog_reports_over_2s_repeats_and_recovers() {
+        let mut wd = FreezeWatchdog::default();
+        assert_eq!(wd.poll(500, 500, false), None);
+        assert_eq!(wd.poll(2_400, 500, false), None); // 1.9 s < 2 s
+        assert_eq!(wd.poll(2_500, 500, false), Some(FreezeEvent::Ongoing { blocked_ms: 2_000 }));
+        assert_eq!(wd.poll(5_000, 500, false), None); // throttled until 10 s
+        assert_eq!(wd.poll(10_500, 500, false), Some(FreezeEvent::Ongoing { blocked_ms: 10_000 }));
+        assert_eq!(wd.poll(12_000, 12_000, false), Some(FreezeEvent::Recovered { blocked_ms: 11_500 }));
+        // Paused resets without reporting.
+        assert_eq!(wd.poll(20_000, 12_000, true), None);
+        assert_eq!(wd.poll(21_000, 12_000, false), None);
     }
 }

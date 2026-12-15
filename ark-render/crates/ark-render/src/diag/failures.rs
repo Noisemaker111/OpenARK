@@ -36,11 +36,36 @@ const TRAVEL_FAIL_NAMES: [&str; 12] = [
 ];
 
 fn record_failure(event_kind: &str, code: i32, kname: &str, error: *const FString) {
-    let summary = redact_secrets(&format!("{kname}: {}", read_fstring(error)));
+    let reason = redact_secrets(&read_fstring(error));
+    let summary = format!("{kname}: {reason}");
     crate::log(&format!("diag: {} {summary}", event_kind.to_ascii_uppercase()));
     crate::report::record_error(&format!("{event_kind}: {summary}"));
-    crate::join_overlay::on_join_failed(&summary);
-    event(event_kind, &summary, &format!("\"code\":{code},\"type\":\"{kname}\""));
+    let ctx = crate::join_overlay::on_join_failed_context(&summary);
+    let mut extra = format!(
+        "\"code\":{code},\"type\":\"{kname}\",\"reason\":\"{}\",\"stage\":\"{}\",\"elapsed_ms\":{},\"stage_ms\":{},\"bytes_read\":{},\"stream_wire_bytes\":{},\"stream_rate_bps\":{},\"mods_state\":\"{}\",\"mods_ready\":{},\"mods_total\":{},\"mods_mb\":{}",
+        crate::diag::json_escape(&reason),
+        ctx.stage,
+        ctx.elapsed_ms,
+        ctx.stage_ms,
+        ctx.bytes_read,
+        ctx.stream_wire_bytes,
+        ctx.stream_rate_bps,
+        crate::diag::json_escape(&ctx.mods_state),
+        ctx.mods_ready,
+        ctx.mods_total,
+        ctx.mods_mb,
+    );
+    if !ctx.map.is_empty() {
+        extra.push_str(&format!(",\"map\":\"{}\"", crate::diag::json_escape(&ctx.map)));
+    }
+    if let Some(ms) = &ctx.milestones {
+        extra.push_str(&format!(
+            ",\"query_ms\":{},\"update_ms\":{},\"modsync_ms\":{},\"connect_ms\":{},\"steam_ticket_ms\":{},\"load_mods_ms\":{},\"load_map_ms\":{},\"spawn_ms\":{},\"total_ms\":{}",
+            ms.query_ms, ms.update_ms, ms.modsync_ms, ms.connect_ms, ms.steam_ticket_ms,
+            ms.load_mods_ms, ms.load_map_ms, ms.spawn_ms, ms.total_ms,
+        ));
+    }
+    event(event_kind, &summary, &extra);
     if let Ok(mut g) = LAST_FAILURE.lock() {
         g.get_or_insert(summary);
     }

@@ -117,15 +117,45 @@ fn lparam_xy(lp: LPARAM) -> (i32, i32) {
     (x, y)
 }
 
+fn observe_ui_state(st: &AppState) {
+    thread_local! {
+        static LAST_ERR: RefCell<Option<String>> = const { RefCell::new(None) };
+        static LAST_BUSY: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+    LAST_ERR.with(|last| {
+        let mut last = last.borrow_mut();
+        if *last != st.error_message {
+            if let Some(err) = st.error_message.as_deref() {
+                crate::app_crash::note_error("ui", err);
+            }
+            *last = st.error_message.clone();
+        }
+    });
+    LAST_BUSY.with(|last| {
+        let mut last = last.borrow_mut();
+        if *last != st.busy_message {
+            if let Some(busy) = st.busy_message.as_deref() {
+                crate::app_crash::note(format!("busy {busy}"));
+            }
+            *last = st.busy_message.clone();
+        }
+    });
+}
+
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_JOB_DONE => {
+            crate::app_crash::ui_heartbeat();
             // A job thread finished: poll now instead of waiting for the
             // 250 ms timer backstop. Handler shared with the timer below.
             let changed = STATE.with(|c| {
-                c.try_borrow_mut()
-                    .ok()
-                    .is_some_and(|mut b| b.as_mut().is_some_and(|s| s.poll() || s.tick_game_watch() || s.check_search_debounce()))
+                c.try_borrow_mut().ok().is_some_and(|mut b| {
+                    b.as_mut().is_some_and(|s| {
+                        let ch = s.poll() || s.tick_game_watch() || s.check_search_debounce();
+                        observe_ui_state(s);
+                        ch
+                    })
+                })
             });
             if changed {
                 InvalidateRect(hwnd, std::ptr::null(), 0);
@@ -133,12 +163,16 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER => {
+            crate::app_crash::ui_heartbeat();
             // Timer backstop (250 ms) for anything that missed its wake,
             // plus the Workshop search debounce deadline.
             let changed = STATE.with(|c| {
                 c.try_borrow_mut().ok().is_some_and(|mut b| {
-                    b.as_mut()
-                        .is_some_and(|s| s.poll() | s.tick_game_watch() | s.tick_tiny_walkthrough() || s.check_search_debounce() || s.maybe_load_more())
+                    b.as_mut().is_some_and(|s| {
+                        let ch = s.poll() | s.tick_game_watch() | s.tick_tiny_walkthrough() || s.check_search_debounce() || s.maybe_load_more();
+                        observe_ui_state(s);
+                        ch
+                    })
                 })
             });
             if changed {
@@ -227,11 +261,17 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_CREATE => {
-            STATE.with(|c| {
+            let is_shot = STATE.with(|c| {
                 if let Some(s) = c.borrow_mut().as_mut() {
                     s.lib.hwnd = hwnd as usize;
+                    s.screenshot_path.is_some()
+                } else {
+                    true
                 }
             });
+            if !is_shot {
+                crate::app_crash::start_ui_watchdog();
+            }
             windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(hwnd, 1, 250, None);
             // Use the native window caption instead of another navigation bar.
             let dark_mode: i32 = 1;
@@ -644,7 +684,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 .map(|s| format!("Select {} install folder", s.game.display_name()))
                                 .unwrap_or_else(|| "Select ARK install folder".into())
                         });
-                        if let Some(chosen) = pick_folder_dialog(hwnd, &title) {
+                        crate::app_crash::pause_ui_watchdog(true);
+                        let picked = pick_folder_dialog(hwnd, &title);
+                        crate::app_crash::pause_ui_watchdog(false);
+                        if let Some(chosen) = picked {
                             STATE.with(|c| {
                                 if let Some(s) = c.borrow_mut().as_mut() {
                                     s.game_dir_override = Some(chosen);
@@ -824,6 +867,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_PAINT => {
+            crate::app_crash::ui_heartbeat();
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
             let mut rc: RECT = std::mem::zeroed();
@@ -842,6 +886,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let mut finish_screenshot = false;
             STATE.with(|cell| {
                 if let Some(st) = cell.borrow_mut().as_mut() {
+                    observe_ui_state(st);
                     if let Some(rgba) = render_window_into_dib(hdc, w, h, dpi, st) {
                         if let Some(path) = st.screenshot_path.clone() {
                             let _ = save_rgba_png(&path, w as u32, h as u32, &rgba);
@@ -859,6 +904,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_DESTROY => {
+            crate::app_crash::stop_ui_watchdog();
             PostQuitMessage(0);
             0
         }

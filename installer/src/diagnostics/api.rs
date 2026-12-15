@@ -31,7 +31,7 @@ pub struct StatusOut {
 fn status_of(st: &DiagState, now: u64) -> StatusOut {
     let line = if st.enabled {
         format!(
-            "Diagnostics are on: crashes, join failures, hitches and stream stats go to the OpenARK servers (scrubbed). {} report(s) waiting.",
+            "Diagnostics are on: app steps, crashes, freezes, join stages, mods, hitches and stream stats go to the OpenARK servers (scrubbed). {} report(s) waiting.",
             st.queue.len()
         )
     } else {
@@ -90,8 +90,16 @@ impl Command for DiagOn {
     fn run(ctx: &Ctx, _: NoArgs) -> Result<StatusOut, String> {
         let mut st = super::load();
         let now = super::now_unix();
-        super::turn_on(&mut st, &super::installs(&ctx.cfg, ctx.game), now);
+        let was_on = st.enabled;
+        let insts = super::installs(&ctx.cfg, ctx.game);
+        super::turn_on(&mut st, &insts, now);
+        if !was_on {
+            let scrubber = super::local_scrubber(&ctx.cfg);
+            st.enqueue(super::switch_on_report(&st, now, &scrubber));
+            let _ = super::send_queued(&mut st, now);
+        }
         super::save(&st)?;
+        super::wake_background();
         Ok(status_of(&st, now))
     }
     fn text(v: &Value) -> String {
@@ -148,11 +156,17 @@ impl Command for DiagSendNow {
         }
         let insts = super::installs(&ctx.cfg, ctx.game);
         let scrubber = super::local_scrubber(&ctx.cfg);
-        let built = super::collect_into(&mut st, &insts, &scrubber, SystemTime::now(), !a.dry_run);
+        let now_sys = SystemTime::now();
+        let now = super::collect::unix(now_sys);
+        let mut built = super::collect_into(&mut st, &insts, &scrubber, now_sys, !a.dry_run);
+        if let Some(log_path) = crate::app_crash::log_path() {
+            if let Some(r) = super::collect_app_log(&mut st, &log_path, &scrubber, now, !a.dry_run) {
+                built.push(r);
+            }
+        }
         for r in built {
             st.enqueue(r);
         }
-        let now = super::now_unix();
         if a.dry_run {
             let n = st.queue.len();
             return Ok(SendOut {

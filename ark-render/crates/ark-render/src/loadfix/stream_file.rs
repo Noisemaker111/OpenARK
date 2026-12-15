@@ -32,7 +32,7 @@ pub(crate) use handle::{FStreamFileHandle, live_handle_count};
 #[allow(unused_imports)]
 pub use prefetch::{StreamThrashTracker, on_game_context, score_sublevel_for_prefetch, tick_spatial_prefetch};
 #[allow(unused_imports)]
-pub(crate) use prefetch::record_stream_read_outcome;
+pub(crate) use prefetch::{log_stage_snapshot, quick_io_stats, record_stream_read_outcome};
 pub(crate) use transport::WinHttpRangeTransport;
 
 // ---------------------------------------------------------------------------

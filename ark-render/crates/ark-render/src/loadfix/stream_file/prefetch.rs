@@ -263,6 +263,27 @@ pub(super) fn log_milestone(tag: &str, map: &str) {
     crate::diag::event("stream_stats", &format!("stream milestone {tag}"), &extra);
 }
 
+/// Fast per-stage `stream_stats` snapshot (no filesystem walk; uses in-memory `l2_bytes`),
+/// safe to call on join-stage transitions.
+pub(crate) fn log_stage_snapshot(tag: &str, map: &str) {
+    if !is_active() {
+        return;
+    }
+    let Some(c) = client() else { return };
+    let m = c.metrics();
+    let extra = format_metrics_json(tag, map, &m, m.l2_bytes as u64);
+    crate::diag::event("stream_stats", &format!("stream stage {tag}"), &extra);
+}
+
+/// Fast O(1) `(wire_bytes_fetched, raw_bytes_served)` for join pulse / failure snapshots.
+pub(crate) fn quick_io_stats() -> Option<(u64, u64)> {
+    if !is_active() {
+        return None;
+    }
+    let m = client()?.metrics();
+    Some((m.wire_bytes_fetched, m.raw_bytes_served))
+}
+
 /// Called from `bench/probe.rs` when map / loading / pawn state transitions.
 /// Logs exact streamed bytes & latency milestones at MainMenu and world spawn, and resets
 /// per-map spawn/velocity state on map travel (e.g. TheIsland -> Ragnarok -> Gen2 -> Fjordur).
