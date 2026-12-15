@@ -99,6 +99,22 @@ export function overflowHosts(env: Record<string, string | undefined> = process.
     .filter((s) => Boolean(s) && s !== SSH_HOST);
 }
 
+/** First dedicated off-box parity host (`game-server` by default), or `SSH_HOST` when off-box hosts are disabled. */
+export function defaultParityHost(env: Record<string, string | undefined> = process.env): string {
+  return overflowHosts(env)[0] ?? SSH_HOST;
+}
+
+/** Resolved parity host: explicit `--host` wins, else `defaultParityHost()`; capacity probing/fallback stays in `selectParityHost`. */
+export function resolveParityHost(explicitHost?: string, env: Record<string, string | undefined> = process.env): string {
+  return explicitHost?.trim() || defaultParityHost(env);
+}
+
+/** Env for every build/stage subprocess of a parity run: forces `ARK_SSH_HOST` (read by ssh.ts at import) to the parity host,
+ *  so `vps build`/stage/upload never leak to build-box (`SSH_HOST`) unless the parity host IS build-box. Pure: never mutates `base`. */
+export function parityBuildEnv(host: string, base: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  return { ...base, ARK_SSH_HOST: host };
+}
+
 export interface HostCapacity {
   host: string;
   snap: HostSnap;

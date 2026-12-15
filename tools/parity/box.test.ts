@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { finalLine } from "./box.ts";
-import { bundleBox, computeSpilloverArgs, downScript, launchScript, needsSpillover, overflowHosts, parseStatus, sections, statusScript } from "./remote.ts";
+import { SSH_HOST } from "../../ark-render/tools/lib/ssh.ts";
+import { bundleBox, computeSpilloverArgs, defaultParityHost, downScript, launchScript, needsSpillover, overflowHosts, parityBuildEnv, parseStatus, resolveParityHost, sections, statusScript } from "./remote.ts";
 import { type ParityRunPlan, runRustParityPlan, rustMeasureScript, rustServerArgs, rustTeardownScript } from "./rust-engine.ts";
 import {
   claimCpusScript,
@@ -136,6 +137,26 @@ describe("off-box spillover decisions", () => {
     expect(computeSpilloverArgs("/srv/ark/parity/runs/abc123", 4)).toEqual([
       "compute", "run", "--need", "quiet,os=linux,ram=24g,cores=8", "--", "bun", "/srv/ark/parity/runs/abc123/box.js", "/srv/ark/parity/runs/abc123",
     ]);
+  });
+
+  // Stage 120: the resolved parity host must reach every build/stage command as ARK_SSH_HOST so
+  // `openark parity run` (default game-server or explicit --host) never builds on build-box.
+  test("default and explicit parity hosts propagate into the build env (ARK_SSH_HOST)", () => {
+    expect(defaultParityHost({})).toBe("game-server");
+    expect(defaultParityHost({ ARK_PARITY_OVERFLOW_HOSTS: "" })).toBe(SSH_HOST);
+    expect(resolveParityHost(undefined, {})).toBe("game-server");
+    expect(resolveParityHost("  ", {})).toBe("game-server");
+    expect(resolveParityHost("other-box", {})).toBe("other-box");
+
+    for (const host of ["game-server", "other-box"]) {
+      const base = { KEEP: "1", ARK_SSH_HOST: "build-box" };
+      const env = parityBuildEnv(host, base);
+      expect(env.ARK_SSH_HOST).toBe(host);
+      expect(env.KEEP).toBe("1");
+      expect(base.ARK_SSH_HOST).toBe("build-box"); // pure: base untouched
+    }
+    expect(parityBuildEnv(resolveParityHost(undefined, {})).ARK_SSH_HOST).toBe("game-server");
+    expect(parityBuildEnv(resolveParityHost("other-box", {})).ARK_SSH_HOST).toBe("other-box");
   });
 });
 
