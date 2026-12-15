@@ -309,9 +309,16 @@ impl GameplayWorld {
         bp_host.vm_to_world.clear();
         bp_host.world_to_vm.clear();
 
+        // 15 cm^2 tolerance accounts for cooked landscape heightfield vs client PhysX mesh
+        // triangulation deltas while still correcting real desyncs/teleports.
+        let net_move_config = NetworkConfig {
+            player_position_error_tolerance_override: 225.0,
+            ..NetworkConfig::default()
+        };
+
         Self {
             rules,
-            net_move_config: NetworkConfig::default(),
+            net_move_config,
             stasis: StasisManager::default(),
             rng: DeterministicRng::new(0xA8C0_5EED_2026_1215),
             players: HashMap::new(),
@@ -861,10 +868,15 @@ impl GameplayWorld {
             ArkProfile::new_minimal(&sid_key, steam_id, &player_name, &player_name, None, "TheIsland")
         });
 
+        // Stock `PlayerPawnTest_Male_C` base walk speed (442 cm/s).
+        let move_cfg = MovementConfig {
+            max_walk_speed: 442.0,
+            ..MovementConfig::default()
+        };
         let mut movement = CharacterMovement::new(
             MoveVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
             CapsuleShape::default(),
-            MovementConfig::default(),
+            move_cfg,
         );
         movement.set_movement_mode(MovementMode::Walking, 0);
 

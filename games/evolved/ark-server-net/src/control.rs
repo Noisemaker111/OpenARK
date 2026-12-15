@@ -864,6 +864,10 @@ impl HandshakeDriver {
                 self.net_speed = clamped;
                 out.push(HandshakeEvent::UpdateNetSpeed(clamped));
             }
+            (HandshakeState::AwaitingJoin, ControlMessage::ArkModInfo { .. }) => {
+                // Real `ShooterGame.exe` sends `NMT_ArkModInfo(id=0, name="alive")` keepalive
+                // heartbeats while loading Workshop mods in `AwaitingJoin` before `NMT_Join`.
+            }
             (HandshakeState::AwaitingJoin, ControlMessage::Join { join_token }) => {
                 self.state = HandshakeState::Joined;
                 out.push(HandshakeEvent::SpawnPlayerController {
@@ -1028,6 +1032,19 @@ mod tests {
 
         let evs = h.on_message(ControlMessage::Netspeed { net_speed: 50_000 }, &cfg, 0);
         assert_eq!(evs, vec![HandshakeEvent::UpdateNetSpeed(50_000)]);
+
+        // Client keepalive heartbeat while loading Workshop mods must not disconnect.
+        let evs = h.on_message(
+            ControlMessage::ArkModInfo {
+                mod_id: 0,
+                mod_name: "alive".into(),
+                mod_guid: Guid::ZERO,
+            },
+            &cfg,
+            0,
+        );
+        assert!(evs.is_empty());
+        assert_eq!(h.state, HandshakeState::AwaitingJoin);
 
         let evs = h.on_message(ControlMessage::Join { join_token: 77 }, &cfg, 0);
         assert_eq!(h.state, HandshakeState::Joined);

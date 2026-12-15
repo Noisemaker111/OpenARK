@@ -25,7 +25,9 @@ use ark_server_net::stock_layouts::{
     stock_rpc_indices,
 };
 use ark_server_net::trace::NetTraceWriter;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use ark_world::World;
+use ark_world::store::{ObjectId, ObjectKind};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
@@ -42,15 +44,44 @@ pub enum PendingRpc {
     ServerChat {
         connection_id: u32,
         message: String,
+        send_mode: u8,
     },
     ServerRequestRespawn {
         connection_id: u32,
+    },
+    ServerRequestActorItems {
+        connection_id: u32,
+        inventory_guid: NetworkGuid,
+        inventory_items: bool,
+        is_first_spawn: bool,
+    },
+    ServerEquipPawnItem {
+        connection_id: u32,
+        item_id1: u32,
+        item_id2: u32,
+    },
+    ServerCraftItem {
+        connection_id: u32,
+        inventory_guid: NetworkGuid,
+        item_id1: u32,
+        item_id2: u32,
+    },
+    ServerRequestLevelUp {
+        connection_id: u32,
+        status_comp_guid: NetworkGuid,
+        stat_index: u8,
+    },
+    ServerMultiUse {
+        connection_id: u32,
+        target_guid: NetworkGuid,
+        use_index: i32,
     },
 }
 
 /// Per-connection state updated by stock post-`NMT_Join` inbound RPCs
 /// (`ServerAcknowledgePossession`, `ServerUpdateCamera`, `ServerNotifyLoadedWorld`,
-/// `ServerShortTimeout`, `ServerMoveDual`, `ServerMoveOld`, `ServerCheat`/`ServerExec`).
+/// `ServerShortTimeout`, `ServerMoveDual`, `ServerMoveOld`, `ServerCheat`/`ServerExec`,
+/// `ServerReadMessageOFTheDay`, `ServerRequestActorItems`, `ServerRequestDinoOrderGroups`).
 #[derive(Clone, Debug, Default)]
 pub struct ConnectionRpcState {
     pub acknowledged_pawn: Option<NetworkGuid>,
@@ -61,6 +92,13 @@ pub struct ConnectionRpcState {
     pub server_move_count: u64,
     pub server_move_dual_count: u64,
     pub server_move_old_count: u64,
+    pub read_motd_count: u64,
+    pub request_actor_items_count: u64,
+    pub request_dino_order_groups_count: u64,
+    pub equip_item_count: u64,
+    pub craft_item_count: u64,
+    pub level_up_count: u64,
+    pub multi_use_count: u64,
     pub exec_commands: Vec<String>,
 }
 
@@ -101,6 +139,14 @@ pub struct NetworkRuntime {
     pub archetype_structure: NetworkGuid,
     pub archetype_game_state: NetworkGuid,
     pub game_state_guid: NetworkGuid,
+    /// Lowercased Blueprint asset stem -> UE package path (e.g. `dodo_character_bp` ->
+    /// `/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP`), populated from VFS at boot.
+    pub class_vpaths: HashMap<String, String>,
+    /// Cached real cooked Blueprint archetype NetGUIDs keyed by short class name (`Dodo_Character_BP_C`).
+    pub blueprint_archetypes: HashMap<String, NetworkGuid>,
+    /// Live `ark-world` `ObjectId` -> replicated `DedicatedNetServer` `NetworkGuid` for nearby
+    /// wild/tamed dinos and structures.
+    pub world_to_net_guid: HashMap<ObjectId, NetworkGuid>,
 }
 
 impl NetworkRuntime {
@@ -244,7 +290,7 @@ impl NetworkRuntime {
         let archetype_game_state = stock_guids.shooter_game_state_archetype;
 
         // Spawn real stock UE 4.5 / ARK world singletons (`AWorldSettings`, `ADayCycleManager`,
-        // `AShooterGameState`).
+        // `AShooterGameState`). `DayTime` is in seconds (`0..86400`; `43_200.0` = sunny noon).
         let world_singletons = udp.net.spawn_world_singletons(
             &stock_guids,
             &session_name_for_gs,
@@ -276,6 +322,9 @@ impl NetworkRuntime {
             archetype_structure,
             archetype_game_state,
             game_state_guid,
+            class_vpaths: HashMap::new(),
+            blueprint_archetypes: HashMap::new(),
+            world_to_net_guid: HashMap::new(),
         })
     }
 
@@ -364,7 +413,8 @@ impl NetworkRuntime {
     /// `DayNumber`, `NumPlayerConnected`).
     pub fn update_game_state(&mut self, world_time_secs: f64) {
         let day_num = ((world_time_secs.max(0.0) / 2880.0).floor() as i32) + 1;
-        let day_time = ((43_200.0 + world_time_secs * 30.0) % 86_400.0) as f32;
+        // `AShooterGameState::DayTime` is in seconds (`0..86400`; `43_200.0` = 12:00 noon).
+        let day_time = (43_200.0 + (world_time_secs.max(0.0) * 30.0) % 14_400.0) as f32;
         let connected = self.udp.net.joined_player_count() as i32;
         self.udp
             .net
@@ -412,6 +462,285 @@ impl NetworkRuntime {
         self.udp
             .net
             .set_actor_property(guid, "ReplicatedMovement", PropValue::RepMovement(rm));
+    }
+
+    /// Populates the Blueprint asset stem -> UE package path index from VFS for dynamic
+    /// `NetGuidCache` archetype registration of real wild dinos and structures.
+    pub fn set_class_vpaths(&mut self, stem_to_vpath: HashMap<String, String>) {
+        self.class_vpaths.clear();
+        for (stem, vpath) in stem_to_vpath {
+            let trimmed = vpath
+                .strip_suffix(".uasset")
+                .or_else(|| vpath.strip_suffix(".UASSET"))
+                .unwrap_or(&vpath);
+            self.class_vpaths.insert(stem, trimmed.to_string());
+        }
+    }
+
+    /// Resolves a real cooked Blueprint archetype NetGUID for `class_name` (e.g.,
+    /// `Dodo_Character_BP_C` -> `/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Default__Dodo_Character_BP_C`).
+    /// Returns `None` if no real cooked package path is known (never falls back to abstract C++).
+    pub fn resolve_blueprint_archetype(&mut self, class_name: &str) -> Option<NetworkGuid> {
+        if let Some(&g) = self.blueprint_archetypes.get(class_name) {
+            return Some(g);
+        }
+        if !class_name.ends_with("_C") {
+            return None;
+        }
+        let stem_lower = class_name
+            .strip_suffix("_C")
+            .unwrap_or(class_name)
+            .to_ascii_lowercase();
+        let pkg_path = self
+            .class_vpaths
+            .get(&stem_lower)
+            .cloned()
+            .or_else(|| canonical_blueprint_package_path(&stem_lower).map(str::to_string))?;
+        let (_, _, arch_guid) = self.udp.net.guid_cache.register_class_and_archetype(
+            &pkg_path,
+            class_name,
+            Guid::ZERO,
+        );
+        self.blueprint_archetypes
+            .insert(class_name.to_string(), arch_guid);
+        Some(arch_guid)
+    }
+
+    /// Synchronizes nearby live wild/tamed dinos and structures within net relevancy distance
+    /// (`15,000 cm` = 150 m) of any connected player into `DedicatedNetServer` using their real
+    /// cooked Blueprint archetypes and live `ReplicatedMovement` transforms.
+    pub fn sync_nearby_world_actors(
+        &mut self,
+        world: &World,
+        gameplay: &crate::gameplay_world::GameplayWorld,
+    ) -> usize {
+        const RELEVANCY_RADIUS_CM: f32 = 24_000.0;
+        const DESPAWN_RADIUS_SQ_CM: f32 = 28_000.0 * 28_000.0;
+        const MAX_REPLICATED_DINOS: usize = 48;
+        const MAX_REPLICATED_STRUCTURES: usize = 48;
+
+        if gameplay.players.is_empty() {
+            return self.world_to_net_guid.len();
+        }
+        let viewer_positions: Vec<[f32; 3]> = gameplay
+            .players
+            .values()
+            .map(|p| {
+                let l = p.movement.location;
+                [l.x, l.y, l.z]
+            })
+            .collect();
+
+        // Collect candidate dinos & structures near any connected player, sorted by distance.
+        let mut dino_candidates: Vec<(f32, ObjectId)> = Vec::new();
+        let mut struct_candidates: Vec<(f32, ObjectId)> = Vec::new();
+        let mut seen: HashSet<ObjectId> = HashSet::new();
+        for &vpos in &viewer_positions {
+            for id in world.objects().query_radius(vpos, RELEVANCY_RADIUS_CM) {
+                if !seen.insert(id) || !world.objects().is_active(id) {
+                    continue;
+                }
+                let Some(loc) = world.objects().location_of(id) else {
+                    continue;
+                };
+                let dx = loc[0] - vpos[0];
+                let dy = loc[1] - vpos[1];
+                let dz = loc[2] - vpos[2];
+                let d2 = dx * dx + dy * dy + dz * dz;
+                let is_dino = world.objects().kind_of(id) == Some(ObjectKind::Dino)
+                    || gameplay.dino_stubs.contains_key(&id);
+                let is_struct = world.objects().kind_of(id) == Some(ObjectKind::Structure)
+                    || gameplay.structures.contains_key(&id);
+                if is_dino {
+                    dino_candidates.push((d2, id));
+                } else if is_struct {
+                    struct_candidates.push((d2, id));
+                }
+            }
+        }
+        dino_candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        dino_candidates.truncate(MAX_REPLICATED_DINOS);
+        struct_candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        struct_candidates.truncate(MAX_REPLICATED_STRUCTURES);
+
+        // Spawn or update nearby dinos with their actual cooked Blueprint archetypes.
+        for (_, id) in dino_candidates {
+            let Some(loc) = world.objects().location_of(id) else {
+                continue;
+            };
+            if let Some(&guid) = self.world_to_net_guid.get(&id) {
+                let vel = gameplay
+                    .active_dinos
+                    .get(&id)
+                    .map(|ai| [ai.velocity.x, ai.velocity.y, ai.velocity.z])
+                    .unwrap_or([0.0; 3]);
+                self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
+                continue;
+            }
+            let Some(cls_ref) = world.objects().class_of(id) else {
+                continue;
+            };
+            let cls_name = world.names().resolve(cls_ref);
+            let Some(arch_guid) = self.resolve_blueprint_archetype(&cls_name) else {
+                continue;
+            };
+            let actor_name = format!("{}_{}", cls_name.trim_end_matches("_C"), id.index);
+            if let Ok(guid) = self.udp.net.spawn_actor(
+                "Dino_Character_BP_C",
+                arch_guid,
+                actor_name,
+                NetVec3::new(loc[0], loc[1], loc[2]),
+                NetRotator {
+                    pitch: loc[3],
+                    yaw: loc[4],
+                    roll: loc[5],
+                },
+            ) {
+                if let Some(a) = self.udp.net.actors.get_mut(&guid) {
+                    a.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
+                    a.meta.net_priority = 2.0;
+                }
+                self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
+                self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "bReplicateMovement", PropValue::Bool(true));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "ReplicatedCurrentHealth", PropValue::Float(100.0));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "ReplicatedMaxHealth", PropValue::Float(100.0));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "TargetingTeam", PropValue::Int32(1));
+                self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
+                self.world_to_net_guid.insert(id, guid);
+            }
+        }
+
+        // Spawn nearby structures with their actual cooked Blueprint archetypes.
+        for (_, id) in struct_candidates {
+            if self.world_to_net_guid.contains_key(&id) {
+                continue;
+            }
+            let Some(loc) = world.objects().location_of(id) else {
+                continue;
+            };
+            let Some(cls_ref) = world.objects().class_of(id) else {
+                continue;
+            };
+            let cls_name = world.names().resolve(cls_ref);
+            let Some(arch_guid) = self.resolve_blueprint_archetype(&cls_name) else {
+                continue;
+            };
+            let actor_name = format!("{}_{}", cls_name.trim_end_matches("_C"), id.index);
+            if let Ok(guid) = self.udp.net.spawn_actor(
+                "PrimalStructure",
+                arch_guid,
+                actor_name,
+                NetVec3::new(loc[0], loc[1], loc[2]),
+                NetRotator {
+                    pitch: loc[3],
+                    yaw: loc[4],
+                    roll: loc[5],
+                },
+            ) {
+                if let Some(a) = self.udp.net.actors.get_mut(&guid) {
+                    a.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
+                    a.meta.net_priority = 1.5;
+                }
+                let (cur_hp, max_hp, team) = gameplay
+                    .structures
+                    .get(&id)
+                    .map(|s| (s.health, s.max_health, s.targeting_team))
+                    .unwrap_or((1000.0, 1000.0, 50_000));
+                self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
+                self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "ReplicatedHealth", PropValue::Float(cur_hp));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "MaxHealth", PropValue::Float(max_hp));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "TargetingTeam", PropValue::Int32(team));
+                self.world_to_net_guid.insert(id, guid);
+            }
+        }
+
+        // Remove replicated world actors that were destroyed or left all players' relevancy bubbles.
+        let to_remove: Vec<ObjectId> = self
+            .world_to_net_guid
+            .keys()
+            .copied()
+            .filter(|&id| {
+                if !world.objects().is_active(id) {
+                    return true;
+                }
+                let Some(loc) = world.objects().location_of(id) else {
+                    return true;
+                };
+                viewer_positions.iter().all(|v| {
+                    let dx = loc[0] - v[0];
+                    let dy = loc[1] - v[1];
+                    let dz = loc[2] - v[2];
+                    dx * dx + dy * dy + dz * dz > DESPAWN_RADIUS_SQ_CM
+                })
+            })
+            .collect();
+        for id in to_remove {
+            if let Some(guid) = self.world_to_net_guid.remove(&id) {
+                self.udp.net.actors.remove(&guid);
+            }
+        }
+        self.world_to_net_guid.len()
+    }
+
+    /// Synchronizes a player's live `UPrimalCharacterStatusComponent` values (health, stamina,
+    /// torpor, oxygen, food, water, weight) and `AShooterCharacter::ReplicatedCurrentHealth`.
+    pub fn sync_player_status(
+        &mut self,
+        connection_id: u32,
+        status: &ark_gameplay::status::CharacterStatus,
+    ) {
+        let Some(g) = self.player_guids.get(&connection_id).copied() else {
+            return;
+        };
+        let cur = &status.current_values;
+        let max = &status.max_values;
+        self.udp.net.set_actor_property(
+            g.character,
+            "ReplicatedCurrentHealth",
+            PropValue::Float(cur[0]),
+        );
+        self.udp.net.set_actor_property(
+            g.character,
+            "ReplicatedMaxHealth",
+            PropValue::Float(max[0]),
+        );
+        self.udp.net.set_actor_property(
+            g.character,
+            "ReplicatedCurrentTorpor",
+            PropValue::Float(cur[2]),
+        );
+        let cur_names = [
+            "ReplicatedCurrentStatusValues",
+            "ReplicatedCurrentStatusValues[1]",
+            "ReplicatedCurrentStatusValues[2]",
+            "ReplicatedCurrentStatusValues[3]",
+            "ReplicatedCurrentStatusValues[4]",
+            "ReplicatedCurrentStatusValues[5]",
+        ];
+        for (idx, name) in cur_names.iter().enumerate() {
+            self.udp.net.set_subobject_property(
+                g.character,
+                g.status_component,
+                name,
+                PropValue::Float(cur[idx]),
+            );
+        }
     }
 
     /// Cleanly shuts down background A2S & RCON listener threads.
@@ -988,12 +1317,18 @@ fn register_core_ark_net_classes(
         "ServerRestartPlayer",
         "ServerSetSpectatorLocation",
         "ServerVerifyViewTarget",
+        "ServerSetSupressAdminIcon",
     ] {
         udp.net.rpc_router.register("ShooterPlayerController", pc_noop_rpc, |_ctx, _args| Ok(()));
     }
 
+    udp.net
+        .rpc_router
+        .register("ShooterCharacter", "ServerSetRunning", |_ctx, _args| Ok(()));
+
     {
         let st = Arc::clone(&client_rpc_state);
+        let q = Arc::clone(&rpc_queue);
         udp.net.rpc_router.register(
             "ShooterPlayerController",
             "ServerCheat",
@@ -1005,6 +1340,22 @@ fn register_core_ark_net_classes(
                         .or_default()
                         .exec_commands
                         .push(cmd.clone());
+                    let trimmed = cmd.trim();
+                    let lower = trimmed.to_ascii_lowercase();
+                    let chat_body = lower
+                        .strip_prefix("serverchat ")
+                        .or_else(|| lower.strip_prefix("broadcast "))
+                        .or_else(|| lower.strip_prefix("say "))
+                        .map(|rest| trimmed[trimmed.len() - rest.len()..].trim().to_string());
+                    if let Some(msg) = chat_body
+                        && !msg.is_empty()
+                    {
+                        q.lock().unwrap().push_back(PendingRpc::ServerChat {
+                            connection_id: ctx.connection_id,
+                            message: msg,
+                            send_mode: 0,
+                        });
+                    }
                 }
                 Ok(())
             },
@@ -1040,10 +1391,199 @@ fn register_core_ark_net_classes(
                     Some(PropValue::Str(s)) => s.clone(),
                     _ => String::new(),
                 };
+                let send_mode = match args.get(1) {
+                    Some(PropValue::Byte(b)) => *b,
+                    _ => 0,
+                };
                 q.lock().unwrap().push_back(PendingRpc::ServerChat {
                     connection_id: ctx.connection_id,
                     message: msg,
+                    send_mode,
                 });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerReadMessageOFTheDay",
+            move |ctx, _args| {
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .read_motd_count += 1;
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerRequestActorItems",
+            move |ctx, args| {
+                let inventory_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                let inventory_items = matches!(args.get(1), Some(PropValue::Bool(true)));
+                let is_first_spawn = matches!(args.get(2), Some(PropValue::Bool(true)));
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .request_actor_items_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerRequestActorItems {
+                    connection_id: ctx.connection_id,
+                    inventory_guid,
+                    inventory_items,
+                    is_first_spawn,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerEquipPawnItem",
+            move |ctx, args| {
+                let (item_id1, item_id2) = match args.first() {
+                    Some(PropValue::Struct(fields)) => (
+                        match fields.first() { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                        match fields.get(1) { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                    ),
+                    _ => (0, 0),
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .equip_item_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerEquipPawnItem {
+                    connection_id: ctx.connection_id,
+                    item_id1,
+                    item_id2,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerCraftItem",
+            move |ctx, args| {
+                let inventory_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                let (item_id1, item_id2) = match args.get(1) {
+                    Some(PropValue::Struct(fields)) => (
+                        match fields.first() { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                        match fields.get(1) { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                    ),
+                    _ => (0, 0),
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .craft_item_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerCraftItem {
+                    connection_id: ctx.connection_id,
+                    inventory_guid,
+                    item_id1,
+                    item_id2,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerRequestLevelUp",
+            move |ctx, args| {
+                let status_comp_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                let stat_index = match args.get(1) {
+                    Some(PropValue::Byte(b)) => *b,
+                    _ => 0,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .level_up_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerRequestLevelUp {
+                    connection_id: ctx.connection_id,
+                    status_comp_guid,
+                    stat_index,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerMultiUse",
+            move |ctx, args| {
+                let target_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                let use_index = match args.get(1) {
+                    Some(PropValue::Int32(v)) => *v,
+                    _ => 0,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .multi_use_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerMultiUse {
+                    connection_id: ctx.connection_id,
+                    target_guid,
+                    use_index,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerState",
+            "ServerRequestDinoOrderGroups",
+            move |ctx, _args| {
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .request_dino_order_groups_count += 1;
                 Ok(())
             },
         );
@@ -1111,6 +1651,7 @@ fn register_core_ark_net_classes(
                 q_chat.lock().unwrap().push_back(PendingRpc::ServerChat {
                     connection_id: ctx.connection_id,
                     message: msg,
+                    send_mode: 0,
                 });
                 Ok(())
             });
@@ -1134,6 +1675,56 @@ fn register_core_ark_net_classes(
     }
 
     stock_guids
+}
+
+/// Fallback table of canonical ASE Blueprint package paths for common TheIsland beach dinos
+/// and structures when running against a sparse Tiny `Content/` directory where not every
+/// species `.uasset` is present locally on disk.
+fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
+    match stem_lower {
+        "dodo_character_bp" => Some("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"),
+        "para_character_bp" => Some("/Game/PrimalEarth/Dinos/Para/Para_Character_BP"),
+        "trike_character_bp" => Some("/Game/PrimalEarth/Dinos/Trike/Trike_Character_BP"),
+        "turtle_character_bp" => Some("/Game/PrimalEarth/Dinos/Turtle/Turtle_Character_BP"),
+        "dilo_character_bp" => Some("/Game/PrimalEarth/Dinos/Dilo/Dilo_Character_BP"),
+        "raptor_character_bp" => Some("/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP"),
+        "ptero_character_bp" => Some("/Game/PrimalEarth/Dinos/Ptero/Ptero_Character_BP"),
+        "phiomia_character_bp" => Some("/Game/PrimalEarth/Dinos/Phiomia/Phiomia_Character_BP"),
+        "stego_character_bp" => Some("/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP"),
+        "sauropod_character_bp" => Some("/Game/PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP"),
+        "coel_character_bp" => Some("/Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP"),
+        "piranha_character_bp" => Some("/Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP"),
+        "sarco_character_bp" => Some("/Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP"),
+        "rex_character_bp" => Some("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP"),
+        "carno_character_bp" => Some("/Game/PrimalEarth/Dinos/Carno/Carno_Character_BP"),
+        "ankylo_character_bp" => Some("/Game/PrimalEarth/Dinos/Ankylo/Ankylo_Character_BP"),
+        "pachy_character_bp" => Some("/Game/PrimalEarth/Dinos/Pachy/Pachy_Character_BP"),
+        "dimorph_character_bp" => Some("/Game/PrimalEarth/Dinos/Dimorphodon/Dimorph_Character_BP"),
+        "compy_character_bp" => Some("/Game/PrimalEarth/Dinos/Compy/Compy_Character_BP"),
+        "lystro_character_bp" => Some("/Game/PrimalEarth/Dinos/Lystrosaurus/Lystro_Character_BP"),
+        "moschops_character_bp" => Some("/Game/PrimalEarth/Dinos/Moschops/Moschops_Character_BP"),
+        "pegomastax_character_bp" => Some("/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP"),
+        "ichthyornis_character_bp" => Some("/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP"),
+        "trilobite_character" => Some("/Game/PrimalEarth/Dinos/Trilobite/Trilobite_Character"),
+        "titanomyrma_character_bp" => Some("/Game/PrimalEarth/Dinos/Ant/Ant_Character_BP"),
+        "ant_character_bp" => Some("/Game/PrimalEarth/Dinos/Ant/Ant_Character_BP"),
+        "flyingant_character_bp" => Some("/Game/PrimalEarth/Dinos/Ant/FlyingAnt_Character_BP"),
+        "dragonfly_character_bp" => Some("/Game/PrimalEarth/Dinos/Dragonfly/Dragonfly_Character_BP"),
+        "hesperornis_character_bp" => Some("/Game/PrimalEarth/Dinos/Hesperornis/Hesperornis_Character_BP"),
+        "pelagornis_character_bp" => Some("/Game/PrimalEarth/Dinos/Pelagornis/Pelagornis_Character_BP"),
+        "therizino_character_bp" => Some("/Game/PrimalEarth/Dinos/Therizinosaurus/Therizino_Character_BP"),
+        "spino_character_bp" => Some("/Game/PrimalEarth/Dinos/Spino/Spino_Character_BP"),
+        "baryonyx_character_bp" => Some("/Game/PrimalEarth/Dinos/Baryonyx/Baryonyx_Character_BP"),
+        "thatchfoundation" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Floor"),
+        "thatch_floor" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Floor"),
+        "wood_floor" => Some("/Game/PrimalEarth/Structures/Wooden/Floor_Wood_SM_New"),
+        "stone_floor" => Some("/Game/PrimalEarth/Structures/Stone/Stone_Floor/Stone_Floor"),
+        "campfire" => Some("/Game/PrimalEarth/Structures/Campfire"),
+        "storagebox_small" => Some("/Game/PrimalEarth/Structures/StorageBox_Small"),
+        "storagebox_large" => Some("/Game/PrimalEarth/Structures/StorageBox_Large"),
+        "simplebed" => Some("/Game/PrimalEarth/Structures/SimpleBed"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -1354,6 +1945,82 @@ mod tests {
                 .any(|r| matches!(r, PendingRpc::ServerMove { connection_id, .. } if *connection_id == cid)),
             "expected queued ServerMove from CharacterMovementComponent subobject RPC"
         );
+        srv.a2s.stop();
+    }
+
+    #[test]
+    fn stage_88_30_inbound_rpcs_chat_and_real_blueprint_world_replication() {
+        let mut srv = NetworkRuntime::bind(
+            "127.0.0.1",
+            0,
+            0,
+            0,
+            false,
+            String::new(),
+            "OpenARK 88.30 Test".into(),
+            "TheIsland".into(),
+            "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+            None,
+            10,
+            true,
+            false,
+            &[],
+        )
+        .expect("bind NetworkRuntime");
+
+        // Verify real Blueprint archetype resolution for both VFS-mapped & canonical beach classes.
+        let mut vpaths = HashMap::new();
+        vpaths.insert(
+            "custommod_dino_bp".into(),
+            "/Game/Mods/12345/CustomMod_Dino_BP.uasset".into(),
+        );
+        srv.set_class_vpaths(vpaths);
+        let dodo_arch = srv
+            .resolve_blueprint_archetype("Dodo_Character_BP_C")
+            .expect("canonical Dodo archetype");
+        assert_eq!(
+            srv.udp.net.guid_cache.full_path(dodo_arch).as_deref(),
+            Some("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Default__Dodo_Character_BP_C")
+        );
+        let mod_arch = srv
+            .resolve_blueprint_archetype("CustomMod_Dino_BP_C")
+            .expect("VFS mod archetype");
+        assert_eq!(
+            srv.udp.net.guid_cache.full_path(mod_arch).as_deref(),
+            Some("/Game/Mods/12345/CustomMod_Dino_BP.Default__CustomMod_Dino_BP_C")
+        );
+
+        // Spawn a nearby dino & structure in `World` and verify dynamic relevancy replication.
+        let mut world = World::new();
+        let dodo_id = world.spawn_actor("Dodo_Character_BP_C", [100.0, 200.0, 98.0, 0.0, 45.0, 0.0]);
+        let thatch_id = world.spawn_actor("ThatchFoundation_C", [300.0, 200.0, 98.0, 0.0, 0.0, 0.0]);
+        let mut gp = crate::gameplay_world::GameplayWorld::new(ark_gameplay::ServerRules::default());
+        gp.spawn_player_for_connection(
+            &mut world,
+            1,
+            76561198000000777,
+            "BeachTester".into(),
+            NetworkGuid(100),
+            NetworkGuid(101),
+            [0.0, 0.0, 98.0],
+        );
+
+        let replicated_count = srv.sync_nearby_world_actors(&world, &gp);
+        assert_eq!(replicated_count, 2, "expected Dodo + ThatchFoundation replicated nearby");
+        assert!(srv.world_to_net_guid.contains_key(&dodo_id));
+        assert!(srv.world_to_net_guid.contains_key(&thatch_id));
+
+        // Verify ClientChatMessage, ServerReadMessageOFTheDay, ServerRequestActorItems, and
+        // ServerRequestDinoOrderGroups exist in the live ClassNetCaches.
+        let pc_cache = srv.udp.net.net_caches.get("ShooterPlayerController").unwrap();
+        assert_eq!(pc_cache.get_by_index(128).map(|f| f.name.as_str()), Some("ClientChatMessage"));
+        assert_eq!(pc_cache.get_by_index(141).map(|f| f.name.as_str()), Some("ClientFinishedReceivingActorItems"));
+        assert_eq!(pc_cache.get_by_index(208).map(|f| f.name.as_str()), Some("ClientSetHUDAndInitUIScenes"));
+        assert_eq!(pc_cache.get_by_index(289).map(|f| f.name.as_str()), Some("ServerReadMessageOFTheDay"));
+        assert_eq!(pc_cache.get_by_index(299).map(|f| f.name.as_str()), Some("ServerRequestActorItems"));
+        let ps_cache = srv.udp.net.net_caches.get("ShooterPlayerState").unwrap();
+        assert_eq!(ps_cache.get_by_index(85).map(|f| f.name.as_str()), Some("ServerRequestDinoOrderGroups"));
+
         srv.a2s.stop();
     }
 }

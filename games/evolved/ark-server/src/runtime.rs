@@ -824,16 +824,122 @@ impl BootedServer {
         })
     }
 
+    /// Resolves a grounded beach/terrain spawn position using cooked `APlayerStart`s (when
+    /// present), curated `TheIsland` South/West beach coordinates, and live land-walker wild dino
+    /// locations, tracing straight down onto `PhysicsWorld`'s cooked heightfield/collision BVH.
+    pub fn resolve_grounded_spawn_point(&self) -> [f32; 3] {
+        use ark_movement::collision::CollisionQuery;
+        use ark_movement::math::Vec3 as MoveVec3;
+
+        const HUMAN_SPAWN_Z_OFFSET: f32 = 98.0; // capsule half_height (96 cm) + 2 cm clearance
+        const ISLAND_WATER_Z: f32 = -14_150.0;
+
+        if self.physics.scene.body_count() == 0 {
+            return [0.0, 0.0, HUMAN_SPAWN_Z_OFFSET];
+        }
+
+        let is_island = self.launch.map_name.eq_ignore_ascii_case("theisland");
+        let mut candidates: Vec<[f32; 2]> = Vec::new();
+        // 1. Cooked `PlayerStart`s from map `.umap`s (on `TheIsland`, prefer South Beach
+        // `Y > 160_000` ahead of northern mountain starts like Winter's Mouth).
+        if is_island {
+            for ps in &self.player_starts {
+                if ps[1] > 160_000.0 {
+                    candidates.push([ps[0], ps[1]]);
+                }
+            }
+        } else {
+            for ps in &self.player_starts {
+                candidates.push([ps[0], ps[1]]);
+            }
+        }
+        // 2. Prefer South Beach / South Zone 1-2 coastal land-walker wild dinos from the loaded
+        // `.ark` save (`Y > 180_000` -> Lat 72.5..85.0) so we spawn on sunny South Beach right next
+        // to live wild dinos!
+        if is_island {
+            let mut south_dino_xy: Vec<[f32; 2]> = self
+                .gameplay
+                .dino_stubs
+                .values()
+                .filter(|d| {
+                    d.is_land_walker
+                        && !d.is_tamed
+                        && d.pos[1] > 180_000.0
+                        && d.pos[2] > ISLAND_WATER_Z
+                        && d.pos[2] < -11_000.0
+                })
+                .take(24)
+                .map(|d| [d.pos[0], d.pos[1]])
+                .collect();
+            candidates.append(&mut south_dino_xy);
+            // Curated `TheIsland` South Zone 1 / South Zone 2 sandy beach coordinates.
+            for xy in [
+                [-40_000.0, 225_000.0],
+                [-20_000.0, 230_000.0],
+                [15_000.0, 228_000.0],
+                [45_000.0, 220_000.0],
+                [-80_000.0, 215_000.0],
+                [-120_000.0, 215_000.0],
+                [80_000.0, 220_000.0],
+            ] {
+                candidates.push(xy);
+            }
+            for ps in &self.player_starts {
+                if ps[1] <= 160_000.0 {
+                    candidates.push([ps[0], ps[1]]);
+                }
+            }
+        }
+        // 3. Any other coastal land-walker wild dino as fallback.
+        let mut dino_xy: Vec<[f32; 2]> = self
+            .gameplay
+            .dino_stubs
+            .values()
+            .filter(|d| d.is_land_walker && !d.is_tamed && d.pos[2] > ISLAND_WATER_Z && d.pos[2] < -11_500.0)
+            .take(24)
+            .map(|d| [d.pos[0], d.pos[1]])
+            .collect();
+        candidates.append(&mut dino_xy);
+
+        // Pass 1: Prefer a flat, dry beach spot (`normal.z >= 0.85`, coastal elevation).
+        let mut fallback_walkable: Option<[f32; 3]> = None;
+        for [x, y] in candidates {
+            let Some(hit) = self.physics.line_trace(
+                MoveVec3::new(x, y, 50_000.0),
+                MoveVec3::new(x, y, -20_000.0),
+            ) else {
+                continue;
+            };
+            if hit.start_penetrating || hit.impact_normal.z < 0.71 {
+                continue;
+            }
+            let z = hit.impact_point.z;
+            if is_island && z <= ISLAND_WATER_Z {
+                continue;
+            }
+            let spawn = [x, y, z + HUMAN_SPAWN_Z_OFFSET];
+            if fallback_walkable.is_none() {
+                fallback_walkable = Some(spawn);
+            }
+            let is_beach = !is_island || (z > ISLAND_WATER_Z + 100.0 && z < -10_000.0);
+            if is_beach && hit.impact_normal.z >= 0.85 {
+                return spawn;
+            }
+        }
+
+        fallback_walkable.unwrap_or([0.0, 0.0, HUMAN_SPAWN_Z_OFFSET])
+    }
+
     fn on_player_joined(
         &mut self,
         connection_id: u32,
         steam_id: u64,
         player_name: String,
     ) -> Result<(), String> {
+        let spawn_pos = self.resolve_grounded_spawn_point();
         let Some(ref mut net) = self.network else {
             return Ok(());
         };
-        let spawn_pos = [0.0f32, 0.0f32, 96.0f32];
         let profile = self.gameplay.profiles.get(&steam_id.to_string());
         let player_id = profile
             .and_then(|p| p.player_data_id())
@@ -876,6 +982,7 @@ impl BootedServer {
             guids.character,
             spawn_pos,
         );
+        net.sync_nearby_world_actors(&self.world, &self.gameplay);
         net.sync_a2s(self.world.clock().world_time_seconds());
         Ok(())
     }
@@ -897,6 +1004,8 @@ impl BootedServer {
     }
 
     fn dispatch_pending_rpc(&mut self, rpc: PendingRpc, sim_now: f64) -> Result<(), String> {
+        let respawn_pos_if_needed = matches!(rpc, PendingRpc::ServerRequestRespawn { .. })
+            .then(|| self.resolve_grounded_spawn_point());
         let Some(ref mut net) = self.network else {
             return Ok(());
         };
@@ -1054,20 +1163,113 @@ impl BootedServer {
             PendingRpc::ServerChat {
                 connection_id,
                 message,
+                send_mode,
             } => {
-                let sender = self
+                let (sender, steam_id, team_id) = self
                     .gameplay
                     .players
                     .get(&connection_id)
-                    .map(|p| p.player_name.clone())
-                    .unwrap_or_else(|| format!("Conn_{connection_id}"));
+                    .map(|p| (p.player_name.clone(), p.steam_id, 50_000 + p.connection_id as i32))
+                    .unwrap_or_else(|| (format!("Conn_{connection_id}"), 0, 50_000));
                 net.udp.net.chat_log.push(format!("{sender}: {message}"));
+                let now_world = self.world.clock().world_time_seconds();
+                let targets: Vec<(u32, ark_server_net::netguid::NetworkGuid)> = net
+                    .player_guids
+                    .iter()
+                    .map(|(&cid, g)| (cid, g.player_controller))
+                    .collect();
+                for (cid, pc_guid) in targets {
+                    let _ = net.udp.net.send_client_chat_message(
+                        cid,
+                        pc_guid,
+                        &sender,
+                        &sender,
+                        "",
+                        connection_id,
+                        &message,
+                        team_id,
+                        now_world,
+                        send_mode,
+                        &steam_id.to_string(),
+                    );
+                }
             }
             PendingRpc::ServerRequestRespawn { connection_id } => {
+                let respawn_pos = respawn_pos_if_needed.unwrap_or([0.0, 0.0, 98.0]);
                 if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                    p.movement.location = ark_movement::math::Vec3::new(0.0, 0.0, 96.0);
+                    p.movement.location =
+                        ark_movement::math::Vec3::new(respawn_pos[0], respawn_pos[1], respawn_pos[2]);
                     p.movement.velocity = ark_movement::math::Vec3::ZERO;
                     p.status.set_all_stats_to_max();
+                    net.sync_player_status(connection_id, &p.status);
+                    if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                        let _ = net.udp.net.send_subobject_client_rpc(
+                            connection_id,
+                            g.character,
+                            g.movement_component,
+                            "ClientAdjustPosition",
+                            &[
+                                PropValue::Float(sim_now as f32),
+                                PropValue::Vector(NetVec3::new(
+                                    respawn_pos[0],
+                                    respawn_pos[1],
+                                    respawn_pos[2],
+                                )),
+                                PropValue::Vector(NetVec3::ZERO),
+                                PropValue::Object(NetworkGuid::INVALID),
+                                PropValue::Name(NetName::Hardcoded(0)),
+                                PropValue::Bool(false),
+                                PropValue::Bool(false),
+                                PropValue::Byte(1),
+                            ],
+                        );
+                    }
+                }
+            }
+            PendingRpc::ServerRequestActorItems {
+                connection_id,
+                inventory_guid,
+                inventory_items,
+                ..
+            } => {
+                if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                    let inv = if inventory_guid.is_valid() {
+                        inventory_guid
+                    } else {
+                        g.inventory_component
+                    };
+                    let _ = net.udp.net.send_client_rpc(
+                        connection_id,
+                        g.player_controller,
+                        "ClientFinishedReceivingActorItems",
+                        &[PropValue::Object(inv), PropValue::Bool(!inventory_items)],
+                    );
+                }
+            }
+            PendingRpc::ServerEquipPawnItem { .. } | PendingRpc::ServerCraftItem { .. } => {}
+            PendingRpc::ServerRequestLevelUp {
+                connection_id,
+                stat_index,
+                ..
+            } => {
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                    && let Some(&stat) = ark_gameplay::status::Stat::ALL.get(stat_index as usize)
+                {
+                    let ramp = ark_gameplay::status::XpRamp::stock_player(105);
+                    if p.status
+                        .apply_level_up(stat, &ramp, &self.gameplay.rules.stat_multipliers)
+                    {
+                        net.sync_player_status(connection_id, &p.status);
+                    }
+                }
+            }
+            PendingRpc::ServerMultiUse { connection_id, .. } => {
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                    // Spend a small stamina pulse on interact/harvest and replicate updated status.
+                    let stamina_idx = ark_gameplay::status::Stat::Stamina.index();
+                    p.status.current_values[stamina_idx] =
+                        (p.status.current_values[stamina_idx] - 2.0).max(0.0);
+                    net.sync_player_status(connection_id, &p.status);
                 }
             }
         }
@@ -1145,7 +1347,9 @@ impl BootedServer {
             if let Some(c) = net.udp.net.clients.get_mut(&p.connection_id) {
                 c.viewer.location = net_loc;
             }
+            net.sync_player_status(p.connection_id, &p.status);
         }
+        net.sync_nearby_world_actors(&self.world, &self.gameplay);
         net.sync_a2s(world_time);
     }
 }
