@@ -890,9 +890,18 @@ impl HandshakeDriver {
     }
 }
 
+/// Extracts the server join password from `NMT_Login` `ClientResponse` or URL options.
+///
+/// Matches stock `AShooterGameSession::ApproveLogin` (`0x140d70c08`): splits `ClientResponse`
+/// on the first `|` delimiter and strips any leading `|` characters from the password field
+/// (handling `<ticket>|<pw>`, `<ticket>||<pw>`, and `<ticket>|||<pw>` identically), with
+/// `?ServerPassword=` / `?Password=` URL fallback for legacy/smoke clients.
 fn extract_login_password<'a>(client_response: &'a str, opts: &'a BTreeMap<String, String>) -> &'a str {
-    if let Some((_, pw)) = client_response.split_once("|||") {
-        return pw;
+    if let Some((_, rest)) = client_response.split_once('|') {
+        let pw = rest.trim_start_matches('|');
+        if !pw.is_empty() {
+            return pw;
+        }
     }
     opts.get("serverpassword")
         .or_else(|| opts.get("password"))
@@ -1032,6 +1041,16 @@ mod tests {
 
         let evs = h.on_message(ControlMessage::Netspeed { net_speed: 50_000 }, &cfg, 0);
         assert_eq!(evs, vec![HandshakeEvent::UpdateNetSpeed(50_000)]);
+
+        // Stock `AShooterGameSession::ApproveLogin` (`0x140d70c08`) pipe-delimited passwords:
+        // single `|`, double `||`, and triple `|||` must all extract the password cleanly,
+        // while trailing `|` with no password must return empty.
+        let empty_opts = BTreeMap::new();
+        assert_eq!(extract_login_password("AABBCC|2y8sarc9", &empty_opts), "2y8sarc9");
+        assert_eq!(extract_login_password("AABBCC||2y8sarc9", &empty_opts), "2y8sarc9");
+        assert_eq!(extract_login_password("AABBCC|||2y8sarc9", &empty_opts), "2y8sarc9");
+        assert_eq!(extract_login_password("AABBCC|", &empty_opts), "");
+        assert_eq!(extract_login_password("AABBCC", &empty_opts), "");
 
         // Client keepalive heartbeat while loading Workshop mods must not disconnect.
         let evs = h.on_message(

@@ -1585,6 +1585,7 @@ const PRIMAL_DINO_CHARACTER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 165, kind: 3, elem_size: 1, name: "bHasPlayerController", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
 ];
 const PRIMAL_DINO_CHARACTER_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 121, name: "ServerSetRunning", owner_class: "/Script/ShooterGame.PrimalCharacter", flags: 0x00280cc0, params: RPC_PARAMS_SERVERSETRUNNING },
     StockRpcSpec { field_net_index: 214, name: "ServerClearRider", owner_class: "/Script/ShooterGame.PrimalDinoCharacter", flags: 0x00220cc0, params: RPC_PARAMS_SERVERCLEARRIDER },
 ];
 pub const PRIMAL_DINO_CHARACTER: StockClassSpec = StockClassSpec {
