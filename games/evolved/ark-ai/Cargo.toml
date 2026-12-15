@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "ark-ai"
+version = "0.1.0"
+edition = "2024"
+description = "Native ASE Recast/Detour navmesh loader & pathfinder, UE 4.5 Behavior Tree + Blackboard runtime, AI Perception, and Dino AI Controller (Module 9 of the native Rust server)"
+
+[dependencies]
+ark-package = { path = "../ark-package" }
+ue-archive = { path = "../ue-archive" }
+
+[[bin]]
+name = "arkai"
+path = "src/bin/arkai.rs"
+
+[lints.rust]
+warnings = "deny"
