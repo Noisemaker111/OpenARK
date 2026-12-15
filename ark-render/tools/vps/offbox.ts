@@ -195,7 +195,7 @@ export function glibcFits(need: string, have: string): boolean {
 
 /** The game box's glibc (`2.39`), read once per process; "" when the box could not say. */
 let boxGlibc: Promise<string> | null = null;
-function boxGlibcVersion(): Promise<string> {
+export function boxGlibcVersion(): Promise<string> {
   boxGlibc ??= sshRun("getconf GNU_LIBC_VERSION", { capture: true }).then((r) => String(r.stdout).match(/glibc (\S+)/)?.[1] ?? "");
   return boxGlibc;
 }

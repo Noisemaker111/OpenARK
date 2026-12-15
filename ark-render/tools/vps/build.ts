@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import { mainCheckout, WINDOWS_ONLY_TESTS } from "../lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { computeCargoBuild, prebuiltOnBox, type OffBoxBuilder } from "./offbox.ts";
+import { runArkServerBuild, type RunArkServerBuildDeps } from "./rust-engine.ts";
 import {
   collectTransitiveDeps,
   crateArtifacts,
@@ -415,6 +416,7 @@ export async function runBuild(
   extraEnv?: Record<string, string>,
   run: typeof sshRun = sshRun,
   offbox: OffBoxBuilder = computeCargoBuild,
+  arkServerDeps?: RunArkServerBuildDeps,
 ): Promise<number> {
   const targets: string[] = [];
   let profile: "fast" | "release" | "" = "";
@@ -425,6 +427,7 @@ export async function runBuild(
   let installTo = "";
   let testmap = "";
   let runTests = false;
+  let dryRun = false;
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
@@ -437,6 +440,7 @@ export async function runBuild(
     } else if (a === "--payload-only") payloadOnly = true;
     else if (a === "--no-download") noDownload = true;
     else if (a === "--test") runTests = true;
+    else if (a === "--dry-run") dryRun = true;
     else if (a === "--workspace" && i + 1 < args.length) workspace = args[++i]!;
     else if (a === "--install-to" && i + 1 < args.length) installTo = args[++i]!;
     else if (a === "--testmap" && i + 1 < args.length) testmap = args[++i]!;
@@ -449,6 +453,25 @@ export async function runBuild(
 
   if (targets.length === 0) targets.push("livemods");
   if (payloadOnly && targets.length === 1 && targets[0] === "dll") targets[0] = "ark-payload";
+
+  // `ark-server` is a standalone crate outside the ark-render workspace: build it off-box on
+  // cloud compute (rust-engine.ts), never in the workspace above and never with cargo here.
+  if (targets.includes("ark-server")) {
+    if (targets.length > 1) {
+      console.error(`'ark-server' builds on its own (off-box); do not combine it with: ${targets.filter((t) => t !== "ark-server").join(", ")}`);
+      return 1;
+    }
+    if (extraEnv) {
+      console.error("'ark-server' build does not take extra env");
+      return 1;
+    }
+    return runArkServerBuild(args, arkServerDeps);
+  }
+  if (dryRun) {
+    console.error("--dry-run is supported by 'build ark-server' (and 'live'); for other build targets drop it");
+    return 1;
+  }
+
   const target = targets.join(",");
 
   const tStart = performance.now();
