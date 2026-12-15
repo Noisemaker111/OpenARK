@@ -23,7 +23,7 @@ pub use unpack::*;
 #[cfg(test)]
 use unpack::{Z_SIGNATURE, fstring};
 use core::ffi::c_void;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddrV4, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -91,13 +91,57 @@ pub struct Install {
     ark_in_steam: bool,
     /// Anonymous SteamCMD run for the mods Steam is not delivering.
     anon: Option<anon::Job>,
+    /// Mods already verified ready on disk (avoids re-reading `.mod` files at 60 Hz).
+    ready_ids: HashSet<u64>,
+    /// Mods for which a background mod-cache store was already spawned on the Steam path.
+    cache_seeded: HashSet<u64>,
+    /// Throttle for re-probing disk `mod_ready` on pending mods from the game thread.
+    last_disk_probe: Option<Instant>,
 }
 unsafe impl Send for Install {}
 
 pub enum Progress {
-    Waiting { ready: usize, bytes: u64 },
+    Waiting { ready: usize, downloaded: usize, bytes: u64, unpacking: bool },
     Ready { seconds: f64 },
     Failed(String),
+}
+
+/// Live download/unpack state of an active `modsync` batch, read by `tiny_overlay/strip`
+/// and `mod_panel` so Tiny displays real bytes, speed, and unpack progress on one panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DownloadProgress {
+    /// Mods fully unpacked and ready on disk (or reported ready by Steam).
+    pub ready: usize,
+    /// Mods downloaded so far (`>= ready` while SteamCMD downloads/unpacks).
+    pub downloaded: usize,
+    /// Total mods required by this server.
+    pub total: usize,
+    /// Exact bytes downloaded so far across SteamCMD `downloads/`/`temp/`/`content/` or Steam.
+    pub bytes: u64,
+    /// True while SteamCMD has finished downloading and is unpacking `.z` trees into `Content/Mods`.
+    pub unpacking: bool,
+}
+
+static LIVE_PROGRESS: Mutex<Option<DownloadProgress>> = Mutex::new(None);
+
+pub fn download_progress() -> Option<DownloadProgress> {
+    LIVE_PROGRESS.lock().ok().and_then(|g| *g)
+}
+
+pub fn is_downloading() -> bool {
+    LIVE_PROGRESS.lock().ok().is_some_and(|g| g.is_some())
+}
+
+pub(crate) fn clear_live_progress() {
+    if let Ok(mut g) = LIVE_PROGRESS.lock() {
+        *g = None;
+    }
+}
+
+fn set_live_progress(p: Option<DownloadProgress>) {
+    if let Ok(mut g) = LIVE_PROGRESS.lock() {
+        *g = p;
+    }
 }
 
 /// Candidate Steam `steamapps` folders derived from `ShooterGame\Binaries\Win64` (5 ancestors
@@ -215,61 +259,77 @@ impl Install {
         };
         let (subscribe, status): (Subscribe, Status) = unsafe { (std::mem::transmute(sub), std::mem::transmute(stat)) };
         let ark_in_steam = anon::ark_installed_in_steam();
-        let mut missing: Vec<AdvertisedMod> = wanted.iter().filter(|w| !mod_ready(w)).cloned().collect();
-        // Persistent mod cache (Stage 59): a version fetched once before is
-        // copied in locally — zero network — instead of re-downloading.
-        if let Some(dir) = mods_dir() {
-            let root = steam_content::modcache::mod_cache_root();
-            missing.retain(|w| {
-                if steam_content::modcache::cache_pair_ready(&root, w.id, &w.hash)
-                    && steam_content::modcache::install_cache_pair(&root, w.id, &w.hash, &dir)
-                {
-                    crate::log(&format!("modsync: mod {} restored from the mod cache (version {}), no download", w.id, w.hash));
-                    false
-                } else {
-                    true
-                }
-            });
+        let mut ready_ids = HashSet::new();
+        let mut missing = Vec::new();
+        for w in &wanted {
+            if mod_ready(w) {
+                ready_ids.insert(w.id);
+            } else {
+                missing.push(w.clone());
+            }
         }
-        let missing_ids: Vec<u64> = missing.iter().map(|w| w.id).collect();
         let mut anon = None;
+        let mut steam_ids = Vec::new();
         if !missing.is_empty() && anon::use_steamcmd(ark_in_steam, Duration::ZERO) {
             // Steam skips Workshop downloads for an app it has not installed; don't queue them there.
+            // `anon::Job::spawn` restores any cached versions off the game thread before calling SteamCMD.
             crate::log("modsync: ARK is not installed in Steam, so Steam won't download Workshop mods");
             anon = mods_dir().map(|d| anon::Job::spawn(missing, d));
-        } else {
-            for &id in &missing_ids {
+        } else if !missing.is_empty() {
+            // Persistent mod cache (Stage 59): restore cached versions off the game thread
+            // (through `anon::Job` which skips SteamCMD when all items are cached) and ask Steam
+            // only for mods not in cache.
+            let cache_root = steam_content::modcache::mod_cache_root();
+            let mut cached = Vec::new();
+            for w in missing {
+                if steam_content::modcache::cache_pair_ready(&cache_root, w.id, &w.hash) {
+                    cached.push(w);
+                } else {
+                    steam_ids.push(w.id);
+                }
+            }
+            if !cached.is_empty() {
+                anon = mods_dir().map(|d| anon::Job::spawn(cached, d));
+            }
+            for &id in &steam_ids {
                 if !rejoin::ours(|| unsafe { subscribe(subsystem, id) }) {
                     crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
                 }
             }
         }
-        crate::mod_panel::offer_ids(&mods); let now = Instant::now();
+        if !steam_ids.is_empty() {
+            crate::mod_panel::offer_ids(&steam_ids);
+        }
+        let now = Instant::now();
         Ok(Install {
             mods,
             wanted,
             subsystem,
             status,
             started: now,
-            progress: (now, 0, 0),
+            progress: (now, 0, ready_ids.len()),
             unpacks: HashMap::new(),
             did_unpack: false,
             ark_in_steam,
             anon,
+            ready_ids,
+            cache_seeded: HashSet::new(),
+            last_disk_probe: None,
         })
     }
 
     /// The anonymous run's verdict for `id`: `Some(true)` still working, `Some(false)`
     /// finished without it (the caller fails), `None` when the run does not cover `id`.
-    fn anon_busy(&self, id: u64) -> Option<bool> {
+    fn anon_busy(&self, snap: Option<&anon::Snapshot>, id: u64) -> Option<bool> {
         let job = self.anon.as_ref().filter(|j| j.ids.contains(&id))?;
-        let s = job.snapshot();
+        let s = snap?;
+        let _ = job;
         Some(!s.finished && s.elapsed < anon::LIMIT)
     }
 
     /// The anonymous run's failure, if it finished with one or ran past [`anon::LIMIT`].
-    fn anon_failure(&mut self) -> Option<String> {
-        let s = self.anon.as_ref()?.snapshot();
+    fn anon_failure(&mut self, snap: Option<&anon::Snapshot>) -> Option<String> {
+        let s = snap?;
         if s.finished && !s.installed.is_empty() {
             self.did_unpack = true;
         }
@@ -280,37 +340,65 @@ impl Install {
             .then(|| format!("SteamCMD still downloading after {} s ({} done)", anon::LIMIT.as_secs(), s.downloaded))
     }
 
+    fn seed_cache_async(&mut self, id: u64) {
+        if !self.cache_seeded.insert(id) {
+            return;
+        }
+        let Some(dir) = mods_dir() else { return };
+        let root = steam_content::modcache::mod_cache_root();
+        let _ = std::thread::Builder::new().name("ark-modcache-store".into()).spawn(move || {
+            let _ = steam_content::modcache::store_cache_pair(&dir, id, &root);
+        });
+    }
+
     pub fn poll(&mut self) -> Progress {
         let now = Instant::now();
         let (mut ready, mut any_unpacking) = (0usize, false);
-        if let Some(why) = self.anon_failure() {
+        let anon_snap = self.anon.as_ref().map(|j| j.snapshot());
+        if let Some(why) = self.anon_failure(anon_snap.as_ref()) {
             return Progress::Failed(why);
+        }
+        if let Some(s) = anon_snap.as_ref() {
+            for &id in &s.installed {
+                if self.ready_ids.insert(id) {
+                    self.did_unpack = true;
+                    self.cache_seeded.insert(id); // anon::Job seeds the cache off-thread.
+                }
+            }
+        }
+        let probe_disk = self.last_disk_probe.is_none_or(|t| now.duration_since(t) >= UNPACK_POLL_INTERVAL)
+            || anon_snap.as_ref().is_some_and(|s| s.finished);
+        if probe_disk {
+            self.last_disk_probe = Some(now);
         }
         let mut on_steam = Vec::new();
         // Anonymous SteamCMD bytes for the progress line: `GetModInstallStatus` stays 0
         // while SteamCMD downloads, which read as "0 MB" beside a real 87 s fetch.
-        let anon_bytes = self.anon.as_ref().map(|j| j.snapshot().bytes).unwrap_or(0);
+        let anon_bytes = anon_snap.as_ref().map_or(0, |s| s.bytes);
         let mut bytes = anon_bytes;
-        for &id in &self.mods {
-            let want = self
-                .wanted
-                .iter()
-                .find(|w| w.id == id)
-                .cloned()
-                .unwrap_or_else(|| AdvertisedMod::bare(id));
-            if mod_ready(&want) {
-                if self.unpacks.remove(&id).is_some_and(|t| t.job.is_some()) {
-                    self.did_unpack = true;
-                }
-                // Seed the persistent mod cache once per landed pair (Stage 59);
-                // store is a no-op when this GUID is already cached.
-                if let Some(dir) = mods_dir() {
-                    let _ = steam_content::modcache::store_cache_pair(&dir, id, &steam_content::modcache::mod_cache_root());
-                }
+        for &id in &self.mods.clone() {
+            if self.ready_ids.contains(&id) {
                 ready += 1;
                 continue;
             }
-            match self.anon_busy(id) {
+            if probe_disk {
+                let want = self
+                    .wanted
+                    .iter()
+                    .find(|w| w.id == id)
+                    .cloned()
+                    .unwrap_or_else(|| AdvertisedMod::bare(id));
+                if mod_ready(&want) {
+                    if self.unpacks.remove(&id).is_some_and(|t| t.job.is_some()) {
+                        self.did_unpack = true;
+                    }
+                    self.ready_ids.insert(id);
+                    self.seed_cache_async(id);
+                    ready += 1;
+                    continue;
+                }
+            }
+            match self.anon_busy(anon_snap.as_ref(), id) {
                 Some(true) => {
                     any_unpacking = true;
                     continue;
@@ -483,7 +571,12 @@ impl Install {
                 self.mods.len()
             ));
         }
-        Progress::Waiting { ready, bytes }
+        let anon_downloaded = anon_snap.as_ref().map_or(0, |s| s.downloaded);
+        let anon_total = self.anon.as_ref().map_or(0, |j| j.ids.len());
+        let pre_ready = self.mods.len().saturating_sub(anon_total);
+        let downloaded = ready.max((pre_ready + anon_downloaded).min(self.mods.len()));
+        let unpacking = anon_snap.as_ref().is_some_and(|s| s.unpacking);
+        Progress::Waiting { ready, downloaded, bytes, unpacking }
     }
 }
 
@@ -890,6 +983,8 @@ pub fn ready(server: &Server) -> bool {
     let Some(install) = s.install.as_mut() else { return true };
     match install.poll() {
         Progress::Ready { seconds } => {
+            set_live_progress(None);
+            crate::mod_panel::clear_offered();
             let n = install.mods.len();
             if install.did_unpack {
                 if let Some(sub) = subsystem() {
@@ -909,6 +1004,8 @@ pub fn ready(server: &Server) -> bool {
             true
         }
         Progress::Failed(why) => {
+            set_live_progress(None);
+            crate::mod_panel::clear_offered();
             crate::log(&format!("modsync: {why}; joining anyway"));
             crate::diag::event("modsync_failed", &why, "");
             crate::hud::activity::push_local(
@@ -920,19 +1017,23 @@ pub fn ready(server: &Server) -> bool {
             s.install = None;
             true
         }
-        Progress::Waiting { ready, bytes } => {
+        Progress::Waiting { ready, downloaded, bytes, unpacking } => {
+            let total = install.mods.len();
             let mb = bytes / 1_048_576;
-            crate::join_overlay::on_downloading_mods(ready, install.mods.len(), mb);
-            if (mb, ready) != s.last_logged {
-                crate::log(&format!("modsync: {ready}/{} mods ready, {mb} MB downloaded", install.mods.len()));
-                crate::diag::event("modsync_progress", &format!("{ready}/{} ready, {mb} MB", install.mods.len()), &format!("\"ready\":{ready},\"mb\":{mb}"));
+            let count_shown = if unpacking { ready } else { downloaded };
+            set_live_progress(Some(DownloadProgress { ready, downloaded, total, bytes, unpacking }));
+            crate::join_overlay::on_downloading_mods(count_shown, total, mb);
+            if (mb, count_shown) != s.last_logged {
+                let verb = if unpacking { "unpacked" } else { "downloaded" };
+                crate::log(&format!("modsync: {count_shown}/{total} mods {verb}, {mb} MB downloaded"));
+                crate::diag::event("modsync_progress", &format!("{count_shown}/{total} {verb}, {mb} MB"), &format!("\"ready\":{ready},\"downloaded\":{downloaded},\"mb\":{mb}"));
                 crate::hud::activity::push_local(
                     crate::hud::activity::ActivityKind::Mod,
                     crate::hud::activity::ActivityState::Active,
                     30_000,
-                    &format!("Installing mods ({ready}/{})...", install.mods.len()),
+                    &format!("Installing mods ({count_shown}/{total})..."),
                 );
-                s.last_logged = (mb, ready);
+                s.last_logged = (mb, count_shown);
             }
             false
         }

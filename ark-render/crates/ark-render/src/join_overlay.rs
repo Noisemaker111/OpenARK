@@ -1033,6 +1033,12 @@ unsafe extern "system" fn load_game_mods_hook(
         }
     }
 
+    let prev_map = machine()
+        .lock()
+        .ok()
+        .and_then(|m| matches!(m.phase, JoinPhase::LoadingMap).then(|| m.map_name.clone()))
+        .filter(|s| !s.is_empty());
+
     on_loading_mods(mod_count);
     let _profile = crate::diag::LoadProfileScope::enter("load_game_mods");
     let _scope = crate::focusfix::LoadingScope::enter();
@@ -1049,6 +1055,11 @@ unsafe extern "system" fn load_game_mods_hook(
             unsafe { crate::loadfix::mod_cache::record_loaded_mods(this, mods) };
         } else {
             crate::loadfix::mod_cache::invalidate();
+        }
+        // If `LoadGameMods` ran nested inside `LoadMap`, restore `LoadingMap` so the strip
+        // does not stay on "Loading N mods" while the map continues loading.
+        if let Some(map) = prev_map {
+            on_loading_map(&map);
         }
     } else {
         crate::loadfix::mod_cache::invalidate();

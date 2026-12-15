@@ -796,7 +796,8 @@ fn thread_main(stop: *mut c_void) {
         }
         let now = crate::diag::elapsed_ms();
         let frames = super::poll(now);
-        let mods = crate::mod_panel::view(now);
+        // Never draw the centred mod panel alongside the top join strip (one panel only).
+        let mods = crate::mod_panel::view(now).filter(|_| frames.strip.is_none());
         let Some(place) = placement(&mut game, [panel_hwnd, strip_hwnd]) else {
             panel.hide();
             strip.hide();

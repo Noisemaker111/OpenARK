@@ -372,9 +372,20 @@ impl TinyModel {
 
     /// This tick's frames: the join strip (in its slim form once the map is up: spawn screen
     /// or in the world, never the 4-step strip over the game), else the stage panel.
+    #[cfg(test)]
     pub(crate) fn frames(&mut self, now_ms: u64, join: Option<&JoinSnapshot>) -> Frames {
+        self.frames_with(now_ms, join, None, 0)
+    }
+
+    pub(crate) fn frames_with(
+        &mut self,
+        now_ms: u64,
+        join: Option<&JoinSnapshot>,
+        mod_dl: Option<crate::modsync::DownloadProgress>,
+        assets_opened: u64,
+    ) -> Frames {
         let last = self.last;
-        if self.strip.update(now_ms, join, last, &mut self.sizes) {
+        if self.strip.update_with(now_ms, join, last, mod_dl, assets_opened, &mut self.sizes) {
             self.sizes_dirty = true;
         }
         let world_up = matches!(self.stage, Stage::World { .. }) || self.world_on_screen(now_ms);
@@ -544,7 +555,6 @@ pub fn on_game_context(map: &str, loading: bool, has_pawn: bool) {
     let now = crate::diag::elapsed_ms();
     with_model(|m| logged(m, now, |m| m.on_game_context(now, map, loading, has_pawn)));
     save_sizes_if_dirty();
-    crate::mod_panel::on_game_tick(now);
 }
 
 /// From `join_overlay::on_loading_map` (its `Browse`/`LoadMap` hooks), for a real (non-menu) map.
@@ -557,6 +567,7 @@ pub fn on_load_map(map: &str) {
 pub fn on_game_poll(map: &str, loading: bool, has_pawn: bool) {
     let now = crate::diag::elapsed_ms();
     with_model(|m| logged(m, now, |m| m.on_game_poll(now, map, loading, has_pawn)));
+    crate::mod_panel::on_game_tick(now);
 }
 
 /// Runs `f` and logs a step change with the bytes the old step read, so the log shows what
@@ -593,6 +604,8 @@ pub(crate) struct Frames {
 pub(crate) fn poll(now_ms: u64) -> Frames {
     let snap = crate::loadfix::stream_file::live_snapshot();
     let join = crate::join_overlay::snapshot(now_ms);
+    let mod_dl = crate::modsync::download_progress();
+    let assets_opened = crate::loadfix::file_index_stats().assets_opened;
     let frames = with_model(|m| {
         if let Some(s) = &snap {
             let c = Counters::from_live(&s.counters, m.last);
@@ -600,7 +613,7 @@ pub(crate) fn poll(now_ms: u64) -> Frames {
             let umap = s.last_umap.as_deref().map(|p| (s.counters.umap_opens, p));
             logged(m, now_ms, |m| m.on_counters(now_ms, c, umap));
         }
-        m.frames(now_ms, join.as_ref())
+        m.frames_with(now_ms, join.as_ref(), mod_dl, assets_opened)
     })
     .unwrap_or_default();
     save_sizes_if_dirty();

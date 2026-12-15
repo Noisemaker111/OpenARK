@@ -87,6 +87,17 @@ static HOOKED: AtomicBool = AtomicBool::new(false);
 static ORIG_GET_MOD_DOWNLOAD_STATUS: OrigSlot<GetModDownloadStatusFn> = OrigSlot::new();
 static STR_PATCHED: AtomicBool = AtomicBool::new(false);
 static FNS: std::sync::OnceLock<Fns> = std::sync::OnceLock::new();
+static ARK_IN_STEAM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+fn ark_in_steam() -> bool {
+    *ARK_IN_STEAM.get_or_init(crate::modsync::anon::ark_installed_in_steam)
+}
+
+/// Pure decision: Tiny uses its own top join strip for mod downloads, never the Steam
+/// Workshop centred panel (which reads 0/0 and stalls when ARK is not installed in Steam).
+pub(crate) fn use_tiny_strip_only(owns_join_strip: bool, ark_installed_in_steam: bool) -> bool {
+    owns_join_strip || !ark_installed_in_steam
+}
 
 fn resolve_fn<F: Copy>(name: &str) -> Option<F> {
     crate::ue::sym(name).and_then(GameFn::from_addr).map(GameFn::as_fn)
@@ -156,11 +167,13 @@ fn install_hook() {
 }
 
 fn panel_active(now_ms: u64) -> bool {
-    with_model(|m| m.view(now_ms).is_some()).unwrap_or(false)
+    !use_tiny_strip_only(crate::tiny_overlay::owns_join_strip(), ark_in_steam())
+        && with_model(|m| m.view(now_ms)).flatten().is_some()
 }
 
 fn hide_active() -> bool {
-    ENABLED.load(Ordering::Acquire) && panel_active(crate::diag::elapsed_ms())
+    let now = crate::diag::elapsed_ms();
+    crate::modsync::is_downloading() || (ENABLED.load(Ordering::Acquire) && panel_active(now))
 }
 
 unsafe extern "system" fn get_mod_download_status_hook(this: *mut c_void, ret: *mut c_void) -> *mut c_void {
@@ -190,6 +203,13 @@ pub fn offer_ids(ids: &[u64]) {
                 g.push(id);
             }
         }
+    }
+}
+
+/// Clears mod ids previously offered by `modsync` once the batch finishes.
+pub fn clear_offered() {
+    if let Ok(mut g) = OFFERED.lock() {
+        g.clear();
     }
 }
 
@@ -264,9 +284,15 @@ fn mod_title(ws: *mut c_void, id: u64) -> Option<String> {
     title.filter(|t| !t.is_empty())
 }
 
-/// Game-thread sample (500 ms, from `tiny_overlay::on_game_context`).
+/// Game-thread sample (500 ms, from `tiny_overlay::on_game_poll`).
 pub fn on_game_tick(now_ms: u64) {
     if !ENABLED.load(Ordering::Acquire) {
+        return;
+    }
+    // On Tiny, SteamCMD downloads mods and the top join strip displays them; never poll
+    // Steam's Workshop status into the centred panel (it reads 0/0 and reports stalled).
+    if use_tiny_strip_only(crate::tiny_overlay::owns_join_strip(), ark_in_steam()) {
+        sync_native_patch(now_ms);
         return;
     }
     let Some(sub) = crate::modsync::subsystem() else { return };
@@ -304,19 +330,23 @@ pub fn on_game_tick(now_ms: u64) {
 /// then the mod_download screen). Unlike [`view`] this ignores the panel
 /// toggle, so detection works with the panel off too.
 pub fn downloading(now_ms: u64) -> bool {
-    with_model(|m| m.view(now_ms)).flatten().is_some_and(|v| !v.finished)
+    crate::modsync::is_downloading()
+        || (!use_tiny_strip_only(crate::tiny_overlay::owns_join_strip(), ark_in_steam())
+            && with_model(|m| m.view(now_ms)).flatten().is_some_and(|v| !v.finished))
 }
 
 /// Overlay-thread frame (window thread via `tiny_overlay::window`).
 pub fn view(now_ms: u64) -> Option<ModView> {
-    if !ENABLED.load(Ordering::Acquire) {
+    if !ENABLED.load(Ordering::Acquire)
+        || use_tiny_strip_only(crate::tiny_overlay::owns_join_strip(), ark_in_steam())
+    {
         return None;
     }
     with_model(|m| m.view(now_ms)).flatten()
 }
 
 fn sync_native_patch(now_ms: u64) {
-    let hide = should_hide_native(true, panel_active(now_ms));
+    let hide = should_hide_native(true, panel_active(now_ms) || crate::modsync::is_downloading());
     set_installing_string_hidden(hide);
 }
 

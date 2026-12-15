@@ -127,6 +127,14 @@ fn id_union_dedups_and_drops_zeroes() {
 }
 
 #[test]
+fn tiny_suppresses_steam_workshop_panel_in_favor_of_join_strip() {
+    assert!(super::use_tiny_strip_only(true, false));
+    assert!(super::use_tiny_strip_only(true, true));
+    assert!(super::use_tiny_strip_only(false, false));
+    assert!(!super::use_tiny_strip_only(false, true), "full Steam install without Tiny keeps mod_panel");
+}
+
+#[test]
 fn titles_fall_back_to_ids() {
     let mut m = ModProgressModel::new(0);
     m.set_title(42, "Some Mod".to_string());

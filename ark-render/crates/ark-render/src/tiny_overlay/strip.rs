@@ -9,6 +9,7 @@
 
 use super::{Counters, FADE_MS, Progress, SpeedMeter, StageSizes, amount_caption, fmt_duration, fmt_mb, progress};
 use crate::join_overlay::JoinPhase;
+use crate::modsync::DownloadProgress;
 
 /// What the strip reads from `join_overlay` each frame (`join_overlay::snapshot`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +45,22 @@ pub struct StepBytes {
     pub from_steam: u64,
     /// Steam wire bytes per second (0 when everything comes from the cache).
     pub net_bps: f64,
+    /// Assets opened on disk during this step (shown when files are local and stream VFS reads 0 B).
+    pub assets_opened: u64,
+}
+
+/// Live Steam Workshop / SteamCMD download + unpack state shown in the join strip.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModSyncView {
+    pub ready: usize,
+    pub downloaded: usize,
+    pub total: usize,
+    pub bytes: u64,
+    pub expected: Option<u64>,
+    pub frac: Option<f32>,
+    pub bytes_per_sec: f64,
+    pub eta_s: Option<u64>,
+    pub unpacking: bool,
 }
 
 /// One strip frame.
@@ -61,8 +78,8 @@ pub struct StripView {
     pub bytes: Option<StepBytes>,
     /// Whole join so far: `(bytes read, of which from Steam)`.
     pub total: (u64, u64),
-    /// `(ready, total, MB)` while Steam Workshop downloads the server's mods.
-    pub mod_sync: Option<(usize, usize, u64)>,
+    /// Live mod download/unpack progress while `modsync` fetches the server's mods.
+    pub mod_sync: Option<ModSyncView>,
     /// What the connect step is doing, or why the join failed.
     pub note: String,
     pub alpha: f32,
@@ -88,10 +105,24 @@ pub struct JoinTracker {
     net: SpeedMeter,
     /// This step's expected bytes, read once when it starts.
     expected: Option<u64>,
+    /// Live mod download tracking (separate from stream VFS counters).
+    in_mod_dl: bool,
+    mod_dl_start_ms: u64,
+    mod_dl_bytes: u64,
+    mod_dl_expected: Option<u64>,
+    mod_dl_speed: SpeedMeter,
+    mod_dl_live: Option<DownloadProgress>,
+    assets_base: u64,
+    assets_last: u64,
 }
 
 fn is_address(t: &str) -> bool {
     !t.is_empty() && !t.contains(' ')
+}
+
+/// Strips placeholder `:0` game ports (before A2S resolves the real port) from display.
+fn clean_server(t: &str) -> String {
+    t.strip_suffix(":0").unwrap_or(t).to_string()
 }
 
 fn map_key_of(map: &str) -> Option<String> {
@@ -124,12 +155,26 @@ impl JoinTracker {
         }
     }
 
+    fn mod_dl_key(&self) -> Option<String> {
+        (!self.server.is_empty()).then(|| format!("moddl:{}", self.server))
+    }
+
     /// Freezes the step's bytes; a finished step (not a failed one) records its size.
     fn freeze(&mut self, now_ms: u64, record: bool, sizes: &mut StageSizes) -> bool {
         if self.frozen.is_some() {
             return false;
         }
         self.frozen = Some((self.last, now_ms));
+        if self.in_mod_dl {
+            self.in_mod_dl = false;
+            if record && self.mod_dl_bytes >= 1_048_576 {
+                if let Some(key) = self.mod_dl_key() {
+                    sizes.record(&key, self.mod_dl_bytes, now_ms.saturating_sub(self.mod_dl_start_ms));
+                    return true;
+                }
+            }
+            return false;
+        }
         let used = self.used();
         match self.record_key() {
             Some(key) if record => {
@@ -140,22 +185,38 @@ impl JoinTracker {
         }
     }
 
-    /// One frame: newest join snapshot and stream counters. Returns true when `sizes` changed.
+    /// Convenience wrapper for tests without live `modsync::DownloadProgress`.
+    #[cfg(test)]
     pub fn update(&mut self, now_ms: u64, snap: Option<&JoinSnapshot>, c: Counters, sizes: &mut StageSizes) -> bool {
+        self.update_with(now_ms, snap, c, None, 0, sizes)
+    }
+
+    /// One frame: newest join snapshot, stream counters, optional live `modsync` download progress,
+    /// and total `assets_opened` counter. Returns true when `sizes` changed.
+    pub fn update_with(
+        &mut self,
+        now_ms: u64,
+        snap: Option<&JoinSnapshot>,
+        c: Counters,
+        mod_dl: Option<DownloadProgress>,
+        assets_opened: u64,
+        sizes: &mut StageSizes,
+    ) -> bool {
         self.last = c;
+        self.assets_last = assets_opened;
         let Some(s) = snap else {
-            *self = Self { last: c, ..Self::default() };
+            *self = Self { last: c, assets_last: assets_opened, ..Self::default() };
             return false;
         };
         if self.join_started != Some(s.started_ms) {
             // A new join (or a retry after a failure) starts from zero.
-            *self = Self { last: c, join_started: Some(s.started_ms), ..Self::default() };
+            *self = Self { last: c, join_started: Some(s.started_ms), assets_base: assets_opened, assets_last: assets_opened, ..Self::default() };
         }
         if self.frozen.is_some() && s.hide_at_ms.is_none() && !matches!(s.phase, JoinPhase::Failed { .. }) {
             self.frozen = None; // a hide was cancelled (the same step resumed)
         }
         if is_address(&s.target) {
-            self.server = s.target.clone();
+            self.server = clean_server(&s.target);
         }
         self.join_base.get_or_insert(c);
         if matches!(s.phase, JoinPhase::Failed { .. }) {
@@ -163,19 +224,67 @@ impl JoinTracker {
         }
         let step = step_of(&s.phase);
         let map_key = if step >= Some(2) { map_key_of(&s.map) } else { None };
+        let is_downloading = matches!(s.phase, JoinPhase::DownloadingMods { .. });
         let mut dirty = false;
         if step != self.step || (step >= Some(2) && map_key.is_some() && map_key != self.map_key) {
             if self.step.is_some() {
                 dirty |= self.freeze(now_ms, true, sizes);
             }
             let (server, join_base, join_started) = (std::mem::take(&mut self.server), self.join_base, self.join_started);
-            *self = Self { step, map_key, server, join_base, join_started, step_start_ms: now_ms, base: c, last: c, ..Self::default() };
+            *self = Self {
+                step,
+                map_key,
+                server,
+                join_base,
+                join_started,
+                step_start_ms: now_ms,
+                base: c,
+                last: c,
+                assets_base: assets_opened,
+                assets_last: assets_opened,
+                ..Self::default()
+            };
+            self.expected = self.expected_key().and_then(|k| sizes.expected(&k));
+        }
+        if is_downloading {
+            if !self.in_mod_dl {
+                self.in_mod_dl = true;
+                self.mod_dl_start_ms = now_ms;
+                self.mod_dl_bytes = 0;
+                self.mod_dl_speed.reset();
+                self.mod_dl_expected = self.mod_dl_key().and_then(|k| sizes.expected(&k));
+            }
+            let dl_bytes = match (mod_dl, &s.phase) {
+                (Some(d), _) => d.bytes,
+                (None, JoinPhase::DownloadingMods { mb, .. }) => mb.saturating_mul(1_048_576),
+                _ => 0,
+            };
+            self.mod_dl_bytes = self.mod_dl_bytes.max(dl_bytes);
+            self.mod_dl_live = mod_dl;
+            if !mod_dl.is_some_and(|d| d.unpacking) {
+                self.mod_dl_speed.push(now_ms, self.mod_dl_bytes);
+            }
+        } else if self.in_mod_dl {
+            self.in_mod_dl = false;
+            self.mod_dl_live = None;
+            if self.mod_dl_bytes >= 1_048_576 {
+                if let Some(key) = self.mod_dl_key() {
+                    sizes.record(&key, self.mod_dl_bytes, now_ms.saturating_sub(self.mod_dl_start_ms));
+                    dirty = true;
+                }
+            }
+            // Start stream VFS accounting fresh when moving from DownloadingMods -> LoadingMods.
+            self.base = c;
+            self.assets_base = assets_opened;
+            self.step_start_ms = now_ms;
+            self.read.reset();
+            self.net.reset();
             self.expected = self.expected_key().and_then(|k| sizes.expected(&k));
         }
         if s.hide_at_ms.is_some() {
             // Hiding: in the world (a full step worth recording) or back at the menu (not).
             dirty |= self.freeze(now_ms, matches!(s.phase, JoinPhase::Spawning), sizes);
-        } else {
+        } else if !is_downloading {
             let used = self.used();
             self.read.push(now_ms, used.served);
             self.net.push(now_ms, used.network);
@@ -191,19 +300,56 @@ impl JoinTracker {
         let alpha = s.hide_at_ms.map_or(1.0, |t| (t.saturating_sub(now_ms) as f32 / FADE_MS as f32).min(1.0));
         let map_name = map_key_of(&s.map).map(|k| super::map_display_name(&k));
         let map_or = |fallback: &str| map_name.clone().unwrap_or_else(|| fallback.to_string());
-        let title = match &s.phase {
-            JoinPhase::QueryingServer => "Finding the server".to_string(),
-            JoinPhase::UpdatingPatch => "Updating OpenARK".to_string(),
-            JoinPhase::Connecting => "Connecting to the server".to_string(),
-            JoinPhase::SigningSteamTicket => "Signing in with Steam".to_string(),
-            JoinPhase::DownloadingMods { ready, total, .. } => format!("Downloading mods  {ready}/{total}"),
-            JoinPhase::LoadingMods { mod_count: 0 } => "Loading the server's mods".to_string(),
-            JoinPhase::LoadingMods { mod_count } => format!("Loading {mod_count} mods"),
-            JoinPhase::LoadingMap => format!("Loading {}", map_or("the map")),
-            JoinPhase::Spawning if finished => format!("Welcome to {}", map_or("the world")),
-            JoinPhase::Spawning => format!("Spawning into {}", map_or("the world")),
-            JoinPhase::Failed { reason } => format!("Join failed: {reason}"),
-            JoinPhase::Idle => return None,
+        let mod_sync = match s.phase {
+            JoinPhase::DownloadingMods { ready, total, mb } => {
+                let (m_ready, m_downloaded, m_total, bytes, unpacking) = match self.mod_dl_live {
+                    Some(d) => (d.ready, d.downloaded, d.total.max(total), d.bytes.max(self.mod_dl_bytes), d.unpacking),
+                    None => (ready, ready, total, self.mod_dl_bytes.max(mb.saturating_mul(1_048_576)), false),
+                };
+                let bps = if unpacking { 0.0 } else { self.mod_dl_speed.bytes_per_sec() };
+                let p = progress(bytes, bytes, self.mod_dl_expected, bps, false);
+                let frac = if unpacking && m_total > 0 {
+                    Some((m_ready as f32 / m_total as f32).min(0.99))
+                } else if p.frac.is_some() {
+                    p.frac
+                } else if m_total > 0 && m_downloaded > 0 {
+                    Some((m_downloaded as f32 / m_total as f32).min(0.99))
+                } else {
+                    None
+                };
+                Some(ModSyncView {
+                    ready: m_ready,
+                    downloaded: m_downloaded,
+                    total: m_total,
+                    bytes,
+                    expected: p.expected,
+                    frac,
+                    bytes_per_sec: bps,
+                    eta_s: if unpacking { None } else { p.eta_s },
+                    unpacking,
+                })
+            }
+            _ => None,
+        };
+        let title = match (&s.phase, &mod_sync) {
+            (JoinPhase::QueryingServer, _) => "Finding the server".to_string(),
+            (JoinPhase::UpdatingPatch, _) => "Updating OpenARK".to_string(),
+            (JoinPhase::Connecting, _) => "Connecting to the server".to_string(),
+            (JoinPhase::SigningSteamTicket, _) => "Signing in with Steam".to_string(),
+            (JoinPhase::DownloadingMods { .. }, Some(ms)) if ms.unpacking => {
+                format!("Unpacking mods  {}/{}", ms.ready, ms.total)
+            }
+            (JoinPhase::DownloadingMods { .. }, Some(ms)) => {
+                format!("Downloading mods  {}/{}", ms.downloaded, ms.total)
+            }
+            (JoinPhase::DownloadingMods { ready, total, .. }, None) => format!("Downloading mods  {ready}/{total}"),
+            (JoinPhase::LoadingMods { mod_count: 0 }, _) => "Loading the server's mods".to_string(),
+            (JoinPhase::LoadingMods { mod_count }, _) => format!("Loading {mod_count} mods"),
+            (JoinPhase::LoadingMap, _) => format!("Loading {}", map_or("the map")),
+            (JoinPhase::Spawning, _) if finished => format!("Welcome to {}", map_or("the world")),
+            (JoinPhase::Spawning, _) => format!("Spawning into {}", map_or("the world")),
+            (JoinPhase::Failed { reason }, _) => format!("Join failed: {reason}"),
+            (JoinPhase::Idle, _) => return None,
         };
         let note = match &s.phase {
             JoinPhase::QueryingServer => "Reading server info and mod list",
@@ -214,10 +360,6 @@ impl JoinTracker {
             _ => "",
         };
         let context = [Some(self.server.clone()).filter(|x| !x.is_empty()), map_name].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
-        let mod_sync = match s.phase {
-            JoinPhase::DownloadingMods { ready, total, mb } => Some((ready, total, mb)),
-            _ => None,
-        };
         let streams = step >= 1 && mod_sync.is_none() && !failed && self.step == Some(step);
         let bytes = streams.then(|| {
             let used = self.used();
@@ -230,6 +372,7 @@ impl JoinTracker {
                 from_disk: used.served - from_steam,
                 from_steam,
                 net_bps: if done { 0.0 } else { self.net.bytes_per_sec() },
+                assets_opened: self.assets_last.saturating_sub(self.assets_base),
             }
         });
         let step_end = self.frozen.map_or(now_ms, |(_, t)| t);
@@ -271,14 +414,14 @@ impl StripView {
     }
 }
 
-/// Bar fill for the strip: bytes, mods ready, or indeterminate while connecting.
+/// Bar fill for the strip: bytes, mods downloaded/unpacked, or indeterminate while connecting.
 pub fn strip_frac(v: &StripView) -> Option<f32> {
     if v.failed || v.finished {
         return Some(1.0);
     }
-    match (&v.bytes, v.mod_sync) {
+    match (&v.bytes, &v.mod_sync) {
         (Some(b), _) => b.progress.frac,
-        (None, Some((ready, total, _))) if total > 0 => Some((ready as f32 / total as f32).min(0.99)),
+        (None, Some(ms)) => ms.frac,
         _ => None,
     }
 }
@@ -297,6 +440,9 @@ pub fn strip_captions(v: &StripView) -> (String, String) {
     }
     if let Some(b) = &v.bytes {
         let p = &b.progress;
+        if p.done == 0 && b.assets_opened > 0 {
+            return (format!("{} assets loaded", b.assets_opened), "from local disk".to_string());
+        }
         let left = amount_caption(p, false, "read");
         let mut parts = Vec::new();
         if p.done > 0 {
@@ -311,8 +457,38 @@ pub fn strip_captions(v: &StripView) -> (String, String) {
         }
         return (left, parts.join("  ·  "));
     }
-    if let Some((ready, total, mb)) = v.mod_sync {
-        return (format!("{ready} of {total} mods ready"), format!("{mb} MB from Steam Workshop"));
+    if let Some(ms) = &v.mod_sync {
+        if ms.unpacking {
+            let left = format!("{} of {} mods unpacked", ms.ready, ms.total);
+            let right = if ms.bytes > 0 {
+                format!("{} from Steam Workshop  ·  unpacking", fmt_mb(ms.bytes))
+            } else {
+                "Unpacking mods…".to_string()
+            };
+            return (left, right);
+        }
+        let left = match (ms.expected, ms.frac) {
+            (Some(e), Some(f)) if ms.bytes < e => format!("{} / {}  ·  {:.0}%", fmt_mb(ms.bytes), fmt_mb(e), f * 100.0),
+            _ if ms.bytes > 0 => format!("{} downloaded", fmt_mb(ms.bytes)),
+            _ => format!("{} of {} mods", ms.downloaded, ms.total),
+        };
+        let mut parts = Vec::new();
+        if ms.bytes > 0 {
+            parts.push(format!("{}/{} mods", ms.downloaded, ms.total));
+        }
+        if ms.bytes_per_sec > 0.0 {
+            parts.push(format!("↓ {}", mb_per_s(ms.bytes_per_sec)));
+        } else if ms.bytes == 0 {
+            parts.push("Starting Steam Workshop…".to_string());
+        } else {
+            parts.push("Steam Workshop".to_string());
+        }
+        if let Some(eta) = ms.eta_s {
+            parts.push(format!("{} left", fmt_duration(eta)));
+        } else if ms.expected.is_some_and(|e| ms.bytes >= e) {
+            parts.push("almost done".to_string());
+        }
+        return (left, parts.join("  ·  "));
     }
     let clock = if v.failed { String::new() } else { fmt_duration(v.step_elapsed_s) };
     (v.note.clone(), clock)
