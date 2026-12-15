@@ -197,8 +197,8 @@ pub struct StasisedDino {
 
 /// Cooked `Default__SupplyCrateBaseBP_C::SpawnInMatineeLength` (seconds).
 pub const CRATE_MATINEE_DURATION_SECS: f32 = 147.68;
-/// Cooked `Default__SupplyCrateBaseBP_C` ground lifetime (`InitialTimeToLoseHealth` + decay).
-pub const CRATE_DESPAWN_AFTER_LAND_SECS: f32 = 95.0;
+/// Cooked `Default__SupplyCrateBaseBP_C` ground lifetime (`InitialTimeToLoseHealth` + decay, ~5 min).
+pub const CRATE_DESPAWN_AFTER_LAND_SECS: f32 = 300.0;
 /// Cooked `/Game/PrimalEarth/Test/InterpDataTest.uasset` (`InterpTrackMove_0`) Z-offset curve:
 /// `(normalized_u in 0.0..=5.0, z_offset_cm)` mapped linearly across `0.0..=147.68 s`.
 pub const CRATE_MATINEE_Z_CURVE: [(f32, f32); 6] = [
@@ -230,6 +230,12 @@ pub fn crate_matinee_z_offset(elapsed_s: f32) -> f32 {
     0.0
 }
 
+/// Extinction `HordeCrateManager_Extinction` orbital supply drop (OSD) meteor descent altitude (cm)
+/// and fall speed (cm/s), verified against live Stock C++ Extinction (`27,331 cm/s` over ~29 s).
+pub const ORBITAL_DROP_START_Z_OFFSET: f32 = 800_000.0;
+pub const ORBITAL_DROP_FALL_SPEED_CM_S: f32 = 27_500.0;
+pub const ORBITAL_DROP_FALL_SECS: f32 = ORBITAL_DROP_START_Z_OFFSET / ORBITAL_DROP_FALL_SPEED_CM_S;
+
 /// Extracted cooked `ASupplyCrateSpawningVolume` definition from `*SupplyDrops*.umap`.
 #[derive(Clone, Debug)]
 pub struct SupplyCrateVolumeSpec {
@@ -243,6 +249,30 @@ pub struct SupplyCrateVolumeSpec {
     pub instantaneous: bool,
     pub is_artifact: bool,
     pub spawn_points: Vec<[f32; 3]>,
+}
+
+impl SupplyCrateVolumeSpec {
+    /// True for Extinction `AHordeCrateManager` Orbital Supply Drops (OSDs) that fall from orbit.
+    pub fn is_orbital_drop(&self) -> bool {
+        !self.instantaneous
+            && self
+                .crate_classes
+                .iter()
+                .any(|c| c.to_ascii_lowercase().contains("horde"))
+    }
+
+    /// True when this volume spawns Aberration surface drops (`NE_Surface_SupplyDrop`,
+    /// `SW_Surface_SupplyDrop`, `Surface_SupplyDrop`, `SupplyCrate_Level*_Aberrant_Surface*`),
+    /// which `AberrationDayCycle_C::BPAllowSpawningCrate` (`ASupplyCrateSpawningVolume.c:532`)
+    /// blocks while the surface is burning during daytime.
+    pub fn is_aberration_surface_drop(&self) -> bool {
+        let vl = self.volume_name.to_ascii_lowercase();
+        vl.contains("surface_supplydrop")
+            || self
+                .crate_classes
+                .iter()
+                .any(|c| c.to_ascii_lowercase().contains("aberrant_surface"))
+    }
 }
 
 /// Live runtime state for one cooked `ASupplyCrateSpawningVolume`.
@@ -261,6 +291,7 @@ pub struct ActiveSupplyCrate {
     pub ground_xy: [f32; 2],
     pub ground_z: f32,
     pub instantaneous: bool,
+    pub is_orbital_drop: bool,
     pub elapsed_s: f32,
     pub lifetime_s: f32,
 }
@@ -283,7 +314,7 @@ pub struct CookedNpcZoneRuntime {
     pub spec: CookedNpcZoneSpec,
     pub active_count: u32,
     pub next_spawn_world_time: f64,
-    pub combat_refill: bool,
+    pub combat_deficit: u32,
 }
 
 /// Real world actors spawned or despawned during one tick of `tick_world_spawners_and_crates`.
@@ -341,6 +372,10 @@ pub struct GameplayWorld {
     pub viewer_scan_accum_s: f32,
     /// Wild land dinos destroyed after `BadFloorPenetrationCount > 10` (`ResolvePenetrationImpl`).
     pub stuck_in_floor_removals: u32,
+    /// `ADayCycleManager::CurrentTime` in in-game seconds (`0..86400`, default `25_200` = `07:00`).
+    /// Used by `BPAllowSpawningCrate` (`ASupplyCrateSpawningVolume.c:532`) to gate Aberration
+    /// surface drops during burning daylight (`05:30..17:30`).
+    pub day_time_s: f64,
     /// Cached stand-in viewer `(controller_id, pawn_id)` if a live parity viewer is active.
     pub stand_in_viewer: Option<(ObjectId, ObjectId)>,
     /// Monotonic counter for synthetic `DinoID1`/`DinoID2` on runtime-spawned wild dinos.
@@ -427,6 +462,7 @@ impl GameplayWorld {
             floor_check_accum_s: 0.0,
             viewer_scan_accum_s: 0.0,
             stuck_in_floor_removals: 0,
+            day_time_s: 25_200.0,
             stand_in_viewer: None,
             next_spawned_dino_id: 900_000_001,
             next_live_item_id: 100_001,
@@ -687,6 +723,14 @@ impl GameplayWorld {
         let mut loose_items: Vec<(ObjectId, PrimalItem)> = Vec::new();
         let mut spawner_ids = Vec::new();
         let mut seen_structure_paths: HashSet<String> = HashSet::new();
+        let mut orphaned_horde_walls: Vec<ObjectId> = Vec::new();
+        let has_active_horde_event = all_ids.iter().any(|&id| {
+            world.objects().class_of(id).is_some_and(|c| {
+                let cl = world.names().resolve(c).to_ascii_lowercase();
+                (cl.contains("elementnode_") || cl.contains("supplycrate_base_horde"))
+                    && cl.contains("horde")
+            })
+        });
 
         for id in all_ids {
             let Some(class_ref) = world.objects().class_of(id) else {
@@ -763,6 +807,13 @@ impl GameplayWorld {
                     report.dinos_hydrated += 1;
                 }
                 ObjectKind::Structure => {
+                    // Extinction `ElementWall_Horde_C::ReceiveBeginPlay` calls `K2_DestroyActor`
+                    // on load when no parent HordeCrate / ElementNode event is active (horde
+                    // events never persist across server restart).
+                    if !has_active_horde_event && lower.starts_with("elementwall_horde") {
+                        orphaned_horde_walls.push(id);
+                        continue;
+                    }
                     // UE4 `StaticAllocateObject` collapses duplicate saved structure records that
                     // share the exact same `(Outer, FName)` path into one live actor slot.
                     if let Some(path) = world.objects().full_name(id, world.names())
@@ -900,6 +951,13 @@ impl GameplayWorld {
                     }
                 }
             }
+        }
+
+        if !orphaned_horde_walls.is_empty() {
+            for wid in orphaned_horde_walls {
+                world.destroy(wid);
+            }
+            world.flush_pending_kill();
         }
 
         // Attach hydrated items to their parent InventoryComponent when linked by outer chain.
@@ -2443,6 +2501,7 @@ impl GameplayWorld {
         // Collect existing ArtifactCrate / SupplyCrate IDs already saved in `world`.
         let mut existing_artifacts: Vec<(ObjectId, [f32; 3])> = Vec::new();
         let mut existing_bees = 0u32;
+        self.day_time_s = 25_200.0;
         for id in world.objects().iter_ids() {
             if !world.objects().is_active(id) {
                 continue;
@@ -2452,7 +2511,13 @@ impl GameplayWorld {
             };
             let cls = world.names().resolve(cls_ref);
             let lower = cls.to_ascii_lowercase();
-            if lower.contains("artifactcrate")
+            if lower.contains("daycycle")
+                && let Some(ct) = world.objects().get_f32(id, world.names(), "CurrentTime")
+                && ct.is_finite()
+                && ct >= 0.0
+            {
+                self.day_time_s = f64::from(ct) % 86_400.0;
+            } else if lower.contains("artifactcrate")
                 && let Some(loc) = world.objects().location_of(id)
             {
                 existing_artifacts.push((id, [loc[0], loc[1], loc[2]]));
@@ -2501,8 +2566,8 @@ impl GameplayWorld {
             };
             // `ASupplyCrateSpawningVolume::CheckForSupplyCrateStart` (`140ff17b0`) retries on
             // next tick until `AGameMode::HasLoadedSaveGame()` is true after sublevel `BeginPlay`
-            // (~9 s post-load on sky-drop sublevels; 0 s for instantaneous Gen2 space crates).
-            let post_load_gate = if spec.instantaneous { 0.0 } else { 9.0 };
+            // (~3.5 s post-load on sky-drop sublevels; 0 s for instantaneous cave/ocean/space crates).
+            let post_load_gate = if spec.instantaneous { 0.0 } else { 3.5 };
             self.crate_volumes.push(SupplyCrateVolumeRuntime {
                 spec,
                 next_spawn_world_time: now + post_load_gate + f64::from(delay),
@@ -2531,7 +2596,7 @@ impl GameplayWorld {
                     spec,
                     active_count: existing_bees,
                     next_spawn_world_time: now + initial_delay,
-                    combat_refill: false,
+                    combat_deficit: 0,
                 });
             } else {
                 // Keep all cooked non-bee `ANPCZoneManager`s so combat deaths during route wake
@@ -2561,7 +2626,7 @@ impl GameplayWorld {
                         spec,
                         active_count: current,
                         next_spawn_world_time: now + f64::from(base_iv) + stagger,
-                        combat_refill: false,
+                        combat_deficit: 0,
                     });
                 } else {
                     let cap = spec.min_desired_npc;
@@ -2569,7 +2634,7 @@ impl GameplayWorld {
                         spec,
                         active_count: cap,
                         next_spawn_world_time: f64::INFINITY,
-                        combat_refill: false,
+                        combat_deficit: 0,
                     });
                 }
             }
@@ -2586,6 +2651,9 @@ impl GameplayWorld {
     ) -> WorldSpawnEvents {
         let mut events = WorldSpawnEvents::default();
         let now = world.clock().world_time_seconds();
+        // Advance `ADayCycleManager::CurrentTime` (standard 50-min ARK day: 86400 / 3000 = 28.8 s/s).
+        self.day_time_s = (self.day_time_s + f64::from(dt) * 28.8) % 86_400.0;
+        let aberration_surface_burning = (19_800.0..63_000.0).contains(&self.day_time_s);
 
         // 1. Advance active crates along cooked `InterpDataTest` descent spline & handle despawns.
         let mut despawned_indices: Vec<usize> = Vec::new();
@@ -2595,7 +2663,16 @@ impl GameplayWorld {
                 continue;
             }
             c.elapsed_s += dt;
-            if !c.instantaneous && c.elapsed_s <= CRATE_MATINEE_DURATION_SECS + dt {
+            if c.is_orbital_drop {
+                if c.elapsed_s <= ORBITAL_DROP_FALL_SECS + dt {
+                    let rem = (ORBITAL_DROP_START_Z_OFFSET - c.elapsed_s * ORBITAL_DROP_FALL_SPEED_CM_S)
+                        .max(0.0);
+                    let z = c.ground_z + rem;
+                    let _ = world
+                        .objects_mut()
+                        .set_location(c.id, [c.ground_xy[0], c.ground_xy[1], z, 0.0, 0.0, 0.0]);
+                }
+            } else if !c.instantaneous && c.elapsed_s <= CRATE_MATINEE_DURATION_SECS + dt {
                 let z = c.ground_z + crate_matinee_z_offset(c.elapsed_s);
                 let _ = world
                     .objects_mut()
@@ -2634,6 +2711,12 @@ impl GameplayWorld {
             {
                 continue;
             }
+            // `ASupplyCrateSpawningVolume.c:532`: `ADayCycleManager::BPAllowSpawningCrate` blocks
+            // Aberration surface drops during burning daylight and retries in 2.0..4.5 s.
+            if aberration_surface_burning && vol.spec.is_aberration_surface_drop() {
+                vol.next_spawn_world_time = now + 2.0 + f64::from(self.rng.next_f32() * 2.5);
+                continue;
+            }
             let pt = if vol.spec.spawn_points.is_empty() {
                 [0.0, 0.0, 500.0]
             } else {
@@ -2662,13 +2745,16 @@ impl GameplayWorld {
                     .map(|h| h.impact_point.z)
                     .unwrap_or(pt[2])
             };
+            let is_orbital_drop = vol.spec.is_orbital_drop();
             let start_z = if vol.spec.instantaneous {
                 ground_z
+            } else if is_orbital_drop {
+                ground_z + ORBITAL_DROP_START_Z_OFFSET
             } else {
                 ground_z + CRATE_MATINEE_Z_CURVE[0].1
             };
             let crate_id = world.spawn_actor(&crate_cls, [pt[0], pt[1], start_z, 0.0, 0.0, 0.0]);
-            let lifetime_s = if vol.spec.instantaneous {
+            let lifetime_s = if vol.spec.instantaneous || is_orbital_drop {
                 vol.spec.interval_min.max(1_800.0)
             } else {
                 CRATE_MATINEE_DURATION_SECS + CRATE_DESPAWN_AFTER_LAND_SECS
@@ -2678,7 +2764,11 @@ impl GameplayWorld {
             let iv_max = vol.spec.interval_max.max(iv_min);
             // `ASupplyCrateSpawningVolume::CheckCrateSpawn` (`140ff1c80` / line 1041) multiplies
             // the subsequent crate interval by `0.33` while `MyCrates.Num() < MaxNumCrates`.
-            let iv = (iv_min + self.rng.next_f32() * (iv_max - iv_min)) * 0.33;
+            let iv = if is_orbital_drop {
+                iv_min + self.rng.next_f32() * (iv_max - iv_min)
+            } else {
+                (iv_min + self.rng.next_f32() * (iv_max - iv_min)) * 0.33
+            };
             vol.next_spawn_world_time = now + f64::from(iv);
 
             self.active_crates.push(ActiveSupplyCrate {
@@ -2687,6 +2777,7 @@ impl GameplayWorld {
                 ground_xy: [pt[0], pt[1]],
                 ground_z,
                 instantaneous: vol.spec.instantaneous,
+                is_orbital_drop,
                 elapsed_s: 0.0,
                 lifetime_s,
             });
@@ -2743,7 +2834,7 @@ impl GameplayWorld {
                         .active_count
                         .min(z.spec.min_desired_npc)
                         .saturating_sub(1);
-                    z.combat_refill = true;
+                    z.combat_deficit = z.combat_deficit.saturating_add(1);
                     // `ANPCZoneManager` constructor (`ANPCZoneManager.c:53`): `TheIncreaseNPCInterval = 45.0`
                     // ticks continuously per zone, so remaining phase after a kill is `Uniform(0, 45 s)`
                     // (mean ~22.5 s) rather than a fresh full-interval wait.
@@ -2850,64 +2941,107 @@ impl GameplayWorld {
                         if vx * vx + vy * vy + vz * vz > max_r * max_r {
                             continue;
                         }
-                        stub.pos = [loc[0], loc[1], loc[2]];
+                        let prev_pos = stub.pos;
                         // `UCharacterMovementComponent::FindFloor` (`UCharacterMovementComponent.c:17710-17729`):
-                        // Trace downward up to 450 cm (`GroundTrace` channel: terrain heightfields & real
-                        // floor surfaces, excluding decorative foliage/canopy ISMs). If a walkable floor
-                        // exists (`!start_penetrating && normal.z >= 0.71`), reset `BadFloorPenetrationCount`.
-                        // Otherwise emulate `UShooterCharacterMovement::ResolvePenetrationImpl` (`140bbc2b0` /
-                        // line 4469 `bUseAdditionalLinePenetrationChecks`): a capsule penetrating `GroundTrace`
-                        // floor geometry or buried directly beneath a thin landscape heightfield skin
-                        // (`+10..+260 cm`, excluding higher multi-tier Gen2 overhangs/bridges) cannot be
-                        // pulled through the floor and increments `BadFloorPenetrationCount` (`> 10` destroys).
-                        let floor_hit = physics.line_trace(
-                            MoveVec3::new(loc[0], loc[1], loc[2] + 60.0),
-                            MoveVec3::new(loc[0], loc[1], loc[2] - 450.0),
-                        );
-                        if let Some(hit) = floor_hit
-                            && !hit.start_penetrating
-                            && hit.impact_normal.z >= 0.71
-                        {
-                            stub.bad_floor_penetrations = 0;
-                            let clearance = *stub
-                                .ground_clearance_z
-                                .get_or_insert((loc[2] - hit.impact_point.z).clamp(15.0, 350.0));
-                            let target_z = hit.impact_point.z + clearance;
-                            let dz = (target_z - loc[2]).clamp(-20.0, 20.0);
-                            if dz.abs() > 0.5 {
-                                loc[2] += dz;
-                                stub.pos[2] = loc[2];
-                                z_updates.push((did, loc));
-                            }
-                        } else {
-                            let cur = PhysVec3::new(loc[0], loc[1], loc[2]);
-                            let ground_overlap_cur = physics
+                        // Before a dino has ever established valid walkable ground (`ground_clearance_z.is_none()`),
+                        // check its elevated core capsule (`loc[2] + 20 cm`, r=28, hh=28) against cooked PhysX
+                        // geometry so dinos loaded buried inside multi-layer cave rocks/walls (e.g. Aberration)
+                        // increment `BadFloorPenetrationCount` (`> 10` destroys) even when a vertical ray exits
+                        // into a cavern floor below. Once clear air is established (`ground_clearance_z.is_some()`),
+                        // horizontal wall clips are blocked at `prev_pos` (`PhysWalking`) instead of destroying.
+                        if stub.ground_clearance_z.is_none() {
+                            let core_embedded = physics
                                 .scene
-                                .overlap_capsule(cur, 42.0, 72.0, PhysQuat::IDENTITY, &ground_filter)
+                                .overlap_capsule(
+                                    PhysVec3::new(loc[0], loc[1], loc[2] + 20.0),
+                                    28.0,
+                                    28.0,
+                                    PhysQuat::IDENTITY,
+                                    &ground_filter,
+                                )
                                 .iter()
                                 .any(|h| h.blocking);
-                            // Detect wild land dinos buried directly beneath a thin landscape
-                            // heightfield skin (`+10..+260 cm` above center, excluding higher
-                            // multi-tier Gen2 bridges/ledges/ceilings).
-                            let buried_under_terrain = !ground_overlap_cur
-                                && physics
-                                    .line_trace(
-                                        MoveVec3::new(loc[0], loc[1], loc[2] + 260.0),
-                                        MoveVec3::new(loc[0], loc[1], loc[2] - 20.0),
-                                    )
-                                    .is_some_and(|h| {
-                                        !h.start_penetrating
-                                            && h.impact_normal.z >= 0.71
-                                            && h.impact_point.z > loc[2] + 10.0
-                                    });
-                            if ground_overlap_cur || buried_under_terrain {
+                            if core_embedded {
+                                stub.pos = [loc[0], loc[1], loc[2]];
                                 stub.bad_floor_penetrations =
                                     stub.bad_floor_penetrations.saturating_add(1);
                                 if stub.bad_floor_penetrations > 10 {
                                     stuck_destroyed.push(did);
                                 }
-                            } else {
+                                continue;
+                            }
+                        }
+                        // Trace downward from the dino's capsule center `loc[2]` up to 450 cm.
+                        let floor_hit = physics.line_trace(
+                            MoveVec3::new(loc[0], loc[1], loc[2]),
+                            MoveVec3::new(loc[0], loc[1], loc[2] - 450.0),
+                        );
+                        if let Some(hit) = floor_hit
+                            && !hit.start_penetrating
+                        {
+                            stub.pos = [loc[0], loc[1], loc[2]];
+                            stub.bad_floor_penetrations = 0;
+                            if hit.impact_normal.z >= 0.71 {
+                                let clearance = *stub
+                                    .ground_clearance_z
+                                    .get_or_insert((loc[2] - hit.impact_point.z).clamp(15.0, 350.0));
+                                let target_z = hit.impact_point.z + clearance;
+                                let dz = (target_z - loc[2]).clamp(-60.0, 60.0);
+                                if dz.abs() > 0.5 {
+                                    loc[2] += dz;
+                                    stub.pos[2] = loc[2];
+                                    z_updates.push((did, loc));
+                                }
+                            }
+                        } else if floor_hit.is_some_and(|h| h.start_penetrating) {
+                            if stub.ground_clearance_z.is_some() {
+                                // This dino already had valid walkable ground and stepped
+                                // horizontally into a vertical rock/wall/building ISM; block the
+                                // horizontal clip (UE4 `PhysWalking` wall collision) instead of
+                                // destroying it as stuck-in-floor.
                                 stub.bad_floor_penetrations = 0;
+                                loc[0] = prev_pos[0];
+                                loc[1] = prev_pos[1];
+                                loc[2] = prev_pos[2];
+                                z_updates.push((did, loc));
+                            } else {
+                                stub.pos = [loc[0], loc[1], loc[2]];
+                                // Spawned/loaded buried in solid geometry (`ground_clearance_z`
+                                // never established): `UCharacterMovementComponent.c:17712`
+                                // increments `BadFloorPenetrationCount` (`> 10` destroys).
+                                let cur = PhysVec3::new(loc[0], loc[1], loc[2]);
+                                let ground_overlap_cur = physics
+                                    .scene
+                                    .overlap_capsule(cur, 42.0, 72.0, PhysQuat::IDENTITY, &ground_filter)
+                                    .iter()
+                                    .any(|h| h.blocking);
+                                if ground_overlap_cur {
+                                    stub.bad_floor_penetrations =
+                                        stub.bad_floor_penetrations.saturating_add(1);
+                                    if stub.bad_floor_penetrations > 10 {
+                                        stuck_destroyed.push(did);
+                                    }
+                                } else {
+                                    stub.bad_floor_penetrations = 0;
+                                }
+                            }
+                        } else {
+                            stub.pos = [loc[0], loc[1], loc[2]];
+                            // `floor_hit.is_none()`: wandering dino clipped horizontally below a
+                            // thin single-sided landscape heightfield skin; step up onto the
+                            // walkable terrain surface (`UCharacterMovementComponent::StepUp`).
+                            stub.bad_floor_penetrations = 0;
+                            if let Some(up_hit) = physics.line_trace(
+                                MoveVec3::new(loc[0], loc[1], loc[2] + 260.0),
+                                MoveVec3::new(loc[0], loc[1], loc[2] - 20.0),
+                            ) && !up_hit.start_penetrating
+                                && up_hit.impact_normal.z >= 0.71
+                                && up_hit.impact_point.z > loc[2] + 5.0
+                            {
+                                let clearance = stub.ground_clearance_z.unwrap_or(60.0);
+                                loc[2] = up_hit.impact_point.z + clearance;
+                                stub.pos[2] = loc[2];
+                                z_updates.push((did, loc));
                             }
                         }
                     }
@@ -2943,11 +3077,11 @@ impl GameplayWorld {
                 {
                     continue;
                 }
-                let is_priority = zone.spec.is_bee_zone || zone.combat_refill;
+                let is_priority = zone.spec.is_bee_zone || zone.combat_deficit > 0;
                 if (pass == 0) != is_priority {
                     continue;
                 }
-                if !zone.spec.is_bee_zone && now < self.next_non_bee_refill_world_time {
+                if !is_priority && now < self.next_non_bee_refill_world_time {
                     continue;
                 }
                 let jitter_x = (self.rng.next_f32() - 0.5) * 4_000.0;
@@ -3007,16 +3141,26 @@ impl GameplayWorld {
                     events.spawned_dinos.push((dino_id, true, true));
                     let iv = if zone.spec.increase_interval_min >= 1_000.0 {
                         f64::from(zone.spec.increase_interval_min)
+                    } else if zone.active_count >= 2 {
+                        f64::from(zone.spec.increase_interval_min.clamp(60.0, 120.0))
+                            + f64::from(self.rng.next_f32() * 15.0)
                     } else {
                         32.5 + f64::from(self.rng.next_f32() * 1.5)
                     };
                     zone.next_spawn_world_time = now + iv;
-                } else if zone.combat_refill {
-                    self.next_non_bee_refill_world_time = now + 2.2;
+                } else if zone.combat_deficit > 0 {
+                    zone.combat_deficit = zone.combat_deficit.saturating_sub(1);
                     events.spawned_dinos.push((dino_id, false, false));
-                    if zone.active_count >= zone.spec.min_desired_npc {
-                        zone.combat_refill = false;
-                        zone.next_spawn_world_time = f64::INFINITY;
+                    if zone.combat_deficit == 0 || zone.active_count >= zone.spec.min_desired_npc {
+                        zone.combat_deficit = 0;
+                        if zone.active_count >= zone.spec.min_desired_npc {
+                            zone.next_spawn_world_time = f64::INFINITY;
+                        } else {
+                            let iv_min = zone.spec.increase_interval_min.clamp(45.0, 120.0);
+                            let iv_max = zone.spec.increase_interval_max.max(iv_min + 30.0);
+                            let iv = iv_min + self.rng.next_f32() * (iv_max - iv_min);
+                            zone.next_spawn_world_time = now + f64::from(iv);
+                        }
                     } else {
                         let iv_min = zone.spec.increase_interval_min.clamp(8.0, 22.0);
                         let iv_max = zone.spec.increase_interval_max.clamp(iv_min + 8.0, 38.0);
@@ -3708,6 +3852,12 @@ fn is_known_engine_class(lower: &str) -> bool {
         "spoiler",
         "torch",
         "engram",
+        "daycycle",
+        "elementwall",
+        "horde",
+        "volcano",
+        "iceworm",
+        "weather",
     ];
     KNOWN_SUBSTRINGS.iter().any(|pat| lower.contains(pat))
 }
@@ -3802,5 +3952,97 @@ mod tests {
             land_refills_route, 1,
             "wild death must trigger exactly 1 zone refill back to min_desired_npc=2"
         );
+    }
+
+    #[test]
+    fn extinction_orphaned_horde_walls_and_orbital_drop_descent() {
+        let mut world = World::new();
+        let wall = world.spawn_actor("ElementWall_Horde_C", [100.0, 200.0, 0.0, 0.0, 0.0, 0.0]);
+        let _ = world.objects_mut().set_kind(wall, ObjectKind::Structure);
+        let term = world.spawn_actor(
+            "PrimalStructure_CityTerminal_BP_C",
+            [500.0, 500.0, 0.0, 0.0, 0.0, 0.0],
+        );
+        let _ = world.objects_mut().set_kind(term, ObjectKind::Structure);
+
+        let mut gp = GameplayWorld::new(ServerRules::default());
+        let hyd = gp.hydrate_from_world(&mut world, 15.0);
+        assert_eq!(hyd.structures_hydrated, 1, "orphaned ElementWall_Horde_C must be destroyed at boot");
+        assert!(!world.objects().is_active(wall));
+        assert!(world.objects().is_active(term));
+
+        let osd_vol = SupplyCrateVolumeSpec {
+            volume_name: "HordeCrateManager_Extinction".into(),
+            crate_classes: vec!["SupplyCrate_Base_Horde_Easy_C".into()],
+            max_num_crates: 1,
+            delay_first_min: 1.0,
+            delay_first_max: 1.0,
+            interval_min: 120.0,
+            interval_max: 120.0,
+            instantaneous: false,
+            is_artifact: false,
+            spawn_points: vec![[0.0, 0.0, 0.0]],
+        };
+        assert!(osd_vol.is_orbital_drop());
+        gp.init_cooked_world_spawners(&world, vec![osd_vol], Vec::new());
+
+        let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+        let mut spawned = None;
+        for _ in 0..15 {
+            let _ = world.tick(1.0);
+            let ev = gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0);
+            if let Some(&id) = ev.spawned_crates.first() {
+                spawned = Some(id);
+            }
+        }
+        let cid = spawned.expect("OSD should spawn after post_load_gate + delay");
+        let z0 = world.objects().location_of(cid).unwrap()[2];
+        let _ = world.tick(1.0);
+        let _ = gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0);
+        let z1 = world.objects().location_of(cid).unwrap()[2];
+        let fall_rate = z0 - z1;
+        assert!(
+            (fall_rate - ORBITAL_DROP_FALL_SPEED_CM_S).abs() < 10.0,
+            "OSD must fall at ~{ORBITAL_DROP_FALL_SPEED_CM_S} cm/s, got {fall_rate}"
+        );
+    }
+
+    #[test]
+    fn aberration_surface_drops_blocked_in_daytime_and_allowed_at_night() {
+        let mut world = World::new();
+        let surf_vol = SupplyCrateVolumeSpec {
+            volume_name: "NE_Surface_SupplyDrop".into(),
+            crate_classes: vec!["SupplyCrate_Level50_Aberrant_Surface_C".into()],
+            max_num_crates: 1,
+            delay_first_min: 1.0,
+            delay_first_max: 1.0,
+            interval_min: 120.0,
+            interval_max: 120.0,
+            instantaneous: false,
+            is_artifact: false,
+            spawn_points: vec![[0.0, 0.0, 0.0]],
+        };
+        assert!(surf_vol.is_aberration_surface_drop());
+
+        let mut gp = GameplayWorld::new(ServerRules::default());
+        gp.init_cooked_world_spawners(&world, vec![surf_vol], Vec::new());
+        let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+
+        // Daytime (default 07:00 = 25,200 s): BPAllowSpawningCrate blocks surface drops.
+        let mut day_spawns = 0usize;
+        for _ in 0..20 {
+            let _ = world.tick(1.0);
+            day_spawns += gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0).spawned_crates.len();
+        }
+        assert_eq!(day_spawns, 0, "Aberration surface drops must not spawn during burning daylight");
+
+        // Switch to night (22:00 = 79,200 s): surface drop spawns once retry timer elapses.
+        gp.day_time_s = 79_200.0;
+        let mut night_spawns = 0usize;
+        for _ in 0..10 {
+            let _ = world.tick(1.0);
+            night_spawns += gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0).spawned_crates.len();
+        }
+        assert_eq!(night_spawns, 1, "Aberration surface drop must spawn at night");
     }
 }

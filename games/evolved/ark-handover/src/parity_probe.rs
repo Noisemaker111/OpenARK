@@ -48,6 +48,7 @@ pub const DINO_FLAG_FLYER: u32 = 1 << 0;
 pub const DINO_FLAG_WATER: u32 = 1 << 1;
 pub const DINO_FLAG_CARNIVORE: u32 = 1 << 2;
 pub const DINO_FLAG_DEATH_LOOT: u32 = 1 << 3;
+pub const DINO_FLAG_UNDERGROUND: u32 = 1 << 4;
 
 fn fnv1a_lower(s: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -554,6 +555,10 @@ fn is_sedentary_species(lower_cls: &str) -> bool {
         || lower_cls.contains("ammonite")
         || lower_cls.contains("euryp")
         || lower_cls.contains("leech")
+        || lower_cls.contains("lamprey")
+        || lower_cls.contains("achatina")
+        || lower_cls.contains("lightbug")
+        || lower_cls.contains("dungbeetle")
         || lower_cls.contains("cnidaria")
 }
 
@@ -591,6 +596,19 @@ fn build_dino_entry(
         .copied()
         .filter(|v| v.is_finite() && *v >= 0.0)
         .map_or(0u32, |v| v.round() as u32);
+    // Wild burrowed/underground ambush species (Aberration Nameless `ChupaCabra_Character_BP_C`,
+    // `Basilisk`, `Purlovia`, `Deathworm`) remain stationary and non-combatant underground until
+    // unburrowed by a player (UE4 delta-serialization omits `isUnderground` when equal to CDO default).
+    let is_burrowed = !is_tamed
+        && (world
+            .objects()
+            .get_bool(id, world.names(), "isUnderground")
+            .or_else(|| world.objects().get_bool(id, world.names(), "bIsUnderground"))
+            .or_else(|| world.objects().get_bool(id, world.names(), "bIsBurrowed"))
+            .unwrap_or_else(|| {
+                (flags & DINO_FLAG_UNDERGROUND) != 0 || lower.contains("chupacabra")
+            }));
+    let stationary = stationary || is_burrowed;
     let speed_key = format!("{META_SPEED_PREFIX}{lower}");
     let cooked_speed = stasis_mults
         .get(&speed_key)
@@ -955,7 +973,7 @@ impl StandInRouteWalker {
             // active land dinos wander (~81%), benthic crawlers pause frequently (~15%).
             let phase = (world_t * 0.25 + entry.heading_rad).sin();
             let threshold = if entry.sedentary {
-                0.85
+                0.92
             } else if (entry.flags & DINO_FLAG_FLYER) != 0 {
                 -0.93
             } else if (entry.flags & DINO_FLAG_WATER) != 0 {
@@ -1036,10 +1054,10 @@ impl StandInRouteWalker {
             return;
         }
 
-        const LAND_AGGRO_SQ: f32 = 1_160.0 * 1_160.0;
-        const WATER_AGGRO_SQ: f32 = 1_150.0 * 1_150.0;
-        const RIVAL_CARN_AGGRO_SQ: f32 = 580.0 * 580.0;
-        const POST_KILL_EAT_SECS: f32 = 14.0;
+        const LAND_AGGRO_SQ: f32 = 880.0 * 880.0;
+        const WATER_AGGRO_SQ: f32 = 550.0 * 550.0;
+        const RIVAL_CARN_AGGRO_SQ: f32 = 550.0 * 550.0;
+        const POST_KILL_EAT_SECS: f32 = 16.0;
 
         let mut kills: Vec<(usize, ObjectId, u32)> = Vec::new();
         for &a in &active {
@@ -1080,8 +1098,10 @@ impl StandInRouteWalker {
                     continue;
                 }
                 // Ocean predators rarely fight fellow ocean predators (matches `bIgnoreTargetingCarnivores`
-                // on stock deep-sea species while keeping dense river/land predator-prey active).
-                if a_water && !is_prey {
+                // on stock deep-sea species while keeping dense river/land predator-prey active),
+                // and large marine carnivores (`Megalodon`/`Plesio`/`Mosa`/`Tuso`, `DragWeight >= 120`)
+                // ignore tiny ambient fish schools (`Coel`/`Salmon`/`Trilobite`, `DragWeight <= 55`).
+                if a_water && (!is_prey || (a.dw >= 120.0 && v.dw <= 55.0)) {
                     continue;
                 }
                 let dx = v.pos[0] - a.pos[0];
@@ -1604,5 +1624,42 @@ mod tests {
             route_last.structures
         );
         assert!(out.route_mean_near_speed > 300.0, "cooked flyer/raptor speeds must raise mean speed, got {}", out.route_mean_near_speed);
+    }
+
+    #[test]
+    fn burrowed_underground_species_stay_stationary_and_non_combatant() {
+        let mut world = World::new();
+        let chupa = world.spawn_actor("ChupaCabra_Character_BP_C", [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let dodo = world.spawn_actor("Dodo_Character_BP_C", [300.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let _ = (chupa, dodo);
+
+        let mut meta = HashMap::new();
+        meta.insert(
+            format!("{META_FLAGS_PREFIX}chupacabra_character_bp_c"),
+            (DINO_FLAG_CARNIVORE | DINO_FLAG_UNDERGROUND) as f32,
+        );
+        meta.insert(format!("{META_SPEED_PREFIX}chupacabra_character_bp_c"), 450.0);
+
+        let out = run_world_parity_probe(
+            &mut world,
+            ProbeConfig {
+                run_id: "aberration-burrowed".into(),
+                empty_secs: 1,
+                route_secs: 8,
+                seed: 1,
+                waypoints: 1,
+                tick_hz: 10,
+                explicit_route: vec![[0.0, 0.0, 100.0]],
+                stasis_range_multipliers: meta,
+                ..ProbeConfig::default()
+            },
+        );
+        // Burrowed Nameless stays stationary (does not move or kill adjacent Dodo).
+        assert_eq!(out.samples.iter().map(|s| s.wild_gone).sum::<u32>(), 0);
+        assert_eq!(world.objects().location_of(chupa).unwrap()[0], 0.0);
+        assert!(is_sedentary_species("lightbug_character_basebp_c"));
+        assert!(is_sedentary_species("dungbeetle_character_bp_aberrant_c"));
+        assert!(is_sedentary_species("lamprey_character_c"));
+        assert!(is_sedentary_species("achatina_character_bp_aberrant_c"));
     }
 }
