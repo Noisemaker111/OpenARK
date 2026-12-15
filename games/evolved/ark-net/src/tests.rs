@@ -96,3 +96,190 @@ fn a_steam_sockets_session_is_named_not_decoded() {
     assert_eq!((r.sns_peers, r.sns_datagrams, r.datagrams), (1, 2, [0, 0]));
     assert!(r.decode_errors.is_empty());
 }
+
+#[test]
+fn player_controller_spawn_round_trips_its_net_player_index() {
+    use crate::actor::{is_player_controller_path, ActorBunch, Block, ObjRef, PackedVector, PathRef, ShortRotator, Spawn, SpawnInfo, Target};
+    let payload = Bits::from_bytes(&[0b1010_0110, 0b0000_0011], 13);
+    let info = SpawnInfo {
+        archetype: ObjRef { guid: 50, ..ObjRef::default() },
+        location: PackedVector { bits: 2, d: [3, 4, 5] },
+        rotation: ShortRotator([Some(1), None, Some(3)]),
+        velocity: PackedVector::default(),
+        net_player_index: Some(2),
+    };
+    assert!(is_player_controller_path("/Script/ShooterGame.Default__ShooterPlayerController"));
+    let bunch = ActorBunch {
+        spawn: Some(Spawn { actor: ObjRef { guid: 100, ..ObjRef::default() }, info: Some(info.clone()) }),
+        blocks: vec![Block { has_rep_layout: true, target: Target::Actor, payload: Some((payload.clone(), crate::actor::packed_size_len(&payload))) }],
+        ..ActorBunch::default()
+    };
+    let bits = crate::actor::write_actor_bunch(&bunch);
+    let back = crate::actor::read_actor_bunch_dir(&bits, false, true, true, true);
+    assert_eq!(back.error, None);
+    assert_eq!(back.rest.len, 0);
+    assert_eq!(back.spawn.as_ref().and_then(|s| s.info.as_ref()).and_then(|i| i.net_player_index), Some(2));
+    assert_eq!(crate::actor::write_actor_bunch(&back), bits);
+
+    // A non-PlayerController spawn carries no such byte.
+    let plain = ActorBunch { spawn: Some(Spawn { info: Some(SpawnInfo { net_player_index: None, ..info }), ..bunch.spawn.clone().unwrap() }), ..ActorBunch::default() };
+    let bits = crate::actor::write_actor_bunch(&plain);
+    let back = crate::actor::read_actor_bunch_dir(&bits, false, true, true, false);
+    assert_eq!(back.error, None);
+    assert_eq!(back.spawn.as_ref().and_then(|s| s.info.as_ref()).and_then(|i| i.net_player_index), None);
+    assert_eq!(crate::actor::write_actor_bunch(&back), bits);
+
+    // A by-path PlayerController archetype is detected without the caller saying so.
+    let name = "Default__ShooterPlayerController";
+    let by_path = SpawnInfo {
+        archetype: ObjRef {
+            guid: 1,
+            path: Some(Box::new(PathRef {
+                outer: ObjRef::default(),
+                name: UeString { save_num: name.len() as i32 + 1, units: name.bytes().map(u16::from).chain([0]).collect() },
+                package_guid: Some([7; 16]),
+            })),
+            ..ObjRef::default()
+        },
+        net_player_index: Some(2),
+        ..info
+    };
+    let bunch = ActorBunch { spawn: Some(Spawn { actor: ObjRef { guid: 100, ..ObjRef::default() }, info: Some(by_path) }), ..ActorBunch::default() };
+    let bits = crate::actor::write_actor_bunch(&bunch);
+    let back = crate::actor::read_actor_bunch(&bits, false, true);
+    assert_eq!(back.error, None);
+    assert_eq!(back.spawn.as_ref().and_then(|s| s.info.as_ref()).and_then(|i| i.net_player_index), Some(2));
+    assert_eq!(crate::actor::write_actor_bunch(&back), bits);
+}
+
+#[test]
+fn client_to_server_subobject_block_omits_stably_named_and_class() {
+    use crate::actor::{ActorBunch, Block, ObjRef, Target};
+    let payload = Bits::from_bytes(&[0b1010_0110, 0b0000_0011], 13);
+    let block = Block { has_rep_layout: false, target: Target::ClientSubobject { obj: ObjRef { guid: 777, ..ObjRef::default() } }, payload: Some((payload.clone(), crate::actor::packed_size_len(&payload))) };
+    let bunch = ActorBunch { from_server: false, blocks: vec![block], ..ActorBunch::default() };
+    let bits = crate::actor::write_actor_bunch(&bunch);
+    // 2 header bits + u32 guid + 1 packed byte + payload: nothing else on the wire.
+    assert_eq!(bits.len, 2 + 32 + 8 + payload.len);
+    let back = crate::actor::read_actor_bunch_dir(&bits, false, false, false, false);
+    assert_eq!(back.error, None);
+    assert!(!back.from_server);
+    assert_eq!(back.blocks, bunch.blocks);
+    assert_eq!(crate::actor::write_actor_bunch(&back), bits);
+
+    // Server-to-client forms are unchanged and still round-trip.
+    for target in [
+        Target::Stable { obj: ObjRef { guid: 777, ..ObjRef::default() }, flag: true },
+        Target::Dynamic { obj: ObjRef { guid: 777, ..ObjRef::default() }, class: ObjRef { guid: 51, ..ObjRef::default() } },
+    ] {
+        let bunch = ActorBunch { blocks: vec![Block { has_rep_layout: true, target, payload: Some((payload.clone(), crate::actor::packed_size_len(&payload))) }], ..ActorBunch::default() };
+        let bits = crate::actor::write_actor_bunch(&bunch);
+        let back = crate::actor::read_actor_bunch(&bits, false, false);
+        assert_eq!(back.error, None);
+        assert_eq!(back.blocks, bunch.blocks);
+        assert_eq!(crate::actor::write_actor_bunch(&back), bits);
+    }
+}
+
+#[test]
+fn default_subobject_names_resolve_to_their_classes() {
+    use crate::layout::class_of_default_subobject;
+    let cases = [
+        ("/Script/ShooterGame.Default__ShooterCharacter.CharMoveComp", "/Script/Engine.CharacterMovementComponent"),
+        ("/Script/ShooterGame.Default__ShooterCharacter.PlayerCharacterStatus", "/Script/ShooterGame.PrimalCharacterStatusComponent"),
+        ("/Script/ShooterGame.Default__ShooterCharacter.MyCharacterStatusComponent", "/Script/ShooterGame.PrimalCharacterStatusComponent"),
+        ("/Script/ShooterGame.Default__ShooterCharacter.PrimalInventory1", "/Script/ShooterGame.PrimalInventoryComponent"),
+        ("/Script/ShooterGame.Default__ShooterCharacter.MyInventoryComponent", "/Script/ShooterGame.PrimalInventoryComponent"),
+    ];
+    for (path, class) in cases {
+        assert_eq!(class_of_default_subobject(path).as_deref(), Some(class), "{path}");
+    }
+    assert_eq!(class_of_default_subobject("/Script/ShooterGame.Default__ShooterCharacter.SomethingElse"), None);
+}
+
+#[test]
+fn a_live_shaped_session_decodes_player_controller_spawn_and_client_server_move() {
+    use crate::actor::{ActorBunch, Block, Exports, ObjRef, PackedVector, PathRef, ShortRotator, Spawn, SpawnInfo, Target};
+    use crate::layout::Index;
+    use ark_contracts::net_layout::{ClassCache, Cmd, Field, Layout, Parent};
+    use ark_contracts::net_record::{Datagram as Recorded, Recording, IN, OUT};
+
+    let mut ix = Index::default();
+    ix.guids.insert(50, ("/Script/ShooterGame.Default__ShooterPlayerController".into(), "/Script/ShooterGame.ShooterPlayerController".into()));
+    // The dump lost this subobject's class ("-"): only its path survives, which the table resolves.
+    ix.guids.insert(777, ("/Script/ShooterGame.Default__ShooterCharacter.CharMoveComp".into(), "-".into()));
+    ix.classes.insert(
+        "/Script/Engine.CharacterMovementComponent".into(),
+        ClassCache {
+            class: "/Script/Engine.CharacterMovementComponent".into(),
+            fields_base: 0,
+            field_count: 9,
+            super_class: "-".into(),
+            fields: vec![Field { index: 8, rpc: true, name: "ServerMove".into() }],
+        },
+    );
+    ix.layouts.insert(
+        "/Script/Engine.CharacterMovementComponent.ServerMove".into(),
+        Layout {
+            owner: "/Script/Engine.CharacterMovementComponent.ServerMove".into(),
+            function: true,
+            parents: vec![Parent { property: "bHasClientLoc".into(), cmd_start: 0, cmd_end: 1, ..Parent::default() }],
+            cmds: vec![Cmd { kind: 3, property_class: "BoolProperty".into(), ..Cmd::default() }],
+        },
+    );
+
+    // Server -> client: exported archetype path, then the ShooterPlayerController spawn.
+    let name = "Default__ShooterPlayerController";
+    let exports = Exports {
+        generation: 1,
+        entries: vec![ObjRef {
+            guid: 50,
+            flags: Some(1),
+            path: Some(Box::new(PathRef {
+                outer: ObjRef::default(),
+                name: UeString { save_num: name.len() as i32 + 1, units: name.bytes().map(u16::from).chain([0]).collect() },
+                package_guid: None,
+            })),
+        }],
+    };
+    let spawn_body = crate::actor::write_actor_bunch(&ActorBunch {
+        spawn: Some(Spawn {
+            actor: ObjRef { guid: 100, ..ObjRef::default() },
+            info: Some(SpawnInfo {
+                archetype: ObjRef { guid: 50, ..ObjRef::default() },
+                location: PackedVector { bits: 2, d: [3, 4, 5] },
+                rotation: ShortRotator([Some(1), None, Some(3)]),
+                velocity: PackedVector::default(),
+                net_player_index: Some(1),
+            }),
+        }),
+        ..ActorBunch::default()
+    });
+    let mut s2c = Writer::default();
+    crate::actor::write_exports(&mut s2c, &exports);
+    s2c.bits(&spawn_body);
+    let s2c = packet::encode(&Datagram::Packet(Packet { id: 1, entries: vec![Entry::Bunch(Bunch { open: true, reliable: true, ch_index: 5, ch_type: 2, has_exports: true, data: s2c.bits, ..Bunch::default() })] }), false);
+
+    // Client -> server: a CharMoveComp ServerMove RPC (field 8, one bool parameter).
+    let mut rpc_body = Writer::default();
+    rpc_body.bit(true);
+    let mut payload_w = Writer::default();
+    payload_w.int(8, 10);
+    payload_w.packed(rpc_body.bits.len as u32, 1);
+    payload_w.bits(&rpc_body.bits);
+    let payload = payload_w.bits;
+    let c2s_body = crate::actor::write_actor_bunch(&ActorBunch {
+        from_server: false,
+        blocks: vec![Block { has_rep_layout: false, target: Target::ClientSubobject { obj: ObjRef { guid: 777, ..ObjRef::default() } }, payload: Some((payload.clone(), crate::actor::packed_size_len(&payload))) }],
+        ..ActorBunch::default()
+    });
+    let c2s = packet::encode(&Datagram::Packet(Packet { id: 1, entries: vec![Entry::Bunch(Bunch { reliable: true, ch_index: 5, ch_type: 2, data: c2s_body, ..Bunch::default() })] }), true);
+
+    let at = |dir, data| Recorded { t_ns: 0, dir, peer_ip: [1, 2, 3, 4], peer_port: 7777, data };
+    let rec = Recording { port: 7777, datagrams: vec![at(OUT, s2c), at(IN, c2s)] };
+    let r = crate::session::roundtrip(&rec, Some(&ix));
+    assert!(r.decode_errors.is_empty(), "{:?}", r.decode_errors);
+    assert!(r.payload_stops.is_empty(), "{:?}", r.payload_stops);
+    assert_eq!(r.identical, [1, 1]);
+    assert_eq!((r.spawns, r.rpcs, r.payloads_whole), (1, 1, [1, 1]));
+}

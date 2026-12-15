@@ -58,6 +58,19 @@ pub fn class_of_default(path: &str) -> Option<String> {
     name.strip_prefix("Default__").map(|c| format!("{outer}.{c}"))
 }
 
+/// The class of a stably-named default subobject, by its name (the last path segment): the
+/// character's movement, status, and inventory components the engine attaches by default.
+/// Their NetGUIDs name the subobject, not its class, so payloads on them need this table.
+pub fn class_of_default_subobject(path: &str) -> Option<String> {
+    let class = match path.rsplit('.').next()? {
+        "CharMoveComp" => "/Script/Engine.CharacterMovementComponent",
+        "PlayerCharacterStatus" | "MyCharacterStatusComponent" => "/Script/ShooterGame.PrimalCharacterStatusComponent",
+        "PrimalInventory1" | "MyInventoryComponent" => "/Script/ShooterGame.PrimalInventoryComponent",
+        _ => return None,
+    };
+    Some(class.to_string())
+}
+
 /// `FMath::CeilLogTwo`: the bits a byte property with an enum of `names` names uses
 /// (`UByteProperty::NetSerializeItem`: `CeilLogTwo(Enum->Names.Num() - 1)`).
 pub fn enum_bits(names: u32) -> u8 {

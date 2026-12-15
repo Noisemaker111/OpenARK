@@ -93,7 +93,7 @@ fn roundtrip(file: &str) -> bool {
             r.payloads_whole[0], r.payloads_whole[1], r.properties, r.rpcs, r.delta_fields
         );
         let mut stops: Vec<_> = r.payload_stops.iter().collect();
-        stops.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+        stops.sort_by_key(|a| std::cmp::Reverse(a.1.0));
         for (k, (n, ex)) in stops.iter().take(12) {
             println!("    stopped ({n}): {k}, e.g. {ex}");
         }

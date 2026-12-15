@@ -9,7 +9,7 @@
 use crate::actor::{self, ActorBunch, ObjRef, Target};
 use crate::bits::{Bits, Reader, Writer};
 use crate::control::{self, Control};
-use crate::layout::{class_of_default, Index};
+use crate::layout::{class_of_default, class_of_default_subobject, Index};
 use crate::packet::{self, Datagram, Entry, CHTYPE_ACTOR, CHTYPE_CONTROL, MAX_CH_SEQUENCE};
 use crate::props;
 use ark_contracts::net_record::{Recording, IN};
@@ -138,7 +138,11 @@ impl Names<'_> {
                     .or_else(|| arch.and_then(|a| ix.class(a)).map(str::to_string))
                     .or_else(|| arch.and_then(|a| self.path(a)).and_then(|p| class_of_default(&p)))
             }
-            Target::Stable { obj, .. } => ix.class(obj.guid).map(str::to_string),
+            Target::Stable { obj, .. } | Target::ClientSubobject { obj } => ix
+                .class(obj.guid)
+                .map(str::to_string)
+                .or_else(|| self.path(obj.guid).and_then(|p| class_of_default_subobject(&p)))
+                .or_else(|| obj.full_path().and_then(|p| class_of_default_subobject(&p))),
             Target::Dynamic { class, .. } => self.path(class.guid),
         }
     }
@@ -337,7 +341,28 @@ fn take(rep: &mut Report, names: &mut Names, decoded: &[Option<Datagram>], rebui
     rebuilt.insert(at, head.bits);
     let content = match (ch_index, ch.ch_type) {
         (0, _) | (_, CHTYPE_CONTROL) => Content::Control(control::decode(&m.bits)),
-        (_, CHTYPE_ACTOR) => Content::Actor(actor::read_actor_bunch(&m.bits, m.must_be_mapped, m.open && !from_client)),
+        (_, CHTYPE_ACTOR) => {
+            let from_server = !from_client;
+            let spawn = m.open && from_server;
+            let first = actor::read_actor_bunch_dir(&m.bits, m.must_be_mapped, spawn, from_server, false);
+            // The archetype's path (exports just read, or the dump) may name a PlayerController
+            // whose trailing NetPlayerIndex byte the first pass could not know about: re-read.
+            let player_controller = first
+                .spawn
+                .as_ref()
+                .and_then(|s| s.info.as_ref())
+                .is_some_and(|i| {
+                    i.net_player_index.is_none()
+                        && (names.path(i.archetype.guid).is_some_and(|p| actor::is_player_controller_path(&p))
+                            || names.ix.and_then(|ix| ix.class(i.archetype.guid)).is_some_and(actor::is_player_controller_path))
+                });
+            let bunch = if player_controller {
+                actor::read_actor_bunch_dir(&m.bits, m.must_be_mapped, spawn, from_server, true)
+            } else {
+                first
+            };
+            Content::Actor(bunch)
+        }
         _ => Content::Raw(m.bits.clone()),
     };
     if let Content::Actor(a) = &content
@@ -394,7 +419,7 @@ fn count(rep: &mut Report, names: &Names, ch: &Chan, c: &Content, datagram: usiz
             for b in &a.blocks {
                 rep.blocks += 1;
                 let before = w.bits.len;
-                actor::write_block(&mut w, b);
+                actor::write_block_dir(&mut w, b, a.from_server);
                 let payload = b.payload.as_ref().map_or(0, |p| p.0.len);
                 rep.cover.block_headers += (w.bits.len - before - payload) as u64;
                 match (&b.payload, names.ix) {
