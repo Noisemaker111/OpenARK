@@ -38,6 +38,28 @@ pub trait CollisionQuery {
     fn base_transform(&self, _base_id: BaseId) -> Option<BaseTransform> {
         None
     }
+
+    /// Returns water volume containing a single world point (used by `Swim` surface-plane checks
+    /// and `FindWaterLine`). Defaults to querying `water_volume_at` with a zero-size capsule.
+    fn is_point_in_water(&self, point: Vec3) -> Option<WaterVolumeInfo> {
+        self.water_volume_at(point, CapsuleShape::new(0.0, 0.0))
+    }
+
+    /// Optional water-surface line trace used by `UShooterCharacterMovement::FloorSweepTest`
+    /// (`0x140bc20e0`) when `bAllowWaterWalking` is active.
+    fn water_surface_line_trace(&self, _start: Vec3, _end: Vec3) -> Option<HitResult> {
+        None
+    }
+
+    /// True if the water volume at `location` forbids vertical surface-hop Z delta (`0x4bc & 2`).
+    fn water_volume_no_surface_hop(&self, _location: Vec3) -> bool {
+        false
+    }
+
+    /// Optional `APhysicsVolume` walkable-floor Z override (`UCharacterMovementComponent::IsWalkable`).
+    fn physics_volume_walkable_floor_z(&self, _location: Vec3) -> Option<f32> {
+        None
+    }
 }
 
 /// Analytical solid primitive used for deterministic offline tests and trace harnesses.
@@ -77,6 +99,8 @@ pub struct AnalyticalWorld {
     pub water_regions: Vec<WaterRegion>,
     pub navmesh_z: Option<f32>,
     pub bases: Vec<(BaseId, BaseTransform)>,
+    pub water_no_surface_hop: bool,
+    pub physics_volume_walkable_floor_z: Option<f32>,
 }
 
 impl AnalyticalWorld {
@@ -138,6 +162,7 @@ fn capsule_plane_signed_dist(c: Vec3, capsule: CapsuleShape, origin: Vec3, norma
     (signed_dist, contact)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sweep_capsule_plane(
     start: Vec3,
     end: Vec3,
@@ -198,6 +223,7 @@ fn sweep_capsule_plane(
 
 /// Sweeps a capsule against an AABB using Minkowski expansion (exact on top/bottom/sides,
 /// conservative on corners — exact for vertical walls, steps, ledges, and boxes).
+#[allow(clippy::too_many_arguments)]
 fn sweep_capsule_aabb(
     start: Vec3,
     end: Vec3,
@@ -392,10 +418,10 @@ impl CollisionQuery for AnalyticalWorld {
     fn line_trace(&self, start: Vec3, end: Vec3) -> Option<HitResult> {
         let mut best: Option<HitResult> = None;
         for prim in &self.primitives {
-            if let Some(h) = line_trace_primitive(start, end, prim) {
-                if best.is_none_or(|b| h.time < b.time) {
-                    best = Some(h);
-                }
+            if let Some(h) = line_trace_primitive(start, end, prim)
+                && best.is_none_or(|b| h.time < b.time)
+            {
+                best = Some(h);
             }
         }
         best
@@ -433,5 +459,53 @@ impl CollisionQuery for AnalyticalWorld {
 
     fn base_transform(&self, base_id: BaseId) -> Option<BaseTransform> {
         self.bases.iter().find(|(id, _)| *id == base_id).map(|(_, t)| *t)
+    }
+
+    fn water_surface_line_trace(&self, start: Vec3, end: Vec3) -> Option<HitResult> {
+        let dz = end.z - start.z;
+        if dz >= -SMALL_NUMBER {
+            return None;
+        }
+        let mut best: Option<HitResult> = None;
+        for region in &self.water_regions {
+            let surf_z = region.info.surface_z;
+            if start.z >= surf_z - KINDA_SMALL_NUMBER && end.z <= surf_z + KINDA_SMALL_NUMBER {
+                let t = ((start.z - surf_z) / -dz).clamp(0.0, 1.0);
+                let pt = start + (end - start) * t;
+                if pt.x >= region.min.x
+                    && pt.x <= region.max.x
+                    && pt.y >= region.min.y
+                    && pt.y <= region.max.y
+                {
+                    let hit = HitResult {
+                        blocking_hit: true,
+                        start_penetrating: false,
+                        time: t,
+                        distance: (end - start).size() * t,
+                        location: pt,
+                        impact_point: Vec3::new(pt.x, pt.y, surf_z),
+                        normal: Vec3::UP,
+                        impact_normal: Vec3::UP,
+                        penetration_depth: 0.0,
+                        actor_kind: HitActorKind::WaterSurface,
+                        base_id: None,
+                        walkable_slope: WalkableSlopeBehavior::Default,
+                        can_character_step_up: true,
+                    };
+                    if best.is_none_or(|b| hit.time < b.time) {
+                        best = Some(hit);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    fn water_volume_no_surface_hop(&self, _location: Vec3) -> bool {
+        self.water_no_surface_hop
+    }
+
+    fn physics_volume_walkable_floor_z(&self, _location: Vec3) -> Option<f32> {
+        self.physics_volume_walkable_floor_z
     }
 }

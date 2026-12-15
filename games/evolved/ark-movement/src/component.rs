@@ -14,8 +14,8 @@ use crate::config::MovementConfig;
 use crate::floor::{find_floor, maintain_horizontal_ground_velocity};
 use crate::math::{KINDA_SMALL_NUMBER, MIN_TICK_TIME, Rotator, SMALL_NUMBER, Vec3};
 use crate::types::{
-    BaseId, CapsuleShape, CompressedFlags, FindFloorResult, MovementEvent, MovementInput,
-    MovementMode,
+    BaseId, CUSTOM_MOVE_LADDER, CapsuleShape, CompressedFlags, FindFloorResult, MovementEvent,
+    MovementInput, MovementMode,
 };
 
 /// Standalone, engine-free UE 4.5 / ARK character movement component.
@@ -58,6 +58,28 @@ pub struct CharacterMovement {
     /// ARK `UCharacterMovementComponent::BadFloorPenetrationCount` (`+0x3e8`, Linux `+0x3e0`).
     pub bad_floor_penetration_count: i32,
 
+    /// Monotonic simulation time in seconds used by ARK cooldown/debounce checks
+    /// (`LastLandedTime`, `LastStepUpTime`, `LastSwimTime`, `PreventWaterHopping_LastTimeAtSurface`).
+    pub world_time_secs: f64,
+    /// `UCharacterMovementComponent::LastLandedTime` (`0x1424b2700`, default `-1000.0`).
+    pub last_landed_time: f64,
+    /// `UCharacterMovementComponent::LastStepUpTime` (`0x1424cac60`, default `-1000.0`).
+    pub last_step_up_time: f64,
+    /// `UCharacterMovementComponent::LastSwimTime` (`0x1424b2700`, default `-1000.0`).
+    pub last_swim_time: f64,
+    /// `UCharacterMovementComponent::PreventWaterHopping_LastTimeAtSurface` (`0x1424b2700`, default `-1000.0`).
+    pub prevent_water_hopping_last_time_at_surface: f64,
+    /// `UCharacterMovementComponent::CurrentLedgeSlipPushVelocity` (`0x1424b2700`, default `0.0`).
+    pub current_ledge_slip_push_velocity: f32,
+    /// `UCharacterMovementComponent::CurrentRotationSpeed` (`PhysicsRotation`, `0x1424cd950`, default `0.0`).
+    pub current_rotation_speed: f32,
+    /// `UShooterCharacterMovement::ClimbingTargetPosition` (`0x140bb8e00`).
+    pub climbing_target_position: Vec3,
+    /// `UShooterCharacterMovement::ClimbingTargetRotation` (`0x140bb8e00`).
+    pub climbing_target_rotation: Rotator,
+    /// Optional `OverrideFlyingVelocity` hook (`PhysFlying`, `0x1424c0d90`, dive/glide flyers).
+    pub override_flying_velocity: Option<Vec3>,
+
     /// Events emitted during the latest `perform_movement` / `server_move` call.
     pub events: Vec<MovementEvent>,
 }
@@ -92,6 +114,16 @@ impl Default for CharacterMovement {
             requested_move_with_max_speed: false,
             requested_velocity: Vec3::ZERO,
             bad_floor_penetration_count: 0,
+            world_time_secs: 0.0,
+            last_landed_time: -1000.0,
+            last_step_up_time: -1000.0,
+            last_swim_time: -1000.0,
+            prevent_water_hopping_last_time_at_surface: -1000.0,
+            current_ledge_slip_push_velocity: 0.0,
+            current_rotation_speed: 0.0,
+            climbing_target_position: Vec3::ZERO,
+            climbing_target_rotation: Rotator::ZERO,
+            override_flying_velocity: None,
             events: Vec::new(),
         }
     }
@@ -108,11 +140,11 @@ impl CharacterMovement {
         }
     }
 
-    /// Exact `UCharacterMovementComponent::GetMaxSpeed` (`0x024bbdc0`) +
-    /// `UShooterCharacterMovement::GetMaxSpeed` (`0x00bb84e0`).
+    /// Exact `UCharacterMovementComponent::GetMaxSpeed` (`0x1424bbdc0`) +
+    /// `UShooterCharacterMovement::GetMaxSpeed` (`0x140bb84e0`).
     #[inline]
     pub fn get_max_speed(&self) -> f32 {
-        let base = match self.movement_mode {
+        let mut base = match self.movement_mode {
             MovementMode::Walking | MovementMode::NavWalking => {
                 if self.is_prone {
                     self.config.max_walk_speed_prone
@@ -128,13 +160,35 @@ impl CharacterMovement {
             MovementMode::Custom => self.config.max_custom_movement_speed,
             MovementMode::None => 1.0,
         };
+        if self.config.is_dragging_character {
+            base = base.min(self.config.max_drag_movement_speed);
+        }
         (base * self.config.character_speed_multiplier) * self.config.max_speed_multiplier
     }
 
-    /// Exact `UCharacterMovementComponent::GetMaxAcceleration` (`0x024bf850`).
+    /// Exact `UCharacterMovementComponent::GetMaxAcceleration` (`0x1424bf850`).
     #[inline]
     pub fn get_max_acceleration(&self) -> f32 {
-        self.config.max_acceleration
+        self.config.effective_max_acceleration()
+    }
+
+    /// Exact `UShooterCharacterMovement::GetJumpZVelocity` (`0x140bb85b0`).
+    #[inline]
+    pub fn get_jump_z_velocity(&self) -> f32 {
+        self.config.effective_jump_z_velocity()
+    }
+
+    /// Exact `UShooterCharacterMovement::IsUsingLadderPhysics` (`0x140bb8f00`).
+    #[inline]
+    pub fn is_using_ladder_physics(&self) -> bool {
+        self.movement_mode == MovementMode::Custom && self.custom_movement_mode == CUSTOM_MOVE_LADDER
+    }
+
+    /// Exact `UShooterCharacterMovement::SetClimbingTarget` (`0x140bb8e00`).
+    #[inline]
+    pub fn set_climbing_target(&mut self, position: Vec3, rotation: Rotator) {
+        self.climbing_target_position = position;
+        self.climbing_target_rotation = rotation;
     }
 
     /// Exact `UCharacterMovementComponent::SetMovementMode` (`0x024b3f10`).
@@ -166,15 +220,27 @@ impl CharacterMovement {
         let _ = prev_mode;
     }
 
-    /// Exact `UCharacterMovementComponent::DoJump` (`0x024b35c0`).
+    /// Exact `UCharacterMovementComponent::DoJump` (`0x1424b35c0`) +
+    /// `UShooterCharacterMovement::GetJumpZVelocity` (`0x140bb85b0`).
     pub fn do_jump(&mut self) -> bool {
         if self.movement_mode.is_moving_on_ground() {
-            self.velocity.z = self.config.jump_z_velocity;
+            self.velocity.z = self.get_jump_z_velocity();
             self.set_movement_mode(MovementMode::Falling, 0);
             true
         } else {
             false
         }
+    }
+
+    /// Exact `UShooterCharacterMovement::DoWaterJump` (`0x140bb8310`).
+    ///
+    /// Zeroes horizontal velocity, sets `velocity.z = OutofWaterZ * (1.5 if high_jump else 1.0)`,
+    /// and transitions into `Falling`.
+    pub fn do_water_jump(&mut self, high_jump: bool) {
+        self.velocity.x = 0.0;
+        self.velocity.y = 0.0;
+        self.velocity.z = self.config.out_of_water_z * if high_jump { 1.5 } else { 1.0 };
+        self.set_movement_mode(MovementMode::Falling, 0);
     }
 
     /// Exact `UCharacterMovementComponent::Launch` (`0x024b3810`).
@@ -201,40 +267,82 @@ impl CharacterMovement {
         }
     }
 
-    /// Exact `UCharacterMovementComponent::AddImpulse` (`0x024cf640`).
+    /// Exact `UShooterCharacterMovement::AddImpulse` (`0x140bb8b60`) +
+    /// `UCharacterMovementComponent::AddImpulse` (`0x1424cf640`).
     pub fn add_impulse(&mut self, impulse: Vec3, velocity_change: bool) {
-        if impulse.is_zero() {
+        self.add_impulse_with_mass_power(impulse, velocity_change, 1.0);
+    }
+
+    /// Full ARK `AddImpulse` with mass exponent scaling (`0x1424cf640`).
+    pub fn add_impulse_with_mass_power(
+        &mut self,
+        impulse: Vec3,
+        velocity_change: bool,
+        mass_power: f32,
+    ) {
+        if self.config.prevent_adding_impulse {
+            self.pending_impulse_to_apply = Vec3::ZERO;
+            return;
+        }
+        if self.config.max_impulse_velocity_magnitude != 0.0
+            && self.config.max_impulse_velocity_magnitude <= 1.0
+        {
+            return;
+        }
+        // `UShooterCharacterMovement::AddImpulse` (`0x140bb8b60`): nearly-zero impulse clears pending.
+        if impulse.is_nearly_zero(KINDA_SMALL_NUMBER) {
+            self.pending_impulse_to_apply = Vec3::ZERO;
             return;
         }
         let mut delta = if velocity_change {
             impulse
         } else {
-            let mass = self.config.mass.max(KINDA_SMALL_NUMBER);
-            impulse / mass
+            let effective_mass = if (mass_power - 1.0).abs() < KINDA_SMALL_NUMBER {
+                self.config.mass
+            } else {
+                (self.config.mass * 0.01).max(0.0).powf(mass_power) * 100.0
+            }
+            .max(KINDA_SMALL_NUMBER);
+            impulse / effective_mass
         };
-        if delta.size() < self.config.minimum_impulse_to_apply {
+
+        // Flying + bVelocityChange bypasses Z/magnitude/min clamping (`0x1424cf640`).
+        if self.movement_mode == MovementMode::Flying && velocity_change {
+            self.pending_impulse_to_apply += delta;
             return;
         }
-        if self.config.max_impulse_velocity_z > 0.0 && delta.z > self.config.max_impulse_velocity_z {
-            delta.z = self.config.max_impulse_velocity_z;
+
+        let vel_plus_pending = self.velocity + self.pending_impulse_to_apply;
+        if self.config.max_impulse_velocity_z > 0.0
+            && vel_plus_pending.z + delta.z > self.config.max_impulse_velocity_z
+        {
+            delta.z = (self.config.max_impulse_velocity_z - vel_plus_pending.z).max(0.0);
         }
         if self.config.max_impulse_velocity_magnitude > 0.0 {
-            delta = delta.clamped_to_max_size(self.config.max_impulse_velocity_magnitude);
-        }
-        self.pending_impulse_to_apply += delta;
-    }
-
-    /// Exact `UCharacterMovementComponent::ApplyAccumulatedForces` (`0x024dc5d0`).
-    pub fn apply_accumulated_forces(&mut self, delta_seconds: f32) {
-        if self.pending_impulse_to_apply.z != 0.0 || self.pending_force_to_apply.z != 0.0 {
-            if self.movement_mode.is_moving_on_ground()
-                && (self.pending_impulse_to_apply.z + self.pending_force_to_apply.z * delta_seconds)
-                    > -self.config.gravity_z() * delta_seconds
-            {
-                self.set_movement_mode(MovementMode::Falling, 0);
+            let max_mag = self.config.max_impulse_velocity_magnitude;
+            let combined = vel_plus_pending + delta;
+            if combined.size_squared() > max_mag * max_mag {
+                delta = combined.safe_normal(SMALL_NUMBER) * max_mag - vel_plus_pending;
             }
         }
-        self.velocity += self.pending_impulse_to_apply + self.pending_force_to_apply * delta_seconds;
+        if delta.size() > self.config.minimum_impulse_to_apply {
+            self.pending_impulse_to_apply += delta;
+        }
+    }
+
+    /// Exact `UCharacterMovementComponent::ApplyAccumulatedForces` (`0x1424dc5d0`).
+    ///
+    /// Transitions unconditionally to `Falling` when grounded and any non-zero vertical force or
+    /// impulse is queued.
+    pub fn apply_accumulated_forces(&mut self, delta_seconds: f32) {
+        if (self.pending_impulse_to_apply.z != 0.0 || self.pending_force_to_apply.z != 0.0)
+            && self.movement_mode.is_moving_on_ground()
+        {
+            self.set_movement_mode(MovementMode::Falling, 0);
+        }
+        self.velocity = (self.pending_force_to_apply * delta_seconds
+            + self.pending_impulse_to_apply)
+            + self.velocity;
         self.pending_impulse_to_apply = Vec3::ZERO;
         self.pending_force_to_apply = Vec3::ZERO;
     }
@@ -343,7 +451,7 @@ impl CharacterMovement {
             MovementMode::Swimming => self.phys_swimming(delta_time, iterations, world),
             MovementMode::Flying => self.phys_flying(delta_time, iterations, -1.0, -1.0, world),
             MovementMode::NavWalking => self.phys_nav_walking(delta_time, iterations, world),
-            MovementMode::Custom => {}
+            MovementMode::Custom => self.phys_custom(delta_time, iterations, world),
         }
     }
 
@@ -406,7 +514,8 @@ impl CharacterMovement {
             maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
         }
 
-        // Clear one-shot AI requested velocity after consumption.
+        // Clear one-shot AI requested velocity after consumption and advance simulation clock.
         self.has_requested_velocity = false;
+        self.world_time_secs += delta_seconds as f64;
     }
 }

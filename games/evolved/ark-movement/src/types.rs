@@ -142,9 +142,16 @@ impl WalkableSlopeBehavior {
     }
 }
 
+/// `UShooterCharacterMovement::PhysCustom` (`0x140bb8fb0`) ladder custom movement mode ID.
+pub const CUSTOM_MOVE_LADDER: u8 = 0;
+
+/// `UShooterCharacterMovement::PhysCustom` (`0x140bb8fb0`) climbing pick / wall climb mode ID.
+pub const CUSTOM_MOVE_CLIMBING: u8 = 1;
+
 /// Classification of the actor/body a collision hit touched.
-/// Used by `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x00bbc2b0`) and
-/// `ComputeGroundMovementDelta` (`0x024c7b10`).
+/// Used by `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x140bbc2b0`),
+/// `UShooterCharacterMovement::IsWalkable` (`0x140bbe8a0`), and
+/// `ComputeGroundMovementDelta` (`0x1424c7b10`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum HitActorKind {
     #[default]
@@ -152,6 +159,8 @@ pub enum HitActorKind {
     Character,
     Structure,
     DynamicBase,
+    /// Water surface hit returned for `bWaterBaseOnly` / `bAllowWaterWalking`.
+    WaterSurface,
 }
 
 /// Stable opaque identifier for a movement base component (`UPrimitiveComponent*`).

@@ -6,6 +6,7 @@
 //! - `AGameNetworkManager::AGameNetworkManager` (`0x025430d0`)
 //! - `UCharacterMovementComponent::GetPredictionData_Server` (`0x024d5510`)
 
+use crate::math::Rotator;
 use crate::types::MovementMode;
 
 /// `UShooterCharacterMovement::ResolvePenetrationImpl` wild dino destruction threshold
@@ -55,11 +56,20 @@ pub struct MovementConfig {
     pub max_fly_speed: f32,
     /// `UShooterCharacterMovement::MaxSpeedMultiplier` (`+0x540`, default `1.0`).
     pub max_speed_multiplier: f32,
-    /// Character speed multiplier returned by `APrimalCharacter` vtable `+0x13e8` (`0x00bb857b`, default `1.0`).
+    /// Character speed multiplier returned by `APrimalCharacter::GetMaxSpeedModifier` (`0x1404faa10`, default `1.0`).
     pub character_speed_multiplier: f32,
+    /// `APrimalCharacter::MaxDragMovementSpeed` used when `is_dragging_character` is true
+    /// (`UShooterCharacterMovement::GetMaxSpeed`, `0x140bb84e0`).
+    pub max_drag_movement_speed: f32,
+    /// Whether the character is currently dragging a body (`UShooterCharacterMovement::GetMaxSpeed`, `0x140bb84e0`).
+    pub is_dragging_character: bool,
+    /// Character jump Z modifier multiplied in `UShooterCharacterMovement::GetJumpZVelocity` (`0x140bb85b0`, default `1.0`).
+    pub character_jump_z_modifier: f32,
 
     /// `MaxAcceleration` (`+0x1f8`, default `2048.0`).
     pub max_acceleration: f32,
+    /// `ExtraMaxAccelerationModifier` multiplied in `UCharacterMovementComponent::GetMaxAcceleration` (`0x1424bf850`, default `1.0`).
+    pub extra_max_acceleration_modifier: f32,
     /// `BrakingDecelerationWalking` (`+0x204`, default `2048.0`).
     pub braking_deceleration_walking: f32,
     /// `BrakingDecelerationFalling` (`+0x208`, default `0.0`).
@@ -101,6 +111,8 @@ pub struct MovementConfig {
     pub backwards_movement_dot_threshold: f32,
     /// `bReduceBackwardsMovement` (`+0x244 bit 6`, default `false`).
     pub reduce_backwards_movement: bool,
+    /// Character override allowing full backwards speed (`CalcVelocity`, `0x1424be1e0`, default `false`).
+    pub force_allow_backwards_movement: bool,
 
     /// `MaxSimulationTimeStep` (`+0x2e0`, default `0.05`).
     pub max_simulation_time_step: f32,
@@ -140,10 +152,76 @@ pub struct MovementConfig {
     pub requested_move_use_acceleration: bool,
     /// `bPreventExitingWater` (`+0x3cc bit 6`, default `false`).
     pub prevent_exiting_water: bool,
+    /// `bForcePreventExitingWater` (`Swim` / `PhysFlying` / `SlideAlongSurface`, default `false`).
+    pub force_prevent_exiting_water: bool,
     /// `bPreventEnteringWater` (`+0x3cc bit 8`, default `false`).
     pub prevent_entering_water: bool,
+    /// `bPreventWaterSurfaceHopping` (`UCharacterMovementComponent` constructor `0x1424b2700`, default `true`).
+    pub prevent_water_surface_hopping: bool,
+    /// `PreventWaterHoppingPlaneOffset` (`0x1424b2700`, default `0.0`).
+    pub prevent_water_hopping_plane_offset: f32,
+    /// `ACharacter::bPreventWaterHopCorrectionVelChange` (`PhysSwimming`, `0x1424c28a0`, default `false`).
+    pub prevent_water_hop_correction_vel_change: bool,
+    /// Character submerged depth threshold used by water-hopping plane (`Swim`, `0x1424c4210`, default `0.5`).
+    pub water_submerged_depth_threshold: f32,
     /// `bEnableSwimmingOutsideOfWater` (`+0x244 bit 19`, default `false`).
     pub enable_swimming_outside_of_water: bool,
+    /// `bCanSlide` (`0x1424b2700`, default `true`).
+    pub can_slide: bool,
+    /// `bPreventSlidingWhileFalling` (`0x1424b2700`, default `false`).
+    pub prevent_sliding_while_falling: bool,
+    /// `bPreventAddingImpulse` (`0x1424b2700`, default `false`).
+    pub prevent_adding_impulse: bool,
+    /// `bAllowImpactDeflection` (`PhysFalling`, `0x1424c5760`, default `false`).
+    pub allow_impact_deflection: bool,
+    /// `bWaterBaseOnly` (`UShooterCharacterMovement::IsWalkable`, `0x140bbe8a0`, default `false`).
+    pub water_base_only: bool,
+    /// `bAllowWaterWalking` (`UShooterCharacterMovement::FloorSweepTest`, `0x140bc20e0`, default `false`).
+    pub allow_water_walking: bool,
+    /// `bSlipOffLedges` (`0x1424b2700`, default `false`).
+    pub slip_off_ledges: bool,
+    /// `LedgeSlipPushVelocity` (`0x1424b2700`, default `4000.0`).
+    pub ledge_slip_push_velocity: f32,
+    /// `LedgeSlipVelocityBuildUpMultiplier` (`0x1424b2700`, default `2.0`).
+    pub ledge_slip_velocity_buildup_multiplier: f32,
+    /// `LedgeSlipCapsuleRadiusMultiplier` (`0x1424b2700`, default `0.05`).
+    pub ledge_slip_capsule_radius_multiplier: f32,
+    /// `bAccelerationFollowsRotation` (dino turning in `ApplyRequestedMove`, `0x1424bee90`, default `false`).
+    pub acceleration_follows_rotation: bool,
+    /// `AccelerationFollowsRotationMinDot` (`0x1424b2700`, default `0.0`).
+    pub acceleration_follows_rotation_min_dot: f32,
+    /// `SwimmingAccelZMultiplier` (`0x1424b2700`, default `2.0`).
+    pub swimming_accel_z_multiplier: f32,
+    /// `TamedSwimmingAccelZMultiplier` (`0x1424b2700`, default `2.0`).
+    pub tamed_swimming_accel_z_multiplier: f32,
+    /// Whether this character/dino is tamed (`ApplyRequestedMove` swimming accel Z, default `false`).
+    pub is_tamed: bool,
+    /// `LandedPreventRequestedMoveInterval` (`0x1424b2700`, default `-1.0` = disabled).
+    pub landed_prevent_requested_move_interval: f32,
+    /// `LandedPreventRequestedMoveMinVelocityMagnitude` (`0x1424b2700`, default `140.0`).
+    pub landed_prevent_requested_move_min_vel: f32,
+    /// `RotationRate` (`0x1424b2700`, default `(0.0, 360.0, 0.0)` deg/s).
+    pub rotation_rate: Rotator,
+    /// `bOrientRotationToMovement` (`PhysicsRotation`, `0x1424cd950`, default `false`).
+    pub orient_rotation_to_movement: bool,
+    /// `bUseControllerDesiredRotation` (`PhysicsRotation`, `0x1424cd950`, default `false`).
+    pub use_controller_desired_rotation: bool,
+    /// `bUseRotationAcceleration` (`0x1424b2700`, default `false`).
+    pub use_rotation_acceleration: bool,
+    /// `bIgnoreRotationAccelerationWhenSwimming` (`PhysicsRotation`, `0x1424cd950`, default `false`).
+    pub ignore_rotation_acceleration_when_swimming: bool,
+    /// `RotationAcceleration` (`0x1424b2700`, default `1000.0` deg/s^2).
+    pub rotation_acceleration: f32,
+    /// `RotationBraking` (`0x1424b2700`, default `2000.0` deg/s^2).
+    pub rotation_braking: f32,
+    /// `AngleToStartRotationBraking` (`0x1424b2700`, default `30.0` deg).
+    pub angle_to_start_rotation_braking: f32,
+    /// `bZeroPitchWhenNoAcceleration` (`PhysicsRotation`, `0x1424cd950`, default `false`).
+    pub zero_pitch_when_no_acceleration: bool,
+    /// `bPreventZeroPitchAndRollWhileFalling` (`0x1424b2700`, default `false`).
+    pub prevent_zero_pitch_and_roll_while_falling: bool,
+    /// Whether this character is a dino (`PhysFalling` zero-gravity early-out, default `false`).
+    pub is_dino: bool,
     /// True for awake wild dinos subject to `ResolvePenetrationImpl` stuck-in-floor destruction.
     pub is_awake_wild_dino: bool,
 }
@@ -171,7 +249,11 @@ impl Default for MovementConfig {
             max_fly_speed: 600.0,
             max_speed_multiplier: 1.0,
             character_speed_multiplier: 1.0,
+            max_drag_movement_speed: 200.0,
+            is_dragging_character: false,
+            character_jump_z_modifier: 1.0,
             max_acceleration: 2048.0,
+            extra_max_acceleration_modifier: 1.0,
             braking_deceleration_walking: 2048.0,
             braking_deceleration_falling: 0.0,
             braking_deceleration_swimming: 0.0,
@@ -191,6 +273,7 @@ impl Default for MovementConfig {
             backwards_max_speed_multiplier: 0.7,
             backwards_movement_dot_threshold: -0.26,
             reduce_backwards_movement: false,
+            force_allow_backwards_movement: false,
             max_simulation_time_step: 0.05,
             max_simulation_iterations: 8,
             ledge_check_threshold: 4.0,
@@ -209,8 +292,41 @@ impl Default for MovementConfig {
             cheat_flying: false,
             requested_move_use_acceleration: true,
             prevent_exiting_water: false,
+            force_prevent_exiting_water: false,
             prevent_entering_water: false,
+            prevent_water_surface_hopping: true,
+            prevent_water_hopping_plane_offset: 0.0,
+            prevent_water_hop_correction_vel_change: false,
+            water_submerged_depth_threshold: 0.5,
             enable_swimming_outside_of_water: false,
+            can_slide: true,
+            prevent_sliding_while_falling: false,
+            prevent_adding_impulse: false,
+            allow_impact_deflection: false,
+            water_base_only: false,
+            allow_water_walking: false,
+            slip_off_ledges: false,
+            ledge_slip_push_velocity: 4000.0,
+            ledge_slip_velocity_buildup_multiplier: 2.0,
+            ledge_slip_capsule_radius_multiplier: 0.05,
+            acceleration_follows_rotation: false,
+            acceleration_follows_rotation_min_dot: 0.0,
+            swimming_accel_z_multiplier: 2.0,
+            tamed_swimming_accel_z_multiplier: 2.0,
+            is_tamed: false,
+            landed_prevent_requested_move_interval: -1.0,
+            landed_prevent_requested_move_min_vel: 140.0,
+            rotation_rate: Rotator::new(0.0, 360.0, 0.0),
+            orient_rotation_to_movement: false,
+            use_controller_desired_rotation: false,
+            use_rotation_acceleration: false,
+            ignore_rotation_acceleration_when_swimming: false,
+            rotation_acceleration: 1000.0,
+            rotation_braking: 2000.0,
+            angle_to_start_rotation_braking: 30.0,
+            zero_pitch_when_no_acceleration: false,
+            prevent_zero_pitch_and_roll_while_falling: false,
+            is_dino: false,
             is_awake_wild_dino: false,
         }
     }
@@ -227,10 +343,206 @@ impl MovementConfig {
         self.walkable_floor_z.clamp(-1.0, 1.0).acos().to_degrees()
     }
 
-    /// Exact `UShooterCharacterMovement::GetGravityZ` (`0x00bc0190`).
+    /// Exact `UShooterCharacterMovement::GetGravityZ` (`0x140bc0190`).
     #[inline]
     pub fn gravity_z(&self) -> f32 {
         (self.world_gravity_z * self.gravity_scale) * self.character_gravity_scale
+    }
+
+    /// Exact `UCharacterMovementComponent::GetMaxAcceleration` (`0x1424bf850`).
+    #[inline]
+    pub fn effective_max_acceleration(&self) -> f32 {
+        self.extra_max_acceleration_modifier * self.max_acceleration
+    }
+
+    /// Exact `UShooterCharacterMovement::GetJumpZVelocity` (`0x140bb85b0`).
+    #[inline]
+    pub fn effective_jump_z_velocity(&self) -> f32 {
+        self.jump_z_velocity * self.character_jump_z_modifier
+    }
+
+    /// Exact `UShooterCharacterMovement::GetDefaultMaxSpeed` baby-age scaling (`0x140bb8620`).
+    #[inline]
+    pub fn scale_baby_speed(base_speed: f32, baby_speed_multiplier: f32, baby_age: f32) -> f32 {
+        let age = baby_age.clamp(0.0, 1.0);
+        base_speed * (baby_speed_multiplier + (1.0 - baby_speed_multiplier) * age)
+    }
+}
+
+/// Inputs to `UPrimalCharacterStatusComponent::GetMovementSpeedModifier` (`0x14057ac90`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StatusSpeedParams {
+    pub force_default_speed: bool,
+    pub dont_use_speed_multiple_as_speed: bool,
+    pub use_status_speed_modifiers: bool,
+    pub freeze_status_values: bool,
+    pub speed_stat_bonus: f32,
+    pub current_weight: f32,
+    pub max_weight: f32,
+    pub weight_speed_decrease_power: f32,
+    pub is_winded: bool,
+    pub winded_speed_modifier: f32,
+    pub winded_speed_modifier_swimming_or_flying: f32,
+    pub is_injured: bool,
+    pub injured_speed_modifier: f32,
+    pub is_encumbered: bool,
+    pub status_speed_modifier_only_full_or_none: bool,
+    pub ignore_status_speed_modifier_if_swimming: bool,
+    pub is_running: bool,
+    pub running_use_default_speed: bool,
+    pub is_tamed_land_dino_swimming: bool,
+    pub tamed_land_dino_swim_speed_effectiveness: f32,
+    pub can_suffocate: bool,
+    pub max_oxygen: f32,
+    pub default_max_oxygen: f32,
+    pub extra_oxygen_speed_stat_multiplier: f32,
+    pub world_oxygen_swim_speed_multiplier: f32,
+}
+
+impl Default for StatusSpeedParams {
+    fn default() -> Self {
+        Self {
+            force_default_speed: false,
+            dont_use_speed_multiple_as_speed: false,
+            use_status_speed_modifiers: true,
+            freeze_status_values: false,
+            speed_stat_bonus: 0.0,
+            current_weight: 0.0,
+            max_weight: 100.0,
+            weight_speed_decrease_power: 16.0,
+            is_winded: false,
+            winded_speed_modifier: 0.5,
+            winded_speed_modifier_swimming_or_flying: 0.5,
+            is_injured: false,
+            injured_speed_modifier: 0.5,
+            is_encumbered: false,
+            status_speed_modifier_only_full_or_none: false,
+            ignore_status_speed_modifier_if_swimming: false,
+            is_running: false,
+            running_use_default_speed: false,
+            is_tamed_land_dino_swimming: false,
+            tamed_land_dino_swim_speed_effectiveness: 1.0,
+            can_suffocate: false,
+            max_oxygen: 100.0,
+            default_max_oxygen: 100.0,
+            extra_oxygen_speed_stat_multiplier: 0.0,
+            world_oxygen_swim_speed_multiplier: 1.0,
+        }
+    }
+}
+
+impl StatusSpeedParams {
+    /// Computes the exact status-component movement speed multiplier matching
+    /// `UPrimalCharacterStatusComponent::GetMovementSpeedModifier` (`0x14057ac90`).
+    pub fn compute_multiplier(&self, mode: MovementMode) -> f32 {
+        if self.force_default_speed {
+            return 1.0;
+        }
+        let speed_bonus = if !self.is_tamed_land_dino_swimming {
+            self.speed_stat_bonus
+        } else {
+            1.0 + (self.speed_stat_bonus - 1.0) * self.tamed_land_dino_swim_speed_effectiveness
+        };
+        let base_mult = if self.dont_use_speed_multiple_as_speed {
+            1.0
+        } else {
+            speed_bonus + 1.0
+        };
+        let mut mult = base_mult;
+
+        if self.use_status_speed_modifiers || self.current_weight > 0.0 {
+            if self.freeze_status_values {
+                return 0.0;
+            }
+            if self.is_winded {
+                if mode == MovementMode::Walking {
+                    mult *= self.winded_speed_modifier;
+                } else {
+                    mult *= self.winded_speed_modifier_swimming_or_flying;
+                }
+            }
+            if self.is_injured {
+                mult *= self.injured_speed_modifier;
+            }
+            if self.max_weight > 0.0 && self.current_weight > 0.0 {
+                let ratio = (self.current_weight / self.max_weight).min(1.0);
+                mult *= 1.0 - ratio.powf(self.weight_speed_decrease_power);
+            }
+            if mult < 0.1 {
+                mult = 0.0;
+            }
+            if mode == MovementMode::Swimming && self.can_suffocate && self.default_max_oxygen > 0.0 {
+                let oxy_bonus = (self.max_oxygen / self.default_max_oxygen - 1.0).max(0.0);
+                let mut oxy_mult =
+                    self.extra_oxygen_speed_stat_multiplier * self.world_oxygen_swim_speed_multiplier * oxy_bonus
+                        + 1.0;
+                if self.is_tamed_land_dino_swimming {
+                    oxy_mult = 1.0 + (oxy_mult - 1.0) * self.tamed_land_dino_swim_speed_effectiveness;
+                }
+                mult *= oxy_mult;
+            }
+            if self.status_speed_modifier_only_full_or_none {
+                if self.is_encumbered {
+                    mult = 0.0;
+                } else if mult > 0.0 {
+                    mult = base_mult;
+                }
+            }
+            if self.ignore_status_speed_modifier_if_swimming && mode == MovementMode::Swimming {
+                return if self.is_encumbered { 0.0 } else { 1.6 };
+            }
+        }
+        if self.running_use_default_speed && self.is_running {
+            return 1.0;
+        }
+        mult
+    }
+}
+
+/// Composite character/dino speed modifiers matching
+/// `APrimalCharacter::GetMaxSpeedModifier` (`0x1404faa10`) and
+/// `APrimalDinoCharacter::GetMaxSpeedModifier` (`0x14064ceb0`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrimalSpeedModifiers {
+    pub status: StatusSpeedParams,
+    /// `APrimalCharacter::RunningSpeedModifier` when sprinting (default `1.0`).
+    pub running_speed_modifier: f32,
+    /// `APrimalCharacter::GetExtraMaxSpeedModifier` (buffs/debuffs/water-drag, default `1.0`).
+    pub extra_max_speed_modifier: f32,
+    /// True if character is immobilized (returns `0.0`).
+    pub is_immobilized: bool,
+    /// Dino-only: multiplier for tamed vs untamed (`UntamedRunningSpeedModifier` etc., default `1.0`).
+    pub dino_tamed_or_wild_modifier: f32,
+    /// Dino-only: rider / charging / gender / wild-scale composite multiplier (default `1.0`).
+    pub dino_extra_modifier: f32,
+}
+
+impl Default for PrimalSpeedModifiers {
+    fn default() -> Self {
+        Self {
+            status: StatusSpeedParams::default(),
+            running_speed_modifier: 1.0,
+            extra_max_speed_modifier: 1.0,
+            is_immobilized: false,
+            dino_tamed_or_wild_modifier: 1.0,
+            dino_extra_modifier: 1.0,
+        }
+    }
+}
+
+impl PrimalSpeedModifiers {
+    /// Computes the combined `character_speed_multiplier` for the current movement mode.
+    pub fn compute(&self, mode: MovementMode) -> f32 {
+        if self.is_immobilized {
+            return 0.0;
+        }
+        let status_mult = self.status.compute_multiplier(mode);
+        let run_mult = if self.status.is_running { self.running_speed_modifier } else { 1.0 };
+        status_mult
+            * run_mult
+            * self.extra_max_speed_modifier
+            * self.dino_tamed_or_wild_modifier
+            * self.dino_extra_modifier
     }
 }
 
@@ -270,6 +582,10 @@ pub struct NetworkConfig {
     pub disable_timestamp_verification: bool,
     /// Anti-speedhack drift resolution rate (`TimeMargin` decay factor in `ProcessClientTimeStamp`).
     pub time_discrepancy_resolution_rate: f64,
+    /// `AGameNetworkManager::MoveRepSize` used by `WithinUpdateDelayBounds` (`0x1425432a0`, default `64.0`).
+    pub move_rep_size: f32,
+    /// Player connection `CurrentNetSpeed` bytes/s for `WithinUpdateDelayBounds` (`0.0` = disabled).
+    pub current_net_speed: f32,
 }
 
 impl Default for NetworkConfig {
@@ -291,6 +607,8 @@ impl Default for NetworkConfig {
             replicate_relative_to_attached_parent: false,
             disable_timestamp_verification: false,
             time_discrepancy_resolution_rate: 1.0,
+            move_rep_size: 64.0,
+            current_net_speed: 0.0,
         }
     }
 }

@@ -1,4 +1,5 @@
 //! Comprehensive unit & integration tests for UE 4.5 / ARK character movement (`ark-movement`).
+#![allow(clippy::field_reassign_with_default)]
 
 use ark_movement::floor::{
     compute_ground_movement_delta, get_valid_perch_radius, is_walkable, is_within_edge_tolerance,
@@ -69,12 +70,30 @@ fn pdb_verified_defaults_and_wire_packing() {
     assert!(flags.wants_to_prone());
     assert!(!flags.reserved_1());
 
-    // View rotation packing round-trip.
+    // View rotation packing bit layout (`CallServerMove` 0x1424d6540 / `ServerMove` 0x1424d9670):
+    // low 16 bits = Pitch, high 16 bits = Yaw.
     let rot = Rotator::new(45.0, 180.0, 0.0);
     let packed = rot.to_packed_view();
+    assert_eq!(packed & 0xffff, 8192, "low 16 bits must be Pitch (45 deg = 8192)");
+    assert_eq!((packed >> 16) & 0xffff, 32768, "high 16 bits must be Yaw (180 deg = 32768)");
     let unpacked = Rotator::from_packed_view(packed);
     assert!((unpacked.pitch - 45.0).abs() < 0.01);
     assert!((unpacked.yaw - 180.0).abs() < 0.01);
+
+    // Additional UCharacterMovementComponent constructor defaults (`0x1424b2700`).
+    assert!(cfg.can_slide);
+    assert!(cfg.prevent_water_surface_hopping);
+    assert_eq!(cfg.ledge_slip_push_velocity, 4000.0);
+    assert_eq!(cfg.ledge_slip_velocity_buildup_multiplier, 2.0);
+    assert_eq!(cfg.ledge_slip_capsule_radius_multiplier, 0.05);
+    assert_eq!(cfg.rotation_rate, Rotator::new(0.0, 360.0, 0.0));
+    assert_eq!(cfg.rotation_acceleration, 1000.0);
+    assert_eq!(cfg.rotation_braking, 2000.0);
+    assert_eq!(cfg.angle_to_start_rotation_braking, 30.0);
+    assert_eq!(cfg.swimming_accel_z_multiplier, 2.0);
+    assert_eq!(cfg.tamed_swimming_accel_z_multiplier, 2.0);
+    assert_eq!(cfg.landed_prevent_requested_move_interval, -1.0);
+    assert_eq!(cfg.landed_prevent_requested_move_min_vel, 140.0);
 }
 
 #[test]
@@ -435,15 +454,17 @@ fn bad_floor_penetration_count_wild_dino_destroy_rule() {
     let mut dino = CharacterMovement::new(Vec3::new(0.0, 0.0, 50.0), CapsuleShape::default(), cfg);
     let stuck_rock = StuckWorld { kind: HitActorKind::WorldStatic };
 
-    // First 10 ticks: count rises 1..=10, NOT destroyed yet (`> 10` triggers destruction).
-    for expected in 1..=BAD_FLOOR_PENETRATION_LIMIT {
+    // Exact `PhysWalking` (`0x1424cac60` lines 17724-17725) order:
+    // ResolvePenetration runs BEFORE `BadFloorPenetrationCount += 1`.
+    // Ticks 1..=11 see pre-increment counts 0..=10 (none `> 10`), incrementing count to 11.
+    for expected in 1..=(BAD_FLOOR_PENETRATION_LIMIT + 1) {
         dino.perform_movement(1.0 / 30.0, &stuck_rock);
         assert_eq!(dino.bad_floor_penetration_count, expected);
         assert!(!dino.events.iter().any(|e| matches!(e, MovementEvent::BadFloorPenetrationDestroy { .. })));
     }
-    // Tick 11: count hits 11 -> emits BadFloorPenetrationDestroy.
+    // Tick 12: ResolvePenetration sees count == 11 (> 10) -> emits BadFloorPenetrationDestroy.
     dino.perform_movement(1.0 / 30.0, &stuck_rock);
-    assert_eq!(dino.bad_floor_penetration_count, 11);
+    assert_eq!(dino.bad_floor_penetration_count, 12);
     assert!(dino.events.iter().any(|e| matches!(e, MovementEvent::BadFloorPenetrationDestroy { count: 11, .. })));
 
     // Stuck inside a Structure never triggers wild dino destruction (`0x00bbcd1d`).
@@ -531,7 +552,17 @@ fn water_entry_swimming_buoyancy_and_exit() {
     assert!(entered);
     assert_eq!(cm.movement_mode, MovementMode::Swimming);
 
-    // Swim upward past surface -> exits water into Falling with OutofWaterZ.
+    // With default `bPreventWaterSurfaceHopping = true` (`0x1424b2700`), swimming straight up in
+    // open water keeps the swimmer smoothly at the surface instead of hopping out.
+    for _ in 0..45 {
+        cm.prepare_input_acceleration(Vec3::new(0.0, 0.0, 2048.0));
+        cm.perform_movement(1.0 / 30.0, &world);
+    }
+    assert_eq!(cm.movement_mode, MovementMode::Swimming);
+    assert!(cm.location.z <= 2.0, "surface hopping prevention should keep swimmer at surface: {:?}", cm.location);
+
+    // Disabling `prevent_water_surface_hopping` allows swimming upward past surface into Falling with OutofWaterZ.
+    cm.config.prevent_water_surface_hopping = false;
     let mut exited = false;
     for _ in 0..90 {
         cm.prepare_input_acceleration(Vec3::new(0.0, 0.0, 2048.0));
@@ -545,9 +576,10 @@ fn water_entry_swimming_buoyancy_and_exit() {
     assert_eq!(cm.movement_mode, MovementMode::Falling);
     assert!(cm.velocity.z >= cm.config.out_of_water_z - 50.0);
 
-    // Prevent exiting water clamps aquatic dino below water surface.
+    // Prevent exiting water reverts move and keeps aquatic dino inside water volume.
     let mut aquatic_cfg = MovementConfig::default();
     aquatic_cfg.prevent_exiting_water = true;
+    aquatic_cfg.prevent_water_surface_hopping = false;
     let mut mega = CharacterMovement::new(Vec3::new(0.0, 0.0, -20.0), capsule, aquatic_cfg);
     mega.set_movement_mode(MovementMode::Swimming, 0);
     for _ in 0..40 {
@@ -555,7 +587,7 @@ fn water_entry_swimming_buoyancy_and_exit() {
         mega.perform_movement(1.0 / 30.0, &world);
     }
     assert_eq!(mega.movement_mode, MovementMode::Swimming);
-    assert!(mega.location.z <= 1.0, "aquatic dino must stay in water: {:?}", mega.location);
+    assert!(mega.immersion_depth(&world) > 0.0, "aquatic dino must stay in water: {:?}", mega.location);
 }
 
 #[test]
@@ -788,7 +820,7 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
         if !process_client_timestamp(client_ts, server_now, &mut sh_data, &net_cfg) {
             tripped = true;
             assert!(sh_data.speed_hack_detected);
-            assert!(step >= 49 && step <= 52, "expected trip near step 50, tripped at {step}");
+            assert!((49..=52).contains(&step), "expected trip near step 50, tripped at {step}");
             break;
         }
         sh_data.current_client_timestamp = client_ts;
@@ -803,4 +835,495 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
     };
     assert!(verify_client_timestamp(0.033, &mut wrap_data, &net_cfg));
     assert_eq!(wrap_data.current_client_timestamp, 0.0);
+}
+
+#[test]
+fn calc_velocity_brakes_against_max_input_speed_and_falling_lateral_clamps_to_air_control() {
+    // 1. CalcVelocity checks IsExceedingMaxSpeed against MaxInputSpeed (not MaxSpeed):
+    //    moving at 600 cm/s while giving 50% analog input (MaxInputSpeed = 300) must brake down.
+    let cfg = MovementConfig::default();
+    let mut vel = Vec3::new(600.0, 0.0, 0.0);
+    let mut accel = Vec3::new(1024.0, 0.0, 0.0);
+    let mut analog = 0.5_f32;
+    calc_velocity(
+        &mut vel,
+        &mut accel,
+        &mut analog,
+        &cfg,
+        CalcVelocityInput {
+            delta_time: 1.0 / 30.0,
+            friction: cfg.ground_friction,
+            fluid: false,
+            braking_deceleration: cfg.braking_deceleration_walking,
+            max_speed: cfg.max_walk_speed,
+            max_accel: cfg.max_acceleration,
+            forward_dir: Vec3::FORWARD,
+            is_walking_or_falling: true,
+            has_requested_velocity: false,
+            requested_velocity: Vec3::ZERO,
+            requested_move_with_max_speed: false,
+        },
+    );
+    assert!(vel.x < 500.0, "must brake down toward MaxInputSpeed=300, got {}", vel.x);
+
+    // 2. GetFallingLateralAcceleration (`0x1424c5430`) clamps to MaxAccel * AirControl (2048 * 0.05 = 102.4),
+    //    so partial 50 cm/s^2 input stays 50 (not 50 * 0.05 = 2.5) while 2048 clamps to 102.4.
+    let partial = ark_movement::velocity::falling_lateral_acceleration(
+        Vec3::new(50.0, 0.0, 0.0),
+        Vec3::new(100.0, 0.0, 0.0),
+        1.0 / 30.0,
+        &cfg,
+        None,
+    );
+    assert!((partial.x - 50.0).abs() < 1e-4, "partial air input should not be pre-scaled: {:?}", partial);
+
+    let full = ark_movement::velocity::falling_lateral_acceleration(
+        Vec3::new(2048.0, 0.0, 0.0),
+        Vec3::new(100.0, 0.0, 0.0),
+        1.0 / 30.0,
+        &cfg,
+        None,
+    );
+    assert!((full.x - 102.4).abs() < 1e-3, "full air input must clamp to 102.4: {:?}", full);
+}
+
+#[test]
+fn add_impulse_and_apply_accumulated_forces_match_ark_rules() {
+    let mut cfg = MovementConfig::default();
+    cfg.max_impulse_velocity_z = 500.0;
+    cfg.max_impulse_velocity_magnitude = 600.0;
+    cfg.minimum_impulse_to_apply = 30.0;
+
+    let mut cm = CharacterMovement::new(Vec3::new(0.0, 0.0, 100.0), CapsuleShape::default(), cfg);
+    cm.velocity = Vec3::new(0.0, 0.0, 480.0);
+
+    // Combined vel.z + delta.z exceeds 500 -> clamped delta.z = 20, which is <= min 30 -> rejected!
+    cm.add_impulse(Vec3::new(0.0, 0.0, 100.0), true);
+    assert_eq!(cm.pending_impulse_to_apply, Vec3::ZERO);
+
+    // Combined Z + X impulse: Z clamped to 20, X stays 200 -> |delta| > 30 -> accepted!
+    cm.add_impulse(Vec3::new(200.0, 0.0, 100.0), true);
+    assert!((cm.pending_impulse_to_apply.z - 20.0).abs() < 1e-3);
+    assert!(cm.pending_impulse_to_apply.x > 150.0);
+
+    // Nearly-zero impulse clears pending impulse (`UShooterCharacterMovement::AddImpulse` 0x140bb8b60).
+    cm.add_impulse(Vec3::new(1e-6, 0.0, 0.0), true);
+    assert_eq!(cm.pending_impulse_to_apply, Vec3::ZERO);
+
+    // Flying + velocity_change bypasses Z/magnitude/min clamping.
+    cm.set_movement_mode(MovementMode::Flying, 0);
+    cm.velocity = Vec3::ZERO;
+    cm.add_impulse(Vec3::new(0.0, 0.0, 15.0), true);
+    assert_eq!(cm.pending_impulse_to_apply, Vec3::new(0.0, 0.0, 15.0));
+
+    // ApplyAccumulatedForces transitions unconditionally from Walking to Falling on any non-zero Z impulse.
+    cm.set_movement_mode(MovementMode::Walking, 0);
+    cm.pending_impulse_to_apply = Vec3::new(0.0, 0.0, 1.0); // tiny Z < gravity*dt!
+    cm.apply_accumulated_forces(1.0 / 30.0);
+    assert_eq!(cm.movement_mode, MovementMode::Falling);
+    assert_eq!(cm.velocity.z, 1.0);
+
+    // `bPreventAddingImpulse` clears pending and rejects new impulses.
+    cm.config.prevent_adding_impulse = true;
+    cm.pending_impulse_to_apply = Vec3::new(100.0, 0.0, 0.0);
+    cm.add_impulse(Vec3::new(200.0, 0.0, 0.0), true);
+    assert_eq!(cm.pending_impulse_to_apply, Vec3::ZERO);
+}
+
+#[test]
+fn get_ledge_move_returns_nonzero_perpendicular_slide_and_step_up_rejects_unwalkable_top() {
+    let capsule = CapsuleShape::default();
+    let mut world = AnalyticalWorld::default();
+    // Ledge along X = 0..100, Y = -500..500, Z = 0..500; walking +X toward edge at X = 95.
+    world.add_aabb(Vec3::new(-200.0, -500.0, 0.0), Vec3::new(100.0, 500.0, 500.0));
+    let cm = CharacterMovement::new(
+        Vec3::new(90.0, 0.0, 500.0 + capsule.half_height + AVG_FLOOR_DIST),
+        capsule,
+        MovementConfig::default(),
+    );
+    let ledge_move = cm.get_ledge_move(cm.location, Vec3::new(20.0, 0.0, 0.0), Vec3::DOWN, &world);
+    assert!(
+        ledge_move.size_2d() > 19.0 && ledge_move.x.abs() < 1e-4,
+        "GetLedgeMove must return perpendicular slide along ledge, got {ledge_move:?}"
+    );
+
+    // StepUp must reject stepping UP onto an unwalkable steep surface.
+    let mut steep_top_world = AnalyticalWorld::flat_floor(0.0);
+    steep_top_world.primitives.push(Primitive::Aabb {
+        min: Vec3::new(80.0, -200.0, 0.0),
+        max: Vec3::new(300.0, 200.0, 30.0),
+        actor_kind: HitActorKind::WorldStatic,
+        base_id: None,
+        walkable_slope: WalkableSlopeBehavior::Unwalkable,
+        can_step_up: true,
+    });
+    let mut walker = CharacterMovement::new(
+        Vec3::new(30.0, 0.0, capsule.half_height + AVG_FLOOR_DIST),
+        capsule,
+        MovementConfig::default(),
+    );
+    let hit = HitResult {
+        blocking_hit: true,
+        location: walker.location,
+        impact_point: Vec3::new(80.0, 0.0, 15.0),
+        normal: Vec3::new(-1.0, 0.0, 0.0),
+        impact_normal: Vec3::new(-1.0, 0.0, 0.0),
+        can_character_step_up: true,
+        ..HitResult::default()
+    };
+    assert!(!walker.step_up(Vec3::DOWN, Vec3::new(25.0, 0.0, 0.0), &hit, None, &steep_top_world));
+}
+
+#[test]
+fn ladder_and_climbing_custom_movement_modes() {
+    let world = AnalyticalWorld::flat_floor(0.0);
+    let capsule = CapsuleShape::default();
+
+    // 1. Ladder mode (`CUSTOM_MOVE_LADDER = 0`): forward input climbs +Z, XY velocity forced 0.
+    let mut climber = CharacterMovement::new(Vec3::new(0.0, 0.0, 200.0), capsule, MovementConfig::default());
+    climber.set_movement_mode(MovementMode::Custom, CUSTOM_MOVE_LADDER);
+    assert!(climber.is_using_ladder_physics());
+    let start_z = climber.location.z;
+    for _ in 0..20 {
+        climber.prepare_input_acceleration(Vec3::new(2048.0, 0.0, 0.0));
+        climber.perform_movement(1.0 / 30.0, &world);
+    }
+    assert!(climber.location.z > start_z + 50.0, "ladder should climb upward: {:?}", climber.location);
+    assert_eq!(climber.velocity.x, 0.0);
+    assert_eq!(climber.velocity.y, 0.0);
+
+    // 2. Climbing pick mode (`CUSTOM_MOVE_CLIMBING = 1`): moves to climbing_target_position/rotation.
+    climber.set_movement_mode(MovementMode::Custom, CUSTOM_MOVE_CLIMBING);
+    let target_pos = Vec3::new(25.0, 10.0, 320.0);
+    let target_rot = Rotator::new(15.0, 90.0, 0.0);
+    climber.set_climbing_target(target_pos, target_rot);
+    climber.perform_movement(1.0 / 30.0, &world);
+    assert!((climber.location - target_pos).size() < 1e-3);
+    assert_eq!(climber.rotation, target_rot);
+}
+
+#[test]
+fn dino_turning_physics_rotation_and_acceleration_follows_rotation() {
+    let mut cfg = MovementConfig::default();
+    cfg.orient_rotation_to_movement = true;
+    cfg.use_rotation_acceleration = true;
+    cfg.rotation_rate = Rotator::new(0.0, 180.0, 0.0);
+    cfg.rotation_acceleration = 600.0;
+    cfg.rotation_braking = 1200.0;
+    cfg.angle_to_start_rotation_braking = 30.0;
+    cfg.acceleration_follows_rotation = true;
+    cfg.acceleration_follows_rotation_min_dot = 0.5;
+
+    let world = AnalyticalWorld::flat_floor(0.0);
+    let capsule = CapsuleShape::default();
+    let mut dino = CharacterMovement::new(
+        Vec3::new(0.0, 0.0, capsule.half_height + AVG_FLOOR_DIST),
+        capsule,
+        cfg,
+    );
+
+    // Target 90 degrees left (+Y): with rotation acceleration, yaw smoothly accelerates and brakes onto 90 deg.
+    dino.acceleration = Vec3::new(0.0, 2048.0, 0.0);
+    for _ in 0..45 {
+        dino.physics_rotation(1.0 / 30.0, Rotator::ZERO);
+    }
+    assert!(
+        Rotator::normalize_axis(dino.rotation.yaw - 90.0).abs() < 2.0,
+        "expected yaw near 90 deg, got {}",
+        dino.rotation.yaw
+    );
+
+    // With `bAccelerationFollowsRotation` + min_dot = 0.5: requesting perpendicular move produces 0 accel.
+    dino.rotation = Rotator::new(0.0, 0.0, 0.0);
+    dino.acceleration = Vec3::ZERO;
+    dino.velocity = Vec3::ZERO;
+    dino.request_direct_move(Vec3::new(0.0, 600.0, 0.0), false);
+    dino.perform_movement(1.0 / 30.0, &world);
+    assert!(dino.velocity.size() < 1.0, "dino must turn before accelerating: {:?}", dino.velocity);
+
+    // Aligned request accelerates along forward direction.
+    dino.request_direct_move(Vec3::new(600.0, 0.0, 0.0), false);
+    dino.perform_movement(1.0 / 30.0, &world);
+    assert!(dino.velocity.x > 20.0, "aligned dino should accelerate forward: {:?}", dino.velocity);
+}
+
+#[test]
+fn water_walking_water_base_only_and_check_water_jump() {
+    let capsule = CapsuleShape::default();
+    let mut world = AnalyticalWorld::flat_floor(-500.0);
+    world.add_water(Vec3::new(-500.0, -500.0, -500.0), Vec3::new(500.0, 500.0, 0.0), 0.3);
+
+    // 1. `bAllowWaterWalking` + `bWaterBaseOnly`: water surface acts as walkable floor; rock does not.
+    let mut cfg = MovementConfig::default();
+    cfg.allow_water_walking = true;
+    cfg.water_base_only = true;
+    let rock_hit = HitResult {
+        blocking_hit: true,
+        normal: Vec3::UP,
+        impact_normal: Vec3::UP,
+        actor_kind: HitActorKind::WorldStatic,
+        ..HitResult::default()
+    };
+    assert!(!is_walkable(&rock_hit, &cfg));
+    let water_hit = HitResult { actor_kind: HitActorKind::WaterSurface, ..rock_hit };
+    assert!(is_walkable(&water_hit, &cfg));
+
+    let mut floor = FindFloorResult::default();
+    ark_movement::floor::find_floor(
+        Vec3::new(0.0, 0.0, capsule.half_height + AVG_FLOOR_DIST),
+        &mut floor,
+        false,
+        None,
+        capsule,
+        MovementMode::Walking,
+        &cfg,
+        &world,
+    );
+    assert!(floor.is_walkable_floor());
+    assert_eq!(floor.hit_result.actor_kind, HitActorKind::WaterSurface);
+
+    // 2. `CheckWaterJump` detects a low shoreline ledge and `DoWaterJump` launches cleanly.
+    world.add_aabb(Vec3::new(45.0, -100.0, -200.0), Vec3::new(200.0, 100.0, 20.0));
+    let mut swimmer = CharacterMovement::new(Vec3::new(0.0, 0.0, -10.0), capsule, MovementConfig::default());
+    swimmer.set_movement_mode(MovementMode::Swimming, 0);
+    assert!(swimmer.check_water_jump(Vec3::FORWARD, &world).is_some());
+    swimmer.velocity = Vec3::new(150.0, 50.0, 10.0);
+    swimmer.do_water_jump(true);
+    assert_eq!(swimmer.movement_mode, MovementMode::Falling);
+    assert_eq!(swimmer.velocity.x, 0.0);
+    assert_eq!(swimmer.velocity.y, 0.0);
+    assert_eq!(swimmer.velocity.z, swimmer.config.out_of_water_z * 1.5);
+}
+
+#[test]
+fn slide_along_surface_can_slide_and_ceiling_horizontalization() {
+    let world = AnalyticalWorld::flat_floor(0.0);
+    let capsule = CapsuleShape::default();
+    let mut loc = Vec3::new(0.0, 0.0, capsule.half_height + 1.0);
+    let mut events = Vec::new();
+    let mut floor = FindFloorResult::default();
+    floor.blocking_hit = true;
+    floor.walkable_floor = true;
+    floor.floor_dist = 1.0;
+    floor.hit_result.normal = Vec3::UP;
+
+    // `bCanSlide = false` returns 0.0 immediately without moving.
+    let mut no_slide_cfg = MovementConfig::default();
+    no_slide_cfg.can_slide = false;
+    let mut hit = HitResult {
+        blocking_hit: true,
+        normal: Vec3::new(-0.707, 0.0, -0.707),
+        impact_normal: Vec3::new(-0.707, 0.0, -0.707),
+        ..HitResult::default()
+    };
+    let applied = ark_movement::slide::slide_along_surface(
+        &mut loc,
+        capsule,
+        Vec3::new(10.0, 10.0, 0.0),
+        1.0,
+        hit.normal,
+        &mut hit,
+        MovementMode::Walking,
+        &floor,
+        &no_slide_cfg,
+        0,
+        &mut events,
+        &world,
+    );
+    assert_eq!(applied, 0.0);
+    assert_eq!(loc.y, 0.0);
+
+    // With `bCanSlide = true`, ceiling hit near floor projects normal to 2D and slides along +Y without pushing down.
+    let start_z = loc.z;
+    let applied2 = ark_movement::slide::slide_along_surface(
+        &mut loc,
+        capsule,
+        Vec3::new(10.0, 10.0, 0.0),
+        1.0,
+        Vec3::new(-0.707, 0.0, -0.707),
+        &mut hit,
+        MovementMode::Walking,
+        &floor,
+        &MovementConfig::default(),
+        0,
+        &mut events,
+        &world,
+    );
+    assert!(applied2 > 0.0);
+    assert!(loc.y > 5.0);
+    assert!((loc.z - start_z).abs() < 1e-3, "ceiling hit must not push character down: z={}", loc.z);
+}
+
+#[test]
+fn server_move_dynamic_base_burst_spike_and_dino_yaw_only_check() {
+    let mut world = AnalyticalWorld::flat_floor(0.0);
+    let base_id: BaseId = 77;
+    let base_tf = BaseTransform {
+        location: Vec3::new(1000.0, 2000.0, 0.0),
+        rotation: Quat::from_yaw_degrees(90.0),
+        is_dynamic: true,
+    };
+    world.bases.push((base_id, base_tf));
+
+    let capsule = CapsuleShape::default();
+    let start_pos = Vec3::new(1000.0, 2000.0, capsule.half_height + AVG_FLOOR_DIST);
+    let mut srv = CharacterMovement::new(start_pos, capsule, MovementConfig::default());
+    srv.movement_base = Some(base_id);
+    let mut data = ServerPredictionData::default();
+    let net_cfg = NetworkConfig::default();
+
+    // 1. Dynamic base ClientLoc is stored from capsule bottom (`z - half_height`), so `z = AVG_FLOOR_DIST`
+    //    matches server `start_pos` with zero error!
+    let client_rel_loc = Vec3::new(0.0, 0.0, AVG_FLOOR_DIST);
+    let out = srv.server_move(
+        ServerMoveInput {
+            timestamp: 1.0 / 30.0,
+            in_accel: Vec3::ZERO,
+            client_loc: client_rel_loc,
+            compressed_flags: CompressedFlags::NONE,
+            client_roll: 0,
+            view: 0,
+            client_movement_base: Some(base_id),
+            client_movement_mode: MovementMode::Walking.pack_network(0),
+        },
+        1.0 / 30.0,
+        1.0 / 30.0,
+        &mut data,
+        &net_cfg,
+        &world,
+    );
+    match out {
+        ReconcileOutcome::Accepted { error_squared, .. } => {
+            assert!(error_squared < 0.05, "dynamic base foot-offset should match: err_sq={error_squared}");
+        }
+        other => panic!("expected Accepted on dynamic base, got {other:?}"),
+    }
+
+    // 2. Burst-spike detection (`server_delta > 2.0` -> `bBurstSpikeDetected` for 0.25 s skips MoveAutonomous).
+    let loc_before_spike = srv.location;
+    let spike_out = srv.server_move(
+        ServerMoveInput {
+            timestamp: 2.0 / 30.0,
+            in_accel: Vec3::new(2048.0, 0.0, 0.0),
+            client_loc: client_rel_loc + Vec3::new(999.0, 0.0, 0.0),
+            compressed_flags: CompressedFlags::NONE,
+            client_roll: 0,
+            view: 0,
+            client_movement_base: Some(base_id),
+            client_movement_mode: MovementMode::Walking.pack_network(0),
+        },
+        3.0, // > 2.0 s server stall
+        3.0,
+        &mut data,
+        &net_cfg,
+        &world,
+    );
+    assert!(data.burst_spike_detected);
+    assert!(matches!(spike_out, ReconcileOutcome::SimulatedNoCheck { .. }));
+    assert_eq!(srv.location, loc_before_spike);
+
+    // 3. Dino rotation check is YAW ONLY (`0x1424d86f0`): huge pitch/roll diff with yaw diff <= 15 deg passes!
+    let mut dino = CharacterMovement::new(
+        Vec3::new(0.0, 0.0, capsule.half_height + AVG_FLOOR_DIST),
+        capsule,
+        MovementConfig::default(),
+    );
+    let mut dino_data = ServerPredictionData::default();
+    let dino_ok = dino.server_move_dino(
+        ServerMoveInput {
+            timestamp: 1.0 / 30.0,
+            in_accel: Vec3::ZERO,
+            client_loc: dino.location,
+            compressed_flags: CompressedFlags::NONE,
+            client_roll: 0,
+            view: 0,
+            client_movement_base: None,
+            client_movement_mode: MovementMode::Walking.pack_network(0),
+        },
+        Rotator::new(60.0, 5.0, 45.0),
+        1.0 / 30.0,
+        1.0 / 30.0,
+        &mut dino_data,
+        &net_cfg,
+        &world,
+    );
+    assert!(matches!(dino_ok, ReconcileOutcome::Accepted { .. }));
+}
+
+#[test]
+fn primal_status_speed_modifiers_dragging_cap_and_jump_modifier() {
+    let mut cfg = MovementConfig::default();
+    cfg.is_dragging_character = true;
+    cfg.max_drag_movement_speed = 150.0;
+    cfg.character_speed_multiplier = 1.2;
+    cfg.max_speed_multiplier = 1.5;
+    cfg.character_jump_z_modifier = 1.25;
+    cfg.extra_max_acceleration_modifier = 0.5;
+
+    let cm = CharacterMovement::new(Vec3::ZERO, CapsuleShape::default(), cfg);
+    // Dragging caps base (600 -> 150) BEFORE character & movement multipliers.
+    assert!((cm.get_max_speed() - (150.0 * 1.2 * 1.5)).abs() < 1e-3);
+    assert!((cm.get_jump_z_velocity() - (420.0 * 1.25)).abs() < 1e-3);
+    assert!((cm.get_max_acceleration() - 1024.0).abs() < 1e-3);
+    assert!((MovementConfig::scale_baby_speed(600.0, 0.25, 0.5) - 375.0).abs() < 1e-3);
+
+    let mut mods = PrimalSpeedModifiers::default();
+    mods.status.speed_stat_bonus = 0.2;
+    mods.status.is_winded = true;
+    mods.status.winded_speed_modifier = 0.5;
+    assert!((mods.compute(MovementMode::Walking) - 0.6).abs() < 1e-4);
+
+    mods.is_immobilized = true;
+    assert_eq!(mods.compute(MovementMode::Walking), 0.0);
+}
+
+#[test]
+fn slip_off_ledges_start_swimming_plunge_boost_and_update_delay_bounds() {
+    // 1. ARK `bSlipOffLedges` (`0x1424d0670` + `0x1424cac60`): standing on a precarious edge
+    //    sets `should_slide = true` and ramps ledge-slip velocity to push the character off.
+    let capsule = CapsuleShape::default();
+    let mut edge_world = AnalyticalWorld::default();
+    edge_world.add_aabb(Vec3::new(-200.0, -200.0, 0.0), Vec3::new(0.0, 200.0, 500.0));
+    let mut slip_cfg = MovementConfig::default();
+    slip_cfg.slip_off_ledges = true;
+    let mut slipper = CharacterMovement::new(
+        Vec3::new(35.0, 0.0, 500.0 + capsule.half_height + AVG_FLOOR_DIST),
+        capsule,
+        slip_cfg,
+    );
+    let mut floor = FindFloorResult::default();
+    ark_movement::floor::find_floor(
+        slipper.location,
+        &mut floor,
+        false,
+        None,
+        capsule,
+        MovementMode::Walking,
+        &slipper.config,
+        &edge_world,
+    );
+    assert!(floor.is_walkable_floor());
+    assert!(floor.should_slide, "precarious ledge edge must set should_slide=true");
+    slipper.current_floor = floor;
+    slipper.perform_movement(1.0 / 30.0, &edge_world);
+    assert!(slipper.location.x > 35.0, "ledge slip should push character outward (+X): {:?}", slipper.location);
+
+    // 2. `StartSwimming` plunge boost (`0x1424c3c50`): gentle downward entry (`-160 < vz < 0`)
+    //    boosts `vz = -80.0 - 0.7 * speed_2d`.
+    let mut water_world = AnalyticalWorld::flat_floor(-1000.0);
+    water_world.add_water(Vec3::new(-500.0, -500.0, -1000.0), Vec3::new(500.0, 500.0, 0.0), 0.3);
+    let mut diver = CharacterMovement::new(Vec3::new(0.0, 0.0, -20.0), capsule, MovementConfig::default());
+    diver.set_movement_mode(MovementMode::Falling, 0);
+    diver.velocity = Vec3::new(100.0, 0.0, -50.0);
+    diver.start_swimming(Vec3::new(0.0, 0.0, -20.0), diver.velocity, 0.0, 0.0, 0, &water_world);
+    assert_eq!(diver.movement_mode, MovementMode::Swimming);
+    // -80.0 - 0.7 * 100.0 = -150.0
+    assert!((diver.velocity.z - (-150.0)).abs() < 1e-3, "expected plunge boost -150.0, got {}", diver.velocity.z);
+
+    // 3. `AGameNetworkManager::WithinUpdateDelayBounds` (`0x1425432a0`).
+    let mut net_cfg = NetworkConfig::default();
+    net_cfg.move_rep_size = 64.0;
+    net_cfg.current_net_speed = 640.0; // min interval = 0.1 s
+    assert!(within_update_delay_bounds(10.05, 10.0, &net_cfg));
+    assert!(!within_update_delay_bounds(10.15, 10.0, &net_cfg));
 }

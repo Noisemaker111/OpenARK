@@ -21,7 +21,10 @@ pub mod velocity;
 
 pub use collision::{AnalyticalWorld, CollisionQuery, Primitive, WaterRegion};
 pub use component::CharacterMovement;
-pub use config::{BAD_FLOOR_PENETRATION_LIMIT, MovementConfig, NetworkConfig};
+pub use config::{
+    BAD_FLOOR_PENETRATION_LIMIT, MovementConfig, NetworkConfig, PrimalSpeedModifiers,
+    StatusSpeedParams,
+};
 pub use math::{
     AVG_FLOOR_DIST, BRAKE_TO_STOP_VELOCITY, BRAKE_TO_STOP_VELOCITY_SQ, BRAKING_FRICTION_FACTOR,
     BRAKING_SUBSTEP_TIME, KINDA_SMALL_NUMBER, MAX_FLOOR_DIST, MIN_FLOOR_DIST, MIN_PERCH_RADIUS,
@@ -31,10 +34,10 @@ pub use math::{
 pub use server_move::{
     ClientAdjustment, ReconcileOutcome, RejectReason, SKIP_CLIENT_ERROR_CHECK_LOC,
     ServerMoveDualInput, ServerMoveInput, ServerMoveOldInput, ServerPredictionData,
-    process_client_timestamp, verify_client_timestamp,
+    process_client_timestamp, verify_client_timestamp, within_update_delay_bounds,
 };
 pub use types::{
-    BaseId, BaseTransform, CapsuleShape, CompressedFlags, FindFloorResult, HitActorKind,
-    HitResult, MovementEvent, MovementInput, MovementMode, StepDownResult, WalkableSlopeBehavior,
-    WaterVolumeInfo,
+    BaseId, BaseTransform, CUSTOM_MOVE_CLIMBING, CUSTOM_MOVE_LADDER, CapsuleShape,
+    CompressedFlags, FindFloorResult, HitActorKind, HitResult, MovementEvent, MovementInput,
+    MovementMode, StepDownResult, WalkableSlopeBehavior, WaterVolumeInfo,
 };
