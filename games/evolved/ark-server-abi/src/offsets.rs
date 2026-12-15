@@ -92,6 +92,15 @@ pub const CLASS_CDO: usize = 0xf8;
 /// `UWorld::NetDriver` and `UNetDriver::ClientConnections.Num` (`UWorld::Tick` `0x270084e`/`0x270086a`).
 pub const WORLD_NET_DRIVER: usize = 0x108;
 pub const NET_DRIVER_CLIENTS_NUM: usize = 0x88;
+/// `UNetDriver::InitialConnectTimeout` (`f32`) and `UNetDriver::ConnectionTimeout` (`f32`), read every
+/// tick by `UNetConnection::Tick` (`0x2730f20`: `0x2731160 lea rdx,[rax+64h]` and `0x27311cb movss xmm2,[rax+68h]`
+/// when `Driver->ServerConnection == null`). Runtime code reflects them by property name via
+/// [`PROP_INITIAL_CONNECT_TIMEOUT`] / [`PROP_CONNECTION_TIMEOUT`].
+pub const NET_DRIVER_INITIAL_CONNECT_TIMEOUT: usize = 0x64;
+pub const NET_DRIVER_CONNECTION_TIMEOUT: usize = 0x68;
+pub const PROP_NET_DRIVER: &str = "NetDriver";
+pub const PROP_INITIAL_CONNECT_TIMEOUT: &str = "InitialConnectTimeout";
+pub const PROP_CONNECTION_TIMEOUT: &str = "ConnectionTimeout";
 pub const UFUNCTION_NUM_PARMS: usize = 0x96;
 pub const UFUNCTION_PARMS_SIZE: usize = 0x98;
 pub const UFUNCTION_RETURN_VALUE_OFFSET: usize = 0x9a;

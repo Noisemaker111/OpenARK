@@ -51,6 +51,66 @@ pub fn connected_clients() -> usize {
     usize::try_from(unsafe { *((nd + NET_DRIVER_CLIENTS_NUM) as *const i32) }).unwrap_or(0)
 }
 
+/// Live `UNetDriver` timeout fields reflected by property name from the running server's `UWorld::NetDriver`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetDriverTimeouts {
+    pub driver: usize,
+    pub driver_class: String,
+    pub initial_offset: usize,
+    pub connection_offset: usize,
+    pub initial_connect_timeout: f32,
+    pub connection_timeout: f32,
+}
+
+/// Active `UWorld::NetDriver` pointer for the game world, or 0 when unavailable.
+pub fn active_net_driver() -> usize {
+    use crate::offsets::{PROP_NET_DRIVER, WORLD_NET_DRIVER};
+    let world = game_world();
+    if world < 0x10000 {
+        return 0;
+    }
+    let driver = reflect::get::<usize>(world, PROP_NET_DRIVER)
+        .filter(|&d| d >= 0x10000)
+        .unwrap_or_else(|| unsafe { *((world + WORLD_NET_DRIVER) as *const usize) });
+    if driver >= 0x10000 && unsafe { is_valid_uobj(driver) } { driver } else { 0 }
+}
+
+/// Reads `UNetDriver::InitialConnectTimeout` and `UNetDriver::ConnectionTimeout` via UE4 UProperty reflection.
+pub fn read_net_driver_timeouts(driver: usize) -> Option<NetDriverTimeouts> {
+    use crate::offsets::{PROP_CONNECTION_TIMEOUT, PROP_INITIAL_CONNECT_TIMEOUT};
+    if driver < 0x10000 || !unsafe { is_valid_uobj(driver) } {
+        return None;
+    }
+    let initial_offset = reflect::offset(driver, PROP_INITIAL_CONNECT_TIMEOUT)?;
+    let connection_offset = reflect::offset(driver, PROP_CONNECTION_TIMEOUT)?;
+    let initial_connect_timeout = reflect::get::<f32>(driver, PROP_INITIAL_CONNECT_TIMEOUT)?;
+    let connection_timeout = reflect::get::<f32>(driver, PROP_CONNECTION_TIMEOUT)?;
+    Some(NetDriverTimeouts {
+        driver,
+        driver_class: reflect::class_name(driver),
+        initial_offset,
+        connection_offset,
+        initial_connect_timeout,
+        connection_timeout,
+    })
+}
+
+/// Updates `UNetDriver::InitialConnectTimeout` and `UNetDriver::ConnectionTimeout` in place via
+/// reflection and returns the freshly read-back values from memory.
+pub fn write_net_driver_timeouts(driver: usize, initial: f32, connection: f32) -> Option<NetDriverTimeouts> {
+    use crate::offsets::{PROP_CONNECTION_TIMEOUT, PROP_INITIAL_CONNECT_TIMEOUT};
+    if driver < 0x10000 || !unsafe { is_valid_uobj(driver) } {
+        return None;
+    }
+    if !reflect::set::<f32>(driver, PROP_INITIAL_CONNECT_TIMEOUT, initial) {
+        return None;
+    }
+    if !reflect::set::<f32>(driver, PROP_CONNECTION_TIMEOUT, connection) {
+        return None;
+    }
+    read_net_driver_timeouts(driver)
+}
+
 pub fn root_uobject_class() -> usize {
     let engine = unsafe { *(GENGINE as *const usize) };
     if engine == 0 {

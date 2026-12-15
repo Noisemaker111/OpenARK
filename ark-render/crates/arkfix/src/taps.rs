@@ -114,6 +114,26 @@ fn taps() -> [Tap; 11] {
 
 const TAP_STEAM_APPROVE: u32 = 0x5701;
 const TAP_STEAM_DENY: u32 = 0x5702;
+const TAP_NET_CLOSE: u32 = 0x5703;
+
+/// Logs every server-side `UNetConnection::Close` with the exact timeout/caller that fired,
+/// elapsed time since last packet, client login/connection state, and live net stats.
+extern "C" fn net_close_tap(regs: *const Regs, _kind: u32) {
+    let r = unsafe { &*regs };
+    let Some(snap) = ark_server_abi::net_drop::snapshot_connection(r.rdi, r) else {
+        return;
+    };
+    eprintln!("{}", ark_server_abi::net_drop::format_drop_line(&snap));
+    if let Some(dir) = ark_contracts::paths::resolve_state_dir()
+        && let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(ark_server_abi::net_drop::NET_DROPS_JSONL))
+    {
+        use std::io::Write;
+        let _ = f.write_all(ark_server_abi::net_drop::format_drop_json(&snap).as_bytes());
+    }
+}
 
 /// Logs Steam's answer to every joining player's ticket: a refusal reaches the player only as
 /// "Invalid authentication token", while Steam names the reason here.
@@ -147,6 +167,14 @@ pub fn install() -> u32 {
                 eprintln!("arkfix: tap FOnlineSessionSteam::InlineCheckAuthToken");
             }
             Err(e) => eprintln!("arkfix: skipped tap FOnlineSessionSteam::InlineCheckAuthToken: {e}"),
+        }
+        use ark_server_abi::net_drop::{NET_CONNECTION_CLOSE, NET_CONNECTION_CLOSE_PROLOGUE};
+        match unsafe { attach_hook_tap(NET_CONNECTION_CLOSE, &Prologue(NET_CONNECTION_CLOSE_PROLOGUE), TAP_NET_CLOSE, net_close_tap) } {
+            Ok(()) => {
+                count += 1;
+                eprintln!("arkfix: tap UNetConnection::Close");
+            }
+            Err(e) => eprintln!("arkfix: skipped tap UNetConnection::Close: {e}"),
         }
     }
     match unsafe { attach_hook(0xa03cd0, &frame!(0x48, 0x81, 0xec, 0x48, 0x05, 0, 0), take_damage as *const () as usize, &TAKE_DAMAGE_ORIG) } {

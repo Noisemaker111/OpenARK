@@ -4,6 +4,7 @@
 pub mod atlas;
 pub mod build_rules;
 pub mod census;
+pub mod connect_timeout;
 pub mod crafting;
 pub mod dino_collision;
 pub mod hitreg;
@@ -193,6 +194,7 @@ mod tick {
     /// Entry point called by `arkfix` before hot-swapping out `liblivemods.so` (game thread).
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn livemods_deactivate_v1() {
+        crate::connect_timeout::deactivate();
         crate::dino_collision::deactivate();
         crate::wild_levels::deactivate();
         crate::telemetry::deactivate();
@@ -536,6 +538,7 @@ mod tick {
         timed!(first, prof, "crafting", crate::crafting::tick());
         timed!(first, prof, "stacking", crate::stacking::tick(&st.dir));
         timed!(first, prof, "hitreg", crate::hitreg::tick(&st.dir));
+        timed!(first, prof, "connect_timeout", crate::connect_timeout::tick(&st.dir));
         timed!(first, prof, "netrate", crate::netrate::tick(&st.dir, gm, ch));
         timed!(first, prof, "sampler", crate::sampler::tick(&st.dir, ch));
         let settings_before = ch.has(LIVE_SETTINGS_KV).then(|| file_mtime(&st.dir.join(LIVE_APPLIED_JSON))).flatten();

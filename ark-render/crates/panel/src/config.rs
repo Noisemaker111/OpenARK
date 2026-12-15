@@ -236,6 +236,50 @@ const GUS: &str = "GameUserSettings.ini";
 const GAME_INI: &str = "Game.ini";
 const SERVER_SETTINGS: &str = "ServerSettings";
 const GAME_MODE: &str = "/script/shootergame.shootergamemode";
+pub const IP_NET_DRIVER_SECTION: &str = "[/Script/OnlineSubsystemUtils.IpNetDriver]";
+/// 30 minutes: keeps cold Tiny first joins connected through initial map download and load.
+pub const CONNECT_TIMEOUT_SECS: f32 = 1800.0;
+
+/// Inserts or replaces `InitialConnectTimeout` and `ConnectionTimeout` under
+/// `[/Script/OnlineSubsystemUtils.IpNetDriver]` in an `Engine.ini` body.
+pub fn with_connect_timeouts(existing: &str, timeout_secs: f32) -> String {
+    let keys = [
+        format!("InitialConnectTimeout={timeout_secs:.1}"),
+        format!("ConnectionTimeout={timeout_secs:.1}"),
+    ];
+    let mut out: Vec<String> = Vec::new();
+    let mut placed = false;
+    for line in existing.lines() {
+        let key = line.split('=').next().unwrap_or("").trim();
+        if key == "InitialConnectTimeout" || key == "ConnectionTimeout" {
+            continue;
+        }
+        out.push(line.to_string());
+        if line.trim() == IP_NET_DRIVER_SECTION {
+            out.extend(keys.iter().cloned());
+            placed = true;
+        }
+    }
+    if !placed {
+        if out.last().is_some_and(|l| !l.trim().is_empty()) {
+            out.push(String::new());
+        }
+        out.push(IP_NET_DRIVER_SECTION.to_string());
+        out.extend(keys);
+    }
+    out.join("\n") + "\n"
+}
+
+/// Updates `engine_ini` on disk so `[/Script/OnlineSubsystemUtils.IpNetDriver]` sets
+/// `InitialConnectTimeout` and `ConnectionTimeout` to `timeout_secs`.
+pub fn write_connect_timeouts(engine_ini: &Path, timeout_secs: f32) -> Result<(), String> {
+    let old = std::fs::read_to_string(engine_ini).unwrap_or_default();
+    if let Some(d) = engine_ini.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("mkdir {}: {e}", d.display()))?;
+    }
+    std::fs::write(engine_ini, with_connect_timeouts(&old, timeout_secs))
+        .map_err(|e| format!("write {}: {e}", engine_ini.display()))
+}
 
 /// One map of the cluster: official or custom.
 pub struct MapInfo {
@@ -618,7 +662,10 @@ pub fn ini_files(c: &Config, map: &str) -> Vec<(&'static str, String)> {
             game += &format!("ModIDS={id}\n");
         }
     }
-    let engine = format!("[/Script/OnlineSubsystemUtils.IpNetDriver]\nNetServerMaxTickRate={}\n", c.game.tick_rate);
+    let engine = with_connect_timeouts(
+        &format!("{IP_NET_DRIVER_SECTION}\nNetServerMaxTickRate={}\n", c.game.tick_rate),
+        CONNECT_TIMEOUT_SECS,
+    );
     vec![(GUS, gus), (GAME_INI, game), ("Engine.ini", engine)]
 }
 
@@ -1195,6 +1242,33 @@ pub mod tests {
         assert!(s2.contains("?GameModIds=761535755,569786012"));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn engine_ini_sets_30_min_connect_timeouts_and_tick_rate() {
+        let c = sample_config();
+        let engine = ini_files(&c, "TheIsland")
+            .into_iter()
+            .find(|(n, _)| *n == "Engine.ini")
+            .expect("Engine.ini emitted")
+            .1;
+        assert!(
+            engine.contains("[/Script/OnlineSubsystemUtils.IpNetDriver]\nInitialConnectTimeout=1800.0\nConnectionTimeout=1800.0\nNetServerMaxTickRate=120\n"),
+            "unexpected Engine.ini:\n{engine}"
+        );
+    }
+
+    #[test]
+    fn with_connect_timeouts_replaces_existing_and_preserves_other_sections() {
+        let updated = with_connect_timeouts(
+            "[/Script/OnlineSubsystemUtils.IpNetDriver]\nNetServerMaxTickRate=120\nConnectionTimeout=300.0\n\n[Core.System]\nPaths=x\n",
+            CONNECT_TIMEOUT_SECS,
+        );
+        assert_eq!(updated.matches("InitialConnectTimeout=1800.0").count(), 1, "{updated}");
+        assert_eq!(updated.matches("ConnectionTimeout=1800.0").count(), 1, "{updated}");
+        assert!(!updated.contains("=300.0"), "{updated}");
+        assert!(updated.contains("NetServerMaxTickRate=120"), "{updated}");
+        assert!(updated.contains("[Core.System]\nPaths=x"), "{updated}");
     }
 
     #[test]
