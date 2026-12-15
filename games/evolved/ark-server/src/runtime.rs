@@ -617,6 +617,14 @@ impl BootedServer {
         // `.ark` world (+ `.arktribe`/`.arkprofile`) instead of starting them empty.
         // Runs here (after boot) so standby `go` delta reloads are covered too.
         if let Some(ref mut net) = self.network {
+            net.live.tribe_save_dir = self
+                .launch
+                .save_out
+                .as_deref()
+                .and_then(|p| p.parent())
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(PathBuf::from)
+                .or_else(|| self.launch.resolved_save_dir());
             let report = crate::live_world_sync::hydrate_live_dispatchers_from_world(
                 &self.world,
                 &self.gameplay.profiles,
