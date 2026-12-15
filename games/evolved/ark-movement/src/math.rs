@@ -297,22 +297,59 @@ impl Rotator {
         Vec3::new(cp * cy, cp * sy, sp)
     }
 
-    /// Unpacks `ServerMove` `View` `u32` (low 16 = yaw, high 16 = pitch) matching `0x024d9a8f`.
+    /// Unpacks `ServerMove` `View` `u32` (low 16 = pitch, high 16 = yaw) matching
+    /// `UCharacterMovementComponent::ServerMove_Implementation` (`0x1424d9670`) and
+    /// `CallServerMove` (`0x1424d6540`).
     #[inline]
     pub fn from_packed_view(view: u32) -> Self {
         const SCALE: f32 = 360.0 / 65536.0;
-        let yaw = ((view & 0xffff) as u16) as f32 * SCALE;
-        let pitch = (((view >> 16) & 0xffff) as u16) as f32 * SCALE;
+        let pitch = ((view & 0xffff) as u16) as f32 * SCALE;
+        let yaw = (((view >> 16) & 0xffff) as u16) as f32 * SCALE;
         Self::new(pitch, yaw, 0.0)
     }
 
-    /// Packs `(pitch, yaw)` into the 32-bit `ServerMove` `View` format.
+    /// Packs `(pitch, yaw)` into the 32-bit `ServerMove` `View` format
+    /// (low 16 = pitch, high 16 = yaw) matching `CallServerMove` (`0x1424d6540`).
     #[inline]
     pub fn to_packed_view(self) -> u32 {
         const INV_SCALE: f32 = 65536.0 / 360.0;
-        let yaw_u16 = ((self.yaw.rem_euclid(360.0) * INV_SCALE).round() as i32 & 0xffff) as u32;
         let pitch_u16 = ((self.pitch.rem_euclid(360.0) * INV_SCALE).round() as i32 & 0xffff) as u32;
-        yaw_u16 | (pitch_u16 << 16)
+        let yaw_u16 = ((self.yaw.rem_euclid(360.0) * INV_SCALE).round() as i32 & 0xffff) as u32;
+        pitch_u16 | (yaw_u16 << 16)
+    }
+
+    /// Exact UE4 `FMath::FixedTurn(InCurrent, InDesired, InDeltaRate)` used by
+    /// `UCharacterMovementComponent::PhysicsRotation` (`0x1424cd950`).
+    #[inline]
+    pub fn fixed_turn(current: f32, desired: f32, delta_rate: f32) -> f32 {
+        if delta_rate == 0.0 {
+            return Self::clamp_axis(current);
+        }
+        if delta_rate >= 360.0 {
+            return Self::clamp_axis(desired);
+        }
+        let mut result = Self::clamp_axis(current);
+        let cur = result;
+        let des = Self::clamp_axis(desired);
+        if cur > des {
+            if cur - des < 180.0 {
+                result -= (cur - des).min(delta_rate.abs());
+            } else {
+                result += (des + 360.0 - cur).min(delta_rate.abs());
+            }
+        } else if des - cur < 180.0 {
+            result += (des - cur).min(delta_rate.abs());
+        } else {
+            result -= (cur + 360.0 - des).min(delta_rate.abs());
+        }
+        Self::clamp_axis(result)
+    }
+
+    /// Yaw-only angular difference in degrees matching
+    /// `UCharacterMovementComponent::ServerMoveHandleClientErrorForDinos` (`0x1424d86f0`).
+    #[inline]
+    pub fn yaw_angular_diff_degrees(self, other: Self) -> f32 {
+        Self::normalize_axis(self.yaw - other.yaw).abs()
     }
 
     /// Minimum angular distance in degrees on `[0, 180]`.
@@ -381,5 +418,31 @@ impl Quat {
     pub fn unrotate_vector(self, v: Vec3) -> Vec3 {
         let inv = Self { x: -self.x, y: -self.y, z: -self.z, w: self.w };
         inv.rotate_vector(v)
+    }
+
+    /// Converts unit quaternion to UE4 Euler `FRotator` (`FQuat::Rotator`).
+    #[inline]
+    pub fn to_rotator(self) -> Rotator {
+        let singularity_test = self.z * self.x - self.w * self.y;
+        let yaw_y = 2.0 * (self.w * self.z + self.x * self.y);
+        let yaw_x = 1.0 - 2.0 * (self.y * self.y + self.z * self.z);
+        let rad_to_deg = 180.0 / std::f32::consts::PI;
+
+        if singularity_test < -0.499_999_5 {
+            let yaw = yaw_y.atan2(yaw_x) * rad_to_deg;
+            let roll = Rotator::normalize_axis(-yaw - (2.0 * self.x.atan2(self.w) * rad_to_deg));
+            Rotator::new(-90.0, yaw, roll)
+        } else if singularity_test > 0.499_999_5 {
+            let yaw = yaw_y.atan2(yaw_x) * rad_to_deg;
+            let roll = Rotator::normalize_axis(yaw - (2.0 * self.x.atan2(self.w) * rad_to_deg));
+            Rotator::new(90.0, yaw, roll)
+        } else {
+            let pitch = (2.0 * singularity_test).clamp(-1.0, 1.0).asin() * rad_to_deg;
+            let yaw = yaw_y.atan2(yaw_x) * rad_to_deg;
+            let roll = (-2.0 * (self.w * self.x + self.y * self.z))
+                .atan2(1.0 - 2.0 * (self.x * self.x + self.y * self.y))
+                * rad_to_deg;
+            Rotator::new(pitch, yaw, roll)
+        }
     }
 }

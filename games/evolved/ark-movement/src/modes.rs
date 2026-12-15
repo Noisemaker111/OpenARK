@@ -15,9 +15,10 @@ use crate::component::CharacterMovement;
 use crate::floor::{
     adjust_floor_height, compute_ground_movement_delta, find_floor, is_valid_landing_spot,
     is_walkable, is_within_edge_tolerance, maintain_horizontal_ground_velocity,
+    should_check_for_valid_landing_spot,
 };
 use crate::math::{
-    AVG_FLOOR_DIST, KINDA_SMALL_NUMBER, MAX_FLOOR_DIST, MIN_TICK_TIME, SMALL_NUMBER,
+    AVG_FLOOR_DIST, KINDA_SMALL_NUMBER, MAX_FLOOR_DIST, MIN_TICK_TIME, Rotator, SMALL_NUMBER,
     VERTICAL_SLOPE_NORMAL_Z, Vec3,
 };
 use crate::slide::{
@@ -25,11 +26,12 @@ use crate::slide::{
     safe_move_updated_component, slide_along_surface, two_wall_adjust,
 };
 use crate::types::{
-    FindFloorResult, HitResult, MovementEvent, MovementMode, StepDownResult,
+    CUSTOM_MOVE_CLIMBING, CUSTOM_MOVE_LADDER, FindFloorResult, HitActorKind, HitResult,
+    MovementEvent, MovementMode, StepDownResult,
 };
 use crate::velocity::{
-    CalcVelocityInput, calc_velocity, falling_lateral_acceleration, get_simulation_time_step,
-    new_fall_velocity,
+    CalcVelocityInput, RequestedMoveContext, calc_velocity, calc_velocity_with_context,
+    falling_lateral_acceleration, get_simulation_time_step, new_fall_velocity,
 };
 
 impl CharacterMovement {
@@ -52,13 +54,17 @@ impl CharacterMovement {
     ) -> bool {
         let start = old_location + side_step;
         let end = start + grav_dir * (self.config.max_step_height + self.config.ledge_check_threshold);
-        match world.sweep_capsule(start, end, self.capsule) {
-            Some(hit) if hit.is_valid_blocking_hit() && is_walkable(&hit, &self.config) => true,
-            _ => false,
-        }
+        matches!(
+            world.sweep_capsule(start, end, self.capsule),
+            Some(hit) if hit.is_valid_blocking_hit() && is_walkable(&hit, &self.config)
+        )
     }
 
-    /// Mirrors `UCharacterMovementComponent::GetLedgeMove` (`0x024c7640`).
+    /// Exact UE 4.5 `UCharacterMovementComponent::GetLedgeMove` (`0x1424c7640` lines 9200-9225).
+    ///
+    /// Tests the two horizontal vectors perpendicular to `delta` and returns the unnormalized
+    /// perpendicular vector `(+delta.y, -delta.x, 0)` or `(-delta.y, +delta.x, 0)` that stays
+    /// over a walkable ledge.
     pub fn get_ledge_move<Q: CollisionQuery>(
         &self,
         old_location: Vec3,
@@ -69,18 +75,18 @@ impl CharacterMovement {
         if delta.is_zero() {
             return Vec3::ZERO;
         }
-        let side_dir = Vec3::new(delta.y, -delta.x, 0.0).safe_normal(SMALL_NUMBER);
-        if self.check_ledge_direction(old_location, side_dir * self.config.ledge_check_threshold, grav_dir, world) {
-            return side_dir * side_dir.dot(delta);
+        let side = Vec3::new(delta.y, -delta.x, 0.0);
+        if self.check_ledge_direction(old_location, side, grav_dir, world) {
+            return side;
         }
-        let neg_side = -side_dir;
-        if self.check_ledge_direction(old_location, neg_side * self.config.ledge_check_threshold, grav_dir, world) {
-            return neg_side * neg_side.dot(delta);
+        let neg_side = Vec3::new(-delta.y, delta.x, 0.0);
+        if self.check_ledge_direction(old_location, neg_side, grav_dir, world) {
+            return neg_side;
         }
         Vec3::ZERO
     }
 
-    /// Exact UE 4.5 `UCharacterMovementComponent::StepUp` (`0x024d2620`).
+    /// Exact UE 4.5 `UCharacterMovementComponent::StepUp` (`0x1424d2620`).
     ///
     /// Attempts to step up a vertical obstacle up to `MaxStepHeight`, move horizontally across
     /// the top, and step back down onto a walkable surface. Reverts cleanly on failure.
@@ -99,8 +105,9 @@ impl CharacterMovement {
         let pawn_radius = self.capsule.radius;
 
         let mut step_travel_up_height = self.config.max_step_height;
-        let mut step_travel_down_height = step_travel_up_height;
-        let step_side_z = -1.0 * in_hit.impact_normal.dot(grav_dir);
+        // Exact UE 4.5 (`0x1424d2620`): step down travel always includes `2 * MAX_FLOOR_DIST`.
+        let step_travel_down_height = self.config.max_step_height + MAX_FLOOR_DIST * 2.0;
+        let step_side_z = -in_hit.impact_normal.dot(grav_dir);
 
         let pawn_initial_floor_base_z = self.location.z - pawn_half_height;
         let mut pawn_floor_point_z = pawn_initial_floor_base_z;
@@ -109,23 +116,24 @@ impl CharacterMovement {
             let floor_dist = self.current_floor.floor_dist.max(0.0);
             pawn_floor_point_z -= floor_dist;
             step_travel_up_height = (step_travel_up_height - floor_dist).max(0.0);
-            step_travel_down_height = self.config.max_step_height + MAX_FLOOR_DIST * 2.0;
 
-            let hit_horizontal = !self.current_floor.line_trace;
-            if hit_horizontal {
-                let floor_z = self.current_floor.hit_result.impact_point.z;
-                if (pawn_floor_point_z - floor_z).abs() > KINDA_SMALL_NUMBER {
-                    pawn_floor_point_z = floor_z;
-                }
+            if !self.current_floor.line_trace
+                && is_within_edge_tolerance(
+                    self.location,
+                    self.current_floor.hit_result.impact_point,
+                    pawn_radius,
+                )
+            {
+                pawn_floor_point_z = self.current_floor.hit_result.impact_point.z;
             }
         }
 
-        // Don't step up if the impact point is already above our step height.
+        // Exact UE 4.5 (`0x1424d2620` lines 25555-25575): reject impact on upper hemisphere
+        // (`impact_z > location.z + (half_height - radius)`) or at/below feet.
         let initial_impact_z = in_hit.impact_point.z;
-        if initial_impact_z > pawn_initial_floor_base_z + (self.config.max_step_height - KINDA_SMALL_NUMBER) {
+        if initial_impact_z > self.location.z + (pawn_half_height - pawn_radius) {
             return false;
         }
-        // Don't step up if impact is at or below the bottom of our feet.
         if initial_impact_z <= pawn_floor_point_z {
             return false;
         }
@@ -224,21 +232,19 @@ impl CharacterMovement {
                 return false;
             }
 
-            // Validate walkable surface on top of step.
+            // Exact UE 4.5 (`0x1424d2620` lines 25620-25655): an unwalkable step-down surface
+            // is allowed ONLY when moving away from its normal AND not elevated above saved_location.
             if !is_walkable(&down_hit, &self.config) {
-                let normal_z = down_hit.impact_normal.z;
-                if normal_z < self.config.walkable_floor_z {
-                    // Reject if we didn't make meaningful horizontal progress or hit steep obstacle.
-                    let moved_horiz = (self.location - saved_location).size_2d();
-                    if moved_horiz < KINDA_SMALL_NUMBER {
-                        self.location = saved_location;
-                        self.current_floor = saved_floor;
-                        return false;
-                    }
+                let can_step_on_unwalkable = down_hit.impact_normal.dot(delta) >= 0.0
+                    && down_hit.location.z <= saved_location.z;
+                if !can_step_on_unwalkable {
+                    self.location = saved_location;
+                    self.current_floor = saved_floor;
+                    return false;
                 }
             }
 
-            // Edge tolerance check (`0x024d2d48..0x024d2d92`).
+            // Edge tolerance check (`0x1424d2d48..0x1424d2d92`).
             if !is_within_edge_tolerance(down_hit.location, down_hit.impact_point, pawn_radius) {
                 self.location = saved_location;
                 self.current_floor = saved_floor;
@@ -262,7 +268,7 @@ impl CharacterMovement {
                     &self.config,
                     world,
                 );
-                // Reject stepping up onto a spot with no valid floor when step-up elevated us (`0x024d2e20..0x024d2e59`).
+                // Reject stepping up onto a spot with no valid floor when step-up elevated us (`0x1424d2e20..0x1424d2e59`).
                 if down_hit.location.z > saved_location.z
                     && !step_down_result.floor_result.blocking_hit
                     && step_side_z < VERTICAL_SLOPE_NORMAL_Z
@@ -279,7 +285,7 @@ impl CharacterMovement {
             *out = step_down_result;
         }
 
-        // Prevent upward velocity boost when stepping up.
+        self.last_step_up_time = self.world_time_secs;
         let _ = step_side_z;
         true
     }
@@ -333,7 +339,7 @@ impl CharacterMovement {
                     false,
                     &self.config,
                 );
-                last_move_time_slice = initial_percent_remaining * last_move_time_slice;
+                last_move_time_slice *= initial_percent_remaining;
                 let res2 = safe_move_updated_component(
                     &mut self.location,
                     self.capsule,
@@ -400,6 +406,10 @@ impl CharacterMovement {
             return;
         }
 
+        if !self.velocity.is_finite() {
+            self.velocity = Vec3::ZERO;
+        }
+
         let mut remaining_time = delta_time;
         let mut tried_ledge_move = false;
 
@@ -427,18 +437,25 @@ impl CharacterMovement {
             let old_velocity = self.velocity;
             self.acceleration.z = 0.0;
 
-            // Apply acceleration & ground friction.
+            // Apply acceleration & ground friction (`ExtraFrictionModifier` scale, `0x1424cac60` line 17358).
             let max_speed = self.get_max_speed();
             let max_accel = self.get_max_acceleration();
             let forward_dir = self.rotation.forward_vector();
-            calc_velocity(
+            let req_ctx = RequestedMoveContext {
+                movement_mode: self.movement_mode,
+                forward_dir,
+                world_time_secs: self.world_time_secs,
+                last_landed_time: self.last_landed_time,
+            };
+            let mut llt = self.last_landed_time;
+            calc_velocity_with_context(
                 &mut self.velocity,
                 &mut self.acceleration,
                 &mut self.analog_input_modifier,
                 &self.config,
                 CalcVelocityInput {
                     delta_time: time_tick,
-                    friction: self.config.ground_friction,
+                    friction: self.config.ground_friction * self.config.character_fluid_friction_scale,
                     fluid: false,
                     braking_deceleration: self.config.braking_deceleration_walking,
                     max_speed,
@@ -449,12 +466,36 @@ impl CharacterMovement {
                     requested_velocity: self.requested_velocity,
                     requested_move_with_max_speed: self.requested_move_with_max_speed,
                 },
+                req_ctx,
+                Some(&mut llt),
             );
+            self.last_landed_time = llt;
+            if !self.velocity.is_finite() {
+                self.velocity = Vec3::ZERO;
+            }
 
-            // Compute move delta & check floor if needed.
+            // ARK `bSlipOffLedges` (`0x1424cac60` lines 17389-17535): push off precarious ledge edges.
+            if self.config.slip_off_ledges
+                && self.current_floor.blocking_hit
+                && self.current_floor.should_slide
+                && (self.world_time_secs - self.last_step_up_time) > 0.33
+                && (self.world_time_secs - self.last_swim_time) > 1.5
+            {
+                let push_max = self.config.ledge_slip_push_velocity;
+                self.current_ledge_slip_push_velocity = (self.current_ledge_slip_push_velocity
+                    + push_max * self.config.ledge_slip_velocity_buildup_multiplier * time_tick)
+                    .min(push_max);
+                let push_dir = (self.location - self.current_floor.hit_result.impact_point)
+                    .safe_normal_2d(SMALL_NUMBER);
+                self.velocity += push_dir * (self.current_ledge_slip_push_velocity * time_tick);
+            } else {
+                self.current_ledge_slip_push_velocity = 0.0;
+            }
+
+            // Compute move delta & check floor if needed (`0x1424cac60` line 17542: `KINDA_SMALL_NUMBER`).
             let mut move_velocity = self.velocity;
             let delta = move_velocity * time_tick;
-            let zero_delta = delta.is_nearly_zero(SMALL_NUMBER);
+            let zero_delta = delta.is_nearly_zero(KINDA_SMALL_NUMBER);
             let mut step_down_result = StepDownResult::default();
 
             if zero_delta {
@@ -523,11 +564,11 @@ impl CharacterMovement {
                     break;
                 }
             } else {
-                // Adjust floor height & track ARK `BadFloorPenetrationCount` (`0x024cc6ac`).
+                // Adjust floor height & track ARK `BadFloorPenetrationCount` (`0x1424cac60` lines 17712-17726).
                 if self.current_floor.is_walkable_floor() {
                     self.bad_floor_penetration_count = 0;
                     let mut floor = self.current_floor;
-                    adjust_floor_height(
+                    let teleported = adjust_floor_height(
                         &mut self.location,
                         &mut floor,
                         self.capsule,
@@ -536,16 +577,18 @@ impl CharacterMovement {
                         &mut self.events,
                         world,
                     );
+                    if teleported {
+                        self.just_teleported = true;
+                    }
                     self.current_floor = floor;
                     self.movement_base = self.current_floor.hit_result.base_id;
                 } else if self.current_floor.hit_result.start_penetrating && remaining_time <= 0.0 {
-                    // Exact ARK rule (`phys_walking.asm:1430-1457`, Win `0x024cc6ac`):
-                    // Floor sweep started inside geometry: push up by MAX_FLOOR_DIST, resolve penetration,
-                    // and increment `BadFloorPenetrationCount`.
+                    // Exact ARK order (`0x1424cac60` lines 17712-17726):
+                    // resolve penetration FIRST (checking existing `BadFloorPenetrationCount > 10`),
+                    // then increment `BadFloorPenetrationCount += 1`.
                     let mut hit = self.current_floor.hit_result;
                     hit.impact_point.z += MAX_FLOOR_DIST;
                     let adj = get_penetration_adjustment(&hit);
-                    self.bad_floor_penetration_count += 1;
                     let _ = resolve_penetration(
                         &mut self.location,
                         self.capsule,
@@ -556,6 +599,7 @@ impl CharacterMovement {
                         &mut self.events,
                         world,
                     );
+                    self.bad_floor_penetration_count += 1;
                 }
 
                 // Check water entry after floor adjust.
@@ -583,7 +627,6 @@ impl CharacterMovement {
             if !self.just_teleported {
                 let actual_delta = self.location - old_location;
                 self.velocity = actual_delta / time_tick;
-                maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
             }
 
             // Stop iterating if we didn't make progress.
@@ -641,14 +684,17 @@ impl CharacterMovement {
         old_floor: FindFloorResult,
         world: &Q,
     ) {
-        let desired_dist = delta.size_2d();
+        // Exact UE 4.5 `StartFalling` (`0x1424c7850` lines 24690-24715):
+        // uses 3D `delta.size()`, zeroes remaining time when `< KINDA_SMALL_NUMBER`, and zeroes `velocity.z`.
+        let desired_dist = delta.size();
         let actual_dist = (self.location - sub_loc).size_2d();
         let rem = if desired_dist < KINDA_SMALL_NUMBER {
-            remaining_time
+            0.0
         } else {
             remaining_time + time_tick * (1.0 - (actual_dist / desired_dist).min(1.0))
         };
 
+        self.velocity.z = 0.0;
         if self.movement_mode == MovementMode::Walking {
             self.events.push(MovementEvent::WalkedOffLedge {
                 old_floor_normal: old_floor.hit_result.impact_normal,
@@ -659,7 +705,7 @@ impl CharacterMovement {
         self.start_new_physics(rem, iterations, world);
     }
 
-    /// Exact UE 4.5 `UCharacterMovementComponent::PhysFalling` (`0x024c5760`).
+    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysFalling` (`0x1424c5760`).
     pub fn phys_falling<Q: CollisionQuery>(
         &mut self,
         delta_time: f32,
@@ -667,6 +713,10 @@ impl CharacterMovement {
         world: &Q,
     ) {
         if delta_time < MIN_TICK_TIME {
+            return;
+        }
+        // ARK (`0x1424c5760` line 13568): dino with zero gravity skips PhysFalling.
+        if self.config.is_dino && self.config.gravity_z() == 0.0 {
             return;
         }
 
@@ -694,7 +744,7 @@ impl CharacterMovement {
             let old_velocity = self.velocity;
             let old_velocity_z = self.velocity.z;
 
-            // Apply lateral air control & falling lateral friction (Z velocity untouched during CalcVelocity).
+            // Apply lateral air control & falling lateral friction (`ExtraFrictionModifier` scale, line 13623).
             let mut lateral_accel = falling_lateral_acceleration(
                 fall_acceleration,
                 self.velocity,
@@ -713,7 +763,8 @@ impl CharacterMovement {
                 &self.config,
                 CalcVelocityInput {
                     delta_time: time_tick,
-                    friction: self.config.falling_lateral_friction,
+                    friction: self.config.falling_lateral_friction
+                        * self.config.character_fluid_friction_scale,
                     fluid: false,
                     braking_deceleration: self.config.braking_deceleration_falling,
                     max_speed,
@@ -727,37 +778,30 @@ impl CharacterMovement {
             );
             self.velocity = Vec3::new(horiz_vel.x, horiz_vel.y, old_velocity_z);
 
-            // Compute gravity for this substep via NewFallVelocity.
+            // Compute gravity for full substep via NewFallVelocity (`0x1424c5760` line 13649:
+            // NotifyJumpApex checks `velocity.z <= 0.0` AFTER NewFallVelocity, without splitting dt).
             let gravity = Vec3::new(0.0, 0.0, self.config.gravity_z());
-            let mut gravity_time = time_tick;
-
-            // Check jump apex notification (velocity Z crossing from >0 to <=0).
-            if self.notify_apex && self.velocity.z > 0.0 && (self.velocity.z + gravity.z * time_tick) <= 0.0 {
-                let apex_time = -self.velocity.z / gravity.z;
-                if apex_time < time_tick {
-                    remaining_time += time_tick - apex_time;
-                    gravity_time = apex_time;
-                }
-                self.notify_apex = false;
-                self.events.push(MovementEvent::JumpApexReached { location: self.location });
-            }
-
             let new_vel = new_fall_velocity(
                 self.velocity,
                 gravity,
-                gravity_time,
+                time_tick,
                 MovementMode::Falling,
                 &self.config,
                 0.0,
                 0.0,
             );
 
+            if self.notify_apex && new_vel.z <= 0.0 {
+                self.notify_apex = false;
+                self.events.push(MovementEvent::JumpApexReached { location: self.location });
+            }
+
             // UE 4.5 midpoint integration (`PhysFalling`):
             // Adjusted = 0.5 * (OldVelocity + NewVelocity) * timeTick
             let adjusted = Vec3::new(
-                0.5 * (old_velocity.x + new_vel.x) * gravity_time,
-                0.5 * (old_velocity.y + new_vel.y) * gravity_time,
-                0.5 * (old_velocity.z + new_vel.z) * gravity_time,
+                0.5 * (old_velocity.x + new_vel.x) * time_tick,
+                0.5 * (old_velocity.y + new_vel.y) * time_tick,
+                0.5 * (old_velocity.z + new_vel.z) * time_tick,
             );
             self.velocity = new_vel;
 
@@ -773,15 +817,48 @@ impl CharacterMovement {
             );
             let mut hit = move_res.hit;
 
+            // Zero-time non-penetrating hit recovery (`0x1424c5760` lines 13678-13688).
+            if hit.blocking_hit
+                && !hit.start_penetrating
+                && hit.time == 0.0
+                && !is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world)
+            {
+                let mut pen_hit = hit;
+                pen_hit.start_penetrating = true;
+                let adj = get_penetration_adjustment(&pen_hit);
+                if resolve_penetration(
+                    &mut self.location,
+                    self.capsule,
+                    adj,
+                    &pen_hit,
+                    &self.config,
+                    self.bad_floor_penetration_count,
+                    &mut self.events,
+                    world,
+                ) {
+                    let retry = safe_move_updated_component(
+                        &mut self.location,
+                        self.capsule,
+                        adjusted,
+                        true,
+                        &self.config,
+                        self.bad_floor_penetration_count,
+                        &mut self.events,
+                        world,
+                    );
+                    hit = retry.hit;
+                }
+            }
+
             // Check water entry during fall.
             if self.check_enter_water(world) {
-                let used_time = gravity_time * hit.time;
-                let rem = remaining_time + (gravity_time - used_time);
+                let used_time = time_tick * hit.time;
+                let rem = remaining_time + (time_tick - used_time);
                 self.start_swimming(old_location, old_velocity, used_time, rem, iterations, world);
                 return;
             }
 
-            let mut sub_time_tick_remaining = gravity_time * (1.0 - hit.time);
+            let mut sub_time_tick_remaining = time_tick * (1.0 - hit.time);
 
             if hit.is_valid_blocking_hit() {
                 if is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world) {
@@ -789,9 +866,51 @@ impl CharacterMovement {
                     self.process_landed(&hit, remaining_time, iterations, world);
                     return;
                 } else {
+                    // ARK `bAllowImpactDeflection` (`0x1424c5760` lines 13722-13729).
+                    if self.config.allow_impact_deflection
+                        && self.velocity.size_2d() < 0.001
+                        && self.velocity.z < 0.0
+                    {
+                        self.velocity.x = 200.0;
+                        self.velocity.z = 120.0;
+                    }
+
+                    // `ShouldCheckForValidLandingSpot` fallback (`0x1424c5760` lines 13733-13762).
+                    if should_check_for_valid_landing_spot(self.capsule, &hit) {
+                        let mut floor = FindFloorResult::default();
+                        find_floor(
+                            self.location,
+                            &mut floor,
+                            false,
+                            None,
+                            self.capsule,
+                            MovementMode::Falling,
+                            &self.config,
+                            world,
+                        );
+                        if floor.is_walkable_floor()
+                            && is_valid_landing_spot(
+                                self.location,
+                                &floor.hit_result,
+                                self.capsule,
+                                &self.config,
+                                world,
+                            )
+                        {
+                            remaining_time += sub_time_tick_remaining;
+                            self.process_landed(&floor.hit_result, remaining_time, iterations, world);
+                            return;
+                        }
+                    }
+
+                    // ARK `bPreventSlidingWhileFalling` (`0x1424c5760` line 13780).
+                    if self.config.prevent_sliding_while_falling {
+                        self.velocity = Vec3::ZERO;
+                        continue;
+                    }
+
                     // Impact against non-walkable wall or steep slope while falling: slide along it.
                     let old_hit_normal = hit.normal;
-                    let old_hit_impact_normal = hit.impact_normal;
                     let mut delta = compute_slide_vector(
                         adjusted,
                         1.0 - hit.time,
@@ -808,13 +927,11 @@ impl CharacterMovement {
                         &hit,
                     );
 
-                    // Project velocity along impact normal so we don't keep accelerating into the wall.
+                    // Decompiled `0x1424c5760` lines 13780-13875: compute slide velocity from
+                    // `delta / sub_time_tick_remaining`.
                     if delta.dot(adjusted) > 0.0 {
-                        let new_vel_proj = self.velocity.plane_project(old_hit_normal);
-                        if new_vel_proj.z > self.velocity.z && old_hit_impact_normal.z < VERTICAL_SLOPE_NORMAL_Z {
-                            self.velocity = Vec3::new(new_vel_proj.x, new_vel_proj.y, self.velocity.z);
-                        } else {
-                            self.velocity = new_vel_proj;
+                        if sub_time_tick_remaining >= MIN_TICK_TIME {
+                            self.velocity = delta / sub_time_tick_remaining;
                         }
 
                         let slide_res = safe_move_updated_component(
@@ -837,7 +954,7 @@ impl CharacterMovement {
                                 return;
                             }
 
-                            // Two-wall corner deflection while falling.
+                            // Two-wall corner deflection while falling + post-adjust slope boost clamp.
                             two_wall_adjust(
                                 &mut delta,
                                 &hit,
@@ -846,6 +963,15 @@ impl CharacterMovement {
                                 &self.current_floor,
                                 &self.config,
                             );
+                            if delta.z > 0.0 {
+                                delta = handle_slope_boosting(
+                                    delta,
+                                    adjusted,
+                                    1.0 - hit.time,
+                                    hit.normal,
+                                    &hit,
+                                );
+                            }
                             if !delta.is_nearly_zero(1.0e-3) {
                                 let res2 = safe_move_updated_component(
                                     &mut self.location,
@@ -872,11 +998,9 @@ impl CharacterMovement {
                                 }
                             }
                         }
-                    } else if hit.normal.z < 0.0 {
+                    } else if hit.normal.z < 0.0 && self.velocity.z > 0.0 {
                         // Head bump against ceiling: zero positive Z velocity.
-                        if self.velocity.z > 0.0 {
-                            self.velocity.z = 0.0;
-                        }
+                        self.velocity.z = 0.0;
                     }
                 }
             }
@@ -889,7 +1013,7 @@ impl CharacterMovement {
         }
     }
 
-    /// Exact UE 4.5 `UCharacterMovementComponent::ProcessLanded` (`0x024cd090`).
+    /// Exact UE 4.5 `UCharacterMovementComponent::ProcessLanded` (`0x1424cd090`).
     pub fn process_landed<Q: CollisionQuery>(
         &mut self,
         hit: &HitResult,
@@ -897,13 +1021,14 @@ impl CharacterMovement {
         iterations: i32,
         world: &Q,
     ) {
+        self.last_landed_time = self.world_time_secs;
         let impact_vel_z = self.velocity.z;
         self.events.push(MovementEvent::Landed {
             impact_normal: hit.impact_normal,
             impact_velocity_z: impact_vel_z,
         });
 
-        // SetPostLandedPhysics (`0x024cd160`).
+        // SetPostLandedPhysics (`0x1424cd160`).
         if self.check_enter_water(world) {
             self.set_movement_mode(self.config.default_water_movement_mode, 0);
         } else {
@@ -927,7 +1052,7 @@ impl CharacterMovement {
                 self.bad_floor_penetration_count = 0;
                 self.movement_base = self.current_floor.hit_result.base_id;
                 let mut f = self.current_floor;
-                adjust_floor_height(
+                let teleported = adjust_floor_height(
                     &mut self.location,
                     &mut f,
                     self.capsule,
@@ -936,6 +1061,9 @@ impl CharacterMovement {
                     &mut self.events,
                     world,
                 );
+                if teleported {
+                    self.just_teleported = true;
+                }
                 self.current_floor = f;
             }
             maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
@@ -944,12 +1072,17 @@ impl CharacterMovement {
         self.start_new_physics(remaining_time, iterations, world);
     }
 
-    /// Computes `[0.0, 1.0]` immersion depth matching `UCharacterMovementComponent::ImmersionDepth` (`0x024bce20`).
+    /// Computes `[0.0, 1.0]` immersion depth matching `UCharacterMovementComponent::ImmersionDepth` (`0x1424bce20`).
     pub fn immersion_depth<Q: CollisionQuery>(&self, world: &Q) -> f32 {
         let Some(water) = world.water_volume_at(self.location, self.capsule) else {
             return 0.0;
         };
-        let top_z = self.location.z + self.capsule.half_height;
+        let extra_offset = if self.config.prevent_water_surface_hopping {
+            self.config.prevent_water_hopping_plane_offset.max(0.0)
+        } else {
+            0.0
+        };
+        let top_z = self.location.z + self.capsule.half_height + extra_offset;
         let bottom_z = self.location.z - self.capsule.half_height;
         let full_height = (top_z - bottom_z).max(KINDA_SMALL_NUMBER);
         if water.surface_z >= top_z {
@@ -970,20 +1103,55 @@ impl CharacterMovement {
         self.immersion_depth(world) > 0.5
     }
 
-    /// Exact UE 4.5 `UCharacterMovementComponent::StartSwimming` (`0x024c3c50`).
+    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::StartSwimming` (`0x1424c3c50`).
     #[allow(clippy::too_many_arguments)]
     pub fn start_swimming<Q: CollisionQuery>(
         &mut self,
-        _old_location: Vec3,
-        _old_velocity: Vec3,
-        _time_tick: f32,
-        remaining_time: f32,
+        old_location: Vec3,
+        old_velocity: Vec3,
+        time_tick: f32,
+        mut remaining_time: f32,
         iterations: i32,
         world: &Q,
     ) {
+        if !self.just_teleported && time_tick > MIN_TICK_TIME {
+            let new_vel = ((self.location - old_location) / time_tick) * 2.0 - old_velocity;
+            if new_vel.is_finite() {
+                self.velocity = new_vel;
+            }
+        }
+
+        let water_line = self.find_water_line(self.location, old_location, world);
+        if time_tick > MIN_TICK_TIME && (water_line - self.location).size_squared() > SMALL_NUMBER {
+            let total_dist = (self.location - old_location).size();
+            if total_dist > SMALL_NUMBER {
+                let in_water_dist = (self.location - water_line).size();
+                let in_water_frac = (in_water_dist / total_dist).clamp(0.0, 1.0);
+                remaining_time += time_tick * in_water_frac;
+                // Pull back gently to waterline if it remains immersed.
+                let pull_delta = water_line - self.location;
+                let _ = safe_move_updated_component(
+                    &mut self.location,
+                    self.capsule,
+                    pull_delta,
+                    true,
+                    &self.config,
+                    self.bad_floor_penetration_count,
+                    &mut self.events,
+                    world,
+                );
+            }
+        }
+
+        // Exact UE 4.5 plunge boost (`0x1424c3c50` lines 24965-24985).
+        if self.velocity.z > -160.0 && self.velocity.z < 0.0 {
+            self.velocity.z = -80.0 - 0.7 * self.velocity.size_2d();
+        }
+
         let surface_z = world
             .water_volume_at(self.location, self.capsule)
             .map_or(self.location.z, |w| w.surface_z);
+        self.last_swim_time = self.world_time_secs;
         if self.movement_mode != MovementMode::Swimming {
             self.events.push(MovementEvent::EnteredWater { surface_z });
             self.set_movement_mode(MovementMode::Swimming, 0);
@@ -993,7 +1161,40 @@ impl CharacterMovement {
         }
     }
 
-    /// Exact UE 4.5 `UCharacterMovementComponent::FindWaterLine` (`0x024c4e30`).
+    /// Exact UE 4.5 `UCharacterMovementComponent::CheckWaterJump` (`0x1424ceda0`).
+    ///
+    /// Probes forward `1.2 * radius` for a non-character ledge, then casts an elevated line trace
+    /// at `+max(half_height, MaxOutOfWaterStepHeight)` out by `3.2 * radius` to verify clearance
+    /// onto a walkable ledge. Returns `Some(wall_normal)` if a water jump is valid.
+    pub fn check_water_jump<Q: CollisionQuery>(&self, check_dir: Vec3, world: &Q) -> Option<Vec3> {
+        let dir_2d = check_dir.safe_normal_2d(SMALL_NUMBER);
+        if dir_2d.is_zero() {
+            return None;
+        }
+        let check_end = self.location + dir_2d * (self.capsule.radius * 1.2);
+        let first_hit = if self.capsule.radius > KINDA_SMALL_NUMBER {
+            world.sweep_capsule(self.location, check_end, self.capsule)
+        } else {
+            world.line_trace(self.location, check_end)
+        }?;
+        if first_hit.actor_kind == HitActorKind::Character {
+            return None;
+        }
+        let wall_normal = -first_hit.impact_normal;
+        let elevated_z = self
+            .capsule
+            .half_height
+            .max(self.config.max_out_of_water_step_height);
+        let start = self.location + Vec3::new(0.0, 0.0, elevated_z);
+        let end = start + wall_normal * (self.capsule.radius * 3.2);
+        match world.line_trace(start, end) {
+            None => Some(wall_normal),
+            Some(top_hit) if is_walkable(&top_hit, &self.config) => Some(wall_normal),
+            Some(_) => None,
+        }
+    }
+
+    /// Exact UE 4.5 `UCharacterMovementComponent::FindWaterLine` (`0x1424c4e30`).
     pub fn find_water_line<Q: CollisionQuery>(&self, in_water: Vec3, out_of_water: Vec3, world: &Q) -> Vec3 {
         if let Some(water) = world.water_volume_at(in_water, self.capsule) {
             let dz = out_of_water.z - in_water.z;
@@ -1006,7 +1207,8 @@ impl CharacterMovement {
         in_water
     }
 
-    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysSwimming` (`0x024c28a0`).
+    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0`) +
+    /// `Swim` (`0x1424c4210`).
     pub fn phys_swimming<Q: CollisionQuery>(
         &mut self,
         delta_time: f32,
@@ -1025,13 +1227,23 @@ impl CharacterMovement {
             return;
         }
 
+        self.last_swim_time = self.world_time_secs;
         let water_info = world.water_volume_at(self.location, self.capsule).unwrap_or_default();
         let net_buoyancy = self.config.buoyancy * depth;
         let max_speed = self.get_max_speed();
 
-        // Surface upward velocity damping (`phys_swimming.asm:604-615`).
+        // Surface upward velocity damping (`0x1424c28a0`).
         if self.velocity.z > 0.5 * max_speed && net_buoyancy != 0.0 {
             self.velocity.z *= depth;
+        }
+
+        // ARK `bPreventEnteringWater` inside `PhysSwimming` (`0x1424c28a0` lines 16501-16514).
+        if self.config.prevent_entering_water {
+            if depth < 0.3 && self.velocity.z < 0.0 {
+                self.velocity.z = 0.0;
+            } else if depth > 0.3 {
+                self.velocity.z = max_speed * depth;
+            }
         }
 
         let mut remaining_time = delta_time;
@@ -1052,17 +1264,26 @@ impl CharacterMovement {
             remaining_time -= time_tick;
 
             let old_location = self.location;
+            let old_base = self.movement_base;
+            let old_floor = self.current_floor;
             let cur_depth = self.immersion_depth(world);
             let cur_buoyancy = self.config.buoyancy * cur_depth;
 
-            // Exact fluid friction (`phys_swimming.asm:660-669`):
+            // Exact fluid friction (`0x1424c28a0`):
             // Friction = 0.5 * FluidFriction * Depth * CharacterFluidFrictionScale
             let swim_friction =
                 water_info.fluid_friction * 0.5 * cur_depth * self.config.character_fluid_friction_scale;
 
             let max_accel = self.get_max_acceleration();
             let forward_dir = self.rotation.forward_vector();
-            calc_velocity(
+            let req_ctx = RequestedMoveContext {
+                movement_mode: MovementMode::Swimming,
+                forward_dir,
+                world_time_secs: self.world_time_secs,
+                last_landed_time: self.last_landed_time,
+            };
+            let mut llt = self.last_landed_time;
+            calc_velocity_with_context(
                 &mut self.velocity,
                 &mut self.acceleration,
                 &mut self.analog_input_modifier,
@@ -1080,14 +1301,62 @@ impl CharacterMovement {
                     requested_velocity: self.requested_velocity,
                     requested_move_with_max_speed: self.requested_move_with_max_speed,
                 },
+                req_ctx,
+                Some(&mut llt),
             );
+            self.last_landed_time = llt;
 
-            // Buoyancy + gravity (`phys_swimming.asm:741-747`):
+            // Buoyancy + gravity (`0x1424c28a0`):
             // Velocity.Z += GetGravityZ() * timeTick * (1.0 - NetBuoyancy)
             self.velocity.z += self.config.gravity_z() * time_tick * (1.0 - cur_buoyancy);
+            let old_vel_z = self.velocity.z;
 
-            // Swim move & wall slide (`Swim`, `0x024c4210`).
-            let adjusted = self.velocity * time_tick;
+            // Swim move (`UCharacterMovementComponent::Swim`, `0x1424c4210`).
+            let mut adjusted = self.velocity * time_tick;
+
+            // ARK `bPreventWaterSurfaceHopping` (`0x1424c4210` lines 25862-25995).
+            if self.config.prevent_water_surface_hopping && adjusted.z > 0.0 {
+                let half_h = self.capsule.half_height;
+                let sub_thresh = self.config.water_submerged_depth_threshold;
+                let start_plane_z = old_location.z
+                    + ((sub_thresh * half_h * 2.0 - half_h)
+                        - self.config.prevent_water_hopping_plane_offset);
+                let end_plane_z = start_plane_z + adjusted.z;
+                let probe = Vec3::new(
+                    old_location.x + adjusted.x,
+                    old_location.y + adjusted.y,
+                    end_plane_z + half_h * 0.2,
+                );
+                if world.is_point_in_water(probe).is_none() {
+                    let dist_below_surface = water_info.surface_z - start_plane_z;
+                    let no_hop = world.water_volume_no_surface_hop(old_location);
+                    if dist_below_surface > 0.0 && end_plane_z > water_info.surface_z {
+                        let t = (dist_below_surface / adjusted.z).clamp(0.0, 1.0);
+                        let dir = adjusted.safe_normal(SMALL_NUMBER);
+                        let hit_pt = old_location + adjusted * t - dir * 0.1;
+                        let used = (hit_pt - old_location).size();
+                        let rem_len = (adjusted.size() - used).max(0.0);
+                        let slide_horiz = Vec3::new(dir.x * rem_len, dir.y * rem_len, 0.0);
+                        adjusted = (hit_pt - old_location) + slide_horiz;
+                        if no_hop {
+                            adjusted.z = 0.0;
+                        }
+                        self.prevent_water_hopping_last_time_at_surface = self.world_time_secs;
+                    } else if dist_below_surface < 0.0 {
+                        if adjusted.z > 0.0 {
+                            adjusted.z = -adjusted.z;
+                        }
+                        if adjusted.z > -9.8 {
+                            adjusted.z = -9.8;
+                        }
+                        if no_hop {
+                            adjusted.z = 0.0;
+                        }
+                        self.prevent_water_hopping_last_time_at_surface = self.world_time_secs;
+                    }
+                }
+            }
+
             let move_res = safe_move_updated_component(
                 &mut self.location,
                 self.capsule,
@@ -1099,46 +1368,20 @@ impl CharacterMovement {
                 world,
             );
             let mut hit = move_res.hit;
-            let mut swim_time_applied = hit.time;
 
-            if hit.is_valid_blocking_hit() {
-                // Check water jump out onto a ledge (`CheckWaterJump`).
-                if self.velocity.z > 0.0 && !self.config.prevent_exiting_water {
-                    let check_loc = self.location + Vec3::new(0.0, 0.0, self.config.max_out_of_water_step_height);
-                    if !world.overlap_capsule(check_loc, self.capsule) && cur_depth < 0.75 {
-                        self.velocity.z = self.config.out_of_water_z;
-                        self.events.push(MovementEvent::ExitedWater { surface_z: water_info.surface_z });
-                        self.set_movement_mode(MovementMode::Falling, 0);
-                        self.start_new_physics(remaining_time, iterations, world);
-                        return;
-                    }
-                }
-
-                let slide_applied = slide_along_surface(
-                    &mut self.location,
-                    self.capsule,
-                    adjusted,
-                    1.0 - hit.time,
-                    hit.normal,
-                    &mut hit,
-                    MovementMode::Swimming,
-                    &self.current_floor,
-                    &self.config,
-                    self.bad_floor_penetration_count,
-                    &mut self.events,
-                    world,
-                );
-                swim_time_applied += slide_applied * (1.0 - hit.time);
-            }
-
-            // Check exiting water volume (`FindWaterLine` / `bPreventExitingWater`).
+            // ARK `bPreventExitingWater` / `bForcePreventExitingWater` (`0x1424c4210` lines 26000-26011):
+            // revert the entire move back to `old_location` if post-move exits the water volume.
+            let prevent_exit =
+                self.config.prevent_exiting_water || self.config.force_prevent_exiting_water;
             let post_depth = self.immersion_depth(world);
-            if self.config.prevent_exiting_water && self.location.z > water_info.surface_z {
-                self.location.z = water_info.surface_z;
-                if self.velocity.z > 0.0 {
-                    self.velocity.z = 0.0;
+            if post_depth <= 0.0 && !self.config.enable_swimming_outside_of_water {
+                if prevent_exit {
+                    self.revert_move(old_location, old_base, old_floor);
+                    if self.velocity.z > 0.0 {
+                        self.velocity.z = 0.0;
+                    }
+                    continue;
                 }
-            } else if post_depth <= 0.0 && !self.config.enable_swimming_outside_of_water {
                 let waterline = self.find_water_line(old_location, self.location, world);
                 let total_dist = (self.location - old_location).size();
                 let water_dist = (waterline - old_location).size();
@@ -1156,20 +1399,93 @@ impl CharacterMovement {
                 self.set_movement_mode(MovementMode::Falling, 0);
                 self.start_new_physics(rem, iterations, world);
                 return;
-            } else if !self.just_teleported && swim_time_applied > SMALL_NUMBER {
+            }
+
+            let mut swim_time_applied = hit.time;
+
+            if hit.is_valid_blocking_hit() {
+                // Check water jump out onto a ledge (`CheckWaterJump` + `DoWaterJump`).
+                if !prevent_exit && self.velocity.z > 0.0 && cur_depth < 0.75 {
+                    let check_dir = if !self.acceleration.is_zero() {
+                        self.acceleration
+                    } else {
+                        self.velocity
+                    };
+                    if self.check_water_jump(check_dir, world).is_some() {
+                        self.do_water_jump(false);
+                        self.events.push(MovementEvent::ExitedWater { surface_z: water_info.surface_z });
+                        self.start_new_physics(remaining_time, iterations, world);
+                        return;
+                    }
+                }
+
+                // Swim `StepUp` onto shallow shore (`0x1424c28a0` lines 16595-16632).
+                let mut stepped_up = false;
+                if hit.time < 1.0
+                    && hit.impact_normal.z.abs() < 0.2
+                    && hit.can_character_step_up
+                    && self.config.max_step_height > 0.0
+                {
+                    let vel_dir = self.velocity.safe_normal(SMALL_NUMBER);
+                    let neg_vz = -vel_dir.z;
+                    if neg_vz > -0.2 && neg_vz < 0.5 {
+                        stepped_up = self.step_up(
+                            Vec3::DOWN,
+                            adjusted * (1.0 - hit.time),
+                            &hit,
+                            None,
+                            world,
+                        );
+                    }
+                }
+
+                if !stepped_up {
+                    let prev_hit_time = hit.time;
+                    let slide_applied = slide_along_surface(
+                        &mut self.location,
+                        self.capsule,
+                        adjusted,
+                        1.0 - prev_hit_time,
+                        hit.normal,
+                        &mut hit,
+                        MovementMode::Swimming,
+                        &self.current_floor,
+                        &self.config,
+                        self.bad_floor_penetration_count,
+                        &mut self.events,
+                        world,
+                    );
+                    swim_time_applied += slide_applied * (1.0 - prev_hit_time);
+                } else {
+                    swim_time_applied = 1.0;
+                }
+            }
+
+            if !self.just_teleported && swim_time_applied > SMALL_NUMBER {
                 let actual_time = time_tick * swim_time_applied.min(1.0);
                 if actual_time >= MIN_TICK_TIME {
                     self.velocity = (self.location - old_location) / actual_time;
+                    // `0x1424c28a0` lines 16667-16673: preserve pre-swim Z velocity when
+                    // `bPreventWaterHopCorrectionVelChange` triggered at the water surface.
+                    if self.config.prevent_water_hop_correction_vel_change
+                        && (self.world_time_secs - self.prevent_water_hopping_last_time_at_surface)
+                            < 1.0e-4
+                    {
+                        self.velocity.z = old_vel_z;
+                    }
                 }
             }
         }
     }
 
-    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysFlying` (`0x024c0d90`).
+    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysFlying` (`0x1424c0d90`).
+    ///
+    /// Executes a single step of `delta_time` (no substepping loop), supports flying `StepUp`,
+    /// `OverrideFlyingVelocity`, and ARK underwater-flying `bPreventExitingWater`.
     pub fn phys_flying<Q: CollisionQuery>(
         &mut self,
         delta_time: f32,
-        mut iterations: i32,
+        _iterations: i32,
         override_friction: f32,
         override_braking_decel: f32,
         world: &Q,
@@ -1178,79 +1494,106 @@ impl CharacterMovement {
             return;
         }
 
-        let mut remaining_time = delta_time;
+        self.just_teleported = false;
+        let old_location = self.location;
+        let old_base = self.movement_base;
+        let old_floor = self.current_floor;
+        let started_in_water = world.water_volume_at(old_location, self.capsule);
 
-        while remaining_time >= MIN_TICK_TIME
-            && iterations < self.config.max_simulation_iterations
-            && self.movement_mode == MovementMode::Flying
-        {
-            iterations += 1;
-            self.just_teleported = false;
+        // CheatFlying stops immediately with zero acceleration (`0x1424c0d90`).
+        if self.config.cheat_flying && self.acceleration.is_zero() {
+            self.velocity = Vec3::ZERO;
+        }
 
-            let time_tick = get_simulation_time_step(
-                remaining_time,
-                iterations,
-                self.config.max_simulation_time_step,
-                self.config.max_simulation_iterations,
-            );
-            remaining_time -= time_tick;
+        // Friction & braking (`0x1424c0d90`).
+        let friction = if override_friction >= 0.0 {
+            override_friction * self.config.character_fluid_friction_scale
+        } else {
+            0.5 * self.config.air_fluid_friction * self.config.character_fluid_friction_scale
+        };
+        let braking_decel = if override_braking_decel >= 0.0 {
+            override_braking_decel
+        } else {
+            self.config.braking_deceleration_flying
+        };
 
-            let old_location = self.location;
+        let max_speed = self.get_max_speed();
+        let max_accel = self.get_max_acceleration();
+        let forward_dir = self.rotation.forward_vector();
+        let req_ctx = RequestedMoveContext {
+            movement_mode: MovementMode::Flying,
+            forward_dir,
+            world_time_secs: self.world_time_secs,
+            last_landed_time: self.last_landed_time,
+        };
+        let mut llt = self.last_landed_time;
+        calc_velocity_with_context(
+            &mut self.velocity,
+            &mut self.acceleration,
+            &mut self.analog_input_modifier,
+            &self.config,
+            CalcVelocityInput {
+                delta_time,
+                friction,
+                fluid: true,
+                braking_deceleration: braking_decel,
+                max_speed,
+                max_accel,
+                forward_dir,
+                is_walking_or_falling: false,
+                has_requested_velocity: self.has_requested_velocity,
+                requested_velocity: self.requested_velocity,
+                requested_move_with_max_speed: self.requested_move_with_max_speed,
+            },
+            req_ctx,
+            Some(&mut llt),
+        );
+        self.last_landed_time = llt;
 
-            // CheatFlying stops immediately with zero acceleration (`phys_flying.asm:631-642`).
-            if self.config.cheat_flying && self.acceleration.is_zero() {
-                self.velocity = Vec3::ZERO;
+        if let Some(ov) = self.override_flying_velocity {
+            self.velocity = ov;
+        }
+
+        let mut adjusted = self.velocity * delta_time;
+        let prevent_exit =
+            self.config.prevent_exiting_water || self.config.force_prevent_exiting_water;
+
+        // ARK underwater-flying water-exit clamp (`0x1424c0d90` lines 14501-14718).
+        if prevent_exit && let Some(water) = started_in_water {
+            let top_after = old_location.z + adjusted.z;
+            if adjusted.z > 0.0 && top_after > water.surface_z {
+                adjusted.z = (water.surface_z - old_location.z).max(0.0);
             }
+        }
 
-            // Friction & braking (`phys_flying.asm:665-683`).
-            let friction = if override_friction >= 0.0 {
-                override_friction * self.config.character_fluid_friction_scale
-            } else {
-                0.5 * self.config.air_fluid_friction * self.config.character_fluid_friction_scale
-            };
-            let braking_decel = if override_braking_decel >= 0.0 {
-                override_braking_decel
-            } else {
-                self.config.braking_deceleration_flying
-            };
+        let move_res = safe_move_updated_component(
+            &mut self.location,
+            self.capsule,
+            adjusted,
+            true,
+            &self.config,
+            self.bad_floor_penetration_count,
+            &mut self.events,
+            world,
+        );
+        let mut hit = move_res.hit;
 
-            let max_speed = self.get_max_speed();
-            let max_accel = self.get_max_acceleration();
-            let forward_dir = self.rotation.forward_vector();
-            calc_velocity(
-                &mut self.velocity,
-                &mut self.acceleration,
-                &mut self.analog_input_modifier,
-                &self.config,
-                CalcVelocityInput {
-                    delta_time: time_tick,
-                    friction,
-                    fluid: true,
-                    braking_deceleration: braking_decel,
-                    max_speed,
-                    max_accel,
-                    forward_dir,
-                    is_walking_or_falling: false,
-                    has_requested_velocity: self.has_requested_velocity,
-                    requested_velocity: self.requested_velocity,
-                    requested_move_with_max_speed: self.requested_move_with_max_speed,
-                },
-            );
-
-            let adjusted = self.velocity * time_tick;
-            let move_res = safe_move_updated_component(
-                &mut self.location,
-                self.capsule,
-                adjusted,
-                true,
-                &self.config,
-                self.bad_floor_penetration_count,
-                &mut self.events,
-                world,
-            );
-            let mut hit = move_res.hit;
-
-            if hit.is_valid_blocking_hit() {
+        if hit.is_valid_blocking_hit() {
+            // Flying `StepUp` (`0x1424c0d90` lines 14744-14837).
+            let mut stepped_up = false;
+            if hit.impact_normal.z.abs() < 0.2
+                && hit.can_character_step_up
+                && self.config.max_step_height > 0.0
+            {
+                stepped_up = self.step_up(
+                    Vec3::DOWN,
+                    adjusted * (1.0 - hit.time),
+                    &hit,
+                    None,
+                    world,
+                );
+            }
+            if !stepped_up {
                 slide_along_surface(
                     &mut self.location,
                     self.capsule,
@@ -1266,11 +1609,167 @@ impl CharacterMovement {
                     world,
                 );
             }
-
-            if !self.just_teleported {
-                self.velocity = (self.location - old_location) / time_tick;
-            }
         }
+
+        // ARK underwater-flying revert if exited water (`0x1424c0d90` lines 14840-14953).
+        if prevent_exit && started_in_water.is_some() && self.immersion_depth(world) <= 0.0 {
+            self.revert_move(old_location, old_base, old_floor);
+            self.velocity = Vec3::ZERO;
+            return;
+        }
+
+        if !self.just_teleported {
+            self.velocity = (self.location - old_location) / delta_time;
+        }
+    }
+
+    /// Exact ARK `UShooterCharacterMovement::PhysCustom` (`0x140bb8fb0`).
+    ///
+    /// - `CUSTOM_MOVE_LADDER` (`0`): projects input acceleration onto vertical ladder travel,
+    ///   delegates to `PhysFlying(dt, iter, 8.2, BrakingDecelerationWalking)`, and zeroes XY velocity.
+    /// - `CUSTOM_MOVE_CLIMBING` (`1`): moves directly to `climbing_target_position` and sets
+    ///   `climbing_target_rotation`.
+    pub fn phys_custom<Q: CollisionQuery>(
+        &mut self,
+        delta_time: f32,
+        iterations: i32,
+        world: &Q,
+    ) {
+        if delta_time < MIN_TICK_TIME {
+            return;
+        }
+        match self.custom_movement_mode {
+            CUSTOM_MOVE_LADDER => {
+                let fwd = self.rotation.forward_vector();
+                let accel_mag = self.acceleration.size();
+                let sign = if accel_mag > KINDA_SMALL_NUMBER {
+                    let dot = self.acceleration.dot(fwd);
+                    if dot.abs() > KINDA_SMALL_NUMBER {
+                        dot.signum()
+                    } else if self.acceleration.z.abs() > KINDA_SMALL_NUMBER {
+                        self.acceleration.z.signum()
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
+                self.acceleration = Vec3::new(0.0, 0.0, sign * accel_mag);
+                // Exact `0x41033333` = `8.2` friction constant from `UShooterCharacterMovement::PhysCustom`.
+                const LADDER_FRICTION: f32 = 8.2;
+                let braking = self.config.braking_deceleration_walking;
+                self.phys_flying(delta_time, iterations, LADDER_FRICTION, braking, world);
+                self.velocity.x = 0.0;
+                self.velocity.y = 0.0;
+            }
+            CUSTOM_MOVE_CLIMBING => {
+                let old_location = self.location;
+                let delta = self.climbing_target_position - old_location;
+                let _ = safe_move_updated_component(
+                    &mut self.location,
+                    self.capsule,
+                    delta,
+                    true,
+                    &self.config,
+                    self.bad_floor_penetration_count,
+                    &mut self.events,
+                    world,
+                );
+                self.rotation = self.climbing_target_rotation;
+                if !self.just_teleported {
+                    self.velocity = (self.location - old_location) / delta_time;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysicsRotation` (`0x1424cd950`).
+    ///
+    /// Rotates `self.rotation` toward movement direction (`bOrientRotationToMovement`) or
+    /// `desired_control_rotation` (`bUseControllerDesiredRotation`) using `RotationRate` and
+    /// ARK's dino turning `bUseRotationAcceleration` / `RotationBraking` / `AngleToStartRotationBraking`.
+    pub fn physics_rotation(&mut self, delta_time: f32, desired_control_rotation: Rotator) {
+        if delta_time < MIN_TICK_TIME
+            || (!self.config.orient_rotation_to_movement
+                && !self.config.use_controller_desired_rotation)
+        {
+            return;
+        }
+
+        let current_rot = self.rotation;
+        let mut desired_rot = current_rot;
+
+        if self.config.orient_rotation_to_movement {
+            if self.acceleration.size_squared() > KINDA_SMALL_NUMBER {
+                let dir = self.acceleration.safe_normal(SMALL_NUMBER);
+                let yaw = dir.y.atan2(dir.x).to_degrees();
+                let pitch = if self.movement_mode == MovementMode::Swimming
+                    || self.movement_mode == MovementMode::Flying
+                {
+                    dir.z.atan2(dir.size_2d()).to_degrees()
+                } else {
+                    0.0
+                };
+                desired_rot = Rotator::new(pitch, yaw, 0.0);
+            } else if self.config.zero_pitch_when_no_acceleration {
+                desired_rot.pitch = 0.0;
+            }
+        } else if self.config.use_controller_desired_rotation {
+            desired_rot = desired_control_rotation;
+        }
+
+        if self.movement_mode.is_moving_on_ground()
+            || (self.movement_mode == MovementMode::Falling
+                && !self.config.prevent_zero_pitch_and_roll_while_falling)
+        {
+            desired_rot.pitch = 0.0;
+            desired_rot.roll = 0.0;
+        }
+
+        let use_rot_accel = self.config.use_rotation_acceleration
+            && !(self.config.ignore_rotation_acceleration_when_swimming
+                && self.movement_mode == MovementMode::Swimming);
+
+        let yaw_rate = if use_rot_accel {
+            let yaw_diff = Rotator::normalize_axis(desired_rot.yaw - current_rot.yaw).abs();
+            let max_rate = self.config.rotation_rate.yaw.abs();
+            if yaw_diff < KINDA_SMALL_NUMBER {
+                self.current_rotation_speed = 0.0;
+            } else if yaw_diff <= self.config.angle_to_start_rotation_braking {
+                let target_rate = if self.config.angle_to_start_rotation_braking > KINDA_SMALL_NUMBER {
+                    max_rate * (yaw_diff / self.config.angle_to_start_rotation_braking)
+                } else {
+                    0.0
+                };
+                if self.current_rotation_speed > target_rate {
+                    self.current_rotation_speed = (self.current_rotation_speed
+                        - self.config.rotation_braking * delta_time)
+                        .max(target_rate);
+                } else {
+                    self.current_rotation_speed = (self.current_rotation_speed
+                        + self.config.rotation_acceleration * delta_time)
+                        .min(target_rate);
+                }
+            } else {
+                self.current_rotation_speed = (self.current_rotation_speed
+                    + self.config.rotation_acceleration * delta_time)
+                    .min(max_rate);
+            }
+            self.current_rotation_speed * delta_time
+        } else {
+            self.current_rotation_speed = self.config.rotation_rate.yaw;
+            self.config.rotation_rate.yaw * delta_time
+        };
+
+        let pitch_rate = self.config.rotation_rate.pitch * delta_time;
+        let roll_rate = self.config.rotation_rate.roll * delta_time;
+
+        self.rotation = Rotator::new(
+            Rotator::fixed_turn(current_rot.pitch, desired_rot.pitch, pitch_rate),
+            Rotator::fixed_turn(current_rot.yaw, desired_rot.yaw, yaw_rate),
+            Rotator::fixed_turn(current_rot.roll, desired_rot.roll, roll_rate),
+        );
     }
 
     /// Wild dino navmesh-projected walking mode (`PhysNavWalking`).

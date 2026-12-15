@@ -23,18 +23,39 @@ use crate::types::{
     CapsuleShape, FindFloorResult, HitActorKind, HitResult, MovementEvent, MovementMode,
 };
 
-/// Exact UE 4.5 `UCharacterMovementComponent::IsWalkable` (`0x024d0350`).
+/// Exact UE 4.5 + ARK `UCharacterMovementComponent::IsWalkable` (`0x1424d0350`) and
+/// `UShooterCharacterMovement::IsWalkable` (`0x140bbe8a0`).
 #[inline]
 pub fn is_walkable(hit: &HitResult, config: &MovementConfig) -> bool {
+    is_walkable_with_volume_z(hit, config, None)
+}
+
+/// `IsWalkable` with optional `APhysicsVolume` walkable-floor Z override (`0x1424d0350`).
+#[inline]
+pub fn is_walkable_with_volume_z(
+    hit: &HitResult,
+    config: &MovementConfig,
+    volume_walkable_z: Option<f32>,
+) -> bool {
     if !hit.is_valid_blocking_hit() {
+        return false;
+    }
+    // `UShooterCharacterMovement::IsWalkable` (`0x140bbe8a0`): `bWaterBaseOnly` restricts
+    // walkable floors strictly to water surfaces (rafts/water-striders).
+    if config.water_base_only && hit.actor_kind != HitActorKind::WaterSurface {
         return false;
     }
     if hit.impact_normal.z < KINDA_SMALL_NUMBER {
         return false;
     }
-    let test_walkable_z = hit
+    let mut test_walkable_z = hit
         .walkable_slope
         .modify_walkable_floor_z(config.walkable_floor_z);
+    if let Some(vol_z) = volume_walkable_z
+        && vol_z > 0.0
+    {
+        test_walkable_z = test_walkable_z.min(vol_z);
+    }
     hit.impact_normal.z >= test_walkable_z
 }
 
@@ -141,21 +162,21 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
 
     let pawn_radius = capsule.radius;
     let pawn_half_height = capsule.half_height;
+    let vol_walkable_z = world.physics_volume_walkable_floor_z(capsule_location);
 
     let mut skip_sweep = false;
-    if let Some(down_hit) = downward_sweep_result {
-        if down_hit.is_valid_blocking_hit() && down_hit.impact_normal.z > 0.0 {
-            let dot = down_hit.impact_normal.z;
-            if dot > KINDA_SMALL_NUMBER {
-                let walkable = is_walkable(down_hit, config);
-                let floor_dist = (capsule_location.z - down_hit.location.z).max(0.0);
-                out_floor_result.set_from_sweep(*down_hit, floor_dist, walkable);
-                if walkable {
-                    return;
-                }
-                skip_sweep = true;
-            }
+    if let Some(down_hit) = downward_sweep_result
+        && down_hit.is_valid_blocking_hit()
+        && down_hit.impact_normal.z > KINDA_SMALL_NUMBER
+        && is_within_edge_tolerance(down_hit.location, down_hit.impact_point, pawn_radius)
+    {
+        let walkable = is_walkable_with_volume_z(down_hit, config, vol_walkable_z);
+        let floor_dist = (capsule_location.z - down_hit.location.z).max(0.0);
+        out_floor_result.set_from_sweep(*down_hit, floor_dist, walkable);
+        if walkable {
+            return;
         }
+        skip_sweep = true;
     }
 
     // Require sweep_distance >= line_distance when sweeping.
@@ -166,7 +187,7 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
     let mut blocking_hit = false;
     let mut hit = HitResult::default();
 
-    // 1. Capsule sweep downward.
+    // 1. Capsule sweep downward (plus `UShooterCharacterMovement::FloorSweepTest` water-walk trace).
     if !skip_sweep && sweep_distance > 0.0 && sweep_radius > 0.0 {
         let shrink_scale = 0.9_f32;
         let shrink_scale_overlap = 0.1_f32;
@@ -174,24 +195,42 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
         let mut trace_dist = sweep_distance + shrink_height;
         let mut query_capsule = CapsuleShape::new(sweep_radius, pawn_half_height - shrink_height);
 
-        if let Some(mut sweep_hit) = world.sweep_capsule(
+        let mut initial_hit = world.sweep_capsule(
             capsule_location,
             capsule_location - Vec3::new(0.0, 0.0, trace_dist),
             query_capsule,
-        ) {
+        );
+
+        // `UShooterCharacterMovement::FloorSweepTest` (`0x140bc20e0`): when `bAllowWaterWalking`
+        // is enabled, trace down from capsule bottom to detect walkable water surface.
+        if config.allow_water_walking {
+            let water_start = capsule_location - Vec3::new(0.0, 0.0, query_capsule.half_height);
+            let water_end = water_start - Vec3::new(0.0, 0.0, trace_dist);
+            if let Some(mut w_hit) = world.water_surface_line_trace(water_start, water_end) {
+                w_hit.location = Vec3::new(
+                    capsule_location.x,
+                    capsule_location.y,
+                    w_hit.impact_point.z + query_capsule.half_height,
+                );
+                if initial_hit.as_ref().is_none_or(|h| w_hit.time < h.time) {
+                    initial_hit = Some(w_hit);
+                }
+            }
+        }
+
+        if let Some(mut sweep_hit) = initial_hit {
             blocking_hit = sweep_hit.blocking_hit;
 
-            // If we started penetrating or hit outside edge tolerance, shrink more and retry.
+            // If we started penetrating or hit outside edge tolerance, shrink more and retry
+            // (`0x1424d0670` lines 4886-4896: retry radius clamps to `0.0`).
             if sweep_hit.start_penetrating
                 || !is_within_edge_tolerance(capsule_location, sweep_hit.impact_point, query_capsule.radius)
             {
-                let shrink_radius = (pawn_radius - sweep_radius).max(0.0);
-                let new_radius = (sweep_radius - SWEEP_EDGE_REJECT_DISTANCE - KINDA_SMALL_NUMBER)
-                    .max(KINDA_SMALL_NUMBER);
+                let new_radius = (sweep_radius - SWEEP_EDGE_REJECT_DISTANCE - KINDA_SMALL_NUMBER).max(0.0);
                 shrink_height = (pawn_half_height - pawn_radius) * (1.0 - shrink_scale_overlap);
                 trace_dist = sweep_distance + shrink_height;
                 query_capsule = CapsuleShape::new(
-                    new_radius.min(pawn_radius - shrink_radius).max(KINDA_SMALL_NUMBER),
+                    new_radius,
                     (pawn_half_height - shrink_height).max(new_radius),
                 );
                 if let Some(retry_hit) = world.sweep_capsule(
@@ -211,11 +250,46 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
                 let sweep_result_dist = (sweep_hit.time * trace_dist - shrink_height).max(-max_pen_adjust);
                 hit = sweep_hit;
 
-                if hit.is_valid_blocking_hit() && is_walkable(&hit, config) {
-                    if sweep_result_dist <= sweep_distance {
-                        out_floor_result.set_from_sweep(hit, sweep_result_dist, true);
-                        return;
+                if hit.is_valid_blocking_hit()
+                    && is_walkable_with_volume_z(&hit, config, vol_walkable_z)
+                    && sweep_result_dist <= sweep_distance
+                {
+                    out_floor_result.set_from_sweep(hit, sweep_result_dist, true);
+
+                    // ARK `bSlipOffLedges` (`0x1424d0670` lines 4914-5039): test a narrowed
+                    // capsule at the center and offset away from the contact point to flag
+                    // precarious ledge edges with `should_slide = true`.
+                    if config.slip_off_ledges && hit.actor_kind != HitActorKind::Character {
+                        let slip_r = (pawn_radius * config.ledge_slip_capsule_radius_multiplier)
+                            .max(KINDA_SMALL_NUMBER);
+                        let slip_half_h = (pawn_half_height - shrink_height).max(slip_r);
+                        let slip_capsule = CapsuleShape::new(slip_r, slip_half_h);
+                        let slip_dist = trace_dist * 0.5;
+                        let center_clear = world
+                            .sweep_capsule(
+                                capsule_location,
+                                capsule_location - Vec3::new(0.0, 0.0, slip_dist),
+                                slip_capsule,
+                            )
+                            .is_none();
+                        if center_clear {
+                            let away_dir = (capsule_location - hit.impact_point)
+                                .safe_normal_2d(SMALL_NUMBER);
+                            let offset_start = capsule_location + away_dir * sweep_radius;
+                            let offset_clear = world
+                                .sweep_capsule(
+                                    offset_start,
+                                    offset_start - Vec3::new(0.0, 0.0, slip_dist),
+                                    slip_capsule,
+                                )
+                                .is_none();
+                            if offset_clear {
+                                out_floor_result.should_slide = true;
+                            }
+                        }
                     }
+
+                    return;
                 }
             }
         }
@@ -224,43 +298,51 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
     // If sweep hit nothing and line_distance == 0, nothing more to test.
     if !blocking_hit && downward_sweep_result.is_none() {
         out_floor_result.hit_result = hit;
+        out_floor_result.floor_dist = sweep_distance;
         return;
     }
 
-    // 2. Fallback line trace down the capsule axis (`ComputeFloorDist` line-trace path).
+    // 2. Fallback line trace down the capsule axis (`ComputeFloorDist` line-trace path, line 5161).
     if line_distance > 0.0 {
         let shrink_height = pawn_half_height;
         let line_start = capsule_location;
         let trace_dist = line_distance + shrink_height;
         let line_end = line_start - Vec3::new(0.0, 0.0, trace_dist);
 
-        if let Some(line_hit) = world.line_trace(line_start, line_end) {
-            if line_hit.is_valid_blocking_hit() {
-                let line_result_dist = line_hit.time * trace_dist - shrink_height;
-                if line_result_dist <= line_distance && is_walkable(&line_hit, config) {
-                    let sweep_dist = if out_floor_result.hit_result.blocking_hit {
-                        out_floor_result.floor_dist
-                    } else {
-                        line_result_dist
-                    };
-                    if !out_floor_result.hit_result.blocking_hit {
-                        out_floor_result.hit_result = hit;
-                        out_floor_result.hit_result.blocking_hit = true;
-                    }
-                    out_floor_result.set_from_line_trace(line_hit, sweep_dist, line_result_dist, true);
-                    return;
+        if let Some(line_hit) = world.line_trace(line_start, line_end)
+            && line_hit.is_valid_blocking_hit()
+            && line_hit.time > 0.0
+        {
+            let max_pen_adjust = MAX_FLOOR_DIST.max(pawn_radius);
+            let line_result_dist =
+                (line_hit.time * trace_dist - shrink_height).max(-max_pen_adjust);
+            if line_result_dist <= line_distance
+                && is_walkable_with_volume_z(&line_hit, config, vol_walkable_z)
+            {
+                let sweep_dist = if out_floor_result.hit_result.blocking_hit {
+                    out_floor_result.floor_dist
+                } else {
+                    line_result_dist
+                };
+                if !out_floor_result.hit_result.blocking_hit {
+                    out_floor_result.hit_result = hit;
+                    out_floor_result.hit_result.blocking_hit = true;
                 }
+                out_floor_result.set_from_line_trace(line_hit, sweep_dist, line_result_dist, true);
+                return;
             }
         }
     }
 
-    // No walkable floor found; record the blocking hit (if any) so caller sees penetration/steep slope.
+    // No walkable floor found; record the blocking hit (if any) and sweep_distance (`0x1424d0670`).
     out_floor_result.blocking_hit = hit.is_valid_blocking_hit();
     out_floor_result.walkable_floor = false;
+    out_floor_result.floor_dist = sweep_distance;
     out_floor_result.hit_result = hit;
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::FindFloor` (`0x024d1500`).
+/// Exact UE 4.5 `UCharacterMovementComponent::FindFloor` (`0x1424d1500`).
+#[allow(clippy::too_many_arguments)]
 pub fn find_floor<Q: CollisionQuery>(
     capsule_location: Vec3,
     out_floor_result: &mut FindFloorResult,
@@ -277,7 +359,8 @@ pub fn find_floor<Q: CollisionQuery>(
         -MAX_FLOOR_DIST
     };
 
-    let floor_sweep_trace_dist = (MAX_FLOOR_DIST + config.max_step_height + height_check_adjust).max(0.0);
+    // Exact UE 4.5 `FindFloor` (`0x1424d1500` lines 7394-7405): `max(MAX_FLOOR_DIST, MaxStepHeight + HeightCheckAdjust)`.
+    let floor_sweep_trace_dist = MAX_FLOOR_DIST.max(config.max_step_height + height_check_adjust);
     let floor_line_trace_dist = floor_sweep_trace_dist;
 
     let mut need_to_validate_floor = true;
@@ -304,7 +387,9 @@ pub fn find_floor<Q: CollisionQuery>(
     if need_to_validate_floor && out_floor_result.blocking_hit && !out_floor_result.line_trace {
         let check_radius = true;
         if should_compute_perch_result(&out_floor_result.hit_result, capsule.radius, config, check_radius) {
-            let mut max_perch_floor_dist = MAX_FLOOR_DIST.max(config.max_step_height);
+            // Exact UE 4.5 (`0x1424d1500` lines 7543-7555): includes `height_check_adjust`.
+            let mut max_perch_floor_dist =
+                MAX_FLOOR_DIST.max(config.max_step_height + height_check_adjust);
             if mode.is_moving_on_ground() {
                 max_perch_floor_dist += config.perch_additional_height.max(0.0);
             }
@@ -339,7 +424,10 @@ pub fn find_floor<Q: CollisionQuery>(
     }
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::AdjustFloorHeight` (`0x024ccc90`).
+/// Exact UE 4.5 `UCharacterMovementComponent::AdjustFloorHeight` (`0x1424ccc90`).
+///
+/// Returns `true` when `bJustTeleported` should be set (so `PhysWalking` does not convert
+/// floor-snap Z delta into velocity).
 pub fn adjust_floor_height<Q: CollisionQuery>(
     location: &mut Vec3,
     current_floor: &mut FindFloorResult,
@@ -348,15 +436,15 @@ pub fn adjust_floor_height<Q: CollisionQuery>(
     bad_floor_penetration_count: i32,
     events: &mut Vec<MovementEvent>,
     world: &Q,
-) {
+) -> bool {
     if !current_floor.blocking_hit {
-        return;
+        return false;
     }
 
     let old_floor_dist = current_floor.floor_dist;
     if current_floor.line_trace && old_floor_dist < MIN_FLOOR_DIST {
         // Line trace hit too close; don't push upward off a ledge.
-        return;
+        return false;
     }
 
     if !(MIN_FLOOR_DIST..=MAX_FLOOR_DIST).contains(&old_floor_dist) {
@@ -387,7 +475,12 @@ pub fn adjust_floor_height<Q: CollisionQuery>(
                 current_floor.set_from_sweep(res.hit, current_floor.floor_dist, true);
             }
         }
+
+        // `0x1424ccc90` lines 554-558: mark teleported when not maintaining horizontal velocity
+        // or when pulling out of negative floor distance.
+        return !config.maintain_horizontal_ground_velocity || old_floor_dist < 0.0;
     }
+    false
 }
 
 /// Exact UE 4.5 + ARK `UCharacterMovementComponent::ComputeGroundMovementDelta` (`0x024c7b10`).
@@ -448,7 +541,16 @@ pub fn maintain_horizontal_ground_velocity(velocity: &mut Vec3, config: &Movemen
     }
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::IsValidLandingSpot` (`0x024d1f20`).
+/// Exact UE 4.5 `UCharacterMovementComponent::ShouldCheckForValidLandingSpot` (`0x1424d20c0`).
+#[inline]
+pub fn should_check_for_valid_landing_spot(capsule: CapsuleShape, hit: &HitResult) -> bool {
+    !hit.start_penetrating
+        && hit.normal.z > KINDA_SMALL_NUMBER
+        && (hit.normal - hit.impact_normal).size_squared() > SMALL_NUMBER
+        && is_within_edge_tolerance(hit.location, hit.impact_point, capsule.radius)
+}
+
+/// Exact UE 4.5 `UCharacterMovementComponent::IsValidLandingSpot` (`0x1424d1f20`).
 pub fn is_valid_landing_spot<Q: CollisionQuery>(
     capsule_location: Vec3,
     hit: &HitResult,
@@ -464,14 +566,12 @@ pub fn is_valid_landing_spot<Q: CollisionQuery>(
             return false;
         }
         let lower_hemisphere_z = hit.location.z - capsule.hemisphere_offset();
-        if hit.impact_point.z >= lower_hemisphere_z + KINDA_SMALL_NUMBER {
+        if hit.impact_point.z >= lower_hemisphere_z {
             return false;
         }
         if !is_within_edge_tolerance(hit.location, hit.impact_point, capsule.radius) {
             return false;
         }
-    } else if hit.normal.z < KINDA_SMALL_NUMBER {
-        return false;
     }
 
     let mut floor_result = FindFloorResult::default();
@@ -485,5 +585,5 @@ pub fn is_valid_landing_spot<Q: CollisionQuery>(
         config,
         world,
     );
-    floor_result.is_walkable_floor()
+    floor_result.is_walkable_floor() && is_walkable(&floor_result.hit_result, config)
 }

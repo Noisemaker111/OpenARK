@@ -11,7 +11,10 @@
 use crate::collision::CollisionQuery;
 use crate::config::{BAD_FLOOR_PENETRATION_LIMIT, MovementConfig};
 use crate::floor::is_walkable;
-use crate::math::{KINDA_SMALL_NUMBER, MIN_FLOOR_DIST, SMALL_NUMBER, VERTICAL_SLOPE_NORMAL_Z, Vec3};
+use crate::math::{
+    KINDA_SMALL_NUMBER, MIN_FLOOR_DIST, ONE_MINUS_KINDA_SMALL, SMALL_NUMBER,
+    VERTICAL_SLOPE_NORMAL_Z, Vec3,
+};
 use crate::types::{
     CapsuleShape, FindFloorResult, HitActorKind, HitResult, MovementEvent, MovementMode,
 };
@@ -43,6 +46,7 @@ pub fn get_penetration_adjustment(hit: &HitResult) -> Vec3 {
 ///
 /// Emits `MovementEvent::BadFloorPenetrationDestroy` if an awake wild dino exceeds
 /// `BAD_FLOOR_PENETRATION_LIMIT` (10) against non-character, non-structure geometry.
+#[allow(clippy::too_many_arguments)]
 pub fn resolve_penetration<Q: CollisionQuery>(
     location: &mut Vec3,
     capsule: CapsuleShape,
@@ -62,6 +66,24 @@ pub fn resolve_penetration<Q: CollisionQuery>(
             location: *location,
         });
         return false;
+    }
+
+    let mut adjustment = adjustment;
+
+    // `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x140bbc2b0` lines 3755-4293):
+    // 1. Character-on-character close overlap (< 4.0 cm) gets a 10.0 cm horizontal separation nudge.
+    if hit.actor_kind == HitActorKind::Character
+        && (hit.location.x - hit.impact_point.x).abs() < 4.0
+        && (hit.location.y - hit.impact_point.y).abs() < 4.0
+        && (hit.location.z - hit.impact_point.z).abs() < 4.0
+    {
+        adjustment += Vec3::new(10.0, 0.0, 0.0);
+    }
+
+    // 2. Pure vertical penetration gets a small (+0.8, 0, 0) horizontal nudge (`0x140bbda60`)
+    //    to break vertical-only jams.
+    if adjustment.size_squared_2d().abs() < SMALL_NUMBER && adjustment.z.abs() > 0.0 {
+        adjustment.x += 0.8;
     }
 
     if adjustment.is_nearly_zero(KINDA_SMALL_NUMBER) {
@@ -96,6 +118,7 @@ pub fn resolve_penetration<Q: CollisionQuery>(
 
 /// Mirrors `UMovementComponent::SafeMoveUpdatedComponent`: sweeps capsule from `*location`
 /// by `delta`; if initially penetrating, resolves penetration and retries once.
+#[allow(clippy::too_many_arguments)]
 pub fn safe_move_updated_component<Q: CollisionQuery>(
     location: &mut Vec3,
     capsule: CapsuleShape,
@@ -271,6 +294,7 @@ pub fn two_wall_adjust(
 /// `UShooterCharacterMovement::SlideAlongSurface` (`0x00bc0aa0`).
 ///
 /// Returns fraction of `time` actually applied (0.0..=1.0).
+#[allow(clippy::too_many_arguments)]
 pub fn slide_along_surface<Q: CollisionQuery>(
     location: &mut Vec3,
     capsule: CapsuleShape,
@@ -285,25 +309,32 @@ pub fn slide_along_surface<Q: CollisionQuery>(
     events: &mut Vec<MovementEvent>,
     world: &Q,
 ) -> f32 {
-    if !hit.blocking_hit {
+    if !hit.blocking_hit || !config.can_slide {
         return 0.0;
     }
 
     let mut normal = in_normal;
-    if mode.is_moving_on_ground() {
-        // Do not slide up/down steep walls while walking (`0x024bbef0` / `0x00bc12cc`).
+    // `UShooterCharacterMovement::SlideAlongSurface` (`0x140bc0aa0`): apply horizontal normal
+    // projection both while moving on ground AND when swimming with water-exit prevention active.
+    let horizontal_slide_mode = mode.is_moving_on_ground()
+        || (mode == MovementMode::Swimming
+            && (config.prevent_exiting_water || config.force_prevent_exiting_water));
+    if horizontal_slide_mode {
+        // Do not slide up/down steep walls (`0x1424bbef0` / `0x140bc0aa0`).
         if normal.z > 0.0 {
             if !is_walkable(hit, config) {
                 normal = normal.safe_normal_2d(SMALL_NUMBER);
             }
         } else if normal.z < -KINDA_SMALL_NUMBER {
-            // Ceiling / overhang hit while grounded: keep horizontal slide if floor is close.
+            // Ceiling / overhang hit while grounded (`0x1424bbeb0` lines 24545-24570):
+            // substitute floor normal if moving into a sloped floor, then unconditionally
+            // project to 2D so we do not push downward into the floor.
             if current_floor.floor_dist < MIN_FLOOR_DIST && current_floor.blocking_hit {
                 let floor_normal = current_floor.hit_result.normal;
-                let floor_dot_delta = floor_normal.dot(delta);
-                if floor_dot_delta < 0.0 {
-                    normal = normal.safe_normal_2d(SMALL_NUMBER);
+                if floor_normal.dot(delta) < 0.0 && floor_normal.z < ONE_MINUS_KINDA_SMALL {
+                    normal = floor_normal;
                 }
+                normal = normal.safe_normal_2d(SMALL_NUMBER);
             }
         }
     }

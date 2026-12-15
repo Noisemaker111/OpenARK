@@ -1,5 +1,6 @@
 //! Trace-comparison harness against stock UE 4.5 / ARK server movement formulas
 //! (30 Hz, 60 Hz, 120 Hz, and sub-stepped 10 Hz) plus deterministic fuzz/property tests.
+#![allow(clippy::field_reassign_with_default)]
 
 use ark_movement::velocity::{
     CalcVelocityInput, apply_velocity_braking, calc_velocity, get_simulation_time_step,
@@ -26,9 +27,7 @@ mod stock_ue45_ref {
             return v;
         }
         let old_v = v;
-        let rev = if b == 0.0 {
-            0.0
-        } else if v * v < SMALL_NUMBER {
+        let rev = if b == 0.0 || v * v < SMALL_NUMBER {
             0.0
         } else {
             (v * (1.0 / (v * v).sqrt())) * (-b)
@@ -87,6 +86,7 @@ mod stock_ue45_ref {
         (z, vz)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn swim_step_z(
         mut vz: f32,
         accel_z: f32,
@@ -103,7 +103,7 @@ mod stock_ue45_ref {
         if accel_z != 0.0 {
             let dir = Vec3::new(0.0, 0.0, accel_z.signum());
             let speed = v.size();
-            v = v - (v - dir * speed) * (dt * f).min(1.0);
+            v -= (v - dir * speed) * (dt * f).min(1.0);
         }
         v = v * (1.0 - (dt * f).min(1.0));
         v.z += accel_z * dt;
