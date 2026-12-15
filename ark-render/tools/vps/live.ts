@@ -1,7 +1,7 @@
 // `vps.ts live` (and `openark dev --server`): put the current server source live on running maps, players on.
 //
 //   bun tools/vps.ts live [--maps <m1,m2>|all] [--testmap <name>] [--libs <host dir>] [--stage-map <Map>] [--dry-run]
-//   bun tools/vps.ts live handover <map|testmap> [--wait-players <secs>] [--test] [--build-only]
+//   bun tools/vps.ts live handover <map|testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]
 //
 // `--libs <dir>` promotes libraries already built on the host (a `$WS/live/<arkfix12>-<livemods12>/` dir,
 // e.g. what the other maps run) and builds only the gate tools from this checkout. Builds from another
@@ -27,6 +27,15 @@ import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { computeCargoBuild, prebuiltOnBox, type OffBoxBuilder, type OffBoxRequest } from "./offbox.ts";
+import {
+  assertRustEngineAllowed,
+  buildArkServerOffBox,
+  handoverCommand,
+  handoverDryRunLines,
+  parseHandoverArgs,
+  rustServerRemoteBin,
+  uploadArkServer,
+} from "./rust-engine.ts";
 import { parsePromotePlan, stagingNeeds, type PromotePlanJson } from "./ship.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, MAIN_WORKSPACE, packWorkspaceFiles, syncPrelude, targetSpec, workspaceRoots } from "./build.ts";
 
@@ -479,34 +488,66 @@ export function parseHandoverJson(out: string): HandoverTimings | null {
 
 /**
  * `vps.ts live handover <map|testmap>`: builds this checkout's server side (arkfix, livemods, `ark`) in the
- * live workspace and runs `ark gate handover` with it; each stage's time goes to target/handover-runs.jsonl.
+ * live workspace and runs the handover with it; each stage's time goes to target/handover-runs.jsonl.
+ * Flags are parsed and validated first (usage/guard errors and `--dry-run` never build or touch the host).
+ * `--engine rust` additionally builds `games/evolved/ark-server` off-box on cloud compute, uploads it to
+ * the live workspace `bin/`, and passes `--engine rust` + `ARK_RUST_SERVER_BIN` to `ark handover`;
+ * `--engine cpp` rolls a Rust map back the same way. Omitting `--engine` keeps `ark gate handover`.
  * `--build-only` prints the artifacts (for `ark testmap up --supervised --arkfix .. --livemods ..`);
  * `--test` runs the Linux unit tests of the handover crates in the same workspace first.
  */
-async function cmdLiveHandover(args: string[], say: (s: string) => void): Promise<number> {
-  const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
-  const name = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--wait-players");
+export async function cmdLiveHandover(args: string[], say: (s: string) => void): Promise<number> {
+  let plan: ReturnType<typeof parseHandoverArgs>;
+  try {
+    plan = parseHandoverArgs(args);
+    assertRustEngineAllowed(plan);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    return 2;
+  }
+  if (plan.dryRun) {
+    const rustRemote = plan.engine === "rust" && plan.engineExplicit && !plan.rustBin ? rustServerRemoteBin(liveWorkspace().top) : undefined;
+    for (const l of handoverDryRunLines(plan, "<ark>", rustRemote)) say(l);
+    return 0;
+  }
   const built = await buildServerLibs();
   say(`built: ${built.compiled}\n  arkfix   ${built.arkfix}\n  livemods ${built.livemods}\n  ark      ${built.ark}`);
-  if (args.includes("--test")) {
+  let rustRemoteBin: string | undefined;
+  if (plan.engine === "rust" && plan.engineExplicit) {
+    if (plan.rustBin) {
+      const r = await sshRun(`test -x ${shQuote(plan.rustBin)}`, { capture: true });
+      if (r.status !== 0) {
+        console.error(`REFUSED: --rust-bin ${plan.rustBin} is not an executable file on the host`);
+        return 1;
+      }
+      rustRemoteBin = plan.rustBin;
+      say(`ark-server: using host binary ${rustRemoteBin} (--rust-bin)`);
+    } else {
+      const rust = await buildArkServerOffBox(plan.profile, { say });
+      rustRemoteBin = rustServerRemoteBin(liveWorkspace().top);
+      await uploadArkServer(rust.localPath, rustRemoteBin, sshRun, say);
+      say(`ark-server: ${rustRemoteBin} (sha256 ${rust.sha256.slice(0, 12)})`);
+    }
+  }
+  if (plan.test) {
     const { ws } = liveWorkspace();
     const r = await sshRun(`cd ${shQuote(ws)} && nice -n 5 cargo test --release -p ark-panel -p ark-server-abi -p livemods 2>&1 | grep -E "^test result|FAILED|panicked|^error" `, { capture: true });
     const out = String(r.stdout).trim();
     say(`linux tests:\n${out.replace(/^/gm, "  ")}`);
     if (/FAILED|panicked|^error/m.test(out) || !/test result/.test(out)) return 1;
   }
-  if (args.includes("--build-only")) return 0;
-  if (!name) {
-    console.error("usage: bun tools/vps.ts live handover <map|testmap> [--wait-players <secs>] [--test] [--build-only]");
+  if (plan.buildOnly) return 0;
+  if (!plan.name) {
+    console.error("usage: bun tools/vps.ts live handover <map|testmap> [--engine rust|cpp] [--wait-players <secs>] [--test] [--build-only]");
     return 2;
   }
-  const r = await sshRun(`${[built.ark, "gate", "handover", name, "--wait-players", opt("--wait-players") ?? "600", "--json"].map(shQuote).join(" ")} 2>&1`, { capture: true });
+  const r = await sshRun(`${handoverCommand(built.ark, plan, rustRemoteBin)} 2>&1`, { capture: true });
   const out = String(r.stdout);
   console.log(tail(out, 40));
   const t = parseHandoverJson(out);
   if (t) {
     mkdirSync(join(TARGET_DIR), { recursive: true });
-    appendFileSync(join(TARGET_DIR, "handover-runs.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...t })}\n`);
+    appendFileSync(join(TARGET_DIR, "handover-runs.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), engine: plan.engine, ...t })}\n`);
   }
   return r.status ?? 1;
 }
@@ -515,7 +556,7 @@ export async function cmdLive(args: string[]) {
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   if (args.includes("--help") || args.includes("-h")) {
     console.log("usage: bun tools/vps.ts live [--maps <m1,m2>|all] [--testmap <name>] [--libs <host dir>] [--stage-map <Map>] [--dry-run]\n" +
-      "       bun tools/vps.ts live handover <map|testmap> [--wait-players <secs>] [--test] [--build-only]");
+      "       bun tools/vps.ts live handover <map|testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]");
     return;
   }
   if (args[0] === "handover") {
