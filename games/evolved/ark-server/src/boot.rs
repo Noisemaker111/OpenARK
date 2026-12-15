@@ -35,7 +35,6 @@ use ark_physics::geometry::{GeometryStore, ShapeId};
 use ark_physics::math::Transform as PhysTransform;
 use ark_physics::package::extract_package_collision;
 use ark_physics::scene::StaticSceneBuilder;
-use ark_server_net::bitstream::{Rotator as NetRotator, Vec3 as NetVec3};
 use ark_world::World;
 use ark_world::store::ObjectKind;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -80,6 +79,8 @@ pub struct BootedServer {
     pub bp_functions_loaded: usize,
     pub bp_static_missing_thunks: usize,
     pub bp_static_covered_pct: f64,
+    /// Cooked `APlayerStart` / `AShooterPlayerStart` world locations extracted from map `.umap`s.
+    pub player_starts: Vec<[f32; 3]>,
 }
 
 impl BootedServer {
@@ -426,6 +427,7 @@ impl BootedServer {
         let t0 = Instant::now();
         let max_nav_tiles = launch.navmesh_max_tiles.unwrap_or(DEFAULT_MAX_NAVMESH_TILES);
         let mut level_struct_counts: HashMap<String, usize> = HashMap::new();
+        let mut player_starts: Vec<[f32; 3]> = Vec::new();
         let mut physics = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
             PhysicsWorld::empty_with_fallback_floor(0.0)
         } else {
@@ -437,6 +439,7 @@ impl BootedServer {
                 &stem_to_vpath,
                 &mut class_info_cache,
                 &mut level_struct_counts,
+                &mut player_starts,
             )
         };
         let unsaved_level_structures =
@@ -599,6 +602,7 @@ impl BootedServer {
                         bp_functions_loaded,
                         bp_static_missing_thunks,
                         bp_static_covered_pct,
+                        player_starts,
                     });
                 }
                 Ok(GateDecision::Go {
@@ -701,38 +705,9 @@ impl BootedServer {
                 .insert("OWNINGID".into(), steam_id.to_string());
         }
 
-        // Register a representative slice of live world dinos into `DedicatedNetServer`
-        // so joined clients immediately receive replicated world actors on `NMT_Join`.
-        let mut net_world_actors = 0usize;
-        for id in world.objects().iter_ids() {
-            if net_world_actors >= 64 {
-                break;
-            }
-            if world.objects().kind_of(id) == Some(ObjectKind::Dino)
-                && let Some(loc) = world.objects().location_of(id)
-            {
-                let name = world
-                    .objects()
-                    .full_name(id, world.names())
-                    .unwrap_or_else(|| format!("Dino_{}", id.index));
-                if let Ok(guid) = network.udp.net.spawn_actor(
-                    "Dino_Character_BP_C",
-                    network.archetype_dino,
-                    name,
-                    NetVec3::new(loc[0], loc[1], loc[2]),
-                    NetRotator {
-                        pitch: loc[3],
-                        yaw: loc[4],
-                        roll: loc[5],
-                    },
-                ) {
-                    if let Some(a) = network.udp.net.actors.get_mut(&guid) {
-                        a.meta.always_relevant = net_world_actors < 8;
-                    }
-                    net_world_actors += 1;
-                }
-            }
-        }
+        // Provide the VFS Blueprint package path index to `NetworkRuntime` so nearby live wild
+        // dinos & structures replicate dynamically using their real cooked Blueprint archetypes.
+        network.set_class_vpaths(stem_to_vpath);
         network.sync_a2s(world.clock().world_time_seconds());
 
         if let Some(mut gate) = standby_gate {
@@ -813,6 +788,7 @@ impl BootedServer {
             bp_functions_loaded,
             bp_static_missing_thunks,
             bp_static_covered_pct,
+            player_starts,
         })
     }
 }
@@ -874,6 +850,7 @@ fn load_ini_bundle(launch: &LaunchConfig) -> ServerConfig {
 /// SAH BVH `StaticScene` (heightfields, body setups, static meshes, instanced meshes) and
 /// loading cooked `ARecastNavMesh` tiles into `ark-ai`'s `NavMesh` (including `<Map>SubMaps`,
 /// canonical DLC folders like `/Game/Maps/Genesis2/`, and `*Navigation*.umap` sublevels).
+#[allow(clippy::too_many_arguments)]
 fn load_map_physics_and_navmesh(
     vfs: &VirtualFs,
     map_name: &str,
@@ -882,6 +859,7 @@ fn load_map_physics_and_navmesh(
     stem_to_vpath: &HashMap<String, String>,
     class_cache: &mut HashMap<String, CookedClassInfo>,
     level_struct_counts: &mut HashMap<String, usize>,
+    player_starts: &mut Vec<[f32; 3]>,
 ) -> PhysicsWorld {
     let umap_paths = discover_map_umaps(vfs, map_name, max_submaps);
 
@@ -977,6 +955,7 @@ fn load_map_physics_and_navmesh(
                 class_cache,
                 level_struct_counts,
             );
+            collect_umap_player_starts(&pkg, &bytes, player_starts);
         }
     }
 
@@ -1339,6 +1318,45 @@ fn collect_umap_level_structures(
         );
         if info.kind_override == Some(ObjectKind::Structure) {
             *counts.entry(lower).or_insert(0) += 1;
+        }
+    }
+}
+
+/// Extracts cooked `APlayerStart` / `AShooterPlayerStart` world locations from a `.umap` package
+/// by reading the `RelativeLocation` on each `PlayerStart`'s root `CapsuleComponent` / `SceneComponent`.
+fn collect_umap_player_starts(pkg: &Package, bytes: &[u8], out: &mut Vec<[f32; 3]>) {
+    let mut player_start_exports: HashSet<i32> = HashSet::new();
+    for (ei, exp) in pkg.exports.iter().enumerate() {
+        let Some(cls_name) = pkg_obj_name(pkg, exp.class) else {
+            continue;
+        };
+        if cls_name.to_ascii_lowercase().contains("playerstart") {
+            player_start_exports.insert((ei + 1) as i32);
+        }
+    }
+    if player_start_exports.is_empty() {
+        return;
+    }
+    for exp in &pkg.exports {
+        if !player_start_exports.contains(&exp.outer) {
+            continue;
+        }
+        let Ok(data) = pkg.export_data(bytes, exp) else {
+            continue;
+        };
+        let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags) else {
+            continue;
+        };
+        let Some(props) = body.props else {
+            continue;
+        };
+        for p in &props.props {
+            if pkg.name(p.name).eq_ignore_ascii_case("RelativeLocation")
+                && let Some(loc) = decode_vec3(&p.value)
+            {
+                out.push(loc);
+                break;
+            }
         }
     }
 }

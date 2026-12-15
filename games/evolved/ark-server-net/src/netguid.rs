@@ -284,10 +284,32 @@ impl PackageMapClient {
         self.queue_export(guid, cache);
     }
 
-    /// Reads a bare 32-bit `FNetworkGUID` object reference (`UPackageMapClient::InternalLoadObject`
-    /// in non-exporting mode, `0x02615e20`).
+    /// Reads an object reference (`UPackageMapClient::InternalLoadObject` in non-exporting mode,
+    /// `0x02615e20`): a raw `u32` NetGUID, plus when `guid == NetworkGuid::DEFAULT` (`1`, client
+    /// inline static path reference such as `LandscapeHeightfieldCollisionComponent` in
+    /// `ServerMove::ClientMovementBase`), recursively consumes `outer`, `path_name`, and the
+    /// root package's 16-byte GUID.
     pub fn read_object_ref(&self, r: &mut BitReader<'_>) -> Result<NetworkGuid, String> {
-        Ok(NetworkGuid(r.read_u32()?))
+        self.read_object_ref_depth(r, 0)
+    }
+
+    fn read_object_ref_depth(
+        &self,
+        r: &mut BitReader<'_>,
+        depth: u32,
+    ) -> Result<NetworkGuid, String> {
+        if depth > 16 {
+            return Err("read_object_ref recursion depth exceeded".into());
+        }
+        let guid = NetworkGuid(r.read_u32()?);
+        if guid.is_default() {
+            let outer = self.read_object_ref_depth(r, depth + 1)?;
+            let _path_name = r.read_fstring()?;
+            if !outer.is_valid() {
+                let _pkg_guid = r.read_guid()?;
+            }
+        }
+        Ok(guid)
     }
 
     /// Writes UE 4.5 / ARK's leading `ReceiveNetGUIDBunch` (`0x02616ae0`) export block for `guids`:

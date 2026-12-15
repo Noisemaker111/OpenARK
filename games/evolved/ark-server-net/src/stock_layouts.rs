@@ -341,6 +341,8 @@ pub mod stock_rpc_indices {
     pub const CLIENT_GOTO_STATE: u32 = 42;
     pub const CLIENT_RESTART: u32 = 66;
     pub const CLIENT_RETRY_CLIENT_RESTART: u32 = 67;
+    pub const CLIENT_SET_CAMERA_MODE: u32 = 71;
+    pub const CLIENT_SET_HUD: u32 = 74;
     pub const CLIENT_SET_VIEW_TARGET: u32 = 75;
     pub const SERVER_ACKNOWLEDGE_POSSESSION: u32 = 89;
     pub const SERVER_CHECK_CLIENT_POSSESSION: u32 = 92;
@@ -357,8 +359,24 @@ pub mod stock_rpc_indices {
     pub const SERVER_CHEAT: u32 = 116;
     /// ARK's single-string exec/cheat RPC (`ABasePlayerController::ServerCheat`, `idx = 116`).
     pub const SERVER_EXEC: u32 = SERVER_CHEAT;
+    pub const CLIENT_CHAT_MESSAGE: u32 = 128;
+    pub const CLIENT_FINISHED_RECEIVING_ACTOR_ITEMS: u32 = 141;
+    pub const CLIENT_SET_HUD_AND_INIT_UI_SCENES: u32 = 208;
+    pub const SERVER_CRAFT_ITEM: u32 = 259;
+    pub const SERVER_EQUIP_PAWN_ITEM: u32 = 269;
+    pub const SERVER_MULTI_USE: u32 = 283;
+    pub const SERVER_READ_MESSAGE_OF_THE_DAY: u32 = 289;
+    pub const SERVER_REQUEST_ACTOR_ITEMS: u32 = 299;
+    pub const SERVER_REQUEST_LEVEL_UP: u32 = 312;
     pub const SERVER_REQUEST_RESPAWN_AT_POINT: u32 = 321;
     pub const SERVER_SEND_CHAT_MESSAGE: u32 = 333;
+    pub const SERVER_SET_SUPRESS_ADMIN_ICON: u32 = 338;
+
+    // `AShooterPlayerState` (`MaxIndex = 106`)
+    pub const PS_SERVER_REQUEST_DINO_ORDER_GROUPS: u32 = 85;
+
+    // `APrimalCharacter` / `AShooterCharacter` (`MaxIndex = 208`)
+    pub const CHAR_SERVER_SET_RUNNING: u32 = 121;
 
     // `UCharacterMovementComponent` / `UShooterCharacterMovement` (`MaxIndex = 16`)
     pub const CLIENT_ACK_GOOD_MOVE: u32 = 2;
@@ -388,6 +406,72 @@ const NET_EXEC_PARAMS_FIELDS: &[StockRpcSubField] = &[
     StockRpcSubField { name: "ObjParam2", prop_class: "ObjectProperty", detail: "-", elem_size: 8 },
     StockRpcSubField { name: "ObjParam3", prop_class: "ObjectProperty", detail: "-", elem_size: 8 },
     StockRpcSubField { name: "StringParam1", prop_class: "StrProperty", detail: "-", elem_size: 16 },
+];
+
+const CHAT_MESSAGE_FIELDS: &[StockRpcSubField] = &[
+    StockRpcSubField { name: "SenderName", prop_class: "StrProperty", detail: "-", elem_size: 16 },
+    StockRpcSubField { name: "SenderSteamName", prop_class: "StrProperty", detail: "-", elem_size: 16 },
+    StockRpcSubField { name: "SenderTribeName", prop_class: "StrProperty", detail: "-", elem_size: 16 },
+    StockRpcSubField { name: "SenderId", prop_class: "UInt32Property", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "Message", prop_class: "StrProperty", detail: "-", elem_size: 16 },
+    StockRpcSubField { name: "Receiver", prop_class: "StrProperty", detail: "-", elem_size: 16 },
+    StockRpcSubField { name: "SenderTeamIndex", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "ReceivedTime", prop_class: "DoubleProperty", detail: "-", elem_size: 8 },
+    StockRpcSubField { name: "SendMode", prop_class: "ByteProperty", detail: "6:EChatSendMode", elem_size: 1 },
+    StockRpcSubField { name: "RadioFrequency", prop_class: "UInt32Property", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "ChatType", prop_class: "ByteProperty", detail: "7:EChatType", elem_size: 1 },
+    StockRpcSubField { name: "SenderIcon", prop_class: "ObjectProperty", detail: "-", elem_size: 8 },
+    StockRpcSubField { name: "UserId", prop_class: "StrProperty", detail: "-", elem_size: 16 },
+];
+
+const ITEM_NET_ID_FIELDS: &[StockRpcSubField] = &[
+    StockRpcSubField { name: "ItemID1", prop_class: "UInt32Property", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "ItemID2", prop_class: "UInt32Property", detail: "-", elem_size: 4 },
+];
+
+const RPC_PARAMS_CLIENTSETCAMERAMODE: &[StockRpcParam] = &[
+    StockRpcParam { name: "NewCamMode", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTSETHUD: &[StockRpcParam] = &[
+    StockRpcParam { name: "NewHUDClass", prop_class: "ClassProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTCHATMESSAGE: &[StockRpcParam] = &[
+    StockRpcParam { name: "Chat", prop_class: "StructProperty", detail: "ChatMessage", elem_size: 0, struct_fields: CHAT_MESSAGE_FIELDS },
+];
+const RPC_PARAMS_CLIENTFINISHEDRECEIVINGACTORITEMS: &[StockRpcParam] = &[
+    StockRpcParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "bEquippedItems", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTSETHUDANDINITUISCENES: &[StockRpcParam] = &[
+    StockRpcParam { name: "NewHUDClass", prop_class: "ClassProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERCRAFTITEM: &[StockRpcParam] = &[
+    StockRpcParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+];
+const RPC_PARAMS_SERVEREQUIPPAWNITEM: &[StockRpcParam] = &[
+    StockRpcParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+];
+const RPC_PARAMS_SERVERMULTIUSE: &[StockRpcParam] = &[
+    StockRpcParam { name: "ForObject", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "UseIndex", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERREADMESSAGEOFTHEDAY: &[StockRpcParam] = &[];
+const RPC_PARAMS_SERVERREQUESTACTORITEMS: &[StockRpcParam] = &[
+    StockRpcParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "bInventoryItems", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "bIsFirstSpawn", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERREQUESTLEVELUP: &[StockRpcParam] = &[
+    StockRpcParam { name: "forStatusComp", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ValueType", prop_class: "ByteProperty", detail: "14:EPrimalCharacterStatusValue", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERREQUESTDINOORDERGROUPS: &[StockRpcParam] = &[];
+const RPC_PARAMS_SERVERSETSUPRESSADMINICON: &[StockRpcParam] = &[
+    StockRpcParam { name: "bSuppress", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERSETRUNNING: &[StockRpcParam] = &[
+    StockRpcParam { name: "bNewRunning", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
 ];
 
 const RPC_PARAMS_CLIENTENABLENETWORKVOICE: &[StockRpcParam] = &[
@@ -805,6 +889,8 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 42, name: "ClientGotoState", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTGOTOSTATE },
     StockRpcSpec { field_net_index: 66, name: "ClientRestart", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTRESTART },
     StockRpcSpec { field_net_index: 67, name: "ClientRetryClientRestart", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTRETRYCLIENTRESTART },
+    StockRpcSpec { field_net_index: 71, name: "ClientSetCameraMode", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETCAMERAMODE },
+    StockRpcSpec { field_net_index: 74, name: "ClientSetHUD", owner_class: "/Script/Engine.PlayerController", flags: 0x05020cc0, params: RPC_PARAMS_CLIENTSETHUD },
     StockRpcSpec { field_net_index: 75, name: "ClientSetViewTarget", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETVIEWTARGET },
     StockRpcSpec { field_net_index: 89, name: "ServerAcknowledgePossession", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERACKNOWLEDGEPOSSESSION },
     StockRpcSpec { field_net_index: 92, name: "ServerCheckClientPossession", owner_class: "/Script/Engine.PlayerController", flags: 0x80220c40, params: RPC_PARAMS_SERVERCHECKCLIENTPOSSESSION },
@@ -819,8 +905,18 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 105, name: "ServerUpdateLevelVisibility", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc1, params: RPC_PARAMS_SERVERUPDATELEVELVISIBILITY },
     StockRpcSpec { field_net_index: 106, name: "ServerVerifyViewTarget", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERVERIFYVIEWTARGET },
     StockRpcSpec { field_net_index: 116, name: "ServerCheat", owner_class: "/Script/ShooterGame.BasePlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERCHEAT },
+    StockRpcSpec { field_net_index: 128, name: "ClientChatMessage", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTCHATMESSAGE },
+    StockRpcSpec { field_net_index: 141, name: "ClientFinishedReceivingActorItems", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTFINISHEDRECEIVINGACTORITEMS },
+    StockRpcSpec { field_net_index: 208, name: "ClientSetHUDAndInitUIScenes", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETHUDANDINITUISCENES },
+    StockRpcSpec { field_net_index: 259, name: "ServerCraftItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERCRAFTITEM },
+    StockRpcSpec { field_net_index: 269, name: "ServerEquipPawnItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVEREQUIPPAWNITEM },
+    StockRpcSpec { field_net_index: 283, name: "ServerMultiUse", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERMULTIUSE },
+    StockRpcSpec { field_net_index: 289, name: "ServerReadMessageOFTheDay", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREADMESSAGEOFTHEDAY },
+    StockRpcSpec { field_net_index: 299, name: "ServerRequestActorItems", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTACTORITEMS },
+    StockRpcSpec { field_net_index: 312, name: "ServerRequestLevelUp", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTLEVELUP },
     StockRpcSpec { field_net_index: 321, name: "ServerRequestRespawnAtPoint", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTRESPAWNATPOINT },
     StockRpcSpec { field_net_index: 333, name: "ServerSendChatMessage", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERSENDCHATMESSAGE },
+    StockRpcSpec { field_net_index: 338, name: "ServerSetSupressAdminIcon", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERSETSUPRESSADMINICON },
 ];
 pub const SHOOTER_PLAYER_CONTROLLER: StockClassSpec = StockClassSpec {
     short_name: "ShooterPlayerController",
@@ -935,6 +1031,7 @@ const SHOOTER_PLAYER_STATE_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 99, kind: 2, elem_size: 8, name: "NextAllowTurretCopySettingsTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
 ];
 const SHOOTER_PLAYER_STATE_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 85, name: "ServerRequestDinoOrderGroups", owner_class: "/Script/ShooterGame.ShooterPlayerState", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTDINOORDERGROUPS },
 ];
 pub const SHOOTER_PLAYER_STATE: StockClassSpec = StockClassSpec {
     short_name: "ShooterPlayerState",
@@ -1096,6 +1193,7 @@ const SHOOTER_CHARACTER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 146, kind: 4, elem_size: 4, name: "MerpersonAttribute", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
 ];
 const SHOOTER_CHARACTER_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 121, name: "ServerSetRunning", owner_class: "/Script/ShooterGame.PrimalCharacter", flags: 0x00280cc0, params: RPC_PARAMS_SERVERSETRUNNING },
 ];
 pub const SHOOTER_CHARACTER: StockClassSpec = StockClassSpec {
     short_name: "ShooterCharacter",
@@ -1549,6 +1647,7 @@ pub struct StockNetGuidRegistry {
     pub inventory_component_archetype: NetworkGuid,
     pub movement_component_class: NetworkGuid,
     pub movement_component_archetype: NetworkGuid,
+    pub shooter_hud_class: NetworkGuid,
 }
 
 impl StockNetGuidRegistry {
@@ -1605,6 +1704,8 @@ impl StockNetGuidRegistry {
                 "PrimalInventoryComponent",
                 shooter_guid,
             );
+        let (_, shooter_hud_class, _) = cache
+            .register_class_and_archetype("/Script/ShooterGame", "ShooterHUD", shooter_guid);
 
         Self {
             script_engine_pkg,
@@ -1631,6 +1732,7 @@ impl StockNetGuidRegistry {
             inventory_component_archetype,
             movement_component_class,
             movement_component_archetype,
+            shooter_hud_class,
         }
     }
 }

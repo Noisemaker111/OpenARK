@@ -549,6 +549,27 @@ impl DedicatedNetServer {
         self.set_actor_property(ps, "TargetingTeam", PropValue::Int32(cfg.targeting_team));
         self.set_actor_property(ps, "PlayerName", PropValue::Str(cfg.player_name.clone()));
         self.set_actor_property(ps, "PlayerId", PropValue::Int32(cfg.player_id));
+        self.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerDataID",
+            PropValue::UInt64(cfg.player_id.max(1) as u64),
+        );
+        self.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerName",
+            PropValue::Str(cfg.player_name.clone()),
+        );
+        self.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerCharacterName",
+            PropValue::Str(cfg.player_name.clone()),
+        );
+        self.set_actor_property(ps, "MyPlayerDataStruct.bFirstSpawned", PropValue::Bool(true));
+        self.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.TribeId",
+            PropValue::Int32(cfg.targeting_team),
+        );
         if cfg.include_unique_id {
             self.set_actor_property(
                 ps,
@@ -567,6 +588,16 @@ impl DedicatedNetServer {
         self.set_actor_property(character, "PlayerState", PropValue::Object(ps));
         self.set_actor_property(character, "Controller", PropValue::Object(pc));
         self.set_actor_property(character, "ReplicatedMovementMode", PropValue::Byte(1));
+        self.set_actor_property(character, "bIsSleeping", PropValue::Bool(false));
+        self.set_actor_property(character, "bIsDead", PropValue::Bool(false));
+        self.set_actor_property(character, "bPlaySpawnAnim", PropValue::Bool(false));
+        self.set_actor_property(character, "bPlayFirstSpawnAnim", PropValue::Bool(false));
+        self.set_actor_property(character, "bIsConnected", PropValue::Bool(true));
+        self.set_actor_property(
+            character,
+            "LinkedPlayerDataID",
+            PropValue::UInt64(cfg.player_id.max(1) as u64),
+        );
         if !cfg.tribe_name.is_empty() {
             self.set_actor_property(character, "TribeName", PropValue::Str(cfg.tribe_name.clone()));
         }
@@ -580,30 +611,54 @@ impl DedicatedNetServer {
             "ReplicatedMaxHealth",
             PropValue::Float(cfg.max_health),
         );
+        self.set_actor_property(character, "ReplicatedCurrentTorpor", PropValue::Float(0.0));
+        self.set_actor_property(character, "ReplicatedMaxTorpor", PropValue::Float(200.0));
         self.set_actor_property(character, "PlayerName", PropValue::Str(cfg.player_name.clone()));
 
         // Populate attached subobjects (`UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`,
         // `UCharacterMovementComponent`).
         self.set_subobject_property(character, status_component, "bIsActive", PropValue::Bool(true));
         self.set_subobject_property(character, status_component, "bReplicates", PropValue::Bool(true));
-        self.set_subobject_property(
-            character,
-            status_component,
-            "MaxStatusValues",
-            PropValue::Float(cfg.max_health),
-        );
+        let max_stats: [(&str, f32); 12] = [
+            ("MaxStatusValues", cfg.max_health),
+            ("MaxStatusValues[1]", 100.0),  // Stamina
+            ("MaxStatusValues[2]", 200.0),  // Torpidity
+            ("MaxStatusValues[3]", 100.0),  // Oxygen
+            ("MaxStatusValues[4]", 100.0),  // Food
+            ("MaxStatusValues[5]", 100.0),  // Water
+            ("MaxStatusValues[6]", 0.0),    // Temperature
+            ("MaxStatusValues[7]", cfg.max_inventory_weight), // Weight
+            ("MaxStatusValues[8]", 1.0),    // MeleeDamageMultiplier
+            ("MaxStatusValues[9]", 1.0),    // SpeedMultiplier
+            ("MaxStatusValues[10]", 0.0),   // TemperatureFortitude
+            ("MaxStatusValues[11]", 1.0),   // CraftingSpeedMultiplier
+        ];
+        for (prop, val) in max_stats {
+            self.set_subobject_property(character, status_component, prop, PropValue::Float(val));
+        }
         self.set_subobject_property(
             character,
             status_component,
             "BaseCharacterLevel",
             PropValue::Int32(cfg.base_character_level),
         );
-        self.set_subobject_property(
-            character,
-            status_component,
-            "ReplicatedCurrentStatusValues",
-            PropValue::Float(cfg.current_health),
-        );
+        let cur_stats: [(&str, f32); 12] = [
+            ("ReplicatedCurrentStatusValues", cfg.current_health),
+            ("ReplicatedCurrentStatusValues[1]", 100.0), // Stamina
+            ("ReplicatedCurrentStatusValues[2]", 0.0),   // Torpidity (awake)
+            ("ReplicatedCurrentStatusValues[3]", 100.0), // Oxygen
+            ("ReplicatedCurrentStatusValues[4]", 100.0), // Food
+            ("ReplicatedCurrentStatusValues[5]", 100.0), // Water
+            ("ReplicatedCurrentStatusValues[6]", 0.0),   // Temperature
+            ("ReplicatedCurrentStatusValues[7]", cfg.max_inventory_weight), // Weight
+            ("ReplicatedCurrentStatusValues[8]", 1.0),
+            ("ReplicatedCurrentStatusValues[9]", 1.0),
+            ("ReplicatedCurrentStatusValues[10]", 0.0),
+            ("ReplicatedCurrentStatusValues[11]", 1.0),
+        ];
+        for (prop, val) in cur_stats {
+            self.set_subobject_property(character, status_component, prop, PropValue::Float(val));
+        }
 
         self.set_subobject_property(character, inventory_component, "bIsActive", PropValue::Bool(true));
         self.set_subobject_property(character, inventory_component, "bReplicates", PropValue::Bool(true));
@@ -644,7 +699,15 @@ impl DedicatedNetServer {
         let _ = self.replicate_actor_for_client(cid, ps, self.sim_time);
         let _ = self.replicate_actor_for_client(cid, character, self.sim_time);
 
-        // Queue core UE 4.5 possession & state transition RPCs on `AShooterPlayerController`.
+        // Queue core UE 4.5 / ARK HUD, possession, camera & state transition RPCs on
+        // `AShooterPlayerController` (matching `AShooterGameMode::PostLogin` -> `ClientSetHUDAndInitUIScenes`
+        // + `ClientSetViewTarget` + `ClientRestart` + `ClientSetCameraMode("FirstPerson")` + `ClientGotoState`).
+        let _ = self.send_client_rpc(
+            cid,
+            pc,
+            "ClientSetHUDAndInitUIScenes",
+            &[PropValue::Object(reg.shooter_hud_class)],
+        );
         let default_transition = PropValue::Struct(vec![
             PropValue::Float(0.0),
             PropValue::Byte(0),
@@ -658,6 +721,12 @@ impl DedicatedNetServer {
             &[PropValue::Object(character), default_transition],
         );
         let _ = self.send_client_rpc(cid, pc, "ClientRestart", &[PropValue::Object(character)]);
+        let _ = self.send_client_rpc(
+            cid,
+            pc,
+            "ClientSetCameraMode",
+            &[PropValue::Name(NetName::Dynamic { name: "FirstPerson".into(), number: 0 })],
+        );
         let _ = self.send_client_rpc(
             cid,
             pc,
@@ -1588,6 +1657,41 @@ impl DedicatedNetServer {
             );
         }
         Ok(())
+    }
+
+    /// Sends a stock `AShooterPlayerController::ClientChatMessage` (`FieldNetIndex = 128`,
+    /// 13-field `FChatMessage` struct) to `connection_id` so the message renders on the client HUD.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_client_chat_message(
+        &mut self,
+        connection_id: u32,
+        pc_guid: NetworkGuid,
+        sender_name: &str,
+        sender_steam_name: &str,
+        sender_tribe_name: &str,
+        sender_id: u32,
+        message: &str,
+        sender_team_index: i32,
+        received_time: f64,
+        send_mode: u8,
+        user_id: &str,
+    ) -> Result<(), String> {
+        let chat_struct = PropValue::Struct(vec![
+            PropValue::Str(sender_name.to_string()),
+            PropValue::Str(sender_steam_name.to_string()),
+            PropValue::Str(sender_tribe_name.to_string()),
+            PropValue::UInt32(sender_id),
+            PropValue::Str(message.to_string()),
+            PropValue::Str(String::new()), // Receiver
+            PropValue::Int32(sender_team_index),
+            PropValue::Double(received_time),
+            PropValue::Byte(send_mode),
+            PropValue::UInt32(0), // RadioFrequency
+            PropValue::Byte(0),   // ChatType (0 = GlobalChatList)
+            PropValue::Object(NetworkGuid::INVALID), // SenderIcon
+            PropValue::Str(user_id.to_string()),
+        ]);
+        self.send_client_rpc(connection_id, pc_guid, "ClientChatMessage", &[chat_struct])
     }
 
     /// Runs one server replication tick (`UNetDriver::ServerReplicateActors`) for every joined
