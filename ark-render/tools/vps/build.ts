@@ -1,10 +1,11 @@
 // Delta-sync source pack, remote VPS Cargo build/check/test/sh/sync/pull/prune runner, and worktree workspace lifecycle.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { mainCheckout, WINDOWS_ONLY_TESTS } from "../lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
+import { computeCargoBuild, prebuiltOnBox, type OffBoxBuilder } from "./offbox.ts";
 import {
   collectTransitiveDeps,
   crateArtifacts,
@@ -208,6 +209,42 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
   throw new Error(`Unknown build target '${name}'. Discovered workspace targets: ${known.join(", ")}`);
 }
 
+/** Combines one or more `vps build` targets into a single Cargo invocation. */
+export function combineTargetSpecs(names: string[], repoDir = REPO): TargetSpec {
+  if (names.length === 0) return targetSpec("livemods", repoDir);
+  if (names.length === 1) return targetSpec(names[0]!, repoDir);
+  const specs = names.map((n) => targetSpec(n, repoDir));
+  const triples = new Set(specs.map((s) => s.triple ?? ""));
+  if (triples.size > 1) throw new Error(`Cannot mix Windows and Linux build targets: ${names.join(", ")}`);
+  if (specs.some((s) => s.manifestPath)) {
+    throw new Error(`Cannot combine standalone crate with other targets: ${names.join(", ")}`);
+  }
+  const seenArt = new Set<string>();
+  const artifacts: Array<{ pkg: string; file: string }> = [];
+  for (const s of specs) {
+    for (const a of s.artifacts) {
+      const k = `${a.pkg}:${a.file}`;
+      if (!seenArt.has(k)) {
+        seenArt.add(k);
+        artifacts.push(a);
+      }
+    }
+  }
+  const testBins: Record<string, string> = {};
+  for (const s of specs) Object.assign(testBins, s.testBins);
+  return {
+    packages: [...new Set(specs.flatMap((s) => s.packages))],
+    members: [...new Set(specs.flatMap((s) => s.members))],
+    paths: [...new Set(specs.flatMap((s) => s.paths))],
+    artifacts,
+    framePointers: specs.some((s) => s.framePointers),
+    triple: specs[0]!.triple,
+    env: specs.find((s) => s.env)?.env,
+    buildCargoArgs: specs.find((s) => s.buildCargoArgs)?.buildCargoArgs,
+    testBins,
+  };
+}
+
 /** Files a remote workspace build sends: the target's own paths plus every workspace member. The
  *  manifest lists every member, so a member not sent kept a stale Cargo.toml on the box (Dec 14:
  *  `vps test arkfix` failed on livemods' and panel's pre-helpers `../ark-contracts` paths), and the
@@ -215,10 +252,19 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
  *  arkfix's `crates/ark-net-fast`, which the workspace excludes). */
 export function workspaceFiles(paths: Iterable<string>, members: Iterable<string>, repoDir = REPO): string[] {
   const out: string[] = [];
+  for (const p of workspaceRoots(paths, members, repoDir)) collectFiles(p, out, repoDir);
+  return [...new Set(out)];
+}
+
+/**
+ * The files and dirs (relative to ark-render) workspaceFiles collects from. The box keeps `../` crates
+ * in a shared `/srv/ark/helpers`, so members' `../` deps are left out unless `allDeps` (a fresh copy,
+ * as compute builds, has nothing shared: ark-stream's ../helpers/steam-content was missing, Dec 14).
+ */
+export function workspaceRoots(paths: Iterable<string>, members: Iterable<string>, repoDir = REPO, allDeps = false): string[] {
   const memberDirs = [...members];
   const withDeps = collectTransitiveDeps(discoverWorkspace(repoDir), memberDirs).map((m) => m.dir);
-  for (const p of new Set([...paths, ...[...memberDirs, ...withDeps].filter((m) => !m.startsWith("../"))])) collectFiles(p, out, repoDir);
-  return [...new Set(out)];
+  return [...new Set([...paths, ...[...memberDirs, ...withDeps].filter((m) => allDeps || !m.startsWith("../"))])];
 }
 
 export function collectFiles(relPath: string, out: string[], repoDir = REPO) {
@@ -364,8 +410,13 @@ export function remoteArtifactPath(
  * `build ok` or `build FAILED (exit N)`: workers read builds through `| tail`, and a summary line
  * that looked the same either way read as success (Dec 13). `run` is the ssh runner (tests fake it).
  */
-export async function runBuild(args: string[], extraEnv?: Record<string, string>, run: typeof sshRun = sshRun): Promise<number> {
-  let target = "livemods";
+export async function runBuild(
+  args: string[],
+  extraEnv?: Record<string, string>,
+  run: typeof sshRun = sshRun,
+  offbox: OffBoxBuilder = computeCargoBuild,
+): Promise<number> {
+  const targets: string[] = [];
   let profile: "fast" | "release" | "" = "";
   let shrink = false;
   let payloadOnly = false;
@@ -376,7 +427,7 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
   let runTests = false;
 
   for (let i = 0; i < args.length; i++) {
-    const a = args[i];
+    const a = args[i]!;
     if (a === "--fast") {
       profile = "fast";
       shrink = false;
@@ -386,22 +437,24 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
     } else if (a === "--payload-only") payloadOnly = true;
     else if (a === "--no-download") noDownload = true;
     else if (a === "--test") runTests = true;
-    else if (a === "--workspace" && i + 1 < args.length) workspace = args[++i];
-    else if (a === "--install-to" && i + 1 < args.length) installTo = args[++i];
-    else if (a === "--testmap" && i + 1 < args.length) testmap = args[++i];
-    else if (!a.startsWith("-")) target = a;
+    else if (a === "--workspace" && i + 1 < args.length) workspace = args[++i]!;
+    else if (a === "--install-to" && i + 1 < args.length) installTo = args[++i]!;
+    else if (a === "--testmap" && i + 1 < args.length) testmap = args[++i]!;
+    else if (!a.startsWith("-")) targets.push(a);
     else {
       console.error(`Unknown option: ${a}`);
       return 1;
     }
   }
 
-  if (payloadOnly && target === "dll") target = "ark-payload";
+  if (targets.length === 0) targets.push("livemods");
+  if (payloadOnly && targets.length === 1 && targets[0] === "dll") targets[0] = "ark-payload";
+  const target = targets.join(",");
 
   const tStart = performance.now();
   let spec: TargetSpec;
   try {
-    spec = targetSpec(target);
+    spec = combineTargetSpecs(targets);
   } catch (e) {
     console.error(String(e instanceof Error ? e.message : e));
     return 1;
@@ -415,8 +468,29 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
   profile ||= spec.triple ? "release" : "fast";
   workspace ||= defaultWorkspace(spec.triple ? "dll" : "");
   const wsMembers = spec.triple ? [...new Set([...dllMembers(), ...spec.members])] : [...new Set([...linuxMembers(), ...spec.members])];
-  const files = workspaceFiles(spec.paths, wsMembers);
-  const { buf, rawBytes, wireBytes } = packWorkspaceFiles(files);
+
+  // Linux crates of the ark-render workspace compile on compute; the box only receives the files (offbox.ts).
+  const offBoxOk = !spec.triple && !spec.manifestPath && !runTests && !extraEnv && spec.members.length > 0 && spec.artifacts.length > 0;
+  const off = offBoxOk
+    ? await offbox({
+        packages: spec.packages,
+        profile,
+        artifacts: spec.artifacts.map((a) => a.file),
+        env: cargoEnv(spec, profile),
+        roots: workspaceRoots(spec.paths, wsMembers, REPO, true),
+        members: wsMembers,
+      })
+    : null;
+  let files: string[];
+  let buf: Buffer;
+  let rawBytes: number;
+  let wireBytes: number;
+  try {
+    files = off ? off.files : workspaceFiles(spec.paths, wsMembers);
+    ({ buf, rawBytes, wireBytes } = off ? packDeltaFiles(off.root, off.files) : packWorkspaceFiles(files));
+  } finally {
+    if (off) rmSync(off.root, { recursive: true, force: true });
+  }
   const tPack = performance.now();
 
   const pkgFlags = spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
@@ -426,13 +500,19 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
   const buildExtraFlags = extraCargoArgs.length ? " " + extraCargoArgs.map((a) => shQuote(a)).join(" ") : "";
   const env = cargoEnv(spec, profile);
 
-  if (!installTo && testmap) {
-    const art = spec.artifacts[0]?.file ?? "liblivemods.so";
-    installTo = `/srv/ark/testmaps/${testmap}/${art}`;
+  const installPairs: Array<{ file: string; dst: string }> = [];
+  if (installTo) {
+    if (spec.artifacts.length > 1) {
+      console.error(`REFUSED: --install-to takes one artifact, but '${target}' produces ${spec.artifacts.length} (${spec.artifacts.map((a) => a.file).join(", ")})`);
+      return 1;
+    }
+    if (spec.artifacts.length === 1) installPairs.push({ file: spec.artifacts[0]!.file, dst: installTo });
+  } else if (testmap) {
+    for (const a of spec.artifacts) installPairs.push({ file: a.file, dst: `/srv/ark/testmaps/${testmap}/${a.file}` });
   }
 
-  if (installTo) {
-    const normDst = installTo.replace(/\\/g, "/");
+  for (const { dst } of installPairs) {
+    const normDst = dst.replace(/\\/g, "/");
     if (
       normDst.startsWith("/srv/ark/bin/") ||
       normDst === "/srv/ark/bin" ||
@@ -440,24 +520,26 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
       normDst.startsWith("/usr/local/bin/")
     ) {
       console.error(
-        `REFUSED: cannot install a working-tree build to production path '${installTo}'.\n` +
+        `REFUSED: cannot install a working-tree build to production path '${dst}'.\n` +
           `Install into a testmap (--testmap <name>), or commit cleanly and run: bun tools/vps.ts deploy + ark stage + ark promote.`,
       );
       return 1;
     }
   }
 
-  const installCmd =
-    installTo && spec.artifacts.length > 0
-      ? `
+  const installCmd = installPairs.length
+    ? installPairs
+        .map(
+          ({ file, dst }) => `
 t_inst0=$(date +%s%3N)
-mkdir -p $(dirname ${shQuote(installTo)})
-cp ${shQuote(`${workspace}/target/${profileDir}/${spec.artifacts[0].file}`)} ${shQuote(`${installTo}.new`)}
-mv ${shQuote(`${installTo}.new`)} ${shQuote(installTo)}
+mkdir -p $(dirname ${shQuote(dst)})
+cp ${shQuote(`${workspace}/target/${profileDir}/${file}`)} ${shQuote(`${dst}.new`)}
+mv ${shQuote(`${dst}.new`)} ${shQuote(dst)}
 t_inst1=$(date +%s%3N)
-echo "[vps] installed ${spec.artifacts[0].file} -> ${installTo} ($((t_inst1 - t_inst0)) ms)"
-`
-      : "";
+echo "[vps] installed ${file} -> ${dst} ($((t_inst1 - t_inst0)) ms)"`,
+        )
+        .join("\n") + "\n"
+    : "";
 
   const testCmd = runTests
     ? spec.triple
@@ -490,17 +572,34 @@ echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
           .join("\n")
       : "";
 
-  const remoteScript = `${syncPrelude(workspace, wsMembers, "vps")}echo "[vps] unpack: $t_sync ms"
-${formatExtraExports(extraEnv)}
-t2=$(date +%s%3N)
+  const buildCmd = off
+    ? `${prebuiltOnBox(spec.packages, spec.artifacts.map((a) => a.file), profile)}
+echo "[vps] build (${profileFlag} ${spec.packages.join(",")}) on ${off.place}: ${off.ms} ms; the box got the files"`
+    : `t2=$(date +%s%3N)
 ${env} nice -n 5 cargo build ${profileFlag}${buildExtraFlags} ${pkgFlags}
 t3=$(date +%s%3N)
-echo "[vps] build (${profileFlag}${extraCargoArgs.length ? " +shrink" : ""} ${spec.packages.join(",")}): $((t3 - t2)) ms"
+echo "[vps] build (${profileFlag}${extraCargoArgs.length ? " +shrink" : ""} ${spec.packages.join(",")}): $((t3 - t2)) ms"`;
+
+  const remoteScript = `${syncPrelude(workspace, wsMembers, "vps")}echo "[vps] unpack: $t_sync ms"
+${formatExtraExports(extraEnv)}${buildCmd}
 ${testCmd}${installCmd}
 ${remoteStatsCmd || lsCmd}
 `;
 
-  const r = await run(`bash -c ${shQuote(remoteScript)}`, { input: buf });
+  const compiled = new Set<string>(off?.compiled ?? []);
+  let pending = "";
+  const r = await run(`bash -c ${shQuote(remoteScript)}`, {
+    input: buf,
+    onOutput: (chunk) => {
+      pending += chunk.toString("utf8");
+      const lines = pending.split(/\r?\n/);
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        const m = line.match(/^\s*Compiling (\S+) v/);
+        if (m) compiled.add(m[1]!);
+      }
+    },
+  });
   let status = r.status ?? 1;
   if (status === 0 && spec.triple && !noDownload) {
     for (const a of spec.artifacts) {
@@ -524,8 +623,9 @@ ${remoteStatsCmd || lsCmd}
   const totalMs = Math.round(tEnd - tStart);
   const packMs = Math.round(tPack - tStart);
   const profileLabel = `${profile}${extraCargoArgs.length ? "+shrink" : ""}`;
+  const rebuilt = compiled.size > 0 ? ` rebuilt: ${[...compiled].join(", ")}` : " (up to date)";
   console.log(
-    `[vps.ts] build ${status === 0 ? "ok" : `FAILED (exit ${status})`} target=${target} profile=${profileLabel} files=${files.length} (raw ${(rawBytes / 1024).toFixed(1)} KB -> wire ${(wireBytes / 1024).toFixed(1)} KB) pack=${packMs}ms total=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`,
+    `[vps.ts] build ${status === 0 ? "ok" : `FAILED (exit ${status})`} target=${target} profile=${profileLabel} files=${files.length} (raw ${(rawBytes / 1024).toFixed(1)} KB -> wire ${(wireBytes / 1024).toFixed(1)} KB) pack=${packMs}ms total=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)${rebuilt}`,
   );
   return status;
 }
