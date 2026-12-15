@@ -142,9 +142,15 @@ pub fn format(c: &Census) -> String {
     out
 }
 
-/// A creature or a player's body: the census lists where each one stands.
+/// A creature or a player's body: the census lists where each one stands and its health/torpor.
 fn is_creature_class(class: &str) -> bool {
     class.contains("_Character_") || class.starts_with("PlayerPawn")
+}
+
+/// Non-creature world content whose exact placement also matters to players (bee hives and dropped
+/// items, whether saved or `bPreventSaving`).
+fn is_placed_world_item(class: &str) -> bool {
+    class == "BeeHive_C" || class.starts_with("DroppedItem")
 }
 
 /// What the census needs to know about one class, worked out once per class.
@@ -153,6 +159,7 @@ struct ClassInfo {
     is_crate: bool,
     is_volume: bool,
     creature: bool,
+    world_item: bool,
     runtime: u8,
     count: Count,
 }
@@ -169,6 +176,9 @@ pub fn take(world: usize, dump: &[String]) -> (Census, String) {
     let mut dumped = String::new();
     let mut dumps = 0usize;
     ark_server_abi::world::for_each_actor(world, |a| {
+        if unsafe { ark_server_abi::ue::is_pending_kill(a) } || crate::handover_carry::is_unsaved_wild_corpse(a) {
+            return;
+        }
         let cls = reflect::obj_class(a);
         let info = classes.entry(cls).or_insert_with(|| {
             let name = reflect::class_name(a);
@@ -176,6 +186,7 @@ pub fn take(world: usize, dump: &[String]) -> (Census, String) {
                 is_crate: reflect::is_a(a, SUPPLY_CRATE),
                 is_volume: reflect::is_a(a, CRATE_VOLUME),
                 creature: is_creature_class(&name),
+                world_item: is_placed_world_item(&name),
                 runtime: if PER_CONNECTION.iter().any(|&b| reflect::is_a(a, b)) { 2 } else { u8::from(save_writes(a) == Some(false)) },
                 name,
                 count: Count::default(),
@@ -200,7 +211,7 @@ pub fn take(world: usize, dump: &[String]) -> (Census, String) {
                 volume: if vol == 0 { String::new() } else { reflect::obj_name(vol) },
             });
         }
-        if (info.creature || unsaved) && info.runtime == 0 {
+        if (info.creature || info.world_item || unsaved) && info.runtime == 0 {
             let status = if info.creature { crate::handover_carry::status_values(a).map(|s| [s[0], s[2]]) } else { None };
             c.placed.push(Placed { class: info.name.clone(), name: reflect::obj_name(a), at: crate::handover_carry::world_location(a), unsaved, status });
         }

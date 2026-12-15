@@ -101,11 +101,33 @@ pub fn pawn_of(pc: *mut c_void) -> *mut c_void {
 /// the [`Survivor`] handle this mints, never through [`pawn_of`].
 pub struct ClientSurvivorAccess;
 
+/// Whether `pc` is an `AShooterPlayerController` (and not the smaller 2152-byte placeholder
+/// `APlayerController` `ULocalPlayer::SpawnPlayActor` spawns during `LoadMap` / `keep_world`
+/// reconnects before the server replicates its own controller). Calling `AShooterPlayerController`
+/// methods such as `GetPlayerCharacter` (`+0xB14`) on the placeholder reads past its allocation.
+pub fn is_shooter_player_controller(pc: *mut c_void) -> bool {
+    use game_toolkit::{call::GameFn, ptr::GamePtr};
+    type StaticClassFn = unsafe extern "system" fn() -> *const c_void;
+    type IsAFn = unsafe extern "system" fn(*const c_void, *const c_void) -> bool;
+    static FNS: OnceLock<Option<(GameFn<StaticClassFn>, GameFn<IsAFn>)>> = OnceLock::new();
+    let fns = FNS.get_or_init(|| {
+        let sc = sym("?StaticClass@AShooterPlayerController@@SAPEAVUClass@@XZ").and_then(GameFn::from_addr)?;
+        let isa = sym("?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z").and_then(GameFn::from_addr)?;
+        Some((sc, isa))
+    });
+    let (Some((sc, isa)), Some(pc)) = (fns, GamePtr::<c_void>::from_ptr(pc)) else { return false };
+    let cls = unsafe { sc.as_fn()() };
+    GamePtr::<c_void>::from_ptr(cls).is_some_and(|cls| unsafe { isa.as_fn()(pc.as_ptr(), cls.as_ptr()) })
+}
+
 impl ark_modkit::SurvivorAccess for ClientSurvivorAccess {
     type PlayerController = *mut c_void;
     type Ptr = *mut c_void;
 
     fn resolve_survivor_ptr(pc: *mut c_void) -> Option<*mut c_void> {
+        if !is_shooter_player_controller(pc) {
+            return None;
+        }
         use game_toolkit::{call::GameFn, ptr::GamePtr};
         type GetPlayerCharacter = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
         static F: OnceLock<Option<GameFn<GetPlayerCharacter>>> = OnceLock::new();

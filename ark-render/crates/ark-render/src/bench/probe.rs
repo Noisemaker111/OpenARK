@@ -67,11 +67,14 @@ pub(super) fn player_name(f: &Fields, pc: *mut c_void) -> Option<String> {
 }
 
 
-/// The local player's controller in a joined or hosted game, never the main menu's.
+/// The local player's `AShooterPlayerController` in a joined or hosted game, never the main menu's
+/// or the plain `APlayerController` placeholder `SpawnPlayActor` creates before the server
+/// replicates its controller (Stage 106: `GetPlayerCharacter` at `+0xB14` reads past the 2152-byte
+/// placeholder).
 pub(super) fn controller(e: &Engine) -> Option<*mut c_void> {
     let pc = any_controller(e)?;
     let mode = e.net_mode.map(|f| unsafe { f(pc) });
-    in_game(hosting(), mode).then_some(pc)
+    (in_game(hosting(), mode) && crate::ue::is_shooter_player_controller(pc)).then_some(pc)
 }
 
 /// Whether a controller in a world of net mode `mode` is the game's player. A client joining

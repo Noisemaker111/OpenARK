@@ -34,7 +34,7 @@ use ark_server_abi::reflect_call::{ReflectValue, call_ufunc, get_prop_by_path};
 use ark_server_abi::ue::{FRotator, FVector, WeakPtr, is_pending_kill, is_valid_uobj, tarray_push_obj, weak_get, weak_of};
 use ark_server_abi::{reflect, world};
 use game_toolkit::ptr::GamePtr;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -89,13 +89,15 @@ pub struct CarriedCrate {
 }
 
 /// One actor the standby already has from warm.ark, as it is on the old server now: where it stands
-/// (root world location and rotation) and, for a creature, its current status values.
+/// (root world location and rotation), a creature's current status values, and whether a burrowing
+/// creature (`Purlovia`: `isBuried`) is buried.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
     pub name: String,
     pub at: [f32; 3],
     pub rot: [f32; 3],
     pub status: Option<[f32; STATUS_VALUES]>,
+    pub buried: Option<bool>,
 }
 
 /// `UPrimalCharacterStatusComponent::CurrentStatusValues`: health, stamina, torpor, oxygen, food,
@@ -111,6 +113,16 @@ pub struct Carry {
     /// whole delta and `placed`, `replaced` and `gone` are complete.
     pub warm: bool,
     pub crates: Vec<CarriedCrate>,
+    /// Non-crate carried actors whose `bPreventSaving` was cleared for the handover save and must
+    /// be restored to `true` after the delta load (e.g. `DroppedItemGenericLowQuality_C`).
+    pub restore_unsaved: Vec<String>,
+    /// Wild creatures saved into `delta.ark` (not in `warm.ark`) with `bUseWildRandomScale` (e.g.
+    /// newly spawned Coelacanths): stock `UWorld::LoadFromFile` clamps their health to unscaled
+    /// max health, so `after_delta_load` restores their exact `CurrentStatusValues`.
+    pub delta_status: Vec<(String, [f32; STATUS_VALUES])>,
+    /// Warm.ark actors that had `Buff_Bloodrage_C` on the old server (usually empty; Carcharos
+    /// spawn a transient `Buff_Bloodrage_C` on warm.ark `BeginPlay` that expires after ~30 s).
+    pub bloodrage: Vec<String>,
     pub placed: Vec<Placed>,
     /// In warm.ark, but the save has them whole (something now points at them, or a player changed
     /// more than where they stand): the standby's copy goes before the delta load.
@@ -222,19 +234,33 @@ fn join(v: &[f32], decimals: usize) -> String {
 
 /// `handover-carry.txt`: `carry v4 actors=N warm=0|1`, then per crate
 /// `K<TAB>name<TAB>class<TAB>volume<TAB>x<TAB>y<TAB>z<TAB>drop` (`drop`: `-` when it has landed,
-/// else `x,y,z,position` of its drop matinee), per held-back actor
-/// `W<TAB>name<TAB>x,y,z<TAB>pitch,yaw,roll<TAB>status` (`status`: 12 values or `-`), and
+/// else `x,y,z,position` of its landing spot and drop matinee), per non-crate unsaved carried actor
+/// `U<TAB>name`, per held-back actor
+/// `W<TAB>name<TAB>x,y,z<TAB>pitch,yaw,roll<TAB>status[<TAB>buried]` (`status`: 12 values or `-`,
+/// `buried`: `0` / `1` when the actor has `isBuried`), and
 /// `R<TAB>name` / `G<TAB>name` per replaced / gone warm.ark actor.
 pub fn format(c: &Carry) -> String {
-    let mut out = String::with_capacity(64 + 96 * c.placed.len());
+    let mut out = String::with_capacity(64 + 96 * c.placed.len() + 48 * c.restore_unsaved.len());
     out.push_str(&format!("carry v4 actors={} warm={}\n", c.actors, u8::from(c.warm)));
     for k in &c.crates {
         let drop = k.drop.map_or("-".to_string(), |d| format!("{:.0},{:.0},{:.0},{:.4}", d.landing[0], d.landing[1], d.landing[2], d.at));
         out.push_str(&format!("K\t{}\t{}\t{}\t{:.0}\t{:.0}\t{:.0}\t{drop}\n", k.name, k.class, k.volume, k.at[0], k.at[1], k.at[2]));
     }
+    for n in &c.restore_unsaved {
+        out.push_str(&format!("U\t{n}\n"));
+    }
+    for (n, s) in &c.delta_status {
+        out.push_str(&format!("D\t{n}\t{}\n", join(s, 3)));
+    }
+    for n in &c.bloodrage {
+        out.push_str(&format!("B\t{n}\n"));
+    }
     for p in &c.placed {
         let status = p.status.map_or("-".to_string(), |s| join(&s, 3));
-        out.push_str(&format!("W\t{}\t{}\t{}\t{status}\n", p.name, join(&p.at, 2), join(&p.rot, 3)));
+        match p.buried {
+            Some(b) => out.push_str(&format!("W\t{}\t{}\t{}\t{status}\t{}\n", p.name, join(&p.at, 2), join(&p.rot, 3), u8::from(b))),
+            None => out.push_str(&format!("W\t{}\t{}\t{}\t{status}\n", p.name, join(&p.at, 2), join(&p.rot, 3))),
+        }
     }
     for n in &c.replaced {
         out.push_str(&format!("R\t{n}\n"));
@@ -263,10 +289,22 @@ pub fn parse(text: &str) -> Option<Carry> {
                 }
                 c.crates.push(CarriedCrate { name: f[1].into(), class: f[2].into(), volume: f[3].into(), at: [x, y, z], drop: d });
             }
-            ("W", 5) => {
+            ("U", 2) => c.restore_unsaved.push(f[1].into()),
+            ("D", 3) => {
+                if let Some(s) = floats(f[2]) {
+                    c.delta_status.push((f[1].into(), s));
+                }
+            }
+            ("B", 2) => c.bloodrage.push(f[1].into()),
+            ("W", 5 | 6) => {
                 let (Some(at), Some(rot)) = (floats(f[2]), floats(f[3])) else { continue };
                 let status = if f[4] == "-" { None } else { floats(f[4]) };
-                c.placed.push(Placed { name: f[1].into(), at, rot, status });
+                let buried = f.get(5).and_then(|&v| match v {
+                    "0" => Some(false),
+                    "1" => Some(true),
+                    _ => None,
+                });
+                c.placed.push(Placed { name: f[1].into(), at, rot, status, buried });
             }
             ("R", 2) => c.replaced.push(f[1].into()),
             ("G", 2) => c.gone.push(f[1].into()),
@@ -282,6 +320,13 @@ fn carried(actor: usize) -> bool {
 
 pub(crate) fn unsaved(actor: usize) -> bool {
     reflect::get_bool(actor, PREVENT_SAVING) == Some(true)
+}
+
+/// Wild creature corpses (`APrimalCharacter::AllowSaving`: `IsDead() && TargetingTeam <= 50000`)
+/// are never written by `UWorld::SaveToFile`; tames and players (`TargetingTeam > 50000`) are.
+pub(crate) fn is_unsaved_wild_corpse(actor: usize) -> bool {
+    reflect::get_bool(actor, "bIsDead") == Some(true)
+        && reflect::get::<i32>(actor, "TargetingTeam").unwrap_or(0) <= 50_000
 }
 
 /// Where an actor stands in the world (its root's world location; a dropping crate's relative
@@ -308,6 +353,31 @@ pub(crate) fn volume_crates(v: usize) -> Option<(i32, i32)> {
 fn read_weak(obj: usize, field: &'static str) -> usize {
     let Some(off) = reflect::offset(obj, field) else { return 0 };
     GamePtr::<u8>::new(obj).and_then(|p| p.read_at::<WeakPtr>(off)).map_or(0, |w| weak_get(&w))
+}
+
+/// Reads or updates `UInterpTrackInstMove::ResetLocation` on every move track bound by `matinee`.
+/// `AMatineeActor` evaluates `ResetLocation + curve(InterpPosition)` on every tick and `SetPosition`.
+fn matinee_move_tracks(matinee: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let Some(gi_off) = reflect::offset(matinee, "GroupInst") else { return out };
+    let Some(mp) = GamePtr::<u8>::new(matinee) else { return out };
+    let (Some(gi_data), Some(gi_num)) = (mp.read_at::<usize>(gi_off), mp.read_at::<i32>(gi_off + 8)) else { return out };
+    let Some(gi_arr) = GamePtr::<u8>::new(gi_data) else { return out };
+    for i in 0..gi_num.clamp(0, 64) as usize {
+        let Some(gi) = gi_arr.read_at::<usize>(i * 8).filter(|&p| unsafe { is_valid_uobj(p) }) else { continue };
+        let Some(ti_off) = reflect::offset(gi, "TrackInst") else { continue };
+        let Some(gip) = GamePtr::<u8>::new(gi) else { continue };
+        let (Some(ti_data), Some(ti_num)) = (gip.read_at::<usize>(ti_off), gip.read_at::<i32>(ti_off + 8)) else { continue };
+        let Some(ti_arr) = GamePtr::<u8>::new(ti_data) else { continue };
+        for j in 0..ti_num.clamp(0, 64) as usize {
+            if let Some(ti) = ti_arr.read_at::<usize>(j * 8).filter(|&p| unsafe { is_valid_uobj(p) })
+                && reflect::is_a(ti, "InterpTrackInstMove")
+            {
+                out.push(ti);
+            }
+        }
+    }
+    out
 }
 
 /// The matinee that drives a crate's drop (`AActor::ControllingMatineeActors`), while it drops.
@@ -356,18 +426,20 @@ pub fn parse_warm_list(text: &str) -> Option<Vec<String>> {
     (lines.next()? == "warm-actors v1").then(|| lines.filter(|l| !l.is_empty()).map(str::to_string).collect())
 }
 
-const WARM_STATE_MAGIC: &[u8; 4] = b"WS1\n";
-/// Location, rotation and status values per actor.
-const SNAP_FLOATS: usize = 6 + STATUS_VALUES;
+const WARM_STATE_MAGIC: &[u8; 4] = b"WS2\n";
+/// Location, rotation, status values and buried state (`isBuried`: 0.0 / 1.0 / NaN) per actor.
+const SNAP_FLOATS: usize = 6 + STATUS_VALUES + 1;
 
-/// One warm.ark actor's place and status as `[x, y, z, pitch, yaw, roll, status...]` (status NaN
-/// for an actor without one).
+/// One warm.ark actor's place, status and buried state as `[x, y, z, pitch, yaw, roll, status..., buried]`.
 fn snapshot_of(p: &Placed) -> [f32; SNAP_FLOATS] {
     let mut s = [f32::NAN; SNAP_FLOATS];
     s[..3].copy_from_slice(&p.at);
     s[3..6].copy_from_slice(&p.rot);
     if let Some(v) = p.status {
-        s[6..].copy_from_slice(&v);
+        s[6..6 + STATUS_VALUES].copy_from_slice(&v);
+    }
+    if let Some(b) = p.buried {
+        s[6 + STATUS_VALUES] = if b { 1.0 } else { 0.0 };
     }
     s
 }
@@ -461,14 +533,14 @@ fn array_len(obj: usize, field: &'static str) -> i32 {
 // ~700 in stasis (h106 r4, Dec 14 2026). The standby's own snapshot (standby_snapshot) replaced it.
 
 /// Why a warm.ark actor cannot stay the standby's copy plus where it stands: something the save
-/// writes now points at it (a buff, a rider, an item in its inventory), or a player changed more
-/// than its place and status (knocked out, taming). `None`: it can. Torpor alone is a status
+/// writes now points at it (a saved buff, a rider, an item in its inventory), or a player changed
+/// more than its place and status (knocked out, taming). `None`: it can. Torpor alone is a status
 /// value the carry restores (124 wild dinos on h106 had some, Dec 14 2026).
-fn needs_whole(a: usize) -> Option<&'static str> {
+fn needs_whole(a: usize, saved_buff_hosts: &HashSet<usize>) -> Option<&'static str> {
     if root_of(a).and_then(|r| reflect::get::<usize>(r, "AttachParent")).is_some_and(|p| p != 0) {
         return Some("attached");
     }
-    if array_len(a, "Buffs") > 0 {
+    if saved_buff_hosts.contains(&a) {
         return Some("buffs");
     }
     if read_weak(a, "CarriedCharacter") != 0 {
@@ -486,10 +558,12 @@ fn needs_whole(a: usize) -> Option<&'static str> {
     None
 }
 
-/// Where an actor stands now: root world location and rotation, and a creature's status values.
+/// Where an actor stands now: root world location and rotation, a creature's status values, and
+/// `isBuried` on burrowing creatures (Purlovia rolls `chanceToBuryOnUnstasis = 0.65` on boot).
 fn placed_now(a: usize, name: String) -> Placed {
     let rot = root_of(a).and_then(|r| reflect::get::<[f32; 3]>(r, "RelativeRotation")).unwrap_or_default();
-    Placed { name, at: world_location(a), rot, status: status_values(a) }
+    let buried = reflect::get_bool(a, "isBuried");
+    Placed { name, at: world_location(a), rot, status: status_values(a), buried }
 }
 
 /// Old server, game thread, right before the handover's `SaveWorld`.
@@ -510,17 +584,55 @@ pub fn before_save() -> Cleared {
     let warm_total = warm.as_ref().map_or(0, |w| w.len());
     let standby = take_warm_state(warm_total);
     let t_list = t0.elapsed().as_secs_f64() * 1e3;
+    // Actors referenced by a saved buff (`!bPreventSaving`, e.g. Shiny wild buffs): `APrimalCharacter::Buffs`
+    // is not a UProperty, so discover them from live `APrimalBuff::Instigator` instead.
+    // Also note any creature that genuinely carries `Buff_Bloodrage_C` on the old server.
+    let mut saved_buff_hosts: HashSet<usize> = HashSet::new();
+    let mut bloodrage_hosts: HashSet<usize> = HashSet::new();
+    if warm.is_some() {
+        world::for_each_actor(world, |a| {
+            if reflect::is_a(a, "PrimalBuff")
+                && let Some(host) = reflect::get::<usize>(a, "Instigator")
+                && host != 0
+            {
+                if !unsaved(a) {
+                    saved_buff_hosts.insert(host);
+                } else if reflect::is_a(a, "Buff_Bloodrage_C") {
+                    bloodrage_hosts.insert(host);
+                }
+            }
+        });
+    }
     let mut carry = Carry { warm: warm.is_some(), ..Carry::default() };
     let mut why: HashMap<&'static str, usize> = HashMap::new();
     let mut same = 0usize;
     world::for_each_actor(world, |a| {
         if !carried(a) {
             let Some(w) = warm.as_mut() else { return };
-            let Some(key) = w.find(a) else { return };
+            let Some(key) = w.find(a) else {
+                // Newly spawned scaled wild creature (e.g. Coelacanth): goes into delta.ark,
+                // where stock LoadFromFile clamps health to unscaled max health. Skip wild corpses
+                // that APrimalCharacter::AllowSaving refuses to write.
+                if !is_unsaved_wild_corpse(a)
+                    && reflect::get_bool(a, "bUseWildRandomScale") == Some(true)
+                    && let Some(sv) = status_values(a)
+                {
+                    carry.delta_status.push((reflect::obj_name(a), sv));
+                }
+                return;
+            };
+            // A warm.ark wild creature that died during warm-up is now an unsaved corpse: leave it
+            // in `warm` so `carry.gone` retires the standby's living copy instead of resurrecting it.
+            if is_unsaved_wild_corpse(a) {
+                return;
+            }
             let at = w.index_of(key);
             w.remove(key);
             let name = || w.name_of(key);
-            if let Some(reason) = needs_whole(a) {
+            if bloodrage_hosts.contains(&a) {
+                carry.bloodrage.push(name());
+            }
+            if let Some(reason) = needs_whole(a, &saved_buff_hosts) {
                 *why.entry(reason).or_default() += 1;
                 carry.replaced.push(name());
                 return;
@@ -546,11 +658,15 @@ pub fn before_save() -> Cleared {
             return;
         }
         seen += 1;
+        let is_crate = reflect::is_a(a, SUPPLY_CRATE);
         if unsaved(a) && reflect::set_bool(a, PREVENT_SAVING, false) {
             cleared.push(a);
+            if !is_crate {
+                carry.restore_unsaved.push(reflect::obj_name(a));
+            }
         }
         // Every crate, saved or not: the new server links each one back to its volume.
-        if reflect::is_a(a, SUPPLY_CRATE) {
+        if is_crate {
             found.push(a);
         }
     });
@@ -562,10 +678,22 @@ pub fn before_save() -> Cleared {
         .map(|&a| {
             let vol = read_weak(a, CRATE_LINK);
             // A drop at its end has landed (its crate only waits for the matinee to let go).
+            // `UInterpTrackInstMove::ResetLocation` is the exact ground anchor `AMatineeActor`
+            // evaluates relative to (`ResetLocation + curve(InterpPosition)`); `InitialLoc` is
+            // the blueprint copy.
             let drop = drop_matinee(a)
                 .map(|m| (m, reflect::get::<f32>(m, "InterpPosition").unwrap_or(0.0)))
                 .filter(|&(m, at)| !matches!(get_prop_by_path(m, "MatineeData.InterpLength"), Ok(ReflectValue::Float(len)) if f64::from(at) >= len - 0.01))
-                .map(|(m, at)| Drop { landing: world_location(m), at });
+                .map(|(m, at)| {
+                    let track_reset = matinee_move_tracks(m)
+                        .into_iter()
+                        .find_map(|ti| reflect::get::<[f32; 3]>(ti, "ResetLocation"))
+                        .filter(|l| l.iter().any(|&v| v.abs() > 1e-2));
+                    let landing = track_reset
+                        .or_else(|| reflect::get::<[f32; 3]>(a, "InitialLoc").filter(|l| l.iter().any(|&v| v.abs() > 1e-2)))
+                        .unwrap_or_else(|| world_location(a));
+                    Drop { landing, at }
+                });
             CarriedCrate {
                 name: reflect::obj_name(a),
                 class: reflect::class_name(a),
@@ -651,27 +779,62 @@ pub fn before_delta_load(world: usize, delta: &str) -> bool {
     let mut own = Vec::new();
     let mut wanted = NameSet::new(carry.placed.iter().map(|p| p.name.as_str()).chain(carry.replaced.iter().chain(&carry.gone).map(String::as_str)));
     let mut by_key: HashMap<(usize, i32), usize> = HashMap::new();
+    let mut buffs_by_host: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut bloodrage_keep = NameSet::new(carry.bloodrage.iter().map(String::as_str));
+    let mut extra_bloodrage = Vec::new();
     world::for_each_actor(world, |a| {
         if carried(a) && unsaved(a) {
             own.push(a);
-        } else if wanted.len() > 0
-            && let Some(k) = wanted.find(a)
-        {
-            by_key.insert(k, a);
+        } else {
+            if reflect::is_a(a, "PrimalBuff")
+                && let Some(host) = reflect::get::<usize>(a, "Instigator")
+                && host != 0
+            {
+                if reflect::is_a(a, "Buff_Bloodrage_C") && bloodrage_keep.find(host).is_none() {
+                    extra_bloodrage.push(a);
+                } else {
+                    buffs_by_host.entry(host).or_default().push(a);
+                }
+            }
+            if wanted.len() > 0
+                && let Some(k) = wanted.find(a)
+            {
+                by_key.insert(k, a);
+            }
         }
     });
     let actor_of = |n: &str| wanted.key_of(n).and_then(|k| by_key.get(&k).copied());
     let t_scan = t0.elapsed().as_secs_f64() * 1e3;
     let mut retired = 0usize;
     let destroyed = own.iter().filter(|&&a| retire(world, a, next_retired(&mut retired))).count();
-    let (mut out, mut missing_out) = (0usize, 0usize);
-    for n in carry.replaced.iter().chain(&carry.gone) {
-        match actor_of(n) {
-            Some(a) if retire(world, a, next_retired(&mut retired)) => out += 1,
-            _ => missing_out += 1,
+    let (mut out, mut missing_out, mut retired_buffs) = (0usize, 0usize, 0usize);
+    for b in extra_bloodrage {
+        if unsafe { is_valid_uobj(b) } {
+            world::deactivate_primal_buff(b);
+            retired_buffs += usize::from(retire(world, b, next_retired(&mut retired)));
         }
     }
-    let (mut moved, mut restored, mut missing) = (0usize, 0usize, 0usize);
+    for n in carry.replaced.iter().chain(&carry.gone) {
+        match actor_of(n) {
+            Some(a) => {
+                if let Some(bs) = buffs_by_host.remove(&a) {
+                    for b in bs {
+                        if unsafe { is_valid_uobj(b) } {
+                            world::deactivate_primal_buff(b);
+                            retired_buffs += usize::from(retire(world, b, next_retired(&mut retired)));
+                        }
+                    }
+                }
+                if retire(world, a, next_retired(&mut retired)) {
+                    out += 1;
+                } else {
+                    missing_out += 1;
+                }
+            }
+            None => missing_out += 1,
+        }
+    }
+    let (mut moved, mut restored, mut buried_on, mut buried_off, mut missing) = (0usize, 0usize, 0usize, 0usize, 0usize);
     for p in &carry.placed {
         let Some(a) = actor_of(&p.name) else {
             missing += 1;
@@ -689,9 +852,44 @@ pub fn before_delta_load(world: usize, delta: &str) -> bool {
         {
             restored += usize::from(reflect::set::<[f32; STATUS_VALUES]>(sc, "CurrentStatusValues", want));
         }
+        if let Some(want_buried) = p.buried
+            && now.buried != Some(want_buried)
+        {
+            if want_buried {
+                let was_stasised = reflect::get_bool(a, "bStasised") == Some(true);
+                if was_stasised {
+                    reflect::set_bool(a, "bStasised", false);
+                }
+                let _ = call_ufunc(a, "Bury", &[], &[ReflectValue::Bool(false)]);
+                if reflect::get_bool(a, "isBuried") != Some(true) {
+                    let _ = call_ufunc(a, "FastBury", &[], &[]);
+                }
+                if reflect::get_bool(a, "isBuried") != Some(true) {
+                    let _ = call_ufunc(a, "OnBuried", &[], &[]);
+                }
+                if was_stasised {
+                    reflect::set_bool(a, "bStasised", true);
+                }
+                if reflect::get_bool(a, "isBuried") == Some(true) {
+                    buried_on += 1;
+                }
+            } else {
+                let _ = call_ufunc(a, "ComeOut_Normal", &[], &[ReflectValue::Bool(false)]);
+                reflect::set_bool(a, "isBuried", false);
+                if let Some(bs) = buffs_by_host.remove(&a) {
+                    for b in bs {
+                        if unsafe { is_valid_uobj(b) } && reflect::is_a(b, "Buff_PurloviaBury_C") {
+                            world::deactivate_primal_buff(b);
+                            retired_buffs += usize::from(retire(world, b, next_retired(&mut retired)));
+                        }
+                    }
+                }
+                buried_off += 1;
+            }
+        }
     }
     eprintln!(
-        "arkfix: handover carry: destroyed {destroyed} of the standby's own {} carried-class actors; warm.ark actors: {out} taken out ({} saved whole, {} gone, {missing_out} not found), {moved} moved and {restored} status restored of {} ({missing} not found); {:.1} ms (scan {t_scan:.1})",
+        "arkfix: handover carry: destroyed {destroyed} of the standby's own {} carried-class actors; warm.ark actors: {out} taken out ({} saved whole, {} gone, {missing_out} not found, {retired_buffs} buffs retired), {moved} moved, {restored} status restored, {buried_on} buried, {buried_off} unburied of {} ({missing} not found); {:.1} ms (scan {t_scan:.1})",
         own.len(),
         carry.replaced.len(),
         carry.gone.len(),
@@ -721,20 +919,42 @@ fn crates_and_volumes(world: usize) -> (HashMap<String, usize>, HashMap<String, 
 }
 
 /// New server, after `LoadFromFile` and before the loaded actors' `BeginPlay`: a crate that had
-/// landed on the old server is marked landed; every crate's replayed drop is watched for.
+/// landed on the old server is marked landed; a crate still dropping is placed on its ground
+/// landing spot (`InitialLoc`) so `BeginPlay` anchors the drop matinee there instead of mid-air.
 pub fn after_delta_read(world: usize, delta: &str) {
-    let Some(want) = read_carry(delta).map(|c| c.crates) else { return };
+    let Some(carry) = read_carry(delta) else { return };
+    let want = carry.crates;
     let (crates, _) = crates_and_volumes(world);
+    let mut unsaved_seen = NameSet::new(carry.restore_unsaved.iter().map(String::as_str));
+    if unsaved_seen.len() > 0 {
+        world::for_each_actor(world, |a| {
+            if let Some(k) = unsaved_seen.find(a) {
+                unsaved_seen.remove(k);
+            }
+        });
+        let missing_read = unsaved_seen.remaining();
+        if !missing_read.is_empty() {
+            eprintln!("arkfix: handover carry: {} unsaved carried actor(s) missing right after LoadFromFile: {}", missing_read.len(), missing_read.join(", "));
+        }
+    }
     let mut watch = Vec::new();
+    let mut anchored = 0usize;
     for k in &want {
         let Some(&c) = crates.get(&k.name) else { continue };
-        if k.drop.is_none() {
+        if let Some(d) = k.drop {
+            if let Some(root) = root_of(c) {
+                reflect::set::<[f32; 3]>(root, "RelativeLocation", d.landing);
+            }
+            let yaw = world::actor_location_yaw(c).map_or(0.0, |(_, y)| y);
+            let l = FVector { x: d.landing[0], y: d.landing[1], z: d.landing[2] };
+            anchored += usize::from(world::teleport_actor(c, l, FRotator { pitch: 0.0, yaw, roll: 0.0 }, true));
+        } else {
             reflect::set_bool(c, CRATE_LANDED, true);
             reflect::set::<usize>(c, CRATE_DROP_CLASS, 0);
         }
         watch.push((c, k.name.clone(), k.drop.map(|d| d.at)));
     }
-    eprintln!("arkfix: handover carry: watching {} crates for a replayed drop", watch.len());
+    eprintln!("arkfix: handover carry: watching {} crates for a replayed drop ({anchored} anchored at InitialLoc before BeginPlay)", watch.len());
     *DROPS.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), watch));
     DROPS_PENDING.store(true, Ordering::Release);
 }
@@ -784,12 +1004,44 @@ pub fn on_tick() {
     }
 }
 
-/// New server, after the delta load: each carried crate goes back to its volume, and one still
-/// dropping onto its landing spot (its drop matinee then starts there).
+/// New server, after the delta load: each carried crate goes back to its volume and any dropping
+/// crate's matinee is immediately jumped to its old progress (so it is already at its mid-air spot
+/// before the handover census or first tick); non-crate unsaved carried actors get `bPreventSaving`
+/// restored.
 pub fn after_delta_load(world: usize, delta: &str) {
-    let Some(want) = read_carry(delta).map(|c| c.crates) else { return };
+    let Some(carry) = read_carry(delta) else { return };
+    let want = carry.crates;
     let (crates, volumes) = crates_and_volumes(world);
-    let (mut linked, mut missing, mut no_volume, mut regen, mut dropping) = (0, 0, 0, 0, 0);
+    let mut restored_unsaved = 0usize;
+    let mut restored_delta_status = 0usize;
+    if !carry.restore_unsaved.is_empty() || !carry.delta_status.is_empty() {
+        let mut names = NameSet::new(carry.restore_unsaved.iter().map(String::as_str));
+        let mut status_names = NameSet::new(carry.delta_status.iter().map(|(n, _)| n.as_str()));
+        world::for_each_actor(world, |a| {
+            if names.len() > 0
+                && let Some(k) = names.find(a)
+            {
+                names.remove(k);
+                restored_unsaved += usize::from(reflect::set_bool(a, PREVENT_SAVING, true));
+            }
+            if status_names.len() > 0
+                && let Some(k) = status_names.find(a)
+                && let Some(idx) = status_names.index_of(k)
+            {
+                status_names.remove(k);
+                if let Some(sc) = status_component(a) {
+                    restored_delta_status += usize::from(reflect::set::<[f32; STATUS_VALUES]>(sc, "CurrentStatusValues", carry.delta_status[idx].1));
+                }
+            }
+        });
+        let missing_unsaved = names.remaining();
+        if !missing_unsaved.is_empty() {
+            eprintln!("arkfix: handover carry: {} unsaved carried actor(s) missing after RouteActorInitialize: {}", missing_unsaved.len(), missing_unsaved.join(", "));
+        }
+    }
+    let (mut linked, mut missing, mut no_volume, mut regen, mut jumped, mut shifted, mut landed_cleaned) = (0, 0, 0, 0, 0, 0, 0);
+    let mut retired = 1_000_000usize;
+    let mut jumped_ptrs: HashSet<usize> = HashSet::new();
     for k in &want {
         let Some(&c) = crates.get(&k.name) else {
             missing += 1;
@@ -797,9 +1049,65 @@ pub fn after_delta_load(world: usize, delta: &str) {
         };
         reflect::set_bool(c, PREVENT_SAVING, true);
         if let Some(d) = k.drop {
+            if let Some(m) = drop_matinee(c)
+                && call_ufunc(m, "SetPosition", &[], &[ReflectValue::Float(f64::from(d.at)), ReflectValue::Bool(true)]).is_ok()
+            {
+                let cur = world_location(c);
+                let err = [k.at[0] - cur[0], k.at[1] - cur[1], k.at[2] - cur[2]];
+                if err[0] * err[0] + err[1] * err[1] + err[2] * err[2] > 1.0 {
+                    // AMatineeActor evaluates `UInterpTrackInstMove::ResetLocation + curve(at)` on
+                    // every tick/SetPosition. Shift ResetLocation (and Note if unattached) by `err`
+                    // so both current mid-air position and final ground landing match `old`.
+                    let mut track_shifted = false;
+                    for ti in matinee_move_tracks(m) {
+                        if let Some(rl) = reflect::get::<[f32; 3]>(ti, "ResetLocation") {
+                            let new_rl = [rl[0] + err[0], rl[1] + err[1], rl[2] + err[2]];
+                            track_shifted |= reflect::set::<[f32; 3]>(ti, "ResetLocation", new_rl);
+                        }
+                    }
+                    if let Some(note) = reflect::get::<usize>(c, "CallFunc_FinishSpawningActor_ReturnValue2").filter(|&n| unsafe { is_valid_uobj(n) }) {
+                        let nl = world_location(note);
+                        let yaw = world::actor_location_yaw(note).map_or(0.0, |(_, y)| y);
+                        let _ = world::teleport_actor(note, FVector { x: nl[0] + err[0], y: nl[1] + err[1], z: nl[2] + err[2] }, FRotator { pitch: 0.0, yaw, roll: 0.0 }, true);
+                    }
+                    reflect::set::<[f32; 3]>(c, "InitialLoc", d.landing);
+                    let _ = call_ufunc(m, "SetPosition", &[], &[ReflectValue::Float(f64::from(d.at)), ReflectValue::Bool(true)]);
+                    let after = world_location(c);
+                    let rem = ((k.at[0] - after[0]).powi(2) + (k.at[1] - after[1]).powi(2) + (k.at[2] - after[2]).powi(2)).sqrt();
+                    if rem > 1.0 {
+                        eprintln!("arkfix: handover carry: dropping {} still off by {rem:.1} cm (track_shifted={track_shifted}, want={:?}, got={:?}, landing={:?})", k.name, k.at, after, d.landing);
+                    }
+                    shifted += 1;
+                }
+                jumped += 1;
+                jumped_ptrs.insert(c);
+            }
+        } else {
+            // SupplyCrateBaseBP::ReceiveBeginPlay hardcodes spawning MatineeActor1_Blueprint_C +
+            // Note_Blueprint_MatineeTest_C even when bFinishedSpawn=true and SpawnInMatinee=None.
+            // Finish and retire them here so landed crates keep their exact spot and leave 0 extra matinees.
+            let mat = drop_matinee(c)
+                .or_else(|| reflect::get::<usize>(c, "CallFunc_FinishSpawningActor_ReturnValue").filter(|&m| unsafe { is_valid_uobj(m) }));
+            let note = reflect::get::<usize>(c, "CallFunc_FinishSpawningActor_ReturnValue2").filter(|&n| unsafe { is_valid_uobj(n) });
+            if let Some(m) = mat {
+                if let Ok(ReflectValue::Float(len)) = get_prop_by_path(m, "MatineeData.InterpLength") {
+                    let _ = call_ufunc(m, "SetPosition", &[], &[ReflectValue::Float(len), ReflectValue::Bool(true)]);
+                }
+                if unsafe { is_valid_uobj(m) } {
+                    let _ = retire(world, m, next_retired(&mut retired));
+                }
+                landed_cleaned += 1;
+            }
+            if let Some(n) = note
+                && unsafe { is_valid_uobj(n) }
+            {
+                let _ = retire(world, n, next_retired(&mut retired));
+            }
+            reflect::set::<usize>(c, "MatineeRef", 0);
+            reflect::set_bool(c, CRATE_LANDED, true);
             let yaw = world::actor_location_yaw(c).map_or(0.0, |(_, y)| y);
-            let l = FVector { x: d.landing[0], y: d.landing[1], z: d.landing[2] };
-            dropping += usize::from(world::teleport_actor(c, l, FRotator { pitch: 0.0, yaw, roll: 0.0 }, true));
+            let _ = world::teleport_actor(c, FVector { x: k.at[0], y: k.at[1], z: k.at[2] }, FRotator { pitch: 0.0, yaw, roll: 0.0 }, true);
+            jumped_ptrs.insert(c);
         }
         regen += usize::from(reflect::get_bool(c, CRATE_ITEMS_MADE) == Some(false));
         let Some(&v) = volumes.get(&k.volume) else {
@@ -816,9 +1124,21 @@ pub fn after_delta_load(world: usize, delta: &str) {
             linked += 1;
         }
     }
+    if !jumped_ptrs.is_empty() {
+        let mut g = DROPS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, watch)) = g.as_mut() {
+            watch.retain(|(c, _, _)| !jumped_ptrs.contains(c));
+            if watch.is_empty() {
+                *g = None;
+                DROPS_PENDING.store(false, Ordering::Release);
+            }
+        }
+    }
     eprintln!(
-        "arkfix: handover carry: {} crates carried, {linked} linked to their volume, {missing} missing after the load, {no_volume} without a volume, {regen} without generated items, {dropping} still dropping (on their landing spot)",
-        want.len()
+        "arkfix: handover carry: {} crates carried, {linked} linked to their volume, {missing} missing after the load, {no_volume} without a volume, {regen} without generated items, {jumped} dropping positioned immediately ({shifted} shifted), {landed_cleaned} landed drops retired, {restored_unsaved}/{} unsaved flags restored, {restored_delta_status}/{} scaled status restored",
+        want.len(),
+        carry.restore_unsaved.len(),
+        carry.delta_status.len()
     );
     if let Some(p) = carry_path() {
         let _ = std::fs::remove_file(p);
@@ -892,21 +1212,28 @@ mod tests {
     fn carry_file_round_trips_places_replaced_and_gone() {
         let mut status = [0.0f32; STATUS_VALUES];
         status[0] = 812.5;
-        let c = Carry {
-            actors: 0,
+        let mut c = Carry {
+            actors: 1,
             warm: true,
             crates: vec![],
+            restore_unsaved: vec!["DroppedItemGenericLowQuality_C_33".into()],
+            delta_status: vec![("Coel_Character_BP_Ocean_C_88".into(), status)],
+            bloodrage: vec!["Carcha_Character_BP_C_0".into()],
             placed: vec![
-                Placed { name: "Raptor_Character_BP_C_7".into(), at: [-1200.25, 3400.0, 25.5], rot: [0.0, 271.125, 0.0], status: Some(status) },
-                Placed { name: "NPCZoneManagerBlueprint_Land_C_3".into(), at: [1.0, 2.0, 3.0], rot: [0.0; 3], status: None },
+                Placed { name: "Raptor_Character_BP_C_7".into(), at: [-1200.25, 3400.0, 25.5], rot: [0.0, 271.125, 0.0], status: Some(status), buried: None },
+                Placed { name: "Purlovia_Character_BP_C_41".into(), at: [1.0, 2.0, 3.0], rot: [0.0; 3], status: None, buried: Some(true) },
             ],
             replaced: vec!["Dodo_Character_BP_C_9".into()],
             gone: vec!["Trike_Character_BP_C_1".into()],
         };
         let text = format(&c);
-        assert!(text.starts_with("carry v4 actors=0 warm=1\nW\tRaptor_Character_BP_C_7\t-1200.25,3400.00,25.50\t0.000,271.125,0.000\t812.500,0.000,"));
+        assert!(text.starts_with("carry v4 actors=1 warm=1\nU\tDroppedItemGenericLowQuality_C_33\nD\tCoel_Character_BP_Ocean_C_88\t812.500,0.000,"));
+        assert!(text.contains("\nB\tCarcha_Character_BP_C_0\nW\tRaptor_Character_BP_C_7\t-1200.25,3400.00,25.50\t0.000,271.125,0.000\t812.500,0.000,"));
+        assert!(text.contains("W\tPurlovia_Character_BP_C_41\t1.00,2.00,3.00\t0.000,0.000,0.000\t-\t1\n"));
         assert!(text.ends_with("R\tDodo_Character_BP_C_9\nG\tTrike_Character_BP_C_1\n"));
-        assert_eq!(parse(&text), Some(c));
+        assert_eq!(parse(&text), Some(c.clone()));
+        c.placed[1].buried = Some(false);
+        assert_eq!(parse(&format(&c)), Some(c));
     }
 
     #[test]

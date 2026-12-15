@@ -615,7 +615,7 @@ if (import.meta.main) {
     const back = rounds.map((r) => r.client?.back_in_ms ?? r.client?.hello_ms).filter((v): v is number => v !== undefined);
     const fromWelcome = rounds.map((r) => (r.client?.back_in_ms ?? r.client?.hello_ms ?? NaN) - (r.client?.welcome_ms ?? NaN)).filter(Number.isFinite);
     console.log(`soak: ${ok}/${rounds.length} ok of ${count}, crashes ${rounds.reduce((n, r) => n + r.new_crashes.length, 0)}, back in from the reconnect ${back.map((v) => (v / 1000).toFixed(1)).join(" ")} s, from the welcome ${fromWelcome.map((v) => (v / 1000).toFixed(2)).join(" ")} s`);
-    console.log(`  server out ${rounds.map((r) => (Number(r.server?.out_ms) / 1000).toFixed(2)).join(" ")} s`);
+    console.log(`  server out ${rounds.map((r) => (Number(r.server?.out_ms) / 1000).toFixed(2)).join(" ")} s (box load ${rounds.map((r) => r.box_load ?? "?").join(" ")})`);
     if (census) console.log(`  handover census differences ${rounds.map((r) => r.handover_census?.differences ?? "missing").join(" ")}`);
   }
   process.exit(rounds.length === count && rounds.every((r) => r.ok) ? 0 : 1);

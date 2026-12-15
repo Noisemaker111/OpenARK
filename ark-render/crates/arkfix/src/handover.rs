@@ -694,12 +694,6 @@ fn apply_delta_save() -> Result<(), String> {
     } else {
         std::ptr::null_mut()
     };
-    let old_actors_num = if !actors_ptr.is_null() {
-        unsafe { (*actors_ptr).num }
-    } else {
-        0
-    };
-
     let flags_ptr = (world + WORLD_FLAGS) as *mut u32;
     let live_flags = unsafe { *flags_ptr };
     let warm_flags = LOAD_WORLD_FLAGS.load(Ordering::Acquire);
@@ -707,6 +701,13 @@ fn apply_delta_save() -> Result<(), String> {
     let tc = Instant::now();
     let carry = crate::handover_carry::before_delta_load(world, &delta);
     let carry_ms = tc.elapsed().as_secs_f64() * 1000.0;
+    // Snapshot Actors.num AFTER before_delta_load (which may destroy warm.ark actors) so
+    // run_delta_slice_route_init begins at the exact first actor appended by LoadFromFile.
+    let old_actors_num = if !actors_ptr.is_null() {
+        unsafe { (*actors_ptr).num }
+    } else {
+        0
+    };
     let faults0 = ark_server_abi::faults::thread_faults();
     let t0 = Instant::now();
     unsafe { *flags_ptr = warm_flags };

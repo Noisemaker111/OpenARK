@@ -241,6 +241,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         &HOTSWAP_ANNOUNCED,
     );
     let Some(cur_pc) = live_pc.map(|p| p as usize) else {
+        crate::loadfix::keep_world::tick(0);
         INBOX.lock().unwrap().clear();
         *DOWNLOAD.lock().unwrap() = None;
         crate::hitreg::set_local_pawn(0);

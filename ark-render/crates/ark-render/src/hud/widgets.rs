@@ -149,7 +149,7 @@ pub unsafe fn read_camera_pov(pc: *mut c_void) -> Option<([f32; 3], f32, f32)> {
 /// # Safety
 /// Must be called on the Game Thread with a valid `AShooterPlayerController*`.
 pub unsafe fn is_local_player_alive(pc: *mut c_void) -> bool {
-    if (pc as usize) < 0x10000 {
+    if !crate::ue::is_shooter_player_controller(pc) {
         return false;
     }
     let pawn = pawn_of(pc);
@@ -186,7 +186,7 @@ pub fn resolve_local_tribe_id(
 /// # Safety
 /// Must be called on the Game Thread with a valid `AShooterPlayerController*`.
 pub unsafe fn read_world_snapshot(pc: *mut c_void) -> Option<WorldHudSnapshot> {
-    if (pc as usize) < 0x10000 {
+    if !crate::ue::is_shooter_player_controller(pc) {
         return None;
     }
     let f = FNS.get()?;
