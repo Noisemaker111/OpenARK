@@ -452,6 +452,7 @@ fn stock_keepalive_ack_hash_welcome_sequence_and_replication_codecs() {
         rotation: Some(Rotator::new(10.0, 90.0, 0.0)),
         scale: None,
         velocity: Some(Vec3::new(25.0, -10.5, 0.0)),
+        net_player_index: None,
     };
     let mut sw = BitWriter::new();
     spawn.write_to(&mut sw, &mut spm, &scache);

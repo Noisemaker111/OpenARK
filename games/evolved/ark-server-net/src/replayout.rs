@@ -602,7 +602,7 @@ impl RepLayout {
         shadow.ensure_initialized(self);
 
         // Compute changed indices first so we know whether anything actually changed.
-        let mut changed: Vec<(u16, usize, usize)> = Vec::new();
+        let mut changed: Vec<(u16, usize)> = Vec::new();
         for (idx, prop) in self.properties.iter().enumerate() {
             // Handle 0 marks a local-only shadow slot (not transmitted on the wire).
             if prop.handle == 0 {
@@ -611,16 +611,17 @@ impl RepLayout {
             if !prop.condition.matches(flags) {
                 continue;
             }
-            // Swap Role <-> RemoteRole when sending to a remote client (`0x02665a5c`).
-            let src_idx = self.swapped_index(idx);
-            let live_val = &current[src_idx];
+            // UE 4.5 `FRepLayout::SendProperties_r` (`0x142662900`) sends `RemoteRole` (handle 4)
+            // and `Role` (handle 13) unswapped on the wire; the receiver (`FRepLayout::ReadProperty`,
+            // `0x142662d70`) swaps them via `FRepParentCmd::RoleSwapIndex` into the client actor.
+            let live_val = &current[idx];
             if flags.net_initial || !live_val.net_eq(&shadow.values[idx]) {
                 // On initial replication, skip values that still equal the class default (UE4 CDO delta).
                 if flags.net_initial && live_val.net_eq(&prop.ty.default_value()) {
                     shadow.values[idx] = live_val.clone();
                     continue;
                 }
-                changed.push((prop.handle, idx, src_idx));
+                changed.push((prop.handle, idx));
             }
         }
 
@@ -630,14 +631,14 @@ impl RepLayout {
 
         // UE 4.5 `FRepLayout::ReceiveProperties_r` (`0x2663910`) walks Cmds strictly sequentially,
         // so wire handles MUST be emitted in strictly ascending `RelativeHandle` order.
-        changed.sort_unstable_by_key(|&(h, _, _)| h);
+        changed.sort_unstable_by_key(|&(h, _)| h);
 
         // `FRepLayout::SendProperties` (`0x02662c1d`): bDoChecksum bit.
         w.write_bit(self.do_checksum);
 
-        for &(_handle, idx, src_idx) in &changed {
+        for &(_handle, idx) in &changed {
             let prop = &self.properties[idx];
-            let live_val = &current[src_idx];
+            let live_val = &current[idx];
             w.write_int_packed(u32::from(prop.handle));
 
             if let (PropType::DynamicArray(inner_ty), PropValue::Array(live_items)) = (&prop.ty, live_val) {
@@ -697,8 +698,9 @@ impl RepLayout {
             let Some((idx, prop)) = self.property_by_handle(handle as u16) else {
                 return Err(format!("RepLayout {}: unknown handle {handle}", self.class_name));
             };
+            let dst_idx = self.swapped_index(idx);
             if let PropType::DynamicArray(inner_ty) = &prop.ty {
-                let items = match &mut target[idx] {
+                let items = match &mut target[dst_idx] {
                     PropValue::Array(v) => v,
                     other => {
                         *other = PropValue::Array(Vec::new());
@@ -708,7 +710,7 @@ impl RepLayout {
                 };
                 read_dynamic_array_delta(r, inner_ty, items, has_checksum, pm, cache)?;
             } else {
-                target[idx] = read_prop_value(r, &prop.ty, pm, cache)?;
+                target[dst_idx] = read_prop_value(r, &prop.ty, pm, cache)?;
             }
             res.changed_properties.push(prop.name.clone());
             if let Some(notify) = &prop.rep_notify {

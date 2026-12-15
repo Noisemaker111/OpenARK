@@ -804,3 +804,50 @@ fn parity_start_world_waypoints_crates_and_bee_zones_work_end_to_end() {
     assert!(bee_spawned >= 1, "expected BeeRedwood to spawn at least 1 Bee Queen");
     assert_eq!(hives_spawned as usize, bee_spawned, "each Bee Queen spawns 1 BeeHive_C");
 }
+
+#[test]
+fn net_trace_jsonl_and_stock_post_join_smoke_pass() {
+    let dir = temp_test_dir("net-trace");
+    let trace_path = dir.join("net-trace.jsonl");
+    let launch = LaunchConfig::parse_args([
+        "TheIsland?listen",
+        "-Port=0",
+        "-QueryPort=0",
+        "-RCONPort=0",
+        "--bind",
+        "127.0.0.1",
+        "--net-trace",
+        trace_path.to_str().unwrap(),
+        "--no-steam-auth",
+        "--max-ticks",
+        "60",
+        "--tick-hz",
+        "60",
+        "--no-physics-submaps",
+        "--smoke-client",
+    ])
+    .expect("parse --net-trace args");
+    assert_eq!(launch.net_trace.as_deref(), Some(trace_path.as_path()));
+    assert!(launch.no_steam_auth);
+
+    let booted = BootedServer::boot(launch).expect("boot server");
+    let summary = booted.run(None).expect("run smoke client with net-trace");
+    assert_eq!(summary.verdict, VerdictStatus::Pass);
+    assert_eq!(summary.players_joined_total, 1);
+    let smoke = summary.smoke_report.expect("smoke report");
+    assert!(smoke.server_move_ack_received);
+
+    let raw = std::fs::read_to_string(&trace_path).expect("read net-trace.jsonl");
+    assert!(raw.contains("\"kind\":\"control\""), "missing control trace rows");
+    assert!(raw.contains("\"name\":\"NMT_Hello\""), "missing NMT_Hello trace");
+    assert!(raw.contains("\"name\":\"NMT_Welcome\""), "missing NMT_Welcome trace");
+    assert!(raw.contains("\"name\":\"NMT_Join\""), "missing NMT_Join trace");
+    assert!(raw.contains("\"kind\":\"actor_open\""), "missing actor_open trace");
+    assert!(raw.contains("\"name\":\"ShooterCharacter\""), "missing ShooterCharacter spawn");
+    assert!(raw.contains("\"kind\":\"netguid_export\""), "missing netguid_export trace");
+    assert!(raw.contains("\"name\":\"ShooterPlayerController::ClientRestart\""), "missing ClientRestart RPC");
+    assert!(raw.contains("\"name\":\"CharacterMovementComponent::ServerMove\""), "missing inbound ServerMove RPC");
+    assert!(raw.contains("\"kind\":\"a2s\""), "missing A2S trace rows");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

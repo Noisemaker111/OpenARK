@@ -19,6 +19,7 @@
 //!   `max_packet_size` (default `1248`) split with Valve's `FF FF FF FE` header.
 
 use crate::bitstream::Guid;
+use crate::trace::{NetTraceRecord, NetTraceWriter, TraceDir};
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -467,6 +468,7 @@ impl A2sResponder {
 pub struct A2sUdpServer {
     addr: SocketAddr,
     state: Arc<RwLock<A2sState>>,
+    trace: Arc<RwLock<Option<Arc<NetTraceWriter>>>>,
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
@@ -477,8 +479,10 @@ impl A2sUdpServer {
         sock.set_read_timeout(Some(Duration::from_millis(50)))?;
         let addr = sock.local_addr()?;
         let state = Arc::new(RwLock::new(initial_state));
+        let trace: Arc<RwLock<Option<Arc<NetTraceWriter>>>> = Arc::new(RwLock::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         let state_bg = Arc::clone(&state);
+        let trace_bg = Arc::clone(&trace);
         let stop_bg = Arc::clone(&stop);
         let secret = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -492,21 +496,63 @@ impl A2sUdpServer {
                 let Ok((n, peer)) = sock.recv_from(&mut buf) else {
                     continue;
                 };
+                let req = &buf[..n];
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs();
+                let op_name = if req.len() >= 5 && req[..4] == SINGLE_HEADER {
+                    match req[4] {
+                        b'T' => "A2S_INFO",
+                        b'U' => "A2S_PLAYER",
+                        b'V' => "A2S_RULES",
+                        _ => "A2S_OTHER",
+                    }
+                } else {
+                    "A2S_UNKNOWN"
+                };
+                let tracer = trace_bg.read().ok().and_then(|g| g.clone());
+                if let Some(ref tr) = tracer {
+                    tr.record(
+                        &NetTraceRecord::new(0.0, TraceDir::In, "a2s")
+                            .with_peer(peer)
+                            .with_name(op_name)
+                            .with_bytes(n)
+                            .with_hex_prefix(req, 32),
+                    );
+                }
                 let replies = {
                     let guard = state_bg.read().unwrap();
-                    responder.handle(&buf[..n], peer, &guard, now)
+                    responder.handle(req, peer, &guard, now)
                 };
                 for pkt in replies {
                     let _ = sock.send_to(&pkt, peer);
+                    if let Some(ref tr) = tracer {
+                        let rep_name = if pkt.len() >= 5 && pkt[..4] == SINGLE_HEADER {
+                            match pkt[4] {
+                                b'I' => "A2S_INFO_REPLY",
+                                b'A' => "A2S_CHALLENGE",
+                                b'D' => "A2S_PLAYER_REPLY",
+                                b'E' => "A2S_RULES_REPLY",
+                                _ => "A2S_REPLY",
+                            }
+                        } else if pkt.len() >= 4 && pkt[..4] == SPLIT_HEADER {
+                            "A2S_SPLIT_REPLY"
+                        } else {
+                            "A2S_REPLY"
+                        };
+                        tr.record(
+                            &NetTraceRecord::new(0.0, TraceDir::Out, "a2s")
+                                .with_peer(peer)
+                                .with_name(rep_name)
+                                .with_bytes(pkt.len()),
+                        );
+                    }
                 }
             }
         });
 
-        Ok(Self { addr, state, stop, handle: Some(handle) })
+        Ok(Self { addr, state, trace, stop, handle: Some(handle) })
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -515,6 +561,12 @@ impl A2sUdpServer {
 
     pub fn state(&self) -> Arc<RwLock<A2sState>> {
         Arc::clone(&self.state)
+    }
+
+    pub fn set_trace(&self, writer: Option<Arc<NetTraceWriter>>) {
+        if let Ok(mut guard) = self.trace.write() {
+            *guard = writer;
+        }
     }
 
     pub fn stop(&mut self) {
