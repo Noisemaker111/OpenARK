@@ -279,11 +279,9 @@ async fn request_save(site: &Site, players: usize, outgoing_engine: EngineKind) 
 }
 
 /// Ends a handover that stopped before the swap: the standby goes, the old server takes input again.
-fn cancel(site: &Site, outgoing_engine: EngineKind) {
+fn cancel(site: &Site, _outgoing_engine: EngineKind) {
     let _ = atomic_write(&site.hdir.join(HANDOVER_ABORT), "abort\n");
-    if outgoing_engine == EngineKind::Cpp {
-        let _ = atomic_write(&site.state_dir.join(HANDOVER_THAW_REQ), "thaw\n");
-    }
+    let _ = atomic_write(&site.state_dir.join(HANDOVER_THAW_REQ), "thaw\n");
 }
 
 /// Cluster-map preparation: mods present, libraries seeded, known-good snapshot, start files.
@@ -629,8 +627,9 @@ async fn run_locked(
     tm.players = before_ids.len();
 
     // Pause: players are told to reconnect and their input stops before the save, so the save holds everything.
+    // Both stock C++ (`livemods`) and native Rust (`ark-server` HandoverHook) consume `live-reconnect.txt`.
     let t_out = Instant::now();
-    if tm.players > 0 && outgoing_engine == EngineKind::Cpp {
+    if tm.players > 0 {
         let done = site.state_dir.join(LIVE_RECONNECT_DONE);
         atomic_write(&site.state_dir.join(LIVE_RECONNECT_TXT), &format_reconnect(&site.game_addr, site.qport, &site.server_password))?;
         let d = done.clone();
@@ -638,11 +637,11 @@ async fn run_locked(
             let raw = std::fs::read_to_string(&done).unwrap_or_default();
             tm.pause_ms = Some(ms(t_out));
             if kv_get(&raw, "game_paused").is_none_or(|v| v == "0") {
-                say(format!("{label}: livemods could not pause game input ({}); saving anyway", raw.replace('\n', " ")));
+                say(format!("{label}: outgoing {} could not pause game input ({}); saving anyway", outgoing_engine, raw.replace('\n', " ")));
             }
         } else {
             let _ = std::fs::remove_file(site.state_dir.join(LIVE_RECONNECT_TXT));
-            say(format!("{label}: livemods did not confirm the pause in 3 s; saving with input still on"));
+            say(format!("{label}: outgoing {} did not confirm the pause in 3 s; saving with input still on", outgoing_engine));
         }
     }
 

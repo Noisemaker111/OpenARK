@@ -81,6 +81,9 @@ pub struct LivePlayer {
     pub status: CharacterStatus,
     pub buffs: BuffContainer,
     pub inventory: Inventory,
+    /// Original `.ark` `ObjectId` for restored/persisted items so `Rust -> C++` saves keep
+    /// stock `PrimalItem` actors (and `PrimalInventoryBP_Player_C::InventoryItems` indices) intact.
+    pub item_world_ids: HashMap<u64, ObjectId>,
     pub hotbar_slots: HashMap<u64, u8>,
     pub equipped_item_id: Option<u64>,
     pub unlocked_engrams: Vec<String>,
@@ -164,6 +167,7 @@ pub struct RestoredPlayerState {
     pub engram_points_remaining: i32,
     pub unlocked_engrams: Vec<String>,
     pub items: Vec<(PrimalItem, Option<u8>)>,
+    pub item_world_ids: Vec<(u64, ObjectId)>,
 }
 
 /// Hydration telemetry produced during boot phase `hydrate_gameplay`.
@@ -1024,7 +1028,10 @@ impl GameplayWorld {
             .filter(|&id| id != 0);
 
         // Search `World` for a saved `PlayerPawn*` linked to this player (stock or Rust-native).
-        let mut found_pawn: Option<(ObjectId, [f32; 6])> = None;
+        // Prefer an exact `LinkedPlayerDataID` match over `OpenArkSteamId` and skip dead pawns
+        // so a stale dead pawn can never shadow a live Stock C++ survivor.
+        let mut found_by_data_id: Option<(ObjectId, [f32; 6])> = None;
+        let mut found_by_steam_id: Option<(ObjectId, [f32; 6])> = None;
         for id in world.objects().iter_ids() {
             if !world.objects().is_active(id) {
                 continue;
@@ -1036,20 +1043,28 @@ impl GameplayWorld {
             if !cls.contains("PlayerPawn") {
                 continue;
             }
+            if world.objects().get_bool(id, world.names(), "bIsDead") == Some(true) {
+                continue;
+            }
+            let Some(loc) = world.objects().location_of(id) else {
+                continue;
+            };
+            let by_player_data_id = profile_player_data_id
+                .is_some_and(|pid| prop_u64_matches(world, id, "LinkedPlayerDataID", pid));
+            if by_player_data_id {
+                found_by_data_id = Some((id, loc));
+                break;
+            }
             let by_steam_id = world
                 .objects()
                 .get_str(id, world.names(), "OpenArkSteamId")
                 .and_then(|s| s.parse::<u64>().ok())
                 == Some(steam_id);
-            let by_player_data_id = profile_player_data_id
-                .is_some_and(|pid| prop_u64_matches(world, id, "LinkedPlayerDataID", pid));
-            if (by_steam_id || by_player_data_id)
-                && let Some(loc) = world.objects().location_of(id)
-            {
-                found_pawn = Some((id, loc));
-                break;
+            if by_steam_id && found_by_steam_id.is_none() {
+                found_by_steam_id = Some((id, loc));
             }
         }
+        let found_pawn = found_by_data_id.or(found_by_steam_id);
 
         let (existing_pawn_id, loc) = found_pawn?;
         let player_data_id = profile_player_data_id
@@ -1091,6 +1106,7 @@ impl GameplayWorld {
         // Collect non-engram saved items owned by this player: `OpenArkOwnerSteamId == steam_id`
         // (Rust-native) or `OwnerInventory`/`outer == inv_id` (stock C++).
         let mut items = Vec::new();
+        let mut item_world_ids = Vec::new();
         for id in world.objects().iter_ids() {
             if !world.objects().is_active(id) {
                 continue;
@@ -1141,6 +1157,7 @@ impl GameplayWorld {
                 item.durability = dur;
                 item.max_durability = item.max_durability.max(dur);
             }
+            item_world_ids.push((item.id, id));
             items.push((item, slot));
         }
 
@@ -1165,6 +1182,7 @@ impl GameplayWorld {
             engram_points_remaining: (total_ep - purchased_ep).max(0),
             unlocked_engrams,
             items,
+            item_world_ids,
         })
     }
 
@@ -1195,15 +1213,21 @@ impl GameplayWorld {
             .unwrap_or_else(|| world.spawn_actor("PlayerPawnTest_Male_C", loc));
         let _ = world.objects_mut().set_location(pawn_id, loc);
         let _ = world.set_prop_str(pawn_id, "PlayerName", &player_name);
-        let _ = world.set_prop_str(pawn_id, "OpenArkSteamId", &steam_id.to_string());
         // Preserve the exact stock `PlayerDataID` when restoring a stock pawn so the next
         // `Rust -> C++` handover matches the same survivor; only Rust-native saves fall back
         // to the SteamID (which `new_minimal` also records as their `PlayerDataID`).
+        let is_stock_pawn = restored
+            .as_ref()
+            .and_then(|r| r.player_data_id)
+            .is_some_and(|id| id != 0 && id != steam_id);
         let player_data_id = restored
             .as_ref()
             .and_then(|r| r.player_data_id)
             .filter(|&id| id != 0)
             .unwrap_or(steam_id);
+        if !is_stock_pawn {
+            let _ = world.set_prop_str(pawn_id, "OpenArkSteamId", &steam_id.to_string());
+        }
         set_world_u64_prop(world, pawn_id, "LinkedPlayerDataID", player_data_id);
         set_world_bool_prop(world, pawn_id, "bIsSleeping", false);
 
@@ -1227,11 +1251,16 @@ impl GameplayWorld {
 
         // Ensure an `.arkprofile` exists in memory for this SteamID.
         let sid_key = steam_id.to_string();
+        let pawn_team = world
+            .objects()
+            .get_i32(pawn_id, world.names(), "TargetingTeam")
+            .filter(|&t| t != 0);
         let targeting_team = self
             .profiles
             .get(&sid_key)
             .and_then(ArkProfile::tribe_id)
             .filter(|&t| t != 0)
+            .or(pawn_team)
             .unwrap_or(50_000 + connection_id as i32);
         self.profiles.entry(sid_key.clone()).or_insert_with(|| {
             ArkProfile::new_minimal(
@@ -1268,6 +1297,7 @@ impl GameplayWorld {
             &self.rules.stat_multipliers,
         );
         let mut inventory = Inventory::new(300, 300.0, ContainerSpoilPreset::PlayerOrGround);
+        let mut item_world_ids = HashMap::new();
         let mut hotbar_slots = HashMap::new();
         let mut unlocked_engrams = Vec::new();
         let mut engram_points_remaining = 24i32;
@@ -1281,14 +1311,23 @@ impl GameplayWorld {
             unlocked_engrams = r.unlocked_engrams.clone();
             engram_points_remaining = r.engram_points_remaining;
             let global_spoil = self.rules.global_spoiling_time_multiplier;
-            for (item, slot) in &r.items {
+            for (idx, (item, slot)) in r.items.iter().enumerate() {
                 if item.id >= self.next_live_item_id {
                     self.next_live_item_id = item.id.wrapping_add(1);
                 }
-                if let Some(s) = *slot {
-                    hotbar_slots.insert(item.id, s);
-                }
+                let before = inventory.items.len();
                 let _ = inventory.add_item(item.clone(), global_spoil);
+                let live_id = if inventory.items.len() > before {
+                    inventory.items[before].id
+                } else {
+                    item.id
+                };
+                if let Some(&(_, obj_id)) = r.item_world_ids.get(idx) {
+                    item_world_ids.insert(live_id, obj_id);
+                }
+                if let Some(s) = *slot {
+                    hotbar_slots.insert(live_id, s);
+                }
             }
         }
 
@@ -1318,6 +1357,7 @@ impl GameplayWorld {
             status,
             buffs: BuffContainer::new(),
             inventory,
+            item_world_ids,
             hotbar_slots,
             equipped_item_id: None,
             unlocked_engrams,
@@ -1386,7 +1426,6 @@ impl GameplayWorld {
         ];
         let _ = world.objects_mut().set_location(p.world_pawn_id, loc);
         let _ = world.set_prop_str(p.world_pawn_id, "PlayerName", &p.player_name);
-        let _ = world.set_prop_str(p.world_pawn_id, "OpenArkSteamId", &p.steam_id.to_string());
         // Keep the exact stock `PlayerDataID` (recorded in the `.arkprofile`) so a following
         // `Rust -> C++` handover re-matches this pawn; fall back to the SteamID for Rust-native
         // survivors whose profile `PlayerDataID` is the SteamID itself.
@@ -1396,26 +1435,51 @@ impl GameplayWorld {
             .and_then(ArkProfile::player_data_id)
             .filter(|&id| id != 0)
             .unwrap_or(p.steam_id);
+        let is_stock_pawn = linked_player_data_id != p.steam_id;
+        if !is_stock_pawn {
+            let _ = world.set_prop_str(p.world_pawn_id, "OpenArkSteamId", &p.steam_id.to_string());
+            set_world_f32_prop(world, p.world_pawn_id, "Health", p.status.current_values[0]);
+        }
         set_world_u64_prop(world, p.world_pawn_id, "LinkedPlayerDataID", linked_player_data_id);
+        // Stock C++ `AShooterGameMode::HandleNewPlayer` only re-possesses a saved offline pawn
+        // when `bIsSleeping == true` (matching every stock `SaveWorld` pawn).
+        set_world_bool_prop(world, p.world_pawn_id, "bIsSleeping", true);
         set_world_i32_prop(world, p.world_pawn_id, "TargetingTeam", p.targeting_team);
-        set_world_f32_prop(world, p.world_pawn_id, "Health", p.status.current_values[0]);
 
-        // Replace saved item actors for this SteamID in `World` with the live inventory snapshot.
-        // Matches Rust-native items (`OpenArkOwnerSteamId`) and stock items still attached to
-        // this player's saved inventory component (`outer == world_inventory_id`), so a stock
-        // pawn's items are replaced instead of duplicated on the `Rust -> C++` save.
+        // Reconcile saved item actors for this player in `World` with the live inventory snapshot.
+        // Existing stock `PrimalItem` objects still present in `p.inventory.items` are kept in
+        // place so `PrimalInventoryBP_Player_C::InventoryItems` indices remain valid on `Rust -> C++`,
+        // and engrams (`bIsEngram == true`) are never destroyed.
         let sid_str = p.steam_id.to_string();
         let inv_id = p.world_inventory_id;
+        let mut kept_world_ids = std::collections::HashSet::new();
+        for item in &p.inventory.items {
+            if let Some(&existing_id) = p.item_world_ids.get(&item.id)
+                && world.objects().is_active(existing_id)
+            {
+                kept_world_ids.insert(existing_id);
+                if item.quantity > 1 {
+                    set_world_u32_prop(world, existing_id, "ItemQuantity", item.quantity);
+                }
+                if item.uses_durability {
+                    set_world_f32_prop(world, existing_id, "ItemDurability", item.durability);
+                }
+            }
+        }
         let old_items: Vec<ObjectId> = world
             .objects()
             .iter_ids()
             .filter(|&id| {
                 if !world.objects().is_active(id)
+                    || kept_world_ids.contains(&id)
                     || !world
                         .objects()
                         .class_of(id)
                         .is_some_and(|c| world.names().resolve(c).contains("PrimalItem"))
                 {
+                    return false;
+                }
+                if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
                     return false;
                 }
                 world
@@ -1432,6 +1496,11 @@ impl GameplayWorld {
         world.flush_pending_kill();
 
         for item in &p.inventory.items {
+            if let Some(&existing_id) = p.item_world_ids.get(&item.id)
+                && kept_world_ids.contains(&existing_id)
+            {
+                continue;
+            }
             let item_obj = world.spawn_actor(&item.class_name, loc);
             let _ = world.objects_mut().set_outer(item_obj, inv_id);
             let _ = world.set_prop_str(item_obj, "OpenArkOwnerSteamId", &sid_str);
@@ -1454,14 +1523,17 @@ impl GameplayWorld {
         let player_name = p.player_name.clone();
         let steam_id = p.steam_id;
         let team = p.targeting_team;
+        let in_real_tribe = self.tribes.tribes.contains_key(&team);
 
         let profile = self.profiles.entry(sid_str.clone()).or_insert_with(|| {
-            ArkProfile::new_minimal(&sid_str, steam_id, &player_name, &player_name, Some(team), map_name)
+            ArkProfile::new_minimal(&sid_str, steam_id, &player_name, &player_name, in_real_tribe.then_some(team), map_name)
         });
         if let Some(root) = profile.container.root_mut() {
             let _ = root.properties.mutate_struct("MyData", |md| {
                 md.upsert(StrProperty::new_str("PlayerName", &player_name));
-                md.upsert(StrProperty::new_i32("TribeID", team));
+                if in_real_tribe {
+                    md.upsert(StrProperty::new_i32("TribeID", team));
+                }
                 let _ = md.mutate_struct("MyPersistentCharacterStats", |st| {
                     st.upsert(StrProperty::new_u16(
                         "CharacterStatusComponent_ExtraCharacterLevel",
@@ -4272,12 +4344,26 @@ mod tests {
             "PrimalItem_WeaponStoneHatchet_C"
         );
 
-        // Re-save keeps `LinkedPlayerDataID` intact for the `Rust -> C++` hop.
+        // Re-save keeps `LinkedPlayerDataID`, `bIsSleeping=true`, and stock item/engram objects
+        // intact in place so Stock C++ re-possesses the exact body and inventory on `Rust -> C++`.
         gp.persist_player_to_world_and_profile(&mut world, 7, "TheIsland");
         assert_eq!(
             prop_u64_value(&world, pawn, "LinkedPlayerDataID"),
             Some(player_data_id),
             "persist must keep the stock PlayerDataID on Rust -> C++ save"
+        );
+        assert_eq!(
+            world.objects().get_bool(pawn, world.names(), "bIsSleeping"),
+            Some(true),
+            "persist must mark saved pawn sleeping so Stock C++ HandleNewPlayer wakes it"
+        );
+        assert!(
+            world.objects().is_active(hatchet),
+            "existing stock PrimalItem object must be preserved in place"
+        );
+        assert!(
+            world.objects().is_active(engram),
+            "engram PrimalItem object must never be destroyed on persist"
         );
     }
 }

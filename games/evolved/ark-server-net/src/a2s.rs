@@ -113,6 +113,10 @@ pub struct A2sState {
     pub require_info_challenge: bool,
     /// Max UDP packet size before splitting (`A2S_RULES` / `A2S_PLAYER`).
     pub max_packet_size: usize,
+    /// When true (seamless handover pause), silently drop all A2S queries so reconnecting
+    /// clients wait for the incoming server to bind the query port instead of reading our
+    /// dying server's A2S reply.
+    pub paused: bool,
 }
 
 impl Default for A2sState {
@@ -153,6 +157,7 @@ impl Default for A2sState {
             players: Vec::new(),
             require_info_challenge: false,
             max_packet_size: DEFAULT_A2S_MAX_PACKET,
+            paused: false,
         }
     }
 }
@@ -523,7 +528,11 @@ impl A2sUdpServer {
                 }
                 let replies = {
                     let guard = state_bg.read().unwrap();
-                    responder.handle(req, peer, &guard, now)
+                    if guard.paused {
+                        Vec::new()
+                    } else {
+                        responder.handle(req, peer, &guard, now)
+                    }
                 };
                 for pkt in replies {
                     let _ = sock.send_to(&pkt, peer);
