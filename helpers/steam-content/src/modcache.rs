@@ -112,16 +112,30 @@ pub fn dot_mod_guid(bytes: &[u8]) -> Option<String> {
     guid
 }
 
-/// The `GUID` pair of a `modmeta.info` (bare FString key/value pairs to EOF).
+/// The `GUID` pair of a `modmeta.info` (`u32` pair count followed by `FString` key/value pairs,
+/// matching real ARK `modmeta.info` files; also falls back to bare pairs without a count prefix).
 pub fn modmeta_guid(bytes: &[u8]) -> Option<String> {
-    let mut r = Reader { b: bytes, at: 0 };
-    while r.at < r.b.len() {
-        let (k, v) = (r.fstring()?, r.fstring()?);
-        if k == "GUID" {
-            return valid_guid(&v);
+    let scan_pairs = |start: usize, limit: usize| -> Option<String> {
+        let mut r = Reader { b: bytes, at: start };
+        let mut count = 0usize;
+        while r.at < r.b.len() && count < limit {
+            let (k, v) = (r.fstring()?, r.fstring()?);
+            if k == "GUID" {
+                return valid_guid(&v);
+            }
+            count += 1;
+        }
+        None
+    };
+    if bytes.len() >= 4 {
+        let pairs = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+        if pairs > 0 && pairs <= 1024 {
+            if let Some(g) = scan_pairs(4, pairs) {
+                return Some(g);
+            }
         }
     }
-    None
+    scan_pairs(0, 1024)
 }
 
 /// GUID of the game-folder pair in `mods_dir` (`<id>.mod`), if readable.
@@ -296,6 +310,10 @@ mod tests {
         assert_eq!(dot_mod_guid(&dot_mod(7, "nothex")), None);
         assert_eq!(dot_mod_guid(&[1, 2, 3]), None);
         assert_eq!(modmeta_guid(&modmeta(GUID)).as_deref(), Some(GUID));
+        // Real ARK modmeta.info begins with a u32 pair count before the FString pairs.
+        let mut counted = 2u32.to_le_bytes().to_vec();
+        counted.extend_from_slice(&modmeta(GUID));
+        assert_eq!(modmeta_guid(&counted).as_deref(), Some(GUID));
         assert_eq!(modmeta_guid(&modmeta("nope")), None);
         assert_eq!(modmeta_guid(b""), None);
     }

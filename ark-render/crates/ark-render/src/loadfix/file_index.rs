@@ -1191,7 +1191,7 @@ unsafe extern "system" fn iterate_directory_hook(
                     return merge_and_visit_dir(
                         &raw,
                         locals.as_deref(),
-                        Some(virts),
+                        Some(virts.as_slice()),
                         |full, is_dir| unsafe { call_directory_visitor(visitor, full, is_dir) },
                     );
                 }

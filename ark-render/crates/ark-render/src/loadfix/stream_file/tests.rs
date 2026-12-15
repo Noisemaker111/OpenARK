@@ -390,3 +390,152 @@ use crate::vis_oracle::VisibilitySnapshot;
         drop(cli);
         let _ = std::fs::remove_dir_all(&cache);
     }
+
+    #[test]
+    fn workshop_overlay_streams_through_vtable_materializes_once_and_remounts_zero_net() {
+        use ark_stream::steam_origin::ChunkFetcher;
+        use ark_stream::workshop_origin::cache::{
+            CachedChunk, CachedWorkshopFile, CachedWorkshopMod, cache_dir, save_cached_mod,
+        };
+        use ark_stream::workshop_origin::{WorkshopChunkMemo, WorkshopMod};
+        use std::collections::HashMap;
+        use std::sync::atomic::AtomicUsize;
+
+        struct MapFetcher {
+            data: HashMap<[u8; 20], Vec<u8>>,
+            calls: AtomicUsize,
+        }
+        impl ChunkFetcher for MapFetcher {
+            fn fetch_plain(&self, _depot: u32, chunk: &steam_content::Chunk) -> Result<Vec<u8>, String> {
+                self.calls.fetch_add(1, Ordering::Relaxed);
+                self.data.get(&chunk.id).cloned().ok_or_else(|| "missing".into())
+            }
+        }
+
+        let _handle_guard = HANDLE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let base = std::env::temp_dir().join(format!("ark-render-ws-overlay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let tiny_root = base.join("Tiny");
+        let exe_dir = tiny_root.join("ShooterGame/Binaries/Win64");
+        let mods_dir = tiny_root.join("ShooterGame/Content/Mods");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::create_dir_all(mods_dir.join("731604991")).unwrap();
+
+        // 140 KiB across 2 `.z` blocks (128 KiB + 12 KiB); repeating pattern keeps deflate fast in tests.
+        let payload: Vec<u8> = (0usize..140 * 1024)
+            .map(|i| ((i & 0x3F).wrapping_mul(17) ^ ((i >> 12) & 0xFF)) as u8)
+            .collect();
+        // Build an ARK .z container with 128 KiB blocks.
+        let mut z_bytes = Vec::new();
+        let b0 = steam_content::deflate_zlib(&payload[..128 * 1024]);
+        let b1 = steam_content::deflate_zlib(&payload[128 * 1024..]);
+        z_bytes.extend_from_slice(&0x9E2A_83C1u64.to_le_bytes());
+        z_bytes.extend_from_slice(&(128 * 1024u64).to_le_bytes());
+        z_bytes.extend_from_slice(&((b0.len() + b1.len()) as u64).to_le_bytes());
+        z_bytes.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        z_bytes.extend_from_slice(&(b0.len() as u64).to_le_bytes());
+        z_bytes.extend_from_slice(&(128 * 1024u64).to_le_bytes());
+        z_bytes.extend_from_slice(&(b1.len() as u64).to_le_bytes());
+        z_bytes.extend_from_slice(&((payload.len() - 128 * 1024) as u64).to_le_bytes());
+        z_bytes.extend_from_slice(&b0);
+        z_bytes.extend_from_slice(&b1);
+
+        let chunk_id = [0x42u8; 20];
+        let mut chunks_map = HashMap::new();
+        chunks_map.insert(chunk_id, z_bytes.clone());
+        let fetcher = Arc::new(MapFetcher {
+            data: chunks_map,
+            calls: AtomicUsize::new(0),
+        });
+
+        let guid = "E3E2E41644CFFFCC8E42AA8B8D748948";
+        let cached = CachedWorkshopMod {
+            mod_id: 731604991,
+            gid: 12345,
+            guid: guid.into(),
+            entries: vec![CachedWorkshopFile {
+                rel_subpath: "Structures/Door.uasset".into(),
+                is_z: true,
+                manifest_size: z_bytes.len() as u64,
+                chunks: vec![CachedChunk {
+                    id: chunk_id,
+                    checksum: steam_content::steam_adler32(&z_bytes),
+                    offset: 0,
+                    compressed_len: z_bytes.len() as u32,
+                    uncompressed_len: z_bytes.len() as u32,
+                }],
+            }],
+        };
+
+        let cache = base.join("L2");
+        let cli = OriginClient::connect(OriginClientConfig {
+            base_dir: Some(exe_dir.to_string_lossy().replace('/', "\\")),
+            disk_cache_dir: Some(cache.clone()),
+            read_ahead_blocks: 0,
+            enable_bg_prefetch: false,
+            source: Some(Arc::new(HandoffSource(vec![0u8; 1024]))),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let memo = Arc::new(WorkshopChunkMemo::new(Arc::clone(&fetcher) as Arc<dyn ChunkFetcher>, 16 * 1024 * 1024));
+        cli.mount_workshop_mod(Arc::new(WorkshopMod::from_cached(cached.clone(), memo)));
+
+        let rel = "../../../ShooterGame/Content/Mods/731604991/Structures/Door.uasset";
+        assert!(cli.file_exists(rel));
+        assert_eq!(cli.file_size(rel), payload.len() as i64);
+        assert_eq!(fetcher.calls.load(Ordering::Relaxed), 1);
+
+        // Read through the 7-slot MSVC x64 FStreamFileHandle vtable.
+        let raw = FStreamFileHandle::into_raw(cli.open_read(rel).unwrap());
+        let h = raw.cast::<FStreamFileHandle>();
+        let vt = unsafe { vtable_of(raw) };
+        let mut got = vec![0u8; payload.len()];
+        assert!(unsafe { (vt.read)(h, got.as_mut_ptr(), got.len() as i64) });
+        assert_eq!(got, payload);
+        unsafe { (vt.scalar_deleting_dtor)(h, 1) };
+        assert_eq!(fetcher.calls.load(Ordering::Relaxed), 1, "read must hit chunk 0 memo");
+
+        // Materialize unpacked to Content/Mods/731604991/Structures/Door.uasset with 0 extra fetches
+        // and 0 L2 ring writes (one copy on disk).
+        let norm = tiny_root
+            .join("ShooterGame/Content/Mods/731604991/Structures/Door.uasset")
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase();
+        assert!(materialize::materialize_one(&cli, &norm));
+        assert_eq!(std::fs::read(&norm).unwrap(), payload);
+        assert_eq!(fetcher.calls.load(Ordering::Relaxed), 1, "materialize hits RAM memo");
+        assert_eq!(cli.measure_disk_bytes_on_fs(), 0, "workshop blocks must never duplicate into L2 ring");
+
+        // Join 2 remount from <tiny>/OpenARK/mod-stream/ with matching .mod GUID -> 0 network.
+        let mut info = Vec::new();
+        info.extend_from_slice(&3u32.to_le_bytes());
+        info.extend_from_slice(b"S+\0");
+        info.extend_from_slice(&0u32.to_le_bytes());
+        let mut meta = 1u32.to_le_bytes().to_vec();
+        meta.extend_from_slice(&5u32.to_le_bytes());
+        meta.extend_from_slice(b"GUID\0");
+        meta.extend_from_slice(&33u32.to_le_bytes());
+        meta.extend_from_slice(guid.as_bytes());
+        meta.push(0);
+        let dot_mod = crate::modsync::mod_file(731604991, &info, Some(&meta)).unwrap();
+        std::fs::write(mods_dir.join("731604991.mod"), &dot_mod).unwrap();
+        save_cached_mod(&cache_dir(&tiny_root), &cached).unwrap();
+
+        let cli2 = OriginClient::connect(OriginClientConfig {
+            base_dir: Some(exe_dir.to_string_lossy().replace('/', "\\")),
+            disk_cache_dir: None,
+            read_ahead_blocks: 0,
+            enable_bg_prefetch: false,
+            source: Some(Arc::new(HandoffSource(vec![0u8; 1024]))),
+            ..Default::default()
+        })
+        .unwrap();
+        remount_cached_workshop_mods(&cli2, &exe_dir);
+        assert!(cli2.workshop_mod_mounted(731604991));
+        assert!(cli2.file_exists(rel));
+
+        drop((cli, cli2));
+        let _ = std::fs::remove_dir_all(&base);
+    }

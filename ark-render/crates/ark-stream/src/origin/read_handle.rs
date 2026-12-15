@@ -8,12 +8,22 @@ use std::sync::Arc;
 
 /// Virtual read-only file handle matching exact UE4 `FFileHandleWindows` semantics.
 pub struct OriginFileHandle {
-    pub(super) client: Arc<OriginClient>,
-    pub(super) file_id: u32,
-    pub(super) file_size: u64,
-    pub(super) pos: u64,
-    pub(super) last_end_blk: Option<u32>,
-    pub(super) seq_streak: u32,
+    inner: HandleInner,
+}
+
+enum HandleInner {
+    Base(BaseFileHandle),
+    #[cfg(windows)]
+    Workshop(crate::workshop_origin::WorkshopFileHandle),
+}
+
+struct BaseFileHandle {
+    client: Arc<OriginClient>,
+    file_id: u32,
+    file_size: u64,
+    pos: u64,
+    last_end_blk: Option<u32>,
+    seq_streak: u32,
     /// Opened by [`OriginClient::open_read_background`]: reads stay out of the game's counters.
     background: bool,
 }
@@ -25,27 +35,101 @@ impl OriginClient {
     /// bytes served) and triggers no map or sibling prefetch. Origin bytes its reads fetch are
     /// counted apart in `background_from_origin`.
     pub fn open_read_background(self: &Arc<Self>, raw_path: &str) -> Option<OriginFileHandle> {
-        self.resolve_meta(raw_path).map(|meta| OriginFileHandle::new(self, meta, true))
+        if let Some(meta) = self.resolve_meta(raw_path) {
+            return Some(OriginFileHandle::new(self, meta, true));
+        }
+        #[cfg(windows)]
+        {
+            let norm = normalize_virtual_path(raw_path, self.base_dir.as_deref())?;
+            return self.workshop.open_read_background(&norm).map(OriginFileHandle::from_workshop);
+        }
+        #[cfg(not(windows))]
+        None
     }
 }
 
 impl OriginFileHandle {
     pub(super) fn new(client: &Arc<OriginClient>, meta: &OriginFileMeta, background: bool) -> Self {
-        Self { client: Arc::clone(client), file_id: meta.file_id, file_size: meta.size, pos: 0, last_end_blk: None, seq_streak: 0, background }
+        Self {
+            inner: HandleInner::Base(BaseFileHandle {
+                client: Arc::clone(client),
+                file_id: meta.file_id,
+                file_size: meta.size,
+                pos: 0,
+                last_end_blk: None,
+                seq_streak: 0,
+                background,
+            }),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn from_workshop(handle: crate::workshop_origin::WorkshopFileHandle) -> Self {
+        Self { inner: HandleInner::Workshop(handle) }
     }
 
     #[inline]
     pub fn tell(&self) -> i64 {
-        self.pos as i64
+        match &self.inner {
+            HandleInner::Base(h) => h.pos as i64,
+            #[cfg(windows)]
+            HandleInner::Workshop(h) => h.tell(),
+        }
     }
 
     #[inline]
     pub fn size(&self) -> i64 {
-        self.file_size as i64
+        match &self.inner {
+            HandleInner::Base(h) => h.file_size as i64,
+            #[cfg(windows)]
+            HandleInner::Workshop(h) => h.size(),
+        }
     }
 
     #[inline]
     pub fn seek(&mut self, new_pos: i64) -> bool {
+        match &mut self.inner {
+            HandleInner::Base(h) => h.seek(new_pos),
+            #[cfg(windows)]
+            HandleInner::Workshop(h) => h.seek(new_pos),
+        }
+    }
+
+    #[inline]
+    pub fn seek_from_end(&mut self, rel_end: i64) -> bool {
+        match &mut self.inner {
+            HandleInner::Base(h) => h.seek_from_end(rel_end),
+            #[cfg(windows)]
+            HandleInner::Workshop(h) => h.seek_from_end(rel_end),
+        }
+    }
+
+    #[inline]
+    pub fn write(&mut self, src: &[u8]) -> bool {
+        match &mut self.inner {
+            HandleInner::Base(_) => false,
+            #[cfg(windows)]
+            HandleInner::Workshop(h) => h.write(src),
+        }
+    }
+
+    /// Exact `FFileHandleWindows::Read` semantics:
+    /// - 0-byte read returns `true`.
+    /// - At/past EOF returns `false`.
+    /// - Partial read copies remaining bytes, advances `pos`, and returns `false`.
+    /// - Full read copies all requested bytes, advances `pos`, and returns `true`.
+    pub fn read(&mut self, dst: &mut [u8]) -> bool {
+        match &mut self.inner {
+            HandleInner::Base(h) => h.read(dst),
+            #[cfg(windows)]
+            HandleInner::Workshop(h) => h.read(dst),
+        }
+    }
+}
+
+impl BaseFileHandle {
+    #[inline]
+    fn seek(&mut self, new_pos: i64) -> bool {
         if new_pos < 0 {
             return false;
         }
@@ -59,7 +143,7 @@ impl OriginFileHandle {
     }
 
     #[inline]
-    pub fn seek_from_end(&mut self, rel_end: i64) -> bool {
+    fn seek_from_end(&mut self, rel_end: i64) -> bool {
         if rel_end > 0 {
             return false;
         }
@@ -75,17 +159,7 @@ impl OriginFileHandle {
         true
     }
 
-    #[inline]
-    pub fn write(&mut self, _src: &[u8]) -> bool {
-        false
-    }
-
-    /// Exact `FFileHandleWindows::Read` semantics:
-    /// - 0-byte read returns `true`.
-    /// - At/past EOF returns `false`.
-    /// - Partial read copies remaining bytes, advances `pos`, and returns `false`.
-    /// - Full read copies all requested bytes, advances `pos`, and returns `true`.
-    pub fn read(&mut self, dst: &mut [u8]) -> bool {
+    fn read(&mut self, dst: &mut [u8]) -> bool {
         if dst.is_empty() {
             return true;
         }

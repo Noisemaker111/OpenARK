@@ -2276,6 +2276,8 @@ pub struct OriginClient {
 
     prefetch_q: Arc<(Mutex<(VecDeque<PrefetchTask>, bool)>, Condvar)>,
     prefetch_worker: Mutex<Option<JoinHandle<()>>>,
+    #[cfg(windows)]
+    workshop: Arc<crate::workshop_origin::WorkshopOverlay>,
 }
 
 impl OriginClient {
@@ -2499,6 +2501,8 @@ impl OriginClient {
             background_from_origin: AtomicU64::new(0),
             prefetch_q,
             prefetch_worker: Mutex::new(worker_handle),
+            #[cfg(windows)]
+            workshop: Arc::new(crate::workshop_origin::WorkshopOverlay::new()),
         }))
     }
 
@@ -2523,8 +2527,35 @@ impl OriginClient {
         self.files.get(fid as usize)
     }
 
+    #[cfg(windows)]
+    pub fn mount_workshop_mod(&self, m: Arc<crate::workshop_origin::WorkshopMod>) {
+        self.workshop.mount(m);
+    }
+
+    #[cfg(windows)]
+    pub fn unmount_workshop_mod(&self, mod_id: u64) {
+        self.workshop.unmount(mod_id);
+    }
+
+    #[cfg(windows)]
+    pub fn workshop_mod_mounted(&self, mod_id: u64) -> bool {
+        self.workshop.is_mounted(mod_id)
+    }
+
+    #[cfg(windows)]
+    pub fn workshop_stats(&self) -> crate::workshop_origin::WorkshopOverlayStats {
+        self.workshop.stats()
+    }
+
     pub fn file_exists(&self, raw_path: &str) -> bool {
-        self.resolve_meta(raw_path).is_some()
+        if self.resolve_meta(raw_path).is_some() {
+            return true;
+        }
+        #[cfg(windows)]
+        if let Some(norm) = normalize_virtual_path(raw_path, self.base_dir.as_deref()) {
+            return self.workshop.file_exists(&norm);
+        }
+        false
     }
 
     pub fn dir_exists(&self, raw_path: &str) -> bool {
@@ -2532,15 +2563,38 @@ impl OriginClient {
             return false;
         };
         let norm = norm.trim_end_matches('/');
-        self.dirs.contains(norm)
+        if self.dirs.contains(norm) {
+            return true;
+        }
+        #[cfg(windows)]
+        if self.workshop.dir_exists(norm) {
+            return true;
+        }
+        false
     }
 
     pub fn file_size(&self, raw_path: &str) -> i64 {
-        self.resolve_meta(raw_path).map_or(-1, |m| m.size as i64)
+        if let Some(m) = self.resolve_meta(raw_path) {
+            return m.size as i64;
+        }
+        #[cfg(windows)]
+        if let Some(norm) = normalize_virtual_path(raw_path, self.base_dir.as_deref()) {
+            if let Some(sz) = self.workshop.file_size(&norm) {
+                return sz;
+            }
+        }
+        -1
     }
 
     pub fn get_timestamp(&self, raw_path: &str) -> Option<i64> {
-        self.resolve_meta(raw_path).map(|m| m.mtime_ticks)
+        if let Some(m) = self.resolve_meta(raw_path) {
+            return Some(m.mtime_ticks);
+        }
+        #[cfg(windows)]
+        if let Some(norm) = normalize_virtual_path(raw_path, self.base_dir.as_deref()) {
+            return self.workshop.get_timestamp(&norm);
+        }
+        None
     }
 
     /// Returns direct children (original casing + `is_dir`) of a virtual directory, if present.
@@ -2550,11 +2604,49 @@ impl OriginClient {
         self.dir_children.get(norm).map(Vec::as_slice)
     }
 
+    /// Returns merged direct children from both the base catalog and dynamically mounted Workshop mods.
+    pub fn list_dir_merged(&self, raw_dir: &str) -> Option<Vec<DirChild>> {
+        let norm = normalize_virtual_path(raw_dir, self.base_dir.as_deref())?;
+        let norm = norm.trim_end_matches('/');
+        let base = self.dir_children.get(norm);
+        #[cfg(windows)]
+        let ws = self.workshop.list_dir(norm);
+        #[cfg(not(windows))]
+        let ws: Option<Vec<DirChild>> = None;
+        match (base, ws) {
+            (None, None) => None,
+            (Some(b), None) => Some(b.clone()),
+            (None, Some(w)) => Some(w),
+            (Some(b), Some(w)) => {
+                let mut map: HashMap<String, DirChild> = HashMap::with_capacity(b.len() + w.len());
+                for c in b {
+                    map.entry(c.lower_name.clone()).or_insert_with(|| c.clone());
+                }
+                for c in w {
+                    map.entry(c.lower_name.clone()).or_insert(c);
+                }
+                let mut out: Vec<DirChild> = map.into_values().collect();
+                out.sort_by(|a, b| a.lower_name.cmp(&b.lower_name));
+                Some(out)
+            }
+        }
+    }
+
     /// Opens a virtual file handle with zero network I/O until `read()` touches a byte range.
     /// When a `.umap` is opened, automatically queues background header prefetch of sibling
     /// sublevels for that map!
     pub fn open_read(self: &Arc<Self>, raw_path: &str) -> Option<OriginFileHandle> {
-        let meta = self.resolve_meta(raw_path)?;
+        let Some(meta) = self.resolve_meta(raw_path) else {
+            #[cfg(windows)]
+            {
+                let norm = normalize_virtual_path(raw_path, self.base_dir.as_deref())?;
+                let wh = self.workshop.open_read(&norm)?;
+                self.files_opened.fetch_add(1, Ordering::Relaxed);
+                return Some(OriginFileHandle::from_workshop(wh));
+            }
+            #[cfg(not(windows))]
+            return None;
+        };
         self.files_opened.fetch_add(1, Ordering::Relaxed);
         self.last_opened.store(meta.file_id, Ordering::Relaxed);
         if meta.lower_path.ends_with(".umap") {
@@ -2939,18 +3031,35 @@ impl OriginClient {
     /// Cheap counters for a UI polling at ~20 Hz: never blocks on the block cache.
     pub fn live_counters(&self) -> LiveStreamCounters {
         let cache = self.cache.try_lock().ok().map(|c| (c.raw_bytes_fetched, c.wire_bytes_fetched));
+        #[cfg(windows)]
+        let ws = self.workshop.stats();
+        #[cfg(not(windows))]
+        let (ws_served, ws_net, ws_bg) = (0u64, 0u64, 0u64);
+        #[cfg(windows)]
+        let (ws_served, ws_net, ws_bg) = (ws.raw_bytes_served, ws.network_bytes, ws.background_bytes);
         let network_bytes = match &self.transport {
-            OriginTransport::Source(src) => src.network_bytes(),
-            _ => cache.map(|c| c.1),
+            OriginTransport::Source(src) => src.network_bytes().map(|b| b.saturating_add(ws_net)),
+            _ => cache.map(|c| c.1.saturating_add(ws_net)),
         };
         LiveStreamCounters {
-            raw_bytes_served: self.raw_bytes_served.load(Ordering::Relaxed),
-            raw_bytes_from_origin: cache.map(|c| c.0),
+            raw_bytes_served: self.raw_bytes_served.load(Ordering::Relaxed).saturating_add(ws_served),
+            raw_bytes_from_origin: cache.map(|c| c.0.saturating_add(ws_served)),
             network_bytes,
             files_opened: self.files_opened.load(Ordering::Relaxed),
             umap_opens: self.umap_opens.load(Ordering::Acquire),
-            background_from_origin: self.background_from_origin.load(Ordering::Relaxed),
+            background_from_origin: self.background_from_origin.load(Ordering::Relaxed).saturating_add(ws_bg),
         }
+    }
+
+    /// Catalog path (original case) of the newest file the game opened (including Workshop mods).
+    pub fn live_last_opened_path(&self) -> Option<String> {
+        #[cfg(windows)]
+        if let Some(p) = self.workshop.last_opened_path() {
+            if self.last_opened.load(Ordering::Relaxed) == NO_FILE {
+                return Some(p);
+            }
+        }
+        self.last_opened_path().map(str::to_string)
     }
 
     /// Catalog path (original case) of the newest file the game opened.

@@ -28,6 +28,8 @@ pub const FALLBACK_HOSTS: [&str; 2] = [
 const MAX_ATTEMPTS: usize = 4;
 /// Largest encrypted chunk body we accept (Steam chunks are <= 1 MiB plaintext).
 const MAX_CHUNK_BYTES: u64 = 4 << 20;
+/// Largest SteamPipe manifest response we accept (zipped manifests are a few hundred KiB to a few MiB).
+const MAX_MANIFEST_BYTES: u64 = 64 << 20;
 
 /// A SteamPipe CDN client with host failover. Cheap to share across threads.
 pub struct Cdn {
@@ -161,7 +163,11 @@ impl Cdn {
     /// Run `f` against up to [`MAX_ATTEMPTS`] hosts. Each thread sticks to one of the
     /// [`PREFERRED_HOSTS`] best hosts (so its keep-alive connection is reused) and only moves on
     /// when that host fails.
-    fn with_failover<T>(&self, chunk: &Chunk, mut f: impl FnMut(&str) -> std::result::Result<T, String>) -> Result<T> {
+    fn with_failover_label<T>(
+        &self,
+        label: &str,
+        mut f: impl FnMut(&str) -> std::result::Result<T, String>,
+    ) -> Result<T> {
         thread_local! {
             static SLOT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
         }
@@ -188,11 +194,33 @@ impl Cdn {
                 Err(e) => errors.push(e),
             }
         }
-        Err(Error::Network(format!(
-            "chunk {}: {}",
-            chunk.id_hex(),
-            errors.join("; ")
-        )))
+        Err(Error::Network(format!("{label}: {}", errors.join("; "))))
+    }
+
+    fn with_failover<T>(&self, chunk: &Chunk, f: impl FnMut(&str) -> std::result::Result<T, String>) -> Result<T> {
+        self.with_failover_label(&format!("chunk {}", chunk.id_hex()), f)
+    }
+
+    /// Fetch one SteamPipe v5 manifest (`{host}/depot/{depot}/manifest/{gid}/5/{request_code}`),
+    /// unzipping the single-entry PK archive if wrapped, and returning raw manifest bytes ready
+    /// for [`crate::Manifest::parse`].
+    pub fn fetch_manifest(&self, depot: u32, gid: u64, request_code: u64) -> Result<Vec<u8>> {
+        let label = format!("manifest {depot}_{gid}");
+        self.with_failover_label(&label, |host| {
+            let url = format!("{host}/depot/{depot}/manifest/{gid}/5/{request_code}");
+            let mut resp = self.agent.get(&url).call().map_err(|e| format!("{host}: {e}"))?;
+            let body = resp
+                .body_mut()
+                .with_config()
+                .limit(MAX_MANIFEST_BYTES)
+                .read_to_vec()
+                .map_err(|e| format!("{host}: {e}"))?;
+            if body.starts_with(b"PK\x03\x04") {
+                unzip_manifest_body(&body).map_err(|e| format!("{host}: {e}"))
+            } else {
+                Ok(body)
+            }
+        })
     }
 
     /// Fetch one chunk's encrypted bytes (length-checked), failing over across hosts.
@@ -320,6 +348,50 @@ fn check_coverage(file: &ManifestFile) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+pub(crate) fn http_agent() -> ureq::Agent {
+    agent()
+}
+
+/// Extracts the single manifest entry from a SteamPipe CDN ZIP response (`PK\x03\x04`).
+/// Handles both local-header lengths and data-descriptor (`comp_len == 0`) archives.
+fn unzip_manifest_body(zip: &[u8]) -> std::result::Result<Vec<u8>, String> {
+    if zip.len() < 30 || !zip.starts_with(b"PK\x03\x04") {
+        return Err("not a PK zip archive".into());
+    }
+    let u16le = |o: usize| u16::from_le_bytes([zip[o], zip[o + 1]]) as usize;
+    let u32le = |o: usize| u32::from_le_bytes([zip[o], zip[o + 1], zip[o + 2], zip[o + 3]]) as usize;
+    let method = u16le(8);
+    let mut comp_len = u32le(18);
+    let uncomp_len = u32le(22);
+    let start = 30 + u16le(26) + u16le(28);
+    if start > zip.len() {
+        return Err("zip entry header out of bounds".into());
+    }
+    // Data descriptor flag (bit 3): local header sizes are 0; read real comp_len from CD header.
+    if comp_len == 0 && (u16le(6) & 0x08) != 0 {
+        if let Some(cd) = zip.windows(4).rposition(|w| w == b"PK\x01\x02") {
+            if cd + 28 <= zip.len() {
+                comp_len = u32le(cd + 20);
+            }
+        }
+    }
+    let data = if comp_len > 0 {
+        zip.get(start..start + comp_len)
+            .ok_or("zip compressed entry out of bounds")?
+    } else {
+        &zip[start..]
+    };
+    match method {
+        0 => Ok(data.to_vec()),
+        8 => {
+            let limit = (uncomp_len.max(MAX_MANIFEST_BYTES as usize)).min(128 << 20);
+            miniz_oxide::inflate::decompress_to_vec_with_limit(data, limit)
+                .map_err(|e| format!("manifest deflate: {e:?}"))
+        }
+        m => Err(format!("manifest zip method {m} unsupported")),
+    }
 }
 
 fn agent() -> ureq::Agent {
