@@ -38,12 +38,13 @@ use std::time::Instant;
 
 /// The verbs `main` handles itself (process lifecycle and offline file tools, not owner actions).
 /// `api::tests` fails when `main` matches a verb that is not listed here.
-pub const PROCESS_VERBS: &[&str] = &["init", "supervise", "split-save", "unpack-mod", "serve", "mcp"];
+pub const PROCESS_VERBS: &[&str] = &["init", "supervise", "handover", "split-save", "unpack-mod", "serve", "mcp"];
 
 pub const PROCESS_HELP: &str = "\
 ark mcp                      MCP server over stdio (every command above as a tool)
 ark serve                    run the website (the ark-panel service does this)
-ark supervise <map>          run one map inside its systemd unit (start.sh does this)
+ark supervise <map>          run one map inside its systemd unit (start.sh does this; --engine rust|cpp)
+ark handover <map|testmap>   seamless handover (--engine rust|cpp, --wait-players <secs>, --json)
 ark init <ark_dir> <host>    write a first panel.json
 ark split-save <src.ark> <warm.ark|-> <delta.ark|->
 ark unpack-mod <id> <workshop dir> <mods dir>";
@@ -94,18 +95,54 @@ async fn main() {
         }
         Some("supervise") => {
             let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
-            if a.get(1).map(String::as_str) == Some("--testmap") {
-                let name = a.get(2).unwrap_or_else(|| {
-                    eprintln!("usage: ark supervise --testmap <name>");
-                    std::process::exit(2);
-                });
-                handover::supervise_testmap(&c, name);
-            }
-            let map = a.get(1).unwrap_or_else(|| {
-                eprintln!("usage: ark supervise <map>");
+            let parsed = handover::engine::parse_supervise_cli_args(&a[1..]).unwrap_or_else(|e| {
+                eprintln!("{e}");
                 std::process::exit(2);
             });
-            handover::supervise(&c, map);
+            let engine = handover::EngineKind::resolve(parsed.engine).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(2);
+            });
+            match parsed.target {
+                handover::engine::SuperviseCliTarget::TestMap(name) => {
+                    handover::supervise_testmap_with_engine(&c, &name, engine);
+                }
+                handover::engine::SuperviseCliTarget::ClusterMap(map) => {
+                    handover::supervise_with_engine(&c, &map, engine);
+                }
+            }
+        }
+        Some("handover") => {
+            let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
+            let parsed = handover::engine::parse_handover_cli_args(&a[1..]).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(2);
+            });
+            let engine = handover::EngineKind::resolve(parsed.engine).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(2);
+            });
+            let site = handover::switch::Site::resolve(&c, &parsed.target).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(1);
+            });
+            match handover::switch::run_with_engine(&c, &site, parsed.wait_players, engine).await {
+                Ok(tm) => {
+                    if parsed.json {
+                        println!("{}", serde_json::to_string(&tm).unwrap_or_default());
+                    } else {
+                        println!("{}", tm.summary());
+                    }
+                    if !tm.lost.is_empty() {
+                        eprintln!("players lost state: {}", tm.lost.join("; "));
+                        std::process::exit(1);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
         }
         Some("split-save") => {
             let a: Vec<String> = std::env::args().skip(2).collect();

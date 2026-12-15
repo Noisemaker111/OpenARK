@@ -8,11 +8,12 @@
 //! copy of the live save, and on `swap` sends `SIGUSR2` to the old server (sockets closed in
 //! <0.1 ms) and signals `go`, so the standby binds the same ports and loads `delta.ark`.
 pub mod boot_mods;
+pub mod engine;
 pub mod switch;
+pub use engine::EngineKind;
 pub use switch::handover_map;
 
 use crate::config::Config;
-use ark_contracts::kv::kv_get;
 #[cfg(unix)]
 use {
     crate::gate,
@@ -24,36 +25,25 @@ use {
 
 pub const HANDOVER_LIVE: &str = "live";
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HandoverReady {
     pub pid: Option<u32>,
     pub owning_id: Option<u64>,
 }
 
-/// Parses `hdir/ready` written by `arkfix`: supports both `pid=<pid>\nowning_id=<id>\n`
-/// and the legacy single-line `<pid>\n` format.
+/// Parses `hdir/ready` written by `ark-server` (canonical JSON with string-safe 64-bit
+/// `steam_id`/`OWNINGID`) or `arkfix` (`pid=<pid>\nowning_id=<id>\n` / legacy `<pid>\n`).
+#[cfg(test)]
 pub fn parse_handover_ready(raw: &str) -> HandoverReady {
-    let mut out = HandoverReady::default();
-    for line in raw.lines() {
-        let t = line.trim();
-        if t.is_empty() || t.starts_with('#') {
-            continue;
-        }
-        if let Some((k, v)) = t.split_once('=') {
-            let k = k.trim();
-            let v = v.trim();
-            if k == "pid" {
-                out.pid = v.parse::<u32>().ok().filter(|&p| p > 0);
-            } else if k == "owning_id" {
-                out.owning_id = v.parse::<u64>().ok().filter(|&id| id > 0);
-            }
-        } else if out.pid.is_none() {
-            out.pid = t.parse::<u32>().ok().filter(|&p| p > 0);
-        }
+    let r = engine::parse_ready_receipt(raw);
+    HandoverReady {
+        pid: r.pid,
+        owning_id: r.owning_id,
     }
-    out
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct HandoverLive {
     pub pid: Option<u32>,
@@ -61,12 +51,15 @@ pub struct HandoverLive {
     pub resume_ms: Option<f64>,
 }
 
-/// Parses `hdir/live` written by `arkfix` immediately after socket takeover + delta load.
+/// Parses `hdir/live` written by `ark-server` (JSON) or `arkfix` (KV) immediately after
+/// socket takeover + fresh save/delta load.
+#[cfg(test)]
 pub fn parse_handover_live(raw: &str) -> HandoverLive {
+    let l = engine::parse_live_receipt(raw);
     HandoverLive {
-        pid: kv_get(raw, "pid").and_then(|v| v.parse::<u32>().ok()).filter(|&p| p > 0),
-        owning_id: kv_get(raw, "owning_id").and_then(|v| v.parse::<u64>().ok()).filter(|&id| id > 0),
-        resume_ms: kv_get(raw, "resume_ms").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()),
+        pid: l.pid,
+        owning_id: l.owning_id,
+        resume_ms: l.resume_ms,
     }
 }
 
@@ -107,18 +100,26 @@ struct SuperviseTarget {
     /// Optional separate path for liblivemods.so (testmaps place it in dir/liblivemods.so).
     livemods_override: Option<PathBuf>,
     arkfix_override: Option<PathBuf>,
-    /// Testmap url.txt path (used to strip a crashed mod on rollback).
+    /// Testmap url.txt path (used to strip a crashed mod on rollback or refresh active mods).
     testmap_url: Option<PathBuf>,
     is_prod: bool,
     config_path: Option<PathBuf>,
+    /// Native Rust `ark-server` launch specification for this map/testmap.
+    rust_spec: engine::RustServerLaunchSpec,
+    /// Engine to boot initially (`Cpp` by default unless `--engine rust` or `ARK_ENGINE=rust`).
+    initial_engine: EngineKind,
 }
 
 #[cfg(unix)]
-pub fn supervise(c: &Config, map: &str) -> ! {
+pub fn supervise_with_engine(c: &Config, map: &str, initial_engine: EngineKind) -> ! {
     let cfg_path = std::env::var_os("ARK_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|| c.ark_dir.join("panel.json"));
     let _ = gate::seed_map_libraries(c, map);
+    let rust_spec = engine::RustServerLaunchSpec::from_cluster_map(c, map).unwrap_or_else(|e| {
+        eprintln!("ark supervise {map}: {e}");
+        std::process::exit(1);
+    });
     let target = SuperviseTarget {
         map: map.to_string(),
         map_dir: c.map_dir(map),
@@ -131,16 +132,19 @@ pub fn supervise(c: &Config, map: &str) -> ! {
         testmap_url: None,
         is_prod: true,
         config_path: Some(cfg_path),
+        rust_spec,
+        initial_engine,
     };
     supervise_loop(c, target)
 }
 
 #[cfg(unix)]
-pub fn supervise_testmap(c: &Config, name: &str) -> ! {
+pub fn supervise_testmap_with_engine(c: &Config, name: &str, initial_engine: EngineKind) -> ! {
     let Some(tm) = crate::testmap::find(&c.ark_dir, name) else {
         eprintln!("ark supervise --testmap {name}: testmap not registered");
         std::process::exit(1);
     };
+    let rust_spec = engine::RustServerLaunchSpec::from_testmap(c, &tm);
     let target = SuperviseTarget {
         map: tm.map.clone(),
         map_dir: tm.state_dir.clone(),
@@ -153,21 +157,34 @@ pub fn supervise_testmap(c: &Config, name: &str) -> ! {
         testmap_url: Some(tm.dir.join("url.txt")),
         is_prod: false,
         config_path: None,
+        rust_spec,
+        initial_engine,
     };
     supervise_loop(c, target)
 }
 
 #[cfg(unix)]
+struct StandbySpawn<'a> {
+    mode: &'a str,
+    warm: Option<&'a Path>,
+    delta: Option<&'a Path>,
+    save: Option<&'a Path>,
+    nice: i32,
+}
+
+#[cfg(unix)]
 fn sync_testmap_libs_to_state(t: &SuperviseTarget) {
-    if let Some(ref lm) = t.livemods_override {
-        if lm.exists() && !t.map_dir.join("liblivemods.so").exists() {
-            let _ = gate::atomic_copy(lm, &t.map_dir.join("liblivemods.so"));
-        }
+    if let Some(ref lm) = t.livemods_override
+        && lm.exists()
+        && !t.map_dir.join("liblivemods.so").exists()
+    {
+        let _ = gate::atomic_copy(lm, &t.map_dir.join("liblivemods.so"));
     }
-    if let Some(ref af) = t.arkfix_override {
-        if af.exists() && !t.map_dir.join("libarkfix.so").exists() {
-            let _ = gate::atomic_copy(af, &t.map_dir.join("libarkfix.so"));
-        }
+    if let Some(ref af) = t.arkfix_override
+        && af.exists()
+        && !t.map_dir.join("libarkfix.so").exists()
+    {
+        let _ = gate::atomic_copy(af, &t.map_dir.join("libarkfix.so"));
     }
 }
 
@@ -220,40 +237,105 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
     let hdir = &t.hdir;
     let _ = std::fs::write(&sup_pid, format!("{}\n", std::process::id()));
 
-    let spawn_server = |standby_spec: Option<(&str, Option<&str>, Option<&str>, i32)>| -> Result<Child, String> {
-        let mut cmd = Command::new("/bin/sh");
-        cmd.arg(run_script);
-        if let Some((mode, warm, delta, nice)) = standby_spec {
-            cmd.env("ARKFIX_HANDOVER_DIR", hdir);
-            cmd.env("ARKFIX_HANDOVER_AT", mode);
-            if let Some(w) = warm {
-                cmd.env("ARKFIX_HANDOVER_WARM", w);
-            } else {
-                cmd.env_remove("ARKFIX_HANDOVER_WARM");
+    let spawn_server = |eng: EngineKind, standby_spec: Option<StandbySpawn<'_>>| -> Result<Child, String> {
+        match eng {
+            EngineKind::Cpp => {
+                let mut cmd = Command::new("/bin/sh");
+                cmd.arg(run_script);
+                if let Some(sb) = standby_spec {
+                    cmd.env("ARKFIX_HANDOVER_DIR", hdir);
+                    cmd.env("ARKFIX_HANDOVER_AT", sb.mode);
+                    if let Some(w) = sb.warm {
+                        cmd.env("ARKFIX_HANDOVER_WARM", w);
+                    } else {
+                        cmd.env_remove("ARKFIX_HANDOVER_WARM");
+                    }
+                    if let Some(d) = sb.delta {
+                        cmd.env("ARKFIX_HANDOVER_DELTA", d);
+                    } else {
+                        cmd.env_remove("ARKFIX_HANDOVER_DELTA");
+                    }
+                    let nice = sb.nice;
+                    unsafe {
+                        cmd.pre_exec(move || {
+                            libc::setpriority(libc::PRIO_PROCESS, 0, nice);
+                            Ok(())
+                        });
+                    }
+                } else {
+                    cmd.env_remove("ARKFIX_HANDOVER_DIR");
+                    cmd.env_remove("ARKFIX_HANDOVER_AT");
+                    cmd.env_remove("ARKFIX_HANDOVER_WARM");
+                    cmd.env_remove("ARKFIX_HANDOVER_DELTA");
+                }
+                cmd.spawn().map_err(|e| format!("spawn {}: {e}", run_script.display()))
             }
-            if let Some(d) = delta {
-                cmd.env("ARKFIX_HANDOVER_DELTA", d);
-            } else {
-                cmd.env_remove("ARKFIX_HANDOVER_DELTA");
+            EngineKind::Rust => {
+                let bin = engine::rust_server_bin_for(&c.ark_dir);
+                if !bin.exists() {
+                    return Err(format!(
+                        "rust ark-server binary not found at {} (set {})",
+                        bin.display(),
+                        engine::ENV_RUST_SERVER_BIN
+                    ));
+                }
+                let mut spec = t.rust_spec.clone();
+                if let Some(ref url_p) = t.testmap_url
+                    && let Ok(raw) = std::fs::read_to_string(url_p)
+                {
+                    let live_mods = crate::mods::started_with(&format!("?{}", raw.trim()));
+                    if !live_mods.is_empty() {
+                        spec.active_mods = live_mods;
+                    }
+                } else if t.is_prod
+                    && let Some(ref cp) = t.config_path
+                    && let Ok(live_cfg) = Config::load(cp)
+                {
+                    spec.active_mods = live_cfg
+                        .mods
+                        .into_iter()
+                        .filter(|id| crate::config::valid_mod_id(id))
+                        .collect();
+                }
+                if let Some(save_override) = standby_spec.as_ref().and_then(|sb| sb.save) {
+                    if save_override.is_file() {
+                        spec.save_file = Some(save_override.to_path_buf());
+                    }
+                    spec.save_out = Some(save_override.to_path_buf());
+                } else if let Some(ref out_p) = spec.save_out
+                    && out_p.is_file()
+                {
+                    spec.save_file = Some(out_p.clone());
+                }
+                let standby_dir = standby_spec.as_ref().map(|_| hdir.as_path());
+                let argv = spec.build_args(standby_dir);
+                let mut cmd = Command::new(&bin);
+                cmd.args(&argv);
+                let rust_log = map_dir.join("ark-server.log");
+                if let Ok(log_f) = std::fs::OpenOptions::new().create(true).append(true).open(&rust_log)
+                    && let Ok(log_f2) = log_f.try_clone()
+                {
+                    cmd.stdout(std::process::Stdio::from(log_f));
+                    cmd.stderr(std::process::Stdio::from(log_f2));
+                }
+                if let Some(sb) = standby_spec {
+                    let nice = sb.nice;
+                    unsafe {
+                        cmd.pre_exec(move || {
+                            libc::setpriority(libc::PRIO_PROCESS, 0, nice);
+                            Ok(())
+                        });
+                    }
+                }
+                cmd.spawn().map_err(|e| format!("spawn {}: {e}", bin.display()))
             }
-            unsafe {
-                cmd.pre_exec(move || {
-                    libc::setpriority(libc::PRIO_PROCESS, 0, nice);
-                    Ok(())
-                });
-            }
-        } else {
-            cmd.env_remove("ARKFIX_HANDOVER_DIR");
-            cmd.env_remove("ARKFIX_HANDOVER_AT");
-            cmd.env_remove("ARKFIX_HANDOVER_WARM");
-            cmd.env_remove("ARKFIX_HANDOVER_DELTA");
         }
-        cmd.spawn().map_err(|e| format!("spawn {}: {e}", run_script.display()))
     };
 
     let _ = std::fs::create_dir_all(hdir);
     let hdir_watch = crate::wait::DirWatch::open(hdir);
-    let mut active = match spawn_server(None) {
+    let mut active_engine = t.initial_engine;
+    let mut active = match spawn_server(active_engine, None) {
         Ok(ch) => ch,
         Err(e) => {
             eprintln!("ark supervise {map}: {e}");
@@ -261,10 +343,12 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             std::process::exit(1);
         }
     };
+    let _ = engine::write_active_engine(hdir, active_engine);
     let _ = ark_contracts::kv::atomic_write(&child_pid_file, &format!("{}\n", active.id()));
     // When the running server process started, so a pending change counts from when it ran.
     let mut active_since = gate::now_unix();
     let mut standby: Option<Child> = None;
+    let mut standby_engine: Option<EngineKind> = None;
     let mut standby_nice: i32 = 10;
     let mut last_nice_check = Instant::now();
     let mut reaping: Vec<(Child, Instant)> = Vec::new();
@@ -288,17 +372,17 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
         // Promote a pending change into known-good once it has survived past the crash window.
         if last_good_check.elapsed() >= Duration::from_secs(5) {
             last_good_check = Instant::now();
-            if let Some(pc) = gate::read_pending_change(map_dir) {
-                if gate::change_running_since(&pc, active_since).is_some_and(|s| gate::now_unix().saturating_sub(s) > crash_win) {
-                    if let Some(ref lm) = t.livemods_override {
-                        if lm.exists() {
-                            let _ = gate::atomic_copy(lm, &map_dir.join("liblivemods.so"));
-                        }
-                    }
-                    gate::clear_pending_change(map_dir);
-                    let _ = gate::snapshot_known_good(&t.gate_dir, map_dir, map, &c.mods.clone(), true);
-                    eprintln!("ark supervise {map}: live change {} survived {crash_win}s — promoted to known-good", gate::short_hash(&pc.hash));
+            if let Some(pc) = gate::read_pending_change(map_dir)
+                && gate::change_running_since(&pc, active_since).is_some_and(|s| gate::now_unix().saturating_sub(s) > crash_win)
+            {
+                if let Some(ref lm) = t.livemods_override
+                    && lm.exists()
+                {
+                    let _ = gate::atomic_copy(lm, &map_dir.join("liblivemods.so"));
                 }
+                gate::clear_pending_change(map_dir);
+                let _ = gate::snapshot_known_good(&t.gate_dir, map_dir, map, &c.mods.clone(), true);
+                eprintln!("ark supervise {map}: live change {} survived {crash_win}s — promoted to known-good", gate::short_hash(&pc.hash));
             }
         }
 
@@ -372,15 +456,14 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                     if let Some(ref url_p) = t.testmap_url {
                         strip_mod_from_url_file(url_p, bad_mod);
                     }
-                    if t.is_prod {
-                        if let Some(ref cp) = t.config_path {
-                            if let Ok(mut live_cfg) = Config::load(cp) {
-                                live_cfg.mods.retain(|x| x != bad_mod);
-                                let _ = live_cfg.save(cp);
-                                let _ = write_server_files(&live_cfg, map);
-                                let _ = write_start_script(&live_cfg, map);
-                            }
-                        }
+                    if t.is_prod
+                        && let Some(ref cp) = t.config_path
+                        && let Ok(mut live_cfg) = Config::load(cp)
+                    {
+                        live_cfg.mods.retain(|x| x != bad_mod);
+                        let _ = live_cfg.save(cp);
+                        let _ = write_server_files(&live_cfg, map);
+                        let _ = write_start_script(&live_cfg, map);
                     }
                 }
 
@@ -424,7 +507,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 last_rollback_at = Some(now);
 
                 // Respawn cleanly on the restored known-good set!
-                match spawn_server(None) {
+                match spawn_server(active_engine, None) {
                     Ok(ch) => {
                         active = ch;
                         active_since = gate::now_unix();
@@ -476,7 +559,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             // Single unexpected crash outside a pending change: one guarded restart attempt.
             eprintln!("ark supervise {map}: unexpected exit ({crash_reason}); restarting once");
             std::thread::sleep(Duration::from_secs(2));
-            match spawn_server(None) {
+            match spawn_server(active_engine, None) {
                 Ok(ch) => {
                     active = ch;
                     active_since = gate::now_unix();
@@ -495,6 +578,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
         if let Some(sb) = standby.as_mut() {
             if let Ok(Some(status)) = sb.try_wait() {
                 standby = None;
+                standby_engine = None;
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
                 if !hdir.join(HANDOVER_ERROR).exists() {
                     let _ = std::fs::write(hdir.join(HANDOVER_ERROR), format!("standby exited early ({status})\n"));
@@ -513,55 +597,102 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             let req = hdir.join("request");
             if let Ok(raw) = std::fs::read_to_string(&req) {
                 let _ = std::fs::remove_file(&req);
-                for f in [HANDOVER_READY, HANDOVER_GO, HANDOVER_LIVE, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "standby.pid"] {
+                for f in [
+                    HANDOVER_READY,
+                    HANDOVER_GO,
+                    HANDOVER_LIVE,
+                    "swap",
+                    "swapped",
+                    HANDOVER_ERROR,
+                    HANDOVER_ABORT,
+                    "standby.pid",
+                    "standby.req",
+                ] {
                     let _ = std::fs::remove_file(hdir.join(f));
                 }
-                let mut mode = "loadworld";
-                let mut warm: Option<String> = None;
-                let mut delta: Option<String> = None;
-                for (i, line) in raw.lines().enumerate() {
-                    let t = line.trim();
-                    if i == 0 {
-                        mode = if t.eq_ignore_ascii_case("tick") { "tick" } else { "loadworld" };
-                    } else if let Some(v) = t.strip_prefix("warm=") {
-                        if !v.is_empty() {
-                            warm = Some(v.to_string());
-                        }
-                    } else if let Some(v) = t.strip_prefix("delta=") {
-                        if !v.is_empty() {
-                            delta = Some(v.to_string());
-                        }
-                    }
-                }
+                let parsed = engine::StandbyRequestSpec::parse(&raw);
                 let initial_nice = current_standby_nice();
-                match spawn_server(Some((mode, warm.as_deref(), delta.as_deref(), initial_nice))) {
+                match spawn_server(
+                    parsed.engine,
+                    Some(StandbySpawn {
+                        mode: &parsed.mode,
+                        warm: parsed.warm.as_deref(),
+                        delta: parsed.delta.as_deref(),
+                        save: parsed.save.as_deref(),
+                        nice: initial_nice,
+                    }),
+                ) {
                     Ok(sb) => {
                         let _ = ark_contracts::kv::atomic_write(&hdir.join("standby.pid"), &format!("{}\n", sb.id()));
                         standby_nice = initial_nice;
                         last_nice_check = Instant::now();
+                        standby_engine = Some(parsed.engine);
                         standby = Some(sb);
                     }
                     Err(e) => {
-                        let _ = std::fs::write(hdir.join(HANDOVER_ERROR), format!("{e}\n"));
+                        let _ = ark_contracts::kv::atomic_write(&hdir.join(HANDOVER_ERROR), &format!("{e}\n"));
                     }
                 }
             }
         } else {
             if hdir.join(HANDOVER_ABORT).exists() {
-                let _ = std::fs::remove_file(hdir.join(HANDOVER_ABORT));
+                let sb_eng = standby_engine.take().unwrap_or(EngineKind::Cpp);
                 if let Some(mut sb) = standby.take() {
-                    let _ = sb.kill();
-                    let _ = sb.wait();
+                    if sb_eng == EngineKind::Rust {
+                        // Give `ark-server --standby-dir` up to 500 ms to see `abort` and exit cleanly without binding ports.
+                        let deadline = Instant::now() + Duration::from_millis(500);
+                        let mut exited = false;
+                        while Instant::now() < deadline {
+                            if matches!(sb.try_wait(), Ok(Some(_))) {
+                                exited = true;
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        if !exited {
+                            let _ = sb.kill();
+                            let _ = sb.wait();
+                        }
+                    } else {
+                        let _ = sb.kill();
+                        let _ = sb.wait();
+                    }
                 }
+                let _ = std::fs::remove_file(hdir.join(HANDOVER_ABORT));
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
             } else if hdir.join("swap").exists() {
+                let swap_raw = std::fs::read_to_string(hdir.join("swap")).unwrap_or_default();
                 let _ = std::fs::remove_file(hdir.join("swap"));
-                // SIGUSR2 triggers arkfix's async-signal-safe fast exit: closes all bound
-                // server sockets in <0.1 ms before _exit(0), so we signal `go` immediately
-                // and reap the old process's 6.8 GB exit_mmap asynchronously.
+                let swap_sig = engine::SwapSignal::parse(&swap_raw);
+                let next_engine = standby_engine.take().unwrap_or(EngineKind::Cpp);
+
+                // SIGUSR2 triggers arkfix's async-signal-safe fast exit on C++ (closes sockets in
+                // <0.1 ms before _exit(0)), and terminates Rust `ark-server` immediately so the
+                // kernel releases its bound sockets before the incoming server binds.
                 unsafe { libc::kill(active.id() as libc::pid_t, libc::SIGUSR2) };
-                let _ = std::fs::write(hdir.join(HANDOVER_GO), "go\n");
-                let old = std::mem::replace(&mut active, standby.take().expect("standby checked above"));
+                let mut old = std::mem::replace(&mut active, standby.take().expect("standby checked above"));
+                if active_engine == EngineKind::Rust {
+                    let deadline = Instant::now() + Duration::from_millis(200);
+                    let mut exited = false;
+                    while Instant::now() < deadline {
+                        if matches!(old.try_wait(), Ok(Some(_))) {
+                            exited = true;
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    if !exited {
+                        let _ = old.kill();
+                    }
+                }
+                let go_body = if next_engine == EngineKind::Rust {
+                    swap_sig.format_go()
+                } else {
+                    "go\n".to_string()
+                };
+                let _ = ark_contracts::kv::atomic_write(&hdir.join(HANDOVER_GO), &go_body);
+                active_engine = next_engine;
+                let _ = engine::write_active_engine(hdir, active_engine);
                 active_since = gate::now_unix();
                 reaping.push((old, Instant::now()));
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
@@ -581,13 +712,13 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
 }
 
 #[cfg(not(unix))]
-pub fn supervise(_c: &Config, _map: &str) -> ! {
+pub fn supervise_with_engine(_c: &Config, _map: &str, _initial_engine: EngineKind) -> ! {
     eprintln!("ark supervise is only supported on Linux");
     std::process::exit(1);
 }
 
 #[cfg(not(unix))]
-pub fn supervise_testmap(_c: &Config, _name: &str) -> ! {
+pub fn supervise_testmap_with_engine(_c: &Config, _name: &str, _initial_engine: EngineKind) -> ! {
     eprintln!("ark supervise --testmap is only supported on Linux");
     std::process::exit(1);
 }
