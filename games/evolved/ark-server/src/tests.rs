@@ -1145,4 +1145,9 @@ fn stock_rotation_rpc_indices_registered_on_movement_component() {
     assert_eq!(stock_rpc_indices::SERVER_MOVE_OLD_WITH_ROTATION, 13);
     assert_eq!(stock_rpc_indices::SERVER_MOVE_ONLY_ROTATION, 14);
     assert_eq!(stock_rpc_indices::SERVER_MOVE_WITH_ROTATION, 15);
+
+    // Mounted dinos inherit `APrimalCharacter::ServerSetRunning` (121) alongside `ServerClearRider` (214).
+    let (_, dino_cache) = crate::net_bridge::build_dino_net_class();
+    assert_eq!(dino_cache.index_of("ServerSetRunning"), Some(stock_rpc_indices::CHAR_SERVER_SET_RUNNING));
+    assert_eq!(dino_cache.index_of("ServerClearRider"), Some(stock_rpc_indices::DINO_SERVER_CLEAR_RIDER));
 }

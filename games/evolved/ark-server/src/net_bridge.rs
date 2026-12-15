@@ -1512,12 +1512,8 @@ pub fn build_dino_net_class() -> (RepLayout, ClassNetCache) {
         ],
     );
     let layout = b.build();
-    let cache = ClassNetCache::with_stock_indices(
-        "Dino_Character_BP_C",
-        PRIMAL_DINO_CHARACTER.fields_base,
-        PRIMAL_DINO_CHARACTER.max_field_index,
-        Vec::new(),
-    );
+    let mut cache = PRIMAL_DINO_CHARACTER.build_class_net_cache();
+    cache.class_name = "Dino_Character_BP_C".to_string();
     (layout, cache)
 }
 
@@ -2708,11 +2704,11 @@ fn register_core_ark_net_classes(
         );
     }
 
-    {
+    for dino_class in ["PrimalDinoCharacter", "Dino_Character_BP_C"] {
         let q = Arc::clone(&rpc_queue);
         let st = Arc::clone(&client_rpc_state);
         udp.net.rpc_router.register(
-            "PrimalDinoCharacter",
+            dino_class,
             "ServerClearRider",
             move |ctx, args| {
                 let override_unboard_dir = match args.first() {
@@ -2731,6 +2727,11 @@ fn register_core_ark_net_classes(
                 });
                 Ok(())
             },
+        );
+        udp.net.rpc_router.register(
+            dino_class,
+            "ServerSetRunning",
+            move |_ctx, _args| Ok(()),
         );
     }
 
