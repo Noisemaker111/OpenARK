@@ -65,7 +65,7 @@ impl LogSink {
         let file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
         self.inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "log sink lock poisoned"))?
+            .map_err(|_| io::Error::other("log sink lock poisoned"))?
             .file = Some(file);
         Ok(())
     }

@@ -56,6 +56,8 @@ fn is_known_good(gdir: &Path, map: &str, key: &str, hash: &str) -> bool {
         .is_some_and(|raw| kv_get(&raw, key) == Some(hash))
 }
 
+// Public API shared by arkfix/livemods callers; keep the flat signature stable.
+#[allow(clippy::too_many_arguments)]
 pub fn verify_library_load_in(
     kind: &str,
     good_key: &str,

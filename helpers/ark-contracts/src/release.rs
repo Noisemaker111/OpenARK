@@ -241,18 +241,18 @@ impl ReleasePhase {
 
     pub const fn can_transition_to(self, next: Self) -> bool {
         use ReleasePhase::*;
-        match (self, next) {
-            (Prepared, Building | Staging | CuttingOver | Failed | RolledBack) => true,
-            (Building, Prepared | Staging | CuttingOver | Failed) => true,
-            (Staging, PromotingCanary | CuttingOver | Failed) => true,
-            (PromotingCanary, PromotingCluster | CuttingOver | Failed | RolledBack) => true,
-            (PromotingCluster, CuttingOver | Failed | RolledBack) => true,
-            (CuttingOver, Live | Failed | RolledBack) => true,
-            (Live, RolledBack) => true,
-            (Failed, RolledBack | Prepared) => true,
-            (RolledBack, Prepared) => true,
-            _ => false,
-        }
+        matches!(
+            (self, next),
+            (Prepared, Building | Staging | CuttingOver | Failed | RolledBack)
+                | (Building, Prepared | Staging | CuttingOver | Failed)
+                | (Staging, PromotingCanary | CuttingOver | Failed)
+                | (PromotingCanary, PromotingCluster | CuttingOver | Failed | RolledBack)
+                | (PromotingCluster, CuttingOver | Failed | RolledBack)
+                | (CuttingOver, Live | Failed | RolledBack)
+                | (Live, RolledBack)
+                | (Failed, RolledBack | Prepared)
+                | (RolledBack, Prepared)
+        )
     }
 }
 
