@@ -43,6 +43,8 @@ describe("openark decompile", () => {
     const run = readFileSync(join(ROOT, "tools", "decompile", "run.sh"), "utf8");
     // Ghidra 12.2 needs Java 25; the script fetches one when the machine has none.
     expect(run).toContain("temurin25-binaries");
+    expect(run).toContain("-import ");
+    expect(run).toContain("-noanalysis -readOnly");
     expect(run).toContain("-postScript ExportDecompiled.java");
     expect(run).toContain('out="$repo/decompile/$target"');
     expect(run).toContain('mv "$proj" "$out/project"');

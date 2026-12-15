@@ -28,8 +28,8 @@ export const TARGETS = {
   client: { exe: "ShooterGame.exe", pdb: "ShooterGame.pdb" },
 } as const;
 export type Target = keyof typeof TARGETS;
-/** RAM the job asks `compute` for: Ghidra's heap for an 80 MB exe with a 383 MB PDB, plus room. */
-export const NEED = "cpu:28g";
+/** RAM the job asks `compute` for: analysis peaked at 27.2 GB Java RSS (OOM exit 137 on 32 GB when parallel C++ decompile workers spawned), so ask for 48+ GB. */
+export const NEED = "cpu:48g";
 
 /** One `index.tsv` row (tools/decompile/ExportDecompiled.java). */
 export type Row = { name: string; address: string; file: string; line: number; lines: number; signature: string };
