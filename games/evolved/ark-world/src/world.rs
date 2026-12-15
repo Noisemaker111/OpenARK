@@ -203,9 +203,17 @@ impl World {
         Some(id)
     }
 
-    /// Marks an object (and recursively its owned components) for destruction at the end of the tick.
+    /// Marks an object (and recursively its owned components) for destruction at the end of the tick,
+    /// immediately unregistering its tick functions (`UWorld::DestroyActor @ 0x1425c9710`).
     pub fn destroy(&mut self, id: ObjectId) -> bool {
-        self.objects.mark_pending_kill(id)
+        let mut marked = Vec::new();
+        if !self.objects.mark_pending_kill_collect(id, &mut marked) {
+            return false;
+        }
+        for obj in marked {
+            self.scheduler.unregister_object(obj);
+        }
+        true
     }
 
     /// Registers a tick function targeting `cfg.target`.
@@ -276,31 +284,41 @@ impl World {
         self.tick_with(delta_seconds, &mut noop)
     }
 
-    /// Executes one full UE 4.5 `UWorld::Tick` cycle:
-    /// 1. Advance `WorldClock` (`FrameCounter`, `WorldTimeSeconds`).
-    /// 2. `TG_PrePhysics` -> `TG_StartPhysics` -> `TG_DuringPhysics`.
-    /// 3. `FTimerManager::Tick(dt)` (exact UE 4.5 placement between `DuringPhysics` and `EndPhysics`,
-    ///    skipped when paused).
-    /// 4. `TG_EndPhysics` -> `TG_PostPhysics` -> `TG_PostUpdateWork`.
-    /// 5. Flush pending-kill objects (removing their tick functions & timers).
+    /// Executes one full UE 4.5 / Wildcard `UWorld::Tick` (`0x1425d0180`) cycle:
+    /// 1. Advance `WorldClock` (`FrameCounter`, `WorldTimeSeconds`, `AudioTimeSeconds`).
+    /// 2. `TG_PrePhysics` -> `TG_StartPhysics` -> `TG_DuringPhysics` -> `TG_EndPhysics` -> `TG_PostPhysics`.
+    /// 3. `FTimerManager::Tick(dt)` (runs after `TG_PostPhysics` and before `TG_PostUpdateWork` in
+    ///    standard `UWorld::Tick @ 0x1425d0180`; skipped when paused).
+    /// 4. `TG_PostUpdateWork`.
+    /// 5. Flush pending-kill objects (removing any remaining tick functions & timers).
+    ///
+    /// When paused, `tick_even_when_paused` tick functions still receive the dilated
+    /// `pause_delta_seconds` (`FTickTaskManager::RunPauseFrame @ 0x14270e1a0`) while
+    /// `WorldTimeSeconds` and `TickReport.delta_seconds` remain `0.0`.
     pub fn tick_with<H: TickHandler>(&mut self, raw_delta_seconds: f32, handler: &mut H) -> TickReport {
         let dt = self.clock.advance(raw_delta_seconds);
         let frame = self.clock.frame_counter();
         let paused = self.clock.is_paused();
+        let tick_dt = if paused { self.clock.pause_delta_seconds() } else { dt };
         let mut ticks_per_group = [0usize; TickGroup::COUNT];
 
-        // Phase 1: PrePhysics, StartPhysics, DuringPhysics.
-        for g in [TickGroup::PrePhysics, TickGroup::StartPhysics, TickGroup::DuringPhysics] {
-            ticks_per_group[g.as_index()] = self.run_tick_group(g, dt, paused, handler);
+        // Phase 1: PrePhysics through PostPhysics (`UWorld::Tick @ 0x1425d0180`).
+        for g in [
+            TickGroup::PrePhysics,
+            TickGroup::StartPhysics,
+            TickGroup::DuringPhysics,
+            TickGroup::EndPhysics,
+            TickGroup::PostPhysics,
+        ] {
+            ticks_per_group[g.as_index()] = self.run_tick_group(g, tick_dt, paused, handler);
         }
 
-        // Phase 2: FTimerManager::Tick (frozen while world is paused, matching UE 4.5 UWorld::Tick).
+        // Phase 2: FTimerManager::Tick (after TG_PostPhysics, before TG_PostUpdateWork; frozen when paused).
         let timers_fired = if paused { 0 } else { self.run_timers(dt, frame, handler) };
 
-        // Phase 3: EndPhysics, PostPhysics, PostUpdateWork.
-        for g in [TickGroup::EndPhysics, TickGroup::PostPhysics, TickGroup::PostUpdateWork] {
-            ticks_per_group[g.as_index()] = self.run_tick_group(g, dt, paused, handler);
-        }
+        // Phase 3: PostUpdateWork.
+        ticks_per_group[TickGroup::PostUpdateWork.as_index()] =
+            self.run_tick_group(TickGroup::PostUpdateWork, tick_dt, paused, handler);
 
         // Phase 4: Pending-kill cleanup at end of frame.
         let objects_destroyed = self.flush_pending_kill();
@@ -316,23 +334,20 @@ impl World {
     }
 
     fn run_tick_group<H: TickHandler>(&mut self, group: TickGroup, dt: f32, paused: bool, handler: &mut H) -> usize {
-        // Temporarily swap scheduler out so tick callbacks can inspect/mutate `&mut World` freely.
-        let mut sched = std::mem::take(&mut self.scheduler);
-        let mut dispatched: Vec<(TickId, ObjectId, u32, f32)> = Vec::new();
-        let ran = sched.run_group(
-            group,
-            dt,
-            paused,
-            |target| self.objects.is_active(target),
-            |tick_id, target, tag, eff_dt| dispatched.push((tick_id, target, tag, eff_dt)),
-        );
-        self.scheduler = sched;
-        for (tick_id, target, tag, eff_dt) in dispatched {
-            if self.objects.is_active(target) {
+        let (order, epoch) = self.scheduler.take_group_order(group);
+        let mut executed = 0usize;
+        for &id in &order {
+            let prepared = {
+                let objects = &self.objects;
+                self.scheduler.prepare_slot_for_tick(id, dt, paused, |target| objects.is_active(target))
+            };
+            if let Some((tick_id, target, tag, eff_dt)) = prepared {
                 handler.on_tick(self, group, tick_id, target, tag, eff_dt);
+                executed += 1;
             }
         }
-        ran
+        self.scheduler.restore_group_order(group, order, epoch);
+        executed
     }
 
     fn run_timers<H: TickHandler>(&mut self, dt: f32, frame: u64, handler: &mut H) -> usize {

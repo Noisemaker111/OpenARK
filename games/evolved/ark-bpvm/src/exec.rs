@@ -375,18 +375,23 @@ impl Vm {
                 let arr_val = self.eval_expr(host, frames, steps, depth, ctx_obj, func, arr_expr)?;
                 let base_lval = frames[depth].most_recent_lvalue.take();
                 let idx = self.eval_expr(host, frames, steps, depth, ctx_obj, func, idx_expr)?.as_i32();
-                if idx < 0 {
+                let Value::Array(items) = arr_val else {
+                    frames[depth].most_recent_lvalue = None;
                     return Ok(Value::None);
+                };
+                if idx < 0 || (idx as usize) >= items.len() {
+                    // Out-of-bounds read/ref does NOT set an lvalue (prevents silent auto-resize
+                    // on `EX_Let(EX_ArrayGetByRef(...), ...)`) and returns typed zero-default.
+                    frames[depth].most_recent_lvalue = None;
+                    return Ok(items.first().map_or(Value::None, Value::zero_default));
                 }
                 let idx = idx as usize;
                 if let Some(base) = base_lval {
                     let elem_lval = LValue::ArrayElem { base: Box::new(base), index: idx };
                     frames[depth].most_recent_lvalue = Some(elem_lval.clone());
                     read_lvalue(frames, host, &elem_lval)
-                } else if let Value::Array(items) = arr_val {
-                    Ok(items.get(idx).cloned().unwrap_or(Value::None))
                 } else {
-                    Ok(Value::None)
+                    Ok(items[idx].clone())
                 }
             }
 
@@ -515,8 +520,8 @@ impl Vm {
             }
 
             Opcode::SwitchValue => {
-                // Format: [Expr(index), Exprs([case_val, case_result, ..., default])] or [U16(num_cases), U32(end), Expr(index), ...]
-                // Support clean evaluation when constructed in IR/tests.
+                // Supports both synthetic IR `[Expr(index), Exprs([k0, v0, ..., default])]` and
+                // UE4 cooked `[U16(num_cases), U32(end_offset), Expr(index), (Expr(key), U32(next), Expr(val))*num_cases, Expr(default)]`.
                 if let (Some(CompiledArg::Expr(idx_expr)), Some(CompiledArg::Exprs(cases))) = (expr.args.first(), expr.args.get(1)) {
                     let key = self.eval_expr(host, frames, steps, depth, ctx_obj, func, idx_expr)?;
                     let mut it = cases.iter();
@@ -530,6 +535,35 @@ impl Vm {
                             // Odd trailing expression is the default branch.
                             return self.eval_expr(host, frames, steps, depth, ctx_obj, func, first);
                         }
+                    }
+                } else if let (
+                    Some(CompiledArg::U16(num_cases)),
+                    Some(CompiledArg::U32(_end_offset)),
+                    Some(CompiledArg::Expr(idx_expr)),
+                ) = (expr.args.first(), expr.args.get(1), expr.args.get(2))
+                {
+                    let key = self.eval_expr(host, frames, steps, depth, ctx_obj, func, idx_expr)?;
+                    let mut pos = 3usize;
+                    for _ in 0..*num_cases {
+                        let Some(CompiledArg::Expr(case_key_expr)) = expr.args.get(pos) else {
+                            break;
+                        };
+                        let val_pos = if matches!(expr.args.get(pos + 1), Some(CompiledArg::U32(_))) {
+                            pos + 2
+                        } else {
+                            pos + 1
+                        };
+                        let Some(CompiledArg::Expr(case_val_expr)) = expr.args.get(val_pos) else {
+                            break;
+                        };
+                        let case_key = self.eval_expr(host, frames, steps, depth, ctx_obj, func, case_key_expr)?;
+                        if key.ue_eq(&case_key) {
+                            return self.eval_expr(host, frames, steps, depth, ctx_obj, func, case_val_expr);
+                        }
+                        pos = val_pos + 1;
+                    }
+                    if let Some(CompiledArg::Expr(default_expr)) = expr.args.get(pos) {
+                        return self.eval_expr(host, frames, steps, depth, ctx_obj, func, default_expr);
                     }
                 }
                 Ok(Value::None)
@@ -549,6 +583,8 @@ impl Vm {
             Opcode::Context | Opcode::ContextFailSilent => {
                 // Verified against UObject::ProcessContextOpcode (0x1fc1fa0):
                 // args: [Expr(obj_expr), U32(skip), Sym(rval_prop), U8(kind), Expr(ctx_expr)].
+                // On null receiver, `ProcessContextOpcode` zero-initializes the result using
+                // `rval_prop` (`UProperty::InitializeValue`) rather than returning untyped `None`.
                 let obj_expr = arg_expr(expr, 0, op.name())?;
                 let ctx_expr = arg_expr(expr, 4, op.name())?;
                 frames[depth].most_recent_lvalue = None;
@@ -562,7 +598,7 @@ impl Vm {
                     Some(id) => self.eval_expr(host, frames, steps, depth, id, func, ctx_expr),
                     None => {
                         frames[depth].most_recent_lvalue = None;
-                        Ok(Value::None)
+                        Ok(rval_prop_default(expr.args.get(2)))
                     }
                 }
             }
@@ -582,7 +618,7 @@ impl Vm {
                     }
                 }
                 frames[depth].most_recent_lvalue = None;
-                Ok(Value::None)
+                Ok(rval_prop_default(expr.args.get(2)))
             }
 
             Opcode::InterfaceContext => {
@@ -608,10 +644,16 @@ impl Vm {
 
             // --- Casts ---
             Opcode::DynamicCast => {
+                // Verified against UObject::execDynamicCast (0x141fc3280): checks `IsA` and falls back
+                // to interface implementation check; failed casts yield null without aborting.
                 let target_class = arg_sym(expr, 0, op.name())?;
                 let obj_val = self.eval_expr(host, frames, steps, depth, ctx_obj, func, arg_expr(expr, 1, op.name())?)?;
                 match obj_val.as_object() {
                     Some(id) if host.is_a(id, &target_class.name) => Ok(Value::Object(Some(id))),
+                    Some(id) if host.implements_interface(id, &target_class.name) => Ok(Value::Interface {
+                        object: Some(id),
+                        interface_class: Some(target_class.name.clone()),
+                    }),
                     _ => Ok(Value::Object(None)),
                 }
             }
@@ -649,8 +691,10 @@ impl Vm {
 
             // --- Delegates & Multicast Delegates ---
             Opcode::InstanceDelegate => {
+                // Verified against UObject::execInstanceDelegate (0x141fc2d50): `NAME_None` binds null object.
                 let fn_name = arg_name(expr, 0, op.name())?;
-                Ok(Value::Delegate(DelegateRef { object: Some(ctx_obj), function: fn_name.to_string() }))
+                let bound_obj = (!fn_name.is_empty() && !fn_name.eq_ignore_ascii_case("None")).then_some(ctx_obj);
+                Ok(Value::Delegate(DelegateRef { object: bound_obj, function: fn_name.to_string() }))
             }
 
             Opcode::BindDelegate => {
@@ -727,28 +771,33 @@ impl Vm {
             }
 
             Opcode::CallMulticastDelegate => {
-                // Verified against FCallDelegateHelper::CallMulticastDelegate (0x1fc22f0):
+                // Verified against FCallDelegateHelper::CallMulticastDelegate (0x141fc22f0):
                 // args: [Sym(signature_fn), Exprs([multicast_lval, arg0, arg1, ..., EndFunctionParms])].
                 let exprs = arg_exprs(expr, 1, op.name())?;
                 let Some((mc_expr, param_exprs)) = exprs.split_first() else {
                     return Ok(Value::None);
                 };
                 let mc_val = self.eval_expr(host, frames, steps, depth, ctx_obj, func, mc_expr)?;
-                let (mut call_args, call_lvals) = self.eval_call_args(host, frames, steps, depth, ctx_obj, func, param_exprs, false)?;
+                let (base_args, call_lvals) = self.eval_call_args(host, frames, steps, depth, ctx_obj, func, param_exprs, false)?;
                 if let Value::MulticastDelegate(listeners) = mc_val {
-                    // Snapshot invocation list just like UE4's `ProcessMulticastDelegate`.
+                    // Snapshot invocation list and isolate per-listener call arguments just like
+                    // UE4's `ProcessMulticastDelegate`; only write back mutated native lvalues.
                     for del in listeners {
+                        if !del.is_bound() {
+                            continue;
+                        }
                         if let Some(target_obj) = del.object {
                             let Some(target) = host.resolve_function(Some(target_obj), None, &del.function) else {
                                 continue;
                             };
+                            let mut per_call_args = base_args.clone();
                             match target {
                                 FunctionTarget::Blueprint(bp) => {
-                                    let _ = self.run_frame(host, frames, steps, target_obj, &bp, &mut call_args, &call_lvals)?;
+                                    let _ = self.run_frame(host, frames, steps, target_obj, &bp, &mut per_call_args, &call_lvals)?;
                                 }
                                 FunctionTarget::Native { class_hint, func_name } => {
-                                    let _ = host.call_native(Some(target_obj), class_hint.as_deref(), &func_name, &mut call_args)?;
-                                    self.write_back_native_lvals(frames, host, &call_args, &call_lvals)?;
+                                    let _ = host.call_native(Some(target_obj), class_hint.as_deref(), &func_name, &mut per_call_args)?;
+                                    self.write_back_changed_lvals(frames, host, &base_args, &per_call_args, &call_lvals)?;
                                 }
                             }
                         }
@@ -827,31 +876,35 @@ impl Vm {
             FunctionTarget::Native { class_hint, func_name } => {
                 let rv = host.call_native(Some(ctx_obj), class_hint.as_deref(), &func_name, &mut call_args)?;
                 // Write back any arguments mutated in place by the native thunk (out/ref params).
-                for ((orig, updated), lval) in before.iter().zip(call_args.iter()).zip(call_lvals.iter()) {
-                    if orig != updated
-                        && let Some(lv) = lval
-                    {
-                        write_lvalue(frames, host, lv, updated.clone())?;
-                    }
-                }
+                self.write_back_changed_lvals(frames, host, &before, &call_args, &call_lvals)?;
                 Ok(rv.unwrap_or(Value::None))
             }
         }
     }
 
-    fn write_back_native_lvals<H: VmHost + ?Sized>(
+    fn write_back_changed_lvals<H: VmHost + ?Sized>(
         &self,
         frames: &mut [Frame],
         host: &mut H,
-        call_args: &[Value],
+        before: &[Value],
+        after: &[Value],
         call_lvals: &[Option<LValue>],
     ) -> Result<(), VmError> {
-        for (val, lval) in call_args.iter().zip(call_lvals.iter()) {
-            if let Some(lv) = lval {
-                write_lvalue(frames, host, lv, val.clone())?;
+        for ((orig, updated), lval) in before.iter().zip(after.iter()).zip(call_lvals.iter()) {
+            if orig != updated
+                && let Some(lv) = lval
+            {
+                write_lvalue(frames, host, lv, updated.clone())?;
             }
         }
         Ok(())
+    }
+}
+
+fn rval_prop_default(arg: Option<&CompiledArg>) -> Value {
+    match arg {
+        Some(CompiledArg::Sym(sym)) if !sym.class_name.is_empty() => default_value_for_prop_class(&sym.class_name),
+        _ => Value::None,
     }
 }
 

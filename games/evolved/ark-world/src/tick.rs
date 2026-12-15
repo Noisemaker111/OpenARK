@@ -94,8 +94,9 @@ pub struct TickScheduler {
     alive_count: usize,
     next_seq: u64,
     by_target: HashMap<ObjectId, Vec<TickId>>,
-    /// Cached per-group execution order (slot indices), rebuilt lazily only when topology changes.
-    compiled: [Vec<u32>; TickGroup::COUNT],
+    /// Cached per-group execution order (`TickId`s for generational ABA safety), rebuilt lazily only when topology changes.
+    compiled: [Vec<TickId>; TickGroup::COUNT],
+    compile_epoch: u64,
     dirty: bool,
 }
 
@@ -227,8 +228,16 @@ impl TickScheduler {
 
     pub fn set_enabled(&mut self, id: TickId, enabled: bool) -> bool {
         let Some(s) = self.slot_mut(id) else { return false };
-        s.enabled = enabled;
+        if s.enabled != enabled {
+            s.enabled = enabled;
+            // Disabled prerequisites do not promote dependents (`FTickFunction::QueueTickFunction` @ `0x14270f040`).
+            self.dirty = true;
+        }
         true
+    }
+
+    pub fn is_enabled(&self, id: TickId) -> bool {
+        self.slot(id).is_some_and(|s| s.enabled)
     }
 
     pub fn set_group(&mut self, id: TickId, group: TickGroup) -> bool {
@@ -304,6 +313,12 @@ impl TickScheduler {
     }
 
     /// Compiles the deterministic topological execution plan across all 6 tick groups.
+    ///
+    /// Matches UE 4.5 `FTickFunction::QueueTickFunction` @ `0x14270f040`:
+    /// - Disabled prerequisites do not queue and do not promote their dependents' effective tick group.
+    /// - If a prerequisite promotes a tick function into `TickGroup::DuringPhysics` and the tick
+    ///   function itself was not configured as `DuringPhysics`, it is promoted past `DuringPhysics`
+    ///   to `TickGroup::EndPhysics` so non-physics-concurrent ticks never run during parallel physics.
     pub fn compile(&mut self) {
         if !self.dirty {
             return;
@@ -318,11 +333,18 @@ impl TickScheduler {
         let mut ready: BinaryHeap<Reverse<(u8, u64, u32)>> = BinaryHeap::new();
 
         for (i, s) in self.slots.iter().enumerate() {
-            if !s.alive {
+            if !s.alive || !s.enabled {
                 continue;
             }
             eff_group[i] = s.group as u8;
-            let deg = s.prereqs.iter().filter(|&&p| self.slots[p as usize].alive).count() as u32;
+            let deg = s
+                .prereqs
+                .iter()
+                .filter(|&&p| {
+                    let ps = &self.slots[p as usize];
+                    ps.alive && ps.enabled
+                })
+                .count() as u32;
             indegree[i] = deg;
             if deg == 0 {
                 ready.push(Reverse((eff_group[i], s.registration_seq, i as u32)));
@@ -331,14 +353,18 @@ impl TickScheduler {
 
         while let Some(Reverse((g, _seq, u))) = ready.pop() {
             let group_idx = (g as usize).min(TickGroup::COUNT - 1);
-            self.compiled[group_idx].push(u);
+            let tick_id = TickId { index: u, generation: self.slots[u as usize].generation };
+            self.compiled[group_idx].push(tick_id);
             for &v in &self.slots[u as usize].dependents {
                 let vi = v as usize;
-                if !self.slots[vi].alive {
+                if !self.slots[vi].alive || !self.slots[vi].enabled {
                     continue;
                 }
                 if eff_group[vi] < g {
                     eff_group[vi] = g;
+                }
+                if eff_group[vi] == TickGroup::DuringPhysics as u8 && self.slots[vi].group != TickGroup::DuringPhysics {
+                    eff_group[vi] = TickGroup::EndPhysics as u8;
                 }
                 indegree[vi] -= 1;
                 if indegree[vi] == 0 {
@@ -346,7 +372,55 @@ impl TickScheduler {
                 }
             }
         }
+        self.compile_epoch = self.compile_epoch.wrapping_add(1);
         self.dirty = false;
+    }
+
+    /// Compiles if dirty and takes the compiled `TickId` list and epoch for `group` so callers (such
+    /// as `World::run_tick_group`) can dispatch one slot at a time with full `&mut World` re-entrancy.
+    pub(crate) fn take_group_order(&mut self, group: TickGroup) -> (Vec<TickId>, u64) {
+        self.compile();
+        (std::mem::take(&mut self.compiled[group.as_index()]), self.compile_epoch)
+    }
+
+    /// Restores the compiled `TickId` list for `group` if topology stayed clean and un-recompiled.
+    pub(crate) fn restore_group_order(&mut self, group: TickGroup, order: Vec<TickId>, epoch: u64) {
+        if !self.dirty && self.compile_epoch == epoch {
+            self.compiled[group.as_index()] = order;
+        }
+    }
+
+    /// Checks live generational eligibility and accumulates `tick_interval` for one tick right before dispatch.
+    pub(crate) fn prepare_slot_for_tick<A: FnMut(ObjectId) -> bool>(
+        &mut self,
+        id: TickId,
+        delta_seconds: f32,
+        paused: bool,
+        mut is_active: A,
+    ) -> Option<(TickId, ObjectId, u32, f32)> {
+        let s = self.slots.get_mut(id.index as usize)?;
+        if !s.alive || s.generation != id.generation || !s.enabled {
+            return None;
+        }
+        if paused && !s.tick_even_when_paused {
+            return None;
+        }
+        let target = s.target;
+        if !is_active(target) {
+            return None;
+        }
+        let eff_dt = if s.tick_interval > 0.0 {
+            s.accumulated_dt += delta_seconds;
+            if s.accumulated_dt + 1e-6 < s.tick_interval {
+                return None;
+            }
+            let dt = s.accumulated_dt;
+            s.accumulated_dt = 0.0;
+            dt
+        } else {
+            delta_seconds
+        };
+        Some((id, target, s.tag, eff_dt))
     }
 
     /// Returns the compiled deterministic execution order of `TickId`s for `group`.
@@ -354,10 +428,8 @@ impl TickScheduler {
         self.compile();
         self.compiled[group.as_index()]
             .iter()
-            .filter_map(|&idx| {
-                let s = &self.slots[idx as usize];
-                s.alive.then_some(TickId { index: idx, generation: s.generation })
-            })
+            .copied()
+            .filter(|&id| self.is_registered(id))
             .collect()
     }
 
@@ -376,43 +448,17 @@ impl TickScheduler {
         A: FnMut(ObjectId) -> bool,
         F: FnMut(TickId, ObjectId, u32, f32),
     {
-        self.compile();
-        // Copy indices out only if needed? Taking the Vec temporarily avoids heap allocation
-        // and lets callbacks inspect/query cleanly.
-        let order = std::mem::take(&mut self.compiled[group.as_index()]);
+        let (order, epoch) = self.take_group_order(group);
         let mut ran = 0usize;
-        for &idx in &order {
-            let Some(s) = self.slots.get_mut(idx as usize) else { continue };
-            if !s.alive || !s.enabled {
-                continue;
+        for &id in &order {
+            if let Some((tick_id, target, tag, eff_dt)) =
+                self.prepare_slot_for_tick(id, delta_seconds, paused, &mut is_active)
+            {
+                on_tick(tick_id, target, tag, eff_dt);
+                ran += 1;
             }
-            if paused && !s.tick_even_when_paused {
-                continue;
-            }
-            let target = s.target;
-            if !is_active(target) {
-                continue;
-            }
-            let eff_dt = if s.tick_interval > 0.0 {
-                s.accumulated_dt += delta_seconds;
-                if s.accumulated_dt + 1e-6 < s.tick_interval {
-                    continue;
-                }
-                let dt = s.accumulated_dt;
-                s.accumulated_dt = 0.0;
-                dt
-            } else {
-                delta_seconds
-            };
-            let id = TickId { index: idx, generation: s.generation };
-            let tag = s.tag;
-            on_tick(id, target, tag, eff_dt);
-            ran += 1;
         }
-        // Restore the compiled slice unless the topology was invalidated during execution.
-        if !self.dirty {
-            self.compiled[group.as_index()] = order;
-        }
+        self.restore_group_order(group, order, epoch);
         ran
     }
 
@@ -421,7 +467,7 @@ impl TickScheduler {
         let slots = self.slots.capacity() * size_of::<TickSlot>()
             + self.slots.iter().map(|s| (s.prereqs.capacity() + s.dependents.capacity()) * size_of::<u32>()).sum::<usize>();
         let free = self.free_list.capacity() * size_of::<u32>();
-        let compiled: usize = self.compiled.iter().map(|v| v.capacity() * size_of::<u32>()).sum();
+        let compiled: usize = self.compiled.iter().map(|v| v.capacity() * size_of::<TickId>()).sum();
         let map = self.by_target.capacity() * (size_of::<ObjectId>() + size_of::<Vec<TickId>>() + 8)
             + self.by_target.values().map(|v| v.capacity() * size_of::<TickId>()).sum::<usize>();
         slots + free + compiled + map
@@ -473,5 +519,43 @@ mod tests {
         }
         assert_eq!(fired_dts.len(), 2);
         assert!((fired_dts[0] - 0.1).abs() < 1e-5);
+    }
+
+    #[test]
+    fn promotion_past_during_physics_and_disabled_prereq_match_queue_tick_function() {
+        let mut sched = TickScheduler::new();
+        // `FTickFunction::QueueTickFunction` @ 0x14270f040: a PrePhysics tick depending on a
+        // DuringPhysics tick is promoted past DuringPhysics to EndPhysics (not DuringPhysics).
+        let phys = sched.register(TickConfig::new(obj(1), TickGroup::DuringPhysics));
+        let non_phys = sched.register(TickConfig::new(obj(2), TickGroup::PrePhysics));
+        let also_phys = sched.register(TickConfig::new(obj(3), TickGroup::DuringPhysics));
+        sched.add_prerequisite(phys, non_phys).unwrap();
+        sched.add_prerequisite(phys, also_phys).unwrap();
+
+        let mut log = Vec::new();
+        for g in TickGroup::ALL {
+            sched.run_group(g, 1.0 / 30.0, false, |_| true, |id, _, _, _| log.push((g, id)));
+        }
+        assert_eq!(
+            log,
+            vec![
+                (TickGroup::DuringPhysics, phys),
+                (TickGroup::DuringPhysics, also_phys),
+                (TickGroup::EndPhysics, non_phys),
+            ]
+        );
+
+        // Disabled prerequisite in PostPhysics does NOT promote an enabled PrePhysics dependent.
+        let mut sched2 = TickScheduler::new();
+        let late = sched2.register(TickConfig::new(obj(10), TickGroup::PostPhysics));
+        let early = sched2.register(TickConfig::new(obj(11), TickGroup::PrePhysics));
+        sched2.add_prerequisite(late, early).unwrap();
+        assert!(sched2.set_enabled(late, false));
+
+        let mut log2 = Vec::new();
+        for g in TickGroup::ALL {
+            sched2.run_group(g, 1.0 / 30.0, false, |_| true, |id, _, _, _| log2.push((g, id)));
+        }
+        assert_eq!(log2, vec![(TickGroup::PrePhysics, early)]);
     }
 }

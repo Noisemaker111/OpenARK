@@ -93,6 +93,9 @@ struct TimerSlot {
     expire_or_remaining: f64,
     /// Sequence number for the current active queue entry (used for O(log N) removal).
     active_seq: u64,
+    /// True while a fired looping timer sits in the mid-tick `LoopingHeap` (`FTimerManager::Tick @ 0x142714420`)
+    /// awaiting reinsertion into `active` after the current due loop ends.
+    pending_loop_reinsert: bool,
 }
 
 /// O(log N) UE 4.5 / Wildcard `FTimerManager`.
@@ -171,19 +174,25 @@ impl TimerManager {
             Some(d) if d.is_finite() && d >= 0.0 => f64::from(d),
             _ => f64::from(rate),
         };
-        self.insert_timer(owner, rate, looping, delay, frame_counter, callback_id)
+        self.insert_timer(owner, rate, looping, delay, frame_counter, callback_id, false)
     }
 
-    /// Schedules a one-shot callback to run on the next tick (`FTimerManager::SetTimerForNextTick`).
+    /// Schedules a one-shot callback to run on the next tick (`FTimerManager::InternalSetTimerForNextTick @ 0x142713490`).
+    ///
+    /// Unlike `set_timer`, Wildcard inserts next-tick timers directly into `ActiveTimerHeap` with
+    /// `ExpireTime = InternalTime` (never `PendingTimerList`). Because the due check is strict
+    /// `InternalTime > ExpireTime`, it never fires in the same tick and always fires on the very
+    /// next tick with `dt > 0`.
     pub fn set_timer_for_next_tick(
         &mut self,
         owner: Option<ObjectId>,
         frame_counter: u64,
         callback_id: u64,
     ) -> TimerHandle {
-        self.insert_timer(owner, 0.0, false, 0.0, frame_counter, callback_id)
+        self.insert_timer(owner, 0.0, false, 0.0, frame_counter, callback_id, true)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn insert_timer(
         &mut self,
         owner: Option<ObjectId>,
@@ -192,6 +201,7 @@ impl TimerManager {
         delay: f64,
         frame_counter: u64,
         callback_id: u64,
+        force_active: bool,
     ) -> TimerHandle {
         let (index, generation) = if let Some(idx) = self.free_list.pop() {
             let next_gen = self.slots[idx as usize].generation.wrapping_add(1).max(1);
@@ -208,11 +218,12 @@ impl TimerManager {
                 looping: false,
                 expire_or_remaining: 0.0,
                 active_seq: 0,
+                pending_loop_reinsert: false,
             });
             (idx, 1)
         };
         let handle = TimerHandle { index, generation };
-        let go_active_now = self.has_been_ticked_this_frame(frame_counter);
+        let go_active_now = force_active || self.has_been_ticked_this_frame(frame_counter);
 
         let (status, expire_or_remaining, active_seq) = if go_active_now {
             self.next_seq += 1;
@@ -241,6 +252,7 @@ impl TimerManager {
             looping,
             expire_or_remaining,
             active_seq,
+            pending_loop_reinsert: false,
         };
         self.alive_count += 1;
         if let Some(obj) = owner {
@@ -252,7 +264,7 @@ impl TimerManager {
     /// Cancels and frees a timer in O(log N). Safe to call on the currently executing timer.
     pub fn clear_timer(&mut self, handle: TimerHandle) -> bool {
         let Some(s) = self.slot(handle).copied() else { return false };
-        if s.status == TimerStatus::Active {
+        if s.status == TimerStatus::Active && !s.pending_loop_reinsert {
             self.active.remove(&ActiveKey {
                 expire_time: OrderedF64(s.expire_or_remaining),
                 rev_seq: Reverse(s.active_seq),
@@ -267,7 +279,9 @@ impl TimerManager {
                 self.by_owner.remove(&obj);
             }
         }
-        self.slots[handle.index as usize].alive = false;
+        let slot = &mut self.slots[handle.index as usize];
+        slot.alive = false;
+        slot.pending_loop_reinsert = false;
         self.alive_count -= 1;
         self.free_list.push(handle.index);
         true
@@ -287,21 +301,29 @@ impl TimerManager {
         count
     }
 
-    /// Pauses an active, pending, or currently executing timer in O(log N).
+    /// Pauses an active, pending, or currently executing timer in O(log N)
+    /// (`FTimerManager::InternalPauseTimer @ 0x1427142f0`).
+    ///
+    /// Pausing a non-looping timer while it is `Executing` clears it rather than moving it to
+    /// `Paused`, matching Wildcard's `Status != Executing || bLoop` guard so a one-shot timer
+    /// can never be re-fired by `unpause_timer`.
     pub fn pause_timer(&mut self, handle: TimerHandle) -> bool {
         let Some(s) = self.slot(handle).copied() else { return false };
         match s.status {
             TimerStatus::Paused => return true,
             TimerStatus::Active => {
-                self.active.remove(&ActiveKey {
-                    expire_time: OrderedF64(s.expire_or_remaining),
-                    rev_seq: Reverse(s.active_seq),
-                    index: handle.index,
-                });
+                if !s.pending_loop_reinsert {
+                    self.active.remove(&ActiveKey {
+                        expire_time: OrderedF64(s.expire_or_remaining),
+                        rev_seq: Reverse(s.active_seq),
+                        index: handle.index,
+                    });
+                }
                 let remaining = (s.expire_or_remaining - self.internal_time).max(0.0);
                 let slot = &mut self.slots[handle.index as usize];
                 slot.status = TimerStatus::Paused;
                 slot.expire_or_remaining = remaining;
+                slot.pending_loop_reinsert = false;
             }
             TimerStatus::Pending => {
                 let slot = &mut self.slots[handle.index as usize];
@@ -309,9 +331,13 @@ impl TimerManager {
                 slot.active_seq = 0;
             }
             TimerStatus::Executing => {
+                if !s.looping {
+                    self.clear_timer(handle);
+                    return false;
+                }
                 let slot = &mut self.slots[handle.index as usize];
                 slot.status = TimerStatus::Paused;
-                slot.expire_or_remaining = if s.looping { f64::from(s.rate) } else { 0.0 };
+                slot.expire_or_remaining = f64::from(s.rate);
             }
         }
         true
@@ -405,7 +431,7 @@ impl TimerManager {
         while let Some(&first) = self.active.first() {
             // Exact Wildcard comparison (`comisd expire, internal_time; jae break`):
             // strict `>` means `equal` does not fire yet and `NaN` stops immediately.
-            if !(self.internal_time > first.expire_time.0) {
+            if self.internal_time.partial_cmp(&first.expire_time.0) != Some(Ordering::Greater) {
                 return None;
             }
             self.active.pop_first();
@@ -444,8 +470,15 @@ impl TimerManager {
         {
             let still_alive_owner = post.owner.is_none_or(&mut is_alive);
             if post.looping && still_alive_owner && post.rate > 0.0 {
-                // Exact Wildcard behavior: reschedule to `InternalTime + Rate` after the due loop.
+                // Exact Wildcard behavior (`FTimerManager::Tick @ 0x142714420`): move immediately
+                // into the mid-tick `LoopingHeap` as `Active` with `ExpireTime = InternalTime + Rate`
+                // so sibling callbacks in the same tick see its rescheduled remaining/elapsed time
+                // and can pause or clear it cleanly before it re-enters `active` at `end_tick`.
                 let next_expire = self.internal_time + f64::from(post.rate);
+                let slot = &mut self.slots[handle.index as usize];
+                slot.status = TimerStatus::Active;
+                slot.expire_or_remaining = next_expire;
+                slot.pending_loop_reinsert = true;
                 self.reinsert_looping.push((handle, next_expire));
             } else {
                 self.clear_timer(handle);
@@ -459,7 +492,8 @@ impl TimerManager {
         let reinserts = std::mem::take(&mut self.reinsert_looping);
         for (handle, next_expire) in reinserts {
             if let Some(s) = self.slot(handle).copied()
-                && s.status == TimerStatus::Executing
+                && s.status == TimerStatus::Active
+                && s.pending_loop_reinsert
             {
                 self.next_seq += 1;
                 let seq = self.next_seq;
@@ -469,9 +503,9 @@ impl TimerManager {
                     index: handle.index,
                 });
                 let slot = &mut self.slots[handle.index as usize];
-                slot.status = TimerStatus::Active;
                 slot.expire_or_remaining = next_expire;
                 slot.active_seq = seq;
+                slot.pending_loop_reinsert = false;
             }
         }
 
@@ -625,7 +659,7 @@ mod tests {
             let mut fired = Vec::new();
             let mut reinsert = Vec::new();
             while let Some(&head) = self.active.first() {
-                if !(self.internal_time > head.1) {
+                if self.internal_time.partial_cmp(&head.1) != Some(Ordering::Greater) {
                     break;
                 }
                 self.active.remove(0);
@@ -787,5 +821,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn next_tick_non_looping_pause_and_mid_tick_looping_visibility_match_decompile() {
+        // 1. InternalSetTimerForNextTick (@ 0x142713490) inserts directly into Active at InternalTime,
+        //    so a next-tick timer registered BEFORE frame 1 fires on frame 1 (dt > 0), not frame 2.
+        let mut tm = TimerManager::new();
+        let next_h = tm.set_timer_for_next_tick(None, 1, 7);
+        assert!(tm.is_timer_active(next_h));
+        let mut fired = Vec::new();
+        tm.tick(0.033, 1, |_| true, |_, _, _, cb| fired.push(cb));
+        assert_eq!(fired, vec![7]);
+        assert!(!tm.is_timer_exists(next_h));
+
+        // 2. InternalPauseTimer (@ 0x1427142f0) on a non-looping Executing timer clears it instead
+        //    of pausing it, so unpause_timer can never re-fire a one-shot timer.
+        let one_shot = tm.set_timer(None, 0.1, false, None, 1, 11);
+        let mut pause_ret = true;
+        tm.tick(0.2, 2, |_| true, |mgr, h, _, cb| {
+            if cb == 11 {
+                pause_ret = mgr.pause_timer(h);
+            }
+        });
+        assert!(!pause_ret);
+        assert!(!tm.is_timer_exists(one_shot));
+        assert!(!tm.unpause_timer(one_shot, 2));
+
+        // 3. Mid-tick LoopingHeap visibility (@ 0x142714420): once looping timer A finishes,
+        //    sibling callback B in the SAME tick sees A as Active with remaining == rate and can pause it.
+        let h_b = tm.set_timer(None, 0.5, false, None, 2, 200);
+        let h_a = tm.set_timer(None, 0.5, true, None, 2, 100); // LIFO tie: A fires before B
+        let mut seen_rem = None;
+        let mut seen_elapsed = None;
+        fired.clear();
+        tm.tick(0.6, 3, |_| true, |mgr, _, _, cb| {
+            fired.push(cb);
+            if cb == 200 {
+                assert!(mgr.is_timer_active(h_a));
+                seen_rem = mgr.get_timer_remaining(h_a);
+                seen_elapsed = mgr.get_timer_elapsed(h_a);
+                assert!(mgr.pause_timer(h_a));
+            }
+        });
+        assert_eq!(fired, vec![100, 200]);
+        assert!((seen_rem.unwrap() - 0.5).abs() < 1e-6);
+        assert!(seen_elapsed.unwrap().abs() < 1e-6);
+        assert!(tm.is_timer_paused(h_a));
+        assert!(!tm.is_timer_exists(h_b));
+
+        // Because B paused A while it sat in LoopingHeap, A must NOT re-enter active at end_tick.
+        fired.clear();
+        tm.tick(1.0, 4, |_| true, |_, _, _, cb| fired.push(cb));
+        assert!(fired.is_empty());
     }
 }

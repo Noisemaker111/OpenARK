@@ -45,6 +45,7 @@ pub fn has(lower_name: &str) -> bool {
             | "fmax"
             | "fclamp"
             | "lerp"
+            | "maprange"
             | "maprangeclamped"
             | "maprangeunclamped"
             | "normalizetorange"
@@ -231,11 +232,20 @@ pub fn call(lower_name: &str, args: &mut [Value]) -> Result<Option<Value>, VmErr
             Value::Float(x + (y - x) * alpha)
         }
         "normalizetorange" => {
-            let (val, lo, hi) = (a(args, 0).as_f32(), a(args, 1).as_f32(), a(args, 2).as_f32());
-            let span = hi - lo;
-            Value::Float(if span == 0.0 { 1.0 } else { (val - lo) / span })
+            // Verified against UKismetMathLibrary::execNormalizeToRange (@ 0x1429b9a20):
+            // equal bounds return `lo`; inverted bounds (`hi < lo`) swap before normalizing.
+            let (val, mut lo, mut hi) = (a(args, 0).as_f32(), a(args, 1).as_f32(), a(args, 2).as_f32());
+            if lo == hi {
+                Value::Float(lo)
+            } else {
+                if hi < lo {
+                    std::mem::swap(&mut lo, &mut hi);
+                }
+                Value::Float((val - lo) / (hi - lo))
+            }
         }
-        "maprangeunclamped" => {
+        "maprange" | "maprangeunclamped" => {
+            // Verified against UKismetMathLibrary::execMapRange (@ 0x1429bd000).
             let (val, in_a, in_b, out_a, out_b) = (a(args, 0).as_f32(), a(args, 1).as_f32(), a(args, 2).as_f32(), a(args, 3).as_f32(), a(args, 4).as_f32());
             let pct = if (in_b - in_a) == 0.0 { 0.0 } else { (val - in_a) / (in_b - in_a) };
             Value::Float(out_a + (out_b - out_a) * pct)
@@ -270,15 +280,17 @@ pub fn call(lower_name: &str, args: &mut [Value]) -> Result<Option<Value>, VmErr
             let x = a(args, 0).as_f32();
             Value::Float(if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 })
         }
-        "round" => Value::Int(a(args, 0).as_f32().round() as i32),
+        // Verified against UKismetMathLibrary::execRound (@ 0x1429b4dd0) / FMath::RoundToInt:
+        // rounds half toward +infinity (`floor(x + 0.5)`, so `-0.5 -> 0`, `-1.5 -> -1`).
+        "round" => Value::Int((a(args, 0).as_f32() + 0.5).floor() as i32),
         "ffloor" => Value::Int(a(args, 0).as_f32().floor() as i32),
         "fceil" => Value::Int(a(args, 0).as_f32().ceil() as i32),
         "ftrunc" => Value::Int(a(args, 0).as_f32().trunc() as i32),
         "fraction" => Value::Float(a(args, 0).as_f32().fract()),
         "inrange_floatfloat" => {
             let (val, lo, hi) = (a(args, 0).as_f32(), a(args, 1).as_f32(), a(args, 2).as_f32());
-            let inc_min = args.get(3).map_or(true, Value::as_bool);
-            let inc_max = args.get(4).map_or(true, Value::as_bool);
+            let inc_min = args.get(3).is_none_or(Value::as_bool);
+            let inc_max = args.get(4).is_none_or(Value::as_bool);
             let ok_lo = if inc_min { val >= lo } else { val > lo };
             let ok_hi = if inc_max { val <= hi } else { val < hi };
             Value::Bool(ok_lo && ok_hi)
@@ -292,11 +304,11 @@ pub fn call(lower_name: &str, args: &mut [Value]) -> Result<Option<Value>, VmErr
         "multiply_bytebyte" => Value::Byte(a(args, 0).as_u8().wrapping_mul(a(args, 1).as_u8())),
         "divide_bytebyte" => {
             let b = a(args, 1).as_u8();
-            Value::Byte(if b == 0 { 0 } else { a(args, 0).as_u8() / b })
+            Value::Byte(a(args, 0).as_u8().checked_div(b).unwrap_or(0))
         }
         "percent_bytebyte" => {
             let b = a(args, 1).as_u8();
-            Value::Byte(if b == 0 { 0 } else { a(args, 0).as_u8() % b })
+            Value::Byte(a(args, 0).as_u8().checked_rem(b).unwrap_or(0))
         }
         "less_bytebyte" => Value::Bool(a(args, 0).as_u8() < a(args, 1).as_u8()),
         "lessequal_bytebyte" => Value::Bool(a(args, 0).as_u8() <= a(args, 1).as_u8()),
@@ -423,17 +435,19 @@ pub fn call(lower_name: &str, args: &mut [Value]) -> Result<Option<Value>, VmErr
         "selectvector" => Value::Vector(if a(args, 2).as_bool() { a(args, 0).as_vector() } else { a(args, 1).as_vector() }),
 
         // --- Rotator ---
+        // Verified against UE 4.5 ASE `UKismetMathLibrary::execMakeRot` (@ 0x1429bd470) and
+        // `execBreakRot` (@ 0x1429cb0e0): both use `(Pitch, Yaw, Roll)` parameter order.
         "makerot" | "makerotator" => Value::Rotator(Rotator::new(a(args, 0).as_f32(), a(args, 1).as_f32(), a(args, 2).as_f32())),
         "breakrot" | "breakrotator" => {
             let r = a(args, 0).as_rotator();
             if args.len() > 1 {
-                args[1] = Value::Float(r.roll);
+                args[1] = Value::Float(r.pitch);
             }
             if args.len() > 2 {
-                args[2] = Value::Float(r.pitch);
+                args[2] = Value::Float(r.yaw);
             }
             if args.len() > 3 {
-                args[3] = Value::Float(r.yaw);
+                args[3] = Value::Float(r.roll);
             }
             Value::None
         }

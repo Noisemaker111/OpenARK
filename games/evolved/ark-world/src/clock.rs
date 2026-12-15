@@ -9,6 +9,10 @@ pub const HIGH_TICK_HZ: f32 = 120.0;
 pub const STOCK_DT: f32 = 1.0 / STOCK_TICK_HZ;
 /// 120 Hz fixed delta in seconds.
 pub const HIGH_DT: f32 = 1.0 / HIGH_TICK_HZ;
+/// Exact Wildcard ASE minimum clamped simulation delta (`UWorld::Tick` @ `0x1425d0180`).
+pub const MIN_DELTA_SECONDS: f32 = 0.0005;
+/// Exact Wildcard ASE maximum clamped simulation delta (`UWorld::Tick` @ `0x1425d0180`).
+pub const MAX_DELTA_SECONDS: f32 = 0.4;
 
 /// Deterministic world clock tracking both simulation time and wall-stepped frame count.
 #[derive(Clone, Debug)]
@@ -19,12 +23,20 @@ pub struct WorldClock {
     loaded_game_time_bits: Option<u32>,
     /// Unpaused monotonic real simulation time (`UWorld::RealTimeSeconds`).
     real_time_seconds: f64,
-    /// Last effective delta passed to the simulation tick.
+    /// Audio time in seconds (`UWorld::AudioTimeSeconds`), advances by raw undilated delta while unpaused.
+    audio_time_seconds: f64,
+    /// Last effective simulation delta (`0.0` when paused).
     delta_seconds: f32,
+    /// Last dilated delta computed before pause gating (passed to `tick_even_when_paused` ticks per `FTickTaskManager::RunPauseFrame` @ `0x14270e1a0`).
+    pause_delta_seconds: f32,
     /// Global monotonic frame counter (`GFrameCounter`), incremented once per `World::tick`.
     frame_counter: u64,
     /// Global time dilation (`AWorldSettings::TimeDilation`), default 1.0.
     time_dilation: f32,
+    /// Matinee time dilation multiplier (`AWorldSettings::MatineeTimeDilation`), default 1.0.
+    matinee_time_dilation: f32,
+    /// Optional `(min, max)` delta clamp applied after time dilation (e.g. Wildcard's `[0.0005, 0.4]`).
+    delta_clamp: Option<(f32, f32)>,
     /// When paused, `world_time_seconds` does not advance and non-pause-ticking actors/timers freeze.
     paused: bool,
 }
@@ -41,9 +53,13 @@ impl WorldClock {
             world_time_seconds: 0.0,
             loaded_game_time_bits: None,
             real_time_seconds: 0.0,
+            audio_time_seconds: 0.0,
             delta_seconds: 0.0,
+            pause_delta_seconds: 0.0,
             frame_counter: 0,
             time_dilation: 1.0,
+            matinee_time_dilation: 1.0,
+            delta_clamp: None,
             paused: false,
         }
     }
@@ -55,9 +71,13 @@ impl WorldClock {
             world_time_seconds: f64::from(game_time),
             loaded_game_time_bits: Some(game_time.to_bits()),
             real_time_seconds: 0.0,
+            audio_time_seconds: 0.0,
             delta_seconds: 0.0,
+            pause_delta_seconds: 0.0,
             frame_counter: 0,
             time_dilation: 1.0,
+            matinee_time_dilation: 1.0,
+            delta_clamp: None,
             paused: false,
         }
     }
@@ -70,8 +90,19 @@ impl WorldClock {
         self.real_time_seconds
     }
 
+    /// Unpaused undilated audio clock (`UWorld::AudioTimeSeconds` in `UWorld::Tick` @ `0x1425d0180`).
+    pub fn audio_time_seconds(&self) -> f64 {
+        self.audio_time_seconds
+    }
+
     pub fn delta_seconds(&self) -> f32 {
         self.delta_seconds
+    }
+
+    /// Last dilated delta computed for the frame (non-zero even when paused, matching
+    /// `UWorld::DeltaTimeSeconds` passed to `FTickTaskManager::RunPauseFrame` @ `0x14270e1a0`).
+    pub fn pause_delta_seconds(&self) -> f32 {
+        self.pause_delta_seconds
     }
 
     pub fn frame_counter(&self) -> u64 {
@@ -84,6 +115,48 @@ impl WorldClock {
 
     pub fn set_time_dilation(&mut self, dilation: f32) {
         self.time_dilation = if dilation.is_finite() && dilation >= 0.0 { dilation } else { 1.0 };
+    }
+
+    pub fn matinee_time_dilation(&self) -> f32 {
+        self.matinee_time_dilation
+    }
+
+    pub fn set_matinee_time_dilation(&mut self, dilation: f32) {
+        self.matinee_time_dilation = if dilation.is_finite() && dilation >= 0.0 { dilation } else { 1.0 };
+    }
+
+    /// Effective time dilation matching `AWorldSettings::GetEffectiveTimeDilation` @ `0x140adfde0`:
+    /// `MatineeTimeDilation * TimeDilation`.
+    pub fn effective_time_dilation(&self) -> f32 {
+        self.matinee_time_dilation * self.time_dilation
+    }
+
+    /// Configures an optional `(min, max)` simulation delta clamp applied after time dilation.
+    pub fn set_delta_clamp(&mut self, bounds: Option<(f32, f32)>) {
+        self.delta_clamp = bounds.and_then(|(lo, hi)| {
+            (lo.is_finite() && hi.is_finite() && lo >= 0.0 && lo <= hi).then_some((lo, hi))
+        });
+    }
+
+    /// Enables Wildcard's exact `UWorld::Tick` @ `0x1425d0180` delta bounds (`[0.0005, 0.4]` s).
+    pub fn enable_wildcard_delta_clamp(&mut self) {
+        self.delta_clamp = Some((MIN_DELTA_SECONDS, MAX_DELTA_SECONDS));
+    }
+
+    pub fn delta_clamp(&self) -> Option<(f32, f32)> {
+        self.delta_clamp
+    }
+
+    /// Computes Wildcard's exact `UWorld::Tick` @ `0x1425d0180` fixed-up delta:
+    /// `clamp(raw_delta_seconds * GetEffectiveTimeDilation(), MIN_DELTA_SECONDS, MAX_DELTA_SECONDS)`.
+    pub fn fixup_delta_seconds(&self, raw_delta_seconds: f32) -> f32 {
+        let raw = if raw_delta_seconds.is_finite() && raw_delta_seconds > 0.0 {
+            raw_delta_seconds
+        } else {
+            0.0
+        };
+        let dilated = raw * self.effective_time_dilation();
+        dilated.clamp(MIN_DELTA_SECONDS, MAX_DELTA_SECONDS)
     }
 
     pub fn is_paused(&self) -> bool {
@@ -113,7 +186,20 @@ impl WorldClock {
         };
         self.frame_counter += 1;
         self.real_time_seconds += f64::from(clamped);
-        let sim_dt = if self.paused { 0.0 } else { clamped * self.time_dilation };
+        if !self.paused {
+            self.audio_time_seconds += f64::from(clamped);
+        }
+        let dilated = if clamped > 0.0 {
+            let d = clamped * self.effective_time_dilation();
+            match self.delta_clamp {
+                Some((lo, hi)) => d.clamp(lo, hi),
+                None => d,
+            }
+        } else {
+            0.0
+        };
+        self.pause_delta_seconds = dilated;
+        let sim_dt = if self.paused { 0.0 } else { dilated };
         self.delta_seconds = sim_dt;
         if sim_dt > 0.0 {
             self.world_time_seconds += f64::from(sim_dt);
@@ -136,6 +222,8 @@ mod tests {
         c.set_paused(true);
         assert_eq!(c.advance(STOCK_DT), 0.0);
         assert_eq!(c.frame_counter(), 1);
+        assert!((c.pause_delta_seconds() - STOCK_DT).abs() < 1e-6);
+        assert_eq!(c.audio_time_seconds(), 0.0);
         assert_eq!(c.export_game_time_f32().to_bits(), 1234.5f32.to_bits());
 
         c.set_paused(false);
@@ -144,6 +232,7 @@ mod tests {
         }
         assert_eq!(c.frame_counter(), 31);
         assert!((c.world_time_seconds() - 1235.5).abs() < 1e-4);
+        assert!((c.audio_time_seconds() - 1.0).abs() < 1e-4);
 
         let mut fast = WorldClock::new();
         for _ in 0..120 {
@@ -151,5 +240,26 @@ mod tests {
         }
         assert!((fast.world_time_seconds() - 1.0).abs() < 1e-4);
         assert_eq!(fast.frame_counter(), 120);
+    }
+
+    #[test]
+    fn wildcard_delta_clamp_and_effective_time_dilation_match_uworld_tick() {
+        let mut c = WorldClock::new();
+        c.set_time_dilation(2.0);
+        c.set_matinee_time_dilation(0.5);
+        assert!((c.effective_time_dilation() - 1.0).abs() < 1e-6);
+
+        c.set_matinee_time_dilation(1.5);
+        assert!((c.effective_time_dilation() - 3.0).abs() < 1e-6);
+
+        // Exact UWorld::Tick @ 0x1425d0180 clamping: [0.0005, 0.4]
+        assert_eq!(c.fixup_delta_seconds(0.00001), MIN_DELTA_SECONDS);
+        assert_eq!(c.fixup_delta_seconds(2.0), MAX_DELTA_SECONDS);
+        assert!((c.fixup_delta_seconds(0.05) - 0.15).abs() < 1e-6);
+
+        c.enable_wildcard_delta_clamp();
+        assert_eq!(c.advance(5.0), MAX_DELTA_SECONDS);
+        assert_eq!(c.advance(0.00001), MIN_DELTA_SECONDS);
+        assert_eq!(c.advance(0.0), 0.0);
     }
 }

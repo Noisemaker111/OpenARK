@@ -188,6 +188,43 @@ pub enum Value {
 }
 
 impl Value {
+    /// Returns the UE 4.5 zero-initialized default value for this value's runtime type
+    /// (`UProperty::InitializeValue` semantics for out-of-bounds array reads, resizing, etc.).
+    pub fn zero_default(&self) -> Value {
+        match self {
+            Value::None => Value::None,
+            Value::Bool(_) => Value::Bool(false),
+            Value::Byte(_) => Value::Byte(0),
+            Value::Int(_) => Value::Int(0),
+            Value::Int64(_) => Value::Int64(0),
+            Value::Float(_) => Value::Float(0.0),
+            Value::Double(_) => Value::Double(0.0),
+            Value::Name(_) => Value::Name("None".into()),
+            Value::Str(_) => Value::Str(String::new()),
+            Value::Text(_) => Value::Text(FText::default()),
+            Value::Vector(_) => Value::Vector(Vec3::ZERO),
+            Value::Rotator(_) => Value::Rotator(Rotator::ZERO),
+            Value::Quat(_) => Value::Quat(Quat::IDENTITY),
+            Value::Transform(_) => Value::Transform(Transform::IDENTITY),
+            Value::Object(_) => Value::Object(None),
+            Value::WeakObject(_) => Value::WeakObject(None),
+            Value::Class(_) => Value::Class(None),
+            Value::Interface { interface_class, .. } => Value::Interface {
+                object: None,
+                interface_class: interface_class.clone(),
+            },
+            Value::Delegate(_) => Value::Delegate(DelegateRef::default()),
+            Value::MulticastDelegate(_) => Value::MulticastDelegate(Vec::new()),
+            Value::Struct { type_name, fields } => Value::Struct {
+                type_name: type_name.clone(),
+                fields: fields.iter().map(|(k, v)| (k.clone(), v.zero_default())).collect(),
+            },
+            Value::Array(_) => Value::Array(Vec::new()),
+            Value::Map(_) => Value::Map(Vec::new()),
+            Value::Set(_) => Value::Set(Vec::new()),
+        }
+    }
+
     pub fn as_bool(&self) -> bool {
         match self {
             Value::None => false,
@@ -232,7 +269,7 @@ impl Value {
             Value::Int64(v) => *v as i32,
             Value::Float(f) => *f as i32,
             Value::Double(d) => *d as i32,
-            Value::Str(s) => s.trim().parse().unwrap_or(0),
+            Value::Str(s) => parse_c_i32(s),
             _ => 0,
         }
     }
@@ -245,7 +282,7 @@ impl Value {
             Value::Bool(b) => i64::from(*b),
             Value::Float(f) => *f as i64,
             Value::Double(d) => *d as i64,
-            Value::Str(s) => s.trim().parse().unwrap_or(0),
+            Value::Str(s) => parse_c_i64(s),
             _ => 0,
         }
     }
@@ -258,7 +295,7 @@ impl Value {
             Value::Int64(v) => *v as f32,
             Value::Byte(v) => f32::from(*v),
             Value::Bool(b) => if *b { 1.0 } else { 0.0 },
-            Value::Str(s) => s.trim().parse().unwrap_or(0.0),
+            Value::Str(s) => parse_c_f32(s),
             _ => 0.0,
         }
     }
@@ -271,7 +308,7 @@ impl Value {
             Value::Int64(v) => *v as f64,
             Value::Byte(v) => f64::from(*v),
             Value::Bool(b) => if *b { 1.0 } else { 0.0 },
-            Value::Str(s) => s.trim().parse().unwrap_or(0.0),
+            Value::Str(s) => parse_c_f64(s),
             _ => 0.0,
         }
     }
@@ -585,6 +622,125 @@ impl Value {
             }
         }
     }
+}
+
+/// Parses the leading base-10 signed integer prefix like C `_wtoi` / `FCString::Atoi`
+/// (`UKismetStringLibrary::execConv_StringToInt @ 0x1429d48c0`).
+pub fn parse_c_i32(s: &str) -> i32 {
+    let trimmed = s.trim_start();
+    let bytes = trimmed.as_bytes();
+    if bytes.is_empty() {
+        return 0;
+    }
+    let mut i = 0;
+    let neg = if bytes[i] == b'-' {
+        i += 1;
+        true
+    } else {
+        if bytes[i] == b'+' {
+            i += 1;
+        }
+        false
+    };
+    let start = i;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == start {
+        return 0;
+    }
+    let mut acc: i64 = 0;
+    for &b in &bytes[start..i] {
+        acc = acc.saturating_mul(10).saturating_add(i64::from(b - b'0'));
+    }
+    let signed = if neg { -acc } else { acc };
+    signed.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+/// Parses the leading base-10 signed 64-bit integer prefix like C `_wtoi64` / `FCString::Atoi64`.
+pub fn parse_c_i64(s: &str) -> i64 {
+    let trimmed = s.trim_start();
+    let bytes = trimmed.as_bytes();
+    if bytes.is_empty() {
+        return 0;
+    }
+    let mut i = 0;
+    let neg = if bytes[i] == b'-' {
+        i += 1;
+        true
+    } else {
+        if bytes[i] == b'+' {
+            i += 1;
+        }
+        false
+    };
+    let start = i;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == start {
+        return 0;
+    }
+    let mut acc: u64 = 0;
+    for &b in &bytes[start..i] {
+        acc = acc.saturating_mul(10).saturating_add(u64::from(b - b'0'));
+    }
+    if neg {
+        if acc > (i64::MAX as u64) { i64::MIN } else { -(acc as i64) }
+    } else {
+        acc.min(i64::MAX as u64) as i64
+    }
+}
+
+/// Parses the leading decimal floating-point prefix like C `_wtof` / `FCString::Atod`
+/// (`UKismetStringLibrary::execConv_StringToFloat @ 0x1429d49d0`).
+pub fn parse_c_f64(s: &str) -> f64 {
+    let trimmed = s.trim_start();
+    let bytes = trimmed.as_bytes();
+    if bytes.is_empty() {
+        return 0.0;
+    }
+    let mut i = 0;
+    if bytes[i] == b'+' || bytes[i] == b'-' {
+        i += 1;
+    }
+    let mut has_digits = false;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        has_digits = true;
+        i += 1;
+    }
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            has_digits = true;
+            i += 1;
+        }
+    }
+    if !has_digits {
+        return 0.0;
+    }
+    let mantissa_end = i;
+    if i < bytes.len() && (bytes[i] == b'e' || bytes[i] == b'E') {
+        let mut exp_i = i + 1;
+        if exp_i < bytes.len() && (bytes[exp_i] == b'+' || bytes[exp_i] == b'-') {
+            exp_i += 1;
+        }
+        let exp_digits_start = exp_i;
+        while exp_i < bytes.len() && bytes[exp_i].is_ascii_digit() {
+            exp_i += 1;
+        }
+        if exp_i > exp_digits_start {
+            i = exp_i;
+        } else {
+            i = mantissa_end;
+        }
+    }
+    trimmed[..i].parse::<f64>().unwrap_or(0.0)
+}
+
+/// Parses the leading floating-point prefix as `f32`, matching `UKismetStringLibrary::Conv_StringToFloat`.
+pub fn parse_c_f32(s: &str) -> f32 {
+    parse_c_f64(s) as f32
 }
 
 fn f32_le(b: &[u8]) -> f32 {

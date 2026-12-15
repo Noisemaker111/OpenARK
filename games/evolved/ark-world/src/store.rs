@@ -893,7 +893,7 @@ impl ObjectStore {
         self.is_alive(id).then_some(id)
     }
 
-    /// Spatial query: returns all live actors within 3D Euclidean `radius` of `center`.
+    /// Spatial query: returns all active (non-pending-kill) actors within 3D Euclidean `radius` of `center`.
     pub fn query_radius(&self, center: [f32; 3], radius: f32) -> Vec<ObjectId> {
         if !radius.is_finite() || radius < 0.0 {
             return Vec::new();
@@ -906,7 +906,9 @@ impl ObjectStore {
             for cx in min_cx..=max_cx {
                 let Some(bucket) = self.spatial.cells.get(&(cx, cy)) else { continue };
                 for &id in bucket {
-                    if let Some(s) = self.slot(id) {
+                    if let Some(s) = self.slot(id)
+                        && !s.flags.contains(ObjectFlags::PENDING_KILL)
+                    {
                         let dx = f64::from(s.ark_loc[0] - center[0]);
                         let dy = f64::from(s.ark_loc[1] - center[1]);
                         let dz = f64::from(s.ark_loc[2] - center[2]);
@@ -920,7 +922,7 @@ impl ObjectStore {
         out
     }
 
-    /// Spatial query: returns all live actors whose `(x, y, z)` lies within `[min, max]` inclusive.
+    /// Spatial query: returns all active (non-pending-kill) actors whose `(x, y, z)` lies within `[min, max]` inclusive.
     pub fn query_aabb(&self, min: [f32; 3], max: [f32; 3]) -> Vec<ObjectId> {
         let (min_cx, min_cy) = self.spatial.cell_of(min[0], min[1]);
         let (max_cx, max_cy) = self.spatial.cell_of(max[0], max[1]);
@@ -929,7 +931,9 @@ impl ObjectStore {
             for cx in min_cx..=max_cx {
                 let Some(bucket) = self.spatial.cells.get(&(cx, cy)) else { continue };
                 for &id in bucket {
-                    if let Some(s) = self.slot(id) {
+                    if let Some(s) = self.slot(id)
+                        && !s.flags.contains(ObjectFlags::PENDING_KILL)
+                    {
                         let l = s.ark_loc;
                         if l[0] >= min[0] && l[0] <= max[0] && l[1] >= min[1] && l[1] <= max[1] && l[2] >= min[2] && l[2] <= max[2] {
                             out.push(id);
@@ -1107,15 +1111,24 @@ impl ObjectStore {
 
     /// Marks `id` (and recursively its owned child components) as pending kill for end-of-tick flush.
     pub fn mark_pending_kill(&mut self, id: ObjectId) -> bool {
+        let mut collected = Vec::new();
+        self.mark_pending_kill_collect(id, &mut collected)
+    }
+
+    /// Marks `id` (and recursively its owned child components) as pending kill, appending every
+    /// newly marked `ObjectId` into `out` so callers (such as `World::destroy`) can immediately
+    /// unregister actor/component tick functions (`UWorld::DestroyActor @ 0x1425c9710`).
+    pub(crate) fn mark_pending_kill_collect(&mut self, id: ObjectId, out: &mut Vec<ObjectId>) -> bool {
         let Some(s) = self.slot_mut(id) else { return false };
         if s.flags.contains(ObjectFlags::PENDING_KILL) {
             return false;
         }
         s.flags.insert(ObjectFlags::PENDING_KILL);
         self.pending_kill_queue.push(id);
+        out.push(id);
         let children = self.children_of(id);
         for c in children {
-            self.mark_pending_kill(c);
+            self.mark_pending_kill_collect(c, out);
         }
         true
     }
@@ -1180,14 +1193,15 @@ impl ObjectStore {
         })
     }
 
-    /// Returns all alive `ObjectId`s sorted by `(save_index, slot_index)` for deterministic save export.
+    /// Returns all active (non-pending-kill) `ObjectId`s sorted by `(save_index, slot_index)` for
+    /// deterministic save export (`UWorld::SaveToFile @ 0x142755cc0` skips pending-kill actors).
     pub fn export_order(&self) -> Vec<ObjectId> {
         let mut ids: Vec<(u32, u32, ObjectId)> = self
             .slots
             .iter()
             .enumerate()
             .filter_map(|(i, s)| {
-                s.flags.contains(ObjectFlags::ALIVE).then_some((
+                (s.flags.contains(ObjectFlags::ALIVE) && !s.flags.contains(ObjectFlags::PENDING_KILL)).then_some((
                     s.save_index,
                     i as u32,
                     ObjectId { index: i as u32, generation: s.generation },
@@ -1254,9 +1268,13 @@ mod tests {
         assert!(store.set_str(dodo, &mut names, "TamedName", "Clucky"));
         assert_eq!(store.get_str(dodo, &names, "TamedName").as_deref(), Some("Clucky"));
 
-        // Pending kill cascades to owned children and invalidates generational handles on flush.
+        // Pending kill cascades to owned children, hides them immediately from spatial/export
+        // queries (UWorld::DestroyActor @ 0x1425c9710), and invalidates handles on flush.
         assert!(store.mark_pending_kill(dodo));
         assert!(store.is_alive(dodo) && store.is_pending_kill(status));
+        assert!(store.query_radius([50_000.0, -30_000.0, 0.0], 500.0).is_empty());
+        assert!(store.query_aabb([49_000.0, -31_000.0, -100.0], [51_000.0, -29_000.0, 100.0]).is_empty());
+        assert!(store.export_order().is_empty());
         let flushed = store.flush_pending_kill(&names);
         assert_eq!(flushed.len(), 2);
         assert!(!store.is_alive(dodo) && !store.is_alive(status));
