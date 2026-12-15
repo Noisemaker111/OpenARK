@@ -1,0 +1,471 @@
+//! CLI and UE 4.5 / ARK dedicated server launch URL parser.
+//!
+//! Accepts both standard `ShooterGameServer` launch strings:
+//! `TheIsland?listen?SessionName=MyServer?Port=7777?QueryPort=27015?RCONEnabled=True?RCONPort=32330?MaxPlayers=70?AltSaveDirectoryName=SavedArks -ActiveMods=731604991,2016338122 -NoBattlEye`
+//! and standalone native server flags (`--content-dir`, `--save-file`, `--config-dir`,
+//! `--diag-out`, `--max-ticks`, `--tick-hz`, `--save-out`, `--no-physics-submaps`,
+//! `--smoke-client`, `--no-sleep`).
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// Fully parsed server launch configuration.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaunchConfig {
+    /// UE4 map name (e.g. `"TheIsland"`, `"Gen2"`, `"Ragnarok"`).
+    pub map_name: String,
+    /// True if `?listen` was present in the URL (default true for dedicated servers).
+    pub listen: bool,
+    /// Local bind IP address (default `"0.0.0.0"` or `"127.0.0.1"` via `--bind`).
+    pub bind_ip: String,
+    /// UDP game port (`-Port=` or `?Port=`; `0` requests an ephemeral OS port).
+    pub game_port: u16,
+    /// UDP Steam A2S query port (`-QueryPort=` or `?QueryPort=`; `0` requests an ephemeral OS port).
+    pub query_port: u16,
+    /// TCP Source RCON port (`-RCONPort=` or `?RCONPort=`; `0` requests an ephemeral OS port).
+    pub rcon_port: u16,
+    /// Whether Source RCON listener is enabled (defaults to true when password or port set).
+    pub rcon_enabled: bool,
+    /// Ordered Workshop mod IDs from `-ActiveMods=` / `?ActiveMods=` / `-GameModIds=`.
+    pub active_mods: Vec<u64>,
+    /// Optional override for `Saved/<AltSaveDirectoryName>` (default `"SavedArks"`).
+    pub alt_save_directory_name: Option<String>,
+    /// Optional server join password (`-ServerPassword=` / `?ServerPassword=`).
+    pub server_password: Option<String>,
+    /// Optional admin / RCON password (`-ServerAdminPassword=` / `?ServerAdminPassword=`).
+    pub server_admin_password: Option<String>,
+    /// Optional session display name (`-SessionName=` / `?SessionName=`).
+    pub session_name: Option<String>,
+    /// Optional max players override (`-MaxPlayers=` / `?MaxPlayers=`).
+    pub max_players: Option<u32>,
+    /// True when `-NoBattlEye` is set (default true for OpenARK native server).
+    pub no_battleye: bool,
+    /// Extra `?Key=Value` options preserved from the UE4 launch URL.
+    pub url_options: BTreeMap<String, String>,
+
+    // --- Native server paths & runtime controls ---
+    /// Path to `ShooterGame/Content` directory.
+    pub content_dir: Option<PathBuf>,
+    /// Explicit `.ark` v9 save file path.
+    pub save_file: Option<PathBuf>,
+    /// Explicit directory containing `GameUserSettings.ini`, `Game.ini`, `Engine.ini`.
+    pub config_dir: Option<PathBuf>,
+    /// Output path for `ark-server-diag/v1` JSONL stream.
+    pub diag_out: Option<PathBuf>,
+    /// Stop cleanly after running this many server ticks (`None` = run until shutdown signal / RCON `DoExit`).
+    pub max_ticks: Option<u64>,
+    /// Target simulation tick rate in Hz (default `30.0`).
+    pub tick_hz: f64,
+    /// Output path for `.ark` v9 save export on graceful shutdown / `SaveWorld`.
+    pub save_out: Option<PathBuf>,
+    /// Skip loading cooked `*SubMaps/*.umap` physics & navmesh tiles.
+    pub no_physics_submaps: bool,
+    /// Optional limit on the number of submap `.umap` files decoded for physics/navmesh.
+    pub physics_max_submaps: Option<usize>,
+    /// Run built-in real UDP/A2S/RCON smoke client against this live server instance.
+    pub smoke_client: bool,
+    /// Skip real-time frame-rate sleep between ticks (useful for synthetic benchmarks/tests).
+    pub no_sleep: bool,
+    /// Help requested (`-h` / `--help`).
+    pub show_help: bool,
+}
+
+impl Default for LaunchConfig {
+    fn default() -> Self {
+        Self {
+            map_name: "TheIsland".into(),
+            listen: true,
+            bind_ip: "127.0.0.1".into(),
+            game_port: 7777,
+            query_port: 27015,
+            rcon_port: 32330,
+            rcon_enabled: true,
+            active_mods: Vec::new(),
+            alt_save_directory_name: None,
+            server_password: None,
+            server_admin_password: None,
+            session_name: None,
+            max_players: None,
+            no_battleye: true,
+            url_options: BTreeMap::new(),
+            content_dir: None,
+            save_file: None,
+            config_dir: None,
+            diag_out: None,
+            max_ticks: None,
+            tick_hz: 30.0,
+            save_out: None,
+            no_physics_submaps: false,
+            physics_max_submaps: None,
+            smoke_client: false,
+            no_sleep: false,
+            show_help: false,
+        }
+    }
+}
+
+impl LaunchConfig {
+    /// Parses command-line arguments (excluding argv[0]).
+    pub fn parse_args<I, S>(args: I) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let items: Vec<String> = args.into_iter().map(|s| s.as_ref().to_string()).collect();
+        let mut cfg = Self::default();
+        let mut saw_positional_map = false;
+        let mut i = 0usize;
+
+        while i < items.len() {
+            let arg = items[i].trim();
+            if arg.is_empty() {
+                i += 1;
+                continue;
+            }
+            if arg == "-h" || arg == "--help" {
+                cfg.show_help = true;
+                return Ok(cfg);
+            }
+
+            // Long `--flag` options (supporting both `--flag value` and `--flag=value`).
+            if let Some(long) = arg.strip_prefix("--") {
+                let (key, inline_val) = match long.split_once('=') {
+                    Some((k, v)) => (k, Some(v.to_string())),
+                    None => (long, None),
+                };
+                match key {
+                    "no-physics-submaps" => cfg.no_physics_submaps = true,
+                    "smoke-client" => cfg.smoke_client = true,
+                    "no-sleep" => cfg.no_sleep = true,
+                    "no-battleye" => cfg.no_battleye = true,
+                    "content-dir" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.content_dir = Some(PathBuf::from(v));
+                    }
+                    "save-file" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.save_file = Some(PathBuf::from(v));
+                    }
+                    "config-dir" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.config_dir = Some(PathBuf::from(v));
+                    }
+                    "diag-out" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.diag_out = Some(PathBuf::from(v));
+                    }
+                    "save-out" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.save_out = Some(PathBuf::from(v));
+                    }
+                    "bind" => {
+                        cfg.bind_ip = take_value(key, inline_val, &items, &mut i)?;
+                    }
+                    "max-ticks" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.max_ticks = Some(
+                            v.parse::<u64>()
+                                .map_err(|_| format!("invalid --max-ticks value '{v}'"))?,
+                        );
+                    }
+                    "tick-hz" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        let hz = v
+                            .parse::<f64>()
+                            .map_err(|_| format!("invalid --tick-hz value '{v}'"))?;
+                        if !hz.is_finite() || hz <= 0.0 || hz > 1000.0 {
+                            return Err(format!("--tick-hz out of range (0, 1000]: {hz}"));
+                        }
+                        cfg.tick_hz = hz;
+                    }
+                    "physics-max-submaps" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.physics_max_submaps = Some(
+                            v.parse::<usize>()
+                                .map_err(|_| format!("invalid --physics-max-submaps value '{v}'"))?,
+                        );
+                    }
+                    other => return Err(format!("unknown flag '--{other}'")),
+                }
+                i += 1;
+                continue;
+            }
+
+            // UE4 / ARK single-dash `-Key=Value` or `-Switch` flags.
+            if let Some(ue_flag) = arg.strip_prefix('-') {
+                if let Some((k, v)) = ue_flag.split_once('=') {
+                    apply_ark_option(&mut cfg, k, v)?;
+                } else {
+                    match ue_flag.to_ascii_lowercase().as_str() {
+                        "nobattleye" => cfg.no_battleye = true,
+                        "usebattleye" => cfg.no_battleye = false,
+                        "server" | "log" | "nosteamclient" | "crossplay" | "automanagedmods"
+                        | "forceallowcaveflyers" | "usecache" | "forcerespawndinos" => {
+                            // Accepted standard ARK dedicated server switches.
+                        }
+                        other => {
+                            // Keep unknown UE4 switches non-fatal like stock ShooterGameServer.
+                            cfg.url_options.insert(other.to_string(), "true".to_string());
+                        }
+                    }
+                }
+                i += 1;
+                continue;
+            }
+
+            // Positional `<MapName>?listen?Opt=Val...` launch URL.
+            if !saw_positional_map {
+                parse_ue_launch_url(&mut cfg, arg)?;
+                saw_positional_map = true;
+                i += 1;
+                continue;
+            }
+
+            return Err(format!("unexpected positional argument '{arg}'"));
+        }
+
+        Ok(cfg)
+    }
+
+    /// Resolves the `ShooterGame/Saved` directory inferred from `--content-dir` when available.
+    pub fn inferred_saved_dir(&self) -> Option<PathBuf> {
+        let content = self.content_dir.as_ref()?;
+        let shooter_game = content.parent()?;
+        Some(shooter_game.join("Saved"))
+    }
+
+    /// Resolves the effective INI config directory (`--config-dir` or `<ShooterGame>/Saved/Config/LinuxServer`).
+    pub fn resolved_config_dir(&self) -> Option<PathBuf> {
+        if let Some(dir) = &self.config_dir {
+            return Some(dir.clone());
+        }
+        let saved = self.inferred_saved_dir()?;
+        let linux_cfg = saved.join("Config").join("LinuxServer");
+        if linux_cfg.is_dir() {
+            return Some(linux_cfg);
+        }
+        let win_cfg = saved.join("Config").join("WindowsServer");
+        if win_cfg.is_dir() {
+            return Some(win_cfg);
+        }
+        None
+    }
+
+    /// Resolves the effective `.ark` save file (`--save-file` or `<Saved>/<AltSave|SavedArks>/<Map>.ark`).
+    pub fn resolved_save_file(&self) -> Option<PathBuf> {
+        if let Some(p) = &self.save_file {
+            return Some(p.clone());
+        }
+        let saved = self.inferred_saved_dir()?;
+        let sub = self
+            .alt_save_directory_name
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("SavedArks");
+        let candidate = saved.join(sub).join(format!("{}.ark", self.map_name));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        let map_dir_candidate = saved.join(&self.map_name).join(format!("{}.ark", self.map_name));
+        if map_dir_candidate.is_file() {
+            return Some(map_dir_candidate);
+        }
+        None
+    }
+
+    /// Returns the directory containing sibling `.arkprofile` and `.arktribe` files, if known.
+    pub fn resolved_save_dir(&self) -> Option<PathBuf> {
+        self.resolved_save_file()
+            .and_then(|p| p.parent().map(PathBuf::from))
+            .or_else(|| {
+                let saved = self.inferred_saved_dir()?;
+                let sub = self
+                    .alt_save_directory_name
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("SavedArks");
+                let dir = saved.join(sub);
+                dir.is_dir().then_some(dir)
+            })
+    }
+
+    /// Returns the UE4 virtual map path advertised in `NMT_Welcome` (e.g. `/Game/Maps/TheIslandSubMaps/TheIsland`).
+    pub fn ue_map_path(&self) -> String {
+        if self.map_name.starts_with('/') {
+            self.map_name.clone()
+        } else {
+            match self.map_name.to_ascii_lowercase().as_str() {
+                "theisland" => "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+                "scorchedearth_p" => "/Game/ScorchedEarth/ScorchedEarth_P".into(),
+                "aberration_p" => "/Game/Aberration/Aberration_P".into(),
+                "extinction" => "/Game/Extinction/Extinction".into(),
+                "genesis" => "/Game/Genesis/Genesis".into(),
+                "gen2" => "/Game/Genesis2/Gen2".into(),
+                "ragnarok" => "/Game/Mods/Ragnarok/Ragnarok".into(),
+                "thecenter" => "/Game/Mods/TheCenter/TheCenter".into(),
+                "valguero_p" => "/Game/Mods/Valguero/Valguero_P".into(),
+                "crystalisles" => "/Game/Mods/CrystalIsles/CrystalIsles".into(),
+                "lostisland" => "/Game/Mods/LostIsland/LostIsland".into(),
+                "fjordur" => "/Game/Mods/FjordurOfficial/Fjordur".into(),
+                _ => format!("/Game/Maps/{0}SubMaps/{0}", self.map_name),
+            }
+        }
+    }
+
+    /// Human-readable CLI help banner.
+    pub fn usage() -> &'static str {
+        "Usage: ark-server [<MapName>?listen?...] [ARK options] [native options]\n\
+         \n\
+         ARK Dedicated Server Arguments:\n\
+           <MapName>?listen?...         UE4 map & query options (SessionName, Port, QueryPort, RCONPort, ...)\n\
+           -Port=<u16>                  UDP game port (default 7777; 0 for ephemeral)\n\
+           -QueryPort=<u16>             UDP Steam A2S query port (default 27015; 0 for ephemeral)\n\
+           -RCONPort=<u16>              TCP Source RCON port (default 32330; 0 for ephemeral)\n\
+           -ActiveMods=<id,id,...>      Ordered Workshop mod IDs\n\
+           -AltSaveDirectoryName=<dir>  Save subdirectory under ShooterGame/Saved\n\
+           -ServerPassword=<pw>         Player join password\n\
+           -ServerAdminPassword=<pw>    Admin & RCON password\n\
+           -SessionName=<name>          Server browser display name\n\
+           -MaxPlayers=<u32>            Max concurrent players\n\
+           -NoBattlEye                  Disable BattlEye\n\
+         \n\
+         Native Server Options:\n\
+           --content-dir <path>         Path to ShooterGame/Content\n\
+           --save-file <path>           Path to .ark v9 world save file\n\
+           --config-dir <path>          Directory with GameUserSettings.ini / Game.ini / Engine.ini\n\
+           --diag-out <jsonl>           Write ark-server-diag/v1 JSONL telemetry\n\
+           --max-ticks <N>              Run N server ticks then gracefully save & exit\n\
+           --tick-hz <Hz>               Target server tick rate (default 30)\n\
+           --save-out <file>            Export .ark v9 save on shutdown / SaveWorld\n\
+           --bind <ip>                  Bind IP address (default 127.0.0.1)\n\
+           --no-physics-submaps         Skip cooked map collision/navmesh submap scan\n\
+           --physics-max-submaps <N>    Cap number of submaps decoded for physics/navmesh\n\
+           --smoke-client               Run live loopback UDP + A2S + RCON smoke client\n\
+           --no-sleep                   Tick as fast as possible without frame pacing\n"
+    }
+}
+
+fn take_value(
+    key: &str,
+    inline_val: Option<String>,
+    items: &[String],
+    i: &mut usize,
+) -> Result<String, String> {
+    if let Some(v) = inline_val {
+        return Ok(v);
+    }
+    *i += 1;
+    items
+        .get(*i)
+        .cloned()
+        .ok_or_else(|| format!("missing value for '--{key}'"))
+}
+
+fn parse_ue_launch_url(cfg: &mut LaunchConfig, raw: &str) -> Result<(), String> {
+    let mut parts = raw.split('?');
+    let map = parts.next().unwrap_or("").trim();
+    if !map.is_empty() {
+        // Strip leading path if passed as `/Game/Maps/.../TheIsland` for short display name.
+        cfg.map_name = map
+            .rsplit('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(map)
+            .to_string();
+    }
+    for token in parts {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = token.split_once('=') {
+            apply_ark_option(cfg, k.trim(), v.trim())?;
+        } else if token.eq_ignore_ascii_case("listen") {
+            cfg.listen = true;
+        } else {
+            cfg.url_options
+                .insert(token.to_ascii_lowercase(), "true".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn apply_ark_option(cfg: &mut LaunchConfig, key: &str, raw_val: &str) -> Result<(), String> {
+    let val = raw_val.trim().trim_matches('"');
+    match key.to_ascii_lowercase().as_str() {
+        "port" => {
+            cfg.game_port = val
+                .parse::<u16>()
+                .map_err(|_| format!("invalid Port '{val}'"))?;
+        }
+        "queryport" => {
+            cfg.query_port = val
+                .parse::<u16>()
+                .map_err(|_| format!("invalid QueryPort '{val}'"))?;
+        }
+        "rconport" => {
+            cfg.rcon_port = val
+                .parse::<u16>()
+                .map_err(|_| format!("invalid RCONPort '{val}'"))?;
+            cfg.rcon_enabled = true;
+        }
+        "rconenabled" => {
+            cfg.rcon_enabled = matches!(
+                val.to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            );
+        }
+        "activemods" | "gamemodids" => {
+            cfg.active_mods = parse_mod_csv(val)?;
+        }
+        "altsavedirectoryname" => {
+            if !val.is_empty() {
+                cfg.alt_save_directory_name = Some(val.to_string());
+            }
+        }
+        "serverpassword" => {
+            cfg.server_password = Some(val.to_string());
+        }
+        "serveradminpassword" => {
+            cfg.server_admin_password = Some(val.to_string());
+        }
+        "sessionname" => {
+            if !val.is_empty() {
+                cfg.session_name = Some(val.to_string());
+            }
+        }
+        "maxplayers" => {
+            cfg.max_players = Some(
+                val.parse::<u32>()
+                    .map_err(|_| format!("invalid MaxPlayers '{val}'"))?,
+            );
+        }
+        "multihome" | "bind" => {
+            if !val.is_empty() {
+                cfg.bind_ip = val.to_string();
+            }
+        }
+        other => {
+            cfg.url_options.insert(other.to_string(), val.to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Parses a comma-separated list of numeric Steam Workshop mod IDs, deduplicating in order.
+pub fn parse_mod_csv(csv: &str) -> Result<Vec<u64>, String> {
+    let mut out = Vec::new();
+    for tok in csv.split(',') {
+        let t = tok.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let id = t
+            .parse::<u64>()
+            .map_err(|_| format!("invalid Workshop mod ID '{t}'"))?;
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
