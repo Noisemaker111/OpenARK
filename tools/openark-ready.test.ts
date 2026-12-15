@@ -61,8 +61,12 @@ describe("ready plan", () => {
 });
 
 const openarkScript = fileURLToPath(new URL("./openark.ts", import.meta.url));
+// Scratch repos must not run the PC's global lefthook on every commit (~seconds each on Windows;
+// it timed the land tests out at 60 s under Cargo load, Dec 14). Each scratch repo sets
+// `core.hooksPath` to this empty dir; LEFTHOOK=0 covers git spawned inside `openark ready` itself.
+const NO_HOOKS = mkdtempSync(path.join(os.tmpdir(), "openark-no-hooks-"));
 function git(cwd: string, args: string[]): { code: number; out: string } {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, LEFTHOOK: "0" } });
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 const gitOk = (cwd: string, args: string[]) => {
@@ -71,7 +75,7 @@ const gitOk = (cwd: string, args: string[]) => {
   return r.out.trim();
 };
 function readyCli(cwd: string, ...args: string[]) {
-  const r = spawnSync(process.execPath, [openarkScript, "ready", ...args], { cwd, encoding: "utf8" });
+  const r = spawnSync(process.execPath, [openarkScript, "ready", ...args], { cwd, encoding: "utf8", env: { ...process.env, LEFTHOOK: "0" } });
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}`, err: `${r.stderr ?? ""}` };
 }
 
@@ -82,6 +86,7 @@ describe("openark ready CLI on a real git repo", () => {
       gitOk(root, ["init", "-q", "-b", "main"]);
       gitOk(root, ["config", "user.name", "OpenARK test"]);
       gitOk(root, ["config", "user.email", "test@example.invalid"]);
+      gitOk(root, ["config", "core.hooksPath", NO_HOOKS]);
       writeFileSync(path.join(root, "f.txt"), "base\n");
       gitOk(root, ["add", "-A"]);
       gitOk(root, ["commit", "-qm", "base"]);
@@ -116,6 +121,7 @@ describe("openark ready CLI on a real git repo", () => {
       gitOk(root, ["init", "-q", "-b", "main"]);
       gitOk(root, ["config", "user.name", "OpenARK test"]);
       gitOk(root, ["config", "user.email", "test@example.invalid"]);
+      gitOk(root, ["config", "core.hooksPath", NO_HOOKS]);
       mkdirSync(path.join(root, "tools"), { recursive: true });
       const marker = path.join(root, "check-ran.txt");
       writeFileSync(path.join(root, "tools", "check.ts"),
@@ -159,6 +165,7 @@ describe("openark ready CLI on a real git repo", () => {
       gitOk(root, ["init", "-q", "-b", "main"]);
       gitOk(root, ["config", "user.name", "OpenARK test"]);
       gitOk(root, ["config", "user.email", "test@example.invalid"]);
+      gitOk(root, ["config", "core.hooksPath", NO_HOOKS]);
       mkdirSync(path.join(root, "tools"), { recursive: true });
       const marker = path.join(os.tmpdir(), `openark-ready-ran-${process.pid}.txt`);
       rmSync(marker, { force: true });
@@ -196,6 +203,7 @@ describe("openark ready CLI on a real git repo", () => {
     try {
       gitOk(root, ["init", "-q", "-b", "main"]);
       gitOk(root, ["config", "user.email", "t@t"]);
+      gitOk(root, ["config", "core.hooksPath", NO_HOOKS]);
       gitOk(root, ["config", "user.name", "t"]);
       writeFileSync(path.join(root, "f.txt"), "base\n");
       gitOk(root, ["add", "-A"]);

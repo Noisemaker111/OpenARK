@@ -1,11 +1,16 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
 
 // Each scratch repo is ~20 git processes; on Windows that is several seconds.
 setDefaultTimeout(60_000);
+
+// Scratch repos must not run the PC's global lefthook on every commit/push (~seconds each on
+// Windows; it timed this file out at 60 s under Cargo load, Dec 14). `core.hooksPath` below
+// points at an empty dir per repo; LEFTHOOK=0 covers git calls spawned deep inside land-queue.
+process.env.LEFTHOOK = "0";
 
 /** A scratch repo with a bare origin, main pushed, and a worker branch per change (each off origin/main). */
 function scratch() {
@@ -19,7 +24,9 @@ function scratch() {
   };
   run(dir, "init", "-q", "--bare", "-b", "main", origin);
   run(dir, "init", "-q", "-b", "main", work);
-  for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]]) run(work, "config", k!, v!);
+  const noHooks = join(dir, "no-hooks");
+  mkdirSync(noHooks, { recursive: true }); // empty hooks dir: no lefthook (or any hook) in scratch repos
+  for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"], ["core.hooksPath", noHooks]]) run(work, "config", k!, v!);
   writeFileSync(join(work, "a.txt"), "a1\na2\na3\n");
   writeFileSync(join(work, "b.txt"), "b1\n");
   writeFileSync(join(work, ".gitignore"), "target/\n"); // as in the real repo: the queue lives in target/
