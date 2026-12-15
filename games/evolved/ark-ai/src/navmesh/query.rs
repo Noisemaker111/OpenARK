@@ -16,12 +16,18 @@ use super::format::{
     DT_VERTS_PER_POLYGON, DtPoly, NavMesh, NavTile, PolyRef,
 };
 
-/// Polygon filter controlling traversable flags and per-area cost multipliers (`dtQueryFilter`).
+/// Polygon filter controlling traversable flags, per-area cost multipliers, fixed area-entering
+/// costs, and A* heuristic scale (`dtQueryFilter` in `dtNavMeshQuery::findPath` @ `0x14213c350`).
 #[derive(Clone, Debug)]
 pub struct QueryFilter {
     pub include_flags: u16,
     pub exclude_flags: u16,
     pub area_cost: [f32; DT_MAX_AREAS],
+    /// Fixed entering cost paid once when transitioning into an area different from the current
+    /// polygon's area (`dtQueryFilterData::m_areaFixedCost`). Values `>= f32::MAX` block entry.
+    pub area_fixed_cost: [f32; DT_MAX_AREAS],
+    /// A* heuristic multiplier (`dtQueryFilterData::heuristicScale`, UE4 default `0.999`).
+    pub heuristic_scale: f32,
 }
 
 impl Default for QueryFilter {
@@ -30,20 +36,39 @@ impl Default for QueryFilter {
             include_flags: 0xFFFF,
             exclude_flags: 0,
             area_cost: [1.0; DT_MAX_AREAS],
+            area_fixed_cost: [0.0; DT_MAX_AREAS],
+            heuristic_scale: 0.999,
         }
     }
 }
 
 impl QueryFilter {
+    /// Matches `dtQueryFilter::passInlineFilter` (`0x14213c350` / `0x14213edb0`): requires flag
+    /// overlap, zero excluded flags, and finite (`< f32::MAX`) area traversal + fixed costs.
     #[inline]
     pub fn pass_filter(&self, poly: &DtPoly) -> bool {
-        (poly.flags & self.include_flags) != 0 && (poly.flags & self.exclude_flags) == 0
+        if (poly.flags & self.include_flags) == 0 || (poly.flags & self.exclude_flags) != 0 {
+            return false;
+        }
+        let area = (poly.area() as usize) % DT_MAX_AREAS;
+        self.area_cost[area] < f32::MAX && self.area_fixed_cost[area] < f32::MAX
     }
 
     #[inline]
     pub fn get_cost(&self, pa: [f32; 3], pb: [f32; 3], area: u8) -> f32 {
         let mult = self.area_cost[(area as usize) % DT_MAX_AREAS];
         dt_vdist(pa, pb) * mult
+    }
+
+    /// Returns `m_areaFixedCost[next_area]` iff transitioning between two distinct areas
+    /// (`dtNavMeshQuery::findPath` @ `0x14213c350`).
+    #[inline]
+    pub fn get_area_entering_cost(&self, cur_area: u8, next_area: u8) -> f32 {
+        if (cur_area & 0x3F) == (next_area & 0x3F) {
+            0.0
+        } else {
+            self.area_fixed_cost[(next_area as usize) % DT_MAX_AREAS]
+        }
     }
 }
 
@@ -152,7 +177,9 @@ impl<'a> NavQuery<'a> {
         for poly_ref in candidates {
             if let Some((closest, _over)) = self.closest_point_on_poly_recast(poly_ref, center) {
                 let d2 = dt_vdist_sq(center, closest);
-                if d2 < best_dist_sq {
+                // Matches `dtNavMeshQuery::findNearestPoly` (@ 0x14213b650): reject polygons whose
+                // closest vertical distance exceeds `half_extents[1]` (Recast Y = UE Z).
+                if d2 < best_dist_sq && (center[1] - closest[1]).abs() < half_extents[1] {
                     best_dist_sq = d2;
                     best_ref = poly_ref;
                     best_pt = closest;
@@ -301,8 +328,8 @@ impl<'a> NavQuery<'a> {
         }
 
         let mut verts = [[0.0_f32; 3]; DT_VERTS_PER_POLYGON];
-        for k in 0..nv {
-            verts[k] = tile.verts[poly.verts[k] as usize];
+        for (slot, &vi) in verts.iter_mut().zip(&poly.verts[..nv]) {
+            *slot = tile.verts[vi as usize];
         }
         let mut edged = [0.0_f32; DT_VERTS_PER_POLYGON];
         let mut edget = [0.0_f32; DT_VERTS_PER_POLYGON];
@@ -313,9 +340,9 @@ impl<'a> NavQuery<'a> {
         } else {
             let mut dmin = edged[0];
             let mut imin = 0usize;
-            for k in 1..nv {
-                if edged[k] < dmin {
-                    dmin = edged[k];
+            for (k, &d) in edged.iter().enumerate().take(nv).skip(1) {
+                if d < dmin {
+                    dmin = d;
                     imin = k;
                 }
             }
@@ -394,7 +421,7 @@ impl<'a> NavQuery<'a> {
             return Some((vec![start_ref], false, dt_vdist(start_pos, end_pos)));
         }
 
-        const H_SCALE: f32 = 0.999;
+        let h_scale = filter.heuristic_scale;
 
         #[derive(Clone)]
         struct Node {
@@ -436,7 +463,7 @@ impl<'a> NavQuery<'a> {
         let mut ref_to_idx: HashMap<PolyRef, usize> = HashMap::with_capacity(256);
         let mut open = BinaryHeap::with_capacity(256);
 
-        let h0 = dt_vdist(start_pos, end_pos) * H_SCALE;
+        let h0 = dt_vdist(start_pos, end_pos) * h_scale;
         nodes.push(Node {
             poly_ref: start_ref,
             pos: start_pos,
@@ -490,22 +517,27 @@ impl<'a> NavQuery<'a> {
                     continue;
                 }
 
-                let nei_pos = if nei_ref == end_ref {
-                    end_pos
+                // Exact `dtNavMeshQuery::findPath` (@ 0x14213c350): always compute edge midpoint;
+                // include fixed area-entering cost on area transitions, and for `end_ref` add both
+                // `cur_pos -> edge_mid` (cur area) and `edge_mid -> end_pos` (end area).
+                let edge_mid =
+                    self.get_edge_midpoint(cur_ref, cur_tile, cur_poly, nei_ref, nei_tile, nei_poly, link);
+                let enter_fixed = filter.get_area_entering_cost(cur_poly.area(), nei_poly.area());
+                let cur_to_mid = filter.get_cost(cur_pos, edge_mid, cur_poly.area()) + enter_fixed;
+                let (g, h) = if nei_ref == end_ref {
+                    let mid_to_end = filter.get_cost(edge_mid, end_pos, nei_poly.area());
+                    (cur_cost + cur_to_mid + mid_to_end, 0.0)
                 } else {
-                    self.get_edge_midpoint(cur_ref, cur_tile, cur_poly, nei_ref, nei_tile, nei_poly, link)
+                    (cur_cost + cur_to_mid, dt_vdist(edge_mid, end_pos) * h_scale)
                 };
-
-                let step_cost = filter.get_cost(cur_pos, nei_pos, cur_poly.area());
-                let g = cur_cost + step_cost;
-                let h = if nei_ref == end_ref { 0.0 } else { dt_vdist(nei_pos, end_pos) * H_SCALE };
                 let f = g + h;
 
                 if let Some(&existing_idx) = ref_to_idx.get(&nei_ref) {
-                    if g < nodes[existing_idx].cost {
+                    // Stock Detour compares total `f` (not just `g`) when relaxing open/closed nodes.
+                    if f < nodes[existing_idx].total {
                         nodes[existing_idx].cost = g;
                         nodes[existing_idx].total = f;
-                        nodes[existing_idx].pos = nei_pos;
+                        nodes[existing_idx].pos = edge_mid;
                         nodes[existing_idx].parent = Some(cur_idx);
                         nodes[existing_idx].closed = false;
                         open.push(HeapEntry { total: f, node_idx: existing_idx });
@@ -518,7 +550,7 @@ impl<'a> NavQuery<'a> {
                     let ni = nodes.len();
                     nodes.push(Node {
                         poly_ref: nei_ref,
-                        pos: nei_pos,
+                        pos: edge_mid,
                         parent: Some(cur_idx),
                         cost: g,
                         total: f,
@@ -844,8 +876,8 @@ impl<'a> NavQuery<'a> {
 
             let nv = poly.vert_count as usize;
             let mut verts = [[0.0_f32; 3]; DT_VERTS_PER_POLYGON];
-            for k in 0..nv {
-                verts[k] = tile.verts[poly.verts[k] as usize];
+            for (slot, &vi) in verts.iter_mut().zip(&poly.verts[..nv]) {
+                *slot = tile.verts[vi as usize];
             }
 
             let Some((_tmin, tmax, _seg_min, seg_max)) =
@@ -909,6 +941,7 @@ impl<'a> NavQuery<'a> {
         Some((1.0, [0.0, 0.0, 0.0], path))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn get_edge_midpoint(
         &self,
         from_ref: PolyRef,
@@ -934,6 +967,7 @@ impl<'a> NavQuery<'a> {
         self.get_portal_points_inner(from_ref, from_tile, from_poly, to_ref, to_tile, to_poly, None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn get_portal_points_inner(
         &self,
         _from_ref: PolyRef,
@@ -1062,18 +1096,18 @@ fn random_point_in_poly(tile: &NavTile, poly: &DtPoly, rng: &mut DetRng) -> [f32
     let v0 = tile.verts[poly.verts[0] as usize];
     let mut areas = [0.0_f32; DT_VERTS_PER_POLYGON];
     let mut area_sum = 0.0_f32;
-    for k in 2..nv {
+    for (k, slot) in areas.iter_mut().enumerate().take(nv).skip(2) {
         let a = dt_tri_area_2d(v0, tile.verts[poly.verts[k - 1] as usize], tile.verts[poly.verts[k] as usize]).abs();
         area_sum += a;
-        areas[k] = area_sum;
+        *slot = area_sum;
     }
     if area_sum <= 1e-6 {
         return poly_centroid(tile, poly);
     }
     let target = rng.next_f32() * area_sum;
     let mut tri = nv - 1;
-    for k in 2..nv {
-        if target <= areas[k] {
+    for (k, &a) in areas.iter().enumerate().take(nv).skip(2) {
+        if target <= a {
             tri = k;
             break;
         }

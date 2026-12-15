@@ -15,8 +15,11 @@ use crate::bt::{
     ParallelFinishMode, ServiceNode, TaskKind, TaskNode,
 };
 use crate::dino_ai::{
-    DinoAIController, DinoAiConfig, DinoAiState, DinoAiWorld, StasisManager, TamedStance,
-    UnstasisCaster, WhistleCommand,
+    BlockadeBumpInfo, DEFAULT_FOLLOW_STOPPING_DISTANCE_CM, DEFAULT_RESTASIS_RADIUS_CM,
+    DEFAULT_UNSTASIS_RADIUS_CM, DinoAIController, DinoAiConfig, DinoAiState, DinoAiWorld,
+    DinoHabitat, DinoTemperament, FOLLOW_DISTANCE_MULTIPLIERS, FOLLOW_DISTANCE_OFFSETS_CM,
+    FollowDistancePreset, MovementTether, StasisManager, TAMED_TARGETING_RANGE_MULTIPLIERS,
+    TamedStance, TamedTargetingRangePreset, TargetCandidateInfo, UnstasisCaster, WhistleCommand,
 };
 use crate::math::{DetRng, Vec3};
 use crate::navmesh::{
@@ -25,6 +28,7 @@ use crate::navmesh::{
 };
 use crate::perception::{
     ActorId, PerceivableActor, PerceptionConfig, PerceptionState, StimulusKind, TargetingTeam,
+    hearing_stimulus_delay_s,
 };
 
 // ---------------------------------------------------------------------------
@@ -1134,6 +1138,8 @@ fn perception_sight_cone_hearing_damage_and_memory_decay() {
 #[test]
 fn stasis_wake_matches_wild_ai_wake_rules() {
     let mgr = StasisManager::default();
+    assert_eq!(mgr.unstasis_radius_cm, 24_000.0);
+    assert!((mgr.restasis_radius_cm - (5.76e8_f32 * 1.1).sqrt()).abs() < 1e-2);
     let dino_pos = Vec3::new(1000.0, 1000.0, 0.0);
 
     // None, bare pos (no pc/pawn), pawn without pc, pc without pawn -> all stay stasised!
@@ -1143,18 +1149,59 @@ fn stasis_wake_matches_wild_ai_wake_rules() {
     let pc_only = UnstasisCaster { controller_id: Some(ActorId(1)), pawn_id: None, pos: dino_pos, possessed: true, time_since_last_controller_s: 0.0 };
     assert!(mgr.should_stasis(dino_pos, true, &[bare, pawn_only, pc_only]));
 
-    // Valid player controller + possessed pawn within 250m -> wakes wild dino!
+    // Valid player controller + possessed pawn within 240m -> wakes wild dino!
     let valid_pc = UnstasisCaster::player_with_pawn(ActorId(1), ActorId(2), Vec3::new(10_000.0, 1000.0, 0.0));
     assert!(!mgr.should_stasis(dino_pos, true, &[valid_pc]));
 
-    // Hysteresis: at 260m stays awake if already awake, but stays stasised if starting stasised.
-    let mid_pc = UnstasisCaster::player_with_pawn(ActorId(1), ActorId(2), Vec3::new(27_000.0, 1000.0, 0.0));
+    // Hysteresis (`FUnstasisRangeCheck::DoTask` `0x142761930`):
+    // at 245m (between 240m and 251.714m) stays awake if already awake, stays stasised if starting stasised.
+    let mid_pc = UnstasisCaster::player_with_pawn(ActorId(1), ActorId(2), Vec3::new(25_500.0, 1000.0, 0.0));
     assert!(mgr.should_stasis(dino_pos, true, &[mid_pc]));
     assert!(!mgr.should_stasis(dino_pos, false, &[mid_pc]));
 
-    // Beyond 275m -> re-stasises!
-    let far_pc = UnstasisCaster::player_with_pawn(ActorId(1), ActorId(2), Vec3::new(35_000.0, 1000.0, 0.0));
-    assert!(mgr.should_stasis(dino_pos, false, &[far_pc]));
+    // Beyond 251.714m (e.g. 260m) -> re-stasises!
+    let far_260m = UnstasisCaster::player_with_pawn(ActorId(1), ActorId(2), Vec3::new(27_000.0, 1000.0, 0.0));
+    assert!(mgr.should_stasis(dino_pos, false, &[far_260m]));
+
+    // Per-actor range multiplier (`AActor::GetNetStasisAndRangeMultiplier` `0x142476df0`):
+    // 1.5x extends wake radius to 360m, while 0.0 defaults to 1.0x.
+    assert!(!mgr.should_stasis_with_multiplier(dino_pos, true, 1.5, &[far_260m]));
+    assert!(mgr.should_stasis_with_multiplier(dino_pos, true, 0.0, &[far_260m]));
+
+    // Dedicated server 15.0s vs client 1.0s grace period (`AShooterCharacter::IsValidUnStasisCaster` `0x140b2cc80`).
+    let unpossessed_10s = UnstasisCaster {
+        controller_id: Some(ActorId(1)),
+        pawn_id: Some(ActorId(2)),
+        pos: dino_pos,
+        possessed: false,
+        time_since_last_controller_s: 10.0,
+    };
+    assert!(!unpossessed_10s.is_valid_unstasis_caster_for_server(false));
+    assert!(unpossessed_10s.is_valid_unstasis_caster_for_server(true));
+    assert!(mgr.should_stasis(dino_pos, true, &[unpossessed_10s]));
+    assert!(!StasisManager::dedicated_server().should_stasis(dino_pos, true, &[unpossessed_10s]));
+
+    // `APrimalDinoAIController::Unstasis` (`0x1405a5df0`): waking from stasis aborts active path & resets BT.
+    let nav = build_grid_navmesh(1, 1, 6, 200.0, &[], &[]);
+    let mut dino = DinoAIController::new(
+        ActorId(7),
+        TargetingTeam::Wild(1),
+        Vec3::from_recast([400.0, 0.0, 400.0]),
+        DinoAiConfig::carnivore_default(),
+        42,
+    );
+    let mut attacks = Vec::new();
+    let near_caster = UnstasisCaster::player_with_pawn(ActorId(1), ActorId(2), dino.pos);
+    dino.tick(1.0, 0.1, &nav, &mgr, &[near_caster], &[], &mut attacks);
+    dino.active_path = vec![Vec3::new(100.0, 100.0, 0.0)];
+    dino.tick(2.0, 0.1, &nav, &mgr, &[], &[], &mut attacks);
+    assert!(dino.stasised);
+    assert_eq!(dino.state, DinoAiState::Stasised);
+    dino.tick(3.0, 0.1, &nav, &mgr, &[near_caster], &[], &mut attacks);
+    assert!(!dino.stasised);
+    assert_ne!(dino.state, DinoAiState::Stasised);
+    assert_eq!(DEFAULT_UNSTASIS_RADIUS_CM, 24_000.0);
+    assert!((DEFAULT_RESTASIS_RADIUS_CM - 25_171.412).abs() < 1e-2);
 }
 
 #[test]
@@ -1290,4 +1337,599 @@ fn multi_dino_simulation_is_bit_deterministic_and_fast() {
     assert_ne!(hash_a, hash_c, "different seeds must diverge");
     assert!(ram < 2 * 1024 * 1024, "16-tile navmesh RAM should stay under 2 MB, got {ram} B");
     assert!(ms_a < 5000.0, "100 ticks of 16 dinos should complete well under 5s, got {ms_a:.1} ms");
+}
+
+// ---------------------------------------------------------------------------
+// 6. Stage 88.24 Decompiled C++ 1:1 Parity Regression Tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn aggro_entries_grace_decay_reset_set_target_and_targeting_desire_formula() {
+    let mut dino = DinoAIController::new(
+        ActorId(1),
+        TargetingTeam::Wild(1),
+        Vec3::ZERO,
+        DinoAiConfig::carnivore_default(),
+        7,
+    );
+    let enemy = ActorId(10);
+    let cand = TargetCandidateInfo::from_perceivable(PerceivableActor {
+        id: enemy,
+        team: TargetingTeam::Tribe(50_001),
+        pos: Vec3::new(1000.0, 0.0, 0.0),
+        alive: true,
+    });
+
+    // Exact `GetTargetingDesire` (`0x1405aabd0`) baseline: base / (0.005 * dist^0.6).
+    let expected_base = 1.0 / (0.005 * 1000.0_f32.powf(0.6));
+    let d0 = dino.get_targeting_desire(1.0, &cand, &[]);
+    assert!((d0 - expected_base).abs() < 1e-3, "got {d0}, expected {expected_base}");
+
+    // Beyond `NaturalTargetingRange` (3000 cm) applies `-0.2 * 2.8` penalty.
+    let far_cand = TargetCandidateInfo::from_perceivable(PerceivableActor {
+        id: enemy,
+        team: TargetingTeam::Tribe(50_001),
+        pos: Vec3::new(3500.0, 0.0, 0.0),
+        alive: true,
+    });
+    let far_base = 1.0 / (0.005 * 3500.0_f32.powf(0.6));
+    let expected_far = far_base + far_base * (-0.2) * 2.8;
+    let d_far = dino.get_targeting_desire(1.0, &far_cand, &[]);
+    assert!((d_far - expected_far).abs() < 1e-3, "got {d_far}, expected {expected_far}");
+
+    // `NotifyTakeDamage`: (damage / max_health) * 3.0 = (40 / 400) * 3.0 = 0.30.
+    let added = dino.apply_damage(1.0, enemy, TargetingTeam::Tribe(50_001), cand.actor.pos, 40.0, 0.0);
+    assert!((added - 0.30).abs() < 1e-5);
+    assert!((dino.get_aggro_desirability(enemy) - 0.30).abs() < 1e-5);
+
+    // Desire with aggro = 0.30: base + base * 0.30 * 2.8.
+    let d_aggro = dino.get_targeting_desire(1.0, &cand, &[]);
+    let expected_aggro = expected_base + expected_base * 0.30 * 2.8;
+    assert!((d_aggro - expected_aggro).abs() < 1e-2);
+
+    // `SetTarget` adds +0.17 on acquire and -0.15 on remove.
+    dino.set_target(2.0, Some(enemy));
+    assert!((dino.get_aggro_desirability(enemy) - 0.47).abs() < 1e-5);
+    dino.set_target(2.5, None);
+    assert!((dino.get_aggro_desirability(enemy) - 0.32).abs() < 1e-5);
+
+    // `AddToAggro`: positive amount against negative entry resets directly to amount!
+    let other = ActorId(11);
+    dino.add_to_aggro(2.0, other, -0.6, false);
+    assert!((dino.get_aggro_desirability(other) - (-0.6)).abs() < 1e-5);
+    dino.add_to_aggro(3.0, other, 0.25, false);
+    assert!((dino.get_aggro_desirability(other) - 0.25).abs() < 1e-5);
+
+    // `UpdateAggro`: no decay inside 9.0 s grace period, then decays by 0.1 * 0.25 per 0.25 s tick.
+    dino.update_aggro(10.0);
+    assert!((dino.get_aggro_desirability(other) - 0.25).abs() < 1e-5);
+    dino.last_aggro_update_time = 12.25;
+    dino.update_aggro(13.25); // 4 ticks -> 0.1 * 1.0 = 0.10 decay
+    assert!((dino.get_aggro_desirability(other) - 0.15).abs() < 1e-4);
+    dino.update_aggro(16.0); // decays past 0 -> removed!
+    assert_eq!(dino.get_aggro_desirability(other), 0.0);
+    assert!(dino.aggro_entries.iter().all(|e| e.attacker != other));
+
+    // Defensive herbivore flips negative base desire positive only when aggro_factor > 0.
+    let mut trike_cfg = DinoAiConfig::carnivore_default();
+    trike_cfg.temperament = DinoTemperament::HerbivoreDefensive;
+    let mut trike = DinoAIController::new(ActorId(2), TargetingTeam::Wild(3), Vec3::ZERO, trike_cfg, 8);
+    assert_eq!(trike.get_targeting_desire(1.0, &cand, &[]), 0.0);
+    trike.add_to_aggro(1.0, enemy, 0.4, false);
+    assert!(trike.get_targeting_desire(1.0, &cand, &[]) > 0.0);
+}
+
+#[test]
+fn pack_neighbor_aggro_falloff_mate_boost_and_no_recursion() {
+    let nav = build_grid_navmesh(2, 2, 8, 200.0, &[], &[]);
+    let mut world = DinoAiWorld::new(nav);
+    let attacker = ActorId(99);
+    let attacker_pos = Vec3::new(-500.0, 0.0, 0.0);
+
+    // Victim: male species 1 at origin.
+    let victim = DinoAIController::new(
+        ActorId(1),
+        TargetingTeam::Wild(1),
+        Vec3::ZERO,
+        DinoAiConfig::carnivore_default(),
+        1,
+    );
+    // Same-sex neighbor at 1750 cm (half of 3500 cm range -> 0.5 dist falloff).
+    let same_sex = DinoAIController::new(
+        ActorId(2),
+        TargetingTeam::Wild(1),
+        Vec3::new(1750.0, 0.0, 0.0),
+        DinoAiConfig::carnivore_default(),
+        2,
+    );
+    // Opposite-sex neighbor at 1750 cm -> 1.45x mate boost!
+    let mut mate = DinoAIController::new(
+        ActorId(3),
+        TargetingTeam::Wild(1),
+        Vec3::new(0.0, 1750.0, 0.0),
+        DinoAiConfig::carnivore_default(),
+        3,
+    );
+    mate.is_female = true;
+    // Out-of-range neighbor at 4000 cm (> 3500 cm).
+    let far = DinoAIController::new(
+        ActorId(4),
+        TargetingTeam::Wild(1),
+        Vec3::new(4000.0, 0.0, 0.0),
+        DinoAiConfig::carnivore_default(),
+        4,
+    );
+    // Different species neighbor at 500 cm -> ignored.
+    let mut other_sp_cfg = DinoAiConfig::carnivore_default();
+    other_sp_cfg.species_tag = 9;
+    let other_species = DinoAIController::new(
+        ActorId(5),
+        TargetingTeam::Wild(1),
+        Vec3::new(500.0, 0.0, 0.0),
+        other_sp_cfg,
+        5,
+    );
+
+    world.dinos.extend([victim, same_sex, mate, far, other_species]);
+
+    // 40 dmg / 400 hp * 3.0 = 0.30 base aggro.
+    let notified = world.apply_damage_with_pack_notify(
+        5.0,
+        ActorId(1),
+        attacker,
+        TargetingTeam::Tribe(50_001),
+        attacker_pos,
+        40.0,
+        0.0,
+    );
+    assert_eq!(notified, 2, "only in-range same-species neighbors should be notified");
+
+    let expected_same = 0.30 * 0.5 * 0.5; // base * notify_mult(0.5) * dist_falloff(0.5) = 0.075
+    let expected_mate = expected_same * 1.45; // mate boost 1.45x
+    assert!((world.dinos[1].get_aggro_desirability(attacker) - expected_same).abs() < 1e-4);
+    assert!((world.dinos[2].get_aggro_desirability(attacker) - expected_mate).abs() < 1e-4);
+    assert_eq!(world.dinos[3].get_aggro_desirability(attacker), 0.0, "out-of-range neighbor ignored");
+    assert_eq!(world.dinos[4].get_aggro_desirability(attacker), 0.0, "other species ignored");
+    // No recursion back onto victim (victim stays at exact 0.30).
+    assert!((world.dinos[0].get_aggro_desirability(attacker) - 0.30).abs() < 1e-5);
+}
+
+#[test]
+fn targeting_water_land_flyer_z_depth_ally_and_pve_rules() {
+    let mut wild_land = DinoAIController::new(
+        ActorId(1),
+        TargetingTeam::Wild(1),
+        Vec3::ZERO,
+        DinoAiConfig::carnivore_default(),
+        10,
+    );
+    let make_cand = |id: u64, team: TargetingTeam, pos: Vec3| {
+        TargetCandidateInfo::from_perceivable(PerceivableActor { id: ActorId(id), team, pos, alive: true })
+    };
+
+    // Wild walking Z bounds: +2000 cm above, -1250 cm below.
+    let high_ok = make_cand(2, TargetingTeam::Tribe(50_001), Vec3::new(300.0, 0.0, 1900.0));
+    let high_rej = make_cand(3, TargetingTeam::Tribe(50_001), Vec3::new(300.0, 0.0, 2100.0));
+    let low_rej = make_cand(4, TargetingTeam::Tribe(50_001), Vec3::new(300.0, 0.0, -1300.0));
+    assert!(wild_land.get_targeting_desire(1.0, &high_ok, &[]) > 0.0);
+    assert_eq!(wild_land.get_targeting_desire(1.0, &high_rej, &[]), 0.0);
+    assert_eq!(wild_land.get_targeting_desire(1.0, &low_rej, &[]), 0.0);
+
+    // Land dino vs flyer: |dz| - 88 * 2.35 (206.8) > 200 -> rejects at dz = 450, accepts at dz = 350.
+    let mut flyer_ok = make_cand(5, TargetingTeam::Tribe(50_001), Vec3::new(300.0, 0.0, 350.0));
+    flyer_ok.is_flying = true;
+    let mut flyer_high = make_cand(6, TargetingTeam::Tribe(50_001), Vec3::new(300.0, 0.0, 450.0));
+    flyer_high.is_flying = true;
+    assert!(wild_land.get_targeting_desire(1.0, &flyer_ok, &[]) > 0.0);
+    assert_eq!(wild_land.get_targeting_desire(1.0, &flyer_high, &[]), 0.0);
+
+    // Land dino vs deep water: wild max = 3.0 * 88 = 264 cm; tamed non-forced wild = 0.25 * 264 = 66 cm.
+    let mut shallow = make_cand(7, TargetingTeam::Wild(2), Vec3::new(300.0, 0.0, 0.0));
+    shallow.water_depth_cm = 100.0;
+    let mut deep = make_cand(8, TargetingTeam::Wild(2), Vec3::new(300.0, 0.0, 0.0));
+    deep.water_depth_cm = 300.0;
+    assert!(wild_land.get_targeting_desire(1.0, &shallow, &[]) > 0.0);
+    assert_eq!(wild_land.get_targeting_desire(1.0, &deep, &[]), 0.0);
+
+    // Unconscious / wild-ignored targets rejected.
+    let mut ko = make_cand(9, TargetingTeam::Tribe(50_001), Vec3::new(300.0, 0.0, 0.0));
+    ko.is_conscious = false;
+    assert_eq!(wild_land.get_targeting_desire(1.0, &ko, &[]), 0.0);
+    let mut ignored = make_cand(10, TargetingTeam::Tribe(50_001), Vec3::new(300.0, 0.0, 0.0));
+    ignored.ignored_by_wild_dinos = true;
+    assert_eq!(wild_land.get_targeting_desire(1.0, &ignored, &[]), 0.0);
+
+    // Tamed land dino: 0.25x water cap against non-forced wild, allied tribes & PvE non-war blocked.
+    wild_land.is_tamed = true;
+    wild_land.owner_tribe = Some(50_001);
+    wild_land.team = TargetingTeam::Tribe(50_001);
+    wild_land.stance = TamedStance::Aggressive;
+    assert_eq!(wild_land.get_targeting_desire(1.0, &shallow, &[]), 0.0, "100 cm > 66 cm tamed wild water cap");
+    let ally = make_cand(11, TargetingTeam::Tribe(50_002), Vec3::new(300.0, 0.0, 0.0));
+    assert_eq!(wild_land.get_targeting_desire(1.0, &ally, &[(50_001, 50_002)]), 0.0);
+    let mut pve = make_cand(12, TargetingTeam::Tribe(50_003), Vec3::new(300.0, 0.0, 0.0));
+    pve.is_pve_non_war_tribe = true;
+    assert_eq!(wild_land.get_targeting_desire(1.0, &pve, &[]), 0.0);
+
+    // Strict aquatic dino (`die_if_left_water`) + deep-sea `natural_max_depth_z`: rejects & triggers forced flee.
+    let mut mosa_cfg = DinoAiConfig::carnivore_default();
+    mosa_cfg.habitat = DinoHabitat::Aquatic;
+    mosa_cfg.die_if_left_water = true;
+    mosa_cfg.natural_max_depth_z = Some(-2000.0);
+    let mut mosa = DinoAIController::new(ActorId(20), TargetingTeam::Wild(4), Vec3::new(0.0, 0.0, -3000.0), mosa_cfg, 20);
+    let mut surface_prey = make_cand(21, TargetingTeam::Tribe(50_001), Vec3::new(400.0, 0.0, -1000.0));
+    surface_prey.is_submerged = false;
+    surface_prey.unsubmerged_duration_s = 2.0; // > 1.5 s
+    mosa.add_to_aggro(1.0, ActorId(21), 1.0, false);
+    assert_eq!(mosa.find_target(2.0, &[surface_prey], &[]), None);
+    assert!(mosa.flee_until_time > 2.0, "aquatic/deep-sea wild dino must trigger forced flee when aggroed prey escapes");
+}
+
+#[test]
+fn should_force_flee_covers_all_stock_triggers_and_early_stop() {
+    let mut cfg = DinoAiConfig::carnivore_default();
+    cfg.num_allies_to_attack = 3;
+    let mut dino = DinoAIController::new(ActorId(1), TargetingTeam::Wild(1), Vec3::ZERO, cfg, 33);
+
+    // 1. Strict `>` torpor check (`0.75` exact does NOT flee, `0.76` DOES flee).
+    dino.torpor = dino.config.max_torpor * 0.75;
+    assert!(!dino.should_force_flee(1.0, false, false, 3), "torpor == 0.75 must NOT flee (strict >)");
+    dino.torpor = dino.config.max_torpor * 0.76;
+    assert!(dino.should_force_flee(1.0, false, false, 3), "torpor > 0.75 must flee");
+    dino.torpor = 0.0;
+
+    // 2. Wild pack courage (`NumAlliesToAttack = 3`): flees with 2 allies, fights with 3.
+    assert!(dino.should_force_flee(2.0, true, false, 2));
+    assert!(!dino.should_force_flee(2.0, true, false, 3));
+
+    // 3. Wild attack-interval timeout (> 70.0 s without executing an attack).
+    dino.last_executed_attack_time = 10.0;
+    dino.last_flee_loc_check_time = 79.0;
+    assert!(!dino.should_force_flee(80.0, true, false, 3));
+    assert!(dino.should_force_flee(80.5, true, false, 3));
+    dino.last_executed_attack_time = 81.0;
+
+    // 4. Wild stuck-in-combat check (>= 5.0 s with < 6.0 cm 2D displacement while out of range).
+    dino.last_flee_loc_check_time = 80.0;
+    dino.last_flee_loc_check = Some(dino.pos);
+    dino.pos = Vec3::new(2.0, 0.0, 0.0); // moved only 2 cm in 5.5 s
+    assert!(dino.should_force_flee(85.5, true, false, 3));
+
+    // 5. Active forced-flee window: stays fleeing at < 4.6 s even in attack range, early-stops at >= 4.6 s in range!
+    assert!(dino.should_force_flee(89.0, true, true, 3), "elapsed 3.5s < 4.6s stays fleeing");
+    assert!(dino.should_force_flee(90.5, true, false, 3), "elapsed 5.0s out-of-range stays fleeing");
+    assert!(!dino.should_force_flee(90.6, true, true, 3), "elapsed >= 4.6s AND in-range early-stops flee");
+
+    // 6. Tamed dinos are immune to wild-only torpor/timeout checks AND immune to health flee with ForcedAttackTarget!
+    dino.is_tamed = true;
+    dino.owner_tribe = Some(50_001);
+    dino.team = TargetingTeam::Tribe(50_001);
+    dino.stance = TamedStance::Aggressive;
+    dino.torpor = dino.config.max_torpor * 0.9;
+    dino.config.force_flee_health_pct = 0.5;
+    dino.health = dino.config.max_health * 0.2;
+    dino.last_damage_time = 91.0;
+    dino.forced_target = Some(ActorId(99));
+    assert!(!dino.should_force_flee(92.0, true, false, 0), "tamed dino with ForcedAttackTarget must not health/torpor flee");
+
+    // Without ForcedAttackTarget, low HP recent damage does trigger flee; PassiveFlee always flees from hostile.
+    dino.forced_target = None;
+    assert!(dino.should_force_flee(92.0, true, false, 0));
+    dino.health = dino.config.max_health;
+    dino.stance = TamedStance::PassiveFlee;
+    assert!(dino.should_force_flee(92.0, true, false, 0));
+}
+
+#[test]
+fn tether_leash_blockade_sidestep_and_floor_penetration_stuck_recovery() {
+    // 2x2 grid with a wall on the +Y (right) side of the dino to verify blocked-side flip!
+    let blocked: Vec<(usize, usize)> = vec![(2, 1), (3, 1)];
+    let nav = build_grid_navmesh(1, 1, 8, 200.0, &blocked, &[]);
+    let mut dino = DinoAIController::new(
+        ActorId(1),
+        TargetingTeam::Wild(1),
+        Vec3::from_recast([500.0, 0.0, 500.0]),
+        DinoAiConfig::carnivore_default(),
+        44,
+    );
+    dino.forward = Vec3::new(1.0, 0.0, 0.0);
+
+    // Movement tether: target inside tether gets full desire; target outside tether (+100 cm margin) gets 0.5x!
+    dino.tether = Some(MovementTether { center: dino.pos, radius_cm: 500.0 });
+    let in_tether = TargetCandidateInfo::from_perceivable(PerceivableActor {
+        id: ActorId(2),
+        team: TargetingTeam::Tribe(50_001),
+        pos: dino.pos.add(Vec3::new(550.0, 0.0, 0.0)), // within 500 + 100 margin
+        alive: true,
+    });
+    let out_tether = TargetCandidateInfo::from_perceivable(PerceivableActor {
+        id: ActorId(3),
+        team: TargetingTeam::Tribe(50_001),
+        pos: dino.pos.add(Vec3::new(700.0, 0.0, 0.0)), // outside 600 margin -> 0.5x
+        alive: true,
+    });
+    let d_in = dino.get_targeting_desire(1.0, &in_tether, &[]);
+    let d_out = dino.get_targeting_desire(1.0, &out_tether, &[]);
+    let raw_ratio = (550.0_f32.powf(0.6)) / (700.0_f32.powf(0.6));
+    assert!(((d_out / d_in) - 0.5 * raw_ratio).abs() < 1e-3, "out-of-tether must apply 0.5x penalty");
+
+    // `NotifyBump` ignores fast blockers (>= 50 cm/s) and current target, sidesteps stationary blocker.
+    let fast_bump = BlockadeBumpInfo {
+        blocker_id: ActorId(50),
+        blocker_pos: dino.pos.add(Vec3::new(100.0, 10.0, 0.0)),
+        blocker_vel: Vec3::new(60.0, 0.0, 0.0),
+        blocker_width_cm: 120.0,
+        blocker_is_character: false,
+    };
+    assert!(dino.notify_bump(1.0, fast_bump, &nav).is_none());
+
+    let static_bump = BlockadeBumpInfo {
+        blocker_id: ActorId(51),
+        blocker_pos: dino.pos.add(Vec3::new(100.0, 10.0, 0.0)),
+        blocker_vel: Vec3::ZERO,
+        blocker_width_cm: 120.0,
+        blocker_is_character: false,
+    };
+    let sidestep = dino.notify_bump(1.0, static_bump, &nav).expect("static blockade must produce sidestep");
+    assert!(dino.blackboard.get_bool("MoveAroundBlockade"));
+    assert_eq!(dino.blackboard.get_vector("NavigationTargetPoint"), Some(sidestep));
+    // 0.5 s check cooldown suppresses immediate re-check.
+    assert!(dino.notify_bump(1.2, static_bump, &nav).is_none());
+
+    // `BadFloorPenetrationCount > 10` triggers wild stuck recovery & snaps onto navmesh.
+    dino.active_path = vec![Vec3::new(10.0, 20.0, 0.0)];
+    for _ in 0..10 {
+        assert!(!dino.report_floor_penetration(true, &nav));
+    }
+    assert!(dino.report_floor_penetration(true, &nav), "11th bad floor penetration must trigger wild recovery");
+    assert_eq!(dino.stuck_recoveries, 1);
+    assert_eq!(dino.bad_floor_penetration_count, 0);
+    assert!(dino.active_path.is_empty());
+}
+
+#[test]
+fn tamed_stances_whistles_presets_and_can_order_match_stock() {
+    assert_eq!(DEFAULT_FOLLOW_STOPPING_DISTANCE_CM, 250.0);
+    assert_eq!(FOLLOW_DISTANCE_MULTIPLIERS, [1.0, 2.0, 3.5, 0.6, 0.25]);
+    assert_eq!(FOLLOW_DISTANCE_OFFSETS_CM, [0.0, 350.0, 900.0, -25.0, -100.0]);
+    assert_eq!(TAMED_TARGETING_RANGE_MULTIPLIERS, [1.0, 0.67, 0.25, 1.67]);
+    assert_eq!(TamedStance::Passive.aggression_level(), 0);
+    assert!(!TamedStance::Passive.is_passive_flee());
+    assert_eq!(TamedStance::PassiveFlee.aggression_level(), 0);
+    assert!(TamedStance::PassiveFlee.is_passive_flee());
+    assert_eq!(TamedStance::Neutral.aggression_level(), 1);
+    assert_eq!(TamedStance::Aggressive.aggression_level(), 2);
+    assert_eq!(TamedStance::AttackYourTarget.aggression_level(), 3);
+
+    let mut dino = DinoAIController::new(
+        ActorId(1),
+        TargetingTeam::Tribe(50_001),
+        Vec3::ZERO,
+        DinoAiConfig::carnivore_default(),
+        55,
+    );
+    dino.is_tamed = true;
+    dino.owner_tribe = Some(50_001);
+
+    // `CanOrder` gates: wrong tribe, rider, ignore_all_whistles (overridden by force_order).
+    assert!(!dino.can_order(Some(50_002), false));
+    dino.has_rider = true;
+    assert!(!dino.can_order(Some(50_001), false));
+    assert!(dino.can_order(Some(50_001), true));
+    dino.has_rider = false;
+    dino.ignore_all_whistles = true;
+    assert!(!dino.can_order(Some(50_001), false));
+    dino.ignore_all_whistles = false;
+
+    // `CycleFollowDistance` progression: Medium(0)->High(1)->Highest(2)->Low(3)->Lowest(4)->Medium(0).
+    assert_eq!(dino.follow_distance_preset, FollowDistancePreset::Medium);
+    assert_eq!(dino.cycle_follow_distance(), FollowDistancePreset::High);
+    assert!((dino.follow_stopping_distance - (250.0 * 2.0 + 350.0)).abs() < 1e-3);
+    assert_eq!(dino.cycle_follow_distance(), FollowDistancePreset::Highest);
+    assert!((dino.follow_stopping_distance - (250.0 * 3.5 + 900.0)).abs() < 1e-3);
+    assert_eq!(dino.cycle_follow_distance(), FollowDistancePreset::Low);
+    assert_eq!(dino.cycle_follow_distance(), FollowDistancePreset::Lowest);
+    assert_eq!(dino.cycle_follow_distance(), FollowDistancePreset::Medium);
+
+    // `TamedTargetingRangePreset`: Highest = 3000 * 1.67 = 5010 cm.
+    assert!(dino.issue_whistle_at(1.0, WhistleCommand::SetTargetingRangePreset(TamedTargetingRangePreset::Highest)));
+    assert!((dino.effective_targeting_range_cm() - 3000.0 * 1.67).abs() < 1e-2);
+
+    // `SetStance(Aggressive)` keeps aggro; `SetStance(Neutral)` clears aggro.
+    dino.add_to_aggro(1.0, ActorId(77), 0.9, false);
+    assert!(dino.issue_whistle_at(1.0, WhistleCommand::SetStance(TamedStance::Aggressive)));
+    assert!((dino.get_aggro_desirability(ActorId(77)) - 0.9).abs() < 1e-5);
+    assert!(dino.issue_whistle_at(1.5, WhistleCommand::SetStance(TamedStance::Neutral)));
+    assert_eq!(dino.get_aggro_desirability(ActorId(77)), 0.0);
+
+    // `AttackTarget` switches stance to AttackYourTarget and tracks enemy tribe for 5.0 s.
+    assert!(dino.order_attack_target(2.0, ActorId(88), Some(TargetingTeam::Tribe(50_009))));
+    assert_eq!(dino.stance, TamedStance::AttackYourTarget);
+    assert_eq!(dino.forced_attack_enemy_team, Some(TargetingTeam::Tribe(50_009)));
+    assert!((dino.forced_attack_enemy_team_until - 7.0).abs() < 1e-6);
+
+    // `MoveTo` clears follow/target/aggro and suppresses `FindTarget` for 8.0 s!
+    dino.add_to_aggro(3.0, ActorId(88), 1.5, false);
+    assert!(dino.issue_whistle_at(10.0, WhistleCommand::MoveTo(Vec3::new(500.0, 0.0, 0.0))));
+    assert!(dino.aggro_entries.is_empty());
+    assert!(dino.follow_target.is_none());
+    let cand = TargetCandidateInfo::from_perceivable(PerceivableActor {
+        id: ActorId(88),
+        team: TargetingTeam::Tribe(50_009),
+        pos: Vec3::new(200.0, 0.0, 0.0),
+        alive: true,
+    });
+    dino.stance = TamedStance::Aggressive;
+    assert_eq!(dino.find_target(17.5, &[cand], &[]), None, "MoveTo must suppress FindTarget for 8.0 s");
+    assert_eq!(dino.find_target(18.1, &[cand], &[]), Some(ActorId(88)), "FindTarget resumes after 8.0 s");
+}
+
+#[test]
+fn perception_sight_hysteresis_3d_cone_hearing_squared_loudness_and_delay() {
+    let mut cfg = PerceptionConfig::default();
+    cfg.sight.sight_radius = 1000.0;
+    cfg.sight.lose_sight_radius = 1500.0;
+    cfg.sight.peripheral_vision_half_angle_deg = 60.0;
+    cfg.hearing.hearing_range = 1000.0;
+    let mut perc = PerceptionState::new(cfg);
+    let me = ActorId(1);
+    let my_team = TargetingTeam::Wild(1);
+    let pos = Vec3::ZERO;
+    let fwd = Vec3::new(1.0, 0.0, 0.0);
+
+    // 1. Sight hysteresis via `FAISightQuery::bLastResult`: works even when dt = 2.0 s (> old 0.5 s hack)!
+    let near = PerceivableActor { id: ActorId(2), team: TargetingTeam::Tribe(50_001), pos: Vec3::new(800.0, 0.0, 0.0), alive: true };
+    let mid = PerceivableActor { id: ActorId(2), team: TargetingTeam::Tribe(50_001), pos: Vec3::new(1300.0, 0.0, 0.0), alive: true };
+    perc.update_sight(1.0, me, my_team, pos, fwd, &[near], |_, _| true);
+    assert!(perc.get(ActorId(2)).unwrap().currently_visible);
+    perc.update_sight(3.0, me, my_team, pos, fwd, &[mid], |_, _| true);
+    assert!(perc.get(ActorId(2)).unwrap().currently_visible, "already-visible target stays seen up to lose_sight_radius");
+
+    // 2. 3D sight cone rejects target pitched 75 deg above forward (outside 60 deg half-angle).
+    let high_pitch = PerceivableActor {
+        id: ActorId(3),
+        team: TargetingTeam::Tribe(50_001),
+        pos: Vec3::new(200.0, 0.0, 750.0), // angle ~75 deg > 60 deg
+        alive: true,
+    };
+    perc.update_sight(4.0, me, my_team, pos, fwd, &[high_pitch], |_, _| true);
+    assert!(perc.get(ActorId(3)).is_none(), "3D sight cone must reject targets above vertical FOV");
+
+    // 3. `UAISense_Hearing::Update`: dist_sq <= loudness * hearing_range^2 (loudness=2 -> sqrt(2)*1000 = 1414 cm).
+    assert!(perc.notify_hearing(5.0, me, my_team, pos, ActorId(4), TargetingTeam::Tribe(50_001), Vec3::new(1300.0, 0.0, 0.0), 2.0));
+    assert!(!perc.notify_hearing(5.0, me, my_team, pos, ActorId(5), TargetingTeam::Tribe(50_001), Vec3::new(1500.0, 0.0, 0.0), 2.0));
+
+    // 4. Acoustic propagation delay (`dist_sq * 1.1111111e-6`) + `AgeStimuli`.
+    let dist_sq = 900.0_f32 * 900.0; // 810_000 -> delay = 0.9 s
+    assert!((hearing_stimulus_delay_s(dist_sq) - 0.9).abs() < 1e-4);
+    let deliver_at = perc
+        .queue_hearing(10.0, me, my_team, pos, ActorId(6), TargetingTeam::Tribe(50_001), Vec3::new(900.0, 0.0, 0.0), 1.0)
+        .expect("in hearing range");
+    assert!((deliver_at - 10.9).abs() < 1e-4);
+    assert_eq!(perc.flush_delayed_stimuli(10.5), 0);
+    assert!(perc.get(ActorId(6)).is_none());
+    assert_eq!(perc.flush_delayed_stimuli(11.0), 1);
+    assert!(perc.get(ActorId(6)).is_some());
+
+    // 5. Explicit `age_stimuli(dt)` advances age and expires after `max_age_s`.
+    perc.age_stimuli(4.0);
+    assert!((perc.stimulus_age(ActorId(6)).unwrap() - 4.0).abs() < 1e-4);
+    perc.age_stimuli(5.0); // 9.0 > 8.0 hearing max_age_s
+    assert!(perc.get(ActorId(6)).is_none());
+    assert_eq!(TargetingTeam::TAMED_TEAM_THRESHOLD, 50_000);
+}
+
+#[test]
+fn navmesh_vertical_filter_fixed_area_cost_impassable_area_and_bt_parity() {
+    // 1. NavQuery::find_nearest_poly enforces `|center[1] - closest[1]| < half_extents[1]` (`0x14213b650`).
+    let mut mesh = build_grid_navmesh(1, 1, 6, 200.0, &[], &[]);
+    let query = NavQuery::new(&mesh);
+    let mut filter = QueryFilter::default();
+    let high_pt = Vec3::from_recast([300.0, 400.0, 300.0]);
+    assert!(
+        query.find_nearest_poly(high_pt, Vec3::new(300.0, 300.0, 200.0), &filter).is_none(),
+        "vertical delta 400 >= half_extent 200 must be rejected"
+    );
+    assert!(query.find_nearest_poly(high_pt, Vec3::new(300.0, 300.0, 500.0), &filter).is_some());
+
+    // 2. `area_cost == f32::MAX` blocks polygons completely; `area_fixed_cost` adds entering cost.
+    let tile0 = &mut mesh.tiles[0];
+    for poly in &mut tile0.polys {
+        let v0 = tile0.verts[poly.verts[0] as usize];
+        if (v0[0] - 600.0).abs() < 1.0 && v0[2] < 800.0 {
+            poly.area_and_type = DtPoly::pack_area_and_type(7, DT_POLYTYPE_GROUND);
+        }
+    }
+    filter.area_cost[7] = f32::MAX;
+    let q2 = NavQuery::new(&mesh);
+    let res = q2
+        .find_path(
+            Vec3::from_recast([100.0, 0.0, 100.0]),
+            Vec3::from_recast([1100.0, 0.0, 100.0]),
+            Vec3::new(200.0, 200.0, 200.0),
+            &filter,
+        )
+        .expect("path must route around f32::MAX area 7");
+    assert!(res.corridor.iter().all(|&pr| mesh.get_tile_and_poly(pr).unwrap().1.area() != 7));
+
+    filter.area_cost[7] = 1.0;
+    filter.area_fixed_cost[7] = 5000.0;
+    let res_fixed = q2
+        .find_path(
+            Vec3::from_recast([100.0, 0.0, 100.0]),
+            Vec3::from_recast([1100.0, 0.0, 100.0]),
+            Vec3::new(200.0, 200.0, 200.0),
+            &filter,
+        )
+        .expect("path must route around high area_fixed_cost");
+    assert!(res_fixed.corridor.iter().all(|&pr| mesh.get_tile_and_poly(pr).unwrap().1.area() != 7));
+
+    // 3. `UBTDecorator_Cooldown` `LowerPriority` expiry preemption + `pause_logic` + `TimeLimit` latch.
+    let nodes = vec![
+        BtNode::Composite(CompositeNode {
+            name: "Root".into(),
+            kind: CompositeKind::Selector,
+            children: vec![
+                CompositeChild {
+                    child: BtNodeId(1),
+                    decorators: vec![DecoratorNode {
+                        name: "ShortCD".into(),
+                        flow_abort_mode: FlowAbortMode::LowerPriority,
+                        inverse_condition: false,
+                        kind: DecoratorKind::Cooldown {
+                            cooldown_s: 0.0,
+                            cooldown_key: Some("CdKey".into()),
+                        },
+                    }],
+                    decorator_ops: Vec::new(),
+                },
+                CompositeChild {
+                    child: BtNodeId(2),
+                    decorators: Vec::new(),
+                    decorator_ops: Vec::new(),
+                },
+            ],
+            services: Vec::new(),
+        }),
+        BtNode::Task(TaskNode {
+            name: "BurstTask".into(),
+            kind: TaskKind::Custom { class_name: "Burst".into(), params: HashMap::new() },
+            services: Vec::new(),
+        }),
+        BtNode::Task(TaskNode {
+            name: "FallbackTask".into(),
+            kind: TaskKind::Custom { class_name: "Fallback".into(), params: HashMap::new() },
+            services: Vec::new(),
+        }),
+    ];
+    let tree = BehaviorTreeAsset {
+        name: "CooldownPreemptBT".into(),
+        blackboard_name: None,
+        root: BtNodeId(0),
+        root_decorators: Vec::new(),
+        root_decorator_ops: Vec::new(),
+        nodes,
+    };
+    let mut runner = BehaviorTreeRunner::new();
+    let mut bb = Blackboard::new();
+    bb.set_float("CdKey", 0.25);
+    let mut ctx = MockBtCtx::new();
+    ctx.custom_task_ticks_needed.insert("FallbackTask".into(), 100);
+    let mut rng = DetRng::new(9);
+
+    // Tick 1: BurstTask runs and succeeds -> arms 0.25 s cooldown on deactivation.
+    assert_eq!(runner.tick(&tree, &mut bb, &mut ctx, &mut rng, 0.1), BtStatus::Succeeded);
+    // Tick 2: Cooldown active -> falls through to FallbackTask (InProgress).
+    assert_eq!(runner.tick(&tree, &mut bb, &mut ctx, &mut rng, 0.1), BtStatus::InProgress);
+    assert!(ctx.events.contains(&"task:FallbackTask".to_string()));
+    // Pause logic freezes BT execution cleanly.
+    runner.pause_logic();
+    ctx.events.clear();
+    assert_eq!(runner.tick(&tree, &mut bb, &mut ctx, &mut rng, 0.5), BtStatus::InProgress);
+    assert!(ctx.events.is_empty(), "paused BT must not execute nodes");
+    runner.resume_logic();
+    // Tick after cooldown expiry (> 0.25 s) -> LowerPriority Cooldown preempts FallbackTask!
+    assert_eq!(runner.tick(&tree, &mut bb, &mut ctx, &mut rng, 0.2), BtStatus::Succeeded);
+    assert!(ctx.events.contains(&"abort:FallbackTask".to_string()), "expired LowerPriority Cooldown must abort FallbackTask");
+    assert!(ctx.events.contains(&"task:BurstTask".to_string()));
 }
