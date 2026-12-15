@@ -79,11 +79,16 @@ pub fn call(lower_name: &str, args: &mut [Value]) -> Result<Option<Option<Value>
             Some(Value::Int(last))
         }
         "array_get" => {
-            // Array_Get(TargetArray, Index, Item out)
+            // Array_Get(TargetArray, Index, Item out) (`UKismetArrayLibrary::GenericArray_Get @ 0x1425ab460`):
+            // Out-of-bounds reads zero-initialize the `Item` out parameter using its element type.
             let idx = args.get(1).map_or(-1, Value::as_i32);
             let val = match args.first() {
                 Some(Value::Array(v)) if idx >= 0 && (idx as usize) < v.len() => v[idx as usize].clone(),
-                _ => Value::None,
+                Some(Value::Array(v)) => match args.get(2) {
+                    Some(existing) if !matches!(existing, Value::None) => existing.zero_default(),
+                    _ => v.first().map_or(Value::None, Value::zero_default),
+                },
+                _ => args.get(2).map_or(Value::None, Value::zero_default),
             };
             if let Some(out) = args.get_mut(2) {
                 *out = val.clone();
@@ -91,7 +96,8 @@ pub fn call(lower_name: &str, args: &mut [Value]) -> Result<Option<Option<Value>
             Some(val)
         }
         "array_set" => {
-            // Array_Set(TargetArray, Index, Item, bSizeToFit)
+            // Array_Set(TargetArray, Index, Item, bSizeToFit) (`UKismetArrayLibrary::GenericArray_Set @ 0x1425ab520`):
+            // Growing with `bSizeToFit` zero-initializes intermediate slots using the item's type.
             let idx = args.get(1).map_or(-1, Value::as_i32);
             let item = args.get(2).cloned().unwrap_or(Value::None);
             let size_to_fit = args.get(3).is_some_and(Value::as_bool);
@@ -100,7 +106,8 @@ pub fn call(lower_name: &str, args: &mut [Value]) -> Result<Option<Option<Value>
             {
                 let i = idx as usize;
                 if i >= arr.len() && size_to_fit {
-                    arr.resize(i + 1, Value::None);
+                    let fill = item.zero_default();
+                    arr.resize(i + 1, fill);
                 }
                 if i < arr.len() {
                     arr[i] = item;
@@ -136,18 +143,27 @@ pub fn call(lower_name: &str, args: &mut [Value]) -> Result<Option<Option<Value>
             None
         }
         "array_insert" => {
+            // `UKismetArrayLibrary::GenericArray_Insert @ 0x1425aafd0`:
+            // Strictly checks `0 <= idx <= len`; out-of-range indices are a no-op (never clamped).
             let item = args.get(1).cloned().unwrap_or(Value::None);
-            let idx = args.get(2).map_or(0, Value::as_i32).max(0) as usize;
-            if let Some(arr) = ensure_array(args, 0) {
-                let pos = idx.min(arr.len());
-                arr.insert(pos, item);
+            let idx = args.get(2).map_or(-1, Value::as_i32);
+            if idx >= 0
+                && let Some(arr) = ensure_array(args, 0)
+                && (idx as usize) <= arr.len()
+            {
+                arr.insert(idx as usize, item);
             }
             None
         }
         "array_resize" => {
-            let size = args.get(1).map_or(0, Value::as_i32).max(0) as usize;
-            if let Some(arr) = ensure_array(args, 0) {
-                arr.resize(size, Value::None);
+            // `UKismetArrayLibrary::GenericArray_Resize @ 0x1425ab330`:
+            // Negative `NewSize` is a no-op; growing zero-initializes new elements.
+            let size = args.get(1).map_or(-1, Value::as_i32);
+            if size >= 0
+                && let Some(arr) = ensure_array(args, 0)
+            {
+                let fill = arr.first().map_or(Value::None, Value::zero_default);
+                arr.resize(size as usize, fill);
             }
             None
         }

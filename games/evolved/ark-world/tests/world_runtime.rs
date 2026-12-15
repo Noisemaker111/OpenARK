@@ -1,7 +1,7 @@
 //! End-to-end integration proofs for `ark-world`:
 //! - Byte-identical `.ark` v9 load -> World -> save round-trip (unticked) and exact diff (ticked/mutated)
 //! - Cooked UE 4.5 package CDO + level actor loading -> automatic CDO spawn defaults
-//! - Full UE 4.5 `UWorld::Tick` ordering (`PrePhysics`..`DuringPhysics` -> `TimerManager` -> `EndPhysics`..`PostUpdateWork` -> pending-kill flush)
+//! - Full UE 4.5 `UWorld::Tick` ordering (`PrePhysics`..`PostPhysics` -> `TimerManager` -> `PostUpdateWork` -> pending-kill flush)
 //! - Re-entrant timer mutations inside `World::tick_with`
 //! - High-scale memory footprint & O(log N) timer performance checks
 
@@ -223,21 +223,115 @@ fn uworld_tick_executes_all_6_groups_timers_and_pending_kill_in_exact_ue45_order
     assert_eq!(report.objects_destroyed, 1, "victim flushed at end of tick");
     assert!(!world.objects().is_alive(victim));
 
-    // Verify exact UE 4.5 UWorld::Tick phase sequence:
-    // PrePhysics -> StartPhysics -> DuringPhysics -> Timers -> EndPhysics -> PostPhysics -> PostUpdateWork (victim skipped because pending_kill!).
+    // Verify exact UE 4.5 UWorld::Tick (`0x1425d0180`) phase sequence:
+    // PrePhysics -> StartPhysics -> DuringPhysics -> EndPhysics -> PostPhysics -> Timers -> PostUpdateWork (victim skipped because pending_kill!).
     assert_eq!(
         handler.events,
         vec![
             "tick:PrePhysics:0",
             "tick:StartPhysics:1",
             "tick:DuringPhysics:2",
-            "timer:2",
             "tick:EndPhysics:3",
             "tick:PostPhysics:4",
             "tick:PostPhysics:999",
+            "timer:2",
             "tick:PostUpdateWork:5",
         ]
     );
+}
+
+#[test]
+fn paused_world_delivers_pause_delta_and_reentrant_disable_or_destroy_is_immediate() {
+    #[derive(Default)]
+    struct PauseAndReentrantHandler {
+        seen: Vec<(u32, f32)>,
+        disable_tick: Option<TickId>,
+        destroy_actor: Option<ObjectId>,
+    }
+
+    impl TickHandler for PauseAndReentrantHandler {
+        fn on_tick(
+            &mut self,
+            world: &mut World,
+            _group: TickGroup,
+            _tick_id: TickId,
+            _target: ObjectId,
+            tag: u32,
+            dt: f32,
+        ) {
+            self.seen.push((tag, dt));
+            if tag == 1 {
+                if let Some(tid) = self.disable_tick.take() {
+                    assert!(world.scheduler_mut().set_enabled(tid, false));
+                }
+                if let Some(victim) = self.destroy_actor.take() {
+                    assert!(world.destroy(victim));
+                }
+            }
+        }
+    }
+
+    let mut world = World::new();
+    let paused_actor = world.spawn_actor("PauseMenuActor", [0.0; 6]);
+    let normal_actor = world.spawn_actor("WorldActor", [10.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let victim_actor = world.spawn_actor("VictimActor", [20.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+
+    let mut p_cfg = TickConfig::new(paused_actor, TickGroup::PrePhysics);
+    p_cfg.tag = 1;
+    p_cfg.tick_even_when_paused = true;
+    p_cfg.tick_interval = 0.05;
+    world.register_tick(p_cfg);
+
+    let mut n_cfg = TickConfig::new(normal_actor, TickGroup::PrePhysics);
+    n_cfg.tag = 2;
+    let n_tid = world.register_tick(n_cfg);
+
+    let mut v_cfg = TickConfig::new(victim_actor, TickGroup::PrePhysics);
+    v_cfg.tag = 3;
+    let v_tid = world.register_tick(v_cfg);
+
+    // 1. Paused world: `tick_even_when_paused` with `tick_interval = 0.05` accumulates real dilated
+    //    `pause_delta_seconds` across paused frames while `world_time_seconds` stays frozen at 0.0.
+    world.clock_mut().set_paused(true);
+    let mut handler = PauseAndReentrantHandler::default();
+    let r1 = world.tick_with(0.03, &mut handler);
+    assert_eq!(r1.delta_seconds, 0.0);
+    assert_eq!(r1.world_time_seconds, 0.0);
+    assert_eq!(r1.ticks_per_group[TickGroup::PrePhysics.as_index()], 0);
+    assert!(handler.seen.is_empty());
+
+    let r2 = world.tick_with(0.03, &mut handler);
+    assert_eq!(r2.delta_seconds, 0.0);
+    assert_eq!(r2.world_time_seconds, 0.0);
+    assert_eq!(r2.ticks_per_group[TickGroup::PrePhysics.as_index()], 1);
+    assert_eq!(handler.seen.len(), 1);
+    assert_eq!(handler.seen[0].0, 1);
+    assert!((handler.seen[0].1 - 0.06).abs() < 1e-5);
+
+    // 2. Unpaused re-entrancy: tick 1 disables tick 2 and destroys victim (tick 3) in the SAME
+    //    tick group; neither tick 2 nor tick 3 runs, and `ticks_per_group` reports 1 (not 3).
+    world.clock_mut().set_paused(false);
+    handler.seen.clear();
+    handler.disable_tick = Some(n_tid);
+    handler.destroy_actor = Some(victim_actor);
+    let r3 = world.tick_with(0.06, &mut handler);
+    assert_eq!(r3.ticks_per_group[TickGroup::PrePhysics.as_index()], 1);
+    assert_eq!(r3.objects_destroyed, 1);
+    assert_eq!(handler.seen.len(), 1);
+    assert_eq!(handler.seen[0].0, 1);
+    assert!(!world.scheduler().is_registered(v_tid));
+    assert!(!world.objects().is_alive(victim_actor));
+
+    // 3. `world.destroy()` immediately unregisters ticks and hides the actor from spatial/save export
+    //    even before `flush_pending_kill()` runs (`UWorld::DestroyActor @ 0x1425c9710`, `SaveToFile @ 0x142755cc0`).
+    assert!(world.scheduler().is_registered(n_tid));
+    assert!(world.destroy(normal_actor));
+    assert!(!world.scheduler().is_registered(n_tid));
+    assert!(world.objects().is_alive(normal_actor));
+    assert!(world.objects().is_pending_kill(normal_actor));
+    assert!(!world.objects().query_radius([10.0, 0.0, 0.0], 5.0).contains(&normal_actor));
+    let exported = world.export_save();
+    assert_eq!(exported.objects.len(), 1, "only paused_actor should be exported while normal_actor is pending kill");
 }
 
 #[test]

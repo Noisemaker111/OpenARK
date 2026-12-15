@@ -96,7 +96,7 @@ pub fn call(
             let b = args.get(1).map_or_else(String::new, Value::as_str_value);
             Some(Value::Bool(a != b))
         }
-        "textisempty" => Some(Value::Bool(args.first().map_or(true, |v| v.as_str_value().is_empty()))),
+        "textisempty" => Some(Value::Bool(args.first().is_none_or(|v| v.as_str_value().is_empty()))),
         _ => return Ok(None),
     };
     Ok(Some(res))

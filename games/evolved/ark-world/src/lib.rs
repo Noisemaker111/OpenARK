@@ -13,7 +13,9 @@ pub mod tick;
 pub mod timer;
 pub mod world;
 
-pub use clock::{HIGH_DT, HIGH_TICK_HZ, STOCK_DT, STOCK_TICK_HZ, WorldClock};
+pub use clock::{
+    HIGH_DT, HIGH_TICK_HZ, MAX_DELTA_SECONDS, MIN_DELTA_SECONDS, STOCK_DT, STOCK_TICK_HZ, WorldClock,
+};
 pub use memory::{FLOOR_THEISLAND_OBJECTS_MB, MemoryBreakdown, ProcessMemory, STOCK_THEISLAND_OBJECTS_MB, process_memory};
 pub use names::NameTable;
 pub use package_loader::{ClassDef, ClassDefault, DefaultProp, DefaultValue, LevelActorTemplate, PackageLoadSummary, PackageRegistry};

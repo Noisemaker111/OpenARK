@@ -1222,3 +1222,528 @@ fn kismet_array_custom_thunk_metadata_arg_is_handled() {
     let res = vm.exec_function(&mut host, obj, &func, &mut []).unwrap();
     assert_eq!(res.return_value, Value::Float(4.0));
 }
+
+#[test]
+fn decompile_parity_null_context_dynamic_cast_instance_delegate_and_array_get_by_ref() {
+    use crate::program::{CompiledArg, CompiledExpr, CompiledFunction};
+
+    let mut host = MemoryHost::new();
+    host.register_class(ClassDef {
+        name: "BaseActor".into(),
+        super_class: None,
+        interfaces: vec!["IDamageable".into()],
+        defaults: BTreeMap::new(),
+        functions: std::collections::HashMap::new(),
+    });
+    let actor = host.spawn_object("Hero", "BaseActor");
+    let vm = Vm::new();
+
+    // 1. Null Context (`UObject::ProcessContextOpcode @ 0x141fc1fa0`): returns typed zero-default
+    //    from `rval_prop` (`FloatProperty` -> `Float(0.0)`), not untyped `Value::None`.
+    let rval_float_sym = SymbolRef {
+        package_index: 1,
+        name: "Health".into(),
+        owner: Some("BaseActor".into()),
+        class_name: "FloatProperty".into(),
+        full_path: "BaseActor.Health".into(),
+        is_class: false,
+    };
+    let null_ctx_fn = roundtrip_and_compile(
+        "NullCtx",
+        "BaseActor",
+        vec![],
+        vec![],
+        vec![e(
+            Opcode::Return,
+            vec![Arg::Expr(e(
+                Opcode::Context,
+                vec![
+                    Arg::Expr(e(Opcode::NoObject, vec![])),
+                    Arg::U32(0),
+                    Arg::Obj(1),
+                    Arg::U8(0),
+                    Arg::Expr(e(Opcode::InstanceVariable, vec![Arg::Obj(1)])),
+                ],
+            ))],
+        )],
+        &[(1, rval_float_sym)],
+        &[],
+    );
+    assert_eq!(vm.exec_function(&mut host, actor, &null_ctx_fn, &mut []).unwrap().return_value, Value::Float(0.0));
+
+    // 2. DynamicCast (`UObject::execDynamicCast @ 0x141fc3280`): casts to interface or returns null without error.
+    let cast_iface_fn = roundtrip_and_compile(
+        "CastIface",
+        "BaseActor",
+        vec![],
+        vec![],
+        vec![e(
+            Opcode::Return,
+            vec![Arg::Expr(e(
+                Opcode::DynamicCast,
+                vec![Arg::Obj(1), Arg::Expr(e(Opcode::SelfObj, vec![]))],
+            ))],
+        )],
+        &[(1, SymbolRef::class_ref("IDamageable"))],
+        &[],
+    );
+    assert_eq!(
+        vm.exec_function(&mut host, actor, &cast_iface_fn, &mut []).unwrap().return_value,
+        Value::Interface { object: Some(actor), interface_class: Some("IDamageable".into()) }
+    );
+
+    let cast_fail_fn = roundtrip_and_compile(
+        "CastFail",
+        "BaseActor",
+        vec![],
+        vec![],
+        vec![e(
+            Opcode::Return,
+            vec![Arg::Expr(e(
+                Opcode::DynamicCast,
+                vec![Arg::Obj(1), Arg::Expr(e(Opcode::SelfObj, vec![]))],
+            ))],
+        )],
+        &[(1, SymbolRef::class_ref("UnrelatedClass"))],
+        &[],
+    );
+    assert_eq!(vm.exec_function(&mut host, actor, &cast_fail_fn, &mut []).unwrap().return_value, Value::Object(None));
+
+    // 3. InstanceDelegate("None") (`UObject::execInstanceDelegate @ 0x141fc2d50`): binds null object.
+    let none_del_fn = roundtrip_and_compile(
+        "NoneDel",
+        "BaseActor",
+        vec![],
+        vec![],
+        vec![e(
+            Opcode::Return,
+            vec![Arg::Expr(e(Opcode::InstanceDelegate, vec![Arg::Name(NameRef { index: 0, instance: 0 })]))],
+        )],
+        &[],
+        &["None"],
+    );
+    assert_eq!(
+        vm.exec_function(&mut host, actor, &none_del_fn, &mut []).unwrap().return_value,
+        Value::Delegate(DelegateRef { object: None, function: "None".into() })
+    );
+
+    // 4. ArrayGetByRef out-of-bounds: returns typed zero default AND writing through it does NOT auto-resize.
+    host.set_property(actor, "Nums", Value::Array(vec![Value::Int(10), Value::Int(20)])).unwrap();
+    let oob_ref_fn = CompiledFunction {
+        name: "OobRef".into(),
+        owner_class: "BaseActor".into(),
+        function_flags: 0,
+        params: vec![],
+        locals: vec![],
+        memory_size: 2,
+        stmts: vec![
+            CompiledExpr {
+                token: Opcode::Let as u8,
+                mem_offset: 0,
+                args: vec![
+                    CompiledArg::Expr(Box::new(CompiledExpr {
+                        token: Opcode::ArrayGetByRef as u8,
+                        mem_offset: 0,
+                        args: vec![
+                            CompiledArg::Expr(Box::new(CompiledExpr {
+                                token: Opcode::InstanceVariable as u8,
+                                mem_offset: 0,
+                                args: vec![CompiledArg::Sym(SymbolRef::named("Nums"))],
+                            })),
+                            CompiledArg::Expr(Box::new(CompiledExpr {
+                                token: Opcode::IntConst as u8,
+                                mem_offset: 0,
+                                args: vec![CompiledArg::U32(99)],
+                            })),
+                        ],
+                    })),
+                    CompiledArg::Expr(Box::new(CompiledExpr {
+                        token: Opcode::IntConst as u8,
+                        mem_offset: 0,
+                        args: vec![CompiledArg::U32(777)],
+                    })),
+                ],
+            },
+            CompiledExpr {
+                token: Opcode::Return as u8,
+                mem_offset: 1,
+                args: vec![CompiledArg::Expr(Box::new(CompiledExpr {
+                    token: Opcode::ArrayGetByRef as u8,
+                    mem_offset: 1,
+                    args: vec![
+                        CompiledArg::Expr(Box::new(CompiledExpr {
+                            token: Opcode::InstanceVariable as u8,
+                            mem_offset: 1,
+                            args: vec![CompiledArg::Sym(SymbolRef::named("Nums"))],
+                        })),
+                        CompiledArg::Expr(Box::new(CompiledExpr {
+                            token: Opcode::IntConst as u8,
+                            mem_offset: 1,
+                            args: vec![CompiledArg::U32(5)],
+                        })),
+                    ],
+                }))],
+            },
+        ],
+        offset_to_stmt: [(0, 0), (1, 1), (2, 2)].into_iter().collect(),
+    };
+    let res = vm.exec_function(&mut host, actor, &oob_ref_fn, &mut []).unwrap();
+    assert_eq!(res.return_value, Value::Int(0), "OOB ArrayGetByRef should return typed zero default");
+    assert_eq!(
+        host.get_property(actor, "Nums").unwrap(),
+        Value::Array(vec![Value::Int(10), Value::Int(20)]),
+        "OOB Let(ArrayGetByRef) must not auto-resize array"
+    );
+
+    // 5. SwitchValue cooked layout `[U16(num_cases), U32(end), Expr(index), ...]`.
+    let make_switch = |idx_val: u32| CompiledFunction {
+        name: "SwitchCooked".into(),
+        owner_class: "BaseActor".into(),
+        function_flags: 0,
+        params: vec![],
+        locals: vec![],
+        memory_size: 1,
+        stmts: vec![CompiledExpr {
+            token: Opcode::Return as u8,
+            mem_offset: 0,
+            args: vec![CompiledArg::Expr(Box::new(CompiledExpr {
+                token: Opcode::SwitchValue as u8,
+                mem_offset: 0,
+                args: vec![
+                    CompiledArg::U16(2),
+                    CompiledArg::U32(0),
+                    CompiledArg::Expr(Box::new(CompiledExpr {
+                        token: Opcode::IntConst as u8,
+                        mem_offset: 0,
+                        args: vec![CompiledArg::U32(idx_val)],
+                    })),
+                    CompiledArg::Expr(Box::new(CompiledExpr {
+                        token: Opcode::IntConst as u8,
+                        mem_offset: 0,
+                        args: vec![CompiledArg::U32(1)],
+                    })),
+                    CompiledArg::U32(0),
+                    CompiledArg::Expr(Box::new(CompiledExpr {
+                        token: Opcode::StringConst as u8,
+                        mem_offset: 0,
+                        args: vec![CompiledArg::Str("one".into())],
+                    })),
+                    CompiledArg::Expr(Box::new(CompiledExpr {
+                        token: Opcode::IntConst as u8,
+                        mem_offset: 0,
+                        args: vec![CompiledArg::U32(2)],
+                    })),
+                    CompiledArg::U32(0),
+                    CompiledArg::Expr(Box::new(CompiledExpr {
+                        token: Opcode::StringConst as u8,
+                        mem_offset: 0,
+                        args: vec![CompiledArg::Str("two".into())],
+                    })),
+                    CompiledArg::Expr(Box::new(CompiledExpr {
+                        token: Opcode::StringConst as u8,
+                        mem_offset: 0,
+                        args: vec![CompiledArg::Str("default".into())],
+                    })),
+                ],
+            }))],
+        }],
+        offset_to_stmt: [(0, 0), (1, 1)].into_iter().collect(),
+    };
+    assert_eq!(vm.exec_function(&mut host, actor, &make_switch(2), &mut []).unwrap().return_value, Value::Str("two".into()));
+    assert_eq!(vm.exec_function(&mut host, actor, &make_switch(9), &mut []).unwrap().return_value, Value::Str("default".into()));
+}
+
+#[test]
+fn decompile_parity_multicast_delegate_isolates_args_and_preserves_input_lvalues() {
+    let mut host = MemoryHost::new();
+    let emitter = host.spawn_object("Emitter", "Actor");
+    let l1 = host.spawn_object("Listener1", "Actor");
+    let l2 = host.spawn_object("Listener2", "Actor");
+
+    // Listener 1 is a native thunk that mutates its local copy of arg 0 (`in_val`) only internally;
+    // Wait: test both a Blueprint listener mutating its by-value param (should not corrupt listener 2)
+    // and a native listener that reads arg 0 without modifying it (should not overwrite emitter's lvalue).
+    let l1_fn = roundtrip_and_compile(
+        "OnEventA",
+        "Actor",
+        vec![param("Val", "IntProperty", CPF_PARM)],
+        vec![],
+        vec![
+            e(
+                Opcode::Let,
+                vec![
+                    Arg::Expr(e(Opcode::InstanceVariable, vec![Arg::Obj(2)])),
+                    Arg::Expr(e(Opcode::LocalVariable, vec![Arg::Obj(1)])),
+                ],
+            ),
+            e(
+                Opcode::Let,
+                vec![
+                    Arg::Expr(e(Opcode::LocalVariable, vec![Arg::Obj(1)])),
+                    Arg::Expr(e(Opcode::IntConst, vec![Arg::U32(999)])),
+                ],
+            ),
+            e(Opcode::Return, vec![Arg::Expr(e(Opcode::Nothing, vec![]))]),
+        ],
+        &[(1, SymbolRef::named("Val")), (2, SymbolRef::named("Seen"))],
+        &[],
+    );
+    let l2_fn = roundtrip_and_compile(
+        "OnEventB",
+        "Actor",
+        vec![param("Val", "IntProperty", CPF_PARM)],
+        vec![],
+        vec![
+            e(
+                Opcode::Let,
+                vec![
+                    Arg::Expr(e(Opcode::InstanceVariable, vec![Arg::Obj(2)])),
+                    Arg::Expr(e(Opcode::LocalVariable, vec![Arg::Obj(1)])),
+                ],
+            ),
+            e(Opcode::Return, vec![Arg::Expr(e(Opcode::Nothing, vec![]))]),
+        ],
+        &[(1, SymbolRef::named("Val")), (2, SymbolRef::named("Seen"))],
+        &[],
+    );
+    host.add_blueprint_function("Actor", l1_fn);
+    host.add_blueprint_function("Actor", l2_fn);
+
+    host.set_property(emitter, "Payload", Value::Int(42)).unwrap();
+    host.set_property(
+        emitter,
+        "OnPing",
+        Value::MulticastDelegate(vec![
+            DelegateRef { object: Some(l1), function: "None".into() }, // unbound -> skipped
+            DelegateRef { object: Some(l1), function: "OnEventA".into() },
+            DelegateRef { object: Some(l2), function: "OnEventB".into() },
+        ]),
+    )
+    .unwrap();
+
+    let fire_fn = roundtrip_and_compile(
+        "Fire",
+        "Actor",
+        vec![],
+        vec![],
+        vec![
+            e(
+                Opcode::CallMulticastDelegate,
+                vec![
+                    Arg::Obj(1),
+                    Arg::Exprs(vec![
+                        e(Opcode::InstanceVariable, vec![Arg::Obj(2)]),
+                        e(Opcode::InstanceVariable, vec![Arg::Obj(3)]),
+                        e(Opcode::EndFunctionParms, vec![]),
+                    ]),
+                ],
+            ),
+            e(Opcode::Return, vec![Arg::Expr(e(Opcode::Nothing, vec![]))]),
+        ],
+        &[
+            (1, SymbolRef::named("OnPing__DelegateSignature")),
+            (2, SymbolRef::named("OnPing")),
+            (3, SymbolRef::named("Payload")),
+        ],
+        &[],
+    );
+
+    let vm = Vm::new();
+    vm.exec_function(&mut host, emitter, &fire_fn, &mut []).unwrap();
+    assert_eq!(host.get_property(l1, "Seen").unwrap(), Value::Int(42));
+    assert_eq!(host.get_property(l2, "Seen").unwrap(), Value::Int(42));
+    assert_eq!(host.get_property(emitter, "Payload").unwrap(), Value::Int(42));
+}
+
+#[test]
+fn decompile_parity_kismet_array_oob_insert_resize_and_size_to_fit() {
+    let mut host = MemoryHost::new();
+    let obj = host.spawn_object("ArrTester", "Actor");
+    let vm = Vm::new();
+
+    // Array_Get OOB zero-initializes out Item with its element type (`GenericArray_Get @ 0x1425ab460`).
+    let mut get_args = vec![Value::Array(vec![Value::Float(1.5)]), Value::Int(9), Value::Float(99.0)];
+    let rv = vm.call_by_name(&mut host, obj, "Array_Get", &mut get_args).unwrap().return_value;
+    assert_eq!(rv, Value::Float(0.0));
+    assert_eq!(get_args[2], Value::Float(0.0));
+
+    // Array_Insert OOB is a strict no-op (`GenericArray_Insert @ 0x1425aafd0`).
+    let mut ins_neg = vec![Value::Array(vec![Value::Int(1), Value::Int(2)]), Value::Int(99), Value::Int(-1)];
+    vm.call_by_name(&mut host, obj, "Array_Insert", &mut ins_neg).unwrap();
+    assert_eq!(ins_neg[0], Value::Array(vec![Value::Int(1), Value::Int(2)]));
+
+    let mut ins_hi = vec![Value::Array(vec![Value::Int(1), Value::Int(2)]), Value::Int(99), Value::Int(5)];
+    vm.call_by_name(&mut host, obj, "Array_Insert", &mut ins_hi).unwrap();
+    assert_eq!(ins_hi[0], Value::Array(vec![Value::Int(1), Value::Int(2)]));
+
+    let mut ins_end = vec![Value::Array(vec![Value::Int(1), Value::Int(2)]), Value::Int(3), Value::Int(2)];
+    vm.call_by_name(&mut host, obj, "Array_Insert", &mut ins_end).unwrap();
+    assert_eq!(ins_end[0], Value::Array(vec![Value::Int(1), Value::Int(2), Value::Int(3)]));
+
+    // Array_Resize with negative size is a no-op; growing zero-initializes (`GenericArray_Resize @ 0x1425ab330`).
+    let mut rsz_neg = vec![Value::Array(vec![Value::Int(7)]), Value::Int(-3)];
+    vm.call_by_name(&mut host, obj, "Array_Resize", &mut rsz_neg).unwrap();
+    assert_eq!(rsz_neg[0], Value::Array(vec![Value::Int(7)]));
+
+    let mut rsz_grow = vec![Value::Array(vec![Value::Int(7)]), Value::Int(3)];
+    vm.call_by_name(&mut host, obj, "Array_Resize", &mut rsz_grow).unwrap();
+    assert_eq!(rsz_grow[0], Value::Array(vec![Value::Int(7), Value::Int(0), Value::Int(0)]));
+
+    // Array_Set with bSizeToFit pads with typed zero-defaults (`GenericArray_Set @ 0x1425ab520`).
+    let mut set_grow = vec![Value::Array(vec![]), Value::Int(2), Value::Float(5.5), Value::Bool(true)];
+    vm.call_by_name(&mut host, obj, "Array_Set", &mut set_grow).unwrap();
+    assert_eq!(set_grow[0], Value::Array(vec![Value::Float(0.0), Value::Float(0.0), Value::Float(5.5)]));
+}
+
+#[test]
+fn decompile_parity_kismet_math_rotator_range_and_round() {
+    let mut host = MemoryHost::new();
+    let obj = host.spawn_object("MathParity", "Actor");
+    let vm = Vm::new();
+
+    // MakeRot / BreakRot (`execMakeRot @ 0x1429bd470`, `execBreakRot @ 0x1429cb0e0`): `(Pitch, Yaw, Roll)`.
+    let rot = vm
+        .call_by_name(&mut host, obj, "MakeRot", &mut [Value::Float(10.0), Value::Float(20.0), Value::Float(30.0)])
+        .unwrap()
+        .return_value;
+    let mut break_args = vec![rot, Value::Float(0.0), Value::Float(0.0), Value::Float(0.0)];
+    vm.call_by_name(&mut host, obj, "BreakRot", &mut break_args).unwrap();
+    assert_eq!((&break_args[1], &break_args[2], &break_args[3]), (&Value::Float(10.0), &Value::Float(20.0), &Value::Float(30.0)));
+
+    // NormalizeToRange (`execNormalizeToRange @ 0x1429b9a20`): equal bounds -> lo; reversed bounds swap.
+    assert_eq!(
+        vm.call_by_name(&mut host, obj, "NormalizeToRange", &mut [Value::Float(5.0), Value::Float(3.0), Value::Float(3.0)])
+            .unwrap()
+            .return_value,
+        Value::Float(3.0)
+    );
+    assert_eq!(
+        vm.call_by_name(&mut host, obj, "NormalizeToRange", &mut [Value::Float(15.0), Value::Float(20.0), Value::Float(10.0)])
+            .unwrap()
+            .return_value,
+        Value::Float(0.5)
+    );
+
+    // MapRange (`execMapRange @ 0x1429bd000`).
+    assert_eq!(
+        vm.call_by_name(
+            &mut host,
+            obj,
+            "MapRange",
+            &mut [Value::Float(5.0), Value::Float(0.0), Value::Float(10.0), Value::Float(100.0), Value::Float(200.0)]
+        )
+        .unwrap()
+        .return_value,
+        Value::Float(150.0)
+    );
+    assert_eq!(
+        vm.call_by_name(
+            &mut host,
+            obj,
+            "MapRange",
+            &mut [Value::Float(5.0), Value::Float(4.0), Value::Float(4.0), Value::Float(100.0), Value::Float(200.0)]
+        )
+        .unwrap()
+        .return_value,
+        Value::Float(100.0)
+    );
+
+    // Round (`execRound @ 0x1429b4dd0` / `FMath::RoundToInt`): half toward +infinity.
+    assert_eq!(vm.call_by_name(&mut host, obj, "Round", &mut [Value::Float(-0.5)]).unwrap().return_value, Value::Int(0));
+    assert_eq!(vm.call_by_name(&mut host, obj, "Round", &mut [Value::Float(0.5)]).unwrap().return_value, Value::Int(1));
+    assert_eq!(vm.call_by_name(&mut host, obj, "Round", &mut [Value::Float(-1.5)]).unwrap().return_value, Value::Int(-1));
+    assert_eq!(vm.call_by_name(&mut host, obj, "Round", &mut [Value::Float(-0.6)]).unwrap().return_value, Value::Int(-1));
+}
+
+#[test]
+fn decompile_parity_kismet_string_empty_bounds_utf8_split_replace_and_c_parse() {
+    let mut host = MemoryHost::new();
+    let obj = host.spawn_object("StrParity", "Actor");
+    let vm = Vm::new();
+
+    // StartsWith / EndsWith empty needle -> false (`execStartsWith @ 0x1429d0e10`, `FString::EndsWith @ 0x141eabc20`).
+    assert_eq!(
+        vm.call_by_name(&mut host, obj, "StartsWith", &mut [Value::Str("OpenARK".into()), Value::Str(String::new())])
+            .unwrap()
+            .return_value,
+        Value::Bool(false)
+    );
+    assert_eq!(
+        vm.call_by_name(&mut host, obj, "EndsWith", &mut [Value::Str("OpenARK".into()), Value::Str(String::new())])
+            .unwrap()
+            .return_value,
+        Value::Bool(false)
+    );
+
+    // FindSubstring (`execFindSubstring @ 0x1429d38b0`, `FString::Find @ 0x141eab4b0`): UTF-8 char indices + FromEnd StartPosition.
+    assert_eq!(
+        vm.call_by_name(
+            &mut host,
+            obj,
+            "FindSubstring",
+            &mut [Value::Str("αβγ_αβγ".into()), Value::Str("αβ".into()), Value::Bool(true), Value::Bool(false), Value::Int(2)]
+        )
+        .unwrap()
+        .return_value,
+        Value::Int(4)
+    );
+    assert_eq!(
+        vm.call_by_name(
+            &mut host,
+            obj,
+            "FindSubstring",
+            &mut [Value::Str("ab_ab_ab".into()), Value::Str("ab".into()), Value::Bool(true), Value::Bool(true), Value::Int(5)]
+        )
+        .unwrap()
+        .return_value,
+        Value::Int(3)
+    );
+    assert_eq!(
+        vm.call_by_name(
+            &mut host,
+            obj,
+            "FindSubstring",
+            &mut [Value::Str("ab_ab_ab".into()), Value::Str("ab".into()), Value::Bool(true), Value::Bool(true), Value::Int(3)]
+        )
+        .unwrap()
+        .return_value,
+        Value::Int(0)
+    );
+
+    // Split (`execSplit @ 0x1429d10b0`): IgnoreCase (1) + FromEnd (1).
+    let mut split_args = vec![
+        Value::Str("one::TWO::three".into()),
+        Value::Str("two".into()),
+        Value::Str(String::new()),
+        Value::Str(String::new()),
+        Value::Byte(1),
+        Value::Byte(1),
+    ];
+    assert_eq!(vm.call_by_name(&mut host, obj, "Split", &mut split_args).unwrap().return_value, Value::Bool(true));
+    assert_eq!(split_args[2], Value::Str("one::".into()));
+    assert_eq!(split_args[3], Value::Str("::three".into()));
+
+    // Replace & ReplaceInline (`execReplace @ 0x1429d1e10`, `execReplaceInline @ 0x1429d1b30`): IgnoreCase (1).
+    assert_eq!(
+        vm.call_by_name(
+            &mut host,
+            obj,
+            "Replace",
+            &mut [Value::Str("Ark ark ARK".into()), Value::Str("ark".into()), Value::Str("Dino".into()), Value::Byte(1)]
+        )
+        .unwrap()
+        .return_value,
+        Value::Str("Dino Dino Dino".into())
+    );
+    let mut ri_args = vec![Value::Str("Foo fOO".into()), Value::Str("foo".into()), Value::Str("Bar".into()), Value::Byte(1)];
+    assert_eq!(vm.call_by_name(&mut host, obj, "ReplaceInline", &mut ri_args).unwrap().return_value, Value::Int(2));
+    assert_eq!(ri_args[0], Value::Str("Bar Bar".into()));
+
+    // Conv_StringToInt (`_wtoi @ 0x1429d48c0`) & Conv_StringToFloat (`_wtof @ 0x1429d49d0`): C prefix parsing.
+    assert_eq!(vm.call_by_name(&mut host, obj, "Conv_StringToInt", &mut [Value::Str("42abc".into())]).unwrap().return_value, Value::Int(42));
+    assert_eq!(vm.call_by_name(&mut host, obj, "Conv_StringToInt", &mut [Value::Str("  -17.9".into())]).unwrap().return_value, Value::Int(-17));
+    assert_eq!(vm.call_by_name(&mut host, obj, "Conv_StringToInt", &mut [Value::Str("nope".into())]).unwrap().return_value, Value::Int(0));
+    assert_eq!(vm.call_by_name(&mut host, obj, "Conv_StringToFloat", &mut [Value::Str("3.5xyz".into())]).unwrap().return_value, Value::Float(3.5));
+    assert_eq!(vm.call_by_name(&mut host, obj, "Conv_StringToFloat", &mut [Value::Str("  -1.25e2 tail".into())]).unwrap().return_value, Value::Float(-125.0));
+    assert_eq!(vm.call_by_name(&mut host, obj, "Conv_StringToFloat", &mut [Value::Str("1e".into())]).unwrap().return_value, Value::Float(1.0));
+}
