@@ -71,6 +71,15 @@ import {
 } from "./lease.ts";
 import { assertJoinable, ensureSlotIdentity, goldbergSteamId, testmapJoin } from "./identity.ts";
 import { clearSession, readSession } from "./session.ts";
+import {
+  PlayStepError,
+  executePlaySteps,
+  formatPlayJson,
+  formatPlayTable,
+  parsePlayArgs,
+  type OpenArkRunner,
+  type PlayReport,
+} from "./rig-play.ts";
 
 export {
   allSlotPaths,
@@ -665,6 +674,10 @@ const USAGE = `usage: bun tools/accept/rig.ts <verb> [flags]
   release [--owner <who>]                        close the slot's ARK and end the lease
   openark [--owner <who>] <OpenARK.exe args...>  run OpenARK.exe against the slot (game commands get the slot's own --pid;
                        \`game join --testmap <name>\` reads host:query_port + password from the game host's testmap registry)
+  play [--slot <slot>] [--owner <who>] [--fps <N>] [--password <pw>] [--dry-run] [--json] <step...>
+                       composable event-driven script against the running slot ARK (join:<host:qport>, spawn,
+                       walk:<sec>[:<dir>], look:<yaw>[:<pitch>], say:<text>, console:<cmd>, pos|state, shot:<path>,
+                       wait-reconnect[:<sec>]); fail-fast with a per-step timing table (never launches the game)
   acquire [--owner <who>] [--wait] [--json]      one-shot lease held by --holder-pid (prefer \`session\`)
   status [--json] | paths | prepare [--refresh]
   common: --slot <rig-1|rig-2> is a preference (falls back to the free slot unless --only); --owner defaults to $OPENARK_OWNER or the branch`;
@@ -910,6 +923,28 @@ async function main(argv: string[]): Promise<number> {
       const { cmd, env } = openarkArgs(args, slot);
       const p = Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit", stdin: stdin === undefined ? "inherit" : Buffer.from(stdin) });
       return p.exitCode ?? 1;
+    }
+    case "play": {
+      const cli = parsePlayArgs(rest);
+      const owner = cli.owner ?? process.env.OPENARK_OWNER;
+      const slot = cli.slot ?? (owner ? ownSlot(owner) : null) ?? "rig-1";
+      // Dry-run never resolves a pid, stages an exe, or touches the slot: it only prints the resolved commands.
+      const runner: OpenArkRunner = (args, o) => {
+        const scoped = scopeToSlot(args, rigPid(slot));
+        assertJoinable(slotPaths(slot, rigHome).dir, scoped);
+        return openark(scoped, [0], o?.stdin, slot);
+      };
+      try {
+        const report = await executePlaySteps(cli.steps, { runner, fps: cli.fps, password: cli.password, dryRun: cli.dryRun, slot });
+        console.log(cli.json ? formatPlayJson(report) : formatPlayTable(report));
+        return 0;
+      } catch (e) {
+        if (!(e instanceof PlayStepError)) throw e;
+        const report: PlayReport = { ok: false, dryRun: cli.dryRun, slot, fps: cli.fps, steps: e.results, error: e.message };
+        if (cli.json) console.log(formatPlayJson(report));
+        else console.error(`${formatPlayTable(report)}\n${e.message}`);
+        return 1;
+      }
     }
     case "paths": {
       const o = parseCliOpts(rest);
