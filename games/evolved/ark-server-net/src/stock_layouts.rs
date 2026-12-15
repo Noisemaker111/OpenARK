@@ -1860,6 +1860,10 @@ pub const ALL_CORE_STOCK_CLASSES: &[&StockClassSpec] = &[
     &CHARACTER_MOVEMENT_COMPONENT,
 ];
 
+/// Builds full inherited `FClassNetCache`s for every generated stock class (all 38 dumped
+/// classes from [`crate::gen_layouts`], including the 11 hand-verified classes above).
+pub use crate::gen_layouts::{BpRpcFunction, build_all_stock_net_caches, build_blueprint_net_cache};
+
 /// Looks up one of the 11 verified stock classes by short name or full UE4 path.
 pub fn find_stock_class(name_or_path: &str) -> Option<&'static StockClassSpec> {
     ALL_CORE_STOCK_CLASSES
