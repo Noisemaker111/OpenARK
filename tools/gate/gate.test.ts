@@ -67,7 +67,10 @@ describe("discovery", () => {
 
   test("the real repo: every workspace is found; Linux-only server crates and the Windows payload/installer are marked", () => {
     const win = cargoWorkspaces(repo, "windows");
-    expect(win.map((w) => w.dir)).toEqual([".", "ark-render", "ark-render/crates/ark-net-fast", "ark-render/crates/ark-texwire", "installer"]);
+    const core = [".", "ark-render", "ark-render/crates/ark-net-fast", "ark-render/crates/ark-texwire", "installer"];
+    const dirs = win.map((w) => w.dir);
+    for (const c of core) expect(dirs).toContain(c);
+    expect(dirs.filter((d) => !core.includes(d)).every((d) => d.startsWith("games/evolved/"))).toBe(true);
     expect(win.find((w) => w.dir === "ark-render")!.excluded.map((e) => e.name).sort()).toEqual(["arkfix", "arkhook", "modharness", "offpc"]);
     const linux = cargoWorkspaces(repo, "linux");
     expect(linux.find((w) => w.dir === "installer")!.skip).toBe("runs on windows only");

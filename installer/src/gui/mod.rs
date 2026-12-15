@@ -633,7 +633,12 @@ mod tests {
     /// does not exist, so Join/Install in a test can only fail, never launch
     /// ShooterGame.exe or touch the player's game.
     fn test_state() -> AppState {
-        let fake = std::env::temp_dir().join(format!("openark-gui-test-{}-absent", std::process::id()));
+        static NEXT_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let seq = NEXT_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let fake = std::env::temp_dir().join(format!(
+            "openark-gui-test-{}-{seq}-absent",
+            std::process::id()
+        ));
         let mut state = AppState {
             prefs: Default::default(),
             recent: Vec::new(),
