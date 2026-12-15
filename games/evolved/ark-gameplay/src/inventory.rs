@@ -1,12 +1,17 @@
 //! Inventory, items, spoilage, quality scaling, crafting queues, fuel burn, and engrams
 //! (`UPrimalInventoryComponent`, `UPrimalItem`, `UPrimalEngramEntry`).
 //!
-//! Verified against `ShooterGameServer.pdb`:
-//! - `FItemStatInfo::GetItemStatModifier` (`0x00837db0`, 36-byte struct)
-//! - `UPrimalItem::GetItemStatModifier` (`0x007feb10`)
-//! - `UPrimalItem::GetSpoilingTime` (`0x007b2230`) & `UPrimalInventoryComponent::GetSpoilingTimeMultiplier` (`0x00780bf0`)
-//! - `FPrimalItemQuality` (48-byte struct in `UPrimalGameData::ItemQualityDefinitions`)
-//! - `UPrimalEngramEntry` (160-byte struct) & `FEngramEntryOverride` (`OverrideEngramEntries`)
+//! Audited 1:1 against decompiled `ShooterGameServer.exe` C++ source:
+//! - `FItemStatInfo::FItemStatInfo` (`0x140838080`), `FItemStatInfo::GetItemStatModifier` (`0x140837db0`),
+//!   `FItemStatInfo::GetRandomValue` (`0x140837f10`)
+//! - `UPrimalItem::GetItemStatModifier` (`0x1407feb10`)
+//! - `UPrimalItem::GetSpoilingTime` (`0x1407b2230`), `UPrimalItem::RecalcSpoilingTime` (`0x14081ac60`)
+//! - `UPrimalItem::Crafted_Implementation` (`0x14082b830`, CDO `0x1407a4cb0`: `CraftingSkillQualityMultiplierMax = 0.05`,
+//!   `floor` clamped to `0xFFFE`) & `ItemRating` weight-subtraction (`-0.3 * rating_contrib`)
+//! - `UPrimalGameData::GetItemQualityIndex` (`0x14072b4b0`: strict `rating > threshold`)
+//! - `UPrimalInventoryComponent::GetSpoilingTimeMultiplier` (`0x140780bf0`),
+//!   `GetTotalEquippedItemStat` (`0x140779310`), `ConsumeArmorDurability` (`0x1407797a0`)
+//! - `UPrimalEngramEntry::MeetsEngramRequirements` (`0x1407230b0`)
 
 use std::collections::{HashMap, HashSet};
 
@@ -92,11 +97,52 @@ impl ItemStatInfo {
         }
     }
 
-    /// Applies player Crafting Skill bonus to a blueprint's rolled stat value (`u16`).
-    ///
-    /// In ASE, crafting from a blueprint grants a random bonus up to
-    /// `0.5 * (crafting_skill_display - 1.0) * crafting_skill_bonus_multiplier` on the stat's
-    /// raw roll above default, using a caller-supplied deterministic roll in `[0.0, 1.0]`.
+    /// Exact `FItemStatInfo::GetRandomValue` (`0x140837f10`):
+    /// rolls a `u16` stat value and returns `(raw_stat_value, rating_contribution)`.
+    pub fn roll_random_value(
+        &self,
+        max_quality: f32,
+        min_quality: f32,
+        randomizer_range_override: i32,
+        rand_0_to_1: f32,
+    ) -> (u16, f32) {
+        if !self.used {
+            let v = if self.display_as_percent || self.calculate_as_percent {
+                1
+            } else {
+                0
+            };
+            return (v, 0.0);
+        }
+        if max_quality < 0.0 {
+            return (self.default_modifier_value as u16, 0.0);
+        }
+        let range = if randomizer_range_override > 0 {
+            randomizer_range_override as u16
+        } else {
+            self.default_modifier_value as u16
+        };
+        let r_raw = rand_0_to_1.clamp(0.0, 1.0);
+        let r = if min_quality <= 0.0 {
+            r_raw
+        } else {
+            let min_q = min_quality.min(max_quality);
+            if max_quality > 0.0 {
+                let ratio = min_q / max_quality;
+                r_raw * (1.0 - ratio) + ratio
+            } else {
+                r_raw
+            }
+        };
+        let rating_contrib = r * max_quality;
+        let scaled = r.powf(self.the_randomizer_power) * (range as f32) * max_quality;
+        let raw = (scaled as i64 as i16).wrapping_add(self.default_modifier_value as i16) as u16;
+        (raw, rating_contrib)
+    }
+
+    /// Applies player Crafting Skill bonus to a blueprint's rolled stat value (`u16`),
+    /// matching `UPrimalItem` crafting completion (`CraftingSkillQualityMultiplierMin = 0.0`,
+    /// `CraftingSkillQualityMultiplierMax = 0.05`, `floor`, clamped to `0xFFFE`).
     #[inline]
     pub fn apply_crafting_skill_bonus(
         raw_stat_value: u16,
@@ -104,14 +150,40 @@ impl ItemStatInfo {
         crafting_skill_bonus_mult: f32,
         roll_0_to_1: f32,
     ) -> u16 {
+        Self::apply_crafting_skill_bonus_ex(
+            raw_stat_value,
+            crafting_skill_display,
+            crafting_skill_bonus_mult,
+            0.0,
+            0.05,
+            roll_0_to_1,
+        )
+    }
+
+    /// Full `UPrimalItem` crafting skill bonus with explicit `min`/`max` multipliers:
+    /// `bonus = (min * mult + (max * mult - min * mult) * roll) * max(skill_display - 1.0, 0.0)`,
+    /// `new_raw = min(floor(raw * (1.0 + bonus)), 0xFFFE)`.
+    #[inline]
+    pub fn apply_crafting_skill_bonus_ex(
+        raw_stat_value: u16,
+        crafting_skill_display: f32,
+        crafting_skill_bonus_mult: f32,
+        quality_mult_min: f32,
+        quality_mult_max: f32,
+        roll_0_to_1: f32,
+    ) -> u16 {
         let extra_skill = (crafting_skill_display - 1.0).max(0.0);
         if extra_skill <= 0.0 || crafting_skill_bonus_mult <= 0.0 {
             return raw_stat_value;
         }
-        let max_bonus_frac = 0.5 * extra_skill * crafting_skill_bonus_mult;
-        let bonus_frac = max_bonus_frac * roll_0_to_1.clamp(0.0, 1.0);
-        let boosted = (raw_stat_value as f32) * (1.0 + bonus_frac);
-        boosted.round().clamp(0.0, u16::MAX as f32) as u16
+        let min_b = quality_mult_min * crafting_skill_bonus_mult;
+        let max_b = quality_mult_max * crafting_skill_bonus_mult;
+        let bonus = (min_b + (max_b - min_b) * roll_0_to_1.clamp(0.0, 1.0)) * extra_skill;
+        if bonus <= 0.0 {
+            return raw_stat_value;
+        }
+        let boosted = ((raw_stat_value as f32) * (1.0 + bonus)).floor();
+        boosted.clamp(0.0, 0xFFFE as f32) as u16
     }
 }
 
@@ -149,15 +221,44 @@ pub const STOCK_ITEM_QUALITIES: [ItemQualityDef; 6] = [
     ItemQualityDef { tier: ItemQualityTier::Ascendant, threshold: 10.0, crafting_xp_mult: 3.0, repairing_xp_mult: 3.0, crafting_resource_mult: 3.6 },
 ];
 
-/// Resolves an item's quality tier from its `ItemRating`.
+/// Resolves an item's quality tier from its `ItemRating`, matching
+/// `UPrimalGameData::GetItemQualityIndex` (`0x14072b4b0`: strict `rating > threshold` scan
+/// from highest tier down to index 1, falling back to Primitive).
 pub fn quality_def_for_rating(rating: f32) -> ItemQualityDef {
-    let mut chosen = STOCK_ITEM_QUALITIES[0];
-    for q in STOCK_ITEM_QUALITIES {
-        if rating >= q.threshold {
-            chosen = q;
+    for idx in (1..STOCK_ITEM_QUALITIES.len()).rev() {
+        if rating > STOCK_ITEM_QUALITIES[idx].threshold {
+            return STOCK_ITEM_QUALITIES[idx];
         }
     }
-    chosen
+    STOCK_ITEM_QUALITIES[0]
+}
+
+/// Computes `UPrimalItem::ItemRating` from per-stat `GetRandomValue` rating contributions
+/// (`UPrimalItem::InitRandom`, `UPrimalItem.c` lines 38607-38623):
+/// - `ItemStat::Weight` (index 6) subtracts `contrib * 0.3` and does not increment the count.
+/// - All other used stats add `contrib * RatingValueMultiplier` and increment the count.
+pub fn compute_item_rating(
+    stat_infos: &[ItemStatInfo; ITEM_STAT_COUNT],
+    rating_contribs: &[f32; ITEM_STAT_COUNT],
+) -> f32 {
+    let mut sum = 0.0f32;
+    let mut count = 0i32;
+    for i in 0..ITEM_STAT_COUNT {
+        if !stat_infos[i].used {
+            continue;
+        }
+        if i == ItemStat::Weight.index() {
+            sum -= rating_contribs[i] * 0.3;
+        } else {
+            sum += rating_contribs[i] * stat_infos[i].rating_value_multiplier;
+            count += 1;
+        }
+    }
+    if count > 0 {
+        sum / (count as f32)
+    } else {
+        0.0
+    }
 }
 
 /// Equipment slot type (`EPrimalEquipmentType::Type`).
@@ -423,7 +524,7 @@ impl Inventory {
     }
 
     /// Sums an `ItemStat` across all equipped items with remaining durability > 0
-    /// (`UPrimalInventoryComponent::GetTotalEquippedItemStat`, `0x00779310`).
+    /// (`UPrimalInventoryComponent::GetTotalEquippedItemStat`, `0x140779310`).
     pub fn total_equipped_stat(&self, stat: ItemStat) -> f32 {
         let mut total = 0.0;
         for it in &self.equipped {
@@ -434,25 +535,55 @@ impl Inventory {
         total
     }
 
-    /// Distributes armor durability loss across equipped armor items with durability > 0
-    /// (`UPrimalInventoryComponent::ConsumeArmorDurability`).
-    pub fn consume_armor_durability(&mut self, total_loss: f32) {
-        if total_loss <= 0.0 {
-            return;
-        }
-        let active_count = self
-            .equipped
-            .iter()
-            .filter(|i| i.uses_durability && i.durability > 0.0 && i.stat_modifier(ItemStat::Armor) > 0.0)
-            .count();
-        if active_count == 0 {
-            return;
-        }
-        let per_piece = total_loss / (active_count as f32);
-        for it in &mut self.equipped {
-            if it.uses_durability && it.durability > 0.0 && it.stat_modifier(ItemStat::Armor) > 0.0 {
-                it.apply_durability_loss(per_piece);
+    /// Exact `UPrimalInventoryComponent::GetTotalEquippedItemStat` (`0x140779310`) for insulation
+    /// stats: scales each piece through `CharStatusScaleInsulation` before summing.
+    pub fn total_equipped_insulation(
+        &self,
+        stat: ItemStat,
+        world_pos_scale: f32,
+        world_neg_scale: f32,
+    ) -> f32 {
+        let mut total = 0.0;
+        for it in &self.equipped {
+            if !it.uses_durability || it.durability > 0.0 {
+                total += crate::status::scale_insulation(
+                    it.stat_modifier(stat),
+                    world_pos_scale,
+                    world_neg_scale,
+                );
             }
+        }
+        total
+    }
+
+    /// Applies armor durability loss to every equipped armor item (`bApplyToAll = true`) matching
+    /// `UPrimalInventoryComponent::ConsumeArmorDurability` (`0x1407797a0`):
+    /// every eligible equipped armor piece takes the full `loss.abs()`, NOT divided by piece count.
+    pub fn consume_armor_durability(&mut self, total_loss: f32) {
+        let loss = total_loss.abs();
+        if loss == 0.0 {
+            return;
+        }
+        for it in &mut self.equipped {
+            if it.uses_durability && it.durability > 0.0 && it.stat_modifier(ItemStat::Armor) > 0.0
+            {
+                it.apply_durability_loss(loss);
+            }
+        }
+    }
+
+    /// Applies armor durability loss to a single equipped slot (`bApplyToAll = false`) matching
+    /// `UPrimalInventoryComponent::ConsumeArmorDurability` (`0x1407797a0`).
+    pub fn consume_armor_durability_slot(&mut self, loss: f32, slot: EquipmentSlot) {
+        let loss = loss.abs();
+        if loss == 0.0 {
+            return;
+        }
+        if let Some(it) = self.equipped.iter_mut().find(|i| i.equip_slot == Some(slot))
+            && it.uses_durability
+            && it.durability > 0.0
+        {
+            it.apply_durability_loss(loss);
         }
     }
 
@@ -705,11 +836,11 @@ impl Inventory {
             let need = req.quantity.saturating_mul(count);
             let took_self = self.remove_item_quantity(&req.item_class, need);
             let rem = need - took_self;
-            if rem > 0 {
-                if let Some(ref mut p) = partner {
-                    let took_partner = p.remove_item_quantity(&req.item_class, rem);
-                    debug_assert_eq!(took_partner, rem);
-                }
+            if rem > 0
+                && let Some(ref mut p) = partner
+            {
+                let took_partner = p.remove_item_quantity(&req.item_class, rem);
+                debug_assert_eq!(took_partner, rem);
             }
         }
         self.craft_queue.push(CraftQueueEntry {

@@ -1,14 +1,22 @@
 //! Combat, armor mitigation, torpor, taming, and breeding (`APrimalCharacter::AdjustDamage`,
-//! `APrimalDinoCharacter` taming & breeding).
+//! `APrimalCharacter::TakeDamage`, `APrimalDinoCharacter::AdjustDamage`,
+//! `APrimalDinoCharacter::TakeDamage`, taming & breeding).
 //!
-//! Verified against `ShooterGameServer.pdb`:
-//! - `APrimalCharacter::AdjustDamage` (`0x004b9f40`, armor mitigation at `0x004bc214..0x004bc27e`,
-//!   armor durability loss at `0x004bc337..0x004bc381`)
-//! - `UPrimalGameData::GlobalGeneralArmorRatingMultiplier` (`+0x0c34`) &
-//!   `GlobalGeneralArmorDegradationMultiplier` (`+0x0c28`)
-//! - `UDamageType::GeneralDamageArmorEffectiveness` (`+0x0040`) &
-//!   `ArmorDurabilityDegradationMultiplier` (`+0x0044`)
-//! - `APrimalDinoCharacter::GetAffinityIncreaseForFoodItem` (`0x00632850`)
+//! Audited 1:1 against decompiled `ShooterGameServer.exe` C++ source:
+//! - `APrimalCharacter::AdjustDamage` (`0x1404b9f40`: point/general armor mitigation before
+//!   `BoneDamageAdjusters`, `ConsumeArmorDurability` on pre-bone blocked damage)
+//! - `APrimalCharacter::TakeDamage` (`0x1404bc940`)
+//! - `APrimalDinoCharacter::AdjustDamage` (`0x1406962f0`: mate boost, dino resistance, rider imprint)
+//! - `APrimalDinoCharacter::TakeDamage` (`0x14060b830`: KO damage taming ineffectiveness, waking tame reset)
+//! - `UPrimalCharacterStatusComponent::GetMeleeDamageModifier` (`0x14057a740`)
+//! - `UPrimalCharacterStatusComponent::AdjustStatusValueModification` (`0x14056a6b0`: `1.33` fortitude factor)
+//! - `APrimalDinoCharacter::GetAffinityIncreaseForFoodItem` (`0x140632850`: `* 4.0` stock base rate)
+//! - `APrimalDinoCharacter::ServerTamedTick` / feeding (`TameIneffectivenessByAffinity / affinity_gain`)
+//! - `UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier` (`0x14056b8b0`)
+//! - `APrimalDinoCharacter::ServerUpdateBabyAge` (`0x1406c7c70`)
+//! - `APrimalDinoCharacter::ServerUpdateGestation` (`0x1406c8ef0`)
+//! - `APrimalDinoCharacter::IncrementImprintingQuality` (`0x1406d2740`)
+//! - `APrimalDinoCharacter::GetBabyCuddleInterval` (`0x1406d2380`)
 
 use crate::status::{CharacterStatus, Stat, StatMultipliers};
 
@@ -118,15 +126,21 @@ pub struct DamageInput {
     pub attacker_melee_display: f32,
     pub attacker_buff_damage_mult: f32,
     pub attacker_rider_imprint_quality: f32,
+    /// `APrimalDinoCharacter::bHasMateBoost` (`APrimalDinoCharacter::DealDamage` `0x140613700`: outgoing `MateBoostDamageGiveMultiplier = 1.33`).
+    pub attacker_mate_boosted: bool,
     pub victim_is_dino: bool,
     pub victim_armor: f32,
     pub victim_buff_receive_mult: f32,
     pub victim_rider_imprint_quality: f32,
+    /// `APrimalDinoCharacter::bHasMateBoost` (`0x1406962f0`: incoming `MateBoostDamageReceiveMultiplier = 0.67`).
+    pub victim_mate_boosted: bool,
     pub victim_resistance_mult: f32,
     /// Bone hit multiplier (`FBoneDamageAdjuster`, e.g., `3.0` headshot, `1.0` body, `0.25` shell).
     pub bone_multiplier: f32,
     /// `APrimalCharacter::GetDamageTorpidityIncreaseMultiplierScale` (default `1.0`).
     pub victim_torpor_scale: f32,
+    /// When `true`, uses `PointDamageArmorEffectiveness` (`0x1404bb900`); when `false`, `GeneralDamageArmorEffectiveness`.
+    pub is_point_damage: bool,
     pub damage_type: DamageTypeConfig,
 }
 
@@ -137,13 +151,16 @@ impl Default for DamageInput {
             attacker_melee_display: 1.0,
             attacker_buff_damage_mult: 1.0,
             attacker_rider_imprint_quality: 0.0,
+            attacker_mate_boosted: false,
             victim_is_dino: false,
             victim_armor: 0.0,
             victim_buff_receive_mult: 1.0,
             victim_rider_imprint_quality: 0.0,
+            victim_mate_boosted: false,
             victim_resistance_mult: 1.0,
             bone_multiplier: 1.0,
             victim_torpor_scale: 1.0,
+            is_point_damage: false,
             damage_type: DamageTypeConfig::default(),
         }
     }
@@ -164,7 +181,9 @@ pub struct DamageResult {
     pub over_time_torpor: f32,
 }
 
-/// Resolves combat damage, armor mitigation, armor durability loss, and torpor.
+/// Resolves combat damage, armor mitigation, armor durability loss, and torpor matching
+/// `APrimalCharacter::AdjustDamage` (`0x1404b9f40`), `APrimalDinoCharacter::AdjustDamage` (`0x1406962f0`),
+/// and `UPrimalCharacterStatusComponent::AdjustStatusValueModification` (`0x14056a6b0`).
 pub fn resolve_damage(
     input: &DamageInput,
     victim_fortitude: f32,
@@ -179,40 +198,60 @@ pub fn resolve_damage(
     if input.damage_type.is_melee {
         dmg *= input.attacker_melee_display.max(0.0);
     }
-    if input.damage_type.allow_bone_multiplier {
-        dmg *= input.bone_multiplier.max(0.0);
+    // Mate boost outgoing (`MateBoostDamageGiveMultiplier = 1.33`, `APrimalDinoCharacter::DealDamage` `0x140613700`).
+    if input.attacker_mate_boosted {
+        dmg *= 1.33;
     }
-    // Rider imprint outgoing damage bonus (`RiderMaxImprintingQualityDamageMultiplier` = +30%)
+    // Rider imprint outgoing damage bonus (`RiderMaxImprintingQualityDamageMultiplier = 1.3`, `0x14057a740`).
     let atk_imprint = input.attacker_rider_imprint_quality.clamp(0.0, 1.0);
-    dmg *= 1.0 + 0.3 * atk_imprint;
+    dmg *= (1.0 - atk_imprint) + atk_imprint * 1.3;
     dmg *= input.attacker_buff_damage_mult.max(0.0);
 
-    // Victim buffs & rider imprint damage reduction (`RiderMaxImprintingQualityDamageReduction` = -30%)
+    // Victim mate boost incoming (`MateBoostDamageReceiveMultiplier = 0.67`, `0x1406962f0`).
+    if input.victim_mate_boosted {
+        dmg *= 0.67;
+    }
+    // Victim rider imprint damage reduction (`RiderMaxImprintingQualityDamageReduction = 0.7`, `0x1406962f0`).
     let vic_imprint = input.victim_rider_imprint_quality.clamp(0.0, 1.0);
-    dmg *= 1.0 - 0.3 * vic_imprint;
+    dmg *= (1.0 - vic_imprint) + vic_imprint * 0.7;
     dmg *= input.victim_buff_receive_mult.max(0.0);
     if input.victim_resistance_mult > 0.0 {
         dmg /= input.victim_resistance_mult;
     }
 
-    let pre_armor = dmg;
+    // Exact C++ order (`APrimalCharacter::AdjustDamage` 0x1404b9f40, lines 1346-1495):
+    // 1. Armor mitigation & `ConsumeArmorDurability` run BEFORE `BoneDamageAdjusters`!
+    let pre_armor_before_bone = dmg;
     let rating_mult = if input.victim_is_dino {
         armor_cfg.saddle_armor_rating_mult
     } else {
         armor_cfg.player_armor_rating_mult
     };
-    let mit = armor_damage_multiplier(
-        input.victim_armor,
-        rating_mult,
-        input.damage_type.general_armor_effectiveness,
-    );
-    let final_damage = pre_armor * mit;
-    let blocked = (pre_armor - final_damage).max(0.0);
+    let armor_eff = if input.is_point_damage {
+        input.damage_type.point_armor_effectiveness
+    } else {
+        input.damage_type.general_armor_effectiveness
+    };
+    let mit = armor_damage_multiplier(input.victim_armor, rating_mult, armor_eff);
+    let post_armor_before_bone = pre_armor_before_bone * mit;
+    let blocked = (pre_armor_before_bone - post_armor_before_bone).max(0.0);
     let armor_durability_loss = blocked
         * input.damage_type.armor_durability_degradation_mult
         * armor_cfg.global_armor_degradation_mult;
 
-    let fort_div = 1.0 + victim_fortitude.max(0.0) * victim_fortitude_torpor_resistance.max(0.0);
+    // 2. `BoneDamageAdjusters` multiply damage AFTER armor mitigation & durability loss.
+    let bone_mult = if input.damage_type.allow_bone_multiplier {
+        input.bone_multiplier.max(0.0)
+    } else {
+        1.0
+    };
+    let pre_armor = pre_armor_before_bone * bone_mult;
+    let final_damage = post_armor_before_bone * bone_mult;
+
+    // Exact Fortitude torpor resistance (`AdjustStatusValueModification` 0x14056a6b0):
+    // 1.0 / (FortitudeTorpidityIncreaseResistance * 1.33 * max(Fortitude, 0.0) + 1.0)
+    let fort_div =
+        1.0 + victim_fortitude_torpor_resistance.max(0.0) * 1.33 * victim_fortitude.max(0.0);
     let torp_base = final_damage * input.victim_torpor_scale / fort_div;
     let instant_torpor = torp_base * input.damage_type.damage_torpidity_mult.max(0.0);
     let over_time_torpor = torp_base * input.damage_type.torpor_over_time_mult.max(0.0);
@@ -233,16 +272,30 @@ pub fn apply_damage_to_status(
     armor_cfg: &ArmorConfig,
     world_time: f64,
 ) -> DamageResult {
-    let fort = status.current_values[Stat::TemperatureFortitude.index()];
+    let fort = status.current_values[Stat::TemperatureFortitude.index()].max(0.0);
     let fort_res = status.defaults.fortitude_torpor_increase_resistance;
     let result = resolve_damage(input, fort, fort_res, armor_cfg);
     if result.final_damage > 0.0 {
         status.modify_stat(Stat::Health, -result.final_damage, world_time);
     }
     if result.instant_torpor > 0.0 {
-        status.modify_stat(Stat::Torpidity, result.instant_torpor, world_time);
+        let mut torp = result.instant_torpor;
+        if status.flags.starving {
+            torp *= status.defaults.starvation_torpor_mult;
+        }
+        if status.flags.dehydrated {
+            torp *= status.defaults.dehydration_torpor_mult;
+        }
+        if status.flags.injured {
+            torp *= status.defaults.injured_torpor_mult;
+        }
+        status.modify_stat(Stat::Torpidity, torp, world_time);
         let max_torp = status.max_values[Stat::Torpidity.index()];
-        let ko = if status.defaults.is_dino { max_torp } else { (max_torp * 0.25).min(50.0) };
+        let ko = if status.defaults.is_dino {
+            max_torp
+        } else {
+            (max_torp * 0.25).min(50.0) + (fort * 0.5).clamp(0.0, 199.0)
+        };
         if ko > 0.0 && status.current_values[Stat::Torpidity.index()] >= ko {
             status.flags.unconscious = true;
         }
@@ -277,10 +330,10 @@ impl TamingFoodPreference {
     }
 }
 
-/// Exact `APrimalDinoCharacter::GetAffinityIncreaseForFoodItem` (`0x00632850`).
+/// Exact `APrimalDinoCharacter::GetAffinityIncreaseForFoodItem` (`0x140632850`).
 ///
-/// The game multiplies by `TamingSpeedMultiplier * 2.0` (the constant at `0x1441BDFE0` is the
-/// ASE Evolution/2x base taming rate constant; callers pass `base_tame_rate = 1.0` or `2.0`).
+/// Stock v361.7 multiplies by `TamingSpeedMultiplier * 4.0` (callers pass `base_tame_rate = 4.0`
+/// for stock official rate, or `1.0` for raw unscaled affinity).
 #[inline]
 pub fn affinity_increase_for_food(
     pref: &TamingFoodPreference,
@@ -293,9 +346,9 @@ pub fn affinity_increase_for_food(
         pref.food_value * pref.food_effectiveness_mult * pref.item_affinity_mult
     };
     if pref.extra_food_mult > 0.0 && pref.extra_food_mult != 1.0 {
-        aff *= pref.extra_food_mult;
+        aff = aff * pref.extra_food_mult * pref.item_affinity_mult;
     }
-    aff * (taming_speed_mult * base_tame_rate)
+    aff * taming_speed_mult * base_tame_rate
 }
 
 /// Species taming configuration matching `APrimalDinoCharacter` taming fields.
@@ -305,9 +358,9 @@ pub struct TamingConfig {
     pub required_tame_affinity: f32,
     /// `RequiredTameAffinityPerBaseLevel`
     pub required_tame_affinity_per_base_level: f32,
-    /// `TameIneffectivenessByAffinity` — ineffectiveness added per feeding unit.
+    /// `TameIneffectivenessByAffinity` (`APrimalDinoCharacter::APrimalDinoCharacter` `0x1405ce5a0` CDO default `20.0`) — divided by affinity gained per bite.
     pub tame_ineffectiveness_by_affinity: f32,
-    /// `TameIneffectivenessModifierOnDamage` — multiplier for damage-induced effectiveness loss.
+    /// `TamingIneffectivenessModifierIncreaseByDamagePercent` — multiplier for `(raw_damage / max_health)`.
     pub damage_ineffectiveness_mult: f32,
     /// `MaxTamingEffectivenessBaseLevelMultiplier` (+0x07d0), standard ASE `0.5`.
     pub max_te_base_level_mult: f32,
@@ -316,12 +369,12 @@ pub struct TamingConfig {
 }
 
 impl TamingConfig {
-    /// Standard ASE Rex taming parameters.
+    /// Standard ASE Rex taming parameters (`TameIneffectivenessByAffinity = 20.0` per C++ CDO).
     pub const fn rex() -> Self {
         Self {
             required_tame_affinity: 1500.0,
             required_tame_affinity_per_base_level: 75.0,
-            tame_ineffectiveness_by_affinity: 0.0025,
+            tame_ineffectiveness_by_affinity: 20.0,
             damage_ineffectiveness_mult: 8.0,
             max_te_base_level_mult: 0.5,
             is_waking_tame: false,
@@ -418,9 +471,11 @@ impl TamingState {
         let gain = affinity_increase_for_food(pref, taming_speed_mult, base_tame_rate);
         self.current_affinity += gain;
 
-        // Higher food effectiveness produces less taming ineffectiveness per bite.
-        let eff_div = pref.food_effectiveness_mult.max(0.01);
-        self.ineffectiveness_modifier += self.config.tame_ineffectiveness_by_affinity / eff_div;
+        // Exact C++ formula (`APrimalDinoCharacter::ServerSleepingTick` `0x140631e00` / `TryMultiUse` `0x140672d20`):
+        // TameIneffectivenessModifier += TameIneffectivenessByAffinity / affinity_gain
+        if gain > 0.0 {
+            self.ineffectiveness_modifier += self.config.tame_ineffectiveness_by_affinity / gain;
+        }
 
         if self.current_affinity >= self.required_affinity() {
             self.tamed = true;
@@ -429,12 +484,19 @@ impl TamingState {
         false
     }
 
-    /// Applies taming effectiveness penalty when a knocked-out dino takes damage.
+    /// Applies taming effectiveness penalty when a knocked-out dino takes damage
+    /// (`APrimalDinoCharacter::TakeDamage` `0x14060b830`):
+    /// `TameIneffectivenessModifier += (raw_damage / MaxHealth) * TamingIneffectivenessModifierIncreaseByDamagePercent`.
+    /// For waking tames, taking damage resets `current_affinity` to `0.0`.
     pub fn on_damage_received(&mut self, damage: f32, max_health: f32) {
         if self.tamed || damage <= 0.0 || max_health <= 0.0 {
             return;
         }
-        let hp_frac = (damage / max_health).clamp(0.0, 10.0);
+        if self.config.is_waking_tame {
+            self.current_affinity = 0.0;
+            return;
+        }
+        let hp_frac = damage / max_health;
         self.ineffectiveness_modifier += hp_frac * self.config.damage_ineffectiveness_mult;
     }
 
@@ -517,14 +579,24 @@ impl BreedingState {
         self.baby_age >= 1.0
     }
 
-    /// Baby food drain multiplier (`1.0 + (1.0 - baby_age) * baby_extra_food_rate_mult`),
-    /// scaling smoothly from newborn high consumption down to `1.0` at adulthood.
+    /// Baby food drain multiplier matching `UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier`
+    /// (`0x14056b8b0`): linear interpolation `(1.0 - baby_age) * baby_extra_food_rate_mult + baby_age * 1.0`.
     #[inline]
     pub fn baby_food_consumption_multiplier(&self) -> f32 {
-        1.0 + (1.0 - self.baby_age.clamp(0.0, 1.0)) * self.baby_extra_food_rate_mult
+        let age = self.baby_age.clamp(0.0, 1.0);
+        (1.0 - age) * self.baby_extra_food_rate_mult + age
     }
 
-    /// Performs one cuddle/imprint interaction when `time_until_next_cuddle == 0.0`.
+    /// Baby max health/food cap fraction matching `APrimalDinoCharacter::ServerUpdateBabyAge`
+    /// (`0x1406c7c70`): `(1.0 - baby_age) * baby_max_health_percent + baby_age * 1.0` (default `0.1` at birth).
+    #[inline]
+    pub fn baby_stat_cap_fraction(&self, baby_max_health_percent: f32) -> f32 {
+        let age = self.baby_age.clamp(0.0, 1.0);
+        (1.0 - age) * baby_max_health_percent + age
+    }
+
+    /// Performs one cuddle/imprint interaction when `time_until_next_cuddle == 0.0`,
+    /// matching `APrimalDinoCharacter::IncrementImprintingQuality` (`0x1406d2740`).
     /// Returns the imprint quality gained.
     pub fn perform_cuddle(
         &mut self,
@@ -535,11 +607,13 @@ impl BreedingState {
         if self.baby_age >= 1.0 || self.time_until_next_cuddle > 0.0 {
             return 0.0;
         }
-        let total_mature_secs = 1.0 / (self.mature_speed * baby_mature_speed_mult.max(1e-6));
+        let mature_mult = baby_mature_speed_mult.max(0.0001);
+        let imprint_mult = baby_imprint_amount_mult.max(0.0001);
+        let total_mature_secs = 1.0 / (self.mature_speed * mature_mult);
         let expected_cuddles = (total_mature_secs / self.cuddle_interval_secs.max(1.0))
             .floor()
             .max(1.0);
-        let gain = (1.0 / expected_cuddles) * baby_imprint_amount_mult.max(0.0);
+        let gain = (1.0 / expected_cuddles) * imprint_mult;
         let prev = self.imprinting_quality;
         self.imprinting_quality = (prev + gain).min(imprint_limit.clamp(0.0, 1.0));
         self.time_until_next_cuddle = self.cuddle_interval_secs;

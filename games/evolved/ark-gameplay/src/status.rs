@@ -1,11 +1,24 @@
 //! Character & dino status and stat scaling (`UPrimalCharacterStatusComponent`).
 //!
-//! Verified against `ShooterGameServer.pdb`:
-//! - `UPrimalCharacterStatusComponent::RescaleMaxStat` (`0x0056d010`)
-//! - `UPrimalCharacterStatusComponent::RefreshInsulation` (`0x0056cf50`)
-//! - `UPrimalCharacterStatusComponent::RefreshTemperature` (`0x0056e190`)
-//! - `CharStatusScaleInsulation` (`0x0056e130`)
-//! - `UPrimalCharacterStatusComponent::GetMovementSpeedModifier` (`0x0057ac90`)
+//! Audited 1:1 against decompiled `ShooterGameServer.exe` C++ source:
+//! - `UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent` (`0x14055eb80`)
+//! - `UPrimalCharacterStatusComponent::TickStatus` (`0x140562300`)
+//! - `UPrimalCharacterStatusComponent::UpdateStatusValue` (`0x1405649d0`)
+//! - `UPrimalCharacterStatusComponent::AdjustStatusValueModification` (`0x14056a6b0`)
+//! - `UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier` (`0x14056b8b0`)
+//! - `UPrimalCharacterStatusComponent::ModifyCurrentStatusValue` (`0x14056be90`)
+//! - `UPrimalCharacterStatusComponent::RefreshInsulation` (`0x14056cf50`)
+//! - `UPrimalCharacterStatusComponent::RescaleMaxStat` (`0x14056d010`)
+//! - `CharStatusScaleInsulation` (`0x14056e130`)
+//! - `UPrimalCharacterStatusComponent::RefreshTemperature` (`0x14056e190`)
+//! - `UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue` (`0x14056ec70`)
+//! - `UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate` (`0x1405704b0`)
+//! - `UPrimalCharacterStatusComponent::GetMovementSpeedModifier` (`0x14057ac90`)
+//! - `UPrimalCharacterStatusComponent::GetJumpZModifier` (`0x14057b410`)
+//! - `UPrimalCharacterStatusComponent::ServerApplyLevelUp` (`0x14057be10`)
+//! - `UPrimalCharacterStatusComponent::SetTamed` (`0x14057f230`)
+//! - `UPrimalCharacterStatusComponent::ApplyTamingStatModifiers` (`0x14057f600`)
+//! - `UPrimalCharacterStatusComponent::AddExperience` (`0x140580d10`)
 //! - `UPrimalGameData::StatusValueDefinitions` (`+0x0078`, `FPrimalCharacterStatusValueDefinition` size 32)
 
 /// Number of ARK character/dino status values (`EPrimalCharacterStatusValue::MAX`).
@@ -247,17 +260,38 @@ pub struct StatusSpeciesDefaults {
     /// `DefaultHypothermicInsulation` (+0x07cc) & `DefaultHyperthermicInsulation` (+0x07c8).
     pub default_hypo_insulation: f32,
     pub default_hyper_insulation: f32,
+    /// `InsulationHypothermiaOffsetExponent` & `InsulationHypothermiaOffsetScaler` (`0x14055eb80`: 1.0, 0.1).
+    pub insulation_hypo_offset_exponent: f32,
+    pub insulation_hypo_offset_scaler: f32,
+    /// `InsulationHyperthermiaOffsetExponent` & `InsulationHyperthermiaOffsetScaler` (`0x14055eb80`: 1.0, 0.1).
+    pub insulation_hyper_offset_exponent: f32,
+    pub insulation_hyper_offset_scaler: f32,
+    /// `HypothermiaDecreaseFoodMultiplierBase` (1.5) & `PerDegree` (0.2) (`0x14055eb80`, `0x14056a6b0`).
+    pub hypo_food_drain_mult_base: f32,
+    pub hypo_food_drain_mult_per_degree: f32,
+    /// `HyperthermiaDecreaseWaterMultiplierBase` (1.5) & `PerDegree` (0.2) (`0x14055eb80`, `0x14056a6b0`).
+    pub hyper_water_drain_mult_base: f32,
+    pub hyper_water_drain_mult_per_degree: f32,
     /// `TorporExitPercentThreshold` (+0x0750) — fraction of max torpor to wake up.
     pub torpor_exit_percent_threshold: f32,
-    /// `KnockedOutTorpidityRecoveryRateMultiplier` (+0x0754).
+    /// `KnockedOutTorpidityRecoveryRateMultiplier` (+0x0754), C++ CDO default 3.0.
     pub knocked_out_torpor_recovery_mult: f32,
-    /// `FortitudeTorpidityDecreaseMultiplier` (+0x06ec).
+    /// `FortitudeTorpidityDecreaseMultiplier` (+0x06ec), C++ CDO default 0.012.
     pub fortitude_torpor_decrease_mult: f32,
-    /// `FortitudeTorpidityIncreaseResistance` (+0x06f0).
+    /// `FortitudeTorpidityIncreaseResistance` (+0x06f0), C++ CDO default 0.017.
     pub fortitude_torpor_increase_resistance: f32,
-    /// `WindedSpeedModifier` (+0x06a0), `InjuredSpeedModifier` (+0x06a8).
+    /// `StarvationTorpidityMultuplier`, `DehydrationTorpidityMultiplier`, `InjuredTorpidityIncreaseMultiplier` (2.0).
+    pub starvation_torpor_mult: f32,
+    pub dehydration_torpor_mult: f32,
+    pub injured_torpor_mult: f32,
+    /// `DehydrationStaminaRecoveryRate` (`0x14055eb80`: 4.0).
+    pub dehydration_stamina_recovery_rate: f32,
+    /// `WindedSpeedModifier` (+0x06a0, 0.7), `WindedSpeedModifierSwimmingOrFlying` (0.35), `InjuredSpeedModifier` (+0x06a8, 0.6).
     pub winded_speed_modifier: f32,
+    pub winded_speed_modifier_swimming_or_flying: f32,
     pub injured_speed_modifier: f32,
+    /// `bPreventJump` (`0x14057b410`).
+    pub prevent_jump: bool,
     /// `WeightSpeedDecreasePower` (+0x076c), `WeightJumpDecreasePower` (+0x0770).
     pub weight_speed_decrease_power: f32,
     pub weight_jump_decrease_power: f32,
@@ -266,6 +300,10 @@ pub struct StatusSpeciesDefaults {
     pub dehydration_hp_drain: f32,
     pub starvation_torpor_rate: f32,
     pub dehydration_torpor_rate: f32,
+    /// `MaxTamingEffectivenessBaseLevelMultiplier` (`0x14055eb80`: 0.5).
+    pub max_taming_effectiveness_base_level_mult: f32,
+    /// `BabyDinoStarvationHealthDecreaseRateMultiplier` (`0x14055eb80`: 14.0).
+    pub baby_dino_starvation_hp_drain_mult: f32,
 }
 
 impl StatusSpeciesDefaults {
@@ -327,39 +365,56 @@ impl StatusSpeciesDefaults {
             recovery_rate: recovery,
             recovery_rate_is_percent: [false; STAT_COUNT],
             time_to_recover_after_depletion: [0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            time_to_recover_after_decrease: [0.0, 0.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            moving_stamina_recovery_mult: 0.5,
-            running_stamina_drain: 6.0,
+            time_to_recover_after_decrease: [5.0, 0.75, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            moving_stamina_recovery_mult: 0.25,
+            running_stamina_drain: 5.0,
             walking_stamina_drain: 0.0,
             swimming_stamina_drain: 3.5,
-            jump_stamina_cost: 8.0,
-            oxygen_gain_rate: 15.0,
-            oxygen_drain_rate: 4.0,
-            suffocation_hp_pct_drain: 0.05,
+            jump_stamina_cost: 5.0,
+            // C++ CDO (0x14055eb80): UnsubmergedOxygenIncreaseSpeed = 0.3 (fraction of MaxOxygen/s).
+            oxygen_gain_rate: 0.3,
+            oxygen_drain_rate: 3.0,
+            suffocation_hp_pct_drain: 0.08,
             default_max_oxygen: 100.0,
             extra_oxygen_speed_stat_mult: 1.2,
-            tamed_land_dino_swim_effectiveness: 1.0,
+            tamed_land_dino_swim_effectiveness: 0.33,
             can_suffocate: true,
-            hypothermia_threshold: 0.0,
-            hyperthermia_threshold: 35.0,
-            hypo_hp_drain_base: 0.25,
-            hypo_hp_drain_per_degree: 0.05,
-            hyper_hp_drain_base: 0.25,
-            hyper_hp_drain_per_degree: 0.05,
+            hypothermia_threshold: 15.0,
+            hyperthermia_threshold: 30.0,
+            hypo_hp_drain_base: 0.1,
+            hypo_hp_drain_per_degree: 0.02,
+            hyper_hp_drain_base: 0.06,
+            hyper_hp_drain_per_degree: 0.015,
             default_hypo_insulation: 0.0,
             default_hyper_insulation: 0.0,
-            torpor_exit_percent_threshold: 0.25,
-            knocked_out_torpor_recovery_mult: 1.0,
-            fortitude_torpor_decrease_mult: 0.01,
-            fortitude_torpor_increase_resistance: 0.015,
-            winded_speed_modifier: 0.5,
-            injured_speed_modifier: 0.65,
-            weight_speed_decrease_power: 1.0,
+            insulation_hypo_offset_exponent: 1.0,
+            insulation_hypo_offset_scaler: 0.1,
+            insulation_hyper_offset_exponent: 1.0,
+            insulation_hyper_offset_scaler: 0.1,
+            hypo_food_drain_mult_base: 1.5,
+            hypo_food_drain_mult_per_degree: 0.2,
+            hyper_water_drain_mult_base: 1.5,
+            hyper_water_drain_mult_per_degree: 0.2,
+            torpor_exit_percent_threshold: 0.0,
+            knocked_out_torpor_recovery_mult: 3.0,
+            fortitude_torpor_decrease_mult: 0.012,
+            fortitude_torpor_increase_resistance: 0.017,
+            starvation_torpor_mult: 2.0,
+            dehydration_torpor_mult: 2.0,
+            injured_torpor_mult: 2.0,
+            dehydration_stamina_recovery_rate: 4.0,
+            winded_speed_modifier: 0.7,
+            winded_speed_modifier_swimming_or_flying: 0.35,
+            injured_speed_modifier: 0.6,
+            prevent_jump: false,
+            weight_speed_decrease_power: 12.0,
             weight_jump_decrease_power: 1.0,
-            starvation_hp_drain: 0.35,
-            dehydration_hp_drain: 0.35,
-            starvation_torpor_rate: 0.5,
-            dehydration_torpor_rate: 0.5,
+            starvation_hp_drain: 1.0,
+            dehydration_hp_drain: 1.0,
+            starvation_torpor_rate: 0.04,
+            dehydration_torpor_rate: 0.08,
+            max_taming_effectiveness_base_level_mult: 0.5,
+            baby_dino_starvation_hp_drain_mult: 14.0,
         }
     }
 
@@ -460,18 +515,18 @@ impl StatusSpeciesDefaults {
             recovery_rate: recovery,
             recovery_rate_is_percent: [false; STAT_COUNT],
             time_to_recover_after_depletion: [0.0; STAT_COUNT],
-            time_to_recover_after_decrease: [0.0; STAT_COUNT],
-            moving_stamina_recovery_mult: 0.5,
+            time_to_recover_after_decrease: [5.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            moving_stamina_recovery_mult: 0.25,
             running_stamina_drain: 15.0,
             walking_stamina_drain: 0.0,
             swimming_stamina_drain: 10.0,
             jump_stamina_cost: 0.0,
-            oxygen_gain_rate: 15.0,
+            oxygen_gain_rate: 0.3,
             oxygen_drain_rate: 3.0,
-            suffocation_hp_pct_drain: 0.05,
+            suffocation_hp_pct_drain: 0.08,
             default_max_oxygen: 150.0,
             extra_oxygen_speed_stat_mult: 0.5,
-            tamed_land_dino_swim_effectiveness: 0.5,
+            tamed_land_dino_swim_effectiveness: 0.33,
             can_suffocate: true,
             hypothermia_threshold: -1000.0,
             hyperthermia_threshold: 1000.0,
@@ -481,18 +536,34 @@ impl StatusSpeciesDefaults {
             hyper_hp_drain_per_degree: 0.0,
             default_hypo_insulation: 0.0,
             default_hyper_insulation: 0.0,
+            insulation_hypo_offset_exponent: 1.0,
+            insulation_hypo_offset_scaler: 0.1,
+            insulation_hyper_offset_exponent: 1.0,
+            insulation_hyper_offset_scaler: 0.1,
+            hypo_food_drain_mult_base: 1.5,
+            hypo_food_drain_mult_per_degree: 0.2,
+            hyper_water_drain_mult_base: 1.5,
+            hyper_water_drain_mult_per_degree: 0.2,
             torpor_exit_percent_threshold: 0.0,
-            knocked_out_torpor_recovery_mult: 1.0,
+            knocked_out_torpor_recovery_mult: 3.0,
             fortitude_torpor_decrease_mult: 0.0,
             fortitude_torpor_increase_resistance: 0.0,
-            winded_speed_modifier: 0.5,
-            injured_speed_modifier: 0.65,
-            weight_speed_decrease_power: 1.0,
+            starvation_torpor_mult: 2.0,
+            dehydration_torpor_mult: 2.0,
+            injured_torpor_mult: 2.0,
+            dehydration_stamina_recovery_rate: 4.0,
+            winded_speed_modifier: 0.7,
+            winded_speed_modifier_swimming_or_flying: 0.35,
+            injured_speed_modifier: 0.6,
+            prevent_jump: false,
+            weight_speed_decrease_power: 12.0,
             weight_jump_decrease_power: 1.0,
             starvation_hp_drain: 1.0,
             dehydration_hp_drain: 0.0,
             starvation_torpor_rate: 0.0,
             dehydration_torpor_rate: 0.0,
+            max_taming_effectiveness_base_level_mult: 0.5,
+            baby_dino_starvation_hp_drain_mult: 14.0,
         }
     }
 }
@@ -560,7 +631,25 @@ pub struct StatusTickResult {
     pub jump_z_modifier: f32,
 }
 
-/// Exact `CharStatusScaleInsulation` from `ShooterGameServer.exe` (`0x0056e130`).
+/// Signed power matching MSVC `powf(val, exp)` for `exp == 1.0` without producing `NaN` on negative bases.
+#[inline]
+fn signed_powf(base: f32, exp: f32) -> f32 {
+    if exp == 1.0 {
+        base
+    } else if base < 0.0 {
+        -base.abs().powf(exp)
+    } else {
+        base.powf(exp)
+    }
+}
+
+/// Exact `UVictoryCore::BPFLerpFast` (`0x141286a20`).
+#[inline]
+pub fn lerp_fast(a: f32, b: f32, alpha: f32) -> f32 {
+    (1.0 - alpha) * a + alpha * b
+}
+
+/// Exact `CharStatusScaleInsulation` from `ShooterGameServer.exe` (`0x14056e130`).
 #[inline]
 pub fn scale_insulation(value: f32, positive_scale: f32, negative_scale: f32) -> f32 {
     if value >= 0.0 {
@@ -568,6 +657,17 @@ pub fn scale_insulation(value: f32, positive_scale: f32, negative_scale: f32) ->
     } else {
         value * negative_scale
     }
+}
+
+/// XP source category matching `EXPType::Type` in `UPrimalCharacterStatusComponent::AddExperience` (`0x140580d10`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum XpType {
+    Generic,
+    Kill,
+    AlphaKill,
+    Harvest,
+    Craft,
+    Special,
 }
 
 /// Experience point ramp (`FLevelExperienceRamp` in `UPrimalGameData::LevelExperienceRamps`).
@@ -655,10 +755,16 @@ pub struct CharacterStatus {
     pub tamed_ineffectiveness_modifier: f32,
     /// `DinoImprintingQuality` (+0x0b6c) in `[0.0, 1.0]`.
     pub imprinting_quality: f32,
+    /// `OriginalMaxTorpor` (`0x1405704b0`) — CDO base torpor used for dino torpor decay power scaling.
+    pub original_max_torpor: f32,
     pub hypo_insulation: f32,
     pub hyper_insulation: f32,
+    /// Insulation-shifted thresholds computed by `RefreshTemperature` (`0x14056e190`).
+    pub effective_hypo_threshold: f32,
+    pub effective_hyper_threshold: f32,
     pub last_decreased_times: [f64; STAT_COUNT],
     pub last_depleted_times: [f64; STAT_COUNT],
+    pub last_increased_times: [f64; STAT_COUNT],
     pub flags: StatusFlags,
     pub infinite_stats: bool,
     pub infinite_weight: bool,
@@ -676,6 +782,9 @@ impl CharacterStatus {
         } else {
             1
         };
+        let original_max_torpor = defaults.base_max_values[Stat::Torpidity.index()].max(1.0);
+        let eff_hypo = defaults.hypothermia_threshold;
+        let eff_hyper = defaults.hyperthermia_threshold;
         let mut s = Self {
             base_level_max_values: defaults.base_max_values,
             max_values: defaults.base_max_values,
@@ -690,10 +799,14 @@ impl CharacterStatus {
             tamed_points: [0; STAT_COUNT],
             tamed_ineffectiveness_modifier: 0.0,
             imprinting_quality: 0.0,
+            original_max_torpor,
             hypo_insulation: 0.0,
             hyper_insulation: 0.0,
+            effective_hypo_threshold: eff_hypo,
+            effective_hyper_threshold: eff_hyper,
             last_decreased_times: [-1e9; STAT_COUNT],
             last_depleted_times: [-1e9; STAT_COUNT],
+            last_increased_times: [-1e9; STAT_COUNT],
             flags: StatusFlags::default(),
             infinite_stats: false,
             infinite_weight: false,
@@ -877,6 +990,32 @@ impl CharacterStatus {
         (added, after_levels.saturating_sub(before_levels))
     }
 
+    /// Stock `UPrimalCharacterStatusComponent::AddExperience` (`0x140580d10`) scaling:
+    /// applies the hardcoded `4.0` baseline multiplier, `ServerRules::xp_multiplier`,
+    /// the category multiplier (`XpType`), and `buff_xp_mult`, then adds clamped XP.
+    pub fn add_experience_scaled(
+        &mut self,
+        base_amount: f32,
+        xp_type: XpType,
+        rules: &crate::ServerRules,
+        buff_xp_mult: f32,
+        ramp: &XpRamp,
+    ) -> (f32, u16) {
+        if base_amount <= 0.0 || !self.allow_level_ups {
+            return (0.0, 0);
+        }
+        let mut mult = rules.xp_multiplier * 4.0;
+        mult *= match xp_type {
+            XpType::Generic => rules.generic_xp_multiplier,
+            XpType::Kill | XpType::AlphaKill => rules.kill_xp_multiplier,
+            XpType::Harvest => rules.harvest_xp_multiplier,
+            XpType::Craft => rules.craft_xp_multiplier,
+            XpType::Special => rules.special_xp_multiplier,
+        };
+        mult *= buff_xp_mult.max(0.0);
+        self.add_experience(base_amount * mult, ramp)
+    }
+
     /// Unspent level-up points available given current XP and spent `extra_character_level`.
     pub fn available_level_ups(&self, ramp: &XpRamp) -> u16 {
         ramp.extra_levels_for_xp(self.experience_points)
@@ -918,7 +1057,8 @@ impl CharacterStatus {
         true
     }
 
-    /// Modifies a current status value (clamped to `[0, max]` except Temperature & Weight).
+    /// Modifies a current status value matching `UPrimalCharacterStatusComponent::ModifyCurrentStatusValue`
+    /// (`0x14056be90`) and `AdjustStatusValueModification` (`0x14056a6b0`).
     /// Returns the actual applied delta.
     pub fn modify_stat(&mut self, stat: Stat, delta: f32, world_time: f64) -> f32 {
         let i = stat.index();
@@ -935,7 +1075,9 @@ impl CharacterStatus {
         };
         self.current_values[i] = next;
         let actual = next - prev;
-        if actual < 0.0 {
+        if actual > 0.0 {
+            self.last_increased_times[i] = world_time;
+        } else if actual < 0.0 {
             self.last_decreased_times[i] = world_time;
             if next <= 0.0 {
                 self.last_depleted_times[i] = world_time;
@@ -944,67 +1086,104 @@ impl CharacterStatus {
         actual
     }
 
-    /// Computes movement speed modifier matching `UPrimalCharacterStatusComponent::GetMovementSpeedModifier`
-    /// (`0x0057ac90`): base speed stat, encumbrance curve, injured/winded penalties, and swim oxygen bonus.
-    pub fn movement_speed_modifier(&self, is_swimming: bool) -> f32 {
-        let mut speed = self.display_max(Stat::SpeedMultiplier).max(0.0);
-
-        // Encumbrance (weight >= 85% slows down linearly/power to 0 at >= 100%)
-        if !self.infinite_weight {
-            let max_w = self.max_values[Stat::Weight.index()];
-            if max_w > 0.0 {
-                let frac = self.current_values[Stat::Weight.index()] / max_w;
-                if frac >= 1.0 {
-                    return 0.0;
-                } else if frac > 0.85 {
-                    let t = ((1.0 - frac) / 0.15).clamp(0.0, 1.0);
-                    speed *= t.powf(self.defaults.weight_speed_decrease_power.max(0.01));
-                }
+    /// Adjusts a torpor modification according to `UPrimalCharacterStatusComponent::AdjustStatusValueModification`
+    /// (`0x14056a6b0`):
+    /// - Positive torpor: multiplied by `StarvationTorpidityMultuplier`, `DehydrationTorpidityMultiplier`,
+    ///   `InjuredTorpidityIncreaseMultiplier`, and `1 / (FortitudeTorpidityIncreaseResistance * 1.33 * max(Fort, 0) + 1)`.
+    /// - Negative torpor: multiplied by `(FortitudeTorpidityDecreaseMultiplier * 1.33 * max(Fort, 0) + 1)`.
+    #[inline]
+    pub fn adjust_torpor_delta(&self, mut delta: f32) -> f32 {
+        let fort = self.current_values[Stat::TemperatureFortitude.index()].max(0.0);
+        if delta > 0.0 {
+            if self.flags.starving {
+                delta *= self.defaults.starvation_torpor_mult;
             }
+            if self.flags.dehydrated {
+                delta *= self.defaults.dehydration_torpor_mult;
+            }
+            if self.flags.injured {
+                delta *= self.defaults.injured_torpor_mult;
+            }
+            delta *= 1.0 / (self.defaults.fortitude_torpor_increase_resistance * 1.33 * fort + 1.0);
+        } else if delta < 0.0 {
+            delta *= self.defaults.fortitude_torpor_decrease_mult * 1.33 * fort + 1.0;
         }
+        delta
+    }
+
+    /// Computes movement speed modifier matching `UPrimalCharacterStatusComponent::GetMovementSpeedModifier`
+    /// (`0x14057ac90`): base speed stat, power-law weight encumbrance with `< 0.1 -> 0.0` cutoff,
+    /// injured/winded penalties, and swim oxygen bonus.
+    pub fn movement_speed_modifier(&self, is_swimming: bool) -> f32 {
+        let is_tamed_land_dino_swimming = self.defaults.is_dino && self.is_tamed && is_swimming;
+        let base_raw = if is_tamed_land_dino_swimming {
+            lerp_fast(
+                1.0,
+                self.current_values[Stat::SpeedMultiplier.index()],
+                self.defaults.tamed_land_dino_swim_effectiveness,
+            )
+        } else {
+            self.current_values[Stat::SpeedMultiplier.index()]
+        };
+        let mut speed = (base_raw + 1.0).max(0.0);
 
         if self.flags.winded {
-            speed *= self.defaults.winded_speed_modifier;
+            speed *= if is_swimming {
+                self.defaults.winded_speed_modifier_swimming_or_flying
+            } else {
+                self.defaults.winded_speed_modifier
+            };
         }
         if self.flags.injured {
             speed *= self.defaults.injured_speed_modifier;
         }
 
-        // Swim oxygen speed bonus (0x0057b1c4..0x0057b2b5)
+        // Exact C++ weight encumbrance (0x14057ac90):
+        // speed *= 1.0 - powf(min(weight / max_weight, 1.0), WeightSpeedDecreasePower)
+        // if speed < 0.1 { speed = 0.0 }
+        if !self.infinite_weight {
+            let max_w = self.max_values[Stat::Weight.index()];
+            if max_w > 0.0 {
+                let frac = (self.current_values[Stat::Weight.index()] / max_w).clamp(0.0, 1.0);
+                speed *= 1.0 - frac.powf(self.defaults.weight_speed_decrease_power.max(0.01));
+            }
+        }
+        if speed < 0.1 {
+            speed = 0.0;
+        }
+
+        // Swim oxygen speed bonus (0x14057b1c4..0x14057b2b5)
         if is_swimming && self.defaults.can_suffocate && self.defaults.default_max_oxygen > 0.0 {
             let extra_o2 =
                 (self.max_values[Stat::Oxygen.index()] / self.defaults.default_max_oxygen - 1.0)
                     .max(0.0);
-            let swim_mult = 1.0 + self.defaults.extra_oxygen_speed_stat_mult * extra_o2;
-            let eff = if self.defaults.is_dino {
-                1.0 + (swim_mult - 1.0) * self.defaults.tamed_land_dino_swim_effectiveness
-            } else {
-                swim_mult
-            };
-            speed *= eff;
+            let mut swim_mult = 1.0 + self.defaults.extra_oxygen_speed_stat_mult * extra_o2;
+            if is_tamed_land_dino_swimming {
+                swim_mult = lerp_fast(
+                    1.0,
+                    swim_mult,
+                    self.defaults.tamed_land_dino_swim_effectiveness,
+                );
+            }
+            speed *= swim_mult;
         }
 
         speed
     }
 
-    /// Computes jump Z velocity modifier under encumbrance (`WeightJumpDecreasePower` +0x0770).
+    /// Computes jump Z velocity modifier matching `UPrimalCharacterStatusComponent::GetJumpZModifier`
+    /// (`0x14057b410`): `0.0` if jumping is prevented or immobile, otherwise `1.0`.
     pub fn jump_z_modifier(&self) -> f32 {
-        if self.infinite_weight {
-            return 1.0;
+        if self.defaults.prevent_jump {
+            return 0.0;
         }
-        let max_w = self.max_values[Stat::Weight.index()];
-        if max_w <= 0.0 {
-            return 1.0;
+        if !self.infinite_weight {
+            let max_w = self.max_values[Stat::Weight.index()];
+            if max_w > 0.0 && self.current_values[Stat::Weight.index()] / max_w >= 1.0 {
+                return 0.0;
+            }
         }
-        let frac = self.current_values[Stat::Weight.index()] / max_w;
-        if frac >= 1.0 {
-            0.0
-        } else if frac > 0.85 {
-            let t = ((1.0 - frac) / 0.15).clamp(0.0, 1.0);
-            t.powf(self.defaults.weight_jump_decrease_power.max(0.01))
-        } else {
-            1.0
-        }
+        1.0
     }
 
     /// Consumes jump stamina (`OnJumped`). Returns `false` if not enough stamina.
@@ -1042,48 +1221,59 @@ impl CharacterStatus {
         self.flags.encumbered = weight_frac > 0.85;
         self.flags.immobile = weight_frac >= 1.0;
 
-        // 2. Refresh insulation & effective temperature (0x0056e190)
-        // Fortitude adds +4.5 hypo and +4.5 hyper insulation per point in ASE.
+        // 2. Refresh insulation & temperature thresholds (`RefreshTemperature` 0x14056e190):
+        // Fortitude adds `max(fort, 0) * 2.0`, and total insulation is scaled by `1.125`.
         let fort = self.current_values[Stat::TemperatureFortitude.index()].max(0.0);
-        let fort_insul = fort * 4.5;
-        self.hypo_insulation = scale_insulation(
+        let fort_insul = fort * 2.0;
+        self.hypo_insulation = (scale_insulation(
             self.defaults.default_hypo_insulation,
             input.world_hypo_pos_scale,
             input.world_hypo_neg_scale,
         ) + input.armor_hypo_insulation
             + input.buff_hypo_insulation
-            + fort_insul;
-        self.hyper_insulation = scale_insulation(
+            + fort_insul)
+            * 1.125;
+        self.hyper_insulation = (scale_insulation(
             self.defaults.default_hyper_insulation,
             input.world_hyper_pos_scale,
             input.world_hyper_neg_scale,
         ) + input.armor_hyper_insulation
             + input.buff_hyper_insulation
-            + fort_insul;
+            + fort_insul)
+            * 1.125;
 
-        // Effective temperature pulls ambient toward comfort range [hypo_thresh, hyper_thresh]
-        // by insulation * 0.06 degrees C per insulation point (ASE insulation scaling).
-        let eff_temp = if input.ambient_temperature_c < self.defaults.hypothermia_threshold {
-            (input.ambient_temperature_c + self.hypo_insulation * 0.06)
-                .min(self.defaults.hypothermia_threshold)
-        } else if input.ambient_temperature_c > self.defaults.hyperthermia_threshold {
-            (input.ambient_temperature_c - self.hyper_insulation * 0.06)
-                .max(self.defaults.hyperthermia_threshold)
-        } else {
-            input.ambient_temperature_c
-        };
+        // Insulation shifts the hypothermia/hyperthermia temperature thresholds via power-law
+        // (`RefreshTemperature` 0x14056e190):
+        //   hypo_thresh  = base_hypo  - powf(hypo_insul, exp) * scaler
+        //   hyper_thresh = base_hyper + powf(hyper_insul, exp) * scaler
+        let eff_hypo_thresh = self.defaults.hypothermia_threshold
+            - signed_powf(
+                self.hypo_insulation,
+                self.defaults.insulation_hypo_offset_exponent,
+            ) * self.defaults.insulation_hypo_offset_scaler;
+        let eff_hyper_thresh = self.defaults.hyperthermia_threshold
+            + signed_powf(
+                self.hyper_insulation,
+                self.defaults.insulation_hyper_offset_exponent,
+            ) * self.defaults.insulation_hyper_offset_scaler;
+        self.effective_hypo_threshold = eff_hypo_thresh;
+        self.effective_hyper_threshold = eff_hyper_thresh;
+
+        // CurrentStatusValues[Temperature] stores the ambient temperature (`RefreshTemperature` 0x14056e190).
+        let eff_temp = input.ambient_temperature_c;
         self.current_values[Stat::Temperature.index()] = eff_temp;
         res.effective_temperature_c = eff_temp;
 
         self.flags.hypothermic = !self.defaults.dont_use_value[Stat::Temperature.index()]
-            && eff_temp < self.defaults.hypothermia_threshold;
+            && eff_temp < eff_hypo_thresh;
         self.flags.hyperthermic = !self.defaults.dont_use_value[Stat::Temperature.index()]
-            && eff_temp > self.defaults.hyperthermia_threshold;
+            && eff_temp > eff_hyper_thresh;
 
-        // 3. Stamina drain vs recovery
+        // 3. Stamina drain vs recovery (`TickStatus` 0x140562300, `GetStatusValueRecoveryRate` 0x1405704b0)
         let stam_idx = Stat::Stamina.index();
-        let stam_drain = if input.is_swimming && input.is_moving {
-            self.defaults.swimming_stamina_drain
+        let stam_drain = if input.is_swimming {
+            let swim_scale = if input.is_moving { 1.0 } else { 0.25 };
+            self.defaults.swimming_stamina_drain * swim_scale
         } else if input.is_running && input.is_moving {
             self.defaults.running_stamina_drain
         } else if input.is_moving {
@@ -1094,8 +1284,15 @@ impl CharacterStatus {
 
         if stam_drain > 0.0 {
             self.modify_stat(Stat::Stamina, -stam_drain * dt, input.world_time);
-        } else if self.can_recover(Stat::Stamina, input.world_time) {
-            let mut rate = self.recovery_rate_for(Stat::Stamina);
+        } else if !self.flags.injured
+            && !self.flags.unconscious
+            && self.can_recover(Stat::Stamina, input.world_time)
+        {
+            let mut rate = if self.flags.dehydrated {
+                self.defaults.dehydration_stamina_recovery_rate
+            } else {
+                self.recovery_rate_for(Stat::Stamina)
+            };
             if input.is_moving {
                 rate *= self.defaults.moving_stamina_recovery_mult;
             }
@@ -1107,7 +1304,8 @@ impl CharacterStatus {
             || (self.flags.winded
                 && self.current_values[stam_idx] < self.max_values[stam_idx] * 0.25);
 
-        // 4. Oxygen drain / recovery & suffocation
+        // 4. Oxygen drain / recovery & suffocation (`TickStatus` 0x140562300)
+        // UnsubmergedOxygenIncreaseSpeed is multiplied by MaxStatusValues[Oxygen] * dt.
         if self.defaults.can_suffocate {
             if input.is_submerged {
                 self.modify_stat(
@@ -1116,7 +1314,9 @@ impl CharacterStatus {
                     input.world_time,
                 );
             } else {
-                self.modify_stat(Stat::Oxygen, self.defaults.oxygen_gain_rate * dt, input.world_time);
+                let gain =
+                    self.defaults.oxygen_gain_rate * self.max_values[Stat::Oxygen.index()] * dt;
+                self.modify_stat(Stat::Oxygen, gain, input.world_time);
             }
             self.flags.suffocating =
                 input.is_submerged && self.current_values[Stat::Oxygen.index()] <= 0.0;
@@ -1128,27 +1328,36 @@ impl CharacterStatus {
         }
 
         // 5. Food & Water passive drain + starvation / dehydration penalties
+        // (`TickStatus` 0x140562300, `AdjustStatusValueModification` 0x14056a6b0)
         if !self.defaults.dont_use_value[Stat::Food.index()] {
-            let food_delta = self.recovery_rate_for(Stat::Food) * input.buff_food_consumption_mult * dt;
+            let mut food_mult = input.buff_food_consumption_mult;
+            if !self.defaults.is_dino && self.flags.hypothermic {
+                let deg = (eff_hypo_thresh - eff_temp).max(0.0);
+                food_mult *= self.defaults.hypo_food_drain_mult_base
+                    + self.defaults.hypo_food_drain_mult_per_degree * deg;
+            }
+            let food_delta = self.recovery_rate_for(Stat::Food) * food_mult * dt;
             if food_delta != 0.0 {
                 self.modify_stat(Stat::Food, food_delta, input.world_time);
             }
             self.flags.starving = self.current_values[Stat::Food.index()] <= 0.0;
             if self.flags.starving {
                 self.modify_stat(Stat::Health, -self.defaults.starvation_hp_drain * dt, input.world_time);
-                if self.defaults.starvation_torpor_rate > 0.0 {
-                    self.modify_stat(
-                        Stat::Torpidity,
-                        self.defaults.starvation_torpor_rate * dt,
-                        input.world_time,
-                    );
+                if self.defaults.starvation_torpor_rate > 0.0 && !self.flags.unconscious {
+                    let torp = self.adjust_torpor_delta(self.defaults.starvation_torpor_rate * dt);
+                    self.modify_stat(Stat::Torpidity, torp, input.world_time);
                 }
             }
         }
 
         if !self.defaults.dont_use_value[Stat::Water.index()] {
-            let water_delta =
-                self.recovery_rate_for(Stat::Water) * input.buff_water_consumption_mult * dt;
+            let mut water_mult = input.buff_water_consumption_mult;
+            if self.flags.hyperthermic {
+                let deg = (eff_temp - eff_hyper_thresh).max(0.0);
+                water_mult *= self.defaults.hyper_water_drain_mult_base
+                    + self.defaults.hyper_water_drain_mult_per_degree * deg;
+            }
+            let water_delta = self.recovery_rate_for(Stat::Water) * water_mult * dt;
             if water_delta != 0.0 {
                 self.modify_stat(Stat::Water, water_delta, input.world_time);
             }
@@ -1159,31 +1368,31 @@ impl CharacterStatus {
                     -self.defaults.dehydration_hp_drain * dt,
                     input.world_time,
                 );
-                if self.defaults.dehydration_torpor_rate > 0.0 {
-                    self.modify_stat(
-                        Stat::Torpidity,
-                        self.defaults.dehydration_torpor_rate * dt,
-                        input.world_time,
-                    );
+                if self.defaults.dehydration_torpor_rate > 0.0 && !self.flags.unconscious {
+                    let torp = self.adjust_torpor_delta(self.defaults.dehydration_torpor_rate * dt);
+                    self.modify_stat(Stat::Torpidity, torp, input.world_time);
                 }
             }
         }
 
-        // 6. Temperature HP drain (hypo / hyperthermia)
+        // 6. Temperature HP drain (`TickStatus` 0x140562300 @ 0x140563074..0x14056322f):
+        // Wildcard computes `dt * -Base + -PerDegree * excess_degrees` (PerDegree is not scaled by dt).
         if self.flags.hypothermic {
-            let deg = (self.defaults.hypothermia_threshold - eff_temp).max(0.0);
-            let drain = self.defaults.hypo_hp_drain_base + self.defaults.hypo_hp_drain_per_degree * deg;
-            self.modify_stat(Stat::Health, -drain * dt, input.world_time);
+            let deg = (eff_hypo_thresh - eff_temp).max(0.0);
+            let loss =
+                self.defaults.hypo_hp_drain_base * dt + self.defaults.hypo_hp_drain_per_degree * deg;
+            self.modify_stat(Stat::Health, -loss, input.world_time);
         } else if self.flags.hyperthermic {
-            let deg = (eff_temp - self.defaults.hyperthermia_threshold).max(0.0);
-            let drain =
-                self.defaults.hyper_hp_drain_base + self.defaults.hyper_hp_drain_per_degree * deg;
-            self.modify_stat(Stat::Health, -drain * dt, input.world_time);
+            let deg = (eff_temp - eff_hyper_thresh).max(0.0);
+            let loss = self.defaults.hyper_hp_drain_base * dt
+                + self.defaults.hyper_hp_drain_per_degree * deg;
+            self.modify_stat(Stat::Health, -loss, input.world_time);
         }
 
-        // 7. Natural Health regeneration (only when not starving/dehydrated/suffocating)
+        // 7. Natural Health regeneration (`GetStatusValueRecoveryRate` 0x1405704b0:
+        // returns 0.0 when Starving or KnockedOut).
         if !self.flags.starving
-            && !self.flags.dehydrated
+            && !self.flags.unconscious
             && !self.flags.suffocating
             && self.can_recover(Stat::Health, input.world_time)
         {
@@ -1202,30 +1411,67 @@ impl CharacterStatus {
         }
 
         // 9. Torpor decay & unconsciousness transitions
+        // (`UpdateStatusValue` 0x1405649d0, `UpdatedCurrentStatusValue` 0x14056ec70,
+        //  `GetStatusValueRecoveryRate` 0x1405704b0, `AdjustStatusValueModification` 0x14056a6b0)
         let was_unconscious = self.flags.unconscious;
         let max_torp = self.max_values[Stat::Torpidity.index()];
         let ko_threshold = if self.defaults.is_dino {
             max_torp
         } else {
-            // Players fall unconscious at 50 torpor (25% of 200 max) in ASE.
-            (max_torp * 0.25).min(50.0)
+            // Players knock out at 50 + clamp(Fortitude * 0.5, 0.0, 199.0) (`0x14056ec70`).
+            let fort_bonus = (fort * 0.5).clamp(0.0, 199.0);
+            (max_torp * 0.25).min(50.0) + fort_bonus
         };
-        if !was_unconscious && self.current_values[Stat::Torpidity.index()] >= ko_threshold && ko_threshold > 0.0 {
+        if !was_unconscious
+            && self.current_values[Stat::Torpidity.index()] >= ko_threshold
+            && ko_threshold > 0.0
+        {
             self.flags.unconscious = true;
             res.fell_unconscious = true;
         }
-        let mut torp_rate = self.recovery_rate_for(Stat::Torpidity);
-        if self.flags.unconscious {
-            torp_rate *= self.defaults.knocked_out_torpor_recovery_mult;
+        // Torpor decay delay: must wait max(TimeToRecoverAfterDecrease[Torpidity], 1.0) after last increase.
+        let torp_delay =
+            self.defaults.time_to_recover_after_decrease[Stat::Torpidity.index()].max(1.0) as f64;
+        let decay_ready_at = self.last_increased_times[Stat::Torpidity.index()] + torp_delay;
+        let effective_end = input.world_time + dt as f64;
+        let decay_dt = if input.world_time >= decay_ready_at {
+            dt
+        } else if effective_end > decay_ready_at {
+            (effective_end - decay_ready_at) as f32
+        } else {
+            0.0
+        };
+        if decay_dt > 0.0 && self.current_values[Stat::Torpidity.index()] > 0.0 {
+            let mut torp_rate = self.recovery_rate_for(Stat::Torpidity);
+            let orig_torp = self.original_max_torpor.max(1.0);
+            let torp_ratio = (max_torp / orig_torp).max(0.0);
+            if self.flags.unconscious {
+                torp_rate *= self.defaults.knocked_out_torpor_recovery_mult;
+                if self.defaults.is_dino {
+                    let exp = if self.is_tamed { 1.0 } else { 0.525 };
+                    torp_rate *= torp_ratio.powf(exp);
+                }
+            } else if self.flags.starving || self.flags.dehydrated {
+                // Conscious torpor does not recover while starving or dehydrated (`0x1405704b0`).
+                torp_rate = 0.0;
+            } else if self.defaults.is_dino {
+                torp_rate *=
+                    self.defaults.knocked_out_torpor_recovery_mult * torp_ratio.powf(0.625);
+            }
+            if torp_rate != 0.0 {
+                let adj = self.adjust_torpor_delta(torp_rate * decay_dt);
+                self.modify_stat(Stat::Torpidity, adj, input.world_time);
+            }
         }
-        if torp_rate < 0.0 && fort > 0.0 {
-            torp_rate *= 1.0 + fort * self.defaults.fortitude_torpor_decrease_mult;
-        }
-        if torp_rate != 0.0 {
-            self.modify_stat(Stat::Torpidity, torp_rate * dt, input.world_time);
-        }
-        let wake_threshold = max_torp * self.defaults.torpor_exit_percent_threshold;
-        if self.flags.unconscious && self.current_values[Stat::Torpidity.index()] <= wake_threshold {
+        // Wakeup (`0x14056ec70` lines 13528-13536):
+        // if TorporExitPercentThreshold > 0, wake when cur/max <= thresh; else wake when cur <= 0.
+        let should_wake = if self.defaults.torpor_exit_percent_threshold > 0.0 && max_torp > 0.0 {
+            self.current_values[Stat::Torpidity.index()] / max_torp
+                <= self.defaults.torpor_exit_percent_threshold
+        } else {
+            self.current_values[Stat::Torpidity.index()] <= 0.0
+        };
+        if self.flags.unconscious && should_wake {
             self.flags.unconscious = false;
             res.woke_up = true;
         }
