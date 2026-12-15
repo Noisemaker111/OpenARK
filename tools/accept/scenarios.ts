@@ -62,7 +62,7 @@ export function bootFacts(boot: string): BootFacts {
     sha12: active?.[2] ?? null,
     hooks: Number(active?.[3] ?? 0),
     loadfix: boot.split("\n").filter((l) => /loadfix: .*(active|installed|folds)/.test(l)).length,
-    modPanel: /mod_panel: hooked GetModDownloadStatus/.test(boot),
+    modPanel: /(?:mod_panel|join\/native_hide): hooked GetModDownloadStatus/.test(boot),
     chat: /chat: OpenARK chat replaces ARK's chat box/.test(boot),
   };
 }
