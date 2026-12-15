@@ -47,6 +47,258 @@ fn is_arkmods_command(text: &str) -> bool {
         && (t.len() == 7 || t.as_bytes()[7].is_ascii_whitespace())
 }
 
+/// Decoded `ServerProcessNetExecCommand(forActor, CommandName, FBPNetExecParams)`
+/// (Stage 88.54): all 10 `FBPNetExecParams` fields in `gen_layouts` order
+/// (`IntParam1..3, FloatParam1..3, ObjParam1..3, StringParam1`) preserved verbatim
+/// for `BpRpcBridge::handle_net_exec_command` (S+ pull/teleporter payloads).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecodedNetExecCommand {
+    pub command_name: String,
+    pub target_guid: Option<NetworkGuid>,
+    pub params: BpNetExecParams,
+}
+
+fn prop_to_i32(v: &PropValue) -> i32 {
+    match v {
+        PropValue::Int8(x) => i32::from(*x),
+        PropValue::Int16(x) => i32::from(*x),
+        PropValue::Int32(x) => *x,
+        PropValue::Int64(x) => *x as i32,
+        PropValue::UInt16(x) => i32::from(*x),
+        PropValue::UInt32(x) => *x as i32,
+        PropValue::UInt64(x) => *x as i32,
+        PropValue::Byte(b) => i32::from(*b),
+        PropValue::Bool(b) => i32::from(*b),
+        PropValue::Float(f) => *f as i32,
+        PropValue::Double(f) => *f as i32,
+        _ => 0,
+    }
+}
+
+fn prop_to_f32(v: &PropValue) -> f32 {
+    match v {
+        PropValue::Float(f) => *f,
+        PropValue::Double(f) => *f as f32,
+        other => prop_to_i32(other) as f32,
+    }
+}
+
+fn prop_to_name_string(v: &PropValue) -> Option<String> {
+    match v {
+        PropValue::Str(s) => Some(s.clone()),
+        PropValue::Name(NetName::Dynamic { name, .. }) => Some(name.clone()),
+        PropValue::Name(NetName::Hardcoded(i)) => Some(format!("Hardcoded({i})")),
+        _ => None,
+    }
+}
+
+/// Decodes one `ServerProcessNetExecCommand` argument list. Positional layout is
+/// authoritative (`args[0]=forActor`, `args[1]=CommandName`, `args[2]=ExecParams`
+/// struct); fallbacks scan for the first object/name/struct when a sender packs a
+/// reduced argument list. `resolve_obj` maps a network object ref to its VM object.
+pub fn decode_net_exec_command(
+    args: &[PropValue],
+    resolve_obj: &mut dyn FnMut(NetworkGuid) -> Option<ark_bpvm::ObjectId>,
+) -> DecodedNetExecCommand {
+    let target_guid = match args.first() {
+        Some(PropValue::Object(g)) => Some(*g),
+        _ => args.iter().find_map(|a| match a {
+            PropValue::Object(g) => Some(*g),
+            _ => None,
+        }),
+    };
+    let command_name = prop_to_name_string(args.get(1).unwrap_or(&PropValue::Bool(false)))
+        .or_else(|| args.iter().find_map(prop_to_name_string))
+        .unwrap_or_default();
+    let fields: &[PropValue] = match args.get(2) {
+        Some(PropValue::Struct(fields)) => fields,
+        _ => args
+            .iter()
+            .find_map(|a| match a {
+                PropValue::Struct(fields) if fields.len() >= 7 => Some(fields.as_slice()),
+                _ => None,
+            })
+            .unwrap_or(&[]),
+    };
+    let field = |i: usize| fields.get(i);
+    let mut obj_param = |i: usize| -> Option<ark_bpvm::ObjectId> {
+        match field(i) {
+            Some(PropValue::Object(g)) | Some(PropValue::NetworkGuid(g)) => resolve_obj(*g),
+            _ => None,
+        }
+    };
+    let zero = PropValue::Bool(false);
+    let params = BpNetExecParams {
+        int_param1: field(0).map(prop_to_i32).unwrap_or(0),
+        int_param2: field(1).map(prop_to_i32).unwrap_or(0),
+        int_param3: field(2).map(prop_to_i32).unwrap_or(0),
+        float_param1: field(3).map(prop_to_f32).unwrap_or(0.0),
+        float_param2: field(4).map(prop_to_f32).unwrap_or(0.0),
+        float_param3: field(5).map(prop_to_f32).unwrap_or(0.0),
+        obj_param1: obj_param(6),
+        obj_param2: obj_param(7),
+        obj_param3: obj_param(8),
+        string_param1: field(9)
+            .and_then(prop_to_name_string)
+            .unwrap_or_else(|| match field(9).unwrap_or(&zero) {
+                PropValue::Str(s) => s.clone(),
+                _ => String::new(),
+            }),
+    };
+    DecodedNetExecCommand { command_name, target_guid, params }
+}
+
+/// How `ServerStartWeaponFire` / `ServerStartWeaponAltFire` must execute for the
+/// player's *actually equipped* weapon (Stage 88.54) — never melee-harvest a gun.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WeaponFireRoute {
+    /// Unarmed hands or a melee/harvesting tool: authoritative melee swing.
+    Melee,
+    /// Instant-trace ranged weapon (pistol/longneck/shotgun/sniper).
+    Hitscan,
+    /// Gravity projectile (bows).
+    Projectile,
+    /// Bola: snare a registered nearby combatant, else a thrown projectile.
+    Bola,
+    /// Grappling hook gun.
+    Grapple,
+    /// Thrown explosive (frag grenade).
+    Thrown,
+    /// Rocket-launcher style explosive projectile.
+    ExplosiveProjectile,
+    /// C4: primary fire plants, alt fire detonates the oldest own charge.
+    PlaceC4,
+}
+
+/// Maps an equipped item class to its `CombatRpcDispatcher` weapon definition.
+pub fn weapon_def_for_class(class_name: &str) -> Option<ark_gameplay::combat_full::WeaponDef> {
+    use ark_gameplay::combat_full::WeaponDef;
+    let lower = class_name.to_ascii_lowercase();
+    let has = |needle: &str| lower.contains(needle);
+    Some(match () {
+        _ if has("c4") || has("explosivecharge") => WeaponDef::c4_charge(),
+        _ if has("grappl") => WeaponDef::grappling_hook(),
+        _ if has("bola") => WeaponDef::bola(),
+        _ if has("rocketlauncher") || has("rpg") => WeaponDef::rocket_launcher(),
+        _ if has("grenade") => WeaponDef::frag_grenade(),
+        _ if has("compound") && has("bow") => WeaponDef::compound_bow(),
+        _ if has("crossbow") => WeaponDef::crossbow(),
+        _ if has("sniper") => WeaponDef::fabricated_sniper(),
+        _ if has("shotgun") => WeaponDef::pump_shotgun(),
+        _ if has("longneck") => WeaponDef::longneck_rifle(),
+        _ if has("pistol") => WeaponDef::simple_pistol(),
+        _ if has("bow") => WeaponDef::bow(),
+        _ if has("rifle") => WeaponDef::longneck_rifle(),
+        _ if has("hatchet") => WeaponDef::metal_hatchet(),
+        _ if has("sword") => WeaponDef::metal_sword(),
+        _ if has("spear") => WeaponDef::pike(),
+        _ if has("pike") => WeaponDef::pike(),
+        _ if has("club") => WeaponDef::club(),
+        _ if has("torch") => WeaponDef::club(),
+        _ if has("pick") => WeaponDef::stone_pick(),
+        _ => return None,
+    })
+}
+
+/// Routes one weapon-fire RPC by equipped class (`None`/empty = bare hands).
+pub fn weapon_fire_route(equipped_class: Option<&str>, _alt_fire: bool) -> WeaponFireRoute {
+    use ark_gameplay::combat_full::WeaponMode;
+    let Some(class) = equipped_class.filter(|c| !c.trim().is_empty()) else {
+        return WeaponFireRoute::Melee;
+    };
+    let Some(def) = weapon_def_for_class(class) else {
+        return WeaponFireRoute::Melee;
+    };
+    match def.mode {
+        WeaponMode::Melee => WeaponFireRoute::Melee,
+        WeaponMode::Hitscan => WeaponFireRoute::Hitscan,
+        WeaponMode::Projectile if def.name == "Bola" => WeaponFireRoute::Bola,
+        WeaponMode::Projectile => WeaponFireRoute::Projectile,
+        WeaponMode::ExplosiveProjectile => WeaponFireRoute::ExplosiveProjectile,
+        WeaponMode::Thrown => WeaponFireRoute::Thrown,
+        WeaponMode::PlaceableExplosive => WeaponFireRoute::PlaceC4,
+        WeaponMode::Grapple => WeaponFireRoute::Grapple,
+    }
+}
+
+/// Real consumable stat effects by item class (Stage 88.54): torpor/food/water/health
+/// deltas applied via `CharacterStatus::modify_stat`. `None` = not a consumable
+/// (the caller equips the item instead). Torpor/health/water/food are stock CDO
+/// values from `ark_gameplay::combat_full` where the audited layer defines them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConsumableEffect {
+    pub torpor_delta: f32,
+    pub health_delta: f32,
+    pub water_delta: f32,
+    pub food_delta: f32,
+}
+
+pub fn consumable_effect_for_class(class_name: &str) -> Option<ConsumableEffect> {
+    use ark_gameplay::combat_full::{NARCOBERRY_TORPOR, NARCOTIC_TORPOR, STIMBERRY_TORPOR, STIMBERRY_WATER_DRAIN};
+    let lower = class_name.to_ascii_lowercase();
+    let effect = |torpor_delta, health_delta, water_delta, food_delta| ConsumableEffect {
+        torpor_delta,
+        health_delta,
+        water_delta,
+        food_delta,
+    };
+    Some(match () {
+        _ if lower.contains("narcoberry") => effect(NARCOBERRY_TORPOR, 0.0, 0.0, 0.0),
+        _ if lower.contains("narcotic") => effect(NARCOTIC_TORPOR, 0.0, 0.0, 0.0),
+        _ if lower.contains("stimberry") => effect(STIMBERRY_TORPOR, 0.0, -STIMBERRY_WATER_DRAIN, 0.0),
+        _ if lower.contains("medicalbrew") => effect(0.0, 40.0, 0.0, 0.0),
+        _ if lower.contains("waterjar") || lower.contains("canteen") || lower.contains("waterskin") => {
+            effect(0.0, 0.0, 100.0, 0.0)
+        }
+        _ if lower.contains("cookedprime") || lower.contains("primecooked") => effect(0.0, 0.0, 0.0, 60.0),
+        _ if lower.contains("cookedmeat") || lower.contains("meat_cooked") => effect(0.0, 0.0, 0.0, 35.0),
+        _ if lower.contains("rawprime") || lower.contains("primemeat") => effect(0.0, 0.0, 0.0, 25.0),
+        _ if lower.contains("rawmeat") || lower.contains("meat_raw") => effect(0.0, 0.0, 0.0, 10.0),
+        _ if lower.contains("berry") || lower.contains("berries") => effect(0.0, 0.0, 0.0, 8.0),
+        _ => return None,
+    })
+}
+
+/// Resolves the bed/spawn point for `ServerRequestRespawn` (Stage 88.54): the
+/// requested bed when eligible, else the player's own off-cooldown bed, else any
+/// off-cooldown tribe bed (`Bed::can_spawn_for` = owner-or-tribe, not obstructed,
+/// off the 300 s cooldown, sleeping bag unconsumed). Returns
+/// `(structure_id, location, consumed_sleeping_bag)`; the caller marks the bed
+/// used through `StructureRpcDispatcher::BedRespawn` (cooldown/consumption).
+pub fn resolve_bed_respawn(
+    beds: &[(ark_gameplay::structures::StructureId, ark_gameplay::structures_full::Bed, [f32; 3])],
+    player_id: u64,
+    player_team: i32,
+    now: f64,
+    requested: Option<ark_gameplay::structures::StructureId>,
+) -> Option<(ark_gameplay::structures::StructureId, [f32; 3], bool)> {
+    let eligible =
+        |bed: &ark_gameplay::structures_full::Bed| bed.can_spawn_for(player_id, player_team, now);
+    let pick = |id: &ark_gameplay::structures::StructureId,
+                bed: &ark_gameplay::structures_full::Bed,
+                loc: &[f32; 3]| {
+        (
+            *id,
+            *loc,
+            bed.kind == ark_gameplay::structures_full::BedKind::SleepingBag,
+        )
+    };
+    if let Some(want) = requested
+        && let Some((id, bed, loc)) = beds.iter().find(|(id, bed, _)| *id == want && eligible(bed))
+    {
+        return Some(pick(id, bed, loc));
+    }
+    // Own beds first (stable order), then tribe beds.
+    for owner_first in [true, false] {
+        for (id, bed, loc) in beds {
+            if eligible(bed) && (bed.owner == player_id) == owner_first {
+                return Some(pick(id, bed, loc));
+            }
+        }
+    }
+    None
+}
+
 /// Builds `ark_contracts::handover::PlayerSnap`s for every connected player.
 fn build_player_snaps(gameplay: &GameplayWorld, world: &World) -> Vec<ark_contracts::handover::PlayerSnap> {
     gameplay
@@ -1666,7 +1918,75 @@ impl BootedServer {
                 }
             }
             PendingRpc::ServerRequestRespawn { connection_id } => {
-                let respawn_pos = respawn_pos_if_needed.unwrap_or([0.0, 0.0, 98.0]);
+                // Stage 88.54: respawn at the player's real owned/tribe bed when one
+                // is off cooldown (marking it used = 300 s cooldown / sleeping-bag
+                // consumption via the structure dispatcher), else the grounded
+                // beach spawn. The typed route carries no requested spawn point.
+                let bed_choice = {
+                    let (pid, team) = self
+                        .gameplay
+                        .players
+                        .get(&connection_id)
+                        .map(|p| {
+                            let pid = if p.steam_id != 0 { p.steam_id } else { u64::from(connection_id.max(1)) };
+                            (pid, p.targeting_team)
+                        })
+                        .unwrap_or((0, 0));
+                    let candidates: Vec<(
+                        ark_gameplay::structures::StructureId,
+                        ark_gameplay::structures_full::Bed,
+                        [f32; 3],
+                    )> = net
+                        .live
+                        .structures
+                        .beds
+                        .iter()
+                        .filter_map(|(sid, bed)| {
+                            let loc = net
+                                .live
+                                .structure_world
+                                .structures
+                                .get(sid)
+                                .map(|s| [s.location.x, s.location.y, s.location.z])
+                                .or_else(|| {
+                                    net.live.structure_world_ids.get(sid).and_then(|wid| {
+                                        self.gameplay.structures.get(wid).map(|s| {
+                                            [s.location.x, s.location.y, s.location.z]
+                                        })
+                                    })
+                                })?;
+                            Some((*sid, bed.clone(), loc))
+                        })
+                        .collect();
+                    resolve_bed_respawn(&candidates, pid, team, sim_now, None).map(|(sid, loc, _)| {
+                        let events = {
+                            let (structures, tribes, world) = (
+                                &mut net.live.structures,
+                                &net.live.tribes,
+                                &mut net.live.structure_world,
+                            );
+                            structures.handle(
+                                crate::rpc_structures::StructureServerRpc::BedRespawn {
+                                    player_id: pid,
+                                    structure_id: sid,
+                                    player_team: team,
+                                    at_time: sim_now,
+                                },
+                                tribes,
+                                world,
+                                sim_now,
+                            )
+                        };
+                        for e in events {
+                            net.live.outbound.push_back((
+                                connection_id,
+                                crate::live_world_sync::OutboundClientEvent::Structure(e),
+                            ));
+                        }
+                        [loc[0], loc[1], loc[2] + 95.0]
+                    })
+                };
+                let respawn_pos = bed_choice.or(respawn_pos_if_needed).unwrap_or([0.0, 0.0, 98.0]);
                 if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
                     p.movement.location =
                         ark_movement::math::Vec3::new(respawn_pos[0], respawn_pos[1], respawn_pos[2]);
@@ -1712,10 +2032,33 @@ impl BootedServer {
                 item_id2,
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
-                if let Some(p) = self.gameplay.players.get_mut(&connection_id)
-                    && p.inventory.items.iter().any(|it| it.id == item_id)
+                let equipped = self
+                    .gameplay
+                    .players
+                    .get_mut(&connection_id)
+                    .is_some_and(|p| {
+                        if p.inventory.items.iter().any(|it| it.id == item_id) {
+                            p.equipped_item_id = Some(item_id);
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                // Stage 88.54: echo the equip back to the client (stock
+                // `NetAddItemToSlot` equipment confirmation, slot 0 like
+                // `live_world_sync`'s `EquipmentChanged` emission).
+                if equipped
+                    && let Some(g) = net.player_guids.get(&connection_id).copied()
                 {
-                    p.equipped_item_id = Some(item_id);
+                    let _ = net.udp.net.send_net_add_item_to_slot(
+                        connection_id,
+                        g.character,
+                        g.inventory_component,
+                        item_id1,
+                        item_id2,
+                        0,
+                        true,
+                    );
                 }
             }
             PendingRpc::ServerAddItemToSlot {
@@ -1752,8 +2095,24 @@ impl BootedServer {
                 item_id2,
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
-                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                    p.hotbar_slots.remove(&item_id);
+                let removed_slot = self
+                    .gameplay
+                    .players
+                    .get_mut(&connection_id)
+                    .and_then(|p| p.hotbar_slots.remove(&item_id));
+                // Stage 88.54: echo the slot removal back to the client.
+                if removed_slot.is_some()
+                    && let Some(g) = net.player_guids.get(&connection_id).copied()
+                {
+                    let _ = net.udp.net.send_net_add_item_to_slot(
+                        connection_id,
+                        g.character,
+                        g.inventory_component,
+                        item_id1,
+                        item_id2,
+                        -1,
+                        true,
+                    );
                 }
             }
             PendingRpc::ServerCraftItem {
@@ -1763,13 +2122,17 @@ impl BootedServer {
                 ..
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
-                let target_class = self
+                // Stage 88.54: unknown/missing blueprint item rejects cleanly —
+                // never silently craft a Stone Pick.
+                let Some(target_class) = self
                     .gameplay
                     .players
                     .get(&connection_id)
                     .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id))
                     .map(|it| it.class_name.clone())
-                    .unwrap_or_else(|| "PrimalItem_WeaponStonePick_C".into());
+                else {
+                    return Ok(());
+                };
                 let world_time = self.world.clock().world_time_seconds();
                 if let Some(outcome) = self.gameplay.craft_item_by_class(connection_id, &target_class)
                     && let Some(g) = net.player_guids.get(&connection_id).copied()
@@ -1814,12 +2177,17 @@ impl BootedServer {
                 connection_id,
                 engram_class_guid,
             } => {
-                let class_name = net
+                // Stage 88.54: unknown engram GUID rejects cleanly — never
+                // silently unlock a Stone Hatchet.
+                let Some(class_name) = net
                     .udp
                     .net
                     .guid_cache
                     .full_path(engram_class_guid)
-                    .unwrap_or_else(|| "PrimalItem_WeaponStoneHatchet_C".into());
+                    .filter(|c| !c.trim().is_empty())
+                else {
+                    return Ok(());
+                };
                 if self.gameplay.unlock_engram(connection_id, &class_name)
                     && let Some(g) = net.player_guids.get(&connection_id).copied()
                 {
@@ -1841,15 +2209,33 @@ impl BootedServer {
                 if let Some(p) = self.gameplay.players.get_mut(&connection_id)
                     && let Some(pos) = p.inventory.items.iter().position(|it| it.id == item_id)
                 {
-                    let is_consumable = p.inventory.items[pos]
-                        .class_name
-                        .to_ascii_lowercase()
-                        .contains("consumable");
-                    if is_consumable {
-                        let food_idx = ark_gameplay::status::Stat::Food.index();
-                        p.status.current_values[food_idx] = (p.status.current_values[food_idx]
-                            + 15.0)
-                            .min(p.status.max_values[food_idx]);
+                    // Stage 88.54: real per-class consumable effects (narcotic
+                    // torpor, medical brew health, water jar water, meat/berry
+                    // food) instead of a flat +15 Food for every "consumable".
+                    let effect =
+                        consumable_effect_for_class(&p.inventory.items[pos].class_name);
+                    if let Some(effect) = effect {
+                        let now = self.world.clock().world_time_seconds();
+                        let _ = p.status.modify_stat(
+                            ark_gameplay::status::Stat::Torpidity,
+                            effect.torpor_delta,
+                            now,
+                        );
+                        let _ = p.status.modify_stat(
+                            ark_gameplay::status::Stat::Health,
+                            effect.health_delta,
+                            now,
+                        );
+                        let _ = p.status.modify_stat(
+                            ark_gameplay::status::Stat::Water,
+                            effect.water_delta,
+                            now,
+                        );
+                        let _ = p.status.modify_stat(
+                            ark_gameplay::status::Stat::Food,
+                            effect.food_delta,
+                            now,
+                        );
                         let rem = if p.inventory.items[pos].quantity > 1 {
                             p.inventory.items[pos].quantity -= 1;
                             p.inventory.items[pos].quantity
@@ -1892,7 +2278,10 @@ impl BootedServer {
                 if let Some(p) = self.gameplay.players.get_mut(&connection_id)
                     && let Some(&stat) = ark_gameplay::status::Stat::ALL.get(stat_index as usize)
                 {
-                    let ramp = ark_gameplay::status::XpRamp::stock_player(105);
+                    // Stage 88.54: the player's actual level drives the XP ramp.
+                    let ramp = ark_gameplay::status::XpRamp::stock_player(
+                        p.status.character_level().max(1) as usize,
+                    );
                     if p.status
                         .apply_level_up(stat, &ramp, &self.gameplay.rules.stat_multipliers)
                     {
@@ -1903,133 +2292,318 @@ impl BootedServer {
             PendingRpc::ServerMultiUse {
                 connection_id,
                 target_guid,
-                ..
+                use_index,
             } => {
-                // If targeting a tamed dino owned by this player's team, mount/dismount it!
-                if let Some(world_id) = net.net_guid_to_world.get(&target_guid).copied() {
-                    if self
-                        .gameplay
-                        .dino_stubs
-                        .get(&world_id)
-                        .is_some_and(|d| d.is_tamed)
-                    {
-                        if self
-                            .gameplay
-                            .mount_dino(&mut self.world, connection_id, world_id, target_guid)
-                        {
-                            net.apply_dino_mount(connection_id, target_guid);
-                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
-                            return Ok(());
-                        }
-                    } else if let Some(&inv_guid) = net.world_to_inv_guid.get(&world_id) {
-                        let _ = net;
-                        self.send_full_inventory_snapshot(connection_id, inv_guid, false);
-                        return Ok(());
-                    }
-                }
-                let outcome = self
+                // Stage 88.54: honor the exact `use_index`. Blueprint/mod targets
+                // run `BPTryMultiUse` first through `BpRpcBridge`; native actions
+                // (open inventory, ride, toggle, pickup) execute on the outcome.
+                // Unknown/disabled indexes are dropped — never a melee swing.
+                let Some(target_world) = net.net_guid_to_world.get(&target_guid).copied() else {
+                    return Ok(());
+                };
+                let Some(player_world) = self
                     .gameplay
-                    .perform_melee_or_harvest(&mut self.world, connection_id);
-                let world_time = self.world.clock().world_time_seconds();
-                if let Some(p) = self.gameplay.players.get(&connection_id) {
-                    net.sync_player_status(connection_id, &p.status);
+                    .players
+                    .get(&connection_id)
+                    .map(|p| p.world_pawn_id)
+                else {
+                    return Ok(());
+                };
+                let result = net.live.bp.execute_multi_use(
+                    &self.world,
+                    &mut self.gameplay.bp_host,
+                    player_world,
+                    target_world,
+                    use_index,
+                );
+                for note in &result.notifications {
+                    net.live.outbound.push_back((
+                        connection_id,
+                        crate::live_world_sync::OutboundClientEvent::BpNotification(note.clone()),
+                    ));
                 }
-                if let Some(g) = net.player_guids.get(&connection_id).copied() {
-                    match outcome {
-                        MeleeHarvestOutcome::HitDino { loot_added, .. } => {
-                            for item in loot_added {
-                                if let Some(info) =
-                                    net.build_item_net_info(&item, None, world_time)
-                                {
-                                    let _ = net.udp.net.send_client_add_actor_item(
+                let mut deferred_open_inv: Option<NetworkGuid> = None;
+                if let crate::bp_rpc_bridge::MultiUseOutcome::NativeHandled { action, .. } =
+                    &result.outcome
+                {
+                    match action.as_str() {
+                            "OpenInventory" => {
+                                // Deferred: the snapshot helper reborrows
+                                // `self.network`, so it runs after `net` is done.
+                                deferred_open_inv = net.world_to_inv_guid.get(&target_world).copied();
+                            }
+                            "RideDino" => {
+                                if self
+                                    .gameplay
+                                    .dino_stubs
+                                    .get(&target_world)
+                                    .is_some_and(|d| d.is_tamed)
+                                    && self.gameplay.mount_dino(
+                                        &mut self.world,
                                         connection_id,
-                                        g.player_controller,
-                                        g.inventory_component,
-                                        info,
-                                        false,
-                                        true,
-                                    );
+                                        target_world,
+                                        target_guid,
+                                    )
+                                {
+                                    net.apply_dino_mount(connection_id, target_guid);
+                                    net.sync_nearby_world_actors(&self.world, &self.gameplay);
                                 }
                             }
-                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
-                        }
-                        MeleeHarvestOutcome::Harvested { items_added } => {
-                            let _ = net.udp.net.send_client_rpc(
-                                connection_id,
-                                g.character,
-                                "ClientPlayHarvestAnim",
-                                &[],
-                            );
-                            for item in items_added {
-                                if let Some(info) =
-                                    net.build_item_net_info(&item, None, world_time)
+                            "ToggleActivate" | "Pickup" => {
+                                if let Some((sid, _)) = net
+                                    .live
+                                    .structure_world_ids
+                                    .iter()
+                                    .find(|(_, wid)| **wid == target_world)
                                 {
-                                    let _ = net.udp.net.send_client_add_actor_item(
-                                        connection_id,
-                                        g.player_controller,
-                                        g.inventory_component,
-                                        info,
-                                        false,
-                                        true,
-                                    );
+                                    let sid = *sid;
+                                    let pid = u64::from(connection_id.max(1));
+                                    let events = {
+                                        let (structures, tribes, world) = (
+                                            &mut net.live.structures,
+                                            &net.live.tribes,
+                                            &mut net.live.structure_world,
+                                        );
+                                        if action == "ToggleActivate" {
+                                            let current = structures.activated.get(&sid).copied().unwrap_or(false);
+                                            structures.handle(
+                                                crate::rpc_structures::StructureServerRpc::ToggleActivation {
+                                                    player_id: pid,
+                                                    structure_id: sid,
+                                                    active: !current,
+                                                },
+                                                tribes,
+                                                world,
+                                                sim_now,
+                                            )
+                                        } else {
+                                            structures.handle(
+                                                crate::rpc_structures::StructureServerRpc::Pickup {
+                                                    player_id: pid,
+                                                    structure_id: sid,
+                                                    at_time: sim_now,
+                                                },
+                                                tribes,
+                                                world,
+                                                sim_now,
+                                            )
+                                        }
+                                    };
+                                    for e in events {
+                                        net.live.outbound.push_back((
+                                            connection_id,
+                                            crate::live_world_sync::OutboundClientEvent::Structure(e),
+                                        ));
+                                    }
                                 }
                             }
-                        }
-                        MeleeHarvestOutcome::NoEffect => {}
+                            _ => {}
                     }
+                }
+                crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
+                if let Some(inv_guid) = deferred_open_inv {
+                    self.send_full_inventory_snapshot(connection_id, inv_guid, false);
                 }
             }
-            PendingRpc::ServerStartWeaponFire { connection_id, .. } => {
-                let outcome = self
+            PendingRpc::ServerStartWeaponFire {
+                connection_id,
+                alt_fire,
+                ..
+            } => {
+                // Stage 88.54: route by the player's actually equipped weapon.
+                // Melee tools keep the authoritative harvest swing; ranged,
+                // projectile, bola, grapple, thrown, explosive and C4 weapons
+                // dispatch through `CombatRpcDispatcher` and queue their
+                // multicast/projectile events for nearby players.
+                let (equipped_class, player_loc, player_rot, status_clone, player_name) = self
                     .gameplay
-                    .perform_melee_or_harvest(&mut self.world, connection_id);
-                let world_time = self.world.clock().world_time_seconds();
-                if let Some(p) = self.gameplay.players.get(&connection_id) {
-                    net.sync_player_status(connection_id, &p.status);
-                }
-                if let Some(g) = net.player_guids.get(&connection_id).copied() {
-                    match outcome {
-                        MeleeHarvestOutcome::HitDino { loot_added, .. } => {
-                            for item in loot_added {
-                                if let Some(info) =
-                                    net.build_item_net_info(&item, None, world_time)
-                                {
-                                    let _ = net.udp.net.send_client_add_actor_item(
-                                        connection_id,
-                                        g.player_controller,
-                                        g.inventory_component,
-                                        info,
-                                        false,
-                                        true,
-                                    );
-                                }
-                            }
-                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
-                        }
-                        MeleeHarvestOutcome::Harvested { items_added } => {
-                            let _ = net.udp.net.send_client_rpc(
-                                connection_id,
-                                g.character,
-                                "ClientPlayHarvestAnim",
-                                &[],
-                            );
-                            for item in items_added {
-                                if let Some(info) =
-                                    net.build_item_net_info(&item, None, world_time)
-                                {
-                                    let _ = net.udp.net.send_client_add_actor_item(
-                                        connection_id,
-                                        g.player_controller,
-                                        g.inventory_component,
-                                        info,
-                                        false,
-                                        true,
-                                    );
-                                }
-                            }
-                        }
-                        MeleeHarvestOutcome::NoEffect => {}
+                    .players
+                    .get(&connection_id)
+                    .map(|p| {
+                        let class = p
+                            .equipped_item_id
+                            .and_then(|id| p.inventory.items.iter().find(|it| it.id == id))
+                            .map(|it| it.class_name.clone());
+                        (
+                            class,
+                            p.movement.location,
+                            p.movement.rotation,
+                            p.status.clone(),
+                            p.player_name.clone(),
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        (
+                            None,
+                            ark_movement::math::Vec3::ZERO,
+                            ark_movement::math::Rotator::default(),
+                            ark_gameplay::status::CharacterStatus::new(
+                                ark_gameplay::status::StatusSpeciesDefaults::human_player(),
+                                [0; ark_gameplay::status::STAT_COUNT],
+                                false,
+                                &ark_gameplay::status::StatMultipliers::official_defaults(),
+                            ),
+                            String::new(),
+                        )
+                    });
+                let route = weapon_fire_route(equipped_class.as_deref(), alt_fire);
+                if route == WeaponFireRoute::Melee {
+                    let outcome = self
+                        .gameplay
+                        .perform_melee_or_harvest(&mut self.world, connection_id);
+                    let world_time = self.world.clock().world_time_seconds();
+                    if let Some(p) = self.gameplay.players.get(&connection_id) {
+                        net.sync_player_status(connection_id, &p.status);
                     }
+                    if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                        match outcome {
+                            MeleeHarvestOutcome::HitDino { loot_added, .. } => {
+                                for item in loot_added {
+                                    if let Some(info) =
+                                        net.build_item_net_info(&item, None, world_time)
+                                    {
+                                        let _ = net.udp.net.send_client_add_actor_item(
+                                            connection_id,
+                                            g.player_controller,
+                                            g.inventory_component,
+                                            info,
+                                            false,
+                                            true,
+                                        );
+                                    }
+                                }
+                                net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                            }
+                            MeleeHarvestOutcome::Harvested { items_added } => {
+                                let _ = net.udp.net.send_client_rpc(
+                                    connection_id,
+                                    g.character,
+                                    "ClientPlayHarvestAnim",
+                                    &[],
+                                );
+                                for item in items_added {
+                                    if let Some(info) =
+                                        net.build_item_net_info(&item, None, world_time)
+                                    {
+                                        let _ = net.udp.net.send_client_add_actor_item(
+                                            connection_id,
+                                            g.player_controller,
+                                            g.inventory_component,
+                                            info,
+                                            false,
+                                            true,
+                                        );
+                                    }
+                                }
+                            }
+                            MeleeHarvestOutcome::NoEffect => {}
+                        }
+                    }
+                } else if let Some(def) = equipped_class.as_deref().and_then(weapon_def_for_class) {
+                    use crate::rpc_combat::CombatServerRpc;
+                    let pid = u64::from(connection_id.max(1));
+                    let origin = ark_gameplay::Vec3::new(
+                        player_loc.x,
+                        player_loc.y,
+                        player_loc.z + 100.0,
+                    );
+                    let yaw = player_rot.yaw.to_radians();
+                    let pitch = player_rot.pitch.to_radians();
+                    let direction = ark_gameplay::Vec3::new(
+                        pitch.cos() * yaw.cos(),
+                        pitch.cos() * yaw.sin(),
+                        pitch.sin(),
+                    );
+                    // Register/refresh the firing combatant with the real weapon.
+                    if !net.live.combat.players.contains_key(&pid) {
+                        let mut combatant = ark_gameplay::combat_full::Combatant::new(
+                            pid,
+                            if player_name.is_empty() {
+                                format!("connection-{connection_id}")
+                            } else {
+                                player_name.clone()
+                            },
+                            "Player",
+                            status_clone.clone(),
+                        );
+                        combatant.position = origin;
+                        net.live.combat.register_player(combatant, def, 240, 100.0);
+                    } else if let Some(state) = net.live.combat.players.get_mut(&pid) {
+                        state.combatant.position = origin;
+                        state.combatant.status = status_clone.clone();
+                        if state.weapon.def.name != def.name {
+                            state.weapon =
+                                ark_gameplay::combat_full::WeaponInstance::new(def, 100.0);
+                        }
+                    }
+                    let events = match route {
+                        WeaponFireRoute::Hitscan => net
+                            .live
+                            .combat
+                            .dispatch(CombatServerRpc::StartFire { player: pid }, sim_now),
+                        WeaponFireRoute::Bola => {
+                            let target = net.live.combat.players.iter()
+                                .filter(|(id, s)| **id != pid && !s.combatant.dead)
+                                .min_by_key(|(_, s)| {
+                                    let d = s.combatant.position.dist(origin);
+                                    d.to_bits()
+                                })
+                                .filter(|(_, s)| s.combatant.position.dist(origin) <= 3000.0)
+                                .map(|(id, _)| *id);
+                            match target {
+                                Some(t) => net
+                                    .live
+                                    .combat
+                                    .dispatch(CombatServerRpc::ThrowBola { attacker: pid, target: t }, sim_now),
+                                None => net.live.combat.dispatch(
+                                    CombatServerRpc::FireProjectile { player: pid, origin, direction },
+                                    sim_now,
+                                ),
+                            }
+                        }
+                        WeaponFireRoute::Grapple => net.live.combat.dispatch(
+                            CombatServerRpc::GrappleFire {
+                                player: pid,
+                                anchor: ark_gameplay::Vec3::new(origin.x + direction.x * 2000.0, origin.y + direction.y * 2000.0, origin.z + direction.z * 2000.0),
+                            },
+                            sim_now,
+                        ),
+                        WeaponFireRoute::PlaceC4 if alt_fire => {
+                            match net.live.combat.charges.iter().filter(|c| c.owner == pid).map(|c| c.id).min() {
+                                Some(charge_id) => net.live.combat.dispatch(
+                                    CombatServerRpc::DetonateC4 { player: pid, charge_id },
+                                    sim_now,
+                                ),
+                                None => {
+                                    let charge_id = (sim_now * 1_000_000.0) as u64 ^ u64::from(connection_id);
+                                    let pos = ark_gameplay::Vec3::new(origin.x + direction.x * 200.0, origin.y + direction.y * 200.0, origin.z + direction.z * 200.0);
+                                    net.live.combat.dispatch(
+                                        CombatServerRpc::PlaceC4 { player: pid, charge_id, pos },
+                                        sim_now,
+                                    )
+                                }
+                            }
+                        }
+                        WeaponFireRoute::PlaceC4 => {
+                            let charge_id = (sim_now * 1_000_000.0) as u64 ^ u64::from(connection_id);
+                            let pos = ark_gameplay::Vec3::new(origin.x + direction.x * 200.0, origin.y + direction.y * 200.0, origin.z + direction.z * 200.0);
+                            net.live.combat.dispatch(
+                                CombatServerRpc::PlaceC4 { player: pid, charge_id, pos },
+                                sim_now,
+                            )
+                        }
+                        _ => net.live.combat.dispatch(
+                            CombatServerRpc::FireProjectile { player: pid, origin, direction },
+                            sim_now,
+                        ),
+                    };
+                    for e in events {
+                        net.live.outbound.push_back((
+                            connection_id,
+                            crate::live_world_sync::OutboundClientEvent::Combat(e),
+                        ));
+                    }
+                    crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
                 }
             }
             PendingRpc::ServerRequestPlaceStructure {
@@ -2042,13 +2616,28 @@ impl BootedServer {
                 ..
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
-                let struct_cls = self
+                // Stage 88.54: unknown structure item rejects cleanly — never
+                // silently place a Campfire. `structure_class_for_item` defaults
+                // unknown classes to campfire, so only accept its mapping when
+                // the held item really is the campfire item (or a known mapped
+                // structure class whose item name differs from the default).
+                let Some(struct_cls) = self
                     .gameplay
                     .players
                     .get(&connection_id)
                     .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id))
-                    .map(|it| structure_class_for_item(&it.class_name))
-                    .unwrap_or("Campfire_C");
+                    .map(|it| {
+                        (
+                            it.class_name.to_ascii_lowercase(),
+                            structure_class_for_item(&it.class_name),
+                        )
+                    })
+                    .and_then(|(lower, cls)| {
+                        (cls != "Campfire_C" || lower.contains("campfire")).then_some(cls)
+                    })
+                else {
+                    return Ok(());
+                };
                 if let Some(placed) = self.gameplay.place_structure(
                     &mut self.world,
                     &self.physics,
@@ -2571,8 +3160,8 @@ impl BootedServer {
                 inventory_guid,
                 item_id1,
                 item_id2,
+                also_equip,
                 requested_quantity,
-                ..
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
                 if let Some(rw_id) = net.resolve_remote_inventory_world_id(inventory_guid)
@@ -2625,6 +3214,21 @@ impl BootedServer {
                             false,
                         );
                     }
+                    // Stage 88.54: honor `also_equip` — echo the destination-side
+                    // equip confirmation for the moved item (slot 0).
+                    if also_equip {
+                        let moved_id = out.dest_merged_item_id.unwrap_or(out.moved_item.id);
+                        let (m1, m2) = split_item_id(moved_id);
+                        let _ = net.udp.net.send_net_add_item_to_slot(
+                            connection_id,
+                            g.character,
+                            inventory_guid,
+                            m1,
+                            m2,
+                            0,
+                            true,
+                        );
+                    }
                 }
             }
             PendingRpc::ServerTransferFromRemoteInventory {
@@ -2633,7 +3237,8 @@ impl BootedServer {
                 item_id1,
                 item_id2,
                 requested_quantity,
-                ..
+                to_slot_index,
+                equip_item,
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
                 if let Some(rw_id) = net.resolve_remote_inventory_world_id(inventory_guid)
@@ -2683,6 +3288,33 @@ impl BootedServer {
                             g.inventory_component,
                             info,
                             false,
+                            true,
+                        );
+                    }
+                    // Stage 88.54: honor `to_slot_index` / `equip_item` — place
+                    // the moved item in the requested hotbar slot and/or equip
+                    // it, echoing the slot assignment back to the client.
+                    let moved_id = out.dest_merged_item_id.unwrap_or(out.moved_item.id);
+                    let mut echo_slot: Option<i32> = None;
+                    if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                        if (0..10).contains(&to_slot_index) {
+                            p.hotbar_slots.insert(moved_id, to_slot_index as u8);
+                            echo_slot = Some(to_slot_index);
+                        }
+                        if equip_item {
+                            p.equipped_item_id = Some(moved_id);
+                            echo_slot = echo_slot.or(Some(0));
+                        }
+                    }
+                    if let Some(slot) = echo_slot {
+                        let (m1, m2) = split_item_id(moved_id);
+                        let _ = net.udp.net.send_net_add_item_to_slot(
+                            connection_id,
+                            g.character,
+                            g.inventory_component,
+                            m1,
+                            m2,
+                            slot,
                             true,
                         );
                     }
@@ -2811,21 +3443,46 @@ impl BootedServer {
                                     net.live.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(note)));
                                 }
                             } else {
-                                let cmd = match args.get(1) {
-                                    Some(PropValue::Name(n)) => match n {
-                                        NetName::Dynamic { name, .. } => name.clone(),
-                                        NetName::Hardcoded(i) => format!("Hardcoded({i})"),
-                                    },
-                                    Some(PropValue::Str(s)) => s.clone(),
-                                    _ => String::new(),
+                                // Stage 88.54: decode all 10 `FBPNetExecParams`
+                                // fields (ints, floats, objects, string) verbatim
+                                // instead of passing a zeroed default — S+ pull
+                                // menus and teleporters carry their payload here.
+                                let decoded = {
+                                    let bp_host = &mut self.gameplay.bp_host;
+                                    let world = &self.world;
+                                    let mut resolve_obj = |g: NetworkGuid| -> Option<ark_bpvm::ObjectId> {
+                                        let wid = net.net_guid_to_world.get(&g).copied()?;
+                                        if let Some(&vm) = bp_host.world_to_vm.get(&wid) {
+                                            return Some(vm);
+                                        }
+                                        let class = world
+                                            .objects()
+                                            .class_of(wid)
+                                            .map(|c| world.names().resolve(c))
+                                            .unwrap_or_else(|| "Actor".to_string());
+                                        let short = class.rsplit(['.', '/']).next().unwrap_or("Actor");
+                                        let cls = if short.trim().is_empty() { "Actor" } else { short.trim_end_matches('_') };
+                                        let vm = bp_host.memory.spawn_object(
+                                            format!("{cls}_{}", wid.index),
+                                            cls.to_string(),
+                                        );
+                                        bp_host.vm_to_world.insert(vm, wid);
+                                        bp_host.world_to_vm.insert(wid, vm);
+                                        Some(vm)
+                                    };
+                                    decode_net_exec_command(&args, &mut resolve_obj)
                                 };
+                                let exec_target = decoded
+                                    .target_guid
+                                    .and_then(|g| net.net_guid_to_world.get(&g).copied())
+                                    .unwrap_or(tid);
                                 let _ = net.live.bp.handle_net_exec_command(
                                     &self.world,
                                     &mut self.gameplay.bp_host,
                                     pid,
-                                    tid,
-                                    &cmd,
-                                    &BpNetExecParams::default(),
+                                    exec_target,
+                                    &decoded.command_name,
+                                    &decoded.params,
                                 );
                             }
                             crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
