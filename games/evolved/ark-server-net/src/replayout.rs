@@ -961,7 +961,19 @@ impl RepLayout {
             // UE 4.5 `FRepLayout::SendProperties_r` (`0x142662900`) sends `RemoteRole` (handle 4)
             // and `Role` (handle 13) unswapped on the wire; the receiver (`FRepLayout::ReadProperty`,
             // `0x142662d70`) swaps them via `FRepParentCmd::RoleSwapIndex` into the client actor.
-            let live_val = &current[idx];
+            // Per `UNetDriver::ServerReplicateActors_ProcessPrioritizedActors`, non-owning clients
+            // (`flags.net_simulated`) must receive `ROLE_SimulatedProxy (1)` for an actor whose
+            // server `RemoteRole` is `ROLE_AutonomousProxy (2)` (e.g. another player's pawn or
+            // ridden dino).
+            let downgrade_remote_role = self.remote_role_index == Some(idx)
+                && flags.net_simulated
+                && matches!(current[idx], PropValue::Byte(2));
+            let simulated_role = PropValue::Byte(1);
+            let live_val = if downgrade_remote_role {
+                &simulated_role
+            } else {
+                &current[idx]
+            };
             if flags.net_initial || !live_val.net_eq(&shadow.values[idx]) {
                 // On initial replication, skip values that still equal the class default (UE4 CDO delta).
                 if flags.net_initial && live_val.net_eq(&prop.ty.default_value()) {
@@ -985,7 +997,15 @@ impl RepLayout {
 
         for &(_handle, idx) in &changed {
             let prop = &self.properties[idx];
-            let live_val = &current[idx];
+            let downgrade_remote_role = self.remote_role_index == Some(idx)
+                && flags.net_simulated
+                && matches!(current[idx], PropValue::Byte(2));
+            let simulated_role = PropValue::Byte(1);
+            let live_val = if downgrade_remote_role {
+                &simulated_role
+            } else {
+                &current[idx]
+            };
             w.write_int_packed(u32::from(prop.handle));
 
             if let (PropType::DynamicArray(inner_ty), PropValue::Array(live_items)) = (&prop.ty, live_val) {
@@ -1924,5 +1944,59 @@ mod tests {
         assert_eq!(decoded_pick.item_archetype, pick_cls);
         assert_eq!(decoded_pick.slot_index, 0);
         assert_eq!(decoded_pick.item_stat_values[0], 100);
+    }
+
+    #[test]
+    fn non_owner_downgrades_autonomous_remote_role_to_simulated_proxy() {
+        let mut b = RepLayout::builder("ShooterCharacter");
+        b.add("Role", PropType::Byte, LifetimeCondition::None, None);
+        b.add("RemoteRole", PropType::Byte, LifetimeCondition::None, None);
+        let layout = b.build();
+        let mut cache = NetGuidCache::new();
+        let live = vec![PropValue::Byte(3), PropValue::Byte(2)]; // Authority + AutonomousProxy
+
+        // Owning client receives AutonomousProxy (swapped into Role = 2).
+        let mut owner_shadow = RepState::new(&layout);
+        let mut spm = PackageMapClient::new();
+        let mut w_owner = BitWriter::new();
+        let owner_flags = ReplicationFlags {
+            net_initial: true,
+            net_owner: true,
+            net_simulated: false,
+            ..Default::default()
+        };
+        layout
+            .send_properties(&mut w_owner, &live, &mut owner_shadow, owner_flags, &mut spm, &cache)
+            .unwrap();
+        let mut r_owner = BitReader::new(w_owner.as_bytes(), w_owner.num_bits()).unwrap();
+        let mut owner_state = layout.default_values();
+        let mut cpm = PackageMapClient::new();
+        layout
+            .receive_properties(&mut r_owner, &mut owner_state, &mut cpm, &mut cache)
+            .unwrap();
+        assert_eq!(owner_state[0], PropValue::Byte(2), "owner Role must be AutonomousProxy");
+        assert_eq!(owner_state[1], PropValue::Byte(3), "owner RemoteRole must be Authority");
+
+        // Non-owning client receives downgraded SimulatedProxy (swapped into Role = 1).
+        let mut sim_shadow = RepState::new(&layout);
+        let mut spm2 = PackageMapClient::new();
+        let mut w_sim = BitWriter::new();
+        let sim_flags = ReplicationFlags {
+            net_initial: true,
+            net_owner: false,
+            net_simulated: true,
+            ..Default::default()
+        };
+        layout
+            .send_properties(&mut w_sim, &live, &mut sim_shadow, sim_flags, &mut spm2, &cache)
+            .unwrap();
+        let mut r_sim = BitReader::new(w_sim.as_bytes(), w_sim.num_bits()).unwrap();
+        let mut sim_state = layout.default_values();
+        let mut cpm2 = PackageMapClient::new();
+        layout
+            .receive_properties(&mut r_sim, &mut sim_state, &mut cpm2, &mut cache)
+            .unwrap();
+        assert_eq!(sim_state[0], PropValue::Byte(1), "non-owner Role must be SimulatedProxy");
+        assert_eq!(sim_state[1], PropValue::Byte(3), "non-owner RemoteRole must be Authority");
     }
 }

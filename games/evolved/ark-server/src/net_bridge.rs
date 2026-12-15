@@ -116,6 +116,43 @@ pub enum PendingRpc {
         connection_id: u32,
         command: String,
     },
+    ServerCreateNewTribe {
+        connection_id: u32,
+        tribe_name: String,
+    },
+    ServerLeaveTribe {
+        connection_id: u32,
+    },
+    ServerTransferToRemoteInventory {
+        connection_id: u32,
+        inventory_guid: NetworkGuid,
+        item_id1: u32,
+        item_id2: u32,
+        also_equip: bool,
+        requested_quantity: i32,
+    },
+    ServerTransferFromRemoteInventory {
+        connection_id: u32,
+        inventory_guid: NetworkGuid,
+        item_id1: u32,
+        item_id2: u32,
+        requested_quantity: i32,
+        to_slot_index: i32,
+        equip_item: bool,
+    },
+    ServerTransferAllToRemoteInventory {
+        connection_id: u32,
+        inventory_guid: NetworkGuid,
+    },
+    ServerTransferAllFromRemoteInventory {
+        connection_id: u32,
+        inventory_guid: NetworkGuid,
+    },
+    ServerClearRider {
+        connection_id: u32,
+        dino_guid: NetworkGuid,
+        override_unboard_dir: i32,
+    },
 }
 
 /// Per-connection state updated by stock post-`NMT_Join` inbound RPCs
@@ -144,6 +181,11 @@ pub struct ConnectionRpcState {
     pub place_structure_count: u64,
     pub weapon_fire_count: u64,
     pub slot_change_count: u64,
+    pub create_tribe_count: u64,
+    pub leave_tribe_count: u64,
+    pub transfer_to_remote_count: u64,
+    pub transfer_from_remote_count: u64,
+    pub clear_rider_count: u64,
     pub exec_commands: Vec<String>,
 }
 
@@ -194,6 +236,14 @@ pub struct NetworkRuntime {
     /// Live `ark-world` `ObjectId` -> replicated `DedicatedNetServer` `NetworkGuid` for nearby
     /// wild/tamed dinos and structures.
     pub world_to_net_guid: HashMap<ObjectId, NetworkGuid>,
+    /// Reverse map from replicated actor `NetworkGuid` -> `ark-world` `ObjectId`.
+    pub net_guid_to_world: HashMap<NetworkGuid, ObjectId>,
+    /// Live `ark-world` `ObjectId` (dino or container structure) -> replicated `UPrimalInventoryComponent` `NetworkGuid`.
+    pub world_to_inv_guid: HashMap<ObjectId, NetworkGuid>,
+    /// Reverse map from remote `UPrimalInventoryComponent` `NetworkGuid` -> `ark-world` `ObjectId`.
+    pub inv_guid_to_world: HashMap<NetworkGuid, ObjectId>,
+    /// Live `ark-world` dino `ObjectId` -> replicated `UCharacterMovementComponent` `NetworkGuid`.
+    pub world_to_move_guid: HashMap<ObjectId, NetworkGuid>,
 }
 
 impl NetworkRuntime {
@@ -373,6 +423,10 @@ impl NetworkRuntime {
             blueprint_archetypes: HashMap::new(),
             blueprint_classes: HashMap::new(),
             world_to_net_guid: HashMap::new(),
+            net_guid_to_world: HashMap::new(),
+            world_to_inv_guid: HashMap::new(),
+            inv_guid_to_world: HashMap::new(),
+            world_to_move_guid: HashMap::new(),
         })
     }
 
@@ -703,6 +757,36 @@ impl NetworkRuntime {
                         .net
                         .set_actor_property(guid, "bIsDead", PropValue::Bool(cur_hp <= 0.0));
                 }
+                if let Some(stub) = gameplay.dino_stubs.get(&id) {
+                    let raw_team = match stub.team {
+                        ark_ai::perception::TargetingTeam::Tribe(t) => t as i32,
+                        ark_ai::perception::TargetingTeam::Wild(t) => t as i32,
+                    };
+                    self.udp.net.set_actor_property(
+                        guid,
+                        "TargetingTeam",
+                        PropValue::Int32(raw_team),
+                    );
+                    if stub.is_tamed {
+                        if let Some(ts) = world.objects().get_str(id, world.names(), "TamerString") {
+                            self.udp.net.set_actor_property(guid, "TamerString", PropValue::Str(ts));
+                        }
+                        if let Some(tn) = world.objects().get_str(id, world.names(), "TamedName") {
+                            self.udp.net.set_actor_property(guid, "TamedName", PropValue::Str(tn));
+                        }
+                        if let Some(on) = world.objects().get_str(id, world.names(), "OwningPlayerName") {
+                            self.udp.net.set_actor_property(guid, "OwningPlayerName", PropValue::Str(on));
+                        }
+                        if let Some(tr) = world.objects().get_str(id, world.names(), "TribeName") {
+                            self.udp.net.set_actor_property(guid, "TribeName", PropValue::Str(tr));
+                        }
+                        self.udp.net.set_actor_property(
+                            guid,
+                            "bCheatForceTameRide",
+                            PropValue::Bool(true),
+                        );
+                    }
+                }
                 continue;
             }
             let Some(cls_ref) = world.objects().class_of(id) else {
@@ -799,8 +883,28 @@ impl NetworkRuntime {
                 self.udp
                     .net
                     .set_actor_property(guid, "DinoID2", PropValue::UInt32(dino_id2));
+                if team >= 50_000 {
+                    if let Some(ts) = world.objects().get_str(id, world.names(), "TamerString") {
+                        self.udp.net.set_actor_property(guid, "TamerString", PropValue::Str(ts));
+                    }
+                    if let Some(tn) = world.objects().get_str(id, world.names(), "TamedName") {
+                        self.udp.net.set_actor_property(guid, "TamedName", PropValue::Str(tn));
+                    }
+                    if let Some(on) = world.objects().get_str(id, world.names(), "OwningPlayerName") {
+                        self.udp.net.set_actor_property(guid, "OwningPlayerName", PropValue::Str(on));
+                    }
+                    if let Some(tr) = world.objects().get_str(id, world.names(), "TribeName") {
+                        self.udp.net.set_actor_property(guid, "TribeName", PropValue::Str(tr));
+                    }
+                    self.udp.net.set_actor_property(
+                        guid,
+                        "bCheatForceTameRide",
+                        PropValue::Bool(true),
+                    );
+                }
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
                 self.world_to_net_guid.insert(id, guid);
+                self.net_guid_to_world.insert(guid, id);
             }
         }
 
@@ -883,6 +987,7 @@ impl NetworkRuntime {
                     );
                 }
                 self.world_to_net_guid.insert(id, guid);
+                self.net_guid_to_world.insert(guid, id);
             }
         }
 
@@ -908,10 +1013,193 @@ impl NetworkRuntime {
             .collect();
         for id in to_remove {
             if let Some(guid) = self.world_to_net_guid.remove(&id) {
+                self.net_guid_to_world.remove(&guid);
                 self.udp.net.actors.remove(&guid);
             }
+            if let Some(inv_g) = self.world_to_inv_guid.remove(&id) {
+                self.inv_guid_to_world.remove(&inv_g);
+            }
+            self.world_to_move_guid.remove(&id);
         }
         self.world_to_net_guid.len()
+    }
+
+    /// Resolves a remote `UPrimalInventoryComponent` (or actor) `NetworkGuid` to its backing
+    /// `ark-world` `ObjectId` (campfire/container or dino).
+    pub fn resolve_remote_inventory_world_id(&self, inv_guid: NetworkGuid) -> Option<ObjectId> {
+        if let Some(&id) = self.inv_guid_to_world.get(&inv_guid) {
+            return Some(id);
+        }
+        if let Some(&id) = self.net_guid_to_world.get(&inv_guid) {
+            return Some(id);
+        }
+        if let Some(entry) = self.udp.net.guid_cache.get(inv_guid)
+            && let Some(&id) = self.net_guid_to_world.get(&entry.outer)
+        {
+            return Some(id);
+        }
+        None
+    }
+
+    /// Replicates updated tribe membership (`TargetingTeam`, `TribeName`, `MyTribeData.*`,
+    /// `MyPlayerDataStruct.TribeId`) across `PlayerController`, `PlayerState`, and `ShooterCharacter`.
+    pub fn sync_player_tribe(
+        &mut self,
+        connection_id: u32,
+        tribe_id: i32,
+        tribe_name: &str,
+        owner_player_data_id: u32,
+    ) {
+        let Some(g) = self.player_guids.get(&connection_id).copied() else {
+            return;
+        };
+        self.udp.net.set_actor_property(
+            g.player_controller,
+            "TargetingTeam",
+            PropValue::Int32(tribe_id),
+        );
+        self.udp.net.set_actor_property(
+            g.player_state,
+            "TargetingTeam",
+            PropValue::Int32(tribe_id),
+        );
+        self.udp.net.set_actor_property(
+            g.player_state,
+            "MyPlayerDataStruct.TribeId",
+            PropValue::Int32(tribe_id),
+        );
+        self.udp.net.set_actor_property(
+            g.player_state,
+            "MyTribeData.TribeName",
+            PropValue::Str(tribe_name.to_string()),
+        );
+        self.udp.net.set_actor_property(
+            g.player_state,
+            "MyTribeData.TribeId",
+            PropValue::Int32(tribe_id),
+        );
+        self.udp.net.set_actor_property(
+            g.player_state,
+            "MyTribeData.OwnerPlayerDataID",
+            PropValue::UInt32(owner_player_data_id),
+        );
+        self.udp.net.set_actor_property(
+            g.player_state,
+            "MyTribeData.bSetGovernment",
+            PropValue::Bool(!tribe_name.is_empty()),
+        );
+        self.udp.net.set_actor_property(
+            g.character,
+            "TargetingTeam",
+            PropValue::Int32(tribe_id),
+        );
+        self.udp.net.set_actor_property(
+            g.character,
+            "TribeName",
+            PropValue::Str(tribe_name.to_string()),
+        );
+    }
+
+    /// Replicates mounting `connection_id` onto `dino_guid`: sets `APrimalDinoCharacter::Rider`,
+    /// `Owner`, `Controller`, `RemoteRole = AutonomousProxy` (downgraded to `SimulatedProxy` for
+    /// non-owners), and `AShooterCharacter::MountedDino` + `AttachmentReplication.AttachParent`.
+    pub fn apply_dino_mount(&mut self, connection_id: u32, dino_guid: NetworkGuid) {
+        let Some(g) = self.player_guids.get(&connection_id).copied() else {
+            return;
+        };
+        if let Some(dino) = self.udp.net.actors.get_mut(&dino_guid) {
+            dino.meta.owner_connection = Some(connection_id);
+        }
+        if let Some(&world_id) = self.net_guid_to_world.get(&dino_guid)
+            && !self.world_to_move_guid.contains_key(&world_id)
+            && let Ok(move_guid) = self.udp.net.attach_subobject(
+                dino_guid,
+                "CharacterMovementComponent",
+                self.stock_guids.movement_component_class,
+                "CharMoveComp",
+                true,
+            )
+        {
+            self.udp.net.set_subobject_property(
+                dino_guid,
+                move_guid,
+                "bIsActive",
+                PropValue::Bool(true),
+            );
+            self.udp.net.set_subobject_property(
+                dino_guid,
+                move_guid,
+                "bReplicates",
+                PropValue::Bool(true),
+            );
+            self.world_to_move_guid.insert(world_id, move_guid);
+        }
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "Owner", PropValue::Object(g.player_controller));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "Controller", PropValue::Object(g.player_controller));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "PlayerState", PropValue::Object(g.player_state));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "RemoteRole", PropValue::Byte(2));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "Rider", PropValue::Object(g.character));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "bHasPlayerController", PropValue::Bool(true));
+
+        self.udp
+            .net
+            .set_actor_property(g.character, "MountedDino", PropValue::Object(dino_guid));
+        self.udp.net.set_actor_property(
+            g.character,
+            "AttachmentReplication.AttachParent",
+            PropValue::Object(dino_guid),
+        );
+    }
+
+    /// Replicates dismounting `connection_id` from `dino_guid`.
+    pub fn apply_dino_dismount(&mut self, connection_id: u32, dino_guid: NetworkGuid) {
+        let Some(g) = self.player_guids.get(&connection_id).copied() else {
+            return;
+        };
+        if let Some(dino) = self.udp.net.actors.get_mut(&dino_guid) {
+            dino.meta.owner_connection = None;
+        }
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "Owner", PropValue::Object(NetworkGuid::INVALID));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "Controller", PropValue::Object(NetworkGuid::INVALID));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "PlayerState", PropValue::Object(NetworkGuid::INVALID));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "RemoteRole", PropValue::Byte(1));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "Rider", PropValue::Object(NetworkGuid::INVALID));
+        self.udp
+            .net
+            .set_actor_property(dino_guid, "bHasPlayerController", PropValue::Bool(false));
+
+        self.udp.net.set_actor_property(
+            g.character,
+            "MountedDino",
+            PropValue::Object(NetworkGuid::INVALID),
+        );
+        self.udp.net.set_actor_property(
+            g.character,
+            "AttachmentReplication.AttachParent",
+            PropValue::Object(NetworkGuid::INVALID),
+        );
     }
 
     /// Synchronizes a player's live `UPrimalCharacterStatusComponent` values (health, stamina,
@@ -2016,6 +2304,222 @@ fn register_core_ark_net_classes(
                     .entry(ctx.connection_id)
                     .or_default()
                     .request_dino_order_groups_count += 1;
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerState",
+            "ServerRequestCreateNewTribe",
+            move |ctx, args| {
+                let tribe_name = match args.first() {
+                    Some(PropValue::Str(s)) => s.clone(),
+                    _ => String::new(),
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .create_tribe_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerCreateNewTribe {
+                    connection_id: ctx.connection_id,
+                    tribe_name,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerState",
+            "ServerRequestLeaveTribe",
+            move |ctx, _args| {
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .leave_tribe_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerLeaveTribe {
+                    connection_id: ctx.connection_id,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerTransferToRemoteInventory",
+            move |ctx, args| {
+                let inventory_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                let (item_id1, item_id2) = match args.get(1) {
+                    Some(PropValue::Struct(fields)) => (
+                        match fields.first() { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                        match fields.get(1) { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                    ),
+                    _ => (0, 0),
+                };
+                let also_equip = matches!(args.get(2), Some(PropValue::Bool(true)));
+                let requested_quantity = match args.get(3) {
+                    Some(PropValue::Int32(v)) => *v,
+                    _ => -1,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .transfer_to_remote_count += 1;
+                q.lock()
+                    .unwrap()
+                    .push_back(PendingRpc::ServerTransferToRemoteInventory {
+                        connection_id: ctx.connection_id,
+                        inventory_guid,
+                        item_id1,
+                        item_id2,
+                        also_equip,
+                        requested_quantity,
+                    });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerTransferFromRemoteInventory",
+            move |ctx, args| {
+                let inventory_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                let (item_id1, item_id2) = match args.get(1) {
+                    Some(PropValue::Struct(fields)) => (
+                        match fields.first() { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                        match fields.get(1) { Some(PropValue::UInt32(v)) => *v, _ => 0 },
+                    ),
+                    _ => (0, 0),
+                };
+                let requested_quantity = match args.get(2) {
+                    Some(PropValue::Int32(v)) => *v,
+                    _ => -1,
+                };
+                let to_slot_index = match args.get(3) {
+                    Some(PropValue::Int32(v)) => *v,
+                    _ => -1,
+                };
+                let equip_item = matches!(args.get(4), Some(PropValue::Bool(true)));
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .transfer_from_remote_count += 1;
+                q.lock()
+                    .unwrap()
+                    .push_back(PendingRpc::ServerTransferFromRemoteInventory {
+                        connection_id: ctx.connection_id,
+                        inventory_guid,
+                        item_id1,
+                        item_id2,
+                        requested_quantity,
+                        to_slot_index,
+                        equip_item,
+                    });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerTransferAllToRemoteInventory",
+            move |ctx, args| {
+                let inventory_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .transfer_to_remote_count += 1;
+                q.lock()
+                    .unwrap()
+                    .push_back(PendingRpc::ServerTransferAllToRemoteInventory {
+                        connection_id: ctx.connection_id,
+                        inventory_guid,
+                    });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerTransferAllFromRemoteInventory",
+            move |ctx, args| {
+                let inventory_guid = match args.first() {
+                    Some(PropValue::Object(g)) => *g,
+                    _ => NetworkGuid::INVALID,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .transfer_from_remote_count += 1;
+                q.lock()
+                    .unwrap()
+                    .push_back(PendingRpc::ServerTransferAllFromRemoteInventory {
+                        connection_id: ctx.connection_id,
+                        inventory_guid,
+                    });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "PrimalDinoCharacter",
+            "ServerClearRider",
+            move |ctx, args| {
+                let override_unboard_dir = match args.first() {
+                    Some(PropValue::Int32(v)) => *v,
+                    _ => 0,
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .clear_rider_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::ServerClearRider {
+                    connection_id: ctx.connection_id,
+                    dino_guid: ctx.actor_guid,
+                    override_unboard_dir,
+                });
                 Ok(())
             },
         );

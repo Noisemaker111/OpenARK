@@ -1003,3 +1003,126 @@ fn stage_88_32_interactive_gameplay_combat_craft_build_and_full_persistence_rejo
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn multiplayer_tribe_taming_remote_inventory_and_riding_round_trip() {
+    use crate::gameplay_world::GameplayWorld;
+    use crate::physics_bridge::PhysicsWorld;
+    use ark_gameplay::ServerRules;
+    use ark_mods_runtime::profiles::ArkTribe;
+    use ark_server_net::netguid::NetworkGuid;
+    use ark_world::World;
+
+    let dir = std::env::temp_dir().join(format!(
+        "openark_mp_tribe_tame_test_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let mut world = World::new();
+    let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+    let mut gp = GameplayWorld::new(ServerRules::default());
+
+    let s1 = 76561198000001001u64;
+    let s2 = 76561198000001002u64;
+    gp.spawn_player_for_connection(
+        &mut world,
+        1,
+        s1,
+        "AlphaOne".into(),
+        NetworkGuid(100),
+        NetworkGuid(101),
+        [100.0, 200.0, 98.0],
+    );
+    gp.spawn_player_for_connection(
+        &mut world,
+        2,
+        s2,
+        "BetaTwo".into(),
+        NetworkGuid(200),
+        NetworkGuid(201),
+        [350.0, 200.0, 98.0],
+    );
+
+    // 1. Tribe create + member join + `.arktribe` persistence.
+    let (tid, tname) = gp
+        .create_tribe(&mut world, 1, "OpenARK Pioneers", "TheIsland")
+        .expect("tribe creation must succeed");
+    assert!(tid >= 1_000_000_000);
+    assert_eq!(tname, "OpenARK Pioneers");
+    let (tid2, tname2) = gp
+        .join_tribe(&mut world, 2, tid)
+        .expect("second player must join tribe");
+    assert_eq!(tid2, tid);
+    assert_eq!(tname2, "OpenARK Pioneers");
+    assert_eq!(gp.players[&1].targeting_team, tid);
+    assert_eq!(gp.players[&2].targeting_team, tid);
+
+    gp.write_profiles_to_dir(&dir).unwrap();
+    let tribe_path = dir.join(format!("{tid}.arktribe"));
+    assert!(tribe_path.exists(), ".arktribe must be written to disk");
+    let tribe_bytes = std::fs::read(&tribe_path).unwrap();
+    let parsed_tribe = ArkTribe::read(&tribe_bytes).expect(".arktribe must parse cleanly");
+    assert_eq!(parsed_tribe.tribe_id(), Some(tid));
+    assert_eq!(parsed_tribe.tribe_name().as_deref(), Some("OpenARK Pioneers"));
+    assert_eq!(parsed_tribe.members_player_names().len(), 2);
+
+    // 2. Campfire placement + remote inventory transfer (to & from).
+    let placed = gp
+        .place_structure(
+            &mut world,
+            &physics,
+            1,
+            "Campfire_C",
+            [200.0, 200.0, 10.0],
+            [0.0; 3],
+            None,
+            false,
+        )
+        .expect("campfire placement must succeed");
+    let wood_id = gp.players[&1]
+        .inventory
+        .items
+        .iter()
+        .find(|it| it.class_name == "PrimalItemResource_Wood_C")
+        .unwrap()
+        .id;
+    let to_out = gp
+        .transfer_to_remote_inventory(1, placed.world_id, wood_id, 5)
+        .expect("transfer to campfire must succeed");
+    assert_eq!(to_out.moved_item.quantity, 5);
+    assert_eq!(gp.inventories[&placed.world_id].items.len(), 1);
+    let from_out = gp
+        .transfer_from_remote_inventory(2, placed.world_id, to_out.moved_item.id, 2)
+        .expect("player 2 must transfer from shared campfire");
+    assert_eq!(from_out.moved_item.quantity, 2);
+    assert_eq!(gp.inventories[&placed.world_id].items[0].quantity, 3);
+
+    // 3. Dino taming + dino inventory transfer + mount + ride step + dismount.
+    let tamed = gp
+        .tame_dino(&mut world, &physics, 1, None, Some("TribePara"))
+        .expect("dino taming must succeed");
+    assert_eq!(tamed.targeting_team, tid);
+    assert_eq!(tamed.tamed_name, "TribePara");
+    assert!(gp.dino_stubs[&tamed.world_id].is_tamed);
+
+    assert!(gp.mount_dino(&mut world, 2, tamed.world_id, NetworkGuid(999)));
+    assert_eq!(gp.players[&2].mounted_dino, Some(tamed.world_id));
+    let before_loc = world.objects().location_of(tamed.world_id).unwrap();
+    let (_, after_loc, _) = gp
+        .ride_step(&mut world, &physics, 2, 300.0)
+        .expect("ride step must move dino");
+    let moved_dist = ((after_loc[0] - before_loc[0]).powi(2)
+        + (after_loc[1] - before_loc[1]).powi(2))
+    .sqrt();
+    assert!(moved_dist > 250.0, "mounted dino must move on ride step");
+
+    let (dismounted_id, _, _) = gp
+        .dismount_dino(&mut world, &physics, 2)
+        .expect("dismount must succeed");
+    assert_eq!(dismounted_id, tamed.world_id);
+    assert_eq!(gp.players[&2].mounted_dino, None);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

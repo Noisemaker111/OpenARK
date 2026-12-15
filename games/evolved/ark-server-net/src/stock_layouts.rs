@@ -383,16 +383,25 @@ pub mod stock_rpc_indices {
     pub const SERVER_START_WEAPON_FIRE: u32 = 343;
     pub const SERVER_STOP_WEAPON_ALT_FIRE: u32 = 346;
     pub const SERVER_STOP_WEAPON_FIRE: u32 = 347;
+    pub const SERVER_TRANSFER_ALL_FROM_REMOTE_INVENTORY: u32 = 350;
+    pub const SERVER_TRANSFER_ALL_TO_REMOTE_INVENTORY: u32 = 351;
+    pub const SERVER_TRANSFER_FROM_REMOTE_INVENTORY: u32 = 352;
+    pub const SERVER_TRANSFER_TO_REMOTE_INVENTORY: u32 = 354;
     pub const SERVER_VERIFY_STRUCTURE_PLACEMENT_ITEM_DATA: u32 = 360;
 
     // `AShooterPlayerState` (`MaxIndex = 106`)
     pub const PS_SERVER_REQUEST_APPLY_ENGRAM_POINTS: u32 = 81;
+    pub const PS_SERVER_REQUEST_CREATE_NEW_TRIBE: u32 = 83;
     pub const PS_SERVER_REQUEST_DINO_ORDER_GROUPS: u32 = 85;
+    pub const PS_SERVER_REQUEST_LEAVE_TRIBE: u32 = 87;
 
     // `APrimalCharacter` / `AShooterCharacter` (`MaxIndex = 208`)
     pub const CHAR_SERVER_SET_RUNNING: u32 = 121;
     pub const CHAR_CLIENT_PLAY_HARVEST_ANIM: u32 = 146;
     pub const CHAR_SERVER_CLEAR_SWITCHING_WEAPON: u32 = 178;
+
+    // `APrimalDinoCharacter` (`MaxIndex = 243`)
+    pub const DINO_SERVER_CLEAR_RIDER: u32 = 214;
 
     // `UPrimalInventoryComponent` (`MaxIndex = 16`)
     pub const INV_NET_ADD_ITEM_TO_SLOT: u32 = 6;
@@ -408,6 +417,45 @@ pub mod stock_rpc_indices {
     pub const SERVER_MOVE_OLD: u32 = 12;
 }
 
+
+const TRIBE_GOVERNMENT_FIELDS: &[StockRpcSubField] = &[
+    StockRpcSubField { name: "TribeGovern_PINCode", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "TribeGovern_DinoOwnership", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "TribeGovern_StructureOwnership", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "TribeGovern_DinoTaming", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "TribeGovern_DinoUnclaimAdminOnly", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+];
+
+const RPC_PARAMS_SERVERREQUESTCREATENEWTRIBE: &[StockRpcParam] = &[
+    StockRpcParam { name: "TribeName", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
+    StockRpcParam { name: "TribeGovernment", prop_class: "StructProperty", detail: "TribeGovernment", elem_size: 20, struct_fields: TRIBE_GOVERNMENT_FIELDS },
+];
+
+const RPC_PARAMS_SERVERREQUESTLEAVETRIBE: &[StockRpcParam] = &[];
+
+const RPC_PARAMS_SERVERTRANSFERFROMREMOTEINVENTORY: &[StockRpcParam] = &[
+    StockRpcParam { name: "inventoryComp", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "itemID", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 8, struct_fields: ITEM_NET_ID_FIELDS },
+    StockRpcParam { name: "requestedQuantity", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "ToSlotIndex", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "bEquipItem", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+
+const RPC_PARAMS_SERVERTRANSFERTOREMOTEINVENTORY: &[StockRpcParam] = &[
+    StockRpcParam { name: "inventoryComp", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "itemID", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 8, struct_fields: ITEM_NET_ID_FIELDS },
+    StockRpcParam { name: "bAlsoTryToEqup", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "requestedQuantity", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+
+const RPC_PARAMS_SERVERTRANSFERALLREMOTEINVENTORY: &[StockRpcParam] = &[
+    StockRpcParam { name: "inventoryComp", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "bIsFromQuickMove", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+
+const RPC_PARAMS_SERVERCLEARRIDER: &[StockRpcParam] = &[
+    StockRpcParam { name: "OverrideUnboardDirection", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
 
 const VIEW_TARGET_TRANSITION_PARAMS_FIELDS: &[StockRpcSubField] = &[
     StockRpcSubField { name: "BlendTime", prop_class: "FloatProperty", detail: "-", elem_size: 4 },
@@ -1018,6 +1066,10 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 343, name: "ServerStartWeaponFire", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERWEAPONFIRE },
     StockRpcSpec { field_net_index: 346, name: "ServerStopWeaponAltFire", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERWEAPONFIRE },
     StockRpcSpec { field_net_index: 347, name: "ServerStopWeaponFire", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERWEAPONFIRE },
+    StockRpcSpec { field_net_index: 350, name: "ServerTransferAllFromRemoteInventory", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERTRANSFERALLREMOTEINVENTORY },
+    StockRpcSpec { field_net_index: 351, name: "ServerTransferAllToRemoteInventory", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERTRANSFERALLREMOTEINVENTORY },
+    StockRpcSpec { field_net_index: 352, name: "ServerTransferFromRemoteInventory", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERTRANSFERFROMREMOTEINVENTORY },
+    StockRpcSpec { field_net_index: 354, name: "ServerTransferToRemoteInventory", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERTRANSFERTOREMOTEINVENTORY },
     StockRpcSpec { field_net_index: 360, name: "ServerVerifyStructurePlacementItemData", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x04220cc0, params: RPC_PARAMS_SERVERVERIFYSTRUCTUREPLACEMENTITEMDATA },
 ];
 pub const SHOOTER_PLAYER_CONTROLLER: StockClassSpec = StockClassSpec {
@@ -1134,7 +1186,9 @@ const SHOOTER_PLAYER_STATE_CMDS: &[StockRepCmd] = &[
 ];
 const SHOOTER_PLAYER_STATE_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 81, name: "ServerRequestApplyEngramPoints", owner_class: "/Script/ShooterGame.ShooterPlayerState", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTAPPLYENGRAMPOINTS },
+    StockRpcSpec { field_net_index: 83, name: "ServerRequestCreateNewTribe", owner_class: "/Script/ShooterGame.ShooterPlayerState", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTCREATENEWTRIBE },
     StockRpcSpec { field_net_index: 85, name: "ServerRequestDinoOrderGroups", owner_class: "/Script/ShooterGame.ShooterPlayerState", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTDINOORDERGROUPS },
+    StockRpcSpec { field_net_index: 87, name: "ServerRequestLeaveTribe", owner_class: "/Script/ShooterGame.ShooterPlayerState", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTLEAVETRIBE },
 ];
 pub const SHOOTER_PLAYER_STATE: StockClassSpec = StockClassSpec {
     short_name: "ShooterPlayerState",
@@ -1190,7 +1244,7 @@ const SHOOTER_CHARACTER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 40, kind: 7, elem_size: 8, name: "RepRootMotion.MovementBaseBoneName", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 41, kind: 3, elem_size: 1, name: "RepRootMotion.bRelativePosition", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 42, kind: 3, elem_size: 1, name: "RepRootMotion.bRelativeRotation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 43, kind: 19, elem_size: 16, name: "TribeName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 43, kind: 19, elem_size: 16, name: "TribeName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 44, kind: 8, elem_size: 8, name: "DraggedCharacter", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 45, kind: 8, elem_size: 8, name: "DraggingCharacter", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bIsBeingDragged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
@@ -1354,7 +1408,7 @@ const PRIMAL_DINO_CHARACTER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 40, kind: 7, elem_size: 8, name: "RepRootMotion.MovementBaseBoneName", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 41, kind: 3, elem_size: 1, name: "RepRootMotion.bRelativePosition", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 42, kind: 3, elem_size: 1, name: "RepRootMotion.bRelativeRotation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 43, kind: 19, elem_size: 16, name: "TribeName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 43, kind: 19, elem_size: 16, name: "TribeName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 44, kind: 8, elem_size: 8, name: "DraggedCharacter", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 45, kind: 8, elem_size: 8, name: "DraggingCharacter", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bIsBeingDragged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
@@ -1385,8 +1439,8 @@ const PRIMAL_DINO_CHARACTER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 71, kind: 3, elem_size: 1, name: "bUnderwaterWalkingEnabled", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 72, kind: 4, elem_size: 4, name: "CurrentWaterPressureAcclimation", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 73, kind: 5, elem_size: 4, name: "CurrentWaterPressureZone", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 74, kind: 19, elem_size: 16, name: "TamerString", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 75, kind: 19, elem_size: 16, name: "TamedName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 74, kind: 19, elem_size: 16, name: "TamerString", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 75, kind: 19, elem_size: 16, name: "TamedName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 76, kind: 8, elem_size: 8, name: "Rider", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 77, kind: 8, elem_size: 8, name: "SaddleItemClass", prop_class: "ClassProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 78, kind: 8, elem_size: 8, name: "CarriedCharacter", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
@@ -1394,7 +1448,7 @@ const PRIMAL_DINO_CHARACTER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 80, kind: 3, elem_size: 1, name: "bIsFlying", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 81, kind: 3, elem_size: 1, name: "bIsWakingTame", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 82, kind: 3, elem_size: 1, name: "bIsCharging", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 83, kind: 3, elem_size: 1, name: "bCheatForceTameRide", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 83, kind: 3, elem_size: 1, name: "bCheatForceTameRide", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 84, kind: 3, elem_size: 1, name: "bIsFemale", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 85, kind: 3, elem_size: 1, name: "bEnableTamedMating", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 86, kind: 3, elem_size: 1, name: "bCollectVictimItems", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
@@ -1424,8 +1478,8 @@ const PRIMAL_DINO_CHARACTER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 110, kind: 4, elem_size: 4, name: "CurrentTameAffinity", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 111, kind: 4, elem_size: 4, name: "TameIneffectivenessModifier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 112, kind: 5, elem_size: 4, name: "TamingTeamID", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 113, kind: 5, elem_size: 4, name: "OwningPlayerID", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 114, kind: 19, elem_size: 16, name: "OwningPlayerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 113, kind: 5, elem_size: 4, name: "OwningPlayerID", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 114, kind: 19, elem_size: 16, name: "OwningPlayerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 115, kind: 9, elem_size: 4, name: "DinoID1", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 116, kind: 9, elem_size: 4, name: "DinoID2", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 117, kind: 5, elem_size: 4, name: "TamedAggressionLevel", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
@@ -1479,6 +1533,7 @@ const PRIMAL_DINO_CHARACTER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 165, kind: 3, elem_size: 1, name: "bHasPlayerController", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
 ];
 const PRIMAL_DINO_CHARACTER_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 214, name: "ServerClearRider", owner_class: "/Script/ShooterGame.PrimalDinoCharacter", flags: 0x00220cc0, params: RPC_PARAMS_SERVERCLEARRIDER },
 ];
 pub const PRIMAL_DINO_CHARACTER: StockClassSpec = StockClassSpec {
     short_name: "PrimalDinoCharacter",
