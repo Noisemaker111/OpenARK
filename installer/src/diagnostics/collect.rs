@@ -12,8 +12,11 @@
 //! `t_ms` anchored to collection time for older payloads).
 
 use super::queue::StageWatch;
-use crate::game_watch::{crash, DIAG_LOG};
+use crate::game_watch::{crash, events::parse_join_snapshot_from_diag, DIAG_LOG};
 use ark_contracts::diag_report::DiagEvent;
+use ark_contracts::join::{
+    to_diag_event, FailureKind, JoinSnapshot, JoinStage, StuckReason, DIAG_KIND_JOIN_PROGRESS, DIAG_KIND_JOIN_STAGE,
+};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -51,6 +54,51 @@ const PENDING_STAGES: &[&str] = &[
     "querying", "updating_patch", "downloading_mods", "connecting", "steam_ticket",
     "loading_mods", "loading_map", "spawning",
 ];
+
+/// True when a [`DiagEvent`] from the typed Stage 115 join contract represents a `stuck`,
+/// `failed`, or `crashed` condition that must flush immediately instead of waiting 60 s.
+pub fn is_join_event_urgent(e: &DiagEvent) -> bool {
+    if e.is_urgent() {
+        return true;
+    }
+    if e.kind != DIAG_KIND_JOIN_STAGE {
+        return false;
+    }
+    let Some(detail) = e.detail.as_deref() else { return false };
+    if matches!(detail, "stuck" | "failed" | "crashed") {
+        return true;
+    }
+    let Some((lhs, rhs)) = detail.split_once(':') else { return false };
+    if matches!(lhs, "failed" | "crashed") {
+        return true;
+    }
+    const URGENT_REASONS: &[&str] = &[
+        StuckReason::WaitingOnUserOrOwnership.as_str(),
+        StuckReason::NetworkStalled.as_str(),
+        StuckReason::PayloadNotLoaded.as_str(),
+        StuckReason::ThreadBlocked.as_str(),
+        StuckReason::A2sNoReply.as_str(),
+        StuckReason::ModDownloadStalled.as_str(),
+        StuckReason::HandshakeTimeout.as_str(),
+        StuckReason::LoadStalled.as_str(),
+        StuckReason::SpawnStalled.as_str(),
+        FailureKind::InvalidPassword.as_str(),
+        FailureKind::ModMismatch.as_str(),
+        FailureKind::ModSyncFailed.as_str(),
+        FailureKind::ServerUnreachable.as_str(),
+        FailureKind::ConnectionTimeout.as_str(),
+        FailureKind::ConnectionLost.as_str(),
+        FailureKind::OutdatedClient.as_str(),
+        FailureKind::LoadFailed.as_str(),
+        FailureKind::PayloadError.as_str(),
+        FailureKind::TinySetupFailed.as_str(),
+        FailureKind::ProcessExited.as_str(),
+        FailureKind::GameCrashed.as_str(),
+        FailureKind::Cancelled.as_str(),
+        FailureKind::Unknown.as_str(),
+    ];
+    URGENT_REASONS.contains(&rhs)
+}
 
 #[derive(Debug)]
 struct StreamStage {
@@ -290,7 +338,33 @@ impl Window {
                 e.map = self.map.clone();
                 self.events.push(e);
             }
-            "join_stage" => {
+            DIAG_KIND_JOIN_STAGE | DIAG_KIND_JOIN_PROGRESS => {
+                if let Some(snap) = parse_join_snapshot_from_diag(ev) {
+                    if let Some(m) = snap
+                        .map
+                        .as_deref()
+                        .map(clean_map)
+                        .filter(|m| !m.is_empty())
+                    {
+                        self.map = Some(m);
+                    }
+                    self.payload_version = snap.payload_version.or(self.payload_version);
+                    self.last_bytes_read = self.last_bytes_read.max(snap.progress.bytes_done);
+                    if snap.progress.read_bps > 0 {
+                        self.last_stream_rate_bps = snap.progress.read_bps;
+                    }
+                    if let Some(m) = &snap.mods {
+                        self.mods_ready = m.ready as u64;
+                        self.mods_total = m.total as u64;
+                        self.mods_active = snap.stage == JoinStage::SyncMods && m.ready < m.total;
+                    }
+                    self.set_stage(snap.stage.as_str(), at);
+                    self.events.push(to_diag_event(&snap, kind, at));
+                    return;
+                }
+                if kind == DIAG_KIND_JOIN_PROGRESS {
+                    return;
+                }
                 let stage = ev["stage"].as_str().unwrap_or("unknown");
                 if let Some(b) = ev["bytes_read"].as_u64() {
                     self.last_bytes_read = self.last_bytes_read.max(b);
@@ -730,6 +804,16 @@ pub fn parse_app_log_line(line: &str, fallback_at: u64) -> Option<DiagEvent> {
     };
     if body.is_empty() || body.starts_with("CRASH ") {
         return None;
+    }
+    if let Some(json) = body.strip_prefix("JOIN_STAGE ") {
+        if let Ok(snap) = serde_json::from_str::<JoinSnapshot>(json.trim()) {
+            return Some(to_diag_event(&snap, DIAG_KIND_JOIN_STAGE, at));
+        }
+    }
+    if let Some(json) = body.strip_prefix("JOIN_PROGRESS ") {
+        if let Ok(snap) = serde_json::from_str::<JoinSnapshot>(json.trim()) {
+            return Some(to_diag_event(&snap, DIAG_KIND_JOIN_PROGRESS, at));
+        }
     }
     if let Some(rest) = body.strip_prefix("FREEZE ") {
         let mut blocked_ms = 0u64;

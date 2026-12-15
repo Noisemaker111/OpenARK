@@ -52,6 +52,7 @@ mod scroll;
 mod tiny_walkthrough;
 
 pub use events::run_gui;
+pub use paint::status_footer_line;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
@@ -173,12 +174,14 @@ struct AppState {
     last_update_check: std::time::Instant,
     /// Tiny Install walkthrough in progress (replaces the page while open).
     tiny_walk: Option<tiny_walkthrough::Walkthrough>,
-    /// Live launch/join watcher for the current ARK run (armed on a real launch).
-    game_watch: Option<crate::game_watch::Watch>,
+    /// Live launch/join observer (`openark-join-state.json` + legacy fallback).
+    join_observer: Option<crate::join_observer::JoinObserver>,
     /// Exit code of the launched game, filled by its waiter thread.
     game_exit: Option<std::sync::Arc<std::sync::Mutex<Option<i64>>>>,
-    /// Latest watcher snapshot, shown in the message line while it is fresh.
-    game_status: Option<crate::game_watch::Snapshot>,
+    /// Latest observer snapshot, shown in the message line while it is active.
+    game_status: Option<crate::join_observer::ObservedStatus>,
+    /// Carried from `SetupTiny` into `LaunchGame` so both stages share one `join_id`.
+    pending_join_handoff: Option<play::PendingJoinHandoff>,
 }
 
 impl AppState {
@@ -222,9 +225,10 @@ impl AppState {
             relaunch_exe: std::env::current_exe().ok(),
             last_update_check: std::time::Instant::now(),
             tiny_walk: None,
-            game_watch: None,
+            join_observer: None,
             game_exit: None,
             game_status: None,
+            pending_join_handoff: None,
         };
         state.refresh();
         state.prefs = state.read_preferences();
@@ -679,9 +683,10 @@ mod tests {
             relaunch_exe: None,
             last_update_check: std::time::Instant::now(),
             tiny_walk: None,
-            game_watch: None,
+            join_observer: None,
             game_exit: None,
             game_status: None,
+            pending_join_handoff: None,
         };
         state.refresh();
         assert!(!state.status.game_dir_valid && !state.status.perf_installed, "test state must not see a real install");
@@ -961,5 +966,83 @@ mod tests {
             Some(tiny_walkthrough::Step::Ready { note: None })
         );
         assert!(state.lib.jobs.is_empty());
+    }
+
+    #[test]
+    fn setup_tiny_and_launch_game_publish_into_app_observer_and_footer() {
+        use ark_contracts::join::{display_line, JoinOwner, JoinStage, StageSubstate};
+
+        let mut state = test_state();
+        let fake_steam = state.steam_root_override.clone().unwrap();
+        let fake_tiny = state.stream_dir_override.clone().unwrap();
+        let win64 = state.game.win64_dir(&fake_tiny);
+        std::fs::create_dir_all(fake_steam.join("steamapps")).unwrap();
+        std::fs::create_dir_all(&win64).unwrap();
+        let server = launcher::cluster()[0].clone();
+
+        // 1. SetupTiny walkthrough for a server join -> publishes SetupTiny into JoinObserver & footer
+        //    (construct Walkthrough directly so the test passes even while Jon's ARK is open on this PC).
+        let mut walk = tiny_walkthrough::Walkthrough::new(
+            steam_content::SteamRoot::at(fake_steam),
+            fake_tiny.clone(),
+            Some(server.clone()),
+        );
+        walk.step = tiny_walkthrough::Step::Unlock;
+        state.tiny_walk = Some(walk);
+        state.publish_tiny_walk_snapshot(true);
+
+        let status = state.game_status.as_ref().expect("SetupTiny published");
+        assert!(status.typed);
+        assert_eq!(status.snapshot.owner, JoinOwner::App);
+        assert_eq!(status.snapshot.stage, JoinStage::SetupTiny);
+        assert_eq!(status.snapshot.substate, StageSubstate::TinyUnlockSteam);
+        let setup_join_id = status.snapshot.join_id.clone();
+        assert!(!setup_join_id.is_empty());
+        let (footer, is_warn) = paint::status_footer_line(
+            state.busy_message.as_deref(),
+            state.error_message.as_deref(),
+            state.game_status.as_ref(),
+            state.notice.as_deref(),
+            "",
+            false,
+        );
+        assert_eq!(footer, display_line(&status.snapshot));
+        assert!(!is_warn);
+        let on_disk = crate::join_observer::read_snapshot_file(&crate::join_observer::state_file_path(&win64))
+            .expect("SetupTiny persisted to win64/openark-join-state.json");
+        assert_eq!(on_disk.join_id, setup_join_id);
+
+        // 2. Simulate SetupTiny handoff -> LaunchGame via `launched_with` on the same observer.
+        state.pending_join_handoff = Some(play::PendingJoinHandoff {
+            join_id: setup_join_id.clone(),
+            started_unix_ms: status.snapshot.started_unix_ms,
+            seq: status.snapshot.seq,
+            completed: vec![ark_contracts::join::StageTiming {
+                stage: JoinStage::SetupTiny,
+                duration_ms: 5_000,
+                bytes_served: 0,
+                bytes_network: 0,
+                assets_opened: 0,
+            }],
+        });
+        state.tiny_walk = None;
+        state.launched_with(
+            Some(&server),
+            play::Launched {
+                note: play::JOINING.into(),
+                pid: 4242,
+                win64: win64.clone(),
+                exit: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            },
+        );
+        let on_disk_launch = crate::join_observer::read_snapshot_file(&crate::join_observer::state_file_path(&win64))
+            .expect("LaunchGame persisted to win64/openark-join-state.json");
+        assert_eq!(on_disk_launch.join_id, setup_join_id, "SetupTiny -> LaunchGame must keep one join_id");
+        assert_eq!(on_disk_launch.owner, JoinOwner::App);
+        assert_eq!(on_disk_launch.stage, JoinStage::LaunchGame);
+        assert_eq!(on_disk_launch.pid, Some(4242));
+        assert_eq!(on_disk_launch.completed_stages.len(), 1);
+        assert_eq!(on_disk_launch.completed_stages[0].stage, JoinStage::SetupTiny);
+        let _ = std::fs::remove_dir_all(fake_tiny.parent().unwrap());
     }
 }

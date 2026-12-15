@@ -19,6 +19,10 @@ use super::library::Event;
 use super::*;
 use crate::bootstrap::{StreamBootstrap, StreamCoreDecision};
 use crate::patcher::{steam_manifest_file_name, steam_origin_url, STEAM_MANIFEST_DIR};
+use ark_contracts::join::{
+    compute_progress, detect_stuck, FailureKind, InstallMode, JoinFailure, JoinOwner, JoinSnapshot,
+    JoinSource, JoinStage, ProgressMetric, StageSubstate, StageTiming, StuckProbe, JOIN_STATE_SCHEMA,
+};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -228,6 +232,9 @@ pub(super) struct Progress {
     pub free_bytes: AtomicU64,
 }
 
+/// Periodic diagnostics interval during active Tiny core download (Stage 115 contract).
+const PROGRESS_DIAG_EVERY: Duration = Duration::from_secs(15);
+
 pub(super) struct Walkthrough {
     pub step: Step,
     /// Join target: after step 3 the walkthrough goes straight into this server.
@@ -236,6 +243,16 @@ pub(super) struct Walkthrough {
     pub progress: Arc<Progress>,
     /// Path A: full ARK was installed when the walkthrough started.
     pub from_full: bool,
+    /// Continuous join id carried from `SetupTiny` into `LaunchGame`.
+    pub join_id: String,
+    pub started_unix_ms: u64,
+    pub stage_started_unix_ms: u64,
+    pub seq: u64,
+    rate_sample: Option<(Instant, u64)>,
+    read_bps: u64,
+    last_byte_change: Instant,
+    last_diag_key: Option<(JoinStage, StageSubstate, bool)>,
+    last_progress_diag: Instant,
     steam: SteamRoot,
     gid: Option<u64>,
     opened_at: Option<Instant>,
@@ -249,12 +266,23 @@ pub(super) struct Walkthrough {
 
 impl Walkthrough {
     pub(super) fn new(steam: SteamRoot, tiny: PathBuf, join: Option<Server>) -> Self {
+        let now = Instant::now();
+        let now_ms = crate::join_observer::now_unix_ms();
         Walkthrough {
             step: Step::Unlock,
             join,
             tiny,
             progress: Arc::default(),
             from_full: false,
+            join_id: crate::join_observer::new_join_id(),
+            started_unix_ms: now_ms,
+            stage_started_unix_ms: now_ms,
+            seq: 0,
+            rate_sample: None,
+            read_bps: 0,
+            last_byte_change: now,
+            last_diag_key: None,
+            last_progress_diag: now,
             steam,
             gid: None,
             opened_at: None,
@@ -262,6 +290,124 @@ impl Walkthrough {
             key_cache: None,
             painted: (0, 0, false),
         }
+    }
+
+    /// Build the canonical [`JoinSnapshot`] (`owner = App`, `stage = SetupTiny` / `Failed`)
+    /// for the current walkthrough step so the app footer, `game status`, and diagnostics all
+    /// observe the same state.
+    pub(crate) fn to_join_snapshot(&mut self, now: Instant, now_ms: u64) -> JoinSnapshot {
+        self.seq = self.seq.saturating_add(1);
+        let done = self.progress.done.load(Ordering::Relaxed);
+        let total = self.progress.total.load(Ordering::Relaxed);
+        let (stage, substate, finished, failure) = match &self.step {
+            Step::Unlock => (JoinStage::SetupTiny, StageSubstate::TinyUnlockSteam, false, None),
+            Step::StopDownload => (JoinStage::SetupTiny, StageSubstate::TinyStopSteamDownload, false, None),
+            Step::Install { from_local: false, .. } => {
+                if let Some((t0, b0)) = self.rate_sample {
+                    if done > b0 {
+                        self.last_byte_change = now;
+                        let secs = now.saturating_duration_since(t0).as_secs_f64();
+                        if secs >= 0.5 {
+                            self.read_bps = ((done - b0) as f64 / secs) as u64;
+                            if secs >= 3.0 {
+                                self.rate_sample = Some((now, done));
+                            }
+                        }
+                    } else if now.saturating_duration_since(self.last_byte_change) >= Duration::from_secs(3) {
+                        self.read_bps = 0;
+                    }
+                } else {
+                    self.rate_sample = Some((now, done));
+                    self.last_byte_change = now;
+                }
+                (JoinStage::SetupTiny, StageSubstate::TinyDownloadCore, false, None)
+            }
+            Step::Install { from_local: true, .. } => (JoinStage::SetupTiny, StageSubstate::TinyHydrateLocal, false, None),
+            Step::FreeSpace { .. } | Step::Ready { .. } => (JoinStage::SetupTiny, StageSubstate::None, true, None),
+            Step::Failed(err) => (
+                JoinStage::Failed,
+                StageSubstate::None,
+                false,
+                Some(JoinFailure {
+                    kind: FailureKind::TinySetupFailed,
+                    stage: JoinStage::SetupTiny,
+                    summary: err.clone(),
+                    detail: None,
+                    next_step: "Check Steam and try Tiny Install again.".into(),
+                    engine_code: None,
+                    exit_code: None,
+                    crash_files: Vec::new(),
+                    frames: Vec::new(),
+                }),
+            ),
+        };
+
+        let mut progress = ProgressMetric {
+            bytes_done: done,
+            bytes_expected: (total > 0).then_some(total),
+            bytes_from_network: if substate == StageSubstate::TinyDownloadCore { done } else { 0 },
+            bytes_from_disk: if substate == StageSubstate::TinyHydrateLocal { done } else { 0 },
+            read_bps: self.read_bps,
+            net_bps: if substate == StageSubstate::TinyDownloadCore { self.read_bps } else { 0 },
+            ..Default::default()
+        };
+        if matches!(substate, StageSubstate::TinyDownloadCore | StageSubstate::TinyHydrateLocal) || finished {
+            compute_progress(&mut progress, finished);
+        }
+
+        let target_label = self
+            .join
+            .as_ref()
+            .map(|s| if !s.map.is_empty() { s.map.clone() } else { s.name.clone() })
+            .unwrap_or_else(|| "Tiny Install".into());
+        let target_address = self.join.as_ref().map(|s| s.address.clone()).filter(|a| !a.is_empty());
+        let map = self.join.as_ref().map(|s| s.map.clone()).filter(|m| !m.is_empty());
+        let stage_elapsed_ms = if substate == StageSubstate::TinyUnlockSteam {
+            self.waited().map_or(0, |d| d.as_millis() as u64)
+        } else {
+            now_ms.saturating_sub(self.stage_started_unix_ms)
+        };
+
+        let mut snap = JoinSnapshot {
+            schema: JOIN_STATE_SCHEMA,
+            join_id: self.join_id.clone(),
+            seq: self.seq,
+            owner: JoinOwner::App,
+            source: if self.join.is_some() { JoinSource::AppButton } else { JoinSource::LocalLaunch },
+            install_mode: InstallMode::Tiny,
+            pid: None,
+            payload_version: None,
+            target_label,
+            target_address,
+            map,
+            stage,
+            substate,
+            started_unix_ms: self.started_unix_ms,
+            stage_started_unix_ms: self.stage_started_unix_ms,
+            updated_unix_ms: now_ms,
+            elapsed_ms: now_ms.saturating_sub(self.started_unix_ms),
+            stage_elapsed_ms,
+            progress,
+            mods: None,
+            stuck: None,
+            failure,
+            completed_stages: Vec::new(),
+            totals: Default::default(),
+        };
+
+        let io_quiet_secs = if substate == StageSubstate::TinyDownloadCore {
+            now.saturating_duration_since(self.last_byte_change).as_secs()
+        } else {
+            0
+        };
+        snap.stuck = detect_stuck(
+            &snap,
+            &StuckProbe {
+                io_quiet_secs,
+                ..Default::default()
+            },
+        );
+        snap
     }
 
     pub(super) fn installing(&self) -> bool {
@@ -580,6 +726,38 @@ impl AppState {
         walk.step = first_step(&snap);
         self.tiny_walk = Some(walk);
         self.start_tiny_install_job();
+        self.publish_tiny_walk_snapshot(true);
+    }
+
+    /// Publish the current `SetupTiny` walkthrough state into `JoinObserver` and diagnostics.
+    pub(super) fn publish_tiny_walk_snapshot(&mut self, force_diag: bool) {
+        let now = Instant::now();
+        let now_ms = crate::join_observer::now_unix_ms();
+        let (snap, win64, emit_stage, emit_progress) = {
+            let Some(walk) = self.tiny_walk.as_mut() else { return };
+            let snap = walk.to_join_snapshot(now, now_ms);
+            let key = (snap.stage, snap.substate, snap.stuck.is_some());
+            let emit_stage = force_diag || walk.last_diag_key != Some(key);
+            let emit_progress = !emit_stage
+                && snap.substate == StageSubstate::TinyDownloadCore
+                && now.saturating_duration_since(walk.last_progress_diag) >= PROGRESS_DIAG_EVERY;
+            if emit_stage {
+                walk.last_diag_key = Some(key);
+                walk.last_progress_diag = now;
+            } else if emit_progress {
+                walk.last_progress_diag = now;
+            }
+            (snap, self.game.win64_dir(&walk.tiny), emit_stage, emit_progress)
+        };
+        let target_label = snap.target_label.clone();
+        let obs = self.ensure_join_observer(win64, "tiny", Some(target_label), None);
+        obs.publish_app_snapshot(snap.clone());
+        self.game_status = Some(crate::join_observer::ObservedStatus::from_typed(snap.clone(), false, None));
+        if emit_stage {
+            crate::join_observer::record_app_join_diag(&snap, false);
+        } else if emit_progress {
+            crate::join_observer::record_app_join_diag(&snap, true);
+        }
     }
 
     /// Spawn the step 3 job once the walkthrough reaches it.
@@ -608,6 +786,7 @@ impl AppState {
                 if let Err(e) = copy_manifests(&walk.steam, &walk.tiny) {
                     crate::app_crash::note(format!("tiny step failed: {e}"));
                     walk.step = Step::Failed(e);
+                    self.publish_tiny_walk_snapshot(true);
                     return true;
                 }
                 let snap = walk.observe();
@@ -615,7 +794,10 @@ impl AppState {
                     walk.gid = snap.manifest_gid;
                 }
                 walk.last = Some(snap);
-                let Some(next) = advance(&walk.step, &snap) else { return false };
+                let Some(next) = advance(&walk.step, &snap) else {
+                    self.publish_tiny_walk_snapshot(false);
+                    return false;
+                };
                 // The moment ARK is unlocked, put Steam's Uninstall prompt in front of the player:
                 // Steam has already started reserving tens of GB for the download.
                 if next == Step::StopDownload {
@@ -624,7 +806,9 @@ impl AppState {
                 }
                 crate::app_crash::note(format!("tiny step {:?} -> {next:?}", walk.step));
                 walk.step = next;
+                walk.stage_started_unix_ms = crate::join_observer::now_unix_ms();
                 self.start_tiny_install_job();
+                self.publish_tiny_walk_snapshot(true);
                 true
             }
             Step::Install { .. } => {
@@ -636,6 +820,7 @@ impl AppState {
                 );
                 let changed = now != walk.painted;
                 walk.painted = now;
+                self.publish_tiny_walk_snapshot(false);
                 changed
             }
             Step::FreeSpace { .. } => {
@@ -644,6 +829,7 @@ impl AppState {
                 let Some(next) = advance(&walk.step, &snap) else { return false };
                 crate::app_crash::note(format!("tiny step {:?} -> {next:?}", walk.step));
                 walk.step = next;
+                self.publish_tiny_walk_snapshot(true);
                 true
             }
             Step::Ready { .. } | Step::Failed(_) => false,
@@ -692,8 +878,28 @@ impl AppState {
 
     /// Cancel: stop watching (and stop a running download between files). Steam is left as is.
     pub(super) fn cancel_tiny_walkthrough(&mut self) {
-        if let Some(walk) = self.tiny_walk.take() {
+        if let Some(mut walk) = self.tiny_walk.take() {
             walk.progress.cancel.store(true, Ordering::Relaxed);
+            let mut snap = walk.to_join_snapshot(Instant::now(), crate::join_observer::now_unix_ms());
+            snap.stage = JoinStage::Failed;
+            snap.failure = Some(JoinFailure {
+                kind: FailureKind::Cancelled,
+                stage: JoinStage::SetupTiny,
+                summary: CANCELLED.into(),
+                detail: None,
+                next_step: String::new(),
+                engine_code: None,
+                exit_code: None,
+                crash_files: Vec::new(),
+                frames: Vec::new(),
+            });
+            crate::join_observer::record_app_join_diag(&snap, false);
+            if let Some(obs) = self.join_observer.as_mut() {
+                obs.clear_app_snapshot();
+            }
+            if self.game_status.as_ref().is_some_and(|s| s.snapshot.stage == JoinStage::SetupTiny) {
+                self.game_status = None;
+            }
         }
     }
 
@@ -720,11 +926,29 @@ impl AppState {
             Ok(url) => {
                 match walk.join.take() {
                     Some(server) => {
+                        let now_ms = crate::join_observer::now_unix_ms();
+                        let from_local = matches!(walk.step, Step::Install { from_local: true, .. });
+                        let done = walk.progress.done.load(Ordering::Relaxed);
+                        self.pending_join_handoff = Some(super::play::PendingJoinHandoff {
+                            join_id: walk.join_id.clone(),
+                            started_unix_ms: walk.started_unix_ms,
+                            seq: walk.seq,
+                            completed: vec![StageTiming {
+                                stage: JoinStage::SetupTiny,
+                                duration_ms: now_ms.saturating_sub(walk.started_unix_ms),
+                                bytes_served: done,
+                                bytes_network: if from_local { 0 } else { done },
+                                assets_opened: 0,
+                            }],
+                        });
                         self.tiny_walk = None;
                         let password = self.password.clone();
                         match self.launch(Some(&server), &password, Some(&url)) {
                             Ok(l) => self.launched_with(Some(&server), l),
-                            Err(e) => self.error_message = Some(e),
+                            Err(e) => {
+                                self.pending_join_handoff = None;
+                                self.error_message = Some(e);
+                            }
                         }
                     }
                     None => {
@@ -732,11 +956,20 @@ impl AppState {
                         let free = walk.progress.free_bytes.load(Ordering::Relaxed);
                         let app = walk.observe().app;
                         walk.step = after_install(from_local, free, app);
+                        self.publish_tiny_walk_snapshot(true);
                     }
                 }
             }
-            Err(e) if e == CANCELLED => self.tiny_walk = None,
-            Err(e) => walk.step = Step::Failed(e),
+            Err(e) if e == CANCELLED => {
+                self.tiny_walk = None;
+                if let Some(obs) = self.join_observer.as_mut() {
+                    obs.clear_app_snapshot();
+                }
+            }
+            Err(e) => {
+                walk.step = Step::Failed(e);
+                self.publish_tiny_walk_snapshot(true);
+            }
         }
     }
 

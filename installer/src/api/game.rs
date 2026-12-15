@@ -1,14 +1,16 @@
-//! `game status`: the same live launch/join truth the GUI shows (`crate::game_watch`),
-//! replayed from the payload's diag tail in one read. Read-only; safe to poll.
+//! `game status`: the same live launch/join truth the GUI and in-game overlay show
+//! (`crate::join_observer`), reading `<win64>/openark-join-state.json` in O(1) with fallback to
+//! legacy `game_watch` replay only when the state file is absent. Read-only; safe to poll.
 //! `game crash`: the newest UE4 crash (`Saved/Logs` dump + crashstack) with named frames
 //! when this PC has pdbscan.exe and a matching ShooterGame.pdb (`game_watch::crash`).
 
 use super::{paths, Arg, Command, Ctx};
 use crate::game_watch::{self, WatchConfig};
+use crate::join_observer::{self, ObservedStatus, ObserverConfig};
 use crate::patcher::inspect_status;
-use serde::Deserialize;
+use ark_contracts::join::{fmt_bytes, fmt_duration, JOIN_STATE_FILE};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use serde::Serialize;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
@@ -41,9 +43,10 @@ pub(super) fn pick_win64(ctx: &Ctx, tiny: bool, full: bool) -> Result<PathBuf, S
         (true, false) => t,
         (false, true) => f,
         _ => [t, f].into_iter().flatten().max_by_key(|w| {
-            std::fs::metadata(w.join(game_watch::DIAG_LOG))
-                .and_then(|m| m.modified())
-                .ok()
+            [JOIN_STATE_FILE, game_watch::DIAG_LOG]
+                .into_iter()
+                .filter_map(|name| std::fs::metadata(w.join(name)).and_then(|m| m.modified()).ok())
+                .max()
         }),
     };
     chosen.ok_or_else(|| "No OpenARK install found (run `OpenARK.exe status`).".into())
@@ -65,67 +68,157 @@ pub struct GameStatus;
 
 impl Command for GameStatus {
     type Args = GameArgs;
-    type Output = game_watch::Snapshot;
+    type Output = ObservedStatus;
     const NAME: &'static str = "game status";
     const SUMMARY: &'static str = "Live ARK launch/join status: starting, payload, mods, loading, in game or closed (with the next step on errors)";
     const ARGS: &'static [Arg] = &[
-        Arg::flag("tiny", "Read the Tiny install's diag log"),
-        Arg::flag("full", "Read the full install's diag log"),
+        Arg::flag("tiny", "Read the Tiny install's join state / diag log"),
+        Arg::flag("full", "Read the full install's join state / diag log"),
         WIN64_ARG,
     ];
-    fn run(ctx: &Ctx, a: GameArgs) -> Result<game_watch::Snapshot, String> {
-        let win64 = args_win64(ctx, &a)?;
+    fn run(ctx: &Ctx, a: GameArgs) -> Result<ObservedStatus, String> {
+        let explicit_win64 = a.win64.as_deref().is_some_and(|w| !w.trim().is_empty());
+        let app_state_file = (!explicit_win64 && !a.full).then(join_observer::app_state_file_path).flatten();
+        let win64 = match args_win64(ctx, &a) {
+            Ok(w) => w,
+            Err(e) => {
+                if app_state_file.as_ref().is_some_and(|p| p.is_file()) {
+                    PathBuf::new()
+                } else {
+                    return Err(e);
+                }
+            }
+        };
         let pids = super::process::pids_named(ctx.game.exe_name());
-        let cfg = WatchConfig { win64, steamapps_dirs: steamapps_dirs(ctx) };
-        let mut snap = game_watch::snapshot_from_files(&cfg, pids.first().copied(), !pids.is_empty());
+        let cfg = ObserverConfig {
+            win64,
+            steamapps_dirs: steamapps_dirs(ctx),
+            app_state_file,
+        };
+        let mut snap = join_observer::snapshot_from_files(&cfg, pids.first().copied(), !pids.is_empty());
         if let Some(c) = snap.crash.as_mut() {
             game_watch::crash::symbolize_here(c, &cfg.win64, SYMBOL_BUDGET);
+            snap.refresh_after_symbolize();
         }
         Ok(snap)
     }
 
     fn text(v: &Value) -> String {
-        let s = |k: &str| v[k].as_str().map(str::to_string);
-        let n = |k: &str| v[k].as_u64();
+        let s = |obj: &Value, k: &str| obj[k].as_str().filter(|x| !x.is_empty()).map(str::to_string);
+        let n = |obj: &Value, k: &str| obj[k].as_u64();
         let mut lines = vec![v["line"].as_str().unwrap_or("ARK is closed.").to_string()];
-        lines.push(format!(
-            "  stage: {} · running: {}",
-            s("stage").unwrap_or_default(),
-            if v["running"].as_bool() == Some(true) { "yes" } else { "no" }
-        ));
-        if let Some(pid) = n("pid") {
-            lines.push(format!("  pid: {pid}"));
-        }
-        if let Some(map) = s("map") {
-            lines.push(format!("  map: {map}"));
-        }
-        if let (Some(r), Some(t)) = (n("mods_ready"), n("mods_total")) {
-            let mb = n("mods_mb").unwrap_or(0);
-            lines.push(format!(
-                "  mods: {r}/{t} ready, {mb} MB{}",
-                if v["mods_stalled"].as_bool() == Some(true) { " (stalled)" } else { "" }
-            ));
-        }
-        if let Some(bytes) = n("stream_bytes") {
-            let speed = n("stream_speed_bps")
-                .map(|b| format!(" at {}", crate::bootstrap::format_compact_size(b)))
-                .unwrap_or_default();
-            lines.push(format!("  streamed: {}{speed}", crate::bootstrap::format_compact_size(bytes)));
-        }
-        if let Some(age) = n("diag_age_secs") {
-            lines.push(format!("  diag: updated {age}s ago"));
-        }
-        if let Some(code) = v["exit_code"].as_i64() {
-            lines.push(format!("  exit code: {code}"));
-        }
-        if let Some(err) = s("error") {
-            lines.push(format!("  error: {err}"));
-        }
-        if let Some(d) = s("detail") {
-            lines.push(format!("  detail: {d}"));
-        }
-        if let Some(next) = s("next_step") {
-            lines.push(format!("  next: {next}"));
+        let typed = v["typed"].as_bool() == Some(true);
+        let running = if v["running"].as_bool() == Some(true) { "yes" } else { "no" };
+        if typed {
+            let mut stage_line = format!("  stage: {} · running: {running}", s(v, "stage").unwrap_or_default());
+            if let Some(sub) = s(v, "substate").filter(|sub| sub != "none") {
+                stage_line.push_str(&format!(" · substate: {sub}"));
+            }
+            lines.push(stage_line);
+            if let Some(pid) = n(v, "pid") {
+                lines.push(format!("  pid: {pid}"));
+            }
+            if let Some(map) = s(v, "map") {
+                lines.push(format!("  map: {map}"));
+            }
+            if let Some(mods) = v.get("mods").filter(|m| m.is_object()) {
+                if let (Some(r), Some(t)) = (n(mods, "ready"), n(mods, "total")) {
+                    let src = s(mods, "source").unwrap_or_default();
+                    if src.is_empty() {
+                        lines.push(format!("  mods: {r}/{t} ready"));
+                    } else {
+                        lines.push(format!("  mods: {r}/{t} ready ({src})"));
+                    }
+                }
+            }
+            if let Some(p) = v.get("progress").filter(|p| p.is_object()) {
+                let bytes_done = n(p, "bytes_done").unwrap_or(0);
+                let bytes_exp = n(p, "bytes_expected").filter(|&b| b > 0);
+                let read_bps = n(p, "read_bps").unwrap_or(0);
+                let items_done = n(p, "items_done").unwrap_or(0);
+                let items_exp = n(p, "items_expected").filter(|&i| i > 0);
+                let eta = n(p, "eta_secs");
+                let est = if p["expected_is_estimate"].as_bool() == Some(true) { "~" } else { "" };
+                let mut parts = Vec::new();
+                if let Some(exp) = bytes_exp {
+                    parts.push(format!("{} / {est}{}", fmt_bytes(bytes_done), fmt_bytes(exp)));
+                } else if bytes_done > 0 {
+                    parts.push(fmt_bytes(bytes_done));
+                }
+                if let Some(exp) = items_exp {
+                    parts.push(format!("{items_done} / {est}{exp} assets"));
+                } else if items_done > 0 && bytes_done == 0 {
+                    parts.push(format!("{items_done} assets"));
+                }
+                if read_bps >= ark_contracts::join::MIN_ETA_READ_BPS {
+                    parts.push(format!("{:.1} MB/s", read_bps as f64 / (1024.0 * 1024.0)));
+                }
+                if let Some(e) = eta {
+                    parts.push(format!("{est}{} left", fmt_duration(e)));
+                }
+                if !parts.is_empty() {
+                    lines.push(format!("  progress: {}", parts.join(" · ")));
+                }
+            }
+            if let Some(stuck) = v.get("stuck").filter(|x| x.is_object()) {
+                if let Some(sum) = s(stuck, "summary") {
+                    lines.push(format!("  stuck: {sum}"));
+                }
+                if let Some(next) = s(stuck, "next_step") {
+                    lines.push(format!("  next: {next}"));
+                }
+            }
+            if let Some(fail) = v.get("failure").filter(|x| x.is_object()) {
+                if let Some(code) = fail["exit_code"].as_i64() {
+                    lines.push(format!("  exit code: {code}"));
+                }
+                if let Some(sum) = s(fail, "summary") {
+                    lines.push(format!("  error: {sum}"));
+                }
+                if let Some(d) = s(fail, "detail") {
+                    lines.push(format!("  detail: {d}"));
+                }
+                if let Some(next) = s(fail, "next_step") {
+                    lines.push(format!("  next: {next}"));
+                }
+            }
+        } else {
+            let leg = v.get("legacy").filter(|x| x.is_object()).unwrap_or(v);
+            lines.push(format!("  stage: {} · running: {running}", s(leg, "stage").unwrap_or_default()));
+            if let Some(pid) = n(leg, "pid") {
+                lines.push(format!("  pid: {pid}"));
+            }
+            if let Some(map) = s(leg, "map") {
+                lines.push(format!("  map: {map}"));
+            }
+            if let (Some(r), Some(t)) = (n(leg, "mods_ready"), n(leg, "mods_total")) {
+                let mb = n(leg, "mods_mb").unwrap_or(0);
+                lines.push(format!(
+                    "  mods: {r}/{t} ready, {mb} MB{}",
+                    if leg["mods_stalled"].as_bool() == Some(true) { " (stalled)" } else { "" }
+                ));
+            }
+            if let Some(bytes) = n(leg, "stream_bytes") {
+                let speed = n(leg, "stream_speed_bps")
+                    .map(|b| format!(" at {}", crate::bootstrap::format_compact_size(b)))
+                    .unwrap_or_default();
+                lines.push(format!("  streamed: {}{speed}", crate::bootstrap::format_compact_size(bytes)));
+            }
+            if let Some(age) = n(leg, "diag_age_secs") {
+                lines.push(format!("  diag: updated {age}s ago"));
+            }
+            if let Some(code) = leg["exit_code"].as_i64() {
+                lines.push(format!("  exit code: {code}"));
+            }
+            if let Some(err) = s(leg, "error") {
+                lines.push(format!("  error: {err}"));
+            }
+            if let Some(d) = s(leg, "detail") {
+                lines.push(format!("  detail: {d}"));
+            }
+            if let Some(next) = s(leg, "next_step") {
+                lines.push(format!("  next: {next}"));
+            }
         }
         lines.extend(crash_lines(&v["crash"]));
         lines.join("\n")

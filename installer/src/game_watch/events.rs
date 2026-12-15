@@ -92,8 +92,52 @@ pub fn from_diag(v: &Value) -> Option<AgentEvent> {
             AgentEvent { value: Some(kind.to_string()), text: msg, ..ev("swap") }
         }
         "chat" | "chat_message" => AgentEvent { text: msg, ..ev("chat") },
+        ark_contracts::join::DIAG_KIND_JOIN_STAGE => {
+            if let Some(snap) = parse_join_snapshot_from_diag(v) {
+                AgentEvent {
+                    value: Some(snap.stage.as_str().to_string()),
+                    map: snap
+                        .map
+                        .as_deref()
+                        .map(ark_contracts::join::clean_map_name)
+                        .filter(|m| !m.is_empty()),
+                    text: Some(ark_contracts::join::display_line(&snap)),
+                    ready: snap.mods.as_ref().map(|m| m.ready as u64),
+                    total: snap.mods.as_ref().map(|m| m.total as u64),
+                    ..ev("join_stage")
+                }
+            } else {
+                let stage = s("stage")?;
+                AgentEvent {
+                    value: Some(stage.clone()),
+                    map: clean_map(v["map"].as_str()),
+                    text: msg.or(Some(stage)),
+                    ready: v["mods_ready"].as_u64(),
+                    total: v["mods_total"].as_u64(),
+                    ..ev("join_stage")
+                }
+            }
+        }
         _ => return None,
     })
+}
+
+/// Parse a Stage 115 [`ark_contracts::join::JoinSnapshot`] embedded in a `join_stage` /
+/// `join_progress` diag line (either nested under `"snapshot"` or flattened onto the JSON object).
+pub(crate) fn parse_join_snapshot_from_diag(v: &Value) -> Option<ark_contracts::join::JoinSnapshot> {
+    if let Some(sub) = v.get("snapshot").filter(|s| s.is_object()) {
+        return serde_json::from_value(sub.clone()).ok();
+    }
+    let has_typed_marker = v.get("schema").is_some()
+        || v.get("join_id").is_some()
+        || v.get("progress").is_some()
+        || v.get("stuck").is_some()
+        || v.get("failure").is_some()
+        || v["kind"].as_str() == Some(ark_contracts::join::DIAG_KIND_JOIN_PROGRESS);
+    if has_typed_marker {
+        return serde_json::from_value(v.clone()).ok();
+    }
+    None
 }
 
 /// A crash event's text: the headline plus the crash files, so a wait that ends on it names the dump.

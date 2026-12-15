@@ -1,6 +1,16 @@
 //! Launch a verified patch directly. Passwords never enter process arguments or history.
 use super::*;
+use ark_contracts::join::{InstallMode, JoinSource, JoinStage, StageTiming};
 use std::{fs, io::Write, os::windows::fs::OpenOptionsExt, process::Command};
+
+/// Continuity from `SetupTiny` into `LaunchGame` so both stages share one `join_id`.
+#[derive(Clone, Debug)]
+pub(super) struct PendingJoinHandoff {
+    pub(super) join_id: String,
+    pub(super) started_unix_ms: u64,
+    pub(super) seq: u64,
+    pub(super) completed: Vec<StageTiming>,
+}
 
 /// `launch` note for a join that actually started ARK.
 pub(super) const JOINING: &str = "Joining…";
@@ -171,101 +181,157 @@ impl AppState {
         self.close_prompt();
         let started_game = note == JOINING || note == LAUNCHING;
         self.notice = Some(note);
-        if started_game && self.game_watch.is_none() {
-            self.arm_game_watch(server);
+        if started_game && self.join_observer.is_none() {
+            self.arm_game_watch(server, None, None);
         }
     }
 
-    /// A real launch succeeded (game process exists): follow it live.
+    /// A real launch succeeded (game process exists): follow it live and publish `LaunchGame`.
     pub(super) fn launched_with(&mut self, server: Option<&Server>, l: Launched) {
         let started = l.note == JOINING || l.note == LAUNCHING;
         self.launched(server, l.note.clone());
         if !started {
             return; // e.g. "Opening Steam…": no game process to follow yet
         }
-        self.game_exit = Some(l.exit.clone());
-        if let Some(w) = self.game_watch.as_mut() {
-            w.set_pid(l.pid);
-            w.set_win64(l.win64.clone());
-        } else {
-            self.arm_game_watch(server);
-            self.game_exit = Some(l.exit);
-            if let Some(w) = self.game_watch.as_mut() {
-                w.set_pid(l.pid);
-                w.set_win64(l.win64);
-            }
-        }
+        self.game_exit = Some(l.exit);
+        self.arm_game_watch(server, Some(l.win64), Some(l.pid));
         let _ = self.tick_game_watch();
     }
 
-    fn arm_game_watch(&mut self, server: Option<&Server>) {
-        let tiny = self.prefs.tiny_install && self.tiny_ready();
-        let win64 = if tiny {
-            crate::api::paths::tiny_win64(&self.status)
-        } else {
-            crate::api::paths::full_win64(&self.status)
-        }
-        .unwrap_or_default();
-        let steamapps_dirs = self
-            .status
-            .steam_root
+    /// Ensure an observer exists for `win64` (used by both `SetupTiny` and `LaunchGame`).
+    pub(super) fn ensure_join_observer(
+        &mut self,
+        win64: PathBuf,
+        install_label: &'static str,
+        target: Option<String>,
+        pid: Option<u32>,
+    ) -> &mut crate::join_observer::JoinObserver {
+        let needs_new = self
+            .join_observer
             .as_ref()
-            .map(|r| {
-                crate::steam::discover_library_folders(r)
-                    .into_iter()
-                    .map(|lib| lib.join("steamapps"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let target = server.map(|s| if !s.map.is_empty() { s.map.clone() } else { s.name.clone() });
-        let mut w = crate::game_watch::Watch::new(
-            crate::game_watch::WatchConfig { win64, steamapps_dirs },
-            None,
-            Some(if tiny { "tiny" } else { "full" }),
-            target,
-        );
-        // Wake-up thread: a diag change posts WM_JOB_DONE so the new status
-        // paints at once; the 250 ms timer stays as the backstop.
-        let hwnd = self.lib.hwnd;
-        if hwnd != 0 {
-            w.start_watching(move || {
-                unsafe {
-                    windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
-                        hwnd as HWND,
-                        super::WM_JOB_DONE,
-                        0,
-                        0,
-                    );
-                }
-            });
+            .is_none_or(|o| !win64.as_os_str().is_empty() && o.win64() != win64.as_path());
+        if needs_new {
+            let steamapps_dirs = self
+                .status
+                .steam_root
+                .as_ref()
+                .map(|r| {
+                    crate::steam::discover_library_folders(r)
+                        .into_iter()
+                        .map(|lib| lib.join("steamapps"))
+                        .collect()
+                })
+                .unwrap_or_default();
+            #[cfg(test)]
+            let app_state_file = None;
+            #[cfg(not(test))]
+            let app_state_file = crate::join_observer::app_state_file_path();
+            let cfg = crate::join_observer::ObserverConfig {
+                win64,
+                steamapps_dirs,
+                app_state_file,
+            };
+            let mut obs = crate::join_observer::JoinObserver::new(cfg, pid, Some(install_label), target);
+            // Wake-up thread: a join state or diag change posts WM_JOB_DONE so the new status
+            // paints at once; the 250 ms timer stays as the backstop.
+            let hwnd = self.lib.hwnd;
+            if hwnd != 0 {
+                obs.start_watching(move || {
+                    unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                            hwnd as HWND,
+                            super::WM_JOB_DONE,
+                            0,
+                            0,
+                        );
+                    }
+                });
+            }
+            self.join_observer = Some(obs);
+        } else if let Some(pid) = pid {
+            if let Some(obs) = self.join_observer.as_mut() {
+                obs.set_pid(pid);
+            }
         }
-        self.game_watch = Some(w);
-        self.game_status = None;
+        self.join_observer.as_mut().expect("observer initialized")
     }
 
-    /// Poll the watcher with the process state; true when the snapshot changed.
+    fn arm_game_watch(&mut self, server: Option<&Server>, win64_override: Option<PathBuf>, pid: Option<u32>) {
+        let tiny = self.prefs.tiny_install && self.tiny_ready();
+        let win64 = win64_override
+            .filter(|p| !p.as_os_str().is_empty())
+            .or_else(|| {
+                if tiny {
+                    crate::api::paths::tiny_win64(&self.status)
+                } else {
+                    crate::api::paths::full_win64(&self.status)
+                }
+            })
+            .unwrap_or_default();
+        let target_label = server
+            .map(|s| if !s.map.is_empty() { s.map.clone() } else { s.name.clone() })
+            .unwrap_or_else(|| "ARK".into());
+        let map = server.map(|s| s.map.clone()).filter(|m| !m.is_empty());
+        let target_address = server.map(|s| s.address.clone()).filter(|a| !a.is_empty());
+        let source = if server.is_some() { JoinSource::AppButton } else { JoinSource::LocalLaunch };
+        let install_mode = if tiny { InstallMode::Tiny } else { InstallMode::Full };
+
+        let now_ms = crate::join_observer::now_unix_ms();
+        let (join_id, started_unix_ms, seq, completed) = match self.pending_join_handoff.take() {
+            Some(h) => (h.join_id, h.started_unix_ms, h.seq.saturating_add(1), h.completed),
+            None => (crate::join_observer::new_join_id(), now_ms, 1, Vec::new()),
+        };
+        let snap = crate::join_observer::build_launch_snapshot(
+            join_id,
+            seq,
+            started_unix_ms,
+            now_ms,
+            install_mode,
+            source,
+            pid,
+            target_label.clone(),
+            target_address,
+            map,
+            completed,
+        );
+        let install_label = if tiny { "tiny" } else { "full" };
+        let obs = self.ensure_join_observer(win64, install_label, Some(target_label), pid);
+        obs.publish_app_snapshot(snap.clone());
+        crate::join_observer::record_app_join_diag(&snap, false);
+        self.game_status = Some(crate::join_observer::ObservedStatus::from_typed(snap, true, None));
+    }
+
+    /// Poll the observer with the process state; true when the snapshot changed.
     pub(super) fn tick_game_watch(&mut self) -> bool {
         if self.screenshot_path.is_some() {
             return false; // proof screenshots show the seeded state, frozen
         }
-        let Some(watch) = self.game_watch.as_mut() else { return false };
+        let Some(observer) = self.join_observer.as_mut() else { return false };
         let running = crate::steam::process_running("ShooterGame.exe");
         let exit = self.game_exit.as_ref().and_then(|a| a.lock().ok()).and_then(|g| *g);
-        let snap = watch.poll(crate::game_watch::Poll { running, exit_code: exit }, std::time::Instant::now());
+        let snap = observer.poll(crate::game_watch::Poll { running, exit_code: exit }, std::time::Instant::now());
+        let was_urgent = self.game_status.as_ref().is_some_and(|prev| {
+            prev.snapshot.stuck.is_some() || matches!(prev.snapshot.stage, JoinStage::Failed | JoinStage::Crashed)
+        });
+        let now_urgent = snap.snapshot.stuck.is_some()
+            || matches!(snap.snapshot.stage, JoinStage::Failed | JoinStage::Crashed);
+        if now_urgent && !was_urgent {
+            crate::diagnostics::wake_background();
+        }
         let changed = self.game_status.as_ref() != Some(&snap);
         self.game_status = Some(snap);
         changed
     }
 
     /// `--screenshot` proof of one game-status state: feed recorded diag lines
-    /// through the real model and freeze the resulting snapshot for the capture.
+    /// through the real observer and freeze the resulting snapshot for the capture.
     pub(super) fn screenshot_game_status(&mut self, which: &str) {
         use std::time::{Duration, Instant};
         let win64 = crate::api::paths::full_win64(&self.status)
             .or_else(|| crate::api::paths::tiny_win64(&self.status))
             .unwrap_or_else(|| std::env::temp_dir().join("openark-gui-proof-win64"));
-        let mut w = crate::game_watch::Watch::new(
-            crate::game_watch::WatchConfig { win64, steamapps_dirs: vec![] },
+        let mut obs = crate::join_observer::JoinObserver::new(
+            crate::join_observer::ObserverConfig::from_win64(win64),
             Some(4242),
             Some("full"),
             Some("TheIsland".into()),
@@ -277,14 +343,14 @@ impl AppState {
             r#"{"t_ms":9100,"kind":"stream_stats","msg":"stream milestone main_menu","milestone":"main_menu","map":"MainMenu","wire_fetched_bytes":500000,"files_opened":12}"#,
         ];
         let snap = match which {
-            "starting" => w.poll(crate::game_watch::Poll { running: true, exit_code: None }, now),
+            "starting" => obs.poll(crate::game_watch::Poll { running: true, exit_code: None }, now),
             "mods" => {
                 let t0 = now - Duration::from_secs(75);
                 let mut lines = menu.to_vec();
                 lines.push(r#"{"t_ms":20000,"kind":"modsync_start","msg":"111,222,333,444,555,666,777"}"#);
                 lines.push(r#"{"t_ms":26000,"kind":"modsync_progress","msg":"2/7 ready, 140 MB","ready":2,"mb":140}"#);
-                w.feed_lines(&lines, t0);
-                w.poll(crate::game_watch::Poll { running: true, exit_code: None }, now)
+                obs.feed_legacy_lines(&lines, t0);
+                obs.poll(crate::game_watch::Poll { running: true, exit_code: None }, now)
             }
             "in-game" => {
                 let mut lines = menu.to_vec();
@@ -292,17 +358,17 @@ impl AppState {
                 lines.push(r#"{"t_ms":45000,"kind":"stream_stats","msg":"streaming","milestone":"streaming","map":"TheIsland","wire_fetched_bytes":12000000,"files_opened":300}"#);
                 lines.push(r#"{"t_ms":60000,"kind":"heartbeat","msg":"hb","map":"TheIsland","loading":false,"in_body":true}"#);
                 lines.push(r#"{"t_ms":60100,"kind":"stream_stats","msg":"stream milestone world_spawn","milestone":"world_spawn","map":"TheIsland","wire_fetched_bytes":25000000,"files_opened":900}"#);
-                w.feed_lines(&lines, now);
-                w.poll(crate::game_watch::Poll { running: true, exit_code: None }, now)
+                obs.feed_legacy_lines(&lines, now);
+                obs.poll(crate::game_watch::Poll { running: true, exit_code: None }, now)
             }
             "closed" => {
-                w.feed_lines(menu, now);
+                obs.feed_legacy_lines(menu, now);
                 self.game_exit = Some(std::sync::Arc::new(std::sync::Mutex::new(Some(-1073741819))));
-                w.poll(crate::game_watch::Poll { running: false, exit_code: Some(-1073741819) }, now)
+                obs.poll(crate::game_watch::Poll { running: false, exit_code: Some(-1073741819) }, now)
             }
             _ => return,
         };
-        self.game_watch = Some(w);
+        self.join_observer = Some(obs);
         self.game_status = Some(snap);
     }
 

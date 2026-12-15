@@ -318,3 +318,215 @@ fn steam_login_names_from_loginusers_vdf() {
     let vdf = "\"users\"\n{\n\t\"76561198012345678\"\n\t{\n\t\t\"AccountName\"\t\t\"jonacct\"\n\t\t\"PersonaName\"\t\t\"Noisemaker Jon\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t}\n}\n";
     assert_eq!(steam_login_names(vdf), ["jonacct", "Noisemaker Jon"]);
 }
+
+/// Prove (e): diagnostics collector ingests `join_stage` and `join_progress` via
+/// `ark_contracts::join::to_diag_event` (from both `ark-render-diag.jsonl` and `app.log`),
+/// scrubs every sensitive field, and flushes immediately on `stuck`, `failed`, and `crashed`
+/// against a real local mock HTTP sink.
+#[test]
+fn typed_join_events_scrub_and_flush_immediately_on_stuck_failed_crashed() {
+    use ark_contracts::join::{
+        compute_progress, FailureKind, InstallMode, JoinFailure, JoinOwner, JoinSnapshot, JoinSource,
+        JoinStage, ModSyncSummary, ModTransferSource, ProgressMetric, StageSubstate, StuckInfo,
+        StuckReason, JOIN_STATE_SCHEMA,
+    };
+    use std::io::{BufRead, BufReader, Read};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let url = format!("http://{addr}/api/diag-report");
+    let received: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let rx_store = received.clone();
+
+    // Serve up to 4 POST requests from the test, recording every raw JSON body.
+    let server = std::thread::spawn(move || {
+        for _ in 0..4 {
+            let Ok((mut stream, _)) = listener.accept() else { break };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut content_len = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" || line == "\n" {
+                    break;
+                }
+                if let Some((k, v)) = line.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        content_len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            let mut body = vec![0u8; content_len];
+            let _ = reader.read_exact(&mut body);
+            rx_store.lock().unwrap().push(String::from_utf8_lossy(&body).into_owned());
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        }
+    });
+
+    let win64 = temp_win64("join-firehose");
+    let app_log = win64.parent().unwrap().join("app.log");
+    std::fs::write(&app_log, "100 start v0.1.18\n").unwrap();
+
+    let insts = [Install { win64: win64.clone(), mode: "tiny" }];
+    let mut st = DiagState::default();
+    let t0 = 1_700_000_000u64;
+    turn_on(&mut st, &insts, t0);
+    st.app_log_cursor = Some(std::fs::metadata(&app_log).unwrap().len());
+    let scrub = Scrubber::new(["you"]);
+
+    // 1. Pre-launch SetupTiny in app.log + active LoadGameData join_stage & join_progress in diag.
+    let mut prog = ProgressMetric {
+        bytes_done: 1_500 * 1024 * 1024,
+        bytes_expected: Some(4_500 * 1024 * 1024),
+        read_bps: 25 * 1024 * 1024,
+        expected_is_estimate: true,
+        ..Default::default()
+    };
+    compute_progress(&mut prog, false);
+
+    let setup_snap = JoinSnapshot {
+        schema: JOIN_STATE_SCHEMA,
+        join_id: "j-diag-1".into(),
+        seq: 1,
+        owner: JoinOwner::App,
+        source: JoinSource::AppButton,
+        install_mode: InstallMode::Tiny,
+        target_label: "The Island".into(),
+        target_address: Some("203.0.113.11:7777".into()),
+        map: Some("/Game/Maps/TheIsland.umap?Password=hunter2&Name=you".into()),
+        stage: JoinStage::SetupTiny,
+        substate: StageSubstate::TinyDownloadCore,
+        progress: prog.clone(),
+        ..Default::default()
+    };
+    {
+        let mut f = std::fs::OpenOptions::new().append(true).open(&app_log).unwrap();
+        writeln!(f, "{} JOIN_STAGE {}", t0 + 1, serde_json::to_string(&setup_snap).unwrap()).unwrap();
+    }
+    let app_rep = collect_app_log(&mut st, &app_log, &scrub, t0 + 2, true).expect("SetupTiny event");
+    assert_eq!(app_rep.validate(), Ok(()));
+    assert_eq!(app_rep.events[0].kind, "join_stage");
+    assert_eq!(app_rep.events[0].detail.as_deref(), Some("setup_tiny:tiny_download_core"));
+    assert_eq!(app_rep.events[0].map.as_deref(), Some("TheIsland"));
+    let app_json = serde_json::to_string(&app_rep).unwrap();
+    for leak in ["203.0.113.11", "hunter2", "you"] {
+        assert!(!app_json.contains(leak), "{leak} leaked in app report: {app_json}");
+    }
+
+    let load_snap = JoinSnapshot {
+        owner: JoinOwner::Payload,
+        stage: JoinStage::LoadGameData,
+        substate: StageSubstate::None,
+        mods: Some(ModSyncSummary {
+            ready: 8,
+            total: 8,
+            source: ModTransferSource::SteamCmd,
+            items: Vec::new(),
+        }),
+        ..setup_snap.clone()
+    };
+    append(
+        &win64,
+        &format!(
+            "{}\n{}\n",
+            json!({"ts": t0 + 3, "kind": "join_stage", "snapshot": load_snap}),
+            json!({"ts": t0 + 18, "kind": "join_progress", "snapshot": load_snap}),
+        ),
+    );
+    let built = collect_into_with_running(&mut st, &insts, &scrub, std::time::UNIX_EPOCH + Duration::from_secs(t0 + 20), true, true);
+    assert_eq!(built.len(), 1);
+    assert_eq!(built[0].validate(), Ok(()));
+    assert_eq!(built[0].events.len(), 2);
+    assert_eq!(built[0].events[0].kind, "join_stage");
+    assert_eq!(built[0].events[0].detail.as_deref(), Some("load_game_data"));
+    assert_eq!(built[0].events[0].stats["eta_secs"], 120.0);
+    assert_eq!(built[0].events[0].stats["mods_total"], 8.0);
+    // `join_progress` maps cleanly to a valid DiagReport kind via to_diag_event and keeps stats.
+    assert_eq!(built[0].events[1].stats["read_bps"], (25 * 1024 * 1024) as f64);
+    assert!(!built[0].events.iter().any(collect::is_join_event_urgent));
+
+    // Routine first send succeeds (1st POST to mock sink).
+    st.enqueue(built[0].clone());
+    assert_eq!(send_queued_to(&mut st, t0 + 20, &url).unwrap(), 1);
+
+    // Another routine progress 10 s later waits for the 60 s routine gap (does NOT send yet).
+    append(&win64, &format!("{}\n", json!({"ts": t0 + 28, "kind": "join_progress", "snapshot": load_snap})));
+    let routine2 = collect_into_with_running(&mut st, &insts, &scrub, std::time::UNIX_EPOCH + Duration::from_secs(t0 + 30), true, true);
+    st.enqueue(routine2[0].clone());
+    assert!(!st.has_urgent());
+    assert_eq!(send_queued_to(&mut st, t0 + 30, &url).unwrap(), 0, "routine event must wait 60s");
+
+    // 2. `stuck` event overrides the 60 s gap and flushes immediately (2nd POST to mock sink).
+    let mut stuck_snap = load_snap.clone();
+    stuck_snap.stuck = Some(StuckInfo {
+        reason: StuckReason::LoadStalled,
+        quiet_secs: 32,
+        summary: "Load stalled for you at C:\\Users\\you\\ARK 203.0.113.11:7777".into(),
+        next_step: "Restart ARK".into(),
+        top_frames: vec!["ShooterGame.exe+0x22a45f8".into()],
+    });
+    append(&win64, &format!("{}\n", json!({"ts": t0 + 31, "kind": "join_stage", "snapshot": stuck_snap})));
+    let stuck_reps = collect_into_with_running(&mut st, &insts, &scrub, std::time::UNIX_EPOCH + Duration::from_secs(t0 + 31), true, true);
+    assert_eq!(stuck_reps[0].validate(), Ok(()));
+    assert!(collect::is_join_event_urgent(&stuck_reps[0].events[0]));
+    st.enqueue(stuck_reps[0].clone());
+    assert!(st.has_urgent());
+    assert_eq!(send_queued_to(&mut st, t0 + 31, &url).unwrap(), 1, "stuck must flush immediately inside 60s gap");
+
+    // 3. `failed` event (InvalidPassword + sensitive fields) flushes immediately (3rd POST).
+    let failed_snap = JoinSnapshot {
+        stage: JoinStage::Failed,
+        target_address: Some("203.0.113.11:7777".into()),
+        failure: Some(JoinFailure {
+            kind: FailureKind::InvalidPassword,
+            stage: JoinStage::ConnectServer,
+            summary: "Invalid password ?Password=hunter2 for 76561198012345678".into(),
+            next_step: "Retry".into(),
+            crash_files: vec![r"C:\Users\you\ARK\Saved\Logs\Dump-1.dmp".into()],
+            ..Default::default()
+        }),
+        ..load_snap.clone()
+    };
+    append(&win64, &format!("{}\n", json!({"ts": t0 + 37, "kind": "join_stage", "snapshot": failed_snap})));
+    let fail_reps = collect_into_with_running(&mut st, &insts, &scrub, std::time::UNIX_EPOCH + Duration::from_secs(t0 + 37), true, true);
+    assert_eq!(fail_reps[0].validate(), Ok(()));
+    assert!(collect::is_join_event_urgent(&fail_reps[0].events[0]));
+    st.enqueue(fail_reps[0].clone());
+    assert_eq!(send_queued_to(&mut st, t0 + 37, &url).unwrap(), 1, "failed must flush immediately");
+
+    // 4. `crashed` event flushes immediately (4th POST).
+    let crashed_snap = JoinSnapshot {
+        stage: JoinStage::Crashed,
+        failure: Some(JoinFailure {
+            kind: FailureKind::GameCrashed,
+            stage: JoinStage::LoadMap,
+            summary: "access violation in ShooterGame.exe+0x22a45f8".into(),
+            next_step: "Run game crash".into(),
+            crash_files: vec![r"C:\Users\you\ARK\Saved\Logs\Dump-2.dmp".into()],
+            frames: vec!["ShooterGame.exe+0x22a45f8".into()],
+            ..Default::default()
+        }),
+        ..load_snap
+    };
+    append(&win64, &format!("{}\n", json!({"ts": t0 + 43, "kind": "join_stage", "snapshot": crashed_snap})));
+    let crash_reps = collect_into_with_running(&mut st, &insts, &scrub, std::time::UNIX_EPOCH + Duration::from_secs(t0 + 43), true, true);
+    assert_eq!(crash_reps[0].validate(), Ok(()));
+    assert!(collect::is_join_event_urgent(&crash_reps[0].events[0]));
+    st.enqueue(crash_reps[0].clone());
+    assert_eq!(send_queued_to(&mut st, t0 + 43, &url).unwrap(), 1, "crashed must flush immediately");
+
+    server.join().unwrap();
+    let bodies = received.lock().unwrap();
+    assert_eq!(bodies.len(), 4, "mock HTTP sink must receive 1 routine + 3 urgent flushes");
+    for (idx, body) in bodies.iter().enumerate() {
+        for leak in ["203.0.113.11", "hunter2", "you", "76561198012345678", "Dump-1.dmp", "Dump-2.dmp", "Users"] {
+            assert!(!body.contains(leak), "POST #{idx} leaked {leak}: {body}");
+        }
+    }
+    assert!(bodies[1].contains("load_game_data:load_stalled"), "POST #1: {}", bodies[1]);
+    assert!(bodies[2].contains("connect_server:invalid_password"), "POST #2: {}", bodies[2]);
+    assert!(bodies[3].contains("load_map:game_crashed"), "POST #3: {}", bodies[3]);
+
+    let _ = std::fs::remove_dir_all(win64.parent().unwrap().parent().unwrap().parent().unwrap());
+}
