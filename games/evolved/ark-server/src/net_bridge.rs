@@ -431,6 +431,33 @@ pub struct LiveDispatchers {
     /// Typed client events produced by the dispatchers (counts only; the dedicated
     /// typed routes emit their own wire events through `gameplay_world`).
     pub events_emitted: u64,
+    /// Stage 88.47: typed client events queued for outbound wire emission
+    /// (`live_world_sync::emit_queued_client_events` drains this every tick).
+    pub outbound: VecDeque<(u32, crate::live_world_sync::OutboundClientEvent)>,
+    /// Stage 88.47 world-sync maps: dispatcher id -> `.ark` `ObjectId`.
+    pub structure_world_ids: HashMap<ark_gameplay::structures::StructureId, ObjectId>,
+    pub dino_world_ids: HashMap<u64, ObjectId>,
+    pub inventory_world_ids: HashMap<u32, ObjectId>,
+    pub item_world_ids: HashMap<u64, ObjectId>,
+    /// Boot-hydrated container inventories keyed by their `.ark` inventory `ObjectId`
+    /// (player containers move into `inventories` on join via `hydrate_player_into_live`).
+    pub container_inventories: HashMap<ObjectId, ark_gameplay::inventory_ops::FullInventory>,
+    /// Lock state per structure (`ToggleLock` mutates no `Structure` field, so the sync
+    /// layer owns it and flushes `bIsLocked` from here).
+    pub structure_locked: HashMap<ark_gameplay::structures::StructureId, bool>,
+    /// Hydration baselines: flush diffs live state against these snapshots.
+    pub baseline_structures: HashMap<ark_gameplay::structures::StructureId, ark_gameplay::structures::Structure>,
+    pub baseline_turrets: HashMap<ark_gameplay::structures::StructureId, ark_gameplay::structures_full::Turret>,
+    pub baseline_beds: HashMap<ark_gameplay::structures::StructureId, ark_gameplay::structures_full::Bed>,
+    pub baseline_activated: HashMap<ark_gameplay::structures::StructureId, bool>,
+    pub baseline_locked: HashMap<ark_gameplay::structures::StructureId, bool>,
+    pub baseline_dinos: HashMap<u64, ark_gameplay::dinos_breeding_cluster::DinoRecord>,
+    pub baseline_inventories: HashMap<u32, crate::live_world_sync::InventoryBaseline>,
+    pub baseline_containers: HashMap<ObjectId, crate::live_world_sync::InventoryBaseline>,
+    /// Owners whose death bag was already flushed into `World` (spawn-once guard).
+    pub spawned_death_bags: HashSet<u64>,
+    /// Owners with a `DeathBagSpawned` event seen but not yet flushed.
+    pub spawned_death_bag_events: HashSet<u64>,
 }
 
 impl Default for LiveDispatchers {
@@ -454,6 +481,23 @@ impl LiveDispatchers {
             bp: crate::bp_rpc_bridge::BpRpcBridge::new(),
             handled_counts: HashMap::new(),
             events_emitted: 0,
+            outbound: VecDeque::new(),
+            structure_world_ids: HashMap::new(),
+            dino_world_ids: HashMap::new(),
+            inventory_world_ids: HashMap::new(),
+            item_world_ids: HashMap::new(),
+            container_inventories: HashMap::new(),
+            structure_locked: HashMap::new(),
+            baseline_structures: HashMap::new(),
+            baseline_turrets: HashMap::new(),
+            baseline_beds: HashMap::new(),
+            baseline_activated: HashMap::new(),
+            baseline_locked: HashMap::new(),
+            baseline_dinos: HashMap::new(),
+            baseline_inventories: HashMap::new(),
+            baseline_containers: HashMap::new(),
+            spawned_death_bags: HashSet::new(),
+            spawned_death_bag_events: HashSet::new(),
         }
     }
 
@@ -562,15 +606,22 @@ impl LiveDispatchers {
                 };
                 match rpc {
                     Some(r) => {
-                        let LiveDispatchers { inventory, inventories, .. } = self;
-                        let inv = inventories.entry(connection_id).or_insert_with(|| {
-                            ark_gameplay::inventory_ops::FullInventory::new(
-                                120,
-                                300.0,
-                                ark_gameplay::inventory::ContainerSpoilPreset::PlayerOrGround,
-                            )
-                        });
-                        inventory.dispatch(inv, None, &r).map_or(0, |e| e.len() as u64)
+                        let evs = {
+                            let LiveDispatchers { inventory, inventories, .. } = self;
+                            let inv = inventories.entry(connection_id).or_insert_with(|| {
+                                ark_gameplay::inventory_ops::FullInventory::new(
+                                    120,
+                                    300.0,
+                                    ark_gameplay::inventory::ContainerSpoilPreset::PlayerOrGround,
+                                )
+                            });
+                            inventory.dispatch(inv, None, &r).unwrap_or_default()
+                        };
+                        let n = evs.len() as u64;
+                        for e in evs {
+                            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Inventory(e)));
+                        }
+                        n
                     }
                     None => 0,
                 }
@@ -599,10 +650,17 @@ impl LiveDispatchers {
                     None
                 };
                 match rpc {
-                    Some(r) => self
-                        .structures
-                        .handle(r, &self.tribes, &mut self.structure_world, now)
-                        .len() as u64,
+                    Some(r) => {
+                        let evs = self.structures.handle(r, &self.tribes, &mut self.structure_world, now);
+                        let n = evs.len() as u64;
+                        for e in evs {
+                            if let crate::rpc_structures::StructureClientEvent::LockToggled { structure_id, locked } = &e {
+                                self.structure_locked.insert(*structure_id, *locked);
+                            }
+                            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Structure(e)));
+                        }
+                        n
+                    }
                     None => 0,
                 }
             }
@@ -632,7 +690,14 @@ impl LiveDispatchers {
                     None
                 };
                 match rpc {
-                    Some(r) => self.combat.dispatch(r, now).len() as u64,
+                    Some(r) => {
+                        let evs = self.combat.dispatch(r, now);
+                        let n = evs.len() as u64;
+                        for e in evs {
+                            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Combat(e)));
+                        }
+                        n
+                    }
                     None => 0,
                 }
             }
@@ -683,7 +748,14 @@ impl LiveDispatchers {
                     None
                 };
                 match req {
-                    Some(r) => self.dinos.handle(r).len() as u64,
+                    Some(r) => {
+                        let evs = self.dinos.handle(r);
+                        let n = evs.len() as u64;
+                        for e in evs {
+                            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::DinoCluster(e)));
+                        }
+                        n
+                    }
                     None => 0,
                 }
             }
@@ -706,8 +778,14 @@ impl LiveDispatchers {
         for turret in self.structures.turrets.values_mut() {
             let _ = turret.tick(dt, &[]);
         }
-        events += self.combat.tick_reloads(now).len() as u64;
-        events += self.combat.tick_projectiles(dt, now).len() as u64;
+        for e in self.combat.tick_reloads(now) {
+            events += 1;
+            self.outbound.push_back((0, crate::live_world_sync::OutboundClientEvent::Combat(e)));
+        }
+        for e in self.combat.tick_projectiles(dt, now) {
+            events += 1;
+            self.outbound.push_back((0, crate::live_world_sync::OutboundClientEvent::Combat(e)));
+        }
         for dino in &mut self.dinos.dinos {
             if dino.is_baby {
                 let _ = ark_gameplay::dinos_breeding_cluster::tick_baby_age(
@@ -1038,6 +1116,41 @@ impl NetworkRuntime {
     /// Complete set of routed stock `Server*` RPC names (252/252, Stage 88.46).
     pub fn covered_server_rpcs(&self) -> std::collections::BTreeSet<&'static str> {
         covered_server_rpcs()
+    }
+
+    /// Stage 88.47: generic outbound stock `Client*`/`NetMulticast*` RPC sender backed by
+    /// `gen_layouts`. ANY of the 240 stock client/multicast RPCs encodes cleanly onto the
+    /// actor's channel: the function is validated against the generated class spec, empty
+    /// `args` are filled with type-correct defaults from the generated param layout, and the
+    /// bunch is sent through `DedicatedNetServer::send_client_rpc` (which owns the actor's
+    /// `RepLayout`/`ClassNetCache` lookup). Multicast RPCs are sent to this connection's
+    /// actor channel (UE net-multicast semantics for a single relevant client).
+    pub fn send_stock_client_rpc(
+        &mut self,
+        connection_id: u32,
+        actor_guid: NetworkGuid,
+        class_name: &str,
+        fn_name: &str,
+        args: &[PropValue],
+    ) -> Result<(), String> {
+        let spec = ark_server_net::gen_layouts::find_gen_class(class_name)
+            .ok_or_else(|| format!("gen_layouts: unknown class {class_name}"))?;
+        let rpc = spec
+            .rpcs
+            .iter()
+            .find(|r| r.name == fn_name)
+            .ok_or_else(|| format!("gen_layouts: {class_name} has no RPC {fn_name}"))?;
+        if gen_rpc_direction(rpc) == RpcDirection::Server {
+            return Err(format!("gen_layouts: {fn_name} is a Server RPC, not Client/Multicast"));
+        }
+        let owned_args: Vec<PropValue>;
+        let args: &[PropValue] = if args.is_empty() {
+            owned_args = rpc.params.iter().map(|p| ark_server_net::gen_layouts::gen_param_prop_type(p).default_value()).collect();
+            &owned_args
+        } else {
+            args
+        };
+        self.udp.net.send_client_rpc(connection_id, actor_guid, fn_name, args)
     }
 
     /// Drains all RPCs queued by `RpcRouter` during the latest UDP poll.
