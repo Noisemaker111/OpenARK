@@ -137,7 +137,7 @@ fn build_fixture() -> (World, FixtureIds) {
     set_i32(&mut w, turret, "TurretAmmoCount", 42);
 
     let dino = w.spawn_actor("Para_Character_BP_C", loc(600.0));
-    set_i32(&mut w, dino, "TargetingTeam", TRIBE_ID);
+    set_i32(&mut w, dino, "TargetingTeam", 50_000 + TRIBE_ID);
     set_str(&mut w, dino, "TamedName", "Perry");
     set_f32(&mut w, dino, "TamedTimeStamp", 10.0);
     set_f32(&mut w, dino, "BabyAge", 1.0);
@@ -169,6 +169,34 @@ fn make_profile() -> ArkProfile {
 }
 fn make_tribe() -> ArkTribe {
     ArkTribe::new_minimal(TRIBE_ID, "SyncTribe", PLAYER_DATA_ID as u32, "SyncSurvivor", "TheIsland")
+}
+
+fn props_snapshot(world: &World) -> std::collections::HashMap<ObjectId, Vec<(String, i32, Vec<u8>)>> {
+    let mut snap = std::collections::HashMap::new();
+    for id in world.objects().iter_ids() {
+        if !world.objects().is_active(id) {
+            continue;
+        }
+        let mut props = Vec::new();
+        if let Some(list) = world.objects().properties_of(id) {
+            for p in list {
+                props.push((world.names().resolve(p.name), p.index, world.objects().property_bytes(p).to_vec()));
+            }
+        }
+        snap.insert(id, props);
+    }
+    snap
+}
+
+fn set_obj_ref(w: &mut World, id: ObjectId, name: &str, target: ObjectId) {
+    let n = w.names_mut().intern(name);
+    let ty = w.names_mut().intern("ObjectProperty");
+    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: (target.index as i32).to_le_bytes().to_vec() });
+}
+fn set_indexed_f32(w: &mut World, id: ObjectId, name: &str, index: i32, v: f32) {
+    let n = w.names_mut().intern(name);
+    let ty = w.names_mut().intern("FloatProperty");
+    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
 }
 
 fn find_by_class(world: &World, needle: &str) -> Option<ObjectId> {
@@ -295,7 +323,8 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     assert_eq!(reloaded.objects().get_f32(turret2, reloaded.names(), "TurretRange"), Some(6300.0), "turret High range persisted");
     let dino2 = find_by_class(&reloaded, "para_character").expect("released dino after reload");
     assert_eq!(reloaded.objects().get_str(dino2, reloaded.names(), "TamedName").as_deref(), Some("Perry II"), "dino rename persisted");
-    assert_eq!(reloaded.objects().get_i32(dino2, reloaded.names(), "TargetingTeam"), Some(TRIBE_ID), "dino team persisted");
+    assert_eq!(reloaded.objects().get_i32(dino2, reloaded.names(), "TargetingTeam"), Some(50_000 + TRIBE_ID), "dino team persisted as stock >=50_000 team");
+    assert_eq!(reloaded.objects().get_f32(dino2, reloaded.names(), "TamedTimeStamp"), Some(10.0), "real TamedTimeStamp preserved, never clobbered with 1.0");
     // Stage 88.48: exact release coordinates survive SaveWorld + cold reload
     // within < 1 cm, and no newly spawned dino/structure sits at `[0,0,0]`.
     let dino_loc = reloaded.objects().location_of(dino2).expect("released dino location");
@@ -434,6 +463,124 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     eprintln!("live_world_sync_e2e wall={elapsed:.3}s received_client_rpcs={} flush1={flush1:?} flush2={flush2:?}", received.len());
     assert!(elapsed < 5.0, "live world-sync E2E must finish < 5 s, took {elapsed:.3} s");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Stage 88.52 regression proof (in-process, no server boot): wild-baby guard,
+/// OwnerInventory-only container hydration, disjoint combatant ids, turret
+/// power without a generator, death-bag loot transfer, and the indexed
+/// MyCharacterStatusComponent round-trip.
+#[test]
+fn stage8852_p0_live_world_sync_regressions() {
+    use ark_server::live_world_sync::{DINO_COMBATANT_ID_OFFSET, TAMED_TEAM_BASE};
+    let mut w = World::new();
+    let loc = |x: f32| [x, 0.0, 100.0, 0.0, 0.0, 0.0];
+
+    // Turret with NO generator anywhere in the save.
+    let turret = w.spawn_actor("TurretAuto_C", loc(0.0));
+    set_i32(&mut w, turret, "TargetingTeam", TRIBE_ID);
+    set_i32(&mut w, turret, "TurretAmmoCount", 5);
+    // Tamed Parasaur (>=50_000) + wild baby Kairuku (team 1, BabyAge 0.3).
+    let tamed = w.spawn_actor("Para_Character_BP_C", loc(100.0));
+    set_i32(&mut w, tamed, "TargetingTeam", TAMED_TEAM_BASE + TRIBE_ID);
+    set_str(&mut w, tamed, "TamedName", "Perry");
+    set_f32(&mut w, tamed, "TamedTimeStamp", 42.0);
+    set_f32(&mut w, tamed, "BabyAge", 1.0);
+    let baby = w.spawn_actor("Kairuku_Character_BP_C", loc(200.0));
+    set_i32(&mut w, baby, "TargetingTeam", 1);
+    set_f32(&mut w, baby, "BabyAge", 0.3);
+    // Storage structure + its inventory component (no pawn outer).
+    let storage = w.spawn_actor("StorageBox_Small_C", loc(300.0));
+    let storage_inv = w.spawn_component(storage, "PrimalInventoryBP_Container_C", "ContainerInv_C").expect("container inventory");
+    // OwnerInventory-only item: NO outer link at all.
+    let stone = w.spawn_actor("PrimalItemResource_Stone_C", loc(300.0));
+    set_u32(&mut w, stone, "ItemQuantity", 9);
+    set_obj_ref(&mut w, stone, "OwnerInventory", storage_inv);
+    assert!(w.objects().outer_of(stone).is_none(), "fixture: stone has no Outer");
+    // Survivor pawn + status component with indexed current values.
+    let pawn = w.spawn_actor("PlayerPawnTest_Male_C", loc(50.0));
+    set_u64(&mut w, pawn, "LinkedPlayerDataID", PLAYER_DATA_ID);
+    set_str(&mut w, pawn, "OpenArkSteamId", &STEAM_ID.to_string());
+    let inv = w.spawn_component(pawn, "PrimalInventoryBP_Player_C", "PrimalInventoryBP_Player_C_1").expect("player inventory");
+    let status_comp = w.spawn_component(pawn, "PrimalCharacterStatusComponent_C", "StatusComp_C").expect("status component");
+    set_indexed_f32(&mut w, status_comp, "CurrentStatusValues", 0, 77.0);
+    set_indexed_f32(&mut w, status_comp, "CurrentStatusValues", 1, 66.0);
+    let hatchet = w.spawn_actor("PrimalItemWeapon_StoneHatchet_C", loc(50.0));
+    w.objects_mut().set_outer(hatchet, inv);
+    set_u32(&mut w, hatchet, "ItemQuantity", 1);
+    set_str(&mut w, hatchet, "OpenArkItemId", "880001");
+    set_str(&mut w, hatchet, "OpenArkEquipSlot", "Weapon");
+
+    let before = props_snapshot(&w);
+    let profiles: HashMap<String, ArkProfile> = [(STEAM_ID.to_string(), make_profile())].into_iter().collect();
+    let mut live = LiveDispatchers::new();
+    let report = hydrate_live_dispatchers_from_world(&w, &profiles, &HashMap::new(), &TribeRegistry::new(), &mut live);
+    // Turret power: no generator -> unpowered.
+    assert_eq!(report.powered_turrets, 0, "no generator: zero powered turrets");
+    assert!(live.structures.turrets.values().all(|t| !t.powered), "turret.powered=false without generator");
+    // Wild baby never tracked; only the tamed Parasaur is a dino record.
+    assert_eq!(report.dinos, 2, "telemetry counts every seen dino: {report:?}");
+    assert_eq!(report.tamed_dinos, 1);
+    assert_eq!(live.dinos.dinos.len(), 1, "only the tamed dino enters DinoClusterState");
+    assert!(live.dinos.dinos.iter().all(|d| !d.species.to_ascii_lowercase().contains("kairuku")), "wild baby Kairuku not in DinoClusterState");
+    assert!(live.dino_world_ids.values().all(|&oid| oid != baby), "wild baby has no dino world mapping");
+    // Disjoint combatant ids: dino in the offset range, player in 1..1e9.
+    let dino_record_id = live.dinos.dinos[0].id;
+    assert!(live.combat.players.contains_key(&(DINO_COMBATANT_ID_OFFSET + dino_record_id)), "dino combatant offset");
+    // OwnerInventory-only stone landed in the storage container.
+    assert!(live.container_inventories.contains_key(&storage_inv), "storage inventory hydrated");
+    assert!(live.container_inventories[&storage_inv].inv.items.iter().any(|i| i.class_name.contains("Stone") && i.quantity == 9), "OwnerInventory-only item hydrated into container");
+
+    // Player join: indexed status read + real equipped weapon (hatchet, not pistol).
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    gp.profiles.insert(STEAM_ID.to_string(), make_profile());
+    let _seeded = hydrate_player_into_live(&w, &gp, 1, STEAM_ID, &mut live);
+    let player_state = &live.combat.players[&1u64];
+    assert_eq!(player_state.combatant.status.current_values[0], 77.0, "indexed CurrentStatusValues[0] read from status comp");
+    assert_eq!(player_state.combatant.status.current_values[1], 66.0, "indexed CurrentStatusValues[1] read from status comp");
+    assert_ne!(player_state.weapon.def.name, "SimplePistol", "equipped hatchet must not become a hardcoded pistol");
+    assert!(player_state.weapon.def.name.to_ascii_lowercase().contains("hatchet"), "real equipped weapon hydrated: {}", player_state.weapon.def.name);
+
+    // Suicide -> flush: death bag carries real loot; status round-trips indexed.
+    let events = live.combat.dispatch(CombatServerRpc::Suicide { player: 1 }, 30.0);
+    assert!(events.iter().any(|e| matches!(e, ark_server::rpc_combat::CombatClientEvent::DeathBagSpawned { .. })), "death bag event: {events:?}");
+    let flush = flush_live_mutations_to_world(&mut w, &mut live);
+    assert!(flush.death_bags_spawned >= 1, "death bag spawned: {flush:?}");
+    assert!(flush.player_status_updated >= 1, "player status flushed: {flush:?}");
+    assert!(find_by_class(&w, "droppeditem").is_some(), "death bag actor in World");
+    // Loot: the hatchet item object now lives under the death-bag inventory.
+    let mut bag_has_hatchet = false;
+    for id in w.objects().iter_ids() {
+        if !w.objects().is_active(id) {
+            continue;
+        }
+        let Some(c) = w.objects().class_of(id) else { continue };
+        if !w.names().resolve(c).contains("StoneHatchet") {
+            continue;
+        }
+        let outer = w.objects().outer_of(id);
+        let via_ref = w.objects().get_obj_ref(id, w.names(), "OwnerInventory");
+        if outer.is_some() || via_ref.is_some() {
+            bag_has_hatchet = true;
+        }
+    }
+    assert!(bag_has_hatchet, "death bag contains the dead player's hatchet loot");
+    // Baby untouched: 0 property diffs after hydrate+join+flush.
+    let after = props_snapshot(&w);
+    assert_eq!(before.get(&baby), after.get(&baby), "wild baby Kairuku properties must be byte-identical after flush");
+    assert_eq!(w.objects().get_i32(baby, w.names(), "TargetingTeam"), Some(1), "wild baby TargetingTeam untouched");
+    // Tamed team + timestamp survive flush.
+    assert_eq!(w.objects().get_i32(tamed, w.names(), "TargetingTeam"), Some(TAMED_TEAM_BASE + TRIBE_ID), "tamed team >=50_000 after flush");
+    assert_eq!(w.objects().get_f32(tamed, w.names(), "TamedTimeStamp"), Some(42.0), "TamedTimeStamp preserved after flush");
+    // Status round-trip: indexed props on the component, no invented pawn props.
+    let read_back = |idx: i32| {
+        w.objects().find_property(status_comp, w.names(), "CurrentStatusValues", idx).map(|p| {
+            let b = w.objects().property_bytes(&p);
+            f32::from_le_bytes([b[0], b[1], b[2], b[3]])
+        })
+    };
+    assert_eq!(read_back(0), Some(77.0), "CurrentStatusValues[0] round-trips on status comp");
+    assert_eq!(read_back(1), Some(66.0), "CurrentStatusValues[1] round-trips on status comp");
+    assert!(w.objects().find_property(pawn, w.names(), "CurrentStatusValues_0", 0).is_none(), "no invented CurrentStatusValues_0 on pawn");
 }
 
 fn wait_server_up(query_addr: SocketAddr) {
