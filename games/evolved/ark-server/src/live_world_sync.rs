@@ -161,6 +161,9 @@ pub const TAMED_TEAM_BASE: i32 = 50_000;
 pub const DINO_COMBATANT_ID_OFFSET: u64 = 1_000_000_000;
 
 fn is_structure_class(lower: &str) -> bool {
+    if lower.contains("primalitem") || lower.contains("engramentry") {
+        return false;
+    }
     lower.contains("structure")
         || lower.contains("generator")
         || lower.contains("outlet")
@@ -195,7 +198,11 @@ fn is_structure_class(lower: &str) -> bool {
 
 fn obj_ref_matches(world: &World, r: &SavedObjRef, target: ObjectId) -> bool {
     match r {
-        SavedObjRef::Index(idx) => *idx >= 0 && target.index == *idx as u32,
+        SavedObjRef::Index(idx) => {
+            *idx >= 0
+                && (world.objects().resolve_save_index(*idx) == Some(target)
+                    || target.index == *idx as u32)
+        }
         SavedObjRef::Path(path) => world
             .objects()
             .full_name(target, world.names())
@@ -205,16 +212,22 @@ fn obj_ref_matches(world: &World, r: &SavedObjRef, target: ObjectId) -> bool {
 
 /// Resolves the inventory object an item belongs to: `OwnerInventory` object-ref
 /// first (real Stock `.ark` items attach only via this ref — they have no
-/// `Outer`), then the `Outer` chain, then an `OpenArkOwnerSteamId`-tagged
-/// component match handled by the caller.
+/// `Outer`), using `resolve_save_index` so remapped save indices resolve
+/// cleanly, then the `Outer` chain.
 fn owner_inventory_of(world: &World, id: ObjectId) -> Option<ObjectId> {
     if let Some(r) = world.objects().get_obj_ref(id, world.names(), "OwnerInventory") {
-        // Index refs resolve directly; Path refs match against hydrated inventories.
         if let SavedObjRef::Index(idx) = r
             && idx >= 0
-            && world.objects().is_active(ObjectId { index: idx as u32, generation: 0 })
         {
-            return Some(ObjectId { index: idx as u32, generation: 0 });
+            if let Some(mapped) = world.objects().resolve_save_index(idx)
+                && world.objects().is_active(mapped)
+            {
+                return Some(mapped);
+            }
+            let direct = ObjectId { index: idx as u32, generation: 0 };
+            if world.objects().is_active(direct) {
+                return Some(direct);
+            }
         }
         if let SavedObjRef::Path(_) = r {
             return None; // resolved against the hydrated map by `resolve_owner_inventory`
