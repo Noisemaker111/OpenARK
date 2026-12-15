@@ -1958,7 +1958,17 @@ impl BootedServer {
                             Some((*sid, bed.clone(), loc))
                         })
                         .collect();
-                    resolve_bed_respawn(&candidates, pid, team, sim_now, None).map(|(sid, loc, _)| {
+                    let requested = net
+                        .live
+                        .last_requested_spawn_point_id
+                        .remove(&connection_id)
+                        .or_else(|| {
+                            net.connection_rpc_state(connection_id)
+                                .and_then(|s| s.last_requested_spawn_point_id)
+                        })
+                        .filter(|&id| id > 0)
+                        .map(|id| id as u32);
+                    resolve_bed_respawn(&candidates, pid, team, sim_now, requested).map(|(sid, loc, _)| {
                         let events = {
                             let (structures, tribes, world) = (
                                 &mut net.live.structures,
@@ -3489,6 +3499,7 @@ impl BootedServer {
                         }
                     }
                     _ => {
+                        net.live.sync_net_guid_map(&net.net_guid_to_world);
                         net.live.handle_stock_rpc(connection_id, &rpc_name, &args, sim_now);
                         crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
                     }
