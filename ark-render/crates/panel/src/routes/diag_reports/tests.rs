@@ -66,19 +66,19 @@ fn append_read_filter_and_prune() {
     append(&dir, &crash, t).unwrap();
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
 
-    let all = read(&dir, t - 3 * day, false, 100);
+    let all = read_filtered(&dir, t - 3 * day, false, None, 100);
     assert_eq!(all.len(), 3);
     assert_eq!(all[0]["received_at"], t);
-    assert_eq!(read(&dir, t - 3600, false, 100).len(), 2);
-    assert_eq!(read(&dir, t - 3 * day, true, 100).len(), 2);
-    assert_eq!(read(&dir, 0, false, 1).len(), 1);
+    assert_eq!(read_filtered(&dir, t - 3600, false, None, 100).len(), 2);
+    assert_eq!(read_filtered(&dir, t - 3 * day, true, None, 100).len(), 2);
+    assert_eq!(read_filtered(&dir, 0, false, None, 1).len(), 1);
     // Stored line never carries the sender's address.
     let text = std::fs::read_to_string(dir.join(day_name(t))).unwrap();
     assert!(!text.contains("203.0.113") && text.contains("\"received_at\""));
 
     // A new day's first write prunes files past KEEP_DAYS.
     append(&dir, &crash, t + (KEEP_DAYS as u64 + 1) * day).unwrap();
-    assert_eq!(read(&dir, 0, false, 100).len(), 1);
+    assert_eq!(read_filtered(&dir, 0, false, None, 100).len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
