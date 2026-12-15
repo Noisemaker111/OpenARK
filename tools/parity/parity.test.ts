@@ -7,7 +7,8 @@ import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, measureScript, parseMeasure, parseSettle, peekScript, planStart, PROGRESS_LINE, ramSlots, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
+import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, measureScript, parseMeasure, parseSettle, peekScript, planRun, planStart, PROGRESS_LINE, ramSlots, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
+import { buildStockVsRustReport, hasRustSide, parseEngineB, parseRustMeasure, parseRustStdout, RUST_COMPUTE_NEED, rustBuildScript, rustComputeArgs, rustResources } from "./rust-engine.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -405,5 +406,159 @@ describe("boot settles before the empty window", () => {
     expect(bootText(b.B)).toBe("1717.2 s, 306 CPU-s, RSS 179 MB; reclaim 5320 MB in 3 pass(es), 1393.1 s, kernel 62.3 s, 14 pause(s) at the swap-slot edge");
     expect(bootText(b.C)).toMatch(/NOT SETTLED/);
     for (const l of ["SETTLE B 1.0 2 3 4 5", `PASS B ${pass1}`, "RECLAIM B", "NORECLAIM C"]) expect(PROGRESS_LINE.test(l)).toBe(true);
+  });
+});
+
+describe("native Rust ark-server parity (--engine-b rust)", () => {
+  test("rust-vs-stock case metadata is measure-only and never blocks parity gate", () => {
+    const c = findCase("rust-vs-stock");
+    expect(c.expect).toBe("measure");
+    expect(c.a).toMatchObject({ mask: 0n, idle: 0, tick: STOCK_TICK, engine: "cpp" });
+    expect(c.b).toMatchObject({ mask: 0n, idle: 0, tick: STOCK_TICK, engine: "rust" });
+    expect(c.covers).toContain("games/evolved/ark-server");
+    expect(c.covers).toContain("tools/parity/rust-engine.ts");
+    const opts = clientOpts().filter((o) => o.on).map((o) => o.id);
+    const l: Ledger = {
+      client_opts_unproven: { why: "", opts },
+      records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true), rec("tick-vs-stock-30", true)],
+    };
+    const g = parityGate(true, l);
+    expect(g.errors).toEqual([]);
+    expect(g.rerun).not.toContain("rust-vs-stock");
+  });
+
+  test("CLI parsing supports --engine-b rust, --rust-bin, and --report-out", () => {
+    expect(parseEngineB(["--map", "TheIsland"])).toBe("cpp");
+    expect(parseEngineB(["--engine-b", "rust"])).toBe("rust");
+    expect(parseEngineB(["--engine-b", "CPP"])).toBe("cpp");
+    expect(() => parseEngineB(["--engine-b", "wasm"])).toThrow(/must be 'cpp' or 'rust'/);
+
+    expect(caseArgs(["--engine-b", "rust", "--map", "TheIsland", "--empty", "60", "--route", "240", "--host", "ark-contabo", "--rust-bin", "/tmp/ark-server", "--report-out", "/tmp/out.txt"])).toEqual([]);
+
+    const plan = planRun([], ["--engine-b", "rust", "--map", "TheIsland", "--empty", "60", "--route", "240", "--host", "ark-contabo"], true);
+    expect(hasRustSide(plan)).toBe(true);
+    expect(plan.cases).toHaveLength(1);
+    expect(plan.cases[0]!.id).toBe("rust-vs-stock");
+    expect(plan.cases[0]!.expect).toBe("measure");
+    expect(plan.cases[0]!.a).toMatchObject({ mask: "0", idle: 0, tick: 30, reclaims: false });
+    expect(plan.cases[0]!.b).toMatchObject({ mask: "0", idle: 0, tick: 30, reclaims: false });
+    expect(plan.rust).toMatchObject({
+      binary: `/srv/ark/parity/runs/${plan.id}/ark-server`,
+      engine_b: "rust",
+      tick_hz: 30,
+      host: "ark-contabo",
+    });
+
+    const frozenPlan = planRun(["wild-frozen"], ["--engine-b", "rust"], true);
+    expect(frozenPlan.cases[0]!.b.freeze_wild).toBe(true);
+    expect(hasRustSide(frozenPlan)).toBe(true);
+  });
+
+  test("off-box ark-server build script & compute args target Linux cloud compute only", () => {
+    const outRel = "target/parity/rust-build/test";
+    const script = rustBuildScript(outRel);
+    expect(script).toContain("games/evolved/ark-server/Cargo.toml");
+    expect(script).toContain("helpers/ark-contracts");
+    expect(script).toContain("games/evolved/ark-handover");
+    expect(script).toContain("--target x86_64-unknown-linux-gnu --release --bin ark-server");
+    expect(script).toContain("RUST_ENGINE_GLIBC");
+    expect(script).toContain("RUST_ENGINE_SHA256");
+    expect(script).toContain("RUST_ENGINE_BYTES");
+
+    const args = rustComputeArgs(script, outRel);
+    expect(args.slice(0, 4)).toEqual(["--need", RUST_COMPUTE_NEED, "--out", `${outRel}/**`]);
+    expect(args[4]).toBe("bash");
+    expect(args[5]).toBe("-c");
+    expect(args[6]).toMatch(/base64 -d \| bash$/);
+  });
+
+  test("parses Rust stdout/proc samples and builds Stock-vs-Rust report with diff.ts verdict", () => {
+    const stdout = [
+      "ark-server [PASS] map=TheIsland boot=4060.5ms steady_rss=289.9MiB ticks=9000@30Hz mean=0.162ms p95=0.270ms p99=0.410ms max=1.200ms players_joined=0 rpcs=0 rcon=0",
+      "  save_export: 39.43 MB (reparse_byte_identical=true)",
+    ].join("\n");
+    expect(parseRustStdout(stdout)).toEqual({
+      verdict: "PASS",
+      map: "TheIsland",
+      cold_boot_ms: 4060.5,
+      steady_rss_mib: 289.9,
+      ticks: 9000,
+      target_hz: 30,
+      tick_mean_ms: 0.162,
+      tick_p95_ms: 0.27,
+      tick_p99_ms: 0.41,
+      tick_max_ms: 1.2,
+      save_export_mb: 39.43,
+      save_reparse_identical: true,
+    });
+
+    const pa = synth(false);
+    const pb = synth(true); // divergent (frozen wild dinos) -> FAIL
+    const rawRust = [
+      "HZ 100",
+      "RUST_T0 1000.0",
+      "RSAMPLE 1004.0 300 280000 260000 310000 1000 1",
+      "RSAMPLE 1024.0 350 290000 270000 320000 2000 1",
+      "RSAMPLE 1064.0 450 296960 276480 358400 5000 1",
+      "RUST_TEND 1065.0",
+      "RUST_EXIT 0",
+      "RUST_CGROUP_CPU_NS 4800000000",
+      "RUST_CGROUP_MEM_PEAK [not set]",
+      "RUST_SAVE_BYTES 39430000",
+      "@@STDOUT",
+      stdout,
+      "@@PARITY",
+      [pa.start, ...pb.samples, { kind: "player", ok: true }, pb.end].map((r) => JSON.stringify(r)).join("\n"),
+      "@@DIAG",
+      '{"event":"verdict","status":"pass"}',
+      "@@END",
+    ].join("\n");
+
+    const parsed = parseRustMeasure(rawRust);
+    expect(parsed.exitCode).toBe(0);
+    expect(parsed.cgroupCpuNs).toBe(4_800_000_000);
+    expect(parsed.saveBytes).toBe(39_430_000);
+    const rr = rustResources(parsed, { empty: 20, route: 40 });
+    expect(rr.resources).toMatchObject({
+      cpu_pct_empty: 2.5,
+      cpu_pct_route: 2.5,
+      cpu_s_empty: 0.5,
+      cpu_s_route: 1,
+      cpu_pin: "1",
+      rss_mb: 290,
+      pss_mb: 270,
+    });
+    expect(rr.peakRssMb).toBe(350);
+    expect(rr.totalCpuS).toBe(4.8);
+
+    const plan = planRun([], ["--engine-b", "rust", "--empty", "20", "--route", "40", "--host", "ark-contabo"], true);
+    plan.rust!.sha256 = "f".repeat(64);
+    plan.rust!.size_bytes = 4_800_000;
+    plan.rust!.place = "boat:bx_test";
+
+    const v = compare(pa, parseProbe(parsed.parityJsonl));
+    const rep = buildStockVsRustReport({
+      plan,
+      saveSha256: "e".repeat(64),
+      probeA: pa,
+      probeB: parseProbe(parsed.parityJsonl),
+      verdict: v,
+      resA: { cpu_pct_empty: 10, cpu_pct_route: 40, cpu_s_empty: 2, cpu_s_route: 16, cpu_pin: "0", rss_mb: 3980, pss_mb: 3800, save_mb: 38 },
+      bootA: { secs: 105.2, cpu_s: 95.1, rss_mb: 3900, reclaim: null, settled: true },
+      peakRssA: 4100,
+      saveBytesA: 39_430_000,
+      resB: rr.resources,
+      bootB: rr.boot,
+      peakRssB: rr.peakRssMb,
+      totalCpuB: rr.totalCpuS,
+      rustParsed: parsed,
+    });
+    expect(rep.verdict.status).toBe("FAIL");
+    expect(rep.verdict.failed_count).toBeGreaterThan(0);
+    expect(rep.side_a.boot_ms).toBe(105_200);
+    expect(rep.side_b.boot_ms).toBe(4060.5);
+    expect(rep.side_b.rss_peak_mb).toBe(350);
+    expect(rep.table).toContain("Stock C++ ShooterGameServer (A) vs Native Rust ark-server (B)");
+    expect(rep.table).toContain("FAIL route near_moving_frac");
   });
 });

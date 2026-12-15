@@ -13,7 +13,8 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
-import { BOX_ROOT, CPU_CLAIMS_DIR, type RunPlan } from "./steps.ts";
+import { hasRustSide, type ParityRunPlan, runRustParityPlan } from "./rust-engine.ts";
+import { BOX_ROOT, CPU_CLAIMS_DIR } from "./steps.ts";
 import { type Exec, type PlanResult, runPlan, type RunStatus } from "./wave.ts";
 
 /** Seconds a quiet step may go without a log line: `parity wait` then shows a heartbeat, never silence. */
@@ -60,7 +61,7 @@ function waitBoxEvent(timeoutMs: number, stopping: () => boolean): Promise<void>
 }
 
 async function main(dir: string) {
-  const plan = JSON.parse(readFileSync(join(dir, "plan.json"), "utf8")) as RunPlan;
+  const plan = JSON.parse(readFileSync(join(dir, "plan.json"), "utf8")) as ParityRunPlan;
   const t0 = performance.now();
   let lastSay = performance.now();
   const say = (msg: string) => {
@@ -132,17 +133,24 @@ async function main(dir: string) {
   status({ state: "starting", step: "host preflight" });
   let result: BoxResult;
   try {
-    const r = await runPlan(plan, exec, {
+    const hooks = {
       say,
       status,
       stopping: () => stopping,
-      waitEvent: (ms) => waitBoxEvent(ms, () => stopping),
+      waitEvent: (ms: number) => waitBoxEvent(ms, () => stopping),
       onTestmaps,
-    });
+    };
+    const r = hasRustSide(plan)
+      ? await runRustParityPlan(plan, dir, exec, hooks)
+      : await runPlan(plan, exec, hooks);
     mkdirSync(join(dir, "records"), { recursive: true });
     mkdirSync(join(dir, "files"), { recursive: true });
     for (const [i, rec] of r.records.entries()) writeFileSync(join(dir, "records", `${i}-${rec.case}.json`), `${JSON.stringify(rec, null, 2)}\n`);
     for (const [k, body] of Object.entries(r.files)) writeFileSync(join(dir, "files", `${k}.jsonl`), body);
+    if ("reports" in r && r.reports) {
+      mkdirSync(join(dir, "reports"), { recursive: true });
+      for (const [name, body] of Object.entries(r.reports)) writeFileSync(join(dir, "reports", name), body);
+    }
     result = { state: stopping ? "stopped" : "done", summary: r.summary, unexpected: r.unexpected, line: finalLine(plan.id, stopping ? "stopped" : "done", r) };
   } catch (e) {
     // A stop kills the running step; say what was stopped, not the killed step's exit 143.

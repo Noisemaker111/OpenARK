@@ -12,6 +12,22 @@ export const OPT_REGISTRY = "ark-render/crates/ark-render/src/opt_registry.rs";
 /** What measures and judges: a change here re-opens every record. */
 const PROBE_FILES = ["ark-render/crates/livemods/src/parity_probe.rs", "ark-render/crates/livemods/src/parity_probe", "tools/parity/probe.ts", "tools/parity/diff.ts"];
 const ARKFIX_FILES = ["ark-render/crates/arkfix", "ark-render/crates/arkhook", "games/evolved/ark-server-abi"];
+const RUST_SERVER_FILES = [
+  "games/evolved/ark-server",
+  "games/evolved/ark-handover",
+  "games/evolved/ark-world",
+  "games/evolved/ark-ai",
+  "games/evolved/ark-movement",
+  "games/evolved/ark-physics",
+  "games/evolved/ark-gameplay",
+  "games/evolved/ark-bpvm",
+  "games/evolved/ark-bp-thunks",
+  "games/evolved/ark-mods-runtime",
+  "games/evolved/ark-save",
+  "games/evolved/ark-package",
+  "games/evolved/ue-archive",
+  "tools/parity/rust-engine.ts",
+];
 
 const U64 = (1n << 64n) - 1n;
 
@@ -99,10 +115,16 @@ export function clientOpts(text = src(OPT_REGISTRY)): ClientOpt[] {
 
 /** One side of an A/B: the arkfix mask, the empty-map 3 Hz switch and, when set, the
  *  `NetServerMaxTickRate` for the run (unset: the testmap's own, the live maps' rate). `freezeWild`:
- *  the probe stops wild AI near the route on this side (the `wild-frozen` negative control). */
-export interface Side { mask: bigint; idle: 0 | 1; tick?: number; freezeWild?: true }
+ *  the probe stops wild AI near the route on this side (the `wild-frozen` negative control).
+ *  `engine`: `"cpp"` (stock C++ ShooterGameServer, default) or `"rust"` (native Rust `ark-server`). */
+export interface Side { mask: bigint; idle: 0 | 1; tick?: number; freezeWild?: true; engine?: "cpp" | "rust" }
 
-export const sameSide = (x: Side, y: Side) => x.mask === y.mask && x.idle === y.idle && x.tick === y.tick && !x.freezeWild === !y.freezeWild;
+export const sameSide = (x: Side, y: Side) =>
+  x.mask === y.mask &&
+  x.idle === y.idle &&
+  x.tick === y.tick &&
+  !x.freezeWild === !y.freezeWild &&
+  (x.engine ?? "cpp") === (y.engine ?? "cpp");
 
 export interface Case {
   id: string;
@@ -185,6 +207,17 @@ export function cases(b = arkfixBits()): Case[] {
       expect: "fail",
       covers: [...PROBE_FILES, ...ARKFIX_FILES],
       bits: [...b.shortcuts].sort(),
+    },
+    {
+      // Stage 88.18: real side-by-side Stock C++ ShooterGameServer (Side A) vs Native Rust
+      // ark-server (Side B) at stock 30 Hz on the exact same save copy; `expect: "measure"`
+      // keeps it outside the blocking arkfix `parity gate` / `openark land` gate.
+      id: "rust-vs-stock",
+      says: `native Rust ark-server (Side B) against stock C++ ShooterGameServer (Side A) at ${STOCK_TICK} Hz on one save`,
+      a: { mask: 0n, idle: 0, tick: STOCK_TICK, engine: "cpp" },
+      b: { mask: 0n, idle: 0, tick: STOCK_TICK, engine: "rust" },
+      expect: "measure",
+      covers: [...PROBE_FILES, ...RUST_SERVER_FILES],
     },
   ];
   // Stage 107: a same-work speedup still measuring, on top of the defaults at one tick rate. Both

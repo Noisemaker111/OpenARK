@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { finalLine } from "./box.ts";
-import { computeSpilloverArgs, downScript, launchScript, needsSpillover, overflowHosts, parseStatus, sections, statusScript } from "./remote.ts";
+import { bundleBox, computeSpilloverArgs, downScript, launchScript, needsSpillover, overflowHosts, parseStatus, sections, statusScript } from "./remote.ts";
+import { type ParityRunPlan, runRustParityPlan, rustMeasureScript, rustServerArgs, rustTeardownScript } from "./rust-engine.ts";
 import {
   claimCpusScript,
   CPU_CLAIMS_DIR,
@@ -397,5 +398,152 @@ describe("run --background returns at once; the launcher's log says where it is"
     expect(launchState("[19:40:01] building\n[19:41:40] LAUNCH FAILED: remote step failed (exit 1)\n", false)?.state).toBe("failed");
     expect(launchState("[19:40:01] building\n", false)).toEqual({ state: "failed", line: "LAUNCH FAILED: the launcher exited without launching ([19:40:01] building)" });
     expect(newRunId()).toMatch(/^[a-z0-9]{6}$/);
+  });
+});
+
+describe("Rust ark-server Side B on the box (launch, CPU pin, teardown, bundling)", () => {
+  test("rustServerArgs, rustMeasureScript, rustTeardownScript, and downScript pin and clean up Side B", () => {
+    const args = rustServerArgs({
+      unitName: "par-r1-1b",
+      cpuPin: "1",
+      binary: "/srv/ark/parity/runs/r1/ark-server",
+      workDir: "/srv/ark/parity/runs/r1/rust-side",
+      map: "TheIsland",
+      saveFile: "/srv/ark/parity/runs/r1/rust-side/save/TheIsland.ark",
+      configDir: "/srv/ark/parity/runs/r1/rust-side/config",
+      activeMods: "731604991,2016338122",
+      tickHz: 30,
+      emptySecs: 60,
+      routeSecs: 240,
+      seed: 1,
+      freezeWild: true,
+    });
+    expect(args).toContain("TheIsland?listen?Port=0?QueryPort=0?RCONPort=0");
+    expect(args).toContain("-ActiveMods=731604991,2016338122");
+    expect(args).toContain("--parity-out");
+    expect(args).toContain("--parity-empty");
+    expect(args).toContain("60");
+    expect(args).toContain("--parity-route");
+    expect(args).toContain("240");
+    expect(args).toContain("--freeze-wild");
+
+    const script = rustMeasureScript({
+      unitName: "par-r1-1b",
+      cpuPin: "1",
+      binary: "/srv/ark/parity/runs/r1/ark-server",
+      workDir: "/srv/ark/parity/runs/r1/rust-side",
+      map: "TheIsland",
+      saveFile: "/srv/ark/parity/runs/r1/rust-side/save/TheIsland.ark",
+      configDir: "/srv/ark/parity/runs/r1/rust-side/config",
+      tickHz: 30,
+      emptySecs: 60,
+      routeSecs: 240,
+      seed: 1,
+    });
+    expect(script).toContain("--unit='ark-test-par-r1-1b.service'");
+    expect(script).toContain("-p RemainAfterExit=yes");
+    expect(script).toContain("-p AllowedCPUs='1'");
+    expect(script).toContain("taskset -c");
+    expect(script).toContain("CPUUsageNSec");
+    expect(script).toContain("VmHWM");
+    expect(script).toContain("RUST_SAVE_BYTES");
+
+    const td = rustTeardownScript("par-r1-1b");
+    expect(td).toContain("systemctl --user stop 'ark-test-par-r1-1b.service'");
+    expect(td).toContain("systemctl --user reset-failed 'ark-test-par-r1-1b.service'");
+    expect(downScript("r1")).toContain("ark-test-par-r1-*.service");
+  });
+
+  test("runRustParityPlan boots Side A (C++ stock) + Side B (Rust) on disjoint CPUs, diffs with diff.ts, and tears down both", async () => {
+    const calls: string[] = [];
+    const rustPlan: ParityRunPlan = {
+      ...plan,
+      id: "rust01",
+      cases: [{ id: "rust-vs-stock", says: "rust vs stock", expect: "measure", code_hash: "rh", a: { mask: "0", idle: 0, tick: 30, reclaims: false }, b: { mask: "0", idle: 0, tick: 30, reclaims: false } }],
+      rust: {
+        binary: "/srv/ark/parity/runs/rust01/ark-server",
+        sha256: "d".repeat(64),
+        size_bytes: 4_700_000,
+        place: "boat:bx_mock",
+        build_ms: 12_300,
+        engine_b: "rust",
+        tick_hz: 30,
+        host: "ark-contabo",
+      },
+    };
+    const mockExec: Exec = async (cmd) => {
+      calls.push(cmd);
+      if (cmd.includes("pswpout")) {
+        return "HOST 0.2 12 45000 44 0 0.1\nCPU 0 0\nCPU 1 1\nCPU 2 2\n";
+      }
+      if (cmd.includes("set -o noclobber")) {
+        return "CLAIMED par-rust01-1a 0\nCLAIMED par-rust01-1b 1\n";
+      }
+      if (cmd.includes("SAVE_HASH_A")) {
+        return `SAVE_HASH_A ${"c".repeat(64)}\nSAVE_HASH_B ${"c".repeat(64)}\nACTIVE_MODS 731604991\n`;
+      }
+      if (cmd.includes('echo "BOOT')) {
+        return `BOOT par-rust01-1a ${"a".repeat(64)} ${"b".repeat(64)} 0 0\n`;
+      }
+      if (cmd.includes("SETTLE")) {
+        return "HZ 100 BTIME 1000\nSETTLE A 1105.0 9000 100 4000000 3800000\n";
+      }
+      if (cmd.includes("printf 'peek")) {
+        return `@@A\n${JSON.stringify({ kind: "peek", world_time: 990, candidates: [["d1", 1, 2, 3], ["d2", 4, 5, 6]] })}\n@@END\n`;
+      }
+      if (cmd.includes("snap start")) {
+        return `HZ 100 PIDS 101\nSNAP start A 1.0 0 4000000 3800000 10000 0\nSNAP route A 21.0 400 4000000 3800000 12000 0\nSNAP end A 61.0 1600 4000000 3800000 20000 0\nSAVE A 39430000\n@@A\n${probeFile(30)}@@END\n`;
+      }
+      if (cmd.includes("RUST_T0")) {
+        return [
+          "HZ 100",
+          "RUST_T0 1.0",
+          "RSAMPLE 5.0 300 280000 260000 300000 1000 1",
+          "RSAMPLE 25.0 340 290000 270000 310000 2000 1",
+          "RSAMPLE 65.0 420 296960 276480 340000 3000 1",
+          "RUST_TEND 66.0",
+          "RUST_EXIT 0",
+          "RUST_CGROUP_CPU_NS 4500000000",
+          "RUST_CGROUP_MEM_PEAK [not set]",
+          "RUST_SAVE_BYTES 39430000",
+          "@@STDOUT",
+          "ark-server [PASS] map=TheIsland boot=4000.0ms steady_rss=290.0MiB ticks=1800@30Hz mean=0.160ms p95=0.250ms p99=0.400ms max=0.900ms players_joined=0 rpcs=0 rcon=0",
+          "@@PARITY",
+          probeFile(30),
+          "@@DIAG",
+          '{"event":"verdict","status":"pass"}',
+          "@@END",
+        ].join("\n");
+      }
+      if (cmd.includes("EXTRA_A")) {
+        return "EXTRA_A 4194304 39430000\n";
+      }
+      return "";
+    };
+
+    const h = hooks();
+    const res = await runRustParityPlan(rustPlan, "/srv/ark/parity/runs/rust01", mockExec, h);
+    expect(res.unexpected).toEqual([]);
+    expect(res.records).toHaveLength(1);
+    expect(res.records[0]!.pass).toBe(true);
+    expect(res.records[0]!.resources.a.cpu_pin).toBe("0");
+    expect(res.records[0]!.resources.b.cpu_pin).toBe("1");
+    expect(res.records[0]!.resources.b.rss_mb).toBe(290);
+    expect(Object.keys(res.reports).sort()).toEqual(["rust-diag.jsonl", "rust-stdout.log", "stock-vs-rust-theisland.json", "stock-vs-rust-theisland.txt"]);
+    const repJson = JSON.parse(res.reports["stock-vs-rust-theisland.json"]!);
+    expect(repJson.verdict.status).toBe("PASS");
+    expect(repJson.rust_binary_sha256).toBe("d".repeat(64));
+    expect(calls.some((c) => c.includes("AllowedCPUs=0"))).toBe(true);
+    expect(calls.some((c) => c.includes("-p AllowedCPUs='1'"))).toBe(true);
+    expect(calls.some((c) => c.includes("-ActiveMods=731604991"))).toBe(true);
+    expect(calls.some((c) => c.includes("ark testmap down par-rust01-1a --purge"))).toBe(true);
+    expect(calls.some((c) => c.includes("systemctl --user stop 'ark-test-par-rust01-1b.service'"))).toBe(true);
+    expect(calls.at(-1)).toContain(CPU_CLAIMS_DIR);
+  });
+
+  test("box.ts bundles cleanly with rust-engine.ts for remote execution", async () => {
+    const code = await bundleBox();
+    expect(code.length).toBeGreaterThan(1000);
+    expect(code).toContain("runRustParityPlan");
   });
 });

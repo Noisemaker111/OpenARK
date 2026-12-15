@@ -25,6 +25,7 @@ import {
 } from "./steps.ts";
 import type { RunStatus } from "./wave.ts";
 import type { BoxResult } from "./box.ts";
+import type { ParityRunPlan } from "./rust-engine.ts";
 
 export const OUT = resolve(ROOT, "target/parity");
 const COLLECTED = resolve(OUT, "collected");
@@ -168,10 +169,11 @@ export async function bundleBox(): Promise<string> {
   return r.outputs[0]!.text();
 }
 
-/** Bash that tears down every testmap of run `id` and frees its CPU claims (ExecStopPost & `parity down`). */
+/** Bash that tears down every testmap (and any Rust-side systemd unit) of run `id` and frees its CPU claims (ExecStopPost & `parity down`). */
 export function downScript(id: string): string {
   return `#!/bin/bash
 for n in $(ark testmap list 2>/dev/null | awk 'NR > 1 && index($1, "${testmapPrefix(id)}") == 1 {print $1}'); do ark testmap down "$n" --purge; done
+for u in $(systemctl --user list-units --type=service --all 'ark-test-${testmapPrefix(id)}*.service' --no-legend --plain 2>/dev/null | awk '{print $1}'); do systemctl --user stop "$u" 2>/dev/null || true; systemctl --user reset-failed "$u" 2>/dev/null || true; done
 ${releaseCpusScript(id)}
 `;
 }
@@ -205,14 +207,14 @@ echo "STARTED ${unitOf(plan.id)}"
 
 /** Uploads the driver and the plan, pins local copies of the built .so files inside the run dir
  *  (so VPS workspace pruning can never delete them mid-run), and starts immediately; returns at once. */
-export async function launch(plan: RunPlan, host?: string): Promise<void> {
+export async function launch(plan: ParityRunPlan, host?: string): Promise<void> {
   const d = runDir(plan.id);
   if (host) saveRunHost(plan.id, host);
   await ssh(
-    `mkdir -p ${d}/records ${d}/files ${d}/libs && cp -f ${shQuote(plan.build.arkfix)} ${d}/libs/libarkfix.so && cp -f ${shQuote(plan.build.livemods)} ${d}/libs/liblivemods.so && cat > ${d}/box.js`,
+    `mkdir -p ${d}/records ${d}/files ${d}/libs ${d}/reports && cp -f ${shQuote(plan.build.arkfix)} ${d}/libs/libarkfix.so && cp -f ${shQuote(plan.build.livemods)} ${d}/libs/liblivemods.so && cat > ${d}/box.js`,
     { host, input: await bundleBox() },
   );
-  const pinned: RunPlan = {
+  const pinned: ParityRunPlan = {
     ...plan,
     build: { ...plan.build, arkfix: `${d}/libs/libarkfix.so`, livemods: `${d}/libs/liblivemods.so` },
   };
@@ -242,7 +244,7 @@ export async function follow(id: string, print: (l: string) => void = (l) => con
   return collect(id, host);
 }
 
-export interface CollectResult { result: BoxResult | null; records: string[]; files: string[]; status: RunStatus | null }
+export interface CollectResult { result: BoxResult | null; records: string[]; files: string[]; reports?: string[]; status: RunStatus | null }
 
 /** Splits `@@FILE <name>` sections. */
 export function sections(out: string): Record<string, string> {
@@ -258,7 +260,7 @@ export async function collect(id: string, host = runHost(id)): Promise<CollectRe
   const d = runDir(id);
   const out = await ssh(
     `cd ${d} 2>/dev/null || { echo "no run ${id} on the host"; exit 3; }
-for f in records/*.json files/*.jsonl status.json result.json; do [ -f "$f" ] && { echo "@@FILE $f"; cat "$f"; echo; }; done; echo "@@END"`,
+for f in records/*.json files/*.jsonl reports/* status.json result.json; do [ -f "$f" ] && { echo "@@FILE $f"; cat "$f"; echo; }; done; echo "@@END"`,
     { host },
   );
   const files = sections(out);
@@ -267,16 +269,31 @@ for f in records/*.json files/*.jsonl status.json result.json; do [ -f "$f" ] &&
   const status = parse<RunStatus>("status.json");
   const records: string[] = [];
   const probe: string[] = [];
+  const reports: string[] = [];
   if (result) {
     mkdirSync(OUT, { recursive: true });
     for (const [name, body] of Object.entries(files)) {
       if (name.startsWith("records/")) {
         const rec = JSON.parse(body) as ParityRecord;
-        records.push(writeRecord(rec));
+        const isRust = rec.case === "rust-vs-stock" || (rec.b as { engine?: string } | undefined)?.engine === "rust";
+        if (isRust) {
+          const f = resolve(OUT, `run-${id}-${rec.case}.json`);
+          writeFileSync(f, `${JSON.stringify(rec, null, 2)}\n`);
+          records.push(f);
+        } else {
+          records.push(writeRecord(rec));
+        }
       } else if (name.startsWith("files/")) {
         const f = resolve(OUT, `run-${id}-${name.slice(6)}`);
         writeFileSync(f, body);
         probe.push(f);
+      } else if (name.startsWith("reports/")) {
+        const base = name.slice(8);
+        const fRun = resolve(OUT, `run-${id}-${base}`);
+        const fLatest = resolve(OUT, base);
+        writeFileSync(fRun, body);
+        writeFileSync(fLatest, body);
+        reports.push(fLatest);
       }
     }
   }
@@ -284,7 +301,7 @@ for f in records/*.json files/*.jsonl status.json result.json; do [ -f "$f" ] &&
     mkdirSync(COLLECTED, { recursive: true });
     writeFileSync(resolve(COLLECTED, id), `${result?.line ?? status?.step ?? ""}\n`);
   }
-  return { result, records, files: probe, status };
+  return { result, records, files: probe, ...(reports.length ? { reports } : {}), status };
 }
 
 export const collected = (id: string) => existsSync(resolve(COLLECTED, id));

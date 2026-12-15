@@ -15,19 +15,35 @@
 // CPU-s + per-unit cgroup PSI + RSS + world parity; then testmaps tear down and CPU pins release.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { buildServerLibs, type ServerBuild } from "../../ark-render/tools/vps/live.ts";
-import { arkfixBits, cases, findCase, hex, ROOT, type Side } from "./cases.ts";
+import { arkfixBits, cases, findCase, hex, ROOT, STOCK_TICK, type Side } from "./cases.ts";
 import { compare, verdictTable } from "./diff.ts";
 import { gateText, parityGate } from "./gate.ts";
 import { codeHash, HASH_V } from "./ledger.ts";
 import { parseProbe } from "./probe.ts";
 import { boxStatus, type CollectResult, collect, collected, down, follow, launch, OUT, owner, selectParityHost } from "./remote.ts";
-import { bootReclaims, bootReclaimWaitS, caseArgs, groupByBaseline, type PlanSide, type RunPlan, unitOf } from "./steps.ts";
+import {
+  buildRustServerOffBox,
+  DEFAULT_RUST_PARITY_HOST,
+  hasRustSide,
+  parseEngineB,
+  type ParityRunPlan,
+  resolveHostServerLibs,
+  RUST_ENGINE_BIN,
+  uploadRustBinary,
+} from "./rust-engine.ts";
+import { bootReclaims, bootReclaimWaitS, groupByBaseline, type PlanSide, runDir, unitOf } from "./steps.ts";
 
 // The steps moved to steps.ts (shared with the box driver); tests and tools import them from here too.
 export * from "./steps.ts";
+
+/** Case ids in `run` args: everything that is not a flag or a flag's value (incl. `--engine-b`, `--rust-bin`, `--report-out`). */
+export function caseArgs(rest: string[]): string[] {
+  const valued = new Set(["--map", "--empty", "--route", "--seed", "--libs", "--host", "--engine-b", "--rust-bin", "--report-out"]);
+  return rest.filter((x, i) => !x.startsWith("--") && !valued.has(rest[i - 1] ?? ""));
+}
 
 function flag(args: string[], name: string, dflt: string): string {
   const i = args.indexOf(name);
@@ -42,13 +58,21 @@ export function newRunId(): string {
 }
 
 /** The cases resolved on this PC (masks, code hashes, boot reclaim); the build is filled in later. */
-function planRun(ids: string[], args: string[]): RunPlan {
-  const list = ids.map(findCase);
+export function planRun(ids: string[], args: string[], quiet = false): ParityRunPlan {
+  const engineB = parseEngineB(args);
+  const resolvedIds = ids.length ? ids : engineB === "rust" ? ["rust-vs-stock"] : [];
+  if (!resolvedIds.length) throw new Error("openark parity run <case> [<case>...]: name at least one case (openark parity list)");
+  const list = resolvedIds.map(findCase);
+  const useRust = engineB === "rust" || list.some((c) => c.b.engine === "rust");
+  if (useRust && list.length !== 1) {
+    throw new Error("--engine-b rust runs one comparison case at a time (e.g. openark parity run --engine-b rust --map TheIsland)");
+  }
   const bits = arkfixBits();
   const side = (s: Side): PlanSide => ({ mask: hex(s.mask), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}), ...(s.freezeWild ? { freeze_wild: true as const } : {}), reclaims: bootReclaims(s.mask, bits) });
   const commit = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: ROOT }).stdout.toString().trim();
-  const plan: RunPlan = {
-    id: newRunId(),
+  const id = newRunId();
+  const plan: ParityRunPlan = {
+    id,
     at: new Date().toISOString(),
     commit,
     owner: owner(),
@@ -60,10 +84,37 @@ function planRun(ids: string[], args: string[]): RunPlan {
     build: { arkfix: "", livemods: "", hashes: { arkfix: "", livemods: "" } },
     waitS: bootReclaimWaitS(),
     hash_v: HASH_V,
-    cases: list.map((c) => ({ id: c.id, says: c.says, expect: c.expect, ...(c.bits ? { bits: c.bits } : {}), code_hash: codeHash(c.covers), a: side(c.a), b: side(c.b) })),
+    cases: list.map((c) => ({
+      id: c.id,
+      says: c.says,
+      expect: useRust ? "measure" : c.expect,
+      ...(c.bits ? { bits: c.bits } : {}),
+      code_hash: codeHash(c.covers),
+      a: useRust ? { ...side(c.a), mask: "0", idle: 0, tick: c.a.tick ?? STOCK_TICK, reclaims: false } : side(c.a),
+      b: useRust ? { ...side(c.b), mask: "0", idle: 0, tick: c.b.tick ?? STOCK_TICK, reclaims: false } : side(c.b),
+    })),
+    ...(useRust
+      ? {
+          rust: {
+            binary: `${runDir(id)}/${RUST_ENGINE_BIN}`,
+            sha256: "",
+            size_bytes: 0,
+            place: "",
+            build_ms: 0,
+            engine_b: "rust" as const,
+            tick_hz: list[0]!.b.tick ?? STOCK_TICK,
+            host: flag(args, "--host", "") || DEFAULT_RUST_PARITY_HOST,
+          },
+        }
+      : {}),
   };
-  const tick = (s: PlanSide) => (s.tick ? ` tick ${s.tick}` : "");
-  for (const c of plan.cases) console.log(`parity ${c.id}: ${c.says}\n  A mask ${c.a.mask} idle ${c.a.idle}${tick(c.a)} | B mask ${c.b.mask} idle ${c.b.idle}${tick(c.b)} | code ${c.code_hash}`);
+  if (!quiet) {
+    const tick = (s: PlanSide) => (s.tick ? ` tick ${s.tick}` : "");
+    for (const c of plan.cases) {
+      const bDesc = useRust ? `Rust ark-server${tick(c.b)}` : `mask ${c.b.mask} idle ${c.b.idle}${tick(c.b)}`;
+      console.log(`parity ${c.id}: ${c.says}\n  A mask ${c.a.mask} idle ${c.a.idle}${tick(c.a)} | B ${bDesc} | code ${c.code_hash}`);
+    }
+  }
   return plan;
 }
 
@@ -168,8 +219,47 @@ async function buildServerLibsSafe(libs: string | undefined, say: (s: string) =>
   }
 }
 
-/** Builds this checkout's arkfix + livemods, selects the box (spilling off-box when full), and launches immediately. */
-async function buildAndLaunch(plan: RunPlan, opts: { libs?: string; host?: string }, say: (s: string) => void): Promise<string> {
+interface LaunchOpts { libs?: string; host?: string; rustBin?: string; reportOut?: string }
+
+/** Builds this checkout's server artifacts, selects the parity host, and launches immediately. */
+async function buildAndLaunch(plan: ParityRunPlan, opts: LaunchOpts, say: (s: string) => void): Promise<string> {
+  if (hasRustSide(plan)) {
+    const targetHost = opts.host || plan.rust!.host || DEFAULT_RUST_PARITY_HOST;
+    plan.rust!.host = targetHost;
+    // 1. Build release `games/evolved/ark-server` strictly on Linux cloud compute (or use `--rust-bin`),
+    //    and upload directly to `/srv/ark/parity/runs/<id>/ark-server` on `targetHost` (zero dev-box load).
+    let localRustPath: string;
+    let builtPlace = "prebuilt";
+    let buildMs = 0;
+    let cleanupDir: string | null = null;
+    if (opts.rustBin) {
+      localRustPath = resolve(opts.rustBin);
+      if (!existsSync(localRustPath)) throw new Error(`--rust-bin not found: ${localRustPath}`);
+      say(`using prebuilt ark-server binary: ${localRustPath}`);
+    } else {
+      const built = await buildRustServerOffBox(targetHost, say);
+      localRustPath = built.localPath;
+      builtPlace = built.place;
+      buildMs = built.buildMs;
+      cleanupDir = dirname(localRustPath);
+    }
+    try {
+      const uploaded = await uploadRustBinary(localRustPath, plan.rust!.binary, targetHost, say);
+      plan.rust!.sha256 = uploaded.sha256;
+      plan.rust!.size_bytes = uploaded.sizeBytes;
+      plan.rust!.place = builtPlace;
+      plan.rust!.build_ms = buildMs;
+    } finally {
+      if (cleanupDir) rmSync(cleanupDir, { recursive: true, force: true });
+    }
+    // 2. Resolve Side A's Stage-105 libarkfix.so + liblivemods.so directly on `targetHost` (zero dev-box SSH).
+    const libs = await resolveHostServerLibs(targetHost, plan.id, opts.libs, say);
+    plan.build = { arkfix: libs.arkfix, livemods: libs.livemods, hashes: libs.hashes };
+    await launch(plan, targetHost);
+    say(`${LAUNCHED} ${unitOf(plan.id)} on ${targetHost}`);
+    return targetHost;
+  }
+
   say(opts.libs ? `using prebuilt libs from ${opts.libs}` : "building arkfix + livemods (release) on the box");
   const build = await buildServerLibsSafe(opts.libs, say);
   plan.build = { arkfix: build.arkfix, livemods: build.livemods, hashes: { arkfix: build.hashes.arkfix!, livemods: build.hashes.livemods! } };
@@ -188,7 +278,7 @@ const LAUNCHED = "LAUNCHED";
 const LAUNCH_FAILED = "LAUNCH FAILED";
 const launchLog = (id: string) => resolve(LAUNCHES, `${id}.log`);
 
-function launchDetached(plan: RunPlan, opts: { libs?: string; host?: string }) {
+function launchDetached(plan: ParityRunPlan, opts: LaunchOpts) {
   mkdirSync(LAUNCHES, { recursive: true });
   writeFileSync(resolve(LAUNCHES, `${plan.id}.json`), JSON.stringify({ plan, opts }, null, 2));
   const out = openSync(launchLog(plan.id), "a");
@@ -251,24 +341,36 @@ async function launched(id: string): Promise<boolean> {
 }
 
 /** Prints what a finished run left and returns its exit code (0: done with no unexpected verdict). */
-function report(id: string, c: CollectResult): number {
+function report(id: string, c: CollectResult, reportOut?: string): number {
   if (!c.result) {
     console.log(`PARITY ${id} ${c.status?.state ?? "UNKNOWN"}: not finished (openark parity status ${id})`);
     return 1;
   }
   for (const f of c.records) console.log(`  recorded ${f}`);
+  if (c.reports?.length) {
+    for (const r of c.reports) console.log(`  report ${r}`);
+    if (reportOut) {
+      const wantJson = reportOut.toLowerCase().endsWith(".json");
+      const pick = c.reports.find((p) => p.toLowerCase().endsWith(wantJson ? ".json" : ".txt")) ?? c.reports[0];
+      if (pick) {
+        mkdirSync(dirname(resolve(reportOut)), { recursive: true });
+        copyFileSync(pick, resolve(reportOut));
+        console.log(`  copied report -> ${resolve(reportOut)}`);
+      }
+    }
+  }
   if (c.files.length) console.log(`  probe rows ${c.files.join(", ")}`);
   console.log(c.result.line);
   return c.result.state === "done" && !c.result.unexpected.length ? 0 : 1;
 }
 
-async function followToEnd(id: string, host?: string): Promise<number> {
+async function followToEnd(id: string, host?: string, reportOut?: string): Promise<number> {
   process.on("SIGINT", () => {
     console.log(`\nstopped following; run ${id} goes on on the box: openark parity wait ${id} | status ${id} | down ${id}`);
     process.exit(130);
   });
   if (!(await launched(id))) return 1;
-  return report(id, await follow(id, undefined, host));
+  return report(id, await follow(id, undefined, host), reportOut);
 }
 
 const age = (iso?: string) => (iso ? `${Math.round((Date.now() - Date.parse(iso)) / 60000)} min` : "?");
@@ -310,27 +412,29 @@ async function main(argv: string[]) {
   }
   if (sub === "run") {
     const ids = caseArgs(rest);
-    if (!ids.length) throw new Error("openark parity run <case> [<case>...]: name at least one case (openark parity list)");
     const plan = planRun(ids, rest);
-    const opts = {
+    const opts: LaunchOpts = {
       libs: flag(rest, "--libs", "") || undefined,
       host: flag(rest, "--host", "") || undefined,
+      rustBin: flag(rest, "--rust-bin", "") || undefined,
+      reportOut: flag(rest, "--report-out", "") || undefined,
     };
+    const caseLabel = plan.cases.map((c) => c.id).join(" ");
     if (rest.includes("--background")) {
       launchDetached(plan, opts);
-      console.log(`PARITY ${plan.id} STARTED: builds on the box, then runs concurrently (unit ${unitOf(plan.id)}): ${ids.join(" ")}`);
+      console.log(`PARITY ${plan.id} STARTED: builds off-box, then runs concurrently (unit ${unitOf(plan.id)}): ${caseLabel}`);
       console.log(`  progress: openark parity status ${plan.id}\n  its end (one PARITY line; files the records): openark parity wait ${plan.id}\n  stop it: openark parity down ${plan.id}`);
       return;
     }
     const host = await buildAndLaunch(plan, opts, (s) => console.log(`  ${s}`));
-    console.log(`PARITY ${plan.id} STARTED on ${host} (unit ${unitOf(plan.id)}): ${ids.join(" ")}`);
-    process.exit(await followToEnd(plan.id, host));
+    console.log(`PARITY ${plan.id} STARTED on ${host} (unit ${unitOf(plan.id)}): ${caseLabel}`);
+    process.exit(await followToEnd(plan.id, host, opts.reportOut));
   }
   if (sub === "_launch") {
     // The detached launcher of `run --background` (launchDetached).
     const id = rest[0]!;
-    const raw = JSON.parse(readFileSync(resolve(LAUNCHES, `${id}.json`), "utf8")) as { plan?: RunPlan; opts?: { libs?: string; host?: string } } & Partial<RunPlan>;
-    const plan = (raw.plan ?? raw) as RunPlan;
+    const raw = JSON.parse(readFileSync(resolve(LAUNCHES, `${id}.json`), "utf8")) as { plan?: ParityRunPlan; opts?: LaunchOpts } & Partial<ParityRunPlan>;
+    const plan = (raw.plan ?? raw) as ParityRunPlan;
     const opts = raw.opts ?? {};
     const say = (s: string) => appendFileSync(launchLog(id), `[${new Date().toISOString().slice(11, 19)}] ${s}\n`);
     try {
@@ -363,7 +467,7 @@ async function main(argv: string[]) {
     process.exit(g.errors.length ? 1 : 0);
   }
   throw new Error(
-    "usage: openark parity list | run <case> [<case>...] [--map M] [--empty S] [--route S] [--seed N] [--libs D] [--host H] [--keep] [--background] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | gate [--release]",
+    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | gate [--release]",
   );
 }
 
