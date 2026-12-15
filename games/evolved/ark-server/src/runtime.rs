@@ -140,6 +140,7 @@ struct LiveParityDriver {
 impl LiveParityDriver {
     fn new(
         world: &World,
+        gameplay: &GameplayWorld,
         launch: &LaunchConfig,
         out_path: PathBuf,
         tick_hz: u32,
@@ -159,7 +160,9 @@ impl LiveParityDriver {
             seed,
             waypoints: 8,
             tick_hz,
-            explicit_route: Vec::new(),
+            start_world: launch.parity_start_world,
+            explicit_route: launch.parity_waypoints.clone(),
+            stasis_range_multipliers: gameplay.stasis_range_multipliers.clone(),
             freeze_wild,
             include_extended_metrics: true,
             save_bytes_hint,
@@ -180,7 +183,7 @@ impl LiveParityDriver {
             wild_spots,
             waypoints: walker.waypoints().to_vec(),
             world_time: Some(world.clock().world_time_seconds()),
-            start_world: None,
+            start_world: launch.parity_start_world,
             tick_before: Some(tick_hz),
             tick: Some(tick_hz),
         };
@@ -213,7 +216,8 @@ impl LiveParityDriver {
 fn count_wild_dino_spots(world: &World) -> u32 {
     let mut n = 0u32;
     for id in world.objects().iter_ids() {
-        if world.objects().kind_of(id) != Some(ObjectKind::Dino)
+        if !world.objects().is_active(id)
+            || world.objects().kind_of(id) != Some(ObjectKind::Dino)
             || world.objects().location_of(id).is_none()
         {
             continue;
@@ -222,12 +226,8 @@ fn count_wild_dino_spots(world: &World) -> u32 {
             .objects()
             .get_i32(id, world.names(), "TargetingTeam")
             .unwrap_or(0);
-        let is_tamed = team >= 50_000
-            || world
-                .objects()
-                .get_str(id, world.names(), "TamerString")
-                .is_some();
-        if !is_tamed {
+        // Match stock `livemods/src/parity_probe/runtime.rs::tamed`: strictly `TargetingTeam >= 50_000`.
+        if team < 50_000 {
             n += 1;
         }
     }
@@ -293,10 +293,31 @@ impl BootedServer {
             });
         }
 
+        // Synchronize world clock & cooked spawners up to `--parity-start-world` before emitting
+        // the parity `StartRow` so both engines start at the exact same simulated world time.
+        if self.launch.parity_out.is_some()
+            && let Some(target_wt) = self.launch.parity_start_world
+            && target_wt > self.world.clock().world_time_seconds()
+        {
+            let max_warmup_ticks = (target_hz.round().max(1.0) as u64).saturating_mul(600);
+            for _ in 0..max_warmup_ticks {
+                if self.world.clock().world_time_seconds() >= target_wt {
+                    break;
+                }
+                let _ = self.world.tick(dt_f32);
+                let _ = self.gameplay.tick_world_spawners_and_crates(
+                    &mut self.world,
+                    &self.physics,
+                    dt_f32,
+                );
+            }
+        }
+
         // Initialize Stage-105 World-Parity Probe driver when `--parity-out` is configured.
         let mut parity_driver = self.launch.parity_out.clone().map(|out_path| {
             LiveParityDriver::new(
                 &self.world,
+                &self.gameplay,
                 &self.launch,
                 out_path,
                 target_hz.round().max(1.0) as u32,
@@ -435,6 +456,24 @@ impl BootedServer {
                 let step_ms = parity
                     .walker
                     .step_frame(&mut self.world, dt_f32, route_elapsed);
+                let spawn_ev = self.gameplay.tick_world_spawners_and_crates(
+                    &mut self.world,
+                    &self.physics,
+                    dt_f32,
+                );
+                for (did, prevent_stasis, stationary) in spawn_ev.spawned_dinos {
+                    parity
+                        .walker
+                        .register_dino(&self.world, did, prevent_stasis, stationary);
+                }
+                for cid in spawn_ev.spawned_crates {
+                    parity.walker.register_crate(cid);
+                }
+                if spawn_ev.spawned_structures > 0 {
+                    parity
+                        .walker
+                        .adjust_structures(spawn_ev.spawned_structures as i32);
+                }
                 parity.sec_tick_ms += step_ms;
                 parity.sec_frames += 1;
 
@@ -494,6 +533,11 @@ impl BootedServer {
                 let attacks_emitted = handler.attacks_out.len() as u64;
                 fired_bp_timers = handler.fired_bp_timers;
                 self.gameplay.dino_attacks_emitted += attacks_emitted;
+                let _ = self.gameplay.tick_world_spawners_and_crates(
+                    &mut self.world,
+                    &self.physics,
+                    dt_f32,
+                );
 
                 // 5. Tick Blueprint world singletons + fired BP timers + end-of-tick `flush_pending_kill()`.
                 self.gameplay.tick_bp_singletons_live(

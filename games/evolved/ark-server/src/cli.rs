@@ -81,6 +81,10 @@ pub struct LaunchConfig {
     pub parity_route_secs: u32,
     /// Deterministic waypoint selection seed for `--parity-out` (default `1`).
     pub parity_seed: u64,
+    /// Optional synchronized start `world_time` (seconds) for `--parity-out` (`--parity-start-world`).
+    pub parity_start_world: Option<f64>,
+    /// Optional explicit hover waypoints (`x,y,z;x,y,z;...`) for `--parity-out` (`--parity-waypoints`).
+    pub parity_waypoints: Vec<[f32; 3]>,
     /// Stage-105 negative control: freeze wild dinos near the route (`--freeze-wild`).
     pub freeze_wild: bool,
     /// Optional cap on cooked RecastNavMesh tiles decoded into `ark-ai` (default `1024`).
@@ -125,6 +129,8 @@ impl Default for LaunchConfig {
             parity_empty_secs: 10,
             parity_route_secs: 20,
             parity_seed: 1,
+            parity_start_world: None,
+            parity_waypoints: Vec::new(),
             freeze_wild: false,
             navmesh_max_tiles: None,
             show_help: false,
@@ -205,6 +211,20 @@ impl LaunchConfig {
                         cfg.parity_seed = v
                             .parse::<u64>()
                             .map_err(|_| format!("invalid --parity-seed value '{v}'"))?;
+                    }
+                    "parity-start-world" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        let wt = v
+                            .parse::<f64>()
+                            .map_err(|_| format!("invalid --parity-start-world value '{v}'"))?;
+                        if !wt.is_finite() || wt < 0.0 {
+                            return Err(format!("--parity-start-world must be finite and >= 0: {v}"));
+                        }
+                        cfg.parity_start_world = Some(wt);
+                    }
+                    "parity-waypoints" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.parity_waypoints = parse_parity_waypoints(&v)?;
                     }
                     "navmesh-max-tiles" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
@@ -418,6 +438,8 @@ impl LaunchConfig {
            --navmesh-max-tiles <N>      Cap cooked RecastNavMesh tiles decoded into ark-ai (default 1024)\n\
            --standby-dir <dir>          Boot into standby gate (ready -> go/abort -> live takeover)\n\
            --steam-id <u64>             Override 64-bit Steam OWNINGID advertised in A2S/standby\n\
+           --parity-start-world <secs>  Fast-advance world clock & spawners to synchronized start_world\n\
+           --parity-waypoints <x,y,z;>  Explicit semicolon-separated [x,y,z] parity route waypoints\n\
            --standby-timeout <secs>     Max seconds to wait parked in standby (default 600)\n\
            --parity-out <jsonl>         Run Stage-105 WorldParityProbe inside 30 Hz loop & write JSONL\n\
            --parity-empty <secs>        Parity probe empty phase duration in seconds (default 10)\n\
@@ -550,6 +572,40 @@ pub fn parse_mod_csv(csv: &str) -> Result<Vec<u64>, String> {
         if !out.contains(&id) {
             out.push(id);
         }
+    }
+    Ok(out)
+}
+
+/// Parses semicolon-separated `x,y,z` hover waypoints for `--parity-waypoints`.
+pub fn parse_parity_waypoints(raw: &str) -> Result<Vec<[f32; 3]>, String> {
+    let mut out = Vec::new();
+    for seg in raw.split(';') {
+        let s = seg.trim();
+        if s.is_empty() {
+            continue;
+        }
+        let coords: Vec<&str> = s.split(',').map(str::trim).collect();
+        if coords.len() != 3 {
+            return Err(format!(
+                "invalid --parity-waypoints entry '{s}' (expected x,y,z)"
+            ));
+        }
+        let x = coords[0]
+            .parse::<f32>()
+            .map_err(|_| format!("invalid waypoint X '{}' in '{s}'", coords[0]))?;
+        let y = coords[1]
+            .parse::<f32>()
+            .map_err(|_| format!("invalid waypoint Y '{}' in '{s}'", coords[1]))?;
+        let z = coords[2]
+            .parse::<f32>()
+            .map_err(|_| format!("invalid waypoint Z '{}' in '{s}'", coords[2]))?;
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            return Err(format!("non-finite waypoint coordinate in '{s}'"));
+        }
+        out.push([x, y, z]);
+    }
+    if out.is_empty() {
+        return Err("--parity-waypoints must contain at least one x,y,z waypoint".into());
     }
     Ok(out)
 }

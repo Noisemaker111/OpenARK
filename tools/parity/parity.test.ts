@@ -8,7 +8,7 @@ import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
 import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, measureScript, parseMeasure, parseSettle, peekScript, planRun, planStart, PROGRESS_LINE, ramSlots, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
-import { buildStockVsRustReport, hasRustSide, parseEngineB, parseRustMeasure, parseRustStdout, RUST_COMPUTE_NEED, rustBuildScript, rustComputeArgs, rustResources } from "./rust-engine.ts";
+import { buildStockVsRustReport, hasRustSide, parseEngineB, parseRustMeasure, parseRustStdout, RUST_COMPUTE_NEED, rustBuildScript, rustComputeArgs, rustResources, rustServerArgs } from "./rust-engine.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
 
@@ -560,5 +560,39 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     expect(rep.side_b.rss_peak_mb).toBe(350);
     expect(rep.table).toContain("Stock C++ ShooterGameServer (A) vs Native Rust ark-server (B)");
     expect(rep.table).toContain("FAIL route near_moving_frac");
+  });
+
+  test("rustServerArgs forwards synchronized startWorld and explicit waypoints when provided", () => {
+    const base = {
+      unitName: "par-sync-1b",
+      cpuPin: "1",
+      binary: "/srv/ark/parity/runs/sync/ark-server",
+      workDir: "/srv/ark/parity/runs/sync/rust-side",
+      map: "TheIsland",
+      saveFile: "/srv/ark/parity/runs/sync/rust-side/save/TheIsland.ark",
+      configDir: "/srv/ark/parity/runs/sync/rust-side/config",
+      tickHz: 30,
+      emptySecs: 60,
+      routeSecs: 240,
+      seed: 1,
+    };
+    const withoutSync = rustServerArgs(base);
+    expect(withoutSync).not.toContain("--parity-start-world");
+    expect(withoutSync).not.toContain("--parity-waypoints");
+
+    const withSync = rustServerArgs({
+      ...base,
+      startWorld: 414043.8612,
+      waypoints: [
+        [62811.6, -269781.7, -8999.7],
+        [-335225.9, 105348.0, -45715.3],
+      ],
+    });
+    const swIdx = withSync.indexOf("--parity-start-world");
+    expect(swIdx).toBeGreaterThan(-1);
+    expect(withSync[swIdx + 1]).toBe("414043.861");
+    const wpIdx = withSync.indexOf("--parity-waypoints");
+    expect(wpIdx).toBeGreaterThan(-1);
+    expect(withSync[wpIdx + 1]).toBe("62812,-269782,-9000;-335226,105348,-45715");
   });
 });

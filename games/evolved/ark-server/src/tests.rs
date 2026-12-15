@@ -704,3 +704,103 @@ fn discover_map_umaps_prioritizes_gen2_persistent_and_pgs_navigation() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn parity_start_world_waypoints_crates_and_bee_zones_work_end_to_end() {
+    use crate::gameplay_world::{
+        CRATE_MATINEE_DURATION_SECS, CookedNpcZoneSpec, GameplayWorld, SupplyCrateVolumeSpec,
+        crate_matinee_z_offset,
+    };
+    use crate::physics_bridge::PhysicsWorld;
+    use ark_gameplay::ServerRules;
+
+    // 1. CLI parsing for `--parity-start-world` and `--parity-waypoints`.
+    let cfg = LaunchConfig::parse_args([
+        "TheIsland?listen",
+        "--parity-start-world",
+        "414043.861",
+        "--parity-waypoints",
+        "100,200,300;-400,500,-600",
+    ])
+    .unwrap();
+    assert_eq!(cfg.parity_start_world, Some(414043.861));
+    assert_eq!(
+        cfg.parity_waypoints,
+        vec![[100.0, 200.0, 300.0], [-400.0, 500.0, -600.0]]
+    );
+
+    // 2. Cooked `InterpDataTest` matinee descent curve starts at +51,516.88 cm and lands at 0 cm.
+    assert!((crate_matinee_z_offset(0.0) - 51_516.88).abs() < 1.0);
+    let mid_z = crate_matinee_z_offset(CRATE_MATINEE_DURATION_SECS * 0.5);
+    assert!(mid_z > 20_000.0 && mid_z < 36_000.0, "unexpected mid_z={mid_z}");
+    assert_eq!(crate_matinee_z_offset(CRATE_MATINEE_DURATION_SECS), 0.0);
+
+    // 3. Supply crate volume + BeeZoneManager simulation spawns real actors & descends sky drops.
+    let mut world = World::new();
+    let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    gp.init_cooked_world_spawners(
+        &world,
+        vec![
+            SupplyCrateVolumeSpec {
+                volume_name: "Cave1SupplyDropsVolume".into(),
+                crate_classes: vec!["SupplyCrate_Cave_QualityTier1_C".into()],
+                max_num_crates: 1,
+                delay_first_min: 1.0,
+                delay_first_max: 1.0,
+                interval_min: 3600.0,
+                interval_max: 3600.0,
+                instantaneous: true,
+                is_artifact: false,
+                spawn_points: vec![[1000.0, 2000.0, 0.0]],
+            },
+            SupplyCrateVolumeSpec {
+                volume_name: "SupplyCrateSpawningVolume_0".into(),
+                crate_classes: vec!["SupplyCrate_Level03_C".into()],
+                max_num_crates: 1,
+                delay_first_min: 5.0,
+                delay_first_max: 5.0,
+                interval_min: 60.0,
+                interval_max: 60.0,
+                instantaneous: false,
+                is_artifact: false,
+                spawn_points: vec![[3000.0, 4000.0, 0.0]],
+            },
+        ],
+        vec![CookedNpcZoneSpec {
+            zone_name: "BeeRedwood".into(),
+            location: [5000.0, 6000.0, 100.0],
+            min_desired_npc: 10,
+            increase_interval_min: 30.0,
+            increase_interval_max: 30.0,
+            is_bee_zone: true,
+            spawn_class: "Bee_Queen_Character_BP_C".into(),
+        }],
+    );
+
+    let mut sky_crate_id = None;
+    let mut bee_spawned = 0usize;
+    let mut hives_spawned = 0u32;
+    for _ in 0..500 {
+        let _ = world.tick(0.1);
+        let ev = gp.tick_world_spawners_and_crates(&mut world, &physics, 0.1);
+        for cid in ev.spawned_crates {
+            let cls = world.names().resolve(world.objects().class_of(cid).unwrap());
+            if cls == "SupplyCrate_Level03_C" {
+                sky_crate_id = Some(cid);
+            }
+        }
+        bee_spawned += ev.spawned_dinos.len();
+        hives_spawned += ev.spawned_structures;
+    }
+    let cid = sky_crate_id.expect("sky crate should have spawned");
+    let loc = world.objects().location_of(cid).unwrap();
+    // After ~45 s of descent from +51,516.88 cm, crate has fallen substantially toward floor_z=0.
+    assert!(
+        loc[2] < 40_000.0 && loc[2] > 10_000.0,
+        "expected descending sky crate Z between 10k and 40k, got {}",
+        loc[2]
+    );
+    assert!(bee_spawned >= 1, "expected BeeRedwood to spawn at least 1 Bee Queen");
+    assert_eq!(hives_spawned as usize, bee_spawned, "each Bee Queen spawns 1 BeeHive_C");
+}

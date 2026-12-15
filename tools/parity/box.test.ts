@@ -536,6 +536,8 @@ describe("Rust ark-server Side B on the box (launch, CPU pin, teardown, bundling
     expect(calls.some((c) => c.includes("AllowedCPUs=0"))).toBe(true);
     expect(calls.some((c) => c.includes("-p AllowedCPUs='1'"))).toBe(true);
     expect(calls.some((c) => c.includes("-ActiveMods=731604991"))).toBe(true);
+    expect(calls.some((c) => c.includes("--parity-start-world"))).toBe(true);
+    expect(calls.some((c) => c.includes("--parity-waypoints"))).toBe(true);
     expect(calls.some((c) => c.includes("ark testmap down par-rust01-1a --purge"))).toBe(true);
     expect(calls.some((c) => c.includes("systemctl --user stop 'ark-test-par-rust01-1b.service'"))).toBe(true);
     expect(calls.at(-1)).toContain(CPU_CLAIMS_DIR);

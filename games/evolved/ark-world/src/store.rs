@@ -42,6 +42,17 @@ pub enum ObjectKind {
 }
 
 impl ObjectKind {
+    /// True when `class_name` represents a live `APrimalStructureItemContainer_SupplyCrate`
+    /// (sky drop, cave loot crate, or artifact crate), excluding spawning volumes/managers.
+    pub fn is_supply_crate_class(class_name: &str) -> bool {
+        (class_name.contains("SupplyCrate") || class_name.contains("ArtifactCrate"))
+            && !class_name.contains("Volume")
+            && !class_name.contains("Manager")
+            && !class_name.contains("Spawner")
+            && !class_name.contains("Component")
+            && !class_name.contains("Inventory")
+    }
+
     /// Classifies an object from its `.ark` class name, `is_item` flag, and actor transform presence.
     pub fn classify(class_name: &str, is_item: bool, has_location: bool) -> Self {
         if is_item || class_name.contains("PrimalItem") {
@@ -56,20 +67,89 @@ impl ObjectKind {
         if class_name.contains("Component") {
             return Self::Component;
         }
-        if class_name.contains("Dino_Character") || class_name.contains("_Character_BP") {
-            return Self::Dino;
+        if class_name.contains("Controller") {
+            return if has_location { Self::Actor } else { Self::Object };
         }
-        if class_name.contains("PlayerPawn") || class_name.contains("Character") {
+        if class_name.contains("PlayerPawn")
+            || class_name.contains("ShooterCharacter")
+            || class_name.contains("Human_Character")
+        {
             return Self::Character;
         }
-        if class_name.contains("Structure")
-            || class_name.contains("Wall")
-            || class_name.contains("Floor")
-            || class_name.contains("Foundation")
-            || class_name.contains("Ceiling")
-            || class_name.contains("Door")
-            || class_name.contains("StorageBox")
-            || class_name.contains("Turret")
+        // All `APrimalDinoCharacter` Blueprints — including non-`_BP` subclasses such as
+        // `Trilobite_Character_C`, `Leech_Character_C`, `Leech_Character_Diseased_C`,
+        // `Euryp_Character_C`, `Ammonite_Character_C`, and `Direbear_Character_Polar_C`.
+        if class_name.contains("Dino_Character")
+            || class_name.contains("_Character_BP")
+            || (class_name.contains("_Character_")
+                && !class_name.contains("Buff")
+                && !class_name.contains("Weap")
+                && !class_name.contains("Proj")
+                && !class_name.contains("Corpse"))
+        {
+            return Self::Dino;
+        }
+        if class_name.contains("Character") {
+            return Self::Character;
+        }
+        if Self::is_supply_crate_class(class_name) {
+            return Self::Structure;
+        }
+        if !class_name.contains("Volume")
+            && !class_name.contains("Manager")
+            && !class_name.contains("Spawner")
+            && !class_name.contains("Buff")
+            && !class_name.contains("Weap")
+            && (class_name.contains("Structure")
+                || class_name.contains("Wall")
+                || class_name.contains("Floor")
+                || class_name.contains("Foundation")
+                || class_name.contains("Ceiling")
+                || class_name.contains("Door")
+                || class_name.contains("StorageBox")
+                || class_name.contains("Turret")
+                || class_name.contains("StandingTorch")
+                || class_name.contains("WallTorch")
+                || class_name.contains("Campfire")
+                || class_name.contains("MortarAndPestle")
+                || class_name.contains("SimpleBed")
+                || class_name.contains("BunkBed")
+                || class_name.contains("BeaverDam")
+                || class_name.contains("Forge")
+                || class_name.contains("PreservingBin")
+                || class_name.contains("Spoiler")
+                || class_name.contains("TributeTerminal")
+                || class_name.contains("BeeHive")
+                || class_name.contains("Pillar")
+                || class_name.contains("Ramp")
+                || class_name.contains("Stair")
+                || class_name.contains("Fence")
+                || class_name.contains("Gate")
+                || class_name.contains("Window")
+                || class_name.contains("Hatchframe")
+                || class_name.contains("Trapdoor")
+                || class_name.contains("Catwalk")
+                || class_name.contains("Ladder")
+                || class_name.contains("Vault")
+                || class_name.contains("Refrigerator")
+                || class_name.contains("Grill")
+                || class_name.contains("Fabricator")
+                || class_name.contains("Smithy")
+                || class_name.contains("ChemBench")
+                || class_name.contains("CookingPot")
+                || class_name.contains("CompostBin")
+                || class_name.contains("CropPlot")
+                || class_name.contains("WaterPipe")
+                || class_name.contains("ElectricCable")
+                || class_name.contains("Generator")
+                || class_name.contains("Trough")
+                || class_name.contains("Silo")
+                || class_name.contains("Teleporter")
+                || class_name.contains("Transmitter")
+                || class_name.contains("Replicator")
+                || class_name.contains("CloningChamber")
+                || class_name.contains("DedicatedStorage")
+                || class_name.contains("Cryofridge"))
         {
             return Self::Structure;
         }
@@ -715,6 +795,20 @@ impl ObjectStore {
         self.slot(id).map(|s| s.kind)
     }
 
+    /// Updates an object's `ObjectKind` (for example after resolving its cooked `.uasset`
+    /// `SuperStruct` inheritance chain) and keeps `kind_counts` consistent.
+    pub fn set_kind(&mut self, id: ObjectId, new_kind: ObjectKind) -> bool {
+        let Some(old_kind) = self.slot(id).map(|s| s.kind) else {
+            return false;
+        };
+        if old_kind != new_kind {
+            self.kind_counts[old_kind as usize] = self.kind_counts[old_kind as usize].saturating_sub(1);
+            self.kind_counts[new_kind as usize] += 1;
+            self.slots[id.index as usize].kind = new_kind;
+        }
+        true
+    }
+
     pub fn guid_of(&self, id: ObjectId) -> Option<[u8; 16]> {
         self.slot(id).map(|s| s.guid)
     }
@@ -1174,5 +1268,65 @@ mod tests {
         assert_ne!(dodo2.generation, status.generation);
         assert!(!store.is_alive(status));
         assert!(store.is_alive(dodo2));
+    }
+
+    #[test]
+    fn classify_covers_non_bp_dinos_crates_and_structures() {
+        for cls in [
+            "Trilobite_Character_C",
+            "Leech_Character_C",
+            "Leech_Character_Diseased_C",
+            "Euryp_Character_C",
+            "Ammonite_Character_C",
+            "Direbear_Character_Polar_C",
+            "Dodo_Character_BP_C",
+            "Coel_Character_BP_C",
+            "Bee_Queen_Character_BP_C",
+        ] {
+            assert_eq!(
+                ObjectKind::classify(cls, false, true),
+                ObjectKind::Dino,
+                "expected Dino for {cls}"
+            );
+        }
+        assert_eq!(ObjectKind::classify("PlayerPawnTest_Male_C", false, true), ObjectKind::Character);
+        assert_eq!(ObjectKind::classify("ShooterPlayerController", false, true), ObjectKind::Actor);
+
+        assert!(ObjectKind::is_supply_crate_class("ArtifactCrate_1_C"));
+        assert!(ObjectKind::is_supply_crate_class("SupplyCrate_Level03_C"));
+        assert!(!ObjectKind::is_supply_crate_class("SupplyCrateSpawningVolume"));
+        assert_eq!(ObjectKind::classify("ArtifactCrate_1_C", false, true), ObjectKind::Structure);
+        assert_eq!(ObjectKind::classify("SupplyCrate_Level03_C", false, true), ObjectKind::Structure);
+        assert_eq!(ObjectKind::classify("SupplyCrateSpawningVolume", false, true), ObjectKind::Actor);
+
+        for cls in [
+            "Thatch_Wall_Small_C",
+            "Wall_Stone_C",
+            "BeaverDam_C",
+            "StandingTorch_US_C",
+            "MortarAndPestle_C",
+            "SimpleBed_C",
+            "Spoiler_C",
+            "TributeTerminal_Blue_C",
+            "BeeHive_C",
+        ] {
+            assert_eq!(
+                ObjectKind::classify(cls, false, true),
+                ObjectKind::Structure,
+                "expected Structure for {cls}"
+            );
+        }
+
+        let mut names = NameTable::new();
+        let mut store = ObjectStore::new();
+        let custom_cls = names.intern("ModCustomCreature_C");
+        let custom_name = names.intern("ModCustomCreature_C_0");
+        let id = store.insert(&names, ObjectDesc::actor(custom_cls, custom_name, [0.0; 6]));
+        assert_eq!(store.kind_of(id), Some(ObjectKind::Actor));
+        assert_eq!(store.kind_count(ObjectKind::Actor), 1);
+        assert!(store.set_kind(id, ObjectKind::Dino));
+        assert_eq!(store.kind_of(id), Some(ObjectKind::Dino));
+        assert_eq!(store.kind_count(ObjectKind::Actor), 0);
+        assert_eq!(store.kind_count(ObjectKind::Dino), 1);
     }
 }

@@ -486,12 +486,25 @@ export interface RustLaunchOpts {
   emptySecs: number;
   routeSecs: number;
   seed: number;
+  startWorld?: number;
+  waypoints?: number[][];
   freezeWild?: boolean;
 }
 
 /** Builds the exact `ark-server` command line executed on Side B. */
 export function rustServerArgs(o: RustLaunchOpts): string[] {
   const url = `${o.map}?listen?Port=0?QueryPort=0?RCONPort=0`;
+  const startWorldArgs =
+    o.startWorld !== undefined && Number.isFinite(o.startWorld)
+      ? ["--parity-start-world", o.startWorld.toFixed(3)]
+      : [];
+  const waypointArgs =
+    o.waypoints && o.waypoints.length > 0
+      ? [
+          "--parity-waypoints",
+          o.waypoints.map((w) => `${Math.round(w[0]!)},${Math.round(w[1]!)},${Math.round(w[2]!)}`).join(";"),
+        ]
+      : [];
   const args = [
     url,
     ...(o.activeMods ? [`-ActiveMods=${o.activeMods}`] : []),
@@ -511,6 +524,8 @@ export function rustServerArgs(o: RustLaunchOpts): string[] {
     String(o.routeSecs),
     "--parity-seed",
     String(o.seed),
+    ...startWorldArgs,
+    ...waypointArgs,
     ...(o.freezeWild ? ["--freeze-wild"] : []),
     "--save-out",
     `${o.workDir}/out.ark`,
@@ -1069,6 +1084,8 @@ echo "ACTIVE_MODS $mods"
       emptySecs: o.empty,
       routeSecs: o.route,
       seed: o.seed,
+      startWorld: at.startWorld,
+      waypoints: at.route,
       freezeWild: Boolean(c.b.freeze_wild),
     });
 
