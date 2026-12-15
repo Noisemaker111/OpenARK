@@ -136,18 +136,17 @@ pub fn extract_package_collision(pkg_bytes: &[u8]) -> Result<PackageCollision, S
     let mut landscape_filters: Vec<(PackageIndex, CollisionFilter)> = Vec::new();
     for (idx, exp) in pkg.exports.iter().enumerate() {
         let cls = pkg.class_of(exp);
-        if cls == "Landscape" || cls == "LandscapeProxy" || cls == "LandscapeStreamingProxy" {
-            if let Ok(data) = pkg.export_data(pkg_bytes, exp)
-                && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
-                && let Some(props) = &body.props
-                && let Some(bi) = find_struct_prop(&pkg, props, "BodyInstance")
-            {
-                let mut f = parse_body_instance_filter(&pkg, bi, CollisionFilter::ground_terrain());
-                if f.enabled == CollisionEnabled::NoCollision {
-                    f = CollisionFilter::ground_terrain();
-                }
-                landscape_filters.push((idx as PackageIndex + 1, f));
+        if (cls == "Landscape" || cls == "LandscapeProxy" || cls == "LandscapeStreamingProxy")
+            && let Ok(data) = pkg.export_data(pkg_bytes, exp)
+            && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
+            && let Some(props) = &body.props
+            && let Some(bi) = find_struct_prop(&pkg, props, "BodyInstance")
+        {
+            let mut f = parse_body_instance_filter(&pkg, bi, CollisionFilter::ground_terrain());
+            if f.enabled == CollisionEnabled::NoCollision {
+                f = CollisionFilter::ground_terrain();
             }
+            landscape_filters.push((idx as PackageIndex + 1, f));
         }
     }
 
@@ -240,7 +239,7 @@ fn decode_body_setup(pkg: &Package, pkg_bytes: &[u8], exp: &Export) -> Result<Ex
         if b_cooked != 0 && r.remaining() >= 8 {
             let _b_has_cooked = r.u32()?;
             let num_formats = r.i32()?;
-            if num_formats < 0 || num_formats > 32 {
+            if !(0..=32).contains(&num_formats) {
                 return Err(format!("invalid FFormatContainer format count {num_formats}"));
             }
             for _ in 0..num_formats {

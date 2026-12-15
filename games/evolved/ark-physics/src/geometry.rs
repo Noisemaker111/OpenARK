@@ -32,14 +32,35 @@ pub struct AcceleratedTriMesh {
 }
 
 impl AcceleratedTriMesh {
+    /// Builds an accelerated triangle mesh from a cooked PhysX 3.4 `PxTriangleMesh`, preserving
+    /// PhysX's `face_remap` table so `HitResult::face_index` matches `SetHitResultFromShapeAndFaceIndex`
+    /// (`0x142820910`) / `PxTriangleMesh::getTrianglesRemap()`.
     pub fn from_physx(mesh: PxTriangleMesh, double_sided: bool) -> Self {
-        Self::new(mesh.vertices, mesh.triangles, mesh.materials, double_sided)
+        Self::new_with_remap(
+            mesh.vertices,
+            mesh.triangles,
+            mesh.materials,
+            mesh.face_remap,
+            double_sided,
+        )
     }
 
     pub fn new(
         vertices: Vec<Vec3>,
         triangles: Vec<[u32; 3]>,
         materials: Vec<u16>,
+        double_sided: bool,
+    ) -> Self {
+        Self::new_with_remap(vertices, triangles, materials, Vec::new(), double_sided)
+    }
+
+    /// Builds an accelerated triangle mesh with an explicit PhysX `face_remap` table mapping each
+    /// cooked internal triangle index to its source UE4 mesh face index.
+    pub fn new_with_remap(
+        vertices: Vec<Vec3>,
+        triangles: Vec<[u32; 3]>,
+        materials: Vec<u16>,
+        face_remap: Vec<u32>,
         double_sided: bool,
     ) -> Self {
         let nt = triangles.len();
@@ -55,10 +76,15 @@ impl AcceleratedTriMesh {
             };
         }
         let has_mats = materials.len() == nt;
+        let has_remap = face_remap.len() == nt;
         let mut records: Vec<([u32; 3], u16, u32)> = triangles
             .into_iter()
             .enumerate()
-            .map(|(i, tri)| (tri, if has_mats { materials[i] } else { 0 }, i as u32))
+            .map(|(i, tri)| {
+                let mat = if has_mats { materials[i] } else { 0 };
+                let orig = if has_remap { face_remap[i] } else { i as u32 };
+                (tri, mat, orig)
+            })
             .collect();
         let tri_bounds: Vec<Aabb> = records
             .iter()

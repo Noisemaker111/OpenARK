@@ -606,6 +606,124 @@ impl ItemMaxQuantityOverride {
     }
 }
 
+/// One NPC spawn entry inside `ConfigOverrideNPCSpawnEntriesContainer` /
+/// `ConfigAddNPCSpawnEntriesContainer` / `ConfigSubtractNPCSpawnEntriesContainer`
+/// (`FConfigNPCSpawnEntry`, verified against `ANPCZoneManager::BeginPlay` @ `0x1403ab160`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NpcSpawnEntryConfig {
+    pub an_entry_name: String,
+    pub entry_weight: f32,
+    pub npcs_to_spawn_strings: Vec<String>,
+    pub npcs_to_spawn_percentage_chance: Vec<f32>,
+}
+
+impl NpcSpawnEntryConfig {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let fields = parse_ue_struct_fields(raw)?;
+        let an_entry_name = find_field(&fields, "AnEntryName")
+            .map(unquote_ue_string)
+            .unwrap_or_default();
+        let entry_weight = find_field(&fields, "EntryWeight")
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(1.0);
+        let mut npcs_to_spawn_strings = Vec::new();
+        if let Some(arr_raw) = find_field(&fields, "NPCsToSpawnStrings") {
+            for elem in parse_ue_tuple_array(arr_raw)? {
+                let s = unquote_ue_string(&elem);
+                if !s.is_empty() {
+                    npcs_to_spawn_strings.push(s);
+                }
+            }
+        }
+        let mut npcs_to_spawn_percentage_chance = Vec::new();
+        if let Some(arr_raw) = find_field(&fields, "NPCsToSpawnPercentageChance") {
+            for elem in parse_ue_tuple_array(arr_raw)? {
+                if let Ok(v) = elem.trim().parse::<f32>() {
+                    npcs_to_spawn_percentage_chance.push(v);
+                }
+            }
+        }
+        Ok(Self {
+            an_entry_name,
+            entry_weight,
+            npcs_to_spawn_strings,
+            npcs_to_spawn_percentage_chance,
+        })
+    }
+}
+
+/// One NPC spawn limit inside `FConfigNPCSpawnEntriesContainer`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NpcSpawnLimitConfig {
+    pub npc_class_string: String,
+    pub max_percentage_of_desired_num_to_allow: f32,
+}
+
+impl NpcSpawnLimitConfig {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let fields = parse_ue_struct_fields(raw)?;
+        let npc_class_string = find_field(&fields, "NPCClassString")
+            .map(unquote_ue_string)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("NPCSpawnLimits entry missing NPCClassString: {raw}"))?;
+        let max_percentage_of_desired_num_to_allow =
+            find_field(&fields, "MaxPercentageOfDesiredNumToAllow")
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(1.0);
+        Ok(Self { npc_class_string, max_percentage_of_desired_num_to_allow })
+    }
+}
+
+/// Parsed `ConfigOverrideNPCSpawnEntriesContainer` / `ConfigAddNPCSpawnEntriesContainer` /
+/// `ConfigSubtractNPCSpawnEntriesContainer` entry (`FConfigNPCSpawnEntriesContainer`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NpcSpawnEntriesContainerConfig {
+    pub container_class_string: String,
+    pub npc_spawn_entries: Vec<NpcSpawnEntryConfig>,
+    pub npc_spawn_limits: Vec<NpcSpawnLimitConfig>,
+}
+
+impl NpcSpawnEntriesContainerConfig {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let fields = parse_ue_struct_fields(raw)?;
+        let container_class_string = find_field(&fields, "NPCSpawnEntriesContainerClassString")
+            .map(unquote_ue_string)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                format!("NPCSpawnEntriesContainer config missing NPCSpawnEntriesContainerClassString: {raw}")
+            })?;
+        let mut npc_spawn_entries = Vec::new();
+        if let Some(arr_raw) = find_field(&fields, "NPCSpawnEntries") {
+            for elem in parse_ue_tuple_array(arr_raw)? {
+                npc_spawn_entries.push(NpcSpawnEntryConfig::parse(&elem)?);
+            }
+        }
+        let mut npc_spawn_limits = Vec::new();
+        if let Some(arr_raw) = find_field(&fields, "NPCSpawnLimits") {
+            for elem in parse_ue_tuple_array(arr_raw)? {
+                npc_spawn_limits.push(NpcSpawnLimitConfig::parse(&elem)?);
+            }
+        }
+        Ok(Self { container_class_string, npc_spawn_entries, npc_spawn_limits })
+    }
+}
+
+/// Stock `AShooterGameMode` constructor (`0x140c8a090`) default per-level stat multipliers for
+/// `PerLevelStatsMultiplier_DinoTamed` (indices 0=Health, 8=MeleeDamage; others 1.0).
+pub const DEFAULT_DINO_TAMED_STAT_MULTIPLIERS: [f32; 12] = [
+    0.2, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.17, 1.0, 1.0, 1.0,
+];
+/// Stock `AShooterGameMode` constructor (`0x140c8a090`) default `PerLevelStatsMultiplier_DinoTamed_Add`.
+pub const DEFAULT_DINO_TAMED_ADD_STAT_MULTIPLIERS: [f32; 12] = [
+    0.14, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.14, 1.0, 1.0, 1.0,
+];
+/// Stock `AShooterGameMode` constructor (`0x140c8a090`) default `PerLevelStatsMultiplier_DinoTamed_Affinity`.
+pub const DEFAULT_DINO_TAMED_AFFINITY_STAT_MULTIPLIERS: [f32; 12] = [
+    0.44, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.44, 1.0, 1.0, 1.0,
+];
+/// Stock `AShooterGameMode::SingleplayerSettingsCorpseLifespanMultiplier` (`0x140c8a090`).
+pub const SINGLEPLAYER_CORPSE_LIFESPAN_MULTIPLIER: f32 = 6.0;
+
 /// Typed cluster transfer configuration (from `GameUserSettings.ini` + CLI overrides).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClusterConfig {
@@ -873,6 +991,13 @@ impl GameUserSettings {
     pub fn mod_section(&self, name: &str) -> Option<&IniSection> {
         self.raw.section(name)
     }
+
+    /// Replicated `AShooterGameState::MaxStructuresInRange` computed by `AShooterGameMode::InitGameState`
+    /// (`(TheMaxStructuresInRange as f32 * 1.5) as u32`, default `10500 * 1.5 = 15750`).
+    #[inline]
+    pub fn effective_game_state_max_structures_in_range(&self) -> u32 {
+        (self.max_structures_in_range as f32 * 1.5) as u32
+    }
 }
 
 /// Parses comma-separated Steam Workshop mod IDs (`ActiveMods=731604991,2016338122,...`).
@@ -900,10 +1025,14 @@ pub struct GameIniConfig {
     pub dino_spawn_weight_multipliers: Vec<DinoSpawnWeightMultiplier>,
     pub harvest_resource_multipliers: Vec<HarvestResourceMultiplier>,
     pub item_max_quantity_overrides: Vec<ItemMaxQuantityOverride>,
+    pub config_override_npc_spawn_entries_containers: Vec<NpcSpawnEntriesContainerConfig>,
+    pub config_add_npc_spawn_entries_containers: Vec<NpcSpawnEntriesContainerConfig>,
+    pub config_subtract_npc_spawn_entries_containers: Vec<NpcSpawnEntriesContainerConfig>,
     pub only_allow_specified_engrams: bool,
     pub auto_unlock_all_engrams: bool,
     pub use_singleplayer_settings: bool,
     pub allow_unlimited_respecs: bool,
+    pub allow_raid_dino_feeding: bool,
     pub mating_interval_multiplier: f32,
     pub egg_hatch_speed_multiplier: f32,
     pub baby_mature_speed_multiplier: f32,
@@ -938,10 +1067,14 @@ impl Default for GameIniConfig {
             dino_spawn_weight_multipliers: Vec::new(),
             harvest_resource_multipliers: Vec::new(),
             item_max_quantity_overrides: Vec::new(),
+            config_override_npc_spawn_entries_containers: Vec::new(),
+            config_add_npc_spawn_entries_containers: Vec::new(),
+            config_subtract_npc_spawn_entries_containers: Vec::new(),
             only_allow_specified_engrams: false,
             auto_unlock_all_engrams: false,
             use_singleplayer_settings: false,
             allow_unlimited_respecs: false,
+            allow_raid_dino_feeding: false,
             mating_interval_multiplier: 1.0,
             egg_hatch_speed_multiplier: 1.0,
             baby_mature_speed_multiplier: 1.0,
@@ -1013,8 +1146,11 @@ impl GameIniConfig {
                     match DinoSpawnWeightMultiplier::parse(&e.value) {
                         Ok(sw) => {
                             let idx = cfg.dino_spawn_weight_multipliers.len();
+                            // Stock `AShooterGameMode::GetExtraDinoSpawnWeight` (0x140d24f20) scans
+                            // linearly 0..N and returns on FIRST matching `DinoNameTag`.
                             cfg.spawn_weight_by_tag
-                                .insert(sw.dino_name_tag.to_ascii_lowercase(), idx);
+                                .entry(sw.dino_name_tag.to_ascii_lowercase())
+                                .or_insert(idx);
                             cfg.dino_spawn_weight_multipliers.push(sw);
                         }
                         Err(err) => cfg.parse_warnings.push(err),
@@ -1023,8 +1159,11 @@ impl GameIniConfig {
                     match HarvestResourceMultiplier::parse(&e.value) {
                         Ok(hm) => {
                             let idx = cfg.harvest_resource_multipliers.len();
+                            // Stock `AShooterGameMode::GetHarvestResourceItemAmountMultiplier`
+                            // (0x140d25080) scans linearly 0..N and returns on FIRST match.
                             cfg.harvest_by_class
-                                .insert(hm.class_name.to_ascii_lowercase(), idx);
+                                .entry(hm.class_name.to_ascii_lowercase())
+                                .or_insert(idx);
                             cfg.harvest_resource_multipliers.push(hm);
                         }
                         Err(err) => cfg.parse_warnings.push(err),
@@ -1037,6 +1176,21 @@ impl GameIniConfig {
                                 .insert(mq.item_class_string.to_ascii_lowercase(), idx);
                             cfg.item_max_quantity_overrides.push(mq);
                         }
+                        Err(err) => cfg.parse_warnings.push(err),
+                    }
+                } else if e.key.eq_ignore_ascii_case("ConfigOverrideNPCSpawnEntriesContainer") {
+                    match NpcSpawnEntriesContainerConfig::parse(&e.value) {
+                        Ok(c) => cfg.config_override_npc_spawn_entries_containers.push(c),
+                        Err(err) => cfg.parse_warnings.push(err),
+                    }
+                } else if e.key.eq_ignore_ascii_case("ConfigAddNPCSpawnEntriesContainer") {
+                    match NpcSpawnEntriesContainerConfig::parse(&e.value) {
+                        Ok(c) => cfg.config_add_npc_spawn_entries_containers.push(c),
+                        Err(err) => cfg.parse_warnings.push(err),
+                    }
+                } else if e.key.eq_ignore_ascii_case("ConfigSubtractNPCSpawnEntriesContainer") {
+                    match NpcSpawnEntriesContainerConfig::parse(&e.value) {
+                        Ok(c) => cfg.config_subtract_npc_spawn_entries_containers.push(c),
                         Err(err) => cfg.parse_warnings.push(err),
                     }
                 }
@@ -1053,6 +1207,11 @@ impl GameIniConfig {
             }
             if let Some(v) = gm.get_bool("bAllowUnlimitedRespecs") {
                 cfg.allow_unlimited_respecs = v;
+            }
+            if let Some(v) = gm.get_bool("AllowRaidDinoFeeding")
+                .or_else(|| gm.get_bool("bAllowRaidDinoFeeding"))
+            {
+                cfg.allow_raid_dino_feeding = v;
             }
             if let Some(v) = gm.get_f32("MatingIntervalMultiplier") {
                 cfg.mating_interval_multiplier = v;
@@ -1117,13 +1276,37 @@ impl GameIniConfig {
         }
     }
 
-    /// O(1) spawn weight override lookup by `DinoNameTag` (case-insensitive).
+    /// O(1) spawn weight override lookup by `DinoNameTag` (case-insensitive, first match wins;
+    /// matches `AShooterGameMode::GetExtraDinoSpawnWeight` @ `0x140d24f20`).
     pub fn spawn_weight(&self, dino_name_tag: &str) -> Option<&DinoSpawnWeightMultiplier> {
         let idx = *self.spawn_weight_by_tag.get(&dino_name_tag.to_ascii_lowercase())?;
         self.dino_spawn_weight_multipliers.get(idx)
     }
 
-    /// O(1) harvest resource multiplier lookup by item class name (defaults to 1.0).
+    /// Stock `AShooterGameMode::GetExtraDinoSpawnWeight` (`0x140d24f20`): first matching tag's
+    /// `SpawnWeightMultiplier`, or `1.0` when absent.
+    pub fn extra_dino_spawn_weight(&self, dino_name_tag: &str) -> f32 {
+        self.spawn_weight(dino_name_tag)
+            .map_or(1.0, |s| s.spawn_weight_multiplier)
+    }
+
+    /// Stock `AShooterGameMode::ModifyNPCSpawnLimits` (`0x140d24d80`): scans
+    /// `DinoSpawnWeightMultipliers` from `0..N` for the FIRST entry matching `dino_name_tag`
+    /// (case-insensitive) whose `override_spawn_limit_percentage == true`, skipping earlier entries
+    /// for the same tag where `override_spawn_limit_percentage == false`.
+    pub fn modify_npc_spawn_limit(&self, dino_name_tag: &str, default_limit: f32) -> f32 {
+        for sw in &self.dino_spawn_weight_multipliers {
+            if sw.override_spawn_limit_percentage
+                && sw.dino_name_tag.eq_ignore_ascii_case(dino_name_tag)
+            {
+                return sw.spawn_limit_percentage;
+            }
+        }
+        default_limit
+    }
+
+    /// O(1) harvest resource multiplier lookup by item class name (defaults to 1.0, first match wins;
+    /// matches `AShooterGameMode::GetHarvestResourceItemAmountMultiplier` @ `0x140d25080`).
     pub fn harvest_multiplier(&self, class_name: &str) -> f32 {
         self.harvest_by_class
             .get(&class_name.to_ascii_lowercase())
@@ -1135,6 +1318,99 @@ impl GameIniConfig {
     pub fn item_max_quantity(&self, item_class: &str) -> Option<&ItemMaxQuantityOverride> {
         let idx = *self.max_qty_by_item.get(&item_class.to_ascii_lowercase())?;
         self.item_max_quantity_overrides.get(idx)
+    }
+
+    /// Applies stock `ANPCZoneManager::BeginPlay` (`0x1403ab160`) container modification precedence for
+    /// `container_class`:
+    /// 1. `ConfigOverrideNPCSpawnEntriesContainer`: first case-insensitive substring match replaces
+    ///    both entries and limits (`break`).
+    /// 2. `pgd_additions` (`CoreNPCSpawnEntriesContainerAdditions`): all matching additions append
+    ///    entries and limits (exact or substring when pattern length >= 2).
+    /// 3. `ConfigSubtractNPCSpawnEntriesContainer`: ALL case-insensitive substring matches remove
+    ///    entries containing a subtracted class name (case-insensitive) and matching limits.
+    /// 4. `ConfigAddNPCSpawnEntriesContainer`: first case-insensitive substring match appends
+    ///    entries and limits (`break`).
+    pub fn resolve_npc_spawn_container(
+        &self,
+        container_class: &str,
+        base_entries: &[NpcSpawnEntryConfig],
+        base_limits: &[NpcSpawnLimitConfig],
+        pgd_additions: &[NpcSpawnEntriesContainerConfig],
+    ) -> (Vec<NpcSpawnEntryConfig>, Vec<NpcSpawnLimitConfig>) {
+        let container_lower = container_class.to_ascii_lowercase();
+        let mut entries = base_entries.to_vec();
+        let mut limits = base_limits.to_vec();
+
+        // 1. Override (first substring match wins and replaces base).
+        for ov in &self.config_override_npc_spawn_entries_containers {
+            if !ov.container_class_string.is_empty()
+                && container_lower.contains(&ov.container_class_string.to_ascii_lowercase())
+            {
+                entries = ov.npc_spawn_entries.clone();
+                limits = ov.npc_spawn_limits.clone();
+                break;
+            }
+        }
+
+        // 2. PGD CoreNPCSpawnEntriesContainerAdditions (all matching append).
+        for add in pgd_additions {
+            let pat = add.container_class_string.to_ascii_lowercase();
+            let matches = if pat.len() >= 2 {
+                container_lower.contains(&pat)
+            } else {
+                !pat.is_empty() && container_lower == pat
+            };
+            if matches {
+                entries.extend(add.npc_spawn_entries.iter().cloned());
+                limits.extend(add.npc_spawn_limits.iter().cloned());
+            }
+        }
+
+        // 3. Subtract (all substring matches apply).
+        for sub in &self.config_subtract_npc_spawn_entries_containers {
+            if !sub.container_class_string.is_empty()
+                && container_lower.contains(&sub.container_class_string.to_ascii_lowercase())
+            {
+                let sub_classes: Vec<String> = sub
+                    .npc_spawn_entries
+                    .iter()
+                    .flat_map(|e| e.npcs_to_spawn_strings.iter())
+                    .map(|s| s.to_ascii_lowercase())
+                    .collect();
+                if !sub_classes.is_empty() {
+                    entries.retain(|entry| {
+                        !entry.npcs_to_spawn_strings.iter().any(|cls| {
+                            let cl = cls.to_ascii_lowercase();
+                            sub_classes.iter().any(|sc| sc == &cl)
+                        })
+                    });
+                }
+                let sub_limits: Vec<String> = sub
+                    .npc_spawn_limits
+                    .iter()
+                    .map(|l| l.npc_class_string.to_ascii_lowercase())
+                    .collect();
+                if !sub_limits.is_empty() {
+                    limits.retain(|lim| {
+                        let ll = lim.npc_class_string.to_ascii_lowercase();
+                        !sub_limits.iter().any(|sl| sl == &ll)
+                    });
+                }
+            }
+        }
+
+        // 4. Add (first substring match appends).
+        for add in &self.config_add_npc_spawn_entries_containers {
+            if !add.container_class_string.is_empty()
+                && container_lower.contains(&add.container_class_string.to_ascii_lowercase())
+            {
+                entries.extend(add.npc_spawn_entries.iter().cloned());
+                limits.extend(add.npc_spawn_limits.iter().cloned());
+                break;
+            }
+        }
+
+        (entries, limits)
     }
 }
 
@@ -1202,6 +1478,92 @@ impl ServerConfig {
             + self.game.override_engram_entries.capacity() * size_of::<EngramOverride>()
             + self.game.crafting_cost_overrides.capacity() * size_of::<CraftingCostOverride>()
     }
+
+    /// Applies `AShooterGameMode::SingleplayerSetupValues` (`0x140cc46f0`) in-place:
+    /// - When `bUseSingleplayerSettings == false`: appends an `OverrideNamedEngramEntries` rule
+    ///   hiding `EngramEntry_TekATV_C`.
+    /// - When `bUseSingleplayerSettings == true`: applies exact stock singleplayer multipliers
+    ///   (taming 2.5x, mating 0.15x, egg hatch 9x, baby mature 35x, cuddle interval 0.17x,
+    ///   crop growth 4x, corpse lifespan 6x, unlimited respecs, raid dino feeding, and DinoTamed /
+    ///   DinoTamed_Add / DinoTamed_Affinity Health[0] & Melee[8] scalers relative to constructor
+    ///   defaults).
+    pub fn apply_singleplayer_setup_values(&mut self) {
+        if !self.game.use_singleplayer_settings {
+            self.game.override_engram_entries.push(EngramOverride {
+                engram_class_name: Some("EngramEntry_TekATV_C".into()),
+                engram_index: None,
+                engram_hidden: Some(true),
+                engram_points_cost: None,
+                engram_level_requirement: None,
+                remove_engram_pre_req: None,
+            });
+            return;
+        }
+        self.game.use_corpse_life_span_multiplier = SINGLEPLAYER_CORPSE_LIFESPAN_MULTIPLIER;
+        self.game.allow_unlimited_respecs = true;
+        self.game.allow_raid_dino_feeding = true;
+        self.user_settings.taming_speed_multiplier *= 2.5;
+        self.game.mating_interval_multiplier *= 0.15;
+        self.game.egg_hatch_speed_multiplier *= 9.0;
+        self.game.baby_mature_speed_multiplier *= 35.0;
+        self.game.baby_cuddle_interval_multiplier *= 0.17;
+        self.game.crop_growth_speed_multiplier *= 4.0;
+
+        let scale_stat = |slot: &mut Option<f32>, default_val: f32, factor: f32| {
+            *slot = Some(slot.unwrap_or(default_val) * factor);
+        };
+        scale_stat(
+            &mut self.game.per_level_stats_multiplier_dino_tamed[0],
+            DEFAULT_DINO_TAMED_STAT_MULTIPLIERS[0],
+            2.125,
+        );
+        scale_stat(
+            &mut self.game.per_level_stats_multiplier_dino_tamed[8],
+            DEFAULT_DINO_TAMED_STAT_MULTIPLIERS[8],
+            2.3529413,
+        );
+        scale_stat(
+            &mut self.game.per_level_stats_multiplier_dino_tamed_add[0],
+            DEFAULT_DINO_TAMED_ADD_STAT_MULTIPLIERS[0],
+            3.5714285,
+        );
+        scale_stat(
+            &mut self.game.per_level_stats_multiplier_dino_tamed_add[8],
+            DEFAULT_DINO_TAMED_ADD_STAT_MULTIPLIERS[8],
+            3.5714285,
+        );
+        scale_stat(
+            &mut self.game.per_level_stats_multiplier_dino_tamed_affinity[0],
+            DEFAULT_DINO_TAMED_AFFINITY_STAT_MULTIPLIERS[0],
+            2.2727273,
+        );
+        scale_stat(
+            &mut self.game.per_level_stats_multiplier_dino_tamed_affinity[8],
+            DEFAULT_DINO_TAMED_AFFINITY_STAT_MULTIPLIERS[8],
+            2.2727273,
+        );
+    }
+
+    /// Stock `UPrimalItem::GetMaxItemQuantity` (`0x1407a8750`):
+    /// - If `ConfigOverrideItemMaxQuantity` matches `item_class`: returns `max_item_quantity.max(1)`
+    ///   when `ignore_multiplier` is set, else `floor(max_item_quantity * ItemStackSizeMultiplier).max(1)`.
+    /// - Otherwise: items with `base_max_quantity < 2` are returned UNMULTIPLIED (non-stackable
+    ///   items do not scale with `ItemStackSizeMultiplier`), while stackable items return
+    ///   `floor(base_max_quantity * ItemStackSizeMultiplier).max(1)`.
+    pub fn effective_max_item_quantity(&self, item_class: &str, base_max_quantity: i32) -> i32 {
+        let mult = self.user_settings.item_stack_size_multiplier;
+        if let Some(ov) = self.game.item_max_quantity(item_class) {
+            if ov.ignore_multiplier {
+                ov.max_item_quantity.max(1)
+            } else {
+                ((ov.max_item_quantity as f32 * mult).floor() as i32).max(1)
+            }
+        } else if base_max_quantity < 2 {
+            base_max_quantity
+        } else {
+            ((base_max_quantity as f32 * mult).floor() as i32).max(1)
+        }
+    }
 }
 
 /// Resolved per-engram override values matching `FEngramEntryOverride` in ASE.
@@ -1223,7 +1585,9 @@ pub struct EngramOverrideIndex {
     class_to_index: HashMap<String, i32>,
     dense: Vec<Option<ResolvedEngramOverride>>,
     sparse: HashMap<i32, ResolvedEngramOverride>,
-    auto_unlock_by_class: HashMap<String, i32>,
+    /// Ordered lowercased patterns matching `FPrimalPersistentCharacterStatsStruct::GiveEngramsToPlayerState`
+    /// (`0x140877a40`): first case-insensitive substring match wins (`FString::Find(..., IgnoreCase) != -1`).
+    auto_unlock_rules: Vec<(String, i32)>,
 }
 
 impl EngramOverrideIndex {
@@ -1285,13 +1649,11 @@ impl EngramOverrideIndex {
             }
         }
 
-        let mut auto_unlock_by_class = HashMap::with_capacity(auto_unlocks.len());
-        for au in auto_unlocks {
-            auto_unlock_by_class.insert(
-                au.engram_class_name.to_ascii_lowercase(),
-                au.level_to_auto_unlock,
-            );
-        }
+        let auto_unlock_rules: Vec<(String, i32)> = auto_unlocks
+            .iter()
+            .filter(|au| !au.engram_class_name.is_empty())
+            .map(|au| (au.engram_class_name.to_ascii_lowercase(), au.level_to_auto_unlock))
+            .collect();
 
         Self {
             only_allow_specified,
@@ -1299,7 +1661,7 @@ impl EngramOverrideIndex {
             class_to_index,
             dense,
             sparse,
-            auto_unlock_by_class,
+            auto_unlock_rules,
         }
     }
 
@@ -1360,11 +1722,23 @@ impl EngramOverrideIndex {
     }
 
     /// Returns auto-unlock level if configured in `EngramEntryAutoUnlocks`.
+    /// Matches `FPrimalPersistentCharacterStatsStruct::GiveEngramsToPlayerState` (`0x140877a40`):
+    /// scans rules in INI order and returns the FIRST case-insensitive substring match.
     #[inline]
     pub fn auto_unlock_level(&self, engram_class: &str) -> Option<i32> {
-        self.auto_unlock_by_class
-            .get(&engram_class.to_ascii_lowercase())
-            .copied()
+        let lower = engram_class.to_ascii_lowercase();
+        self.auto_unlock_rules
+            .iter()
+            .find(|(pat, _)| lower.contains(pat.as_str()))
+            .map(|&(_, lvl)| lvl)
+    }
+
+    /// Stock `FPrimalPersistentCharacterStatsStruct::GiveEngramsToPlayerState` (`0x140877a40`)
+    /// condition: `LevelToAutoUnlock <= ExtraCharacterLevel + 1` (1-based survivor level).
+    #[inline]
+    pub fn should_auto_unlock(&self, engram_class: &str, extra_character_level: i32) -> bool {
+        self.auto_unlock_level(engram_class)
+            .is_some_and(|req| req <= extra_character_level + 1)
     }
 
     /// Mirrors `UPrimalEngramEntry::ClearHiddenEngramRequirements`: drops hidden engrams from
@@ -1376,6 +1750,14 @@ impl EngramOverrideIndex {
             set.retain(|cls| !self.is_class_hidden(cls));
             cleared += before - set.len();
         }
+        cleared
+    }
+
+    /// Exact `UPrimalEngramEntry::ClearHiddenEngramRequirements` (`0x140726450`): drops hidden
+    /// engrams from each requirement set AND prunes any requirement set that becomes empty.
+    pub fn prune_hidden_requirements(&self, prereq_sets: &mut Vec<Vec<String>>) -> usize {
+        let cleared = self.clear_hidden_requirements(prereq_sets.as_mut_slice());
+        prereq_sets.retain(|set| !set.is_empty());
         cleared
     }
 
@@ -1502,5 +1884,149 @@ NetServerMaxTickRate=120
         let mut prereqs = vec![vec!["EngramEntry_Torch_C".into(), "EngramEntry_StoneHatchet_C".into()]];
         assert_eq!(idx.clear_hidden_requirements(&mut prereqs), 1);
         assert_eq!(prereqs[0], vec!["EngramEntry_StoneHatchet_C"]);
+    }
+
+    #[test]
+    fn first_match_spawn_weight_limits_harvest_and_substring_auto_unlocks() {
+        let game = r#"
+[/Script/ShooterGame.ShooterGameMode]
+DinoSpawnWeightMultipliers=(DinoNameTag="Rex",SpawnWeightMultiplier=3.0,OverrideSpawnLimitPercentage=false,SpawnLimitPercentage=0.05)
+DinoSpawnWeightMultipliers=(DinoNameTag="Rex",SpawnWeightMultiplier=0.5,OverrideSpawnLimitPercentage=true,SpawnLimitPercentage=0.12)
+DinoSpawnWeightMultipliers=(DinoNameTag="Rex",SpawnWeightMultiplier=9.0,OverrideSpawnLimitPercentage=true,SpawnLimitPercentage=0.99)
+HarvestResourceItemAmountClassMultipliers=(ClassName="PrimalItemResource_Metal_C",Multiplier=4.5)
+HarvestResourceItemAmountClassMultipliers=(ClassName="PrimalItemResource_Metal_C",Multiplier=1.0)
+EngramEntryAutoUnlocks=(EngramClassName="StoneHatchet",LevelToAutoUnlock=5)
+EngramEntryAutoUnlocks=(EngramClassName="EngramEntry_StoneHatchet_C",LevelToAutoUnlock=99)
+"#;
+        let cfg = GameIniConfig::from_ini(game);
+        assert!(cfg.parse_warnings.is_empty(), "{:?}", cfg.parse_warnings);
+
+        // `GetExtraDinoSpawnWeight` (0x140d24f20): FIRST entry wins (3.0, not 9.0).
+        assert_eq!(cfg.extra_dino_spawn_weight("REX"), 3.0);
+        assert_eq!(cfg.extra_dino_spawn_weight("UnknownTag"), 1.0);
+        // `ModifyNPCSpawnLimits` (0x140d24d80): skips first entry (`OverrideSpawnLimitPercentage=false`)
+        // and picks second entry (0.12, not 0.99).
+        assert!((cfg.modify_npc_spawn_limit("rex", 0.5) - 0.12).abs() < 1e-6);
+        assert!((cfg.modify_npc_spawn_limit("UnknownTag", 0.5) - 0.5).abs() < 1e-6);
+
+        // `GetHarvestResourceItemAmountMultiplier` (0x140d25080): FIRST entry wins (4.5).
+        assert_eq!(cfg.harvest_multiplier("primalitemresource_metal_c"), 4.5);
+
+        // `GiveEngramsToPlayerState` (0x140877a40): first case-insensitive substring match wins,
+        // checked against 1-based character level (`ExtraCharacterLevel + 1`).
+        let entries = ["EngramEntry_StoneHatchet_C", "EngramEntry_Torch_C"];
+        let idx = EngramOverrideIndex::build(
+            &entries,
+            &["EngramEntry_Torch_C"],
+            &[],
+            &cfg.engram_entry_auto_unlocks,
+            false,
+        );
+        assert_eq!(idx.auto_unlock_level("EngramEntry_StoneHatchet_C"), Some(5));
+        assert!(!idx.should_auto_unlock("EngramEntry_StoneHatchet_C", 3)); // level 4 < 5
+        assert!(idx.should_auto_unlock("EngramEntry_StoneHatchet_C", 4));  // level 5 >= 5
+
+        // `ClearHiddenEngramRequirements` (0x140726450) drops emptied requirement sets.
+        let mut prereq_sets = vec![
+            vec!["EngramEntry_Torch_C".into()],
+            vec!["EngramEntry_Torch_C".into(), "EngramEntry_StoneHatchet_C".into()],
+        ];
+        assert_eq!(idx.prune_hidden_requirements(&mut prereq_sets), 2);
+        assert_eq!(prereq_sets, vec![vec!["EngramEntry_StoneHatchet_C".to_string()]]);
+    }
+
+    #[test]
+    fn npc_spawn_entries_container_override_add_subtract_precedence() {
+        let game = r#"
+[/Script/ShooterGame.ShooterGameMode]
+ConfigOverrideNPCSpawnEntriesContainer=(NPCSpawnEntriesContainerClassString="DinoSpawnEntriesBeach",NPCSpawnEntries=((AnEntryName="BeachDodo",EntryWeight=1.0,NPCsToSpawnStrings=("Dodo_Character_BP_C"),NPCsToSpawnPercentageChance=(1.0)),(AnEntryName="BeachPego",EntryWeight=0.5,NPCsToSpawnStrings=("Pegomastax_Character_BP_C"),NPCsToSpawnPercentageChance=(1.0))),NPCSpawnLimits=((NPCClassString="Dodo_Character_BP_C",MaxPercentageOfDesiredNumToAllow=0.5),(NPCClassString="Pegomastax_Character_BP_C",MaxPercentageOfDesiredNumToAllow=0.2)))
+ConfigOverrideNPCSpawnEntriesContainer=(NPCSpawnEntriesContainerClassString="DinoSpawnEntriesBeach",NPCSpawnEntries=((AnEntryName="IgnoredSecondOverride",EntryWeight=1.0,NPCsToSpawnStrings=("Rex_Character_BP_C"))),NPCSpawnLimits=())
+ConfigSubtractNPCSpawnEntriesContainer=(NPCSpawnEntriesContainerClassString="Beach",NPCSpawnEntries=((AnEntryName="NoPego",NPCsToSpawnStrings=("Pegomastax_Character_BP_C"))),NPCSpawnLimits=((NPCClassString="Pegomastax_Character_BP_C")))
+ConfigAddNPCSpawnEntriesContainer=(NPCSpawnEntriesContainerClassString="Beach",NPCSpawnEntries=((AnEntryName="BonusOtter",EntryWeight=0.25,NPCsToSpawnStrings=("Otter_Character_BP_C"),NPCsToSpawnPercentageChance=(1.0))),NPCSpawnLimits=((NPCClassString="Otter_Character_BP_C",MaxPercentageOfDesiredNumToAllow=0.1)))
+ConfigAddNPCSpawnEntriesContainer=(NPCSpawnEntriesContainerClassString="Beach",NPCSpawnEntries=((AnEntryName="IgnoredSecondAdd",EntryWeight=0.25,NPCsToSpawnStrings=("Giga_Character_BP_C"))),NPCSpawnLimits=())
+"#;
+        let cfg = GameIniConfig::from_ini(game);
+        assert!(cfg.parse_warnings.is_empty(), "{:?}", cfg.parse_warnings);
+        assert_eq!(cfg.config_override_npc_spawn_entries_containers.len(), 2);
+        assert_eq!(cfg.config_subtract_npc_spawn_entries_containers.len(), 1);
+        assert_eq!(cfg.config_add_npc_spawn_entries_containers.len(), 2);
+
+        let pgd_add = vec![NpcSpawnEntriesContainerConfig {
+            container_class_string: "Beach".into(),
+            npc_spawn_entries: vec![NpcSpawnEntryConfig {
+                an_entry_name: "ModDodo".into(),
+                entry_weight: 0.4,
+                npcs_to_spawn_strings: vec!["ModDodo_C".into()],
+                npcs_to_spawn_percentage_chance: vec![1.0],
+            }],
+            npc_spawn_limits: vec![],
+        }];
+        let base_entries = vec![NpcSpawnEntryConfig {
+            an_entry_name: "BaseReplaced".into(),
+            entry_weight: 1.0,
+            npcs_to_spawn_strings: vec!["Dilo_Character_BP_C".into()],
+            npcs_to_spawn_percentage_chance: vec![1.0],
+        }];
+
+        let (entries, limits) = cfg.resolve_npc_spawn_container(
+            "DinoSpawnEntriesBeach_C",
+            &base_entries,
+            &[],
+            &pgd_add,
+        );
+        let names: Vec<&str> = entries.iter().map(|e| e.an_entry_name.as_str()).collect();
+        // First override replaces base -> PGD adds ModDodo -> Subtract drops BeachPego -> First add appends BonusOtter.
+        assert_eq!(names, vec!["BeachDodo", "ModDodo", "BonusOtter"]);
+        let lim_classes: Vec<&str> = limits.iter().map(|l| l.npc_class_string.as_str()).collect();
+        assert_eq!(lim_classes, vec!["Dodo_Character_BP_C", "Otter_Character_BP_C"]);
+    }
+
+    #[test]
+    fn singleplayer_setup_values_and_max_item_quantity_parity() {
+        // Non-singleplayer appends EngramEntry_TekATV_C hidden override.
+        let mut mp = ServerConfig::from_ini_texts(
+            "[ServerSettings]\nItemStackSizeMultiplier=5.0\n",
+            "[/Script/ShooterGame.ShooterGameMode]\n\
+             ConfigOverrideItemMaxQuantity=(ItemClassString=\"PrimalItemResource_Metal_C\",Quantity=(MaxItemQuantity=300,bIgnoreMultiplier=true))\n\
+             ConfigOverrideItemMaxQuantity=(ItemClassString=\"PrimalItemResource_Stone_C\",Quantity=(MaxItemQuantity=50,bIgnoreMultiplier=false))\n",
+            None,
+        );
+        mp.apply_singleplayer_setup_values();
+        assert!(mp.game.override_engram_entries.iter().any(|ov| {
+            ov.engram_class_name.as_deref() == Some("EngramEntry_TekATV_C")
+                && ov.engram_hidden == Some(true)
+        }));
+        assert_eq!(mp.user_settings.effective_game_state_max_structures_in_range(), 15750);
+
+        // `UPrimalItem::GetMaxItemQuantity` (0x1407a8750):
+        // - Non-stackable (base 1) stays 1 even when ItemStackSizeMultiplier=5.0.
+        assert_eq!(mp.effective_max_item_quantity("PrimalItem_WeaponRifle_C", 1), 1);
+        // - Stackable (base 100) scales by 5.0 -> 500.
+        assert_eq!(mp.effective_max_item_quantity("PrimalItemResource_Wood_C", 100), 500);
+        // - Override with bIgnoreMultiplier=true stays 300.
+        assert_eq!(mp.effective_max_item_quantity("PrimalItemResource_Metal_C", 200), 300);
+        // - Override with bIgnoreMultiplier=false scales 50 * 5.0 -> 250.
+        assert_eq!(mp.effective_max_item_quantity("PrimalItemResource_Stone_C", 100), 250);
+
+        // Singleplayer mode applies exact stock multipliers (`0x140cc46f0`).
+        let mut sp = ServerConfig::from_ini_texts(
+            "[ServerSettings]\nTamingSpeedMultiplier=2.0\n",
+            "[/Script/ShooterGame.ShooterGameMode]\nbUseSingleplayerSettings=true\n",
+            None,
+        );
+        sp.apply_singleplayer_setup_values();
+        assert_eq!(sp.user_settings.taming_speed_multiplier, 5.0);
+        assert_eq!(sp.game.use_corpse_life_span_multiplier, 6.0);
+        assert!(sp.game.allow_unlimited_respecs);
+        assert!(sp.game.allow_raid_dino_feeding);
+        assert!((sp.game.mating_interval_multiplier - 0.15).abs() < 1e-6);
+        assert!((sp.game.egg_hatch_speed_multiplier - 9.0).abs() < 1e-6);
+        assert!((sp.game.baby_mature_speed_multiplier - 35.0).abs() < 1e-6);
+        assert!((sp.game.baby_cuddle_interval_multiplier - 0.17).abs() < 1e-6);
+        assert!((sp.game.crop_growth_speed_multiplier - 4.0).abs() < 1e-6);
+        assert!((sp.game.per_level_stats_multiplier_dino_tamed[0].unwrap() - 0.425).abs() < 1e-5);
+        assert!((sp.game.per_level_stats_multiplier_dino_tamed[8].unwrap() - 0.4).abs() < 1e-4);
+        assert!((sp.game.per_level_stats_multiplier_dino_tamed_add[0].unwrap() - 0.5).abs() < 1e-4);
+        assert!((sp.game.per_level_stats_multiplier_dino_tamed_affinity[0].unwrap() - 1.0).abs() < 1e-4);
     }
 }

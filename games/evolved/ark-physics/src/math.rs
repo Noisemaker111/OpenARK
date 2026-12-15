@@ -266,6 +266,7 @@ impl Quat {
 
     /// Hamilton product matching UE4 `FQuat::operator*`.
     #[inline]
+    #[allow(clippy::should_implement_trait)]
     pub fn mul(self, o: Self) -> Self {
         Self {
             x: self.w * o.x + self.x * o.w + self.y * o.z - self.z * o.y,

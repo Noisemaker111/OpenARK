@@ -14,7 +14,7 @@ use crate::channel::{CollisionFilter, CollisionResponse, QueryFilter};
 use crate::geometry::{GeometryStore, ShapeId};
 use crate::intersect::ray_shape;
 use crate::math::{Aabb, Quat, Transform, Vec3};
-use crate::sweep::{QueryShape, overlap_shape, sweep_shape};
+use crate::sweep::{MIN_QUERY_EXTENT, QueryShape, overlap_shape, sweep_shape};
 
 /// One static collidable instance in the compact BVH scene: **48 bytes exact**.
 #[derive(Clone, Copy, Debug)]
@@ -91,6 +91,24 @@ pub struct HitResult {
     pub face_index: u32,
     /// Physical material index (for meshes and heightfields).
     pub material_index: u16,
+}
+
+impl HitResult {
+    /// Stock `UMovementComponent::GetPenetrationAdjustment` (`0x1425f0a10`):
+    /// returns `Vec3::ZERO` if not `start_penetrating`, otherwise pushes out along `normal` by
+    /// `(penetration_depth_or_0.125 + pullback_distance.abs())`.
+    #[inline]
+    pub fn penetration_adjustment(&self, pullback_distance: f32) -> Vec3 {
+        if !self.start_penetrating {
+            return Vec3::ZERO;
+        }
+        let depth = if self.penetration_depth <= 0.0 {
+            0.125
+        } else {
+            self.penetration_depth
+        };
+        self.normal * (depth + pullback_distance.abs())
+    }
 }
 
 /// Overlap result matching UE4 `FOverlapResult`.
@@ -251,10 +269,15 @@ impl StaticScene {
     // Raycasts (LineTraceSingle / LineTraceMulti)
     // -------------------------------------------------------------------------
 
-    /// UE4 `LineTraceSingleByChannel`: returns the closest blocking hit along `start -> end`.
+    /// UE4 `LineTraceSingleByChannel` / `LineTraceSingleForObjects`: returns the closest blocking
+    /// hit along `start -> end` (`RaycastSingle` @ `0x142826010`).
     pub fn line_trace_single(&self, start: Vec3, end: Vec3, filter: &QueryFilter) -> Option<HitResult> {
         let delta = end - start;
         let total_len = delta.len();
+        if total_len <= MIN_QUERY_EXTENT {
+            return None;
+        }
+        let opp_dir = -(delta * (1.0 / total_len));
         let mut best: Option<HitResult> = None;
 
         self.bvh.traverse_ray(start, delta, 1.0, |first, count, t_max| {
@@ -271,15 +294,22 @@ impl StaticScene {
                     continue;
                 };
                 if let Some(hit) = ray_shape(start, delta, *t_max, shape, body.transform(), filter.trace_complex) {
+                    // `ConvertQueryImpactHit` (0x142820de0): start-penetrating raycast sets
+                    // `Location = ImpactPoint = TraceStart` and `Normal = ImpactNormal = -TraceDir`.
+                    let (loc, nrm) = if hit.start_penetrating {
+                        (start, opp_dir)
+                    } else {
+                        (hit.point, hit.normal)
+                    };
                     let cand = HitResult {
                         blocking_hit: true,
                         start_penetrating: hit.start_penetrating,
                         time: hit.t,
                         distance: hit.t * total_len,
-                        location: hit.point,
-                        impact_point: hit.point,
-                        normal: hit.normal,
-                        impact_normal: hit.normal,
+                        location: loc,
+                        impact_point: loc,
+                        normal: nrm,
+                        impact_normal: nrm,
                         penetration_depth: 0.0,
                         body_index: idx as u32,
                         user_id: body.user_id,
@@ -297,11 +327,16 @@ impl StaticScene {
         best
     }
 
-    /// UE4 `LineTraceMultiByChannel`: returns all overlap hits closer than the first blocking hit,
-    /// plus the closest blocking hit itself, sorted deterministically by `(time, body_index, face_index)`.
+    /// UE4 `LineTraceMultiByChannel` / `LineTraceMultiForObjects`: returns all overlap hits closer
+    /// than the first blocking hit, plus the closest blocking hit itself, sorted deterministically
+    /// by `(time, blocking, body_index, face_index)` (`RaycastMulti` @ `0x1428265f0`).
     pub fn line_trace_multi(&self, start: Vec3, end: Vec3, filter: &QueryFilter) -> Vec<HitResult> {
         let delta = end - start;
         let total_len = delta.len();
+        if total_len <= MIN_QUERY_EXTENT {
+            return Vec::new();
+        }
+        let opp_dir = -(delta * (1.0 / total_len));
         let mut best_block: Option<HitResult> = None;
         let mut overlaps: Vec<HitResult> = Vec::new();
 
@@ -311,7 +346,7 @@ impl StaticScene {
                 if !body.is_active() || filter.ignores_user(body.user_id) {
                     continue;
                 }
-                let resp = self.filters[body.filter_id as usize].evaluate(filter);
+                let resp = self.filters[body.filter_id as usize].evaluate_multi(filter);
                 if resp == CollisionResponse::Ignore {
                     continue;
                 }
@@ -319,15 +354,20 @@ impl StaticScene {
                     continue;
                 };
                 if let Some(hit) = ray_shape(start, delta, *t_max, shape, body.transform(), filter.trace_complex) {
+                    let (loc, nrm) = if hit.start_penetrating {
+                        (start, opp_dir)
+                    } else {
+                        (hit.point, hit.normal)
+                    };
                     let cand = HitResult {
                         blocking_hit: resp == CollisionResponse::Block,
                         start_penetrating: hit.start_penetrating,
                         time: hit.t,
                         distance: hit.t * total_len,
-                        location: hit.point,
-                        impact_point: hit.point,
-                        normal: hit.normal,
-                        impact_normal: hit.normal,
+                        location: loc,
+                        impact_point: loc,
+                        normal: nrm,
+                        impact_normal: nrm,
                         penetration_depth: 0.0,
                         body_index: idx as u32,
                         user_id: body.user_id,
@@ -414,8 +454,16 @@ impl StaticScene {
     }
 
     fn sweep_single(&self, query: QueryShape, start: Vec3, end: Vec3, filter: &QueryFilter) -> Option<HitResult> {
+        // `UWorld::SweepSingle` (0x1428293d0): nearly-zero sweep shape falls back to raycast.
+        if query.is_nearly_zero() {
+            return self.line_trace_single(start, end, filter);
+        }
         let delta = end - start;
         let total_len = delta.len();
+        // `GeomSweepSingle` (0x142827e70): traces shorter than KINDA_SMALL_NUMBER (0.0001) return false.
+        if total_len <= MIN_QUERY_EXTENT {
+            return None;
+        }
         let he = query.half_extents();
         let mut best: Option<HitResult> = None;
 
@@ -433,6 +481,11 @@ impl StaticScene {
                     continue;
                 };
                 if let Some(hit) = sweep_shape(query, start, delta, *t_max, shape, body.transform(), filter.trace_complex) {
+                    // `FPxQueryFilterCallbackSweep::postFilter` (0x142825bd0): discard initial overlaps
+                    // when `bFindInitialOverlaps == false`.
+                    if hit.start_penetrating && !filter.find_initial_overlaps {
+                        continue;
+                    }
                     let cand = HitResult {
                         blocking_hit: true,
                         start_penetrating: hit.start_penetrating,
@@ -460,8 +513,14 @@ impl StaticScene {
     }
 
     fn sweep_multi(&self, query: QueryShape, start: Vec3, end: Vec3, filter: &QueryFilter) -> Vec<HitResult> {
+        if query.is_nearly_zero() {
+            return self.line_trace_multi(start, end, filter);
+        }
         let delta = end - start;
         let total_len = delta.len();
+        if total_len <= MIN_QUERY_EXTENT {
+            return Vec::new();
+        }
         let he = query.half_extents();
         let mut best_block: Option<HitResult> = None;
         let mut overlaps: Vec<HitResult> = Vec::new();
@@ -472,7 +531,7 @@ impl StaticScene {
                 if !body.is_active() || filter.ignores_user(body.user_id) {
                     continue;
                 }
-                let resp = self.filters[body.filter_id as usize].evaluate(filter);
+                let resp = self.filters[body.filter_id as usize].evaluate_multi(filter);
                 if resp == CollisionResponse::Ignore {
                     continue;
                 }
@@ -480,6 +539,9 @@ impl StaticScene {
                     continue;
                 };
                 if let Some(hit) = sweep_shape(query, start, delta, *t_max, shape, body.transform(), filter.trace_complex) {
+                    if hit.start_penetrating && !filter.find_initial_overlaps {
+                        continue;
+                    }
                     let cand = HitResult {
                         blocking_hit: resp == CollisionResponse::Block,
                         start_penetrating: hit.start_penetrating,
@@ -496,7 +558,14 @@ impl StaticScene {
                         material_index: hit.material_index,
                     };
                     if resp == CollisionResponse::Block {
-                        if is_closer_hit(cand, best_block) {
+                        // `FPxQueryFilterCallbackSweep::postFilter` (0x142825bd0) converts blocking
+                        // initial overlaps (`distance <= 0.0`) to `eTOUCH` so multi-sweeps report
+                        // ALL blocking initial overlaps at `t == 0.0` (while still clamping `t_max`
+                        // to 0.0 so non-initial hits behind the blocker are pruned in `AddSweepResults`).
+                        if cand.start_penetrating {
+                            *t_max = 0.0;
+                            overlaps.push(cand);
+                        } else if is_closer_hit(cand, best_block) {
                             *t_max = cand.time;
                             best_block = Some(cand);
                         }
@@ -507,9 +576,16 @@ impl StaticScene {
             }
         });
 
-        let block_t = best_block.map_or(f32::INFINITY, |b| b.time);
+        let has_initial_block = overlaps.iter().any(|h| h.blocking_hit && h.start_penetrating);
+        let block_t = if has_initial_block {
+            0.0
+        } else {
+            best_block.map_or(f32::INFINITY, |b| b.time)
+        };
         overlaps.retain(|h| h.time <= block_t + 1e-6);
-        if let Some(b) = best_block {
+        if !has_initial_block
+            && let Some(b) = best_block
+        {
             overlaps.push(b);
         }
         overlaps.sort_by(cmp_hits);

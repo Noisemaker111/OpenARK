@@ -20,7 +20,35 @@ pub enum QueryShape {
     Box { half_extents: Vec3, rotation: Quat },
 }
 
+/// Minimum trace/sweep length matching UE 4.5 `KINDA_SMALL_NUMBER` (`RaycastSingle` @
+/// `0x142826010`, `GeomSweepSingle` @ `0x142827e70`, `GeomSweepMulti_PhysX<0>` @ `0x142844420`).
+pub const MIN_QUERY_EXTENT: f32 = 1e-4;
+
 impl QueryShape {
+    /// Matches UE 4.5 `FCollisionShape::IsNearlyZero` in `UWorld::SweepSingle` (`0x1428293d0`):
+    /// Box with all half-extents `<= 0.0001`, or Sphere/Capsule with `radius <= 0.0001`.
+    /// When true, UE4 falls back from `GeomSweep*` to `Raycast*`.
+    #[inline]
+    pub fn is_nearly_zero(self) -> bool {
+        match self {
+            Self::Sphere { radius } | Self::Capsule { radius, .. } => radius <= MIN_QUERY_EXTENT,
+            Self::Box { half_extents, .. } => {
+                half_extents.x <= MIN_QUERY_EXTENT
+                    && half_extents.y <= MIN_QUERY_EXTENT
+                    && half_extents.z <= MIN_QUERY_EXTENT
+            }
+        }
+    }
+
+    /// Matches `FindGeomOpposingNormal` (`0x142820790`): UE 4.5 only computes opposing face
+    /// normals (`FindBoxOpposingNormal`, `FindConvexMeshOpposingNormal`,
+    /// `FindTriMeshOpposingNormal`, `FindHeightFieldOpposingNormal`) for `eSPHERE` and `eCAPSULE`
+    /// sweeps (`(type & ~eCAPSULE) == eSPHERE`); `eBOX` sweeps keep the raw PhysX contact normal.
+    #[inline]
+    pub const fn uses_opposing_normal(self) -> bool {
+        matches!(self, Self::Sphere { .. } | Self::Capsule { .. })
+    }
+
     /// Tight world-space half-extents of this query shape around its center.
     #[inline]
     pub fn half_extents(self) -> Vec3 {
@@ -664,6 +692,7 @@ fn epa_penetration<T: ConvexTarget>(
 
 /// Exact GJK + Conservative Advancement sweep of `query` moving `start -> start + delta`
 /// (`t in [0, t_max]`) against any convex `target`.
+#[allow(clippy::too_many_arguments)]
 fn sweep_convex_ca<T: ConvexTarget>(
     query: QueryShape,
     start: Vec3,
@@ -689,11 +718,18 @@ fn sweep_convex_ca<T: ConvexTarget>(
                     None => normal,
                 };
                 if iter == 0 {
+                    // `ConvertOverlappedShapeToImpactHit` (0x142821b50): initial overlap sets
+                    // `ImpactPoint = Location = start` and `Normal = ImpactNormal = MTD`.
+                    let mtd_n = if normal.is_finite() && normal.len_sq() > 1e-8 {
+                        normal
+                    } else {
+                        Vec3::Z
+                    };
                     return Some(SweepHit {
                         t: 0.0,
-                        impact_point: point_b,
-                        normal,
-                        impact_normal,
+                        impact_point: start,
+                        normal: mtd_n,
+                        impact_normal: mtd_n,
                         penetration_depth: depth,
                         start_penetrating: true,
                         face_index,
@@ -715,14 +751,18 @@ fn sweep_convex_ca<T: ConvexTarget>(
             GjkResult::Intersecting { simplex, len } => {
                 if iter == 0 {
                     let fallback = impact_normal_override.unwrap_or_else(|| -delta.normalize_or(Vec3::Z));
-                    let (impact_pt, normal, depth) =
+                    let (_impact_pt, normal, depth) =
                         epa_penetration(query, cur_center, target, simplex, len, fallback);
-                    let impact_normal = impact_normal_override.unwrap_or(normal);
+                    let mtd_n = if normal.is_finite() && normal.len_sq() > 1e-8 {
+                        normal
+                    } else {
+                        Vec3::Z
+                    };
                     return Some(SweepHit {
                         t: 0.0,
-                        impact_point: impact_pt,
-                        normal,
-                        impact_normal,
+                        impact_point: start,
+                        normal: mtd_n,
+                        impact_normal: mtd_n,
                         penetration_depth: depth,
                         start_penetrating: true,
                         face_index,
@@ -817,7 +857,7 @@ fn sweep_sphere_vs_sphere(
         let normal = if dist > 1e-8 { m * (1.0 / dist) } else { -delta.normalize_or(Vec3::Z) };
         return Some(SweepHit {
             t: 0.0,
-            impact_point: center + normal * r_t,
+            impact_point: start,
             normal,
             impact_normal: normal,
             penetration_depth: (r - dist).max(0.0),
@@ -896,6 +936,89 @@ fn sweep_vs_sphere_elem(
     sweep_convex_ca(query, start, delta, t_max, &target, None, face_index, 0)
 }
 
+/// Stock `FindBoxOpposingNormal` (`0x14281f8a0`): transforms the contact normal and sweep direction
+/// into box-local space and selects the box face (`±X, ±Y, ±Z`) that has a non-negligible
+/// component along `hit_normal` (`> 0.0001`) and most opposes `delta`.
+fn find_box_opposing_normal(box_rot: Quat, hit_normal: Vec3, delta: Vec3) -> Vec3 {
+    let ln = box_rot.unrotate(hit_normal);
+    let ld = box_rot.unrotate(delta.normalize_or(Vec3::Z));
+    let mut best_dot = f32::MAX;
+    let mut best_local = ln;
+
+    if ln.x > 1e-4 {
+        if ld.x < best_dot {
+            best_dot = ld.x;
+            best_local = Vec3::new(1.0, 0.0, 0.0);
+        }
+    } else if ln.x < -1e-4 && -ld.x < best_dot {
+        best_dot = -ld.x;
+        best_local = Vec3::new(-1.0, 0.0, 0.0);
+    }
+
+    if ln.y > 1e-4 {
+        if ld.y < best_dot {
+            best_dot = ld.y;
+            best_local = Vec3::new(0.0, 1.0, 0.0);
+        }
+    } else if ln.y < -1e-4 && -ld.y < best_dot {
+        best_dot = -ld.y;
+        best_local = Vec3::new(0.0, -1.0, 0.0);
+    }
+
+    if ln.z > 1e-4 {
+        if ld.z < best_dot {
+            best_local = Vec3::new(0.0, 0.0, 1.0);
+        }
+    } else if ln.z < -1e-4 && -ld.z < best_dot {
+        best_local = Vec3::new(0.0, 0.0, -1.0);
+    }
+
+    box_rot.rotate(best_local).normalize_or(hit_normal)
+}
+
+/// Stock `FindConvexMeshOpposingNormal` (`0x14281ffa0`): selects the polygon face of `cvx` incident
+/// to `impact_point` whose transformed outward normal has a positive component along `hit_normal`
+/// and most opposes `delta`.
+fn find_convex_opposing_normal(
+    cvx: &ConvexShape,
+    xf: Transform,
+    impact_point: Vec3,
+    hit_normal: Vec3,
+    delta: Vec3,
+) -> Vec3 {
+    if cvx.mesh.polygons.is_empty() {
+        return hit_normal;
+    }
+    let lp = xf.inverse_transform_point(impact_point);
+    let dir = delta.normalize_or(Vec3::Z);
+
+    let mut min_abs_sd = f32::MAX;
+    for poly in &cvx.mesh.polygons {
+        let abs_sd = (poly.normal.dot(lp) + poly.d).abs();
+        if abs_sd < min_abs_sd {
+            min_abs_sd = abs_sd;
+        }
+    }
+    let tol = (min_abs_sd + 1e-2).max(1e-2);
+
+    let mut best_dot = f32::MAX;
+    let mut best_n: Option<Vec3> = None;
+    for poly in &cvx.mesh.polygons {
+        if (poly.normal.dot(lp) + poly.d).abs() > tol {
+            continue;
+        }
+        let wn = xf.transform_normal(poly.normal);
+        if wn.dot(hit_normal) > 1e-4 {
+            let d = wn.dot(dir);
+            if d < best_dot {
+                best_dot = d;
+                best_n = Some(wn);
+            }
+        }
+    }
+    best_n.unwrap_or(hit_normal)
+}
+
 fn sweep_vs_box_elem(
     query: QueryShape,
     start: Vec3,
@@ -905,12 +1028,17 @@ fn sweep_vs_box_elem(
     world_xf: Transform,
     face_index: u32,
 ) -> Option<SweepHit> {
+    let rotation = world_xf.rotation.mul(b.rotation).normalize();
     let target = WorldBox {
         center: world_xf.transform_point(b.center),
-        rotation: world_xf.rotation.mul(b.rotation).normalize(),
+        rotation,
         half_extents: b.half_extents.mul_elem(world_xf.scale.abs()),
     };
-    sweep_convex_ca(query, start, delta, t_max, &target, None, face_index, 0)
+    let mut hit = sweep_convex_ca(query, start, delta, t_max, &target, None, face_index, 0)?;
+    if !hit.start_penetrating && query.uses_opposing_normal() {
+        hit.impact_normal = find_box_opposing_normal(rotation, hit.normal, delta);
+    }
+    Some(hit)
 }
 
 fn sweep_vs_capsule_elem(
@@ -949,7 +1077,11 @@ fn sweep_vs_convex(
     let xf = cvx.local_transform.compose(world_xf);
     let center = xf.transform_point(cvx.mesh.center_of_mass);
     let target = WorldConvex { verts: &cvx.mesh.vertices, xf, center };
-    sweep_convex_ca(query, start, delta, t_max, &target, None, face_index, 0)
+    let mut hit = sweep_convex_ca(query, start, delta, t_max, &target, None, face_index, 0)?;
+    if !hit.start_penetrating && query.uses_opposing_normal() {
+        hit.impact_normal = find_convex_opposing_normal(cvx, xf, hit.impact_point, hit.normal, delta);
+    }
+    Some(hit)
 }
 
 fn sweep_vs_trimesh(
@@ -987,6 +1119,19 @@ fn sweep_vs_trimesh(
                 )
             };
             let wt = WorldTriangle::new(v0, v1, v2);
+            // Match PhysX single-sided triangle backface culling and `FindTriMeshOpposingNormal`
+            // (`0x1428202e0`): single-sided triangles cull sweeps approaching from the back side;
+            // double-sided triangles flip the opposing face normal to oppose `delta`.
+            let facing_dot = wt.face_normal.dot(delta);
+            if !mesh.double_sided && facing_dot > 0.0 {
+                continue;
+            }
+            let opposing_face_n = if mesh.double_sided && facing_dot > 0.0 {
+                -wt.face_normal
+            } else {
+                wt.face_normal
+            };
+            let override_n = query.uses_opposing_normal().then_some(opposing_face_n);
             let face_idx = mesh.orig_face_index[i];
             let mat = mesh.materials.get(i).copied().unwrap_or(0);
             if let Some(hit) = sweep_convex_ca(
@@ -995,7 +1140,7 @@ fn sweep_vs_trimesh(
                 delta,
                 *cur_t_max,
                 &wt,
-                Some(wt.face_normal),
+                override_n,
                 face_idx,
                 mat,
             ) {
@@ -1050,33 +1195,32 @@ fn sweep_vs_heightfield(
     for qx in x0..=x1 {
         for qy in y0..=y1 {
             let tris = hf.cell_triangles(qx as u32, qy as u32);
-            for maybe_tri in tris {
-                if let Some((lv0, lv1, lv2, mat, face_idx)) = maybe_tri {
-                    let v0 = world_xf.transform_point(lv0);
-                    let v1 = world_xf.transform_point(lv1);
-                    let v2 = world_xf.transform_point(lv2);
-                    let wt = WorldTriangle::new(v0, v1, v2);
-                    if let Some(hit) = sweep_convex_ca(
-                        query,
-                        start,
-                        delta,
-                        cur_t_max,
-                        &wt,
-                        Some(wt.face_normal),
-                        face_idx,
-                        mat,
-                    ) {
-                        let better = match best {
-                            None => true,
-                            Some(prev) => {
-                                hit.t < prev.t - 1e-6
-                                    || ((hit.t - prev.t).abs() <= 1e-6 && hit.face_index < prev.face_index)
-                            }
-                        };
-                        if better {
-                            cur_t_max = hit.t;
-                            best = Some(hit);
+            for (lv0, lv1, lv2, mat, face_idx) in tris.into_iter().flatten() {
+                let v0 = world_xf.transform_point(lv0);
+                let v1 = world_xf.transform_point(lv1);
+                let v2 = world_xf.transform_point(lv2);
+                let wt = WorldTriangle::new(v0, v1, v2);
+                let override_n = query.uses_opposing_normal().then_some(wt.face_normal);
+                if let Some(hit) = sweep_convex_ca(
+                    query,
+                    start,
+                    delta,
+                    cur_t_max,
+                    &wt,
+                    override_n,
+                    face_idx,
+                    mat,
+                ) {
+                    let better = match best {
+                        None => true,
+                        Some(prev) => {
+                            hit.t < prev.t - 1e-6
+                                || ((hit.t - prev.t).abs() <= 1e-6 && hit.face_index < prev.face_index)
                         }
+                    };
+                    if better {
+                        cur_t_max = hit.t;
+                        best = Some(hit);
                     }
                 }
             }
@@ -1303,19 +1447,17 @@ fn overlap_heightfield(
 
     for qx in x0..=x1 {
         for qy in y0..=y1 {
-            for maybe_tri in hf.cell_triangles(qx as u32, qy as u32) {
-                if let Some((lv0, lv1, lv2, _, _)) = maybe_tri {
-                    let wt = WorldTriangle::new(
-                        world_xf.transform_point(lv0),
-                        world_xf.transform_point(lv1),
-                        world_xf.transform_point(lv2),
-                    );
-                    if matches!(
-                        gjk_distance(query, center, &wt),
-                        GjkResult::Intersecting { .. } | GjkResult::MarginOverlap { .. }
-                    ) {
-                        return true;
-                    }
+            for (lv0, lv1, lv2, _, _) in hf.cell_triangles(qx as u32, qy as u32).into_iter().flatten() {
+                let wt = WorldTriangle::new(
+                    world_xf.transform_point(lv0),
+                    world_xf.transform_point(lv1),
+                    world_xf.transform_point(lv2),
+                );
+                if matches!(
+                    gjk_distance(query, center, &wt),
+                    GjkResult::Intersecting { .. } | GjkResult::MarginOverlap { .. }
+                ) {
+                    return true;
                 }
             }
         }
