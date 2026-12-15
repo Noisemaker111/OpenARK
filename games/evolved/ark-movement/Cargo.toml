@@ -8,3 +8,10 @@ description = "Bit-identical UE 4.5 / ARK: Survival Evolved character movement (
 
 [lints.rust]
 warnings = "deny"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
