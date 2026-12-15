@@ -710,10 +710,10 @@ pub fn display_line(snap: &JoinSnapshot) -> String {
         }
         JoinStage::Failed | JoinStage::Crashed | JoinStage::Closed => {
             let title = display_title(snap);
-            if let Some(f) = &snap.failure {
-                if !f.next_step.is_empty() {
-                    return format!("{title} · {}", f.next_step);
-                }
+            if let Some(f) = &snap.failure
+                && !f.next_step.is_empty()
+            {
+                return format!("{title} · {}", f.next_step);
             }
             return title;
         }
@@ -779,10 +779,10 @@ pub fn display_line(snap: &JoinSnapshot) -> String {
                 if p.read_bps >= MIN_ETA_READ_BPS {
                     parts.push(fmt_rate_bps(p.read_bps));
                 }
-            } else if let Some(note) = snap.substate.display_note() {
-                if snap.stage != JoinStage::Spawning || snap.substate != StageSubstate::SpawnCharacterCreation {
-                    parts.push(note.to_string());
-                }
+            } else if let Some(note) = snap.substate.display_note()
+                && (snap.stage != JoinStage::Spawning || snap.substate != StageSubstate::SpawnCharacterCreation)
+            {
+                parts.push(note.to_string());
             }
             if snap.stage_elapsed_ms >= 1000 && snap.substate != StageSubstate::SpawnCharacterCreation {
                 parts.push(fmt_duration(snap.stage_elapsed_ms / 1000));
@@ -1397,10 +1397,10 @@ fn map_display_name(raw: &str) -> String {
     if clean.is_empty() {
         return String::new();
     }
-    if let Some(key) = canonical_map_key(&clean) {
-        if let Some(spec) = ALL_13_MAP_BASELINES.iter().find(|m| m.key == key) {
-            return spec.display_name.to_string();
-        }
+    if let Some(key) = canonical_map_key(&clean)
+        && let Some(spec) = ALL_13_MAP_BASELINES.iter().find(|m| m.key == key)
+    {
+        return spec.display_name.to_string();
     }
     clean
 }

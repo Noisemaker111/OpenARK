@@ -120,10 +120,10 @@ pub fn cmd_line(c: &Cmd) -> String {
 fn num<T: std::str::FromStr>(s: Option<&str>, line: usize, what: &str) -> Result<T, String> {
     let s = s.ok_or_else(|| format!("line {line}: no {what}"))?;
     let s2 = s.trim_start_matches("0x");
-    if s2.len() != s.len() {
-        if let Some(v) = u64::from_str_radix(s2, 16).ok().and_then(|v| v.to_string().parse().ok()) {
-            return Ok(v);
-        }
+    if s2.len() != s.len()
+        && let Some(v) = u64::from_str_radix(s2, 16).ok().and_then(|v| v.to_string().parse().ok())
+    {
+        return Ok(v);
     }
     s.parse().map_err(|_| format!("line {line}: {what} {s:?}"))
 }

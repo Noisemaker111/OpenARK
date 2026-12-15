@@ -4,6 +4,7 @@
 //! - player names in key/value form (`?Name=…`, `player_name=…`, `PersonaName: …`) -> `<player>`,
 //! - known names given by the caller (Windows user, PC name, Steam persona), whole words -> `<name>`,
 //! - e-mail addresses -> `<email>`, IPv4/IPv6 addresses -> `<ip>`, SteamID64s (`7656119…`, 17 digits) -> `<steamid>`.
+//!
 //! Plain std, no regex: the same code runs in the Windows app and on the panel.
 
 /// Names that must never appear in a report, compared case-insensitively as whole words.

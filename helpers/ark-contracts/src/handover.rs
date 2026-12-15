@@ -200,9 +200,9 @@ mod tests {
 
     #[test]
     fn fingerprint_ignores_slot_order_but_not_quantities() {
-        let a = inventory_fingerprint(&mut vec![("Stone".into(), 50), ("Wood".into(), 7)]);
-        let b = inventory_fingerprint(&mut vec![("Wood".into(), 7), ("Stone".into(), 50)]);
-        let c = inventory_fingerprint(&mut vec![("Wood".into(), 6), ("Stone".into(), 50)]);
+        let a = inventory_fingerprint(&mut [("Stone".into(), 50), ("Wood".into(), 7)]);
+        let b = inventory_fingerprint(&mut [("Wood".into(), 7), ("Stone".into(), 50)]);
+        let c = inventory_fingerprint(&mut [("Wood".into(), 6), ("Stone".into(), 50)]);
         assert_eq!(a, b);
         assert_ne!(a, c);
     }

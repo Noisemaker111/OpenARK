@@ -278,18 +278,19 @@ mod os {
                         let raw_name = &buf[pos + 19..pos + reclen];
                         let nul = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
                         let name_bytes = &raw_name[..nul];
-                        if !name_bytes.is_empty() && name_bytes != b"." && name_bytes != b".." {
-                            if let Ok(name) = std::str::from_utf8(name_bytes) {
-                                let mut st: libc::stat = unsafe { std::mem::zeroed() };
-                                // `raw_name` is NUL-terminated by the kernel `linux_dirent64` ABI.
-                                if unsafe { libc::fstatat(dfd, raw_name.as_ptr() as *const libc::c_char, &mut st, 0) }
-                                    == 0
-                                {
-                                    map.insert(
-                                        name.to_string(),
-                                        (st.st_mtime, st.st_mtime_nsec, st.st_size.max(0) as u64),
-                                    );
-                                }
+                        if !name_bytes.is_empty()
+                            && name_bytes != b"."
+                            && name_bytes != b".."
+                            && let Ok(name) = std::str::from_utf8(name_bytes)
+                        {
+                            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                            // `raw_name` is NUL-terminated by the kernel `linux_dirent64` ABI.
+                            if unsafe { libc::fstatat(dfd, raw_name.as_ptr() as *const libc::c_char, &mut st, 0) } == 0
+                            {
+                                map.insert(
+                                    name.to_string(),
+                                    (st.st_mtime, st.st_mtime_nsec, st.st_size.max(0) as u64),
+                                );
                             }
                         }
                         pos += reclen;
