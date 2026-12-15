@@ -966,3 +966,125 @@ fn real_client_wire_fixes_player_controller_net_index_role_wire_order_and_pc_rpc
         Some("ShooterCharacter_99.CharMoveComp")
     );
 }
+
+#[test]
+fn server_move_rotation_rpcs_encode_decode_bit_exact_stock_layouts() {
+    use ark_server_net::bitstream::BitReader;
+
+    let cache = CHARACTER_MOVEMENT_COMPONENT.build_class_net_cache();
+    // Stock indices/flags (raw-stock-netlayout.txt:851-865, 8943-9028).
+    for (name, idx, flags) in [
+        ("ServerMoveDualOnlyRotation", 10u32, 0x80220c40u32),
+        ("ServerMoveDualWithRotation", 11, 0x80a20c40),
+        ("ServerMoveOldWithRotation", 13, 0x80a20c40),
+        ("ServerMoveOnlyRotation", 14, 0x80220c40),
+        ("ServerMoveWithRotation", 15, 0x80a20c40),
+    ] {
+        assert_eq!(cache.index_of(name), Some(idx), "{name} index");
+        assert_eq!(cache.get_by_index(idx).unwrap().flags, flags, "{name} flags");
+        assert_eq!(cache.get_by_index(idx).unwrap().name, name);
+    }
+
+    let rot = Rotator::new(0.0, 45.0, 90.0);
+    let rot0 = Rotator::new(0.0, 0.0, 0.0);
+    let cases: Vec<(&str, Vec<PropValue>)> = vec![
+        (
+            "ServerMoveDualOnlyRotation",
+            vec![
+                PropValue::Float(1.20),
+                PropValue::UInt32(0x0000_1000),
+                PropValue::Float(1.28),
+                PropValue::Byte(7),
+                PropValue::UInt32(0x0000_2000),
+            ],
+        ),
+        (
+            "ServerMoveDualWithRotation",
+            vec![
+                PropValue::Float(1.20),
+                PropValue::Vector(Vec3::new(80.0, 0.0, 0.0)),
+                PropValue::Byte(3),
+                PropValue::UInt32(0x0000_1000),
+                PropValue::Float(1.28),
+                PropValue::Vector(Vec3::new(100.0, 0.0, 0.0)),
+                PropValue::Vector(Vec3::new(120.0, 200.0, 96.0)),
+                PropValue::Byte(5),
+                PropValue::Byte(7),
+                PropValue::UInt32(0x0000_2000),
+                PropValue::Object(NetworkGuid::INVALID),
+                PropValue::Name(NetName::Hardcoded(0)),
+                PropValue::Byte(1),
+                PropValue::Rotator(rot0),
+                PropValue::Rotator(rot),
+            ],
+        ),
+        (
+            "ServerMoveOldWithRotation",
+            vec![
+                PropValue::Float(1.15),
+                PropValue::Vector(Vec3::new(50.0, 0.0, 0.0)),
+                PropValue::Byte(2),
+                PropValue::Rotator(rot),
+            ],
+        ),
+        (
+            "ServerMoveOnlyRotation",
+            vec![
+                PropValue::Float(1.30),
+                PropValue::Byte(9),
+                PropValue::UInt32(0x1234_5678),
+            ],
+        ),
+        (
+            "ServerMoveWithRotation",
+            vec![
+                PropValue::Float(1.25),
+                PropValue::Vector(Vec3::new(100.0, 0.0, 0.0)),
+                PropValue::Vector(Vec3::new(112.5, 200.0, 96.0)),
+                PropValue::Byte(4),
+                PropValue::Byte(6),
+                PropValue::UInt32(0x0000_2000),
+                PropValue::Object(NetworkGuid::INVALID),
+                PropValue::Name(NetName::Hardcoded(0)),
+                PropValue::Byte(1),
+                PropValue::Rotator(rot),
+            ],
+        ),
+    ];
+
+    let close = |a: f32, b: f32| (a - b).abs() < 0.02;
+    for (name, args) in &cases {
+        let idx = cache.index_of(name).unwrap();
+        let mut pm = PackageMapClient::new();
+        let guids = NetGuidCache::new();
+        let (_, bits) = cache.encode_rpc(name, args, &mut pm, &guids).unwrap();
+        let mut pm2 = PackageMapClient::new();
+        let mut g2 = NetGuidCache::new();
+        let mut r = BitReader::new(bits.as_bytes(), bits.num_bits()).unwrap();
+        let dec = cache.decode_rpc(&mut r, &mut pm2, &mut g2).unwrap();
+        assert_eq!(dec.function_name, *name);
+        assert_eq!(dec.field_net_index, idx);
+        assert_eq!(dec.args.len(), args.len(), "{name} arg count");
+        assert!(r.at_end(), "{name}: trailing bits after decode");
+        for (i, (got, want)) in dec.args.iter().zip(args.iter()).enumerate() {
+            match (got, want) {
+                (PropValue::Float(a), PropValue::Float(b)) => assert!(close(*a, *b), "{name}[{i}] float {a} != {b}"),
+                (PropValue::Vector(a), PropValue::Vector(b)) => {
+                    assert!(close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z), "{name}[{i}] vector {a:?} != {b:?}");
+                }
+                (PropValue::Rotator(a), PropValue::Rotator(b)) => {
+                    assert!(close(a.pitch, b.pitch) && close(a.yaw, b.yaw) && close(a.roll, b.roll), "{name}[{i}] rotator {a:?} != {b:?}");
+                }
+                _ => assert_eq!(got, want, "{name}[{i}] arg mismatch"),
+            }
+        }
+    }
+
+    // The ark-net layout dump export carries all 5 names for cross-decoder parity.
+    let dump = export_ark_net_layout_dump();
+    for name in ["ServerMoveDualOnlyRotation", "ServerMoveDualWithRotation", "ServerMoveOldWithRotation", "ServerMoveOnlyRotation", "ServerMoveWithRotation"] {
+        assert!(dump.contains(name), "layout dump missing {name}");
+    }
+    assert_eq!(stock_rpc_indices::SERVER_MOVE_WITH_ROTATION, 15);
+    assert_eq!(stock_rpc_indices::SERVER_MOVE_ONLY_ROTATION, 14);
+}

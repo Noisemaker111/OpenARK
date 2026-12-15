@@ -168,7 +168,15 @@ pub struct ConnectionRpcState {
     pub short_timeouts: u64,
     pub server_move_count: u64,
     pub server_move_dual_count: u64,
+    pub server_move_dual_only_rotation_count: u64,
+    pub server_move_dual_with_rotation_count: u64,
     pub server_move_old_count: u64,
+    pub server_move_old_with_rotation_count: u64,
+    pub server_move_only_rotation_count: u64,
+    pub server_move_with_rotation_count: u64,
+    pub last_client_roll: u8,
+    pub last_view: u32,
+    pub last_rotation: Option<NetRotator>,
     pub read_motd_count: u64,
     pub request_actor_items_count: u64,
     pub request_dino_order_groups_count: u64,
@@ -1730,6 +1738,207 @@ fn register_core_ark_net_classes(
             });
     }
 
+    // Stock rotation variants on `UCharacterMovementComponent` (raw-stock-netlayout
+    // 851-865 flags, 8943-9028 params): DualOnlyRotation=10, DualWithRotation=11,
+    // OldWithRotation=13, OnlyRotation=14, WithRotation=15. No `ServerMoveNoBase` in ASE.
+    {
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "CharacterMovementComponent",
+            "ServerMoveDualOnlyRotation",
+            move |ctx, args| {
+                if args.len() < 5 {
+                    return Err(format!(
+                        "stock ServerMoveDualOnlyRotation expected 5 args, got {}",
+                        args.len()
+                    ));
+                }
+                let client_roll = match args[3] { PropValue::Byte(b) => b, _ => 0 };
+                let view = match args[4] { PropValue::UInt32(v) => v, _ => 0 };
+                let mut map = st.lock().unwrap();
+                let entry = map.entry(ctx.connection_id).or_default();
+                entry.server_move_dual_only_rotation_count += 1;
+                entry.last_client_roll = client_roll;
+                entry.last_view = view;
+                entry.camera_pitch_and_yaw = view as i32;
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "CharacterMovementComponent",
+            "ServerMoveDualWithRotation",
+            move |ctx, args| {
+                if args.len() < 15 {
+                    return Err(format!(
+                        "stock ServerMoveDualWithRotation expected 15 args, got {}",
+                        args.len()
+                    ));
+                }
+                let timestamp = match args[4] { PropValue::Float(v) => v, _ => 0.0 };
+                let in_accel = match args[5] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
+                let client_loc = match args[6] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
+                let compressed_flags = match args[7] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
+                let client_roll = match args[8] { PropValue::Byte(b) => b, _ => 0 };
+                let view = match args[9] { PropValue::UInt32(v) => v, _ => 0 };
+                let client_movement_base = match args[10] {
+                    PropValue::Object(g) if g.is_valid() => Some(u64::from(g.0)),
+                    _ => None,
+                };
+                let client_movement_mode = match args[12] { PropValue::Byte(b) => b, _ => 1 };
+                let rotation = match args[14] { PropValue::Rotator(r) => Some(r), _ => None };
+                {
+                    let mut map = st.lock().unwrap();
+                    let entry = map.entry(ctx.connection_id).or_default();
+                    entry.server_move_dual_with_rotation_count += 1;
+                    entry.last_client_roll = client_roll;
+                    entry.last_view = view;
+                    entry.camera_pitch_and_yaw = view as i32;
+                    if rotation.is_some() { entry.last_rotation = rotation; }
+                }
+                q.lock().unwrap().push_back(PendingRpc::ServerMove {
+                    connection_id: ctx.connection_id,
+                    actor_guid: ctx.actor_guid,
+                    input: ServerMoveInput {
+                        timestamp,
+                        in_accel,
+                        client_loc,
+                        compressed_flags,
+                        client_roll,
+                        view,
+                        client_movement_base,
+                        client_movement_mode,
+                    },
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "CharacterMovementComponent",
+            "ServerMoveOldWithRotation",
+            move |ctx, args| {
+                if args.len() < 4 {
+                    return Err(format!(
+                        "stock ServerMoveOldWithRotation expected 4 args, got {}",
+                        args.len()
+                    ));
+                }
+                let timestamp = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
+                let in_accel = match args[1] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
+                let compressed_flags = match args[2] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
+                let rotation = match args[3] { PropValue::Rotator(r) => Some(r), _ => None };
+                {
+                    let mut map = st.lock().unwrap();
+                    let entry = map.entry(ctx.connection_id).or_default();
+                    entry.server_move_old_with_rotation_count += 1;
+                    if rotation.is_some() { entry.last_rotation = rotation; }
+                }
+                q.lock().unwrap().push_back(PendingRpc::ServerMove {
+                    connection_id: ctx.connection_id,
+                    actor_guid: ctx.actor_guid,
+                    input: ServerMoveInput {
+                        timestamp,
+                        in_accel,
+                        client_loc: MoveVec3::ZERO,
+                        compressed_flags,
+                        client_roll: 0,
+                        view: 0,
+                        client_movement_base: None,
+                        client_movement_mode: 1,
+                    },
+                });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "CharacterMovementComponent",
+            "ServerMoveOnlyRotation",
+            move |ctx, args| {
+                if args.len() < 3 {
+                    return Err(format!(
+                        "stock ServerMoveOnlyRotation expected 3 args, got {}",
+                        args.len()
+                    ));
+                }
+                let client_roll = match args[1] { PropValue::Byte(b) => b, _ => 0 };
+                let view = match args[2] { PropValue::UInt32(v) => v, _ => 0 };
+                let mut map = st.lock().unwrap();
+                let entry = map.entry(ctx.connection_id).or_default();
+                entry.server_move_only_rotation_count += 1;
+                entry.last_client_roll = client_roll;
+                entry.last_view = view;
+                entry.camera_pitch_and_yaw = view as i32;
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "CharacterMovementComponent",
+            "ServerMoveWithRotation",
+            move |ctx, args| {
+                if args.len() < 10 {
+                    return Err(format!(
+                        "stock ServerMoveWithRotation expected 10 args, got {}",
+                        args.len()
+                    ));
+                }
+                let timestamp = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
+                let in_accel = match args[1] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
+                let client_loc = match args[2] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
+                let compressed_flags = match args[3] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
+                let client_roll = match args[4] { PropValue::Byte(b) => b, _ => 0 };
+                let view = match args[5] { PropValue::UInt32(v) => v, _ => 0 };
+                let client_movement_base = match args[6] {
+                    PropValue::Object(g) if g.is_valid() => Some(u64::from(g.0)),
+                    _ => None,
+                };
+                let client_movement_mode = match args[8] { PropValue::Byte(b) => b, _ => 1 };
+                let rotation = match args[9] { PropValue::Rotator(r) => Some(r), _ => None };
+                {
+                    let mut map = st.lock().unwrap();
+                    let entry = map.entry(ctx.connection_id).or_default();
+                    entry.server_move_with_rotation_count += 1;
+                    entry.last_client_roll = client_roll;
+                    entry.last_view = view;
+                    entry.camera_pitch_and_yaw = view as i32;
+                    if rotation.is_some() { entry.last_rotation = rotation; }
+                }
+                q.lock().unwrap().push_back(PendingRpc::ServerMove {
+                    connection_id: ctx.connection_id,
+                    actor_guid: ctx.actor_guid,
+                    input: ServerMoveInput {
+                        timestamp,
+                        in_accel,
+                        client_loc,
+                        compressed_flags,
+                        client_roll,
+                        view,
+                        client_movement_base,
+                        client_movement_mode,
+                    },
+                });
+                Ok(())
+            },
+        );
+    }
+
     // 4. Wire inbound stock `AShooterPlayerController` RPCs:
     //    `ServerAcknowledgePossession (89)`, `ServerNotifyLoadedWorld (94)`,
     //    `ServerShortTimeout (101)`, `ServerUpdateCamera (104)`, `ServerCheat (116)`,
@@ -2897,6 +3106,85 @@ mod tests {
             )
             .unwrap();
 
+        // All 5 stock rotation RPCs (10, 11, 13, 14, 15) on the movement subobject.
+        let rot = Rotator::new(0.0, 45.0, 0.0);
+        for (name, args) in [
+            (
+                "ServerMoveDualOnlyRotation",
+                vec![
+                    PropValue::Float(0.40),
+                    PropValue::UInt32(0x1000),
+                    PropValue::Float(0.44),
+                    PropValue::Byte(1),
+                    PropValue::UInt32(0x2000),
+                ],
+            ),
+            (
+                "ServerMoveDualWithRotation",
+                vec![
+                    PropValue::Float(0.40),
+                    PropValue::Vector(Vec3::new(5.0, 0.0, 0.0)),
+                    PropValue::Byte(0),
+                    PropValue::UInt32(0x1000),
+                    PropValue::Float(0.44),
+                    PropValue::Vector(Vec3::new(10.0, 0.0, 0.0)),
+                    PropValue::Vector(Vec3::new(20.0, 20.0, 96.0)),
+                    PropValue::Byte(0),
+                    PropValue::Byte(2),
+                    PropValue::UInt32(0x3000),
+                    PropValue::Object(NetworkGuid::INVALID),
+                    PropValue::Name(NetName::Hardcoded(0)),
+                    PropValue::Byte(1),
+                    PropValue::Rotator(rot),
+                    PropValue::Rotator(rot),
+                ],
+            ),
+            (
+                "ServerMoveOldWithRotation",
+                vec![
+                    PropValue::Float(0.30),
+                    PropValue::Vector(Vec3::new(5.0, 0.0, 0.0)),
+                    PropValue::Byte(0),
+                    PropValue::Rotator(rot),
+                ],
+            ),
+            (
+                "ServerMoveOnlyRotation",
+                vec![PropValue::Float(0.46), PropValue::Byte(3), PropValue::UInt32(0x4000)],
+            ),
+            (
+                "ServerMoveWithRotation",
+                vec![
+                    PropValue::Float(0.48),
+                    PropValue::Vector(Vec3::new(10.0, 0.0, 0.0)),
+                    PropValue::Vector(Vec3::new(25.0, 20.0, 96.0)),
+                    PropValue::Byte(0),
+                    PropValue::Byte(4),
+                    PropValue::UInt32(0x5000),
+                    PropValue::Object(NetworkGuid::INVALID),
+                    PropValue::Name(NetName::Hardcoded(0)),
+                    PropValue::Byte(1),
+                    PropValue::Rotator(rot),
+                ],
+            ),
+        ] {
+            client
+                .send_bunch(
+                    char_ch
+                        .build_client_subobject_rpc_bunch(
+                            &mv_cache,
+                            guids.movement_component,
+                            name,
+                            &args,
+                            &mut cpm,
+                            &ccache,
+                        )
+                        .unwrap()
+                        .0,
+                )
+                .unwrap();
+        }
+
         for (_, pkt) in client.flush_net(t) {
             t += 0.01;
             let _ = srv.udp.net.on_udp_packet(peer, &pkt, t).unwrap();
@@ -2910,6 +3198,14 @@ mod tests {
             Some("/Game/Maps/TheIslandSubMaps/TheIsland")
         );
         assert!(rpc_st.camera_location.is_some());
+        assert_eq!(rpc_st.server_move_dual_only_rotation_count, 1);
+        assert_eq!(rpc_st.server_move_dual_with_rotation_count, 1);
+        assert_eq!(rpc_st.server_move_old_with_rotation_count, 1);
+        assert_eq!(rpc_st.server_move_only_rotation_count, 1);
+        assert_eq!(rpc_st.server_move_with_rotation_count, 1);
+        assert_eq!(rpc_st.last_view, 0x5000);
+        assert_eq!(rpc_st.last_client_roll, 4);
+        assert_eq!(rpc_st.last_rotation.map(|r| r.yaw), Some(45.0));
         assert_eq!(srv.udp.net.clients[&cid].acknowledged_pawn_guid, Some(guids.character));
 
         let pending = srv.drain_rpcs();
@@ -2918,6 +3214,15 @@ mod tests {
                 .iter()
                 .any(|r| matches!(r, PendingRpc::ServerMove { connection_id, .. } if *connection_id == cid)),
             "expected queued ServerMove from CharacterMovementComponent subobject RPC"
+        );
+        // ServerMove + DualWithRotation + OldWithRotation + WithRotation queue moves;
+        // the two OnlyRotation RPCs update view state only (no queued move above).
+        assert_eq!(
+            pending
+                .iter()
+                .filter(|r| matches!(r, PendingRpc::ServerMove { connection_id, .. } if *connection_id == cid))
+                .count(),
+            4
         );
         srv.a2s.stop();
     }
