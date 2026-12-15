@@ -63,6 +63,35 @@ pub enum JoinPhase {
     Failed { reason: String },
 }
 
+impl JoinPhase {
+    pub fn stage_key(&self) -> &'static str {
+        match self {
+            JoinPhase::Idle => "idle",
+            JoinPhase::QueryingServer => "querying",
+            JoinPhase::UpdatingPatch => "updating_patch",
+            JoinPhase::DownloadingMods { .. } => "downloading_mods",
+            JoinPhase::Connecting => "connecting",
+            JoinPhase::SigningSteamTicket => "steam_ticket",
+            JoinPhase::LoadingMods { .. } => "loading_mods",
+            JoinPhase::LoadingMap => "loading_map",
+            JoinPhase::Spawning => "spawning",
+            JoinPhase::Failed { .. } => "failed",
+        }
+    }
+}
+
+/// Recorded join-stage transition emitted to `ark-render-diag.jsonl` outside the lock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageTransition {
+    pub stage: &'static str,
+    pub prev_stage: Option<&'static str>,
+    pub prev_ms: u64,
+    pub elapsed_ms: u64,
+    pub map: String,
+    pub note: String,
+    pub milestones: Option<JoinPhaseMilestones>,
+}
+
 /// Per-phase durations (ms) recorded across the latest join attempt for session reports.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JoinPhaseMilestones {
@@ -116,8 +145,13 @@ pub struct JoinPhaseMachine {
     phase_entered_ms: u64,
     hide_after_ms: Option<u64>,
     assets_baseline: u64,
+    mods_ready: usize,
+    mods_total: usize,
+    mods_mb: u64,
+    mods_loaded: usize,
     current_milestones: JoinPhaseMilestones,
     last_completed: Option<JoinPhaseMilestones>,
+    pending_transitions: Vec<StageTransition>,
 }
 
 impl Default for JoinPhaseMachine {
@@ -130,13 +164,118 @@ impl Default for JoinPhaseMachine {
             phase_entered_ms: 0,
             hide_after_ms: None,
             assets_baseline: 0,
+            mods_ready: 0,
+            mods_total: 0,
+            mods_mb: 0,
+            mods_loaded: 0,
             current_milestones: JoinPhaseMilestones::default(),
             last_completed: None,
+            pending_transitions: Vec::new(),
         }
     }
 }
 
+/// Snapshot of a pending or failed join for 10 s pending pulses and unified `join_failure` events.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingJoinInfo {
+    pub stage: &'static str,
+    pub map: String,
+    pub elapsed_ms: u64,
+    pub stage_ms: u64,
+    pub mods_state: String,
+    pub mods_ready: usize,
+    pub mods_total: usize,
+    pub mods_mb: u64,
+    pub milestones: Option<JoinPhaseMilestones>,
+}
+
+/// Full join-failure context captured before the machine flips to `Failed`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailureContext {
+    pub stage: &'static str,
+    pub map: String,
+    pub elapsed_ms: u64,
+    pub stage_ms: u64,
+    pub bytes_read: u64,
+    pub stream_wire_bytes: u64,
+    pub stream_rate_bps: u64,
+    pub mods_state: String,
+    pub mods_ready: usize,
+    pub mods_total: usize,
+    pub mods_mb: u64,
+    pub milestones: Option<JoinPhaseMilestones>,
+}
+
+/// Tracks stream wire-byte rate across samples so a sudden failure still knows the last rate.
+#[derive(Clone, Debug, Default)]
+pub struct StreamRateTracker {
+    prev_ms: u64,
+    prev_wire: u64,
+    last_rate_bps: u64,
+    initialized: bool,
+}
+
+impl StreamRateTracker {
+    pub fn sample(&mut self, now_ms: u64, wire_bytes: u64) -> u64 {
+        if !self.initialized || wire_bytes < self.prev_wire {
+            self.initialized = true;
+            self.prev_ms = now_ms;
+            self.prev_wire = wire_bytes;
+            return self.last_rate_bps;
+        }
+        let dt = now_ms.saturating_sub(self.prev_ms);
+        if dt >= 500 {
+            let dw = wire_bytes.saturating_sub(self.prev_wire);
+            self.last_rate_bps = dw.saturating_mul(1_000) / dt;
+            self.prev_ms = now_ms;
+            self.prev_wire = wire_bytes;
+        }
+        self.last_rate_bps
+    }
+}
+
 impl JoinPhaseMachine {
+    pub fn drain_transitions(&mut self) -> Vec<StageTransition> {
+        std::mem::take(&mut self.pending_transitions)
+    }
+
+    pub fn mods_state_label(&self) -> String {
+        match &self.phase {
+            JoinPhase::DownloadingMods { ready, total, mb } => format!("downloading {ready}/{total} ({mb} MB)"),
+            JoinPhase::LoadingMods { mod_count } if *mod_count > 0 => format!("loading {mod_count} mods"),
+            JoinPhase::LoadingMods { .. } if self.mods_total > 0 => format!("loading {} mods", self.mods_total),
+            _ if self.mods_loaded > 0 => format!("loaded {} mods", self.mods_loaded),
+            _ if self.mods_total > 0 => {
+                if self.mods_ready >= self.mods_total {
+                    format!("{}/{} ready", self.mods_ready, self.mods_total)
+                } else {
+                    format!("{}/{} ({} MB)", self.mods_ready, self.mods_total, self.mods_mb)
+                }
+            }
+            _ => "none".to_string(),
+        }
+    }
+
+    /// Pending join snapshot while actively joining (not yet in-world or hiding).
+    pub fn pending_info(&self, now_ms: u64) -> Option<PendingJoinInfo> {
+        if !self.is_active() || self.hide_after_ms.is_some() {
+            return None;
+        }
+        let elapsed_ms = self.join_started_ms.map_or(0, |t0| now_ms.saturating_sub(t0));
+        let stage_ms = now_ms.saturating_sub(self.phase_entered_ms);
+        Some(PendingJoinInfo {
+            stage: self.phase.stage_key(),
+            map: self.map_name.clone(),
+            elapsed_ms,
+            stage_ms,
+            mods_state: self.mods_state_label(),
+            mods_ready: self.mods_ready,
+            mods_total: self.mods_total.max(self.mods_loaded),
+            mods_mb: self.mods_mb,
+            milestones: None,
+        })
+    }
+
     fn accumulate_current_phase(&mut self, now_ms: u64) {
         let dt = now_ms.saturating_sub(self.phase_entered_ms);
         match self.phase {
@@ -153,13 +292,40 @@ impl JoinPhaseMachine {
     }
 
     fn begin_or_advance(&mut self, next: JoinPhase, now_ms: u64, reset_timer: bool) {
-        if reset_timer || matches!(self.phase, JoinPhase::Idle | JoinPhase::Failed { .. }) {
+        let (prev_stage, prev_ms) = if reset_timer || matches!(self.phase, JoinPhase::Idle | JoinPhase::Failed { .. }) {
             self.join_started_ms = Some(now_ms);
             self.current_milestones = JoinPhaseMilestones::default();
             self.map_name.clear();
+            self.mods_ready = 0;
+            self.mods_total = 0;
+            self.mods_mb = 0;
+            self.mods_loaded = 0;
+            (None, 0)
         } else {
+            let prev = self.phase.stage_key();
+            let dt = now_ms.saturating_sub(self.phase_entered_ms);
             self.accumulate_current_phase(now_ms);
-        }
+            if matches!(self.phase, JoinPhase::DownloadingMods { .. }) && self.mods_total > 0 {
+                self.mods_ready = self.mods_total;
+            }
+            (Some(prev), dt)
+        };
+        let stage = next.stage_key();
+        let note = match &next {
+            JoinPhase::LoadingMods { mod_count } if *mod_count > 0 => format!("{mod_count} mods"),
+            JoinPhase::DownloadingMods { total, .. } if *total > 0 => format!("{total} mods"),
+            _ => String::new(),
+        };
+        let elapsed_ms = self.join_started_ms.map_or(0, |t0| now_ms.saturating_sub(t0));
+        self.pending_transitions.push(StageTransition {
+            stage,
+            prev_stage,
+            prev_ms,
+            elapsed_ms,
+            map: self.map_name.clone(),
+            note,
+            milestones: None,
+        });
         self.phase = next;
         self.phase_entered_ms = now_ms;
         self.hide_after_ms = None;
@@ -191,11 +357,17 @@ impl JoinPhaseMachine {
 
     pub fn on_downloading_mods(&mut self, ready: usize, total: usize, mb: u64, now_ms: u64) {
         if let JoinPhase::DownloadingMods { .. } = self.phase {
+            self.mods_ready = ready;
+            self.mods_total = total;
+            self.mods_mb = mb;
             self.phase = JoinPhase::DownloadingMods { ready, total, mb };
             self.hide_after_ms = None;
             return;
         }
         self.begin_or_advance(JoinPhase::DownloadingMods { ready, total, mb }, now_ms, false);
+        self.mods_ready = ready;
+        self.mods_total = total;
+        self.mods_mb = mb;
     }
 
     pub fn on_connecting(&mut self, target: &str, now_ms: u64) {
@@ -221,14 +393,26 @@ impl JoinPhaseMachine {
 
     pub fn on_loading_mods(&mut self, mod_count: usize, assets_opened_now: u64, now_ms: u64) {
         if let JoinPhase::LoadingMods { mod_count: prev } = self.phase {
-            if mod_count > 0 && prev == 0 {
-                self.phase = JoinPhase::LoadingMods { mod_count };
+            if mod_count > 0 {
+                self.mods_loaded = mod_count;
+                if self.mods_total == 0 {
+                    self.mods_total = mod_count;
+                }
+                if prev == 0 {
+                    self.phase = JoinPhase::LoadingMods { mod_count };
+                }
             }
             self.hide_after_ms = None;
             return;
         }
         self.assets_baseline = assets_opened_now;
         self.begin_or_advance(JoinPhase::LoadingMods { mod_count }, now_ms, false);
+        if mod_count > 0 {
+            self.mods_loaded = mod_count;
+            if self.mods_total == 0 {
+                self.mods_total = mod_count;
+            }
+        }
     }
 
     pub fn on_loading_map(&mut self, map: &str, assets_opened_now: u64, now_ms: u64) {
@@ -258,16 +442,50 @@ impl JoinPhaseMachine {
     }
 
     pub fn on_failed(&mut self, reason: &str, now_ms: u64) {
+        let _ = self.fail_and_snapshot(reason, now_ms, true);
+    }
+
+    pub fn fail_and_snapshot(&mut self, reason: &str, now_ms: u64, emit_transition: bool) -> PendingJoinInfo {
+        let active_stage = self.phase.stage_key();
+        let prev_stage = (!matches!(self.phase, JoinPhase::Idle | JoinPhase::Failed { .. })).then_some(active_stage);
+        let stage_ms = prev_stage.map_or(0, |_| now_ms.saturating_sub(self.phase_entered_ms));
+        let mods_state = self.mods_state_label();
+        let (mods_ready, mods_total, mods_mb) = (self.mods_ready, self.mods_total.max(self.mods_loaded), self.mods_mb);
         self.accumulate_current_phase(now_ms);
-        if let Some(t0) = self.join_started_ms {
-            self.current_milestones.total_ms = now_ms.saturating_sub(t0);
+        let elapsed_ms = self.join_started_ms.map_or(0, |t0| now_ms.saturating_sub(t0));
+        if self.join_started_ms.is_some() {
+            self.current_milestones.total_ms = elapsed_ms;
             self.current_milestones.failed = true;
             self.last_completed = Some(self.current_milestones.clone());
         }
         let short = truncate_reason(reason, 64);
+        if emit_transition {
+            self.pending_transitions.push(StageTransition {
+                stage: "failed",
+                prev_stage,
+                prev_ms: stage_ms,
+                elapsed_ms,
+                map: self.map_name.clone(),
+                note: short.clone(),
+                milestones: self.last_completed.clone(),
+            });
+        }
+        let map = self.map_name.clone();
+        let milestones = self.last_completed.clone();
         self.phase = JoinPhase::Failed { reason: short };
         self.phase_entered_ms = now_ms;
         self.hide_after_ms = Some(now_ms.saturating_add(FAILURE_SHOW_MS));
+        PendingJoinInfo {
+            stage: prev_stage.unwrap_or("idle"),
+            map,
+            elapsed_ms,
+            stage_ms,
+            mods_state,
+            mods_ready,
+            mods_total,
+            mods_mb,
+            milestones,
+        }
     }
 
     /// Processes periodic `poll_diag_context` updates (`in_body` and return-to-MainMenu auto-hide).
@@ -279,12 +497,24 @@ impl JoinPhaseMachine {
                     self.map_name = clean.clone();
                     self.current_milestones.map = clean;
                 }
+                let prev_stage = Some(self.phase.stage_key());
+                let prev_ms = now_ms.saturating_sub(self.phase_entered_ms);
                 self.accumulate_current_phase(now_ms);
-                if let Some(t0) = self.join_started_ms {
-                    self.current_milestones.total_ms = now_ms.saturating_sub(t0);
+                let elapsed_ms = self.join_started_ms.map_or(0, |t0| now_ms.saturating_sub(t0));
+                if self.join_started_ms.is_some() {
+                    self.current_milestones.total_ms = elapsed_ms;
                     self.current_milestones.failed = false;
                     self.last_completed = Some(self.current_milestones.clone());
                 }
+                self.pending_transitions.push(StageTransition {
+                    stage: "in_world",
+                    prev_stage,
+                    prev_ms,
+                    elapsed_ms,
+                    map: self.map_name.clone(),
+                    note: String::new(),
+                    milestones: self.last_completed.clone(),
+                });
                 if !matches!(self.phase, JoinPhase::Spawning) {
                     self.phase = JoinPhase::Spawning;
                     self.phase_entered_ms = now_ms;
@@ -461,15 +691,171 @@ fn truncate_reason(s: &str, max_chars: usize) -> String {
 // ---------------------------------------------------------------------------
 
 static MACHINE: OnceLock<Mutex<JoinPhaseMachine>> = OnceLock::new();
+static RATE_TRACKER: Mutex<StreamRateTracker> = Mutex::new(StreamRateTracker {
+    prev_ms: 0,
+    prev_wire: 0,
+    last_rate_bps: 0,
+    initialized: false,
+});
+
+const PENDING_PULSE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+static PULSE_STARTED: AtomicBool = AtomicBool::new(false);
+static PULSE_STOP: OnceLock<(Mutex<bool>, std::sync::Condvar)> = OnceLock::new();
+static PULSE_THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+fn pulse_signal() -> &'static (Mutex<bool>, std::sync::Condvar) {
+    PULSE_STOP.get_or_init(|| (Mutex::new(false), std::sync::Condvar::new()))
+}
+
+fn sample_io(now_ms: u64) -> (u64, u64, u64) {
+    let fs_read = crate::loadfix::file_index_stats().total_bytes_read;
+    let (wire, served) = crate::loadfix::stream_file::quick_io_stats().unwrap_or((0, 0));
+    let bytes_read = fs_read.max(served);
+    let rate_bps = RATE_TRACKER
+        .lock()
+        .map(|mut t| t.sample(now_ms, wire))
+        .unwrap_or(0);
+    (bytes_read, wire, rate_bps)
+}
+
+fn emit_pending_pulse() {
+    let now_ms = crate::diag::elapsed_ms();
+    let Some(info) = machine().lock().ok().and_then(|m| m.pending_info(now_ms)) else {
+        return;
+    };
+    let (bytes_read, wire, rate_bps) = sample_io(now_ms);
+    let mut msg = format!(
+        "pending {} ({:.1}s in stage, {:.1}s total, read {:.1} MB, stream {:.2} MB/s, mods {})",
+        info.stage,
+        info.stage_ms as f64 / 1000.0,
+        info.elapsed_ms as f64 / 1000.0,
+        bytes_read as f64 / 1_048_576.0,
+        rate_bps as f64 / 1_048_576.0,
+        info.mods_state,
+    );
+    if !info.map.is_empty() {
+        msg = format!("pending {} {} ({:.1}s in stage, {:.1}s total, read {:.1} MB, stream {:.2} MB/s, mods {})",
+            info.stage,
+            info.map,
+            info.stage_ms as f64 / 1000.0,
+            info.elapsed_ms as f64 / 1000.0,
+            bytes_read as f64 / 1_048_576.0,
+            rate_bps as f64 / 1_048_576.0,
+            info.mods_state,
+        );
+    }
+    let mut extra = format!(
+        "\"stage\":\"{}\",\"pending\":true,\"elapsed_ms\":{},\"stage_ms\":{},\"bytes_read\":{},\"stream_wire_bytes\":{},\"stream_rate_bps\":{},\"mods_state\":\"{}\",\"mods_ready\":{},\"mods_total\":{},\"mods_mb\":{}",
+        info.stage,
+        info.elapsed_ms,
+        info.stage_ms,
+        bytes_read,
+        wire,
+        rate_bps,
+        crate::diag::json_escape(&info.mods_state),
+        info.mods_ready,
+        info.mods_total,
+        info.mods_mb,
+    );
+    if !info.map.is_empty() {
+        extra.push_str(&format!(",\"map\":\"{}\"", crate::diag::json_escape(&info.map)));
+    }
+    crate::diag::event("join_stage", &msg, &extra);
+}
+
+/// Off-thread 10 s pulse while a join is pending: keeps logging even when GameThread and RHI
+/// are blocked inside synchronous `LoadGameMods` / `LoadMap` or a pending network timeout.
+fn ensure_pending_pulse_thread() {
+    if crate::host::is_deactivated() || PULSE_STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let handle = std::thread::Builder::new()
+        .name("openark-join-pulse".into())
+        .spawn(|| {
+            let (lock, cv) = pulse_signal();
+            let mut stopped = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut last_pulse = std::time::Instant::now();
+            loop {
+                if *stopped || crate::host::is_deactivated() {
+                    break;
+                }
+                let wait_for = PENDING_PULSE_INTERVAL.saturating_sub(last_pulse.elapsed());
+                let (guard, _) = cv.wait_timeout(stopped, wait_for).unwrap_or_else(|e| e.into_inner());
+                stopped = guard;
+                if *stopped || crate::host::is_deactivated() {
+                    break;
+                }
+                if last_pulse.elapsed() < PENDING_PULSE_INTERVAL {
+                    continue;
+                }
+                last_pulse = std::time::Instant::now();
+                drop(stopped);
+                emit_pending_pulse();
+                stopped = lock.lock().unwrap_or_else(|e| e.into_inner());
+            }
+        })
+        .ok();
+    if let (Some(h), Ok(mut slot)) = (handle, PULSE_THREAD.lock()) {
+        *slot = Some(h);
+    }
+}
 
 fn machine() -> &'static Mutex<JoinPhaseMachine> {
     MACHINE.get_or_init(|| Mutex::new(JoinPhaseMachine::default()))
 }
 
+fn emit_transition(tr: &StageTransition) {
+    let now_ms = crate::diag::elapsed_ms();
+    let (bytes_read, wire, rate_bps) = sample_io(now_ms);
+    let mut msg = String::from(tr.stage);
+    if !tr.map.is_empty() {
+        msg.push(' ');
+        msg.push_str(&tr.map);
+    }
+    if !tr.note.is_empty() {
+        msg.push_str(": ");
+        msg.push_str(&tr.note);
+    }
+    if let Some(prev) = tr.prev_stage {
+        msg.push_str(&format!(" (prev {prev} {:.1}s, total {:.1}s)", tr.prev_ms as f64 / 1000.0, tr.elapsed_ms as f64 / 1000.0));
+    }
+    let mut extra = format!(
+        "\"stage\":\"{}\",\"elapsed_ms\":{},\"prev_ms\":{},\"bytes_read\":{},\"stream_wire_bytes\":{},\"stream_rate_bps\":{}",
+        tr.stage, tr.elapsed_ms, tr.prev_ms, bytes_read, wire, rate_bps,
+    );
+    if let Some(prev) = tr.prev_stage {
+        extra.push_str(&format!(",\"prev_stage\":\"{prev}\""));
+    }
+    if !tr.map.is_empty() {
+        extra.push_str(&format!(",\"map\":\"{}\"", crate::diag::json_escape(&tr.map)));
+    }
+    if let Some(ms) = &tr.milestones {
+        extra.push_str(&format!(
+            ",\"query_ms\":{},\"update_ms\":{},\"modsync_ms\":{},\"connect_ms\":{},\"steam_ticket_ms\":{},\"load_mods_ms\":{},\"load_map_ms\":{},\"spawn_ms\":{},\"total_ms\":{},\"failed\":{}",
+            ms.query_ms, ms.update_ms, ms.modsync_ms, ms.connect_ms, ms.steam_ticket_ms,
+            ms.load_mods_ms, ms.load_map_ms, ms.spawn_ms, ms.total_ms, ms.failed,
+        ));
+    }
+    crate::diag::event("join_stage", &msg, &extra);
+    if matches!(tr.stage, "connecting" | "loading_mods" | "loading_map" | "spawning" | "in_world" | "failed") {
+        crate::loadfix::stream_file::log_stage_snapshot(tr.stage, &tr.map);
+    }
+}
+
 fn with_machine(f: impl FnOnce(&mut JoinPhaseMachine)) {
-    if let Ok(mut m) = machine().lock() {
+    let (active, transitions) = if let Ok(mut m) = machine().lock() {
         f(&mut m);
-        crate::focusfix::set_join_active(m.is_active());
+        let active = m.is_active();
+        crate::focusfix::set_join_active(active);
+        (active, m.drain_transitions())
+    } else {
+        (false, Vec::new())
+    };
+    if active {
+        ensure_pending_pulse_thread();
+    }
+    for tr in transitions {
+        emit_transition(&tr);
     }
 }
 
@@ -519,6 +905,46 @@ pub fn on_join_failed(reason: &str) {
     crate::loadfix::set_mem_cache_enabled(false);
     let now = crate::diag::elapsed_ms();
     with_machine(|m| m.on_failed(reason, now));
+}
+
+/// Captures the active join stage, timings, I/O totals, stream rate and mods state BEFORE
+/// flipping to `Failed`, so `diag::failures` emits one complete `net_failure`/`travel_failure` event.
+pub fn on_join_failed_context(reason: &str) -> FailureContext {
+    crate::loadfix::set_mem_cache_enabled(false);
+    let now = crate::diag::elapsed_ms();
+    let info = if let Ok(mut m) = machine().lock() {
+        let info = m.fail_and_snapshot(reason, now, false);
+        crate::focusfix::set_join_active(false);
+        info
+    } else {
+        PendingJoinInfo {
+            stage: "idle",
+            map: String::new(),
+            elapsed_ms: 0,
+            stage_ms: 0,
+            mods_state: "none".into(),
+            mods_ready: 0,
+            mods_total: 0,
+            mods_mb: 0,
+            milestones: None,
+        }
+    };
+    let (bytes_read, stream_wire_bytes, stream_rate_bps) = sample_io(now);
+    crate::loadfix::stream_file::log_stage_snapshot("failed", &info.map);
+    FailureContext {
+        stage: info.stage,
+        map: info.map,
+        elapsed_ms: info.elapsed_ms,
+        stage_ms: info.stage_ms,
+        bytes_read,
+        stream_wire_bytes,
+        stream_rate_bps,
+        mods_state: info.mods_state,
+        mods_ready: info.mods_ready,
+        mods_total: info.mods_total,
+        mods_mb: info.mods_mb,
+        milestones: info.milestones,
+    }
 }
 
 pub fn on_game_context(map: &str, loading: bool, in_body: bool) {
@@ -760,6 +1186,15 @@ pub fn on_deactivate() {
     let ev = OVERLAY_STOP_EVENT.swap(0, std::sync::atomic::Ordering::AcqRel) as *mut c_void;
     if !ev.is_null() {
         unsafe { CloseHandle(ev) };
+    }
+    if let Some((lock, cv)) = PULSE_STOP.get() {
+        if let Ok(mut stop) = lock.lock() {
+            *stop = true;
+            cv.notify_all();
+        }
+    }
+    if let Some(h) = PULSE_THREAD.lock().ok().and_then(|mut g| g.take()) {
+        let _ = h.join();
     }
     crate::focusfix::set_join_active(false);
 }
@@ -1398,7 +1833,7 @@ mod tests {
         assert!(m.render_view(28_999, 480, 120).is_some());
         assert!(m.render_view(29_000, 480, 120).is_none());
 
-        let ms = m.last_milestones().unwrap();
+        let ms = m.last_milestones().unwrap().clone();
         assert_eq!(ms.map, "TheIsland");
         assert_eq!(ms.query_ms, 1_000);
         assert_eq!(ms.update_ms, 1_000);
@@ -1410,6 +1845,16 @@ mod tests {
         assert_eq!(ms.spawn_ms, 2_000);
         assert_eq!(ms.total_ms, 26_000);
         assert!(!ms.failed);
+
+        let trs = m.drain_transitions();
+        let stages: Vec<&str> = trs.iter().map(|t| t.stage).collect();
+        assert_eq!(
+            stages,
+            ["querying", "updating_patch", "downloading_mods", "connecting", "steam_ticket", "loading_mods", "loading_map", "spawning", "in_world"]
+        );
+        let done = trs.last().unwrap();
+        assert_eq!((done.prev_stage, done.prev_ms, done.elapsed_ms), (Some("spawning"), 2_000, 26_000));
+        assert_eq!(done.milestones.as_ref(), Some(&ms));
     }
 
     #[test]
@@ -1428,6 +1873,29 @@ mod tests {
         m.on_game_context("MainMenu", false, false, 35_000);
         assert!(m.render_view(37_999, 0, 0).is_some());
         assert!(m.render_view(38_000, 0, 0).is_none());
+    }
+
+    #[test]
+    fn pending_info_failure_snapshot_and_rate_tracker_preserve_context() {
+        let mut m = JoinPhaseMachine::default();
+        m.on_downloading_mods(3, 8, 210, 1_000);
+        m.on_connecting("1.2.3.4:7777", 11_000);
+        m.on_loading_map("TheIsland", 0, 15_000);
+        let p = m.pending_info(25_000).unwrap();
+        assert_eq!((p.stage, p.map.as_str(), p.elapsed_ms, p.stage_ms), ("loading_map", "TheIsland", 24_000, 10_000));
+        assert_eq!((p.mods_state.as_str(), p.mods_ready, p.mods_total, p.mods_mb), ("8/8 ready", 8, 8, 210));
+
+        let f = m.fail_and_snapshot("ConnectionLost: connection to the host has been lost", 35_000, false);
+        assert_eq!((f.stage, f.map.as_str(), f.elapsed_ms, f.stage_ms), ("loading_map", "TheIsland", 34_000, 20_000));
+        assert_eq!(f.mods_state, "8/8 ready");
+        assert!(f.milestones.as_ref().is_some_and(|ms| ms.failed && ms.total_ms == 34_000 && ms.load_map_ms == 20_000));
+        assert!(m.pending_info(36_000).is_none());
+
+        let mut rt = StreamRateTracker::default();
+        assert_eq!(rt.sample(1_000, 1_000_000), 0);
+        assert_eq!(rt.sample(3_000, 5_000_000), 2_000_000); // 4 MB / 2 s
+        // Sub-500 ms sample right at failure preserves the last measured rate.
+        assert_eq!(rt.sample(3_050, 5_000_000), 2_000_000);
     }
 
     #[test]

@@ -317,16 +317,19 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
         }
     }
     let ms = elapsed_ms();
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
     let line = if extra_json_fields.is_empty() {
         format!(
-            "{{\"t_ms\":{ms},\"tid\":{tid},\"kind\":\"{}\",\"msg\":\"{}\"}}\n",
+            "{{\"t_ms\":{ms},\"ts\":{ts},\"tid\":{tid},\"kind\":\"{}\",\"msg\":\"{}\"}}\n",
             json_escape(kind),
             json_escape(msg)
         )
     } else {
         format!(
-            "{{\"t_ms\":{ms},\"tid\":{tid},\"kind\":\"{}\",\"msg\":\"{}\",{extra_json_fields}}}\n",
+            "{{\"t_ms\":{ms},\"ts\":{ts},\"tid\":{tid},\"kind\":\"{}\",\"msg\":\"{}\",{extra_json_fields}}}\n",
             json_escape(kind),
             json_escape(msg)
         )

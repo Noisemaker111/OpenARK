@@ -87,7 +87,7 @@ fn sanitize_caps_and_scrubs_every_text_field() {
     e.stats = (0..50).map(|i| (format!("k{i:02}"), i as f64)).collect();
     e.stats.insert("bad key!".into(), 1.0);
     e.stats.insert("nan".into(), f64::NAN);
-    r.events = vec![e; 100];
+    r.events = vec![e; MAX_EVENTS + 40];
     r.sanitize(&Scrubber::new(["you"]));
     assert_eq!(r.payload_sha, None);
     assert_eq!(r.events.len(), MAX_EVENTS);
@@ -98,6 +98,40 @@ fn sanitize_caps_and_scrubs_every_text_field() {
     assert_eq!(e.stats.len(), MAX_STATS);
     assert!(!e.stats.contains_key("bad key!") && !e.stats.contains_key("nan"));
     assert_eq!(r.validate(), Ok(()));
+}
+
+#[test]
+fn new_kinds_validate_and_urgency_rules() {
+    let mut r = report();
+    r.events = vec![
+        DiagEvent::new("app_step", 1, "click Join"),
+        DiagEvent::new("app_error", 2, "Steam not running"),
+        DiagEvent::new("app_freeze", 3, "UI thread blocked 2.4 s"),
+        DiagEvent::new("join_stage", 4, "loading_map TheIsland"),
+        DiagEvent::new("mods_progress", 5, "2/8 ready, 140 MB"),
+    ];
+    assert_eq!(r.validate(), Ok(()));
+    assert!(!r.events[0].is_urgent());
+    assert!(r.events[1].is_urgent());
+    assert!(r.events[2].is_urgent());
+    assert!(!r.events[3].is_urgent());
+    assert!(!r.events[4].is_urgent());
+
+    let mut switch_on = DiagEvent::new("app_step", 6, "Diagnostics enabled");
+    switch_on.detail = Some("switch_on".into());
+    assert!(switch_on.is_urgent());
+
+    let mut stuck = DiagEvent::new("join_stage", 7, "stuck in connecting");
+    stuck.detail = Some("stuck".into());
+    assert!(stuck.is_urgent());
+
+    let mut stalled = DiagEvent::new("mods_progress", 8, "mods stalled at 0/8");
+    stalled.detail = Some("stalled".into());
+    assert!(stalled.is_urgent());
+
+    let mut big_hitch = DiagEvent::new("hitches", 9, "1 hitches, worst 103900 ms");
+    big_hitch.stats.insert("max_ms".into(), 103_900.0);
+    assert!(big_hitch.is_urgent());
 }
 
 #[cfg(feature = "serde")]

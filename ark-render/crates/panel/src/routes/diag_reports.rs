@@ -1,8 +1,8 @@
 //! Opt-in diagnostics ingest (`POST /api/diag-report`) and the server's own crash/restart reports.
 //!
 //! Clients (`installer/src/diagnostics`) send `ark_contracts::diag_report::DiagReport` JSON with
-//! no auth secret, so the route defends itself: 64 KiB body cap, strict schema (unknown fields
-//! rejected), scrubbed again here, 30 reports/hour per address, 32 MiB per day on disk, files
+//! no auth secret, so the route defends itself: 256 KiB body cap, strict schema (unknown fields
+//! rejected), scrubbed again here, 240 reports/hour per address, 256 MiB per day on disk, files
 //! older than 30 days pruned. Storage is append-only JSON lines, one file per UTC day:
 //! `<ark_dir>/diag-reports/YYYY-MM-DD.jsonl`, each line `{"received_at":<unix>,"report":{..}}`.
 //! The sender's address is used for the rate limit only and never stored.
@@ -10,7 +10,7 @@
 //! Servers report the same way without HTTP: the status poller calls [`note_map_states`], and a
 //! map that leaves `online` with no panel job or stop request behind it becomes a
 //! `server_restart` report (`detail` = `crash` when the log tail shows a crash line).
-//! Read with `ark diag-reports [--since 24h|7d|<unix>] [--crash] [--limit N] [--json]`
+//! Read with `ark diag-reports [--since 24h|7d|<unix>] [--install <id>] [--crash] [--limit N] [--json]`
 //! (`openark diag-reports` runs it over SSH).
 use crate::auth::client_ip;
 use crate::config::Config;
@@ -28,8 +28,10 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-pub const PER_IP_PER_HOUR: u32 = 30;
-pub const MAX_DAY_BYTES: u64 = 32 << 20;
+/// 60 routine reports/h + urgent bursts (and multiple players behind one NAT IP).
+pub const PER_IP_PER_HOUR: u32 = 240;
+/// Sized from real 1 h Tiny sessions (~0.3-0.8 MiB/h per active player).
+pub const MAX_DAY_BYTES: u64 = 256 << 20;
 pub const KEEP_DAYS: i64 = 30;
 
 static RATE: Mutex<Option<HashMap<IpAddr, (u32, u64)>>> = Mutex::new(None);
@@ -210,6 +212,11 @@ pub fn parse_since(s: &str, now: u64) -> Result<u64, String> {
 
 /// Stored lines received at or after `since`, newest first.
 pub fn read(dir: &Path, since: u64, crash_only: bool, limit: usize) -> Vec<Value> {
+    read_filtered(dir, since, crash_only, None, limit)
+}
+
+/// Stored lines received at or after `since`, optionally filtered to one `install_id`, newest first.
+pub fn read_filtered(dir: &Path, since: u64, crash_only: bool, install: Option<&str>, limit: usize) -> Vec<Value> {
     let first = day_name(since);
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
@@ -226,6 +233,11 @@ pub fn read(dir: &Path, since: u64, crash_only: bool, limit: usize) -> Vec<Value
             let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
             if v["received_at"].as_u64().unwrap_or(0) < since {
                 continue;
+            }
+            if let Some(want) = install {
+                if v["report"]["install_id"].as_str() != Some(want) {
+                    continue;
+                }
             }
             if crash_only {
                 let Ok(r) = serde_json::from_value::<DiagReport>(v["report"].clone()) else { continue };
@@ -245,17 +257,19 @@ pub fn read(dir: &Path, since: u64, crash_only: bool, limit: usize) -> Vec<Value
 pub fn cmd(c: &Config, args: &[&str]) -> Result<(), String> {
     let now = util::now_unix();
     let (mut since, mut crash, mut json_out, mut limit) = (now.saturating_sub(86_400), false, false, 200usize);
+    let mut install: Option<String> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match *a {
             "--since" => since = parse_since(it.next().ok_or("--since needs a value")?, now)?,
+            "--install" => install = Some(it.next().ok_or("--install needs a value")?.to_string()),
             "--crash" => crash = true,
             "--json" => json_out = true,
             "--limit" => limit = it.next().and_then(|v| v.parse().ok()).ok_or("--limit needs a number")?,
-            other => return Err(format!("unknown argument {other}\nusage: ark diag-reports [--since 24h|7d|<unix>] [--crash] [--limit N] [--json]")),
+            other => return Err(format!("unknown argument {other}\nusage: ark diag-reports [--since 24h|7d|<unix>] [--install <id>] [--crash] [--limit N] [--json]")),
         }
     }
-    let rows = read(&reports_dir(c), since, crash, limit);
+    let rows = read_filtered(&reports_dir(c), since, crash, install.as_deref(), limit);
     if json_out {
         println!("{}", Value::Array(rows));
         return Ok(());

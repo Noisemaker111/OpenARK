@@ -116,3 +116,49 @@ fn since_accepts_durations_and_unix_times() {
     assert!(parse_since("soon", 5).is_err());
     assert!(parse_since("3w", 5).is_err());
 }
+
+#[test]
+fn accept_handles_old_client_and_new_kinds_and_filters_by_install() {
+    // Old v0.1.17 payload (minimal fields, legacy kind) still passes unchanged.
+    let old = json!({
+        "schema": 1,
+        "source": "client",
+        "install_id": "dr-0000000000000001",
+        "app_version": "v0.1.17",
+        "mode": "tiny",
+        "sent_at": 100,
+        "events": [{ "kind": "hitches", "at": 100, "summary": "2 hitches" }]
+    })
+    .to_string();
+    let old_r = accept(old.as_bytes()).unwrap();
+    assert_eq!(old_r.app_version, "v0.1.17");
+
+    // New client payload with all new kinds passes and scrubs.
+    let new = json!({
+        "schema": 1,
+        "source": "client",
+        "install_id": "dr-0000000000000002",
+        "app_version": "v0.1.18",
+        "mode": "app",
+        "sent_at": 105,
+        "events": [
+            { "kind": "app_step", "at": 101, "summary": "Diagnostics enabled", "detail": "switch_on" },
+            { "kind": "app_error", "at": 102, "summary": "fail at 10.0.0.1" },
+            { "kind": "app_freeze", "at": 103, "summary": "UI thread blocked 2.4 s", "stats": { "blocked_ms": 2400.0 } },
+            { "kind": "join_stage", "at": 104, "map": "TheIsland", "summary": "loading_map", "detail": "loading_map" },
+            { "kind": "mods_progress", "at": 105, "summary": "2/8 ready", "detail": "progress" }
+        ]
+    })
+    .to_string();
+    let new_r = accept(new.as_bytes()).unwrap();
+    assert_eq!(new_r.events[1].summary, "fail at <ip>");
+
+    let dir = temp_dir("install-filter");
+    let t = 1_765_000_000u64;
+    append(&dir, &old_r, t).unwrap();
+    append(&dir, &new_r, t + 5).unwrap();
+    let only_new = read_filtered(&dir, t - 60, false, Some("dr-0000000000000002"), 100);
+    assert_eq!(only_new.len(), 1);
+    assert_eq!(only_new[0]["report"]["install_id"], "dr-0000000000000002");
+    let _ = std::fs::remove_dir_all(&dir);
+}

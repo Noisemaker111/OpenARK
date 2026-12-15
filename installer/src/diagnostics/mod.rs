@@ -20,12 +20,31 @@ use crate::patcher::{inspect_status, PatcherConfig};
 use ark_contracts::diag_report::{scrub::Scrubber, DiagEvent, DiagReport, SCHEMA};
 use queue::DiagState;
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
-/// Background cadence in the app: first look 30 s after start, then every 10 min.
-pub const FIRST_COLLECT: Duration = Duration::from_secs(30);
-pub const COLLECT_EVERY: Duration = Duration::from_secs(600);
+/// Background cadence in the app: first look 1 s after start, poll every 5 s for urgent events
+/// (switch-on, crash, error, freeze, stuck stage), routine sends every 60 s while something
+/// changed, nothing when idle.
+pub const FIRST_COLLECT: Duration = Duration::from_secs(1);
+pub const POLL_EVERY: Duration = Duration::from_secs(5);
+pub const COLLECT_EVERY: Duration = Duration::from_secs(60);
 const SEND_TIMEOUT_SECS: u64 = 10;
+
+static WAKE: OnceLock<(Mutex<u64>, Condvar)> = OnceLock::new();
+
+fn wake_pair() -> &'static (Mutex<u64>, Condvar) {
+    WAKE.get_or_init(|| (Mutex::new(0), Condvar::new()))
+}
+
+/// Wake the background diagnostics thread immediately (called on switch-on, app errors, freezes).
+pub fn wake_background() {
+    let (lock, cv) = wake_pair();
+    if let Ok(mut seq) = lock.lock() {
+        *seq = seq.wrapping_add(1);
+        cv.notify_all();
+    }
+}
 
 fn state_path() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK").join("diagnostics.json"))
@@ -95,10 +114,30 @@ pub fn turn_on(st: &mut DiagState, installs: &[Install], now: u64) {
         st.install_id = new_install_id();
     }
     st.enabled = true;
+    st.app_log_cursor = Some(crate::app_crash::log_len());
     for i in installs {
         st.cursors.insert(key(&i.win64), collect::diag_len(&i.win64));
         st.crash_after.insert(key(&i.win64), now);
     }
+}
+
+/// Immediate `app_step` (`switch_on`) report sent as soon as the player turns diagnostics on.
+pub fn switch_on_report(st: &DiagState, now: u64, scrubber: &Scrubber) -> DiagReport {
+    let mut ev = DiagEvent::new("app_step", now, format!("Diagnostics enabled (app {})", crate::releases::VERSION));
+    ev.detail = Some("switch_on".into());
+    let mut report = DiagReport {
+        schema: SCHEMA,
+        source: "client".into(),
+        install_id: st.install_id.clone(),
+        app_version: crate::releases::VERSION.to_string(),
+        payload_version: None,
+        payload_sha: None,
+        mode: "app".into(),
+        sent_at: now,
+        events: vec![ev],
+    };
+    report.sanitize(scrubber);
+    report
 }
 
 /// App Home "Send diagnostics" switch: flip consent; returns the new state and the line to show.
@@ -106,12 +145,17 @@ pub fn toggle(cfg: &PatcherConfig, game: Game) -> Result<(bool, &'static str), S
     let mut st = load();
     if st.enabled {
         st.turn_off();
+        save(&st)?;
     } else {
-        turn_on(&mut st, &installs(cfg, game), now_unix());
+        let now = now_unix();
+        turn_on(&mut st, &installs(cfg, game), now);
+        let scrubber = local_scrubber(cfg);
+        st.enqueue(switch_on_report(&st, now, &scrubber));
+        save(&st)?;
+        wake_background();
     }
-    save(&st)?;
     Ok(if st.enabled {
-        (true, "Diagnostics on: crashes, join failures, hitches and stream stats are sent without names, ids, IPs or passwords.")
+        (true, "Diagnostics on: app steps, crashes, freezes, join stages, mods, hitches and stream stats are sent without names, ids, IPs or passwords.")
     } else {
         (false, "Diagnostics off. Nothing is collected or sent.")
     })
@@ -148,18 +192,33 @@ fn payload_sha(win64: &Path, version: Option<u64>) -> Option<String> {
     serde_json::from_slice::<serde_json::Value>(&raw).ok()?["sha256"].as_str().map(str::to_ascii_lowercase)
 }
 
-/// Read what is new for every install, queue one scrubbed report per install that has events.
-/// With `advance == false` the cursors stay put (dry run). Returns the reports built.
+/// Read what is new for every install (plus stuck-stage alerts while ARK runs), queue one
+/// scrubbed report per install that has events. With `advance == false` the cursors stay put.
 pub fn collect_into(st: &mut DiagState, installs: &[Install], scrubber: &Scrubber, now: SystemTime, advance: bool) -> Vec<DiagReport> {
+    collect_into_with_running(st, installs, scrubber, now, advance, crate::steam::process_running("ShooterGame.exe"))
+}
+
+pub fn collect_into_with_running(
+    st: &mut DiagState,
+    installs: &[Install],
+    scrubber: &Scrubber,
+    now: SystemTime,
+    advance: bool,
+    ark_running: bool,
+) -> Vec<DiagReport> {
     let t = collect::unix(now);
     let mut built = Vec::new();
     for inst in installs {
         let k = key(&inst.win64);
         let cursor = st.cursors.get(&k).copied().unwrap_or_else(|| collect::diag_len(&inst.win64));
         let (lines, next) = collect::read_new_diag(&inst.win64, cursor);
+        let mut watch = st.stage_state.get(&k).cloned().unwrap_or_default();
         let mut w = collect::Window::default();
+        w.seed_from_watch(&watch);
         w.feed(&lines, t);
+        w.update_watch(&mut watch);
         let mut w = w.finish(t);
+        w.events.extend(collect::check_stuck(&mut watch, ark_running, t));
         let after = st.crash_after.get(&k).copied().unwrap_or(t);
         let mut crash_at = after;
         if let Some((mut ev, at)) = collect::new_crash(&inst.win64, after, w.exe_base, now) {
@@ -169,11 +228,13 @@ pub fn collect_into(st: &mut DiagState, installs: &[Install], scrubber: &Scrubbe
         }
         if advance {
             st.cursors.insert(k.clone(), next);
-            st.crash_after.insert(k, crash_at);
+            st.crash_after.insert(k.clone(), crash_at);
+            st.stage_state.insert(k, watch);
         }
         if w.events.is_empty() {
             continue;
         }
+        w.events.sort_by_key(|e| e.at);
         let version = w.payload_version.or_else(|| crate::api::paths::active_payload_version(&inst.win64));
         let mut report = DiagReport {
             schema: SCHEMA,
@@ -190,6 +251,40 @@ pub fn collect_into(st: &mut DiagState, installs: &[Install], scrubber: &Scrubbe
         built.push(report);
     }
     built
+}
+
+/// Read new `app.log` lines (steps, UI errors, freezes) into one scrubbed `mode = "app"` report.
+pub fn collect_app_log(st: &mut DiagState, app_log: &Path, scrubber: &Scrubber, now: u64, advance: bool) -> Option<DiagReport> {
+    let cursor = match st.app_log_cursor {
+        Some(c) => c,
+        None => {
+            let eof = std::fs::metadata(app_log).map(|m| m.len()).unwrap_or(0);
+            if advance {
+                st.app_log_cursor = Some(eof);
+            }
+            return None;
+        }
+    };
+    let (events, next) = collect::read_new_app_log(app_log, cursor, now);
+    if advance {
+        st.app_log_cursor = Some(next);
+    }
+    if events.is_empty() {
+        return None;
+    }
+    let mut report = DiagReport {
+        schema: SCHEMA,
+        source: "client".into(),
+        install_id: st.install_id.clone(),
+        app_version: crate::releases::VERSION.to_string(),
+        payload_version: None,
+        payload_sha: None,
+        mode: "app".into(),
+        sent_at: now,
+        events,
+    };
+    report.sanitize(scrubber);
+    Some(report)
 }
 
 /// POST the queue within the rate limits. Returns how many reports went.
@@ -221,6 +316,8 @@ pub fn send_queued(st: &mut DiagState, now: u64) -> Result<usize, String> {
 #[cfg(windows)]
 fn post(r: &DiagReport) -> Result<(), String> {
     let body = serde_json::to_vec(r).map_err(|e| e.to_string())?;
+    let url = std::env::var("OPENARK_DIAG_URL").unwrap_or_else(|_| ark_contracts::diag_report::INGEST_URL.to_string());
+    let local_http = url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:");
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(
             ureq::tls::TlsConfig::builder()
@@ -228,12 +325,11 @@ fn post(r: &DiagReport) -> Result<(), String> {
                 .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                 .build(),
         )
-        .https_only(true)
+        .https_only(!local_http)
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(SEND_TIMEOUT_SECS)))
         .build()
         .into();
-    let url = std::env::var("OPENARK_DIAG_URL").unwrap_or_else(|_| ark_contracts::diag_report::INGEST_URL.to_string());
     let resp = agent
         .post(&url)
         .header("Content-Type", "application/json")
@@ -251,24 +347,33 @@ fn post(_: &DiagReport) -> Result<(), String> {
 }
 
 /// One collect + send pass while opted in. Never blocks the game: the app calls this off the
-/// UI thread, and it gives up after [`SEND_TIMEOUT_SECS`] per report.
+/// UI thread, and it gives up after [`SEND_TIMEOUT_SECS`] per report. Sends nothing when idle.
 pub fn run_once(cfg: &PatcherConfig, game: Game) -> Result<usize, String> {
     let mut st = load();
     if !st.enabled {
         return Ok(0);
     }
+    let now_sys = SystemTime::now();
+    let now = collect::unix(now_sys);
     let insts = installs(cfg, game);
     let scrubber = local_scrubber(cfg);
-    let mut built = collect_into(&mut st, &insts, &scrubber, SystemTime::now(), true);
+    let mut built = collect_into(&mut st, &insts, &scrubber, now_sys, true);
+    if let Some(log_path) = crate::app_crash::log_path() {
+        if let Some(r) = collect_app_log(&mut st, &log_path, &scrubber, now, true) {
+            built.push(r);
+        }
+    }
     if let Some(c) = crate::app_crash::take_pending() {
         built.push(app_crash_report(&st, &c, &scrubber));
     }
+    let collected = !built.is_empty();
     for r in built {
         st.enqueue(r);
     }
-    let res = send_queued(&mut st, now_unix());
-    // Re-read consent: the player may have switched it off while this pass ran.
-    if load().enabled {
+    let will_send = st.send_budget(now) > 0;
+    let res = if will_send { send_queued(&mut st, now) } else { Ok(0) };
+    // Avoid rewriting diagnostics.json every 5 s when completely idle.
+    if (collected || will_send) && load().enabled {
         save(&st)?;
     }
     res
@@ -294,17 +399,34 @@ pub fn app_crash_report(st: &DiagState, c: &crate::app_crash::AppCrash, scrubber
     report
 }
 
-/// App background thread: collect and send on a slow timer while the switch is on. A crash
-/// the last run left goes out at once, not after the first 30 s.
+/// App background thread: polls every 5 s (or immediately on switch-on, errors, freezes) while
+/// the switch is on. Urgent reports go out at once; routine activity batches every 60 s; nothing
+/// is sent when idle.
 pub fn spawn_background(cfg: PatcherConfig, game: Game) {
     let _ = std::thread::Builder::new().name("openark-diagnostics".into()).spawn(move || {
         let pending = crate::app_crash::crash_path().is_some_and(|p| p.exists());
+        let (lock, cv) = wake_pair();
+        let mut seq = lock.lock().map(|g| *g).unwrap_or(0);
         if !pending {
-            std::thread::sleep(FIRST_COLLECT);
+            if let Ok(guard) = lock.lock() {
+                if *guard == seq {
+                    let (g, _) = cv.wait_timeout(guard, FIRST_COLLECT).unwrap_or_else(|e| e.into_inner());
+                    seq = *g;
+                }
+            }
         }
         loop {
             let _ = run_once(&cfg, game);
-            std::thread::sleep(COLLECT_EVERY);
+            if let Ok(guard) = lock.lock() {
+                if *guard == seq {
+                    let (g, _) = cv.wait_timeout(guard, POLL_EVERY).unwrap_or_else(|e| e.into_inner());
+                    seq = *g;
+                } else {
+                    seq = *guard;
+                }
+            } else {
+                std::thread::sleep(POLL_EVERY);
+            }
         }
     });
 }

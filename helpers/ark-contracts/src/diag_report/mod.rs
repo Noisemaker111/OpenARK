@@ -16,20 +16,42 @@ pub const INGEST_PATH: &str = "/api/diag-report";
 /// The cluster panel that receives reports (same host the loader updates from).
 pub const INGEST_URL: &str = "https://gameservers.noisemakerjon.com/api/diag-report";
 /// Request body cap, enforced by the panel; the client never builds a bigger report.
-pub const MAX_REPORT_BYTES: usize = 64 * 1024;
-pub const MAX_EVENTS: usize = 64;
+/// Sized from real 47-77 min Tiny sessions (~6-18 KiB per busy 60 s window, ~0.3-0.8 MiB/h).
+pub const MAX_REPORT_BYTES: usize = 256 * 1024;
+pub const MAX_EVENTS: usize = 256;
 pub const MAX_FRAMES: usize = 12;
 pub const MAX_STATS: usize = 24;
 pub const MAX_TEXT: usize = 400;
 const MAX_SHORT: usize = 64;
 
 pub const SOURCES: &[&str] = &["client", "server"];
-/// Event kinds. `crash`: process died (frames = top stack); `join_failure`: travel/net failure
-/// (`detail` = UE4 failure type); `hitches`: frame-time summary over the batch window;
-/// `stream`: Tiny streaming totals; `payload_error`: patch refused/rolled back/failed to load;
-/// `mods_failed`/`stream_failed`: download failures; `server_restart`: a map left `online`.
-pub const KINDS: &[&str] =
-    &["crash", "join_failure", "hitches", "stream", "payload_error", "mods_failed", "stream_failed", "server_restart"];
+/// Event kinds.
+/// - `crash`: process died (frames = top stack);
+/// - `join_failure`: travel/net failure (`detail` = UE4 failure type);
+/// - `hitches`: frame-time summary over the batch window (worst frames on long hitches);
+/// - `stream`: Tiny streaming totals per stage (`detail` = stage/milestone);
+/// - `payload_error`: patch refused/rolled back/failed to load/update;
+/// - `mods_failed`/`stream_failed`: download failures;
+/// - `server_restart`: a map left `online`;
+/// - `app_step`/`app_error`: app trail steps and UI/task errors (from `app.log`);
+/// - `app_freeze`: app UI thread blocked > 2 s (measured by the watchdog thread);
+/// - `join_stage`: join phase transitions and timings (plus `stuck` when stalled);
+/// - `mods_progress`: mod download start/progress/ready/stalled updates.
+pub const KINDS: &[&str] = &[
+    "crash",
+    "join_failure",
+    "hitches",
+    "stream",
+    "payload_error",
+    "mods_failed",
+    "stream_failed",
+    "server_restart",
+    "app_step",
+    "app_error",
+    "app_freeze",
+    "join_stage",
+    "mods_progress",
+];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -76,11 +98,27 @@ impl DiagEvent {
     pub fn is_crash(&self) -> bool {
         self.kind == "crash" || (self.kind == "server_restart" && self.detail.as_deref() == Some("crash"))
     }
+    /// True when the client should send immediately instead of waiting for the 60 s cadence
+    /// (switch-on, crashes, errors, app freezes, long game freezes, stuck/stalled stages).
+    pub fn is_urgent(&self) -> bool {
+        self.is_crash()
+            || matches!(
+                self.kind.as_str(),
+                "join_failure" | "payload_error" | "mods_failed" | "stream_failed" | "app_error" | "app_freeze"
+            )
+            || (self.kind == "app_step" && self.detail.as_deref() == Some("switch_on"))
+            || (self.kind == "join_stage" && matches!(self.detail.as_deref(), Some("stuck" | "failed")))
+            || (self.kind == "mods_progress" && self.detail.as_deref() == Some("stalled"))
+            || (self.kind == "hitches" && self.stats.get("max_ms").copied().unwrap_or(0.0) >= 30_000.0)
+    }
 }
 
 impl DiagReport {
     pub fn has_crash(&self) -> bool {
         self.events.iter().any(DiagEvent::is_crash)
+    }
+    pub fn is_urgent(&self) -> bool {
+        self.events.iter().any(DiagEvent::is_urgent)
     }
 
     /// Scrub every text field and trim lists to the caps, in place. `extra` names strings that
