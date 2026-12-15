@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SSH_OPTS, sshCommandArgs } from "../../ark-render/tools/lib/ssh.ts";
 import { parseCoverage, parseFuncList, type CoverageHeader } from "../../ark-render/tools/vps/coverage.ts";
 import { COMPUTE_NEED, computeCommand, offBoxBuildScript } from "../../ark-render/tools/vps/offbox.ts";
 import { workspaceManifestScript } from "../../ark-render/tools/vps/manifest.ts";
@@ -765,20 +766,19 @@ function runRemoteCoverage(args: string[]): number {
   const dryRun = args.includes("--dry-run");
   const outPath = flagValue(args, "--out") ?? path.join(REPO, "target", "port-factory", "coverage-census.json");
 
-  const sshBase = [...(sshKey ? ["-i", sshKey] : []), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host];
+  const sshKeyArgs = sshKey ? ["-i", sshKey] : [];
   if (buildLibs && !dryRun) {
     assertSafeCoverageHost(host);
     console.log("  building libarkfix.so + liblivemods.so off-box via compute (Linux)...");
     const { arkfixLocal, livemodsLocal } = buildLibsOffboxForCoverage();
     const remoteDir = `/tmp/pf-cov-libs-${Date.now().toString(36)}`;
-    spawnSync("ssh", [...sshBase, `mkdir -p "${remoteDir}"`], { encoding: "utf8" });
-    const scpArgs = [...(sshKey ? ["-i", sshKey] : []), "-o", "BatchMode=yes", arkfixLocal, livemodsLocal, `${host}:${remoteDir}/`];
-    const scp = spawnSync("scp", scpArgs, { encoding: "utf8" });
+    spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(`mkdir -p "${remoteDir}"`)], { encoding: "utf8" });
+    const scp = spawnSync("scp", [...SSH_OPTS, ...sshKeyArgs, arkfixLocal, livemodsLocal, `${host}:${remoteDir}/`], { encoding: "utf8" });
     if (scp.status !== 0) {
       console.error(`scp libs to ${host} failed:\n${scp.stderr}`);
       return 1;
     }
-    spawnSync("ssh", [...sshBase, `chmod 755 "${remoteDir}/libarkfix.so" "${remoteDir}/liblivemods.so"`], { encoding: "utf8" });
+    spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(`chmod 755 "${remoteDir}/libarkfix.so" "${remoteDir}/liblivemods.so"`)], { encoding: "utf8" });
     arkfixSo = `${remoteDir}/libarkfix.so`;
     livemodsSo = `${remoteDir}/liblivemods.so`;
     console.log(`  uploaded fresh libraries to ${host}:${remoteDir}`);
@@ -791,14 +791,14 @@ function runRemoteCoverage(args: string[]): number {
   }
 
   // Preflight: ensure off-box host actually has ShooterGameServer installed before touching anything.
-  const pre = spawnSync("ssh", [...sshBase, plan.preflightCmd], {
+  const pre = spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(plan.preflightCmd)], {
     encoding: "utf8",
   });
   if (pre.status !== 0) {
     console.error(`off-box coverage preflight failed on ${plan.host} (exit ${pre.status}):\n${(pre.stdout + pre.stderr).trim()}`);
     return 1;
   }
-  const exec = spawnSync("ssh", [...sshBase, "bash -s"], {
+  const exec = spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs("bash -s")], {
     input: plan.runScript,
     encoding: "utf8",
   });
@@ -816,8 +816,8 @@ function runRemoteCoverage(args: string[]): number {
   mkdirSync(outDir, { recursive: true });
   const bootLocal = path.join(outDir, "live-boot-coverage.txt");
   const playLocal = path.join(outDir, "live-play-coverage.txt");
-  const pullBoot = spawnSync("ssh", [...sshBase, `cat "${bootRemote}"`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  const pullPlay = spawnSync("ssh", [...sshBase, `cat "${playRemote}"`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const pullBoot = spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(`cat "${bootRemote}"`)], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const pullPlay = spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(`cat "${playRemote}"`)], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   writeFileSync(bootLocal, pullBoot.stdout);
   writeFileSync(playLocal, pullPlay.stdout);
 
