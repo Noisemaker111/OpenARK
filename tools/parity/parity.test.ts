@@ -82,9 +82,17 @@ describe("cases read today's defaults from the code", () => {
     const b = arkfixBits();
     const d = defaultArkfixBits(b);
     expect(b.shortcuts).toContain("BIT_STASIS_TIMERS");
-    for (const s of b.shortcuts) expect(d).not.toContain(s);
-    expect(d.length + b.shortcuts.length).toBe(b.bits.size);
+    for (const s of [...b.shortcuts, ...b.measuring]) expect(d).not.toContain(s);
+    expect(d.length + b.shortcuts.length + b.measuring.length).toBe(b.bits.size);
     expect(findCase("behavior-shortcuts").expect).toBe("fail");
+  });
+  test("a bit still measuring is off by default and has a pass case against the defaults", () => {
+    const b = arkfixBits();
+    expect(b.measuring).toContain("BIT_PHYSX_BITMAPS");
+    const c = findCase("physx-bitmaps-vs-defaults");
+    expect(c.expect).toBe("pass");
+    expect(c.b.mask ^ c.a.mask).toBe(maskOf(["BIT_PHYSX_BITMAPS"], b));
+    expect(findCase("arkfix-defaults").bits).not.toContain("BIT_PHYSX_BITMAPS");
   });
   test("comments inside BEHAVIOR_SHORTCUTS (a ';', a BIT_ name) neither end nor join the list", () => {
     const text = readFileSync(resolve(import.meta.dir, "../../ark-render/crates/arkfix/src/lib.rs"), "utf8");

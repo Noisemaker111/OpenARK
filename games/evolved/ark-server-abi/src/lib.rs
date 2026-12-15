@@ -14,6 +14,7 @@ pub mod net_drop;
 pub mod offsets;
 #[cfg(target_os = "linux")]
 pub mod object_pages;
+pub mod physx_bitmaps;
 pub mod prefetch;
 pub mod reflect_call;
 pub mod removal;

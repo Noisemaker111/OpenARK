@@ -95,6 +95,14 @@ fn should_enable(state_dir: Option<&PathBuf>) -> bool {
     false
 }
 
+/// Whether `fp` can be a saved frame (16 bytes: next frame, return address) inside the sampled
+/// thread's stack `[lo, hi)`. Code built without frame pointers (PhysX, arkfix's asm stubs between
+/// PhysX instructions) leaves any value in rbp: `fp + 16` wrapped past zero for rbp = -16 and the
+/// handler read address 0xfffffffffffffff0 (SIGSEGV in a Stage 107 profile, run nratgu).
+fn frame_in_stack(fp: usize, lo: usize, hi: usize) -> bool {
+    fp >= lo && fp & 7 == 0 && fp.checked_add(16).is_some_and(|end| end <= hi)
+}
+
 extern "C" fn on_boot_sample(_sig: libc::c_int, _info: *mut libc::siginfo_t, uctx: *mut c_void) {
     if !ACTIVE.load(Ordering::Acquire) || uctx.is_null() {
         return;
@@ -119,7 +127,7 @@ extern "C" fn on_boot_sample(_sig: libc::c_int, _info: *mut libc::siginfo_t, uct
     slot.frames[0] = uc.uc_mcontext.gregs[libc::REG_RIP as usize] as u64;
     let mut fp = uc.uc_mcontext.gregs[libc::REG_RBP as usize] as usize;
     for f in slot.frames.iter_mut().skip(1) {
-        if fp < lo || fp + 16 > hi || (fp & 7) != 0 {
+        if !frame_in_stack(fp, lo, hi) {
             break;
         }
         let (next, ret) = unsafe { (*(fp as *const usize), *((fp + 8) as *const u64)) };
@@ -568,6 +576,19 @@ pub fn finish_and_dump() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_pointer_near_the_top_of_the_address_space_is_not_a_frame() {
+        let (lo, hi) = (0x7ffd_0000_0000usize, 0x7ffd_0080_0000usize);
+        assert!(frame_in_stack(lo, lo, hi));
+        assert!(frame_in_stack(hi - 16, lo, hi));
+        assert!(!frame_in_stack(hi - 8, lo, hi));
+        assert!(!frame_in_stack(lo + 4, lo, hi));
+        assert!(!frame_in_stack(lo - 16, lo, hi));
+        // rbp = -16 in PhysX code: `fp + 16` wrapped to 0 and passed the old check.
+        assert!(!frame_in_stack(usize::MAX - 15, lo, usize::MAX));
+        assert!(!frame_in_stack(usize::MAX - 15, lo, hi));
+    }
 
     #[test]
     fn runtime_req_parses_secs_and_hz_with_safe_defaults() {
