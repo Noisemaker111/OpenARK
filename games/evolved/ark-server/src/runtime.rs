@@ -585,10 +585,6 @@ impl BootedServer {
                     && let Ok(mut guard) = net.a2s.state().write()
                 {
                     guard.paused = handover_query_hidden;
-                    if handover_query_hidden {
-                        guard.players.clear();
-                        guard.server_steam_id = 0;
-                    }
                 }
             }
 
@@ -712,10 +708,6 @@ impl BootedServer {
                 && let Ok(mut guard) = net.a2s.state().write()
             {
                 guard.paused = handover_query_hidden;
-                if handover_query_hidden {
-                    guard.players.clear();
-                    guard.server_steam_id = 0;
-                }
             }
 
             if self.gameplay.save_requested {

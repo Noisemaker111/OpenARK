@@ -518,6 +518,13 @@ impl HeadlessClient {
     fn rpc(&self, name: &str) -> Option<&CapturedRpc> {
         self.rpcs.iter().find(|r| r.name == name)
     }
+
+    fn rpc_with_str_prefix(&self, name: &str, prefix: &str) -> Option<&CapturedRpc> {
+        self.rpcs.iter().find(|r| {
+            r.name == name
+                && matches!(r.args.first(), Some(PropValue::Str(s)) if s.starts_with(prefix))
+        })
+    }
 }
 
 /// Waits until the query port answers an `A2S_INFO` probe (server bound and
@@ -526,7 +533,7 @@ fn wait_server_up(query_addr: SocketAddr) {
     let sock = UdpSocket::bind("127.0.0.1:0").expect("bind A2S liveness probe");
     sock.set_read_timeout(Some(Duration::from_millis(80))).expect("probe timeout");
     let req = b"\xff\xff\xff\xffTSource Engine Query\0";
-    let mut buf = [0u8; 64];
+    let mut buf = [0u8; 2048];
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
         let _ = sock.send_to(req, query_addr);
@@ -650,7 +657,7 @@ fn headless_wire_handover_under_5s_zero_loss() {
     loop {
         capable.pump_step();
         vanilla.pump_step();
-        if capable.rpc("ClientRunLocalConsoleCommand").is_some()
+        if capable.rpc_with_str_prefix("ClientRunLocalConsoleCommand", "arkmods reconnect ").is_some()
             && vanilla.rpc("ClientTravelInternal").is_some()
         {
             break;
@@ -658,7 +665,13 @@ fn headless_wire_handover_under_5s_zero_loss() {
         assert!(Instant::now() < rpc_deadline, "timed out waiting for reconnect wire RPCs");
     }
 
-    let console_rpc = capable.rpc("ClientRunLocalConsoleCommand").unwrap();
+    assert!(
+        capable.rpc_with_str_prefix("ClientRunLocalConsoleCommand", "arkmods ping").is_some(),
+        "join greeting must send ClientRunLocalConsoleCommand(\"arkmods ping\")"
+    );
+    let console_rpc = capable
+        .rpc_with_str_prefix("ClientRunLocalConsoleCommand", "arkmods reconnect ")
+        .unwrap();
     assert_eq!(console_rpc.field_net_index, 195, "ClientRunLocalConsoleCommand idx");
     let console_cmd = match console_rpc.args.first() {
         Some(PropValue::Str(s)) => s.clone(),
@@ -686,7 +699,7 @@ fn headless_wire_handover_under_5s_zero_loss() {
     assert!(done.contains("query_paused=1\n"), "{done}");
     assert!(done.contains("game_paused=1\n"), "{done}");
 
-    // A2S while paused: no stale player / OWNINGID (cleared to 0).
+    // A2S while paused: Stage 88.40's `A2sState::paused` drops A2S packets completely (no reply).
     let query_addr_a: SocketAddr = format!("127.0.0.1:{query_a}").parse().unwrap();
     {
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -696,20 +709,19 @@ fn headless_wire_handover_under_5s_zero_loss() {
             match a2s_info_snapshot(query_addr_a) {
                 Some((steam_id, players)) => {
                     last = format!("info_steam_id={steam_id} players={players}");
-                    if steam_id == 0 && players == 0 {
-                        paused_ok = true;
-                        break;
-                    }
                 }
-                None => last = "no A2S_INFO reply".to_string(),
+                None => {
+                    paused_ok = true;
+                    break;
+                }
             }
             capable.pump_step();
             vanilla.pump_step();
         }
-        assert!(paused_ok, "A2S pause must hide server (steam 0, players 0); last probe: {last}");
+        assert!(paused_ok, "A2S pause must drop query packets silently; last probe: {last}");
     }
 
-    // Thaw resumes A cleanly (both clients visible in A2S again).
+    // Thaw resumes A cleanly (both clients and original SERVER_STEAM_ID visible in A2S again).
     std::fs::write(state_a.join("handover-thaw.req"), "thaw\n").unwrap();
     {
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -717,16 +729,15 @@ fn headless_wire_handover_under_5s_zero_loss() {
         while Instant::now() < deadline {
             capable.pump_step();
             vanilla.pump_step();
-            // Thaw restores the player roster; the INFO steam field stays 0
-            // (only boot stamps it), so players==2 is the resume observable.
-            if let Some((_steam_id, players)) = a2s_info_snapshot(query_addr_a)
+            if let Some((steam_id, players)) = a2s_info_snapshot(query_addr_a)
                 && players == 2
+                && steam_id == SERVER_STEAM_ID
             {
                 thaw_ok = true;
                 break;
             }
         }
-        assert!(thaw_ok, "A2S thaw must restore the player roster on A");
+        assert!(thaw_ok, "A2S thaw must restore SERVER_STEAM_ID and player roster on A");
     }
 
     // --- SaveWorld on A: LinkedPlayerDataID preserved ------------------------
