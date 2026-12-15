@@ -374,6 +374,8 @@ pub mod stock_rpc_indices {
     pub const CLIENT_UPDATE_ITEM_QUANTITY: u32 = 228;
     pub const SERVER_CRAFT_ITEM: u32 = 259;
     pub const SERVER_EQUIP_PAWN_ITEM: u32 = 269;
+    /// `AShooterPlayerController::ServerGlobalCommand` (`Idx=273`, flags `0x00220cc0`).
+    pub const SERVER_GLOBAL_COMMAND: u32 = 273;
     pub const SERVER_MULTI_USE: u32 = 283;
     pub const SERVER_READ_MESSAGE_OF_THE_DAY: u32 = 289;
     pub const SERVER_REQUEST_ACTOR_ITEMS: u32 = 299;
@@ -684,6 +686,9 @@ const RPC_PARAMS_SERVERUPDATELEVELVISIBILITY: &[StockRpcParam] = &[
 ];
 const RPC_PARAMS_SERVERVERIFYVIEWTARGET: &[StockRpcParam] = &[];
 const RPC_PARAMS_SERVERCHEAT: &[StockRpcParam] = &[
+    StockRpcParam { name: "Msg", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERGLOBALCOMMAND: &[StockRpcParam] = &[
     StockRpcParam { name: "Msg", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
 ];
 const RPC_PARAMS_SERVERREQUESTRESPAWNATPOINT: &[StockRpcParam] = &[
@@ -1127,6 +1132,7 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 228, name: "ClientUpdateItemQuantity", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTUPDATEITEMQUANTITY },
     StockRpcSpec { field_net_index: 259, name: "ServerCraftItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERCRAFTITEM },
     StockRpcSpec { field_net_index: 269, name: "ServerEquipPawnItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVEREQUIPPAWNITEM },
+    StockRpcSpec { field_net_index: 273, name: "ServerGlobalCommand", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERGLOBALCOMMAND },
     StockRpcSpec { field_net_index: 283, name: "ServerMultiUse", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERMULTIUSE },
     StockRpcSpec { field_net_index: 289, name: "ServerReadMessageOFTheDay", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREADMESSAGEOFTHEDAY },
     StockRpcSpec { field_net_index: 299, name: "ServerRequestActorItems", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTACTORITEMS },
@@ -2191,6 +2197,7 @@ mod tests {
         assert_eq!(pc_cache.index_of("ServerUpdateCamera"), Some(stock_rpc_indices::SERVER_UPDATE_CAMERA));
         assert_eq!(pc_cache.index_of("ServerProcessNetExecCommand"), Some(stock_rpc_indices::SERVER_PROCESS_NET_EXEC_COMMAND));
         assert_eq!(pc_cache.index_of("ServerCheat"), Some(stock_rpc_indices::SERVER_CHEAT));
+        assert_eq!(pc_cache.index_of("ServerGlobalCommand"), Some(stock_rpc_indices::SERVER_GLOBAL_COMMAND));
 
         let mv_cache = CHARACTER_MOVEMENT_COMPONENT.build_class_net_cache();
         assert_eq!(mv_cache.index_of("ClientAckGoodMove"), Some(stock_rpc_indices::CLIENT_ACK_GOOD_MOVE));

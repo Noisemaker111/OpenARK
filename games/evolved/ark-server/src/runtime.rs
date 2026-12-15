@@ -443,6 +443,7 @@ impl BootedServer {
         let handover_state_dir = self.launch.resolved_state_dir();
         let mut handover_hook = HandoverHook::new();
         let mut handover_game_paused = false;
+        let mut handover_query_hidden = false;
 
         while !stop_requested {
             if let Some(max) = effective_max_ticks
@@ -579,6 +580,16 @@ impl BootedServer {
                     .is_ok()
                 });
                 handover_game_paused = outcome.game_paused;
+                handover_query_hidden = outcome.query_hidden;
+                if let Some(ref net) = self.network
+                    && let Ok(mut guard) = net.a2s.state().write()
+                {
+                    guard.paused = handover_query_hidden;
+                    if handover_query_hidden {
+                        guard.players.clear();
+                        guard.server_steam_id = 0;
+                    }
+                }
             }
 
             // 4. Step simulation: either Stage-105 live WorldParityProbe or standard UE 4.5 tick groups.
@@ -695,14 +706,16 @@ impl BootedServer {
 
             self.sync_live_state_to_net();
 
-            // While paused for handover, hide this server from the query port (no players,
-            // no old Steam `OWNINGID` for clients to reconnect to) until the thaw/swap.
-            if handover_game_paused
-                && let Some(ref net) = self.network
+            // While paused/told for handover, silence A2S so reconnecting clients wait for the
+            // incoming server to bind the query port instead of hitting our outgoing server.
+            if let Some(ref net) = self.network
                 && let Ok(mut guard) = net.a2s.state().write()
             {
-                guard.players.clear();
-                guard.server_steam_id = 0;
+                guard.paused = handover_query_hidden;
+                if handover_query_hidden {
+                    guard.players.clear();
+                    guard.server_steam_id = 0;
+                }
             }
 
             if self.gameplay.save_requested {
@@ -842,7 +855,7 @@ impl BootedServer {
             if let Some(save_dir) = save_out.parent().filter(|p| !p.as_os_str().is_empty()) {
                 let _ = self.gameplay.write_profiles_to_dir(save_dir);
             }
-            let exported = self.world.export_save_bytes();
+            let exported = self.export_stock_compatible_save_bytes();
             write_file_atomic(save_out, &exported)?;
             // Re-parse the exported `.ark` v9 file once and verify byte-identical serialization.
             let verify_t0 = Instant::now();
@@ -1251,6 +1264,15 @@ impl BootedServer {
             include_unique_id: true,
         })?;
         net.player_guids.insert(connection_id, guids);
+        // Greet OpenARK payload clients on the `arkmods` channel (`arkmods ping` -> client replies
+        // `ServerGlobalCommand("arkmods hello ...")`), matching `livemods` so `arkmods_capable`
+        // is known before any `Rust -> C++` seamless handover.
+        let _ = net.udp.net.send_client_run_local_console_command(
+            connection_id,
+            guids.player_controller,
+            "arkmods ping",
+            false,
+        );
 
         self.gameplay.spawn_player_for_connection(
             &mut self.world,
@@ -1327,11 +1349,35 @@ impl BootedServer {
         );
     }
 
+    /// Exports `.ark` v9 bytes compatible with stock C++ `UWorld::LoadFromFile`:
+    /// - excludes transient `ShooterPlayerController` actors (stock C++ never saves controllers)
+    /// - ensures every object has at least the 4-byte `[0, 0, 0, 0]` trailing `extra` data
+    ///   expected after `None` by `UObject::Serialize` so `LoadFromFile` never hits EOF.
+    fn export_stock_compatible_save_bytes(&self) -> Vec<u8> {
+        let mut save = ark_world::SaveLoader::export_save(&self.world);
+        save.objects.retain(|o| {
+            let idx = o.class.index;
+            if idx > 0
+                && let Some(n) = save.names.get((idx - 1) as usize)
+            {
+                !n.is_ascii("ShooterPlayerController")
+            } else {
+                true
+            }
+        });
+        for o in &mut save.objects {
+            if o.extra.is_empty() {
+                o.extra = vec![0, 0, 0, 0];
+            }
+        }
+        ark_save::write(&save)
+    }
+
     fn persist_world_and_profiles_to_disk(&mut self) {
         self.gameplay
             .persist_all_players(&mut self.world, &self.launch.map_name);
         if let Some(ref out_path) = self.launch.save_out {
-            let bytes = self.world.export_save_bytes();
+            let bytes = self.export_stock_compatible_save_bytes();
             let _ = write_file_atomic(out_path, &bytes);
             if let Some(dir) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
                 let _ = self.gameplay.write_profiles_to_dir(dir);
@@ -2701,7 +2747,7 @@ impl BootedServer {
                     if let Some(dir) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
                         let _ = self.gameplay.write_profiles_to_dir(dir);
                     }
-                    let bytes = self.world.export_save_bytes();
+                    let bytes = self.export_stock_compatible_save_bytes();
                     let dest = out_path.clone();
                     let _ = std::thread::spawn(move || {
                         let _ = write_file_atomic(&dest, &bytes);

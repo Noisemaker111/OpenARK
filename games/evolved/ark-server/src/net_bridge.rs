@@ -2092,6 +2092,33 @@ fn register_core_ark_net_classes(
 
     {
         let st = Arc::clone(&client_rpc_state);
+        let q = Arc::clone(&rpc_queue);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerGlobalCommand",
+            move |ctx, args| {
+                if let Some(PropValue::Str(cmd)) = args.first() {
+                    st.lock()
+                        .unwrap()
+                        .entry(ctx.connection_id)
+                        .or_default()
+                        .exec_commands
+                        .push(cmd.clone());
+                    let trimmed = cmd.trim();
+                    if !trimmed.is_empty() {
+                        q.lock().unwrap().push_back(PendingRpc::ServerCheatCommand {
+                            connection_id: ctx.connection_id,
+                            command: trimmed.to_string(),
+                        });
+                    }
+                }
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let st = Arc::clone(&client_rpc_state);
         udp.net.rpc_router.register(
             "ShooterPlayerController",
             "ServerProcessNetExecCommand",
