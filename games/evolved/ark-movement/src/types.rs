@@ -1,0 +1,329 @@
+//! Core UE 4.5 / ARK movement enums, flags, floor/hit results, and events.
+
+use crate::math::{Quat, Rotator, Vec3};
+
+/// UE 4.5 / ARK `EMovementMode` (`UCharacterMovementComponent::MovementMode`, `+0x180`).
+///
+/// Verified against `StartNewPhysics` (`0x024bbb10`) and `PackNetworkMovementMode` (`0x024b46d0`):
+/// - `0..=5` are the exact UE 4.5 wire values (`None`..=`Custom`).
+/// - `NavWalking` is supported as a native-server wild dino path-following mode (packed on wire
+///   as `Walking` or custom mode when replicated to stock clients).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+#[repr(u8)]
+pub enum MovementMode {
+    #[default]
+    None = 0,
+    Walking = 1,
+    Falling = 2,
+    Swimming = 3,
+    Flying = 4,
+    Custom = 5,
+    /// Native server wild-dino navmesh-projected walking mode.
+    NavWalking = 6,
+}
+
+impl MovementMode {
+    /// Exact UE 4.5 `PackNetworkMovementMode` (`0x024b46d0`).
+    ///
+    /// When `MovementMode == Custom`, packs `custom_mode + 6` (`MOVE_MAX = 6`).
+    /// `NavWalking` packs as `Walking` (`1`) for stock UE 4.5 clients.
+    #[inline]
+    pub fn pack_network(self, custom_mode: u8) -> u8 {
+        match self {
+            Self::Custom => custom_mode.wrapping_add(6),
+            Self::NavWalking => Self::Walking as u8,
+            other => other as u8,
+        }
+    }
+
+    /// Exact UE 4.5 `ApplyNetworkMovementMode` (`0x024b4720`).
+    #[inline]
+    pub fn unpack_network(packed: u8) -> (Self, u8) {
+        match packed {
+            0 => (Self::None, 0),
+            1 => (Self::Walking, 0),
+            2 => (Self::Falling, 0),
+            3 => (Self::Swimming, 0),
+            4 => (Self::Flying, 0),
+            5 => (Self::Custom, 0),
+            n => (Self::Custom, n - 6),
+        }
+    }
+
+    #[inline]
+    pub fn is_moving_on_ground(self) -> bool {
+        matches!(self, Self::Walking | Self::NavWalking)
+    }
+}
+
+/// Bitflags from `FSavedMove_Character::GetCompressedFlags` / `UpdateFromCompressedFlags` (`0x024de9a0`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CompressedFlags(pub u8);
+
+impl CompressedFlags {
+    pub const NONE: Self = Self(0);
+    /// `FLAG_JumpPressed` (`0x01`): sets `ACharacter::bPressedJump`.
+    pub const JUMP_PRESSED: u8 = 0x01;
+    /// `FLAG_WantsToCrouch` (`0x02`): sets `UCharacterMovementComponent::bWantsToCrouch`.
+    pub const WANTS_TO_CROUCH: u8 = 0x02;
+    /// `FLAG_Reserved_1` (`0x10`): early-returns in `UpdateFromCompressedFlags`.
+    pub const RESERVED_1: u8 = 0x10;
+    /// ARK-specific `FLAG_WantsToProne` (`0x20`): sets `UCharacterMovementComponent::bWantsToProne`.
+    pub const WANTS_TO_PRONE: u8 = 0x20;
+
+    #[inline]
+    pub fn jump_pressed(self) -> bool {
+        self.0 & Self::JUMP_PRESSED != 0
+    }
+
+    #[inline]
+    pub fn wants_to_crouch(self) -> bool {
+        self.0 & Self::WANTS_TO_CROUCH != 0
+    }
+
+    #[inline]
+    pub fn reserved_1(self) -> bool {
+        self.0 & Self::RESERVED_1 != 0
+    }
+
+    #[inline]
+    pub fn wants_to_prone(self) -> bool {
+        self.0 & Self::WANTS_TO_PRONE != 0
+    }
+}
+
+/// Collision capsule geometry (`UCapsuleComponent`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CapsuleShape {
+    pub radius: f32,
+    pub half_height: f32,
+}
+
+impl Default for CapsuleShape {
+    fn default() -> Self {
+        // Stock human shooter character capsule defaults.
+        Self { radius: 42.0, half_height: 96.0 }
+    }
+}
+
+impl CapsuleShape {
+    #[inline]
+    pub const fn new(radius: f32, half_height: f32) -> Self {
+        Self { radius, half_height }
+    }
+
+    /// Distance from capsule center to the bottom hemisphere center.
+    #[inline]
+    pub fn hemisphere_offset(self) -> f32 {
+        (self.half_height - self.radius).max(0.0)
+    }
+}
+
+/// Optional walkable-slope override attached to a hit surface (`FWalkableSlopeOverride`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum WalkableSlopeBehavior {
+    #[default]
+    Default,
+    Increase(f32),
+    Decrease(f32),
+    Unwalkable,
+}
+
+impl WalkableSlopeBehavior {
+    /// Mirrors `FWalkableSlopeOverride::ModifyWalkableFloorZ`.
+    #[inline]
+    pub fn modify_walkable_floor_z(self, current_walkable_floor_z: f32) -> f32 {
+        match self {
+            Self::Default => current_walkable_floor_z,
+            Self::Increase(override_z) => current_walkable_floor_z.min(override_z),
+            Self::Decrease(override_z) => current_walkable_floor_z.max(override_z),
+            Self::Unwalkable => 2.0,
+        }
+    }
+}
+
+/// Classification of the actor/body a collision hit touched.
+/// Used by `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x00bbc2b0`) and
+/// `ComputeGroundMovementDelta` (`0x024c7b10`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum HitActorKind {
+    #[default]
+    WorldStatic,
+    Character,
+    Structure,
+    DynamicBase,
+}
+
+/// Stable opaque identifier for a movement base component (`UPrimitiveComponent*`).
+pub type BaseId = u64;
+
+/// Sweep / line trace hit result matching UE 4.5 `FHitResult` fields used by character movement.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HitResult {
+    pub blocking_hit: bool,
+    pub start_penetrating: bool,
+    /// Normalized sweep fraction `[0.0, 1.0]`; `1.0` means no hit.
+    pub time: f32,
+    pub distance: f32,
+    /// Shape center at contact.
+    pub location: Vec3,
+    /// Contact point on the hit surface.
+    pub impact_point: Vec3,
+    /// Shape normal at contact (points outward from hit surface).
+    pub normal: Vec3,
+    /// Surface face normal at `impact_point`.
+    pub impact_normal: Vec3,
+    pub penetration_depth: f32,
+    pub actor_kind: HitActorKind,
+    pub base_id: Option<BaseId>,
+    pub walkable_slope: WalkableSlopeBehavior,
+    pub can_character_step_up: bool,
+}
+
+impl Default for HitResult {
+    fn default() -> Self {
+        Self {
+            blocking_hit: false,
+            start_penetrating: false,
+            time: 1.0,
+            distance: 0.0,
+            location: Vec3::ZERO,
+            impact_point: Vec3::ZERO,
+            normal: Vec3::ZERO,
+            impact_normal: Vec3::ZERO,
+            penetration_depth: 0.0,
+            actor_kind: HitActorKind::WorldStatic,
+            base_id: None,
+            walkable_slope: WalkableSlopeBehavior::Default,
+            can_character_step_up: true,
+        }
+    }
+}
+
+impl HitResult {
+    #[inline]
+    pub fn is_valid_blocking_hit(&self) -> bool {
+        self.blocking_hit && !self.start_penetrating
+    }
+}
+
+/// Matches UE 4.5 `FFindFloorResult` (`+0x2f8` in `UCharacterMovementComponent`, size 152).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FindFloorResult {
+    pub blocking_hit: bool,
+    pub should_slide: bool,
+    pub walkable_floor: bool,
+    pub line_trace: bool,
+    pub floor_dist: f32,
+    pub line_dist: f32,
+    pub hit_result: HitResult,
+}
+
+impl FindFloorResult {
+    #[inline]
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    #[inline]
+    pub fn is_walkable_floor(&self) -> bool {
+        self.blocking_hit && self.walkable_floor
+    }
+
+    #[inline]
+    pub fn set_from_sweep(&mut self, hit: HitResult, sweep_dist: f32, is_walkable: bool) {
+        self.blocking_hit = hit.is_valid_blocking_hit();
+        self.walkable_floor = is_walkable;
+        self.line_trace = false;
+        self.floor_dist = sweep_dist;
+        self.line_dist = 0.0;
+        self.hit_result = hit;
+    }
+
+    /// Mirrors `FFindFloorResult::SetFromLineTrace` (`0x024b2580`).
+    #[inline]
+    pub fn set_from_line_trace(
+        &mut self,
+        hit: HitResult,
+        sweep_dist: f32,
+        line_dist: f32,
+        is_walkable: bool,
+    ) {
+        if self.hit_result.blocking_hit {
+            let mut merged = hit;
+            if self.hit_result.time <= 0.0 && self.hit_result.start_penetrating {
+                merged.start_penetrating = true;
+            }
+            self.blocking_hit = merged.is_valid_blocking_hit();
+            self.walkable_floor = is_walkable;
+            self.line_trace = true;
+            self.floor_dist = sweep_dist;
+            self.line_dist = line_dist;
+            self.hit_result = merged;
+        }
+    }
+}
+
+/// Optional floor result produced by `StepUp` to avoid a redundant `FindFloor` sweep.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StepDownResult {
+    pub computed_floor: bool,
+    pub floor_result: FindFloorResult,
+}
+
+/// Water volume parameters at a world position (`APhysicsVolume` with `bWaterVolume = true`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterVolumeInfo {
+    /// World Z of the water surface top.
+    pub surface_z: f32,
+    /// `APhysicsVolume::FluidFriction` (default `0.3` from `UPhysicsSettings`).
+    pub fluid_friction: f32,
+    /// `APhysicsVolume::TerminalVelocity` (default `4000.0`).
+    pub terminal_velocity: f32,
+    /// `APhysicsVolume::Priority`.
+    pub priority: i32,
+}
+
+impl Default for WaterVolumeInfo {
+    fn default() -> Self {
+        Self {
+            surface_z: 0.0,
+            fluid_friction: 0.3,
+            terminal_velocity: 4000.0,
+            priority: 0,
+        }
+    }
+}
+
+/// Dynamic movement base transform (`MovementBaseUtility::GetMovementBaseTransform`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BaseTransform {
+    pub location: Vec3,
+    pub rotation: Quat,
+    pub is_dynamic: bool,
+}
+
+/// Per-tick control input supplied to `CharacterMovement::perform_movement`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MovementInput {
+    /// Raw input vector (scaled/clamped to `MaxAcceleration` by `ScaleInputAcceleration`).
+    pub acceleration: Vec3,
+    /// Optional control rotation (player view or AI desired facing).
+    pub control_rotation: Rotator,
+    /// Compressed action flags (jump/crouch/prone).
+    pub compressed_flags: CompressedFlags,
+}
+
+/// Observable gameplay events emitted during a movement tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MovementEvent {
+    Landed { impact_normal: Vec3, impact_velocity_z: f32 },
+    WalkedOffLedge { old_floor_normal: Vec3, location: Vec3 },
+    EnteredWater { surface_z: f32 },
+    ExitedWater { surface_z: f32 },
+    JumpApexReached { location: Vec3 },
+    /// Emitted when an awake wild dino exceeds `BAD_FLOOR_PENETRATION_LIMIT` (10) while
+    /// penetrating world static geometry (`UShooterCharacterMovement::ResolvePenetrationImpl`,
+    /// Win `0x00bbc2b0`, Linux `0xd8a590`).
+    BadFloorPenetrationDestroy { count: i32, location: Vec3 },
+}
