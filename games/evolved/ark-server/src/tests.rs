@@ -851,3 +851,155 @@ fn net_trace_jsonl_and_stock_post_join_smoke_pass() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn stage_88_32_interactive_gameplay_combat_craft_build_and_full_persistence_rejoin() {
+    use crate::gameplay_world::MeleeHarvestOutcome;
+    use ark_server_net::netguid::NetworkGuid;
+
+    let dir = temp_test_dir("stage-88-32-persist");
+    let save_path = dir.join("TheIsland.ark");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // 1. Create world with a wild Dodo right in front of the player, hydrate, spawn player.
+    let mut world = World::new();
+    let dodo_id = world.spawn_actor("Dodo_Character_BP_C", [250.0, 0.0, 98.0, 0.0, 0.0, 0.0]);
+    let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+    let mut gp = GameplayWorld::new(ark_gameplay::ServerRules::default());
+    let _hyd = gp.hydrate_from_world(&mut world, 15.0);
+
+    let steam_id = 76561198000088321u64;
+    let saved_pos = [1234.5f32, -678.25, 98.0];
+    gp.spawn_player_for_connection(
+        &mut world,
+        1,
+        steam_id,
+        "IslandSurvivor".into(),
+        NetworkGuid(200),
+        NetworkGuid(201),
+        [0.0, 0.0, 98.0],
+    );
+    // Starter inventory must be populated with hotbar tools + resources + structures.
+    assert!(
+        gp.players[&1].inventory.items.len() >= 8,
+        "fresh survivor must receive starter survival inventory"
+    );
+
+    // 2. Unlock an engram and craft a Stone Hatchet (consuming Flint/Wood/Thatch).
+    assert!(gp.unlock_engram(1, "PrimalItem_WeaponStoneHatchet_C"));
+    assert!(!gp.unlock_engram(1, "PrimalItem_WeaponStoneHatchet_C")); // duplicate rejected
+    let craft = gp
+        .craft_item_by_class(1, "PrimalItem_WeaponStoneHatchet_C")
+        .expect("craft Stone Hatchet from starter resources");
+    assert_eq!(craft.crafted_item.class_name, "PrimalItem_WeaponStoneHatchet_C");
+    assert!(!craft.consumed_updates.is_empty());
+
+    // 3. Melee combat against the nearby wild Dodo until killed (granting RawMeat + Hide).
+    let mut killed = false;
+    let mut total_loot = 0usize;
+    for _ in 0..10 {
+        match gp.perform_melee_or_harvest(&mut world, 1) {
+            MeleeHarvestOutcome::HitDino {
+                dino_id,
+                killed: k,
+                loot_added,
+                ..
+            } => {
+                assert_eq!(dino_id, dodo_id);
+                total_loot += loot_added.len();
+                if k {
+                    killed = true;
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    assert!(killed, "wild Dodo must die after repeated melee hits");
+    assert_eq!(total_loot, 2, "killing wild Dodo must grant RawMeat + Hide");
+
+    // 4. Next swing (no dino in range) harvests beach resources.
+    match gp.perform_melee_or_harvest(&mut world, 1) {
+        MeleeHarvestOutcome::Harvested { items_added } => {
+            assert_eq!(items_added.len(), 1);
+        }
+        other => panic!("expected Harvested when no dino in range, got {other:?}"),
+    }
+
+    // 5. Move player to `saved_pos` and place a real `Campfire_C` structure nearby.
+    gp.players.get_mut(&1).unwrap().movement.location =
+        ark_movement::math::Vec3::new(saved_pos[0], saved_pos[1], saved_pos[2]);
+    let campfire_item_id = gp.players[&1]
+        .inventory
+        .items
+        .iter()
+        .find(|it| it.class_name == "PrimalItemStructure_Campfire_C")
+        .map(|it| it.id);
+    let placed = gp
+        .place_structure(
+            &mut world,
+            &physics,
+            1,
+            "Campfire_C",
+            [saved_pos[0] + 250.0, saved_pos[1], 10.0],
+            [0.0, 45.0, 0.0],
+            campfire_item_id,
+            false,
+        )
+        .expect("place Campfire_C");
+    assert_eq!(placed.structure_class, "Campfire_C");
+    assert_eq!(placed.consumed_item_id, campfire_item_id);
+
+    // 6. Disconnect + persist `.ark` v9 + `.arkprofile` to disk.
+    let expected_item_count = gp.players[&1].inventory.items.len();
+    gp.despawn_player_for_connection(&mut world, 1);
+    let written_profiles = gp.write_profiles_to_dir(&dir).expect("write .arkprofile");
+    assert_eq!(written_profiles, 1);
+    let save_bytes = world.export_save_bytes();
+    std::fs::write(&save_path, &save_bytes).unwrap();
+
+    // 7. Cold reload `.ark` v9 + `.arkprofile` into a brand-new `World` + `GameplayWorld` and rejoin!
+    let (mut world2, _) = World::load_save_bytes(&std::fs::read(&save_path).unwrap()).unwrap();
+    let mut gp2 = GameplayWorld::new(ark_gameplay::ServerRules::default());
+    let (profs, _) = gp2.load_profiles_and_tribes(&dir);
+    assert_eq!(profs, 1);
+    let hyd2 = gp2.hydrate_from_world(&mut world2, 15.0);
+    assert!(
+        hyd2.structures_hydrated >= 1,
+        "placed Campfire_C must persist in .ark v9 save across restart"
+    );
+
+    let restored = gp2
+        .find_saved_player(&world2, steam_id)
+        .expect("saved player must be found on rejoin");
+    assert!((restored.location[0] - saved_pos[0]).abs() < 0.5);
+    assert!((restored.location[1] - saved_pos[1]).abs() < 0.5);
+    assert!(
+        restored
+            .unlocked_engrams
+            .iter()
+            .any(|e| e == "PrimalItem_WeaponStoneHatchet_C"),
+        "unlocked engram must persist in .arkprofile"
+    );
+    assert_eq!(
+        restored.items.len(),
+        expected_item_count,
+        "exact inventory items must persist across save/restart/rejoin"
+    );
+
+    gp2.spawn_player_for_connection(
+        &mut world2,
+        2,
+        steam_id,
+        "IslandSurvivor".into(),
+        NetworkGuid(300),
+        NetworkGuid(301),
+        [0.0, 0.0, 98.0],
+    );
+    let p2 = &gp2.players[&2];
+    assert!((p2.movement.location.x - saved_pos[0]).abs() < 0.5);
+    assert!((p2.movement.location.y - saved_pos[1]).abs() < 0.5);
+    assert_eq!(p2.inventory.items.len(), expected_item_count);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

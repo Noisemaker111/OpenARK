@@ -93,6 +93,10 @@ pub struct LaunchConfig {
     pub freeze_wild: bool,
     /// Optional cap on cooked RecastNavMesh tiles decoded into `ark-ai` (default `1024`).
     pub navmesh_max_tiles: Option<usize>,
+    /// Prefer grounded South Beach spawns with nearby saved wild dinos/structures in visual range (default `true`).
+    pub spawn_near_populated: bool,
+    /// Optional explicit player spawn coordinate (`--spawn-at x,y,z`).
+    pub spawn_at: Option<[f32; 3]>,
     /// Help requested (`-h` / `--help`).
     pub show_help: bool,
 }
@@ -139,6 +143,8 @@ impl Default for LaunchConfig {
             parity_waypoints: Vec::new(),
             freeze_wild: false,
             navmesh_max_tiles: None,
+            spawn_near_populated: true,
+            spawn_at: None,
             show_help: false,
         }
     }
@@ -180,6 +186,13 @@ impl LaunchConfig {
                     "no-battleye" => cfg.no_battleye = true,
                     "no-steam-auth" => cfg.no_steam_auth = true,
                     "freeze-wild" => cfg.freeze_wild = true,
+                    "spawn-near-populated" => cfg.spawn_near_populated = true,
+                    "no-spawn-near-populated" => cfg.spawn_near_populated = false,
+                    "spawn-at" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        let pts = parse_parity_waypoints(&v)?;
+                        cfg.spawn_at = pts.into_iter().next();
+                    }
                     "standby-dir" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
                         cfg.standby_dir = Some(PathBuf::from(v));
@@ -460,6 +473,8 @@ impl LaunchConfig {
            --parity-route <secs>        Parity probe route phase duration in seconds (default 20)\n\
            --parity-seed <n>            Parity probe deterministic route seed (default 1)\n\
            --freeze-wild                Stage-105 negative control: freeze wild dinos near route\n\
+           --spawn-near-populated       Prefer grounded beach starts with visible wild dinos/structures (default)\n\
+           --spawn-at <x,y,z>           Override player spawn location\n\
            --smoke-client               Run live loopback UDP + A2S + RCON smoke client\n\
            --no-sleep                   Tick as fast as possible without frame pacing\n"
     }

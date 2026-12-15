@@ -171,8 +171,346 @@ pub enum PropType {
     RepMovement,
     UniqueNetId,
     NetworkGuid,
+    ItemNetInfo,
     Struct { name: String, fields: Vec<(String, PropType)> },
     DynamicArray(Box<PropType>),
+}
+
+/// Wire-accurate UE 4.5 / ARK `FItemNetInfo` matching `FItemNetInfo::NetSerialize` (`0x1407a3760`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemNetInfo {
+    pub item_archetype: NetworkGuid,
+    pub item_id1: u32,
+    pub item_id2: u32,
+    pub item_quantity: u32,
+    pub custom_item_id: i32,
+    pub slot_index: i32,
+    pub creation_time: f64,
+    pub custom_item_name: String,
+    pub custom_item_description: String,
+    pub is_blueprint: bool,
+    pub is_engram: bool,
+    pub allow_removal_from_inventory: bool,
+    pub hide_from_inventory_display: bool,
+    pub durability: f32,
+    pub default_durability: f32,
+    pub item_rating: f32,
+    pub item_quality_index: u8,
+    /// Must match `UPrimalItem::bUseItemStats` on the item's CDO (`0x1407a4740`): `true` for
+    /// tools/weapons/armor/saddles (writes 8x `DefaultPack<u16>`), `false` for resources/consumables/structures.
+    pub use_item_stats: bool,
+    pub item_stat_values: [u16; 8],
+}
+
+impl Default for ItemNetInfo {
+    fn default() -> Self {
+        Self {
+            item_archetype: NetworkGuid::INVALID,
+            item_id1: 0,
+            item_id2: 0,
+            item_quantity: 1,
+            custom_item_id: 0,
+            slot_index: -1,
+            creation_time: 0.0,
+            custom_item_name: String::new(),
+            custom_item_description: String::new(),
+            is_blueprint: false,
+            is_engram: false,
+            allow_removal_from_inventory: true,
+            hide_from_inventory_display: false,
+            durability: 0.0,
+            default_durability: 0.0,
+            item_rating: 0.0,
+            item_quality_index: 0,
+            use_item_stats: false,
+            item_stat_values: [0; 8],
+        }
+    }
+}
+
+impl ItemNetInfo {
+    /// Serializes `FItemNetInfo` bit-for-bit matching `FItemNetInfo::NetSerialize` (`0x1407a3760`).
+    pub fn write_net_serialize(
+        &self,
+        w: &mut BitWriter,
+        pm: &mut PackageMapClient,
+        cache: &NetGuidCache,
+    ) {
+        // 1. ItemArchetype (TSubclassOf<UPrimalItem>)
+        pm.write_object_ref(w, self.item_archetype, cache);
+        // 2. ItemID1, ItemID2 (raw LE u32s)
+        w.write_u32(self.item_id1);
+        w.write_u32(self.item_id2);
+        // 3. DefaultPack<uint32>(ItemQuantity, 0)
+        write_default_pack_u32(w, self.item_quantity, 0);
+        // 4. DefaultPack<int32>(CustomItemID, 0)
+        write_default_pack_i32(w, self.custom_item_id, 0);
+        // 5. DefaultPack<int32>(SlotIndex, 0)
+        write_default_pack_i32(w, self.slot_index, 0);
+        // 6. PackTime(CreationTime, 0.0)
+        write_pack_time(w, self.creation_time, 0.0);
+        // 7. CustomItemName / CustomItemDescription
+        let has_custom_text =
+            !self.custom_item_name.is_empty() || !self.custom_item_description.is_empty();
+        w.write_bit(has_custom_text);
+        if has_custom_text {
+            w.write_fstring(&self.custom_item_name);
+            w.write_fstring(&self.custom_item_description);
+        }
+        // 8. PackTime(UploadEarliestValidTime, 0.0) -> 0.0 (1 bit = true)
+        write_pack_time(w, 0.0, 0.0);
+        // 9. SteamUserItemID array present = false
+        w.write_bit(false);
+        // 10. 11 boolean flags (0xb bits)
+        let mut flags: u16 = 0;
+        if self.is_blueprint {
+            flags |= 1 << 0;
+        }
+        if self.is_engram {
+            flags |= 1 << 1;
+        }
+        if self.allow_removal_from_inventory {
+            flags |= 1 << 5;
+        }
+        if self.hide_from_inventory_display {
+            flags |= 1 << 6;
+        }
+        w.write_u64_bits(u64::from(flags), 11);
+        // 11. bHasCraftData = false
+        w.write_bit(false);
+        // 12. bHasCrafterName = false
+        w.write_bit(false);
+        // 13. DefaultPack<uint32>(WeaponClipAmmo, default) -> equal to default (0)
+        w.write_bit(false);
+        // 14. bHasDurabilityOrQuality
+        let has_dur = self.durability != 0.0
+            || self.item_rating != 0.0
+            || self.item_quality_index != 0;
+        w.write_bit(has_dur);
+        if has_dur {
+            write_default_pack_f32(w, self.durability, self.default_durability);
+            write_default_pack_f32(w, self.item_rating, 0.0);
+            write_default_pack_u32(w, 0, 0); // ExpirationTimeUTC
+            write_default_pack_u8(w, self.item_quality_index, 0);
+            w.write_bit(false); // ClassPack(ItemCustomClass == None)
+        }
+        // 15. CDO-gated ItemStatValues[8] (NO presence bit on wire!)
+        if self.use_item_stats {
+            for &sv in &self.item_stat_values {
+                write_default_pack_u16(w, sv, 0);
+            }
+        }
+        // 16. bHasColorsOrSkin = false
+        w.write_bit(false);
+        // 17. bHasCustomDatas = false
+        w.write_bit(false);
+        // 18. bHasSpoilingTime = false
+        w.write_bit(false);
+    }
+
+    /// Deserializes a subset of `FItemNetInfo` (for unit/roundtrip verification).
+    pub fn read_net_serialize(
+        r: &mut BitReader<'_>,
+        pm: &mut PackageMapClient,
+        use_item_stats: bool,
+    ) -> Result<Self, String> {
+        let item_archetype = pm.read_object_ref(r)?;
+        let item_id1 = r.read_u32()?;
+        let item_id2 = r.read_u32()?;
+        let item_quantity = read_default_pack_u32(r, 0)?;
+        let custom_item_id = read_default_pack_i32(r, 0)?;
+        let slot_index = read_default_pack_i32(r, 0)?;
+        let creation_time = read_pack_time(r, 0.0)?;
+        let (custom_item_name, custom_item_description) = if r.read_bit()? {
+            (r.read_fstring()?, r.read_fstring()?)
+        } else {
+            (String::new(), String::new())
+        };
+        let _upload_time = read_pack_time(r, 0.0)?;
+        if r.read_bit()? {
+            return Err("SteamUserItemID array decoding not implemented".into());
+        }
+        let flags = r.read_u64_bits(11)? as u16;
+        if r.read_bit()? {
+            let _cq = read_default_pack_u32(r, 1)?;
+            let _ct = read_pack_time(r, 0.0)?;
+            let _cs = read_default_pack_f32(r, 0.0)?;
+            let _cb = read_default_pack_f32(r, 0.0)?;
+        }
+        if r.read_bit()? {
+            let _ = r.read_fstring()?;
+            let _ = r.read_fstring()?;
+        }
+        let _clip = read_default_pack_u32(r, 0)?;
+        let (mut durability, mut item_rating, mut item_quality_index) = (0.0, 0.0, 0);
+        if r.read_bit()? {
+            durability = read_default_pack_f32(r, 0.0)?;
+            item_rating = read_default_pack_f32(r, 0.0)?;
+            let _exp = read_default_pack_u32(r, 0)?;
+            item_quality_index = read_default_pack_u8(r, 0)?;
+            if r.read_bit()? {
+                let _ = pm.read_object_ref(r)?;
+            }
+        }
+        let mut item_stat_values = [0u16; 8];
+        if use_item_stats {
+            for sv in &mut item_stat_values {
+                *sv = read_default_pack_u16(r, 0)?;
+            }
+        }
+        if r.read_bit()? {
+            for _ in 0..6 {
+                let _ = read_default_pack_u16(r, 0)?;
+            }
+            if r.read_bit()? {
+                let _ = pm.read_object_ref(r)?;
+            }
+        }
+        if r.read_bit()? {
+            return Err("CustomItemDatas decoding not implemented".into());
+        }
+        if r.read_bit()? {
+            let _ = read_pack_time(r, creation_time)?;
+            let _ = read_pack_time(r, creation_time)?;
+        }
+        Ok(Self {
+            item_archetype,
+            item_id1,
+            item_id2,
+            item_quantity,
+            custom_item_id,
+            slot_index,
+            creation_time,
+            custom_item_name,
+            custom_item_description,
+            is_blueprint: (flags & (1 << 0)) != 0,
+            is_engram: (flags & (1 << 1)) != 0,
+            allow_removal_from_inventory: (flags & (1 << 5)) != 0,
+            hide_from_inventory_display: (flags & (1 << 6)) != 0,
+            durability,
+            default_durability: 0.0,
+            item_rating,
+            item_quality_index,
+            use_item_stats,
+            item_stat_values,
+        })
+    }
+}
+
+fn write_default_pack_u32(w: &mut BitWriter, val: u32, default: u32) {
+    let non_default = val != default;
+    w.write_bit(non_default);
+    if non_default {
+        w.write_int_packed(val);
+    }
+}
+
+fn read_default_pack_u32(r: &mut BitReader<'_>, default: u32) -> Result<u32, String> {
+    if r.read_bit()? {
+        r.read_int_packed()
+    } else {
+        Ok(default)
+    }
+}
+
+fn write_default_pack_i32(w: &mut BitWriter, val: i32, default: i32) {
+    let non_default = val != default;
+    w.write_bit(non_default);
+    if non_default {
+        w.write_i32(val);
+    }
+}
+
+fn read_default_pack_i32(r: &mut BitReader<'_>, default: i32) -> Result<i32, String> {
+    if r.read_bit()? {
+        r.read_i32()
+    } else {
+        Ok(default)
+    }
+}
+
+fn write_default_pack_f32(w: &mut BitWriter, val: f32, default: f32) {
+    let non_default = val != default;
+    w.write_bit(non_default);
+    if non_default {
+        w.write_f32(val);
+    }
+}
+
+fn read_default_pack_f32(r: &mut BitReader<'_>, default: f32) -> Result<f32, String> {
+    if r.read_bit()? {
+        r.read_f32()
+    } else {
+        Ok(default)
+    }
+}
+
+fn write_default_pack_u16(w: &mut BitWriter, val: u16, default: u16) {
+    let non_default = val != default;
+    w.write_bit(non_default);
+    if non_default {
+        w.write_u16(val);
+    }
+}
+
+fn read_default_pack_u16(r: &mut BitReader<'_>, default: u16) -> Result<u16, String> {
+    if r.read_bit()? {
+        r.read_u16()
+    } else {
+        Ok(default)
+    }
+}
+
+fn write_default_pack_u8(w: &mut BitWriter, val: u8, default: u8) {
+    let non_default = val != default;
+    w.write_bit(non_default);
+    if non_default {
+        w.write_u8(val);
+    }
+}
+
+fn read_default_pack_u8(r: &mut BitReader<'_>, default: u8) -> Result<u8, String> {
+    if r.read_bit()? {
+        r.read_u8()
+    } else {
+        Ok(default)
+    }
+}
+
+/// Exact `PackTime` (`0x1407a25f0`).
+fn write_pack_time(w: &mut BitWriter, val: f64, base: f64) {
+    let is_zero = val == 0.0;
+    w.write_bit(is_zero);
+    if is_zero {
+        return;
+    }
+    let rel = (val - base).abs() < val;
+    w.write_bit(rel);
+    let mut t = if rel { val - base } else { val };
+    let neg = t < 0.0;
+    w.write_bit(neg);
+    if neg {
+        t = -t;
+    }
+    let whole = t.trunc() as u32;
+    let frac = ((t - t.trunc()) * 32.0) as u32;
+    w.write_int_packed(whole);
+    w.write_u64_bits(u64::from(frac & 0x1F), 5);
+}
+
+fn read_pack_time(r: &mut BitReader<'_>, base: f64) -> Result<f64, String> {
+    if r.read_bit()? {
+        return Ok(0.0);
+    }
+    let rel = r.read_bit()?;
+    let neg = r.read_bit()?;
+    let whole = r.read_int_packed()?;
+    let frac = r.read_u64_bits(5)? as u32;
+    let mut t = f64::from(whole) + f64::from(frac) / 32.0;
+    if neg {
+        t = -t;
+    }
+    Ok(if rel { base + t } else { t })
 }
 
 /// UE 4.5 `UByteProperty::NetSerializeItem` (`0x1fb8c40`): `FMath::CeilLogTwo(Enum->Names.Num() - 1)`.
@@ -210,6 +548,7 @@ impl PropType {
             Self::RepMovement => PropValue::RepMovement(RepMovement::default()),
             Self::UniqueNetId => PropValue::UniqueNetId(UniqueNetIdRepl(None)),
             Self::NetworkGuid => PropValue::NetworkGuid(NetworkGuid::INVALID),
+            Self::ItemNetInfo => PropValue::ItemNetInfo(Box::default()),
             Self::Struct { fields, .. } => {
                 PropValue::Struct(fields.iter().map(|(_, ty)| ty.default_value()).collect())
             }
@@ -245,6 +584,7 @@ pub enum PropValue {
     RepMovement(RepMovement),
     UniqueNetId(UniqueNetIdRepl),
     NetworkGuid(NetworkGuid),
+    ItemNetInfo(Box<ItemNetInfo>),
     Struct(Vec<PropValue>),
     Array(Vec<PropValue>),
 }
@@ -282,6 +622,7 @@ impl PropValue {
             }
             (Self::UniqueNetId(a), Self::UniqueNetId(b)) => a == b,
             (Self::NetworkGuid(a), Self::NetworkGuid(b)) => a == b,
+            (Self::ItemNetInfo(a), Self::ItemNetInfo(b)) => a == b,
             (Self::RepMovement(a), Self::RepMovement(b)) => {
                 a.simulated_physic_sleep == b.simulated_physic_sleep
                     && a.rep_physics == b.rep_physics
@@ -347,6 +688,9 @@ pub fn write_prop_value(
         (PropType::RepMovement, PropValue::RepMovement(m)) => w.write_rep_movement(m),
         (PropType::UniqueNetId, PropValue::UniqueNetId(id)) => w.write_unique_net_id(id),
         (PropType::NetworkGuid, PropValue::NetworkGuid(g)) => w.write_u32(g.0),
+        (PropType::ItemNetInfo, PropValue::ItemNetInfo(info)) => {
+            info.write_net_serialize(w, pm, cache);
+        }
         (PropType::Struct { fields, .. }, PropValue::Struct(vals)) => {
             if fields.len() != vals.len() {
                 return Err(format!("struct field count mismatch: {} vs {}", fields.len(), vals.len()));
@@ -411,6 +755,9 @@ pub fn read_prop_value(
         PropType::RepMovement => PropValue::RepMovement(r.read_rep_movement()?),
         PropType::UniqueNetId => PropValue::UniqueNetId(r.read_unique_net_id()?),
         PropType::NetworkGuid => PropValue::NetworkGuid(NetworkGuid(r.read_u32()?)),
+        PropType::ItemNetInfo => {
+            PropValue::ItemNetInfo(Box::new(ItemNetInfo::read_net_serialize(r, pm, false)?))
+        }
         PropType::Struct { fields, .. } => {
             let mut vals = Vec::with_capacity(fields.len());
             for (_, fty) in fields {
@@ -1516,5 +1863,66 @@ mod tests {
             decoded.args,
             vec![PropValue::Str("hello world".into()), PropValue::Byte(0), PropValue::Bool(true)]
         );
+    }
+
+    #[test]
+    fn item_net_info_net_serialize_roundtrip_resource_and_tool() {
+        let mut cache = NetGuidCache::new();
+        let (_, stone_cls, _) = cache.register_class_and_archetype(
+            "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Stone",
+            "PrimalItemResource_Stone_C",
+            crate::bitstream::Guid::ZERO,
+        );
+        let (_, pick_cls, _) = cache.register_class_and_archetype(
+            "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick",
+            "PrimalItem_WeaponStonePick_C",
+            crate::bitstream::Guid::ZERO,
+        );
+        let mut spm = PackageMapClient::new();
+        let mut cpm = PackageMapClient::new();
+
+        // 1. Resource item (`use_item_stats = false`)
+        let stone = ItemNetInfo {
+            item_archetype: stone_cls,
+            item_id1: 1001,
+            item_id2: 1,
+            item_quantity: 25,
+            slot_index: -1,
+            creation_time: 42.5,
+            use_item_stats: false,
+            ..ItemNetInfo::default()
+        };
+        let mut w = BitWriter::new();
+        stone.write_net_serialize(&mut w, &mut spm, &cache);
+        let mut r = BitReader::new(w.as_bytes(), w.num_bits()).unwrap();
+        let decoded_stone = ItemNetInfo::read_net_serialize(&mut r, &mut cpm, false).unwrap();
+        assert!(r.at_end(), "exact bit consumption for resource ItemNetInfo");
+        assert_eq!(decoded_stone.item_archetype, stone_cls);
+        assert_eq!(decoded_stone.item_id1, 1001);
+        assert_eq!(decoded_stone.item_quantity, 25);
+        assert_eq!(decoded_stone.slot_index, -1);
+
+        // 2. Tool/weapon item (`use_item_stats = true`, durability, hotbar slot 0)
+        let pick = ItemNetInfo {
+            item_archetype: pick_cls,
+            item_id1: 1002,
+            item_id2: 1,
+            item_quantity: 1,
+            slot_index: 0,
+            creation_time: 42.5,
+            durability: 40.0,
+            default_durability: 40.0,
+            use_item_stats: true,
+            item_stat_values: [100, 0, 0, 0, 0, 0, 0, 0],
+            ..ItemNetInfo::default()
+        };
+        let mut w2 = BitWriter::new();
+        pick.write_net_serialize(&mut w2, &mut spm, &cache);
+        let mut r2 = BitReader::new(w2.as_bytes(), w2.num_bits()).unwrap();
+        let decoded_pick = ItemNetInfo::read_net_serialize(&mut r2, &mut cpm, true).unwrap();
+        assert!(r2.at_end(), "exact bit consumption for tool ItemNetInfo");
+        assert_eq!(decoded_pick.item_archetype, pick_cls);
+        assert_eq!(decoded_pick.slot_index, 0);
+        assert_eq!(decoded_pick.item_stat_values[0], 100);
     }
 }

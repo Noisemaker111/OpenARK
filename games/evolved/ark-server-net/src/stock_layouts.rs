@@ -226,6 +226,7 @@ fn prop_type_from_stock(
             "RepMovement" => PropType::RepMovement,
             "UniqueNetIdRepl" => PropType::UniqueNetId,
             "NetworkGUID" => PropType::NetworkGuid,
+            "ItemNetInfo" => PropType::ItemNetInfo,
             _ => PropType::Struct { name: detail.to_string(), fields: Vec::new() },
         },
         "ArrayProperty" => {
@@ -359,24 +360,44 @@ pub mod stock_rpc_indices {
     pub const SERVER_CHEAT: u32 = 116;
     /// ARK's single-string exec/cheat RPC (`ABasePlayerController::ServerCheat`, `idx = 116`).
     pub const SERVER_EXEC: u32 = SERVER_CHEAT;
+    pub const CLIENT_ADD_ACTOR_ITEM: u32 = 122;
     pub const CLIENT_CHAT_MESSAGE: u32 = 128;
     pub const CLIENT_FINISHED_RECEIVING_ACTOR_ITEMS: u32 = 141;
+    pub const CLIENT_NOTIFY_UNLOCKED_ENGRAM: u32 = 169;
+    pub const CLIENT_REMOVE_ACTOR_ITEM: u32 = 190;
     pub const CLIENT_SET_HUD_AND_INIT_UI_SCENES: u32 = 208;
+    pub const CLIENT_START_RECEIVING_ACTOR_ITEMS: u32 = 217;
+    pub const CLIENT_UPDATE_ITEM_QUANTITY: u32 = 228;
     pub const SERVER_CRAFT_ITEM: u32 = 259;
     pub const SERVER_EQUIP_PAWN_ITEM: u32 = 269;
     pub const SERVER_MULTI_USE: u32 = 283;
     pub const SERVER_READ_MESSAGE_OF_THE_DAY: u32 = 289;
     pub const SERVER_REQUEST_ACTOR_ITEMS: u32 = 299;
+    pub const SERVER_REQUEST_INVENTORY_USE_ITEM: u32 = 308;
     pub const SERVER_REQUEST_LEVEL_UP: u32 = 312;
+    pub const SERVER_REQUEST_PLACE_STRUCTURE: u32 = 314;
     pub const SERVER_REQUEST_RESPAWN_AT_POINT: u32 = 321;
     pub const SERVER_SEND_CHAT_MESSAGE: u32 = 333;
     pub const SERVER_SET_SUPRESS_ADMIN_ICON: u32 = 338;
+    pub const SERVER_START_WEAPON_ALT_FIRE: u32 = 342;
+    pub const SERVER_START_WEAPON_FIRE: u32 = 343;
+    pub const SERVER_STOP_WEAPON_ALT_FIRE: u32 = 346;
+    pub const SERVER_STOP_WEAPON_FIRE: u32 = 347;
+    pub const SERVER_VERIFY_STRUCTURE_PLACEMENT_ITEM_DATA: u32 = 360;
 
     // `AShooterPlayerState` (`MaxIndex = 106`)
+    pub const PS_SERVER_REQUEST_APPLY_ENGRAM_POINTS: u32 = 81;
     pub const PS_SERVER_REQUEST_DINO_ORDER_GROUPS: u32 = 85;
 
     // `APrimalCharacter` / `AShooterCharacter` (`MaxIndex = 208`)
     pub const CHAR_SERVER_SET_RUNNING: u32 = 121;
+    pub const CHAR_CLIENT_PLAY_HARVEST_ANIM: u32 = 146;
+    pub const CHAR_SERVER_CLEAR_SWITCHING_WEAPON: u32 = 178;
+
+    // `UPrimalInventoryComponent` (`MaxIndex = 16`)
+    pub const INV_NET_ADD_ITEM_TO_SLOT: u32 = 6;
+    pub const INV_SERVER_ADD_ITEM_TO_SLOT: u32 = 7;
+    pub const INV_SERVER_REMOVE_ITEM_FROM_SLOT: u32 = 11;
 
     // `UCharacterMovementComponent` / `UShooterCharacterMovement` (`MaxIndex = 16`)
     pub const CLIENT_ACK_GOOD_MOVE: u32 = 2;
@@ -472,6 +493,75 @@ const RPC_PARAMS_SERVERSETSUPRESSADMINICON: &[StockRpcParam] = &[
 ];
 const RPC_PARAMS_SERVERSETRUNNING: &[StockRpcParam] = &[
     StockRpcParam { name: "bNewRunning", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTSTARTRECEIVINGACTORITEMS: &[StockRpcParam] = &[
+    StockRpcParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "bEquippedItems", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTADDACTORITEM: &[StockRpcParam] = &[
+    StockRpcParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ItemInfo", prop_class: "StructProperty", detail: "ItemNetInfo", elem_size: 432, struct_fields: &[] },
+    StockRpcParam { name: "bEquipItem", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "ShowHUDNotification", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTREMOVEACTORITEM: &[StockRpcParam] = &[
+    StockRpcParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+    StockRpcParam { name: "showHUDMessage", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTUPDATEITEMQUANTITY: &[StockRpcParam] = &[
+    StockRpcParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+    StockRpcParam { name: "ItemQuantity", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTNOTIFYUNLOCKEDENGRAM: &[StockRpcParam] = &[
+    StockRpcParam { name: "ItemClass", prop_class: "ClassProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "bTekGram", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERREQUESTAPPLYENGRAMPOINTS: &[StockRpcParam] = &[
+    StockRpcParam { name: "forItemEntry", prop_class: "ClassProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERREQUESTINVENTORYUSEITEM: &[StockRpcParam] = &[
+    StockRpcParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+];
+const RPC_PARAMS_SERVERREQUESTPLACESTRUCTURE: &[StockRpcParam] = &[
+    StockRpcParam { name: "StructureIndex", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "BuildLocation", prop_class: "StructProperty", detail: "Vector", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "BuildRotation", prop_class: "StructProperty", detail: "Rotator", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "PlayerViewRotation", prop_class: "StructProperty", detail: "Rotator", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "AttachToPawn", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "DinoCharacter", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ParentStructure", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "BoneName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "PlaceUsingItemID", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+    StockRpcParam { name: "bSnapped", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "bIsCheat", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "bIsFlipped", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "SnapPointCycle", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERWEAPONFIRE: &[StockRpcParam] = &[
+    StockRpcParam { name: "weapon", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERVERIFYSTRUCTUREPLACEMENTITEMDATA: &[StockRpcParam] = &[
+    StockRpcParam { name: "PlaceUsingItemID", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+];
+const RPC_PARAMS_NETADDITEMTOSLOT: &[StockRpcParam] = &[
+    StockRpcParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+    StockRpcParam { name: "SlotIndex", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "bForce", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERADDITEMTOSLOT: &[StockRpcParam] = &[
+    StockRpcParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+    StockRpcParam { name: "SlotIndex", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERREMOVEITEMFROMSLOT: &[StockRpcParam] = &[
+    StockRpcParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", elem_size: 0, struct_fields: ITEM_NET_ID_FIELDS },
+];
+const RPC_PARAMS_CLIENTPLAYHARVESTANIM: &[StockRpcParam] = &[];
+const RPC_PARAMS_SERVERCLEARSWITCHINGWEAPON: &[StockRpcParam] = &[
+    StockRpcParam { name: "bOnlyIfDefaultWeapon", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "bClientRequestNextWeaponID", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
 ];
 
 const RPC_PARAMS_CLIENTENABLENETWORKVOICE: &[StockRpcParam] = &[
@@ -905,18 +995,30 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 105, name: "ServerUpdateLevelVisibility", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc1, params: RPC_PARAMS_SERVERUPDATELEVELVISIBILITY },
     StockRpcSpec { field_net_index: 106, name: "ServerVerifyViewTarget", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERVERIFYVIEWTARGET },
     StockRpcSpec { field_net_index: 116, name: "ServerCheat", owner_class: "/Script/ShooterGame.BasePlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERCHEAT },
+    StockRpcSpec { field_net_index: 122, name: "ClientAddActorItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTADDACTORITEM },
     StockRpcSpec { field_net_index: 128, name: "ClientChatMessage", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTCHATMESSAGE },
     StockRpcSpec { field_net_index: 141, name: "ClientFinishedReceivingActorItems", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTFINISHEDRECEIVINGACTORITEMS },
+    StockRpcSpec { field_net_index: 169, name: "ClientNotifyUnlockedEngram", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTNOTIFYUNLOCKEDENGRAM },
+    StockRpcSpec { field_net_index: 190, name: "ClientRemoveActorItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTREMOVEACTORITEM },
     StockRpcSpec { field_net_index: 208, name: "ClientSetHUDAndInitUIScenes", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETHUDANDINITUISCENES },
+    StockRpcSpec { field_net_index: 217, name: "ClientStartReceivingActorItems", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSTARTRECEIVINGACTORITEMS },
+    StockRpcSpec { field_net_index: 228, name: "ClientUpdateItemQuantity", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTUPDATEITEMQUANTITY },
     StockRpcSpec { field_net_index: 259, name: "ServerCraftItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERCRAFTITEM },
     StockRpcSpec { field_net_index: 269, name: "ServerEquipPawnItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVEREQUIPPAWNITEM },
     StockRpcSpec { field_net_index: 283, name: "ServerMultiUse", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERMULTIUSE },
     StockRpcSpec { field_net_index: 289, name: "ServerReadMessageOFTheDay", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREADMESSAGEOFTHEDAY },
     StockRpcSpec { field_net_index: 299, name: "ServerRequestActorItems", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTACTORITEMS },
+    StockRpcSpec { field_net_index: 308, name: "ServerRequestInventoryUseItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTINVENTORYUSEITEM },
     StockRpcSpec { field_net_index: 312, name: "ServerRequestLevelUp", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTLEVELUP },
+    StockRpcSpec { field_net_index: 314, name: "ServerRequestPlaceStructure", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x04a20cc0, params: RPC_PARAMS_SERVERREQUESTPLACESTRUCTURE },
     StockRpcSpec { field_net_index: 321, name: "ServerRequestRespawnAtPoint", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTRESPAWNATPOINT },
     StockRpcSpec { field_net_index: 333, name: "ServerSendChatMessage", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERSENDCHATMESSAGE },
     StockRpcSpec { field_net_index: 338, name: "ServerSetSupressAdminIcon", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERSETSUPRESSADMINICON },
+    StockRpcSpec { field_net_index: 342, name: "ServerStartWeaponAltFire", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERWEAPONFIRE },
+    StockRpcSpec { field_net_index: 343, name: "ServerStartWeaponFire", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERWEAPONFIRE },
+    StockRpcSpec { field_net_index: 346, name: "ServerStopWeaponAltFire", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERWEAPONFIRE },
+    StockRpcSpec { field_net_index: 347, name: "ServerStopWeaponFire", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERWEAPONFIRE },
+    StockRpcSpec { field_net_index: 360, name: "ServerVerifyStructurePlacementItemData", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x04220cc0, params: RPC_PARAMS_SERVERVERIFYSTRUCTUREPLACEMENTITEMDATA },
 ];
 pub const SHOOTER_PLAYER_CONTROLLER: StockClassSpec = StockClassSpec {
     short_name: "ShooterPlayerController",
@@ -1031,6 +1133,7 @@ const SHOOTER_PLAYER_STATE_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 99, kind: 2, elem_size: 8, name: "NextAllowTurretCopySettingsTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
 ];
 const SHOOTER_PLAYER_STATE_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 81, name: "ServerRequestApplyEngramPoints", owner_class: "/Script/ShooterGame.ShooterPlayerState", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTAPPLYENGRAMPOINTS },
     StockRpcSpec { field_net_index: 85, name: "ServerRequestDinoOrderGroups", owner_class: "/Script/ShooterGame.ShooterPlayerState", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTDINOORDERGROUPS },
 ];
 pub const SHOOTER_PLAYER_STATE: StockClassSpec = StockClassSpec {
@@ -1194,6 +1297,8 @@ const SHOOTER_CHARACTER_CMDS: &[StockRepCmd] = &[
 ];
 const SHOOTER_CHARACTER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 121, name: "ServerSetRunning", owner_class: "/Script/ShooterGame.PrimalCharacter", flags: 0x00280cc0, params: RPC_PARAMS_SERVERSETRUNNING },
+    StockRpcSpec { field_net_index: 146, name: "ClientPlayHarvestAnim", owner_class: "/Script/ShooterGame.ShooterCharacter", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTPLAYHARVESTANIM },
+    StockRpcSpec { field_net_index: 178, name: "ServerClearSwitchingWeapon", owner_class: "/Script/ShooterGame.ShooterCharacter", flags: 0x00220cc0, params: RPC_PARAMS_SERVERCLEARSWITCHINGWEAPON },
 ];
 pub const SHOOTER_CHARACTER: StockClassSpec = StockClassSpec {
     short_name: "ShooterCharacter",
@@ -1561,6 +1666,9 @@ const PRIMAL_INVENTORY_COMPONENT_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 3, kind: 4, elem_size: 4, name: "MaxInventoryWeight", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
 ];
 const PRIMAL_INVENTORY_COMPONENT_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 6, name: "NetAddItemToSlot", owner_class: "/Script/ShooterGame.PrimalInventoryComponent", flags: 0x00024cc0, params: RPC_PARAMS_NETADDITEMTOSLOT },
+    StockRpcSpec { field_net_index: 7, name: "ServerAddItemToSlot", owner_class: "/Script/ShooterGame.PrimalInventoryComponent", flags: 0x00220cc0, params: RPC_PARAMS_SERVERADDITEMTOSLOT },
+    StockRpcSpec { field_net_index: 11, name: "ServerRemoveItemFromSlot", owner_class: "/Script/ShooterGame.PrimalInventoryComponent", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREMOVEITEMFROMSLOT },
 ];
 pub const PRIMAL_INVENTORY_COMPONENT: StockClassSpec = StockClassSpec {
     short_name: "PrimalInventoryComponent",

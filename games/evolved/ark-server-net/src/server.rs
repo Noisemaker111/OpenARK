@@ -23,7 +23,8 @@ use crate::packet::{
 use crate::rcon::format_ark_list_players;
 use crate::relevancy::{NetActorMeta, RelevancyScheduler, Viewer};
 use crate::replayout::{
-    ClassNetCache, PropValue, RepLayout, RepState, ReplicationFlags, RpcContext, RpcRouter,
+    ClassNetCache, ItemNetInfo, PropValue, RepLayout, RepState, ReplicationFlags, RpcContext,
+    RpcRouter,
 };
 use crate::sns::{SnsInbound, SnsTransport};
 use crate::stock_layouts::{ALL_CORE_STOCK_CLASSES, StockNetGuidRegistry};
@@ -1692,6 +1693,160 @@ impl DedicatedNetServer {
             PropValue::Str(user_id.to_string()),
         ]);
         self.send_client_rpc(connection_id, pc_guid, "ClientChatMessage", &[chat_struct])
+    }
+
+    /// Sends `AShooterPlayerController::ClientAddActorItem` (`FieldNetIndex = 122`) to add a live
+    /// replicated `FItemNetInfo` to `inv_guid` on the client HUD/inventory/hotbar.
+    pub fn send_client_add_actor_item(
+        &mut self,
+        connection_id: u32,
+        pc_guid: NetworkGuid,
+        inv_guid: NetworkGuid,
+        item: ItemNetInfo,
+        equip_item: bool,
+        show_hud_notification: bool,
+    ) -> Result<(), String> {
+        self.send_client_rpc(
+            connection_id,
+            pc_guid,
+            "ClientAddActorItem",
+            &[
+                PropValue::Object(inv_guid),
+                PropValue::ItemNetInfo(Box::new(item)),
+                PropValue::Bool(equip_item),
+                PropValue::Bool(show_hud_notification),
+            ],
+        )
+    }
+
+    /// Sends `AShooterPlayerController::ClientUpdateItemQuantity` (`FieldNetIndex = 228`).
+    pub fn send_client_update_item_quantity(
+        &mut self,
+        connection_id: u32,
+        pc_guid: NetworkGuid,
+        inv_guid: NetworkGuid,
+        item_id1: u32,
+        item_id2: u32,
+        quantity: i32,
+    ) -> Result<(), String> {
+        let item_id = PropValue::Struct(vec![PropValue::UInt32(item_id1), PropValue::UInt32(item_id2)]);
+        self.send_client_rpc(
+            connection_id,
+            pc_guid,
+            "ClientUpdateItemQuantity",
+            &[PropValue::Object(inv_guid), item_id, PropValue::Int32(quantity)],
+        )
+    }
+
+    /// Sends `AShooterPlayerController::ClientRemoveActorItem` (`FieldNetIndex = 190`).
+    pub fn send_client_remove_actor_item(
+        &mut self,
+        connection_id: u32,
+        pc_guid: NetworkGuid,
+        inv_guid: NetworkGuid,
+        item_id1: u32,
+        item_id2: u32,
+        show_hud_message: bool,
+    ) -> Result<(), String> {
+        let item_id = PropValue::Struct(vec![PropValue::UInt32(item_id1), PropValue::UInt32(item_id2)]);
+        self.send_client_rpc(
+            connection_id,
+            pc_guid,
+            "ClientRemoveActorItem",
+            &[
+                PropValue::Object(inv_guid),
+                item_id,
+                PropValue::Bool(show_hud_message),
+            ],
+        )
+    }
+
+    /// Sends `AShooterPlayerController::ClientNotifyUnlockedEngram` (`FieldNetIndex = 169`).
+    pub fn send_client_notify_unlocked_engram(
+        &mut self,
+        connection_id: u32,
+        pc_guid: NetworkGuid,
+        item_class_guid: NetworkGuid,
+        is_tek_gram: bool,
+    ) -> Result<(), String> {
+        self.send_client_rpc(
+            connection_id,
+            pc_guid,
+            "ClientNotifyUnlockedEngram",
+            &[PropValue::Object(item_class_guid), PropValue::Bool(is_tek_gram)],
+        )
+    }
+
+    /// Sends `UPrimalInventoryComponent::NetAddItemToSlot` (`FieldNetIndex = 6`) on the
+    /// character's inventory subobject so the item appears in the client's HUD hotbar slot `0..9`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_net_add_item_to_slot(
+        &mut self,
+        connection_id: u32,
+        character_guid: NetworkGuid,
+        inv_guid: NetworkGuid,
+        item_id1: u32,
+        item_id2: u32,
+        slot_index: i32,
+        force: bool,
+    ) -> Result<(), String> {
+        let item_id = PropValue::Struct(vec![PropValue::UInt32(item_id1), PropValue::UInt32(item_id2)]);
+        self.send_subobject_client_rpc(
+            connection_id,
+            character_guid,
+            inv_guid,
+            "NetAddItemToSlot",
+            &[item_id, PropValue::Int32(slot_index), PropValue::Bool(force)],
+        )
+    }
+
+    /// Sends a full inventory snapshot sequence (`ClientStartReceivingActorItems` ->
+    /// `ClientAddActorItem` x N -> `ClientFinishedReceivingActorItems` + hotbar slot assignments).
+    pub fn send_client_inventory_snapshot(
+        &mut self,
+        connection_id: u32,
+        pc_guid: NetworkGuid,
+        character_guid: NetworkGuid,
+        inv_guid: NetworkGuid,
+        items: &[ItemNetInfo],
+        equipped_only: bool,
+    ) -> Result<(), String> {
+        self.send_client_rpc(
+            connection_id,
+            pc_guid,
+            "ClientStartReceivingActorItems",
+            &[PropValue::Object(inv_guid), PropValue::Bool(equipped_only)],
+        )?;
+        for item in items {
+            let slot = item.slot_index;
+            let id1 = item.item_id1;
+            let id2 = item.item_id2;
+            self.send_client_add_actor_item(
+                connection_id,
+                pc_guid,
+                inv_guid,
+                item.clone(),
+                equipped_only,
+                false,
+            )?;
+            if !equipped_only && (0..10).contains(&slot) {
+                let _ = self.send_net_add_item_to_slot(
+                    connection_id,
+                    character_guid,
+                    inv_guid,
+                    id1,
+                    id2,
+                    slot,
+                    true,
+                );
+            }
+        }
+        self.send_client_rpc(
+            connection_id,
+            pc_guid,
+            "ClientFinishedReceivingActorItems",
+            &[PropValue::Object(inv_guid), PropValue::Bool(equipped_only)],
+        )
     }
 
     /// Runs one server replication tick (`UNetDriver::ServerReplicateActors`) for every joined
