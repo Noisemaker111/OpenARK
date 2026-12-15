@@ -1,4 +1,5 @@
 //! Game-thread CPU fix installer, PDB symbols/prologues, and fallback counters.
+mod engrams;
 mod fname;
 mod fog;
 mod gc;
@@ -304,6 +305,8 @@ pub fn install() {
             Err(e) => crate::log(&format!("cpufix: UpdateBuffer skipped ({e})")),
         }
     }
+
+    engrams::install(&at);
 
     if is_gc_incremental_purge_enabled() {
         gc::install(&at);
