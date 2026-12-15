@@ -3,8 +3,17 @@
 use crate::boot::BootedServer;
 use crate::cli::LaunchConfig;
 use crate::diag::summarize_ticks;
-use crate::physics_bridge::PhysicsWorld;
+use crate::gameplay_world::GameplayWorld;
+use crate::physics_bridge::{PhysicsWorld, discover_map_umaps};
+use ark_bpvm::host::ClassDef;
+use ark_bpvm::opcode::Opcode;
+use ark_bpvm::program::{CompiledArg, CompiledExpr, CompiledFunction, SymbolRef};
+use ark_bpvm::value::Value as VmValue;
+use ark_gameplay::ServerRules;
+use ark_handover::gate::{StandbyGate, query_a2s_owning_id};
+use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::profiles::{ArkProfile, ArkTribe};
+use ark_mods_runtime::vfs::VirtualFs;
 use ark_movement::component::CharacterMovement;
 use ark_movement::config::{MovementConfig, NetworkConfig};
 use ark_movement::math::Vec3 as MoveVec3;
@@ -17,7 +26,10 @@ use ark_physics::math::{Transform as PhysTransform, Vec3 as PhysVec3};
 use ark_physics::scene::StaticSceneBuilder;
 use ark_server_net::rcon::rcon_client_command;
 use ark_world::World;
+use std::collections::{BTreeMap, HashMap};
+use std::net::TcpListener;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -290,7 +302,13 @@ fn rcon_doexit_triggers_graceful_shutdown() {
     ])
     .unwrap();
     let booted = BootedServer::boot(launch).unwrap();
-    let rcon_addr = booted.network.bound.rcon_tcp.expect("rcon bound");
+    let rcon_addr = booted
+        .network
+        .as_ref()
+        .expect("network bound")
+        .bound
+        .rcon_tcp
+        .expect("rcon bound");
 
     let client = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(50));
@@ -322,4 +340,367 @@ fn tick_summary_percentiles_and_overruns() {
     assert!((s.max_ms - 40.0).abs() < 1e-6);
     assert_eq!(s.actors, 100);
     assert_eq!(s.timers, 4);
+}
+
+#[test]
+fn cli_parses_standby_parity_and_navmesh_flags() {
+    let args = [
+        "Gen2?listen",
+        "--standby-dir",
+        "/tmp/handover",
+        "--steam-id",
+        "90200012345678901",
+        "--standby-timeout",
+        "45",
+        "--parity-out",
+        "/tmp/parity.jsonl",
+        "--parity-empty",
+        "12",
+        "--parity-route",
+        "24",
+        "--parity-seed",
+        "42",
+        "--freeze-wild",
+        "--navmesh-max-tiles",
+        "512",
+    ];
+    let cfg = LaunchConfig::parse_args(args).expect("parse extended args");
+    assert_eq!(cfg.map_name, "Gen2");
+    assert_eq!(cfg.ue_map_path(), "/Game/Maps/Genesis2/Gen2");
+    assert_eq!(cfg.standby_dir, Some(PathBuf::from("/tmp/handover")));
+    assert_eq!(cfg.steam_id, Some(90200012345678901));
+    assert_eq!(cfg.standby_timeout_secs, 45);
+    assert_eq!(cfg.parity_out, Some(PathBuf::from("/tmp/parity.jsonl")));
+    assert_eq!(cfg.parity_empty_secs, 12);
+    assert_eq!(cfg.parity_route_secs, 24);
+    assert_eq!(cfg.parity_seed, 42);
+    assert!(cfg.freeze_wild);
+    assert_eq!(cfg.navmesh_max_tiles, Some(512));
+}
+
+#[test]
+fn ark_native_host_executes_bp_singleton_and_flushes_pending_kill() {
+    let mut world = World::new();
+    let mut physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+    let mut mods = ModRuntime::default();
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    gp.sync_bp_host_from_world(&world, "TheIsland", 30.0);
+
+    // Compile a tiny synthetic Blueprint singleton class with `ReceiveBeginPlay` + `ReceiveTick`
+    // calling `ark-bp-thunks` native C++ thunks (`IsDedicatedServer`, `K2_DestroyActor`).
+    let mut functions = HashMap::new();
+    functions.insert(
+        "receivebeginplay".to_string(),
+        Rc::new(CompiledFunction {
+            name: "ReceiveBeginPlay".into(),
+            owner_class: "TestSingleton_C".into(),
+            function_flags: 0,
+            params: vec![],
+            locals: vec![],
+            memory_size: 2,
+            stmts: vec![
+                CompiledExpr {
+                    token: Opcode::FinalFunction as u8,
+                    mem_offset: 0,
+                    args: vec![
+                        CompiledArg::Sym(SymbolRef::with_owner(
+                            "IsDedicatedServer",
+                            "KismetSystemLibrary",
+                        )),
+                        CompiledArg::Exprs(vec![]),
+                    ],
+                },
+                CompiledExpr {
+                    token: Opcode::EndOfScript as u8,
+                    mem_offset: 1,
+                    args: vec![],
+                },
+            ],
+            offset_to_stmt: HashMap::from([(0, 0), (1, 1)]),
+        }),
+    );
+    functions.insert(
+        "receivetick".to_string(),
+        Rc::new(CompiledFunction {
+            name: "ReceiveTick".into(),
+            owner_class: "TestSingleton_C".into(),
+            function_flags: 0,
+            params: vec![],
+            locals: vec![],
+            memory_size: 2,
+            stmts: vec![
+                CompiledExpr {
+                    token: Opcode::FinalFunction as u8,
+                    mem_offset: 0,
+                    args: vec![
+                        CompiledArg::Sym(SymbolRef::with_owner("K2_DestroyActor", "Actor")),
+                        CompiledArg::Exprs(vec![]),
+                    ],
+                },
+                CompiledExpr {
+                    token: Opcode::EndOfScript as u8,
+                    mem_offset: 1,
+                    args: vec![],
+                },
+            ],
+            offset_to_stmt: HashMap::from([(0, 0), (1, 1)]),
+        }),
+    );
+    gp.bp_host.memory.register_class(ClassDef {
+        name: "TestSingleton_C".into(),
+        super_class: Some("Actor".into()),
+        interfaces: vec![],
+        defaults: BTreeMap::new(),
+        functions,
+    });
+
+    let wid = world.spawn_actor("TestSingleton_C", [0.0; 6]);
+    let vm_id = gp.bp_host.memory.spawn_object("TestSingleton_0", "TestSingleton_C");
+    gp.bp_host.vm_to_world.insert(vm_id, wid);
+    gp.bp_host.world_to_vm.insert(wid, vm_id);
+    gp.bp_singletons.push((wid, vm_id, "TestSingleton_C".into()));
+
+    gp.run_bp_singleton_boot(&mut world, &mut physics, &mut mods);
+    assert_eq!(gp.bp_boot_calls_ok, 1);
+    assert_eq!(gp.bp_boot_calls_err, 0);
+    assert!(gp.bp_host.is_valid_object(vm_id));
+
+    // Tick calls `K2_DestroyActor`, marking pending_kill and reclaiming at end-of-tick flush.
+    gp.tick_bp_singletons_live(&mut world, &mut physics, &mut mods, 1.0 / 30.0, &[]);
+    assert_eq!(gp.bp_tick_calls_ok, 1);
+    assert!(!gp.bp_host.is_valid_object(vm_id));
+    assert!(gp.bp_pending_kill_flushed >= 1);
+
+    // Calling a truly unimplemented thunk records structured `missing_thunk` telemetry.
+    gp.bp_host
+        .set_active_caller(Some("TestSingleton_C::Test"), Some("/Game/Mods/Test/Test.uasset"));
+    let _ = ark_bpvm::VmHost::call_native(
+        &mut gp.bp_host,
+        None,
+        Some("UnknownNativeClass"),
+        "TotallyUnimplementedServerThunkXYZ",
+        &mut [VmValue::Int(1)],
+    );
+    gp.bp_host.set_active_caller(None, None);
+    let ranked = gp.bp_host.missing_thunks().ranked();
+    assert_eq!(ranked.len(), 1);
+    assert!(ranked[0].symbol.contains("TotallyUnimplementedServerThunkXYZ"));
+}
+
+#[test]
+fn standby_gate_go_reloads_delta_and_abort_never_binds_ports() {
+    let dir = temp_test_dir("standby");
+    let hdir_go = dir.join("hdir-go");
+    let hdir_abort = dir.join("hdir-abort");
+    let save_dir = dir.join("SavedArks");
+    let delta_dir = dir.join("DeltaSave");
+    std::fs::create_dir_all(&hdir_go).unwrap();
+    std::fs::create_dir_all(&hdir_abort).unwrap();
+    std::fs::create_dir_all(&save_dir).unwrap();
+    std::fs::create_dir_all(&delta_dir).unwrap();
+
+    // Build initial warm save (1 dino) and fresh delta save (3 dinos + 1 structure + profile + tribe).
+    let mut warm_world = World::new();
+    warm_world.spawn_actor("Dodo_Character_BP_C", [100.0, 0.0, 50.0, 0.0, 0.0, 0.0]);
+    let warm_path = save_dir.join("TheIsland.ark");
+    std::fs::write(&warm_path, warm_world.export_save_bytes()).unwrap();
+
+    let mut fresh_world = World::new();
+    fresh_world.spawn_actor("Dodo_Character_BP_C", [100.0, 0.0, 50.0, 0.0, 0.0, 0.0]);
+    fresh_world.spawn_actor("Rex_Character_BP_C", [500.0, 200.0, 50.0, 0.0, 0.0, 0.0]);
+    fresh_world.spawn_actor("Para_Character_BP_C", [900.0, -100.0, 50.0, 0.0, 0.0, 0.0]);
+    fresh_world.spawn_actor("StructureBP_MetalFloor_C", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let fresh_path = delta_dir.join("TheIsland.ark");
+    std::fs::write(&fresh_path, fresh_world.export_save_bytes()).unwrap();
+    let prof = ArkProfile::new_minimal("76561198000000099", 100099, "HandoverPlayer", "HandoverPlayer", Some(777), "TheIsland");
+    std::fs::write(delta_dir.join("76561198000000099.arkprofile"), prof.write()).unwrap();
+    let tribe = ArkTribe::new_minimal(777, "HandoverTribe", 100099, "HandoverPlayer", "TheIsland");
+    std::fs::write(delta_dir.join("777.arktribe"), tribe.write()).unwrap();
+
+    // Reserve free loopback ports, then release them so standby can bind after `go`.
+    let free_port = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let game_port = free_port();
+    let query_port = free_port();
+    let rcon_port = free_port();
+    let want_steam_id = 90200012345000077u64;
+
+    // 1. Test `go` path: boot standby -> ready -> verify port still free -> signal go -> live!
+    let hdir_clone = hdir_go.clone();
+    let warm_clone = warm_path.clone();
+    let server_thread = std::thread::spawn(move || {
+        let launch = LaunchConfig::parse_args([
+            "TheIsland?listen",
+            &format!("-Port={game_port}"),
+            &format!("-QueryPort={query_port}"),
+            &format!("-RCONPort={rcon_port}"),
+            "-ServerAdminPassword=handoverpw",
+            "--bind",
+            "127.0.0.1",
+            "--save-file",
+            warm_clone.to_str().unwrap(),
+            "--standby-dir",
+            hdir_clone.to_str().unwrap(),
+            "--steam-id",
+            &want_steam_id.to_string(),
+            "--max-ticks",
+            "30",
+            "--tick-hz",
+            "60",
+            "--no-physics-submaps",
+        ])
+        .unwrap();
+        let booted = BootedServer::boot(launch).expect("standby boot + go takeover");
+        assert_eq!(booted.hydration.dinos_hydrated, 3);
+        assert_eq!(booted.hydration.structures_hydrated, 1);
+        assert_eq!(booted.hydration.profiles_loaded, 1);
+        assert_eq!(booted.hydration.tribes_loaded, 1);
+        booted.run(None).expect("run after takeover")
+    });
+
+    let mut coord = StandbyGate::new(&hdir_go);
+    let ready = coord.wait_for_ready(Duration::from_secs(5)).expect("standby ready");
+    assert_eq!(ready.steam_id, want_steam_id);
+    assert!(ready.pid > 0);
+
+    // While parked in standby, the live RCON TCP port MUST still be unbound!
+    let probe_bind = TcpListener::bind(("127.0.0.1", rcon_port));
+    assert!(probe_bind.is_ok(), "standby bound live port before go!");
+    drop(probe_bind);
+
+    coord
+        .signal_go(Some(&fresh_path), Some(&delta_dir))
+        .expect("signal go");
+    let live = coord.wait_for_live(Duration::from_secs(5)).expect("standby live");
+    assert_eq!(live.owning_id, want_steam_id);
+    assert_eq!(live.objects_loaded, 4);
+    assert!(live.resume_ms < 5_000.0);
+
+    // Verify A2S answers with our `OWNINGID` on the live port.
+    let a2s_addr = format!("127.0.0.1:{query_port}").parse().unwrap();
+    let a2s = query_a2s_owning_id(a2s_addr, Duration::from_secs(2)).expect("A2S probe after go");
+    assert_eq!(a2s.owning_id, want_steam_id);
+
+    let summary = server_thread.join().unwrap();
+    assert_eq!(summary.verdict, VerdictStatus::Pass);
+    assert!(!summary.standby_aborted);
+    assert!(summary.standby_swap_ms.is_some());
+
+    // 2. Test `abort` path: standby exits cleanly without binding any ports.
+    let hdir_abort_clone = hdir_abort.clone();
+    let abort_thread = std::thread::spawn(move || {
+        let launch = LaunchConfig::parse_args([
+            "TheIsland?listen",
+            "-Port=0",
+            "-QueryPort=0",
+            "-RCONPort=0",
+            "--standby-dir",
+            hdir_abort_clone.to_str().unwrap(),
+            "--no-physics-submaps",
+        ])
+        .unwrap();
+        crate::run_server(launch).expect("standby abort exits cleanly")
+    });
+    let mut coord_abort = StandbyGate::new(&hdir_abort);
+    let _ = coord_abort.wait_for_ready(Duration::from_secs(5)).unwrap();
+    coord_abort.signal_abort("unit test rollback").unwrap();
+    let abort_summary = abort_thread.join().unwrap();
+    assert!(abort_summary.standby_aborted);
+    assert_eq!(abort_summary.verdict, VerdictStatus::Pass);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn live_parity_probe_emits_stage105_jsonl_and_freeze_wild_stops_dinos() {
+    let dir = temp_test_dir("parity");
+    let save_path = dir.join("TheIsland.ark");
+
+    let mut w = World::new();
+    for i in 0..35 {
+        let x = (i % 7) as f32 * 500.0;
+        let y = (i / 7) as f32 * 500.0;
+        w.spawn_actor("Dodo_Character_BP_C", [x, y, 100.0, 0.0, 0.0, 0.0]);
+    }
+    w.spawn_actor("StructureBP_StoneWall_C", [1000.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+    std::fs::write(&save_path, w.export_save_bytes()).unwrap();
+
+    let out_normal = dir.join("parity-normal.jsonl");
+    let out_frozen = dir.join("parity-frozen.jsonl");
+
+    let run_one = |out: &PathBuf, freeze: bool| {
+        let mut args = vec![
+            "TheIsland?listen".to_string(),
+            "-Port=0".into(),
+            "-QueryPort=0".into(),
+            "-RCONPort=0".into(),
+            "--save-file".into(),
+            save_path.to_str().unwrap().into(),
+            "--parity-out".into(),
+            out.to_str().unwrap().into(),
+            "--parity-empty".into(),
+            "7".into(),
+            "--parity-route".into(),
+            "15".into(),
+            "--parity-seed".into(),
+            "7".into(),
+            "--tick-hz".into(),
+            "10".into(),
+            "--no-physics-submaps".into(),
+            "--no-sleep".into(),
+        ];
+        if freeze {
+            args.push("--freeze-wild".into());
+        }
+        let cfg = LaunchConfig::parse_args(args).unwrap();
+        crate::run_server(cfg).unwrap()
+    };
+
+    let sum_normal = run_one(&out_normal, false);
+    assert_eq!(sum_normal.verdict, VerdictStatus::Pass);
+    assert_eq!(sum_normal.parity_samples, 22);
+    assert!(
+        sum_normal.parity_near_moving_dino_s >= 300,
+        "expected >= 300 near moving dino-s, got {}",
+        sum_normal.parity_near_moving_dino_s
+    );
+    let txt_normal = std::fs::read_to_string(&out_normal).unwrap();
+    assert!(txt_normal.contains("\"kind\":\"start\""));
+    assert!(txt_normal.contains("\"kind\":\"player\",\"run\":\"ark-server-TheIsland\",\"ok\":true"));
+    assert!(txt_normal.contains("\"kind\":\"end\""));
+
+    let sum_frozen = run_one(&out_frozen, true);
+    assert_eq!(sum_frozen.verdict, VerdictStatus::Pass);
+    assert_eq!(sum_frozen.parity_near_moving_dino_s, 0);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn discover_map_umaps_prioritizes_gen2_persistent_and_pgs_navigation() {
+    let dir = temp_test_dir("gen2-vfs");
+    let gen2_dir = dir.join("Maps").join("Genesis2");
+    std::fs::create_dir_all(&gen2_dir).unwrap();
+    for name in [
+        "A1_Near_Gardens_2.umap",
+        "B1_Near_Gardens_2.umap",
+        "Gen2.umap",
+        "PGS_Navigation.umap",
+    ] {
+        std::fs::write(gen2_dir.join(name), b"stub").unwrap();
+    }
+    let mut vfs = VirtualFs::new();
+    vfs.mount_base_dir(&dir).unwrap();
+
+    // Even when `max_submaps = Some(1)` caps regular streaming submaps, both `Gen2.umap`
+    // and `PGS_Navigation.umap` are discovered first ahead of regular submaps!
+    let found = discover_map_umaps(&vfs, "Gen2", Some(1));
+    assert_eq!(found.len(), 3, "expected Gen2 + PGS_Navigation + 1 capped submap, got {found:?}");
+    assert!(
+        found[0].ends_with("/Gen2.umap") || found[0].ends_with("/PGS_Navigation.umap"),
+        "priority nav/persistent maps must come first: {found:?}"
+    );
+    assert!(found.iter().any(|p| p.ends_with("/Gen2.umap")));
+    assert!(found.iter().any(|p| p.ends_with("/PGS_Navigation.umap")));
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

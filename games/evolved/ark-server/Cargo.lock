@@ -11,6 +11,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-bp-thunks"
+version = "0.1.0"
+dependencies = [
+ "ark-ai",
+ "ark-bpvm",
+ "ark-gameplay",
+ "ark-mods-runtime",
+ "ark-movement",
+ "ark-native-diag",
+ "ark-package",
+ "ark-physics",
+ "ark-world",
+]
+
+[[package]]
 name = "ark-bpvm"
 version = "0.1.0"
 dependencies = [
@@ -32,6 +47,17 @@ dependencies = [
  "ark-package",
  "ark-save",
  "ue-archive",
+]
+
+[[package]]
+name = "ark-handover"
+version = "0.1.0"
+dependencies = [
+ "ark-mods-runtime",
+ "ark-native-diag",
+ "ark-save",
+ "ark-server-net",
+ "ark-world",
 ]
 
 [[package]]
@@ -83,8 +109,10 @@ name = "ark-server"
 version = "0.1.0"
 dependencies = [
  "ark-ai",
+ "ark-bp-thunks",
  "ark-bpvm",
  "ark-gameplay",
+ "ark-handover",
  "ark-mods-runtime",
  "ark-movement",
  "ark-native-diag",

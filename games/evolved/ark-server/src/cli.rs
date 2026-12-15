@@ -66,6 +66,25 @@ pub struct LaunchConfig {
     pub smoke_client: bool,
     /// Skip real-time frame-rate sleep between ticks (useful for synthetic benchmarks/tests).
     pub no_sleep: bool,
+    /// Standby handover directory (`--standby-dir <dir>`): boot into standby without binding live
+    /// ports, write `ready` JSON, wait for `go`/`abort`, reload fresh delta save, then bind & tick.
+    pub standby_dir: Option<PathBuf>,
+    /// Explicit 64-bit Steam gameserver `OWNINGID` (`--steam-id <u64>`).
+    pub steam_id: Option<u64>,
+    /// Max seconds to wait parked at the standby gate before timing out (default `600`).
+    pub standby_timeout_secs: u64,
+    /// Stage-105 World-Parity Probe JSONL output path (`--parity-out <jsonl>`).
+    pub parity_out: Option<PathBuf>,
+    /// Empty-map phase duration in seconds for `--parity-out` (default `10`).
+    pub parity_empty_secs: u32,
+    /// Stand-in route phase duration in seconds for `--parity-out` (default `20`).
+    pub parity_route_secs: u32,
+    /// Deterministic waypoint selection seed for `--parity-out` (default `1`).
+    pub parity_seed: u64,
+    /// Stage-105 negative control: freeze wild dinos near the route (`--freeze-wild`).
+    pub freeze_wild: bool,
+    /// Optional cap on cooked RecastNavMesh tiles decoded into `ark-ai` (default `1024`).
+    pub navmesh_max_tiles: Option<usize>,
     /// Help requested (`-h` / `--help`).
     pub show_help: bool,
 }
@@ -99,6 +118,15 @@ impl Default for LaunchConfig {
             physics_max_submaps: None,
             smoke_client: false,
             no_sleep: false,
+            standby_dir: None,
+            steam_id: None,
+            standby_timeout_secs: 600,
+            parity_out: None,
+            parity_empty_secs: 10,
+            parity_route_secs: 20,
+            parity_seed: 1,
+            freeze_wild: false,
+            navmesh_max_tiles: None,
             show_help: false,
         }
     }
@@ -138,6 +166,53 @@ impl LaunchConfig {
                     "smoke-client" => cfg.smoke_client = true,
                     "no-sleep" => cfg.no_sleep = true,
                     "no-battleye" => cfg.no_battleye = true,
+                    "freeze-wild" => cfg.freeze_wild = true,
+                    "standby-dir" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.standby_dir = Some(PathBuf::from(v));
+                    }
+                    "steam-id" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.steam_id = Some(
+                            v.parse::<u64>()
+                                .map_err(|_| format!("invalid --steam-id value '{v}'"))?,
+                        );
+                    }
+                    "standby-timeout" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.standby_timeout_secs = v
+                            .parse::<u64>()
+                            .map_err(|_| format!("invalid --standby-timeout value '{v}'"))?;
+                    }
+                    "parity-out" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.parity_out = Some(PathBuf::from(v));
+                    }
+                    "parity-empty" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.parity_empty_secs = v
+                            .parse::<u32>()
+                            .map_err(|_| format!("invalid --parity-empty value '{v}'"))?;
+                    }
+                    "parity-route" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.parity_route_secs = v
+                            .parse::<u32>()
+                            .map_err(|_| format!("invalid --parity-route value '{v}'"))?;
+                    }
+                    "parity-seed" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.parity_seed = v
+                            .parse::<u64>()
+                            .map_err(|_| format!("invalid --parity-seed value '{v}'"))?;
+                    }
+                    "navmesh-max-tiles" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.navmesh_max_tiles = Some(
+                            v.parse::<usize>()
+                                .map_err(|_| format!("invalid --navmesh-max-tiles value '{v}'"))?,
+                        );
+                    }
                     "content-dir" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
                         cfg.content_dir = Some(PathBuf::from(v));
@@ -296,11 +371,11 @@ impl LaunchConfig {
         } else {
             match self.map_name.to_ascii_lowercase().as_str() {
                 "theisland" => "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
-                "scorchedearth_p" => "/Game/ScorchedEarth/ScorchedEarth_P".into(),
-                "aberration_p" => "/Game/Aberration/Aberration_P".into(),
-                "extinction" => "/Game/Extinction/Extinction".into(),
-                "genesis" => "/Game/Genesis/Genesis".into(),
-                "gen2" => "/Game/Genesis2/Gen2".into(),
+                "scorchedearth_p" => "/Game/Maps/ScorchedEarth/ScorchedEarth_P".into(),
+                "aberration_p" => "/Game/Maps/Aberration/Aberration_P".into(),
+                "extinction" => "/Game/Maps/Extinction/Extinction".into(),
+                "genesis" => "/Game/Maps/Genesis/Genesis".into(),
+                "gen2" => "/Game/Maps/Genesis2/Gen2".into(),
                 "ragnarok" => "/Game/Mods/Ragnarok/Ragnarok".into(),
                 "thecenter" => "/Game/Mods/TheCenter/TheCenter".into(),
                 "valguero_p" => "/Game/Mods/Valguero/Valguero_P".into(),
@@ -340,6 +415,15 @@ impl LaunchConfig {
            --bind <ip>                  Bind IP address (default 127.0.0.1)\n\
            --no-physics-submaps         Skip cooked map collision/navmesh submap scan\n\
            --physics-max-submaps <N>    Cap number of submaps decoded for physics/navmesh\n\
+           --navmesh-max-tiles <N>      Cap cooked RecastNavMesh tiles decoded into ark-ai (default 1024)\n\
+           --standby-dir <dir>          Boot into standby gate (ready -> go/abort -> live takeover)\n\
+           --steam-id <u64>             Override 64-bit Steam OWNINGID advertised in A2S/standby\n\
+           --standby-timeout <secs>     Max seconds to wait parked in standby (default 600)\n\
+           --parity-out <jsonl>         Run Stage-105 WorldParityProbe inside 30 Hz loop & write JSONL\n\
+           --parity-empty <secs>        Parity probe empty phase duration in seconds (default 10)\n\
+           --parity-route <secs>        Parity probe route phase duration in seconds (default 20)\n\
+           --parity-seed <n>            Parity probe deterministic route seed (default 1)\n\
+           --freeze-wild                Stage-105 negative control: freeze wild dinos near route\n\
            --smoke-client               Run live loopback UDP + A2S + RCON smoke client\n\
            --no-sleep                   Tick as fast as possible without frame pacing\n"
     }

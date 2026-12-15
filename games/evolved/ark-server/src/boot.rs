@@ -12,11 +12,16 @@
 //! 8. `bind_network` — binds real UDP game port, UDP A2S query port, and TCP Source RCON port
 
 use ark_ai::navmesh::{DtNavMeshParams, NavMesh};
-use ark_bpvm::load_package_bytes;
+use ark_bp_thunks::{evaluate_census_coverage, is_supported_thunk};
+use ark_handover::gate::{
+    GateDecision, HandoverEngine, LiveReceipt, ReadyReceipt, StandbyGate, StandbyMode,
+    StandbyRequest, WireFormat,
+};
+use ark_handover::now_unix_ms;
+use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::ini::{EngramOverrideIndex, ServerConfig};
 use ark_mods_runtime::pgd::PrimalGameDataStack;
 use ark_mods_runtime::vfs::VirtualFs;
-use ark_mods_runtime::ModRuntime;
 use ark_native_diag::boot_diag::{PhaseStatus, SaveDiffEvent, Severity, UnhandledKind};
 use ark_native_diag::thunk_census::CensusBuilder;
 use ark_package::Package;
@@ -26,20 +31,23 @@ use ark_physics::math::Transform as PhysTransform;
 use ark_physics::package::extract_package_collision;
 use ark_physics::scene::StaticSceneBuilder;
 use ark_server_net::bitstream::{Rotator as NetRotator, Vec3 as NetVec3};
-use ark_world::store::ObjectKind;
 use ark_world::World;
-use std::collections::HashMap;
+use ark_world::store::ObjectKind;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::cli::LaunchConfig;
-use crate::diag::DiagRecorder;
+use crate::diag::{DiagRecorder, sample_os_memory};
 use crate::gameplay_world::{GameplayWorld, HydrationReport};
 use crate::net_bridge::NetworkRuntime;
-use crate::physics_bridge::PhysicsWorld;
+use crate::physics_bridge::{
+    DEFAULT_MAX_NAVMESH_TILES, PhysicsWorld, discover_map_umaps, load_navmesh_from_umap_bytes,
+};
 
 pub const SERVER_VERSION: &str = "0.1.0-native-ase";
 const BASE_PGD_VPATH: &str = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP";
+const MAX_BP_LINKED_PACKAGES: usize = 512;
 
 /// Fully booted native ASE dedicated server ready for the 30 Hz simulation loop.
 pub struct BootedServer {
@@ -49,22 +57,59 @@ pub struct BootedServer {
     pub world: World,
     pub gameplay: GameplayWorld,
     pub physics: PhysicsWorld,
-    pub network: NetworkRuntime,
+    pub network: Option<NetworkRuntime>,
     pub diag: DiagRecorder,
     pub hydration: HydrationReport,
     pub effective_rcon_password: String,
     pub effective_server_password: Option<String>,
     pub source_save_path: Option<PathBuf>,
+    pub source_save_bytes_len: usize,
     pub cold_boot_ms: f64,
+    pub steam_id: u64,
+    pub standby_aborted: bool,
+    pub standby_swap_ms: Option<f64>,
     pub bp_classes_loaded: usize,
     pub bp_functions_loaded: usize,
+    pub bp_static_missing_thunks: usize,
+    pub bp_static_covered_pct: f64,
 }
 
 impl BootedServer {
-    /// Executes the full 8-phase structured server boot sequence.
+    /// Executes the full 8-phase structured server boot sequence (with optional `--standby-dir` gate
+    /// parking between Phase 7 and Phase 8 so live ports are bound only after `go`).
     pub fn boot(mut launch: LaunchConfig) -> Result<Self, String> {
         let boot_started = Instant::now();
         let build_sha = option_env!("OPENARK_BUILD_SHA").unwrap_or("dev");
+
+        // When `--standby-dir` is set, read optional `standby.req`/`request` overrides before Phase 1.
+        let standby_req = if let Some(ref hdir) = launch.standby_dir {
+            let req = StandbyRequest::load_from_dir_and_env(hdir)?;
+            if req.port > 0 && launch.game_port == 7777 {
+                launch.game_port = req.port;
+            }
+            if req.query_port > 0 && launch.query_port == 27015 {
+                launch.query_port = req.query_port;
+            }
+            if let Some(rp) = req.rcon_port
+                && launch.rcon_port == 32330
+            {
+                launch.rcon_port = rp;
+            }
+            if launch.active_mods.is_empty() && !req.active_mods.is_empty() {
+                launch.active_mods = req.active_mods.clone();
+            }
+            if launch.steam_id.is_none() && req.requested_steam_id.is_some() {
+                launch.steam_id = req.requested_steam_id;
+            }
+            if launch.save_file.is_none() && req.mode != StandbyMode::LoadWorld {
+                launch.save_file = req.warm_save.clone().or_else(|| req.full_save.clone());
+            }
+            Some(req)
+        } else {
+            None
+        };
+
+        let steam_id = launch.steam_id.unwrap_or_else(generate_unique_steam_id);
         let mut diag = DiagRecorder::new(&launch.map_name, SERVER_VERSION, build_sha, launch.tick_hz);
 
         // ------------------------------------------------------------------
@@ -206,7 +251,7 @@ impl BootedServer {
             }
         };
         let pgd_stats = pgd.stats();
-        let mod_runtime = ModRuntime::new(vfs, config, pgd);
+        let mut mod_runtime = ModRuntime::new(vfs, config, pgd);
         let engram_index = mod_runtime.build_engram_index();
         let pgd_detail = format!(
             "layers={} engrams={} removed={} items={} extra_structs={} singletons={} remaps(item={},npc={},engram={},spawn={}){}",
@@ -242,9 +287,11 @@ impl BootedServer {
         let mut gameplay = GameplayWorld::new(rules);
 
         let source_save_path = launch.resolved_save_file();
+        let mut source_save_bytes_len = 0usize;
         let (mut world, save_detail, save_verify_ev) = if let Some(ref save_path) = source_save_path {
             let raw_bytes = std::fs::read(save_path)
                 .map_err(|e| format!("read save {}: {e}", save_path.display()))?;
+            source_save_bytes_len = raw_bytes.len();
             let (world, stats) = World::load_save_bytes(&raw_bytes)
                 .map_err(|e| format!("parse save {}: {e}", save_path.display()))?;
             // Verify byte-identical `.ark` v9 round-trip right after load before any ticks mutate state.
@@ -309,7 +356,7 @@ impl BootedServer {
         // Phase 5: Hydrate `ark-gameplay` + `ark-ai` + tick/timer graph
         // ------------------------------------------------------------------
         let t0 = Instant::now();
-        let hydration = gameplay.hydrate_from_world(
+        let mut hydration = gameplay.hydrate_from_world(
             &mut world,
             mod_runtime.config.user_settings.auto_save_period_minutes,
         );
@@ -351,18 +398,20 @@ impl BootedServer {
         // Phase 6: Load cooked map collision / heightfields & Recast navmesh
         // ------------------------------------------------------------------
         let t0 = Instant::now();
-        let physics = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
+        let max_nav_tiles = launch.navmesh_max_tiles.unwrap_or(DEFAULT_MAX_NAVMESH_TILES);
+        let mut physics = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
             PhysicsWorld::empty_with_fallback_floor(0.0)
         } else {
             load_map_physics_and_navmesh(
                 &mod_runtime.vfs,
                 &launch.map_name,
                 launch.physics_max_submaps,
+                max_nav_tiles,
             )
         };
         let phys_stats = physics.scene.memory_stats();
         let phys_detail = format!(
-            "submaps={} bodies={} bvh_nodes={} heightfields={} body_setups={} static_meshes={} isms={} nav_tiles={} nav_polys={} static={:.2}MiB geom={:.2}MiB bytes_per_body={:.1}",
+            "submaps={} bodies={} bvh_nodes={} heightfields={} body_setups={} static_meshes={} isms={} nav_tiles={} nav_indexed={} nav_polys={} static={:.2}MiB geom={:.2}MiB bytes_per_body={:.1}",
             physics.submaps_scanned,
             phys_stats.body_count,
             phys_stats.bvh_node_count,
@@ -371,6 +420,7 @@ impl BootedServer {
             physics.static_meshes_loaded,
             physics.instanced_meshes_loaded,
             physics.navmesh_tiles_loaded,
+            physics.navmesh_tiles_indexed,
             physics.navmesh.total_polys(),
             phys_stats.static_scene_bytes as f64 / (1024.0 * 1024.0),
             phys_stats.shared_geometry_bytes as f64 / (1024.0 * 1024.0),
@@ -386,18 +436,35 @@ impl BootedServer {
         );
 
         // ------------------------------------------------------------------
-        // Phase 7: Bind `ark-bpvm` Blueprint script host & census mod thunks
+        // Phase 7: Bind `ark-bp-thunks` (`ArkNativeHost`) + cross-package BP linking
         // ------------------------------------------------------------------
         let t0 = Instant::now();
-        let (bp_classes_loaded, bp_functions_loaded, bp_pkgs_loaded, bp_census_thunks) =
-            bind_bpvm_from_runtime(&mod_runtime, &mut world, &mut gameplay, &mut diag);
+        gameplay.sync_bp_host_from_world(&world, &launch.map_name, launch.tick_hz);
+        let bp_stats = bind_bpvm_from_runtime(
+            &mut mod_runtime,
+            &mut world,
+            &mut gameplay,
+            &mut physics,
+            &mut diag,
+        );
+        let bp_classes_loaded = bp_stats.classes_loaded;
+        let bp_functions_loaded = bp_stats.functions_loaded;
+        let bp_static_missing_thunks = bp_stats.static_missing_thunks;
+        let bp_static_covered_pct = bp_stats.static_covered_pct;
+        gameplay.bp_static_missing_thunks = bp_static_missing_thunks;
+        gameplay.bp_static_covered_pct = bp_static_covered_pct;
+
         let bp_detail = format!(
-            "packages={} classes={} functions={} singletons={} native_thunks_seen={}",
-            bp_pkgs_loaded,
+            "packages={} classes={} functions={} singletons={} boot_ok={} boot_err={} static_cov={:.2}% missing_static={} runtime_missing={}",
+            bp_stats.pkgs_loaded,
             bp_classes_loaded,
             bp_functions_loaded,
             gameplay.bp_singletons.len(),
-            bp_census_thunks,
+            gameplay.bp_boot_calls_ok,
+            gameplay.bp_boot_calls_err,
+            bp_static_covered_pct,
+            bp_static_missing_thunks,
+            gameplay.bp_host.missing_thunks().unique_count(),
         );
         diag.record_phase(
             "bind_bpvm",
@@ -409,25 +476,180 @@ impl BootedServer {
         );
 
         // ------------------------------------------------------------------
+        // Standby Gate (`--standby-dir`): park before binding live ports!
+        // ------------------------------------------------------------------
+        let mut standby_gate: Option<StandbyGate> = None;
+        let mut swap_started: Option<Instant> = None;
+        let mut standby_swap_ms: Option<f64> = None;
+        if let Some(ref hdir) = launch.standby_dir {
+            let mut gate = StandbyGate::new(hdir).with_format(WireFormat::Json);
+            let mode = standby_req
+                .as_ref()
+                .map(|r| r.mode)
+                .unwrap_or(StandbyMode::Tick);
+            let active_mods: Vec<u64> = if !mod_runtime.vfs.mounted_mods().is_empty() {
+                mod_runtime
+                    .vfs
+                    .mounted_mods()
+                    .iter()
+                    .map(|m| m.mod_id)
+                    .collect()
+            } else {
+                launch.active_mods.clone()
+            };
+            let ready_boot_ms = boot_started.elapsed().as_secs_f64() * 1_000.0;
+            let mem = sample_os_memory();
+            let ready = ReadyReceipt {
+                pid: std::process::id(),
+                steam_id,
+                port: launch.game_port,
+                query_port: launch.query_port,
+                rcon_port: launch.rcon_enabled.then_some(launch.rcon_port),
+                active_mods,
+                rss_mb: mem.rss_mib,
+                boot_ms: ready_boot_ms,
+                engine: HandoverEngine::Rust,
+                mode,
+            };
+            gate.write_ready(&ready)?;
+            diag.record_phase(
+                "standby_ready",
+                PhaseStatus::Ok,
+                ready_boot_ms,
+                Some(format!(
+                    "dir={} pid={} steam_id={} rss={:.1}MiB mods={}",
+                    hdir.display(),
+                    ready.pid,
+                    ready.steam_id,
+                    ready.rss_mb,
+                    ready.active_mods.len()
+                )),
+                Some(world.memory_breakdown().total_mib()),
+                Some(world.objects().len() as u64),
+            );
+
+            match gate.wait_for_go_or_abort(Duration::from_secs(launch.standby_timeout_secs)) {
+                Ok(GateDecision::Abort { reason }) => {
+                    diag.record_phase(
+                        "standby_abort",
+                        PhaseStatus::Ok,
+                        0.0,
+                        Some(format!("aborted cleanly without binding ports: {reason}")),
+                        None,
+                        None,
+                    );
+                    let cold_boot_ms = boot_started.elapsed().as_secs_f64() * 1_000.0;
+                    return Ok(Self {
+                        launch,
+                        mod_runtime,
+                        engram_index,
+                        world,
+                        gameplay,
+                        physics,
+                        network: None,
+                        diag,
+                        hydration,
+                        effective_rcon_password,
+                        effective_server_password,
+                        source_save_path,
+                        source_save_bytes_len,
+                        cold_boot_ms,
+                        steam_id,
+                        standby_aborted: true,
+                        standby_swap_ms: None,
+                        bp_classes_loaded,
+                        bp_functions_loaded,
+                        bp_static_missing_thunks,
+                        bp_static_covered_pct,
+                    });
+                }
+                Ok(GateDecision::Go {
+                    handoff_save,
+                    handoff_save_dir,
+                }) => {
+                    swap_started = Some(Instant::now());
+                    let fresh_save = handoff_save.or_else(|| {
+                        standby_req
+                            .as_ref()
+                            .and_then(|r| r.full_save.clone().or_else(|| r.delta_save.clone()))
+                    });
+                    let fresh_dir = handoff_save_dir
+                        .or_else(|| fresh_save.as_deref().and_then(|p| p.parent().map(PathBuf::from)))
+                        .or_else(|| standby_req.as_ref().and_then(|r| r.save_dir.clone()))
+                        .or_else(|| launch.resolved_save_dir());
+
+                    if let Some(ref sp) = fresh_save {
+                        let bytes = match std::fs::read(sp) {
+                            Ok(b) => b,
+                            Err(e) => {
+                                let msg = format!("read handoff save {}: {e}", sp.display());
+                                let _ = gate.write_error(&msg);
+                                return Err(msg);
+                            }
+                        };
+                        source_save_bytes_len = bytes.len();
+                        let (fresh_world, _) = match World::load_save_bytes(&bytes) {
+                            Ok(w) => w,
+                            Err(e) => {
+                                let msg = format!("parse handoff save {}: {e}", sp.display());
+                                let _ = gate.write_error(&msg);
+                                return Err(msg);
+                            }
+                        };
+                        world = fresh_world;
+                        gameplay.reset_for_world_reload();
+                        if let Some(ref sd) = fresh_dir {
+                            let _ = gameplay.load_profiles_and_tribes(sd);
+                        }
+                        hydration = gameplay.hydrate_from_world(
+                            &mut world,
+                            mod_runtime.config.user_settings.auto_save_period_minutes,
+                        );
+                        gameplay.sync_bp_host_from_world(&world, &launch.map_name, launch.tick_hz);
+                    } else if let Some(ref sd) = fresh_dir {
+                        let _ = gameplay.load_profiles_and_tribes(sd);
+                    }
+                    standby_gate = Some(gate);
+                }
+                Err(e) => {
+                    let _ = gate.write_error(&e);
+                    return Err(e);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
         // Phase 8: Bind live UDP Game + UDP A2S + TCP RCON sockets
         // ------------------------------------------------------------------
         let t0 = Instant::now();
-        let mut network = NetworkRuntime::bind(
-            &launch.bind_ip,
-            launch.game_port,
-            launch.query_port,
-            launch.rcon_port,
-            launch.rcon_enabled,
-            effective_rcon_password.clone(),
-            mod_runtime.config.user_settings.session_name.clone(),
-            launch.map_name.clone(),
-            launch.ue_map_path(),
-            effective_server_password.clone(),
-            mod_runtime.config.user_settings.max_players,
-            mod_runtime.config.user_settings.server_pve,
-            !launch.no_battleye,
-            mod_runtime.vfs.mounted_mods(),
-        )?;
+        let bind_timeout = if standby_gate.is_some() {
+            Duration::from_secs(5)
+        } else {
+            Duration::from_millis(0)
+        };
+        let mut network = match bind_network_with_retry(
+            &launch,
+            &mod_runtime,
+            &effective_rcon_password,
+            effective_server_password.as_deref(),
+            bind_timeout,
+        ) {
+            Ok(n) => n,
+            Err(e) => {
+                if let Some(mut g) = standby_gate {
+                    let _ = g.write_error(&e);
+                }
+                return Err(e);
+            }
+        };
+
+        // Stamp our server's 64-bit Steam `OWNINGID` into A2S rules & INFO reply.
+        if let Ok(mut guard) = network.a2s.state().write() {
+            guard.server_steam_id = steam_id;
+            guard
+                .extra_rules
+                .insert("OWNINGID".into(), steam_id.to_string());
+        }
 
         // Register a representative slice of live world dinos into `DedicatedNetServer`
         // so joined clients immediately receive replicated world actors on `NMT_Join`.
@@ -463,14 +685,48 @@ impl BootedServer {
         }
         network.sync_a2s(world.clock().world_time_seconds());
 
+        if let Some(mut gate) = standby_gate {
+            let resume_ms = swap_started
+                .map(|t| t.elapsed().as_secs_f64() * 1_000.0)
+                .unwrap_or(0.0);
+            standby_swap_ms = Some(resume_ms);
+            let live_mem = sample_os_memory();
+            let live = LiveReceipt {
+                pid: std::process::id(),
+                owning_id: steam_id,
+                resume_ms,
+                port: network.bound.game_udp.port(),
+                query_port: network.bound.query_udp.port(),
+                rcon_port: network.bound.rcon_tcp.map(|a| a.port()),
+                rss_mb: live_mem.rss_mib,
+                objects_loaded: world.objects().len(),
+                engine: HandoverEngine::Rust,
+            };
+            gate.write_live(&live)?;
+            diag.record_phase(
+                "standby_takeover",
+                PhaseStatus::Ok,
+                resume_ms,
+                Some(format!(
+                    "resume_ms={resume_ms:.2} owning_id={steam_id} objs={} profiles={} tribes={}",
+                    live.objects_loaded,
+                    gameplay.profiles.len(),
+                    gameplay.tribe_files.len(),
+                )),
+                Some(world.memory_breakdown().total_mib()),
+                Some(world.objects().len() as u64),
+            );
+        }
+
         let net_detail = format!(
-            "udp={} a2s={} rcon={} net_actors={} mods_advertised={}",
+            "udp={} a2s={} rcon={} steam_id={} net_actors={} mods_advertised={}",
             network.bound.game_udp,
             network.bound.query_udp,
             network
                 .bound
                 .rcon_tcp
                 .map_or_else(|| "disabled".to_string(), |a| a.to_string()),
+            steam_id,
             network.udp.net.actors.len(),
             mod_runtime.vfs.mounted_mods().len(),
         );
@@ -492,16 +748,65 @@ impl BootedServer {
             world,
             gameplay,
             physics,
-            network,
+            network: Some(network),
             diag,
             hydration,
             effective_rcon_password,
             effective_server_password,
             source_save_path,
+            source_save_bytes_len,
             cold_boot_ms,
+            steam_id,
+            standby_aborted: false,
+            standby_swap_ms,
             bp_classes_loaded,
             bp_functions_loaded,
+            bp_static_missing_thunks,
+            bp_static_covered_pct,
         })
+    }
+}
+
+fn generate_unique_steam_id() -> u64 {
+    let pid = u64::from(std::process::id());
+    let ms = now_unix_ms() & 0xFFFF_FFFF;
+    90_200_000_000_000_000u64
+        .wrapping_add((pid << 24) ^ ms)
+        .max(90_200_000_000_000_001)
+}
+
+fn bind_network_with_retry(
+    launch: &LaunchConfig,
+    mod_runtime: &ModRuntime,
+    rcon_password: &str,
+    server_password: Option<&str>,
+    retry_window: Duration,
+) -> Result<NetworkRuntime, String> {
+    let deadline = Instant::now() + retry_window;
+    loop {
+        match NetworkRuntime::bind(
+            &launch.bind_ip,
+            launch.game_port,
+            launch.query_port,
+            launch.rcon_port,
+            launch.rcon_enabled,
+            rcon_password.to_string(),
+            mod_runtime.config.user_settings.session_name.clone(),
+            launch.map_name.clone(),
+            launch.ue_map_path(),
+            server_password.map(str::to_string),
+            mod_runtime.config.user_settings.max_players,
+            mod_runtime.config.user_settings.server_pve,
+            !launch.no_battleye,
+            mod_runtime.vfs.mounted_mods(),
+        ) {
+            Ok(net) => return Ok(net),
+            Err(e) if !retry_window.is_zero() && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(2));
+                let _ = e;
+            }
+            Err(e) => return Err(e),
+        }
     }
 }
 
@@ -517,37 +822,15 @@ fn load_ini_bundle(launch: &LaunchConfig) -> ServerConfig {
 
 /// Scans cooked `.umap` packages for `<map_name>` in `vfs`, building a compact `ark-physics`
 /// SAH BVH `StaticScene` (heightfields, body setups, static meshes, instanced meshes) and
-/// loading any cooked `ARecastNavMesh` tiles into `ark-ai`'s `NavMesh`.
+/// loading cooked `ARecastNavMesh` tiles into `ark-ai`'s `NavMesh` (including `<Map>SubMaps`,
+/// canonical DLC folders like `/Game/Maps/Genesis2/`, and `*Navigation*.umap` sublevels).
 fn load_map_physics_and_navmesh(
     vfs: &VirtualFs,
     map_name: &str,
     max_submaps: Option<usize>,
+    max_nav_tiles: usize,
 ) -> PhysicsWorld {
-    let prefixes = [
-        format!("/Game/Maps/{map_name}SubMaps/"),
-        format!("/Game/Mods/{map_name}/"),
-        format!("/Game/{map_name}/"),
-    ];
-    let mut umap_paths: Vec<String> = Vec::new();
-    for pfx in &prefixes {
-        for entry in vfs.list_prefix(pfx) {
-            if entry.virtual_path.to_ascii_lowercase().ends_with(".umap") {
-                umap_paths.push(entry.virtual_path.clone());
-            }
-        }
-    }
-    if umap_paths.is_empty() {
-        // Fallback: check single persistent map package `/Game/Maps/<map_name>.umap`.
-        let single = format!("/Game/Maps/{map_name}.umap");
-        if let Some(e) = vfs.resolve(&single) {
-            umap_paths.push(e.virtual_path.clone());
-        }
-    }
-    umap_paths.sort();
-    umap_paths.dedup();
-    if let Some(cap) = max_submaps {
-        umap_paths.truncate(cap);
-    }
+    let umap_paths = discover_map_umaps(vfs, map_name, max_submaps);
 
     let mut builder = StaticSceneBuilder::new(GeometryStore::new());
     let mut mesh_shape_cache: HashMap<String, Option<ShapeId>> = HashMap::new();
@@ -559,6 +842,7 @@ fn load_map_physics_and_navmesh(
     let mut static_meshes_loaded = 0usize;
     let mut instanced_meshes_loaded = 0usize;
     let mut navmesh_tiles_loaded = 0usize;
+    let mut navmesh_tiles_indexed = 0usize;
     let mut next_user_id = 1u32;
 
     for vpath in &umap_paths {
@@ -611,10 +895,12 @@ fn load_map_physics_and_navmesh(
             }
         }
 
-        // Check for cooked `ARecastNavMesh` tiles in this `.umap`.
-        if let Ok(pkg) = Package::read(&bytes)
-            && let Ok(sub_nav) = NavMesh::from_umap_package(&pkg, &bytes)
+        // Check for cooked `ARecastNavMesh` tiles in this `.umap` using bounded indexed decoding.
+        let remaining_nav_budget = max_nav_tiles.saturating_sub(navmesh_tiles_loaded);
+        if let Some((sub_nav, indexed, _loaded)) =
+            load_navmesh_from_umap_bytes(&bytes, remaining_nav_budget)
         {
+            navmesh_tiles_indexed += indexed;
             if navmesh.tiles.is_empty() {
                 navmesh.navmesh_version = sub_nav.navmesh_version;
                 navmesh.params = sub_nav.params;
@@ -638,6 +924,7 @@ fn load_map_physics_and_navmesh(
         instanced_meshes_loaded,
         navmesh_tiles_loaded,
     )
+    .with_navmesh_indexed(navmesh_tiles_indexed)
 }
 
 fn resolve_mesh_shape(
@@ -679,75 +966,246 @@ fn compose_transform(parent: PhysTransform, child: PhysTransform) -> PhysTransfo
     PhysTransform::new(translation, rotation, scale)
 }
 
+struct BpBindStats {
+    classes_loaded: usize,
+    functions_loaded: usize,
+    pkgs_loaded: usize,
+    static_missing_thunks: usize,
+    static_covered_pct: f64,
+}
+
 fn bind_bpvm_from_runtime(
-    mod_runtime: &ModRuntime,
+    mod_runtime: &mut ModRuntime,
     world: &mut World,
     gameplay: &mut GameplayWorld,
+    physics: &mut PhysicsWorld,
     diag: &mut DiagRecorder,
-) -> (usize, usize, usize, usize) {
+) -> BpBindStats {
     let mut classes_loaded = 0usize;
     let mut functions_loaded = 0usize;
     let mut pkgs_loaded = 0usize;
     let mut census = CensusBuilder::new();
     let census_started = Instant::now();
 
-    // Load Blueprint bytecode for mod PrimalGameData packages and ServerExtraWorldSingletonActorClasses.
-    let mut target_paths: Vec<(String, bool)> = Vec::new();
+    // Seed BFS worklist with mod PrimalGameData packages, ServerExtraWorldSingletonActorClasses,
+    // and Blueprint Function Libraries / singletons inside mounted Workshop mods.
+    let mut queue: VecDeque<(String, bool)> = VecDeque::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut enqueue = |queue: &mut VecDeque<(String, bool)>, path: String, is_singleton: bool| {
+        let norm = normalize_bp_vpath(&path);
+        let key = norm.to_ascii_lowercase();
+        if !key.is_empty() && seen.insert(key) {
+            queue.push_back((norm, is_singleton));
+        }
+    };
+
+    for singleton in mod_runtime.pgd.server_extra_world_singletons() {
+        enqueue(&mut queue, singleton.path.clone(), true);
+    }
     for layer in mod_runtime.pgd.layers() {
         if layer.mod_id.is_some() {
-            target_paths.push((layer.package_path.clone(), false));
+            enqueue(&mut queue, layer.package_path.clone(), false);
         }
     }
-    for singleton in mod_runtime.pgd.server_extra_world_singletons() {
-        target_paths.push((singleton.path.clone(), true));
-    }
-
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for (vpath, is_singleton) in target_paths {
-        let key = vpath.to_ascii_lowercase();
-        if !seen.insert(key) {
-            continue;
-        }
-        let Ok(bytes) = mod_runtime.vfs.read_bytes(&vpath) else {
-            continue;
-        };
-        census.scan_bytes(&vpath, &bytes);
-        if let Ok(loaded) = load_package_bytes(&bytes, &mut gameplay.bp_host) {
-            pkgs_loaded += 1;
-            classes_loaded += loaded.classes.len();
-            functions_loaded += loaded.functions.len();
-            if is_singleton
-                && let Some(cls_name) = loaded.classes.first()
+    // Discover mod Blueprint Function Libraries (e.g. S+ libraries) and mod CCA/Singleton helpers.
+    for mounted in mod_runtime.vfs.mounted_mods() {
+        let mod_prefix = format!("/Game/Mods/{}/", mounted.mod_id);
+        for entry in mod_runtime.vfs.list_prefix(&mod_prefix) {
+            let lower = entry.virtual_path.to_ascii_lowercase();
+            if !lower.ends_with(".uasset") {
+                continue;
+            }
+            let stem = lower
+                .rsplit('/')
+                .next()
+                .unwrap_or(&lower)
+                .trim_end_matches(".uasset");
+            if stem.contains("functionlibrary")
+                || stem.contains("funclib")
+                || stem.contains("bplibrary")
+                || stem.contains("globalfunctions")
+                || stem.contains("singleton")
+                || stem.ends_with("cca")
+                || stem.contains("cca_")
             {
-                let world_id = world.spawn_actor(cls_name, [0.0; 6]);
-                let vm_id = gameplay.bp_host.spawn_object(cls_name, cls_name);
-                gameplay
-                    .bp_singletons
-                    .push((world_id, vm_id, cls_name.clone()));
+                let is_singleton = (stem.contains("singleton") || stem.ends_with("cca") || stem.contains("cca_"))
+                    && !stem.contains("buff")
+                    && !stem.contains("widget")
+                    && !stem.contains("ui");
+                enqueue(&mut queue, entry.virtual_path.clone(), is_singleton);
             }
         }
     }
 
+    while let Some((vpath, is_singleton)) = queue.pop_front() {
+        if pkgs_loaded >= MAX_BP_LINKED_PACKAGES {
+            break;
+        }
+        let Ok(bytes) = mod_runtime.vfs.read_bytes(&vpath) else {
+            continue;
+        };
+        let Ok(pkg) = Package::read(&bytes) else {
+            continue;
+        };
+        census.scan_bytes(&vpath, &bytes);
+
+        if let Ok(loaded) = gameplay.bp_host.load_package(&pkg, &bytes) {
+            pkgs_loaded += 1;
+            classes_loaded += loaded.classes.len();
+            functions_loaded += loaded.functions.len();
+
+            if is_singleton
+                && let Some(cls_name) = loaded.classes.first()
+            {
+                let world_id = world.spawn_actor(cls_name, [0.0; 6]);
+                let vm_id = gameplay.bp_host.memory.spawn_object(cls_name, cls_name);
+                gameplay.bp_host.vm_to_world.insert(vm_id, world_id);
+                gameplay.bp_host.world_to_vm.insert(world_id, vm_id);
+                gameplay
+                    .bp_singleton_packages
+                    .insert(cls_name.to_ascii_lowercase(), vpath.clone());
+                gameplay
+                    .bp_singletons
+                    .push((world_id, vm_id, cls_name.clone()));
+            }
+
+            // Follow cross-package Blueprint class/struct/function-library dependencies in `pkg.imports`
+            // so superclasses, user structs, and S+/mod Blueprint libraries link cleanly at runtime.
+            for dep_pkg in extract_bp_dependency_packages(&pkg) {
+                enqueue(&mut queue, dep_pkg, false);
+            }
+        }
+    }
+
+    // Execute boot-time lifecycle events (`ReceiveBeginPlay` / `BeginPlay` / `BPServerInitialize`)
+    // on all registered mod world singletons with `ArkNativeHost` live context.
+    gameplay.run_bp_singleton_boot(world, physics, mod_runtime);
+
+    // Evaluate static thunk coverage against `ark-bp-thunks` (608 native thunks + Kismet builtins)
+    // and surface only truly unimplemented `/Script/*` thunks into `ark-server-diag/v1`.
     let report = census.finish(census_started);
-    let mut unhandled_thunks = 0usize;
+    let cov = evaluate_census_coverage(&report, 64);
+    let mut static_missing_thunks = 0usize;
     for t in &report.thunks {
+        let cls_hint = (!t.class_name.is_empty()).then_some(t.class_name.as_str());
         let fn_key = t.function_name.to_ascii_lowercase();
-        if !gameplay.bp_host.custom_natives.contains_key(&fn_key)
-            && !t.class_name.to_ascii_lowercase().contains("kismetmath")
-            && !t.class_name.to_ascii_lowercase().contains("kismetstring")
-            && !t.class_name.to_ascii_lowercase().contains("kismetarray")
+        if !is_supported_thunk(cls_hint, &t.function_name)
+            && !gameplay.bp_host.memory.custom_natives.contains_key(&fn_key)
         {
-            unhandled_thunks += 1;
+            static_missing_thunks += 1;
             diag.record_unhandled(
                 UnhandledKind::Thunk,
                 t.full_path.clone(),
                 t.call_sites,
                 t.sample_packages.first().cloned(),
-                Some("bind_bpvm".into()),
+                Some("bind_bpvm:missing_thunk".into()),
                 Severity::Warn,
             );
         }
     }
 
-    (classes_loaded, functions_loaded, pkgs_loaded, unhandled_thunks)
+    // Surface any runtime missing-thunk telemetry captured during singleton boot execution.
+    for rec in gameplay.bp_host.missing_thunks().ranked() {
+        let ctx = if rec.sample_callers.is_empty() {
+            Some("runtime:missing_thunk".into())
+        } else {
+            Some(format!("missing_thunk callers={}", rec.sample_callers.join(",")))
+        };
+        diag.record_unhandled(
+            UnhandledKind::Thunk,
+            rec.symbol,
+            rec.count,
+            rec.sample_packages.first().cloned(),
+            ctx,
+            Severity::Warn,
+        );
+    }
+    gameplay.bp_host.clear_missing_thunks();
+
+    BpBindStats {
+        classes_loaded,
+        functions_loaded,
+        pkgs_loaded,
+        static_missing_thunks,
+        static_covered_pct: cov.covered_percent(),
+    }
+}
+
+fn normalize_bp_vpath(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let without_obj = trimmed.split('.').next().unwrap_or(trimmed);
+    if without_obj.to_ascii_lowercase().ends_with(".uasset")
+        || without_obj.to_ascii_lowercase().ends_with(".umap")
+    {
+        without_obj.to_string()
+    } else {
+        format!("{without_obj}.uasset")
+    }
+}
+
+/// Extracts `/Game/...` package paths referenced by cross-package Blueprint function calls,
+/// Blueprint function libraries, user structs, and class `super_index` parents (without pulling
+/// unrelated data-table `BlueprintGeneratedClass` asset references like dino spawn lists).
+fn extract_bp_dependency_packages(pkg: &Package) -> Vec<String> {
+    let mut out = Vec::new();
+    let resolve_root_pkg = |mut cur: i32| -> Option<String> {
+        let mut depth = 0usize;
+        while cur < 0 && depth < 16 {
+            depth += 1;
+            let idx = (-cur - 1) as usize;
+            let parent = pkg.imports.get(idx)?;
+            if parent.outer == 0 {
+                let pkg_path = pkg.name(parent.object_name);
+                if pkg_path.starts_with("/Game/") && !is_non_script_asset_path(&pkg_path) {
+                    return Some(pkg_path);
+                }
+                return None;
+            }
+            cur = parent.outer;
+        }
+        None
+    };
+
+    // 1. Cross-package called functions, function libraries, and user-defined structs.
+    for imp in &pkg.imports {
+        let cls = pkg.name(imp.class_name);
+        let is_callable_or_struct = cls.eq_ignore_ascii_case("Function")
+            || cls.eq_ignore_ascii_case("UserDefinedStruct")
+            || cls.eq_ignore_ascii_case("BlueprintFunctionLibrary");
+        if is_callable_or_struct
+            && let Some(p) = resolve_root_pkg(imp.outer)
+        {
+            out.push(p);
+        }
+    }
+
+    // 2. Super-class inheritance parents for exported Blueprint classes.
+    for exp in &pkg.exports {
+        if exp.super_index < 0
+            && let Some(p) = resolve_root_pkg(exp.super_index)
+        {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn is_non_script_asset_path(vpath: &str) -> bool {
+    let lower = vpath.to_ascii_lowercase();
+    const SKIP_DIRS: &[&str] = &[
+        "/materials/",
+        "/textures/",
+        "/meshes/",
+        "/animations/",
+        "/audio/",
+        "/sounds/",
+        "/icons/",
+        "/particles/",
+        "/effects/",
+        "/fx/",
+    ];
+    SKIP_DIRS.iter().any(|d| lower.contains(d))
 }
