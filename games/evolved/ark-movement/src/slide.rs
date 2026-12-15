@@ -1,0 +1,361 @@
+//! Surface sliding, slope-boost clamping, two-wall corner adjust, and penetration resolution.
+//!
+//! Verified against `ShooterGameServer.pdb`:
+//! - `UCharacterMovementComponent::ComputeSlideVector` (`0x024bc490`)
+//! - `UCharacterMovementComponent::HandleSlopeBoosting` (`0x024bc700`)
+//! - `UCharacterMovementComponent::SlideAlongSurface` (`0x024bbeb0`)
+//! - `UShooterCharacterMovement::SlideAlongSurface` (`0x00bc0aa0`)
+//! - `UCharacterMovementComponent::TwoWallAdjust` (`0x024bc230`)
+//! - `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x00bbc2b0`, Linux `0xd8a590`)
+
+use crate::collision::CollisionQuery;
+use crate::config::{BAD_FLOOR_PENETRATION_LIMIT, MovementConfig};
+use crate::floor::is_walkable;
+use crate::math::{KINDA_SMALL_NUMBER, MIN_FLOOR_DIST, SMALL_NUMBER, VERTICAL_SLOPE_NORMAL_Z, Vec3};
+use crate::types::{
+    CapsuleShape, FindFloorResult, HitActorKind, HitResult, MovementEvent, MovementMode,
+};
+
+/// Result of moving the updated capsule with sweep & penetration resolution.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SafeMoveResult {
+    pub moved: bool,
+    pub hit: HitResult,
+}
+
+/// Exact UE 4.5 `UMovementComponent::GetPenetrationAdjustment` (push out along normal by depth + 0.125 cm).
+#[inline]
+pub fn get_penetration_adjustment(hit: &HitResult) -> Vec3 {
+    if !hit.start_penetrating {
+        return Vec3::ZERO;
+    }
+    const PENETRATION_PULLBACK_DISTANCE: f32 = 0.125;
+    let depth = if hit.penetration_depth > 0.0 {
+        hit.penetration_depth
+    } else {
+        PENETRATION_PULLBACK_DISTANCE
+    };
+    hit.normal * (depth + PENETRATION_PULLBACK_DISTANCE)
+}
+
+/// Mirrors `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x00bbc2b0`) and
+/// `UMovementComponent::ResolvePenetrationImpl`.
+///
+/// Emits `MovementEvent::BadFloorPenetrationDestroy` if an awake wild dino exceeds
+/// `BAD_FLOOR_PENETRATION_LIMIT` (10) against non-character, non-structure geometry.
+pub fn resolve_penetration<Q: CollisionQuery>(
+    location: &mut Vec3,
+    capsule: CapsuleShape,
+    adjustment: Vec3,
+    hit: &HitResult,
+    config: &MovementConfig,
+    bad_floor_penetration_count: i32,
+    events: &mut Vec<MovementEvent>,
+    world: &Q,
+) -> bool {
+    if config.is_awake_wild_dino
+        && bad_floor_penetration_count > BAD_FLOOR_PENETRATION_LIMIT
+        && !matches!(hit.actor_kind, HitActorKind::Character | HitActorKind::Structure)
+    {
+        events.push(MovementEvent::BadFloorPenetrationDestroy {
+            count: bad_floor_penetration_count,
+            location: *location,
+        });
+        return false;
+    }
+
+    if adjustment.is_nearly_zero(KINDA_SMALL_NUMBER) {
+        return false;
+    }
+
+    // Attempt direct depenetration move without sweep; verify non-overlapping.
+    let target = *location + adjustment;
+    if !world.overlap_capsule(target, capsule) {
+        *location = target;
+        return true;
+    }
+
+    // Fallback: try swept push-out along normal.
+    if let Some(sweep_hit) = world.sweep_capsule(*location, target, capsule) {
+        if !sweep_hit.start_penetrating {
+            *location = sweep_hit.location;
+            return true;
+        }
+        // Try double adjustment as last resort when barely wedged.
+        let target2 = *location + adjustment * 2.0;
+        if !world.overlap_capsule(target2, capsule) {
+            *location = target2;
+            return true;
+        }
+        return false;
+    }
+
+    *location = target;
+    true
+}
+
+/// Mirrors `UMovementComponent::SafeMoveUpdatedComponent`: sweeps capsule from `*location`
+/// by `delta`; if initially penetrating, resolves penetration and retries once.
+pub fn safe_move_updated_component<Q: CollisionQuery>(
+    location: &mut Vec3,
+    capsule: CapsuleShape,
+    delta: Vec3,
+    sweep: bool,
+    config: &MovementConfig,
+    bad_floor_penetration_count: i32,
+    events: &mut Vec<MovementEvent>,
+    world: &Q,
+) -> SafeMoveResult {
+    if !sweep {
+        *location += delta;
+        return SafeMoveResult { moved: true, hit: HitResult::default() };
+    }
+
+    let start = *location;
+    let end = start + delta;
+    match world.sweep_capsule(start, end, capsule) {
+        None => {
+            *location = end;
+            SafeMoveResult { moved: true, hit: HitResult::default() }
+        }
+        Some(hit) if !hit.start_penetrating => {
+            *location = hit.location;
+            SafeMoveResult { moved: hit.time > 0.0 || !delta.is_zero(), hit }
+        }
+        Some(pen_hit) => {
+            let adj = get_penetration_adjustment(&pen_hit);
+            if resolve_penetration(
+                location,
+                capsule,
+                adj,
+                &pen_hit,
+                config,
+                bad_floor_penetration_count,
+                events,
+                world,
+            ) {
+                let retry_start = *location;
+                let retry_end = retry_start + delta;
+                match world.sweep_capsule(retry_start, retry_end, capsule) {
+                    None => {
+                        *location = retry_end;
+                        SafeMoveResult { moved: true, hit: HitResult::default() }
+                    }
+                    Some(hit2) => {
+                        if !hit2.start_penetrating {
+                            *location = hit2.location;
+                        }
+                        SafeMoveResult { moved: !hit2.start_penetrating, hit: hit2 }
+                    }
+                }
+            } else {
+                SafeMoveResult { moved: false, hit: pen_hit }
+            }
+        }
+    }
+}
+
+/// Exact UE 4.5 `UCharacterMovementComponent::HandleSlopeBoosting` (`0x024bc700`).
+///
+/// Prevents a character moving downward or horizontally into a steep/vertical wall from being
+/// boosted upward along the wall normal.
+pub fn handle_slope_boosting(
+    slide_result: Vec3,
+    delta: Vec3,
+    time: f32,
+    normal: Vec3,
+    hit: &HitResult,
+) -> Vec3 {
+    let mut result = slide_result;
+    if result.z > 0.0 {
+        // Don't move any higher than we originally intended.
+        let z_limit = delta.z * time;
+        if delta.z < 0.0 && hit.impact_normal.z < VERTICAL_SLOPE_NORMAL_Z {
+            // Moving downward into a nearly vertical wall: disallow upward deflection (`0x024bc728..0x024bc76a`).
+            return Vec3::new(0.0, 0.0, delta.z);
+        }
+        if result.z - z_limit > KINDA_SMALL_NUMBER && z_limit > KINDA_SMALL_NUMBER {
+            // Rescale slide so Z matches z_limit, then project remaining horizontal delta onto 2D wall normal.
+            let scale = z_limit / result.z;
+            let scaled = result * scale;
+            let remainder = result - scaled;
+            let normal_2d = normal.safe_normal_2d(SMALL_NUMBER);
+            let horiz_rem = Vec3::new(remainder.x, remainder.y, 0.0).plane_project(normal_2d);
+            result = scaled + horiz_rem;
+        }
+    }
+    result
+}
+
+/// Exact UE 4.5 `UCharacterMovementComponent::ComputeSlideVector` (`0x024bc490`).
+pub fn compute_slide_vector(
+    delta: Vec3,
+    time: f32,
+    normal: Vec3,
+    hit: &HitResult,
+    mode: MovementMode,
+    config: &MovementConfig,
+) -> Vec3 {
+    let mut result = delta.plane_project(normal) * time;
+
+    // Prevent boosting up non-walkable slopes when falling.
+    if mode == MovementMode::Falling {
+        result = handle_slope_boosting(result, delta, time, normal, hit);
+    } else if mode.is_moving_on_ground() && result.z > 0.0 && !is_walkable(hit, config) {
+        // When walking against an unwalkable ramp/wall, do not slide upward (`ComputeSlideVector`).
+        let normal_2d = normal.safe_normal_2d(SMALL_NUMBER);
+        if !normal_2d.is_zero() {
+            result = Vec3::new(delta.x, delta.y, 0.0).plane_project(normal_2d) * time;
+        } else {
+            result.z = 0.0;
+        }
+    }
+
+    result
+}
+
+/// Exact UE 4.5 `UMovementComponent::TwoWallAdjust` + `UCharacterMovementComponent::TwoWallAdjust` (`0x024bc230`).
+pub fn two_wall_adjust(
+    delta: &mut Vec3,
+    hit: &HitResult,
+    old_hit_normal: Vec3,
+    mode: MovementMode,
+    current_floor: &FindFloorResult,
+    config: &MovementConfig,
+) {
+    let in_delta = *delta;
+
+    // Base `UMovementComponent::TwoWallAdjust`:
+    let hit_normal = hit.normal;
+    if old_hit_normal.dot(hit_normal) <= 0.0 {
+        // Acute corner (90 degrees or sharper): slide along crease = cross(hit_normal, old_hit_normal).
+        let desired_dir = *delta;
+        let new_dir = hit_normal.cross(old_hit_normal).safe_normal(SMALL_NUMBER);
+        *delta = new_dir * desired_dir.dot(new_dir);
+    } else {
+        // Obtuse corner: project onto new hit normal; stop if it reverses direction.
+        *delta = delta.plane_project(hit_normal);
+        if delta.dot(in_delta) <= 0.0 {
+            *delta = Vec3::ZERO;
+        }
+    }
+
+    // `UCharacterMovementComponent::TwoWallAdjust` (`0x024bc25e..0x024bc48f`):
+    if mode.is_moving_on_ground() {
+        if delta.z > 0.0 {
+            if (hit.normal.z >= config.walkable_floor_z || is_walkable(hit, config))
+                && hit.normal.z > KINDA_SMALL_NUMBER
+            {
+                // Maintain horizontal velocity up a walkable ramp (`0x024bc2ba..0x024bc446`).
+                let time = 1.0 - hit.time;
+                let scaled_delta = delta.safe_normal(SMALL_NUMBER) * in_delta.size();
+                *delta = Vec3::new(
+                    in_delta.x * time,
+                    in_delta.y * time,
+                    (scaled_delta.z / hit.normal.z) * time,
+                );
+            } else {
+                delta.z = 0.0;
+            }
+        } else if delta.z < 0.0
+            && current_floor.floor_dist < MIN_FLOOR_DIST
+            && current_floor.blocking_hit
+        {
+            // Don't push downward into the floor (`0x024bc45d..0x024bc477`).
+            delta.z = 0.0;
+        }
+    }
+}
+
+/// Exact UE 4.5 + ARK `UCharacterMovementComponent::SlideAlongSurface` (`0x024bbeb0`) /
+/// `UShooterCharacterMovement::SlideAlongSurface` (`0x00bc0aa0`).
+///
+/// Returns fraction of `time` actually applied (0.0..=1.0).
+pub fn slide_along_surface<Q: CollisionQuery>(
+    location: &mut Vec3,
+    capsule: CapsuleShape,
+    delta: Vec3,
+    time: f32,
+    in_normal: Vec3,
+    hit: &mut HitResult,
+    mode: MovementMode,
+    current_floor: &FindFloorResult,
+    config: &MovementConfig,
+    bad_floor_penetration_count: i32,
+    events: &mut Vec<MovementEvent>,
+    world: &Q,
+) -> f32 {
+    if !hit.blocking_hit {
+        return 0.0;
+    }
+
+    let mut normal = in_normal;
+    if mode.is_moving_on_ground() {
+        // Do not slide up/down steep walls while walking (`0x024bbef0` / `0x00bc12cc`).
+        if normal.z > 0.0 {
+            if !is_walkable(hit, config) {
+                normal = normal.safe_normal_2d(SMALL_NUMBER);
+            }
+        } else if normal.z < -KINDA_SMALL_NUMBER {
+            // Ceiling / overhang hit while grounded: keep horizontal slide if floor is close.
+            if current_floor.floor_dist < MIN_FLOOR_DIST && current_floor.blocking_hit {
+                let floor_normal = current_floor.hit_result.normal;
+                let floor_dot_delta = floor_normal.dot(delta);
+                if floor_dot_delta < 0.0 {
+                    normal = normal.safe_normal_2d(SMALL_NUMBER);
+                }
+            }
+        }
+    }
+
+    let mut percent_time_applied = 0.0_f32;
+    let old_hit_normal = normal;
+
+    let mut slide_delta = compute_slide_vector(delta, time, normal, hit, mode, config);
+
+    if slide_delta.dot(delta) > 0.0 {
+        let move_res = safe_move_updated_component(
+            location,
+            capsule,
+            slide_delta,
+            true,
+            config,
+            bad_floor_penetration_count,
+            events,
+            world,
+        );
+        *hit = move_res.hit;
+
+        let first_hit_percent = hit.time;
+        percent_time_applied = first_hit_percent;
+
+        if hit.is_valid_blocking_hit() {
+            // Second wall hit: adjust along the crease between the two walls.
+            two_wall_adjust(
+                &mut slide_delta,
+                hit,
+                old_hit_normal,
+                mode,
+                current_floor,
+                config,
+            );
+
+            if !slide_delta.is_nearly_zero(1.0e-3) && slide_delta.dot(delta) > 0.0 {
+                let move_res2 = safe_move_updated_component(
+                    location,
+                    capsule,
+                    slide_delta,
+                    true,
+                    config,
+                    bad_floor_penetration_count,
+                    events,
+                    world,
+                );
+                *hit = move_res2.hit;
+                percent_time_applied += hit.time * (1.0 - first_hit_percent);
+            }
+        }
+    }
+
+    percent_time_applied
+}

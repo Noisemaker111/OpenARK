@@ -1,0 +1,412 @@
+//! Top-level `CharacterMovement` component (`UCharacterMovementComponent` + `UShooterCharacterMovement`).
+//!
+//! Verified against `ShooterGameServer.pdb`:
+//! - `UCharacterMovementComponent::PerformMovement` (`0x024b9560`)
+//! - `UCharacterMovementComponent::StartNewPhysics` (`0x024bbb10`)
+//! - `UCharacterMovementComponent::GetMaxSpeed` (`0x024bbdc0`) + `UShooterCharacterMovement::GetMaxSpeed` (`0x00bb84e0`)
+//! - `UCharacterMovementComponent::DoJump` (`0x024b35c0`)
+//! - `UCharacterMovementComponent::Launch` (`0x024b3810`) / `HandlePendingLaunch` (`0x024b3840`)
+//! - `UCharacterMovementComponent::AddImpulse` (`0x024cf640`) / `AddForce` (`0x024cfbc0`) / `ApplyAccumulatedForces` (`0x024dc5d0`)
+//! - `UCharacterMovementComponent::UpdateFromCompressedFlags` (`0x024de9a0`)
+
+use crate::collision::CollisionQuery;
+use crate::config::MovementConfig;
+use crate::floor::{find_floor, maintain_horizontal_ground_velocity};
+use crate::math::{KINDA_SMALL_NUMBER, MIN_TICK_TIME, Rotator, SMALL_NUMBER, Vec3};
+use crate::types::{
+    BaseId, CapsuleShape, CompressedFlags, FindFloorResult, MovementEvent, MovementInput,
+    MovementMode,
+};
+
+/// Standalone, engine-free UE 4.5 / ARK character movement component.
+#[derive(Clone, Debug)]
+pub struct CharacterMovement {
+    pub config: MovementConfig,
+    pub capsule: CapsuleShape,
+    /// Standing capsule half-height (restored when uncrouching/unproning).
+    pub standing_half_height: f32,
+
+    pub location: Vec3,
+    pub rotation: Rotator,
+    pub velocity: Vec3,
+    pub acceleration: Vec3,
+    pub analog_input_modifier: f32,
+
+    pub movement_mode: MovementMode,
+    pub custom_movement_mode: u8,
+    pub current_floor: FindFloorResult,
+    pub movement_base: Option<BaseId>,
+
+    pub is_crouching: bool,
+    pub is_prone: bool,
+    pub wants_to_crouch: bool,
+    pub wants_to_prone: bool,
+    pub pressed_jump: bool,
+    pub notify_apex: bool,
+    pub just_teleported: bool,
+
+    /// Pending forces and impulses accumulated between ticks (`+0x2bc`, `+0x2c8`, `+0x440`).
+    pub pending_force_to_apply: Vec3,
+    pub pending_impulse_to_apply: Vec3,
+    pub pending_launch_velocity: Vec3,
+
+    /// AI / wild-dino path-following requested move (`+0x41c`, `+0x3cc`).
+    pub has_requested_velocity: bool,
+    pub requested_move_with_max_speed: bool,
+    pub requested_velocity: Vec3,
+
+    /// ARK `UCharacterMovementComponent::BadFloorPenetrationCount` (`+0x3e8`, Linux `+0x3e0`).
+    pub bad_floor_penetration_count: i32,
+
+    /// Events emitted during the latest `perform_movement` / `server_move` call.
+    pub events: Vec<MovementEvent>,
+}
+
+impl Default for CharacterMovement {
+    fn default() -> Self {
+        let capsule = CapsuleShape::default();
+        Self {
+            config: MovementConfig::default(),
+            capsule,
+            standing_half_height: capsule.half_height,
+            location: Vec3::ZERO,
+            rotation: Rotator::ZERO,
+            velocity: Vec3::ZERO,
+            acceleration: Vec3::ZERO,
+            analog_input_modifier: 1.0,
+            movement_mode: MovementMode::Walking,
+            custom_movement_mode: 0,
+            current_floor: FindFloorResult::default(),
+            movement_base: None,
+            is_crouching: false,
+            is_prone: false,
+            wants_to_crouch: false,
+            wants_to_prone: false,
+            pressed_jump: false,
+            notify_apex: false,
+            just_teleported: false,
+            pending_force_to_apply: Vec3::ZERO,
+            pending_impulse_to_apply: Vec3::ZERO,
+            pending_launch_velocity: Vec3::ZERO,
+            has_requested_velocity: false,
+            requested_move_with_max_speed: false,
+            requested_velocity: Vec3::ZERO,
+            bad_floor_penetration_count: 0,
+            events: Vec::new(),
+        }
+    }
+}
+
+impl CharacterMovement {
+    pub fn new(location: Vec3, capsule: CapsuleShape, config: MovementConfig) -> Self {
+        Self {
+            config,
+            capsule,
+            standing_half_height: capsule.half_height,
+            location,
+            ..Self::default()
+        }
+    }
+
+    /// Exact `UCharacterMovementComponent::GetMaxSpeed` (`0x024bbdc0`) +
+    /// `UShooterCharacterMovement::GetMaxSpeed` (`0x00bb84e0`).
+    #[inline]
+    pub fn get_max_speed(&self) -> f32 {
+        let base = match self.movement_mode {
+            MovementMode::Walking | MovementMode::NavWalking => {
+                if self.is_prone {
+                    self.config.max_walk_speed_prone
+                } else if self.is_crouching {
+                    self.config.max_walk_speed_crouched
+                } else {
+                    self.config.max_walk_speed
+                }
+            }
+            MovementMode::Falling => self.config.max_walk_speed,
+            MovementMode::Swimming => self.config.max_swim_speed,
+            MovementMode::Flying => self.config.max_fly_speed,
+            MovementMode::Custom => self.config.max_custom_movement_speed,
+            MovementMode::None => 1.0,
+        };
+        (base * self.config.character_speed_multiplier) * self.config.max_speed_multiplier
+    }
+
+    /// Exact `UCharacterMovementComponent::GetMaxAcceleration` (`0x024bf850`).
+    #[inline]
+    pub fn get_max_acceleration(&self) -> f32 {
+        self.config.max_acceleration
+    }
+
+    /// Exact `UCharacterMovementComponent::SetMovementMode` (`0x024b3f10`).
+    pub fn set_movement_mode(&mut self, new_mode: MovementMode, new_custom_mode: u8) {
+        if self.movement_mode == new_mode
+            && (new_mode != MovementMode::Custom || self.custom_movement_mode == new_custom_mode)
+        {
+            return;
+        }
+        let prev_mode = self.movement_mode;
+        self.movement_mode = new_mode;
+        self.custom_movement_mode = if new_mode == MovementMode::Custom {
+            new_custom_mode
+        } else {
+            0
+        };
+
+        // `OnMovementModeChanged` (`0x024b4030`):
+        if new_mode == MovementMode::Walking || new_mode == MovementMode::NavWalking {
+            self.velocity.z = 0.0;
+        } else {
+            self.current_floor.clear();
+            self.movement_base = None;
+            if new_mode == MovementMode::None {
+                self.velocity = Vec3::ZERO;
+                self.acceleration = Vec3::ZERO;
+            }
+        }
+        let _ = prev_mode;
+    }
+
+    /// Exact `UCharacterMovementComponent::DoJump` (`0x024b35c0`).
+    pub fn do_jump(&mut self) -> bool {
+        if self.movement_mode.is_moving_on_ground() {
+            self.velocity.z = self.config.jump_z_velocity;
+            self.set_movement_mode(MovementMode::Falling, 0);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Exact `UCharacterMovementComponent::Launch` (`0x024b3810`).
+    pub fn launch(&mut self, launch_vel: Vec3) {
+        self.pending_launch_velocity = launch_vel;
+    }
+
+    /// Exact `UCharacterMovementComponent::HandlePendingLaunch` (`0x024b3840`).
+    pub fn handle_pending_launch(&mut self) -> bool {
+        if !self.pending_launch_velocity.is_zero() {
+            self.velocity = self.pending_launch_velocity;
+            self.pending_launch_velocity = Vec3::ZERO;
+            self.set_movement_mode(MovementMode::Falling, 0);
+            return true;
+        }
+        false
+    }
+
+    /// Exact `UCharacterMovementComponent::AddForce` (`0x024cfbc0`).
+    pub fn add_force(&mut self, force: Vec3) {
+        if !force.is_zero() {
+            let mass = self.config.mass.max(KINDA_SMALL_NUMBER);
+            self.pending_force_to_apply += force / mass;
+        }
+    }
+
+    /// Exact `UCharacterMovementComponent::AddImpulse` (`0x024cf640`).
+    pub fn add_impulse(&mut self, impulse: Vec3, velocity_change: bool) {
+        if impulse.is_zero() {
+            return;
+        }
+        let mut delta = if velocity_change {
+            impulse
+        } else {
+            let mass = self.config.mass.max(KINDA_SMALL_NUMBER);
+            impulse / mass
+        };
+        if delta.size() < self.config.minimum_impulse_to_apply {
+            return;
+        }
+        if self.config.max_impulse_velocity_z > 0.0 && delta.z > self.config.max_impulse_velocity_z {
+            delta.z = self.config.max_impulse_velocity_z;
+        }
+        if self.config.max_impulse_velocity_magnitude > 0.0 {
+            delta = delta.clamped_to_max_size(self.config.max_impulse_velocity_magnitude);
+        }
+        self.pending_impulse_to_apply += delta;
+    }
+
+    /// Exact `UCharacterMovementComponent::ApplyAccumulatedForces` (`0x024dc5d0`).
+    pub fn apply_accumulated_forces(&mut self, delta_seconds: f32) {
+        if self.pending_impulse_to_apply.z != 0.0 || self.pending_force_to_apply.z != 0.0 {
+            if self.movement_mode.is_moving_on_ground()
+                && (self.pending_impulse_to_apply.z + self.pending_force_to_apply.z * delta_seconds)
+                    > -self.config.gravity_z() * delta_seconds
+            {
+                self.set_movement_mode(MovementMode::Falling, 0);
+            }
+        }
+        self.velocity += self.pending_impulse_to_apply + self.pending_force_to_apply * delta_seconds;
+        self.pending_impulse_to_apply = Vec3::ZERO;
+        self.pending_force_to_apply = Vec3::ZERO;
+    }
+
+    /// Mirrors `UCharacterMovementComponent::RequestDirectMove` (`0x024bf630`) for AI / wild dinos.
+    pub fn request_direct_move(&mut self, move_velocity: Vec3, force_max_speed: bool) {
+        if move_velocity.size_squared() < SMALL_NUMBER {
+            return;
+        }
+        self.requested_velocity = move_velocity;
+        self.has_requested_velocity = true;
+        self.requested_move_with_max_speed = force_max_speed;
+    }
+
+    pub fn stop_requested_move(&mut self) {
+        self.has_requested_velocity = false;
+        self.requested_velocity = Vec3::ZERO;
+    }
+
+    /// Exact `UCharacterMovementComponent::UpdateFromCompressedFlags` (`0x024de9a0`).
+    pub fn update_from_compressed_flags(&mut self, flags: CompressedFlags) {
+        if flags.reserved_1() {
+            return;
+        }
+        self.pressed_jump = flags.jump_pressed();
+        self.wants_to_crouch = flags.wants_to_crouch();
+        self.wants_to_prone = flags.wants_to_prone();
+    }
+
+    /// Updates crouch / prone capsule half-height if requested and unobstructed.
+    pub fn update_character_state_before_movement<Q: CollisionQuery>(&mut self, world: &Q) {
+        // Prone takes priority over crouch when both set.
+        if self.wants_to_prone && !self.is_prone && self.movement_mode.is_moving_on_ground() {
+            let old_hh = self.capsule.half_height;
+            let new_hh = self.config.prone_half_height.max(self.capsule.radius.min(self.config.prone_half_height));
+            self.capsule.half_height = new_hh;
+            self.location.z -= old_hh - new_hh;
+            self.is_prone = true;
+            self.is_crouching = false;
+        } else if !self.wants_to_prone && self.is_prone {
+            let target_hh = if self.wants_to_crouch {
+                self.config.crouched_half_height
+            } else {
+                self.standing_half_height
+            };
+            let diff = target_hh - self.capsule.half_height;
+            let test_capsule = CapsuleShape::new(self.capsule.radius, target_hh);
+            let test_loc = self.location + Vec3::new(0.0, 0.0, diff);
+            if !world.overlap_capsule(test_loc, test_capsule) {
+                self.capsule.half_height = target_hh;
+                self.location = test_loc;
+                self.is_prone = false;
+                self.is_crouching = self.wants_to_crouch;
+            }
+        } else if self.wants_to_crouch && !self.is_crouching && self.movement_mode.is_moving_on_ground() {
+            let old_hh = self.capsule.half_height;
+            let new_hh = self.config.crouched_half_height;
+            self.capsule.half_height = new_hh;
+            self.location.z -= old_hh - new_hh;
+            self.is_crouching = true;
+        } else if !self.wants_to_crouch && self.is_crouching {
+            let diff = self.standing_half_height - self.capsule.half_height;
+            let test_capsule = CapsuleShape::new(self.capsule.radius, self.standing_half_height);
+            let test_loc = self.location + Vec3::new(0.0, 0.0, diff);
+            if !world.overlap_capsule(test_loc, test_capsule) {
+                self.capsule.half_height = self.standing_half_height;
+                self.location = test_loc;
+                self.is_crouching = false;
+            }
+        }
+    }
+
+    /// Exact UE 4.5 `UCharacterMovementComponent::ScaleInputAcceleration` (`0x024d4690`)
+    /// + `ComputeAnalogInputModifier` (`0x024d4770`).
+    pub fn prepare_input_acceleration(&mut self, raw_accel: Vec3) {
+        let mut constrained = raw_accel;
+        if self.movement_mode.is_moving_on_ground() || self.movement_mode == MovementMode::Falling {
+            constrained.z = 0.0;
+        }
+        let max_accel = self.get_max_acceleration();
+        self.acceleration = constrained.clamped_to_max_size(max_accel);
+        self.analog_input_modifier = if max_accel > 0.0 && !self.acceleration.is_zero() {
+            (self.acceleration.size() / max_accel).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Exact UE 4.5 `UCharacterMovementComponent::StartNewPhysics` (`0x024bbb10`).
+    pub fn start_new_physics<Q: CollisionQuery>(
+        &mut self,
+        delta_time: f32,
+        iterations: i32,
+        world: &Q,
+    ) {
+        if delta_time < MIN_TICK_TIME || iterations >= self.config.max_simulation_iterations {
+            return;
+        }
+
+        match self.movement_mode {
+            MovementMode::None => {
+                self.pending_impulse_to_apply = Vec3::ZERO;
+            }
+            MovementMode::Walking => self.phys_walking(delta_time, iterations, world),
+            MovementMode::Falling => self.phys_falling(delta_time, iterations, world),
+            MovementMode::Swimming => self.phys_swimming(delta_time, iterations, world),
+            MovementMode::Flying => self.phys_flying(delta_time, iterations, -1.0, -1.0, world),
+            MovementMode::NavWalking => self.phys_nav_walking(delta_time, iterations, world),
+            MovementMode::Custom => {}
+        }
+    }
+
+    /// Exact UE 4.5 `UCharacterMovementComponent::MoveAutonomous` (`0x024da920`).
+    pub fn move_autonomous<Q: CollisionQuery>(
+        &mut self,
+        _client_timestamp: f32,
+        delta_time: f32,
+        input: MovementInput,
+        world: &Q,
+    ) {
+        self.update_from_compressed_flags(input.compressed_flags);
+        self.rotation = input.control_rotation;
+        self.prepare_input_acceleration(input.acceleration);
+        self.perform_movement(delta_time, world);
+    }
+
+    /// Exact UE 4.5 `UCharacterMovementComponent::PerformMovement` (`0x024b9560`).
+    pub fn perform_movement<Q: CollisionQuery>(&mut self, delta_seconds: f32, world: &Q) {
+        self.events.clear();
+        if self.movement_mode == MovementMode::None || delta_seconds < MIN_TICK_TIME {
+            return;
+        }
+
+        // Update crouch / prone before physics.
+        self.update_character_state_before_movement(world);
+
+        // Process jump input before physics.
+        if self.pressed_jump {
+            self.do_jump();
+        }
+
+        // Ensure floor is initialized if starting a walking tick without a floor result.
+        if self.movement_mode == MovementMode::Walking && !self.current_floor.blocking_hit {
+            let mut floor = FindFloorResult::default();
+            find_floor(
+                self.location,
+                &mut floor,
+                false,
+                None,
+                self.capsule,
+                self.movement_mode,
+                &self.config,
+                world,
+            );
+            self.current_floor = floor;
+            if !self.current_floor.is_walkable_floor() && !self.current_floor.hit_result.start_penetrating {
+                self.set_movement_mode(MovementMode::Falling, 0);
+            }
+        }
+
+        // Apply forces & pending launch.
+        self.apply_accumulated_forces(delta_seconds);
+        let _ = self.handle_pending_launch();
+
+        // Dispatch physics mode.
+        self.start_new_physics(delta_seconds, 0, world);
+
+        if self.movement_mode.is_moving_on_ground() {
+            maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
+        }
+
+        // Clear one-shot AI requested velocity after consumption.
+        self.has_requested_velocity = false;
+    }
+}
