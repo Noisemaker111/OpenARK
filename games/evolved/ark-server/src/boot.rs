@@ -25,6 +25,7 @@ use ark_mods_runtime::vfs::VirtualFs;
 use ark_native_diag::boot_diag::{PhaseStatus, SaveDiffEvent, Severity, UnhandledKind};
 use ark_native_diag::thunk_census::CensusBuilder;
 use ark_package::Package;
+use ark_package::props::{RF_CLASS_DEFAULT_OBJECT, Value as PkgValue};
 use ark_physics::channel::CollisionFilter;
 use ark_physics::geometry::{GeometryStore, ShapeId};
 use ark_physics::math::Transform as PhysTransform;
@@ -39,10 +40,13 @@ use std::time::{Duration, Instant};
 
 use crate::cli::LaunchConfig;
 use crate::diag::{DiagRecorder, sample_os_memory};
-use crate::gameplay_world::{GameplayWorld, HydrationReport};
+use crate::gameplay_world::{
+    CookedNpcZoneSpec, GameplayWorld, HydrationReport, SupplyCrateVolumeSpec,
+};
 use crate::net_bridge::NetworkRuntime;
 use crate::physics_bridge::{
     DEFAULT_MAX_NAVMESH_TILES, PhysicsWorld, discover_map_umaps, load_navmesh_from_umap_bytes,
+    map_content_prefixes,
 };
 
 pub const SERVER_VERSION: &str = "0.1.0-native-ase";
@@ -356,10 +360,23 @@ impl BootedServer {
         // Phase 5: Hydrate `ark-gameplay` + `ark-ai` + tick/timer graph
         // ------------------------------------------------------------------
         let t0 = Instant::now();
+        let (reclassified_objs, stasis_mults_loaded) = if !mod_runtime.vfs.is_empty() {
+            resolve_cooked_world_classes_and_stasis(&mod_runtime.vfs, &mut world, &mut gameplay)
+        } else {
+            (0, 0)
+        };
         let mut hydration = gameplay.hydrate_from_world(
             &mut world,
             mod_runtime.config.user_settings.auto_save_period_minutes,
         );
+        let (cooked_crate_vols, cooked_npc_zones) = if !mod_runtime.vfs.is_empty() {
+            extract_cooked_world_spawners(&mod_runtime.vfs, &launch.map_name)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let crate_vol_count = cooked_crate_vols.len();
+        let npc_zone_count = cooked_npc_zones.len();
+        gameplay.init_cooked_world_spawners(&world, cooked_crate_vols, cooked_npc_zones);
         for (cls, &cnt) in &hydration.unhandled_classes {
             diag.record_unhandled(
                 UnhandledKind::Class,
@@ -371,7 +388,7 @@ impl BootedServer {
             );
         }
         let hyd_detail = format!(
-            "objs={} dinos={}(tamed={},wild={}) structs={} items={} statuses={} invs={} spawners={} ticks={} timers={} unknown_classes={}",
+            "objs={} dinos={}(tamed={},wild={}) structs={} items={} statuses={} invs={} spawners={} crate_vols={} npc_zones={} stasis_cdo={} reclass={} ticks={} timers={} unknown_classes={}",
             hydration.total_world_objects,
             hydration.dinos_hydrated,
             hydration.tamed_dinos,
@@ -381,6 +398,10 @@ impl BootedServer {
             hydration.status_components_hydrated,
             hydration.inventories_hydrated,
             hydration.spawners_hydrated,
+            crate_vol_count,
+            npc_zone_count,
+            stasis_mults_loaded,
+            reclassified_objs,
             hydration.tick_functions_registered,
             hydration.timers_scheduled,
             hydration.unhandled_classes.len(),
@@ -601,10 +622,22 @@ impl BootedServer {
                         if let Some(ref sd) = fresh_dir {
                             let _ = gameplay.load_profiles_and_tribes(sd);
                         }
+                        if !mod_runtime.vfs.is_empty() {
+                            let _ = resolve_cooked_world_classes_and_stasis(
+                                &mod_runtime.vfs,
+                                &mut world,
+                                &mut gameplay,
+                            );
+                        }
                         hydration = gameplay.hydrate_from_world(
                             &mut world,
                             mod_runtime.config.user_settings.auto_save_period_minutes,
                         );
+                        if !mod_runtime.vfs.is_empty() {
+                            let (vols, zones) =
+                                extract_cooked_world_spawners(&mod_runtime.vfs, &launch.map_name);
+                            gameplay.init_cooked_world_spawners(&world, vols, zones);
+                        }
                         gameplay.sync_bp_host_from_world(&world, &launch.map_name, launch.tick_hz);
                     } else if let Some(ref sd) = fresh_dir {
                         let _ = gameplay.load_profiles_and_tribes(sd);
@@ -1208,4 +1241,554 @@ fn is_non_script_asset_path(vpath: &str) -> bool {
         "/fx/",
     ];
     SKIP_DIRS.iter().any(|d| lower.contains(d))
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CookedClassInfo {
+    kind_override: Option<ObjectKind>,
+    stasis_range_mult: Option<f32>,
+}
+
+/// Resolves real UE4 `SuperStruct` inheritance chains (`PrimalDinoCharacter`, `PrimalStructure`,
+/// `PrimalStructureItemContainer_SupplyCrate`) and cooked CDO `NetworkAndStasisRangeMultiplier`
+/// values for all actor classes present in `world`.
+fn resolve_cooked_world_classes_and_stasis(
+    vfs: &VirtualFs,
+    world: &mut World,
+    gameplay: &mut GameplayWorld,
+) -> (usize, usize) {
+    // 1. Collect unique actor class names currently in `world`.
+    let mut class_names: HashSet<String> = HashSet::new();
+    for id in world.objects().iter_ids() {
+        if world.objects().location_of(id).is_none() {
+            continue;
+        }
+        if let Some(cls_ref) = world.objects().class_of(id) {
+            class_names.insert(world.names().resolve(cls_ref));
+        }
+    }
+    if class_names.is_empty() {
+        return (0, 0);
+    }
+
+    // 2. Build a fast lowercase asset stem -> VFS path map once from `VirtualFs`.
+    let mut stem_to_vpath: HashMap<String, String> = HashMap::new();
+    for entry in vfs.list_prefix("/Game/") {
+        let lower = entry.virtual_path.to_ascii_lowercase();
+        if !lower.ends_with(".uasset") || is_non_script_asset_path(&lower) {
+            continue;
+        }
+        let stem = lower
+            .rsplit('/')
+            .next()
+            .unwrap_or(&lower)
+            .trim_end_matches(".uasset");
+        stem_to_vpath
+            .entry(stem.to_string())
+            .or_insert_with(|| entry.virtual_path.clone());
+    }
+
+    // 3. Memoized recursive resolver walking cooked `.uasset` `SuperStruct` chains.
+    let mut cache: HashMap<String, CookedClassInfo> = HashMap::new();
+    let mut resolve_one = |stem: &str| -> CookedClassInfo {
+        resolve_cooked_class_chain(vfs, &stem_to_vpath, stem, &mut cache, 0)
+    };
+
+    let mut kind_by_class: HashMap<String, ObjectKind> = HashMap::new();
+    let mut stasis_loaded = 0usize;
+    for cls in &class_names {
+        let lower = cls.to_ascii_lowercase();
+        let stem = lower.strip_suffix("_c").unwrap_or(&lower);
+        let info = resolve_one(stem);
+        if let Some(k) = info.kind_override {
+            kind_by_class.insert(lower.clone(), k);
+        }
+        if let Some(mult) = info.stasis_range_mult
+            && mult.is_finite()
+            && mult > 0.0
+        {
+            gameplay.stasis_range_multipliers.insert(lower, mult);
+            stasis_loaded += 1;
+        }
+    }
+
+    // 4. Reclassify any actors in `world` whose cooked `SuperStruct` specifies `Dino` or `Structure`.
+    let mut reclassified = 0usize;
+    let ids: Vec<_> = world.objects().iter_ids().collect();
+    for id in ids {
+        if world.objects().location_of(id).is_none() {
+            continue;
+        }
+        let Some(cls_ref) = world.objects().class_of(id) else {
+            continue;
+        };
+        let lower = world.names().resolve(cls_ref).to_ascii_lowercase();
+        if let Some(&target_kind) = kind_by_class.get(&lower)
+            && world.objects().kind_of(id) != Some(target_kind)
+            && world.objects_mut().set_kind(id, target_kind)
+        {
+            reclassified += 1;
+        }
+    }
+
+    (reclassified, stasis_loaded)
+}
+
+fn resolve_cooked_class_chain(
+    vfs: &VirtualFs,
+    stem_to_vpath: &HashMap<String, String>,
+    stem: &str,
+    cache: &mut HashMap<String, CookedClassInfo>,
+    depth: usize,
+) -> CookedClassInfo {
+    if depth >= 16 {
+        return CookedClassInfo {
+            kind_override: None,
+            stasis_range_mult: None,
+        };
+    }
+    if let Some(&cached) = cache.get(stem) {
+        return cached;
+    }
+    if stem == "primaldinocharacter" {
+        let info = CookedClassInfo {
+            kind_override: Some(ObjectKind::Dino),
+            stasis_range_mult: None,
+        };
+        cache.insert(stem.to_string(), info);
+        return info;
+    }
+    if stem == "primalstructure" || stem == "primalstructureitemcontainer_supplycrate" {
+        let info = CookedClassInfo {
+            kind_override: Some(ObjectKind::Structure),
+            stasis_range_mult: None,
+        };
+        cache.insert(stem.to_string(), info);
+        return info;
+    }
+
+    let Some(vpath) = stem_to_vpath.get(stem) else {
+        let info = CookedClassInfo {
+            kind_override: None,
+            stasis_range_mult: None,
+        };
+        cache.insert(stem.to_string(), info);
+        return info;
+    };
+    let Ok(bytes) = vfs.read_bytes(vpath) else {
+        return CookedClassInfo {
+            kind_override: None,
+            stasis_range_mult: None,
+        };
+    };
+    let Ok(pkg) = Package::read(&bytes) else {
+        return CookedClassInfo {
+            kind_override: None,
+            stasis_range_mult: None,
+        };
+    };
+
+    let mut own_mult: Option<f32> = None;
+    let mut parent_stem: Option<String> = None;
+
+    for exp in &pkg.exports {
+        // Read `NetworkAndStasisRangeMultiplier` from the CDO export.
+        if exp.object_flags & RF_CLASS_DEFAULT_OBJECT != 0
+            && own_mult.is_none()
+            && let Ok(data) = pkg.export_data(&bytes, exp)
+            && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
+            && let Some(props) = body.props
+        {
+            for p in &props.props {
+                if pkg
+                    .name(p.name)
+                    .eq_ignore_ascii_case("NetworkAndStasisRangeMultiplier")
+                    && let PkgValue::F32(bits) = p.value
+                {
+                    let v = f32::from_bits(bits);
+                    if v.is_finite() && v > 0.0 {
+                        own_mult = Some(v);
+                    }
+                }
+            }
+        }
+        // Find the `BlueprintGeneratedClass` export's `super_index` parent name.
+        if exp.super_index < 0
+            && parent_stem.is_none()
+            && pkg_obj_name(&pkg, exp.class)
+                .is_some_and(|c| c.eq_ignore_ascii_case("BlueprintGeneratedClass"))
+        {
+            let imp_idx = (-exp.super_index - 1) as usize;
+            if let Some(imp) = pkg.imports.get(imp_idx) {
+                let raw = pkg.name(imp.object_name).to_ascii_lowercase();
+                let cleaned = raw.strip_suffix("_c").unwrap_or(&raw).to_string();
+                if cleaned != stem {
+                    parent_stem = Some(cleaned);
+                }
+            }
+        }
+    }
+
+    // Insert placeholder first to break any unexpected cycles.
+    cache.insert(
+        stem.to_string(),
+        CookedClassInfo {
+            kind_override: None,
+            stasis_range_mult: own_mult,
+        },
+    );
+
+    let parent_info = parent_stem
+        .as_deref()
+        .map(|ps| resolve_cooked_class_chain(vfs, stem_to_vpath, ps, cache, depth + 1))
+        .unwrap_or(CookedClassInfo {
+            kind_override: None,
+            stasis_range_mult: None,
+        });
+
+    let info = CookedClassInfo {
+        kind_override: parent_info.kind_override,
+        stasis_range_mult: own_mult.or(parent_info.stasis_range_mult),
+    };
+    cache.insert(stem.to_string(), info);
+    info
+}
+
+fn pkg_obj_name(pkg: &Package, idx: i32) -> Option<String> {
+    if idx > 0 {
+        pkg.exports
+            .get((idx - 1) as usize)
+            .map(|e| pkg.name(e.object_name))
+    } else if idx < 0 {
+        pkg.imports
+            .get((-idx - 1) as usize)
+            .map(|i| pkg.name(i.object_name))
+    } else {
+        None
+    }
+}
+
+fn decode_vec3(val: &PkgValue) -> Option<[f32; 3]> {
+    match val {
+        PkgValue::Binary(b) if b.len() >= 12 => Some([
+            f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            f32::from_le_bytes([b[4], b[5], b[6], b[7]]),
+            f32::from_le_bytes([b[8], b[9], b[10], b[11]]),
+        ]),
+        _ => None,
+    }
+}
+
+/// Extracts real cooked `ASupplyCrateSpawningVolume` and `ANPCZoneManager` actors from the
+/// map's `*SupplyDrops*.umap`, `*DinoSpawns*.umap`, and persistent `<Map>.umap` sublevels.
+fn extract_cooked_world_spawners(
+    vfs: &VirtualFs,
+    map_name: &str,
+) -> (Vec<SupplyCrateVolumeSpec>, Vec<CookedNpcZoneSpec>) {
+    let mut candidate_umaps: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    for prefix in map_content_prefixes(map_name) {
+        for entry in vfs.list_prefix(&prefix) {
+            let lower = entry.virtual_path.to_ascii_lowercase();
+            if !lower.ends_with(".umap") {
+                continue;
+            }
+            if (lower.contains("supplydrop") || lower.contains("dinospawn"))
+                && seen.insert(lower)
+            {
+                candidate_umaps.push(entry.virtual_path.clone());
+            }
+        }
+    }
+    for root in [
+        format!("/Game/Maps/{map_name}.umap"),
+        format!("/Game/Maps/{map_name}/{map_name}.umap"),
+    ] {
+        let lower = root.to_ascii_lowercase();
+        if vfs.read_bytes(&root).is_ok() && seen.insert(lower) {
+            candidate_umaps.push(root);
+        }
+    }
+
+    let mut crate_volumes = Vec::new();
+    let mut npc_zones = Vec::new();
+
+    for vpath in &candidate_umaps {
+        let Ok(bytes) = vfs.read_bytes(vpath) else {
+            continue;
+        };
+        let Ok(pkg) = Package::read(&bytes) else {
+            continue;
+        };
+
+        // Pass 1: Gather actor world locations from child SceneComponent `RelativeLocation`s.
+        let mut actor_locs: HashMap<i32, [f32; 3]> = HashMap::new();
+        let mut bee_points: Vec<[f32; 3]> = Vec::new();
+        for (ei, exp) in pkg.exports.iter().enumerate() {
+            let cls_name = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
+            if !(cls_name.contains("Component") || cls_name.contains("Scene")) {
+                continue;
+            }
+            let Ok(data) = pkg.export_data(&bytes, exp) else {
+                continue;
+            };
+            let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags) else {
+                continue;
+            };
+            let Some(props) = body.props else {
+                continue;
+            };
+            for p in &props.props {
+                if pkg.name(p.name).eq_ignore_ascii_case("RelativeLocation")
+                    && let Some(loc) = decode_vec3(&p.value)
+                {
+                    if exp.outer > 0 {
+                        actor_locs.entry(exp.outer).or_insert(loc);
+                        if let Some(outer_exp) = pkg.exports.get((exp.outer - 1) as usize) {
+                            let oname = pkg.name(outer_exp.object_name).to_ascii_lowercase();
+                            if oname.contains("_bee") {
+                                bee_points.push(loc);
+                            }
+                        }
+                    }
+                    let self_idx = (ei + 1) as i32;
+                    actor_locs.entry(self_idx).or_insert(loc);
+                }
+            }
+        }
+
+        // Pass 2: Extract `SupplyCrateSpawningVolume` and `NPCZoneManager` exports.
+        let mut bee_zone_idx = 0usize;
+        for (ei, exp) in pkg.exports.iter().enumerate() {
+            let exp_idx = (ei + 1) as i32;
+            let cls_name = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
+            let obj_name = pkg.name(exp.object_name);
+
+            if cls_name.contains("SupplyCrateSpawningVolume") {
+                let Ok(data) = pkg.export_data(&bytes, exp) else {
+                    continue;
+                };
+                let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags) else {
+                    continue;
+                };
+                let Some(props) = body.props else {
+                    continue;
+                };
+                let mut max_num_crates = 1u32;
+                let mut delay_first_min = 30.0f32;
+                let mut delay_first_max = 90.0f32;
+                let mut saw_delay_min = false;
+                let mut saw_delay_max = false;
+                let mut interval_min = 60.0f32;
+                let mut interval_max = 150.0f32;
+                let mut saw_iv_min = false;
+                let mut saw_iv_max = false;
+                let mut spawn_points: Vec<[f32; 3]> = Vec::new();
+                let mut crate_classes: Vec<String> = Vec::new();
+
+                for p in &props.props {
+                    let pname = pkg.name(p.name);
+                    if pname.eq_ignore_ascii_case("MaxNumCrates") {
+                        if let PkgValue::I32(v) = p.value {
+                            max_num_crates = v.max(0) as u32;
+                        }
+                    } else if pname.eq_ignore_ascii_case("DelayBeforeFirstCrate") {
+                        if let PkgValue::F32(b) = p.value {
+                            delay_first_min = f32::from_bits(b);
+                            saw_delay_min = true;
+                        }
+                    } else if pname.eq_ignore_ascii_case("MaxDelayBeforeFirstCrate") {
+                        if let PkgValue::F32(b) = p.value {
+                            delay_first_max = f32::from_bits(b);
+                            saw_delay_max = true;
+                        }
+                    } else if pname.eq_ignore_ascii_case("IntervalBetweenCrateSpawns") {
+                        if let PkgValue::F32(b) = p.value {
+                            interval_min = f32::from_bits(b);
+                            saw_iv_min = true;
+                        }
+                    } else if pname.eq_ignore_ascii_case("MaxIntervalBetweenCrateSpawns") {
+                        if let PkgValue::F32(b) = p.value {
+                            interval_max = f32::from_bits(b);
+                            saw_iv_max = true;
+                        }
+                    } else if pname.eq_ignore_ascii_case("LinkedSpawnPointEntries") {
+                        if let PkgValue::Array(items) = &p.value {
+                            for item in items {
+                                if let PkgValue::Struct(sp) = item {
+                                    for f in &sp.props {
+                                        if let PkgValue::Object(ref_idx) = f.value
+                                            && let Some(&loc) = actor_locs.get(&ref_idx)
+                                        {
+                                            spawn_points.push(loc);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if pname.eq_ignore_ascii_case("LinkedSupplyCrateEntries")
+                        && let PkgValue::Array(items) = &p.value
+                    {
+                        for item in items {
+                            if let PkgValue::Struct(sp) = item {
+                                for f in &sp.props {
+                                    if let PkgValue::Object(ref_idx) = f.value
+                                        && let Some(cn) = pkg_obj_name(&pkg, ref_idx)
+                                        && (cn.contains("SupplyCrate") || cn.contains("ArtifactCrate"))
+                                    {
+                                        crate_classes.push(cn);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if saw_delay_min && !saw_delay_max {
+                    delay_first_max = delay_first_min;
+                }
+                if saw_iv_min && !saw_iv_max {
+                    interval_max = interval_min;
+                }
+                if spawn_points.is_empty()
+                    && let Some(&loc) = actor_locs.get(&exp_idx)
+                {
+                    spawn_points.push(loc);
+                }
+                let lower_name = obj_name.to_ascii_lowercase();
+                let is_artifact = lower_name.contains("artifact")
+                    || crate_classes
+                        .iter()
+                        .any(|c| c.to_ascii_lowercase().contains("artifact"));
+                let instantaneous = is_artifact
+                    || delay_first_max <= 2.5
+                    || lower_name.contains("cave")
+                    || lower_name.contains("underwater")
+                    || crate_classes.iter().any(|c| {
+                        let cl = c.to_ascii_lowercase();
+                        cl.contains("cave") || cl.contains("instant")
+                    });
+                crate_volumes.push(SupplyCrateVolumeSpec {
+                    volume_name: obj_name,
+                    crate_classes,
+                    max_num_crates,
+                    delay_first_min,
+                    delay_first_max,
+                    interval_min,
+                    interval_max,
+                    instantaneous,
+                    is_artifact,
+                    spawn_points,
+                });
+            } else if cls_name.contains("NPCZoneManager") {
+                let Ok(data) = pkg.export_data(&bytes, exp) else {
+                    continue;
+                };
+                let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags) else {
+                    continue;
+                };
+                let Some(props) = body.props else {
+                    continue;
+                };
+                let mut min_desired = -1i32;
+                let mut max_num_npc = 2i32;
+                let mut inc_min = 60.0f32;
+                let mut inc_max = 120.0f32;
+                let mut container_name = String::new();
+                let mut zone_loc = actor_locs.get(&exp_idx).copied();
+
+                for p in &props.props {
+                    let pname = pkg.name(p.name);
+                    if pname.eq_ignore_ascii_case("MinDesiredNumberOfNPC") {
+                        if let PkgValue::I32(v) = p.value {
+                            min_desired = v;
+                        }
+                    } else if pname.eq_ignore_ascii_case("MaxNumberOfNPC") {
+                        if let PkgValue::I32(v) = p.value {
+                            max_num_npc = v;
+                        }
+                    } else if pname.eq_ignore_ascii_case("TheIncreaseNPCInterval") {
+                        if let PkgValue::F32(b) = p.value {
+                            inc_min = f32::from_bits(b);
+                        }
+                    } else if pname.eq_ignore_ascii_case("TheIncreaseNPCIntervalMax") {
+                        if let PkgValue::F32(b) = p.value {
+                            inc_max = f32::from_bits(b);
+                        }
+                    } else if pname.eq_ignore_ascii_case("NPCSpawnEntriesContainerObject") {
+                        if let PkgValue::Object(ref_idx) = p.value
+                            && let Some(cn) = pkg_obj_name(&pkg, ref_idx)
+                        {
+                            container_name = cn;
+                        }
+                    } else if zone_loc.is_none()
+                        && (pname.eq_ignore_ascii_case("LinkedZoneVolumes")
+                            || pname.eq_ignore_ascii_case("LinkedSpawnVolumes"))
+                        && let PkgValue::Array(items) = &p.value
+                    {
+                        for item in items {
+                            if let PkgValue::Object(ref_idx) = item
+                                && let Some(&loc) = actor_locs.get(ref_idx)
+                            {
+                                zone_loc = Some(loc);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                let lower_name = obj_name.to_ascii_lowercase();
+                let lower_cont = container_name.to_ascii_lowercase();
+                let is_bee_zone = lower_name.contains("bee") || lower_cont.contains("bee");
+                let loc = zone_loc.unwrap_or_else(|| {
+                    if is_bee_zone && !bee_points.is_empty() {
+                        let p = bee_points[bee_zone_idx % bee_points.len()];
+                        bee_zone_idx += 1;
+                        p
+                    } else {
+                        [0.0, 0.0, 0.0]
+                    }
+                });
+                let spawn_class = if is_bee_zone {
+                    "Bee_Queen_Character_BP_C".to_string()
+                } else if lower_cont.contains("water") || lower_cont.contains("ocean") {
+                    "Coel_Character_BP_C".to_string()
+                } else if lower_cont.contains("cave") {
+                    "SpiderS_Character_BP_C".to_string()
+                } else if lower_cont.contains("beaver") {
+                    "Beaver_Character_BP_C".to_string()
+                } else {
+                    "Dodo_Character_BP_C".to_string()
+                };
+                // `ANPCZoneManager` C++ constructor (`0x003aafd2`) defaults `MinDesiredNumberOfNPC`
+                // to `-1`, meaning use `MaxNumberOfNPC` (2 on small Bee zones, >=10 on BeeRedwood).
+                let effective_desired = if min_desired > 0 {
+                    if is_bee_zone && min_desired == 1 {
+                        max_num_npc.clamp(2, 16) as u32
+                    } else {
+                        min_desired as u32
+                    }
+                } else if min_desired == 0 {
+                    0
+                } else if is_bee_zone {
+                    max_num_npc.clamp(2, 16) as u32
+                } else {
+                    max_num_npc.clamp(1, 80) as u32
+                };
+                if effective_desired > 0 {
+                    npc_zones.push(CookedNpcZoneSpec {
+                        zone_name: obj_name,
+                        location: loc,
+                        min_desired_npc: effective_desired,
+                        increase_interval_min: inc_min,
+                        increase_interval_max: inc_max.max(inc_min),
+                        is_bee_zone,
+                        spawn_class,
+                    });
+                }
+            }
+        }
+    }
+
+    (crate_volumes, npc_zones)
 }

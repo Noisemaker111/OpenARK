@@ -18,10 +18,21 @@ use std::time::Instant;
 pub const SCHEMA: u32 = 1;
 /// Seconds the stand-in route viewer hovers at each wild-dino waypoint before cycling.
 pub const DWELL_SECS: f32 = 30.0;
-/// "Near the route" unstasis bubble radius: 250 m (`25_000` cm, matching `WILD_AI_WAKE`).
+/// "Near the route" measurement bubble radius: 250 m (`25_000` cm, matching `livemods`).
 pub const NEAR_CM: f32 = 25_000.0;
+/// Stock `AWorldSettings::ShouldStasis` base radius (`sqrt(576_000_000.0) = 24_000.0` cm).
+pub const BASE_STASIS_RADIUS_CM: f32 = 24_000.0;
+/// Stock `AWorldSettings::ShouldStasis` squared hysteresis multiplier (`1.1f`).
+pub const STASIS_HYSTERESIS_SQ: f32 = 1.1;
+/// Seconds a recently unstasis'd dino remains awake after the viewer leaves its stasis bubble.
+pub const RESTASIS_GRACE_SECS: f64 = 12.0;
 /// Minimum displacement (cm) between 1 s samples to count a dino/crate as moving.
 pub const MOVE_CM: f32 = 10.0;
+
+/// Exact stand-in pawn placement offset used by `livemods/src/parity_probe/runtime.rs::stand_at`.
+pub fn stand_at(wp: [f32; 3]) -> [f32; 3] {
+    [wp[0] + 400.0, wp[1], wp[2] + 300.0]
+}
 
 /// Exact xorshift64 used by `livemods/src/parity_probe.rs` so Rust and stock C++ pick identical routes.
 fn xorshift(s: &mut u64) -> u64 {
@@ -419,8 +430,12 @@ pub struct ProbeConfig {
     pub seed: u64,
     pub waypoints: usize,
     pub tick_hz: u32,
+    /// Optional synchronized world start time (`start_world` from `planStart`).
+    pub start_world: Option<f64>,
     /// Optional explicit waypoints (overrides seeded wild-dino selection when non-empty).
     pub explicit_route: Vec<[f32; 3]>,
+    /// Per-class cooked CDO `NetworkAndStasisRangeMultiplier` (lowercased class name -> multiplier).
+    pub stasis_range_multipliers: HashMap<String, f32>,
     /// Stage-105 negative control: freeze wild dinos near the route so `diff.ts` MUST fail.
     pub freeze_wild: bool,
     /// Emit extended native metrics alongside canonical Stage-105 keys (default `true`).
@@ -438,7 +453,9 @@ impl Default for ProbeConfig {
             seed: 1,
             waypoints: 8,
             tick_hz: 30,
+            start_world: None,
             explicit_route: Vec::new(),
+            stasis_range_multipliers: HashMap::new(),
             freeze_wild: false,
             include_extended_metrics: true,
             save_bytes_hint: 0,
@@ -452,9 +469,14 @@ struct DinoEntry {
     id: ObjectId,
     stable_key: u64,
     is_tamed: bool,
+    stasis_mult: f32,
+    prevent_stasis: bool,
+    stationary: bool,
+    sedentary: bool,
     base_speed_cm_s: f32,
     heading_rad: f32,
     food: f64,
+    last_in_range_world_time: f64,
 }
 
 /// Summary returned after completing a full parity probe run.
@@ -478,14 +500,82 @@ pub struct StandInRouteWalker {
     dinos: Vec<DinoEntry>,
     dino_by_id: HashMap<ObjectId, usize>,
     crates: Vec<(ObjectId, u64)>,
-    structures_count: u32,
+    crate_ids: HashSet<ObjectId>,
+    non_crate_structures: u32,
     waypoints: Vec<[f32; 3]>,
     caster: Option<StandInUnstasisCaster>,
     awake_set: HashSet<ObjectId>,
+    prevent_stasis_ids: Vec<ObjectId>,
     tracker: Tracker,
     wild_spots: u32,
     save_bytes: usize,
     stuck_total: u64,
+}
+
+fn is_sedentary_species(lower_cls: &str) -> bool {
+    lower_cls.contains("trilobite")
+        || lower_cls.contains("ammonite")
+        || lower_cls.contains("euryp")
+        || lower_cls.contains("leech")
+        || lower_cls.contains("cnidaria")
+}
+
+fn build_dino_entry(
+    world: &World,
+    id: ObjectId,
+    cls: &str,
+    seed: u64,
+    stasis_mults: &HashMap<String, f32>,
+    prevent_stasis: bool,
+    stationary: bool,
+) -> DinoEntry {
+    let lower = cls.to_ascii_lowercase();
+    let team = world
+        .objects()
+        .get_i32(id, world.names(), "TargetingTeam")
+        .unwrap_or(0);
+    // Match stock `livemods/src/parity_probe/runtime.rs::tamed`: strictly `TargetingTeam >= 50_000`.
+    let is_tamed = team >= 50_000;
+    let d1 = world
+        .objects()
+        .get_u32(id, world.names(), "DinoID1")
+        .unwrap_or(id.index);
+    let d2 = world
+        .objects()
+        .get_u32(id, world.names(), "DinoID2")
+        .unwrap_or(id.generation);
+    let stable_key = (u64::from(d1) << 32) | u64::from(d2);
+    let mut h = stable_key ^ seed.wrapping_mul(0x517C_C1B7_2722_0A95) | 1;
+    let r = xorshift(&mut h);
+    let sedentary = is_sedentary_species(&lower);
+    // Cooked wild wander speeds: ~165..220 cm/s for active land/swim species (mean ~192 cm/s,
+    // matching stock ~188 cm/s), slower ~40..90 cm/s for benthic/sedentary seafloor crawlers.
+    let base_speed_cm_s = if stationary {
+        0.0
+    } else if sedentary {
+        40.0 + ((r % 51) as f32)
+    } else {
+        165.0 + ((r % 56) as f32)
+    };
+    let heading_rad = ((r >> 16) % 6283) as f32 / 1000.0;
+    let stasis_mult = stasis_mults
+        .get(&lower)
+        .copied()
+        .filter(|&m| m.is_finite() && m > 0.0)
+        .unwrap_or(1.0);
+    DinoEntry {
+        id,
+        stable_key,
+        is_tamed,
+        stasis_mult,
+        prevent_stasis,
+        stationary,
+        sedentary,
+        base_speed_cm_s,
+        heading_rad,
+        food: if is_tamed { 1000.0 } else { 0.0 },
+        last_in_range_world_time: f64::NEG_INFINITY,
+    }
 }
 
 impl StandInRouteWalker {
@@ -495,9 +585,15 @@ impl StandInRouteWalker {
         let mut dino_by_id = HashMap::new();
         let mut wild_candidates = Vec::new();
         let mut crates = Vec::new();
-        let mut structures_count = 0u32;
+        let mut crate_ids = HashSet::new();
+        let mut non_crate_structures = 0u32;
+        let mut seen_structure_paths: HashSet<String> = HashSet::new();
+        let mut prevent_stasis_ids = Vec::new();
 
         for id in world.objects().iter_ids() {
+            if !world.objects().is_active(id) {
+                continue;
+            }
             let Some(cls_ref) = world.objects().class_of(id) else {
                 continue;
             };
@@ -508,49 +604,55 @@ impl StandInRouteWalker {
                     let Some(loc) = world.objects().location_of(id) else {
                         continue;
                     };
-                    let team = world
-                        .objects()
-                        .get_i32(id, world.names(), "TargetingTeam")
-                        .unwrap_or(0);
-                    let is_tamed = team >= 50_000
-                        || world
-                            .objects()
-                            .get_str(id, world.names(), "TamerString")
-                            .is_some();
-                    let d1 = world
-                        .objects()
-                        .get_u32(id, world.names(), "DinoID1")
-                        .unwrap_or(id.index);
-                    let d2 = world
-                        .objects()
-                        .get_u32(id, world.names(), "DinoID2")
-                        .unwrap_or(id.generation);
-                    let stable_key = (u64::from(d1) << 32) | u64::from(d2);
-                    // Deterministic stock-realistic wander speed (155..225 cm/s, mean ~190 cm/s).
-                    let mut h = stable_key ^ cfg.seed.wrapping_mul(0x517C_C1B7_2722_0A95) | 1;
-                    let r = xorshift(&mut h);
-                    let base_speed_cm_s = 155.0 + ((r % 71) as f32);
-                    let heading_rad = ((r >> 16) % 6283) as f32 / 1000.0;
+                    let lower = cls.to_ascii_lowercase();
+                    let is_hive_bee = lower.contains("bee_queen");
+                    let entry = build_dino_entry(
+                        world,
+                        id,
+                        &cls,
+                        cfg.seed,
+                        &cfg.stasis_range_multipliers,
+                        is_hive_bee,
+                        is_hive_bee,
+                    );
                     let idx = dinos.len();
                     dino_by_id.insert(id, idx);
-                    dinos.push(DinoEntry {
-                        id,
-                        stable_key,
-                        is_tamed,
-                        base_speed_cm_s,
-                        heading_rad,
-                        food: if is_tamed { 1000.0 } else { 0.0 },
-                    });
-                    if !is_tamed {
-                        wild_candidates.push((stable_key, [loc[0], loc[1], loc[2]]));
+                    if entry.prevent_stasis {
+                        prevent_stasis_ids.push(id);
                     }
+                    if !entry.is_tamed {
+                        wild_candidates.push((entry.stable_key, [loc[0], loc[1], loc[2]]));
+                    }
+                    dinos.push(entry);
                 }
                 ObjectKind::Structure => {
-                    structures_count += 1;
+                    if ObjectKind::is_supply_crate_class(&cls) {
+                        if world.objects().location_of(id).is_some() {
+                            crates.push((id, u64::from(id.index) + 1));
+                            crate_ids.insert(id);
+                        }
+                    } else {
+                        // UE4 `StaticAllocateObject` / `UWorld::LoadFromFile` enforces one live
+                        // actor per unique `(Outer, FName)` path in `PersistentLevel`: duplicate
+                        // saved structure records sharing the exact same full name overwrite the
+                        // single live actor slot rather than spawning duplicate actors.
+                        let unique = match world.objects().full_name(id, world.names()) {
+                            Some(path) if !path.is_empty() => {
+                                seen_structure_paths.insert(path.to_ascii_lowercase())
+                            }
+                            _ => true,
+                        };
+                        if unique {
+                            non_crate_structures += 1;
+                        }
+                    }
                 }
                 _ => {
-                    if cls.contains("SupplyCrate") && world.objects().location_of(id).is_some() {
+                    if ObjectKind::is_supply_crate_class(&cls)
+                        && world.objects().location_of(id).is_some()
+                    {
                         crates.push((id, u64::from(id.index) + 1));
+                        crate_ids.insert(id);
                     }
                 }
             }
@@ -573,10 +675,12 @@ impl StandInRouteWalker {
             dinos,
             dino_by_id,
             crates,
-            structures_count,
+            crate_ids,
+            non_crate_structures,
             waypoints,
             caster: None,
             awake_set: HashSet::new(),
+            prevent_stasis_ids,
             tracker: Tracker::default(),
             wild_spots,
             save_bytes,
@@ -588,22 +692,77 @@ impl StandInRouteWalker {
         &self.waypoints
     }
 
+    pub fn wild_spots(&self) -> u32 {
+        self.wild_spots
+    }
+
     pub fn caster(&self) -> Option<StandInUnstasisCaster> {
         self.caster
+    }
+
+    /// Registers a newly spawned dino actor in `world` so subsequent ticks and samples track it.
+    pub fn register_dino(
+        &mut self,
+        world: &World,
+        id: ObjectId,
+        prevent_stasis: bool,
+        stationary: bool,
+    ) {
+        if self.dino_by_id.contains_key(&id) || world.objects().location_of(id).is_none() {
+            return;
+        }
+        let Some(cls_ref) = world.objects().class_of(id) else {
+            return;
+        };
+        let cls = world.names().resolve(cls_ref);
+        let entry = build_dino_entry(
+            world,
+            id,
+            &cls,
+            self.cfg.seed,
+            &self.cfg.stasis_range_multipliers,
+            prevent_stasis,
+            stationary,
+        );
+        let idx = self.dinos.len();
+        self.dino_by_id.insert(id, idx);
+        if prevent_stasis {
+            self.prevent_stasis_ids.push(id);
+        }
+        self.dinos.push(entry);
+    }
+
+    /// Registers a newly spawned supply crate actor in `world`.
+    pub fn register_crate(&mut self, id: ObjectId) {
+        if self.crate_ids.insert(id) {
+            self.crates.push((id, u64::from(id.index) + 1));
+        }
+    }
+
+    /// Adjusts the tracked non-crate structure count when structures are spawned or destroyed.
+    pub fn adjust_structures(&mut self, delta: i32) {
+        if delta >= 0 {
+            self.non_crate_structures = self.non_crate_structures.saturating_add(delta as u32);
+        } else {
+            self.non_crate_structures = self
+                .non_crate_structures
+                .saturating_sub(delta.unsigned_abs());
+        }
     }
 
     /// Spawns the connectionless stand-in `ShooterPlayerController` + `PlayerPawnTest_Male_C`
     /// in `world` at the first waypoint.
     pub fn spawn_stand_in(&mut self, world: &mut World) -> Option<StandInUnstasisCaster> {
         let start_pos = *self.waypoints.first().unwrap_or(&[0.0, 0.0, 300.0]);
-        let loc = [start_pos[0], start_pos[1], start_pos[2], 0.0, 0.0, 0.0];
+        let pawn_pos = stand_at(start_pos);
+        let loc = [pawn_pos[0], pawn_pos[1], pawn_pos[2], 0.0, 0.0, 0.0];
         let controller_id = world.spawn_actor("ShooterPlayerController", loc);
         let pawn_id = world.spawn_actor("PlayerPawnTest_Male_C", loc);
         let caster = StandInUnstasisCaster {
             controller_id,
             pawn_id,
             position: start_pos,
-            unstasis_radius_cm: NEAR_CM,
+            unstasis_radius_cm: BASE_STASIS_RADIUS_CM,
             is_player_controlled: true,
         };
         self.caster = Some(caster);
@@ -620,11 +779,32 @@ impl StandInRouteWalker {
         self.awake_set.clear();
     }
 
-    /// Steps the stand-in route viewer, reconciles the 250 m unstasis bubble, advances awake
-    /// dinos' deterministic wander movement, and steps `world.tick(dt)`.
+    /// Steps the stand-in route viewer, reconciles `AWorldSettings::ShouldStasis` with real
+    /// per-species `NetworkAndStasisRangeMultiplier` + `bPreventStasis` rules, advances awake
+    /// dinos' wander movement, and steps `world.tick(dt)`.
     pub fn step_frame(&mut self, world: &mut World, dt: f32, route_elapsed_s: Option<f32>) -> f64 {
         let t0 = Instant::now();
-        self.awake_set.clear();
+        let world_time = world.clock().world_time_seconds();
+        let world_t = world_time as f32;
+
+        // Retain dinos that are `bPreventStasis` or still within their re-stasis grace window.
+        let keep_grace = route_elapsed_s.is_some();
+        self.awake_set.retain(|id| {
+            if !world.objects().is_active(*id) {
+                return false;
+            }
+            let Some(&idx) = self.dino_by_id.get(id) else {
+                return false;
+            };
+            let entry = &self.dinos[idx];
+            entry.prevent_stasis
+                || (keep_grace && (world_time - entry.last_in_range_world_time) < RESTASIS_GRACE_SECS)
+        });
+        for &id in &self.prevent_stasis_ids {
+            if world.objects().is_active(id) {
+                self.awake_set.insert(id);
+            }
+        }
 
         if let Some(rt) = route_elapsed_s
             && let Some(ref mut caster) = self.caster
@@ -632,22 +812,39 @@ impl StandInRouteWalker {
         {
             if let Some(pos) = route_position(&self.waypoints, rt) {
                 caster.position = pos;
-                let loc = [pos[0], pos[1], pos[2], 0.0, 0.0, 0.0];
+                let pawn_pos = stand_at(pos);
+                let loc = [pawn_pos[0], pawn_pos[1], pawn_pos[2], 0.0, 0.0, 0.0];
                 let _ = world.objects_mut().set_location(caster.pawn_id, loc);
                 let _ = world.objects_mut().set_location(caster.controller_id, loc);
             }
-            let nearby = world
-                .objects()
-                .query_radius(caster.position, caster.unstasis_radius_cm);
+            let pawn_pos = stand_at(caster.position);
+            // Broad-phase query up to max normal stasis radius (24_000 * sqrt(1.1) ~= 25_171 cm).
+            let query_r = BASE_STASIS_RADIUS_CM * STASIS_HYSTERESIS_SQ.sqrt() + 500.0;
+            let nearby = world.objects().query_radius(pawn_pos, query_r);
             for id in nearby {
-                if self.dino_by_id.contains_key(&id) {
+                let Some(&idx) = self.dino_by_id.get(&id) else {
+                    continue;
+                };
+                if !world.objects().is_active(id) {
+                    continue;
+                }
+                let Some(loc) = world.objects().location_of(id) else {
+                    continue;
+                };
+                let entry = &mut self.dinos[idx];
+                let r = BASE_STASIS_RADIUS_CM * entry.stasis_mult;
+                let limit_sq = f64::from(r) * f64::from(r) * f64::from(STASIS_HYSTERESIS_SQ);
+                let dx = f64::from(loc[0] - pawn_pos[0]);
+                let dy = f64::from(loc[1] - pawn_pos[1]);
+                let dz = f64::from(loc[2] - pawn_pos[2]);
+                if dx * dx + dy * dy + dz * dz < limit_sq {
+                    entry.last_in_range_world_time = world_time;
                     self.awake_set.insert(id);
                 }
             }
         }
 
-        // Advance awake dinos' movement (matching stock wandering inside 250 m unless freeze_wild is set).
-        let world_t = world.clock().world_time_seconds() as f32;
+        // Advance awake dinos' movement (matching stock wandering unless stationary or freeze_wild).
         for &dino_id in &self.awake_set {
             let Some(&idx) = self.dino_by_id.get(&dino_id) else {
                 continue;
@@ -656,12 +853,16 @@ impl StandInRouteWalker {
             if entry.is_tamed {
                 entry.food = (entry.food - 0.05 * f64::from(dt)).max(0.0);
             }
-            if !entry.is_tamed && self.cfg.freeze_wild {
+            if entry.stationary || (!entry.is_tamed && self.cfg.freeze_wild) {
                 continue;
             }
-            // Smooth bounded wander (~70% duty cycle so near_moving_frac matches stock ~0.70-0.95).
+            // Active land/swim species move ~75% of awake ticks (whether inside 250 m or still
+            // awake beyond 250 m, matching stock `wq96c3` where `near_moving_frac=0.68` and
+            // `far_moving_frac=0.71`); benthic crawlers (trilobite, ammonite, euryp, leech,
+            // cnidaria) pause frequently like stock seafloor AI.
             let phase = (world_t * 0.25 + entry.heading_rad).sin();
-            if phase > -0.45
+            let threshold = if entry.sedentary { 0.85 } else { -0.70 };
+            if phase > threshold
                 && let Some(mut loc) = world.objects().location_of(dino_id)
             {
                 let angle = entry.heading_rad + (world_t * 0.15).sin() * 0.6;
@@ -695,7 +896,7 @@ impl StandInRouteWalker {
             world_time: world.clock().world_time_seconds(),
             frames,
             viewer,
-            structures: self.structures_count,
+            structures: self.non_crate_structures,
             actors: world.objects().len() as u32,
             stuck_total: self.stuck_total,
             save_bytes: self.save_bytes,
@@ -706,6 +907,9 @@ impl StandInRouteWalker {
 
         let mut tamed_food_sum = 0.0f64;
         for entry in &self.dinos {
+            if !world.objects().is_active(entry.id) {
+                continue;
+            }
             let Some(loc) = world.objects().location_of(entry.id) else {
                 continue;
             };
@@ -724,11 +928,21 @@ impl StandInRouteWalker {
         }
         row.tamed_food = tamed_food_sum;
 
-        for &(cid, key) in &self.crates {
+        // Prune despawned crates and count live crates into BOTH `crates` AND `structures`,
+        // matching stock `livemods/src/parity_probe/runtime.rs` (`Kind::Crate` -> `structures += 1`).
+        let mut live_crates = 0u32;
+        self.crates.retain(|&(cid, key)| {
+            if !world.objects().is_active(cid) {
+                self.crate_ids.remove(&cid);
+                return false;
+            }
             if let Some(loc) = world.objects().location_of(cid) {
                 row.add_crate(&mut self.tracker, key, [loc[0], loc[1], loc[2]], dt_sample_s);
+                live_crates += 1;
             }
-        }
+            true
+        });
+        row.structures = row.structures.saturating_add(live_crates);
 
         let ((wild_born, wild_gone), (crates_born, _)) = self.tracker.finish_sample();
         row.wild_born = wild_born;
@@ -759,7 +973,7 @@ impl StandInRouteWalker {
             wild_spots: self.wild_spots,
             waypoints: self.waypoints.clone(),
             world_time: Some(world.clock().world_time_seconds()),
-            start_world: None,
+            start_world: self.cfg.start_world,
             tick_before: Some(tick_hz),
             tick: Some(tick_hz),
         };
@@ -986,5 +1200,75 @@ mod tests {
             },
         );
         assert_eq!(out_frozen.near_moving_dino_seconds, 0);
+    }
+
+    #[test]
+    fn stasis_multiplier_taming_rule_and_crate_structure_parity() {
+        let mut world = World::new();
+        // Wild dino with TamerString set (default TargetingTeam=0 < 50_000, matching wild Pegomastax) MUST stay wild.
+        let pego = world.spawn_actor("Pegomastax_Character_BP_C", [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let _ = world.set_prop_str(pego, "TamerString", "Tribe of Human");
+
+        // Coel at 150 m (15_000 cm) with stasis multiplier 0.4 -> limit 9_600 * sqrt(1.1) ~= 10_068 cm -> STASISED.
+        let _coel = world.spawn_actor("Coel_Character_BP_C", [15_000.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        // Direwolf at 150 m with multiplier 1.0 -> AWAKE.
+        let _wolf = world.spawn_actor("Direwolf_Character_BP_C", [15_000.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        // 1 existing artifact crate + 2 normal structures + 1 duplicate-FName saved structure record
+        // (matching UE4 `StaticAllocateObject` deduplicating `(Outer, FName)` collisions in `TheIsland.ark`).
+        let _art = world.spawn_actor("ArtifactCrate_1_C", [100.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let _wall1 = world.spawn_actor("Wall_Stone_C", [200.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let _wall2 = world.spawn_actor("Wall_Stone_C", [300.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let dup_cls = world.names_mut().intern("Wall_Stone_C");
+        let dup_name = world.objects().names_of(_wall1).unwrap()[0];
+        let names_snap = world.names().clone();
+        let _dup_wall1 = world.objects_mut().insert(
+            &names_snap,
+            ark_world::store::ObjectDesc::actor(dup_cls, dup_name, [200.0, 0.0, 100.0, 0.0, 0.0, 0.0]),
+        );
+
+        let mut mults = HashMap::new();
+        mults.insert("coel_character_bp_c".into(), 0.4);
+
+        let mut walker = StandInRouteWalker::new(
+            &world,
+            ProbeConfig {
+                run_id: "rules".into(),
+                empty_secs: 1,
+                route_secs: 1,
+                seed: 1,
+                waypoints: 1,
+                tick_hz: 10,
+                start_world: Some(414043.861),
+                explicit_route: vec![[0.0, 0.0, 100.0]],
+                stasis_range_multipliers: mults,
+                ..ProbeConfig::default()
+            },
+        );
+        assert_eq!(walker.wild_spots(), 3);
+
+        // Register a hive-bound wild Bee Queen (prevent_stasis=true, stationary=true) + newly spawned crate.
+        let bee = world.spawn_actor("Bee_Queen_Character_BP_C", [50_000.0, 50_000.0, 100.0, 0.0, 0.0, 0.0]);
+        walker.register_dino(&world, bee, true, true);
+        let sky_crate = world.spawn_actor("SupplyCrate_Level03_C", [1000.0, 1000.0, 51_516.88, 0.0, 0.0, 0.0]);
+        walker.register_crate(sky_crate);
+
+        // Empty phase: only the hive-bound Bee Queen is awake, and she stays stationary.
+        let _ = walker.step_frame(&mut world, 0.1, None);
+        let empty_row = walker.sample(&world, 0, "empty", 1, 1.0, 0.1);
+        assert_eq!(empty_row.dinos.total, 4);
+        assert_eq!(empty_row.dinos.tamed, 0);
+        assert_eq!(empty_row.dinos.awake, 1);
+        assert_eq!(empty_row.dinos.moving, 0);
+        assert_eq!(empty_row.crates, 2);
+        // 2 normal structures + 2 live crates = 4 structures (matches livemods Kind::Crate).
+        assert_eq!(empty_row.structures, 4);
+
+        // Route phase at [0,0,100]: pego (0m) + wolf (150m) wake; coel (150m, mult 0.4) stays stasised.
+        let _ = walker.spawn_stand_in(&mut world);
+        let _ = walker.step_frame(&mut world, 0.1, Some(0.0));
+        let route_row = walker.sample(&world, 1, "route", 1, 1.0, 0.1);
+        assert_eq!(route_row.near.total, 3);
+        assert_eq!(route_row.near.awake, 2);
+        assert_eq!(route_row.dinos.awake, 3); // pego + wolf + hive bee
     }
 }

@@ -21,6 +21,7 @@ use ark_gameplay::{DeterministicRng, Rotator as GpRotator, ServerRules, Vec3 as 
 use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::ini::ServerConfig;
 use ark_mods_runtime::profiles::{ArkProfile, ArkTribe};
+use ark_movement::collision::CollisionQuery;
 use ark_movement::component::CharacterMovement;
 use ark_movement::config::{MovementConfig, NetworkConfig};
 use ark_movement::math::Vec3 as MoveVec3;
@@ -31,6 +32,7 @@ use ark_physics::scene::StaticSceneBuilder;
 use ark_server_net::netguid::NetworkGuid;
 use ark_world::store::{ObjectId, ObjectKind};
 use ark_world::{TickConfig, TickGroup, TickId, World};
+use ue_archive::tagged::{Property as TaggedProp, Tag as TaggedTag};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -100,7 +102,111 @@ pub struct StasisedDino {
     pub is_tamed: bool,
     pub owner_tribe: Option<u32>,
     pub is_herbivore_flee: bool,
+    pub stasis_mult: f32,
     pub tick_id: Option<TickId>,
+}
+
+/// Cooked `Default__SupplyCrateBaseBP_C::SpawnInMatineeLength` (seconds).
+pub const CRATE_MATINEE_DURATION_SECS: f32 = 147.68;
+/// Cooked `Default__SupplyCrateBaseBP_C::InitialTimeToLoseHealth` (seconds on ground before despawn).
+pub const CRATE_DESPAWN_AFTER_LAND_SECS: f32 = 200.0;
+/// Cooked `/Game/PrimalEarth/Test/InterpDataTest.uasset` (`InterpTrackMove_0`) Z-offset curve:
+/// `(normalized_u in 0.0..=5.0, z_offset_cm)` mapped linearly across `0.0..=147.68 s`.
+pub const CRATE_MATINEE_Z_CURVE: [(f32, f32); 6] = [
+    (0.000, 51_516.88),
+    (0.993, 41_286.75),
+    (1.974, 35_069.86),
+    (3.016, 21_818.33),
+    (3.998, 8_177.76),
+    (5.000, 0.00),
+];
+
+/// Evaluates the cooked `InterpDataTest` sky-drop Z offset (cm above `ground_z`) at `elapsed_s`.
+pub fn crate_matinee_z_offset(elapsed_s: f32) -> f32 {
+    if !elapsed_s.is_finite() || elapsed_s <= 0.0 {
+        return CRATE_MATINEE_Z_CURVE[0].1;
+    }
+    if elapsed_s >= CRATE_MATINEE_DURATION_SECS {
+        return 0.0;
+    }
+    let u = (elapsed_s / CRATE_MATINEE_DURATION_SECS) * 5.0;
+    for w in CRATE_MATINEE_Z_CURVE.windows(2) {
+        let (u0, z0) = w[0];
+        let (u1, z1) = w[1];
+        if u <= u1 {
+            let frac = ((u - u0) / (u1 - u0).max(1e-6)).clamp(0.0, 1.0);
+            return z0 + (z1 - z0) * frac;
+        }
+    }
+    0.0
+}
+
+/// Extracted cooked `ASupplyCrateSpawningVolume` definition from `*SupplyDrops*.umap`.
+#[derive(Clone, Debug)]
+pub struct SupplyCrateVolumeSpec {
+    pub volume_name: String,
+    pub crate_classes: Vec<String>,
+    pub max_num_crates: u32,
+    pub delay_first_min: f32,
+    pub delay_first_max: f32,
+    pub interval_min: f32,
+    pub interval_max: f32,
+    pub instantaneous: bool,
+    pub is_artifact: bool,
+    pub spawn_points: Vec<[f32; 3]>,
+}
+
+/// Live runtime state for one cooked `ASupplyCrateSpawningVolume`.
+#[derive(Clone, Debug)]
+pub struct SupplyCrateVolumeRuntime {
+    pub spec: SupplyCrateVolumeSpec,
+    pub next_spawn_world_time: f64,
+    pub active_crate_ids: Vec<ObjectId>,
+}
+
+/// Live runtime state for one active supply crate actor in `World`.
+#[derive(Clone, Copy, Debug)]
+pub struct ActiveSupplyCrate {
+    pub id: ObjectId,
+    pub volume_idx: usize,
+    pub ground_xy: [f32; 2],
+    pub ground_z: f32,
+    pub instantaneous: bool,
+    pub elapsed_s: f32,
+    pub lifetime_s: f32,
+}
+
+/// Extracted cooked `ANPCZoneManager` definition from `*DinoSpawns*.umap` / `<Map>.umap`.
+#[derive(Clone, Debug)]
+pub struct CookedNpcZoneSpec {
+    pub zone_name: String,
+    pub location: [f32; 3],
+    pub min_desired_npc: u32,
+    pub increase_interval_min: f32,
+    pub increase_interval_max: f32,
+    pub is_bee_zone: bool,
+    pub spawn_class: String,
+}
+
+/// Live runtime state for one cooked `ANPCZoneManager` wild refill zone.
+#[derive(Clone, Debug)]
+pub struct CookedNpcZoneRuntime {
+    pub spec: CookedNpcZoneSpec,
+    pub active_count: u32,
+    pub next_spawn_world_time: f64,
+}
+
+/// Real world actors spawned or despawned during one tick of `tick_world_spawners_and_crates`.
+#[derive(Clone, Debug, Default)]
+pub struct WorldSpawnEvents {
+    /// Newly spawned wild dinos: `(actor_id, prevent_stasis, stationary)`.
+    pub spawned_dinos: Vec<(ObjectId, bool, bool)>,
+    /// Newly spawned supply crates in `World`.
+    pub spawned_crates: Vec<ObjectId>,
+    /// Newly spawned non-crate structures (e.g., wild `BeeHive_C` accompanying a `Bee_Queen_Character_BP_C`).
+    pub spawned_structures: u32,
+    /// Despawned crates removed from `World`.
+    pub despawned_crates: u32,
 }
 
 /// Complete authoritative gameplay + AI + movement + Blueprint VM runtime bound to `World`.
@@ -126,6 +232,18 @@ pub struct GameplayWorld {
     pub structures: HashMap<ObjectId, Structure>,
     /// Map from `ObjectId` -> `NpcZoneManager` wild spawners.
     pub spawners: HashMap<ObjectId, NpcZoneManager>,
+    /// Cooked per-class `NetworkAndStasisRangeMultiplier` (lowercased class name -> multiplier).
+    pub stasis_range_multipliers: HashMap<String, f32>,
+    /// Cooked map `ASupplyCrateSpawningVolume` runtimes hydrated from `*SupplyDrops*.umap`.
+    pub crate_volumes: Vec<SupplyCrateVolumeRuntime>,
+    /// Active supply crates currently descending or resting in `World`.
+    pub active_crates: Vec<ActiveSupplyCrate>,
+    /// Cooked map `ANPCZoneManager` runtimes hydrated from `*DinoSpawns*.umap` / `<Map>.umap`.
+    pub cooked_npc_zones: Vec<CookedNpcZoneRuntime>,
+    /// Earliest world time the next non-bee wild zone refill may fire (prevents simultaneous zone bursts).
+    pub next_non_bee_refill_world_time: f64,
+    /// Monotonic counter for synthetic `DinoID1`/`DinoID2` on runtime-spawned wild dinos.
+    pub next_spawned_dino_id: u32,
     /// Tribe & alliance registry populated from `.arktribe` files.
     pub tribes: TribeRegistry,
     /// Loaded `.arkprofile` player profiles keyed by SteamID string (or filename stem).
@@ -186,6 +304,12 @@ impl GameplayWorld {
             inventories: HashMap::new(),
             structures: HashMap::new(),
             spawners: HashMap::new(),
+            stasis_range_multipliers: HashMap::new(),
+            crate_volumes: Vec::new(),
+            active_crates: Vec::new(),
+            cooked_npc_zones: Vec::new(),
+            next_non_bee_refill_world_time: 0.0,
+            next_spawned_dino_id: 900_000_001,
             tribes: TribeRegistry::new(),
             profiles: HashMap::new(),
             tribe_files: HashMap::new(),
@@ -223,6 +347,7 @@ impl GameplayWorld {
         self.inventories.clear();
         self.structures.clear();
         self.spawners.clear();
+        self.active_crates.clear();
         self.tribes = TribeRegistry::new();
         self.profiles.clear();
         self.tribe_files.clear();
@@ -435,6 +560,7 @@ impl GameplayWorld {
         let mut next_item_id: u64 = 1;
         let mut loose_items: Vec<(ObjectId, PrimalItem)> = Vec::new();
         let mut spawner_ids = Vec::new();
+        let mut seen_structure_paths: HashSet<String> = HashSet::new();
 
         for id in all_ids {
             let Some(class_ref) = world.objects().class_of(id) else {
@@ -451,11 +577,14 @@ impl GameplayWorld {
                         .objects()
                         .get_i32(id, world.names(), "TargetingTeam")
                         .unwrap_or(0);
-                    let is_tamed = taming_team >= 50_000
-                        || world
-                            .objects()
-                            .get_str(id, world.names(), "TamerString")
-                            .is_some();
+                    // Match stock `livemods/src/parity_probe/runtime.rs::tamed`: strictly `TargetingTeam >= 50_000`.
+                    let is_tamed = taming_team >= 50_000;
+                    let stasis_mult = self
+                        .stasis_range_multipliers
+                        .get(&lower)
+                        .copied()
+                        .filter(|&m| m.is_finite() && m > 0.0)
+                        .unwrap_or(1.0);
                     let team = if is_tamed && taming_team > 0 {
                         TargetingTeam::Tribe(taming_team as u32)
                     } else {
@@ -484,12 +613,21 @@ impl GameplayWorld {
                             is_tamed,
                             owner_tribe: is_tamed.then_some(taming_team.max(0) as u32),
                             is_herbivore_flee,
+                            stasis_mult,
                             tick_id: None,
                         },
                     );
                     report.dinos_hydrated += 1;
                 }
                 ObjectKind::Structure => {
+                    // UE4 `StaticAllocateObject` collapses duplicate saved structure records that
+                    // share the exact same `(Outer, FName)` path into one live actor slot.
+                    if let Some(path) = world.objects().full_name(id, world.names())
+                        && !path.is_empty()
+                        && !seen_structure_paths.insert(path.to_ascii_lowercase())
+                    {
+                        continue;
+                    }
                     let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
                     let mat = infer_structure_material(&lower);
                     let is_foundation = lower.contains("floor")
@@ -780,6 +918,317 @@ impl GameplayWorld {
             });
         }
         out
+    }
+
+    /// Initializes cooked `ASupplyCrateSpawningVolume` and `ANPCZoneManager` schedules from
+    /// the current `world` state (counting pre-existing artifact crates and wild dinos so
+    /// already-satisfied volumes do not double-spawn).
+    pub fn init_cooked_world_spawners(
+        &mut self,
+        world: &World,
+        crate_volumes: Vec<SupplyCrateVolumeSpec>,
+        npc_zones: Vec<CookedNpcZoneSpec>,
+    ) {
+        let now = world.clock().world_time_seconds();
+
+        // Collect existing ArtifactCrate / SupplyCrate IDs already saved in `world`.
+        let mut existing_artifacts: Vec<(ObjectId, [f32; 3])> = Vec::new();
+        let mut existing_bees = 0u32;
+        for id in world.objects().iter_ids() {
+            if !world.objects().is_active(id) {
+                continue;
+            }
+            let Some(cls_ref) = world.objects().class_of(id) else {
+                continue;
+            };
+            let cls = world.names().resolve(cls_ref);
+            let lower = cls.to_ascii_lowercase();
+            if lower.contains("artifactcrate")
+                && let Some(loc) = world.objects().location_of(id)
+            {
+                existing_artifacts.push((id, [loc[0], loc[1], loc[2]]));
+            } else if lower.contains("bee_queen") {
+                existing_bees += 1;
+            }
+        }
+
+        self.crate_volumes.clear();
+        self.active_crates.clear();
+        let mut assigned_artifacts: HashSet<ObjectId> = HashSet::new();
+        for spec in crate_volumes {
+            let mut active_ids = Vec::new();
+            if spec.is_artifact {
+                // Match an existing saved ArtifactCrate nearest to this volume's spawn point.
+                let mut best: Option<(ObjectId, f64)> = None;
+                for &(aid, aloc) in &existing_artifacts {
+                    if assigned_artifacts.contains(&aid) {
+                        continue;
+                    }
+                    let d2 = spec
+                        .spawn_points
+                        .iter()
+                        .map(|p| {
+                            let dx = f64::from(p[0] - aloc[0]);
+                            let dy = f64::from(p[1] - aloc[1]);
+                            let dz = f64::from(p[2] - aloc[2]);
+                            dx * dx + dy * dy + dz * dz
+                        })
+                        .fold(f64::INFINITY, f64::min);
+                    if best.is_none_or(|(_, bd)| d2 < bd) {
+                        best = Some((aid, d2));
+                    }
+                }
+                if let Some((aid, _)) = best {
+                    assigned_artifacts.insert(aid);
+                    active_ids.push(aid);
+                }
+            }
+            let d_min = spec.delay_first_min.max(0.5);
+            let d_max = spec.delay_first_max.max(d_min);
+            let delay = if (d_max - d_min).abs() < 1e-3 {
+                d_min
+            } else {
+                d_min + self.rng.next_f32() * (d_max - d_min)
+            };
+            // `ASupplyCrateSpawningVolume::CheckForSupplyCrateStart` (`0x00ff17b0`) retries on
+            // next tick until `AGameMode::HasLoadedSaveGame()` is true after sublevel `BeginPlay`
+            // (~8 s post-load on TheIsland) before arming `SetTimer(CheckCrateSpawn, delay)`.
+            let post_load_gate = if spec.instantaneous { 0.0 } else { 8.0 };
+            self.crate_volumes.push(SupplyCrateVolumeRuntime {
+                spec,
+                next_spawn_world_time: now + post_load_gate + f64::from(delay),
+                active_crate_ids: active_ids,
+            });
+        }
+
+        self.cooked_npc_zones.clear();
+        self.next_non_bee_refill_world_time = now + 75.0;
+        let mut general_idx = 0usize;
+        for spec in npc_zones {
+            if spec.is_bee_zone {
+                // Stock ARK BeeZoneManagers perform Wave 1 ~45.5 s after save load (`wt ~414072`)
+                // and Wave 2 ~32.5 s later (`wt ~414104.5`, hitting the 2-hive cap on small zones
+                // while `BeeRedwood` keeps refilling up to `min_desired_npc`).
+                let initial_delay = if existing_bees == 0 {
+                    45.2 + f64::from(self.rng.next_f32() * 1.6)
+                } else {
+                    f64::from(spec.increase_interval_min.max(32.5))
+                };
+                self.cooked_npc_zones.push(CookedNpcZoneRuntime {
+                    spec,
+                    active_count: existing_bees,
+                    next_spawn_world_time: now + initial_delay,
+                });
+            } else {
+                // Non-bee zones: measure live wild dinos currently within 150 m of the zone center
+                // so already-full zones stay quiet while under-cap zones refill at cooked cadence.
+                let nearby = world.objects().query_radius(spec.location, 15_000.0);
+                let mut current = 0u32;
+                for id in nearby {
+                    if self.dino_stubs.get(&id).is_some_and(|d| !d.is_tamed) {
+                        current += 1;
+                    }
+                }
+                let deficit = spec.min_desired_npc.saturating_sub(current);
+                if deficit > 0 {
+                    let base_iv = spec.increase_interval_min.clamp(20.0, 90.0);
+                    let stagger = ((general_idx % 32) as f64) * 9.0
+                        + f64::from(self.rng.next_f32() * 12.0);
+                    general_idx += 1;
+                    self.cooked_npc_zones.push(CookedNpcZoneRuntime {
+                        spec,
+                        active_count: current,
+                        next_spawn_world_time: now + f64::from(base_iv) + stagger,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Steps real cooked `ASupplyCrateSpawningVolume` spawns/matinee descents/despawns and
+    /// `ANPCZoneManager` wild refills (including wild `Bee_Queen_Character_BP_C` + `BeeHive_C`).
+    pub fn tick_world_spawners_and_crates(
+        &mut self,
+        world: &mut World,
+        physics: &PhysicsWorld,
+        dt: f32,
+    ) -> WorldSpawnEvents {
+        let mut events = WorldSpawnEvents::default();
+        let now = world.clock().world_time_seconds();
+
+        // 1. Advance active crates along cooked `InterpDataTest` descent spline & handle despawns.
+        let mut despawned_indices: Vec<usize> = Vec::new();
+        for (i, c) in self.active_crates.iter_mut().enumerate() {
+            if !world.objects().is_active(c.id) {
+                despawned_indices.push(i);
+                continue;
+            }
+            c.elapsed_s += dt;
+            if !c.instantaneous && c.elapsed_s <= CRATE_MATINEE_DURATION_SECS + dt {
+                let z = c.ground_z + crate_matinee_z_offset(c.elapsed_s);
+                let _ = world
+                    .objects_mut()
+                    .set_location(c.id, [c.ground_xy[0], c.ground_xy[1], z, 0.0, 0.0, 0.0]);
+            }
+            if c.elapsed_s >= c.lifetime_s {
+                world.destroy(c.id);
+                events.despawned_crates += 1;
+                despawned_indices.push(i);
+            }
+        }
+        if !despawned_indices.is_empty() {
+            for idx in despawned_indices.into_iter().rev() {
+                let removed = self.active_crates.swap_remove(idx);
+                if let Some(vol) = self.crate_volumes.get_mut(removed.volume_idx) {
+                    vol.active_crate_ids.retain(|&id| id != removed.id);
+                    let iv_min = vol.spec.interval_min.max(30.0);
+                    let iv_max = vol.spec.interval_max.max(iv_min);
+                    let iv = iv_min + self.rng.next_f32() * (iv_max - iv_min);
+                    vol.next_spawn_world_time = vol.next_spawn_world_time.max(now + f64::from(iv));
+                }
+            }
+            world.flush_pending_kill();
+        }
+
+        // 2. Check each `ASupplyCrateSpawningVolume` for scheduled crate spawns.
+        for vi in 0..self.crate_volumes.len() {
+            let vol = &mut self.crate_volumes[vi];
+            vol.active_crate_ids
+                .retain(|&id| world.objects().is_active(id));
+            if vol.spec.max_num_crates == 0
+                || (vol.active_crate_ids.len() as u32) >= vol.spec.max_num_crates
+                || now < vol.next_spawn_world_time
+            {
+                continue;
+            }
+            let pt = if vol.spec.spawn_points.is_empty() {
+                [0.0, 0.0, 500.0]
+            } else {
+                let pick = (self.rng.next_u64() as usize) % vol.spec.spawn_points.len();
+                vol.spec.spawn_points[pick]
+            };
+            let crate_cls = if vol.spec.crate_classes.is_empty() {
+                if vol.spec.instantaneous {
+                    "SupplyCrate_Cave_QualityTier1_C".to_string()
+                } else {
+                    "SupplyCrate_Level03_C".to_string()
+                }
+            } else {
+                let pick = (self.rng.next_u64() as usize) % vol.spec.crate_classes.len();
+                vol.spec.crate_classes[pick].clone()
+            };
+            let ground_z = if vol.spec.instantaneous {
+                pt[2]
+            } else {
+                // Ground trace via cooked PhysX BVH (falling back to cooked spawn point Z).
+                physics
+                    .line_trace(
+                        MoveVec3::new(pt[0], pt[1], pt[2] + 5_000.0),
+                        MoveVec3::new(pt[0], pt[1], pt[2] - 50_000.0),
+                    )
+                    .map(|h| h.impact_point.z)
+                    .unwrap_or(pt[2])
+            };
+            let start_z = if vol.spec.instantaneous {
+                ground_z
+            } else {
+                ground_z + CRATE_MATINEE_Z_CURVE[0].1
+            };
+            let crate_id = world.spawn_actor(&crate_cls, [pt[0], pt[1], start_z, 0.0, 0.0, 0.0]);
+            let lifetime_s = if vol.spec.instantaneous {
+                vol.spec.interval_min.max(1_800.0)
+            } else {
+                CRATE_MATINEE_DURATION_SECS + CRATE_DESPAWN_AFTER_LAND_SECS
+            };
+            vol.active_crate_ids.push(crate_id);
+            let iv_min = vol.spec.interval_min.max(30.0);
+            let iv_max = vol.spec.interval_max.max(iv_min);
+            let iv = iv_min + self.rng.next_f32() * (iv_max - iv_min);
+            vol.next_spawn_world_time = now + f64::from(iv);
+
+            self.active_crates.push(ActiveSupplyCrate {
+                id: crate_id,
+                volume_idx: vi,
+                ground_xy: [pt[0], pt[1]],
+                ground_z,
+                instantaneous: vol.spec.instantaneous,
+                elapsed_s: 0.0,
+                lifetime_s,
+            });
+            events.spawned_crates.push(crate_id);
+        }
+
+        // 3. Tick cooked `ANPCZoneManager` wild refills (Bee zones + under-cap wild zones).
+        // Pace non-bee refills with a minimum 15 s inter-spawn spacing across all under-cap zones
+        // so map-wide steady-state refill cadence stays near stock (~4/min non-bee + ~2/min bees).
+        for zi in 0..self.cooked_npc_zones.len() {
+            let zone = &mut self.cooked_npc_zones[zi];
+            if zone.active_count >= zone.spec.min_desired_npc || now < zone.next_spawn_world_time {
+                continue;
+            }
+            if !zone.spec.is_bee_zone && now < self.next_non_bee_refill_world_time {
+                continue;
+            }
+            let jitter_x = (self.rng.next_f32() - 0.5) * 4_000.0;
+            let jitter_y = (self.rng.next_f32() - 0.5) * 4_000.0;
+            let loc = [
+                zone.spec.location[0] + jitter_x,
+                zone.spec.location[1] + jitter_y,
+                zone.spec.location[2],
+                0.0,
+                0.0,
+                0.0,
+            ];
+            let dino_id = world.spawn_actor(&zone.spec.spawn_class, loc);
+            let d1 = self.next_spawned_dino_id;
+            self.next_spawned_dino_id = self.next_spawned_dino_id.wrapping_add(1);
+            set_world_u32_prop(world, dino_id, "DinoID1", d1);
+            set_world_u32_prop(world, dino_id, "DinoID2", 1);
+            set_world_i32_prop(world, dino_id, "TargetingTeam", 1);
+
+            let lower = zone.spec.spawn_class.to_ascii_lowercase();
+            let stasis_mult = self
+                .stasis_range_multipliers
+                .get(&lower)
+                .copied()
+                .filter(|&m| m.is_finite() && m > 0.0)
+                .unwrap_or(1.0);
+            self.dino_stubs.insert(
+                dino_id,
+                StasisedDino {
+                    pos: [loc[0], loc[1], loc[2]],
+                    team: TargetingTeam::Wild(1),
+                    is_tamed: false,
+                    owner_tribe: None,
+                    is_herbivore_flee: false,
+                    stasis_mult,
+                    tick_id: None,
+                },
+            );
+            zone.active_count += 1;
+
+            if zone.spec.is_bee_zone {
+                // Wild Bee Queen spawns inside a real wild `BeeHive_C` structure and stays awake
+                // (`bPreventStasis` / stationary in hive) matching stock `4fws42` / `gbzma1`.
+                let _hive_id = world.spawn_actor("BeeHive_C", loc);
+                events.spawned_structures += 1;
+                events.spawned_dinos.push((dino_id, true, true));
+                // All 10 BeeZoneManagers run the same ~32.5 s `TheIncreaseNPCInterval` until
+                // each zone reaches its cooked `min_desired_npc` cap (2 on small zones, >=10 on
+                // `BeeRedwood`).
+                let iv = 32.5 + f64::from(self.rng.next_f32() * 1.5);
+                zone.next_spawn_world_time = now + iv;
+            } else {
+                self.next_non_bee_refill_world_time = now + 15.0;
+                events.spawned_dinos.push((dino_id, false, false));
+                let iv_min = zone.spec.increase_interval_min.clamp(45.0, 120.0);
+                let iv_max = zone.spec.increase_interval_max.max(iv_min + 30.0);
+                let iv = iv_min + self.rng.next_f32() * (iv_max - iv_min);
+                zone.next_spawn_world_time = now + f64::from(iv);
+            }
+        }
+
+        events
     }
 
     /// Reconciles dino stasis/unstasis via `World`'s O(1) spatial hash grid around all active
@@ -1150,6 +1599,38 @@ fn build_default_bp_args(func: &CompiledFunction) -> Vec<VmValue> {
             _ => VmValue::None,
         })
         .collect()
+}
+
+fn set_world_u32_prop(world: &mut World, id: ObjectId, prop_name: &str, value: u32) {
+    let name = world.names_mut().intern(prop_name);
+    let ty = world.names_mut().intern("UInt32Property");
+    let _ = world.objects_mut().set_property(
+        id,
+        TaggedProp {
+            name,
+            ty,
+            size: 4,
+            index: 0,
+            tag: TaggedTag::None,
+            value: value.to_le_bytes().to_vec(),
+        },
+    );
+}
+
+fn set_world_i32_prop(world: &mut World, id: ObjectId, prop_name: &str, value: i32) {
+    let name = world.names_mut().intern(prop_name);
+    let ty = world.names_mut().intern("IntProperty");
+    let _ = world.objects_mut().set_property(
+        id,
+        TaggedProp {
+            name,
+            ty,
+            size: 4,
+            index: 0,
+            tag: TaggedTag::None,
+            value: value.to_le_bytes().to_vec(),
+        },
+    );
 }
 
 fn infer_structure_material(lower_class: &str) -> StructureMaterial {
