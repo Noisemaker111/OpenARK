@@ -118,7 +118,6 @@ pub(super) enum Event {
     /// `Ok(tag)` of an installed exe (relaunch) or payload-only release (`payload` = message).
     AppUpdated(Result<String, String>, Option<String>),
     Mods(u64, ModPageKey, Result<(Vec<Mod>, Option<u64>), String>),
-    Prepared(Option<Server>, Result<(String, Option<String>), String>),
     TinyInstalled(Result<String, String>),
 }
 use super::scroll::{mods_more, visible_range, ModPageKey};
@@ -505,33 +504,6 @@ impl AppState {
                     }
                 }
                 Ok(Event::TinyInstalled(result)) => self.tiny_install_finished(result),
-                Ok(Event::Prepared(server, result)) => {
-                    self.busy_message = None;
-                    self.refresh();
-                    let mut password = self.password.clone();
-                    let mut mods_note: Option<String> = None;
-                    let launched = result.and_then(|(url, note)| {
-                        mods_note = note;
-                        self.remember_tiny_folder();
-                        self.launch(server.as_ref(), &password, Some(&url))
-                    });
-                    super::passwords::wipe(&mut password);
-                    match launched {
-                        Ok(l) => {
-                            self.launched_with(server.as_ref(), l);
-                            if let Some(note) = mods_note {
-                                self.notice = Some(note);
-                            }
-                        }
-                        Err(e) => {
-                            // Keep the prompt and password so the user can retry.
-                            if self.prompt.is_none() {
-                                self.prompt = server;
-                            }
-                            self.error_message = Some(e);
-                        }
-                    }
-                }
                 Err(_) => {
                     self.lib.loading = false;
                     self.lib.loading_more = false;
@@ -575,44 +547,7 @@ impl AppState {
         self.load_browser();
     }
     pub(super) fn prepare_menu(&mut self) {
-        self.prepare_launch(None);
-    }
-    /// Launch the installed, runnable Tiny folder (Home Start, or Join `server`) with the
-    /// origin recorded at install: Steam (`steam://depot/...`) or an older https host.
-    pub(super) fn prepare_launch(&mut self, server: Option<Server>) {
-        let Some(root) = self.status.stream_dir.clone().filter(|_| self.status.stream_dir_valid) else {
-            self.error_message = Some("Tiny installation unavailable.".into());
-            return;
-        };
-        let game = self.game;
-        let cfg = self.current_config();
-        let copies: Vec<PathBuf> = self
-            .status
-            .game_dir
-            .as_ref()
-            .filter(|_| self.status.game_dir_valid)
-            .map(|d| d.join("ShooterGame/Content/Mods"))
-            .filter(|m| m.is_dir())
-            .into_iter()
-            .collect();
-        self.busy_message = Some(if server.is_some() { "Joining with Tiny…" } else { "Opening Tiny…" }.into());
-        self.push_job(move || {
-            // Before launch: the server's required mods (its MOD<n>_s rules) land in
-            // Tiny at the advertised versions; anything missing comes from the mod
-            // cache or one anonymous SteamCMD batch. The list is remembered per
-            // server, so a repeat join starts at once and downloads 0 mod bytes.
-            // A mod failure is reported after launch instead of blocking Join.
-            let server_mods = server.as_ref().map(crate::server_info::query_server_advertised_cached).unwrap_or_default();
-            let mods_note = crate::gui::play::ensure_tiny_mods(&cfg, &root, &copies, &server_mods);
-            let result = crate::manifest::StreamInstallReceipt::load(game, &root).and_then(|r| {
-                let url = r.ok_or("Tiny installation unavailable.")?.stream_origin_url;
-                if !url.starts_with("https://") && crate::patcher::parse_steam_origin(&url).is_none() {
-                    return Err("Run Tiny Install again to update it.".into());
-                }
-                Ok(url)
-            });
-            Event::Prepared(server, result.map(|url| (url, mods_note)))
-        });
+        self.start_tiny(None);
     }
     /// Home Tiny-row button when Tiny is not installed yet: open the Tiny Install walkthrough.
     /// (A ready row reads "Installed" and its click is routed to Uninstall in events.rs.)

@@ -23,6 +23,7 @@ pub mod workshop_cdn;
 pub use unpack::*;
 #[cfg(test)]
 use unpack::{Z_SIGNATURE, fstring};
+use ark_contracts::join::{ModItemPhase, ModItemProgress, ModSyncSummary, ModTransferSource};
 use core::ffi::c_void;
 use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddrV4, UdpSocket};
@@ -102,6 +103,8 @@ pub struct Install {
     cache_seeded: HashSet<u64>,
     /// Throttle for re-probing disk `mod_ready` on pending mods from the game thread.
     last_disk_probe: Option<Instant>,
+    /// Latest structured summary fed directly into [`crate::join::on_mod_summary`].
+    last_summary: Option<ModSyncSummary>,
 }
 unsafe impl Send for Install {}
 
@@ -128,17 +131,26 @@ pub struct DownloadProgress {
 }
 
 static LIVE_PROGRESS: Mutex<Option<DownloadProgress>> = Mutex::new(None);
+static LIVE_SUMMARY: Mutex<Option<ModSyncSummary>> = Mutex::new(None);
 
 pub fn download_progress() -> Option<DownloadProgress> {
     LIVE_PROGRESS.lock().ok().and_then(|g| *g)
 }
 
+pub fn live_summary() -> Option<ModSyncSummary> {
+    LIVE_SUMMARY.lock().ok().and_then(|g| g.clone())
+}
+
 pub fn is_downloading() -> bool {
     LIVE_PROGRESS.lock().ok().is_some_and(|g| g.is_some())
+        || LIVE_SUMMARY.lock().ok().is_some_and(|g| g.is_some())
 }
 
 pub(crate) fn clear_live_progress() {
     if let Ok(mut g) = LIVE_PROGRESS.lock() {
+        *g = None;
+    }
+    if let Ok(mut g) = LIVE_SUMMARY.lock() {
         *g = None;
     }
 }
@@ -146,6 +158,124 @@ pub(crate) fn clear_live_progress() {
 fn set_live_progress(p: Option<DownloadProgress>) {
     if let Ok(mut g) = LIVE_PROGRESS.lock() {
         *g = p;
+    }
+}
+
+fn set_live_summary(s: Option<ModSyncSummary>) {
+    if let Ok(mut g) = LIVE_SUMMARY.lock() {
+        *g = s;
+    }
+}
+
+/// Pure view of an active mod-sync batch used to project a typed [`ModSyncSummary`]
+/// for [`crate::join::on_mod_summary`].
+#[derive(Clone, Debug, Default)]
+pub struct ModBatchView<'a> {
+    pub mods: &'a [u64],
+    pub ready_ids: Option<&'a HashSet<u64>>,
+    pub wcdn_ids: &'a [u64],
+    pub wcdn_bytes: u64,
+    pub wcdn_failed: &'a [(u64, String)],
+    pub anon_ids: &'a [u64],
+    pub anon_bytes: u64,
+    pub anon_unpacking: bool,
+    pub anon_failed: &'a [(u64, String)],
+    /// Per-mod Steam Workshop status: `(got_bytes, total_bytes, unpacking_locally, failed)`.
+    pub steam_items: Option<&'a HashMap<u64, (u64, u64, bool, bool)>>,
+}
+
+/// Projects the active mod-sync batch (Workshop CDN, SteamCMD, Steam Workshop, or already ready)
+/// into the single [`ModSyncSummary`] contract consumed by `JoinCoordinator::on_mod_summary()`.
+pub fn build_mod_summary(view: &ModBatchView<'_>) -> ModSyncSummary {
+    let has_steam = view.steam_items.is_some_and(|m| !m.is_empty());
+    let batch_source = if !view.wcdn_ids.is_empty() {
+        ModTransferSource::StreamOnDemand
+    } else if !view.anon_ids.is_empty() {
+        ModTransferSource::SteamCmd
+    } else if has_steam {
+        ModTransferSource::SteamWorkshop
+    } else {
+        ModTransferSource::AlreadyReady
+    };
+
+    let mut wcdn_bytes_assigned = false;
+    let mut anon_bytes_assigned = false;
+    let mut items = Vec::with_capacity(view.mods.len());
+    let mut ready = 0u32;
+
+    for &id in view.mods {
+        let in_wcdn = view.wcdn_ids.contains(&id);
+        let in_anon = view.anon_ids.contains(&id);
+        let steam = view.steam_items.and_then(|m| m.get(&id).copied());
+        let source = if in_wcdn {
+            ModTransferSource::StreamOnDemand
+        } else if in_anon {
+            ModTransferSource::SteamCmd
+        } else if steam.is_some() {
+            ModTransferSource::SteamWorkshop
+        } else {
+            ModTransferSource::AlreadyReady
+        };
+
+        let mut bytes_done = 0u64;
+        let mut bytes_total = None;
+        let mut error = None;
+
+        if in_wcdn && !wcdn_bytes_assigned {
+            bytes_done = view.wcdn_bytes;
+            wcdn_bytes_assigned = true;
+        } else if in_anon && !anon_bytes_assigned {
+            bytes_done = view.anon_bytes;
+            anon_bytes_assigned = true;
+        }
+
+        let phase = if let Some((_, why)) = view.wcdn_failed.iter().find(|(mid, _)| *mid == id) {
+            error = Some(why.clone());
+            ModItemPhase::Failed
+        } else if let Some((_, why)) = view.anon_failed.iter().find(|(mid, _)| *mid == id) {
+            error = Some(why.clone());
+            ModItemPhase::Failed
+        } else if view.ready_ids.is_some_and(|r| r.contains(&id)) {
+            ready += 1;
+            ModItemPhase::Ready
+        } else if in_wcdn {
+            ModItemPhase::Downloading
+        } else if in_anon {
+            if view.anon_unpacking {
+                ModItemPhase::Unpacking
+            } else {
+                ModItemPhase::Downloading
+            }
+        } else if let Some((got, total, unp, failed)) = steam {
+            bytes_done = got;
+            bytes_total = (total > 0).then_some(total);
+            if failed {
+                ModItemPhase::Failed
+            } else if unp {
+                ModItemPhase::Unpacking
+            } else {
+                ModItemPhase::Downloading
+            }
+        } else {
+            ModItemPhase::Queued
+        };
+
+        items.push(ModItemProgress {
+            id,
+            title: String::new(),
+            source,
+            phase,
+            bytes_done,
+            bytes_total,
+            error,
+        });
+    }
+
+    ModSyncSummary {
+        ready,
+        total: items.len() as u32,
+        source: batch_source,
+        items,
     }
 }
 
@@ -327,6 +457,7 @@ impl Install {
             ready_ids,
             cache_seeded: HashSet::new(),
             last_disk_probe: None,
+            last_summary: None,
         })
     }
 
@@ -390,11 +521,41 @@ impl Install {
         });
     }
 
+    fn capture_summary(
+        &mut self,
+        wcdn_snap: Option<&workshop_cdn::Snapshot>,
+        anon_snap: Option<&anon::Snapshot>,
+        steam_items: &HashMap<u64, (u64, u64, bool, bool)>,
+    ) -> ModSyncSummary {
+        let wcdn_ids = self.workshop_cdn.as_ref().map_or(&[][..], |j| j.ids.as_slice());
+        let anon_ids = self.anon.as_ref().map_or(&[][..], |j| j.ids.as_slice());
+        let summary = build_mod_summary(&ModBatchView {
+            mods: &self.mods,
+            ready_ids: Some(&self.ready_ids),
+            wcdn_ids,
+            wcdn_bytes: wcdn_snap.map_or(0, |s| s.bytes),
+            wcdn_failed: wcdn_snap.map_or(&[][..], |s| s.failed.as_slice()),
+            anon_ids,
+            anon_bytes: anon_snap.map_or(0, |s| s.bytes),
+            anon_unpacking: anon_snap.is_some_and(|s| s.unpacking),
+            anon_failed: anon_snap.map_or(&[][..], |s| s.failed.as_slice()),
+            steam_items: Some(steam_items),
+        });
+        self.last_summary = Some(summary.clone());
+        summary
+    }
+
+    pub fn last_summary(&self) -> Option<ModSyncSummary> {
+        self.last_summary.clone()
+    }
+
     pub fn poll(&mut self) -> Progress {
         let now = Instant::now();
         let (mut ready, mut any_unpacking) = (0usize, false);
+        let mut steam_items: HashMap<u64, (u64, u64, bool, bool)> = HashMap::new();
         let wcdn_snap = self.workshop_cdn.as_ref().map(|j| j.snapshot());
         if let Some(why) = self.workshop_cdn_failure(wcdn_snap.as_ref()) {
+            let _ = self.capture_summary(wcdn_snap.as_ref(), None, &steam_items);
             return Progress::Failed(why);
         }
         if let Some(s) = wcdn_snap.as_ref() {
@@ -406,6 +567,7 @@ impl Install {
         }
         let anon_snap = self.anon.as_ref().map(|j| j.snapshot());
         if let Some(why) = self.anon_failure(anon_snap.as_ref()) {
+            let _ = self.capture_summary(wcdn_snap.as_ref(), anon_snap.as_ref(), &steam_items);
             return Progress::Failed(why);
         }
         if let Some(s) = anon_snap.as_ref() {
@@ -469,19 +631,28 @@ impl Install {
             }
             let (mut st, mut got, mut total) = (0i32, 0u64, 0u64);
             unsafe { (self.status)(self.subsystem, id, &mut st, &mut got, &mut total) };
-            if self.anon.as_ref().is_none_or(|j| !j.ids.contains(&id))
-                && self.workshop_cdn.as_ref().is_none_or(|j| !j.ids.contains(&id))
-            {
+            let on_steam_path = self.anon.as_ref().is_none_or(|j| !j.ids.contains(&id))
+                && self.workshop_cdn.as_ref().is_none_or(|j| !j.ids.contains(&id));
+            if on_steam_path {
                 bytes += got;
             }
             if st == IS_READY {
+                self.ready_ids.insert(id);
                 ready += 1;
                 continue;
             }
             if st == IS_FAILED {
+                if on_steam_path {
+                    steam_items.insert(id, (got, total, false, true));
+                }
+                let _ = self.capture_summary(wcdn_snap.as_ref(), anon_snap.as_ref(), &steam_items);
                 return Progress::Failed(format!("Steam failed to install mod {id}"));
             }
             on_steam.push(id);
+            let unpacking_now = self.unpacks.get(&id).is_some_and(|t| t.job.is_some());
+            if on_steam_path {
+                steam_items.insert(id, (got, total, unpacking_now, false));
+            }
 
             let tracker = self.unpacks.entry(id).or_default();
             if let Some(job) = tracker.job.clone() {
@@ -582,12 +753,9 @@ impl Install {
             tracker.job = Some(Arc::clone(&state));
             tracker.retry_after = None;
             any_unpacking = true;
-            crate::hud::activity::push_local(
-                crate::hud::activity::ActivityKind::Mod,
-                crate::hud::activity::ActivityState::Active,
-                30_000,
-                &format!("Unpacking mod {id}..."),
-            );
+            if let Some(entry) = steam_items.get_mut(&id) {
+                entry.2 = true;
+            }
             std::thread::spawn(move || {
                 let t0 = Instant::now();
                 let res = unpack_workshop_mod(&mod_dir, &dst_mods_dir, id);
@@ -607,6 +775,7 @@ impl Install {
                 }
             });
         }
+        let _ = self.capture_summary(wcdn_snap.as_ref(), anon_snap.as_ref(), &steam_items);
         if ready == self.mods.len() {
             return Progress::Ready { seconds: self.started.elapsed().as_secs_f64() };
         }
@@ -1052,7 +1221,11 @@ pub fn ready(server: &Server) -> bool {
     let Some(install) = s.install.as_mut() else { return true };
     match install.poll() {
         Progress::Ready { seconds } => {
+            if let Some(summary) = install.last_summary() {
+                crate::join::on_mod_summary(summary);
+            }
             set_live_progress(None);
+            set_live_summary(None);
             crate::mod_panel::clear_offered();
             let n = install.mods.len();
             if install.did_unpack {
@@ -1063,26 +1236,18 @@ pub fn ready(server: &Server) -> bool {
             crate::log(&format!("modsync: all {n} server mods ready ({seconds:.1} s)"));
             crate::loadfix::invalidate_file_index();
             crate::diag::event("modsync_ready", &format!("all {n} server mods ready in {seconds:.1} s"), &format!("\"seconds\":{seconds:.1}"));
-            crate::hud::activity::push_local(
-                crate::hud::activity::ActivityKind::Mod,
-                crate::hud::activity::ActivityState::Done,
-                4_000,
-                &format!("All {n} server mods ready"),
-            );
             s.install = None;
             true
         }
         Progress::Failed(why) => {
+            if let Some(summary) = install.last_summary() {
+                crate::join::on_mod_summary(summary);
+            }
             set_live_progress(None);
+            set_live_summary(None);
             crate::mod_panel::clear_offered();
             crate::log(&format!("modsync: {why}; joining anyway"));
             crate::diag::event("modsync_failed", &why, "");
-            crate::hud::activity::push_local(
-                crate::hud::activity::ActivityKind::Mod,
-                crate::hud::activity::ActivityState::Warn,
-                6_000,
-                "Mod download incomplete",
-            );
             s.install = None;
             true
         }
@@ -1091,17 +1256,14 @@ pub fn ready(server: &Server) -> bool {
             let mb = bytes / 1_048_576;
             let count_shown = if unpacking { ready } else { downloaded };
             set_live_progress(Some(DownloadProgress { ready, downloaded, total, bytes, unpacking }));
-            crate::join_overlay::on_downloading_mods(count_shown, total, mb);
+            if let Some(summary) = install.last_summary() {
+                set_live_summary(Some(summary.clone()));
+                crate::join::on_mod_summary(summary);
+            }
             if (mb, count_shown) != s.last_logged {
                 let verb = if unpacking { "unpacked" } else { "downloaded" };
                 crate::log(&format!("modsync: {count_shown}/{total} mods {verb}, {mb} MB downloaded"));
                 crate::diag::event("modsync_progress", &format!("{count_shown}/{total} {verb}, {mb} MB"), &format!("\"ready\":{ready},\"downloaded\":{downloaded},\"mb\":{mb}"));
-                crate::hud::activity::push_local(
-                    crate::hud::activity::ActivityKind::Mod,
-                    crate::hud::activity::ActivityState::Active,
-                    30_000,
-                    &format!("Installing mods ({count_shown}/{total})..."),
-                );
                 s.last_logged = (mb, count_shown);
             }
             false
@@ -1138,3 +1300,43 @@ fn start(game: SocketAddrV4, mods: &[u64], wanted: &[AdvertisedMod]) -> Option<I
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+
+    #[test]
+    fn build_mod_summary_projects_workshop_cdn_steamcmd_and_steam_workshop() {
+        let ready = HashSet::from([101u64]);
+        let wcdn_summary = build_mod_summary(&ModBatchView {
+            mods: &[101, 202, 303],
+            ready_ids: Some(&ready),
+            wcdn_ids: &[101, 202, 303],
+            wcdn_bytes: 256 * 1024,
+            wcdn_failed: &[(303, "manifest 404".into())],
+            ..Default::default()
+        });
+        assert_eq!(wcdn_summary.source, ModTransferSource::StreamOnDemand);
+        assert_eq!(wcdn_summary.ready, 1);
+        assert_eq!(wcdn_summary.total, 3);
+        assert_eq!(wcdn_summary.items[0].phase, ModItemPhase::Ready);
+        assert_eq!(wcdn_summary.items[1].phase, ModItemPhase::Downloading);
+        assert_eq!(wcdn_summary.items[2].phase, ModItemPhase::Failed);
+        assert_eq!(wcdn_summary.items[2].error.as_deref(), Some("manifest 404"));
+        assert_eq!(wcdn_summary.items.iter().map(|i| i.bytes_done).sum::<u64>(), 256 * 1024);
+
+        let mut steam_items = HashMap::new();
+        steam_items.insert(404, (50_000, 100_000, false, false));
+        steam_items.insert(505, (200_000, 200_000, true, false));
+        let steam_summary = build_mod_summary(&ModBatchView {
+            mods: &[404, 505],
+            steam_items: Some(&steam_items),
+            ..Default::default()
+        });
+        assert_eq!(steam_summary.source, ModTransferSource::SteamWorkshop);
+        assert_eq!(steam_summary.items[0].phase, ModItemPhase::Downloading);
+        assert_eq!(steam_summary.items[0].bytes_total, Some(100_000));
+        assert_eq!(steam_summary.items[1].phase, ModItemPhase::Unpacking);
+        assert_eq!(steam_summary.items.iter().map(|i| i.bytes_done).sum::<u64>(), 250_000);
+    }
+}

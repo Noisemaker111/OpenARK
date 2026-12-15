@@ -1033,6 +1033,9 @@ mod tests {
                 pid: 4242,
                 win64: win64.clone(),
                 exit: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                join_id: Some(setup_join_id.clone()),
+                started_unix_ms: Some(status.snapshot.started_unix_ms),
+                via_pipe: false,
             },
         );
         let on_disk_launch = crate::join_observer::read_snapshot_file(&crate::join_observer::state_file_path(&win64))
@@ -1044,5 +1047,94 @@ mod tests {
         assert_eq!(on_disk_launch.completed_stages.len(), 1);
         assert_eq!(on_disk_launch.completed_stages[0].stage, JoinStage::SetupTiny);
         let _ = std::fs::remove_dir_all(fake_tiny.parent().unwrap());
+    }
+
+    #[test]
+    fn join_while_ark_running_dispatches_agent_join_with_join_id_instead_of_refusing() {
+        use ark_contracts::agent::{AgentRequest, AgentResponse};
+
+        let mut state = test_state();
+        let dir = tempfile::tempdir().unwrap();
+        let win64 = state.game.win64_dir(dir.path());
+        std::fs::create_dir_all(&win64).unwrap();
+        let server = launcher::cluster()[1].clone();
+
+        let mut seen_pid = None;
+        let mut seen_req = None;
+        let launched = play::join_running_ark_with(
+            9876,
+            win64.clone(),
+            &server,
+            "pw-123",
+            "j-pipe-77".into(),
+            1_700_000_000_000,
+            |pid, req| {
+                seen_pid = Some(pid);
+                seen_req = Some(req.clone());
+                Ok(AgentResponse::ok())
+            },
+        )
+        .expect("pipe join must succeed instead of refusing");
+
+        assert_eq!(seen_pid, Some(9876));
+        assert_eq!(
+            seen_req,
+            Some(AgentRequest::Join {
+                address: server.address.clone(),
+                password: Some("pw-123".into()),
+                timeout_ms: Some(0),
+                query_port: Some(server.query),
+                join_id: Some("j-pipe-77".into()),
+            })
+        );
+        assert!(launched.via_pipe);
+        assert_eq!(launched.pid, 9876);
+        assert_eq!(launched.join_id.as_deref(), Some("j-pipe-77"));
+
+        // Older payload returning "join timed out" (pending) is also accepted as queued.
+        let launched_old = play::join_running_ark_with(
+            9876,
+            win64.clone(),
+            &server,
+            "",
+            "j-pipe-78".into(),
+            1_700_000_001_000,
+            |_pid, req| {
+                assert_eq!(
+                    req,
+                    &AgentRequest::Join {
+                        address: server.address.clone(),
+                        password: None,
+                        timeout_ms: Some(0),
+                        query_port: Some(server.query),
+                        join_id: Some("j-pipe-78".into()),
+                    }
+                );
+                Err("join timed out (still connecting)".into())
+            },
+        )
+        .expect("pending reply from older payload must count as queued");
+        assert!(launched_old.via_pipe);
+
+        // Feeding the pipe launch into `launched_with` arms JoinObserver without overwriting
+        // the running payload's `openark-join-state.json` with `LaunchGame`.
+        let payload_snap = ark_contracts::join::JoinSnapshot {
+            schema: ark_contracts::join::JOIN_STATE_SCHEMA,
+            join_id: "j-pipe-77".into(),
+            seq: 2,
+            owner: ark_contracts::join::JoinOwner::Payload,
+            source: ark_contracts::join::JoinSource::AgentPipe,
+            pid: Some(9876),
+            stage: ark_contracts::join::JoinStage::QueryServer,
+            target_label: "Ragnarok".into(),
+            ..Default::default()
+        };
+        crate::join_observer::write_snapshot_file(&crate::join_observer::state_file_path(&win64), &payload_snap).unwrap();
+        state.launched_with(Some(&server), launched);
+        let on_disk = crate::join_observer::read_snapshot_file(&crate::join_observer::state_file_path(&win64)).unwrap();
+        assert_eq!(on_disk.owner, ark_contracts::join::JoinOwner::Payload);
+        assert_eq!(on_disk.join_id, "j-pipe-77");
+        assert_eq!(on_disk.stage, ark_contracts::join::JoinStage::QueryServer);
+        assert!(state.busy_message.is_none(), "zero 'Joining with Tiny...' dead screen");
     }
 }

@@ -133,6 +133,7 @@ fn collect_sample(now_ms: u64, prev_counters: Counters) -> TelemetrySample {
     let last_tick = crate::bench::probe::last_tick_ms();
     let gt_quiet_ms = if last_tick == 0 { now_ms } else { now_ms.saturating_sub(last_tick) };
     let mod_dl = crate::modsync::download_progress();
+    let mod_summary = crate::modsync::live_summary();
 
     let mut top_frames = crate::diag::loadprofile::current_top_frames(8);
     if top_frames.is_empty() {
@@ -148,7 +149,7 @@ fn collect_sample(now_ms: u64, prev_counters: Counters) -> TelemetrySample {
         last_path,
         last_umap,
         mod_dl,
-        mod_summary: None,
+        mod_summary,
         missing_mod_id: None,
         spawn_context: super::last_spawn_context(),
         top_frames,

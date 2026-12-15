@@ -346,6 +346,24 @@ pub struct JoinRequest {
     pub started_unix_ms: u64,
 }
 
+impl JoinRequest {
+    /// True when a non-empty server password is attached.
+    pub fn has_password(&self) -> bool {
+        self.password.as_deref().is_some_and(|p| !p.is_empty())
+    }
+
+    /// Overwrites and clears any in-memory password bytes before dropping.
+    pub fn scrub_password(&mut self) {
+        if let Some(mut pw) = self.password.take() {
+            // SAFETY: overwriting UTF-8 string bytes with NUL bytes preserves valid UTF-8.
+            unsafe {
+                pw.as_bytes_mut().fill(0);
+            }
+            pw.clear();
+        }
+    }
+}
+
 impl fmt::Debug for JoinRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("JoinRequest")

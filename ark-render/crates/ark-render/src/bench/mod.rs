@@ -367,7 +367,6 @@ struct Recording {
 }
 
 struct Run {
-    auto_join: bool,
     steps: Vec<Step>,
     next: usize,
     since: Instant,
@@ -459,14 +458,13 @@ static RUN: Mutex<Option<Run>> = Mutex::new(None);
 /// UGameEngine::Tick; the engine's frame-rate sleep happens outside it).
 static TICK_US: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static RECORDING: AtomicU64 = AtomicU64::new(0);
-static AUTOJOIN_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn is_bench_mode() -> bool {
     crate::has_switch("-arkbench") || crate::has_switch("-arkbenchwatch")
 }
 
 pub fn requested() -> bool {
-    is_bench_mode() || auto_join_url().is_some()
+    is_bench_mode() || has_startup_join_request()
 }
 
 /// Optional query port override from live `ark-join-now.txt` IPC.
@@ -560,19 +558,16 @@ pub fn install(install_steam_join_hooks: bool) {
         say("not inside ShooterGame.exe or ShooterGameServer.exe");
         return;
     };
-    let auto_join = !is_bench_mode();
+    let bench_mode = is_bench_mode();
     let path = crate::exe_dir().join("ark-bench.txt");
-    let steps = if auto_join {
-        // On a mid-game hot-swap, do not re-arm startup `-arkjoin`/`+connect` from the
-        // process command line (any unfinished join is restored via `take_carryover_join`).
-        if crate::host::is_hotswap() {
-            Ok(Vec::new())
-        } else {
-            match auto_join_url() {
-                Some(url) => Ok(vec![Step::Join(url)]),
-                None => Ok(Vec::new()),
-            }
+    let mut startup_req = None;
+    let steps = if !bench_mode {
+        // On a mid-game hot-swap, do not re-arm startup requests from disk or argv
+        // (any unfinished join is restored via `take_carryover_join`).
+        if !crate::host::is_hotswap() {
+            startup_req = take_startup_join_request();
         }
+        Ok(Vec::new())
     } else if crate::has_switch("-arkbenchwatch") {
         Ok(Vec::new())
     } else {
@@ -711,24 +706,22 @@ pub fn install(install_steam_join_hooks: bool) {
             })
             .ok();
     }
-    if auto_join && !steps.is_empty() {
-        let how = if SUPPRESS_STARTUP_STEAM_CONNECT.load(Relaxed) { "+connect" } else { "-arkjoin" };
-        crate::log(&format!("autojoin: armed ({how}), engine tick hooked"));
-    } else if auto_join {
-        crate::log("diag: client engine tick hooked (live profiler, F1 console, arkjoin:// IPC ready)");
-        AUTOJOIN_DONE.store(true, Relaxed);
+    // Restore any in-flight join carried over across a mid-game payload hot-swap,
+    // or queue the startup join request through the single JoinCoordinator intake.
+    if crate::host::is_hotswap() {
+        if let Some(raw) = crate::host::take_carryover_join() {
+            crate::log("arkjoin: restored in-flight join after payload hot-swap");
+            restore_carryover_join(&raw);
+        }
+    } else if let Some((req, label)) = startup_req {
+        crate::log(&format!("autojoin: armed ({label}), engine tick hooked"));
+        accept_join_request(req, label);
+    } else if !bench_mode {
+        crate::log("diag: client engine tick hooked (live profiler, F1 console, join IPC ready)");
     } else {
         say(&format!("{:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
     }
-    // Restore any in-flight join carried over across a mid-game payload hot-swap.
-    if crate::host::is_hotswap() {
-        if let Some(line) = crate::host::take_carryover_join() {
-            crate::log("arkjoin: restored in-flight join after payload hot-swap");
-            *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(line);
-            IPC_JOIN_PENDING.store(true, Release);
-        }
-    }
-    if !steps.is_empty() || is_bench_mode() {
+    if bench_mode {
         // On a mid-game hot-swap in serve mode, resume straight at `Step::Serve` so we
         // don't replay initial menu/browser steps while completing a carried-over join.
         let initial_next = if crate::host::is_hotswap() {
@@ -742,7 +735,6 @@ pub fn install(install_steam_join_hooks: bool) {
         STARTUP_THREAD.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, Relaxed);
         std::thread::spawn(watch);
         *RUN.lock().unwrap() = Some(Run {
-            auto_join,
             steps,
             next: initial_next,
             since: Instant::now(),
@@ -782,13 +774,10 @@ unsafe extern "system" {
     fn FindCloseChangeNotification(change_handle: *mut c_void) -> i32;
 }
 
-/// Checks `Win64\ark-join-now.txt` (written by `arkjoin://` when ARK is already open)
-/// from a dedicated off-frame background thread so a website Join click is picked up and
-/// its A2S/OWNINGID lookup starts immediately even if the game thread is busy in a menu.
-/// Pending join/reconnect request (`host:port|qport|password`), kept in memory so passwords
-/// never touch disk. Set either from `ark-join-now.txt` (website Join button) or from
-/// `livemods` (`arkmods reconnect` during a server handover).
-static PENDING_JOIN: Mutex<Option<String>> = Mutex::new(None);
+/// Pending typed join/reconnect request, kept in memory (passwords scrubbed on consume/drop).
+/// Fed by `openark-join-request.json`, agent pipe, Steam `+connect`, handover reconnect,
+/// mod retry, or legacy shims.
+static PENDING_JOIN: Mutex<Option<ark_contracts::join::JoinRequest>> = Mutex::new(None);
 
 
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
@@ -804,8 +793,10 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     // Tiny: mods load from Content/Mods, not Steam subscriptions (joins and live adds mount).
     crate::modsync::local_mods::on_game_tick();
     poll_diag_context(e);
-    if perf_on {
+    if e.exe == Exe::Client {
         poll_ipc_join(e);
+    }
+    if perf_on {
         if e.exe == Exe::Client {
             crate::browserfix::on_game_tick();
             let pc = controller(e);
@@ -813,19 +804,10 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
             crate::map::tick_local(pc);
         }
     }
-    if !AUTOJOIN_DONE.load(Relaxed) {
+    if is_bench_mode() {
         if let Ok(mut run) = RUN.try_lock() {
-            let mut finish_autojoin = false;
             if let Some(r) = run.as_mut() {
                 step(e, r);
-                if r.auto_join && r.next >= r.steps.len() {
-                    finish_autojoin = true;
-                }
-            }
-            if finish_autojoin {
-                *run = None;
-                AUTOJOIN_DONE.store(true, Relaxed);
-                crate::log("autojoin: finished");
             }
         }
     }
@@ -858,7 +840,7 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
 
 
 fn step(e: &Engine, r: &mut Run) {
-    if !r.auto_join && r.sampler.is_none() {
+    if r.sampler.is_none() {
         r.sampler = start_sampler();
     }
     r.ticks += 1;
@@ -872,11 +854,7 @@ fn step(e: &Engine, r: &mut Run) {
             *sent += gap;
         }
     }
-    if r.auto_join {
-        r.tick_at = Some(Instant::now());
-    } else {
-        frozen_check(r);
-    }
+    frozen_check(r);
     let now = observe(e, r.shown.as_ref());
     if now.loading {
         r.progress = (Instant::now(), r.ticks);
@@ -933,15 +911,9 @@ fn step(e: &Engine, r: &mut Run) {
     }
     if r.next < r.steps.len() {
         if let Some((why, failure_kind)) = crate::diag::take_last_failure() {
-            // Player autojoin NEVER blindly retries server failures (e.g. Invalid Server Password,
-            // ModMisMatch, ConnectionLost): fail immediately, stay in menu, and let JoinCoordinator
-            // show the truthful failure. Scripted bench runs may retry only non-terminal transient
-            // pre-ticket errors.
-            if r.auto_join {
-                crate::log(&format!("autojoin: stopped after server reported {why} ({}); staying in menu", failure_kind.as_str()));
-                r.next = r.steps.len();
-                return;
-            } else if matches!(r.steps[r.next], Step::Join(_))
+            // Scripted bench runs may retry only non-terminal transient pre-ticket errors;
+            // player joins run through `poll_ipc_join` / `JoinCoordinator` with zero blind retries.
+            if matches!(r.steps[r.next], Step::Join(_))
                 && !crate::join::is_terminal_failure(failure_kind)
                 && r.join_failures < 2
             {
@@ -1137,74 +1109,42 @@ fn step(e: &Engine, r: &mut Run) {
                         let mode = e.net_mode.map(|f| unsafe { f(menu) });
                         let loading = unsafe { *(e.async_loading as *const bool) };
                         let backoff_ready = r.join_retry_after.is_none_or(|t| Instant::now() >= t);
-                        let ready_to_open = backoff_ready && r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading);
+                        let ready_to_open = backoff_ready
+                            && r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading);
                         let (clean_addr, pw) = split_join_password(address);
                         let qport = match IPC_QPORT.load(Relaxed) {
                             0 => switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015),
                             q => q,
                         };
-                        crate::browserfix::stop_search_for_join();
-                        // The server's mods first: an `open` without them only fails.
-                        let (resolved, mods_ready, owner) = match crate::modsync::lookup(&clean_addr, qport) {
-                            crate::modsync::Lookup::Pending => {
-                                let src = if r.auto_join {
-                                    ark_contracts::join::JoinSource::AppButton
-                                } else {
-                                    ark_contracts::join::JoinSource::CliJoin
-                                };
-                                crate::join::on_querying_server(&clean_addr, src, None);
-                                (clean_addr.clone(), false, None)
-                            }
-                            crate::modsync::Lookup::Unreachable => {
-                                if clean_addr.ends_with(":0") || clean_addr.contains(":0?") {
-                                    crate::log(&format!("steamjoin: {clean_addr} (qport {qport}) unreachable via A2S; stopping autojoin"));
-                                    crate::join::on_join_failed(
-                                        ark_contracts::join::FailureKind::ServerUnreachable,
-                                        "Server unreachable via A2S",
-                                        "Check that the server is online and its query port is reachable",
-                                    );
-                                    if r.auto_join {
-                                        r.next = r.steps.len();
-                                    } else {
-                                        fail(e, r, &format!("A2S lookup failed for {clean_addr} (qport {qport})"));
-                                    }
-                                    return;
-                                }
-                                // No Steam ID, no login ticket: the server refuses the join
-                                // ("Invalid authentication token"). Ask again next tick.
-                                (clean_addr.clone(), false, None)
-                            }
-                            crate::modsync::Lookup::Ready(s) => {
-                                let payload_ok = ensure_payload_for_join(&s);
-                                let ok = payload_ok && crate::modsync::ready(&s);
-                                (s.resolved.clone(), ok, s.owning_id.map(|o| (o, s.game)))
-                            }
+                        let mut req = ark_contracts::join::JoinRequest {
+                            schema: ark_contracts::join::JOIN_STATE_SCHEMA,
+                            join_id: crate::join::snapshot().join_id,
+                            source: ark_contracts::join::JoinSource::CliJoin,
+                            server_label: clean_addr.clone(),
+                            address: clean_addr.clone(),
+                            query_port: qport,
+                            expected_map: None,
+                            password: pw.filter(|p| !p.is_empty()),
+                            started_unix_ms: crate::join::now_unix_ms(),
                         };
-                        if ready_to_open && mods_ready {
-                            if let Some((oid, game)) = owner {
-                                *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, u32::from_be_bytes(game.ip().octets()), game.port()));
-                                crate::log(&format!("autojoin: {game} -> OWNINGID={oid}"));
+                        let outcome = drive_join_request(e, menu, &req, ready_to_open);
+                        req.scrub_password();
+                        match outcome {
+                            DriveOutcome::Pending => false,
+                            DriveOutcome::Opened { resolved } => {
+                                let shown = resolved.split('?').next().unwrap_or("");
+                                say(&format!("joining {shown} (net mode {mode:?})"));
+                                crate::diag::event("join", &format!("open {shown}"), "");
+                                r.join_sent = Some(Instant::now());
+                                r.join_retry_after = None;
+                                r.player_created = false;
+                                false
                             }
-                            let p = pw.as_deref().unwrap_or("");
-                            let ok = set_local_player_password(e, menu, p);
-                            crate::log(&format!("autojoin: {} ULocalPlayer::PasswordToEnter ({} chars, ok={ok})", if p.is_empty() { "cleared" } else { "set" }, p.len()));
-                            crate::diag::event("autojoin_password", "set PasswordToEnter on ULocalPlayer", &format!("\"ok\":{ok},\"len\":{}", p.len()));
-                            let shown = resolved.split('?').next().unwrap_or("");
-                            let src = if r.auto_join {
-                                ark_contracts::join::JoinSource::AppButton
-                            } else {
-                                ark_contracts::join::JoinSource::CliJoin
-                            };
-                            crate::join::on_connect_open_sent(shown, src);
-                            say(&format!("joining {shown} (net mode {mode:?})"));
-                            crate::diag::event("join", &format!("open {shown}"), "");
-                            let out = console(e, menu, &format!("open {resolved}"));
-                            say(&format!("open -> {}", if out.is_empty() { "(no output)" } else { &out }));
-                            r.join_sent = Some(Instant::now());
-                            r.join_retry_after = None;
-                            r.player_created = false;
+                            DriveOutcome::Unreachable => {
+                                fail(e, r, &format!("A2S lookup failed for {clean_addr} (qport {qport})"));
+                                return;
+                            }
                         }
-                        false
                     }
                     (None, None) => false,
                 },

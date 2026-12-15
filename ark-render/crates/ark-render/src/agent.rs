@@ -224,6 +224,7 @@ fn build_state(fps: f32) -> GameState {
     let (location, rotation) = agent_hooks::agent_place();
     let pc = pc_ptr(agent_hooks::agent_controller());
     let player = if has_pawn { play::player_stats(pc) } else { None };
+    let join = Some(crate::join::snapshot());
     GameState {
         phase: phase_of(&map, mode, loading, has_pawn, has_controller).into(),
         server: (mode == Some(3)).then(|| map.clone()),
@@ -232,6 +233,7 @@ fn build_state(fps: f32) -> GameState {
         rotation,
         player,
         fps,
+        join,
     }
 }
 
@@ -330,16 +332,27 @@ fn start_job(job: Job, game: &mut GameSide) {
             let _ = tx.send(execute_immediate(&req, fps));
         }
         Route::PendingJoin => {
-            if agent_hooks::agent_any_controller() == 0 {
+            let AgentRequest::Join { address, password, timeout_ms, query_port, join_id } = &req else { unreachable!() };
+            let queue_only = *timeout_ms == Some(0);
+            if !queue_only && agent_hooks::agent_any_controller() == 0 {
                 let _ = tx.send(no_controller());
                 return;
             }
-            let AgentRequest::Join { address, password, query_port, .. } = &req else { unreachable!() };
             let (addr, pw) = split_address_password(address);
             let pw = password.clone().unwrap_or(pw);
-            crate::log(&format!("agent: join queued -> {addr} (query port {query_port:?}, pw={} chars)", pw.len()));
-            agent_hooks::agent_join(&addr, *query_port, &pw);
-            game.pending = Some(Pending { kind: PendingKind::Join, tx, deadline });
+            crate::log(&format!(
+                "agent: join queued -> {addr} (query port {query_port:?}, join_id={join_id:?}, pw={} chars)",
+                pw.len()
+            ));
+            agent_hooks::agent_join(&addr, *query_port, &pw, join_id.as_deref());
+            if queue_only {
+                let mut r = AgentResponse::ok();
+                r.text = Some("join queued".into());
+                r.state = Some(build_state(fps));
+                let _ = tx.send(r);
+            } else {
+                game.pending = Some(Pending { kind: PendingKind::Join, tx, deadline });
+            }
         }
         Route::PendingSpawn => {
             game.pending = Some(Pending { kind: PendingKind::Spawn { last_press: None, created: false }, tx, deadline });
@@ -763,7 +776,7 @@ mod tests {
             (Engrams { learnable_only: false }, Route::ToPlay),
             (LearnEngram { name: "x".into() }, Route::PendingLearn),
             (Action { name: "use".into() }, Route::ToPlay),
-            (Join { address: "a".into(), password: None, timeout_ms: None, query_port: None }, Route::PendingJoin),
+            (Join { address: "a".into(), password: None, timeout_ms: None, query_port: None, join_id: None }, Route::PendingJoin),
             (Spawn { timeout_ms: None }, Route::PendingSpawn),
             (BrowserList { filter: None, search: None, max_rows: None, show_password: None, timeout_ms: None }, Route::PendingBrowser),
             (WaitFor { what: "pawn".into(), timeout_ms: None }, Route::PendingWait),
@@ -781,8 +794,8 @@ mod tests {
 
     #[test]
     fn timeouts_use_contract_defaults() {
-        assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: None, query_port: None }), Duration::from_secs(120));
-        assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: Some(5_000), query_port: Some(27015) }), Duration::from_millis(5_000));
+        assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: None, query_port: None, join_id: None }), Duration::from_secs(120));
+        assert_eq!(req_timeout(&AgentRequest::Join { address: "a".into(), password: None, timeout_ms: Some(5_000), query_port: Some(27015), join_id: Some("j-1".into()) }), Duration::from_millis(5_000));
         assert_eq!(req_timeout(&AgentRequest::Spawn { timeout_ms: None }), Duration::from_secs(90));
         assert_eq!(req_timeout(&AgentRequest::BrowserList { filter: None, search: None, max_rows: None, show_password: None, timeout_ms: None }), Duration::from_secs(30));
         assert_eq!(req_timeout(&AgentRequest::Move(MoveInput { ms: 500, ..MoveInput::default() })), Duration::from_millis(15_500));
@@ -844,5 +857,30 @@ mod tests {
         let r = hello_response();
         assert!(r.ok);
         assert!(r.text.unwrap().contains(&format!("protocol={AGENT_PROTOCOL}")));
+    }
+
+    #[test]
+    fn build_state_populates_join_snapshot_and_round_trips() {
+        crate::join::on_join_request(&ark_contracts::join::JoinRequest {
+            schema: ark_contracts::join::JOIN_STATE_SCHEMA,
+            join_id: "j-agent-state-1".into(),
+            source: ark_contracts::join::JoinSource::AgentPipe,
+            server_label: "The Island".into(),
+            address: "147.135.6.166:7777".into(),
+            query_port: 27015,
+            expected_map: Some("TheIsland".into()),
+            password: None,
+            started_unix_ms: 1_700_000_000_000,
+        });
+        let st = build_state(60.0);
+        let snap = st.join.as_ref().expect("GameState.join populated from JoinCoordinator");
+        assert_eq!(snap.join_id, "j-agent-state-1");
+        assert_eq!(snap.stage, ark_contracts::join::JoinStage::QueryServer);
+        let mut resp = AgentResponse::ok();
+        resp.state = Some(st.clone());
+        let line = serde_json::to_string(&resp).unwrap();
+        assert!(!line.contains('\n'));
+        let decoded: AgentResponse = serde_json::from_str(&line).unwrap();
+        assert_eq!(decoded.state, Some(st));
     }
 }
