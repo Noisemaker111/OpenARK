@@ -1,36 +1,30 @@
 // `openark parity`: A/B a performance change against stock on testmaps booted from one save copy.
 //   openark parity list                      cases and what the gate needs
-//   openark parity run <case> [<case>...] [--map TheIsland] [--empty 60] [--route 240] [--seed 1] [--keep] [--background]
-//   openark parity status [<id>]             runs on the box (state, step, last lines) and the lease; collects
-//                                            this checkout's finished runs
+//   openark parity run <case> [<case>...] [--map TheIsland] [--empty 60] [--route 240] [--seed 1] [--libs <dir>] [--host <ssh>] [--keep] [--background]
+//   openark parity status [<id>]             concurrent runs on the box (state, pinned CPUs, last lines); collects finished runs
 //   openark parity wait <id>                 follows a run to its end, collects it, ends with one PARITY line
 //   openark parity collect <id>              copies a finished run's records into tools/parity/records/
-//   openark parity down <id>                 stops a run; its testmaps are torn down
-//   openark parity lease [--wait]            who measures on the box; --wait blocks until it is free
+//   openark parity down <id>                 stops a run; its testmaps are torn down and CPU pins released
 //   openark parity diff <a.jsonl> <b.jsonl>  compare two probe files
 //   openark parity gate [--release]          the check.ts / app-release gate
 // A run: this PC resolves the cases, hashes the code they cover and builds this checkout's arkfix +
-// livemods on the box (the live build); then the run itself (box.ts, bundled) starts on the host under
-// systemd-run inside the measurement lease (one measuring run at a time), so it survives this process,
-// the agent shell and a dropped session. On the box, per wave: a host preflight (load, paging, other
-// parity testmaps; waits up to 20 min), one stock testmap plus one per case from the same save (hashes
-// must match), a check that every side booted this build with its mask (the game's env and arkfix's
-// own log line), each side settled (`SETTLE_RULES`; boot cost recorded apart), every side started at
-// one world time on one route, CPU and RAM at each phase edge, both parity.jsonl diffed, the testmaps
-// torn down. `run` follows the run to its end and files the records (tools/parity/records/, one file
-// per record); with --background it returns at once (then `status` / `wait <id>`). Ctrl-C only stops
-// following; `parity down <id>` stops the run.
+// livemods on the box; then the run itself (box.ts, bundled) starts immediately under systemd-run
+// with zero lease queue wait (spilling off-box to ARK_PARITY_OVERFLOW_HOSTS when build-box RAM/CPUs
+// are full). On the box: cases sharing an identical stock baseline share one stock testmap, independent
+// waves execute concurrently on disjoint pinned CPU cores (`AllowedCPUs=`), measuring per-process
+// CPU-s + per-unit cgroup PSI + RSS + world parity; then testmaps tear down and CPU pins release.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { buildServerLibs } from "../../ark-render/tools/vps/live.ts";
+import { buildServerLibs, type ServerBuild } from "../../ark-render/tools/vps/live.ts";
 import { arkfixBits, cases, findCase, hex, ROOT, type Side } from "./cases.ts";
 import { compare, verdictTable } from "./diff.ts";
 import { gateText, parityGate } from "./gate.ts";
 import { codeHash, HASH_V } from "./ledger.ts";
 import { parseProbe } from "./probe.ts";
-import { boxStatus, type CollectResult, collect, collected, down, follow, launch, lease, OUT, owner } from "./remote.ts";
-import { bootReclaims, bootReclaimWaitS, caseArgs, type PlanSide, type RunPlan, unitOf } from "./steps.ts";
+import { boxStatus, type CollectResult, collect, collected, down, follow, launch, OUT, owner, selectParityHost } from "./remote.ts";
+import { bootReclaims, bootReclaimWaitS, caseArgs, groupByBaseline, type PlanSide, type RunPlan, unitOf } from "./steps.ts";
 
 // The steps moved to steps.ts (shared with the box driver); tests and tools import them from here too.
 export * from "./steps.ts";
@@ -42,6 +36,11 @@ function flag(args: string[], name: string, dflt: string): string {
 
 const DONE_STATES = new Set(["done", "failed", "stopped"]);
 
+/** Collision-free 6-char run id so two `parity run` calls started in the same millisecond never collide. */
+export function newRunId(): string {
+  return `${Date.now().toString(36).slice(-4)}${randomBytes(2).toString("hex").slice(0, 2)}`;
+}
+
 /** The cases resolved on this PC (masks, code hashes, boot reclaim); the build is filled in later. */
 function planRun(ids: string[], args: string[]): RunPlan {
   const list = ids.map(findCase);
@@ -49,7 +48,7 @@ function planRun(ids: string[], args: string[]): RunPlan {
   const side = (s: Side): PlanSide => ({ mask: hex(s.mask), idle: s.idle, ...(s.tick ? { tick: s.tick } : {}), ...(s.freezeWild ? { freeze_wild: true as const } : {}), reclaims: bootReclaims(s.mask, bits) });
   const commit = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: ROOT }).stdout.toString().trim();
   const plan: RunPlan = {
-    id: Date.now().toString(36).slice(-6),
+    id: newRunId(),
     at: new Date().toISOString(),
     commit,
     owner: owner(),
@@ -68,14 +67,118 @@ function planRun(ids: string[], args: string[]): RunPlan {
   return plan;
 }
 
-/** Builds this checkout's arkfix + livemods on the box and starts the plan there. */
-async function buildAndLaunch(plan: RunPlan, say: (s: string) => void) {
-  say("building arkfix + livemods (release) on the box");
-  const build = await buildServerLibs();
+const SERVER_BUILD_PATHS = [
+  "ark-render/crates/arkfix",
+  "ark-render/crates/livemods",
+  "ark-render/crates/panel",
+  "ark-render/crates/arkswarm",
+  "ark-render/crates/arkhook",
+  "ark-render/crates/ark-net-fast",
+  "games/evolved/ark-server-abi",
+  "helpers",
+];
+
+/** Exact fingerprint of the server crates in THIS worktree (HEAD + dirty file contents). */
+function serverTreeFingerprint(): string {
+  const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: ROOT }).stdout.toString().trim();
+  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", ...SERVER_BUILD_PATHS], { cwd: ROOT }).stdout.toString();
+  const h = createHash("sha256").update(`${head}\0${status}\0`);
+  for (const line of status.split("\n").filter(Boolean)) {
+    const file = line.slice(3).trim();
+    const abs = resolve(ROOT, file);
+    if (existsSync(abs)) {
+      try {
+        h.update(file).update("\0").update(readFileSync(abs)).update("\0");
+      } catch {}
+    }
+  }
+  return h.digest("hex").slice(0, 24);
+}
+
+/** Single-flight `buildServerLibs` within ONE worktree so two concurrent `parity run` processes from the
+ *  exact same checkout don't race `rm -f target/release/libarkfix.so` in live.ts. Different worktrees have
+ *  separate `target/parity/` and separate VPS `$WS` dirs and build 100% in parallel. */
+async function buildServerLibsSafe(libs: string | undefined, say: (s: string) => void): Promise<ServerBuild> {
+  if (libs) return buildServerLibs(libs);
+  mkdirSync(OUT, { recursive: true });
+  const lockFile = resolve(OUT, "build.lock");
+  const lastFile = resolve(OUT, "last-build.json");
+  const fp = serverTreeFingerprint();
+  let waited = false;
+
+  for (;;) {
+    try {
+      const fd = openSync(lockFile, "wx");
+      writeFileSync(fd, JSON.stringify({ pid: process.pid, fp, at: new Date().toISOString() }));
+      closeSync(fd);
+      break;
+    } catch {
+      let holderPid = 0;
+      try {
+        holderPid = Number(JSON.parse(readFileSync(lockFile, "utf8")).pid) || 0;
+      } catch {}
+      if (holderPid && !pidAlive(holderPid)) {
+        try {
+          rmSync(lockFile, { force: true });
+        } catch {}
+        continue;
+      }
+      if (!waited) {
+        waited = true;
+        say(`another parity run in this worktree (pid ${holderPid || "?"}) is building the server libs; waiting on fs.watch to share its immutable artifacts`);
+      }
+      await new Promise<void>((done) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(t);
+          try {
+            w.close();
+          } catch {}
+          done();
+        };
+        const w = watch(OUT, () => {
+          if (!existsSync(lockFile)) finish();
+        });
+        const t = setTimeout(finish, 3000);
+        if (!existsSync(lockFile)) finish();
+      });
+      // If the sibling build finished for this exact worktree fingerprint, reuse its immutable dir!
+      if (existsSync(lastFile)) {
+        try {
+          const prev = JSON.parse(readFileSync(lastFile, "utf8")) as { fp: string; build: ServerBuild };
+          if (prev.fp === fp && prev.build?.arkfix && prev.build?.livemods) {
+            say(`reusing concurrent build's immutable libs (${prev.build.hashes.arkfix?.slice(0, 12)})`);
+            return prev.build;
+          }
+        } catch {}
+      }
+    }
+  }
+
+  try {
+    const build = await buildServerLibs();
+    writeFileSync(lastFile, JSON.stringify({ fp, build }, null, 2));
+    return build;
+  } finally {
+    try {
+      rmSync(lockFile, { force: true });
+    } catch {}
+  }
+}
+
+/** Builds this checkout's arkfix + livemods, selects the box (spilling off-box when full), and launches immediately. */
+async function buildAndLaunch(plan: RunPlan, opts: { libs?: string; host?: string }, say: (s: string) => void): Promise<string> {
+  say(opts.libs ? `using prebuilt libs from ${opts.libs}` : "building arkfix + livemods (release) on the box");
+  const build = await buildServerLibsSafe(opts.libs, say);
   plan.build = { arkfix: build.arkfix, livemods: build.livemods, hashes: { arkfix: build.hashes.arkfix!, livemods: build.hashes.livemods! } };
   say(`built ${build.compiled}: arkfix ${plan.build.hashes.arkfix.slice(0, 12)} livemods ${plan.build.hashes.livemods.slice(0, 12)}`);
-  await launch(plan);
-  say(`${LAUNCHED} ${unitOf(plan.id)}`);
+  const neededMaps = groupByBaseline(plan.cases).reduce((s, g) => s + g.length + 1, 0);
+  const target = await selectParityHost(neededMaps, opts.host, say);
+  await launch(plan, target.host);
+  say(`${LAUNCHED} ${unitOf(plan.id)} on ${target.host}`);
+  return target.host;
 }
 
 /** `--background`: the build and launch run in a detached launcher (target/parity/launch/<id>.log), so
@@ -85,9 +188,9 @@ const LAUNCHED = "LAUNCHED";
 const LAUNCH_FAILED = "LAUNCH FAILED";
 const launchLog = (id: string) => resolve(LAUNCHES, `${id}.log`);
 
-function launchDetached(plan: RunPlan) {
+function launchDetached(plan: RunPlan, opts: { libs?: string; host?: string }) {
   mkdirSync(LAUNCHES, { recursive: true });
-  writeFileSync(resolve(LAUNCHES, `${plan.id}.json`), JSON.stringify(plan, null, 2));
+  writeFileSync(resolve(LAUNCHES, `${plan.id}.json`), JSON.stringify({ plan, opts }, null, 2));
   const out = openSync(launchLog(plan.id), "a");
   const c = spawn(process.execPath, [import.meta.path, "_launch", plan.id], { cwd: ROOT, detached: true, stdio: ["ignore", out, out], windowsHide: true });
   c.unref();
@@ -159,13 +262,13 @@ function report(id: string, c: CollectResult): number {
   return c.result.state === "done" && !c.result.unexpected.length ? 0 : 1;
 }
 
-async function followToEnd(id: string): Promise<number> {
+async function followToEnd(id: string, host?: string): Promise<number> {
   process.on("SIGINT", () => {
     console.log(`\nstopped following; run ${id} goes on on the box: openark parity wait ${id} | status ${id} | down ${id}`);
     process.exit(130);
   });
   if (!(await launched(id))) return 1;
-  return report(id, await follow(id));
+  return report(id, await follow(id, undefined, host));
 }
 
 const age = (iso?: string) => (iso ? `${Math.round((Date.now() - Date.parse(iso)) / 60000)} min` : "?");
@@ -178,7 +281,9 @@ async function status(id?: string) {
     if (s) console.log(`${l}  ${s.state.padEnd(12)} launcher on this PC: ${s.line}`);
   }
   const s = await boxStatus(id);
-  console.log(s.lease ? `lease: run ${s.lease.id} measures (since ${age(s.lease.since)} ago, ${s.lease.owner.host}:${s.lease.owner.root})` : "lease: free");
+  const activeCount = s.runs.filter((r) => r.active === "active" || r.active === "activating").length;
+  const cpuSummary = s.cpus.length ? s.cpus.map((c) => `cpu${c.cpu}:${c.testmap}`).join(" ") : "none";
+  console.log(`concurrent runs active: ${activeCount} | pinned CPUs: ${cpuSummary}`);
   if (!s.runs.length) console.log(id ? `no run ${id} on the box` : "no parity runs on the box");
   const me = owner();
   for (const r of s.runs) {
@@ -207,23 +312,29 @@ async function main(argv: string[]) {
     const ids = caseArgs(rest);
     if (!ids.length) throw new Error("openark parity run <case> [<case>...]: name at least one case (openark parity list)");
     const plan = planRun(ids, rest);
+    const opts = {
+      libs: flag(rest, "--libs", "") || undefined,
+      host: flag(rest, "--host", "") || undefined,
+    };
     if (rest.includes("--background")) {
-      launchDetached(plan);
-      console.log(`PARITY ${plan.id} STARTED: builds on the box, then runs there (unit ${unitOf(plan.id)}): ${ids.join(" ")}`);
+      launchDetached(plan, opts);
+      console.log(`PARITY ${plan.id} STARTED: builds on the box, then runs concurrently (unit ${unitOf(plan.id)}): ${ids.join(" ")}`);
       console.log(`  progress: openark parity status ${plan.id}\n  its end (one PARITY line; files the records): openark parity wait ${plan.id}\n  stop it: openark parity down ${plan.id}`);
       return;
     }
-    await buildAndLaunch(plan, (s) => console.log(`  ${s}`));
-    console.log(`PARITY ${plan.id} STARTED on the box (unit ${unitOf(plan.id)}): ${ids.join(" ")}`);
-    process.exit(await followToEnd(plan.id));
+    const host = await buildAndLaunch(plan, opts, (s) => console.log(`  ${s}`));
+    console.log(`PARITY ${plan.id} STARTED on ${host} (unit ${unitOf(plan.id)}): ${ids.join(" ")}`);
+    process.exit(await followToEnd(plan.id, host));
   }
   if (sub === "_launch") {
     // The detached launcher of `run --background` (launchDetached).
     const id = rest[0]!;
-    const plan = JSON.parse(readFileSync(resolve(LAUNCHES, `${id}.json`), "utf8")) as RunPlan;
+    const raw = JSON.parse(readFileSync(resolve(LAUNCHES, `${id}.json`), "utf8")) as { plan?: RunPlan; opts?: { libs?: string; host?: string } } & Partial<RunPlan>;
+    const plan = (raw.plan ?? raw) as RunPlan;
+    const opts = raw.opts ?? {};
     const say = (s: string) => appendFileSync(launchLog(id), `[${new Date().toISOString().slice(11, 19)}] ${s}\n`);
     try {
-      await buildAndLaunch(plan, say);
+      await buildAndLaunch(plan, opts, say);
     } catch (e) {
       say(`${LAUNCH_FAILED}: ${(e instanceof Error ? e.message : String(e)).split("\n").join(" | ")}`);
       process.exit(1);
@@ -241,10 +352,6 @@ async function main(argv: string[]) {
     console.log((await down(rest[0])).trim());
     return;
   }
-  if (sub === "lease") {
-    console.log(await lease(rest.includes("--wait")));
-    return;
-  }
   if (sub === "diff") {
     const v = compare(parseProbe(readFileSync(rest[0]!, "utf8")), parseProbe(readFileSync(rest[1]!, "utf8")));
     console.log(verdictTable(v));
@@ -256,7 +363,7 @@ async function main(argv: string[]) {
     process.exit(g.errors.length ? 1 : 0);
   }
   throw new Error(
-    "usage: openark parity list | run <case> [<case>...] [--map M] [--empty S] [--route S] [--seed N] [--keep] [--background] | status [<id>] | wait <id> | collect <id> | down <id> | lease [--wait] | diff <a> <b> | gate [--release]",
+    "usage: openark parity list | run <case> [<case>...] [--map M] [--empty S] [--route S] [--seed N] [--libs D] [--host H] [--keep] [--background] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | gate [--release]",
   );
 }
 

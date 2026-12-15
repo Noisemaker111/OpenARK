@@ -29,7 +29,22 @@ export interface Boot {
   settled: boolean;
 }
 
-export interface Resources { cpu_pct_empty: number | null; cpu_pct_route: number | null; rss_mb: number | null; pss_mb: number | null; save_mb: number | null; boot?: Boot }
+export interface Resources {
+  cpu_pct_empty: number | null;
+  cpu_pct_route: number | null;
+  /** Per-process CPU seconds consumed in the empty / route windows (independent of host wall skew). */
+  cpu_s_empty?: number | null;
+  cpu_s_route?: number | null;
+  /** Per-testmap cgroup CPU PSI (% of the window this unit's own tasks waited for a CPU). */
+  cpu_psi_some_pct_empty?: number | null;
+  cpu_psi_some_pct_route?: number | null;
+  /** Pinned CPU list verified from /proc/<pid>/status Cpus_allowed_list (e.g. "0", "1"). */
+  cpu_pin?: string | null;
+  rss_mb: number | null;
+  pss_mb: number | null;
+  save_mb: number | null;
+  boot?: Boot;
+}
 
 export interface ParityRecord {
   case: string;
