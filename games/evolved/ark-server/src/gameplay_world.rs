@@ -6,9 +6,10 @@ use ark_ai::dino_ai::{
 };
 use ark_ai::math::Vec3 as AiVec3;
 use ark_ai::perception::{ActorId as AiActorId, PerceivableActor, TargetingTeam};
-use ark_bpvm::host::MemoryHost;
+use ark_bp_thunks::ArkNativeHost;
+use ark_bpvm::program::CompiledFunction;
 use ark_bpvm::value::{ObjectId as VmObjectId, Value as VmValue};
-use ark_bpvm::Vm;
+use ark_bpvm::{Vm, VmHost};
 use ark_gameplay::buffs::BuffContainer;
 use ark_gameplay::inventory::{ContainerSpoilPreset, Inventory, PrimalItem};
 use ark_gameplay::spawners::{DifficultyConfig, NpcSpawnEntry, NpcZoneManager};
@@ -17,6 +18,7 @@ use ark_gameplay::status::{
 };
 use ark_gameplay::structures::{Structure, StructureId, StructureMaterial, TribeGovernance, TribeRegistry};
 use ark_gameplay::{DeterministicRng, Rotator as GpRotator, ServerRules, Vec3 as GpVec3};
+use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::ini::ServerConfig;
 use ark_mods_runtime::profiles::{ArkProfile, ArkTribe};
 use ark_movement::component::CharacterMovement;
@@ -24,10 +26,13 @@ use ark_movement::config::{MovementConfig, NetworkConfig};
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::{ReconcileOutcome, ServerMoveInput, ServerPredictionData};
 use ark_movement::types::{CapsuleShape, MovementMode};
+use ark_physics::geometry::GeometryStore;
+use ark_physics::scene::StaticSceneBuilder;
 use ark_server_net::netguid::NetworkGuid;
 use ark_world::store::{ObjectId, ObjectKind};
 use ark_world::{TickConfig, TickGroup, TickId, World};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::physics_bridge::PhysicsWorld;
 
@@ -39,12 +44,13 @@ pub mod tick_tags {
     pub const BLUEPRINT_SINGLETON: u32 = 4;
 }
 
-/// Well-known `FTimerManager` callback IDs for periodic world maintenance.
+/// Well-known `FTimerManager` callback IDs for periodic world maintenance
+/// (high range reserved so Blueprint `SetTimer` callback IDs starting at 1 never collide).
 pub mod timer_ids {
-    pub const SPOILAGE_PASS: u64 = 1001;
-    pub const STRUCTURE_DECAY_PASS: u64 = 1002;
-    pub const SPAWNER_REPLENISH: u64 = 1003;
-    pub const AUTO_SAVE: u64 = 1004;
+    pub const SPOILAGE_PASS: u64 = 0xFFFF_0001;
+    pub const STRUCTURE_DECAY_PASS: u64 = 0xFFFF_0002;
+    pub const SPAWNER_REPLENISH: u64 = 0xFFFF_0003;
+    pub const AUTO_SAVE: u64 = 0xFFFF_0004;
 }
 
 /// Live connected player pawn state combining `ark-world`, `ark-movement`, `ark-gameplay`, and `ark-server-net`.
@@ -126,11 +132,13 @@ pub struct GameplayWorld {
     pub profiles: HashMap<String, ArkProfile>,
     /// Loaded `.arktribe` tribe data keyed by tribe ID.
     pub tribe_files: HashMap<i32, ArkTribe>,
-    /// Kismet Blueprint bytecode VM + loaded mod/core class host.
-    pub bp_host: MemoryHost,
+    /// Kismet Blueprint bytecode VM + full native C++ thunk host (`ark-bp-thunks`).
+    pub bp_host: ArkNativeHost,
     pub bp_vm: Vm,
-    /// Blueprint singleton actor object IDs (e.g. `ShinyCCA`, `SPlusGlobalActor`).
+    /// Blueprint singleton actor object IDs (e.g. `ShinyCCA`, `AutoEngrams_Singleton`, `LethalReusableCCA_LR`).
     pub bp_singletons: Vec<(ObjectId, VmObjectId, String)>,
+    /// Package virtual path for each loaded singleton class (lowercased class name -> VFS path).
+    pub bp_singleton_packages: HashMap<String, String>,
 
     // Runtime counters for telemetry
     pub dino_ticks_run: u64,
@@ -140,15 +148,30 @@ pub struct GameplayWorld {
     pub structures_decayed_checked: u64,
     pub spawner_ticks_run: u64,
     pub bp_calls_run: u64,
+    pub bp_boot_calls_ok: u64,
+    pub bp_boot_calls_err: u64,
+    pub bp_tick_calls_ok: u64,
+    pub bp_tick_calls_err: u64,
+    pub bp_timers_fired: u64,
+    pub bp_pending_kill_flushed: u64,
+    pub bp_static_missing_thunks: usize,
+    pub bp_static_covered_pct: f64,
     pub bp_errors: u64,
     pub save_requested: bool,
 }
 
 impl GameplayWorld {
     pub fn new(rules: ServerRules) -> Self {
-        let mut bp_host = MemoryHost::new();
-        bp_host.fail_on_assert = false;
-        register_native_server_thunks(&mut bp_host);
+        let mut bp_host = ArkNativeHost::new();
+        bp_host.rules = rules.clone();
+        bp_host.stat_multipliers = rules.stat_multipliers.clone();
+        bp_host.is_dedicated_server = true;
+        bp_host.is_server = true;
+        // Clear throwaway boot world mappings; `sync_bp_host_from_world` binds canonical singletons
+        // to the real loaded `.ark` `World` without polluting saved object slots.
+        bp_host.world = World::new();
+        bp_host.vm_to_world.clear();
+        bp_host.world_to_vm.clear();
 
         Self {
             rules,
@@ -169,6 +192,7 @@ impl GameplayWorld {
             bp_host,
             bp_vm: Vm::new(),
             bp_singletons: Vec::new(),
+            bp_singleton_packages: HashMap::new(),
             dino_ticks_run: 0,
             dino_attacks_emitted: 0,
             status_ticks_run: 0,
@@ -176,9 +200,113 @@ impl GameplayWorld {
             structures_decayed_checked: 0,
             spawner_ticks_run: 0,
             bp_calls_run: 0,
+            bp_boot_calls_ok: 0,
+            bp_boot_calls_err: 0,
+            bp_tick_calls_ok: 0,
+            bp_tick_calls_err: 0,
+            bp_timers_fired: 0,
+            bp_pending_kill_flushed: 0,
+            bp_static_missing_thunks: 0,
+            bp_static_covered_pct: 100.0,
             bp_errors: 0,
             save_requested: false,
         }
+    }
+
+    /// Clears hydrated per-save state before reloading a fresh handover delta/full `.ark` save
+    /// while preserving all compiled Blueprint classes, structs, and functions in `bp_host`.
+    pub fn reset_for_world_reload(&mut self) {
+        self.dino_stubs.clear();
+        self.active_dinos.clear();
+        self.statuses.clear();
+        self.buffs.clear();
+        self.inventories.clear();
+        self.structures.clear();
+        self.spawners.clear();
+        self.tribes = TribeRegistry::new();
+        self.profiles.clear();
+        self.tribe_files.clear();
+        self.bp_host.vm_to_world.clear();
+        self.bp_host.world_to_vm.clear();
+        self.bp_host.active_timers.clear();
+        self.bp_host.timer_callbacks.clear();
+    }
+
+    /// Synchronizes `ArkNativeHost` runtime rules, map name, and canonical UE4 singleton object
+    /// links against the live loaded `World` without spawning spurious objects into the save.
+    pub fn sync_bp_host_from_world(&mut self, world: &World, map_name: &str, tick_hz: f64) {
+        self.bp_host.map_name = map_name.to_string();
+        self.bp_host.rules = self.rules.clone();
+        self.bp_host.stat_multipliers = self.rules.stat_multipliers.clone();
+        self.bp_host.is_dedicated_server = true;
+        self.bp_host.is_server = true;
+        self.bp_host.last_delta_seconds = (1.0 / tick_hz.max(1.0)) as f32;
+
+        self.bp_host.vm_to_world.clear();
+        self.bp_host.world_to_vm.clear();
+
+        // Bind canonical UE4 world singletons to any matching saved actors already present in `world`.
+        let mut linked_day_cycle = false;
+        let mut linked_game_state = false;
+        let mut linked_game_mode = false;
+        let mut linked_world_settings = false;
+        for id in world.objects().iter_ids() {
+            let Some(cls_ref) = world.objects().class_of(id) else {
+                continue;
+            };
+            let lower = world.names().resolve(cls_ref).to_ascii_lowercase();
+            if !linked_day_cycle && lower.contains("daycyclemanager") {
+                self.bp_host.vm_to_world.insert(self.bp_host.singleton_day_cycle, id);
+                self.bp_host.world_to_vm.insert(id, self.bp_host.singleton_day_cycle);
+                linked_day_cycle = true;
+            } else if !linked_game_state && lower.contains("gamestate") {
+                self.bp_host.vm_to_world.insert(self.bp_host.singleton_game_state, id);
+                self.bp_host.world_to_vm.insert(id, self.bp_host.singleton_game_state);
+                linked_game_state = true;
+            } else if !linked_game_mode && lower.contains("gamemode") {
+                self.bp_host.vm_to_world.insert(self.bp_host.singleton_game_mode, id);
+                self.bp_host.world_to_vm.insert(id, self.bp_host.singleton_game_mode);
+                linked_game_mode = true;
+            } else if !linked_world_settings && lower.contains("worldsettings") {
+                self.bp_host.vm_to_world.insert(self.bp_host.singleton_world_settings, id);
+                self.bp_host.world_to_vm.insert(id, self.bp_host.singleton_world_settings);
+                linked_world_settings = true;
+            }
+        }
+
+        // Re-link any spawned mod singletons whose world actor IDs are live in `world`.
+        for &(wid, vm_id, _) in &self.bp_singletons {
+            if world.objects().is_alive(wid) {
+                self.bp_host.vm_to_world.insert(vm_id, wid);
+                self.bp_host.world_to_vm.insert(wid, vm_id);
+            }
+        }
+    }
+
+    /// Executes `f` with `world`, `physics.scene`, and `mod_runtime` swapped O(1) into
+    /// `self.bp_host` (zero cloning, zero extra RSS) so native C++ Blueprint thunks run directly
+    /// against the live server world, cooked PhysX BVH, and mounted mod VFS/INI/PGD.
+    pub fn with_live_bp_context<R>(
+        &mut self,
+        world: &mut World,
+        physics: &mut PhysicsWorld,
+        mod_runtime: &mut ModRuntime,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        std::mem::swap(&mut self.bp_host.world, world);
+        std::mem::swap(&mut self.bp_host.mods, mod_runtime);
+        let empty_scene = StaticSceneBuilder::new(GeometryStore::new()).build();
+        let live_scene = std::mem::replace(&mut physics.scene, empty_scene);
+        self.bp_host.physics = Some(live_scene);
+
+        let res = f(self);
+
+        if let Some(restored_scene) = self.bp_host.physics.take() {
+            physics.scene = restored_scene;
+        }
+        std::mem::swap(&mut self.bp_host.mods, mod_runtime);
+        std::mem::swap(&mut self.bp_host.world, world);
+        res
     }
 
     /// Converts parsed `ark-mods-runtime::ini::ServerConfig` into `ark-gameplay::ServerRules`.
@@ -815,32 +943,213 @@ impl GameplayWorld {
         }
     }
 
-    /// Ticks any registered Blueprint world singleton actor's `ReceiveTick` function if compiled.
+    /// Executes boot-time lifecycle events (`ReceiveBeginPlay` / `BeginPlay` / `BPServerInitialize`)
+    /// on every registered mod world singleton using the live `ArkNativeHost` context and flushes
+    /// deferred pending-kill actors at the end of initialization.
+    pub fn run_bp_singleton_boot(
+        &mut self,
+        world: &mut World,
+        physics: &mut PhysicsWorld,
+        mod_runtime: &mut ModRuntime,
+    ) {
+        let singletons: Vec<(ObjectId, VmObjectId, String)> = self.bp_singletons.clone();
+        if singletons.is_empty() {
+            return;
+        }
+        self.with_live_bp_context(world, physics, mod_runtime, |gp| {
+            for (wid, vm_id, cls) in singletons {
+                if gp.bp_host.world.objects().is_alive(wid) {
+                    gp.bp_host.vm_to_world.insert(vm_id, wid);
+                    gp.bp_host.world_to_vm.insert(wid, vm_id);
+                }
+                let pkg = gp
+                    .bp_singleton_packages
+                    .get(&cls.to_ascii_lowercase())
+                    .cloned();
+                if let Some((fn_name, func)) = find_bp_class_function(
+                    &gp.bp_host,
+                    &cls,
+                    &["receivebeginplay", "beginplay", "bpserverinitialize"],
+                ) {
+                    let mut args = build_default_bp_args(&func);
+                    let caller = format!("{cls}::{fn_name}");
+                    gp.bp_host.set_active_caller(Some(&caller), pkg.as_deref());
+                    gp.bp_calls_run += 1;
+                    match gp.bp_vm.exec_function(&mut gp.bp_host, vm_id, &func, &mut args) {
+                        Ok(_) => gp.bp_boot_calls_ok += 1,
+                        Err(_) => {
+                            gp.bp_boot_calls_err += 1;
+                            gp.bp_errors += 1;
+                        }
+                    }
+                    gp.bp_host.set_active_caller(None, None);
+                }
+            }
+            let flushed = gp.bp_host.flush_pending_kill();
+            gp.bp_pending_kill_flushed += flushed as u64;
+            gp.bp_host.world.flush_pending_kill();
+        });
+    }
+
+    /// Ticks registered Blueprint world singletons (`ReceiveTick`) and any fired Blueprint
+    /// `FTimerManager` callbacks inside the live `ArkNativeHost` context, flushing deferred
+    /// pending-kill objects at the end of the tick.
+    pub fn tick_bp_singletons_live(
+        &mut self,
+        world: &mut World,
+        physics: &mut PhysicsWorld,
+        mod_runtime: &mut ModRuntime,
+        dt: f32,
+        fired_bp_timers: &[u64],
+    ) {
+        let singletons: Vec<(VmObjectId, String)> = self
+            .bp_singletons
+            .iter()
+            .map(|(_, vm_id, cls)| (*vm_id, cls.clone()))
+            .collect();
+        if singletons.is_empty() && fired_bp_timers.is_empty() && self.bp_host.pending_kill.is_empty() {
+            return;
+        }
+        self.with_live_bp_context(world, physics, mod_runtime, |gp| {
+            gp.bp_host.last_delta_seconds = dt;
+            for (vm_id, cls) in singletons {
+                if !gp.bp_host.is_valid_object(vm_id) {
+                    continue;
+                }
+                let pkg = gp
+                    .bp_singleton_packages
+                    .get(&cls.to_ascii_lowercase())
+                    .cloned();
+                if let Some((fn_name, func)) =
+                    find_bp_class_function(&gp.bp_host, &cls, &["receivetick"])
+                {
+                    let mut args = build_default_bp_args(&func);
+                    if let Some(first) = args.first_mut() {
+                        *first = VmValue::Float(dt);
+                    } else {
+                        args.push(VmValue::Float(dt));
+                    }
+                    let caller = format!("{cls}::{fn_name}");
+                    gp.bp_host.set_active_caller(Some(&caller), pkg.as_deref());
+                    gp.bp_calls_run += 1;
+                    match gp.bp_vm.exec_function(&mut gp.bp_host, vm_id, &func, &mut args) {
+                        Ok(_) => gp.bp_tick_calls_ok += 1,
+                        Err(_) => {
+                            gp.bp_tick_calls_err += 1;
+                            gp.bp_errors += 1;
+                        }
+                    }
+                    gp.bp_host.set_active_caller(None, None);
+                }
+            }
+
+            // Execute any fired Blueprint named timers scheduled via `SetTimer`/`SetTimerByFunctionName`.
+            for &cb_id in fired_bp_timers {
+                let Some((owner_vm, fn_name)) = gp.bp_host.timer_callbacks.get(&cb_id).cloned()
+                else {
+                    continue;
+                };
+                if !gp.bp_host.is_valid_object(owner_vm) {
+                    continue;
+                }
+                let Some(cls) = gp.bp_host.get_class_name(owner_vm) else {
+                    continue;
+                };
+                let fn_lower = fn_name.to_ascii_lowercase();
+                if let Some((_, func)) =
+                    find_bp_class_function(&gp.bp_host, &cls, &[fn_lower.as_str()])
+                {
+                    let mut args = build_default_bp_args(&func);
+                    let caller = format!("{cls}::{fn_name}");
+                    gp.bp_host.set_active_caller(Some(&caller), None);
+                    gp.bp_calls_run += 1;
+                    match gp.bp_vm.exec_function(&mut gp.bp_host, owner_vm, &func, &mut args) {
+                        Ok(_) => gp.bp_timers_fired += 1,
+                        Err(_) => gp.bp_errors += 1,
+                    }
+                    gp.bp_host.set_active_caller(None, None);
+                }
+            }
+
+            let flushed = gp.bp_host.flush_pending_kill();
+            gp.bp_pending_kill_flushed += flushed as u64;
+            gp.bp_host.world.flush_pending_kill();
+        });
+    }
+
+    /// Standalone singleton tick helper (flushes pending-kill on `bp_host`).
     pub fn tick_bp_singletons(&mut self, dt: f32) {
         let singletons: Vec<(VmObjectId, String)> = self
             .bp_singletons
             .iter()
             .map(|(_, vm_id, cls)| (*vm_id, cls.clone()))
             .collect();
+        self.bp_host.last_delta_seconds = dt;
         for (vm_id, cls) in singletons {
-            let func = self
-                .bp_host
-                .classes
-                .get(&cls.to_ascii_lowercase())
-                .and_then(|c| c.functions.get("receivetick").cloned());
-            if let Some(f) = func {
-                self.bp_calls_run += 1;
+            if !self.bp_host.is_valid_object(vm_id) {
+                continue;
+            }
+            if let Some((_, func)) = find_bp_class_function(&self.bp_host, &cls, &["receivetick"]) {
                 let mut args = [VmValue::Float(dt)];
-                if self
+                self.bp_calls_run += 1;
+                match self
                     .bp_vm
-                    .exec_function(&mut self.bp_host, vm_id, &f, &mut args)
-                    .is_err()
+                    .exec_function(&mut self.bp_host, vm_id, &func, &mut args)
                 {
-                    self.bp_errors += 1;
+                    Ok(_) => self.bp_tick_calls_ok += 1,
+                    Err(_) => {
+                        self.bp_tick_calls_err += 1;
+                        self.bp_errors += 1;
+                    }
                 }
             }
         }
+        let flushed = self.bp_host.flush_pending_kill();
+        self.bp_pending_kill_flushed += flushed as u64;
     }
+}
+
+/// Walks the Blueprint class inheritance chain on `host` looking for the first matching function name.
+pub fn find_bp_class_function(
+    host: &ArkNativeHost,
+    class_name: &str,
+    candidates: &[&str],
+) -> Option<(String, Rc<CompiledFunction>)> {
+    let mut cur = Some(class_name.to_ascii_lowercase());
+    for _ in 0..64 {
+        let cls_key = cur?;
+        let def = host.memory.classes.get(&cls_key)?;
+        for &cand in candidates {
+            if let Some(f) = def.functions.get(cand) {
+                return Some((f.name.clone(), Rc::clone(f)));
+            }
+        }
+        cur = def.super_class.as_ref().map(|s| s.to_ascii_lowercase());
+    }
+    None
+}
+
+fn build_default_bp_args(func: &CompiledFunction) -> Vec<VmValue> {
+    func.params
+        .iter()
+        .filter(|p| p.is_parm() && !p.is_return())
+        .map(|p| match p.prop_class.as_str() {
+            "BoolProperty" => VmValue::Bool(false),
+            "ByteProperty" => VmValue::Byte(0),
+            "IntProperty" | "Int8Property" | "Int16Property" | "UInt16Property" | "UInt32Property" => {
+                VmValue::Int(0)
+            }
+            "Int64Property" | "UInt64Property" => VmValue::Int64(0),
+            "FloatProperty" => VmValue::Float(0.0),
+            "DoubleProperty" => VmValue::Double(0.0),
+            "StrProperty" => VmValue::Str(String::new()),
+            "NameProperty" => VmValue::Name("None".into()),
+            "ArrayProperty" => VmValue::Array(Vec::new()),
+            "ObjectProperty" | "WeakObjectProperty" => VmValue::Object(None),
+            "ClassProperty" => VmValue::Class(None),
+            _ => VmValue::None,
+        })
+        .collect()
 }
 
 fn infer_structure_material(lower_class: &str) -> StructureMaterial {
@@ -926,20 +1235,4 @@ fn is_known_engine_class(lower: &str) -> bool {
         "engram",
     ];
     KNOWN_SUBSTRINGS.iter().any(|pat| lower.contains(pat))
-}
-
-/// Registers baseline native ARK server thunks on `ark_bpvm::MemoryHost`.
-fn register_native_server_thunks(host: &mut MemoryHost) {
-    host.register_native("IsDedicatedServer", |_h, _t, _args| Ok(Some(VmValue::Bool(true))));
-    host.register_native("IsServer", |_h, _t, _args| Ok(Some(VmValue::Bool(true))));
-    host.register_native("HasAuthority", |_h, _t, _args| Ok(Some(VmValue::Bool(true))));
-    host.register_native("GetWorldDeltaSeconds", |_h, _t, _args| {
-        Ok(Some(VmValue::Float(1.0 / 30.0)))
-    });
-    host.register_native("PrintString", |h, _t, args| {
-        if let Some(v) = args.first() {
-            h.print_log.push(v.to_string());
-        }
-        Ok(None)
-    });
 }
