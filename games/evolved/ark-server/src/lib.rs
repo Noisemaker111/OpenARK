@@ -13,6 +13,7 @@ pub mod gameplay_world;
 pub mod net_bridge;
 pub mod physics_bridge;
 pub mod rpc_combat;
+pub mod rpc_dinos_cluster;
 pub mod runtime;
 pub mod smoke_client;
 
