@@ -1,14 +1,16 @@
-//! Offscreen frames of the real painters: `TINY_OVERLAY_RENDER_DIR=<dir> cargo test --lib -p ark-render
-//! --profile fast render_panel_pngs -- --ignored`. Composited over a dark scene like a black load screen.
+//! Offscreen frames of the unified join overlay painters:
+//! `TINY_OVERLAY_RENDER_DIR=<dir> cargo test --lib -p ark-render --profile fast render_panel_pngs -- --ignored`.
 
-use super::strip::{JoinSnapshot, JoinTracker, StripView};
-use super::window::{BASE_H, BASE_W, Painter};
-use super::{Counters, StageSizes, View, progress};
-use crate::join_overlay::JoinPhase;
+use ark_contracts::join::{
+    FailureKind, InstallMode, JoinFailure, JoinSnapshot, JoinStage, ModSyncSummary, ModTransferSource,
+    ProgressMetric, StageSubstate, StuckInfo, StuckReason, compute_progress,
+};
+
+use super::strip::StripFrame;
+use super::window::Painter;
 
 const MB: u64 = 1 << 20;
 
-/// Painter surface over a near-black vertical gradient, as PNG bytes.
 fn composite_png(p: &mut Painter) -> Vec<u8> {
     let (w, h) = (p.surface.w as u32, p.surface.h as u32);
     let (pad, ow, oh) = (32u32, w + 64, h + 64);
@@ -17,7 +19,11 @@ fn composite_png(p: &mut Painter) -> Vec<u8> {
     for y in 0..oh {
         for x in 0..ow {
             let bg = [6 + y * 10 / oh, 8 + y * 12 / oh, 12 + y * 16 / oh];
-            let s = if (pad..pad + w).contains(&x) && (pad..pad + h).contains(&y) { px[((y - pad) * w + x - pad) as usize] } else { 0 };
+            let s = if (pad..pad + w).contains(&x) && (pad..pad + h).contains(&y) {
+                px[((y - pad) * w + x - pad) as usize]
+            } else {
+                0
+            };
             let a = s >> 24;
             let ch = [(s >> 16) & 0xff, (s >> 8) & 0xff, s & 0xff];
             for i in 0..3 {
@@ -28,50 +34,178 @@ fn composite_png(p: &mut Painter) -> Vec<u8> {
     png_rgb(ow, oh, &rgb)
 }
 
-fn snap(phase: JoinPhase, map: &str, hide_at_ms: Option<u64>) -> JoinSnapshot {
-    JoinSnapshot { phase, target: "147.135.6.166:7777".into(), map: map.into(), started_ms: 0, hide_at_ms }
-}
+fn demo_frames() -> Vec<(&'static str, StripFrame)> {
+    let mut gd_cold = ProgressMetric {
+        bytes_done: 1_500 * MB,
+        bytes_expected: Some(4_608 * MB),
+        bytes_from_disk: 420 * MB,
+        bytes_from_network: 1_080 * MB,
+        read_bps: 23 * MB,
+        net_bps: 21 * MB,
+        expected_is_estimate: true,
+        ..Default::default()
+    };
+    compute_progress(&mut gd_cold, false);
 
-/// Strip frames driven through the real tracker: `(name, view)`.
-pub(super) fn strip_frames() -> Vec<(&'static str, StripView)> {
-    let mut sizes = StageSizes::default();
-    sizes.record("mods:147.135.6.166:7777", 2_050 * MB, 70_000);
-    sizes.record("map:theisland", 870 * MB, 25_000);
-    let mut out = Vec::new();
-    let c = |served: u64, origin: u64, net: u64| Counters { served: served * MB, from_origin: origin * MB, network: net * MB };
+    let mut gd_warm = ProgressMetric {
+        items_done: 18_400,
+        items_expected: Some(30_800),
+        items_per_sec: 1_450.0,
+        ..Default::default()
+    };
+    compute_progress(&mut gd_warm, false);
 
-    let mut t = JoinTracker::default();
-    let connect = snap(JoinPhase::Connecting, "", None);
-    t.update(3_000, Some(&connect), c(300, 40, 30), &mut sizes);
-    out.push(("strip-1-connecting", t.view(4_000, Some(&connect)).unwrap()));
+    let mut map_p = ProgressMetric {
+        bytes_done: 412 * MB,
+        bytes_expected: Some(870 * MB),
+        bytes_from_disk: 292 * MB,
+        bytes_from_network: 120 * MB,
+        read_bps: 19 * MB,
+        net_bps: 14 * MB,
+        ..Default::default()
+    };
+    compute_progress(&mut map_p, false);
 
-    // The before.png moment: 6 mods, 1:12 in, mostly from the local cache.
-    let mods = snap(JoinPhase::LoadingMods { mod_count: 6 }, "", None);
-    t.update(10_000, Some(&mods), c(300, 40, 30), &mut sizes);
-    for i in 0..=62u64 {
-        t.update(10_000 + i * 1_000, Some(&mods), c(300 + 1_412 * i / 62, 40 + 232 * i / 62, 30 + 170 * i / 62), &mut sizes);
-    }
-    out.push(("strip-2-loading-mods", t.view(72_000, Some(&mods)).unwrap()));
+    let mut mod_p = ProgressMetric {
+        bytes_done: 240 * MB,
+        bytes_expected: Some(600 * MB),
+        bytes_from_network: 240 * MB,
+        read_bps: 18 * MB,
+        net_bps: 18 * MB,
+        items_done: 3,
+        items_expected: Some(8),
+        ..Default::default()
+    };
+    compute_progress(&mut mod_p, false);
 
-    let map = snap(JoinPhase::LoadingMap, "TheIsland", None);
-    t.update(80_000, Some(&map), c(1_712, 272, 210), &mut sizes);
-    for i in 0..=20u64 {
-        t.update(80_000 + i * 1_000, Some(&map), c(1_712 + 412 * i / 20, 272 + 120 * i / 20, 210 + 90 * i / 20), &mut sizes);
-    }
-    out.push(("strip-3-loading-map", t.view(100_000, Some(&map)).unwrap()));
+    let cases = vec![
+        (
+            "1-sync-mods",
+            JoinSnapshot {
+                install_mode: InstallMode::Tiny,
+                target_label: "147.135.6.166:7777".into(),
+                stage: JoinStage::SyncMods,
+                elapsed_ms: 28_000,
+                stage_elapsed_ms: 25_000,
+                progress: mod_p,
+                mods: Some(ModSyncSummary {
+                    ready: 3,
+                    total: 8,
+                    source: ModTransferSource::SteamCmd,
+                    items: Vec::new(),
+                }),
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "2-load-game-data-cold",
+            JoinSnapshot {
+                install_mode: InstallMode::Tiny,
+                target_label: "147.135.6.166:7777".into(),
+                stage: JoinStage::LoadGameData,
+                elapsed_ms: 95_000,
+                stage_elapsed_ms: 65_000,
+                progress: gd_cold,
+                mods: Some(ModSyncSummary {
+                    ready: 8,
+                    total: 8,
+                    source: ModTransferSource::SteamCmd,
+                    items: Vec::new(),
+                }),
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "3-load-game-data-warm",
+            JoinSnapshot {
+                install_mode: InstallMode::Tiny,
+                target_label: "147.135.6.166:7777".into(),
+                stage: JoinStage::LoadGameData,
+                elapsed_ms: 15_000,
+                stage_elapsed_ms: 12_000,
+                progress: gd_warm,
+                mods: Some(ModSyncSummary {
+                    ready: 8,
+                    total: 8,
+                    source: ModTransferSource::AlreadyReady,
+                    items: Vec::new(),
+                }),
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "4-load-map",
+            JoinSnapshot {
+                install_mode: InstallMode::Tiny,
+                target_label: "147.135.6.166:7777".into(),
+                map: Some("TheIsland".into()),
+                stage: JoinStage::LoadMap,
+                elapsed_ms: 140_000,
+                stage_elapsed_ms: 22_000,
+                progress: map_p,
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "5-in-world-mini",
+            JoinSnapshot {
+                install_mode: InstallMode::Tiny,
+                target_label: "147.135.6.166:7777".into(),
+                map: Some("TheIsland".into()),
+                stage: JoinStage::InWorld,
+                elapsed_ms: 162_000,
+                ..Default::default()
+            },
+            true,
+        ),
+        (
+            "6-stuck",
+            JoinSnapshot {
+                install_mode: InstallMode::Tiny,
+                target_label: "147.135.6.166:7777".into(),
+                stage: JoinStage::ConnectServer,
+                substate: StageSubstate::ConnectTicketSigned,
+                elapsed_ms: 25_000,
+                stage_elapsed_ms: 22_000,
+                stuck: Some(StuckInfo {
+                    reason: StuckReason::HandshakeTimeout,
+                    quiet_secs: 22,
+                    summary: "Waiting on server after Steam auth ticket (22s)".into(),
+                    next_step: "Check server availability and password".into(),
+                    top_frames: Vec::new(),
+                }),
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "7-failed-wrong-password",
+            JoinSnapshot {
+                install_mode: InstallMode::Tiny,
+                target_label: "147.135.6.166:7777".into(),
+                stage: JoinStage::Failed,
+                elapsed_ms: 4_000,
+                failure: Some(JoinFailure {
+                    kind: FailureKind::InvalidPassword,
+                    stage: JoinStage::ConnectServer,
+                    summary: "Invalid server password".into(),
+                    next_step: "Check the server password and try joining again".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            false,
+        ),
+    ];
 
-    let spawning = snap(JoinPhase::Spawning, "TheIsland", None);
-    t.update(104_000, Some(&spawning), c(2_124, 392, 300), &mut sizes);
-    t.update(110_000, Some(&spawning), c(2_200, 400, 310), &mut sizes);
-    let done = snap(JoinPhase::Spawning, "TheIsland", Some(112_000));
-    t.update(110_000, Some(&done), c(2_200, 400, 310), &mut sizes);
-    out.push(("strip-4-in-the-world", t.view(110_500, Some(&done)).unwrap()));
-
-    let failed = snap(JoinPhase::Failed { reason: "Server unreachable via A2S".into() }, "", Some(9_000));
-    let mut t2 = JoinTracker::default();
-    t2.update(4_000, Some(&failed), c(0, 0, 0), &mut sizes);
-    out.push(("strip-5-failed", t2.view(4_000, Some(&failed)).unwrap()));
-    out
+    cases
+        .into_iter()
+        .map(|(name, snap, compact)| (name, StripFrame::from_snapshot(&snap, 1.0, compact)))
+        .collect()
 }
 
 #[test]
@@ -79,86 +213,19 @@ pub(super) fn strip_frames() -> Vec<(&'static str, StripView)> {
 fn render_panel_pngs() {
     let dir = std::path::PathBuf::from(std::env::var("TINY_OVERLAY_RENDER_DIR").expect("set TINY_OVERLAY_RENDER_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
-    let island = Some("The Island".to_string());
-    let path = Some("Maps/TheIslandSubMaps/…/AB_A1_Near.umap".to_string());
-    let frames = [
-        ("1-boot-first-run", View { stage_index: 0, map_name: None, title: "Starting ARK".into(),
-            progress: progress(96 * MB, 70 * MB, None, 31.0 * MB as f64, false), elapsed_s: 3,
-            now_path: Some("PrimalEarth/CoreBlueprints/…/PrimalItem_Base.uasset".into()), finished: false, alpha: 1.0, compact: false }, 900),
-        ("2-menu-ready", View { stage_index: 1, map_name: None, title: "Main menu ready".into(),
-            progress: progress(223 * MB, 0, Some(223 * MB), 0.0, true), elapsed_s: 4, now_path: None, finished: true, alpha: 1.0, compact: true }, 0),
-        ("3-loading-island-known-size", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
-            progress: progress(412 * MB, 260 * MB, Some(870 * MB), 18.4 * MB as f64, false), elapsed_s: 23,
-            now_path: path.clone(), finished: false, alpha: 1.0, compact: false }, 700),
-        ("4-loading-island-first-run", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
-            progress: progress(412 * MB, 412 * MB, None, 18.4 * MB as f64, false), elapsed_s: 23,
-            now_path: path, finished: false, alpha: 1.0, compact: false }, 1500),
-        ("6-loading-island-world-on-screen", View { stage_index: 2, map_name: island.clone(), title: "Loading The Island".into(),
-            progress: progress(612 * MB, 300 * MB, Some(870 * MB), 18.4 * MB as f64, false), elapsed_s: 30,
-            now_path: None, finished: false, alpha: 1.0, compact: true }, 700),
-        ("5-in-the-world", View { stage_index: 3, map_name: island, title: "Welcome to The Island".into(),
-            progress: progress(870 * MB, 300 * MB, Some(870 * MB), 0.0, true), elapsed_s: 48, now_path: None, finished: true, alpha: 1.0, compact: true }, 0),
-    ];
-    let strips = strip_frames();
+    let frames = demo_frames();
     for scale in [1.0f32, 1.3] {
-        let mut p = Painter::new(scale, BASE_W as f32, BASE_H as f32).expect("GDI surfaces");
-        let mut mini = Painter::new(scale, super::ministrip::MINI_W, super::ministrip::MINI_H).expect("GDI surfaces");
-        for (name, v, anim) in &frames {
-            // Compact views are what the window draws as the top strip.
-            let (kind, painter) = if v.compact { ("mini", &mut mini) } else { ("panel", &mut p) };
-            if v.compact {
-                super::ministrip::paint_mini(painter, v, *anim);
+        let mut sp = Painter::new(scale, super::strippaint::STRIP_W, super::strippaint::STRIP_H).expect("strip surface");
+        let mut mp = Painter::new(scale, super::ministrip::MINI_W, super::ministrip::MINI_H).expect("mini surface");
+        for (name, frame) in &frames {
+            if frame.compact {
+                super::ministrip::paint_mini(&mut mp, frame, 700);
+                std::fs::write(dir.join(format!("overlay-{name}@{scale}x.png")), composite_png(&mut mp)).unwrap();
             } else {
-                painter.paint(v, *anim);
+                super::strippaint::paint_strip(&mut sp, frame, 700);
+                std::fs::write(dir.join(format!("overlay-{name}@{scale}x.png")), composite_png(&mut sp)).unwrap();
             }
-            std::fs::write(dir.join(format!("{kind}-{name}@{scale}x.png")), composite_png(painter)).unwrap();
         }
-        let mut sp = Painter::new(scale, super::strippaint::STRIP_W, super::strippaint::STRIP_H).expect("GDI surfaces");
-        for (name, v) in &strips {
-            super::strippaint::paint_strip(&mut sp, v, 700);
-            std::fs::write(dir.join(format!("{name}@{scale}x.png")), composite_png(&mut sp)).unwrap();
-        }
-        // Mod download panel with fake mods (Stage 23.8 proof frame).
-        let mv = fake_mod_view();
-        let mut mp = Painter::new(scale, BASE_W as f32, super::modpaint::height_units(&mv)).expect("GDI surfaces");
-        super::modpaint::paint_mods(&mut mp, &mv, 700);
-        std::fs::write(dir.join(format!("panel-mods-fake@{scale}x.png")), composite_png(&mut mp)).unwrap();
-    }
-}
-
-fn fake_mod_view() -> crate::mod_panel::ModView {
-    use crate::mod_panel::model::ModRow;
-    let row = |id: u64, title: &str, status: u32, got: u64, total: u64, stalled: bool| ModRow {
-        id,
-        title: title.to_string(),
-        status,
-        got,
-        total,
-        frac: (total > 0).then(|| (got as f32 / total as f32).min(0.99)),
-        stalled,
-    };
-    crate::mod_panel::ModView {
-        rows: vec![
-            row(731604991, "Boat Mods", 5, 412_000_000, 870_000_000, false),
-            row(1404697612, "Some Big Dinos", 5, 96_000_000, 300_000_000, false),
-            row(885273935, "Plochemicals", 6, 0, 0, false),
-            row(889745138, "Awesome SpyGlass", 4, 0, 0, false),
-            row(761959008, "Peekaboo", 1, 54_000_000, 54_000_000, false),
-            row(924578205, "Structures Plus", 1, 900_000_000, 900_000_000, false),
-            row(555000111, "Slow Workshop Pack", 5, 12_000_000, 240_000_000, true),
-        ],
-        ready: 2,
-        total_mods: 7,
-        done_bytes: 1_474_000_000,
-        total_bytes: Some(2_364_000_000),
-        frac: Some(0.62),
-        bytes_per_sec: 18_400_000.0,
-        eta_s: Some(49),
-        stalled: false,
-        finished: false,
-        alpha: 1.0,
-        elapsed_s: 38,
-        title: "Installing mods".to_string(),
     }
 }
 

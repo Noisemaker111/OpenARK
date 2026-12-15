@@ -1,25 +1,21 @@
-//! The Tiny panel's own Win32 thread: a layered, click-through, never-activating popup
-//! centred over the game window (same pattern as `join_overlay`, its own code so that
-//! module stays untouched). Painted into a premultiplied BGRA DIB; text via GDI on a scratch
-//! DIB whose coverage becomes alpha. 20 Hz while visible, 5 Hz while hidden.
+//! The single unified in-game join overlay thread: one layered, click-through, never-activating
+//! popup over the game window, rendering purely from `JoinSnapshot` for both Tiny and Full
+//! installs. Painted into a premultiplied BGRA DIB; text via GDI on a scratch DIB whose
+//! coverage becomes alpha. 20 Hz while visible, 5 Hz while hidden.
 
 use core::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
-use super::{STAGE_LABELS, View, bar_captions, fmt_duration};
+use super::strip::StripFrame;
 use crate::ue::wide;
-
-pub(super) const BASE_W: i32 = 640;
-pub(super) const BASE_H: i32 = 240;
 
 // OpenARK palette (installer `gui/paint.rs`): 0xRRGGBB.
 pub(super) const BG: u32 = 0x09171e;
 const BORDER: u32 = 0x2b4d59;
 const TRACK: u32 = 0x173640;
 pub(super) const INK: u32 = 0xedf8fa;
-pub(super) const INK_MUTED: u32 = 0x8fa8b3;
 pub(super) const MUTED: u32 = 0xa7bfc7;
 pub(super) const DIM: u32 = 0x6f8f99;
 pub(super) const CYAN: u32 = 0x61ecf3;
@@ -41,12 +37,12 @@ pub(crate) fn ensure_thread() {
     }
     STOP_EVENT.store(ev.expose_provenance(), Ordering::Release);
     let ev_val = ev.expose_provenance();
-    match std::thread::Builder::new().name("ark-tiny-overlay".into()).spawn(move || thread_main(std::ptr::with_exposed_provenance_mut(ev_val))) {
+    match std::thread::Builder::new().name("openark-join-overlay".into()).spawn(move || thread_main(std::ptr::with_exposed_provenance_mut(ev_val))) {
         Ok(h) => {
             if let Ok(mut g) = THREAD.lock() {
                 *g = Some(h);
             }
-            crate::log("tiny_overlay: loading panel thread started");
+            crate::log("join/overlay: unified overlay thread started");
         }
         Err(_) => {
             unsafe { CloseHandle(ev) };
@@ -56,7 +52,7 @@ pub(crate) fn ensure_thread() {
     }
 }
 
-pub(super) fn stop_thread() {
+pub(crate) fn stop_thread() {
     let ev: *mut c_void = std::ptr::with_exposed_provenance_mut(STOP_EVENT.load(Ordering::Acquire));
     if !ev.is_null() {
         unsafe { SetEvent(ev) };
@@ -289,10 +285,10 @@ struct Placement {
 /// The panel sits directly above the game window in z-order, so other apps cover it like
 /// they cover the game. A game thread blocked in a map load gets a DWM "Ghost" stand-in;
 /// when that has focus the panel goes topmost so it stays over the ghost.
-fn placement(cached: &mut usize, own: [*mut c_void; 2]) -> Option<Placement> {
+fn placement(cached: &mut usize, own: *mut c_void) -> Option<Placement> {
     let mut game: *mut c_void = std::ptr::with_exposed_provenance_mut(*cached);
     if game.is_null() || unsafe { IsWindow(game) } == 0 {
-        game = find_game_window(own[0]);
+        game = find_game_window(own);
         *cached = game.expose_provenance();
     }
     if game.is_null() || unsafe { IsIconic(game) } != 0 {
@@ -307,13 +303,13 @@ fn placement(cached: &mut usize, own: [*mut c_void; 2]) -> Option<Placement> {
     if !fg.is_null() {
         unsafe { GetWindowThreadProcessId(fg, &mut pid) };
     }
-    let focused = fg == game || (pid == std::process::id() && !own.contains(&fg)) || (!fg.is_null() && class_name(fg) == "Ghost");
+    let focused = fg == game || (pid == std::process::id() && fg != own) || (!fg.is_null() && class_name(fg) == "Ghost");
     if focused {
         return Some(Placement { rect: r, insert_after: None });
     }
     const GW_HWNDPREV: u32 = 3;
     let mut above = unsafe { GetWindow(game, GW_HWNDPREV) };
-    while !above.is_null() && own.contains(&above) {
+    while !above.is_null() && above == own {
         above = unsafe { GetWindow(above, GW_HWNDPREV) };
     }
     // Null = the game is the top non-topmost window: HWND_TOP (0).
@@ -417,12 +413,7 @@ pub(super) fn round_rect(d: &mut Dib, x: f32, y: f32, w: f32, h: f32, r: f32, c:
     }
 }
 
-/// Shared bar (track + fill, or indeterminate glide) used by both panels.
-pub(super) fn paint_bar(p: &mut Painter, bx: f32, by: f32, bw: f32, bh: f32, frac: Option<f32>, finished: bool, anim_ms: u64) {
-    paint_bar_in(p, (bx, by, bw, bh), frac, finished, anim_ms, CYAN);
-}
-
-/// [`paint_bar`] with a fill colour (the join strip goes red on failure).
+/// Bar (track + fill, or indeterminate glide) with fill colour.
 pub(super) fn paint_bar_in(p: &mut Painter, rect: (f32, f32, f32, f32), frac: Option<f32>, finished: bool, anim_ms: u64, fill: u32) {
     let (bx, by, bw, bh) = rect;
     let sc = p.scale;
@@ -465,7 +456,6 @@ pub(super) fn circle(d: &mut Dib, cx: f32, cy: f32, rad: f32, c: u32, a: u32) {
 }
 
 pub(super) struct Fonts {
-    pub(super) title: *mut c_void,
     pub(super) body: *mut c_void,
     pub(super) body_bold: *mut c_void,
     pub(super) small: *mut c_void,
@@ -478,13 +468,13 @@ impl Fonts {
     fn new(s: f32) -> Self {
         let face = wide("Segoe UI");
         let f = |px: f32, weight: i32| unsafe { CreateFontW(-(px * s).round() as i32, 0, 0, 0, weight, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr()) };
-        Self { title: f(26.0, 600), body: f(15.0, 400), body_bold: f(14.0, 600), small: f(13.0, 400), caps: f(12.0, 700), head: f(18.0, 600) }
+        Self { body: f(15.0, 400), body_bold: f(14.0, 600), small: f(13.0, 400), caps: f(12.0, 700), head: f(18.0, 600) }
     }
 }
 
 impl Drop for Fonts {
     fn drop(&mut self) {
-        for f in [self.title, self.body, self.body_bold, self.small, self.caps, self.head] {
+        for f in [self.body, self.body_bold, self.small, self.caps, self.head] {
             if !f.is_null() {
                 unsafe { DeleteObject(f) };
             }
@@ -492,16 +482,13 @@ impl Drop for Fonts {
     }
 }
 
-const DT_CENTER: u32 = 0x0001;
 const DT_RIGHT: u32 = 0x0002;
 const DT_VCENTER: u32 = 0x0004;
 const DT_SINGLELINE: u32 = 0x0020;
 const DT_NOPREFIX: u32 = 0x0800;
-const DT_PATH_ELLIPSIS: u32 = 0x4000;
 const DT_END_ELLIPSIS: u32 = 0x8000;
 pub(super) const LEFT: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
 pub(super) const RIGHT: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_RIGHT;
-pub(super) const CENTER: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_CENTER | DT_END_ELLIPSIS;
 
 pub(super) struct Painter {
     pub(super) scale: f32,
@@ -518,21 +505,17 @@ impl Painter {
         Some(Self { scale, surface: Dib::new(w, h)?, scratch: Dib::new(w, h)?, fonts: Fonts::new(scale), units_w, units_h })
     }
 
-    pub(super) fn units_h(&self) -> f32 {
-        self.units_h
-    }
-
     pub(super) fn surface_mut(&mut self) -> &mut Dib {
         &mut self.surface
     }
 
-    /// Panel chrome shared by both panels: border ring, surface, cyan hairline.
-    pub(super) fn clear_panel(&mut self, w: f32, h: f32) {
+    /// Panel chrome: border ring, surface, accent hairline.
+    pub(super) fn clear_panel(&mut self, w: f32, h: f32, accent: u32) {
         let sc = self.scale;
         self.surface.px().fill(0);
         round_rect(&mut self.surface, 0.0, 0.0, w * sc, h * sc, 16.0 * sc, BORDER, 250);
         round_rect(&mut self.surface, sc, sc, (w - 2.0) * sc, (h - 2.0) * sc, 15.0 * sc, BG, 246);
-        round_rect(&mut self.surface, 28.0 * sc, sc, (w - 56.0) * sc, 2.0 * sc, sc, CYAN, 170);
+        round_rect(&mut self.surface, 28.0 * sc, sc, (w - 56.0) * sc, 2.0 * sc, sc, accent, 170);
     }
 
     fn s(&self, v: f32) -> f32 {
@@ -591,68 +574,6 @@ impl Painter {
                 let a = ((p >> 16) & 0xFF).max((p >> 8) & 0xFF).max(p & 0xFF);
                 dst[i] = over(dst[i], c, a);
             }
-        }
-    }
-
-    pub(super) fn paint(&mut self, v: &View, anim_ms: u64) {
-        let (w, h) = (BASE_W as f32, self.units_h);
-        let sc = self.scale;
-        self.clear_panel(w, h);
-
-        let f = (self.fonts.caps, self.fonts.small, self.fonts.body, self.fonts.body_bold, self.fonts.title);
-        self.text(f.0, "TINY STREAMING  ·  FROM STEAM", self.rect(28.0, 16.0, 420.0, 38.0), LEFT, CYAN);
-        self.text(f.1, &fmt_duration(v.elapsed_s), self.rect(480.0, 16.0, w - 28.0, 38.0), RIGHT, MUTED);
-
-        // Stage row: four dots joined by lines, labels underneath.
-        let col = (w - 56.0) / 4.0;
-        let dot_y = 60.0;
-        for i in 0..4 {
-            let cx = 28.0 + col * i as f32 + col / 2.0;
-            if i < 3 {
-                let done = i < v.stage_index;
-                let c = if done { CYAN_DONE } else { LINE };
-                round_rect(&mut self.surface, (cx + 10.0) * sc, (dot_y - 1.0) * sc, (col - 20.0) * sc, 2.0 * sc, sc, c, 255);
-            }
-            let (dot, label_c, font) = match i.cmp(&v.stage_index) {
-                std::cmp::Ordering::Less => (CYAN_DONE, MUTED, f.1),
-                std::cmp::Ordering::Equal => (CYAN, INK, f.3),
-                std::cmp::Ordering::Greater => (LINE, DIM, f.1),
-            };
-            if i == v.stage_index && !v.finished {
-                let pulse = 0.5 + 0.5 * ((anim_ms % 1600) as f32 / 1600.0 * std::f32::consts::TAU).sin();
-                circle(&mut self.surface, cx * sc, dot_y * sc, 10.0 * sc, CYAN, (40.0 + 50.0 * pulse) as u32);
-            }
-            circle(&mut self.surface, cx * sc, dot_y * sc, 6.0 * sc, dot, 255);
-            if i > v.stage_index {
-                circle(&mut self.surface, cx * sc, dot_y * sc, 4.0 * sc, BG, 255);
-            }
-            let label = match (i, &v.map_name) {
-                (2, Some(m)) => format!("Loading {m}"),
-                _ => STAGE_LABELS[i].to_string(),
-            };
-            let r = self.rect(cx - col / 2.0 + 2.0, dot_y + 12.0, cx + col / 2.0 - 2.0, dot_y + 32.0);
-            self.text(font, &label, r, CENTER, label_c);
-        }
-
-        // Title and the big bar.
-        self.text(f.4, &v.title, self.rect(28.0, 104.0, w - 28.0, 140.0), LEFT, INK);
-        paint_bar(self, 28.0, 148.0, w - 56.0, 14.0, v.progress.frac, v.finished, anim_ms);
-        let (left, right) = bar_captions(&v.progress, v.finished);
-        self.text(f.2, &left, self.rect(28.0, 168.0, 380.0, 190.0), LEFT, INK);
-        self.text(f.2, &right, self.rect(340.0, 168.0, w - 28.0, 190.0), RIGHT, MUTED);
-
-        // What's being fetched, and where it came from.
-        round_rect(&mut self.surface, 28.0 * sc, 200.0 * sc, (w - 56.0) * sc, sc, 0.0, LINE, 255);
-        let now = match &v.now_path {
-            Some(p) => format!("Now  {p}"),
-            None if v.finished => "Ready".to_string(),
-            None => "Waiting for the game…".to_string(),
-        };
-        self.text(f.1, &now, self.rect(28.0, 208.0, 420.0, 228.0), LEFT | DT_PATH_ELLIPSIS, MUTED);
-        if let Some(share) = v.progress.steam_share {
-            let pct = (share * 100.0).round() as u32;
-            let s = format!("Steam {pct}%  ·  cache {}%", 100 - pct.min(100));
-            self.text(f.1, &s, self.rect(420.0, 208.0, w - 28.0, 228.0), RIGHT, DIM);
         }
     }
 }
@@ -742,8 +663,8 @@ fn thread_main(stop: *mut c_void) {
     const PM_REMOVE: u32 = 1;
 
     let hinst = unsafe { GetModuleHandleW(std::ptr::null()) };
-    let class_w = wide(&format!("ArkTinyOverlayV1_{}", crate::host::payload_version()));
-    let title_w = wide("ARK Tiny loading");
+    let class_w = wide(&format!("OpenArkJoinOverlayV1_{}", crate::host::payload_version()));
+    let title_w = wide("OpenARK Join Status");
     let wc = WndClassExW {
         cb_size: std::mem::size_of::<WndClassExW>() as u32,
         style: 0,
@@ -759,31 +680,37 @@ fn thread_main(stop: *mut c_void) {
         h_icon_sm: std::ptr::null_mut(),
     };
     if unsafe { RegisterClassExW(&wc) } == 0 {
-        crate::log("tiny_overlay: RegisterClassExW failed");
+        crate::log("join/overlay: RegisterClassExW failed");
         return;
     }
-    let create = || unsafe {
+    // ONE layered window for all join/loading states (never two competing windows).
+    let hwnd = unsafe {
         let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
         let null = std::ptr::null_mut();
-        CreateWindowExW(ex, class_w.as_ptr(), title_w.as_ptr(), WS_POPUP, 0, 0, BASE_W, BASE_H, null, null, hinst, null)
+        CreateWindowExW(
+            ex,
+            class_w.as_ptr(),
+            title_w.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            super::strippaint::STRIP_W as i32,
+            super::strippaint::STRIP_H as i32,
+            null,
+            null,
+            hinst,
+            null,
+        )
     };
-    let (panel_hwnd, strip_hwnd) = (create(), create());
-    if panel_hwnd.is_null() || strip_hwnd.is_null() {
-        unsafe {
-            for h in [panel_hwnd, strip_hwnd].into_iter().filter(|h| !h.is_null()) {
-                DestroyWindow(h);
-            }
-            UnregisterClassW(class_w.as_ptr(), hinst);
-        }
+    if hwnd.is_null() {
+        unsafe { UnregisterClassW(class_w.as_ptr(), hinst) };
         return;
     }
-    let layer = |hwnd| Layer { hwnd, painter: None, visible: false, topmost: true };
-    let (mut panel, mut strip) = (layer(panel_hwnd), layer(strip_hwnd));
+    let mut layer = Layer { hwnd, painter: None, visible: false, topmost: true };
     let mut game: usize = 0;
     let t0 = std::time::Instant::now();
     loop {
-        let busy = panel.visible || strip.visible;
-        let wait = unsafe { MsgWaitForMultipleObjects(1, &stop, 0, if busy { 50 } else { 200 }, QS_ALLINPUT) };
+        let wait = unsafe { MsgWaitForMultipleObjects(1, &stop, 0, if layer.visible { 50 } else { 200 }, QS_ALLINPUT) };
         if wait == 0 || crate::host::is_deactivated() {
             break;
         }
@@ -795,76 +722,38 @@ fn thread_main(stop: *mut c_void) {
             }
         }
         let now = crate::diag::elapsed_ms();
-        let frames = super::poll(now);
-        // Never draw the centred mod panel alongside the top join strip (one panel only).
-        let mods = crate::mod_panel::view(now).filter(|_| frames.strip.is_none());
-        let Some(place) = placement(&mut game, [panel_hwnd, strip_hwnd]) else {
-            panel.hide();
-            strip.hide();
+        let frame = crate::join::overlay_state(now).map(|s| StripFrame::from_overlay_state(&s));
+        let Some(frame) = frame else {
+            layer.hide();
+            continue;
+        };
+        let Some(place) = placement(&mut game, hwnd) else {
+            layer.hide();
             continue;
         };
         let r = place.rect;
         let (gw, gh) = (r.right - r.left, r.bottom - r.top);
         let anim = t0.elapsed().as_millis() as u64;
 
-        // Centred: the mod download panel wins over the stage panel, which is centred only on a
-        // full-screen loading step (`View::compact` draws it in the top layer instead).
-        let (big, mini) = match &frames.panel {
-            Some(v) if v.compact => (None, Some(v)),
-            other => (other.as_ref(), None),
+        let (units, top_units) = if frame.compact {
+            ((super::ministrip::MINI_W, super::ministrip::MINI_H), super::ministrip::MINI_TOP)
+        } else {
+            ((super::strippaint::STRIP_W, super::strippaint::STRIP_H), super::strippaint::STRIP_TOP)
         };
-        let units = match (&mods, big) {
-            (Some(mv), _) => Some((BASE_W as f32, super::modpaint::height_units(mv))),
-            (None, Some(_)) => Some((BASE_W as f32, BASE_H as f32)),
-            _ => None,
-        };
-        match units {
-            Some(units) => {
-                let centre = |pw: i32, ph: i32| (r.left + (gw - pw) / 2, r.top + ((gh - ph) as f32 * 0.55) as i32);
-                panel.draw(&place, fit_scale(gw, gh, units), units, centre, |p| match (&mods, big) {
-                    (Some(mv), _) => {
-                        super::modpaint::paint_mods(p, mv, anim);
-                        mv.alpha
-                    }
-                    (None, Some(v)) => {
-                        p.paint(v, anim);
-                        v.alpha
-                    }
-                    _ => 0.0,
-                });
+        let scale = fit_scale(gw, gh, units);
+        let pos = move |pw: i32, _ph: i32| (r.left + (gw - pw) / 2, r.top + (top_units * scale) as i32);
+        layer.draw(&place, scale, units, pos, |p| {
+            if frame.compact {
+                super::ministrip::paint_mini(p, &frame, anim);
+            } else {
+                super::strippaint::paint_strip(p, &frame, anim);
             }
-            None => panel.hide(),
-        }
-
-        // Top: the join strip, else the stage panel's compact strip.
-        let top_at = |units: (f32, f32), top_units: f32| {
-            let scale = fit_scale(gw, gh, units);
-            (scale, move |pw: i32, _ph: i32| (r.left + (gw - pw) / 2, r.top + (top_units * scale) as i32))
-        };
-        match (&frames.strip, mini) {
-            (Some(sv), _) => {
-                let units = (super::strippaint::STRIP_W, super::strippaint::STRIP_H);
-                let (scale, top) = top_at(units, super::strippaint::STRIP_TOP);
-                strip.draw(&place, scale, units, top, |p| {
-                    super::strippaint::paint_strip(p, sv, anim);
-                    sv.alpha
-                });
-            }
-            (None, Some(v)) => {
-                let units = (super::ministrip::MINI_W, super::ministrip::MINI_H);
-                let (scale, top) = top_at(units, super::ministrip::MINI_TOP);
-                strip.draw(&place, scale, units, top, |p| {
-                    super::ministrip::paint_mini(p, v, anim);
-                    v.alpha
-                });
-            }
-            (None, None) => strip.hide(),
-        }
+            frame.alpha
+        });
     }
-    drop((panel.painter.take(), strip.painter.take()));
+    drop(layer.painter.take());
     unsafe {
-        DestroyWindow(panel_hwnd);
-        DestroyWindow(strip_hwnd);
+        DestroyWindow(hwnd);
         UnregisterClassW(class_w.as_ptr(), hinst);
     }
 }

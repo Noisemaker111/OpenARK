@@ -1,6 +1,7 @@
-//! `<ark-stream cache>/stage-sizes.json`: how many bytes each Tiny stage read last time,
-//! keyed `boot`, `map:<key>` (e.g. `map:theisland`) and, for server joins (`strip.rs`),
-//! `mods:<server>` and `world:<key>`. The next run uses it as the bar's total.
+//! `<ark-stream cache>/stage-sizes.json`: how many bytes and assets each join/load stage used
+//! last time, keyed `boot`, `gamedata:<mod_hash>`, `map:<key>` (e.g. `map:theisland`), and
+//! `moddl:<server>`. The next run uses it as the bar's exact expected total (cold runs before
+//! a record use `ark_contracts::join::cold_baseline` marked as an estimate).
 
 use std::collections::BTreeMap;
 use std::io;
@@ -9,15 +10,22 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 pub const FILE_NAME: &str = "stage-sizes.json";
-/// A recorded size below this is no total to show (the bar goes indeterminate): with the files
-/// unpacked on disk a stage reads almost nothing through the stream.
+/// A recorded byte size below this is ignored as a byte total (warm unpacked runs read
+/// almost nothing through the stream VFS and automatically switch to asset-based progress).
 pub const MIN_EXPECTED_BYTES: u64 = 1 << 20;
+/// Minimum recorded assets for an item-based total.
+pub const MIN_EXPECTED_ASSETS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageSize {
-    /// Bytes the game read through the stream VFS during the stage.
+    /// Bytes the game read through the stream VFS (or downloaded) during the stage.
+    #[serde(default)]
     pub bytes: u64,
+    /// Assets opened (`loadfix` `assets_opened` delta) during the stage.
+    #[serde(default)]
+    pub assets: u64,
     /// Wall time of the stage the last time it ran.
+    #[serde(default)]
     pub ms: u64,
 }
 
@@ -30,7 +38,7 @@ pub struct StageSizes {
 const VERSION: u32 = 1;
 
 impl StageSizes {
-    /// Missing, unreadable or other-version files start empty (bars go indeterminate).
+    /// Missing, unreadable or other-version files start empty.
     pub fn load(path: &Path) -> Self {
         std::fs::read(path)
             .ok()
@@ -56,15 +64,20 @@ impl StageSizes {
         self.stages.get(key).copied()
     }
 
-    /// The bar's total for a step: its last recorded bytes, if big enough to mean anything.
+    /// The bar's expected byte total for a step, if big enough to mean anything.
     pub fn expected(&self, key: &str) -> Option<u64> {
         self.get(key).map(|s| s.bytes).filter(|&b| b >= MIN_EXPECTED_BYTES)
     }
 
-    /// Latest run wins, however small: the game's read set for a stage is stable, a patch can
-    /// change it, and unpacking files to disk shrinks what the stream sees.
-    pub fn record(&mut self, key: &str, bytes: u64, ms: u64) {
+    /// The bar's expected asset total for a step (used on warm unpacked & Full runs).
+    pub fn expected_assets(&self, key: &str) -> Option<u64> {
+        self.get(key).map(|s| s.assets).filter(|&a| a >= MIN_EXPECTED_ASSETS)
+    }
+
+    /// Latest run wins: the game's read set for a stage is stable, a patch can change it,
+    /// and unpacking files to disk shrinks stream bytes while keeping asset counts accurate.
+    pub fn record_with_assets(&mut self, key: &str, bytes: u64, assets: u64, ms: u64) {
         self.version = VERSION;
-        self.stages.insert(key.to_string(), StageSize { bytes, ms });
+        self.stages.insert(key.to_string(), StageSize { bytes, assets, ms });
     }
 }
