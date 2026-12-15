@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "ark-gameplay"
+version = "0.1.0"
+edition = "2024"
+description = "Core ASE C++ gameplay systems (status/stats, combat/armor/taming, inventory/items/crafting/engrams, structures/tribes/decay, buffs, spawners/supply crates) verified against ShooterGameServer.pdb"
+
+[dependencies]
+ark-package = { path = "../ark-package" }
+ark-save = { path = "../ark-save" }
+ue-archive = { path = "../ue-archive" }
+
+[lints.rust]
+warnings = "deny"
