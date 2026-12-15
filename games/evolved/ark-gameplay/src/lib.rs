@@ -27,6 +27,7 @@
 
 pub mod buffs;
 pub mod combat;
+pub mod combat_full;
 pub mod inventory;
 pub mod save_bridge;
 pub mod spawners;
