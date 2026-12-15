@@ -15,9 +15,9 @@
 //!   and the outgoing server remains live on the exact same ports with its original `OWNINGID`).
 
 use crate::gate::{
-    HANDOVER_SAVE_DONE, HANDOVER_SAVE_REQ, HANDOVER_THAW_REQ, HandoverDirection, HandoverLock,
-    RELEASE_SOCKETS_REQ, SOCKETS_RELEASED, StandbyGate, StandbyMode, StandbyRequest,
-    query_a2s_owning_id, wait_for_owning_id_cutover,
+    A2sProbeResult, HANDOVER_SAVE_DONE, HANDOVER_SAVE_REQ, HANDOVER_THAW_REQ,
+    HandoverDirection, HandoverLock, RELEASE_SOCKETS_REQ, SOCKETS_RELEASED, StandbyGate,
+    StandbyMode, StandbyRequest, query_a2s_owning_id, wait_for_owning_id_cutover,
 };
 use crate::handoff::{
     FaultInjection, HandoffPolicy, SaveCensus, census_from_save, stage_handoff_bundle,
@@ -318,15 +318,14 @@ pub fn run_live_soak(mut cfg: SoakConfig) -> Result<SoakSummary, String> {
         Some(current_steam_id),
         Duration::from_secs(60),
     )?;
-    let status0 = rcon_client_command(
+    // RCON may lag the A2S cutover under heavy parallel load: poll instead of one shot.
+    wait_for_rcon_reply(
         rcon_addr,
         &cfg.rcon_password,
         "ServerStatus",
-        Duration::from_secs(5),
+        &[format!("owning_id={current_steam_id}")],
+        Duration::from_secs(10),
     )?;
-    if !status0.contains(&format!("owning_id={current_steam_id}")) {
-        return Err(format!("initial ServerStatus unexpected: {status0}"));
-    }
 
     let mut round_metrics = Vec::with_capacity(cfg.rounds);
     let mut rollback_proof: Option<RollbackProof> = None;
@@ -448,22 +447,20 @@ pub fn run_live_soak(mut cfg: SoakConfig) -> Result<SoakSummary, String> {
             Duration::from_secs(15),
         )?;
 
-        let rcon_status = rcon_client_command(
+        // Post-swap RCON may lag the A2S cutover under heavy parallel load: poll both commands.
+        wait_for_rcon_reply(
             rcon_addr,
             &cfg.rcon_password,
             "ServerStatus",
-            Duration::from_secs(5),
+            &[format!("owning_id={next_steam_id}")],
+            Duration::from_secs(10),
         )?;
-        if !rcon_status.contains(&format!("owning_id={next_steam_id}")) {
-            return Err(format!(
-                "round {round}: post-swap RCON ServerStatus did not reflect new owning_id={next_steam_id}: {rcon_status}"
-            ));
-        }
-        let _ = rcon_client_command(
+        wait_for_rcon_reply(
             rcon_addr,
             &cfg.rcon_password,
             "ListPlayers",
-            Duration::from_secs(5),
+            &[],
+            Duration::from_secs(10),
         )?;
         let total_swap_ms = t_swap.elapsed().as_secs_f64() * 1_000.0;
 
@@ -687,17 +684,33 @@ fn run_injected_fault_rollback(
     let _ = atomic_write_str(&outgoing_ctrl_dir.join(HANDOVER_THAW_REQ), "thaw\n");
 
     // Verify outgoing server is STILL live on (port, query_port, rcon_port) with original OWNINGID & PID!
-    let a2s_still = query_a2s_owning_id(query_addr, Duration::from_secs(2))?;
-    let rcon_still = rcon_client_command(
+    // The thaw above is only a control-dir file: the outgoing child polls it asynchronously
+    // (and may be descheduled under heavy parallel `check.ts` load), so a single immediate
+    // `ServerStatus` query can still report `frozen=true`. Poll with a bounded retry until the
+    // child observes the thaw and reports `frozen=false` under its original identity.
+    let rcon_result = wait_for_rcon_reply(
         rcon_addr,
         &cfg.rcon_password,
         "ServerStatus",
-        Duration::from_secs(5),
-    )?;
-    let still_same_owner = a2s_still.owning_id == outgoing_owning_id
-        && rcon_still.contains(&format!("pid={outgoing_pid}"))
-        && rcon_still.contains(&format!("owning_id={outgoing_owning_id}"))
-        && rcon_still.contains("frozen=false");
+        &[
+            format!("pid={outgoing_pid}"),
+            format!("owning_id={outgoing_owning_id}"),
+            "frozen=false".to_string(),
+        ],
+        Duration::from_secs(2),
+    );
+    if let Err(e) = &rcon_result {
+        eprintln!("rollback RCON check: {e}");
+    }
+    // A loopback UDP packet can likewise drop or lag under load: poll A2S the same way.
+    let (a2s_probe, a2s_err) =
+        wait_for_a2s_owning_id(query_addr, outgoing_owning_id, Duration::from_secs(2));
+    if !a2s_err.is_empty() {
+        eprintln!("rollback A2S check: {a2s_err}");
+    }
+    let still_same_owner = rcon_result.is_ok()
+        && matches!(&a2s_probe, Some(p) if p.owning_id == outgoing_owning_id);
+    let a2s_still_owning_id = a2s_probe.as_ref().map_or(0, |p| p.owning_id);
 
     let _ = std::fs::remove_dir_all(&export_dir);
     let _ = std::fs::remove_dir_all(&staged_dir);
@@ -709,7 +722,7 @@ fn run_injected_fault_rollback(
         standby_pid: ready.pid,
         standby_aborted_cleanly,
         outgoing_pid_preserved: outgoing_pid,
-        outgoing_owning_id_preserved: a2s_still.owning_id,
+        outgoing_owning_id_preserved: a2s_still_owning_id,
         rollback_ms: t0.elapsed().as_secs_f64() * 1_000.0,
         passed: standby_aborted_cleanly && still_same_owner,
     })
@@ -816,6 +829,89 @@ fn request_socket_release(ctrl_dir: &Path, timeout: Duration) -> Result<(), Stri
         "outgoing node did not release sockets within {:.1} s",
         timeout.as_secs_f64()
     ))
+}
+
+/// Polls an RCON command every 10 ms until its reply contains every needle, bounded by
+/// `timeout`. A single-shot query races a child that has not yet polled its control dir (or
+/// whose RCON thread is descheduled under parallel load) and intermittently fails the soak on
+/// a healthy server. Each attempt gets at most 500 ms of connect/read timeout.
+fn wait_for_rcon_reply(
+    rcon_addr: SocketAddr,
+    password: &str,
+    cmd: &str,
+    needles: &[String],
+    timeout: Duration,
+) -> Result<String, String> {
+    let deadline = Instant::now() + timeout;
+    let mut last = String::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let attempt = remaining.min(Duration::from_millis(500));
+        match rcon_client_command(rcon_addr, password, cmd, attempt) {
+            Ok(reply) => {
+                if needles.iter().all(|n| reply.contains(n.as_str())) {
+                    return Ok(reply);
+                }
+                last = format!("{cmd} reply missing expected text: {reply}");
+            }
+            Err(e) => last = e,
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10).min(remaining));
+    }
+    Err(format!(
+        "timed out after {:.1} s waiting for RCON {cmd}: {last}",
+        timeout.as_secs_f64()
+    ))
+}
+
+/// Polls A2S every 10 ms until `OWNINGID == expected`, bounded by `timeout`, so a single
+/// dropped or delayed loopback UDP reply under parallel load cannot fail a healthy server.
+/// Returns the last probe seen (`None` if every query failed) and the last diagnostic
+/// (empty when the expected owning id was observed).
+fn wait_for_a2s_owning_id(
+    query_addr: SocketAddr,
+    expected: u64,
+    timeout: Duration,
+) -> (Option<A2sProbeResult>, String) {
+    let deadline = Instant::now() + timeout;
+    let mut last_probe: Option<A2sProbeResult> = None;
+    let mut last_err = String::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let attempt = Duration::from_millis(150).min(remaining);
+        match query_a2s_owning_id(query_addr, attempt) {
+            Ok(probe) => {
+                if probe.owning_id == expected {
+                    return (Some(probe), String::new());
+                }
+                last_err = format!("OWNINGID still {} (want {expected})", probe.owning_id);
+                last_probe = Some(probe);
+            }
+            Err(e) => last_err = e,
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10).min(remaining));
+    }
+    if last_err.is_empty() {
+        last_err = format!(
+            "no A2S reply from {query_addr} within {:.1} s",
+            timeout.as_secs_f64()
+        );
+    }
+    (last_probe, last_err)
 }
 
 fn pick_free_udp_port(bind_ip: &str) -> Result<u16, String> {
