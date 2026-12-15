@@ -345,6 +345,8 @@ pub mod stock_rpc_indices {
     pub const CLIENT_SET_CAMERA_MODE: u32 = 71;
     pub const CLIENT_SET_HUD: u32 = 74;
     pub const CLIENT_SET_VIEW_TARGET: u32 = 75;
+    /// `APlayerController::ClientTravelInternal` (`Idx=82`, flags `0x01820cc0`).
+    pub const CLIENT_TRAVEL_INTERNAL: u32 = 82;
     pub const SERVER_ACKNOWLEDGE_POSSESSION: u32 = 89;
     pub const SERVER_CHECK_CLIENT_POSSESSION: u32 = 92;
     pub const SERVER_NOTIFY_LOADED_WORLD: u32 = 94;
@@ -365,6 +367,8 @@ pub mod stock_rpc_indices {
     pub const CLIENT_FINISHED_RECEIVING_ACTOR_ITEMS: u32 = 141;
     pub const CLIENT_NOTIFY_UNLOCKED_ENGRAM: u32 = 169;
     pub const CLIENT_REMOVE_ACTOR_ITEM: u32 = 190;
+    /// `AShooterPlayerController::ClientRunLocalConsoleCommand` (`Idx=195`, flags `0x01020cc0`).
+    pub const CLIENT_RUN_LOCAL_CONSOLE_COMMAND: u32 = 195;
     pub const CLIENT_SET_HUD_AND_INIT_UI_SCENES: u32 = 208;
     pub const CLIENT_START_RECEIVING_ACTOR_ITEMS: u32 = 217;
     pub const CLIENT_UPDATE_ITEM_QUANTITY: u32 = 228;
@@ -503,6 +507,22 @@ const ITEM_NET_ID_FIELDS: &[StockRpcSubField] = &[
     StockRpcSubField { name: "ItemID2", prop_class: "UInt32Property", detail: "-", elem_size: 4 },
 ];
 
+const GUID_FIELDS: &[StockRpcSubField] = &[
+    StockRpcSubField { name: "A", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "B", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "C", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "D", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+];
+const RPC_PARAMS_CLIENTRUNLOCALCONSOLECOMMAND: &[StockRpcParam] = &[
+    StockRpcParam { name: "Command", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
+    StockRpcParam { name: "bWriteToLog", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTTRAVELINTERNAL: &[StockRpcParam] = &[
+    StockRpcParam { name: "URL", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
+    StockRpcParam { name: "TravelType", prop_class: "ByteProperty", detail: "4:ETravelType", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "bSeamless", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "MapPackageGuid", prop_class: "StructProperty", detail: "Guid", elem_size: 16, struct_fields: GUID_FIELDS },
+];
 const RPC_PARAMS_CLIENTSETCAMERAMODE: &[StockRpcParam] = &[
     StockRpcParam { name: "NewCamMode", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
 ];
@@ -1082,6 +1102,7 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 71, name: "ClientSetCameraMode", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETCAMERAMODE },
     StockRpcSpec { field_net_index: 74, name: "ClientSetHUD", owner_class: "/Script/Engine.PlayerController", flags: 0x05020cc0, params: RPC_PARAMS_CLIENTSETHUD },
     StockRpcSpec { field_net_index: 75, name: "ClientSetViewTarget", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETVIEWTARGET },
+    StockRpcSpec { field_net_index: 82, name: "ClientTravelInternal", owner_class: "/Script/Engine.PlayerController", flags: 0x01820cc0, params: RPC_PARAMS_CLIENTTRAVELINTERNAL },
     StockRpcSpec { field_net_index: 89, name: "ServerAcknowledgePossession", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERACKNOWLEDGEPOSSESSION },
     StockRpcSpec { field_net_index: 92, name: "ServerCheckClientPossession", owner_class: "/Script/Engine.PlayerController", flags: 0x80220c40, params: RPC_PARAMS_SERVERCHECKCLIENTPOSSESSION },
     StockRpcSpec { field_net_index: 94, name: "ServerNotifyLoadedWorld", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc1, params: RPC_PARAMS_SERVERNOTIFYLOADEDWORLD },
@@ -1100,6 +1121,7 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 141, name: "ClientFinishedReceivingActorItems", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTFINISHEDRECEIVINGACTORITEMS },
     StockRpcSpec { field_net_index: 169, name: "ClientNotifyUnlockedEngram", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTNOTIFYUNLOCKEDENGRAM },
     StockRpcSpec { field_net_index: 190, name: "ClientRemoveActorItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTREMOVEACTORITEM },
+    StockRpcSpec { field_net_index: 195, name: "ClientRunLocalConsoleCommand", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTRUNLOCALCONSOLECOMMAND },
     StockRpcSpec { field_net_index: 208, name: "ClientSetHUDAndInitUIScenes", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETHUDANDINITUISCENES },
     StockRpcSpec { field_net_index: 217, name: "ClientStartReceivingActorItems", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSTARTRECEIVINGACTORITEMS },
     StockRpcSpec { field_net_index: 228, name: "ClientUpdateItemQuantity", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTUPDATEITEMQUANTITY },

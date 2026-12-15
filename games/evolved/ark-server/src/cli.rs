@@ -73,6 +73,10 @@ pub struct LaunchConfig {
     /// Standby handover directory (`--standby-dir <dir>`): boot into standby without binding live
     /// ports, write `ready` JSON, wait for `go`/`abort`, reload fresh delta save, then bind & tick.
     pub standby_dir: Option<PathBuf>,
+    /// Panel handover state dir (`--state-dir <path>`): where `live-reconnect.txt`,
+    /// `handover-players.req`, and `handover-thaw.req` are polled (see
+    /// `ark_contracts::handover`). Defaults to `--standby-dir`'s parent when omitted.
+    pub state_dir: Option<PathBuf>,
     /// Explicit 64-bit Steam gameserver `OWNINGID` (`--steam-id <u64>`).
     pub steam_id: Option<u64>,
     /// Max seconds to wait parked at the standby gate before timing out (default `600`).
@@ -133,6 +137,7 @@ impl Default for LaunchConfig {
             smoke_client: false,
             no_sleep: false,
             standby_dir: None,
+            state_dir: None,
             steam_id: None,
             standby_timeout_secs: 600,
             parity_out: None,
@@ -196,6 +201,10 @@ impl LaunchConfig {
                     "standby-dir" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
                         cfg.standby_dir = Some(PathBuf::from(v));
+                    }
+                    "state-dir" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.state_dir = Some(PathBuf::from(v));
                     }
                     "steam-id" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
@@ -354,6 +363,17 @@ impl LaunchConfig {
         Some(shooter_game.join("Saved"))
     }
 
+    /// Resolves the handover state dir (`--state-dir`, or `--standby-dir`'s parent directory).
+    pub fn resolved_state_dir(&self) -> Option<PathBuf> {
+        if let Some(dir) = &self.state_dir {
+            return Some(dir.clone());
+        }
+        self.standby_dir
+            .as_ref()
+            .and_then(|d| d.parent().map(PathBuf::from))
+            .filter(|d| !d.as_os_str().is_empty())
+    }
+
     /// Resolves the effective INI config directory (`--config-dir` or `<ShooterGame>/Saved/Config/LinuxServer`).
     pub fn resolved_config_dir(&self) -> Option<PathBuf> {
         if let Some(dir) = &self.config_dir {
@@ -464,6 +484,7 @@ impl LaunchConfig {
            --physics-max-submaps <N>    Cap number of submaps decoded for physics/navmesh\n\
            --navmesh-max-tiles <N>      Cap cooked RecastNavMesh tiles decoded into ark-ai (default 1024)\n\
            --standby-dir <dir>          Boot into standby gate (ready -> go/abort -> live takeover)\n\
+           --state-dir <dir>            Handover state dir (live-reconnect/handover-players polling; default: --standby-dir parent)\n\
            --steam-id <u64>             Override 64-bit Steam OWNINGID advertised in A2S/standby\n\
            --parity-start-world <secs>  Fast-advance world clock & spawners to synchronized start_world\n\
            --parity-waypoints <x,y,z;>  Explicit semicolon-separated [x,y,z] parity route waypoints\n\
@@ -637,4 +658,32 @@ pub fn parse_parity_waypoints(raw: &str) -> Result<Vec<[f32; 3]>, String> {
         return Err("--parity-waypoints must contain at least one x,y,z waypoint".into());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_dir_flag_parses_and_defaults_to_standby_parent() {
+        let cfg = LaunchConfig::parse_args([
+            "TheIsland?listen",
+            "--standby-dir",
+            "/srv/ark/maps/TheIsland/handover",
+            "--state-dir",
+            "/srv/ark/maps/TheIsland",
+        ])
+        .unwrap();
+        assert_eq!(cfg.resolved_state_dir(), Some(PathBuf::from("/srv/ark/maps/TheIsland")));
+
+        let cfg = LaunchConfig::parse_args([
+            "TheIsland?listen",
+            "--standby-dir=/srv/ark/maps/TheIsland/handover",
+        ])
+        .unwrap();
+        assert_eq!(cfg.resolved_state_dir(), Some(PathBuf::from("/srv/ark/maps/TheIsland")));
+
+        let cfg = LaunchConfig::parse_args(["TheIsland?listen"]).unwrap();
+        assert_eq!(cfg.resolved_state_dir(), None);
+    }
 }

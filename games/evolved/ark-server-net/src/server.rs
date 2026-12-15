@@ -1787,6 +1787,56 @@ impl DedicatedNetServer {
         )
     }
 
+    /// Sends stock `AShooterPlayerController::ClientRunLocalConsoleCommand` (`FieldNetIndex = 195`,
+    /// `Command: StrProperty, bWriteToLog: BoolProperty`) so the client executes a local console
+    /// command (used for the seamless-handover `arkmods reconnect <line>` instruction).
+    pub fn send_client_run_local_console_command(
+        &mut self,
+        connection_id: u32,
+        pc_guid: NetworkGuid,
+        command: &str,
+        write_to_log: bool,
+    ) -> Result<(), String> {
+        self.send_client_rpc(
+            connection_id,
+            pc_guid,
+            "ClientRunLocalConsoleCommand",
+            &[PropValue::Str(command.to_string()), PropValue::Bool(write_to_log)],
+        )
+    }
+
+    /// Sends stock `APlayerController::ClientTravelInternal` (`FieldNetIndex = 82`,
+    /// `URL: StrProperty, TravelType: ByteProperty(4:ETravelType), bSeamless: BoolProperty,
+    /// MapPackageGuid: FGuid/4xInt`) so a vanilla client travels to `url` (used for the
+    /// seamless-handover reconnect of clients without the OpenARK payload).
+    pub fn send_client_travel(
+        &mut self,
+        connection_id: u32,
+        pc_guid: NetworkGuid,
+        url: &str,
+        travel_type: u8,
+        seamless: bool,
+        package_guid: [i32; 4],
+    ) -> Result<(), String> {
+        let guid = PropValue::Struct(
+            package_guid
+                .iter()
+                .map(|&v| PropValue::Int32(v))
+                .collect::<Vec<_>>(),
+        );
+        self.send_client_rpc(
+            connection_id,
+            pc_guid,
+            "ClientTravelInternal",
+            &[
+                PropValue::Str(url.to_string()),
+                PropValue::Byte(travel_type),
+                PropValue::Bool(seamless),
+                guid,
+            ],
+        )
+    }
+
     /// Sends `UPrimalInventoryComponent::NetAddItemToSlot` (`FieldNetIndex = 6`) on the
     /// character's inventory subobject so the item appears in the client's HUD hotbar slot `0..9`.
     #[allow(clippy::too_many_arguments)]
