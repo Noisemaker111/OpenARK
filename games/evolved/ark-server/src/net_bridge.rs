@@ -257,6 +257,9 @@ pub enum ServerRpcCategory {
     /// Movement/chat/tribe governance/admin/UI/camera/state acks -> explicit typed handlers
     /// in `runtime.rs` (plus the dedicated `PendingRpc` routes registered below).
     Other,
+    /// Tribe/alliance governance, tribe log, MOTD, admin auth/exec, emote/paint
+    /// (Stage 88.56) -> `TribeSocialRpcDispatcher`.
+    TribeSocial,
 }
 
 /// Classifies one stock server RPC name into its live dispatcher category.
@@ -265,6 +268,21 @@ pub fn classify_server_rpc(name: &str) -> ServerRpcCategory {
     if name.contains("MultiUse") || name.contains("NetExec") || name.contains("DataSetRPC") {
         return ServerRpcCategory::Bp;
     }
+    // Stage 88.56 tribe/social/admin surface before the generic Dino/Inventory
+    // substring routes (`ServerTribeRequest*`, MOTD, emote/paint names carry
+    // none of those substrings, so ordering is safe either way).
+    if name.contains("Tribe")
+        || name.contains("Alliance")
+        || name == "CheckCheatsPassword"
+        || name == "ServerExec"
+        || name.contains("MessageOFTheDay")
+        || name.contains("MessageOfTheDay")
+        || name == "PlayEmoteAnimation"
+        || name == "InitCharacterPainting"
+        || name == "ServerPaint"
+    {
+        return ServerRpcCategory::TribeSocial;
+    }
     // Dino/cluster before generic Transfer/Upload verbs (cluster transfer surface).
     if name.contains("Dino")
         || name.contains("Whistle")
@@ -272,6 +290,10 @@ pub fn classify_server_rpc(name: &str) -> ServerRpcCategory {
         || name.contains("Cryopod")
         || name.contains("Taming")
         || name.contains("DownloadTransferredPlayer")
+        || name.contains("UploadCurrentCharacter")
+        || name.contains("UploadCharater")
+        || name.contains("LoadUploadedCharacters")
+        || name.contains("RequestDownloadPlayerCharacter")
         || name.contains("LaunchMountedDino")
         || name.contains("PrepareMountedDino")
         || name.contains("RemovePassenger")
@@ -540,6 +562,9 @@ pub struct LiveDispatchers {
     pub tribes: ark_gameplay::structures::TribeRegistry,
     pub combat: crate::rpc_combat::CombatRpcDispatcher,
     pub dinos: crate::rpc_dinos_cluster::DinoClusterRpcDispatcher,
+    /// Stage 88.56 tribe/alliance governance, tribe log, MOTD, admin auth/exec,
+    /// emote/paint. Shares `tribes` (above) as the membership store.
+    pub tribe_social: crate::rpc_tribe_social::TribeSocialRpcDispatcher,
     pub bp: crate::bp_rpc_bridge::BpRpcBridge,
     /// RPCs dispatched per name (all categories).
     pub handled_counts: HashMap<String, u64>,
@@ -626,6 +651,7 @@ impl LiveDispatchers {
             dinos: crate::rpc_dinos_cluster::DinoClusterRpcDispatcher::new(
                 ark_gameplay::dinos_breeding_cluster::ClusterTransferService::default(),
             ),
+            tribe_social: crate::rpc_tribe_social::TribeSocialRpcDispatcher::new(None),
             bp: crate::bp_rpc_bridge::BpRpcBridge::new(),
             handled_counts: HashMap::new(),
             events_emitted: 0,
@@ -752,6 +778,268 @@ impl LiveDispatchers {
             .tribe_of(player as ark_gameplay::structures::PlayerId)
             .unwrap_or(0)
             .max(0) as u64
+    }
+
+    /// Stage 88.56: real `ClientSetArkTributeLimits` payload (stock params
+    /// `LimitItems,LimitDinos,LimitCharacters,MaxItems,MaxDinos,MaxCharacters`)
+    /// derived from the live cluster config: `NoTributeDownloads` zeroes all
+    /// maxima, otherwise the stock 50-slot caps apply.
+    pub fn ark_tribute_limits_payload(&self) -> String {
+        let blocked = self.dinos.cluster.config.no_tribute_downloads;
+        let element_blocked = !self.dinos.cluster.config.allow_element_transfer;
+        let max_items = if blocked { 0 } else { ark_gameplay::dinos_breeding_cluster::CLUSTER_MAX_ITEM_SLOTS_PER_PLAYER as i32 };
+        let max_dinos = if blocked { 0 } else { 50 };
+        let max_chars = if blocked { 0 } else { 50 };
+        format!(
+            "ClientSetArkTributeLimits:limitItems={blocked},limitDinos={blocked},limitCharacters={blocked},maxItems={max_items},maxDinos={max_dinos},maxCharacters={max_chars},allowElementTransfer={}",
+            !element_blocked
+        )
+    }
+
+    /// Uploaded-dino listing payload (`ClientUploadedDinosLoaded` data):
+    /// sorted `key|species|level|dragWeight|expiry` entries from the live
+    /// cluster store (never an empty placeholder when uploads exist).
+    pub fn uploaded_dinos_listing_payload(&self) -> String {
+        let mut entries: Vec<(&String, &ark_gameplay::dinos_breeding_cluster::DinoUpload)> =
+            self.dinos.cluster.store.dinos.iter().collect();
+        entries.sort_by(|a, b| a.0.cmp(b.0));
+        let body = entries
+            .iter()
+            .map(|(k, u)| format!("{}|{}|{}|{}|{}", k, u.snapshot.dino.species, u.snapshot.dino.level.max(1), u.snapshot.dino.drag_weight, u.uploaded_at))
+            .collect::<Vec<_>>()
+            .join(";");
+        format!("ClientUploadedDinosLoaded:count={};{body}", entries.len())
+    }
+
+    pub fn uploaded_characters_listing_payload(&self) -> String {
+        let mut ids: Vec<u64> = self.dinos.cluster.store.survivors.keys().copied().collect();
+        ids.sort_unstable();
+        let body = ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(";");
+        format!("ClientUploadedCharactersLoaded:count={};{body}", ids.len())
+    }
+
+    /// Stage 88.56 boss-teleport gate (obelisk terminal `ServerMultiUse` path):
+    /// builds the candidate from live state — tribe members in `combat.players`
+    /// plus the tribe's tamed dinos with their real `drag_weight` — validates
+    /// 10 players / 20 dinos / `DragWeight <= 560` via
+    /// `ark_gameplay::validate_boss_entry`, and only then starts the arena
+    /// teleport countdown. Returns the typed events (also queued outbound).
+    pub fn handle_boss_teleport(&mut self, connection_id: u32, now: f64) -> Vec<crate::rpc_dinos_cluster::DinoClusterClientEvent> {
+        use crate::rpc_dinos_cluster::DinoClusterClientEvent as E;
+        let player = u64::from(connection_id.max(1));
+        let tribe = self.tribes.tribe_of(player as ark_gameplay::structures::PlayerId);
+        let mut player_ids: Vec<u64> = self
+            .combat
+            .players
+            .keys()
+            .copied()
+            .filter(|id| tribe.is_some_and(|t| self.tribes.tribe_of(*id as ark_gameplay::structures::PlayerId) == Some(t)))
+            .collect();
+        if player_ids.is_empty() {
+            player_ids.push(player);
+        }
+        player_ids.sort_unstable();
+        let dinos: Vec<(u64, f32)> = self
+            .dinos
+            .dinos
+            .iter()
+            .filter(|d| d.tamed && tribe.is_some_and(|t| t.max(0) as u64 == d.tribe_id))
+            .map(|d| (d.id, d.drag_weight))
+            .collect();
+        let candidate = ark_gameplay::dinos_breeding_cluster::BossEntryCandidate { player_ids, dinos };
+        if let Err(e) = ark_gameplay::dinos_breeding_cluster::validate_boss_entry(&candidate) {
+            let reason = format!("{e:?}");
+            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(format!("ClientMessage:BossTeleportRejected:{reason}"))));
+            return vec![E::Rejected { reason }];
+        }
+        let evs = self.dinos.handle(crate::rpc_dinos_cluster::DinoClusterRequest::BossTeleport { now });
+        for e in &evs {
+            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::DinoCluster(e.clone())));
+        }
+        self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(format!(
+            "BossTeleportStarted:players={},dinos={},maxDragWeight<={}",
+            candidate.player_ids.len(),
+            candidate.dinos.len(),
+            ark_gameplay::dinos_breeding_cluster::BOSS_MAX_DRAG_WEIGHT_PER_DINO
+        ))));
+        evs
+    }
+
+    /// Stage 88.56: positional wire-arg translation for the tribe/social/admin
+    /// surface into [`crate::rpc_tribe_social::TribeSocialRpcDispatcher`].
+    /// Param indices cite `gen_layouts.rs` order per RPC (see module docs in
+    /// `rpc_tribe_social.rs`); missing args are logged rejections, never zeros.
+    fn handle_tribe_social_rpc(&mut self, connection_id: u32, player: u64, rpc_name: &str, args: &[PropValue], now: f64) -> u64 {
+        use crate::rpc_tribe_social::{TribeGovernmentState, TribeSocialClientEvent as E, TribeSocialRequest as R};
+        self.tribe_social.note_online(player);
+        let gov_from_arg0 = |args: &[PropValue]| -> Option<TribeGovernmentState> {
+            match args.first() {
+                Some(PropValue::Struct(fields)) if fields.len() >= 5 => {
+                    let n = |i: usize| match fields.get(i) {
+                        Some(PropValue::Int32(v)) => Some(*v),
+                        Some(PropValue::UInt32(v)) => Some(*v as i32),
+                        _ => None,
+                    };
+                    Some(TribeGovernmentState {
+                        pin_code_mode: n(0)?,
+                        dino_ownership_mode: n(1)?,
+                        structure_ownership_mode: n(2)?,
+                        dino_taming_mode: n(3)?,
+                        dino_unclaim_admin_only: n(4)?,
+                    })
+                }
+                Some(PropValue::Int32(v)) => {
+                    // Int form (`ServerRequestSetTribeGovernment`): bitmask
+                    // bit0=PIN, bit1=DinoOwnership, bit2=StructureOwnership,
+                    // bit3=DinoTaming, bit4=DinoUnclaimAdminOnly.
+                    let bit = |b: i32| (v >> b) & 1;
+                    Some(TribeGovernmentState {
+                        pin_code_mode: bit(0),
+                        dino_ownership_mode: bit(1),
+                        structure_ownership_mode: bit(2),
+                        dino_taming_mode: bit(3),
+                        dino_unclaim_admin_only: bit(4),
+                    })
+                }
+                _ => None,
+            }
+        };
+        let mut reject: Option<String> = None;
+        let req: Option<R> = if rpc_name.contains("PromotePlayerInMyTribe") {
+            match arg_i32_at(args, 0) { Some(i) => Some(R::PromoteByIndex { caller: player, player_index: i }), None => { reject = Some("PromotePlayerInMyTribe missing PlayerIndexInTribe Int@0".into()); None } }
+        } else if rpc_name.contains("DemotePlayerInMyTribe") {
+            match arg_i32_at(args, 0) { Some(i) => Some(R::DemoteByIndex { caller: player, player_index: i }), None => { reject = Some("DemotePlayerInMyTribe missing PlayerIndexInTribe Int@0".into()); None } }
+        } else if rpc_name.contains("RemovePlayerIndexFromMyTribe") {
+            match arg_i32_at(args, 0) { Some(i) => Some(R::KickByIndex { caller: player, player_index: i }), None => { reject = Some("RemovePlayerIndexFromMyTribe missing PlayerIndexInTribe Int@0".into()); None } }
+        } else if rpc_name.contains("TransferOwnershipInMyTribe") {
+            match arg_i32_at(args, 0) { Some(i) => Some(R::TransferOwnershipByIndex { caller: player, player_index: i }), None => { reject = Some("TransferOwnership missing PlayerIndexInTribe Int@0".into()); None } }
+        } else if rpc_name.contains("RenameTribe") {
+            match arg_str_at(args, 0) { Some(s) => Some(R::RenameTribe { caller: player, new_name: s }), None => { reject = Some("RenameTribe missing name Str@0".into()); None } }
+        } else if rpc_name.contains("SetTribeGovernment") {
+            match gov_from_arg0(args) { Some(g) => Some(R::SetGovernment { caller: player, government: g }), None => { reject = Some("SetTribeGovernment missing TribeGovernment Struct/Int@0".into()); None } }
+        } else if rpc_name.contains("SetTribeMemberGroupRank") {
+            match (arg_i32_at(args, 0), arg_i32_at(args, 1)) {
+                (Some(i), Some(g)) => Some(R::SetMemberGroupRank { caller: player, player_index: i, rank_group_index: g }),
+                _ => { reject = Some("SetTribeMemberGroupRank missing PlayerIndexInTribe@0/RankGroupIndex@1".into()); None }
+            }
+        } else if rpc_name.contains("TribeRequestAddRankGroup") {
+            match arg_str_at(args, 0) { Some(s) => Some(R::AddRankGroup { caller: player, group_name: s }), None => { reject = Some("AddRankGroup missing GroupName Str@0".into()); None } }
+        } else if rpc_name.contains("TribeRequestApplyRankGroupSettings") {
+            let idx = arg_i32_at(args, 0);
+            let settings = arg_str_at(args, 1).or_else(|| match args.get(1) {
+                Some(PropValue::Struct(fields)) => {
+                    let nums: Vec<String> = fields.iter().filter_map(|f| match f { PropValue::Int32(v) => Some(v.to_string()), PropValue::UInt32(v) => Some(v.to_string()), _ => None }).collect();
+                    (!nums.is_empty()).then(|| nums.join(","))
+                }
+                _ => None,
+            });
+            match (idx, settings) {
+                (Some(i), Some(s)) => Some(R::ApplyRankGroupSettings { caller: player, rank_group_index: i, settings: s }),
+                _ => { reject = Some("ApplyRankGroupSettings missing RankGroupIndex@0/newGroupSettings@1".into()); None }
+            }
+        } else if rpc_name.contains("TribeRequestRemoveRankGroup") {
+            match arg_i32_at(args, 0) { Some(i) => Some(R::RemoveRankGroup { caller: player, rank_group_index: i }), None => { reject = Some("RemoveRankGroup missing RankGroupIndex Int@0".into()); None } }
+        } else if rpc_name.contains("TribeRequestNewAlliance") {
+            match arg_str_at(args, 0) {
+                Some(name) => {
+                    let caller_tribe = self.tribes.tribe_of(player as ark_gameplay::structures::PlayerId);
+                    let mut others: Vec<ark_gameplay::structures::TribeId> = self.tribes.tribes.keys().copied().filter(|t| Some(*t) != caller_tribe).collect();
+                    others.sort_unstable();
+                    match others.first().copied() {
+                        Some(target) => Some(R::NewAlliance { caller: player, alliance_name: name, target_tribe: target }),
+                        None => { reject = Some("NewAlliance: no target tribe exists on the server".into()); None }
+                    }
+                }
+                None => { reject = Some("NewAlliance missing AllianceName Str@0".into()); None }
+            }
+        } else if rpc_name.contains("RequestLeaveAlliance") {
+            match arg_u32_at(args, 0) { Some(id) => Some(R::LeaveAlliance { caller: player, alliance_id: id }), None => { reject = Some("LeaveAlliance missing AllianceID U32@0".into()); None } }
+        } else if rpc_name.contains("PromoteAllianceMember") {
+            match (arg_u32_at(args, 0), arg_u32_at(args, 1)) {
+                (Some(a), Some(m)) => Some(R::PromoteAllianceMember { caller: player, alliance_id: a, member_id: m }),
+                _ => { reject = Some("PromoteAllianceMember missing AllianceID@0/MemberID@1".into()); None }
+            }
+        } else if rpc_name.contains("RemoveAllianceMember") {
+            match (arg_u32_at(args, 0), arg_u32_at(args, 1)) {
+                (Some(a), Some(m)) => Some(R::RemoveAllianceMember { caller: player, alliance_id: a, member_id: m }),
+                _ => { reject = Some("RemoveAllianceMember missing AllianceID@0/MemberID@1".into()); None }
+            }
+        } else if rpc_name.contains("RequestCreateNewTribe") {
+            match (arg_str_at(args, 0), gov_from_arg0(&args[1.min(args.len())..])) {
+                (Some(name), Some(g)) => Some(R::CreateTribe { player, name, government: g }),
+                (Some(name), None) if args.len() < 2 => Some(R::CreateTribe { player, name, government: TribeGovernmentState::default() }),
+                _ => { reject = Some("CreateNewTribe missing TribeName Str@0/TribeGovernment Struct@1".into()); None }
+            }
+        } else if rpc_name.contains("RequestLeaveTribe") {
+            Some(R::LeaveTribe { player })
+        } else if rpc_name.contains("RequestTribeLog") {
+            Some(R::RequestTribeLog { player, now })
+        } else if rpc_name.contains("RequestMyTribeOnlineList") {
+            Some(R::RequestOnlineList { player })
+        } else if rpc_name == "CheckCheatsPassword" {
+            match arg_str_at(args, 0) { Some(s) => Some(R::CheckCheatsPassword { player, password: s }), None => { reject = Some("CheckCheatsPassword missing pass Str@0".into()); None } }
+        } else if rpc_name == "ServerExec" || rpc_name == "ServerCheat" {
+            match arg_str_at(args, 0) { Some(s) => Some(R::ServerExec { player, command: s }), None => { reject = Some("ServerExec missing Msg Str@0".into()); None } }
+        } else if rpc_name.contains("SetMessageOfTheDay") || rpc_name.contains("SetMessageOFTheDay") {
+            match arg_str_at(args, 0) { Some(s) => Some(R::SetMotd { player, message: s }), None => { reject = Some("SetMessageOfTheDay missing Message Str@0".into()); None } }
+        } else if rpc_name.contains("ReadMessageOFTheDay") {
+            Some(R::ReadMotd { player })
+        } else if rpc_name.contains("GetMessageOfTheDay") {
+            Some(R::GetMotd { player })
+        } else if rpc_name.contains("ShowMessageOfTheDay") {
+            Some(R::ShowMotd { player })
+        } else if rpc_name == "PlayEmoteAnimation" {
+            match arg_byte_at(args, 0).or_else(|| arg_i32_at(args, 0).and_then(|v| u8::try_from(v).ok())) {
+                Some(i) => Some(R::PlayEmote { player, emote_index: i }),
+                None => { reject = Some("PlayEmoteAnimation missing EmoteIndex Byte@0".into()); None }
+            }
+        } else if rpc_name == "InitCharacterPainting" {
+            match arg_guid_at(args, 0) {
+                Some(g) => Some(R::InitPainting { player, char_id: u64::from(g.0) }),
+                None => { reject = Some("InitCharacterPainting missing Char Object@0".into()); None }
+            }
+        } else if rpc_name == "ServerPaint" {
+            let structure_id = arg_guid_at(args, 0).map(|g| u64::from(g.0));
+            let paint_count = match args.get(1) { Some(PropValue::Array(v)) => v.len() as u32, _ => 0 };
+            let last_batch = arg_bool_at(args, 2).unwrap_or(false);
+            match structure_id {
+                Some(sid) => Some(R::Paint { player, structure_id: sid, paint_count, last_batch }),
+                None => { reject = Some("ServerPaint missing Structure Object@0".into()); None }
+            }
+        } else {
+            // Other TribeSocial-classified names (tribe war etc.) keep the
+            // explicit remaining-handler accounting, not a silent zero.
+            self.note_rejection(connection_id, rpc_name, "no tribe/social dispatcher op for this RPC");
+            return 0;
+        };
+        if let Some(reason) = reject {
+            self.note_rejection(connection_id, rpc_name, &reason);
+            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(format!("ClientMessage:{reason}"))));
+            return 1;
+        }
+        let Some(req) = req else { return 0 };
+        let evs = self.tribe_social.handle(req, &mut self.tribes);
+        let n = evs.len() as u64;
+        for e in &evs {
+            let text = match e {
+                E::TribeLogLine { tribe_id, line } => format!("ClientReceiveTribeLog:tribe={tribe_id}:{line}"),
+                E::TribeLogStarted { tribe_id } => format!("ClientStartReceivingTribeLog:tribe={tribe_id}"),
+                E::TribeLogEnded { tribe_id } => format!("ClientEndReceivingTribeLog:tribe={tribe_id}"),
+                E::TribeOnlineList { tribe_id, player_ids } => format!("ClientReceiveMyTribeOnlineList:tribe={tribe_id}:count={}:{player_ids:?}", player_ids.len()),
+                E::Motd { message } => format!("ClientGetMessageOfTheDay:{message}"),
+                E::AdminAuthenticated { player: p } => format!("ClientMessage:AdminAuthenticated:player={p}"),
+                E::AdminPasswordRejected { player: p } => format!("ClientMessage:AdminPasswordRejected:player={p}"),
+                E::ServerExecExecuted { command, output, .. } => format!("ClientMessage:ServerExec:{command} -> {output}"),
+                E::AllianceInvite { alliance_id, name, from, to } => format!("ClientInviteToAlliance:alliance={alliance_id}:name={name}:from={from}:to={to}"),
+                other => format!("{}:{other:?}", other.client_rpc_name()),
+            };
+            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(text)));
+            if let E::MemberInvited { invitee, .. } = e {
+                self.outbound.push_back((*invitee as u32, crate::live_world_sync::OutboundClientEvent::BpNotification(format!("SendTribeInviteData:{e:?}"))));
+            }
+        }
+        self.events_emitted += n;
+        n
     }
 
     fn ensure_combatant(&mut self, connection_id: u32) {
@@ -1529,8 +1817,29 @@ impl LiveDispatchers {
                         Some(r) => {
                             let evs = self.dinos.handle(r);
                             let n = evs.len() as u64;
+                            // Stage 88.56: real obelisk listing/tribute payloads
+                            // beside the typed events (stock sends the listing
+                            // structs + `ClientSetArkTributeLimits` on open).
+                            let payloads: Vec<String> = if rpc_name.contains("LoadUploadedDinos") {
+                                vec![self.uploaded_dinos_listing_payload(), self.ark_tribute_limits_payload()]
+                            } else if rpc_name.contains("LoadUploadedCharacters") {
+                                vec![self.uploaded_characters_listing_payload(), self.ark_tribute_limits_payload()]
+                            } else if rpc_name.contains("UploadDino") {
+                                vec!["ClientOnArkTributeItemsAdded:dinos".to_string(), self.uploaded_dinos_listing_payload()]
+                            } else if rpc_name.contains("DownloadDino") || rpc_name.contains("RequestDownloadDino") {
+                                vec!["ClientDownloadDinoRequestFinished:success=true".to_string(), self.uploaded_dinos_listing_payload()]
+                            } else if rpc_name.contains("UploadCurrentCharacter") || rpc_name.contains("UploadCharater") {
+                                vec!["ClientOnArkTributeItemsAdded:character+items".to_string(), self.ark_tribute_limits_payload()]
+                            } else if rpc_name.contains("ArkTribute") {
+                                vec![self.ark_tribute_limits_payload()]
+                            } else {
+                                Vec::new()
+                            };
                             for e in evs {
                                 self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::DinoCluster(e)));
+                            }
+                            for p in payloads {
+                                self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(p)));
                             }
                             n
                         }
@@ -1538,6 +1847,7 @@ impl LiveDispatchers {
                     }
                 }
             }
+            ServerRpcCategory::TribeSocial => self.handle_tribe_social_rpc(connection_id, player, rpc_name, args, now),
             ServerRpcCategory::Other => 0,
         };
         self.events_emitted += events;
@@ -1780,7 +2090,7 @@ impl NetworkRuntime {
             let effective_pw = if rcon_password.is_empty() {
                 "openark-native-rcon".to_string()
             } else {
-                rcon_password
+                rcon_password.clone()
             };
             let rcon_bind = format!("{bind_ip}:{rcon_port}");
             let tx = rcon_tx.clone();
@@ -1810,6 +2120,9 @@ impl NetworkRuntime {
         };
         let rcon_addr = rcon.as_ref().map(RconServer::local_addr);
 
+        // Stage 88.56: the configured admin/RCON password is also the
+        // `CheckCheatsPassword` secret (`-ServerAdminPassword` flows in here).
+        let admin_password_for_tribe_social = (!rcon_password.is_empty()).then(|| rcon_password.clone());
         let rpc_queue = Arc::new(Mutex::new(VecDeque::new()));
         let client_rpc_state = Arc::new(Mutex::new(HashMap::new()));
         let stock_guids = register_core_ark_net_classes(
@@ -1873,7 +2186,11 @@ impl NetworkRuntime {
             world_to_inv_guid: HashMap::new(),
             inv_guid_to_world: HashMap::new(),
             world_to_move_guid: HashMap::new(),
-            live: LiveDispatchers::new(),
+            live: {
+                let mut live = LiveDispatchers::new();
+                live.tribe_social.server_admin_password = admin_password_for_tribe_social;
+                live
+            },
         })
     }
 
@@ -3734,15 +4051,24 @@ fn register_core_ark_net_classes(
 
     {
         let st = Arc::clone(&client_rpc_state);
+        let q = Arc::clone(&rpc_queue);
         udp.net.rpc_router.register(
             "ShooterPlayerController",
             "ServerReadMessageOFTheDay",
-            move |ctx, _args| {
+            move |ctx, args| {
                 st.lock()
                     .unwrap()
                     .entry(ctx.connection_id)
                     .or_default()
                     .read_motd_count += 1;
+                // Stage 88.56: also enter the live dispatch so the client
+                // gets the real MOTD payload back (was counter-only).
+                q.lock().unwrap().push_back(PendingRpc::StockServerRpc {
+                    connection_id: ctx.connection_id,
+                    class_name: "ShooterPlayerController".to_string(),
+                    rpc_name: "ServerReadMessageOFTheDay".to_string(),
+                    args: args.to_vec(),
+                });
                 Ok(())
             },
         );
