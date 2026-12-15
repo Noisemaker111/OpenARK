@@ -19,6 +19,8 @@ pub mod read_bench;
 pub mod server;
 #[cfg(windows)]
 pub mod steam_origin;
+#[cfg(windows)]
+pub mod workshop_origin;
 pub mod texwire_codec;
 pub mod texwire_meta;
 pub mod vfs;

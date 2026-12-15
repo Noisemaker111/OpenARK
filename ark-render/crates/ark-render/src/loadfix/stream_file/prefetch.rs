@@ -259,8 +259,48 @@ pub(super) fn log_milestone(tag: &str, map: &str) {
             c.fetch_p95_ms,
         ));
     }
-    let extra = format_metrics_json(tag, map, &m, fs_bytes);
+    let ws = c.workshop_stats();
+    log_workshop_line(tag, map, &ws);
+    let mut extra = format_metrics_json(tag, map, &m, fs_bytes);
+    append_workshop_json(&mut extra, &ws);
     crate::diag::event("stream_stats", &format!("stream milestone {tag}"), &extra);
+}
+
+fn log_workshop_line(tag: &str, map: &str, ws: &ark_stream::workshop_origin::WorkshopOverlayStats) {
+    if ws.mounted_mods == 0 {
+        return;
+    }
+    crate::log(&format!(
+        "ark-stream [{tag} map={map}] workshop: mods={} ({} vfiles) | opened={} | served={:.2} MiB (bg {:.2} MiB) | net={:.2} MiB ({} chunk GETs, {} fail, memo {} hit/{} miss/{} wait)",
+        ws.mounted_mods,
+        ws.virtual_files,
+        ws.files_opened,
+        ws.raw_bytes_served as f64 / 1_048_576.0,
+        ws.background_bytes as f64 / 1_048_576.0,
+        ws.network_bytes as f64 / 1_048_576.0,
+        ws.chunk_gets,
+        ws.chunk_failures,
+        ws.memo_hits,
+        ws.memo_misses,
+        ws.single_flight_waits,
+    ));
+}
+
+fn append_workshop_json(extra: &mut String, ws: &ark_stream::workshop_origin::WorkshopOverlayStats) {
+    if ws.mounted_mods == 0 {
+        return;
+    }
+    extra.push_str(&format!(
+        ",\"workshop_mounted_mods\":{},\"workshop_virtual_files\":{},\"workshop_files_opened\":{},\"workshop_raw_bytes_served\":{},\"workshop_bg_bytes\":{},\"workshop_net_bytes\":{},\"workshop_chunk_gets\":{},\"workshop_chunk_failures\":{}",
+        ws.mounted_mods,
+        ws.virtual_files,
+        ws.files_opened,
+        ws.raw_bytes_served,
+        ws.background_bytes,
+        ws.network_bytes,
+        ws.chunk_gets,
+        ws.chunk_failures,
+    ));
 }
 
 /// Fast per-stage `stream_stats` snapshot (no filesystem walk; uses in-memory `l2_bytes`),
@@ -271,7 +311,12 @@ pub(crate) fn log_stage_snapshot(tag: &str, map: &str) {
     }
     let Some(c) = client() else { return };
     let m = c.metrics();
-    let extra = format_metrics_json(tag, map, &m, m.l2_bytes as u64);
+    let ws = c.workshop_stats();
+    if matches!(tag, "loading_map" | "spawning" | "world_spawn") {
+        log_workshop_line(tag, map, &ws);
+    }
+    let mut extra = format_metrics_json(tag, map, &m, m.l2_bytes as u64);
+    append_workshop_json(&mut extra, &ws);
     crate::diag::event("stream_stats", &format!("stream stage {tag}"), &extra);
 }
 
@@ -280,8 +325,13 @@ pub(crate) fn quick_io_stats() -> Option<(u64, u64)> {
     if !is_active() {
         return None;
     }
-    let m = client()?.metrics();
-    Some((m.wire_bytes_fetched, m.raw_bytes_served))
+    let c = client()?;
+    let m = c.metrics();
+    let ws = c.workshop_stats();
+    Some((
+        m.wire_bytes_fetched.saturating_add(ws.network_bytes),
+        m.raw_bytes_served.saturating_add(ws.raw_bytes_served),
+    ))
 }
 
 /// Called from `bench/probe.rs` when map / loading / pawn state transitions.

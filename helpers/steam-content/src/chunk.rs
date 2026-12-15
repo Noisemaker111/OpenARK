@@ -46,6 +46,24 @@ pub fn decrypt_chunk(enc: &[u8], key: &DepotKey, chunk: &Chunk) -> Result<Vec<u8
     Ok(raw)
 }
 
+/// Inflates one RFC 1950 zlib stream (used by ARK Workshop `.z` 128 KiB blocks) and checks its length.
+pub fn inflate_zlib(data: &[u8], expected_len: usize) -> Result<Vec<u8>> {
+    let out = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, expected_len)
+        .map_err(|e| Error::Verify(format!("zlib inflate failed: {e:?}")))?;
+    if out.len() != expected_len {
+        return Err(Error::Verify(format!(
+            "zlib inflated to {} B, expected {expected_len} B",
+            out.len()
+        )));
+    }
+    Ok(out)
+}
+
+/// Compresses bytes into an RFC 1950 zlib stream (for test fixtures).
+pub fn deflate_zlib(data: &[u8]) -> Vec<u8> {
+    miniz_oxide::deflate::compress_to_vec_zlib(data, 6)
+}
+
 /// Adler-32 with Steam's seed 0 (A and B both start at 0, unlike RFC 1950's A = 1).
 pub fn steam_adler32(data: &[u8]) -> u32 {
     const MOD: u32 = 65_521;

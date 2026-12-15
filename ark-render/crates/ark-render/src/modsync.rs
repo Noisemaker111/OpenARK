@@ -19,6 +19,7 @@ pub mod ready;
 pub mod local_mods;
 pub mod rejoin;
 mod unpack;
+pub mod workshop_cdn;
 pub use unpack::*;
 #[cfg(test)]
 use unpack::{Z_SIGNATURE, fstring};
@@ -78,6 +79,8 @@ struct UnpackTracker {
 /// Steam downloading and installing a set of mods through the game's own Workshop code,
 /// polled from the game thread, with an in-game pure-Rust `.z` fallback unpacker because
 /// ARK's built-in `FSteamWorkshop` only unpacks downloaded Workshop mods on the Main Menu.
+/// On Tiny (`workshop_cdn::is_available()`), missing mods mount directly from Valve's
+/// SteamPipe CDN with no SteamCMD and no duplicate `mod-cache` copy.
 pub struct Install {
     pub mods: Vec<u64>,
     wanted: Vec<AdvertisedMod>,
@@ -89,7 +92,9 @@ pub struct Install {
     did_unpack: bool,
     /// ARK has a FullyInstalled appmanifest, so Steam is expected to deliver Workshop items.
     ark_in_steam: bool,
-    /// Anonymous SteamCMD run for the mods Steam is not delivering.
+    /// Direct Valve SteamPipe CDN mounter (Tiny streaming installs only).
+    workshop_cdn: Option<workshop_cdn::Job>,
+    /// Anonymous SteamCMD run for the mods Steam is not delivering (non-Tiny fallback).
     anon: Option<anon::Job>,
     /// Mods already verified ready on disk (avoids re-reading `.mod` files at 60 Hz).
     ready_ids: HashSet<u64>,
@@ -268,9 +273,15 @@ impl Install {
                 missing.push(w.clone());
             }
         }
+        let mut workshop_cdn = None;
         let mut anon = None;
         let mut steam_ids = Vec::new();
-        if !missing.is_empty() && anon::use_steamcmd(ark_in_steam, Duration::ZERO) {
+        if !missing.is_empty() && workshop_cdn::is_available() {
+            // Tiny streaming install: mount missing Workshop mods directly from Valve's CDN
+            // (no SteamCMD, no duplicate mod-cache copy; files materialize once as UE4 reads them).
+            crate::log("modsync: Tiny streaming active — mounting missing Workshop mods directly from Valve CDN");
+            workshop_cdn = mods_dir().map(|d| workshop_cdn::Job::spawn(missing, d));
+        } else if !missing.is_empty() && anon::use_steamcmd(ark_in_steam, Duration::ZERO) {
             // Steam skips Workshop downloads for an app it has not installed; don't queue them there.
             // `anon::Job::spawn` restores any cached versions off the game thread before calling SteamCMD.
             crate::log("modsync: ARK is not installed in Steam, so Steam won't download Workshop mods");
@@ -311,6 +322,7 @@ impl Install {
             unpacks: HashMap::new(),
             did_unpack: false,
             ark_in_steam,
+            workshop_cdn,
             anon,
             ready_ids,
             cache_seeded: HashSet::new(),
@@ -340,7 +352,34 @@ impl Install {
             .then(|| format!("SteamCMD still downloading after {} s ({} done)", anon::LIMIT.as_secs(), s.downloaded))
     }
 
+    fn workshop_cdn_busy(&self, snap: Option<&workshop_cdn::Snapshot>, id: u64) -> Option<bool> {
+        let _job = self.workshop_cdn.as_ref().filter(|j| j.ids.contains(&id))?;
+        let s = snap?;
+        Some(!s.finished && s.elapsed < workshop_cdn::LIMIT)
+    }
+
+    fn workshop_cdn_failure(&mut self, snap: Option<&workshop_cdn::Snapshot>) -> Option<String> {
+        let s = snap?;
+        if s.finished && !s.installed.is_empty() {
+            self.did_unpack = true;
+        }
+        if let Some((id, why)) = s.failed.first() {
+            return Some(format!("Workshop CDN could not mount mod {id}: {why}"));
+        }
+        (!s.finished && s.elapsed >= workshop_cdn::LIMIT).then(|| {
+            format!(
+                "Workshop CDN still mounting after {} s ({} done)",
+                workshop_cdn::LIMIT.as_secs(),
+                s.downloaded
+            )
+        })
+    }
+
     fn seed_cache_async(&mut self, id: u64) {
+        // Tiny keeps one unpacked copy in Content/Mods (materialized as read); never create mod-cache.
+        if workshop_cdn::is_available() {
+            return;
+        }
         if !self.cache_seeded.insert(id) {
             return;
         }
@@ -354,6 +393,17 @@ impl Install {
     pub fn poll(&mut self) -> Progress {
         let now = Instant::now();
         let (mut ready, mut any_unpacking) = (0usize, false);
+        let wcdn_snap = self.workshop_cdn.as_ref().map(|j| j.snapshot());
+        if let Some(why) = self.workshop_cdn_failure(wcdn_snap.as_ref()) {
+            return Progress::Failed(why);
+        }
+        if let Some(s) = wcdn_snap.as_ref() {
+            for &id in &s.installed {
+                if self.ready_ids.insert(id) {
+                    self.did_unpack = true;
+                }
+            }
+        }
         let anon_snap = self.anon.as_ref().map(|j| j.snapshot());
         if let Some(why) = self.anon_failure(anon_snap.as_ref()) {
             return Progress::Failed(why);
@@ -367,19 +417,30 @@ impl Install {
             }
         }
         let probe_disk = self.last_disk_probe.is_none_or(|t| now.duration_since(t) >= UNPACK_POLL_INTERVAL)
-            || anon_snap.as_ref().is_some_and(|s| s.finished);
+            || anon_snap.as_ref().is_some_and(|s| s.finished)
+            || wcdn_snap.as_ref().is_some_and(|s| s.finished);
         if probe_disk {
             self.last_disk_probe = Some(now);
         }
         let mut on_steam = Vec::new();
-        // Anonymous SteamCMD bytes for the progress line: `GetModInstallStatus` stays 0
-        // while SteamCMD downloads, which read as "0 MB" beside a real 87 s fetch.
-        let anon_bytes = anon_snap.as_ref().map_or(0, |s| s.bytes);
-        let mut bytes = anon_bytes;
+        // Anonymous SteamCMD / Workshop CDN bytes for the progress line: `GetModInstallStatus`
+        // stays 0 for Tiny fetches.
+        let bg_bytes = wcdn_snap.as_ref().map_or(0, |s| s.bytes) + anon_snap.as_ref().map_or(0, |s| s.bytes);
+        let mut bytes = bg_bytes;
         for &id in &self.mods.clone() {
             if self.ready_ids.contains(&id) {
                 ready += 1;
                 continue;
+            }
+            match self.workshop_cdn_busy(wcdn_snap.as_ref(), id) {
+                Some(true) => {
+                    any_unpacking = true;
+                    continue;
+                }
+                Some(false) => {
+                    return Progress::Failed(format!("Workshop CDN finished without mounting mod {id}"));
+                }
+                None => {}
             }
             if probe_disk {
                 let want = self
@@ -408,7 +469,9 @@ impl Install {
             }
             let (mut st, mut got, mut total) = (0i32, 0u64, 0u64);
             unsafe { (self.status)(self.subsystem, id, &mut st, &mut got, &mut total) };
-            if self.anon.as_ref().is_none_or(|j| !j.ids.contains(&id)) {
+            if self.anon.as_ref().is_none_or(|j| !j.ids.contains(&id))
+                && self.workshop_cdn.as_ref().is_none_or(|j| !j.ids.contains(&id))
+            {
                 bytes += got;
             }
             if st == IS_READY {
@@ -549,7 +612,11 @@ impl Install {
         }
         if any_unpacking || bytes != self.progress.1 || ready != self.progress.2 {
             self.progress = (now, bytes, ready);
-        } else if self.anon.is_none() && !on_steam.is_empty() && anon::use_steamcmd(self.ark_in_steam, self.progress.0.elapsed()) {
+        } else if self.workshop_cdn.is_none()
+            && self.anon.is_none()
+            && !on_steam.is_empty()
+            && anon::use_steamcmd(self.ark_in_steam, self.progress.0.elapsed())
+        {
             crate::log(&format!("modsync: Steam delivered nothing for {} s; switching to SteamCMD", self.progress.0.elapsed().as_secs()));
             // Same wanted list (with hashes), filtered to what Steam missed.
             let fallback: Vec<AdvertisedMod> = on_steam
@@ -571,10 +638,12 @@ impl Install {
                 self.mods.len()
             ));
         }
-        let anon_downloaded = anon_snap.as_ref().map_or(0, |s| s.downloaded);
-        let anon_total = self.anon.as_ref().map_or(0, |j| j.ids.len());
-        let pre_ready = self.mods.len().saturating_sub(anon_total);
-        let downloaded = ready.max((pre_ready + anon_downloaded).min(self.mods.len()));
+        let bg_downloaded = wcdn_snap.as_ref().map_or(0, |s| s.downloaded)
+            + anon_snap.as_ref().map_or(0, |s| s.downloaded);
+        let bg_total = self.workshop_cdn.as_ref().map_or(0, |j| j.ids.len())
+            + self.anon.as_ref().map_or(0, |j| j.ids.len());
+        let pre_ready = self.mods.len().saturating_sub(bg_total);
+        let downloaded = ready.max((pre_ready + bg_downloaded).min(self.mods.len()));
         let unpacking = anon_snap.as_ref().is_some_and(|s| s.unpacking);
         Progress::Waiting { ready, downloaded, bytes, unpacking }
     }

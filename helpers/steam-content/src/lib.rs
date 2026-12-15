@@ -20,6 +20,7 @@
 
 pub mod a2s;
 mod cdn;
+pub mod cm;
 pub mod modcache;
 mod chunk;
 mod key;
@@ -30,7 +31,8 @@ mod vdf;
 mod workshop;
 
 pub use cdn::{Cdn, FALLBACK_HOSTS};
-pub use chunk::{decrypt_chunk, steam_adler32};
+pub use chunk::{decrypt_chunk, deflate_zlib, inflate_zlib, steam_adler32};
+pub use cm::{AnonCmSession, PublishedFileDetail, fetch_workshop_depot_access, fetch_workshop_depot_key, get_published_file_details};
 pub use key::DepotKey;
 pub use manifest::{Chunk, Manifest, ManifestFile, chunks_for_range};
 pub use steam::{AppState, SteamRoot};

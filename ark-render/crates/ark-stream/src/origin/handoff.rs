@@ -40,6 +40,8 @@ impl OriginClient {
     /// docs). Returns whether L2 reads stay on. Never sets the shutdown flag.
     pub fn drain_for_handoff(&self) -> bool {
         self.stop_prefetch();
+        #[cfg(windows)]
+        self.workshop.shrink_memos_for_handoff();
         self.cache.lock().map(|mut c| c.freeze_for_handoff(HANDOFF_RAM_BYTES)).unwrap_or(false)
     }
 

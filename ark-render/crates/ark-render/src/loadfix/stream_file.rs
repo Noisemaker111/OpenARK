@@ -114,6 +114,7 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
     let t0 = std::time::Instant::now();
     match OriginClient::connect(cfg) {
         Ok(client) => {
+            remount_cached_workshop_mods(&client, &exe_dir);
             let m = client.metrics();
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             let _ = STREAM_CLIENT.set(client);
@@ -197,8 +198,73 @@ pub(crate) fn get_timestamp(norm_path: &str) -> Option<i64> {
     client()?.get_timestamp(norm_path)
 }
 
-pub(crate) fn list_dir(norm_dir: &str) -> Option<&'static [DirChild]> {
-    client()?.list_dir(norm_dir)
+pub(crate) fn list_dir(norm_dir: &str) -> Option<Vec<DirChild>> {
+    client()?.list_dir_merged(norm_dir)
+}
+
+/// Mounts a streamed Workshop mod overlay into the active Tiny [`OriginClient`].
+pub(crate) fn mount_workshop_mod(m: Arc<ark_stream::workshop_origin::WorkshopMod>) -> bool {
+    let Some(c) = client() else { return false };
+    c.mount_workshop_mod(m);
+    true
+}
+
+#[allow(dead_code)]
+pub(crate) fn unmount_workshop_mod(mod_id: u64) {
+    if let Some(c) = client() {
+        c.unmount_workshop_mod(mod_id);
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn workshop_mod_mounted(mod_id: u64) -> bool {
+    client().is_some_and(|c| c.workshop_mod_mounted(mod_id))
+}
+
+#[allow(dead_code)]
+pub(crate) fn workshop_stats() -> Option<ark_stream::workshop_origin::WorkshopOverlayStats> {
+    client().map(|c| c.workshop_stats())
+}
+
+/// On boot (Join 2+), remounts any Workshop mod whose compact manifest cache sits under
+/// `<tiny>/OpenARK/mod-stream/` and whose GUID matches `Content/Mods/<id>.mod`.
+/// Makes 0 network calls: materialized files read from NVMe, unopened files stay streamable.
+fn remount_cached_workshop_mods(client: &OriginClient, exe_dir: &std::path::Path) {
+    use ark_stream::workshop_origin::{
+        DEFAULT_WORKSHOP_MEMO_BYTES, LazyWorkshopCdnFetcher, WorkshopChunkMemo, WorkshopMod, cache,
+    };
+    let Some(root) = ark_stream::steam_origin::tiny_root_from_exe_dir(exe_dir) else { return };
+    let dir = cache::cache_dir(&root);
+    let Ok(rd) = std::fs::read_dir(&dir) else { return };
+    let mods_dir = root.join("ShooterGame").join("Content").join("Mods");
+    let lazy_memo = Arc::new(WorkshopChunkMemo::new(
+        Arc::new(LazyWorkshopCdnFetcher::lazy()),
+        DEFAULT_WORKSHOP_MEMO_BYTES,
+    ));
+    let mut mounted = Vec::new();
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".wmod.zst") {
+            continue;
+        }
+        let Ok(cached) = cache::load_cached_mod(&e.path()) else { continue };
+        let on_disk_guid = steam_content::modcache::mods_dir_guid(&mods_dir, cached.mod_id);
+        let descriptor_ok = mods_dir.join(format!("{}.mod", cached.mod_id)).is_file();
+        if !descriptor_ok || !steam_content::modcache::version_ok(&cached.guid, on_disk_guid.as_deref()) {
+            continue;
+        }
+        let id = cached.mod_id;
+        client.mount_workshop_mod(Arc::new(WorkshopMod::from_cached(cached, Arc::clone(&lazy_memo))));
+        mounted.push(id);
+    }
+    if !mounted.is_empty() {
+        mounted.sort_unstable();
+        crate::log(&format!(
+            "ark-stream: remounted {} cached Workshop mod(s) {:?} from disk (0 network)",
+            mounted.len(),
+            mounted
+        ));
+    }
 }
 
 pub(crate) fn prefetch_mod_ids(mod_ids: &[u64]) {
@@ -234,7 +300,7 @@ pub(crate) fn live_snapshot() -> Option<LiveSnapshot> {
     let c = client()?;
     Some(LiveSnapshot {
         counters: c.live_counters(),
-        last_path: c.last_opened_path().map(str::to_string),
+        last_path: c.live_last_opened_path(),
         last_umap: c.last_opened_umap().map(str::to_string),
     })
 }
