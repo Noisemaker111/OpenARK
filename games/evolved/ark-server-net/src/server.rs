@@ -9,8 +9,10 @@
 //! - Live `A2sState` synchronization & built-in ARK RCON command dispatch.
 
 use crate::a2s::{A2sPlayer, A2sState};
-use crate::actor_channel::{ActorBunchBlock, ActorChannel, ActorSpawnHeader};
-use crate::bitstream::{Rotator, Vec3};
+use crate::actor_channel::{
+    ActorBunchBlock, ActorChannel, ActorSpawnHeader, SubobjectRepInput,
+};
+use crate::bitstream::{NetName, Rotator, UniqueNetIdRepl, Vec3};
 use crate::control::{
     ARK_PROJECT_ID, ControlMessage, HandshakeConfig, HandshakeDriver, HandshakeEvent, HandshakeState,
 };
@@ -18,11 +20,25 @@ use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
 use crate::packet::{
     ARK_BUILD_ID, Bunch, CONTROL_CHANNEL_INDEX, ChannelType, NetConnection, parse_ark_preconnect,
 };
-use crate::relevancy::{NetActorMeta, RelevancyScheduler, Viewer};
-use crate::replayout::{ClassNetCache, PropValue, RepLayout, ReplicationFlags, RpcContext, RpcRouter};
 use crate::rcon::format_ark_list_players;
+use crate::relevancy::{NetActorMeta, RelevancyScheduler, Viewer};
+use crate::replayout::{
+    ClassNetCache, PropValue, RepLayout, RepState, ReplicationFlags, RpcContext, RpcRouter,
+};
+use crate::stock_layouts::{ALL_CORE_STOCK_CLASSES, StockNetGuidRegistry};
 use std::collections::HashMap;
 use std::net::{SocketAddr, UdpSocket};
+
+/// Replicated subobject component attached to a [`ReplicatedActor`] (e.g.
+/// `UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`, `UCharacterMovementComponent`).
+#[derive(Clone, Debug)]
+pub struct ReplicatedSubobject {
+    pub guid: NetworkGuid,
+    pub class_guid: NetworkGuid,
+    pub class_name: String,
+    pub stably_named: bool,
+    pub properties: Vec<PropValue>,
+}
 
 /// Replicated world actor owned by the dedicated server.
 #[derive(Clone, Debug)]
@@ -33,6 +49,44 @@ pub struct ReplicatedActor {
     pub meta: NetActorMeta,
     pub rotation: Rotator,
     pub properties: Vec<PropValue>,
+    pub subobjects: Vec<ReplicatedSubobject>,
+}
+
+/// Configuration for the stock UE 4.5 / ARK post-`NMT_Join` initial actor-channel sequence.
+#[derive(Clone, Debug)]
+pub struct PostJoinPlayerConfig {
+    pub connection_id: u32,
+    pub steam_id: u64,
+    pub player_id: i32,
+    pub player_name: String,
+    pub tribe_name: String,
+    pub targeting_team: i32,
+    pub spawn_location: Vec3,
+    pub spawn_rotation: Rotator,
+    pub max_health: f32,
+    pub current_health: f32,
+    pub max_inventory_weight: f32,
+    pub base_character_level: i32,
+    pub include_unique_id: bool,
+}
+
+/// NetGUIDs created by [`DedicatedNetServer::spawn_world_singletons`].
+#[derive(Clone, Copy, Debug)]
+pub struct WorldSingletonGuids {
+    pub world_settings: NetworkGuid,
+    pub day_cycle_manager: NetworkGuid,
+    pub game_state: NetworkGuid,
+}
+
+/// NetGUIDs created for one joined player by [`DedicatedNetServer::spawn_post_join_player`].
+#[derive(Clone, Copy, Debug)]
+pub struct PostJoinPlayerGuids {
+    pub player_controller: NetworkGuid,
+    pub player_state: NetworkGuid,
+    pub character: NetworkGuid,
+    pub status_component: NetworkGuid,
+    pub inventory_component: NetworkGuid,
+    pub movement_component: NetworkGuid,
 }
 
 /// One connected client session managed by [`DedicatedNetServer`].
@@ -44,10 +98,15 @@ pub struct ClientSession {
     pub package_map: PackageMapClient,
     pub viewer: Viewer,
     pub actor_channels: HashMap<NetworkGuid, ActorChannel>,
+    pub subobject_rep_states: HashMap<NetworkGuid, RepState>,
     pub channel_to_actor: HashMap<u32, NetworkGuid>,
     next_actor_channel: u32,
     pub joined_at_secs: Option<f64>,
     pub player_controller_guid: Option<NetworkGuid>,
+    pub player_state_guid: Option<NetworkGuid>,
+    pub pawn_guid: Option<NetworkGuid>,
+    pub acknowledged_pawn_guid: Option<NetworkGuid>,
+    pub loaded_world_package: Option<String>,
     /// True when this peer initiated with ARK's 156-byte raw-UDP pre-connection packet
     /// (`UIpNetDriver::TickDispatch`), enabling strict stock BuildId/ProjectID validation.
     pub strict_ark_hello: bool,
@@ -63,10 +122,15 @@ impl ClientSession {
             package_map: PackageMapClient::new(),
             viewer: Viewer::new(id, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)),
             actor_channels: HashMap::new(),
+            subobject_rep_states: HashMap::new(),
             channel_to_actor: HashMap::new(),
             next_actor_channel: 2, // 0 = Control, 1 = Voice/reserved, 2+ = Actor channels
             joined_at_secs: None,
             player_controller_guid: None,
+            player_state_guid: None,
+            pawn_guid: None,
+            acknowledged_pawn_guid: None,
+            loaded_world_package: None,
             strict_ark_hello: false,
         }
     }
@@ -82,10 +146,15 @@ impl ClientSession {
             package_map: PackageMapClient::new(),
             viewer: Viewer::new(id, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)),
             actor_channels: HashMap::new(),
+            subobject_rep_states: HashMap::new(),
             channel_to_actor: HashMap::new(),
             next_actor_channel: 2,
             joined_at_secs: None,
             player_controller_guid: None,
+            player_state_guid: None,
+            pawn_guid: None,
+            acknowledged_pawn_guid: None,
+            loaded_world_package: None,
             strict_ark_hello: true,
         }
     }
@@ -162,6 +231,15 @@ impl DedicatedNetServer {
         self.net_caches.insert(name, net_cache);
     }
 
+    /// Registers all 10 verified stock v361.7 replicated classes plus `UCharacterMovementComponent`
+    /// and their static UE 4.5 `NetGUID` package/class/archetype outer chains.
+    pub fn register_stock_ark_classes(&mut self) -> StockNetGuidRegistry {
+        for spec in ALL_CORE_STOCK_CLASSES {
+            self.register_class(spec.build_rep_layout(), spec.build_class_net_cache());
+        }
+        StockNetGuidRegistry::register_all(&mut self.guid_cache)
+    }
+
     /// Spawns a dynamic replicated actor in the server world and assigns it a dynamic `NetGUID`.
     pub fn spawn_actor(
         &mut self,
@@ -187,9 +265,462 @@ impl DedicatedNetServer {
                 meta,
                 rotation,
                 properties,
+                subobjects: Vec::new(),
             },
         );
         Ok(guid)
+    }
+
+    /// Attaches a dynamic replicated subobject component (such as `UPrimalCharacterStatusComponent`,
+    /// `UPrimalInventoryComponent`, or `UCharacterMovementComponent`) to an existing actor.
+    pub fn attach_subobject(
+        &mut self,
+        actor_guid: NetworkGuid,
+        class_name: &str,
+        class_guid: NetworkGuid,
+        component_name: impl Into<String>,
+        stably_named: bool,
+    ) -> Result<NetworkGuid, String> {
+        let layout = self
+            .layouts
+            .get(class_name)
+            .ok_or_else(|| format!("subobject class {class_name} not registered"))?;
+        let properties = layout.default_values();
+        let sub_guid = self.guid_cache.assign_dynamic(actor_guid, component_name);
+        let actor = self
+            .actors
+            .get_mut(&actor_guid)
+            .ok_or_else(|| format!("parent actor {actor_guid:?} not found"))?;
+        actor.subobjects.push(ReplicatedSubobject {
+            guid: sub_guid,
+            class_guid,
+            class_name: class_name.to_string(),
+            stably_named,
+            properties,
+        });
+        Ok(sub_guid)
+    }
+
+    /// Sets a replicated property by name on an actor.
+    pub fn set_actor_property(
+        &mut self,
+        actor_guid: NetworkGuid,
+        prop_name: &str,
+        value: PropValue,
+    ) -> bool {
+        let Some(actor) = self.actors.get_mut(&actor_guid) else {
+            return false;
+        };
+        let Some(layout) = self.layouts.get(&actor.class_name) else {
+            return false;
+        };
+        layout.set_by_name(&mut actor.properties, prop_name, value)
+    }
+
+    /// Sets a replicated property by name on a subobject attached to `actor_guid`.
+    pub fn set_subobject_property(
+        &mut self,
+        actor_guid: NetworkGuid,
+        subobject_guid: NetworkGuid,
+        prop_name: &str,
+        value: PropValue,
+    ) -> bool {
+        let Some(actor) = self.actors.get_mut(&actor_guid) else {
+            return false;
+        };
+        let Some(sub) = actor.subobjects.iter_mut().find(|s| s.guid == subobject_guid) else {
+            return false;
+        };
+        let Some(layout) = self.layouts.get(&sub.class_name) else {
+            return false;
+        };
+        layout.set_by_name(&mut sub.properties, prop_name, value)
+    }
+
+    /// Spawns the 3 world singletons replicated first after `NMT_Join`:
+    /// 1. `AWorldSettings`
+    /// 2. `ADayCycleManager`
+    /// 3. `AShooterGameState`
+    pub fn spawn_world_singletons(
+        &mut self,
+        reg: &StockNetGuidRegistry,
+        session_name: &str,
+        day_number: i32,
+        day_time: f32,
+        network_time: f64,
+        is_pve: bool,
+    ) -> Result<WorldSingletonGuids, String> {
+        let world_settings = self.spawn_actor(
+            "WorldSettings",
+            reg.world_settings_archetype,
+            "WorldSettings_0",
+            Vec3::ZERO,
+            Rotator::ZERO,
+        )?;
+        if let Some(ws) = self.actors.get_mut(&world_settings) {
+            ws.meta.always_relevant = true;
+            ws.meta.net_priority = 10.0;
+        }
+        self.set_actor_property(world_settings, "Role", PropValue::Byte(3));
+        self.set_actor_property(world_settings, "RemoteRole", PropValue::Byte(1));
+        self.set_actor_property(world_settings, "WorldGravityZ", PropValue::Float(-980.0));
+        self.set_actor_property(world_settings, "TimeDilation", PropValue::Float(1.0));
+        self.set_actor_property(world_settings, "MatineeTimeDilation", PropValue::Float(1.0));
+
+        let day_cycle_manager = self.spawn_actor(
+            "DayCycleManager",
+            reg.day_cycle_manager_archetype,
+            "DayCycleManager_0",
+            Vec3::ZERO,
+            Rotator::ZERO,
+        )?;
+        if let Some(dc) = self.actors.get_mut(&day_cycle_manager) {
+            dc.meta.always_relevant = true;
+            dc.meta.net_priority = 9.5;
+        }
+        self.set_actor_property(day_cycle_manager, "Role", PropValue::Byte(3));
+        self.set_actor_property(day_cycle_manager, "RemoteRole", PropValue::Byte(1));
+
+        let game_state = self.spawn_actor(
+            "ShooterGameState",
+            reg.shooter_game_state_archetype,
+            "ShooterGameState_0",
+            Vec3::ZERO,
+            Rotator::ZERO,
+        )?;
+        if let Some(gs) = self.actors.get_mut(&game_state) {
+            gs.meta.always_relevant = true;
+            gs.meta.net_priority = 9.0;
+        }
+        self.set_actor_property(game_state, "Role", PropValue::Byte(3));
+        self.set_actor_property(game_state, "RemoteRole", PropValue::Byte(1));
+        self.set_actor_property(game_state, "DayNumber", PropValue::Int32(day_number));
+        self.set_actor_property(game_state, "DayTime", PropValue::Float(day_time));
+        self.set_actor_property(game_state, "NetworkTime", PropValue::Double(network_time));
+        self.set_actor_property(game_state, "NumPlayerConnected", PropValue::Int32(0));
+        self.set_actor_property(game_state, "bIsDediServer", PropValue::Bool(true));
+        self.set_actor_property(game_state, "bServerPVE", PropValue::Bool(is_pve));
+        self.set_actor_property(
+            game_state,
+            "ServerSessionName",
+            PropValue::Str(session_name.to_string()),
+        );
+
+        Ok(WorldSingletonGuids { world_settings, day_cycle_manager, game_state })
+    }
+
+    /// Spawns a joined player's stock UE 4.5 / ARK actor set after `NMT_Join`:
+    /// - `AShooterPlayerController` (`Role = Authority (3)`, `RemoteRole = AutonomousProxy (2)`, owner-only)
+    /// - `AShooterPlayerState` (linked to controller, `PlayerName`, `PlayerId`, optional `UniqueID`)
+    /// - `AShooterCharacter` pawn (`Role = Authority (3)`, `RemoteRole = AutonomousProxy (2)`)
+    ///   with attached `UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`, and
+    ///   `UCharacterMovementComponent` subobjects.
+    ///
+    /// Also opens the player's actor channels in exact stock order and queues the initial
+    /// possession RPCs (`ClientSetViewTarget`, `ClientRestart`, `ClientGotoState`,
+    /// `ClientEnableNetworkVoice`) on `AShooterPlayerController`.
+    pub fn spawn_post_join_player(
+        &mut self,
+        reg: &StockNetGuidRegistry,
+        world: Option<WorldSingletonGuids>,
+        cfg: &PostJoinPlayerConfig,
+    ) -> Result<PostJoinPlayerGuids, String> {
+        let cid = cfg.connection_id;
+        let pc = self.spawn_actor(
+            "ShooterPlayerController",
+            reg.shooter_player_controller_archetype,
+            format!("ShooterPlayerController_{cid}"),
+            cfg.spawn_location,
+            cfg.spawn_rotation,
+        )?;
+        let ps = self.spawn_actor(
+            "ShooterPlayerState",
+            reg.shooter_player_state_archetype,
+            format!("ShooterPlayerState_{cid}"),
+            Vec3::ZERO,
+            Rotator::ZERO,
+        )?;
+        let character = self.spawn_actor(
+            "ShooterCharacter",
+            reg.shooter_character_archetype,
+            format!("ShooterCharacter_{cid}"),
+            cfg.spawn_location,
+            cfg.spawn_rotation,
+        )?;
+
+        let status_component = self.attach_subobject(
+            character,
+            "PrimalCharacterStatusComponent",
+            reg.status_component_class,
+            "MyCharacterStatusComponent",
+            false,
+        )?;
+        let inventory_component = self.attach_subobject(
+            character,
+            "PrimalInventoryComponent",
+            reg.inventory_component_class,
+            "MyInventoryComponent",
+            false,
+        )?;
+        let movement_component = self.attach_subobject(
+            character,
+            "CharacterMovementComponent",
+            reg.movement_component_class,
+            "CharMoveComp",
+            false,
+        )?;
+
+        // Configure relevancy & priorities matching UE 4.5 initial replication order:
+        // WorldSettings (10.0) -> DayCycleManager (9.5) -> GameState (9.0) ->
+        // PlayerController (8.5) -> PlayerState (8.0) -> ShooterCharacter (7.5) -> nearby actors.
+        if let Some(a) = self.actors.get_mut(&pc) {
+            a.meta.owner_connection = Some(cid);
+            a.meta.only_relevant_to_owner = true;
+            a.meta.net_priority = 8.5;
+        }
+        if let Some(a) = self.actors.get_mut(&ps) {
+            a.meta.owner_connection = Some(cid);
+            a.meta.always_relevant = true;
+            a.meta.net_priority = 8.0;
+        }
+        if let Some(a) = self.actors.get_mut(&character) {
+            a.meta.owner_connection = Some(cid);
+            a.meta.always_relevant = true;
+            a.meta.net_priority = 7.5;
+        }
+
+        // Populate `AShooterPlayerController` stock handles.
+        self.set_actor_property(pc, "Role", PropValue::Byte(3));
+        self.set_actor_property(pc, "RemoteRole", PropValue::Byte(2));
+        self.set_actor_property(pc, "TargetingTeam", PropValue::Int32(cfg.targeting_team));
+        self.set_actor_property(pc, "PlayerState", PropValue::Object(ps));
+        self.set_actor_property(pc, "Pawn", PropValue::Object(character));
+        self.set_actor_property(
+            pc,
+            "CurrentPlayerCharacterLocation",
+            PropValue::Vector(cfg.spawn_location),
+        );
+
+        // Populate `AShooterPlayerState` stock handles.
+        self.set_actor_property(ps, "Role", PropValue::Byte(3));
+        self.set_actor_property(ps, "RemoteRole", PropValue::Byte(1));
+        self.set_actor_property(ps, "Owner", PropValue::Object(pc));
+        self.set_actor_property(ps, "TargetingTeam", PropValue::Int32(cfg.targeting_team));
+        self.set_actor_property(ps, "PlayerName", PropValue::Str(cfg.player_name.clone()));
+        self.set_actor_property(ps, "PlayerId", PropValue::Int32(cfg.player_id));
+        if cfg.include_unique_id {
+            self.set_actor_property(
+                ps,
+                "UniqueID",
+                PropValue::UniqueNetId(UniqueNetIdRepl::steam(cfg.steam_id)),
+            );
+        }
+
+        // Populate `AShooterCharacter` stock handles.
+        self.set_actor_property(character, "bReplicateMovement", PropValue::Bool(true));
+        self.set_actor_property(character, "Role", PropValue::Byte(3));
+        self.set_actor_property(character, "RemoteRole", PropValue::Byte(2));
+        self.set_actor_property(character, "Owner", PropValue::Object(pc));
+        self.set_actor_property(character, "Instigator", PropValue::Object(character));
+        self.set_actor_property(character, "TargetingTeam", PropValue::Int32(cfg.targeting_team));
+        self.set_actor_property(character, "PlayerState", PropValue::Object(ps));
+        self.set_actor_property(character, "Controller", PropValue::Object(pc));
+        self.set_actor_property(character, "ReplicatedMovementMode", PropValue::Byte(1));
+        if !cfg.tribe_name.is_empty() {
+            self.set_actor_property(character, "TribeName", PropValue::Str(cfg.tribe_name.clone()));
+        }
+        self.set_actor_property(
+            character,
+            "ReplicatedCurrentHealth",
+            PropValue::Float(cfg.current_health),
+        );
+        self.set_actor_property(
+            character,
+            "ReplicatedMaxHealth",
+            PropValue::Float(cfg.max_health),
+        );
+        self.set_actor_property(character, "PlayerName", PropValue::Str(cfg.player_name.clone()));
+
+        // Populate attached subobjects (`UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`,
+        // `UCharacterMovementComponent`).
+        self.set_subobject_property(character, status_component, "bIsActive", PropValue::Bool(true));
+        self.set_subobject_property(character, status_component, "bReplicates", PropValue::Bool(true));
+        self.set_subobject_property(
+            character,
+            status_component,
+            "MaxStatusValues",
+            PropValue::Float(cfg.max_health),
+        );
+        self.set_subobject_property(
+            character,
+            status_component,
+            "BaseCharacterLevel",
+            PropValue::Int32(cfg.base_character_level),
+        );
+        self.set_subobject_property(
+            character,
+            status_component,
+            "ReplicatedCurrentStatusValues",
+            PropValue::Float(cfg.current_health),
+        );
+
+        self.set_subobject_property(character, inventory_component, "bIsActive", PropValue::Bool(true));
+        self.set_subobject_property(character, inventory_component, "bReplicates", PropValue::Bool(true));
+        self.set_subobject_property(
+            character,
+            inventory_component,
+            "MaxInventoryWeight",
+            PropValue::Float(cfg.max_inventory_weight),
+        );
+
+        self.set_subobject_property(character, movement_component, "bIsActive", PropValue::Bool(true));
+        self.set_subobject_property(character, movement_component, "bReplicates", PropValue::Bool(true));
+
+        // Update GameState connected-player count if world singletons exist.
+        if let Some(w) = world {
+            let connected = self.joined_player_count().max(1) as i32;
+            self.set_actor_property(w.game_state, "NumPlayerConnected", PropValue::Int32(connected));
+            self.set_actor_property(w.game_state, "NumPlayerActors", PropValue::Int32(connected));
+        }
+
+        if let Some(client) = self.clients.get_mut(&cid) {
+            client.player_controller_guid = Some(pc);
+            client.player_state_guid = Some(ps);
+            client.pawn_guid = Some(character);
+            client.viewer.location = cfg.spawn_location;
+        }
+
+        // Replicate the exact initial stock actor-channel open sequence immediately so that
+        // `ClientSetViewTarget` + `ClientRestart` follow an already-open `PlayerController` channel:
+        // 1. WorldSettings, DayCycleManager, GameState
+        // 2. PlayerController, PlayerState, ShooterCharacter (+ Status/Inventory/Movement subobjects)
+        if let Some(w) = world {
+            let _ = self.replicate_actor_for_client(cid, w.world_settings, self.sim_time);
+            let _ = self.replicate_actor_for_client(cid, w.day_cycle_manager, self.sim_time);
+            let _ = self.replicate_actor_for_client(cid, w.game_state, self.sim_time);
+        }
+        let _ = self.replicate_actor_for_client(cid, pc, self.sim_time);
+        let _ = self.replicate_actor_for_client(cid, ps, self.sim_time);
+        let _ = self.replicate_actor_for_client(cid, character, self.sim_time);
+
+        // Queue core UE 4.5 possession & state transition RPCs on `AShooterPlayerController`.
+        let default_transition = PropValue::Struct(vec![
+            PropValue::Float(0.0),
+            PropValue::Byte(0),
+            PropValue::Float(0.0),
+            PropValue::Bool(false),
+        ]);
+        let _ = self.send_client_rpc(
+            cid,
+            pc,
+            "ClientSetViewTarget",
+            &[PropValue::Object(character), default_transition],
+        );
+        let _ = self.send_client_rpc(cid, pc, "ClientRestart", &[PropValue::Object(character)]);
+        let _ = self.send_client_rpc(
+            cid,
+            pc,
+            "ClientGotoState",
+            &[PropValue::Name(NetName::Dynamic { name: "Playing".into(), number: 0 })],
+        );
+        let _ = self.send_client_rpc(cid, pc, "ClientEnableNetworkVoice", &[PropValue::Bool(true)]);
+
+        Ok(PostJoinPlayerGuids {
+            player_controller: pc,
+            player_state: ps,
+            character,
+            status_component,
+            inventory_component,
+            movement_component,
+        })
+    }
+
+    /// Replicates one actor (plus any attached subobjects) to `cid` immediately, queuing its
+    /// bunch on the client's `NetConnection` and returning exported NetGUIDs.
+    pub fn replicate_actor_for_client(
+        &mut self,
+        cid: u32,
+        actor_guid: NetworkGuid,
+        now_secs: f64,
+    ) -> Result<Vec<NetworkGuid>, String> {
+        let Some(actor) = self.actors.get(&actor_guid) else {
+            return Ok(Vec::new());
+        };
+        let Some(layout) = self.layouts.get(&actor.class_name) else {
+            return Ok(Vec::new());
+        };
+        let spawn = ActorSpawnHeader::dynamic(
+            actor.guid,
+            actor.archetype_guid,
+            actor.meta.location,
+            actor.rotation,
+        );
+        let flags = ReplicationFlags {
+            net_initial: false,
+            net_owner: actor.meta.owner_connection == Some(cid),
+            net_simulated: actor.meta.owner_connection != Some(cid),
+            rep_physics: false,
+            replay: false,
+        };
+
+        let c = self
+            .clients
+            .get_mut(&cid)
+            .ok_or_else(|| format!("client {cid} not found"))?;
+        if !c.actor_channels.contains_key(&actor.guid) {
+            c.alloc_actor_channel(actor.guid, layout);
+        }
+
+        // Prepare per-connection shadow states for all attached subobjects.
+        let mut sub_shadows: Vec<RepState> = Vec::with_capacity(actor.subobjects.len());
+        for sub in &actor.subobjects {
+            if let Some(sub_layout) = self.layouts.get(&sub.class_name) {
+                let st = c
+                    .subobject_rep_states
+                    .remove(&sub.guid)
+                    .unwrap_or_else(|| RepState::new(sub_layout));
+                sub_shadows.push(st);
+            } else {
+                sub_shadows.push(RepState::default());
+            }
+        }
+
+        let mut sub_inputs: Vec<SubobjectRepInput<'_>> = Vec::with_capacity(actor.subobjects.len());
+        for (sub, shadow) in actor.subobjects.iter().zip(sub_shadows.iter_mut()) {
+            if let Some(sub_layout) = self.layouts.get(&sub.class_name) {
+                sub_inputs.push(SubobjectRepInput {
+                    guid: sub.guid,
+                    class_guid: sub.class_guid,
+                    stably_named: sub.stably_named,
+                    layout: sub_layout,
+                    live_values: &sub.properties,
+                    shadow,
+                });
+            }
+        }
+
+        let ch = c.actor_channels.get_mut(&actor.guid).unwrap();
+        let rep_res = ch.replicate_actor_and_subobjects(
+            &spawn,
+            layout,
+            &actor.properties,
+            &mut sub_inputs,
+            flags,
+            &mut c.package_map,
+            &self.guid_cache,
+        )?;
+        drop(sub_inputs);
+        for (sub, shadow) in actor.subobjects.iter().zip(sub_shadows) {
+            c.subobject_rep_states.insert(sub.guid, shadow);
+        }
+
+        if let Some((bunch, exports)) = rep_res {
+            c.conn.send_bunch(bunch)?;
+            self.scheduler.record_replicated(cid, actor.guid, now_secs);
+            Ok(exports)
+        } else {
+            Ok(Vec::new())
+        }
     }
 
     pub fn joined_player_count(&self) -> usize {
@@ -369,10 +900,17 @@ impl DedicatedNetServer {
             };
             g
         };
-        let class_name = match self.actors.get(&actor_guid) {
-            Some(a) => a.class_name.clone(),
-            None => return Ok(()),
-        };
+        let (class_name, sub_classes): (String, HashMap<NetworkGuid, String>) =
+            match self.actors.get(&actor_guid) {
+                Some(a) => (
+                    a.class_name.clone(),
+                    a.subobjects
+                        .iter()
+                        .map(|s| (s.guid, s.class_name.clone()))
+                        .collect(),
+                ),
+                None => return Ok(()),
+            };
         let layout = self
             .layouts
             .get(&class_name)
@@ -384,24 +922,95 @@ impl DedicatedNetServer {
             .ok_or_else(|| format!("missing ClassNetCache for {class_name}"))?
             .clone();
 
-        let mut scratch_props = self.actors.get(&actor_guid).unwrap().properties.clone();
-        let decoded = {
+        // Parse leading exports + content blocks, resolving subobject RPCs/properties against
+        // their own component `RepLayout` / `ClassNetCache` (e.g. `CharacterMovementComponent`).
+        let mut r = bunch.reader()?;
+        let mut decoded_blocks: Vec<(String, ActorBunchBlock)> = Vec::new();
+        {
             let client = self.clients.get_mut(&client_id).unwrap();
-            ActorChannel::process_bunch(
-                bunch,
-                actor_guid,
-                &layout,
-                &net_cache,
-                &mut scratch_props,
-                &mut client.package_map,
-                &mut self.guid_cache,
-            )?
-        };
+            if bunch.has_guids {
+                let _ = client.package_map.read_export_block(&mut r, &mut self.guid_cache)?;
+            }
+            if bunch.has_must_be_mapped_guids {
+                let count = usize::from(r.read_u16()?);
+                for _ in 0..count {
+                    let _ = r.read_u32()?;
+                }
+            }
+            if bunch.open {
+                let _ = ActorSpawnHeader::read_from(
+                    &mut r,
+                    &mut client.package_map,
+                    &mut self.guid_cache,
+                )?;
+            }
+            let mut scratch_props = self.actors.get(&actor_guid).unwrap().properties.clone();
+            while r.bits_left() >= 2 {
+                let hdr = crate::actor_channel::ContentBlockHeader::read_from(
+                    &mut r,
+                    actor_guid,
+                    &mut client.package_map,
+                    &mut self.guid_cache,
+                )?;
+                if hdr.is_deleted_subobject() {
+                    continue;
+                }
+                let payload_bits = r.read_int_packed()? as usize;
+                let payload_bytes = r.read_bits(payload_bits)?;
+                let mut pr = crate::bitstream::BitReader::new(&payload_bytes, payload_bits)?;
+                let target_class = if hdr.is_actor {
+                    class_name.clone()
+                } else {
+                    sub_classes
+                        .get(&hdr.target_guid)
+                        .cloned()
+                        .unwrap_or_else(|| class_name.clone())
+                };
+                if hdr.has_rep_layout {
+                    let target_layout = self.layouts.get(&target_class).unwrap_or(&layout);
+                    let mut target_props = if hdr.is_actor {
+                        scratch_props.clone()
+                    } else {
+                        target_layout.default_values()
+                    };
+                    let res = target_layout.receive_properties(
+                        &mut pr,
+                        &mut target_props,
+                        &mut client.package_map,
+                        &mut self.guid_cache,
+                    )?;
+                    if hdr.is_actor {
+                        scratch_props = target_props;
+                    }
+                    decoded_blocks.push((
+                        target_class,
+                        ActorBunchBlock::Properties {
+                            target_guid: hdr.target_guid,
+                            result: res,
+                        },
+                    ));
+                } else {
+                    let target_cache = self.net_caches.get(&target_class).unwrap_or(&net_cache);
+                    let rpc = target_cache.decode_rpc(
+                        &mut pr,
+                        &mut client.package_map,
+                        &mut self.guid_cache,
+                    )?;
+                    decoded_blocks.push((
+                        target_class,
+                        ActorBunchBlock::Rpc {
+                            target_guid: hdr.target_guid,
+                            rpc,
+                        },
+                    ));
+                }
+            }
+        }
 
-        for block in decoded.blocks {
+        for (target_class, block) in decoded_blocks {
             if let ActorBunchBlock::Rpc { target_guid, rpc } = block {
                 let ctx = RpcContext { connection_id: client_id, actor_guid, target_guid };
-                self.rpc_router.dispatch(&class_name, &ctx, &rpc)?;
+                self.rpc_router.dispatch(&target_class, &ctx, &rpc)?;
                 events.push(ServerEvent::RpcReceived {
                     connection_id: client_id,
                     actor_guid,
@@ -445,6 +1054,56 @@ impl DedicatedNetServer {
         client.conn.send_bunch(bunch)
     }
 
+    /// Sends a Server -> Client RPC targeting an attached subobject (such as
+    /// `UCharacterMovementComponent::ClientAckGoodMove` / `ClientAdjustPosition`).
+    pub fn send_subobject_client_rpc(
+        &mut self,
+        connection_id: u32,
+        actor_guid: NetworkGuid,
+        subobject_guid: NetworkGuid,
+        func_name: &str,
+        args: &[PropValue],
+    ) -> Result<(), String> {
+        let actor = self
+            .actors
+            .get(&actor_guid)
+            .ok_or_else(|| format!("actor {actor_guid:?} not found"))?;
+        let sub = actor
+            .subobjects
+            .iter()
+            .find(|s| s.guid == subobject_guid)
+            .ok_or_else(|| format!("subobject {subobject_guid:?} not found on {actor_guid:?}"))?;
+        let sub_class_guid = sub.class_guid;
+        let stably_named = sub.stably_named;
+        let actor_layout = self
+            .layouts
+            .get(&actor.class_name)
+            .ok_or_else(|| format!("missing RepLayout {}", actor.class_name))?
+            .clone();
+        let sub_net_cache = self
+            .net_caches
+            .get(&sub.class_name)
+            .ok_or_else(|| format!("missing ClassNetCache {}", sub.class_name))?
+            .clone();
+
+        let client = self
+            .clients
+            .get_mut(&connection_id)
+            .ok_or_else(|| format!("client {connection_id} not found"))?;
+        let ch = client.alloc_actor_channel(actor_guid, &actor_layout).clone();
+        let (bunch, _exports) = ch.build_subobject_rpc_bunch(
+            &sub_net_cache,
+            subobject_guid,
+            sub_class_guid,
+            stably_named,
+            func_name,
+            args,
+            &mut client.package_map,
+            &self.guid_cache,
+        )?;
+        client.conn.send_bunch(bunch)
+    }
+
     /// Runs one server replication tick (`UNetDriver::ServerReplicateActors`) for every joined
     /// client, returning all outgoing UDP packets `(peer_addr, bytes)`.
     pub fn tick_replicate(&mut self, dt: f64, now_secs: f64) -> Result<Vec<(SocketAddr, Vec<u8>)>, String> {
@@ -482,43 +1141,11 @@ impl DedicatedNetServer {
                     }
                 }
 
-                // Replicate prioritized actors within bandwidth budget.
+                // Replicate prioritized actors (and any attached subobjects) within bandwidth budget.
                 let mut pending_exports: Vec<NetworkGuid> = Vec::new();
                 for pa in plan.replicate_now {
-                    let Some(actor) = self.actors.get(&pa.actor_guid) else { continue };
-                    let Some(layout) = self.layouts.get(&actor.class_name) else { continue };
-                    let spawn = ActorSpawnHeader::dynamic(
-                        actor.guid,
-                        actor.archetype_guid,
-                        actor.meta.location,
-                        actor.rotation,
-                    );
-                    let flags = ReplicationFlags {
-                        net_initial: false,
-                        net_owner: actor.meta.owner_connection == Some(cid),
-                        net_simulated: actor.meta.owner_connection != Some(cid),
-                        rep_physics: false,
-                        replay: false,
-                    };
-
-                    let c = self.clients.get_mut(&cid).unwrap();
-                    // Split borrow via index lookup: ensure channel exists, then replicate.
-                    if !c.actor_channels.contains_key(&actor.guid) {
-                        c.alloc_actor_channel(actor.guid, layout);
-                    }
-                    let ch = c.actor_channels.get_mut(&actor.guid).unwrap();
-                    if let Some((bunch, exports)) = ch.replicate_properties(
-                        &spawn,
-                        layout,
-                        &actor.properties,
-                        flags,
-                        &mut c.package_map,
-                        &self.guid_cache,
-                    )? {
-                        pending_exports.extend(exports);
-                        c.conn.send_bunch(bunch)?;
-                        self.scheduler.record_replicated(cid, actor.guid, now_secs);
-                    }
+                    let exports = self.replicate_actor_for_client(cid, pa.actor_guid, now_secs)?;
+                    pending_exports.extend(exports);
                 }
 
                 let c = self.clients.get_mut(&cid).unwrap();

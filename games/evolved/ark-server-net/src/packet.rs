@@ -14,6 +14,7 @@
 //! - `UNetConnection::FlushNet` (`0x025f4600`): trailing `1` termination bit + zero-padding.
 
 use crate::bitstream::{BitReader, BitWriter};
+use crate::netguid::PackageMapClient;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 /// Packet sequence modulus (`0x4000`, verified at `0x025f4ce2`).
@@ -271,6 +272,9 @@ pub struct ChannelState {
 struct PartialAssembly {
     base: Bunch,
     bits: BitWriter,
+    export_count: i32,
+    export_generation: i32,
+    export_entries: BitWriter,
     next_seq: i32,
 }
 
@@ -348,13 +352,42 @@ impl ChannelState {
 
         if bunch.partial_initial {
             let mut bits = BitWriter::with_bit_capacity(bunch.num_bits * 2);
-            bits.write_bits(&bunch.data, bunch.num_bits);
+            let mut export_count = 0i32;
+            let mut export_generation = 0i32;
+            let mut export_entries = BitWriter::new();
+            if bunch.has_guids {
+                let inspected =
+                    PackageMapClient::inspect_export_block(&bunch.data, bunch.num_bits)?;
+                let mut r = BitReader::new(&bunch.data, bunch.num_bits)?;
+                let _ = r.read_bits(64)?; // skip count + generation
+                if inspected.body_start > 64 {
+                    let entry_bits = r.read_bits(inspected.body_start - 64)?;
+                    export_entries.write_bits(&entry_bits, inspected.body_start - 64);
+                }
+                export_count = inspected.entry_ranges.len() as i32;
+                export_generation = inspected.generation;
+                let rem = bunch.num_bits.saturating_sub(inspected.body_start);
+                if rem > 0 {
+                    let body = r.read_bits(rem)?;
+                    bits.write_bits(&body, rem);
+                }
+            } else {
+                bits.write_bits(&bunch.data, bunch.num_bits);
+            }
             let next_seq = bunch.ch_sequence + 1;
             let mut base = bunch;
             base.partial = false;
             base.partial_initial = false;
             base.partial_final = false;
-            self.in_partial = Some(PartialAssembly { base, bits, next_seq });
+            base.has_guids = false;
+            self.in_partial = Some(PartialAssembly {
+                base,
+                bits,
+                export_count,
+                export_generation,
+                export_entries,
+                next_seq,
+            });
             return Ok(());
         }
 
@@ -373,18 +406,49 @@ impl ChannelState {
                 self.ch_index, asm.next_seq, bunch.ch_sequence
             ));
         }
-        asm.bits.write_bits(&bunch.data, bunch.num_bits);
+        if bunch.has_guids {
+            let inspected =
+                PackageMapClient::inspect_export_block(&bunch.data, bunch.num_bits)?;
+            let mut r = BitReader::new(&bunch.data, bunch.num_bits)?;
+            let _ = r.read_bits(64)?;
+            if inspected.body_start > 64 {
+                let entry_bits = r.read_bits(inspected.body_start - 64)?;
+                asm.export_entries.write_bits(&entry_bits, inspected.body_start - 64);
+            }
+            asm.export_count += inspected.entry_ranges.len() as i32;
+            asm.export_generation = inspected.generation;
+            let rem = bunch.num_bits.saturating_sub(inspected.body_start);
+            if rem > 0 {
+                let body = r.read_bits(rem)?;
+                asm.bits.write_bits(&body, rem);
+            }
+        } else {
+            asm.bits.write_bits(&bunch.data, bunch.num_bits);
+        }
         asm.next_seq += 1;
         asm.base.close |= bunch.close;
         asm.base.dormant |= bunch.dormant;
-        asm.base.has_guids |= bunch.has_guids;
         asm.base.has_must_be_mapped_guids |= bunch.has_must_be_mapped_guids;
 
         if bunch.partial_final {
             let finished = self.in_partial.take().unwrap();
             let mut full = finished.base;
-            full.num_bits = finished.bits.num_bits();
-            full.data = finished.bits.into_bytes();
+            if finished.export_count > 0 {
+                let mut combined = BitWriter::with_bit_capacity(
+                    64 + finished.export_entries.num_bits() + finished.bits.num_bits(),
+                );
+                combined.write_i32(finished.export_count);
+                combined.write_i32(finished.export_generation);
+                combined.write_bitwriter(&finished.export_entries);
+                combined.write_bitwriter(&finished.bits);
+                full.has_guids = true;
+                full.num_bits = combined.num_bits();
+                full.data = combined.into_bytes();
+            } else {
+                full.has_guids = false;
+                full.num_bits = finished.bits.num_bits();
+                full.data = finished.bits.into_bytes();
+            }
             if full.close {
                 self.closing = true;
                 self.dormant = full.dormant;
@@ -585,6 +649,116 @@ impl NetConnection {
         }
 
         // Split oversized bunch into partial chunks.
+        // When `has_guids` is set, UE 4.5 (`UChannel::ReceivedRawBunch`) reads the leading
+        // `ReceiveNetGUIDBunch` export block from each raw fragment BEFORE partial reassembly,
+        // so we never slice an export entry mid-stream: batch export entries into complete
+        // export-only leading partial fragments, followed by body partial fragments.
+        if bunch.has_guids {
+            let inspected =
+                PackageMapClient::inspect_export_block(&bunch.data, bunch.num_bits)?;
+            let mut reader = BitReader::new(&bunch.data, bunch.num_bits)?;
+            let _ = reader.read_bits(64)?; // skip count + generation
+
+            let mut entry_blobs: Vec<(Vec<u8>, usize)> = Vec::with_capacity(inspected.entry_ranges.len());
+            for (start, end) in inspected.entry_ranges {
+                let len = end - start;
+                let bytes = reader.read_bits(len)?;
+                entry_blobs.push((bytes, len));
+            }
+
+            let mut export_batches: Vec<(Vec<u8>, usize)> = Vec::new();
+            let mut idx = 0usize;
+            while idx < entry_blobs.len() {
+                let mut batch_count = 0i32;
+                let mut batch_bits = 64usize;
+                let mut end = idx;
+                while end < entry_blobs.len() {
+                    let entry_len = entry_blobs[end].1;
+                    if batch_count > 0 && batch_bits + entry_len > max_bits {
+                        break;
+                    }
+                    batch_bits += entry_len;
+                    batch_count += 1;
+                    end += 1;
+                }
+                let mut w = BitWriter::with_bit_capacity(batch_bits);
+                w.write_i32(batch_count);
+                w.write_i32(inspected.generation);
+                for (bytes, len) in &entry_blobs[idx..end] {
+                    w.write_bits(bytes, *len);
+                }
+                let nbits = w.num_bits();
+                export_batches.push((w.into_bytes(), nbits));
+                idx = end;
+            }
+
+            let body_total = bunch.num_bits.saturating_sub(inspected.body_start);
+            let body_chunks_count = if body_total == 0 {
+                0
+            } else {
+                body_total.div_ceil(max_bits)
+            };
+            let total_frags = export_batches.len() + body_chunks_count;
+            let mut frag_idx = 0usize;
+
+            for (data, num_bits) in export_batches {
+                let is_first = frag_idx == 0;
+                let is_last = frag_idx + 1 == total_frags;
+                frag_idx += 1;
+
+                ch.out_reliable += 1;
+                let seq = ch.out_reliable;
+                let part = Bunch {
+                    ch_index: bunch.ch_index,
+                    ch_type: bunch.ch_type,
+                    ch_sequence: seq,
+                    open: is_first && bunch.open,
+                    close: is_last && bunch.close,
+                    dormant: is_last && bunch.dormant,
+                    reliable: bunch.reliable,
+                    partial: total_frags > 1,
+                    partial_initial: total_frags > 1 && is_first,
+                    partial_final: total_frags > 1 && is_last,
+                    has_guids: true,
+                    has_must_be_mapped_guids: is_first && bunch.has_must_be_mapped_guids,
+                    num_bits,
+                    data,
+                };
+                self.queued_bunches.push_back(part);
+            }
+
+            let mut remaining = body_total;
+            while remaining > 0 {
+                let take = remaining.min(max_bits);
+                let chunk_data = reader.read_bits(take)?;
+                remaining -= take;
+                let is_first = frag_idx == 0;
+                let is_last = remaining == 0;
+                frag_idx += 1;
+
+                ch.out_reliable += 1;
+                let seq = ch.out_reliable;
+                let part = Bunch {
+                    ch_index: bunch.ch_index,
+                    ch_type: bunch.ch_type,
+                    ch_sequence: seq,
+                    open: is_first && bunch.open,
+                    close: is_last && bunch.close,
+                    dormant: is_last && bunch.dormant,
+                    reliable: bunch.reliable,
+                    partial: total_frags > 1,
+                    partial_initial: total_frags > 1 && is_first,
+                    partial_final: total_frags > 1 && is_last,
+                    has_guids: false,
+                    has_must_be_mapped_guids: is_first && bunch.has_must_be_mapped_guids,
+                    num_bits: take,
+                    data: chunk_data,
+                };
+                self.queued_bunches.push_back(part);
+            }
+            return Ok(());
+        }
+
         let mut reader = BitReader::new(&bunch.data, bunch.num_bits)?;
         let total_bits = bunch.num_bits;
         let mut remaining = total_bits;
@@ -610,7 +784,7 @@ impl NetConnection {
                 partial: true,
                 partial_initial: is_first,
                 partial_final: is_last,
-                has_guids: is_first && bunch.has_guids,
+                has_guids: false,
                 has_must_be_mapped_guids: is_first && bunch.has_must_be_mapped_guids,
                 num_bits: take,
                 data: chunk_data,

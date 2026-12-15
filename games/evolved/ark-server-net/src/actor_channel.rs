@@ -1,16 +1,22 @@
-//! UE 4.5 `UActorChannel` framing: initial actor spawn (`SerializeNewActor`), content block
-//! headers (`WriteContentBlockHeader` / `ReadContentBlockHeader`), property replication bunches,
-//! subobject replication, and RPC bunches.
+//! UE 4.5 `UActorChannel` framing: initial actor spawn (`SerializeNewActor`), leading
+//! `ReceiveNetGUIDBunch` export blocks, content block headers (`WriteContentBlockHeader` /
+//! `ReadContentBlockHeader`), property replication bunches, subobject replication, and RPC bunches.
 //!
-//! Verified against `ShooterGameServer.pdb`:
-//! - `UActorChannel::ProcessBunch` (`0x024fc1d0`) & `UPackageMapClient::SerializeNewActor` (`0x02615530`):
-//!   - On an `open` bunch (`bOpen = 1`), begins with `SerializeNewActor`: actor `NetGUID`, then for
-//!     dynamic actors: archetype `NetGUID` followed unconditionally by `Location` (`WritePackedVector<10, 24>`),
-//!     `Rotation` (`FRotator::SerializeCompressedShort`), and `Velocity` (`WritePackedVector<10, 24>`).
-//!   - Followed by zero or more content blocks until end-of-bunch:
-//!     - `bHasRepLayout` (1 bit: `1` = `FRepLayout` property delta, `0` = RPC)
-//!     - `bIsActor` (1 bit: `1` = channel's root actor, `0` = subobject `NetGUID`)
-//!     - `PayloadBits` (`SerializeIntPacked`) + `PayloadBits` of content.
+//! Verified against `ShooterGameServer.pdb` and `games/evolved/ark-net/src/actor.rs`:
+//! - `UPackageMapClient::ReceiveNetGUIDBunch` (`0x02616ae0`): when `bHasGUIDs = 1`, the bunch
+//!   begins with `i32 count`, ARK's `i32 generation`, and `count` exported NetGUID outer chains.
+//! - `UActorChannel::ReceivedBunch` (`0x024fbf30`): when `bHasMustBeMappedGUIDs = 1`, reads
+//!   `u16 count` followed by `u32` NetGUIDs.
+//! - `UPackageMapClient::SerializeNewActor` (`0x02615530`): on `bOpen = 1`, writes actor `NetGUID`
+//!   ref, then for dynamic actors: archetype `NetGUID` ref followed unconditionally by `Location`
+//!   (`WritePackedVector<10, 24>`), `Rotation` (`FRotator::SerializeCompressedShort`), and
+//!   `Velocity` (`WritePackedVector<10, 24>`).
+//! - `UActorChannel::WriteContentBlockHeader` / `ReadContentBlockHeader` (`0x024fd870` / `0x024fde30`):
+//!   - `bHasRepLayout` (1 bit: `1` = `FRepLayout` property delta, `0` = RPC)
+//!   - `bIsActor` (1 bit: `1` = channel's root actor, `0` = subobject)
+//!   - If `!bIsActor`: `subobject_guid` ref, `bStablyNamed` (1 bit); if stably named then 1-bit
+//!     flag, else `subobject_class_guid` ref (`0` = deleted subobject, no payload follows).
+//!   - `PayloadBits` (`SerializeIntPacked`) + `PayloadBits` of content.
 
 use crate::bitstream::{BitReader, BitWriter, Rotator, Vec3, VectorQuantize};
 use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
@@ -56,12 +62,12 @@ impl ActorSpawnHeader {
     }
 
     /// Serializes matching UE 4.5 / ARK `UPackageMapClient::SerializeNewActor` (`0x02615530`):
-    /// actor NetGUID, and if dynamic: archetype NetGUID, `WritePackedVector<10, 24>(Location)`,
+    /// actor NetGUID ref, and if dynamic: archetype NetGUID ref, `WritePackedVector<10, 24>(Location)`,
     /// `FRotator::SerializeCompressedShort(Rotation)`, `WritePackedVector<10, 24>(Velocity)`.
     pub fn write_to(&self, w: &mut BitWriter, pm: &mut PackageMapClient, cache: &NetGuidCache) {
-        pm.write_object(w, self.actor_guid, cache);
+        pm.write_object_ref(w, self.actor_guid, cache);
         if self.actor_guid.is_dynamic() {
-            pm.write_object(w, self.archetype_guid, cache);
+            pm.write_object_ref(w, self.archetype_guid, cache);
             w.write_packed_vec3(self.location.unwrap_or(Vec3::ZERO), VectorQuantize::Tenth);
             w.write_rotator_net(self.rotation.unwrap_or(Rotator::ZERO), true);
             w.write_packed_vec3(self.velocity.unwrap_or(Vec3::ZERO), VectorQuantize::Tenth);
@@ -71,13 +77,13 @@ impl ActorSpawnHeader {
     pub fn read_from(
         r: &mut BitReader<'_>,
         pm: &mut PackageMapClient,
-        cache: &mut NetGuidCache,
+        _cache: &mut NetGuidCache,
     ) -> Result<Self, String> {
-        let actor_guid = pm.read_object(r, cache)?;
+        let actor_guid = pm.read_object_ref(r)?;
         if !actor_guid.is_dynamic() {
             return Ok(Self::stably_named(actor_guid));
         }
-        let archetype_guid = pm.read_object(r, cache)?;
+        let archetype_guid = pm.read_object_ref(r)?;
         let location = Some(r.read_packed_vec3(VectorQuantize::Tenth)?);
         let rotation = Some(r.read_rotator_net(true)?);
         let velocity = Some(r.read_packed_vec3(VectorQuantize::Tenth)?);
@@ -85,20 +91,79 @@ impl ActorSpawnHeader {
     }
 }
 
-/// Content block header (`UActorChannel::WriteContentBlockHeader`, `0x024fd870`).
+/// Content block header (`UActorChannel::WriteContentBlockHeader`, `0x024fd870` /
+/// `ReadContentBlockHeader`, `0x024fde30`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContentBlockHeader {
     pub has_rep_layout: bool,
     pub is_actor: bool,
     pub target_guid: NetworkGuid,
+    /// When `!is_actor`: `true` for a stably-named subobject (found by path), `false` for a
+    /// dynamically created subobject replicated with its class `NetGUID`.
+    pub stably_named: bool,
+    /// When `!is_actor && stably_named`: trailing UE 4.5 flag bit (typically `false`).
+    pub stable_flag: bool,
+    /// When `!is_actor && !stably_named`: the subobject's class `NetGUID` (`INVALID` = deleted).
+    pub subobject_class_guid: NetworkGuid,
 }
 
 impl ContentBlockHeader {
+    pub fn actor(has_rep_layout: bool, actor_guid: NetworkGuid) -> Self {
+        Self {
+            has_rep_layout,
+            is_actor: true,
+            target_guid: actor_guid,
+            stably_named: false,
+            stable_flag: false,
+            subobject_class_guid: NetworkGuid::INVALID,
+        }
+    }
+
+    pub fn dynamic_subobject(
+        has_rep_layout: bool,
+        subobject_guid: NetworkGuid,
+        class_guid: NetworkGuid,
+    ) -> Self {
+        Self {
+            has_rep_layout,
+            is_actor: false,
+            target_guid: subobject_guid,
+            stably_named: false,
+            stable_flag: false,
+            subobject_class_guid: class_guid,
+        }
+    }
+
+    pub fn stable_subobject(
+        has_rep_layout: bool,
+        subobject_guid: NetworkGuid,
+        flag: bool,
+    ) -> Self {
+        Self {
+            has_rep_layout,
+            is_actor: false,
+            target_guid: subobject_guid,
+            stably_named: true,
+            stable_flag: flag,
+            subobject_class_guid: NetworkGuid::INVALID,
+        }
+    }
+
+    pub fn is_deleted_subobject(&self) -> bool {
+        !self.is_actor && !self.stably_named && !self.subobject_class_guid.is_valid()
+    }
+
     pub fn write_to(&self, w: &mut BitWriter, pm: &mut PackageMapClient, cache: &NetGuidCache) {
         w.write_bit(self.has_rep_layout);
         w.write_bit(self.is_actor);
         if !self.is_actor {
-            pm.write_object(w, self.target_guid, cache);
+            pm.write_object_ref(w, self.target_guid, cache);
+            w.write_bit(self.stably_named);
+            if self.stably_named {
+                w.write_bit(self.stable_flag);
+            } else {
+                pm.write_object_ref(w, self.subobject_class_guid, cache);
+            }
         }
     }
 
@@ -106,16 +171,22 @@ impl ContentBlockHeader {
         r: &mut BitReader<'_>,
         actor_guid: NetworkGuid,
         pm: &mut PackageMapClient,
-        cache: &mut NetGuidCache,
+        _cache: &mut NetGuidCache,
     ) -> Result<Self, String> {
         let has_rep_layout = r.read_bit()?;
         let is_actor = r.read_bit()?;
-        let target_guid = if is_actor {
-            actor_guid
+        if is_actor {
+            return Ok(Self::actor(has_rep_layout, actor_guid));
+        }
+        let target_guid = pm.read_object_ref(r)?;
+        let stably_named = r.read_bit()?;
+        if stably_named {
+            let stable_flag = r.read_bit()?;
+            Ok(Self::stable_subobject(has_rep_layout, target_guid, stable_flag))
         } else {
-            pm.read_object(r, cache)?
-        };
-        Ok(Self { has_rep_layout, is_actor, target_guid })
+            let subobject_class_guid = pm.read_object_ref(r)?;
+            Ok(Self::dynamic_subobject(has_rep_layout, target_guid, subobject_class_guid))
+        }
     }
 }
 
@@ -135,8 +206,46 @@ pub enum ActorBunchBlock {
 /// Result of decoding a complete actor channel bunch.
 #[derive(Clone, Debug, Default)]
 pub struct DecodedActorBunch {
+    pub exported_guids: Vec<NetworkGuid>,
+    pub must_be_mapped_guids: Vec<NetworkGuid>,
     pub spawn: Option<ActorSpawnHeader>,
     pub blocks: Vec<ActorBunchBlock>,
+}
+
+/// Subobject replication descriptor passed to [`ActorChannel::replicate_actor_and_subobjects`].
+pub struct SubobjectRepInput<'a> {
+    pub guid: NetworkGuid,
+    pub class_guid: NetworkGuid,
+    pub stably_named: bool,
+    pub layout: &'a RepLayout,
+    pub live_values: &'a [PropValue],
+    pub shadow: &'a mut RepState,
+}
+
+/// Wraps an encoded actor-channel bunch body with UE 4.5 / ARK's leading `ReceiveNetGUIDBunch`
+/// export block whenever `pm` queued any unacked NetGUIDs during body encoding.
+fn finalize_actor_bunch(
+    ch_index: u32,
+    reliable: bool,
+    open: bool,
+    body_bits: BitWriter,
+    pm: &mut PackageMapClient,
+    cache: &NetGuidCache,
+) -> (Bunch, Vec<NetworkGuid>) {
+    let raw_exports = pm.take_bunch_exports();
+    if raw_exports.is_empty() {
+        let mut bunch = Bunch::new(ch_index, ChannelType::Actor, reliable, body_bits);
+        bunch.open = open;
+        bunch.has_guids = false;
+        return (bunch, Vec::new());
+    }
+    let mut full = BitWriter::with_bit_capacity(body_bits.num_bits() + raw_exports.len() * 256);
+    let all_exported = pm.write_export_block(&mut full, &raw_exports, cache, 0);
+    full.write_bitwriter(&body_bits);
+    let mut bunch = Bunch::new(ch_index, ChannelType::Actor, reliable, full);
+    bunch.open = open;
+    bunch.has_guids = true;
+    (bunch, all_exported)
 }
 
 /// Per-connection replication state for one actor channel (`UActorChannel`).
@@ -174,12 +283,34 @@ impl ActorChannel {
         pm: &mut PackageMapClient,
         cache: &NetGuidCache,
     ) -> Result<Option<(Bunch, Vec<NetworkGuid>)>, String> {
+        self.replicate_actor_and_subobjects(spawn, layout, live_values, &mut [], flags, pm, cache)
+    }
+
+    /// Replicates actor spawn (on first open) + changed actor properties + any attached subobject
+    /// property blocks (`UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`, etc.)
+    /// into one UE 4.5 actor channel bunch with leading `ReceiveNetGUIDBunch` exports.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replicate_actor_and_subobjects(
+        &mut self,
+        spawn: &ActorSpawnHeader,
+        layout: &RepLayout,
+        live_values: &[PropValue],
+        subobjects: &mut [SubobjectRepInput<'_>],
+        flags: ReplicationFlags,
+        pm: &mut PackageMapClient,
+        cache: &NetGuidCache,
+    ) -> Result<Option<(Bunch, Vec<NetworkGuid>)>, String> {
         let is_open = !self.opened;
         let mut eff_flags = flags;
         eff_flags.net_initial = is_open;
 
+        let mut bunch_bits = BitWriter::new();
+        if is_open {
+            spawn.write_to(&mut bunch_bits, pm, cache);
+        }
+
         let mut prop_bits = BitWriter::new();
-        let changed = layout.send_properties(
+        let actor_changed = layout.send_properties(
             &mut prop_bits,
             live_values,
             &mut self.rep_state,
@@ -187,40 +318,81 @@ impl ActorChannel {
             pm,
             cache,
         )?;
-
-        if !is_open && changed == 0 {
-            return Ok(None);
-        }
-
-        let mut bunch_bits = BitWriter::new();
-        if is_open {
-            spawn.write_to(&mut bunch_bits, pm, cache);
-        }
-        if changed > 0 {
-            let hdr = ContentBlockHeader {
-                has_rep_layout: true,
-                is_actor: true,
-                target_guid: self.actor_guid,
-            };
+        if actor_changed > 0 {
+            let hdr = ContentBlockHeader::actor(true, self.actor_guid);
             hdr.write_to(&mut bunch_bits, pm, cache);
             bunch_bits.write_int_packed(prop_bits.num_bits() as u32);
             bunch_bits.write_bitwriter(&prop_bits);
         }
 
-        let exports = pm.take_bunch_exports();
-        let mut bunch = Bunch::new(self.ch_index, ChannelType::Actor, is_open, bunch_bits);
-        bunch.open = is_open;
-        bunch.has_guids = !exports.is_empty();
+        let mut sub_changed_total = 0usize;
+        for sub in subobjects.iter_mut() {
+            let mut sub_bits = BitWriter::new();
+            let sub_changed = sub.layout.send_properties(
+                &mut sub_bits,
+                sub.live_values,
+                sub.shadow,
+                eff_flags,
+                pm,
+                cache,
+            )?;
+            if sub_changed > 0 {
+                sub_changed_total += sub_changed;
+                let hdr = if sub.stably_named {
+                    ContentBlockHeader::stable_subobject(true, sub.guid, false)
+                } else {
+                    ContentBlockHeader::dynamic_subobject(true, sub.guid, sub.class_guid)
+                };
+                hdr.write_to(&mut bunch_bits, pm, cache);
+                bunch_bits.write_int_packed(sub_bits.num_bits() as u32);
+                bunch_bits.write_bitwriter(&sub_bits);
+            }
+        }
+
+        if !is_open && actor_changed == 0 && sub_changed_total == 0 {
+            return Ok(None);
+        }
+
+        let (bunch, exports) =
+            finalize_actor_bunch(self.ch_index, is_open, is_open, bunch_bits, pm, cache);
         self.opened = true;
         Ok(Some((bunch, exports)))
     }
 
-    /// Replicates a subobject's (e.g. `UPrimalInventoryComponent`) changed properties on this
-    /// actor channel using a subobject content block (`bIsActor = false`, `target_guid = subobject_guid`).
+    /// Replicates a stably-named subobject's changed properties on this actor channel.
     #[allow(clippy::too_many_arguments)]
     pub fn replicate_subobject_properties(
         &self,
         subobject_guid: NetworkGuid,
+        layout: &RepLayout,
+        live_values: &[PropValue],
+        shadow: &mut RepState,
+        flags: ReplicationFlags,
+        pm: &mut PackageMapClient,
+        cache: &NetGuidCache,
+    ) -> Result<Option<(Bunch, Vec<NetworkGuid>)>, String> {
+        self.replicate_subobject_properties_with_class(
+            subobject_guid,
+            NetworkGuid::INVALID,
+            true,
+            layout,
+            live_values,
+            shadow,
+            flags,
+            pm,
+            cache,
+        )
+    }
+
+    /// Replicates a subobject's (e.g. `UPrimalCharacterStatusComponent` or
+    /// `UPrimalInventoryComponent`) changed properties with explicit UE 4.5 `bStablyNamed` and
+    /// `class_guid` header fields.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replicate_subobject_properties_with_class(
+        &self,
+        subobject_guid: NetworkGuid,
+        subobject_class_guid: NetworkGuid,
+        stably_named: bool,
         layout: &RepLayout,
         live_values: &[PropValue],
         shadow: &mut RepState,
@@ -234,22 +406,22 @@ impl ActorChannel {
             return Ok(None);
         }
         let mut bunch_bits = BitWriter::new();
-        let hdr = ContentBlockHeader {
-            has_rep_layout: true,
-            is_actor: false,
-            target_guid: subobject_guid,
+        let hdr = if stably_named {
+            ContentBlockHeader::stable_subobject(true, subobject_guid, false)
+        } else {
+            ContentBlockHeader::dynamic_subobject(true, subobject_guid, subobject_class_guid)
         };
         hdr.write_to(&mut bunch_bits, pm, cache);
         bunch_bits.write_int_packed(prop_bits.num_bits() as u32);
         bunch_bits.write_bitwriter(&prop_bits);
 
-        let exports = pm.take_bunch_exports();
-        let mut bunch = Bunch::new(self.ch_index, ChannelType::Actor, flags.net_initial, bunch_bits);
-        bunch.has_guids = !exports.is_empty();
+        let (bunch, exports) =
+            finalize_actor_bunch(self.ch_index, flags.net_initial, false, bunch_bits, pm, cache);
         Ok(Some((bunch, exports)))
     }
 
-    /// Builds an actor channel bunch carrying one RPC invocation (`InternalProcessRemoteFunction`).
+    /// Builds an actor channel bunch carrying one RPC invocation (`InternalProcessRemoteFunction`)
+    /// targeting either the channel's root actor or a stably-named subobject.
     pub fn build_rpc_bunch(
         &self,
         net_cache: &ClassNetCache,
@@ -259,24 +431,59 @@ impl ActorChannel {
         pm: &mut PackageMapClient,
         cache: &NetGuidCache,
     ) -> Result<(Bunch, Vec<NetworkGuid>), String> {
+        let is_actor = target_guid == self.actor_guid;
+        let hdr = if is_actor {
+            ContentBlockHeader::actor(false, target_guid)
+        } else {
+            ContentBlockHeader::stable_subobject(false, target_guid, false)
+        };
+        self.build_rpc_bunch_with_header(net_cache, hdr, func_name, args, pm, cache)
+    }
+
+    /// Builds an actor channel bunch carrying one RPC invocation targeting a dynamic subobject
+    /// (such as `UCharacterMovementComponent::ServerMove` / `ClientAdjustPosition`) with its
+    /// explicit subobject class `NetGUID`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_subobject_rpc_bunch(
+        &self,
+        net_cache: &ClassNetCache,
+        subobject_guid: NetworkGuid,
+        subobject_class_guid: NetworkGuid,
+        stably_named: bool,
+        func_name: &str,
+        args: &[PropValue],
+        pm: &mut PackageMapClient,
+        cache: &NetGuidCache,
+    ) -> Result<(Bunch, Vec<NetworkGuid>), String> {
+        let hdr = if stably_named {
+            ContentBlockHeader::stable_subobject(false, subobject_guid, false)
+        } else {
+            ContentBlockHeader::dynamic_subobject(false, subobject_guid, subobject_class_guid)
+        };
+        self.build_rpc_bunch_with_header(net_cache, hdr, func_name, args, pm, cache)
+    }
+
+    fn build_rpc_bunch_with_header(
+        &self,
+        net_cache: &ClassNetCache,
+        hdr: ContentBlockHeader,
+        func_name: &str,
+        args: &[PropValue],
+        pm: &mut PackageMapClient,
+        cache: &NetGuidCache,
+    ) -> Result<(Bunch, Vec<NetworkGuid>), String> {
         let (reliable, rpc_bits) = net_cache.encode_rpc(func_name, args, pm, cache)?;
         let mut bunch_bits = BitWriter::new();
-        let hdr = ContentBlockHeader {
-            has_rep_layout: false,
-            is_actor: target_guid == self.actor_guid,
-            target_guid,
-        };
         hdr.write_to(&mut bunch_bits, pm, cache);
         bunch_bits.write_int_packed(rpc_bits.num_bits() as u32);
         bunch_bits.write_bitwriter(&rpc_bits);
 
-        let exports = pm.take_bunch_exports();
-        let mut bunch = Bunch::new(self.ch_index, ChannelType::Actor, reliable, bunch_bits);
-        bunch.has_guids = !exports.is_empty();
+        let (bunch, exports) =
+            finalize_actor_bunch(self.ch_index, reliable, false, bunch_bits, pm, cache);
         Ok((bunch, exports))
     }
 
-    /// Decodes an incoming actor channel bunch (spawn header + property deltas + RPCs).
+    /// Decodes an incoming actor channel bunch (leading exports + spawn header + property deltas + RPCs).
     pub fn process_bunch(
         bunch: &Bunch,
         actor_guid_hint: NetworkGuid,
@@ -290,6 +497,17 @@ impl ActorChannel {
         let mut out = DecodedActorBunch::default();
         let mut actor_guid = actor_guid_hint;
 
+        if bunch.has_guids {
+            out.exported_guids = pm.read_export_block(&mut r, cache)?;
+        }
+        if bunch.has_must_be_mapped_guids {
+            let count = usize::from(r.read_u16()?);
+            let mut list = Vec::with_capacity(count);
+            for _ in 0..count {
+                list.push(NetworkGuid(r.read_u32()?));
+            }
+            out.must_be_mapped_guids = list;
+        }
         if bunch.open {
             let spawn = ActorSpawnHeader::read_from(&mut r, pm, cache)?;
             actor_guid = spawn.actor_guid;
@@ -298,6 +516,9 @@ impl ActorChannel {
 
         while r.bits_left() >= 2 {
             let hdr = ContentBlockHeader::read_from(&mut r, actor_guid, pm, cache)?;
+            if hdr.is_deleted_subobject() {
+                continue;
+            }
             let payload_bits = r.read_int_packed()? as usize;
             let payload_bytes = r.read_bits(payload_bits)?;
             let mut pr = BitReader::new(&payload_bytes, payload_bits)?;
@@ -309,6 +530,99 @@ impl ActorChannel {
                 });
             } else {
                 let rpc = net_cache.decode_rpc(&mut pr, pm, cache)?;
+                out.blocks.push(ActorBunchBlock::Rpc {
+                    target_guid: hdr.target_guid,
+                    rpc,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Decodes an incoming actor channel bunch where subobject content blocks may belong to
+    /// different component classes (resolved via `subobject_resolver`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn process_bunch_with_subobjects<F>(
+        bunch: &Bunch,
+        actor_guid_hint: NetworkGuid,
+        actor_layout: &RepLayout,
+        actor_net_cache: &ClassNetCache,
+        actor_props: &mut [PropValue],
+        pm: &mut PackageMapClient,
+        cache: &mut NetGuidCache,
+        mut resolve_subobject: F,
+    ) -> Result<DecodedActorBunch, String>
+    where
+        F: FnMut(NetworkGuid, NetworkGuid) -> Option<(&'static RepLayout, &'static ClassNetCache)>,
+    {
+        let mut r = bunch.reader()?;
+        let mut out = DecodedActorBunch::default();
+        let mut actor_guid = actor_guid_hint;
+
+        if bunch.has_guids {
+            out.exported_guids = pm.read_export_block(&mut r, cache)?;
+        }
+        if bunch.has_must_be_mapped_guids {
+            let count = usize::from(r.read_u16()?);
+            let mut list = Vec::with_capacity(count);
+            for _ in 0..count {
+                list.push(NetworkGuid(r.read_u32()?));
+            }
+            out.must_be_mapped_guids = list;
+        }
+        if bunch.open {
+            let spawn = ActorSpawnHeader::read_from(&mut r, pm, cache)?;
+            actor_guid = spawn.actor_guid;
+            out.spawn = Some(spawn);
+        }
+
+        while r.bits_left() >= 2 {
+            let hdr = ContentBlockHeader::read_from(&mut r, actor_guid, pm, cache)?;
+            if hdr.is_deleted_subobject() {
+                continue;
+            }
+            let payload_bits = r.read_int_packed()? as usize;
+            let payload_bytes = r.read_bits(payload_bits)?;
+            let mut pr = BitReader::new(&payload_bytes, payload_bits)?;
+            if hdr.is_actor {
+                if hdr.has_rep_layout {
+                    let res = actor_layout.receive_properties(&mut pr, actor_props, pm, cache)?;
+                    out.blocks.push(ActorBunchBlock::Properties {
+                        target_guid: hdr.target_guid,
+                        result: res,
+                    });
+                } else {
+                    let rpc = actor_net_cache.decode_rpc(&mut pr, pm, cache)?;
+                    out.blocks.push(ActorBunchBlock::Rpc {
+                        target_guid: hdr.target_guid,
+                        rpc,
+                    });
+                }
+            } else if let Some((sub_layout, sub_cache)) =
+                resolve_subobject(hdr.target_guid, hdr.subobject_class_guid)
+            {
+                if hdr.has_rep_layout {
+                    let mut sub_props = sub_layout.default_values();
+                    let res = sub_layout.receive_properties(&mut pr, &mut sub_props, pm, cache)?;
+                    out.blocks.push(ActorBunchBlock::Properties {
+                        target_guid: hdr.target_guid,
+                        result: res,
+                    });
+                } else {
+                    let rpc = sub_cache.decode_rpc(&mut pr, pm, cache)?;
+                    out.blocks.push(ActorBunchBlock::Rpc {
+                        target_guid: hdr.target_guid,
+                        rpc,
+                    });
+                }
+            } else if hdr.has_rep_layout {
+                let res = actor_layout.receive_properties(&mut pr, actor_props, pm, cache)?;
+                out.blocks.push(ActorBunchBlock::Properties {
+                    target_guid: hdr.target_guid,
+                    result: res,
+                });
+            } else {
+                let rpc = actor_net_cache.decode_rpc(&mut pr, pm, cache)?;
                 out.blocks.push(ActorBunchBlock::Rpc {
                     target_guid: hdr.target_guid,
                     rpc,

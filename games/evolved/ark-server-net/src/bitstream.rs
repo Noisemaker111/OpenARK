@@ -149,7 +149,8 @@ pub enum VectorQuantize {
     Whole,
     /// 0.1 unit precision (`scale = 10`, `max_bits = 24`, verified at `0x0264c9b0`).
     Tenth,
-    /// 0.01 unit precision (`scale = 100`, `max_bits = 30`).
+    /// ARK `FVector_NetQuantize100`: `WritePackedVector<1000, 31>` (`0x02cc0fea` in
+    /// `ShooterGameServer.pdb`, matching `ark-net/src/structs.rs`).
     Hundredth,
 }
 
@@ -158,7 +159,7 @@ impl VectorQuantize {
         match self {
             Self::Low | Self::Whole => 1.0,
             Self::Tenth => 10.0,
-            Self::Hundredth => 100.0,
+            Self::Hundredth => 1000.0,
         }
     }
 
@@ -167,7 +168,7 @@ impl VectorQuantize {
             Self::Low => 11,
             Self::Whole => 20,
             Self::Tenth => 24,
-            Self::Hundredth => 30,
+            Self::Hundredth => 31,
         }
     }
 }
@@ -420,18 +421,18 @@ impl BitWriter {
         } else {
             (64 - max_abs.leading_zeros()).clamp(1, max_bits)
         };
-        let bits = needed_bits.clamp(1, max_bits);
+        let bits = needed_bits.clamp(1, max_bits.min(30));
         self.write_int_wrapped(bits - 1, max_bits);
 
         let bias = 1i64 << bits;
         let max_val = 1u64 << (bits + 1);
-        let max_u32 = max_val as u32;
+        let max_u32 = 1u32.wrapping_shl(bits + 1);
         for comp in [sx, sy, sz] {
             let shifted = comp + bias;
             let clamped = if shifted < 0 {
                 0u32
             } else if (shifted as u64) >= max_val {
-                max_u32 - 1
+                max_u32.saturating_sub(1)
             } else {
                 shifted as u32
             };
@@ -439,12 +440,13 @@ impl BitWriter {
         }
     }
 
-    /// Writes `FVector_NetQuantizeNormal`: each component in `[-1, 1]` quantized to 16 bits.
+    /// Writes `FVector_NetQuantizeNormal` (`SerializeFixedVector<1, 16>`, `0x2d4eb90`):
+    /// each component in `[-1, 1]` quantized to 16 bits via `WriteIntWrapped(val, 0x10000)`.
     pub fn write_normal_vec3(&mut self, v: Vec3) {
         for c in [v.x, v.y, v.z] {
             let clamped = c.clamp(-1.0, 1.0);
-            let q = (clamped * 32767.0).round() as i16;
-            self.write_i16(q);
+            let q = ((clamped * 32767.0).round() as i32 + 32768).clamp(0, 65535) as u32;
+            self.write_int_wrapped(q, 0x10000);
         }
     }
 
@@ -743,12 +745,13 @@ impl<'a> BitReader<'a> {
 
     pub fn read_packed_vec3(&mut self, q: VectorQuantize) -> Result<Vec3, String> {
         let max_bits = q.max_bits();
-        let bits = self.read_int_wrapped(max_bits)? + 1;
-        if bits > max_bits || bits > 30 {
+        let raw_bits = self.read_int_wrapped(max_bits)?;
+        let bits = raw_bits + 1;
+        if bits > max_bits {
             return Err(format!("packed vector bits {bits} exceeds max {max_bits}"));
         }
-        let bias = 1i64 << bits;
-        let max_val = 1u32 << (bits + 1);
+        let max_val = 1u32.wrapping_shl(raw_bits + 2);
+        let bias = 1i64 << bits.min(30);
         let scale = q.scale();
         let ux = i64::from(self.read_int_wrapped(max_val)?);
         let uy = i64::from(self.read_int_wrapped(max_val)?);
@@ -761,9 +764,9 @@ impl<'a> BitReader<'a> {
     }
 
     pub fn read_normal_vec3(&mut self) -> Result<Vec3, String> {
-        let x = self.read_i16()? as f32 / 32767.0;
-        let y = self.read_i16()? as f32 / 32767.0;
-        let z = self.read_i16()? as f32 / 32767.0;
+        let x = (self.read_int_wrapped(0x10000)? as i32 - 32768) as f32 / 32767.0;
+        let y = (self.read_int_wrapped(0x10000)? as i32 - 32768) as f32 / 32767.0;
+        let z = (self.read_int_wrapped(0x10000)? as i32 - 32768) as f32 / 32767.0;
         Ok(Vec3 { x, y, z })
     }
 

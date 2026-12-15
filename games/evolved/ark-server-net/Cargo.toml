@@ -10,7 +10,15 @@ description = "UE 4.5 / ARK: Survival Evolved dedicated server network stack (Mo
 ue-archive = { path = "../ue-archive" }
 ark-package = { path = "../ark-package" }
 
+[dev-dependencies]
+ark-contracts = { path = "../../../helpers/ark-contracts" }
+ark-net = { path = "../ark-net" }
+ark-native-diag = { path = "../ark-native-diag" }
+
 [lints.rust]
+warnings = "deny"
+
+[workspace.lints.rust]
 warnings = "deny"
 
 [profile.fast]

@@ -1,0 +1,823 @@
+//! Independent cross-decoder integration proof for stock v361.7 `FRepLayout` handles,
+//! `FClassNetCache` RPC indices, UE 4.5 `NetGUID` outer-chain exports, and post-`NMT_Join`
+//! actor-channel replication (`ark-server-net` -> independent `games/evolved/ark-net` decoder
+//! + `arkdiag net-diff`).
+
+use ark_contracts::net_layout;
+use ark_contracts::net_record::{Datagram as RecDatagram, IN, OUT, Recording};
+use ark_native_diag::net_diff::{
+    BunchFlags, Direction, NetDiffOptions, PacketRecord, PacketTrace, diff_traces,
+};
+use ark_net::actor::{self, Target};
+use ark_net::bits::Reader as ArkNetReader;
+use ark_net::layout::Index as ArkNetIndex;
+use ark_net::packet as ark_net_packet;
+use ark_net::session::roundtrip as ark_net_roundtrip;
+use ark_server_net::actor_channel::ActorChannel;
+use ark_server_net::bitstream::{NetName, Rotator, UniqueNetIdRepl, Vec3};
+use ark_server_net::control::{
+    ARK_ENGINE_MIN_NET_VERSION, ARK_PROJECT_ID, ControlMessage, HandshakeConfig, HandshakeState,
+};
+use ark_server_net::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
+use ark_server_net::packet::{
+    ARK_BUILD_ID, ChannelType, NetConnection, build_ark_preconnect,
+};
+use ark_server_net::replayout::PropValue;
+use ark_server_net::server::{DedicatedNetServer, PostJoinPlayerConfig, ServerEvent};
+use ark_server_net::stock_layouts::{
+    CHARACTER_MOVEMENT_COMPONENT, SHOOTER_PLAYER_CONTROLLER, export_ark_net_layout_dump,
+    stock_handles, stock_rpc_indices,
+};
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+const CLIENT_IP: [u8; 4] = [127, 0, 0, 1];
+const CLIENT_PORT: u16 = 52_341;
+
+fn send_client_packets(
+    server: &mut DedicatedNetServer,
+    client_conn: &mut NetConnection,
+    peer: SocketAddr,
+    rec: &mut Recording,
+    sim_t: &mut f64,
+) -> (Vec<Vec<u8>>, Vec<ServerEvent>) {
+    let mut server_replies = Vec::new();
+    let mut all_events = Vec::new();
+    for (_pid, pkt) in client_conn.flush_net(*sim_t) {
+        *sim_t += 0.01;
+        rec.datagrams.push(RecDatagram {
+            t_ns: (*sim_t * 1e9) as u64,
+            dir: IN,
+            peer_ip: CLIENT_IP,
+            peer_port: CLIENT_PORT,
+            data: pkt.clone(),
+        });
+        let (replies, evs) = server.on_udp_packet(peer, &pkt, *sim_t).unwrap();
+        all_events.extend(evs);
+        for (_addr, r) in replies {
+            *sim_t += 0.005;
+            rec.datagrams.push(RecDatagram {
+                t_ns: (*sim_t * 1e9) as u64,
+                dir: OUT,
+                peer_ip: CLIENT_IP,
+                peer_port: CLIENT_PORT,
+                data: r.clone(),
+            });
+            server_replies.push(r);
+        }
+    }
+    (server_replies, all_events)
+}
+
+#[test]
+fn post_join_full_sequence_cross_decodes_cleanly_in_ark_net_and_net_diff() {
+    let mut server = DedicatedNetServer::new(HandshakeConfig::stock_ark());
+    let reg = server.register_stock_ark_classes();
+
+    // 1. Spawn world singletons (`AWorldSettings`, `ADayCycleManager`, `AShooterGameState`).
+    let singletons = server
+        .spawn_world_singletons(&reg, "OpenARK PostJoin Proof", 3, 43_200.0, 125.5, true)
+        .expect("spawn world singletons");
+
+    // 2. Spawn nearby wild dino (`APrimalDinoCharacter`) & structure (`APrimalStructure`).
+    let dino_guid = server
+        .spawn_actor(
+            "PrimalDinoCharacter",
+            reg.primal_dino_character_archetype,
+            "Dodo_Character_BP_C_0",
+            Vec3::new(350.0, -120.0, 100.0),
+            Rotator::new(0.0, 90.0, 0.0),
+        )
+        .expect("spawn wild dino");
+    if let Some(d) = server.actors.get_mut(&dino_guid) {
+        d.meta.net_priority = 3.0;
+    }
+    server.set_actor_property(dino_guid, "Role", PropValue::Byte(3));
+    server.set_actor_property(dino_guid, "RemoteRole", PropValue::Byte(1));
+    server.set_actor_property(dino_guid, "bReplicateMovement", PropValue::Bool(true));
+    server.set_actor_property(dino_guid, "TargetingTeam", PropValue::Int32(0));
+    server.set_actor_property(dino_guid, "ReplicatedCurrentHealth", PropValue::Float(40.0));
+    server.set_actor_property(dino_guid, "ReplicatedMaxHealth", PropValue::Float(40.0));
+
+    let struct_guid = server
+        .spawn_actor(
+            "PrimalStructure",
+            reg.primal_structure_archetype,
+            "StructureBP_StoneWall_C_0",
+            Vec3::new(-220.0, 180.0, 96.0),
+            Rotator::new(0.0, 180.0, 0.0),
+        )
+        .expect("spawn structure");
+    if let Some(s) = server.actors.get_mut(&struct_guid) {
+        s.meta.net_priority = 2.5;
+    }
+    server.set_actor_property(struct_guid, "Role", PropValue::Byte(3));
+    server.set_actor_property(struct_guid, "RemoteRole", PropValue::Byte(1));
+    server.set_actor_property(struct_guid, "TargetingTeam", PropValue::Int32(50_001));
+    server.set_actor_property(struct_guid, "ReplicatedHealth", PropValue::Float(10_000.0));
+    server.set_actor_property(struct_guid, "MaxHealth", PropValue::Float(10_000.0));
+    server.set_actor_property(struct_guid, "StructureID", PropValue::UInt32(777_001));
+    server.set_actor_property(struct_guid, "OwnerName", PropValue::Str("OpenARK Tribe".into()));
+
+    // Track inbound RPCs on the server.
+    let acked_pawns = Arc::new(Mutex::new(Vec::<NetworkGuid>::new()));
+    let loaded_worlds = Arc::new(Mutex::new(Vec::<NetName>::new()));
+    let cam_updates = Arc::new(Mutex::new(Vec::<(Vec3, i32)>::new()));
+    let server_moves = Arc::new(Mutex::new(Vec::<(f32, Vec3, Vec3, u8)>::new()));
+    let server_move_duals = Arc::new(Mutex::new(0usize));
+    let server_move_olds = Arc::new(Mutex::new(0usize));
+    let short_timeouts = Arc::new(Mutex::new(0usize));
+
+    {
+        let ap = Arc::clone(&acked_pawns);
+        server.rpc_router.register("ShooterPlayerController", "ServerAcknowledgePossession", move |_ctx, args| {
+            if let [PropValue::Object(p)] = args {
+                ap.lock().unwrap().push(*p);
+            }
+            Ok(())
+        });
+    }
+    {
+        let lw = Arc::clone(&loaded_worlds);
+        server.rpc_router.register("ShooterPlayerController", "ServerNotifyLoadedWorld", move |_ctx, args| {
+            if let [PropValue::Name(n)] = args {
+                lw.lock().unwrap().push(n.clone());
+            }
+            Ok(())
+        });
+    }
+    {
+        let cu = Arc::clone(&cam_updates);
+        server.rpc_router.register("ShooterPlayerController", "ServerUpdateCamera", move |_ctx, args| {
+            if let [PropValue::Vector(loc), PropValue::Int32(py)] = args {
+                cu.lock().unwrap().push((*loc, *py));
+            }
+            Ok(())
+        });
+    }
+    {
+        let st = Arc::clone(&short_timeouts);
+        server.rpc_router.register("ShooterPlayerController", "ServerShortTimeout", move |_ctx, _args| {
+            *st.lock().unwrap() += 1;
+            Ok(())
+        });
+    }
+    {
+        let sm = Arc::clone(&server_moves);
+        server.rpc_router.register("CharacterMovementComponent", "ServerMove", move |_ctx, args| {
+            assert_eq!(args.len(), 9, "stock ServerMove has 9 params");
+            if let (PropValue::Float(ts), PropValue::Vector(accel), PropValue::Vector(loc), PropValue::Byte(mode)) =
+                (&args[0], &args[1], &args[2], &args[8])
+            {
+                sm.lock().unwrap().push((*ts, *accel, *loc, *mode));
+            }
+            Ok(())
+        });
+    }
+    {
+        let smd = Arc::clone(&server_move_duals);
+        server.rpc_router.register("CharacterMovementComponent", "ServerMoveDual", move |_ctx, args| {
+            assert_eq!(args.len(), 13, "stock ServerMoveDual has 13 params");
+            *smd.lock().unwrap() += 1;
+            Ok(())
+        });
+    }
+    {
+        let smo = Arc::clone(&server_move_olds);
+        server.rpc_router.register("CharacterMovementComponent", "ServerMoveOld", move |_ctx, args| {
+            assert_eq!(args.len(), 3, "stock ServerMoveOld has 3 params");
+            *smo.lock().unwrap() += 1;
+            Ok(())
+        });
+    }
+
+    // 3. Drive real raw-UDP stock ARK client handshake through `NMT_Join`.
+    let peer: SocketAddr = format!("127.0.0.1:{CLIENT_PORT}").parse().unwrap();
+    let mut client_conn = NetConnection::new_ark_client();
+    let mut client_pm = PackageMapClient::new();
+    let mut client_cache = NetGuidCache::new();
+    let mut rec = Recording { port: 7777, datagrams: Vec::new() };
+    let mut sim_t = 1.0f64;
+
+    // 3a. 156-byte ARK pre-connection datagram.
+    let pre = build_ark_preconnect(ARK_BUILD_ID);
+    rec.datagrams.push(RecDatagram {
+        t_ns: (sim_t * 1e9) as u64,
+        dir: IN,
+        peer_ip: CLIENT_IP,
+        peer_port: CLIENT_PORT,
+        data: pre.clone(),
+    });
+    let (pre_replies, _) = server.on_udp_packet(peer, &pre, sim_t).unwrap();
+    assert!(pre_replies.is_empty());
+
+    // 3b. NMT_Hello -> NMT_Challenge.
+    client_conn
+        .send_bunch(
+            ControlMessage::Hello {
+                is_little_endian: 1,
+                client_info: String::new(),
+                remote_network_version: ARK_ENGINE_MIN_NET_VERSION,
+                remote_network_features: 0,
+                checksum_guid: ARK_PROJECT_ID,
+                client_checksum: ARK_BUILD_ID,
+            }
+            .to_bunch(true),
+        )
+        .unwrap();
+    let (replies, _) = send_client_packets(&mut server, &mut client_conn, peer, &mut rec, &mut sim_t);
+    assert_eq!(replies.len(), 1);
+    let rx = client_conn.received_packet(&replies[0], sim_t).unwrap();
+    let msgs = ControlMessage::decode_bunch(&rx.delivered_bunches[0]).unwrap();
+    assert!(matches!(msgs.as_slice(), [ControlMessage::Challenge { .. }]));
+
+    // 3c. NMT_Login -> NMT_ActiveEvent + NMT_WorldModifier + NMT_Welcome + NMT_BattlEye.
+    client_conn
+        .send_bunch(
+            ControlMessage::Login {
+                client_response: "OK".into(),
+                request_url: "/Game/Maps/TheIslandSubMaps/TheIsland?Name=SurvivorJon".into(),
+                unique_id: UniqueNetIdRepl::steam(76561198000000123),
+                flags: 0,
+            }
+            .to_bunch(false),
+        )
+        .unwrap();
+    let (replies, _) = send_client_packets(&mut server, &mut client_conn, peer, &mut rec, &mut sim_t);
+    let mut got_welcome = false;
+    for r in replies {
+        let rx = client_conn.received_packet(&r, sim_t).unwrap();
+        for b in rx.delivered_bunches {
+            for m in ControlMessage::decode_bunch(&b).unwrap() {
+                if matches!(m, ControlMessage::Welcome { .. }) {
+                    got_welcome = true;
+                }
+            }
+        }
+    }
+    assert!(got_welcome, "client must receive NMT_Welcome");
+
+    // 3d. NMT_Netspeed + NMT_Join -> PlayerJoined!
+    client_conn
+        .send_bunch(ControlMessage::Netspeed { net_speed: 60_000 }.to_bunch(false))
+        .unwrap();
+    client_conn
+        .send_bunch(ControlMessage::Join { join_token: 0x1337_CAFE }.to_bunch(false))
+        .unwrap();
+    let (replies, evs) = send_client_packets(&mut server, &mut client_conn, peer, &mut rec, &mut sim_t);
+    for r in replies {
+        let _ = client_conn.received_packet(&r, sim_t).unwrap();
+    }
+    let cid = match evs.as_slice() {
+        [ServerEvent::PlayerJoined { connection_id, steam_id: 76561198000000123, player_name, .. }]
+            if player_name == "SurvivorJon" =>
+        {
+            *connection_id
+        }
+        other => panic!("expected PlayerJoined, got {other:?}"),
+    };
+    assert_eq!(server.clients[&cid].handshake.state, HandshakeState::Joined);
+
+    // 4. Emit the complete stock UE 4.5 / ARK post-`NMT_Join` actor-channel creation sequence:
+    //    1. WorldSettings & DayCycleManager
+    //    2. ShooterGameState
+    //    3. ShooterPlayerController (Role=Authority / RemoteRole=AutonomousProxy)
+    //    4. ShooterPlayerState
+    //    5. ShooterCharacter + StatusComponent & InventoryComponent & MovementComponent subobjects
+    //    6. ClientSetViewTarget + ClientRestart + ClientGotoState + ClientEnableNetworkVoice
+    //    7. Relevant nearby wild dino & structure
+    let player_guids = server
+        .spawn_post_join_player(
+            &reg,
+            Some(singletons),
+            &PostJoinPlayerConfig {
+                connection_id: cid,
+                steam_id: 76561198000000123,
+                player_id: 42,
+                player_name: "SurvivorJon".into(),
+                tribe_name: "OpenARK Tribe".into(),
+                targeting_team: 50_001,
+                spawn_location: Vec3::new(100.0, 200.0, 96.0),
+                spawn_rotation: Rotator::new(0.0, 45.0, 0.0),
+                max_health: 100.0,
+                current_health: 100.0,
+                max_inventory_weight: 250.0,
+                base_character_level: 1,
+                // Keep UniqueID unset in the ark-net full-decode pass because read-only
+                // `ark-net/src/structs.rs` does not yet have a `UniqueNetIdRepl` struct reader
+                // (we also verify `UniqueID` round-trip explicitly in a companion test below).
+                include_unique_id: false,
+            },
+        )
+        .expect("spawn_post_join_player");
+
+    // Run 3 replication ticks so all queued initial channels, possession RPCs, and nearby
+    // dino/structure channels flush out over raw UDP packets.
+    let mut server_to_client_packets = Vec::new();
+    for step in 0..3 {
+        sim_t += 0.05;
+        let out = server.tick_replicate(0.05, sim_t).unwrap();
+        for (_addr, pkt) in out {
+            rec.datagrams.push(RecDatagram {
+                t_ns: (sim_t * 1e9) as u64 + step as u64,
+                dir: OUT,
+                peer_ip: CLIENT_IP,
+                peer_port: CLIENT_PORT,
+                data: pkt.clone(),
+            });
+            server_to_client_packets.push(pkt.clone());
+            let rx = client_conn.received_packet(&pkt, sim_t).unwrap();
+            // Import any exported NetGUIDs into client_cache so client can address PC & movement comp.
+            for b in &rx.delivered_bunches {
+                if b.ch_type == ChannelType::Actor && b.has_guids {
+                    let mut r = b.reader().unwrap();
+                    let _ = client_pm.read_export_block(&mut r, &mut client_cache).unwrap();
+                }
+            }
+        }
+    }
+    assert!(
+        !server_to_client_packets.is_empty(),
+        "post-NMT_Join must emit actor-channel UDP packets"
+    );
+
+    // Locate the server-assigned channel indices for PlayerController and ShooterCharacter.
+    let pc_ch_idx = server.clients[&cid].actor_channels[&player_guids.player_controller].ch_index;
+    let char_ch_idx = server.clients[&cid].actor_channels[&player_guids.character].ch_index;
+
+    // 5. Client responds with real stock inbound RPCs:
+    //    - ServerAcknowledgePossession (idx=89)
+    //    - ServerNotifyLoadedWorld (idx=94)
+    //    - ServerUpdateCamera (idx=104)
+    //    - ServerShortTimeout (idx=101)
+    //    - ServerMove (idx=8), ServerMoveDual (idx=9), ServerMoveOld (idx=12) on CharacterMovementComponent
+    let pc_layout = SHOOTER_PLAYER_CONTROLLER.build_rep_layout();
+    let pc_cache = SHOOTER_PLAYER_CONTROLLER.build_class_net_cache();
+    let mv_cache = CHARACTER_MOVEMENT_COMPONENT.build_class_net_cache();
+    let pc_ch = ActorChannel::new(pc_ch_idx, player_guids.player_controller, &pc_layout);
+    let char_ch = ActorChannel::new(char_ch_idx, player_guids.character, &pc_layout);
+
+    // Mark server-exported GUIDs as already known to the client package map so client RPCs send
+    // bare NetGUID refs (matching real `ShooterGame.exe` client behavior).
+    for g in [
+        player_guids.player_controller,
+        player_guids.character,
+        player_guids.movement_component,
+        reg.movement_component_class,
+    ] {
+        client_pm.mark_acked(g);
+    }
+
+    let (b_ack_poss, _) = pc_ch
+        .build_rpc_bunch(
+            &pc_cache,
+            player_guids.player_controller,
+            "ServerAcknowledgePossession",
+            &[PropValue::Object(player_guids.character)],
+            &mut client_pm,
+            &client_cache,
+        )
+        .unwrap();
+    client_conn.send_bunch(b_ack_poss).unwrap();
+
+    let (b_loaded, _) = pc_ch
+        .build_rpc_bunch(
+            &pc_cache,
+            player_guids.player_controller,
+            "ServerNotifyLoadedWorld",
+            &[PropValue::Name(NetName::Dynamic {
+                name: "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+                number: 0,
+            })],
+            &mut client_pm,
+            &client_cache,
+        )
+        .unwrap();
+    client_conn.send_bunch(b_loaded).unwrap();
+
+    let (b_cam, _) = pc_ch
+        .build_rpc_bunch(
+            &pc_cache,
+            player_guids.player_controller,
+            "ServerUpdateCamera",
+            &[
+                PropValue::Vector(Vec3::new(110.0, 205.0, 160.0)),
+                PropValue::Int32(0x0000_2000),
+            ],
+            &mut client_pm,
+            &client_cache,
+        )
+        .unwrap();
+    client_conn.send_bunch(b_cam).unwrap();
+
+    let (b_timeout, _) = pc_ch
+        .build_rpc_bunch(
+            &pc_cache,
+            player_guids.player_controller,
+            "ServerShortTimeout",
+            &[],
+            &mut client_pm,
+            &client_cache,
+        )
+        .unwrap();
+    client_conn.send_bunch(b_timeout).unwrap();
+
+    // Movement RPCs targeting the attached `UCharacterMovementComponent` subobject.
+    let (b_move, _) = char_ch
+        .build_subobject_rpc_bunch(
+            &mv_cache,
+            player_guids.movement_component,
+            reg.movement_component_class,
+            false,
+            "ServerMove",
+            &[
+                PropValue::Float(1.25),
+                PropValue::Vector(Vec3::new(100.0, 0.0, 0.0)),
+                PropValue::Vector(Vec3::new(112.5, 200.0, 96.0)),
+                PropValue::Byte(0),
+                PropValue::Byte(0),
+                PropValue::UInt32(0x0000_2000),
+                PropValue::Object(NetworkGuid::INVALID),
+                PropValue::Name(NetName::Hardcoded(0)),
+                PropValue::Byte(1),
+            ],
+            &mut client_pm,
+            &client_cache,
+        )
+        .unwrap();
+    client_conn.send_bunch(b_move).unwrap();
+
+    let (b_move_dual, _) = char_ch
+        .build_subobject_rpc_bunch(
+            &mv_cache,
+            player_guids.movement_component,
+            reg.movement_component_class,
+            false,
+            "ServerMoveDual",
+            &[
+                PropValue::Float(1.20),
+                PropValue::Vector(Vec3::new(80.0, 0.0, 0.0)),
+                PropValue::Byte(0),
+                PropValue::UInt32(0x0000_2000),
+                PropValue::Float(1.28),
+                PropValue::Vector(Vec3::new(100.0, 0.0, 0.0)),
+                PropValue::Vector(Vec3::new(120.0, 200.0, 96.0)),
+                PropValue::Byte(0),
+                PropValue::Byte(0),
+                PropValue::UInt32(0x0000_2000),
+                PropValue::Object(NetworkGuid::INVALID),
+                PropValue::Name(NetName::Hardcoded(0)),
+                PropValue::Byte(1),
+            ],
+            &mut client_pm,
+            &client_cache,
+        )
+        .unwrap();
+    client_conn.send_bunch(b_move_dual).unwrap();
+
+    let (b_move_old, _) = char_ch
+        .build_subobject_rpc_bunch(
+            &mv_cache,
+            player_guids.movement_component,
+            reg.movement_component_class,
+            false,
+            "ServerMoveOld",
+            &[
+                PropValue::Float(1.15),
+                PropValue::Vector(Vec3::new(50.0, 0.0, 0.0)),
+                PropValue::Byte(0),
+            ],
+            &mut client_pm,
+            &client_cache,
+        )
+        .unwrap();
+    client_conn.send_bunch(b_move_old).unwrap();
+
+    let (replies, rpc_events) =
+        send_client_packets(&mut server, &mut client_conn, peer, &mut rec, &mut sim_t);
+    for r in replies {
+        let _ = client_conn.received_packet(&r, sim_t).unwrap();
+    }
+    assert_eq!(acked_pawns.lock().unwrap().as_slice(), &[player_guids.character]);
+    assert_eq!(loaded_worlds.lock().unwrap().len(), 1);
+    assert_eq!(cam_updates.lock().unwrap().len(), 1);
+    assert_eq!(*short_timeouts.lock().unwrap(), 1);
+    assert_eq!(server_moves.lock().unwrap().len(), 1);
+    assert_eq!(*server_move_duals.lock().unwrap(), 1);
+    assert_eq!(*server_move_olds.lock().unwrap(), 1);
+    assert!(rpc_events.len() >= 7);
+
+    // 6. Server sends `ClientAckGoodMove` (idx=2) & `ClientAdjustPosition` (idx=3) on the
+    //    `CharacterMovementComponent` subobject and flushes.
+    server
+        .send_subobject_client_rpc(
+            cid,
+            player_guids.character,
+            player_guids.movement_component,
+            "ClientAckGoodMove",
+            &[PropValue::Float(1.25)],
+        )
+        .unwrap();
+    server
+        .send_subobject_client_rpc(
+            cid,
+            player_guids.character,
+            player_guids.movement_component,
+            "ClientAdjustPosition",
+            &[
+                PropValue::Float(1.28),
+                PropValue::Vector(Vec3::new(120.0, 200.0, 96.0)),
+                PropValue::Vector(Vec3::new(100.0, 0.0, 0.0)),
+                PropValue::Object(NetworkGuid::INVALID),
+                PropValue::Name(NetName::Hardcoded(0)),
+                PropValue::Bool(false),
+                PropValue::Bool(false),
+                PropValue::Byte(1),
+            ],
+        )
+        .unwrap();
+    sim_t += 0.05;
+    for (_addr, pkt) in server.tick_replicate(0.05, sim_t).unwrap() {
+        rec.datagrams.push(RecDatagram {
+            t_ns: (sim_t * 1e9) as u64,
+            dir: OUT,
+            peer_ip: CLIENT_IP,
+            peer_port: CLIENT_PORT,
+            data: pkt,
+        });
+    }
+
+    // =========================================================================
+    // 7. INDEPENDENT CROSS-DECODER PROOF via `games/evolved/ark-net`!
+    // =========================================================================
+    let dump_text = export_ark_net_layout_dump();
+    let parsed_dump = net_layout::parse(&dump_text).expect("stock layout dump parses cleanly");
+    let ark_net_index = ArkNetIndex::new(parsed_dump);
+
+    let report = ark_net_roundtrip(&rec, Some(&ark_net_index));
+    assert!(
+        report.decode_errors.is_empty(),
+        "ark-net reported decode errors: {:?}",
+        report.decode_errors
+    );
+    assert!(
+        report.payload_stops.is_empty(),
+        "ark-net stopped decoding a payload: {:?}",
+        report.payload_stops
+    );
+    assert_eq!(
+        report.cover.raw, 0,
+        "zero trailing/undecoded garbage bits allowed (got {} raw bits)",
+        report.cover.raw
+    );
+    assert_eq!(
+        report.cover.payloads, 0,
+        "zero undecoded content-block payload bits allowed (got {} bits)",
+        report.cover.payloads
+    );
+    assert_eq!(
+        report.identical, report.datagrams,
+        "every single UDP datagram must round-trip byte-for-byte identical in ark-net"
+    );
+    assert_eq!(
+        report.spawns, 8,
+        "expected all 8 actor spawns (WorldSettings, DayCycleManager, GameState, PC, PS, Character, Dino, Structure)"
+    );
+    assert!(
+        report.properties >= 30,
+        "expected >= 30 decoded FRepLayout properties, got {}",
+        report.properties
+    );
+    assert_eq!(
+        report.rpcs, 13,
+        "expected all 13 RPCs (4 possession S2C + 7 inbound C2S + 2 movement S2C), got {}",
+        report.rpcs
+    );
+    assert!(
+        report.exports >= 12,
+        "expected >= 12 NetGUID outer-chain exports, got {}",
+        report.exports
+    );
+
+    // =========================================================================
+    // 8. EXPLICIT ACTOR SPAWN / SUBOBJECT / NETGUID / HANDLE ORDER INSPECTION
+    //    through `ark-net`'s low-level decoder + `arkdiag net-diff` (0 divergences).
+    // =========================================================================
+    let mut exported_paths: HashMap<u32, String> = HashMap::new();
+    let mut spawned_archetypes: Vec<(u32, String, [u32; 3])> = Vec::new();
+    let mut subobject_classes: Vec<String> = Vec::new();
+    let mut partial_bodies: HashMap<(u32, bool), (bool, bool, ark_net::bits::Bits)> = HashMap::new();
+    let mut trace_wire = PacketTrace::default();
+    let mut trace_reencoded = PacketTrace::default();
+
+    for (pkt_idx, dg) in rec.datagrams.iter().enumerate() {
+        let from_client = dg.dir == IN;
+        let (decoded_dg, _) = ark_net_packet::decode(&dg.data, from_client)
+            .unwrap_or_else(|e| panic!("ark-net packet::decode failed on datagram {pkt_idx}: {e}"));
+        let reencoded = ark_net_packet::encode(&decoded_dg, from_client);
+        let dir = if from_client {
+            Direction::ClientToServer
+        } else {
+            Direction::ServerToClient
+        };
+
+        trace_wire.packets.push(PacketRecord {
+            direction: dir,
+            tick: pkt_idx as u64,
+            sequence: pkt_idx as u32,
+            channel: 0,
+            channel_type: "UDP".into(),
+            bunch_flags: BunchFlags(0),
+            payload_bit_len: (dg.data.len() * 8) as u32,
+            payload: dg.data.clone(),
+            rep_deltas: Vec::new(),
+        });
+        trace_reencoded.packets.push(PacketRecord {
+            direction: dir,
+            tick: pkt_idx as u64,
+            sequence: pkt_idx as u32,
+            channel: 0,
+            channel_type: "UDP".into(),
+            bunch_flags: BunchFlags(0),
+            payload_bit_len: (reencoded.len() * 8) as u32,
+            payload: reencoded,
+            rep_deltas: Vec::new(),
+        });
+
+        if let ark_net_packet::Datagram::Packet(pkt) = decoded_dg {
+            for entry in pkt.entries {
+                if let ark_net_packet::Entry::Bunch(b) = entry
+                    && b.ch_type == ark_net_packet::CHTYPE_ACTOR
+                {
+                    let mut r = ArkNetReader::of(&b.data);
+                    if b.has_exports {
+                        let ex = actor::read_exports(&mut r).expect("read_exports");
+                        for o in &ex.entries {
+                            if let Some(fp) = o.full_path() {
+                                exported_paths.insert(o.guid, fp);
+                            }
+                        }
+                    }
+                    let frag_body = r.rest();
+                    let (merged_open, merged_must_map, body) = if b.partial {
+                        let key = (b.ch_index, from_client);
+                        if b.partial_initial {
+                            partial_bodies.insert(key, (b.open, b.has_must_be_mapped, frag_body));
+                        } else if let Some((_, _, acc)) = partial_bodies.get_mut(&key) {
+                            acc.append(&frag_body);
+                        }
+                        if !b.partial_final {
+                            continue;
+                        }
+                        partial_bodies.remove(&key).expect("partial_final without initial")
+                    } else {
+                        (b.open, b.has_must_be_mapped, frag_body)
+                    };
+                    let ab = actor::read_actor_bunch(
+                        &body,
+                        merged_must_map,
+                        merged_open && !from_client,
+                    );
+                    assert_eq!(ab.error, None, "actor bunch decode error: {:?}", ab.error);
+                    assert_eq!(ab.rest.len, 0, "trailing bits in actor bunch");
+                    if let Some(sp) = ab.spawn
+                        && let Some(info) = sp.info
+                    {
+                        let arch_path = exported_paths
+                            .get(&info.archetype.guid)
+                            .cloned()
+                            .unwrap_or_default();
+                        spawned_archetypes.push((sp.actor.guid, arch_path, info.location.d));
+                    }
+                    for blk in ab.blocks {
+                        if let Target::Dynamic { class, .. } = blk.target
+                            && let Some(cpath) = exported_paths.get(&class.guid)
+                        {
+                            subobject_classes.push(cpath.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Verify exact stock UE 4.5 spawn order of the 6 core post-join actors + dino + structure!
+    let arch_names: Vec<&str> = spawned_archetypes.iter().map(|(_, p, _)| p.as_str()).collect();
+    assert_eq!(
+        &arch_names[..6],
+        &[
+            "/Script/Engine.Default__WorldSettings",
+            "/Script/ShooterGame.Default__DayCycleManager",
+            "/Script/ShooterGame.Default__ShooterGameState",
+            "/Script/ShooterGame.Default__ShooterPlayerController",
+            "/Script/ShooterGame.Default__ShooterPlayerState",
+            "/Script/ShooterGame.Default__ShooterCharacter",
+        ],
+        "initial actor channels must open in exact stock UE 4.5 post-NMT_Join order"
+    );
+    assert!(arch_names.contains(&"/Script/ShooterGame.Default__PrimalDinoCharacter"));
+    assert!(arch_names.contains(&"/Script/ShooterGame.Default__PrimalStructure"));
+
+    // Verify all 3 attached character subobject components replicated with exact stock class NetGUIDs!
+    assert!(subobject_classes.contains(&"/Script/ShooterGame.PrimalCharacterStatusComponent".to_string()));
+    assert!(subobject_classes.contains(&"/Script/ShooterGame.PrimalInventoryComponent".to_string()));
+    assert!(subobject_classes.contains(&"/Script/Engine.CharacterMovementComponent".to_string()));
+
+    // Verify zero `arkdiag net-diff` bit divergences across the entire captured UDP trace!
+    let diff = diff_traces(&trace_wire, &trace_reencoded, &NetDiffOptions::default());
+    assert!(
+        diff.is_identical(),
+        "arkdiag net-diff found divergences:\n{}",
+        diff.to_text()
+    );
+    assert_eq!(diff.divergences.len(), 0);
+    assert!(diff.bits_compared > 5_000);
+
+    // Sanity-check key stock handle & RPC index constants used in this proof.
+    assert_eq!(stock_handles::ACTOR_REMOTE_ROLE, 4);
+    assert_eq!(stock_handles::ACTOR_ROLE, 13);
+    assert_eq!(stock_rpc_indices::CLIENT_SET_VIEW_TARGET, 75);
+    assert_eq!(stock_rpc_indices::CLIENT_RESTART, 66);
+    assert_eq!(stock_rpc_indices::SERVER_ACKNOWLEDGE_POSSESSION, 89);
+    assert_eq!(stock_rpc_indices::SERVER_MOVE, 8);
+}
+
+#[test]
+fn player_state_unique_id_and_role_swap_round_trip_with_stock_handles() {
+    let mut server = DedicatedNetServer::new(HandshakeConfig::stock_ark());
+    let reg = server.register_stock_ark_classes();
+    let ps_layout = server.layouts["ShooterPlayerState"].clone();
+    let ps_cache = server.net_caches["ShooterPlayerState"].clone();
+
+    let ps_guid = server
+        .spawn_actor(
+            "ShooterPlayerState",
+            reg.shooter_player_state_archetype,
+            "ShooterPlayerState_9",
+            Vec3::ZERO,
+            Rotator::ZERO,
+        )
+        .unwrap();
+    server.set_actor_property(ps_guid, "Role", PropValue::Byte(3)); // ROLE_Authority
+    server.set_actor_property(ps_guid, "RemoteRole", PropValue::Byte(1)); // ROLE_SimulatedProxy
+    server.set_actor_property(ps_guid, "PlayerName", PropValue::Str("SteamSurvivor".into()));
+    server.set_actor_property(ps_guid, "PlayerId", PropValue::Int32(99));
+    server.set_actor_property(
+        ps_guid,
+        "UniqueID",
+        PropValue::UniqueNetId(UniqueNetIdRepl::steam(76561198099999999)),
+    );
+
+    let mut spm = PackageMapClient::new();
+    let mut cpm = PackageMapClient::new();
+    let mut ccache = NetGuidCache::new();
+    let mut ch = ActorChannel::new(4, ps_guid, &ps_layout);
+    let spawn = ark_server_net::actor_channel::ActorSpawnHeader::dynamic(
+        ps_guid,
+        reg.shooter_player_state_archetype,
+        Vec3::ZERO,
+        Rotator::ZERO,
+    );
+    let actor = &server.actors[&ps_guid];
+    let (bunch, _) = ch
+        .replicate_properties(
+            &spawn,
+            &ps_layout,
+            &actor.properties,
+            ark_server_net::replayout::ReplicationFlags {
+                net_initial: true,
+                net_owner: true,
+                net_simulated: true,
+                ..Default::default()
+            },
+            &mut spm,
+            &server.guid_cache,
+        )
+        .unwrap()
+        .expect("initial PlayerState bunch");
+
+    let mut client_props = ps_layout.default_values();
+    let dec = ActorChannel::process_bunch(
+        &bunch,
+        ps_guid,
+        &ps_layout,
+        &ps_cache,
+        &mut client_props,
+        &mut cpm,
+        &mut ccache,
+    )
+    .unwrap();
+    assert!(dec.spawn.is_some());
+    // Role (handle 13) and RemoteRole (handle 4) swapped for remote client!
+    assert_eq!(ps_layout.get_by_name(&client_props, "Role"), Some(&PropValue::Byte(1)));
+    assert_eq!(ps_layout.get_by_name(&client_props, "RemoteRole"), Some(&PropValue::Byte(3)));
+    assert_eq!(
+        ps_layout.get_by_name(&client_props, "PlayerName"),
+        Some(&PropValue::Str("SteamSurvivor".into()))
+    );
+    assert_eq!(
+        ps_layout.get_by_name(&client_props, "UniqueID"),
+        Some(&PropValue::UniqueNetId(UniqueNetIdRepl::steam(76561198099999999)))
+    );
+}

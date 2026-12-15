@@ -589,8 +589,14 @@ fn end_to_end_handshake_replication_rpcs_and_packet_loss_recovery() {
             let is_dodo = if let Some(g) = known_guid {
                 g == dodo_guid
             } else {
-                // First peek via trial decode on dodo_guid vs pc_guid by inspecting the first u32 NetGUID!
+                // Skip leading UE 4.5 `ReceiveNetGUIDBunch` export block (when `has_guids`) before
+                // reading `ActorSpawnHeader`'s leading actor NetGUID.
                 let mut peek = bunch.reader().unwrap();
+                if bunch.has_guids {
+                    let mut tmp_pm = PackageMapClient::new();
+                    let mut tmp_cache = NetGuidCache::new();
+                    let _ = tmp_pm.read_export_block(&mut peek, &mut tmp_cache).unwrap();
+                }
                 NetworkGuid(peek.read_u32().unwrap()) == dodo_guid
             };
             if is_dodo {

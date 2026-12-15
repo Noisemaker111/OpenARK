@@ -1,0 +1,1869 @@
+//! Verified stock ARK: Survival Evolved v361.7 (UE 4.5, Linux `ShooterGameServer`)
+//! `FRepLayout` handle tables, `FClassNetCache` RPC indices & checksums, and UE 4.5 `NetGUID`
+//! outer-chain registries.
+//!
+//! Extracted directly from live in-memory `FRepLayout::InitFromObjectClass` (`0x27d1440`),
+//! `FRepLayout::InitFromFunction` (`0x27d1950`), and `FClassNetCacheMgr::GetClassNetCache`
+//! (`0x1cd7630`) on `game-server` for all 10 core replicated classes plus
+//! `UCharacterMovementComponent`:
+//! 1. `AWorldSettings` (`/Script/Engine.WorldSettings`, 21 handles, `MaxIndex = 34`)
+//! 2. `AShooterGameState` (`/Script/ShooterGame.ShooterGameState`, 194 handles, `MaxIndex = 210`)
+//! 3. `ADayCycleManager` (`/Script/ShooterGame.DayCycleManager`, 17 handles, `MaxIndex = 30`)
+//! 4. `AShooterPlayerController` (`/Script/ShooterGame.ShooterPlayerController`, 20 handles, `MaxIndex = 362`)
+//! 5. `AShooterPlayerState` (`/Script/ShooterGame.ShooterPlayerState`, 99 handles, `MaxIndex = 106`)
+//! 6. `AShooterCharacter` (`/Script/ShooterGame.ShooterCharacter`, 146 handles, `MaxIndex = 208`)
+//! 7. `APrimalDinoCharacter` (`/Script/ShooterGame.PrimalDinoCharacter`, 165 handles, `MaxIndex = 243`)
+//! 8. `APrimalStructure` (`/Script/ShooterGame.PrimalStructure`, 45 handles, `MaxIndex = 73`)
+//! 9. `UPrimalCharacterStatusComponent` (`/Script/ShooterGame.PrimalCharacterStatusComponent`, 94 handles, `MaxIndex = 19`)
+//! 10. `UPrimalInventoryComponent` (`/Script/ShooterGame.PrimalInventoryComponent`, 3 handles, `MaxIndex = 16`)
+//! 11. `UCharacterMovementComponent` (`/Script/Engine.CharacterMovementComponent`, 2 handles, `MaxIndex = 16`)
+
+use crate::bitstream::{Guid, VectorQuantize};
+use crate::netguid::{NetGuidCache, NetworkGuid};
+use crate::replayout::{
+    ClassNetCache, LifetimeCondition, PropType, RepLayout, RpcFunctionDef,
+    compute_class_net_cache_checksum,
+};
+use std::fmt::Write as _;
+
+/// One verified stock v361.7 `FRepLayout` top-level command entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StockRepCmd {
+    /// 1-based wire `RelativeHandle` written by `FRepLayout::SendProperties`.
+    pub handle: u16,
+    /// `FRepLayoutCmd::Type` (0 = DynamicArray, 1 = Return, 3 = Bool, 4 = Float, 5 = Int, 6 = Byte, etc.).
+    pub kind: u8,
+    /// `UProperty::ElementSize`.
+    pub elem_size: u16,
+    /// Property name (with `.Field` suffix for flattened structs and `[i]` for static arrays).
+    pub name: &'static str,
+    /// UE 4.5 `UProperty` class name (`BoolProperty`, `ByteProperty`, `StructProperty`, etc.).
+    pub prop_class: &'static str,
+    /// Enum detail (`"5:ENetRole"`), struct name (`"RepMovement"`), or `"-"`.
+    pub detail: &'static str,
+    /// Static array element index (`FRepParentCmd::ArrayIndex`).
+    pub array_index: u32,
+    /// UE 4.5 `ELifetimeCondition` integer (`FRepParentCmd::Condition`).
+    pub condition: i32,
+    /// `FRepParentCmd::Flags`.
+    pub flags: u32,
+    /// For `ArrayProperty`: inner element property class (or `"-"`).
+    pub array_inner_class: &'static str,
+    /// For `ArrayProperty`: inner element detail (or `"-"`).
+    pub array_inner_detail: &'static str,
+    /// For `ArrayProperty`: inner element byte size.
+    pub array_inner_size: u16,
+}
+
+/// One flattened field inside a struct RPC parameter (such as `FViewTargetTransitionParams`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StockRpcSubField {
+    pub name: &'static str,
+    pub prop_class: &'static str,
+    pub detail: &'static str,
+    pub elem_size: u16,
+}
+
+/// One parameter of a verified stock RPC `UFunction`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StockRpcParam {
+    pub name: &'static str,
+    pub prop_class: &'static str,
+    pub detail: &'static str,
+    pub elem_size: u16,
+    pub struct_fields: &'static [StockRpcSubField],
+}
+
+/// One verified stock v361.7 `FClassNetCache` RPC entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StockRpcSpec {
+    /// Exact stock `FFieldNetCache::FieldNetIndex` (`WriteIntWrapped(index, max_index + 1)`).
+    pub field_net_index: u32,
+    pub name: &'static str,
+    /// Declaring class path (e.g. `"/Script/Engine.PlayerController"`).
+    pub owner_class: &'static str,
+    /// Stock `UFunction::FunctionFlags`.
+    pub flags: u32,
+    pub params: &'static [StockRpcParam],
+}
+
+/// Complete verified stock v361.7 `FRepLayout` + `FClassNetCache` specification for one class.
+#[derive(Clone, Copy, Debug)]
+pub struct StockClassSpec {
+    pub short_name: &'static str,
+    pub class_path: &'static str,
+    pub super_class: Option<&'static str>,
+    pub fields_base: u32,
+    pub field_count: u32,
+    pub max_field_index: u32,
+    pub cmds: &'static [StockRepCmd],
+    pub rpcs: &'static [StockRpcSpec],
+}
+
+impl StockClassSpec {
+    /// Deterministic UE 4.5 `FClassNetCache::GetChecksum()` over this class's field table.
+    pub fn checksum(&self) -> u32 {
+        let mut entries: Vec<(u32, &str, u32)> = self
+            .rpcs
+            .iter()
+            .map(|r| (r.field_net_index, r.name, r.flags))
+            .collect();
+        entries.sort_unstable_by_key(|&(idx, _, _)| idx);
+        compute_class_net_cache_checksum(
+            self.short_name,
+            self.fields_base,
+            self.max_field_index,
+            &entries,
+        )
+    }
+
+    /// Builds a live [`RepLayout`] containing every verified stock handle for this class.
+    pub fn build_rep_layout(&self) -> RepLayout {
+        let mut b = RepLayout::builder(self.short_name);
+        for cmd in self.cmds {
+            let ty = prop_type_from_stock(
+                cmd.prop_class,
+                cmd.detail,
+                cmd.array_inner_class,
+                cmd.array_inner_detail,
+            );
+            b.add_with_handle(
+                cmd.handle,
+                cmd.name,
+                cmd.array_index,
+                ty,
+                LifetimeCondition::from_ue4(cmd.condition),
+                None,
+            );
+        }
+        b.build()
+    }
+
+    /// Builds a live [`ClassNetCache`] with exact stock `FieldNetIndex` values and `MaxIndex`.
+    pub fn build_class_net_cache(&self) -> ClassNetCache {
+        let entries = self
+            .rpcs
+            .iter()
+            .map(|r| {
+                let params = r
+                    .params
+                    .iter()
+                    .map(|p| (p.name.to_string(), rpc_param_prop_type(p)))
+                    .collect();
+                (
+                    r.field_net_index,
+                    RpcFunctionDef {
+                        name: r.name.to_string(),
+                        flags: r.flags,
+                        params,
+                    },
+                )
+            })
+            .collect();
+        let mut cache = ClassNetCache::with_stock_indices(
+            self.short_name,
+            self.fields_base,
+            self.max_field_index,
+            entries,
+        );
+        if self.short_name == "ShooterPlayerController"
+            && let Some(def) = cache.get_by_index(stock_rpc_indices::SERVER_CHEAT).cloned()
+        {
+            cache.add_alias_or_rpc("ServerExec", stock_rpc_indices::SERVER_CHEAT, def);
+        }
+        cache
+    }
+}
+
+fn prop_type_from_stock(
+    prop_class: &str,
+    detail: &str,
+    array_inner_class: &str,
+    array_inner_detail: &str,
+) -> PropType {
+    match prop_class {
+        "BoolProperty" => PropType::Bool,
+        "ByteProperty" => {
+            if let Some((num_str, _)) = detail.split_once(':')
+                && let Ok(n) = num_str.parse::<u32>()
+            {
+                PropType::Enum { max_value: n }
+            } else if let Ok(n) = detail.parse::<u32>() {
+                PropType::Enum { max_value: n }
+            } else {
+                PropType::Byte
+            }
+        }
+        "Int8Property" => PropType::Int8,
+        "Int16Property" => PropType::Int16,
+        "IntProperty" => PropType::Int32,
+        "Int64Property" => PropType::Int64,
+        "UInt16Property" => PropType::UInt16,
+        "UInt32Property" => PropType::UInt32,
+        "UInt64Property" => PropType::UInt64,
+        "FloatProperty" => PropType::Float,
+        "DoubleProperty" => PropType::Double,
+        "NameProperty" => PropType::Name,
+        "StrProperty" | "TextProperty" => PropType::Str,
+        "ObjectProperty"
+        | "ClassProperty"
+        | "WeakObjectProperty"
+        | "LazyObjectProperty"
+        | "AssetObjectProperty"
+        | "AssetClassProperty"
+        | "InterfaceProperty" => PropType::Object,
+        "StructProperty" => match detail {
+            "Vector" => PropType::Vector,
+            "Vector2D" => PropType::Vector2D,
+            "Vector_NetQuantize" => PropType::QuantizeVector(VectorQuantize::Whole),
+            "Vector_NetQuantize10" => PropType::QuantizeVector(VectorQuantize::Tenth),
+            "Vector_NetQuantize100" => PropType::QuantizeVector(VectorQuantize::Hundredth),
+            "Vector_NetQuantizeLow" => PropType::QuantizeVector(VectorQuantize::Low),
+            "Vector_NetQuantizeNormal" => PropType::NormalVector,
+            "Rotator" | "Rotator_NetQuantize" | "Rotator_NetQuantizeSmartPitch" => {
+                PropType::Rotator { short_precision: true }
+            }
+            "RepMovement" => PropType::RepMovement,
+            "UniqueNetIdRepl" => PropType::UniqueNetId,
+            "NetworkGUID" => PropType::NetworkGuid,
+            _ => PropType::Struct { name: detail.to_string(), fields: Vec::new() },
+        },
+        "ArrayProperty" => {
+            let inner = prop_type_from_stock(array_inner_class, array_inner_detail, "-", "-");
+            PropType::DynamicArray(Box::new(inner))
+        }
+        _ => PropType::Byte,
+    }
+}
+
+fn rpc_param_prop_type(p: &StockRpcParam) -> PropType {
+    if !p.struct_fields.is_empty() {
+        let fields = p
+            .struct_fields
+            .iter()
+            .map(|f| (f.name.to_string(), prop_type_from_stock(f.prop_class, f.detail, "-", "-")))
+            .collect();
+        return PropType::Struct { name: p.detail.to_string(), fields };
+    }
+    prop_type_from_stock(p.prop_class, p.detail, "-", "-")
+}
+
+/// Exact stock v361.7 `FRepLayout` handle constants for core gameplay fields.
+pub mod stock_handles {
+    // Shared `AActor` base handles (identical across every `AActor` subclass).
+    pub const ACTOR_B_HIDDEN: u16 = 1;
+    pub const ACTOR_B_TEAR_OFF: u16 = 2;
+    pub const ACTOR_B_REPLICATE_MOVEMENT: u16 = 3;
+    pub const ACTOR_REMOTE_ROLE: u16 = 4;
+    pub const ACTOR_OWNER: u16 = 5;
+    pub const ACTOR_REPLICATED_MOVEMENT: u16 = 6;
+    pub const ACTOR_ROLE: u16 = 13;
+    pub const ACTOR_B_CAN_BE_DAMAGED: u16 = 14;
+    pub const ACTOR_TARGETING_TEAM: u16 = 15;
+    pub const ACTOR_INSTIGATOR: u16 = 16;
+
+    // `AWorldSettings`
+    pub const WORLD_SETTINGS_GRAVITY_Z: u16 = 17;
+    pub const WORLD_SETTINGS_TIME_DILATION: u16 = 18;
+    pub const WORLD_SETTINGS_MATINEE_TIME_DILATION: u16 = 19;
+    pub const WORLD_SETTINGS_PAUSER: u16 = 20;
+    pub const WORLD_SETTINGS_HIGH_PRIORITY_LOADING: u16 = 21;
+
+    // `ADayCycleManager`
+    pub const DAY_CYCLE_B_IS_RAINING: u16 = 17;
+
+    // `AShooterGameState`
+    pub const GAME_STATE_GAME_MODE_CLASS: u16 = 17;
+    pub const GAME_STATE_ELAPSED_TIME: u16 = 21;
+    pub const GAME_STATE_NUM_PLAYER_ACTORS: u16 = 26;
+    pub const GAME_STATE_NUM_PLAYER_CONNECTED: u16 = 27;
+    pub const GAME_STATE_SERVER_FRAMERATE: u16 = 36;
+    pub const GAME_STATE_DAY_NUMBER: u16 = 37;
+    pub const GAME_STATE_DAY_TIME: u16 = 38;
+    pub const GAME_STATE_NETWORK_TIME: u16 = 39;
+    pub const GAME_STATE_TIME_UTC: u16 = 40;
+    pub const GAME_STATE_B_IS_DEDI_SERVER: u16 = 43;
+    pub const GAME_STATE_B_SERVER_PVE: u16 = 49;
+    pub const GAME_STATE_SERVER_SESSION_NAME: u16 = 140;
+
+    // `AShooterPlayerController`
+    pub const PC_PLAYER_STATE: u16 = 17;
+    pub const PC_PAWN: u16 = 18;
+    pub const PC_TARGET_VIEW_ROTATION: u16 = 19;
+    pub const PC_CURRENT_PLAYER_CHARACTER_LOCATION: u16 = 20;
+
+    // `AShooterPlayerState`
+    pub const PS_SCORE: u16 = 17;
+    pub const PS_PING: u16 = 18;
+    pub const PS_PLAYER_NAME: u16 = 19;
+    pub const PS_PLAYER_ID: u16 = 20;
+    pub const PS_START_TIME: u16 = 26;
+    pub const PS_UNIQUE_ID: u16 = 27;
+
+    // `AShooterCharacter` / `APrimalDinoCharacter`
+    pub const CHAR_PLAYER_STATE: u16 = 17;
+    pub const CHAR_REMOTE_VIEW_PITCH: u16 = 18;
+    pub const CHAR_CONTROLLER: u16 = 19;
+    pub const CHAR_REPLICATED_MOVEMENT_MODE: u16 = 30;
+    pub const CHAR_TRIBE_NAME: u16 = 43;
+    pub const CHAR_REPLICATED_CURRENT_HEALTH: u16 = 57;
+    pub const CHAR_REPLICATED_MAX_HEALTH: u16 = 58;
+    pub const CHAR_REPLICATED_CURRENT_TORPOR: u16 = 59;
+    pub const CHAR_REPLICATED_MAX_TORPOR: u16 = 60;
+    pub const DINO_TAMER_STRING: u16 = 74;
+    pub const SHOOTER_CHAR_PLAYER_NAME: u16 = 85;
+    pub const DINO_OWNING_PLAYER_NAME: u16 = 114;
+
+    // `APrimalStructure`
+    pub const STRUCT_REPLICATED_HEALTH: u16 = 18;
+    pub const STRUCT_MAX_HEALTH: u16 = 19;
+    pub const STRUCT_OWNING_PLAYER_NAME: u16 = 26;
+    pub const STRUCT_OWNER_NAME: u16 = 30;
+    pub const STRUCT_STRUCTURE_ID: u16 = 38;
+
+    // `UPrimalCharacterStatusComponent`
+    pub const COMP_B_IS_ACTIVE: u16 = 1;
+    pub const COMP_B_REPLICATES: u16 = 2;
+    pub const STATUS_MAX_HEALTH: u16 = 3;
+    pub const STATUS_BASE_CHARACTER_LEVEL: u16 = 16;
+    pub const STATUS_EXTRA_CHARACTER_LEVEL: u16 = 17;
+    pub const STATUS_REPLICATED_XP: u16 = 18;
+    pub const STATUS_CURRENT_HEALTH: u16 = 34;
+
+    // `UPrimalInventoryComponent`
+    pub const INV_MAX_INVENTORY_WEIGHT: u16 = 3;
+}
+
+/// Exact stock v361.7 `FClassNetCache` RPC `FieldNetIndex` constants.
+pub mod stock_rpc_indices {
+    // `APlayerController` / `AShooterPlayerController` (`MaxIndex = 362`)
+    pub const CLIENT_ENABLE_NETWORK_VOICE: u32 = 38;
+    pub const CLIENT_GOTO_STATE: u32 = 42;
+    pub const CLIENT_RESTART: u32 = 66;
+    pub const CLIENT_RETRY_CLIENT_RESTART: u32 = 67;
+    pub const CLIENT_SET_VIEW_TARGET: u32 = 75;
+    pub const SERVER_ACKNOWLEDGE_POSSESSION: u32 = 89;
+    pub const SERVER_NOTIFY_LOADED_WORLD: u32 = 94;
+    pub const SERVER_PAUSE: u32 = 95;
+    pub const SERVER_PROCESS_NET_EXEC_COMMAND: u32 = 96;
+    pub const SERVER_SHORT_TIMEOUT: u32 = 101;
+    pub const SERVER_UPDATE_CAMERA: u32 = 104;
+    pub const SERVER_CHEAT: u32 = 116;
+    /// ARK's single-string exec/cheat RPC (`ABasePlayerController::ServerCheat`, `idx = 116`).
+    pub const SERVER_EXEC: u32 = SERVER_CHEAT;
+    pub const SERVER_REQUEST_RESPAWN_AT_POINT: u32 = 321;
+    pub const SERVER_SEND_CHAT_MESSAGE: u32 = 333;
+
+    // `UCharacterMovementComponent` / `UShooterCharacterMovement` (`MaxIndex = 16`)
+    pub const CLIENT_ACK_GOOD_MOVE: u32 = 2;
+    pub const CLIENT_ADJUST_POSITION: u32 = 3;
+    pub const CLIENT_VERY_SHORT_ADJUST_POSITION: u32 = 6;
+    pub const SERVER_MOVE: u32 = 8;
+    pub const SERVER_MOVE_DUAL: u32 = 9;
+    pub const SERVER_MOVE_OLD: u32 = 12;
+}
+
+
+const VIEW_TARGET_TRANSITION_PARAMS_FIELDS: &[StockRpcSubField] = &[
+    StockRpcSubField { name: "BlendTime", prop_class: "FloatProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "BlendFunction", prop_class: "ByteProperty", detail: "6:EViewTargetBlendFunction", elem_size: 1 },
+    StockRpcSubField { name: "BlendExp", prop_class: "FloatProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "bLockOutgoing", prop_class: "BoolProperty", detail: "-", elem_size: 1 },
+];
+
+const NET_EXEC_PARAMS_FIELDS: &[StockRpcSubField] = &[
+    StockRpcSubField { name: "IntParam1", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "IntParam2", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "IntParam3", prop_class: "IntProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "FloatParam1", prop_class: "FloatProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "FloatParam2", prop_class: "FloatProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "FloatParam3", prop_class: "FloatProperty", detail: "-", elem_size: 4 },
+    StockRpcSubField { name: "ObjParam1", prop_class: "ObjectProperty", detail: "-", elem_size: 8 },
+    StockRpcSubField { name: "ObjParam2", prop_class: "ObjectProperty", detail: "-", elem_size: 8 },
+    StockRpcSubField { name: "ObjParam3", prop_class: "ObjectProperty", detail: "-", elem_size: 8 },
+    StockRpcSubField { name: "StringParam1", prop_class: "StrProperty", detail: "-", elem_size: 16 },
+];
+
+const RPC_PARAMS_CLIENTENABLENETWORKVOICE: &[StockRpcParam] = &[
+    StockRpcParam { name: "bEnable", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTGOTOSTATE: &[StockRpcParam] = &[
+    StockRpcParam { name: "NewState", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTRESTART: &[StockRpcParam] = &[
+    StockRpcParam { name: "NewPawn", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTRETRYCLIENTRESTART: &[StockRpcParam] = &[
+    StockRpcParam { name: "NewPawn", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTSETVIEWTARGET: &[StockRpcParam] = &[
+    StockRpcParam { name: "A", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "TransitionParams", prop_class: "StructProperty", detail: "TransitionParams", elem_size: 0, struct_fields: VIEW_TARGET_TRANSITION_PARAMS_FIELDS },
+];
+const RPC_PARAMS_SERVERACKNOWLEDGEPOSSESSION: &[StockRpcParam] = &[
+    StockRpcParam { name: "P", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERNOTIFYLOADEDWORLD: &[StockRpcParam] = &[
+    StockRpcParam { name: "WorldPackageName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERPAUSE: &[StockRpcParam] = &[
+];
+const RPC_PARAMS_SERVERPROCESSNETEXECCOMMAND: &[StockRpcParam] = &[
+    StockRpcParam { name: "forActor", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "CommandName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ExecParams", prop_class: "StructProperty", detail: "ExecParams", elem_size: 0, struct_fields: NET_EXEC_PARAMS_FIELDS },
+];
+const RPC_PARAMS_SERVERSHORTTIMEOUT: &[StockRpcParam] = &[
+];
+const RPC_PARAMS_SERVERUPDATECAMERA: &[StockRpcParam] = &[
+    StockRpcParam { name: "CamLoc", prop_class: "StructProperty", detail: "Vector_NetQuantize", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "CamPitchAndYaw", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERCHEAT: &[StockRpcParam] = &[
+    StockRpcParam { name: "Msg", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERREQUESTRESPAWNATPOINT: &[StockRpcParam] = &[
+    StockRpcParam { name: "SpawnPointID", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "spawnRegionIndex", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERSENDCHATMESSAGE: &[StockRpcParam] = &[
+    StockRpcParam { name: "ChatMessage", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
+    StockRpcParam { name: "SendMode", prop_class: "ByteProperty", detail: "6:EChatSendMode", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTACKGOODMOVE: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTADJUSTPOSITION: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "NewLoc", prop_class: "StructProperty", detail: "Vector", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "NewVel", prop_class: "StructProperty", detail: "Vector", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "NewBase", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "NewBaseBoneName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "bHasBase", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "bBaseRelativePosition", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "ServerMovementMode", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_CLIENTVERYSHORTADJUSTPOSITION: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "NewLoc", prop_class: "StructProperty", detail: "Vector", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "NewBase", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "NewBaseBoneName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "bHasBase", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "bBaseRelativePosition", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "ServerMovementMode", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERMOVE: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "InAccel", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "ClientLoc", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "CompressedMoveFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "ClientRoll", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "View", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "ClientMovementBase", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ClientBaseBoneName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ClientMovementMode", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERMOVEDUAL: &[StockRpcParam] = &[
+    StockRpcParam { name: "TimeStamp0", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "InAccel0", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "PendingFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "View0", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "InAccel", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "ClientLoc", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "NewFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "ClientRoll", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+    StockRpcParam { name: "View", prop_class: "UInt32Property", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "ClientMovementBase", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ClientBaseBoneName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "ClientMovementMode", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERMOVEOLD: &[StockRpcParam] = &[
+    StockRpcParam { name: "OldTimeStamp", prop_class: "FloatProperty", detail: "-", elem_size: 4, struct_fields: &[] },
+    StockRpcParam { name: "OldAccel", prop_class: "StructProperty", detail: "Vector_NetQuantize100", elem_size: 12, struct_fields: &[] },
+    StockRpcParam { name: "OldMoveFlags", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+
+const WORLD_SETTINGS_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 4, elem_size: 4, name: "WorldGravityZ", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 4, elem_size: 4, name: "TimeDilation", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 4, elem_size: 4, name: "MatineeTimeDilation", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 8, elem_size: 8, name: "Pauser", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 21, kind: 3, elem_size: 1, name: "bHighPriorityLoading", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const WORLD_SETTINGS_RPCS: &[StockRpcSpec] = &[
+];
+pub const WORLD_SETTINGS: StockClassSpec = StockClassSpec {
+    short_name: "WorldSettings",
+    class_path: "/Script/Engine.WorldSettings",
+    super_class: Some("/Script/Engine.Info"),
+    fields_base: 29,
+    field_count: 5,
+    max_field_index: 34,
+    cmds: WORLD_SETTINGS_CMDS,
+    rpcs: WORLD_SETTINGS_RPCS,
+};
+
+const SHOOTER_GAME_STATE_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 8, elem_size: 8, name: "GameModeClass", prop_class: "ClassProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 8, elem_size: 8, name: "SpectatorClass", prop_class: "ClassProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 3, elem_size: 1, name: "bServerAllowsAnsel", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 7, elem_size: 8, name: "MatchState", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 21, kind: 5, elem_size: 4, name: "ElapsedTime", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 22, kind: 5, elem_size: 4, name: "NumNPC", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 23, kind: 5, elem_size: 4, name: "NumHibernatedNPC", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 24, kind: 5, elem_size: 4, name: "NumActiveNPC", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 25, kind: 5, elem_size: 4, name: "NumDeadNPC", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 26, kind: 5, elem_size: 4, name: "NumPlayerActors", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 27, kind: 5, elem_size: 4, name: "NumPlayerConnected", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 28, kind: 3, elem_size: 1, name: "bServerUseLocalizedChat", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 29, kind: 4, elem_size: 4, name: "LocalizedChatRadius", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 30, kind: 4, elem_size: 4, name: "VoiceSuperRangeRadius", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 31, kind: 4, elem_size: 4, name: "VoiceWhisperRangeRadius", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 32, kind: 4, elem_size: 4, name: "LocalizedChatRadiusUnconsiousScale", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 33, kind: 9, elem_size: 4, name: "VivoxAttenuationModel", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 34, kind: 4, elem_size: 4, name: "VivoxMinDistance", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 35, kind: 4, elem_size: 4, name: "VivoxRolloff", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 36, kind: 4, elem_size: 4, name: "ServerFramerate", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 37, kind: 5, elem_size: 4, name: "DayNumber", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 38, kind: 4, elem_size: 4, name: "DayTime", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 39, kind: 2, elem_size: 8, name: "NetworkTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 40, kind: 9, elem_size: 4, name: "TimeUTC", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 41, kind: 3, elem_size: 1, name: "bIsOfficialServer", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 42, kind: 3, elem_size: 1, name: "bIsListenServer", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 43, kind: 3, elem_size: 1, name: "bIsDediServer", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 44, kind: 3, elem_size: 1, name: "bIsServerRunningOnConsole", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 45, kind: 3, elem_size: 1, name: "bIsArkTributeAvailable", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bIsArkDownloadsAllowed", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 47, kind: 3, elem_size: 1, name: "bAllowThirdPersonPlayer", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 48, kind: 3, elem_size: 1, name: "bServerHardcore", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 49, kind: 3, elem_size: 1, name: "bServerPVE", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 50, kind: 3, elem_size: 1, name: "bAutoPvE", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 51, kind: 3, elem_size: 1, name: "bServerCrosshair", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 52, kind: 3, elem_size: 1, name: "bServerForceNoHUD", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 53, kind: 3, elem_size: 1, name: "bFlyerPlatformAllowUnalignedDinoBasing", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 54, kind: 3, elem_size: 1, name: "bMapPlayerLocation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 55, kind: 3, elem_size: 1, name: "bPvEDisableFriendlyFire", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 56, kind: 3, elem_size: 1, name: "bPvEAllowTribeWar", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 57, kind: 3, elem_size: 1, name: "bPvEAllowTribeWarCancel", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 58, kind: 3, elem_size: 1, name: "bEnablePvPGamma", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 59, kind: 3, elem_size: 1, name: "bDisablePvEGamma", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 60, kind: 5, elem_size: 4, name: "NumTamedDinos", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 61, kind: 5, elem_size: 4, name: "MaxStructuresInRange", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 62, kind: 4, elem_size: 4, name: "DayCycleSpeedScale", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 63, kind: 4, elem_size: 4, name: "DayTimeSpeedScale", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 64, kind: 4, elem_size: 4, name: "NightTimeSpeedScale", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 65, kind: 4, elem_size: 4, name: "PvEStructureDecayPeriodMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 66, kind: 4, elem_size: 4, name: "PvEDinoDecayPeriodMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 67, kind: 4, elem_size: 4, name: "PerPlatformMaxStructuresMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 68, kind: 3, elem_size: 1, name: "bDisableStructureDecayPvE", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 69, kind: 3, elem_size: 1, name: "bDisableDinoDecayPvE", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 70, kind: 3, elem_size: 1, name: "bAllowCaveBuildingPvE", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 71, kind: 3, elem_size: 1, name: "bAllowCaveBuildingPvP", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 72, kind: 3, elem_size: 1, name: "bPreventDownloadSurvivors", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 73, kind: 3, elem_size: 1, name: "bReachedPlatformStructureLimit", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 74, kind: 3, elem_size: 1, name: "bAdminLogging", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 75, kind: 3, elem_size: 1, name: "bPvPStructureDecay", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 76, kind: 3, elem_size: 1, name: "bPreventDownloadDinos", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 77, kind: 3, elem_size: 1, name: "bPreventDownloadItems", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 78, kind: 3, elem_size: 1, name: "bPreventUploadDinos", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 79, kind: 3, elem_size: 1, name: "bPreventUploadItems", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 80, kind: 3, elem_size: 1, name: "bPreventUploadSurvivors", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 81, kind: 3, elem_size: 1, name: "bPreventMateBoost", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 82, kind: 3, elem_size: 1, name: "bPreventStructurePainting", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 83, kind: 5, elem_size: 4, name: "MaxTamedDinos", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 84, kind: 19, elem_size: 16, name: "PlayerListString", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 85, kind: 4, elem_size: 4, name: "GlobalSpoilingTimeMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 86, kind: 4, elem_size: 4, name: "GlobalItemDecompositionTimeMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 87, kind: 5, elem_size: 4, name: "MaxNumberOfPlayersInTribe", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 88, kind: 4, elem_size: 4, name: "TribeSlotReuseCooldown", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 89, kind: 4, elem_size: 4, name: "GlobalCorpseDecompositionTimeMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 90, kind: 4, elem_size: 4, name: "EggHatchSpeedMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 91, kind: 7, elem_size: 8, name: "ActiveEvent", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 92, kind: 3, elem_size: 1, name: "bAllowPaintingWithoutResources", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 93, kind: 3, elem_size: 1, name: "bEnableExtraStructurePreventionVolumes", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 94, kind: 0, elem_size: 24, name: "OverrideItemCraftingCosts", prop_class: "ArrayProperty", detail: "StructProperty(ItemCraftingCostOverride)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(4)", array_inner_size: 24 },
+    StockRepCmd { handle: 95, kind: 0, elem_size: 16, name: "OverrideItemMaxQuantity", prop_class: "ArrayProperty", detail: "StructProperty(ItemMaxItemQuantityOverride)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(3)", array_inner_size: 16 },
+    StockRepCmd { handle: 96, kind: 2, elem_size: 8, name: "LastServerSaveTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 97, kind: 4, elem_size: 4, name: "ServerSaveInterval", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 98, kind: 4, elem_size: 4, name: "TribeNameChangeCooldown", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 99, kind: 4, elem_size: 4, name: "PlatformSaddleBuildAreaBoundsMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 100, kind: 3, elem_size: 1, name: "bAlwaysAllowStructurePickup", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 101, kind: 4, elem_size: 4, name: "StructurePickupTimeAfterPlacement", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 102, kind: 4, elem_size: 4, name: "StructurePickupHoldDuration", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 103, kind: 3, elem_size: 1, name: "bAllowIntegratedSPlusStructures", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 104, kind: 3, elem_size: 1, name: "bAllowHideDamageSourceFromLogs", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 105, kind: 4, elem_size: 4, name: "GreaterRiftActivationMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 106, kind: 3, elem_size: 1, name: "ShowAnniversaryContent", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 107, kind: 3, elem_size: 1, name: "bPreventFloatingFoundationsInAir", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 108, kind: 0, elem_size: 16, name: "LevelExperienceRampOverrides", prop_class: "ArrayProperty", detail: "StructProperty(LevelExperienceRamp)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(3)", array_inner_size: 16 },
+    StockRepCmd { handle: 109, kind: 0, elem_size: 40, name: "OverrideEngramEntries", prop_class: "ArrayProperty", detail: "StructProperty(EngramEntryOverride)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(6)", array_inner_size: 40 },
+    StockRepCmd { handle: 110, kind: 0, elem_size: 16, name: "PreventDinoTameClassNames", prop_class: "ArrayProperty", detail: "StrProperty", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StrProperty", array_inner_detail: "-", array_inner_size: 16 },
+    StockRepCmd { handle: 111, kind: 4, elem_size: 4, name: "ListenServerTetherDistanceMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 112, kind: 19, elem_size: 16, name: "PGMapName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 113, kind: 0, elem_size: 4, name: "SupportedSpawnRegions", prop_class: "ArrayProperty", detail: "IntProperty", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "IntProperty", array_inner_detail: "-", array_inner_size: 4 },
+    StockRepCmd { handle: 114, kind: 4, elem_size: 4, name: "StructureDamageRepairCooldown", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 115, kind: 3, elem_size: 1, name: "bForceAllStructureLocking", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 116, kind: 3, elem_size: 1, name: "bAllowCustomRecipes", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 117, kind: 3, elem_size: 1, name: "bAllowRaidDinoFeeding", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 118, kind: 4, elem_size: 4, name: "CustomRecipeEffectivenessMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 119, kind: 4, elem_size: 4, name: "CustomRecipeSkillMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 120, kind: 5, elem_size: 4, name: "ExtinctionEventTimeInterval", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 121, kind: 4, elem_size: 4, name: "RTSModeNumSelectableDinosScale", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 122, kind: 4, elem_size: 4, name: "RTSMaxRangeFromPlayerCharacterScale", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 123, kind: 5, elem_size: 4, name: "ExtinctionEventSecondsRemaining", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 124, kind: 3, elem_size: 1, name: "bDoExtinctionEvent", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 125, kind: 5, elem_size: 4, name: "DestroyTamesOverLevelClamp", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 126, kind: 0, elem_size: 56, name: "InventoryComponentAppends", prop_class: "ArrayProperty", detail: "StructProperty(InventoryComponentDefaultItemsAppend)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(10)", array_inner_size: 56 },
+    StockRepCmd { handle: 127, kind: 3, elem_size: 1, name: "bPreventOfflinePvP", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 128, kind: 3, elem_size: 1, name: "bPvPDinoDecay", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 129, kind: 3, elem_size: 1, name: "bAllowUnclaimDinosConfig", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 130, kind: 3, elem_size: 1, name: "bForceUseInventoryAppends", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 131, kind: 3, elem_size: 1, name: "bOverideStructurePlatformPrevention", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 132, kind: 4, elem_size: 4, name: "ItemStackSizeMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 133, kind: 0, elem_size: 4, name: "PreventOfflinePvPLiveTeams", prop_class: "ArrayProperty", detail: "IntProperty", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "IntProperty", array_inner_detail: "-", array_inner_size: 4 },
+    StockRepCmd { handle: 134, kind: 0, elem_size: 4, name: "PreventOfflinePvPExpiringTeams", prop_class: "ArrayProperty", detail: "IntProperty", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "IntProperty", array_inner_detail: "-", array_inner_size: 4 },
+    StockRepCmd { handle: 135, kind: 0, elem_size: 8, name: "PreventOfflinePvPExpiringTimes", prop_class: "ArrayProperty", detail: "DoubleProperty", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "DoubleProperty", array_inner_detail: "-", array_inner_size: 8 },
+    StockRepCmd { handle: 136, kind: 3, elem_size: 1, name: "bAllowAnyoneBabyImprintCuddle", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 137, kind: 3, elem_size: 1, name: "bDisableImprintDinoBuff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 138, kind: 5, elem_size: 4, name: "MaxPersonalTamedDinos", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 139, kind: 19, elem_size: 16, name: "ClusterId", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 140, kind: 19, elem_size: 16, name: "ServerSessionName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 141, kind: 3, elem_size: 1, name: "bPreventTribeAlliances", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 142, kind: 3, elem_size: 1, name: "bPvEAllowStructuresAtSupplyDrops", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 143, kind: 4, elem_size: 4, name: "MinimumDinoReuploadInterval", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 144, kind: 4, elem_size: 4, name: "HairGrowthSpeedMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 145, kind: 4, elem_size: 4, name: "FastDecayInterval", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 146, kind: 3, elem_size: 1, name: "bAllowMultipleAttachedC4", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 147, kind: 3, elem_size: 1, name: "bCrossARKAllowForeignDinoDownloads", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 148, kind: 3, elem_size: 1, name: "bUseCorpseLocator", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 149, kind: 3, elem_size: 1, name: "bDisableStructurePlacementCollision", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 150, kind: 3, elem_size: 1, name: "bUseSingleplayerSettings", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 151, kind: 3, elem_size: 1, name: "bAllowPlatformSaddleMultiFloors", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 152, kind: 3, elem_size: 1, name: "bPreventSpawnAnimations", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 153, kind: 5, elem_size: 4, name: "MaxAlliancesPerTribe", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 154, kind: 5, elem_size: 4, name: "MaxTribesPerAlliance", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 155, kind: 3, elem_size: 1, name: "bIsLegacyServer", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 156, kind: 3, elem_size: 1, name: "bDisableDinoDecayClaiming", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 157, kind: 7, elem_size: 8, name: "UseStructurePreventionVolumeTag", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 158, kind: 5, elem_size: 4, name: "MaxStructuresInSmallRadius", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 159, kind: 4, elem_size: 4, name: "RadiusStructuresInSmallRadius", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 160, kind: 3, elem_size: 1, name: "bUseTameLimitForStructuresOnly", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 161, kind: 3, elem_size: 1, name: "bLimitTurretsInRange", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 162, kind: 4, elem_size: 4, name: "LimitTurretsRange", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 163, kind: 5, elem_size: 4, name: "LimitTurretsNum", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 164, kind: 3, elem_size: 1, name: "bForceAllowAllStructures", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 165, kind: 3, elem_size: 1, name: "bShowCreativeMode", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 166, kind: 4, elem_size: 4, name: "PassiveTameIntervalMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 167, kind: 0, elem_size: 8, name: "UniqueDinos", prop_class: "ArrayProperty", detail: "ClassProperty", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "ClassProperty", array_inner_detail: "-", array_inner_size: 8 },
+    StockRepCmd { handle: 168, kind: 9, elem_size: 4, name: "MinimumUniqueDownloadInterval", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 169, kind: 9, elem_size: 4, name: "MaximumUniqueDownloadInterval", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 170, kind: 3, elem_size: 1, name: "bIgnoreStructuresPreventionVolumes", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 171, kind: 3, elem_size: 1, name: "bPreventOutOfTribePinCodeUse", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 172, kind: 0, elem_size: 16, name: "UniqueDownloads", prop_class: "ArrayProperty", detail: "StructProperty(DinoDownloadData)", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(2)", array_inner_size: 16 },
+    StockRepCmd { handle: 173, kind: 0, elem_size: 120, name: "GameDataSets", prop_class: "ArrayProperty", detail: "StructProperty(DataSet)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(19)", array_inner_size: 120 },
+    StockRepCmd { handle: 174, kind: 3, elem_size: 1, name: "bIgnoreLimitMaxStructuresInRangeTypeFlag", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 175, kind: 3, elem_size: 1, name: "bAllowLowGravitySpin", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 176, kind: 0, elem_size: 24, name: "WorldBuffPersistantDatas", prop_class: "ArrayProperty", detail: "StructProperty(WorldBuffPersistantData)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(3)", array_inner_size: 24 },
+    StockRepCmd { handle: 177, kind: 4, elem_size: 4, name: "TurretCopySettingsCooldown", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 178, kind: 4, elem_size: 4, name: "BaseHexagonRewardMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 179, kind: 4, elem_size: 4, name: "HexagonRewardMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 180, kind: 4, elem_size: 4, name: "HexagonCostMultiplier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 181, kind: 3, elem_size: 1, name: "bDisableHexagonStore", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 182, kind: 3, elem_size: 1, name: "bHexStoreAllowOnlyEngramTradeOption", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 183, kind: 3, elem_size: 1, name: "bAllowFlyerSpeedLeveling", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 184, kind: 0, elem_size: 16, name: "PreventBreedingForClassNames", prop_class: "ArrayProperty", detail: "StrProperty", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StrProperty", array_inner_detail: "-", array_inner_size: 16 },
+    StockRepCmd { handle: 185, kind: 0, elem_size: 16, name: "PreventTransferForClassNames", prop_class: "ArrayProperty", detail: "StrProperty", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StrProperty", array_inner_detail: "-", array_inner_size: 16 },
+    StockRepCmd { handle: 186, kind: 0, elem_size: 16, name: "LiveTuningOverloadChunks", prop_class: "ArrayProperty", detail: "StrProperty", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StrProperty", array_inner_detail: "-", array_inner_size: 16 },
+    StockRepCmd { handle: 187, kind: 5, elem_size: 4, name: "EnvironmentIndex", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 188, kind: 5, elem_size: 4, name: "NextEnvironmentIndex", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 189, kind: 2, elem_size: 8, name: "NextMutagenTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 190, kind: 5, elem_size: 4, name: "OverrideMaxExperiencePointsPlayer", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 191, kind: 5, elem_size: 4, name: "OverrideMaxExperiencePointsDino", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 192, kind: 3, elem_size: 1, name: "bDisableCustomFoldersInTributeInventories", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 193, kind: 3, elem_size: 1, name: "bDisableRailgunPVP", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 194, kind: 4, elem_size: 4, name: "MinimumTimebetweeninventoryRetrieval", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const SHOOTER_GAME_STATE_RPCS: &[StockRpcSpec] = &[
+];
+pub const SHOOTER_GAME_STATE: StockClassSpec = StockClassSpec {
+    short_name: "ShooterGameState",
+    class_path: "/Script/ShooterGame.ShooterGameState",
+    super_class: Some("/Script/Engine.GameState"),
+    fields_base: 34,
+    field_count: 176,
+    max_field_index: 210,
+    cmds: SHOOTER_GAME_STATE_CMDS,
+    rpcs: SHOOTER_GAME_STATE_RPCS,
+};
+
+const DAY_CYCLE_MANAGER_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 3, elem_size: 1, name: "bIsRaining", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const DAY_CYCLE_MANAGER_RPCS: &[StockRpcSpec] = &[
+];
+pub const DAY_CYCLE_MANAGER: StockClassSpec = StockClassSpec {
+    short_name: "DayCycleManager",
+    class_path: "/Script/ShooterGame.DayCycleManager",
+    super_class: Some("/Script/Engine.Info"),
+    fields_base: 29,
+    field_count: 1,
+    max_field_index: 30,
+    cmds: DAY_CYCLE_MANAGER_CMDS,
+    rpcs: DAY_CYCLE_MANAGER_RPCS,
+};
+
+const SHOOTER_PLAYER_CONTROLLER_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 8, elem_size: 8, name: "PlayerState", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 8, elem_size: 8, name: "Pawn", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 11, elem_size: 12, name: "TargetViewRotation", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 2, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 10, elem_size: 12, name: "CurrentPlayerCharacterLocation", prop_class: "StructProperty", detail: "Vector", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 38, name: "ClientEnableNetworkVoice", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTENABLENETWORKVOICE },
+    StockRpcSpec { field_net_index: 42, name: "ClientGotoState", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTGOTOSTATE },
+    StockRpcSpec { field_net_index: 66, name: "ClientRestart", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTRESTART },
+    StockRpcSpec { field_net_index: 67, name: "ClientRetryClientRestart", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTRETRYCLIENTRESTART },
+    StockRpcSpec { field_net_index: 75, name: "ClientSetViewTarget", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETVIEWTARGET },
+    StockRpcSpec { field_net_index: 89, name: "ServerAcknowledgePossession", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERACKNOWLEDGEPOSSESSION },
+    StockRpcSpec { field_net_index: 94, name: "ServerNotifyLoadedWorld", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc1, params: RPC_PARAMS_SERVERNOTIFYLOADEDWORLD },
+    StockRpcSpec { field_net_index: 95, name: "ServerPause", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERPAUSE },
+    StockRpcSpec { field_net_index: 96, name: "ServerProcessNetExecCommand", owner_class: "/Script/Engine.PlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERPROCESSNETEXECCOMMAND },
+    StockRpcSpec { field_net_index: 101, name: "ServerShortTimeout", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERSHORTTIMEOUT },
+    StockRpcSpec { field_net_index: 104, name: "ServerUpdateCamera", owner_class: "/Script/Engine.PlayerController", flags: 0x80220c40, params: RPC_PARAMS_SERVERUPDATECAMERA },
+    StockRpcSpec { field_net_index: 116, name: "ServerCheat", owner_class: "/Script/ShooterGame.BasePlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERCHEAT },
+    StockRpcSpec { field_net_index: 321, name: "ServerRequestRespawnAtPoint", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTRESPAWNATPOINT },
+    StockRpcSpec { field_net_index: 333, name: "ServerSendChatMessage", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERSENDCHATMESSAGE },
+];
+pub const SHOOTER_PLAYER_CONTROLLER: StockClassSpec = StockClassSpec {
+    short_name: "ShooterPlayerController",
+    class_path: "/Script/ShooterGame.ShooterPlayerController",
+    super_class: Some("/Script/ShooterGame.BasePlayerController"),
+    fields_base: 117,
+    field_count: 245,
+    max_field_index: 362,
+    cmds: SHOOTER_PLAYER_CONTROLLER_CMDS,
+    rpcs: SHOOTER_PLAYER_CONTROLLER_RPCS,
+};
+
+const SHOOTER_PLAYER_STATE_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 4, elem_size: 4, name: "Score", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 6, elem_size: 1, name: "Ping", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 3, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 19, elem_size: 16, name: "PlayerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 5, elem_size: 4, name: "PlayerId", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 21, kind: 3, elem_size: 1, name: "bIsSpectator", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 22, kind: 3, elem_size: 1, name: "bOnlySpectator", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 23, kind: 3, elem_size: 1, name: "bIsABot", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 24, kind: 3, elem_size: 1, name: "bIsInactive", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 25, kind: 3, elem_size: 1, name: "bFromPreviousLevel", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 26, kind: 5, elem_size: 4, name: "StartTime", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 27, kind: 14, elem_size: 16, name: "UniqueID", prop_class: "StructProperty", detail: "UniqueNetIdRepl", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 28, kind: 20, elem_size: 8, name: "MyPlayerDataStruct.PlayerDataID", prop_class: "UInt64Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 29, kind: 14, elem_size: 16, name: "MyPlayerDataStruct.UniqueID", prop_class: "StructProperty", detail: "UniqueNetIdRepl", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 30, kind: 19, elem_size: 16, name: "MyPlayerDataStruct.SavedNetworkAddress", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 31, kind: 19, elem_size: 16, name: "MyPlayerDataStruct.PlayerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 32, kind: 9, elem_size: 4, name: "MyPlayerDataStruct.LocalPlayerIndex", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 33, kind: 3, elem_size: 1, name: "MyPlayerDataStruct.bUseSpectator", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 34, kind: 3, elem_size: 1, name: "MyPlayerDataStruct.bFirstSpawned", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 35, kind: 3, elem_size: 1, name: "MyPlayerDataStruct.bIsFemale", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 36, kind: 19, elem_size: 16, name: "MyPlayerDataStruct.PlayerCharacterName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 37, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.PlayerSpawnRegionIndex", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 38, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.LastPinCodeUsed", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 39, kind: 2, elem_size: 2, name: "MyPlayerDataStruct.CharacterStatusComponent_ExtraCharacterLevel", prop_class: "UInt16Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 40, kind: 4, elem_size: 4, name: "MyPlayerDataStruct.CharacterStatusComponent_ExperiencePoints", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 41, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.PlayerState_TotalEngramPoints", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 42, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.PlayerState_PurchasedEngramPoints", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 43, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.CharacterStatusComponent_HighestExtraCharacterLevel", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 44, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.CharacterStatusComponent_LastRespecAtExtraCharacterLevel", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 45, kind: 2, elem_size: 8, name: "MyPlayerDataStruct.CharacterStatusComponent_LastRespecUtcTimeSeconds", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 46, kind: 0, elem_size: 4, name: "MyPlayerDataStruct", prop_class: "ArrayProperty", detail: "UInt32Property", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "UInt32Property", array_inner_detail: "-", array_inner_size: 4 },
+    StockRepCmd { handle: 47, kind: 0, elem_size: 8, name: "MyPlayerDataStruct_1", prop_class: "ArrayProperty", detail: "NameProperty", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "NameProperty", array_inner_detail: "-", array_inner_size: 8 },
+    StockRepCmd { handle: 48, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.NumPersonalDinos", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 49, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.TribeId", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 50, kind: 0, elem_size: 4, name: "MyPlayerDataStruct_2", prop_class: "ArrayProperty", detail: "IntProperty", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "IntProperty", array_inner_detail: "-", array_inner_size: 4 },
+    StockRepCmd { handle: 51, kind: 4, elem_size: 4, name: "MyPlayerDataStruct.NumOfDeaths", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 52, kind: 5, elem_size: 4, name: "MyPlayerDataStruct.SpawnDayNumber", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 53, kind: 4, elem_size: 4, name: "MyPlayerDataStruct.SpawnDayTime", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 54, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses", prop_class: "ClassProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 55, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[1]", prop_class: "ClassProperty", detail: "-", array_index: 1, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 56, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[2]", prop_class: "ClassProperty", detail: "-", array_index: 2, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 57, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[3]", prop_class: "ClassProperty", detail: "-", array_index: 3, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 58, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[4]", prop_class: "ClassProperty", detail: "-", array_index: 4, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 59, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[5]", prop_class: "ClassProperty", detail: "-", array_index: 5, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 60, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[6]", prop_class: "ClassProperty", detail: "-", array_index: 6, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 61, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[7]", prop_class: "ClassProperty", detail: "-", array_index: 7, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 62, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[8]", prop_class: "ClassProperty", detail: "-", array_index: 8, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 63, kind: 8, elem_size: 8, name: "DefaultItemSlotClasses[9]", prop_class: "ClassProperty", detail: "-", array_index: 9, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 64, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 65, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[1]", prop_class: "ByteProperty", detail: "-", array_index: 1, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 66, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[2]", prop_class: "ByteProperty", detail: "-", array_index: 2, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 67, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[3]", prop_class: "ByteProperty", detail: "-", array_index: 3, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 68, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[4]", prop_class: "ByteProperty", detail: "-", array_index: 4, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 69, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[5]", prop_class: "ByteProperty", detail: "-", array_index: 5, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 70, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[6]", prop_class: "ByteProperty", detail: "-", array_index: 6, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 71, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[7]", prop_class: "ByteProperty", detail: "-", array_index: 7, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 72, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[8]", prop_class: "ByteProperty", detail: "-", array_index: 8, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 73, kind: 6, elem_size: 1, name: "DefaultItemSlotEngrams[9]", prop_class: "ByteProperty", detail: "-", array_index: 9, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 74, kind: 19, elem_size: 16, name: "MyTribeData.TribeName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 75, kind: 2, elem_size: 8, name: "MyTribeData.LastNameChangeTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 76, kind: 9, elem_size: 4, name: "MyTribeData.OwnerPlayerDataID", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 77, kind: 5, elem_size: 4, name: "MyTribeData.TribeId", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 78, kind: 0, elem_size: 16, name: "MyTribeData", prop_class: "ArrayProperty", detail: "StrProperty", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "StrProperty", array_inner_detail: "-", array_inner_size: 16 },
+    StockRepCmd { handle: 79, kind: 0, elem_size: 4, name: "MyTribeData_1", prop_class: "ArrayProperty", detail: "UInt32Property", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "UInt32Property", array_inner_detail: "-", array_inner_size: 4 },
+    StockRepCmd { handle: 80, kind: 0, elem_size: 1, name: "MyTribeData_2", prop_class: "ArrayProperty", detail: "ByteProperty", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "ByteProperty", array_inner_detail: "-", array_inner_size: 1 },
+    StockRepCmd { handle: 81, kind: 0, elem_size: 8, name: "MyTribeData_3", prop_class: "ArrayProperty", detail: "DoubleProperty", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "DoubleProperty", array_inner_detail: "-", array_inner_size: 8 },
+    StockRepCmd { handle: 82, kind: 0, elem_size: 4, name: "MyTribeData_4", prop_class: "ArrayProperty", detail: "UInt32Property", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "UInt32Property", array_inner_detail: "-", array_inner_size: 4 },
+    StockRepCmd { handle: 83, kind: 0, elem_size: 72, name: "MyTribeData_5", prop_class: "ArrayProperty", detail: "StructProperty(TribeAlliance)", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(11)", array_inner_size: 72 },
+    StockRepCmd { handle: 84, kind: 3, elem_size: 1, name: "MyTribeData.bSetGovernment", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 85, kind: 5, elem_size: 4, name: "MyTribeData.TribeGovern_PINCode", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 86, kind: 5, elem_size: 4, name: "MyTribeData.TribeGovern_DinoOwnership", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 87, kind: 5, elem_size: 4, name: "MyTribeData.TribeGovern_StructureOwnership", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 88, kind: 5, elem_size: 4, name: "MyTribeData.TribeGovern_DinoTaming", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 89, kind: 5, elem_size: 4, name: "MyTribeData.TribeGovern_DinoUnclaimAdminOnly", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 90, kind: 0, elem_size: 48, name: "MyTribeData_6", prop_class: "ArrayProperty", detail: "StructProperty(TribeWar)", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(8)", array_inner_size: 48 },
+    StockRepCmd { handle: 91, kind: 0, elem_size: 40, name: "MyTribeData_7", prop_class: "ArrayProperty", detail: "StructProperty(TribeRankGroup)", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(25)", array_inner_size: 40 },
+    StockRepCmd { handle: 92, kind: 5, elem_size: 4, name: "MyTribeData.NumTribeDinos", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 93, kind: 2, elem_size: 8, name: "MyTribeData.LastMergedTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 94, kind: 5, elem_size: 4, name: "TotalEngramPoints", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 95, kind: 5, elem_size: 4, name: "FreeEngramPoints", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 96, kind: 0, elem_size: 8, name: "EngramItemBlueprints", prop_class: "ArrayProperty", detail: "ClassProperty", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "ClassProperty", array_inner_detail: "-", array_inner_size: 8 },
+    StockRepCmd { handle: 97, kind: 2, elem_size: 8, name: "NextAllowedRespawnTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 98, kind: 2, elem_size: 8, name: "LastFlexPipeRefreshConnectionsNetworkTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 99, kind: 2, elem_size: 8, name: "NextAllowTurretCopySettingsTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const SHOOTER_PLAYER_STATE_RPCS: &[StockRpcSpec] = &[
+];
+pub const SHOOTER_PLAYER_STATE: StockClassSpec = StockClassSpec {
+    short_name: "ShooterPlayerState",
+    class_path: "/Script/ShooterGame.ShooterPlayerState",
+    super_class: Some("/Script/Engine.PlayerState"),
+    fields_base: 40,
+    field_count: 66,
+    max_field_index: 106,
+    cmds: SHOOTER_PLAYER_STATE_CMDS,
+    rpcs: SHOOTER_PLAYER_STATE_RPCS,
+};
+
+const SHOOTER_CHARACTER_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 8, elem_size: 8, name: "PlayerState", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 6, elem_size: 1, name: "RemoteViewPitch", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 3, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 8, elem_size: 8, name: "Controller", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 8, elem_size: 8, name: "TetherActor", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 21, kind: 4, elem_size: 4, name: "TetherRadius", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 22, kind: 4, elem_size: 4, name: "TetherHeight", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 23, kind: 8, elem_size: 8, name: "ReplicatedBasedMovement.MovementBase", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 24, kind: 7, elem_size: 8, name: "ReplicatedBasedMovement.BoneName", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 25, kind: 13, elem_size: 12, name: "ReplicatedBasedMovement.Location", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 26, kind: 11, elem_size: 12, name: "ReplicatedBasedMovement.Rotation", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 27, kind: 3, elem_size: 1, name: "ReplicatedBasedMovement.bServerHasBaseComponent", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 28, kind: 3, elem_size: 1, name: "ReplicatedBasedMovement.bRelativeRotation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 29, kind: 3, elem_size: 1, name: "ReplicatedBasedMovement.bServerHasVelocity", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 30, kind: 6, elem_size: 1, name: "ReplicatedMovementMode", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 31, kind: 3, elem_size: 1, name: "bIsProne", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 32, kind: 3, elem_size: 1, name: "bIsCrouched", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 33, kind: 4, elem_size: 4, name: "JumpMaxHoldTime", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 34, kind: 25, elem_size: 12, name: "LastMovementDesiredRotation", prop_class: "StructProperty", detail: "Rotator_NetQuantizeSmartPitch", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 35, kind: 8, elem_size: 8, name: "RepRootMotion.AnimMontage", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 36, kind: 4, elem_size: 4, name: "RepRootMotion.Position", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 37, kind: 17, elem_size: 12, name: "RepRootMotion.Location", prop_class: "StructProperty", detail: "Vector_NetQuantize10", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 38, kind: 11, elem_size: 12, name: "RepRootMotion.Rotation", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 39, kind: 8, elem_size: 8, name: "RepRootMotion.MovementBase", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 40, kind: 7, elem_size: 8, name: "RepRootMotion.MovementBaseBoneName", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 41, kind: 3, elem_size: 1, name: "RepRootMotion.bRelativePosition", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 42, kind: 3, elem_size: 1, name: "RepRootMotion.bRelativeRotation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 43, kind: 19, elem_size: 16, name: "TribeName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 44, kind: 8, elem_size: 8, name: "DraggedCharacter", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 45, kind: 8, elem_size: 8, name: "DraggingCharacter", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bIsBeingDragged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 47, kind: 3, elem_size: 1, name: "bIsDragging", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 48, kind: 3, elem_size: 1, name: "bIsDraggingWithGrapHook", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 49, kind: 3, elem_size: 1, name: "bIsSleeping", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 50, kind: 3, elem_size: 1, name: "bRemoteRunning", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 51, kind: 3, elem_size: 1, name: "bCanIgnoreWater", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 52, kind: 3, elem_size: 1, name: "bIsDead", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 53, kind: 3, elem_size: 1, name: "bIsImmobilized", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 54, kind: 3, elem_size: 1, name: "bHasDynamicBase", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 55, kind: 3, elem_size: 1, name: "bReadyToPoop", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 56, kind: 3, elem_size: 1, name: "bIsAtMaxInventoryItems", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 57, kind: 4, elem_size: 4, name: "ReplicatedCurrentHealth", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 58, kind: 4, elem_size: 4, name: "ReplicatedMaxHealth", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 59, kind: 4, elem_size: 4, name: "ReplicatedCurrentTorpor", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 60, kind: 4, elem_size: 4, name: "ReplicatedMaxTorpor", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 61, kind: 3, elem_size: 1, name: "bSleepingDisableRagdoll", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 62, kind: 4, elem_size: 4, name: "ServerTargetCarriedYaw", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 63, kind: 8, elem_size: 8, name: "NetDynamicMusicSound", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 64, kind: 8, elem_size: 8, name: "MountedDino", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 65, kind: 0, elem_size: 12, name: "ReplicatedRagdollPositions", prop_class: "ArrayProperty", detail: "StructProperty(Vector_NetQuantize)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "Vector_NetQuantize", array_inner_size: 12 },
+    StockRepCmd { handle: 66, kind: 0, elem_size: 12, name: "ReplicatedRagdollRotations", prop_class: "ArrayProperty", detail: "StructProperty(Rotator_NetQuantize)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "Rotator_NetQuantize", array_inner_size: 12 },
+    StockRepCmd { handle: 67, kind: 2, elem_size: 8, name: "CorpseDestructionTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 68, kind: 8, elem_size: 8, name: "PaintingComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 69, kind: 6, elem_size: 1, name: "TribeGroupInventoryRank", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 70, kind: 3, elem_size: 1, name: "bUnderwaterWalkingToggledOn", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 71, kind: 3, elem_size: 1, name: "bUnderwaterWalkingEnabled", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 72, kind: 4, elem_size: 4, name: "CurrentWaterPressureAcclimation", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 73, kind: 5, elem_size: 4, name: "CurrentWaterPressureZone", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 74, kind: 19, elem_size: 16, name: "VivoxUsername", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 75, kind: 9, elem_size: 4, name: "CurrentVoiceModeAsUInt32", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 76, kind: 9, elem_size: 4, name: "VoiceModeForCullingTests", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 77, kind: 3, elem_size: 1, name: "bIsTargeting", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 3, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 78, kind: 3, elem_size: 1, name: "bIsCrafting", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 79, kind: 3, elem_size: 1, name: "bIsClimbing", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 80, kind: 3, elem_size: 1, name: "bIsViewingInventory", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 81, kind: 3, elem_size: 1, name: "bUseAlternateFallBlendspace", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 82, kind: 3, elem_size: 1, name: "bPlaySpawnAnim", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 83, kind: 3, elem_size: 1, name: "bPlayFirstSpawnAnim", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 84, kind: 3, elem_size: 1, name: "bNoPhysics", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 85, kind: 19, elem_size: 16, name: "PlayerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 86, kind: 19, elem_size: 16, name: "PlatformProfileName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 87, kind: 14, elem_size: 16, name: "PlatformProfileID", prop_class: "StructProperty", detail: "UniqueNetIdRepl", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 88, kind: 4, elem_size: 4, name: "ServerSeatedViewRotationYaw", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 89, kind: 4, elem_size: 4, name: "ServerSeatedViewRotationPitch", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 90, kind: 8, elem_size: 8, name: "CurrentWeapon", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 91, kind: 20, elem_size: 8, name: "LinkedPlayerDataID", prop_class: "UInt64Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 92, kind: 3, elem_size: 1, name: "bHatHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 93, kind: 3, elem_size: 1, name: "bIsConnected", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 94, kind: 3, elem_size: 1, name: "bLockedToSeatingStructure", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 95, kind: 3, elem_size: 1, name: "bForceBuffAimOverride", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 96, kind: 3, elem_size: 1, name: "bPreventAllWeapons", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 97, kind: 4, elem_size: 4, name: "BodyColors.R", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 98, kind: 4, elem_size: 4, name: "BodyColors.G", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 99, kind: 4, elem_size: 4, name: "BodyColors.B", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 100, kind: 4, elem_size: 4, name: "BodyColors.A", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 101, kind: 4, elem_size: 4, name: "BodyColors.R[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 102, kind: 4, elem_size: 4, name: "BodyColors.G[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 103, kind: 4, elem_size: 4, name: "BodyColors.B[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 104, kind: 4, elem_size: 4, name: "BodyColors.A[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 105, kind: 4, elem_size: 4, name: "BodyColors.R[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 106, kind: 4, elem_size: 4, name: "BodyColors.G[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 107, kind: 4, elem_size: 4, name: "BodyColors.B[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 108, kind: 4, elem_size: 4, name: "BodyColors.A[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 109, kind: 4, elem_size: 4, name: "BodyColors.R[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 110, kind: 4, elem_size: 4, name: "BodyColors.G[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 111, kind: 4, elem_size: 4, name: "BodyColors.B[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 112, kind: 4, elem_size: 4, name: "BodyColors.A[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 113, kind: 6, elem_size: 1, name: "FacialHairIndex", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 114, kind: 6, elem_size: 1, name: "HeadHairIndex", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 115, kind: 4, elem_size: 4, name: "RawBoneModifiers", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 116, kind: 4, elem_size: 4, name: "RawBoneModifiers[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 117, kind: 4, elem_size: 4, name: "RawBoneModifiers[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 118, kind: 4, elem_size: 4, name: "RawBoneModifiers[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 119, kind: 4, elem_size: 4, name: "RawBoneModifiers[4]", prop_class: "FloatProperty", detail: "-", array_index: 4, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 120, kind: 4, elem_size: 4, name: "RawBoneModifiers[5]", prop_class: "FloatProperty", detail: "-", array_index: 5, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 121, kind: 4, elem_size: 4, name: "RawBoneModifiers[6]", prop_class: "FloatProperty", detail: "-", array_index: 6, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 122, kind: 4, elem_size: 4, name: "RawBoneModifiers[7]", prop_class: "FloatProperty", detail: "-", array_index: 7, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 123, kind: 4, elem_size: 4, name: "RawBoneModifiers[8]", prop_class: "FloatProperty", detail: "-", array_index: 8, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 124, kind: 4, elem_size: 4, name: "RawBoneModifiers[9]", prop_class: "FloatProperty", detail: "-", array_index: 9, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 125, kind: 4, elem_size: 4, name: "RawBoneModifiers[10]", prop_class: "FloatProperty", detail: "-", array_index: 10, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 126, kind: 4, elem_size: 4, name: "RawBoneModifiers[11]", prop_class: "FloatProperty", detail: "-", array_index: 11, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 127, kind: 4, elem_size: 4, name: "RawBoneModifiers[12]", prop_class: "FloatProperty", detail: "-", array_index: 12, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 128, kind: 4, elem_size: 4, name: "RawBoneModifiers[13]", prop_class: "FloatProperty", detail: "-", array_index: 13, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 129, kind: 4, elem_size: 4, name: "RawBoneModifiers[14]", prop_class: "FloatProperty", detail: "-", array_index: 14, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 130, kind: 4, elem_size: 4, name: "RawBoneModifiers[15]", prop_class: "FloatProperty", detail: "-", array_index: 15, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 131, kind: 4, elem_size: 4, name: "RawBoneModifiers[16]", prop_class: "FloatProperty", detail: "-", array_index: 16, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 132, kind: 4, elem_size: 4, name: "RawBoneModifiers[17]", prop_class: "FloatProperty", detail: "-", array_index: 17, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 133, kind: 4, elem_size: 4, name: "RawBoneModifiers[18]", prop_class: "FloatProperty", detail: "-", array_index: 18, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 134, kind: 4, elem_size: 4, name: "RawBoneModifiers[19]", prop_class: "FloatProperty", detail: "-", array_index: 19, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 135, kind: 4, elem_size: 4, name: "RawBoneModifiers[20]", prop_class: "FloatProperty", detail: "-", array_index: 20, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 136, kind: 4, elem_size: 4, name: "RawBoneModifiers[21]", prop_class: "FloatProperty", detail: "-", array_index: 21, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 137, kind: 9, elem_size: 4, name: "UniqueNetIdTypeHash", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 138, kind: 3, elem_size: 1, name: "bIsServerAdmin", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 139, kind: 6, elem_size: 1, name: "PlayerBadgeGroup", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 140, kind: 4, elem_size: 4, name: "PercentOfFullFacialHairGrowth", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 141, kind: 4, elem_size: 4, name: "PercentOfFullHeadHairGrowth", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 142, kind: 4, elem_size: 4, name: "ReplicatedWeight", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 143, kind: 2, elem_size: 8, name: "LocalDiedAtTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 144, kind: 2, elem_size: 8, name: "UploadEarliestValidTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 145, kind: 5, elem_size: 4, name: "PlayerHexagonCount", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 146, kind: 4, elem_size: 4, name: "MerpersonAttribute", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const SHOOTER_CHARACTER_RPCS: &[StockRpcSpec] = &[
+];
+pub const SHOOTER_CHARACTER: StockClassSpec = StockClassSpec {
+    short_name: "ShooterCharacter",
+    class_path: "/Script/ShooterGame.ShooterCharacter",
+    super_class: Some("/Script/ShooterGame.PrimalCharacter"),
+    fields_base: 126,
+    field_count: 82,
+    max_field_index: 208,
+    cmds: SHOOTER_CHARACTER_CMDS,
+    rpcs: SHOOTER_CHARACTER_RPCS,
+};
+
+const PRIMAL_DINO_CHARACTER_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 8, elem_size: 8, name: "PlayerState", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 6, elem_size: 1, name: "RemoteViewPitch", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 3, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 8, elem_size: 8, name: "Controller", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 8, elem_size: 8, name: "TetherActor", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 21, kind: 4, elem_size: 4, name: "TetherRadius", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 22, kind: 4, elem_size: 4, name: "TetherHeight", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 23, kind: 8, elem_size: 8, name: "ReplicatedBasedMovement.MovementBase", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 24, kind: 7, elem_size: 8, name: "ReplicatedBasedMovement.BoneName", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 25, kind: 13, elem_size: 12, name: "ReplicatedBasedMovement.Location", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 26, kind: 11, elem_size: 12, name: "ReplicatedBasedMovement.Rotation", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 27, kind: 3, elem_size: 1, name: "ReplicatedBasedMovement.bServerHasBaseComponent", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 28, kind: 3, elem_size: 1, name: "ReplicatedBasedMovement.bRelativeRotation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 29, kind: 3, elem_size: 1, name: "ReplicatedBasedMovement.bServerHasVelocity", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 30, kind: 6, elem_size: 1, name: "ReplicatedMovementMode", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 31, kind: 3, elem_size: 1, name: "bIsProne", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 32, kind: 3, elem_size: 1, name: "bIsCrouched", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 33, kind: 4, elem_size: 4, name: "JumpMaxHoldTime", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 34, kind: 25, elem_size: 12, name: "LastMovementDesiredRotation", prop_class: "StructProperty", detail: "Rotator_NetQuantizeSmartPitch", array_index: 0, condition: 4, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 35, kind: 8, elem_size: 8, name: "RepRootMotion.AnimMontage", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 36, kind: 4, elem_size: 4, name: "RepRootMotion.Position", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 37, kind: 17, elem_size: 12, name: "RepRootMotion.Location", prop_class: "StructProperty", detail: "Vector_NetQuantize10", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 38, kind: 11, elem_size: 12, name: "RepRootMotion.Rotation", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 39, kind: 8, elem_size: 8, name: "RepRootMotion.MovementBase", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 40, kind: 7, elem_size: 8, name: "RepRootMotion.MovementBaseBoneName", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 41, kind: 3, elem_size: 1, name: "RepRootMotion.bRelativePosition", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 42, kind: 3, elem_size: 1, name: "RepRootMotion.bRelativeRotation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 43, kind: 19, elem_size: 16, name: "TribeName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 44, kind: 8, elem_size: 8, name: "DraggedCharacter", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 45, kind: 8, elem_size: 8, name: "DraggingCharacter", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bIsBeingDragged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 47, kind: 3, elem_size: 1, name: "bIsDragging", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 48, kind: 3, elem_size: 1, name: "bIsDraggingWithGrapHook", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 49, kind: 3, elem_size: 1, name: "bIsSleeping", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 50, kind: 3, elem_size: 1, name: "bRemoteRunning", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 51, kind: 3, elem_size: 1, name: "bCanIgnoreWater", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 52, kind: 3, elem_size: 1, name: "bIsDead", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 53, kind: 3, elem_size: 1, name: "bIsImmobilized", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 54, kind: 3, elem_size: 1, name: "bHasDynamicBase", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 55, kind: 3, elem_size: 1, name: "bReadyToPoop", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 56, kind: 3, elem_size: 1, name: "bIsAtMaxInventoryItems", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 57, kind: 4, elem_size: 4, name: "ReplicatedCurrentHealth", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 58, kind: 4, elem_size: 4, name: "ReplicatedMaxHealth", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 59, kind: 4, elem_size: 4, name: "ReplicatedCurrentTorpor", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 60, kind: 4, elem_size: 4, name: "ReplicatedMaxTorpor", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 61, kind: 3, elem_size: 1, name: "bSleepingDisableRagdoll", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 62, kind: 4, elem_size: 4, name: "ServerTargetCarriedYaw", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 63, kind: 8, elem_size: 8, name: "NetDynamicMusicSound", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 64, kind: 8, elem_size: 8, name: "MountedDino", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 65, kind: 0, elem_size: 12, name: "ReplicatedRagdollPositions", prop_class: "ArrayProperty", detail: "StructProperty(Vector_NetQuantize)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "Vector_NetQuantize", array_inner_size: 12 },
+    StockRepCmd { handle: 66, kind: 0, elem_size: 12, name: "ReplicatedRagdollRotations", prop_class: "ArrayProperty", detail: "StructProperty(Rotator_NetQuantize)", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "StructProperty", array_inner_detail: "Rotator_NetQuantize", array_inner_size: 12 },
+    StockRepCmd { handle: 67, kind: 2, elem_size: 8, name: "CorpseDestructionTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 68, kind: 8, elem_size: 8, name: "PaintingComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 69, kind: 6, elem_size: 1, name: "TribeGroupInventoryRank", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 70, kind: 3, elem_size: 1, name: "bUnderwaterWalkingToggledOn", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 71, kind: 3, elem_size: 1, name: "bUnderwaterWalkingEnabled", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 72, kind: 4, elem_size: 4, name: "CurrentWaterPressureAcclimation", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 73, kind: 5, elem_size: 4, name: "CurrentWaterPressureZone", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 74, kind: 19, elem_size: 16, name: "TamerString", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 75, kind: 19, elem_size: 16, name: "TamedName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 76, kind: 8, elem_size: 8, name: "Rider", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 77, kind: 8, elem_size: 8, name: "SaddleItemClass", prop_class: "ClassProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 78, kind: 8, elem_size: 8, name: "CarriedCharacter", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 79, kind: 0, elem_size: 8, name: "PassengerPerSeat", prop_class: "ArrayProperty", detail: "WeakObjectProperty", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "WeakObjectProperty", array_inner_detail: "-", array_inner_size: 8 },
+    StockRepCmd { handle: 80, kind: 3, elem_size: 1, name: "bIsFlying", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 81, kind: 3, elem_size: 1, name: "bIsWakingTame", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 82, kind: 3, elem_size: 1, name: "bIsCharging", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 83, kind: 3, elem_size: 1, name: "bCheatForceTameRide", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 84, kind: 3, elem_size: 1, name: "bIsFemale", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 85, kind: 3, elem_size: 1, name: "bEnableTamedMating", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 86, kind: 3, elem_size: 1, name: "bCollectVictimItems", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 87, kind: 3, elem_size: 1, name: "bEnableTamedWandering", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 88, kind: 3, elem_size: 1, name: "bTamingHasFood", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 89, kind: 3, elem_size: 1, name: "bReachedMaxStructures", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 90, kind: 3, elem_size: 1, name: "bIsRepairing", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 91, kind: 3, elem_size: 1, name: "bIsBaby", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 92, kind: 3, elem_size: 1, name: "bBonesHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 93, kind: 3, elem_size: 1, name: "bEggBoosted", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 94, kind: 3, elem_size: 1, name: "bIsHeldJumpSlowFalling", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 95, kind: 3, elem_size: 1, name: "bIsNursing", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 96, kind: 3, elem_size: 1, name: "bIsImprinting", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 97, kind: 4, elem_size: 4, name: "BabyGestationProgress", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 98, kind: 4, elem_size: 4, name: "BabyAge", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 99, kind: 6, elem_size: 1, name: "ColorSetIndices", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 100, kind: 6, elem_size: 1, name: "ColorSetIndices[1]", prop_class: "ByteProperty", detail: "-", array_index: 1, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 101, kind: 6, elem_size: 1, name: "ColorSetIndices[2]", prop_class: "ByteProperty", detail: "-", array_index: 2, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 102, kind: 6, elem_size: 1, name: "ColorSetIndices[3]", prop_class: "ByteProperty", detail: "-", array_index: 3, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 103, kind: 6, elem_size: 1, name: "ColorSetIndices[4]", prop_class: "ByteProperty", detail: "-", array_index: 4, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 104, kind: 6, elem_size: 1, name: "ColorSetIndices[5]", prop_class: "ByteProperty", detail: "-", array_index: 5, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 105, kind: 8, elem_size: 8, name: "Target", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 106, kind: 8, elem_size: 8, name: "TamedFollowTarget", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 107, kind: 8, elem_size: 8, name: "TamedLandTarget", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 108, kind: 4, elem_size: 4, name: "RequiredTameAffinity", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 109, kind: 6, elem_size: 1, name: "TamedAITargetingRange", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 110, kind: 4, elem_size: 4, name: "CurrentTameAffinity", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 111, kind: 4, elem_size: 4, name: "TameIneffectivenessModifier", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 112, kind: 5, elem_size: 4, name: "TamingTeamID", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 113, kind: 5, elem_size: 4, name: "OwningPlayerID", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 114, kind: 19, elem_size: 16, name: "OwningPlayerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 115, kind: 9, elem_size: 4, name: "DinoID1", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 116, kind: 9, elem_size: 4, name: "DinoID2", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 117, kind: 5, elem_size: 4, name: "TamedAggressionLevel", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 118, kind: 2, elem_size: 8, name: "LastInAllyRangeTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 119, kind: 8, elem_size: 8, name: "AttackMyTargetForPlayerController", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 120, kind: 8, elem_size: 8, name: "SaddleStruct.Saddle", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 121, kind: 8, elem_size: 8, name: "SaddleStruct.SkeletalMesh", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 122, kind: 9, elem_size: 4, name: "SaddleStruct.ItemID1", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 123, kind: 9, elem_size: 4, name: "SaddleStruct.ItemID2", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 124, kind: 3, elem_size: 1, name: "SaddleStruct.bJustRemoved", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 125, kind: 7, elem_size: 8, name: "RiderSocketName", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 126, kind: 2, elem_size: 8, name: "NextAllowedMatingTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 127, kind: 4, elem_size: 4, name: "MatingProgress", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 128, kind: 2, elem_size: 8, name: "LastMatingNotificationTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 129, kind: 8, elem_size: 8, name: "MatingWithDino", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 130, kind: 5, elem_size: 4, name: "GangCount", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 131, kind: 4, elem_size: 4, name: "WildRandomScale", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 132, kind: 3, elem_size: 1, name: "bAllowPublicSeating", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 133, kind: 6, elem_size: 1, name: "TribeGroupPetOrderingRank", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 134, kind: 6, elem_size: 1, name: "TribeGroupPetRidingRank", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 135, kind: 6, elem_size: 1, name: "FollowStoppingDistance", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 136, kind: 19, elem_size: 16, name: "ImprinterName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 137, kind: 20, elem_size: 8, name: "ImprinterPlayerDataID", prop_class: "UInt64Property", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 138, kind: 2, elem_size: 8, name: "BabyNextCuddleTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 139, kind: 6, elem_size: 1, name: "BabyCuddleType", prop_class: "ByteProperty", detail: "5:EBabyCuddleType", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 140, kind: 8, elem_size: 8, name: "BabyCuddleFood", prop_class: "ClassProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 141, kind: 3, elem_size: 1, name: "bTamedAIAllowSpecialAttacks", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 142, kind: 3, elem_size: 1, name: "bIgnoreAllWhistles", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 143, kind: 3, elem_size: 1, name: "bNeutered", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 144, kind: 3, elem_size: 1, name: "bDisableHarvesting", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 145, kind: 3, elem_size: 1, name: "bIsCloneDino", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 146, kind: 3, elem_size: 1, name: "bIsInTurretMode", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 147, kind: 3, elem_size: 1, name: "bIgnoreAllyLook", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 148, kind: 3, elem_size: 1, name: "bOnlyTargetConscious", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 149, kind: 3, elem_size: 1, name: "bPassiveFlee", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 150, kind: 3, elem_size: 1, name: "bIsLatched", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 151, kind: 3, elem_size: 1, name: "bIsLatchedDownward", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 152, kind: 3, elem_size: 1, name: "bIsLatching", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 153, kind: 3, elem_size: 1, name: "bRotateToFaceLatchingObject", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 154, kind: 3, elem_size: 1, name: "bIsTemporaryMissionDino", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 155, kind: 3, elem_size: 1, name: "bIsHordeDino", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 156, kind: 3, elem_size: 1, name: "bForcePreventInventoryAccess", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 157, kind: 25, elem_size: 12, name: "LastMovementDesiredRotation_MountedWeaponry", prop_class: "StructProperty", detail: "Rotator_NetQuantizeSmartPitch", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 158, kind: 2, elem_size: 8, name: "DinoDownloadedAtTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 159, kind: 19, elem_size: 16, name: "UploadedFromServerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 160, kind: 2, elem_size: 8, name: "UploadEarliestValidTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 161, kind: 5, elem_size: 4, name: "CustomReplicatedData", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 162, kind: 2, elem_size: 8, name: "NextAllowedBedUseTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 163, kind: 3, elem_size: 1, name: "MutagenApplied", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 164, kind: 3, elem_size: 1, name: "bForceDisableClientGravitySim", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 165, kind: 3, elem_size: 1, name: "bHasPlayerController", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const PRIMAL_DINO_CHARACTER_RPCS: &[StockRpcSpec] = &[
+];
+pub const PRIMAL_DINO_CHARACTER: StockClassSpec = StockClassSpec {
+    short_name: "PrimalDinoCharacter",
+    class_path: "/Script/ShooterGame.PrimalDinoCharacter",
+    super_class: Some("/Script/ShooterGame.PrimalCharacter"),
+    fields_base: 126,
+    field_count: 117,
+    max_field_index: 243,
+    cmds: PRIMAL_DINO_CHARACTER_CMDS,
+    rpcs: PRIMAL_DINO_CHARACTER_RPCS,
+};
+
+const PRIMAL_STRUCTURE_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 3, elem_size: 1, name: "bWithinPreventionVolume", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 4, elem_size: 4, name: "ReplicatedHealth", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 4, elem_size: 4, name: "MaxHealth", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 5, elem_size: 4, name: "CurrentVariant", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 21, kind: 3, elem_size: 1, name: "bIsRepairing", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 22, kind: 3, elem_size: 1, name: "UseBPOverrideTargetLocation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 23, kind: 3, elem_size: 1, name: "bIsFoundation", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 24, kind: 3, elem_size: 1, name: "bUsingStructureColors", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 25, kind: 5, elem_size: 4, name: "OwningPlayerID", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 26, kind: 19, elem_size: 16, name: "OwningPlayerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 27, kind: 2, elem_size: 8, name: "LastInAllyRangeTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 28, kind: 0, elem_size: 4, name: "LinkedStructuresID", prop_class: "ArrayProperty", detail: "UInt32Property", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "UInt32Property", array_inner_detail: "-", array_inner_size: 4 },
+    StockRepCmd { handle: 29, kind: 8, elem_size: 8, name: "PlacedOnFloorStructure", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 30, kind: 19, elem_size: 16, name: "OwnerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 31, kind: 2, elem_size: 2, name: "StructureColors", prop_class: "Int16Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 32, kind: 2, elem_size: 2, name: "StructureColors[1]", prop_class: "Int16Property", detail: "-", array_index: 1, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 33, kind: 2, elem_size: 2, name: "StructureColors[2]", prop_class: "Int16Property", detail: "-", array_index: 2, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 34, kind: 2, elem_size: 2, name: "StructureColors[3]", prop_class: "Int16Property", detail: "-", array_index: 3, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 35, kind: 2, elem_size: 2, name: "StructureColors[4]", prop_class: "Int16Property", detail: "-", array_index: 4, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 36, kind: 2, elem_size: 2, name: "StructureColors[5]", prop_class: "Int16Property", detail: "-", array_index: 5, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 37, kind: 8, elem_size: 8, name: "AttachedTo", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 38, kind: 9, elem_size: 4, name: "StructureID", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 39, kind: 9, elem_size: 4, name: "AttachedToDinoID1", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 40, kind: 6, elem_size: 1, name: "TribeGroupStructureRank", prop_class: "ByteProperty", detail: "-", array_index: 0, condition: 1, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 41, kind: 5, elem_size: 4, name: "BedID", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 42, kind: 4, elem_size: 4, name: "RuntimeMaxStructuresInRangeRadius", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 43, kind: 9, elem_size: 4, name: "PlaceUsingItemID.ItemID1", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 44, kind: 9, elem_size: 4, name: "PlaceUsingItemID.ItemID2", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 45, kind: 3, elem_size: 1, name: "bManualPlacementOnShip", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const PRIMAL_STRUCTURE_RPCS: &[StockRpcSpec] = &[
+];
+pub const PRIMAL_STRUCTURE: StockClassSpec = StockClassSpec {
+    short_name: "PrimalStructure",
+    class_path: "/Script/ShooterGame.PrimalStructure",
+    super_class: Some("/Script/ShooterGame.PrimalTargetableActor"),
+    fields_base: 39,
+    field_count: 34,
+    max_field_index: 73,
+    cmds: PRIMAL_STRUCTURE_CMDS,
+    rpcs: PRIMAL_STRUCTURE_RPCS,
+};
+
+const PRIMAL_CHARACTER_STATUS_COMPONENT_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bIsActive", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bReplicates", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 4, elem_size: 4, name: "MaxStatusValues", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 4, elem_size: 4, name: "MaxStatusValues[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 4, elem_size: 4, name: "MaxStatusValues[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 4, elem_size: 4, name: "MaxStatusValues[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 4, elem_size: 4, name: "MaxStatusValues[4]", prop_class: "FloatProperty", detail: "-", array_index: 4, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 4, elem_size: 4, name: "MaxStatusValues[5]", prop_class: "FloatProperty", detail: "-", array_index: 5, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 4, elem_size: 4, name: "MaxStatusValues[6]", prop_class: "FloatProperty", detail: "-", array_index: 6, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 4, elem_size: 4, name: "MaxStatusValues[7]", prop_class: "FloatProperty", detail: "-", array_index: 7, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 4, elem_size: 4, name: "MaxStatusValues[8]", prop_class: "FloatProperty", detail: "-", array_index: 8, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 4, elem_size: 4, name: "MaxStatusValues[9]", prop_class: "FloatProperty", detail: "-", array_index: 9, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 4, elem_size: 4, name: "MaxStatusValues[10]", prop_class: "FloatProperty", detail: "-", array_index: 10, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 4, elem_size: 4, name: "MaxStatusValues[11]", prop_class: "FloatProperty", detail: "-", array_index: 11, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 3, elem_size: 1, name: "bAllowLevelUps", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 5, elem_size: 4, name: "BaseCharacterLevel", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 2, elem_size: 2, name: "ExtraCharacterLevel", prop_class: "UInt16Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 4, elem_size: 4, name: "ReplicatedExperiencePoints", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 4, elem_size: 4, name: "HypoCharacterInsulationValue", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 4, elem_size: 4, name: "HyperCharacterInsulationValue", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 21, kind: 0, elem_size: 1, name: "StatusValueModifierDescriptionIndices", prop_class: "ArrayProperty", detail: "ByteProperty", array_index: 0, condition: 5, flags: 0x3, array_inner_class: "ByteProperty", array_inner_detail: "-", array_inner_size: 1 },
+    StockRepCmd { handle: 22, kind: 4, elem_size: 4, name: "AdditionalStatusValues", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 23, kind: 4, elem_size: 4, name: "AdditionalStatusValues[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 24, kind: 4, elem_size: 4, name: "AdditionalStatusValues[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 25, kind: 4, elem_size: 4, name: "AdditionalStatusValues[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 26, kind: 4, elem_size: 4, name: "AdditionalStatusValues[4]", prop_class: "FloatProperty", detail: "-", array_index: 4, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 27, kind: 4, elem_size: 4, name: "AdditionalStatusValues[5]", prop_class: "FloatProperty", detail: "-", array_index: 5, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 28, kind: 4, elem_size: 4, name: "AdditionalStatusValues[6]", prop_class: "FloatProperty", detail: "-", array_index: 6, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 29, kind: 4, elem_size: 4, name: "AdditionalStatusValues[7]", prop_class: "FloatProperty", detail: "-", array_index: 7, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 30, kind: 4, elem_size: 4, name: "AdditionalStatusValues[8]", prop_class: "FloatProperty", detail: "-", array_index: 8, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 31, kind: 4, elem_size: 4, name: "AdditionalStatusValues[9]", prop_class: "FloatProperty", detail: "-", array_index: 9, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 32, kind: 4, elem_size: 4, name: "AdditionalStatusValues[10]", prop_class: "FloatProperty", detail: "-", array_index: 10, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 33, kind: 4, elem_size: 4, name: "AdditionalStatusValues[11]", prop_class: "FloatProperty", detail: "-", array_index: 11, condition: 5, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 34, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 35, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 36, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 37, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 38, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[4]", prop_class: "FloatProperty", detail: "-", array_index: 4, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 39, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[5]", prop_class: "FloatProperty", detail: "-", array_index: 5, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 40, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[6]", prop_class: "FloatProperty", detail: "-", array_index: 6, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 41, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[7]", prop_class: "FloatProperty", detail: "-", array_index: 7, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 42, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[8]", prop_class: "FloatProperty", detail: "-", array_index: 8, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 43, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[9]", prop_class: "FloatProperty", detail: "-", array_index: 9, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 44, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[10]", prop_class: "FloatProperty", detail: "-", array_index: 10, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 45, kind: 4, elem_size: 4, name: "ReplicatedCurrentStatusValues[11]", prop_class: "FloatProperty", detail: "-", array_index: 11, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 46, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 47, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 48, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 49, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 50, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[4]", prop_class: "FloatProperty", detail: "-", array_index: 4, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 51, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[5]", prop_class: "FloatProperty", detail: "-", array_index: 5, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 52, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[6]", prop_class: "FloatProperty", detail: "-", array_index: 6, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 53, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[7]", prop_class: "FloatProperty", detail: "-", array_index: 7, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 54, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[8]", prop_class: "FloatProperty", detail: "-", array_index: 8, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 55, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[9]", prop_class: "FloatProperty", detail: "-", array_index: 9, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 56, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[10]", prop_class: "FloatProperty", detail: "-", array_index: 10, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 57, kind: 4, elem_size: 4, name: "ReplicatedGlobalMaxStatusValues[11]", prop_class: "FloatProperty", detail: "-", array_index: 11, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 58, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 59, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 60, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 61, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 62, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[4]", prop_class: "FloatProperty", detail: "-", array_index: 4, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 63, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[5]", prop_class: "FloatProperty", detail: "-", array_index: 5, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 64, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[6]", prop_class: "FloatProperty", detail: "-", array_index: 6, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 65, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[7]", prop_class: "FloatProperty", detail: "-", array_index: 7, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 66, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[8]", prop_class: "FloatProperty", detail: "-", array_index: 8, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 67, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[9]", prop_class: "FloatProperty", detail: "-", array_index: 9, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 68, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[10]", prop_class: "FloatProperty", detail: "-", array_index: 10, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 69, kind: 4, elem_size: 4, name: "ReplicatedBaseLevelMaxStatusValues[11]", prop_class: "FloatProperty", detail: "-", array_index: 11, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 70, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 71, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[1]", prop_class: "FloatProperty", detail: "-", array_index: 1, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 72, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[2]", prop_class: "FloatProperty", detail: "-", array_index: 2, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 73, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[3]", prop_class: "FloatProperty", detail: "-", array_index: 3, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 74, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[4]", prop_class: "FloatProperty", detail: "-", array_index: 4, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 75, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[5]", prop_class: "FloatProperty", detail: "-", array_index: 5, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 76, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[6]", prop_class: "FloatProperty", detail: "-", array_index: 6, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 77, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[7]", prop_class: "FloatProperty", detail: "-", array_index: 7, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 78, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[8]", prop_class: "FloatProperty", detail: "-", array_index: 8, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 79, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[9]", prop_class: "FloatProperty", detail: "-", array_index: 9, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 80, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[10]", prop_class: "FloatProperty", detail: "-", array_index: 10, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 81, kind: 4, elem_size: 4, name: "ReplicatedGlobalCurrentStatusValues[11]", prop_class: "FloatProperty", detail: "-", array_index: 11, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 82, kind: 2, elem_size: 1, name: "CurrentStatusStates", prop_class: "Int8Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 83, kind: 2, elem_size: 1, name: "CurrentStatusStates[1]", prop_class: "Int8Property", detail: "-", array_index: 1, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 84, kind: 2, elem_size: 1, name: "CurrentStatusStates[2]", prop_class: "Int8Property", detail: "-", array_index: 2, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 85, kind: 2, elem_size: 1, name: "CurrentStatusStates[3]", prop_class: "Int8Property", detail: "-", array_index: 3, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 86, kind: 2, elem_size: 1, name: "CurrentStatusStates[4]", prop_class: "Int8Property", detail: "-", array_index: 4, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 87, kind: 2, elem_size: 1, name: "CurrentStatusStates[5]", prop_class: "Int8Property", detail: "-", array_index: 5, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 88, kind: 2, elem_size: 1, name: "CurrentStatusStates[6]", prop_class: "Int8Property", detail: "-", array_index: 6, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 89, kind: 2, elem_size: 1, name: "CurrentStatusStates[7]", prop_class: "Int8Property", detail: "-", array_index: 7, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 90, kind: 2, elem_size: 1, name: "CurrentStatusStates[8]", prop_class: "Int8Property", detail: "-", array_index: 8, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 91, kind: 2, elem_size: 1, name: "CurrentStatusStates[9]", prop_class: "Int8Property", detail: "-", array_index: 9, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 92, kind: 2, elem_size: 1, name: "CurrentStatusStates[10]", prop_class: "Int8Property", detail: "-", array_index: 10, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 93, kind: 2, elem_size: 1, name: "CurrentStatusStates[11]", prop_class: "Int8Property", detail: "-", array_index: 11, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 94, kind: 4, elem_size: 4, name: "DinoImprintingQuality", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const PRIMAL_CHARACTER_STATUS_COMPONENT_RPCS: &[StockRpcSpec] = &[
+];
+pub const PRIMAL_CHARACTER_STATUS_COMPONENT: StockClassSpec = StockClassSpec {
+    short_name: "PrimalCharacterStatusComponent",
+    class_path: "/Script/ShooterGame.PrimalCharacterStatusComponent",
+    super_class: Some("/Script/Engine.ActorComponent"),
+    fields_base: 2,
+    field_count: 17,
+    max_field_index: 19,
+    cmds: PRIMAL_CHARACTER_STATUS_COMPONENT_CMDS,
+    rpcs: PRIMAL_CHARACTER_STATUS_COMPONENT_RPCS,
+};
+
+const PRIMAL_INVENTORY_COMPONENT_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bIsActive", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bReplicates", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 4, elem_size: 4, name: "MaxInventoryWeight", prop_class: "FloatProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const PRIMAL_INVENTORY_COMPONENT_RPCS: &[StockRpcSpec] = &[
+];
+pub const PRIMAL_INVENTORY_COMPONENT: StockClassSpec = StockClassSpec {
+    short_name: "PrimalInventoryComponent",
+    class_path: "/Script/ShooterGame.PrimalInventoryComponent",
+    super_class: Some("/Script/Engine.ActorComponent"),
+    fields_base: 2,
+    field_count: 14,
+    max_field_index: 16,
+    cmds: PRIMAL_INVENTORY_COMPONENT_CMDS,
+    rpcs: PRIMAL_INVENTORY_COMPONENT_RPCS,
+};
+
+const CHARACTER_MOVEMENT_COMPONENT_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bIsActive", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bReplicates", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const CHARACTER_MOVEMENT_COMPONENT_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 2, name: "ClientAckGoodMove", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x01020c40, params: RPC_PARAMS_CLIENTACKGOODMOVE },
+    StockRpcSpec { field_net_index: 3, name: "ClientAdjustPosition", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x01820c40, params: RPC_PARAMS_CLIENTADJUSTPOSITION },
+    StockRpcSpec { field_net_index: 6, name: "ClientVeryShortAdjustPosition", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x01820c40, params: RPC_PARAMS_CLIENTVERYSHORTADJUSTPOSITION },
+    StockRpcSpec { field_net_index: 8, name: "ServerMove", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80220c40, params: RPC_PARAMS_SERVERMOVE },
+    StockRpcSpec { field_net_index: 9, name: "ServerMoveDual", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80220c40, params: RPC_PARAMS_SERVERMOVEDUAL },
+    StockRpcSpec { field_net_index: 12, name: "ServerMoveOld", owner_class: "/Script/Engine.CharacterMovementComponent", flags: 0x80220c40, params: RPC_PARAMS_SERVERMOVEOLD },
+];
+pub const CHARACTER_MOVEMENT_COMPONENT: StockClassSpec = StockClassSpec {
+    short_name: "CharacterMovementComponent",
+    class_path: "/Script/Engine.CharacterMovementComponent",
+    super_class: Some("/Script/Engine.PawnMovementComponent"),
+    fields_base: 2,
+    field_count: 14,
+    max_field_index: 16,
+    cmds: CHARACTER_MOVEMENT_COMPONENT_CMDS,
+    rpcs: CHARACTER_MOVEMENT_COMPONENT_RPCS,
+};
+
+/// All 10 core replicated classes plus `UCharacterMovementComponent`.
+pub const ALL_CORE_STOCK_CLASSES: &[&StockClassSpec] = &[
+    &WORLD_SETTINGS,
+    &SHOOTER_GAME_STATE,
+    &DAY_CYCLE_MANAGER,
+    &SHOOTER_PLAYER_CONTROLLER,
+    &SHOOTER_PLAYER_STATE,
+    &SHOOTER_CHARACTER,
+    &PRIMAL_DINO_CHARACTER,
+    &PRIMAL_STRUCTURE,
+    &PRIMAL_CHARACTER_STATUS_COMPONENT,
+    &PRIMAL_INVENTORY_COMPONENT,
+    &CHARACTER_MOVEMENT_COMPONENT,
+];
+
+/// Looks up one of the 11 verified stock classes by short name or full UE4 path.
+pub fn find_stock_class(name_or_path: &str) -> Option<&'static StockClassSpec> {
+    ALL_CORE_STOCK_CLASSES
+        .iter()
+        .copied()
+        .find(|s| s.short_name == name_or_path || s.class_path == name_or_path)
+}
+
+/// Static UE 4.5 `NetGUID` outer-chain registry (`Package -> Class -> Default__<Class>` CDO
+/// archetypes) for all 10 core replicated classes and `UCharacterMovementComponent`.
+#[derive(Clone, Copy, Debug)]
+pub struct StockNetGuidRegistry {
+    pub script_engine_pkg: NetworkGuid,
+    pub script_shooter_pkg: NetworkGuid,
+    pub world_settings_class: NetworkGuid,
+    pub world_settings_archetype: NetworkGuid,
+    pub shooter_game_state_class: NetworkGuid,
+    pub shooter_game_state_archetype: NetworkGuid,
+    pub day_cycle_manager_class: NetworkGuid,
+    pub day_cycle_manager_archetype: NetworkGuid,
+    pub shooter_player_controller_class: NetworkGuid,
+    pub shooter_player_controller_archetype: NetworkGuid,
+    pub shooter_player_state_class: NetworkGuid,
+    pub shooter_player_state_archetype: NetworkGuid,
+    pub shooter_character_class: NetworkGuid,
+    pub shooter_character_archetype: NetworkGuid,
+    pub primal_dino_character_class: NetworkGuid,
+    pub primal_dino_character_archetype: NetworkGuid,
+    pub primal_structure_class: NetworkGuid,
+    pub primal_structure_archetype: NetworkGuid,
+    pub status_component_class: NetworkGuid,
+    pub status_component_archetype: NetworkGuid,
+    pub inventory_component_class: NetworkGuid,
+    pub inventory_component_archetype: NetworkGuid,
+    pub movement_component_class: NetworkGuid,
+    pub movement_component_archetype: NetworkGuid,
+}
+
+impl StockNetGuidRegistry {
+    /// Registers deterministic static package -> class -> `Default__<Class>` archetype outer
+    /// chains in `cache` for all 10 core classes plus `UCharacterMovementComponent`.
+    pub fn register_all(cache: &mut NetGuidCache) -> Self {
+        let engine_guid = Guid([0x454E_4749, 0x4E45_0001, 0x0000_0361, 0x0000_0001]);
+        let shooter_guid = Guid([0x5348_4F4F, 0x5445_5201, 0x0000_0361, 0x0000_0002]);
+
+        let (script_engine_pkg, world_settings_class, world_settings_archetype) =
+            cache.register_class_and_archetype("/Script/Engine", "WorldSettings", engine_guid);
+        let (_, movement_component_class, movement_component_archetype) = cache
+            .register_class_and_archetype(
+                "/Script/Engine",
+                "CharacterMovementComponent",
+                engine_guid,
+            );
+
+        let (script_shooter_pkg, shooter_game_state_class, shooter_game_state_archetype) = cache
+            .register_class_and_archetype("/Script/ShooterGame", "ShooterGameState", shooter_guid);
+        let (_, day_cycle_manager_class, day_cycle_manager_archetype) = cache
+            .register_class_and_archetype("/Script/ShooterGame", "DayCycleManager", shooter_guid);
+        let (_, shooter_player_controller_class, shooter_player_controller_archetype) = cache
+            .register_class_and_archetype(
+                "/Script/ShooterGame",
+                "ShooterPlayerController",
+                shooter_guid,
+            );
+        let (_, shooter_player_state_class, shooter_player_state_archetype) = cache
+            .register_class_and_archetype(
+                "/Script/ShooterGame",
+                "ShooterPlayerState",
+                shooter_guid,
+            );
+        let (_, shooter_character_class, shooter_character_archetype) = cache
+            .register_class_and_archetype("/Script/ShooterGame", "ShooterCharacter", shooter_guid);
+        let (_, primal_dino_character_class, primal_dino_character_archetype) = cache
+            .register_class_and_archetype(
+                "/Script/ShooterGame",
+                "PrimalDinoCharacter",
+                shooter_guid,
+            );
+        let (_, primal_structure_class, primal_structure_archetype) = cache
+            .register_class_and_archetype("/Script/ShooterGame", "PrimalStructure", shooter_guid);
+        let (_, status_component_class, status_component_archetype) = cache
+            .register_class_and_archetype(
+                "/Script/ShooterGame",
+                "PrimalCharacterStatusComponent",
+                shooter_guid,
+            );
+        let (_, inventory_component_class, inventory_component_archetype) = cache
+            .register_class_and_archetype(
+                "/Script/ShooterGame",
+                "PrimalInventoryComponent",
+                shooter_guid,
+            );
+
+        Self {
+            script_engine_pkg,
+            script_shooter_pkg,
+            world_settings_class,
+            world_settings_archetype,
+            shooter_game_state_class,
+            shooter_game_state_archetype,
+            day_cycle_manager_class,
+            day_cycle_manager_archetype,
+            shooter_player_controller_class,
+            shooter_player_controller_archetype,
+            shooter_player_state_class,
+            shooter_player_state_archetype,
+            shooter_character_class,
+            shooter_character_archetype,
+            primal_dino_character_class,
+            primal_dino_character_archetype,
+            primal_structure_class,
+            primal_structure_archetype,
+            status_component_class,
+            status_component_archetype,
+            inventory_component_class,
+            inventory_component_archetype,
+            movement_component_class,
+            movement_component_archetype,
+        }
+    }
+}
+
+fn ark_net_detail<'a>(prop_class: &str, detail: &'a str) -> &'a str {
+    if prop_class == "ByteProperty"
+        && let Some((n, _)) = detail.split_once(':')
+    {
+        return n;
+    }
+    detail
+}
+
+/// Exports all 11 verified stock classes and their core RPCs in the exact `ark_contracts::net_layout`
+/// tab-separated text format (`N`/`F`/`L`/`P`/`D`) consumed by `games/evolved/ark-net`.
+pub fn export_ark_net_layout_dump() -> String {
+    let mut out = String::with_capacity(64 * 1024);
+    let mut emitted_rpc_layouts = std::collections::HashSet::<String>::new();
+
+    for spec in ALL_CORE_STOCK_CLASSES {
+        // ClassNetCache entry: flatten all inherited+own RPC indices under this class with
+        // fields_base = 0 and field_count = max_field_index so `ark_net::layout::Index::max_index`
+        // equals the exact stock `FClassNetCache::GetMaxIndex()` and `Index::field` resolves every
+        // inherited RPC index directly.
+        let _ = writeln!(
+            out,
+            "N	{}	0	{}	-",
+            spec.class_path, spec.max_field_index
+        );
+        for rpc in spec.rpcs {
+            let _ = writeln!(out, "F	{}	R	{}", rpc.field_net_index, rpc.name);
+        }
+
+        // Class RepLayout: expand dynamic arrays into (ArrayCmd, InnerCmd, ReturnCmd) plus
+        // trailing ReturnCmd matching `ark_net::props::handles`.
+        let mut expanded_cmds: Vec<(u8, u16, u16, u16, u16, &str, &str)> = Vec::new();
+        for (p_idx, cmd) in spec.cmds.iter().enumerate() {
+            if cmd.kind == 0 {
+                let start = expanded_cmds.len();
+                let end_cmd = (start + 3) as u16;
+                expanded_cmds.push((
+                    0,
+                    end_cmd,
+                    cmd.elem_size,
+                    cmd.handle,
+                    p_idx as u16,
+                    "ArrayProperty",
+                    "-",
+                ));
+                let inner_cls = if cmd.array_inner_class == "-" {
+                    "ByteProperty"
+                } else {
+                    cmd.array_inner_class
+                };
+                let inner_det = ark_net_detail(inner_cls, cmd.array_inner_detail);
+                expanded_cmds.push((
+                    5,
+                    0,
+                    cmd.array_inner_size.max(1),
+                    1,
+                    p_idx as u16,
+                    inner_cls,
+                    inner_det,
+                ));
+                expanded_cmds.push((1, 0, 0, 0, p_idx as u16, "-", "-"));
+            } else {
+                let det = ark_net_detail(cmd.prop_class, cmd.detail);
+                expanded_cmds.push((
+                    cmd.kind,
+                    0,
+                    cmd.elem_size,
+                    cmd.handle,
+                    p_idx as u16,
+                    cmd.prop_class,
+                    det,
+                ));
+            }
+        }
+        // Final Return terminator command.
+        expanded_cmds.push((1, 0, 0, 0, 0, "-", "-"));
+
+        let _ = writeln!(
+            out,
+            "L	{}	class	{}	{}",
+            spec.class_path,
+            spec.cmds.len(),
+            expanded_cmds.len()
+        );
+        for cmd in spec.cmds {
+            let _ = writeln!(
+                out,
+                "P	{}	{}	0	0	-1	{}	{:#x}",
+                cmd.name, cmd.array_index, cmd.condition, cmd.flags
+            );
+        }
+        for (kind, end_cmd, elem_size, rel_handle, parent, pcls, det) in &expanded_cmds {
+            let _ = writeln!(
+                out,
+                "D	{kind}	{end_cmd}	{elem_size}	0	{rel_handle}	{parent}	{pcls}	{det}"
+            );
+        }
+
+        // RPC function RepLayouts keyed under `<spec.class_path>.<rpc.name>`.
+        for rpc in spec.rpcs {
+            let fn_owner = format!("{}.{}", spec.class_path, rpc.name);
+            if !emitted_rpc_layouts.insert(fn_owner.clone()) {
+                continue;
+            }
+            let mut fn_parents: Vec<(&str, usize, usize)> = Vec::new();
+            let mut fn_cmds: Vec<(u8, u16, u16, u16, &str, &str)> = Vec::new();
+            for (pi, param) in rpc.params.iter().enumerate() {
+                let cstart = fn_cmds.len();
+                if !param.struct_fields.is_empty() {
+                    for sf in param.struct_fields {
+                        let det = ark_net_detail(sf.prop_class, sf.detail);
+                        fn_cmds.push((
+                            5,
+                            sf.elem_size,
+                            (fn_cmds.len() + 1) as u16,
+                            pi as u16,
+                            sf.prop_class,
+                            det,
+                        ));
+                    }
+                } else {
+                    let det = ark_net_detail(param.prop_class, param.detail);
+                    fn_cmds.push((
+                        5,
+                        param.elem_size,
+                        (fn_cmds.len() + 1) as u16,
+                        pi as u16,
+                        param.prop_class,
+                        det,
+                    ));
+                }
+                let cend = fn_cmds.len();
+                fn_parents.push((param.name, cstart, cend));
+            }
+            let _ = writeln!(
+                out,
+                "L	{fn_owner}	function	{}	{}",
+                fn_parents.len(),
+                fn_cmds.len()
+            );
+            for (pname, cstart, cend) in &fn_parents {
+                let _ = writeln!(out, "P	{pname}	0	{cstart}	{cend}	-1	0	0x0");
+            }
+            for (kind, elem_size, rel_handle, parent, pcls, det) in &fn_cmds {
+                let _ = writeln!(
+                    out,
+                    "D	{kind}	0	{elem_size}	0	{rel_handle}	{parent}	{pcls}	{det}"
+                );
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replayout::RepLayout;
+
+    #[test]
+    fn all_ten_core_stock_classes_and_movement_build_cleanly_with_exact_handles() {
+        assert_eq!(ALL_CORE_STOCK_CLASSES.len(), 11);
+        for spec in ALL_CORE_STOCK_CLASSES {
+            let layout: RepLayout = spec.build_rep_layout();
+            let cache = spec.build_class_net_cache();
+            assert_eq!(layout.properties.len(), spec.cmds.len());
+            assert_eq!(cache.max_field_index(), spec.max_field_index);
+            assert_eq!(cache.checksum(), spec.checksum());
+            assert_ne!(cache.checksum(), 0);
+        }
+
+        // Verify exact stock v361.7 handles across core classes.
+        let gs = SHOOTER_GAME_STATE.build_rep_layout();
+        assert_eq!(gs.property_by_handle(stock_handles::GAME_STATE_NUM_PLAYER_CONNECTED).unwrap().1.name, "NumPlayerConnected");
+        assert_eq!(gs.property_by_handle(stock_handles::GAME_STATE_DAY_NUMBER).unwrap().1.name, "DayNumber");
+        assert_eq!(gs.property_by_handle(stock_handles::GAME_STATE_DAY_TIME).unwrap().1.name, "DayTime");
+        assert_eq!(gs.property_by_handle(stock_handles::GAME_STATE_NETWORK_TIME).unwrap().1.name, "NetworkTime");
+
+        let pc = SHOOTER_PLAYER_CONTROLLER.build_rep_layout();
+        assert_eq!(pc.property_by_handle(stock_handles::ACTOR_REMOTE_ROLE).unwrap().1.name, "RemoteRole");
+        assert_eq!(pc.property_by_handle(stock_handles::ACTOR_ROLE).unwrap().1.name, "Role");
+        assert_eq!(pc.property_by_handle(stock_handles::PC_PLAYER_STATE).unwrap().1.name, "PlayerState");
+        assert_eq!(pc.property_by_handle(stock_handles::PC_PAWN).unwrap().1.name, "Pawn");
+
+        let ps = SHOOTER_PLAYER_STATE.build_rep_layout();
+        assert_eq!(ps.property_by_handle(stock_handles::PS_PLAYER_NAME).unwrap().1.name, "PlayerName");
+        assert_eq!(ps.property_by_handle(stock_handles::PS_UNIQUE_ID).unwrap().1.name, "UniqueID");
+
+        let ch = SHOOTER_CHARACTER.build_rep_layout();
+        assert_eq!(ch.property_by_handle(stock_handles::CHAR_REPLICATED_CURRENT_HEALTH).unwrap().1.name, "ReplicatedCurrentHealth");
+        assert_eq!(ch.property_by_handle(stock_handles::SHOOTER_CHAR_PLAYER_NAME).unwrap().1.name, "PlayerName");
+
+        let st = PRIMAL_CHARACTER_STATUS_COMPONENT.build_rep_layout();
+        assert_eq!(st.property_by_handle(stock_handles::STATUS_MAX_HEALTH).unwrap().1.name, "MaxStatusValues");
+        assert_eq!(st.property_by_handle(stock_handles::STATUS_CURRENT_HEALTH).unwrap().1.name, "ReplicatedCurrentStatusValues");
+
+        let inv = PRIMAL_INVENTORY_COMPONENT.build_rep_layout();
+        assert_eq!(inv.property_by_handle(stock_handles::INV_MAX_INVENTORY_WEIGHT).unwrap().1.name, "MaxInventoryWeight");
+
+        // Verify exact stock RPC FieldNetIndices.
+        let pc_cache = SHOOTER_PLAYER_CONTROLLER.build_class_net_cache();
+        assert_eq!(pc_cache.index_of("ClientEnableNetworkVoice"), Some(stock_rpc_indices::CLIENT_ENABLE_NETWORK_VOICE));
+        assert_eq!(pc_cache.index_of("ClientGotoState"), Some(stock_rpc_indices::CLIENT_GOTO_STATE));
+        assert_eq!(pc_cache.index_of("ClientRestart"), Some(stock_rpc_indices::CLIENT_RESTART));
+        assert_eq!(pc_cache.index_of("ClientSetViewTarget"), Some(stock_rpc_indices::CLIENT_SET_VIEW_TARGET));
+        assert_eq!(pc_cache.index_of("ServerAcknowledgePossession"), Some(stock_rpc_indices::SERVER_ACKNOWLEDGE_POSSESSION));
+        assert_eq!(pc_cache.index_of("ServerNotifyLoadedWorld"), Some(stock_rpc_indices::SERVER_NOTIFY_LOADED_WORLD));
+        assert_eq!(pc_cache.index_of("ServerShortTimeout"), Some(stock_rpc_indices::SERVER_SHORT_TIMEOUT));
+        assert_eq!(pc_cache.index_of("ServerUpdateCamera"), Some(stock_rpc_indices::SERVER_UPDATE_CAMERA));
+        assert_eq!(pc_cache.index_of("ServerProcessNetExecCommand"), Some(stock_rpc_indices::SERVER_PROCESS_NET_EXEC_COMMAND));
+        assert_eq!(pc_cache.index_of("ServerCheat"), Some(stock_rpc_indices::SERVER_CHEAT));
+
+        let mv_cache = CHARACTER_MOVEMENT_COMPONENT.build_class_net_cache();
+        assert_eq!(mv_cache.index_of("ClientAckGoodMove"), Some(stock_rpc_indices::CLIENT_ACK_GOOD_MOVE));
+        assert_eq!(mv_cache.index_of("ClientAdjustPosition"), Some(stock_rpc_indices::CLIENT_ADJUST_POSITION));
+        assert_eq!(mv_cache.index_of("ServerMove"), Some(stock_rpc_indices::SERVER_MOVE));
+        assert_eq!(mv_cache.index_of("ServerMoveDual"), Some(stock_rpc_indices::SERVER_MOVE_DUAL));
+        assert_eq!(mv_cache.index_of("ServerMoveOld"), Some(stock_rpc_indices::SERVER_MOVE_OLD));
+    }
+
+    #[test]
+    fn stock_netguid_registry_builds_exact_outer_chains() {
+        let mut cache = NetGuidCache::new();
+        let reg = StockNetGuidRegistry::register_all(&mut cache);
+        assert_eq!(
+            cache.full_path(reg.shooter_game_state_archetype).as_deref(),
+            Some("/Script/ShooterGame.Default__ShooterGameState")
+        );
+        assert_eq!(
+            cache.full_path(reg.shooter_player_controller_archetype).as_deref(),
+            Some("/Script/ShooterGame.Default__ShooterPlayerController")
+        );
+        assert_eq!(
+            cache.full_path(reg.shooter_player_state_archetype).as_deref(),
+            Some("/Script/ShooterGame.Default__ShooterPlayerState")
+        );
+        assert_eq!(
+            cache.full_path(reg.shooter_character_archetype).as_deref(),
+            Some("/Script/ShooterGame.Default__ShooterCharacter")
+        );
+        assert_eq!(
+            cache.full_path(reg.status_component_class).as_deref(),
+            Some("/Script/ShooterGame.PrimalCharacterStatusComponent")
+        );
+        assert_eq!(
+            cache.full_path(reg.inventory_component_class).as_deref(),
+            Some("/Script/ShooterGame.PrimalInventoryComponent")
+        );
+        assert_eq!(
+            cache.full_path(reg.movement_component_class).as_deref(),
+            Some("/Script/Engine.CharacterMovementComponent")
+        );
+    }
+}
+

@@ -10,6 +10,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-native-diag"
+version = "0.1.0"
+dependencies = [
+ "ark-package",
+ "ark-save",
+ "ue-archive",
+]
+
+[[package]]
+name = "ark-net"
+version = "0.1.0"
+dependencies = [
+ "ark-contracts",
+]
+
+[[package]]
 name = "ark-package"
 version = "0.1.0"
 dependencies = [
@@ -18,9 +34,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-save"
+version = "0.1.0"
+dependencies = [
+ "ue-archive",
+]
+
+[[package]]
 name = "ark-server-net"
 version = "0.1.0"
 dependencies = [
+ "ark-contracts",
+ "ark-native-diag",
+ "ark-net",
  "ark-package",
  "ue-archive",
 ]
