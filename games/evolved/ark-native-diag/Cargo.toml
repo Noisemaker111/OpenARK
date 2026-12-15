@@ -1,0 +1,39 @@
+[workspace]
+
+[package]
+name = "ark-native-diag"
+version = "0.1.0"
+edition = "2024"
+description = "Offline verification and structured logging oracle suite (thunk-census, net-diff, move-diff, boot-diag) for the 1:1 native Rust ASE dedicated server rewrite"
+
+[[bin]]
+name = "arkdiag"
+path = "src/bin/arkdiag.rs"
+
+[dependencies]
+ark-package = { path = "../ark-package" }
+ark-save = { path = "../ark-save" }
+ue-archive = { path = "../ue-archive" }
+
+[lints.rust]
+warnings = "deny"
+
+[workspace.lints.rust]
+warnings = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
