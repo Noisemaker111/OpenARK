@@ -129,6 +129,8 @@ describe("off-box spillover decisions", () => {
     expect(needsSpillover({ busy: [], ramMaps: 1, freeCpus: 8 }, 2).spill).toBe(true);
     expect(needsSpillover({ busy: [], ramMaps: 6, freeCpus: 1 }, 2).spill).toBe(true);
     expect(needsSpillover({ busy: ["paging out 5000 KB/s"], ramMaps: 6, freeCpus: 8 }, 2).spill).toBe(true);
+    expect(overflowHosts({})).toEqual(["ark-contabo"]);
+    expect(overflowHosts({ ARK_PARITY_OVERFLOW_HOSTS: "" })).toEqual([]);
     expect(overflowHosts({ ARK_PARITY_OVERFLOW_HOSTS: "contabo, gcp-ark, ark" })).toEqual(["contabo", "gcp-ark"]);
     expect(computeSpilloverArgs("/srv/ark/parity/runs/abc123", 4)).toEqual([
       "compute", "run", "--need", "quiet,os=linux,ram=24g,cores=8", "--", "bun", "/srv/ark/parity/runs/abc123/box.js", "/srv/ark/parity/runs/abc123",
