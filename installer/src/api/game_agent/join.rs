@@ -12,8 +12,10 @@
 //! The password goes over the pipe only — never argv-echoed, output or logs.
 
 use super::{exchange_checked, resolve_pid, resp_text, secs, servers, Arg, Command, Ctx, PID_ARG, TIMEOUT_ARG};
-use crate::game_watch::{self, Poll, Stage, Watch, WatchConfig};
+use crate::game_watch::{self, Poll};
+use crate::join_observer::{JoinObserver, ObserverConfig};
 use ark_contracts::agent::{AgentRequest, AgentResponse};
+use ark_contracts::join::JoinStage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -200,11 +202,11 @@ enum Msg {
 struct Follow {
     pid: u32,
     win64: Option<PathBuf>,
-    watch: Option<Watch>,
+    observer: Option<JoinObserver>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     started: Instant,
-    last: Option<(Stage, Option<u64>)>,
+    last: Option<(JoinStage, Option<u32>, String)>,
     stages: Vec<String>,
 }
 
@@ -212,17 +214,22 @@ impl Follow {
     fn new(ctx: &Ctx, pid: u32, target: Option<String>) -> Follow {
         let (tx, rx) = channel();
         let win64 = game_win64(ctx, pid);
-        let watch = win64.clone().map(|w| {
-            let cfg = WatchConfig { win64: w, steamapps_dirs: super::super::game::steamapps_dirs(ctx) };
-            let mut watch = Watch::new(cfg, Some(pid), None, target);
-            watch.mark_running();
+        let observer = win64.clone().map(|w| {
+            let cfg = ObserverConfig {
+                win64: w,
+                steamapps_dirs: super::super::game::steamapps_dirs(ctx),
+                app_state_file: None,
+            };
+            let mut observer = JoinObserver::new(cfg, Some(pid), None, target);
+            observer.mark_running();
+            observer.ignore_prior_terminal();
             let wake = tx.clone();
-            watch.start_watching(move || {
+            observer.start_watching(move || {
                 let _ = wake.send(Msg::Wake);
             });
-            watch
+            observer
         });
-        Follow { pid, win64, watch, tx, rx, started: Instant::now(), last: None, stages: Vec::new() }
+        Follow { pid, win64, observer, tx, rx, started: Instant::now(), last: None, stages: Vec::new() }
     }
 
     fn say(&self, what: &str) {
@@ -230,8 +237,8 @@ impl Follow {
     }
 
     fn mark_joining(&mut self) {
-        if let Some(w) = self.watch.as_mut() {
-            w.mark_joining();
+        if let Some(o) = self.observer.as_mut() {
+            o.mark_joining();
         }
     }
 
@@ -265,7 +272,13 @@ impl Follow {
                 return Err(why);
             }
             // A load must come first, so heartbeats from the world being left never count.
-            if until_in_game && self.last.is_some_and(|(stage, _)| stage == Stage::InGame) && self.stages.iter().any(|s| s == "loading_map") {
+            if until_in_game
+                && self.last.as_ref().is_some_and(|(stage, _, _)| *stage == JoinStage::InWorld)
+                && self
+                    .stages
+                    .iter()
+                    .any(|s| matches!(s.as_str(), "load_map" | "load_game_data" | "spawning" | "loading_map"))
+            {
                 return Ok(self.in_game_answer());
             }
         }
@@ -285,33 +298,47 @@ impl Follow {
         let _ = self.tick();
     }
 
-    /// Poll the watch; print state changes; `Some(reason)` on a terminal failure.
+    /// Poll the observer; print state changes; `Some(reason)` on a terminal failure.
     fn tick(&mut self) -> Option<String> {
-        let w = self.watch.as_mut()?;
+        let o = self.observer.as_mut()?;
         let running = super::process::is_alive(self.pid);
-        let snap = w.poll(Poll { running, exit_code: None }, Instant::now());
-        let key = (snap.stage, snap.mods_ready);
-        if self.last != Some(key) {
+        let snap = o.poll(Poll { running, exit_code: None }, Instant::now());
+        let stage = snap.snapshot.stage;
+        let mods_ready = snap.snapshot.mods.as_ref().map(|m| m.ready);
+        let key = (stage, mods_ready, snap.line.clone());
+        if self.last.as_ref() != Some(&key) {
+            let stage_changed = self.last.as_ref().is_none_or(|(prev, _, _)| *prev != stage);
+            let mods_changed = self.last.as_ref().is_none_or(|(_, prev, _)| *prev != mods_ready);
             self.last = Some(key);
-            if !matches!(snap.stage, Stage::Starting | Stage::PayloadLoaded | Stage::Idle) {
-                if self.stages.last().map(String::as_str) != Some(snap.stage.key()) {
-                    self.stages.push(snap.stage.key().to_string());
+            if !matches!(stage, JoinStage::Idle | JoinStage::LaunchGame | JoinStage::BootGame) {
+                let stage_key = if snap.typed {
+                    stage.as_str()
+                } else {
+                    snap.legacy.as_ref().map_or(stage.as_str(), |l| l.stage.key())
+                };
+                if self.stages.last().map(String::as_str) != Some(stage_key) {
+                    self.stages.push(stage_key.to_string());
                 }
-                self.say(&snap.line);
+                if stage_changed || mods_changed {
+                    self.say(&snap.line);
+                }
             }
         }
-        match snap.stage {
-            Stage::Crashed => {
-                let mut c = snap.crash?;
-                if let Some(w64) = &self.win64 {
-                    game_watch::crash::symbolize_here(&mut c, w64, SYMBOL_BUDGET);
+        match stage {
+            JoinStage::Crashed => {
+                if let Some(mut c) = snap.crash {
+                    if let Some(w64) = &self.win64 {
+                        game_watch::crash::symbolize_here(&mut c, w64, SYMBOL_BUDGET);
+                    }
+                    Some(crash_message(&c))
+                } else {
+                    Some(snap.line)
                 }
-                Some(crash_message(&c))
             }
-            Stage::Error => Some(snap.display_line()),
-            Stage::Closed => Some(match &snap.detail {
+            JoinStage::Failed => Some(snap.line),
+            JoinStage::Closed => Some(match snap.legacy.as_ref().and_then(|l| l.detail.as_ref()) {
                 Some(d) => format!("{} {d}", snap.line),
-                None => snap.line.clone(),
+                None => snap.line,
             }),
             _ => None,
         }

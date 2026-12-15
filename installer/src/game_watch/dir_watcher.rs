@@ -6,24 +6,23 @@ use std::path::Path;
 /// passes `wanted` changes (diag log, breadcrumb, UE4 crash files), so the GUI and
 /// `game join` see the new status at once instead of on their timer backstop.
 #[cfg(windows)]
-pub(super) struct DirWatcher {
+pub(crate) struct DirWatcher {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 #[cfg(windows)]
 impl DirWatcher {
-    pub(super) fn start<F: Fn() + Send + 'static>(dir: &Path, wanted: fn(&str) -> bool, on_change: F) -> Self {
+    pub(crate) fn start<F: Fn() + Send + 'static>(dir: &Path, wanted: fn(&str) -> bool, on_change: F) -> Self {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
         use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-        use windows_sys::Win32::System::Threading::CreateEventW;
+        use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
         use windows_sys::Win32::Storage::FileSystem::{
-            CreateFileW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS,
-            FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_READ_ATTRIBUTES,
-            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+            CreateFileW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED,
+            FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+            FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
         };
-        use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let thread_stop = stop.clone();
@@ -33,11 +32,11 @@ impl DirWatcher {
             let handle: HANDLE = unsafe {
                 CreateFileW(
                     wide.as_ptr(),
-                    FILE_READ_ATTRIBUTES,
+                    FILE_LIST_DIRECTORY,
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                     std::ptr::null_mut(),
                     OPEN_EXISTING,
-                    FILE_FLAG_BACKUP_SEMANTICS,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
                     std::ptr::null_mut(),
                 )
             };
@@ -56,6 +55,7 @@ impl DirWatcher {
                 if thread_stop.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
+                unsafe { ResetEvent(ev) };
                 let flags = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE;
                 let ok = unsafe {
                     ReadDirectoryChangesW(

@@ -839,28 +839,14 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     } else {
         ""
     };
-    let watch_msg = state
-        .game_status
-        .as_ref()
-        .filter(|s| s.stage != crate::game_watch::Stage::Idle)
-        .map(|s| s.display_line());
-    let watch_is_error = matches!(
-        state.game_status.as_ref().map(|s| s.stage),
-        Some(crate::game_watch::Stage::Error | crate::game_watch::Stage::Crashed)
+    let (msg, is_warning) = status_footer_line(
+        state.busy_message.as_deref(),
+        state.error_message.as_deref(),
+        state.game_status.as_ref(),
+        state.notice.as_deref(),
+        footer_hint,
+        state.needs_steam_restart,
     );
-    let msg = state
-        .busy_message
-        .as_deref()
-        .or(state.error_message.as_deref())
-        .or(watch_msg.as_deref())
-        .or(state.notice.as_deref())
-        .unwrap_or(if !footer_hint.is_empty() {
-            footer_hint
-        } else if state.needs_steam_restart {
-            "Restart Steam once before launching."
-        } else {
-            ""
-        });
     let (msg_x, msg_y, msg_w) = if tab == 0 && state.prompt.is_none() {
         (24, 529, 517)
     } else if has_update_btn {
@@ -872,12 +858,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         draw_text_wrapped(
             hdc,
             small,
-            if state.error_message.is_some() || watch_is_error || !footer_hint.is_empty() {
-                GOLD
-            } else {
-                CYAN
-            },
-            msg,
+            if is_warning { GOLD } else { CYAN },
+            &msg,
             s(msg_x),
             s(msg_y),
             s(msg_w),
@@ -890,6 +872,35 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             DeleteObject(f as HGDIOBJ);
         }
     }
+}
+
+/// Pure footer message + warning-color selection so GUI tests and CLI `game status`
+/// verify byte-for-byte parity with `ark_contracts::join::display_line`.
+pub fn status_footer_line(
+    busy_message: Option<&str>,
+    error_message: Option<&str>,
+    game_status: Option<&crate::join_observer::ObservedStatus>,
+    notice: Option<&str>,
+    footer_hint: &str,
+    needs_steam_restart: bool,
+) -> (String, bool) {
+    let watch_msg = game_status
+        .filter(|s| s.snapshot.stage != ark_contracts::join::JoinStage::Idle)
+        .map(|s| s.line.as_str());
+    let watch_is_error = game_status.is_some_and(crate::join_observer::ObservedStatus::is_warning_or_error);
+    let msg = busy_message
+        .or(error_message)
+        .or(watch_msg)
+        .or(notice)
+        .unwrap_or(if !footer_hint.is_empty() {
+            footer_hint
+        } else if needs_steam_restart {
+            "Restart Steam once before launching."
+        } else {
+            ""
+        });
+    let is_warning = error_message.is_some() || watch_is_error || !footer_hint.is_empty();
+    (msg.to_string(), is_warning)
 }
 
 #[cfg(test)]

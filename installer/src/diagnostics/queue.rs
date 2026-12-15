@@ -117,7 +117,9 @@ impl DiagState {
     }
 
     pub fn has_urgent(&self) -> bool {
-        self.queue.iter().any(DiagReport::is_urgent)
+        self.queue
+            .iter()
+            .any(|r| r.is_urgent() || r.events.iter().any(super::collect::is_join_event_urgent))
     }
 
     pub fn min_gap(&self) -> u64 {

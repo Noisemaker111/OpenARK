@@ -289,6 +289,12 @@ pub fn collect_app_log(st: &mut DiagState, app_log: &Path, scrubber: &Scrubber, 
 
 /// POST the queue within the rate limits. Returns how many reports went.
 pub fn send_queued(st: &mut DiagState, now: u64) -> Result<usize, String> {
+    let url = ingest_url();
+    send_queued_to(st, now, &url)
+}
+
+/// POST the queue to an explicit URL (used by [`send_queued`] and local mock-HTTP tests).
+pub fn send_queued_to(st: &mut DiagState, now: u64, url: &str) -> Result<usize, String> {
     let budget = st.send_budget(now);
     if budget == 0 {
         return Ok(0);
@@ -298,7 +304,7 @@ pub fn send_queued(st: &mut DiagState, now: u64) -> Result<usize, String> {
     for r in st.queue.iter().take(budget) {
         let mut r = r.clone();
         r.sent_at = now;
-        match post(&r) {
+        match post_to(&r, url) {
             Ok(()) => sent += 1,
             Err(e) => {
                 error = Some(e);
@@ -313,10 +319,13 @@ pub fn send_queued(st: &mut DiagState, now: u64) -> Result<usize, String> {
     }
 }
 
+pub fn ingest_url() -> String {
+    std::env::var("OPENARK_DIAG_URL").unwrap_or_else(|_| ark_contracts::diag_report::INGEST_URL.to_string())
+}
+
 #[cfg(windows)]
-fn post(r: &DiagReport) -> Result<(), String> {
+pub fn post_to(r: &DiagReport, url: &str) -> Result<(), String> {
     let body = serde_json::to_vec(r).map_err(|e| e.to_string())?;
-    let url = std::env::var("OPENARK_DIAG_URL").unwrap_or_else(|_| ark_contracts::diag_report::INGEST_URL.to_string());
     let local_http = url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:");
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(
@@ -331,7 +340,7 @@ fn post(r: &DiagReport) -> Result<(), String> {
         .build()
         .into();
     let resp = agent
-        .post(&url)
+        .post(url)
         .header("Content-Type", "application/json")
         .send(&body[..])
         .map_err(|e| format!("Could not reach {url}: {e}"))?;
@@ -342,7 +351,7 @@ fn post(r: &DiagReport) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn post(_: &DiagReport) -> Result<(), String> {
+pub fn post_to(_: &DiagReport, _: &str) -> Result<(), String> {
     Err("Sending diagnostics needs the Windows app.".into())
 }
 

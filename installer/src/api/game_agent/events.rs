@@ -13,8 +13,8 @@
 
 use super::join::game_win64;
 use super::{exchange_checked, process, resolve_pid, Arg, Command, Ctx, PID_ARG};
-use crate::game_watch::events::{recent, EventStream};
 use crate::game_watch::{Poll, WatchConfig};
+use crate::join_observer::{recent_events, JoinEventStream, ObserverConfig};
 use ark_contracts::agent::{AgentRequest, AgentResponse};
 use ark_contracts::agent_ui::{event_matches, until_is_valid, AgentEvent};
 use serde::{Deserialize, Serialize};
@@ -75,13 +75,14 @@ impl Command for Events {
         }
         let win64 = game_win64(ctx, pid).ok_or("No OpenARK install found for this game (run `OpenARK.exe status`).")?;
         let cfg = WatchConfig { win64, steamapps_dirs: super::super::game::steamapps_dirs(ctx) };
+        let obs_cfg = ObserverConfig::from(cfg.clone());
         if !a.follow && a.until.is_none() {
             let n = a.recent.unwrap_or(20).clamp(1, MAX_KEEP as u64) as usize;
-            return Ok(EventsOut { events: recent(&cfg, n), matched: None, stopped: "recent".into() });
+            return Ok(EventsOut { events: recent_events(&obs_cfg, n), matched: None, stopped: "recent".into() });
         }
         let mut out = EventsOut::default();
         if let Some(n) = a.recent.filter(|n| *n > 0) {
-            out.events = recent(&cfg, n.min(MAX_KEEP as u64) as usize);
+            out.events = recent_events(&obs_cfg, n.min(MAX_KEEP as u64) as usize);
         }
         let default_s = if a.until.is_some() { 60 } else { 3600 };
         let budget = Duration::from_secs(a.timeout.unwrap_or(default_s).clamp(1, 24 * 3600));
@@ -142,9 +143,9 @@ pub fn follow(
     mut on_event: impl FnMut(&AgentEvent),
 ) -> Result<(Vec<AgentEvent>, Option<AgentEvent>, String), String> {
     let deadline = Instant::now() + budget;
-    let mut stream = EventStream::new(cfg, Some(pid));
+    let mut stream = JoinEventStream::new(ObserverConfig::from(cfg), Some(pid));
     let (tx, rx) = channel::<()>();
-    stream.watch_mut().start_watching(move || {
+    stream.observer_mut().start_watching(move || {
         let _ = tx.send(());
     });
     let wants_end = until.is_some_and(|u| u.starts_with("crash") || u.starts_with("closed") || u == "any");
@@ -217,7 +218,12 @@ pub fn wait_event(ctx: &Ctx, pid: Option<u64>, spec: &str, secs: u64) -> Result<
 /// survivor (only `game spawn` makes a body there; a returning survivor is handed one).
 pub const WORLD_PHASES: [&str; 2] = ["in_world", "character_creation"];
 /// The events that mean the same while following the game.
-const WORLD_EVENTS: [&str; 3] = ["screen:in_world", "screen:character_creation", "join_stage:in_game"];
+const WORLD_EVENTS: [&str; 4] = [
+    "screen:in_world",
+    "screen:character_creation",
+    "join_stage:in_world",
+    "join_stage:in_game",
+];
 /// A `state` probe between events: a screen edge missed while the stream started, or a game whose
 /// diag log is quiet, still ends the wait within this long.
 const WORLD_PROBE: Duration = Duration::from_secs(10);
@@ -251,9 +257,9 @@ pub fn wait_world(ctx: &Ctx, pid: Option<u64>, secs: u64) -> Result<AgentRespons
         return Ok(done(r, "already in the world"));
     }
     let win64 = game_win64(ctx, pid).ok_or("No OpenARK install found for this game (run `OpenARK.exe status`).")?;
-    let mut stream = EventStream::new(WatchConfig { win64, steamapps_dirs: Vec::new() }, Some(pid));
+    let mut stream = JoinEventStream::new(ObserverConfig::from_win64(win64), Some(pid));
     let (tx, rx) = channel::<()>();
-    stream.watch_mut().start_watching(move || {
+    stream.observer_mut().start_watching(move || {
         let _ = tx.send(());
     });
     let deadline = t0 + Duration::from_secs(secs);
@@ -300,6 +306,7 @@ mod tests {
         let ev = |kind: &str, value: &str| AgentEvent { kind: kind.into(), value: Some(value.into()), ..AgentEvent::default() };
         assert!(is_world_event(&ev("screen", "in_world")));
         assert!(is_world_event(&ev("screen", "character_creation")), "a fresh survivor: spawn makes the body");
+        assert!(is_world_event(&ev("join_stage", "in_world")));
         assert!(is_world_event(&ev("join_stage", "in_game")));
         assert!(!is_world_event(&ev("screen", "main_menu")));
         assert!(!is_world_event(&ev("screen", "loading")));

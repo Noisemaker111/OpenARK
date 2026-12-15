@@ -302,6 +302,12 @@ impl Watch {
         (self.snapshot(true, now), lines)
     }
 
+    /// Drain new diag lines from disk without changing legacy stage state (used by `JoinObserver`
+    /// when `openark-join-state.json` owns the stage model and `EventStream` still wants diag lines).
+    pub(crate) fn drain_diag_lines(&mut self, now: Instant) -> Vec<Value> {
+        self.read_new_events(now)
+    }
+
     fn read_new_events(&mut self, now: Instant) -> Vec<Value> {
         let path = self.cfg.win64.join(DIAG_LOG);
         let Ok(mut f) = File::open(&path) else { return Vec::new() };
@@ -466,9 +472,11 @@ impl Watch {
                 self.error = Some(GameError { message: why, next_step: next });
             }
             // `arkjoin_ipc*`: the agent/app handoff reached the game and it opened the address.
+            // A new join always clears a prior terminal join error (never latch across joins).
             "join" | "arkjoin_ipc" | "arkjoin_ipc_received" => {
-                if self.stage != Stage::InGame && self.stage != Stage::Error {
+                if self.stage != Stage::InGame {
                     self.stage = Stage::Joining;
+                    self.error = None;
                 }
             }
             "stream_connected" => {
@@ -526,8 +534,17 @@ impl Watch {
         let in_body = ev["in_body"].as_bool().unwrap_or(false);
         let menu = is_menu_map(&map);
         self.map = Some(map.clone());
-        if self.stage == Stage::Error || self.stage == Stage::Closed {
+        if self.stage == Stage::Closed {
             return;
+        }
+        if self.stage == Stage::Error {
+            // Stay on the error while sitting at MainMenu, but clear immediately once a new join
+            // starts loading a real map or enters a world.
+            if !menu && (loading || in_body) {
+                self.error = None;
+            } else {
+                return;
+            }
         }
         self.stage = match (loading, in_body, menu) {
             (false, true, false) => Stage::InGame,
@@ -941,7 +958,7 @@ pub use crash::{Crash, Frame, Symbolizer};
 pub use replay::snapshot_from_files;
 
 #[cfg(windows)]
-mod dir_watcher;
+pub(crate) mod dir_watcher;
 #[cfg(windows)]
 use dir_watcher::DirWatcher;
 

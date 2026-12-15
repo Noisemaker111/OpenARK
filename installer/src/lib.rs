@@ -7,6 +7,7 @@ pub mod app_crash;
 pub mod diagnostics;
 pub mod game;
 pub mod game_watch;
+pub mod join_observer;
 pub mod launcher;
 pub mod manifest;
 pub mod patcher;
