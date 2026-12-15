@@ -208,6 +208,34 @@ pub struct ConnectionRpcState {
     pub exec_commands: Vec<String>,
     /// Generic `StockServerRpc` hits by RPC name (Stage 88.46 coverage telemetry).
     pub stock_rpc_counts: HashMap<String, u64>,
+    /// Stage 88.53: real `ServerRequestRespawnAtPoint` wire args
+    /// (`SpawnPointID` Int @0, `spawnRegionIndex` Int @1 in `gen_layouts`),
+    /// preserved here (not on `PendingRpc::ServerRequestRespawn`, whose shape
+    /// is frozen for `runtime.rs`) so the respawn consumer can honor the
+    /// chosen bed/spawn point instead of the default grounded point.
+    pub last_requested_spawn_point_id: Option<i32>,
+    pub last_requested_spawn_region_index: Option<i32>,
+    /// Stage 88.53: `ServerRequestMySpawnPoints` wire tracking
+    /// (`IgnoreBedID` Int @0) so the spawn-point list response can be built
+    /// and the ignored bed excluded by its consumer.
+    pub request_my_spawn_points_count: u64,
+    pub last_spawn_points_ignore_bed_id: Option<i32>,
+}
+
+/// Records one `ServerRequestRespawnAtPoint` wire call
+/// (`SpawnPointID: Int @0`, `spawnRegionIndex: Int @1`, `gen_layouts`
+/// `P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTRESPAWNATPOINT`) into
+/// per-connection state. Shared by the router registration and tests.
+pub fn record_respawn_at_point_state(st: &mut ConnectionRpcState, args: &[PropValue]) {
+    st.last_requested_spawn_point_id = arg_i32_at(args, 0);
+    st.last_requested_spawn_region_index = arg_i32_at(args, 1);
+}
+
+/// Records one `ServerRequestMySpawnPoints` wire call
+/// (`IgnoreBedID: Int @0`, `FilterClass: Class @1`) into per-connection state.
+pub fn record_my_spawn_points_state(st: &mut ConnectionRpcState, args: &[PropValue]) {
+    st.request_my_spawn_points_count += 1;
+    st.last_spawn_points_ignore_bed_id = arg_i32_at(args, 0);
 }
 
 /// Shared map of per-connection RPC state populated by `RpcRouter` handlers.
@@ -281,6 +309,8 @@ pub fn classify_server_rpc(name: &str) -> ServerRpcCategory {
     if name.contains("Structure")
         || name.contains("Ballista")
         || name.contains("RequestSetPin")
+        || name.contains("EnterPin")
+        || name.contains("EnterPIN")
         || name.contains("FastTravel")
         || name.contains("Seating")
     {
@@ -365,6 +395,7 @@ pub fn is_explicit_other_server_rpc(name: &str) -> bool {
                 | "ServerRequestLeaveTribe"
                 | "ServerRequestRespawn"
                 | "ServerRequestRespawnAtPoint"
+                | "ServerRequestMySpawnPoints"
                 | "ServerJumpOutOfWater"
                 | "Server_Ping"
                 | "Server_RespondToPing"
@@ -379,37 +410,121 @@ pub fn is_explicit_other_server_rpc(name: &str) -> bool {
         || name.contains("MessageOfTheDay")
 }
 
-fn arg_item_id(args: &[PropValue]) -> u64 {
-    for a in args {
-        match a {
-            PropValue::Struct(fields) if fields.len() >= 2 => {
-                let u = |v: &PropValue| match v {
-                    PropValue::UInt32(x) => *x as u64,
-                    PropValue::Int32(x) => *x as u64,
-                    _ => 0,
-                };
-                let id = combine_item_id(u(&fields[0]) as u32, u(&fields[1]) as u32);
-                if id != 0 {
-                    return id;
-                }
-            }
-            PropValue::UInt32(v) if *v != 0 => return u64::from(*v),
-            PropValue::Int32(v) if *v != 0 => return *v as u64,
-            _ => {}
-        }
+/// Stage 88.53: exact positional wire-arg extractors. Parameter indices below
+/// always cite the `gen_layouts.rs` param order for the named stock RPC (e.g.
+/// `ServerSplitItemStack: ItemId UInt32 @0, AmountToSplit Int @1`), replacing
+/// the old first-non-zero scan that silently fed `0` into every dispatcher.
+/// A missing/wrong-typed slot yields `None` and the caller logs a rejection
+/// instead of inventing a value.
+fn arg_u32_at(args: &[PropValue], idx: usize) -> Option<u32> {
+    match args.get(idx) {
+        Some(PropValue::UInt32(v)) => Some(*v),
+        Some(PropValue::Int32(v)) if *v >= 0 => Some(*v as u32),
+        Some(PropValue::UInt16(v)) => Some(u32::from(*v)),
+        Some(PropValue::Byte(v)) => Some(u32::from(*v)),
+        Some(PropValue::Int64(v)) if *v >= 0 => Some(*v as u32),
+        Some(PropValue::UInt64(v)) => Some(*v as u32),
+        _ => None,
     }
-    0
 }
 
-fn arg_string(args: &[PropValue]) -> String {
-    for a in args {
-        match a {
-            PropValue::Str(s) => return s.clone(),
-            PropValue::Name(n) => return net_name_to_string(n),
-            _ => {}
-        }
+fn arg_i32_at(args: &[PropValue], idx: usize) -> Option<i32> {
+    match args.get(idx) {
+        Some(PropValue::Int32(v)) => Some(*v),
+        Some(PropValue::UInt32(v)) => Some(*v as i32),
+        Some(PropValue::Int16(v)) => Some(i32::from(*v)),
+        Some(PropValue::Byte(v)) => Some(i32::from(*v)),
+        Some(PropValue::Int64(v)) => Some(*v as i32),
+        _ => None,
     }
-    String::new()
+}
+
+fn arg_byte_at(args: &[PropValue], idx: usize) -> Option<u8> {
+    match args.get(idx) {
+        Some(PropValue::Byte(v)) => Some(*v),
+        Some(PropValue::Int32(v)) if (0..=255).contains(v) => Some(*v as u8),
+        Some(PropValue::UInt32(v)) if *v <= 255 => Some(*v as u8),
+        _ => None,
+    }
+}
+
+fn arg_f32_at(args: &[PropValue], idx: usize) -> Option<f32> {
+    match args.get(idx) {
+        Some(PropValue::Float(v)) => Some(*v),
+        Some(PropValue::Double(v)) => Some(*v as f32),
+        Some(PropValue::Int32(v)) => Some(*v as f32),
+        Some(PropValue::UInt32(v)) => Some(*v as f32),
+        _ => None,
+    }
+}
+
+fn arg_bool_at(args: &[PropValue], idx: usize) -> Option<bool> {
+    match args.get(idx) {
+        Some(PropValue::Bool(b)) => Some(*b),
+        Some(PropValue::Byte(b)) => Some(*b != 0),
+        _ => None,
+    }
+}
+
+fn arg_str_at(args: &[PropValue], idx: usize) -> Option<String> {
+    match args.get(idx) {
+        Some(PropValue::Str(s)) => Some(s.clone()),
+        Some(PropValue::Name(n)) => Some(net_name_to_string(n)),
+        Some(PropValue::Int32(v)) => Some(v.to_string()),
+        Some(PropValue::UInt32(v)) => Some(v.to_string()),
+        _ => None,
+    }
+}
+
+fn arg_guid_at(args: &[PropValue], idx: usize) -> Option<NetworkGuid> {
+    match args.get(idx) {
+        Some(PropValue::Object(g)) | Some(PropValue::NetworkGuid(g)) => Some(*g),
+        _ => None,
+    }
+}
+
+/// `[f32; 3]` from a `Vector` arg, or a `Struct` of three numeric fields
+/// (some wire shapes decode `Vector` structs as `Struct`).
+fn arg_vec3_at(args: &[PropValue], idx: usize) -> Option<[f32; 3]> {
+    match args.get(idx) {
+        Some(PropValue::Vector(v)) => Some([v.x, v.y, v.z]),
+        Some(PropValue::Struct(fields)) if fields.len() >= 3 => {
+            let n = |v: &PropValue| match v {
+                PropValue::Float(f) => Some(*f),
+                PropValue::Double(f) => Some(*f as f32),
+                PropValue::Int32(i) => Some(*i as f32),
+                PropValue::UInt32(i) => Some(*i as f32),
+                _ => None,
+            };
+            Some([n(&fields[0])?, n(&fields[1])?, n(&fields[2])?])
+        }
+        _ => None,
+    }
+}
+
+/// First `Vector` arg in the call (used only for RPCs whose stock signature
+/// carries exactly one vector that some senders place after object args).
+fn arg_first_vec3(args: &[PropValue]) -> Option<[f32; 3]> {
+    (0..args.len()).find_map(|i| arg_vec3_at(args, i))
+}
+
+/// `ItemNetID` at `idx`: a `Struct{ItemID1 UInt32, ItemID2 UInt32}` combines
+/// via [`combine_item_id`]; a bare `UInt32` (the shape for
+/// `ServerSplitItemStack`/`ServerMergeItemStack`/`ServerForceMergeItemStack`/
+/// `ServerEquipToRemoteInventory`/`ServerTransferFromRemoteInventory`/
+/// `ServerRepairItem`/`ServerRemovePawnItem`) is the single-id form.
+fn arg_item_id_at(args: &[PropValue], idx: usize) -> Option<u64> {
+    match args.get(idx) {
+        Some(PropValue::Struct(fields)) if fields.len() >= 2 => {
+            let u = |v: &PropValue| match v {
+                PropValue::UInt32(x) => Some(*x),
+                PropValue::Int32(x) if *x >= 0 => Some(*x as u32),
+                _ => None,
+            };
+            Some(combine_item_id(u(&fields[0])?, u(&fields[1])?))
+        }
+        _ => arg_u32_at(args, idx).map(u64::from),
+    }
 }
 
 /// Live subsystem dispatchers mounted on `NetworkRuntime` (Stage 88.46): the four
@@ -465,6 +580,32 @@ pub struct LiveDispatchers {
     /// [`crate::live_world_sync::cryo_release_fallback`]; producers without
     /// a player transform leave it unset and the snapshot transform wins.
     pub cryo_release_spawns: HashMap<u64, ([f32; 3], f32)>,
+    /// Stage 88.53: wire `NetworkGuid -> .ark ObjectId` mirror of
+    /// `NetworkRuntime::net_guid_to_world`, synced via
+    /// [`LiveDispatchers::sync_net_guid_map`] so generic RPC dispatch can
+    /// resolve structure/dino/remote-inventory `Object` args to live ids
+    /// without the frozen `handle_stock_rpc` signature changing. Empty until
+    /// the runtime syncs it; resolution then fails closed (logged rejection).
+    pub net_guid_to_world: HashMap<NetworkGuid, ObjectId>,
+    /// Stage 88.53: per-connection currently-open remote inventory
+    /// (`ServerActorViewRemoteInventory` object arg), cleared on close.
+    /// Remote ops whose wire call omits the inventory object resolve here.
+    pub open_remote_inventories: HashMap<u32, ObjectId>,
+    /// Stage 88.53: per-connection selected dino order group
+    /// (`ServerSetSelectedDinoOrderGroup` `newGroup` Int), applied to group
+    /// whistles instead of inventing `None`/`0`.
+    pub selected_order_groups: HashMap<u32, u8>,
+    /// Stage 88.53: last `ServerRequestRespawnAtPoint` spawn-point id/region
+    /// per connection (wire Int @0/@1), preserved for the respawn consumer.
+    pub last_requested_spawn_point_id: HashMap<u32, i32>,
+    pub last_requested_spawn_region_index: HashMap<u32, i32>,
+    /// Stage 88.53: queued `ServerRequestMySpawnPoints` responses: connection
+    /// -> real owned/tribe bed structure ids collected from the live beds.
+    pub pending_spawn_point_lists: HashMap<u32, Vec<ark_gameplay::structures::StructureId>>,
+    /// Stage 88.53: bounded log of dispatcher rejections (rpc name + reason).
+    /// Replaces the old silent `.unwrap_or_default()` swallow: every rejected
+    /// generic RPC is `eprintln!`ed here and counted in `handled_counts`.
+    pub rejection_log: VecDeque<String>,
 }
 
 impl Default for LiveDispatchers {
@@ -506,7 +647,111 @@ impl LiveDispatchers {
             spawned_death_bags: HashSet::new(),
             spawned_death_bag_events: HashSet::new(),
             cryo_release_spawns: HashMap::new(),
+            net_guid_to_world: HashMap::new(),
+            open_remote_inventories: HashMap::new(),
+            selected_order_groups: HashMap::new(),
+            last_requested_spawn_point_id: HashMap::new(),
+            last_requested_spawn_region_index: HashMap::new(),
+            pending_spawn_point_lists: HashMap::new(),
+            rejection_log: VecDeque::new(),
         }
+    }
+
+    /// Stage 88.53: mirrors `NetworkRuntime::net_guid_to_world` into this
+    /// dispatcher so positional `Object` wire args resolve to live
+    /// structures/dinos/container inventories. Callers on the runtime side
+    /// sync it whenever the net-guid map changes (backwards-compatible:
+    /// existing callers that never sync simply get logged rejections for
+    /// guid-typed args instead of silently-wrong id `0`).
+    pub fn sync_net_guid_map(&mut self, map: &HashMap<NetworkGuid, ObjectId>) {
+        self.net_guid_to_world.clone_from(map);
+    }
+
+    fn note_rejection(&mut self, connection_id: u32, rpc_name: &str, reason: &str) {
+        let line = format!("conn {connection_id} {rpc_name}: {reason}");
+        eprintln!("net_bridge: rejected {line}");
+        if self.rejection_log.len() >= 64 {
+            self.rejection_log.pop_front();
+        }
+        self.rejection_log.push_back(line);
+    }
+
+    fn world_id_of_guid(&self, guid: NetworkGuid) -> Option<ObjectId> {
+        self.net_guid_to_world.get(&guid).copied()
+    }
+
+    /// Structure id for a wire `Object` guid: guid -> world `ObjectId` ->
+    /// reverse `structure_world_ids`. Legacy plain-`UInt32` structure ids at
+    /// the same arg slot are accepted only when a live structure with that
+    /// id exists (never a blind `0`).
+    fn structure_id_of_guid_at(
+        &self,
+        args: &[PropValue],
+        idx: usize,
+    ) -> Option<ark_gameplay::structures::StructureId> {
+        if let Some(guid) = arg_guid_at(args, idx)
+            && guid.is_valid()
+            && let Some(oid) = self.world_id_of_guid(guid)
+            && let Some((sid, _)) = self.structure_world_ids.iter().find(|(_, o)| **o == oid)
+        {
+            return Some(*sid);
+        }
+        let raw = arg_u32_at(args, idx)?;
+        self.structure_world.structures.contains_key(&raw).then_some(raw)
+    }
+
+    /// Live dino id for a wire `Object` guid: guid -> world `ObjectId` ->
+    /// reverse `dino_world_ids`, falling back to the hydration convention
+    /// (`id = oid.index + 1`, `live_world_sync`) only when that dino record
+    /// actually exists in the live cluster.
+    fn dino_id_of_guid_at(&self, args: &[PropValue], idx: usize) -> Option<u64> {
+        let guid = arg_guid_at(args, idx)?;
+        if !guid.is_valid() {
+            return None;
+        }
+        let oid = self.world_id_of_guid(guid)?;
+        if let Some((did, _)) = self.dino_world_ids.iter().find(|(_, o)| **o == oid) {
+            return Some(*did);
+        }
+        let hydrated = u64::from(oid.index.saturating_add(1)).max(1);
+        self.dinos.dinos.iter().any(|d| d.id == hydrated).then_some(hydrated)
+    }
+
+    /// Combatant/dino target id for a wire `Object` guid (attack-target and
+    /// melee-style args): dino resolution first, then the hydration
+    /// `oid.index + 1` combatant id when such a live combatant exists.
+    fn combat_target_id_of_guid_at(&self, args: &[PropValue], idx: usize) -> Option<u64> {
+        if let Some(did) = self.dino_id_of_guid_at(args, idx) {
+            return Some(did);
+        }
+        let guid = arg_guid_at(args, idx)?;
+        let oid = self.world_id_of_guid(guid)?;
+        let hydrated = u64::from(oid.index.saturating_add(1)).max(1);
+        self.combat.players.contains_key(&hydrated).then_some(hydrated)
+    }
+
+    /// Remote container `ObjectId` for an inventory RPC: the wire inventory
+    /// `Object` arg at `idx` resolved through the guid map (must be a tracked
+    /// container inventory), else the connection's currently-open remote
+    /// inventory. `None` means the caller must not fabricate a remote.
+    fn remote_oid_at(&self, connection_id: u32, args: &[PropValue], idx: usize) -> Option<ObjectId> {
+        if let Some(guid) = arg_guid_at(args, idx)
+            && guid.is_valid()
+            && let Some(oid) = self.world_id_of_guid(guid)
+            && self.container_inventories.contains_key(&oid)
+        {
+            return Some(oid);
+        }
+        self.open_remote_inventories.get(&connection_id).copied()
+    }
+
+    /// Real tribe id of a connection's player (`0` = no tribe / personal
+    /// ownership, which `can_receive_whistle` matches via the commander id).
+    fn tribe_id_of(&self, player: u64) -> u64 {
+        self.tribes
+            .tribe_of(player as ark_gameplay::structures::PlayerId)
+            .unwrap_or(0)
+            .max(0) as u64
     }
 
     fn ensure_combatant(&mut self, connection_id: u32) {
@@ -538,6 +783,12 @@ impl LiveDispatchers {
     /// Returns the number of typed client events produced (0 when the dispatcher
     /// legitimately rejects against empty live state — still *handled*, never
     /// an unknown-RPC fallthrough).
+    ///
+    /// Stage 88.53: every argument is extracted positionally from the
+    /// `gen_layouts.rs` param order for the named RPC (cited per branch);
+    /// missing/unresolvable args become logged rejections
+    /// ([`LiveDispatchers::rejection_log`]) instead of invented zeros, and
+    /// remote-inventory ops receive the real resolved `Some(remote)`.
     pub fn handle_stock_rpc(
         &mut self,
         connection_id: u32,
@@ -547,6 +798,37 @@ impl LiveDispatchers {
     ) -> u64 {
         *self.handled_counts.entry(rpc_name.to_string()).or_default() += 1;
         let player = u64::from(connection_id.max(1));
+
+        // `ServerRequestMySpawnPoints` (ShooterPlayerState: IgnoreBedID Int @0,
+        // FilterClass Class @1) classifies as Other; handle it cleanly here:
+        // collect the real owned/tribe beds from the live bed table and queue
+        // the spawn-point list for this connection.
+        if rpc_name == "ServerRequestMySpawnPoints" {
+            let tribe = self.tribes.tribe_of(player as ark_gameplay::structures::PlayerId);
+            let ignore = arg_i32_at(args, 0);
+            let mut beds: Vec<ark_gameplay::structures::StructureId> = self
+                .structures
+                .beds
+                .iter()
+                .filter(|(_, bed)| {
+                    bed.owner == player as ark_gameplay::structures::PlayerId
+                        || (tribe.is_some() && tribe == Some(bed.team))
+                })
+                .filter(|(sid, _)| Some(i32::try_from(**sid).ok().unwrap_or(-1)) != ignore)
+                .map(|(sid, _)| *sid)
+                .collect();
+            beds.sort_unstable();
+            self.pending_spawn_point_lists.insert(connection_id, beds.clone());
+            self.outbound.push_back((
+                connection_id,
+                crate::live_world_sync::OutboundClientEvent::BpNotification(format!(
+                    "ClientReceiveSpawnPoints:{beds:?}"
+                )),
+            ));
+            self.events_emitted += 1;
+            return 1;
+        }
+
         let events = match classify_server_rpc(rpc_name) {
             ServerRpcCategory::Bp => {
                 // Runtime resolves Bp category through `BpRpcBridge` with live
@@ -555,216 +837,705 @@ impl LiveDispatchers {
             }
             ServerRpcCategory::Inventory => {
                 use crate::rpc_inventory::InventoryServerRpc as R;
-                let item_id = arg_item_id(args);
-                let rpc = if rpc_name.contains("SplitItem") {
-                    Some(R::SplitItemStack { item_id, amount: 0 })
-                } else if rpc_name.contains("MergeItem") && !rpc_name.contains("Force") {
-                    Some(R::MergeItemStack { item_id })
-                } else if rpc_name.contains("ForceMerge") {
-                    Some(R::ForceMergeItemStack { src: item_id, dst: 0 })
+                let mut reject: Option<String> = None;
+                let mut need_remote = false;
+                let mut is_view_remote = false;
+                let mut is_close_remote = false;
+                // Positional wire layouts (`gen_layouts` param order):
+                // Split(ItemId U32 @0, Amount Int @1); ForceMerge(Item1 U32 @0,
+                // Item2 U32 @1); Merge(ItemId U32 @0); AddItemToSlot(ItemId
+                // Struct @0, SlotIndex Int @1); RemoveItemFromSlot(ItemId
+                // Struct @0); CraftItem(InventoryComp Obj @0, ItemId Struct
+                // @1); RepairItem(InventoryComp Obj @0, ItemId U32 @1);
+                // UseInventoryItem(InvComp Obj @0, ItemId Struct @1);
+                // GrindItemInRemote(InvComp Obj @0, ItemId U32 @1);
+                // EquipToRemote(InvComp Obj @0, ItemId U32 @1);
+                // EquipPawnItem(ItemId Struct @0); RemovePawnItem(ItemId U32
+                // @0, Bool @1); TransferTo(InvComp Obj @0, ItemId Struct @1,
+                // Bool @2, Quantity Int @3); TransferFrom(InvComp Obj @0,
+                // ItemId U32 @1, Quantity Int @2, ToSlot Int @3, Bool @4);
+                // TransferAll(InvComp Obj @0, QuickMove Bool @1) — the stock
+                // wire carries no include/exclude filters, so the dispatcher
+                // filters stay empty (= move all, its documented semantics);
+                // DropFromRemote(InvComp Obj @0, ItemId U32 @1);
+                // RequestDropAll(Filter Str @0, NameFilter Str @1);
+                // RequestRemoteDropAll(InvComp Obj @0, Filter Str @1,
+                // NameFilter Str @2); Add/DeleteFolder variants carry the
+                // folder Str @1 and ItemId U32 @3 (delete-folder: Str @1);
+                // View/CloseRemote(InvComp Obj @0); RemoveItemSkin(InvComp
+                // Obj @0, ItemId U32 @1).
+                let item_class = |id: u64| {
+                    self.inventories
+                        .get(&connection_id)
+                        .and_then(|inv| inv.find_item(id))
+                        .map(|i| i.class_name.clone())
+                };
+                let rpc = if rpc_name.contains("ForceMerge") {
+                    match (arg_item_id_at(args, 0), arg_item_id_at(args, 1)) {
+                        (Some(src), Some(dst)) => Some(R::ForceMergeItemStack { src, dst }),
+                        _ => { reject = Some("ForceMerge missing Item1ID/Item2ID".into()); None }
+                    }
+                } else if rpc_name.contains("SplitItem") {
+                    match arg_item_id_at(args, 0) {
+                        // Amount @1; absent AmountToSplit is stock 0 (= split half).
+                        Some(item_id) => Some(R::SplitItemStack { item_id, amount: arg_i32_at(args, 1).unwrap_or(0) }),
+                        None => { reject = Some("Split missing ItemId".into()); None }
+                    }
+                } else if rpc_name.contains("MergeItem") {
+                    match arg_item_id_at(args, 0) {
+                        Some(item_id) => Some(R::MergeItemStack { item_id }),
+                        None => { reject = Some("Merge missing ItemId".into()); None }
+                    }
                 } else if rpc_name.contains("EquipToRemote") || rpc_name.contains("EquipPawn") {
-                    Some(R::EquipItem { item_id })
+                    need_remote = rpc_name.contains("EquipToRemote");
+                    match arg_item_id_at(args, if need_remote { 1 } else { 0 }) {
+                        Some(item_id) => Some(R::EquipItem { item_id }),
+                        None => { reject = Some("Equip missing ItemId".into()); None }
+                    }
                 } else if rpc_name.contains("RemovePawnItem") {
-                    Some(R::UnequipItem { item_id })
+                    match arg_item_id_at(args, 0) {
+                        Some(item_id) => Some(R::UnequipItem { item_id }),
+                        None => { reject = Some("RemovePawnItem missing ItemId".into()); None }
+                    }
                 } else if rpc_name.contains("AddItemToSlot") {
-                    Some(R::SetHotbarSlot { slot: 0, item_id })
+                    match (arg_item_id_at(args, 0), arg_i32_at(args, 1)) {
+                        (Some(item_id), Some(slot)) if slot >= 0 => Some(R::SetHotbarSlot { slot: slot as usize, item_id }),
+                        _ => { reject = Some("AddItemToSlot missing ItemId/SlotIndex".into()); None }
+                    }
                 } else if rpc_name.contains("RemoveItemFromSlot") {
-                    Some(R::ClearHotbarSlot { slot: 0 })
-                } else if rpc_name.contains("CraftItem") || rpc_name.contains("MakeRecipe") {
-                    Some(R::CraftItem { recipe_index: 0, count: 1 })
-                } else if rpc_name.contains("ClearCraftQueue") {
+                    match arg_item_id_at(args, 0) {
+                        Some(item_id) => {
+                            // Wire carries only the item; the slot is the live
+                            // hotbar slot currently holding it (real lookup).
+                            let slot = self.inventories.get(&connection_id).and_then(|inv| {
+                                inv.hotbar.iter().position(|s| *s == Some(item_id))
+                            });
+                            match slot {
+                                Some(slot) => Some(R::ClearHotbarSlot { slot }),
+                                None => { reject = Some(format!("RemoveItemFromSlot item {item_id} not in hotbar")); None }
+                            }
+                        }
+                        None => { reject = Some("RemoveItemFromSlot missing ItemId".into()); None }
+                    }
+                } else if rpc_name.contains("CraftItem") {
+                    need_remote = true;
+                    match arg_item_id_at(args, 1) {
+                        Some(item_id) => {
+                            // Stock wire has no recipe index/count: the recipe
+                            // is the registered recipe producing the crafted
+                            // item's class; count is one per click.
+                            let idx = item_class(item_id).and_then(|class| {
+                                self.inventory.recipes.iter().position(|r| r.recipe.output_class == class)
+                            });
+                            match idx {
+                                Some(recipe_index) => Some(R::CraftItem { recipe_index, count: 1 }),
+                                None => { reject = Some(format!("CraftItem item {item_id} has no registered recipe")); None }
+                            }
+                        }
+                        None => { reject = Some("CraftItem missing ItemId".into()); None }
+                    }
+                } else if rpc_name.contains("MakeRecipe") {
+                    reject = Some("MakeRecipeItem (custom recipe) has no dispatcher op".into());
+                    None
+                } else if rpc_name.contains("ClearCraftQueue") || rpc_name.contains("ClearCraft") {
                     Some(R::ClearCraftQueue)
                 } else if rpc_name.contains("RepairItem") {
-                    Some(R::RepairItem { item_id, requirements: Vec::new() })
-                } else if rpc_name.contains("UseInventoryItem") || rpc_name.contains("InventorySwap") {
-                    Some(R::UseItem { item_id })
+                    match arg_item_id_at(args, 1) {
+                        Some(item_id) => {
+                            // Stock derives repair requirements from the item's
+                            // crafting recipe (scaled 0.5x by the engine), never
+                            // an empty requirement list (free repair).
+                            let reqs = item_class(item_id).and_then(|class| {
+                                self.inventory.recipes.iter()
+                                    .find(|r| r.recipe.output_class == class)
+                                    .map(|r| r.recipe.requirements.clone())
+                            });
+                            match reqs {
+                                Some(requirements) => Some(R::RepairItem { item_id, requirements }),
+                                None => { reject = Some(format!("RepairItem item {item_id} has no recipe requirements")); None }
+                            }
+                        }
+                        None => { reject = Some("RepairItem missing ItemId".into()); None }
+                    }
                 } else if rpc_name.contains("GrindItem") {
-                    Some(R::GrindItem { item_id })
-                } else if rpc_name.contains("DropFromRemote") || rpc_name.contains("RemoteDrop") {
-                    Some(R::DropAll { filter: None, remote: true })
-                } else if rpc_name.contains("RequestDropAll") {
-                    Some(R::DropAll { filter: None, remote: false })
-                } else if rpc_name.contains("Drop") {
-                    Some(R::DropItem { item_id })
-                } else if rpc_name.contains("AddItemToCustomFolder") {
-                    Some(R::AssignFolder { item_id, folder: arg_string(args) })
-                } else if rpc_name.contains("DeleteItemFromCustomFolder") {
-                    Some(R::RemoveFromFolder { item_id })
-                } else if rpc_name.contains("DeleteCustomFolder") {
-                    Some(R::DeleteFolder { name: arg_string(args) })
-                } else if rpc_name.contains("ViewRemoteInventory") || rpc_name.contains("ViewingInventory") {
-                    Some(R::ViewRemoteInventory)
-                } else if rpc_name.contains("CloseRemoteInventory") {
-                    Some(R::CloseRemoteInventory)
-                } else if rpc_name.contains("RemoveItemSkin") {
-                    Some(R::RemoveSkin { item_id })
-                } else if rpc_name.contains("TransferToRemote") {
-                    Some(R::TransferToRemote { item_id, quantity: 0 })
-                } else if rpc_name.contains("TransferFromRemote") {
-                    Some(R::TransferFromRemote { item_id, quantity: 0 })
+                    need_remote = true;
+                    match arg_item_id_at(args, 1) {
+                        Some(item_id) => Some(R::GrindItem { item_id }),
+                        None => { reject = Some("GrindItem missing ItemId".into()); None }
+                    }
                 } else if rpc_name.contains("TransferAllTo") {
+                    need_remote = true;
                     Some(R::TransferAllToRemote { include: Vec::new(), exclude: Vec::new() })
                 } else if rpc_name.contains("TransferAllFrom") {
+                    need_remote = true;
                     Some(R::TransferAllFromRemote { include: Vec::new(), exclude: Vec::new() })
-                } else {
-                    // Remaining inventory-surface names (upload/download item helpers,
-                    // skin/accessory removal): dispatch as a use-item probe; the
-                    // dispatcher rejects against missing items without wire errors.
-                    Some(R::UseItem { item_id })
-                };
-                match rpc {
-                    Some(r) => {
-                        let evs = {
-                            let LiveDispatchers { inventory, inventories, .. } = self;
-                            let inv = inventories.entry(connection_id).or_insert_with(|| {
-                                ark_gameplay::inventory_ops::FullInventory::new(
-                                    120,
-                                    300.0,
-                                    ark_gameplay::inventory::ContainerSpoilPreset::PlayerOrGround,
-                                )
-                            });
-                            inventory.dispatch(inv, None, &r).unwrap_or_default()
-                        };
-                        let n = evs.len() as u64;
-                        for e in evs {
-                            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Inventory(e)));
-                        }
-                        n
+                } else if rpc_name.contains("TransferToRemote") {
+                    need_remote = true;
+                    match (arg_item_id_at(args, 1), arg_i32_at(args, 3)) {
+                        (Some(item_id), Some(q)) => Some(R::TransferToRemote { item_id, quantity: q.max(0) as u32 }),
+                        _ => { reject = Some("TransferToRemote missing itemID/requestedQuantity".into()); None }
                     }
-                    None => 0,
+                } else if rpc_name.contains("TransferFromRemote") {
+                    need_remote = true;
+                    match (arg_item_id_at(args, 1), arg_i32_at(args, 2)) {
+                        (Some(item_id), Some(q)) => Some(R::TransferFromRemote { item_id, quantity: q.max(0) as u32 }),
+                        _ => { reject = Some("TransferFromRemote missing ItemId/RequestedQuantity".into()); None }
+                    }
+                } else if rpc_name.contains("RemoteDropAll") || rpc_name.contains("DropFromRemote") {
+                    need_remote = true;
+                    let filter = arg_str_at(args, 1).filter(|s| !s.is_empty());
+                    Some(R::DropAll { filter, remote: true })
+                } else if rpc_name.contains("RequestDropAll") || rpc_name.contains("DropAll") {
+                    let filter = arg_str_at(args, 0).filter(|s| !s.is_empty());
+                    Some(R::DropAll { filter, remote: false })
+                } else if rpc_name.contains("UseInventoryItem") || rpc_name.contains("InventoryUseItem") || rpc_name.contains("UseItem") {
+                    match arg_item_id_at(args, 1).or_else(|| arg_item_id_at(args, 0)) {
+                        Some(item_id) => Some(R::UseItem { item_id }),
+                        None => { reject = Some("UseItem missing ItemId".into()); None }
+                    }
+                } else if rpc_name.contains("Drop") {
+                    match arg_item_id_at(args, 1).or_else(|| arg_item_id_at(args, 0)) {
+                        Some(item_id) => Some(R::DropItem { item_id }),
+                        None => { reject = Some("Drop missing ItemId".into()); None }
+                    }
+                } else if rpc_name.contains("AddItemToCustomFolder") {
+                    match (arg_item_id_at(args, 3), arg_str_at(args, 1)) {
+                        (Some(item_id), Some(folder)) => Some(R::AssignFolder { item_id, folder }),
+                        _ => { reject = Some("AddItemToCustomFolder missing CFolderName/ItemId".into()); None }
+                    }
+                } else if rpc_name.contains("DeleteItemFromCustomFolder") {
+                    match arg_item_id_at(args, 3) {
+                        Some(item_id) => Some(R::RemoveFromFolder { item_id }),
+                        None => { reject = Some("DeleteItemFromCustomFolder missing ItemId".into()); None }
+                    }
+                } else if rpc_name.contains("DeleteCustomFolder") {
+                    match arg_str_at(args, 1) {
+                        Some(name) => Some(R::DeleteFolder { name }),
+                        None => { reject = Some("DeleteCustomFolder missing CFolderName".into()); None }
+                    }
+                } else if rpc_name.contains("ViewRemoteInventory") || rpc_name.contains("ViewingInventory") {
+                    need_remote = true;
+                    is_view_remote = true;
+                    Some(R::ViewRemoteInventory)
+                } else if rpc_name.contains("CloseRemoteInventory") {
+                    is_close_remote = true;
+                    Some(R::CloseRemoteInventory)
+                } else if rpc_name.contains("RemoveItemSkin") {
+                    match arg_item_id_at(args, 1) {
+                        Some(item_id) => Some(R::RemoveSkin { item_id }),
+                        None => { reject = Some("RemoveItemSkin missing ItemId".into()); None }
+                    }
+                } else {
+                    reject = Some("no inventory dispatcher op for this RPC".into());
+                    None
+                };
+                if let Some(reason) = reject {
+                    self.note_rejection(connection_id, rpc_name, &reason);
+                    0
+                } else {
+                    match rpc {
+                        Some(r) => {
+                            // Real remote resolution: wire InventoryComp guid
+                            // -> tracked container, else the connection's open
+                            // remote inventory. Only remote ops receive it.
+                            let remote_oid = if need_remote {
+                                self.remote_oid_at(connection_id, args, 0)
+                            } else {
+                                None
+                            };
+                            if is_view_remote {
+                                if let Some(oid) = remote_oid {
+                                    self.open_remote_inventories.insert(connection_id, oid);
+                                } else {
+                                    self.note_rejection(connection_id, rpc_name, "ViewRemoteInventory: no resolvable remote inventory");
+                                    return 0;
+                                }
+                            }
+                            let result = {
+                                let LiveDispatchers { inventory, inventories, container_inventories, .. } = self;
+                                let inv = inventories.entry(connection_id).or_insert_with(|| {
+                                    ark_gameplay::inventory_ops::FullInventory::new(
+                                        120,
+                                        300.0,
+                                        ark_gameplay::inventory::ContainerSpoilPreset::PlayerOrGround,
+                                    )
+                                });
+                                let remote = remote_oid.and_then(|oid| container_inventories.get_mut(&oid));
+                                inventory.dispatch(inv, remote, &r)
+                            };
+                            match result {
+                                Ok(evs) => {
+                                    if is_close_remote {
+                                        self.open_remote_inventories.remove(&connection_id);
+                                    }
+                                    let n = evs.len() as u64;
+                                    for e in evs {
+                                        self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Inventory(e)));
+                                    }
+                                    n
+                                }
+                                Err(e) => {
+                                    self.note_rejection(connection_id, rpc_name, &format!("{e:?}"));
+                                    0
+                                }
+                            }
+                        }
+                        None => 0,
+                    }
                 }
             }
             ServerRpcCategory::Structure => {
                 use crate::rpc_structures::StructureServerRpc as R;
-                let sid = arg_item_id(args) as ark_gameplay::structures::StructureId;
-                let pid = player as ark_gameplay::structures::PlayerId;
-                let rpc = if rpc_name.contains("SetPin") {
-                    Some(R::SetPin { player_id: pid, structure_id: sid, pin: None })
-                } else if rpc_name.contains("Ballista") && rpc_name.contains("Targeting") {
-                    Some(R::SetTurretTargeting {
-                        player_id: pid,
-                        structure_id: sid,
-                        targeting: ark_gameplay::structures_full::TurretTargeting::All,
-                    })
-                } else if rpc_name.contains("Ballista") && rpc_name.contains("Rotation") {
-                    Some(R::SetTurretRange {
-                        player_id: pid,
-                        structure_id: sid,
-                        range: ark_gameplay::structures_full::TurretRange::Medium,
-                    })
-                } else {
-                    // Placement/demolish/pickup/bed/fast-travel stock names keep their
-                    // dedicated typed routes in runtime; record-only here.
-                    None
-                };
-                match rpc {
-                    Some(r) => {
-                        let evs = self.structures.handle(r, &self.tribes, &mut self.structure_world, now);
-                        let n = evs.len() as u64;
-                        for e in evs {
-                            if let crate::rpc_structures::StructureClientEvent::LockToggled { structure_id, locked } = &e {
-                                self.structure_locked.insert(*structure_id, *locked);
+                if rpc_name.contains("FireBallistaProjectile") {
+                    // ServerFireBallistaProjectile(Origin Vector @0, ShootDir
+                    // Vector @1) on ShooterCharacter: a real projectile launch.
+                    self.ensure_combatant(connection_id);
+                    match (arg_vec3_at(args, 0), arg_vec3_at(args, 1)) {
+                        (Some(origin), Some(dir)) => {
+                            let evs = self.combat.dispatch(
+                                crate::rpc_combat::CombatServerRpc::FireProjectile {
+                                    player,
+                                    origin: ark_gameplay::Vec3::new(origin[0], origin[1], origin[2]),
+                                    direction: ark_gameplay::Vec3::new(dir[0], dir[1], dir[2]),
+                                },
+                                now,
+                            );
+                            let n = evs.len() as u64;
+                            for e in evs {
+                                self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Combat(e)));
                             }
-                            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Structure(e)));
+                            n
                         }
-                        n
+                        _ => {
+                            self.note_rejection(connection_id, rpc_name, "FireBallistaProjectile missing Origin/ShootDir vectors");
+                            0
+                        }
                     }
-                    None => 0,
+                } else {
+                    let pid = player as ark_gameplay::structures::PlayerId;
+                    let mut reject: Option<String> = None;
+                    // Positional layouts: ServerRequestSetPin(forTarget Obj @0,
+                    // PinValue Int @1, bIsSetting Bool @2, CustomIndex Int @3);
+                    // EnterPin-shaped calls (Obj @0, pin Int/Str @1);
+                    // TurretTargeting(Obj @0, mode Int/Byte @1) with the
+                    // live_world_sync wire table 0=All,1=PlayersAndTamed,
+                    // 2=PlayersOnly,3=PlayersAndMounted,4=WildOnly;
+                    // TurretRange(Obj @0, range Float cm @1 or Int enum
+                    // 0=Low/1=Medium/2=High @1); TurretWarning(Obj @0, secs
+                    // Float @1); ServerSetBallistaTargeting(StartTargeting
+                    // Bool @0, no object); ServerSetBallistaNewRotation
+                    // (Pitch Float @0, Yaw Float @1, no object).
+                    let rpc = if rpc_name.contains("SetPin") {
+                        match self.structure_id_of_guid_at(args, 0) {
+                            Some(sid) => {
+                                let setting = arg_bool_at(args, 2).unwrap_or(true);
+                                let pin = if setting {
+                                    arg_i32_at(args, 1)
+                                        .or_else(|| arg_str_at(args, 1).and_then(|s| s.parse::<i32>().ok()))
+                                } else {
+                                    None
+                                };
+                                Some(R::SetPin { player_id: pid, structure_id: sid, pin })
+                            }
+                            None => { reject = Some("SetPin: forTarget guid does not resolve to a live structure".into()); None }
+                        }
+                    } else if rpc_name.contains("EnterPin") || rpc_name.contains("EnterPIN") {
+                        match self.structure_id_of_guid_at(args, 0) {
+                            Some(sid) => {
+                                match arg_i32_at(args, 1).or_else(|| arg_str_at(args, 1).and_then(|s| s.parse::<i32>().ok())) {
+                                    Some(pin) => Some(R::EnterPin { player_id: pid, structure_id: sid, pin }),
+                                    None => { reject = Some("EnterPin missing pin value".into()); None }
+                                }
+                            }
+                            None => { reject = Some("EnterPin: target guid does not resolve to a live structure".into()); None }
+                        }
+                    } else if rpc_name.contains("Ballista") && rpc_name.contains("Rotation") {
+                        // Rotation (Pitch/Yaw floats) is aiming, never a turret
+                        // range: no dispatcher op models it, so reject loudly
+                        // instead of the old hardcoded SetTurretRange::Medium.
+                        reject = Some("ballista rotation is not a turret range".into());
+                        None
+                    } else if rpc_name.contains("Ballista") && rpc_name.contains("Targeting") {
+                        match (arg_bool_at(args, 0), self.structure_id_of_guid_at(args, 0)) {
+                            (Some(start), Some(sid)) => Some(R::SetTurretTargeting {
+                                player_id: pid,
+                                structure_id: sid,
+                                targeting: if start {
+                                    ark_gameplay::structures_full::TurretTargeting::All
+                                } else {
+                                    ark_gameplay::structures_full::TurretTargeting::PlayersOnly
+                                },
+                            }),
+                            _ => { reject = Some("BallistaTargeting: no resolvable structure object arg".into()); None }
+                        }
+                    } else if rpc_name.contains("Turret") && rpc_name.contains("Targeting") {
+                        match self.structure_id_of_guid_at(args, 0) {
+                            Some(sid) => {
+                                let mode = arg_i32_at(args, 1).unwrap_or(0);
+                                let targeting = match mode {
+                                    1 => ark_gameplay::structures_full::TurretTargeting::PlayersAndTamed,
+                                    2 => ark_gameplay::structures_full::TurretTargeting::PlayersOnly,
+                                    3 => ark_gameplay::structures_full::TurretTargeting::PlayersAndMounted,
+                                    4 => ark_gameplay::structures_full::TurretTargeting::WildOnly,
+                                    _ => ark_gameplay::structures_full::TurretTargeting::All,
+                                };
+                                Some(R::SetTurretTargeting { player_id: pid, structure_id: sid, targeting })
+                            }
+                            None => { reject = Some("TurretTargeting: target guid unresolved".into()); None }
+                        }
+                    } else if rpc_name.contains("Turret") && rpc_name.contains("Range") {
+                        match self.structure_id_of_guid_at(args, 0) {
+                            Some(sid) => {
+                                let cm_range = match args.get(1) {
+                                    Some(PropValue::Float(cm)) => Some(*cm),
+                                    Some(PropValue::Double(cm)) => Some(*cm as f32),
+                                    _ => None,
+                                };
+                                let range = match cm_range {
+                                    Some(cm) => {
+                                        if cm <= 2100.0 {
+                                            ark_gameplay::structures_full::TurretRange::Low
+                                        } else if cm <= 4200.0 {
+                                            ark_gameplay::structures_full::TurretRange::Medium
+                                        } else {
+                                            ark_gameplay::structures_full::TurretRange::High
+                                        }
+                                    }
+                                    _ => match arg_i32_at(args, 1).unwrap_or(1) {
+                                        0 => ark_gameplay::structures_full::TurretRange::Low,
+                                        2 => ark_gameplay::structures_full::TurretRange::High,
+                                        _ => ark_gameplay::structures_full::TurretRange::Medium,
+                                    },
+                                };
+                                Some(R::SetTurretRange { player_id: pid, structure_id: sid, range })
+                            }
+                            None => { reject = Some("TurretRange: target guid unresolved".into()); None }
+                        }
+                    } else if rpc_name.contains("Turret") && rpc_name.contains("Warning") {
+                        match (self.structure_id_of_guid_at(args, 0), arg_f32_at(args, 1)) {
+                            (Some(sid), Some(warning_secs)) => Some(R::SetTurretWarning { player_id: pid, structure_id: sid, warning_secs }),
+                            _ => { reject = Some("TurretWarning missing structure/warning secs".into()); None }
+                        }
+                    } else {
+                        // Placement/demolish/pickup/bed/fast-travel stock names keep their
+                        // dedicated typed routes in runtime; record-only here.
+                        None
+                    };
+                    if let Some(reason) = reject {
+                        self.note_rejection(connection_id, rpc_name, &reason);
+                        0
+                    } else {
+                        match rpc {
+                            Some(r) => {
+                                let evs = self.structures.handle(r, &self.tribes, &mut self.structure_world, now);
+                                let n = evs.len() as u64;
+                                for e in evs {
+                                    if let crate::rpc_structures::StructureClientEvent::LockToggled { structure_id, locked } = &e {
+                                        self.structure_locked.insert(*structure_id, *locked);
+                                    }
+                                    self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Structure(e)));
+                                }
+                                n
+                            }
+                            None => 0,
+                        }
+                    }
                 }
             }
             ServerRpcCategory::Combat => {
                 use crate::rpc_combat::CombatServerRpc as R;
                 self.ensure_combatant(connection_id);
+                let mut reject: Option<String> = None;
+                // Positional layouts: ServerRequestLevelUp(forStatusComp Obj
+                // @0, ValueType Byte enum @1); ServerStartWeaponFire/
+                // AltFire(weapon Obj @0); grapple-detach shapes carry Bool/
+                // Float args only (anchor, when a sender provides one, is the
+                // first Vector arg).
                 let rpc = if rpc_name.contains("Suicide") {
                     Some(R::Suicide { player })
+                } else if rpc_name.contains("RespawnAtPoint") {
+                    // Preserve the real bed/spawn-point choice (Int @0/@1)
+                    // for the respawn consumer; PendingRpc shape unchanged.
+                    if let Some(id) = arg_i32_at(args, 0) {
+                        self.last_requested_spawn_point_id.insert(connection_id, id);
+                    }
+                    if let Some(region) = arg_i32_at(args, 1) {
+                        self.last_requested_spawn_region_index.insert(connection_id, region);
+                    }
+                    Some(R::RequestRespawn { player })
                 } else if rpc_name.contains("Respawn") {
                     Some(R::RequestRespawn { player })
                 } else if rpc_name.contains("LevelUp") {
-                    Some(R::LevelUpStat { player, stat: ark_gameplay::status::Stat::Health })
-                } else if rpc_name.contains("GrapHook") && rpc_name.contains("Detach") {
+                    match arg_byte_at(args, 1).or_else(|| arg_i32_at(args, 1).and_then(|v| u8::try_from(v).ok())) {
+                        Some(idx) => match ark_gameplay::status::Stat::from_index(usize::from(idx)) {
+                            Some(stat) => Some(R::LevelUpStat { player, stat }),
+                            None => { reject = Some(format!("LevelUp stat index {idx} out of range")); None }
+                        },
+                        None => { reject = Some("LevelUp missing ValueType byte".into()); None }
+                    }
+                } else if rpc_name.contains("GrapHook") && (rpc_name.contains("Detach") || rpc_name.contains("Release")) {
                     Some(R::GrappleDetach { player })
                 } else if rpc_name.contains("GrapHook") || rpc_name.contains("Grapple") {
-                    Some(R::GrappleFire {
-                        player,
-                        anchor: ark_gameplay::Vec3::ZERO,
-                    })
-                } else if rpc_name.contains("StartWeaponAltFire") || rpc_name.contains("StartFire") {
+                    match arg_first_vec3(args) {
+                        Some(a) => Some(R::GrappleFire { player, anchor: ark_gameplay::Vec3::new(a[0], a[1], a[2]) }),
+                        None => { reject = Some("Grapple fire without an anchor vector arg".into()); None }
+                    }
+                } else if rpc_name.contains("StartWeapon") || rpc_name.contains("StartFire") {
                     Some(R::StartFire { player })
                 } else if rpc_name.contains("StopWeapon") || rpc_name.contains("StopFire") {
                     Some(R::StopFire { player })
                 } else if rpc_name.contains("Reload") || rpc_name.contains("ClipAmmo") {
-                    Some(R::Reload { player, reserve_ammo: 24 })
+                    // Real reserve: ammo stacks actually held in the player's
+                    // live inventory, else the dispatcher's tracked reserve.
+                    let reserve = self.inventories.get(&connection_id)
+                        .map(|inv| {
+                            inv.inv.items.iter()
+                                .filter(|i| i.class_name.to_ascii_lowercase().contains("ammo"))
+                                .map(|i| i.quantity)
+                                .sum::<u32>()
+                        })
+                        .filter(|q| *q > 0)
+                        .or_else(|| self.combat.players.get(&player).map(|s| s.reserve_ammo))
+                        .unwrap_or(0);
+                    Some(R::Reload { player, reserve_ammo: reserve })
+                } else if rpc_name.contains("Melee") {
+                    match self.combat_target_id_of_guid_at(args, 0) {
+                        Some(target) => {
+                            let yaw = arg_f32_at(args, 1).unwrap_or_else(|| {
+                                let from = self.combat.players.get(&player).map(|s| s.combatant.position);
+                                let to = self.combat.players.get(&target).map(|s| s.combatant.position);
+                                match (from, to) {
+                                    (Some(a), Some(b)) => (b.y - a.y).atan2(b.x - a.x).to_degrees(),
+                                    _ => 0.0,
+                                }
+                            });
+                            Some(R::MeleeAttack { attacker: player, target, attacker_yaw_deg: yaw, bone: ark_gameplay::combat_full::HitBone::Body })
+                        }
+                        None => { reject = Some("Melee target guid unresolved".into()); None }
+                    }
+                } else if rpc_name.contains("Projectile") {
+                    match (arg_vec3_at(args, 0), arg_vec3_at(args, 1)) {
+                        (Some(o), Some(d)) => Some(R::FireProjectile {
+                            player,
+                            origin: ark_gameplay::Vec3::new(o[0], o[1], o[2]),
+                            direction: ark_gameplay::Vec3::new(d[0], d[1], d[2]),
+                        }),
+                        _ => { reject = Some("Projectile missing origin/direction vectors".into()); None }
+                    }
+                } else if rpc_name.contains("Bola") {
+                    match self.combat_target_id_of_guid_at(args, 0) {
+                        Some(target) => Some(R::ThrowBola { attacker: player, target }),
+                        None => { reject = Some("Bola target guid unresolved".into()); None }
+                    }
+                } else if rpc_name.contains("C4") && rpc_name.contains("Detonate") {
+                    match arg_item_id_at(args, 0).or_else(|| arg_u32_at(args, 0).map(u64::from)) {
+                        Some(charge_id) => Some(R::DetonateC4 { player, charge_id }),
+                        None => { reject = Some("DetonateC4 missing charge id".into()); None }
+                    }
+                } else if rpc_name.contains("C4") {
+                    match arg_first_vec3(args) {
+                        Some(p) => Some(R::PlaceC4 {
+                            player,
+                            charge_id: arg_item_id_at(args, 0).unwrap_or(player),
+                            pos: ark_gameplay::Vec3::new(p[0], p[1], p[2]),
+                        }),
+                        None => { reject = Some("PlaceC4 missing position vector".into()); None }
+                    }
+                } else if rpc_name.contains("Consum") {
+                    let lower = rpc_name.to_ascii_lowercase();
+                    let kind = if lower.contains("narcoberry") {
+                        Some(ark_gameplay::combat_full::Consumable::Narcoberry)
+                    } else if lower.contains("stimberry") {
+                        Some(ark_gameplay::combat_full::Consumable::Stimberry)
+                    } else if lower.contains("narcotic") {
+                        Some(ark_gameplay::combat_full::Consumable::Narcotic)
+                    } else {
+                        None
+                    };
+                    match kind {
+                        Some(kind) => Some(R::UseConsumable { player, kind }),
+                        None => { reject = Some("Consumable kind not named on the wire".into()); None }
+                    }
                 } else {
                     None
                 };
-                match rpc {
-                    Some(r) => {
-                        let evs = self.combat.dispatch(r, now);
-                        let n = evs.len() as u64;
-                        for e in evs {
-                            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Combat(e)));
+                if let Some(reason) = reject {
+                    self.note_rejection(connection_id, rpc_name, &reason);
+                    0
+                } else {
+                    match rpc {
+                        Some(r) => {
+                            let evs = self.combat.dispatch(r, now);
+                            let n = evs.len() as u64;
+                            for e in evs {
+                                self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::Combat(e)));
+                            }
+                            n
                         }
-                        n
+                        None => 0,
                     }
-                    None => 0,
                 }
             }
             ServerRpcCategory::DinoCluster => {
                 use ark_gameplay::dinos_breeding_cluster::Whistle;
                 use crate::rpc_dinos_cluster::DinoClusterRequest as R;
-                let dino_id = arg_item_id(args);
-                let req = if rpc_name.starts_with("ServerCall") {
-                    let whistle = if rpc_name.contains("PassiveFlee") {
-                        Whistle::PassiveFlee
-                    } else if rpc_name.contains("Passive") {
-                        Whistle::Passive
-                    } else if rpc_name.contains("Aggressive") {
-                        Whistle::Aggressive
-                    } else if rpc_name.contains("Neutral") {
-                        Whistle::Neutral
-                    } else if rpc_name.contains("Stay") {
-                        Whistle::StopAll
-                    } else if rpc_name.contains("Follow") && rpc_name.contains("Distance") {
-                        Whistle::CycleFollowDistance
-                    } else if rpc_name.contains("Follow") {
-                        Whistle::FollowAll
+                let mut reject: Option<String> = None;
+                let tribe_id = self.tribe_id_of(player);
+                let group = self.selected_order_groups.get(&connection_id).copied();
+                // Positional layouts (PrimalCharacter/PlayerController/State):
+                // Call*One(ForDinoChar Obj @0); CallMoveTo(MoveToLoc Vector
+                // @0); CallAttackTarget(TheTarget Obj @0); group Call* carry
+                // no args (tribe/group come from live registry/selection);
+                // DinoOrderGroup_AddOrRemoveDinoCharacter(groupIndex Int @0,
+                // DinoCharacter Obj @1, bAdd Bool @2); SetSelectedDinoOrder-
+                // Group(newGroup Int @0); UploadDino(DownloadedDino Obj @0 —
+                // no key string on the wire); RequestDownloadDino(
+                // DownloadedDino Int @0 = listing index); DownloadTransferred-
+                // Player(SpawnPointID Int @0, region Int @1).
+                let req = if rpc_name == "ServerSetSelectedDinoOrderGroup" {
+                    match arg_i32_at(args, 0) {
+                        Some(g) if (0..=255).contains(&g) => {
+                            self.selected_order_groups.insert(connection_id, g as u8);
+                            None
+                        }
+                        _ => { reject = Some("SetSelectedDinoOrderGroup missing newGroup".into()); None }
+                    }
+                } else if rpc_name.starts_with("ServerCall") {
+                    let single = |live: &LiveDispatchers| live.dino_id_of_guid_at(args, 0);
+                    let (whistle, single_target): (Option<Whistle>, Option<u64>) = if rpc_name.contains("MoveTo") {
+                        match arg_vec3_at(args, 0) {
+                            Some(v) => (Some(Whistle::MoveTo { x: v[0], y: v[1], z: v[2] }), None),
+                            None => { reject = Some("CallMoveTo missing MoveToLoc vector".into()); (None, None) }
+                        }
+                    } else if rpc_name.contains("AttackTarget") {
+                        match self.combat_target_id_of_guid_at(args, 0) {
+                            Some(target_id) => (Some(Whistle::AttackMyTarget { target_id }), None),
+                            None => { reject = Some("CallAttackTarget: TheTarget guid unresolved".into()); (None, None) }
+                        }
+                    } else if rpc_name.contains("FollowDistanceCycle") {
+                        match single(self) {
+                            Some(id) => (Some(Whistle::CycleFollowDistance), Some(id)),
+                            None => { reject = Some("CallFollowDistanceCycleOne: ForDinoChar guid unresolved".into()); (None, None) }
+                        }
+                    } else if rpc_name.contains("FollowOne") {
+                        match single(self) {
+                            Some(id) => (Some(Whistle::FollowOne), Some(id)),
+                            None => { reject = Some("CallFollowOne: ForDinoChar guid unresolved".into()); (None, None) }
+                        }
+                    } else if rpc_name.contains("StayOne") {
+                        match single(self) {
+                            Some(id) => (Some(Whistle::StopOne), Some(id)),
+                            None => { reject = Some("CallStayOne: ForDinoChar guid unresolved".into()); (None, None) }
+                        }
                     } else if rpc_name.contains("LandFlyer") {
-                        Whistle::LandFlyer
-                    } else if rpc_name.contains("Attack") {
-                        Whistle::AttackMyTarget { target_id: 0 }
+                        match single(self) {
+                            Some(id) => (Some(Whistle::LandFlyer), Some(id)),
+                            None => { reject = Some("CallLandFlyerOne: ForDinoChar guid unresolved".into()); (None, None) }
+                        }
+                    } else if rpc_name.contains("PassiveFlee") {
+                        (Some(Whistle::PassiveFlee), None)
+                    } else if rpc_name.contains("Passive") {
+                        (Some(Whistle::Passive), None)
+                    } else if rpc_name.contains("Aggressive") {
+                        (Some(Whistle::Aggressive), None)
+                    } else if rpc_name.contains("Neutral") {
+                        (Some(Whistle::Neutral), None)
+                    } else if rpc_name.contains("Follow") {
+                        (Some(Whistle::FollowAll), None)
+                    } else if rpc_name.contains("Stay") || rpc_name.contains("Stop") {
+                        (Some(Whistle::StopAll), None)
                     } else {
-                        Whistle::StopAll
+                        reject = Some("unknown ServerCall whistle (no StopAll default)".into());
+                        (None, None)
                     };
-                    Some(R::Whistle { commander: player, tribe_id: 0, group: None, whistle, single_target: None })
+                    whistle.map(|whistle| R::Whistle { commander: player, tribe_id, group: if single_target.is_some() { None } else { group }, whistle, single_target })
                 } else if rpc_name.contains("DinoOrderGroup_AddOrRemove") {
-                    Some(R::SetOrderGroup { dino_id, group: 0 })
+                    match (arg_i32_at(args, 0), self.dino_id_of_guid_at(args, 1), arg_bool_at(args, 2)) {
+                        (Some(g), Some(dino_id), Some(true)) if (0..=255).contains(&g) => {
+                            Some(R::SetOrderGroup { dino_id, group: g as u8 })
+                        }
+                        (Some(_), Some(_), Some(false)) => {
+                            reject = Some("DinoOrderGroup remove (bAdd=false) has no dispatcher op".into());
+                            None
+                        }
+                        _ => { reject = Some("DinoOrderGroup_AddOrRemove missing groupIndex/DinoCharacter/bAdd".into()); None }
+                    }
+                } else if rpc_name.contains("DinoOrderGroup") || rpc_name.contains("SetDinoGroupName") {
+                    reject = Some("order-group clear/remove/name has no dispatcher op".into());
+                    None
                 } else if rpc_name.contains("UploadDino") {
-                    Some(R::UploadDino { key: arg_string(args), dino_id, now })
+                    match self.dino_id_of_guid_at(args, 0) {
+                        Some(dino_id) => {
+                            // Stock wire carries only the dino object; the
+                            // cluster key is derived from the live record.
+                            let key = self.dinos.dino(dino_id).map_or_else(
+                                || format!("dino#{dino_id}"),
+                                |d| {
+                                    let base = if d.name.is_empty() { d.species.clone() } else { d.name.clone() };
+                                    format!("{base}#{dino_id}")
+                                },
+                            );
+                            Some(R::UploadDino { key, dino_id, now })
+                        }
+                        None => { reject = Some("UploadDino: DownloadedDino guid unresolved".into()); None }
+                    }
                 } else if rpc_name.contains("DownloadDino") || rpc_name.contains("RequestDownloadDino") {
-                    Some(R::DownloadDino { key: arg_string(args), now })
+                    let key = arg_str_at(args, 0).filter(|s| !s.is_empty()).filter(|s| s.parse::<i32>().is_err())
+                        .or_else(|| {
+                            arg_i32_at(args, 0).and_then(|idx| {
+                                let mut keys: Vec<&String> = self.dinos.cluster.store.dinos.keys().collect();
+                                keys.sort();
+                                keys.get(idx.max(0) as usize).map(|k| (*k).clone())
+                            })
+                        });
+                    match key {
+                        Some(key) => Some(R::DownloadDino { key, now }),
+                        None => { reject = Some("DownloadDino: no uploaded dino at the wire index".into()); None }
+                    }
                 } else if rpc_name.contains("LoadUploadedDinos") {
                     Some(R::LoadUploadedDinos)
                 } else if rpc_name.contains("LoadUploadedCharacters") {
                     Some(R::LoadUploadedCharacters)
-                } else if rpc_name.contains("UploadCurrentCharacter") || rpc_name.contains("CharacterUpload") || rpc_name.contains("UploadCharater") {
-                    Some(R::UploadSurvivor { player_id: player, profile: Vec::new(), now })
-                } else if rpc_name.contains("DownloadPlayerCharacter") || rpc_name.contains("DownloadTransferredPlayer") || rpc_name.contains("TransferredPlayer") {
+                } else if rpc_name.contains("UploadCurrentCharacter") || rpc_name.contains("UploadCharater") || rpc_name.contains("CharacterUpload") {
+                    // Wire carries only InventoryComp (@0); the stored profile
+                    // is built from the player's real live inventory classes.
+                    let profile = self.inventories.get(&connection_id)
+                        .map(|inv| inv.inv.items.iter().map(|i| i.class_name.clone()).collect::<Vec<_>>().join("\n").into_bytes())
+                        .unwrap_or_default();
+                    Some(R::UploadSurvivor { player_id: player, profile, now })
+                } else if rpc_name.contains("DownloadTransferredPlayer") || rpc_name.contains("DownloadPlayerCharacter") {
+                    if let Some(id) = arg_i32_at(args, 0) {
+                        self.last_requested_spawn_point_id.insert(connection_id, id);
+                    }
+                    if let Some(region) = arg_i32_at(args, 1) {
+                        self.last_requested_spawn_region_index.insert(connection_id, region);
+                    }
                     Some(R::DownloadTransferredPlayer { player_id: player, now })
-                } else if rpc_name.contains("RenameDino") || rpc_name.contains("SetDinoGroupName") {
-                    Some(R::Rename { dino_id, name: arg_string(args) })
+                } else if rpc_name.contains("RenameDino") {
+                    let dino_id = self.dino_id_of_guid_at(args, 0).or_else(|| arg_item_id_at(args, 0));
+                    let name = arg_str_at(args, 1).or_else(|| arg_str_at(args, 0));
+                    match (dino_id, name) {
+                        (Some(dino_id), Some(name)) => Some(R::Rename { dino_id, name }),
+                        _ => { reject = Some("RenameDino missing dino/name".into()); None }
+                    }
                 } else {
                     None
                 };
-                match req {
-                    Some(r) => {
-                        let evs = self.dinos.handle(r);
-                        let n = evs.len() as u64;
-                        for e in evs {
-                            self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::DinoCluster(e)));
+                if let Some(reason) = reject {
+                    self.note_rejection(connection_id, rpc_name, &reason);
+                    0
+                } else {
+                    match req {
+                        Some(r) => {
+                            let evs = self.dinos.handle(r);
+                            let n = evs.len() as u64;
+                            for e in evs {
+                                self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::DinoCluster(e)));
+                            }
+                            n
                         }
-                        n
+                        None => 0,
                     }
-                    None => 0,
                 }
             }
             ServerRpcCategory::Other => 0,
@@ -772,6 +1543,7 @@ impl LiveDispatchers {
         self.events_emitted += events;
         events
     }
+
 
     /// Per-tick subsystem step (Stage 88.46): crafting queues + spoil lifetimes,
     /// turret fuel/targeting ticks, combat reloads + projectiles, baby maturation
@@ -783,8 +1555,57 @@ impl LiveDispatchers {
             events += u64::from(completed);
             events += u64::from(inv.tick_spoilage(dt, 1.0));
         }
-        for turret in self.structures.turrets.values_mut() {
-            let _ = turret.tick(dt, &[]);
+        // Stage 88.53: real live targets for turrets (was `&[]`, so turrets
+        // never acquired/fired). Candidates are every live combatant and dino;
+        // each turret's own range/targeting/team filters decide engagement
+        // (`targeting_matches` never targets its own team). `LiveDispatchers`
+        // has no occlusion query, so line-of-sight is asserted (range and
+        // targeting filters still apply exactly); dinos with the unknown
+        // `[0,0,0]` hydrated-nowhere location are skipped rather than
+        // falsely targeted at the origin.
+        if !self.structures.turrets.is_empty() {
+            let mut targets: Vec<ark_gameplay::structures_full::TurretTarget> = Vec::new();
+            for (id, state) in self.combat.players.iter() {
+                if state.combatant.dead {
+                    continue;
+                }
+                let team = self.tribes.tribe_of(*id as ark_gameplay::structures::PlayerId).unwrap_or(0);
+                targets.push(ark_gameplay::structures_full::TurretTarget::new(
+                    *id,
+                    ark_gameplay::structures_full::TargetCategory::PlayerOnFoot,
+                    team,
+                    state.combatant.position,
+                    true,
+                ));
+            }
+            for dino in self.dinos.dinos.iter() {
+                if dino.location == [0.0; 3] {
+                    continue;
+                }
+                let (category, team) = if dino.tamed {
+                    (
+                        ark_gameplay::structures_full::TargetCategory::TamedDino,
+                        i32::try_from(dino.tribe_id).unwrap_or(0),
+                    )
+                } else {
+                    (ark_gameplay::structures_full::TargetCategory::WildDino, 0)
+                };
+                targets.push(ark_gameplay::structures_full::TurretTarget::new(
+                    dino.id,
+                    category,
+                    team,
+                    ark_gameplay::Vec3::new(dino.location[0], dino.location[1], dino.location[2]),
+                    true,
+                ));
+            }
+            for turret in self.structures.turrets.values_mut() {
+                if matches!(
+                    turret.tick(dt, &targets),
+                    ark_gameplay::structures_full::FireDecision::Fired { .. }
+                ) {
+                    events += 1;
+                }
+            }
         }
         for e in self.combat.tick_reloads(now) {
             events += 1;
@@ -3515,13 +4336,37 @@ fn register_core_ark_net_classes(
 
     {
         let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
         udp.net.rpc_router.register(
             "ShooterPlayerController",
             "ServerRequestRespawnAtPoint",
-            move |ctx, _args| {
+            move |ctx, args| {
+                // Stage 88.53: preserve the real SpawnPointID (@0)/region (@1)
+                // in per-connection state (PendingRpc shape stays frozen for
+                // runtime.rs); the respawn consumer reads them via
+                // `connection_rpc_state`.
+                {
+                    let mut guard = st.lock().unwrap();
+                    let state = guard.entry(ctx.connection_id).or_default();
+                    record_respawn_at_point_state(state, args);
+                }
                 q.lock().unwrap().push_back(PendingRpc::ServerRequestRespawn {
                     connection_id: ctx.connection_id,
                 });
+                Ok(())
+            },
+        );
+    }
+
+    {
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterPlayerState",
+            "ServerRequestMySpawnPoints",
+            move |ctx, args| {
+                let mut guard = st.lock().unwrap();
+                let state = guard.entry(ctx.connection_id).or_default();
+                record_my_spawn_points_state(state, args);
                 Ok(())
             },
         );
