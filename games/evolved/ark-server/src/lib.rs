@@ -7,6 +7,7 @@
 //! Source RCON, 30 Hz UE 4.5 tick groups + timers, and byte-accurate `.ark` v9 persistence.
 
 pub mod boot;
+pub mod bp_rpc_bridge;
 pub mod cli;
 pub mod diag;
 pub mod gameplay_world;
