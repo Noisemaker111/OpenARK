@@ -17,13 +17,14 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { SSH_HOST } from "../../ark-render/tools/lib/ssh.ts";
 import { buildServerLibs, type ServerBuild } from "../../ark-render/tools/vps/live.ts";
 import { arkfixBits, cases, findCase, hex, ROOT, STOCK_TICK, type Side } from "./cases.ts";
 import { compare, verdictTable } from "./diff.ts";
 import { gateText, parityGate } from "./gate.ts";
 import { codeHash, HASH_V } from "./ledger.ts";
 import { parseProbe } from "./probe.ts";
-import { boxStatus, type CollectResult, collect, collected, down, follow, launch, OUT, owner, selectParityHost } from "./remote.ts";
+import { boxStatus, type CollectResult, collect, collected, down, follow, launch, OUT, owner, parityBuildEnv, selectParityHost } from "./remote.ts";
 import {
   buildRustServerOffBox,
   DEFAULT_RUST_PARITY_HOST,
@@ -150,14 +151,70 @@ function serverTreeFingerprint(): string {
   return h.digest("hex").slice(0, 24);
 }
 
+/** Marker line the `_build-libs` child prints its `ServerBuild` JSON on (Stage 120). */
+export const BUILD_LIBS_MARKER = "PARITY_BUILD_JSON";
+
+/** How a parity build runs on a non-default parity host: a fresh `_build-libs` child whose env forces
+ *  `ARK_SSH_HOST=<host>` (ssh.ts reads it at import, so setting it in this process would be too late),
+ *  guaranteeing the `.so` build/stage/upload lands on the launch host and never leaks to dev-box. */
+export function buildLibsChildSpec(host: string, libs?: string, base: Record<string, string | undefined> = process.env): { command: string; args: string[]; env: Record<string, string | undefined> } {
+  return { command: process.execPath, args: [import.meta.path, "_build-libs", libs ?? "", host], env: parityBuildEnv(host, base) };
+}
+
+/** The `ServerBuild` JSON from a `_build-libs` child's output (last marker line wins). */
+export function parseBuildLibsOutput(out: string): ServerBuild {
+  const lines = out.split(/\r?\n/).filter((l) => l.startsWith(`${BUILD_LIBS_MARKER} `));
+  if (!lines.length) throw new Error(`parity build child printed no ${BUILD_LIBS_MARKER} line:\n${out.trim().split("\n").slice(-20).join("\n")}`);
+  return JSON.parse(lines.at(-1)!.slice(BUILD_LIBS_MARKER.length + 1)) as ServerBuild;
+}
+
+async function buildLibsOnHost(libs: string | undefined, host: string, say: (s: string) => void): Promise<ServerBuild> {
+  const spec = buildLibsChildSpec(host, libs);
+  say(`building server libs on ${host} (ARK_SSH_HOST=${host})`);
+  return await new Promise<ServerBuild>((done, fail) => {
+    const p = spawn(spec.command, spec.args, { cwd: ROOT, env: spec.env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    let out = "";
+    let pending = "";
+    const pump = (src: NodeJS.ReadableStream, isErr: boolean) =>
+      src.on("data", (d) => {
+        const text = String(d);
+        if (isErr) {
+          for (const l of text.split(/\r?\n/)) if (l.trim()) say(l);
+          return;
+        }
+        out += text;
+        pending += text;
+        const lines = pending.split(/\r?\n/);
+        pending = lines.pop() ?? "";
+        for (const l of lines) if (l.trim() && !l.startsWith(`${BUILD_LIBS_MARKER} `)) say(l);
+      });
+    pump(p.stdout, false);
+    pump(p.stderr, true);
+    p.on("error", (e) => fail(new Error(`parity build child on ${host} failed to start: ${e.message}`)));
+    p.on("close", (code) => {
+      if (code !== 0) return fail(new Error(`parity build on ${host} failed (exit ${code}):\n${out.trim().split("\n").slice(-20).join("\n")}`));
+      try {
+        done(parseBuildLibsOutput(out));
+      } catch (e) {
+        fail(e);
+      }
+    });
+  });
+}
+
 /** Single-flight `buildServerLibs` within ONE worktree so two concurrent `parity run` processes from the
  *  exact same checkout don't race `rm -f target/release/libarkfix.so` in live.ts. Different worktrees have
- *  separate `target/parity/` and separate VPS `$WS` dirs and build 100% in parallel. */
-async function buildServerLibsSafe(libs: string | undefined, say: (s: string) => void): Promise<ServerBuild> {
+ *  separate `target/parity/` and separate VPS `$WS` dirs and build 100% in parallel. When `host` is given and
+ *  differs from this process's `SSH_HOST`, the build runs in a child with `ARK_SSH_HOST=<host>` (see
+ *  `buildLibsChildSpec`) and the single-flight lock/cache are per-host so two hosts never share artifacts. */
+async function buildServerLibsSafe(libs: string | undefined, say: (s: string) => void, host?: string): Promise<ServerBuild> {
+  const targetHost = host?.trim() || undefined;
+  if (targetHost && targetHost !== SSH_HOST) return buildLibsOnHost(libs, targetHost, say);
   if (libs) return buildServerLibs(libs);
   mkdirSync(OUT, { recursive: true });
-  const lockFile = resolve(OUT, "build.lock");
-  const lastFile = resolve(OUT, "last-build.json");
+  const suffix = targetHost && targetHost !== SSH_HOST ? `-${targetHost.replace(/[^a-zA-Z0-9_-]/g, "_")}` : "";
+  const lockFile = resolve(OUT, `build${suffix}.lock`);
+  const lastFile = resolve(OUT, `last-build${suffix}.json`);
   const fp = serverTreeFingerprint();
   let waited = false;
 
@@ -264,12 +321,15 @@ async function buildAndLaunch(plan: ParityRunPlan, opts: LaunchOpts, say: (s: st
     return targetHost;
   }
 
-  say(opts.libs ? `using prebuilt libs from ${opts.libs}` : "building arkfix + livemods (release) on the box");
-  const build = await buildServerLibsSafe(opts.libs, say);
-  plan.build = { arkfix: build.arkfix, livemods: build.livemods, hashes: { arkfix: build.hashes.arkfix!, livemods: build.hashes.livemods! } };
-  say(`built ${build.compiled}: arkfix ${plan.build.hashes.arkfix.slice(0, 12)} livemods ${plan.build.hashes.livemods.slice(0, 12)}`);
+  // Select the parity host BEFORE building (Stage 120): the resolved host (explicit `--host`, else the probed
+  // default `ark-contabo`) is propagated into `ARK_SSH_HOST` for the build, so built `.so` artifacts land on the
+  // same host `launch` copies them on — never on dev-box while the run launches on ark-contabo.
   const neededMaps = groupByBaseline(plan.cases).reduce((s, g) => s + g.length + 1, 0);
   const target = await selectParityHost(neededMaps, opts.host, say);
+  say(opts.libs ? `using prebuilt libs from ${opts.libs} on ${target.host}` : `building arkfix + livemods (release) on ${target.host}`);
+  const build = await buildServerLibsSafe(opts.libs, say, target.host);
+  plan.build = { arkfix: build.arkfix, livemods: build.livemods, hashes: { arkfix: build.hashes.arkfix!, livemods: build.hashes.livemods! } };
+  say(`built ${build.compiled}: arkfix ${plan.build.hashes.arkfix.slice(0, 12)} livemods ${plan.build.hashes.livemods.slice(0, 12)}`);
   await launch(plan, target.host);
   say(`${LAUNCHED} ${unitOf(plan.id)} on ${target.host}`);
   return target.host;
@@ -286,7 +346,10 @@ function launchDetached(plan: ParityRunPlan, opts: LaunchOpts) {
   mkdirSync(LAUNCHES, { recursive: true });
   writeFileSync(resolve(LAUNCHES, `${plan.id}.json`), JSON.stringify({ plan, opts }, null, 2));
   const out = openSync(launchLog(plan.id), "a");
-  const c = spawn(process.execPath, [import.meta.path, "_launch", plan.id], { cwd: ROOT, detached: true, stdio: ["ignore", out, out], windowsHide: true });
+  // An explicit `--host` propagates into the detached launcher's env too; with no explicit host the launcher still
+  // probes/selects first (falling back to dev-box when ark-contabo is unreachable) and propagates via its build child.
+  const env = opts.host ? parityBuildEnv(opts.host) : process.env;
+  const c = spawn(process.execPath, [import.meta.path, "_launch", plan.id], { cwd: ROOT, detached: true, stdio: ["ignore", out, out], windowsHide: true, env });
   c.unref();
   writeFileSync(resolve(LAUNCHES, `${plan.id}.pid`), String(c.pid));
 }
@@ -433,6 +496,16 @@ async function main(argv: string[]) {
     const host = await buildAndLaunch(plan, opts, (s) => console.log(`  ${s}`));
     console.log(`PARITY ${plan.id} STARTED on ${host} (unit ${unitOf(plan.id)}): ${caseLabel}`);
     process.exit(await followToEnd(plan.id, host, opts.reportOut));
+  }
+  if (sub === "_build-libs") {
+    // Child of `buildLibsOnHost` (Stage 120): spawned with `ARK_SSH_HOST=<parity host>` so this process's
+    // `SSH_HOST` IS the parity host and `buildServerLibs` builds/stages there; prints the build as JSON.
+    const libs = rest[0] || undefined;
+    const host = rest[1]?.trim();
+    if (host && host !== SSH_HOST) throw new Error(`_build-libs asked for host ${host} but ARK_SSH_HOST gave ${SSH_HOST}; refusing to build on the wrong host`);
+    const build = await buildServerLibsSafe(libs, (s) => console.error(s), host);
+    console.log(`${BUILD_LIBS_MARKER} ${JSON.stringify(build)}`);
+    return;
   }
   if (sub === "_launch") {
     // The detached launcher of `run --background` (launchDetached).

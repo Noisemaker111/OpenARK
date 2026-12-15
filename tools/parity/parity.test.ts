@@ -7,7 +7,7 @@ import { compare } from "./diff.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, caseArgs, measureScript, parseMeasure, parseSettle, peekScript, planRun, planStart, PROGRESS_LINE, ramSlots, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
+import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, buildLibsChildSpec, BUILD_LIBS_MARKER, caseArgs, measureScript, parseBuildLibsOutput, parseMeasure, parseSettle, peekScript, planRun, planStart, PROGRESS_LINE, ramSlots, requestText, resources, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
 import { buildStockVsRustReport, hasRustSide, parseEngineB, parseRustBootDiag, parseRustMeasure, parseRustStdout, RUST_COMPUTE_NEED, rustBuildScript, rustComputeArgs, rustResources, rustServerArgs } from "./rust-engine.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
@@ -238,6 +238,19 @@ describe("run plumbing", () => {
     expect(waveRoom(35726)).toBe(5);
     expect(waveRoom(35726, 4)).toBe(3);
     expect(caseArgs(["a", "--empty", "30", "b", "--keep", "--libs", "/x", "--host", "ark2", "c"])).toEqual(["a", "b", "c"]);
+  });
+  // Stage 120: a parity build for a non-default host runs in a child forced to that host via ARK_SSH_HOST.
+  test("build child spec propagates the resolved parity host into ARK_SSH_HOST (default and explicit)", () => {
+    for (const host of ["ark-contabo", "other-box"]) {
+      const spec = buildLibsChildSpec(host, undefined, { KEEP: "1", ARK_SSH_HOST: "dev-box" });
+      expect(spec.env.ARK_SSH_HOST).toBe(host);
+      expect(spec.env.KEEP).toBe("1");
+      expect(spec.args.slice(1)).toEqual(["_build-libs", "", host]);
+      expect(buildLibsChildSpec(host, "/srv/ark/libs").args).toContain("/srv/ark/libs");
+    }
+    const build = { arkfix: "/srv/ark/ws/live/x/libarkfix.so", livemods: "/srv/ark/ws/live/x/liblivemods.so", ark: "/srv/ark/ws/live/g/ark", hashes: {}, compiled: "compiled arkfix" };
+    expect(parseBuildLibsOutput(`noise\n${BUILD_LIBS_MARKER} ${JSON.stringify(build)}\n`)).toEqual(build);
+    expect(() => parseBuildLibsOutput("no marker here")).toThrow(/PARITY_BUILD_JSON/);
   });
   test("a side with its own tick rate boots at it and asks for it in the request", () => {
     const t = tickAtBoot("par-x-a", 30);
