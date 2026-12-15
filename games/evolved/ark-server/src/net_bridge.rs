@@ -458,6 +458,13 @@ pub struct LiveDispatchers {
     pub spawned_death_bags: HashSet<u64>,
     /// Owners with a `DeathBagSpawned` event seen but not yet flushed.
     pub spawned_death_bag_events: HashSet<u64>,
+    /// Stage 88.48: per-player spawn transform used to resolve a cryopod
+    /// release whose wire call omitted impact coords — `player_id ->
+    /// (location [x,y,z], yaw degrees)`. `live_world_sync` turns a missing
+    /// release point into the grounded 250 cm player-forward fallback via
+    /// [`crate::live_world_sync::cryo_release_fallback`]; producers without
+    /// a player transform leave it unset and the snapshot transform wins.
+    pub cryo_release_spawns: HashMap<u64, ([f32; 3], f32)>,
 }
 
 impl Default for LiveDispatchers {
@@ -498,6 +505,7 @@ impl LiveDispatchers {
             baseline_containers: HashMap::new(),
             spawned_death_bags: HashSet::new(),
             spawned_death_bag_events: HashSet::new(),
+            cryo_release_spawns: HashMap::new(),
         }
     }
 

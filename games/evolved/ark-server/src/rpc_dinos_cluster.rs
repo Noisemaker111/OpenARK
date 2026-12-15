@@ -27,7 +27,12 @@ pub enum DinoClusterRequest {
     ToggleMating { dino_id: u64, enabled: bool },
     Imprint { dino_id: u64, player_id: u64, care: ImprintCare, now: f64 },
     CryopodCapture { dino_id: u64, pod_id: u64, now: f64 },
-    CryopodRelease { pod_id: u64, player_id: u64, now: f64 },
+    /// `release_location`/`release_rotation`: explicit thrown impact point.
+    /// Legacy call shape without coords is `None`/`None`; the dispatcher /
+    /// `live_world_sync` resolves a grounded 250 cm player-forward fallback
+    /// (never `[0, 0, 0]`). Use [`DinoClusterRequest::cryopod_release_at`] to
+    /// build the explicit form directly.
+    CryopodRelease { pod_id: u64, player_id: u64, now: f64, release_location: Option<[f32; 3]>, release_rotation: Option<[f32; 3]> },
     BossTeleport { now: f64 },
     UploadSurvivor { player_id: u64, profile: Vec<u8>, now: f64 },
     UploadDino { key: String, dino_id: u64, now: f64 },
@@ -52,7 +57,7 @@ pub enum DinoClusterClientEvent {
     MatingToggled { dino_id: u64, enabled: bool },
     Imprinted { dino_id: u64, quality: f32 },
     CryopodCaptured { pod_id: u64, dropped_saddle: String },
-    CryopodReleased { pod_id: u64, dino_id: u64, spawned_unconscious: bool },
+    CryopodReleased { pod_id: u64, dino_id: u64, spawned_unconscious: bool, release_location: [f32; 3], release_rotation: [f32; 3] },
     BossTeleportStarted { at: f64 },
     UploadedSurvivor { player_id: u64 },
     UploadedDino { key: String },
@@ -79,6 +84,15 @@ pub struct DinoClusterRpcDispatcher {
 
 fn reject(reason: DinoClusterError) -> Vec<DinoClusterClientEvent> {
     vec![DinoClusterClientEvent::Rejected { reason: format!("{reason:?}") }]
+}
+
+impl DinoClusterRequest {
+    /// Explicit-impact cryopod release (Stage 88.48): `Some` coords are the
+    /// thrown impact point; the legacy [`Self::CryopodRelease`] with `None`s
+    /// needs a fallback resolved by the caller before dispatch.
+    pub const fn cryopod_release_at(pod_id: u64, player_id: u64, now: f64, release_location: [f32; 3], release_rotation: [f32; 3]) -> Self {
+        Self::CryopodRelease { pod_id, player_id, now, release_location: Some(release_location), release_rotation: Some(release_rotation) }
+    }
 }
 
 impl DinoClusterRpcDispatcher {
@@ -146,15 +160,22 @@ impl DinoClusterRpcDispatcher {
                     Err(e) => reject(e),
                 }
             }
-            DinoClusterRequest::CryopodRelease { pod_id, player_id, now } => {
+            DinoClusterRequest::CryopodRelease { pod_id, player_id, now, release_location, release_rotation } => {
                 let until = self.cryo_sickness_until.get(&player_id).copied().unwrap_or(0.0);
                 let pod = match self.pods.get_mut(&pod_id) { Some(p) => p, None => return reject(DinoClusterError::PodExpired) };
-                match release_cryopod(pod, until, now) {
+                // Missing wire coords (legacy path with no fallback resolved
+                // upstream): fall back to the snapshot's captured transform
+                // so the dino never respawns at `[0, 0, 0]` (Stage 88.48).
+                let snap_loc = pod.snapshot.as_ref().map(|s| s.dino.location).unwrap_or([0.0; 3]);
+                let snap_rot = pod.snapshot.as_ref().map(|s| s.dino.rotation).unwrap_or([0.0; 3]);
+                let loc = release_location.unwrap_or(snap_loc);
+                let rot = release_rotation.unwrap_or(snap_rot);
+                match release_cryopod_at(pod, until, now, loc, rot) {
                     Ok(rel) => {
                         self.cryo_sickness_until.insert(player_id, rel.player_cryo_sickness_until);
                         let dino_id = rel.dino.id;
                         self.dinos.push(rel.dino);
-                        vec![DinoClusterClientEvent::CryopodReleased { pod_id, dino_id, spawned_unconscious: rel.spawned_unconscious }]
+                        vec![DinoClusterClientEvent::CryopodReleased { pod_id, dino_id, spawned_unconscious: rel.spawned_unconscious, release_location: loc, release_rotation: rot }]
                     }
                     Err(e) => reject(e),
                 }
@@ -244,8 +265,18 @@ mod tests {
         svc.add_pod(Cryopod::new(9, 7));
         let ev = svc.handle(DinoClusterRequest::CryopodCapture { dino_id: 1, pod_id: 9, now: 0.0 });
         assert_eq!(ev, vec![DinoClusterClientEvent::CryopodCaptured { pod_id: 9, dropped_saddle: "Saddle_Rex".to_string() }]);
-        let ev = svc.handle(DinoClusterRequest::CryopodRelease { pod_id: 9, player_id: 7, now: 10.0 });
-        assert_eq!(ev, vec![DinoClusterClientEvent::CryopodReleased { pod_id: 9, dino_id: 1, spawned_unconscious: false }]);
+        let ev = svc.handle(DinoClusterRequest::cryopod_release_at(9, 7, 10.0, [150.0, 250.0, -50.0], [0.0, 90.0, 0.0]));
+        assert_eq!(ev, vec![DinoClusterClientEvent::CryopodReleased { pod_id: 9, dino_id: 1, spawned_unconscious: false, release_location: [150.0, 250.0, -50.0], release_rotation: [0.0, 90.0, 0.0] }]);
+        // `dino()` returns the first (captured) record; the released copy with
+        // the exact transform is the last matching entry.
+        assert_eq!(svc.dinos.iter().filter(|d| d.id == 1).map(|d| d.location).next_back(), Some([150.0, 250.0, -50.0]));
+        // Non-finite impact coords are rejected before the pod is consumed.
+        svc.add_pod(Cryopod::new(10, 7));
+        let mut d2 = rex(2); d2.location = [10.0, 20.0, 30.0]; svc.add_dino(d2);
+        let _ = svc.handle(DinoClusterRequest::CryopodCapture { dino_id: 2, pod_id: 10, now: 0.0 });
+        let ev = svc.handle(DinoClusterRequest::cryopod_release_at(10, 7, 20.0, [f32::NAN, 0.0, 0.0], [0.0; 3]));
+        assert!(matches!(ev[0], DinoClusterClientEvent::Rejected { .. }), "NaN release rejected: {ev:?}");
+        assert!(svc.pods[&10].snapshot.is_some(), "pod not consumed on non-finite reject");
         assert!(approx_svc(svc.cryo_sickness_until[&7], 310.0));
     }
     fn approx_svc(a: f64, b: f64) -> bool { (a - b).abs() < 1e-9 }
