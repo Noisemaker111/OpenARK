@@ -35,3 +35,4 @@ pub mod relevancy;
 pub mod replayout;
 pub mod server;
 pub mod stock_layouts;
+pub mod trace;

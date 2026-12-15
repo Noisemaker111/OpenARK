@@ -24,8 +24,10 @@ use ark_server_net::stock_layouts::{
     SHOOTER_PLAYER_CONTROLLER, StockClassSpec, StockNetGuidRegistry, stock_handles,
     stock_rpc_indices,
 };
+use ark_server_net::trace::NetTraceWriter;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -88,6 +90,9 @@ pub struct NetworkRuntime {
     pub rcon_rx: mpsc::Receiver<RconRequest>,
     pub rpc_queue: Arc<Mutex<VecDeque<PendingRpc>>>,
     pub client_rpc_state: Arc<Mutex<ClientRpcStateMap>>,
+    /// Per-connection stock post-join NetGUIDs (`AShooterPlayerController`, `AShooterPlayerState`,
+    /// `AShooterCharacter`, and attached Status/Inventory/Movement subobjects).
+    pub player_guids: HashMap<u32, PostJoinPlayerGuids>,
     pub stock_guids: StockNetGuidRegistry,
     pub world_singletons: WorldSingletonGuids,
     pub archetype_player_pawn: NetworkGuid,
@@ -148,6 +153,7 @@ impl NetworkRuntime {
             active_mods: active_mods.clone(),
             mod_names,
             battleye_enabled: battleye,
+            no_steam_auth: !battleye,
             active_event: Some("None".into()),
             ..HandshakeConfig::default()
         };
@@ -261,6 +267,7 @@ impl NetworkRuntime {
             rcon_rx,
             rpc_queue,
             client_rpc_state,
+            player_guids: HashMap::new(),
             stock_guids,
             world_singletons,
             archetype_player_pawn,
@@ -270,6 +277,20 @@ impl NetworkRuntime {
             archetype_game_state,
             game_state_guid,
         })
+    }
+
+    /// Attaches a structured JSONL wire tracer (`--net-trace <jsonl>`) to both the UDP game
+    /// server and the UDP A2S query responder.
+    pub fn attach_net_trace(&mut self, path: &Path) -> Result<(), String> {
+        let writer = NetTraceWriter::create(path)?;
+        self.udp.net.set_trace(Some(Arc::clone(&writer)));
+        self.a2s.set_trace(Some(writer));
+        Ok(())
+    }
+
+    /// Configures Goldberg / offline rig Steam-auth bypass on the live handshake config.
+    pub fn set_no_steam_auth(&mut self, enabled: bool) {
+        self.udp.net.config.no_steam_auth = enabled;
     }
 
     /// Spawns a joined player's complete stock UE 4.5 / ARK post-`NMT_Join` actor set

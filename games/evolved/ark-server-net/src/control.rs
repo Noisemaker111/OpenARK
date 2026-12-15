@@ -236,6 +236,89 @@ impl ControlMessage {
         }
     }
 
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Hello { .. } => "NMT_Hello",
+            Self::Welcome { .. } => "NMT_Welcome",
+            Self::Upgrade { .. } => "NMT_Upgrade",
+            Self::Challenge { .. } => "NMT_Challenge",
+            Self::Netspeed { .. } => "NMT_Netspeed",
+            Self::Login { .. } => "NMT_Login",
+            Self::Failure { .. } => "NMT_Failure",
+            Self::Join { .. } => "NMT_Join",
+            Self::JoinSplit { .. } => "NMT_JoinSplit",
+            Self::Skip { .. } => "NMT_Skip",
+            Self::Abort { .. } => "NMT_Abort",
+            Self::NetGuidAssign { .. } => "NMT_NetGUIDAssign",
+            Self::SecurityViolation { .. } => "NMT_BuildIdMismatch",
+            Self::ArkModInfo { .. } => "NMT_ArkModInfo",
+            Self::ArkTotalConversionInfo { .. } => "NMT_ArkTotalConversionInfo",
+            Self::BattlEye { .. } => "NMT_BattlEye",
+            Self::TinyTokenAck { .. } => "NMT_TinyTokenAck",
+            Self::BeaconWelcome => "NMT_BeaconWelcome",
+            Self::BeaconJoin { .. } => "NMT_BeaconJoin",
+            Self::BeaconAssignGuid { .. } => "NMT_BeaconAssignGUID",
+            Self::BeaconNetGuidAck { .. } => "NMT_BeaconNetGUIDAck",
+            Self::ActiveEvent { .. } => "NMT_ActiveEvent",
+            Self::WorldModifier { .. } => "NMT_WorldModifier",
+        }
+    }
+
+    pub fn trace_detail(&self) -> String {
+        match self {
+            Self::Hello {
+                is_little_endian,
+                client_info,
+                remote_network_version,
+                remote_network_features,
+                checksum_guid,
+                client_checksum,
+            } => format!(
+                "le={is_little_endian} min={remote_network_version} net={remote_network_features} build={client_checksum} guid={} info={client_info}",
+                checksum_guid.to_ark_hex()
+            ),
+            Self::Welcome { level_name, game_name } => {
+                format!("level={level_name} game={game_name}")
+            }
+            Self::Upgrade { remote_network_version, remote_network_features } => {
+                format!("min={remote_network_version} net={remote_network_features}")
+            }
+            Self::Challenge { client_id, challenge } => {
+                format!("ver={client_id} challenge={challenge}")
+            }
+            Self::Netspeed { net_speed } => format!("speed={net_speed}"),
+            Self::Login { client_response, request_url, unique_id, flags } => format!(
+                "url={request_url} uid={:?} resp_len={} flags={flags}",
+                unique_id.0,
+                client_response.len()
+            ),
+            Self::Failure { error_msg } => format!("error={error_msg}"),
+            Self::Join { join_token } => format!("token={join_token}"),
+            Self::JoinSplit { request_url, unique_id } => {
+                format!("url={request_url} uid={:?}", unique_id.0)
+            }
+            Self::Skip { package_index } => format!("pkg={package_index}"),
+            Self::Abort { ch_index } => format!("ch={ch_index}"),
+            Self::NetGuidAssign { net_guid, path } => format!("guid={} path={path}", net_guid.0),
+            Self::SecurityViolation { code } => format!("build={code}"),
+            Self::ArkModInfo { mod_name, mod_id, mod_guid } => {
+                format!("id={mod_id} name={mod_name} guid={}", mod_guid.to_ark_hex())
+            }
+            Self::ArkTotalConversionInfo { tc_name, tc_id, tc_guid } => {
+                format!("id={tc_id} name={tc_name} guid={}", tc_guid.to_ark_hex())
+            }
+            Self::BattlEye { payload } => format!("len={}", payload.len()),
+            Self::TinyTokenAck { token_bytes } => format!("len={}", token_bytes.len()),
+            Self::BeaconWelcome => String::new(),
+            Self::BeaconJoin { beacon_type } | Self::BeaconNetGuidAck { beacon_type } => {
+                format!("type={beacon_type}")
+            }
+            Self::BeaconAssignGuid { net_guid } => format!("guid={}", net_guid.0),
+            Self::ActiveEvent { event_name } => format!("event={event_name}"),
+            Self::WorldModifier { modifier } => format!("modifier={modifier}"),
+        }
+    }
+
     pub fn encode(&self, w: &mut BitWriter) {
         w.write_u8(self.opcode());
         match self {
@@ -467,6 +550,10 @@ pub struct HandshakeConfig {
     pub world_modifier: Option<String>,
     /// Emit `NMT_BattlEye (22)` after `NMT_Welcome` when BattlEye is enabled (`false` with `-NoBattlEye`).
     pub battleye_enabled: bool,
+    /// When true (`--no-steam-auth` / Goldberg rig mode), accept logins without Steam backend
+    /// ticket verification and synthesize a deterministic fallback SteamID if `UniqueNetIdRepl`
+    /// is missing or non-numeric.
+    pub no_steam_auth: bool,
     /// Optional server join password (checked against `ClientResponse` `<ticket>|||<password>` and `?Password=`).
     pub server_password: Option<String>,
     pub max_players: usize,
@@ -489,6 +576,7 @@ impl Default for HandshakeConfig {
             active_event: Some("None".into()),
             world_modifier: None,
             battleye_enabled: false,
+            no_steam_auth: false,
             server_password: None,
             max_players: 70,
             min_net_speed: ARK_MIN_NET_SPEED,
@@ -699,12 +787,19 @@ impl HandshakeDriver {
                         return out;
                     }
                 }
-                let Some(steam_id) = unique_id.as_steam_id() else {
-                    self.state = HandshakeState::Rejected;
-                    let reason = "A valid login was not provided.".to_string();
-                    out.push(HandshakeEvent::SendControl(ControlMessage::Failure { error_msg: reason.clone() }));
-                    out.push(HandshakeEvent::Disconnect { reason });
-                    return out;
+                let steam_id = match unique_id.as_steam_id() {
+                    Some(id) => id,
+                    None if cfg.no_steam_auth => {
+                        // Goldberg / offline rig fallback when UniqueNetIdRepl is absent or non-numeric.
+                        76561198000000000u64.saturating_add(self.client_id.unsigned_abs() as u64)
+                    }
+                    None => {
+                        self.state = HandshakeState::Rejected;
+                        let reason = "A valid login was not provided.".to_string();
+                        out.push(HandshakeEvent::SendControl(ControlMessage::Failure { error_msg: reason.clone() }));
+                        out.push(HandshakeEvent::Disconnect { reason });
+                        return out;
+                    }
                 };
 
                 self.steam_id = Some(steam_id);
