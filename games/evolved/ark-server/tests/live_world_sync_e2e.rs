@@ -23,9 +23,11 @@ use ark_mods_runtime::profiles::{ArkProfile, ArkTribe};
 use ark_server::LaunchConfig;
 use ark_server::gameplay_world::GameplayWorld;
 use ark_server::live_world_sync::{
-    cryo_release_fallback, flush_live_mutations_to_world, hydrate_live_dispatchers_from_world, hydrate_player_into_live,
+    OutboundClientEvent, cryo_release_fallback, emit_client_events, emit_queued_client_events, flush_live_mutations_to_world,
+    flush_tribes_to_dir, hydrate_live_dispatchers_from_world, hydrate_player_into_live,
 };
-use ark_server::net_bridge::LiveDispatchers;
+use ark_server::net_bridge::{LiveDispatchers, NetworkRuntime};
+use ark_server_net::server::PostJoinPlayerConfig;
 use ark_server::rpc_combat::CombatServerRpc;
 use ark_server::rpc_dinos_cluster::DinoClusterRequest;
 use ark_server::rpc_inventory::InventoryServerRpc;
@@ -810,3 +812,274 @@ impl HeadlessClient {
 
 #[allow(dead_code)]
 fn _unused(_: FullInventory, _: Rotator) {}
+
+/// Stage 88.58 strict zero-encode-failure proof (in-process `NetworkRuntime`):
+/// EVERY outbound `Client*` emitter category returns `true` through the real
+/// `send_stock_client_rpc` -> `ClassNetCache::encode_rpc` path (0 fallbacks),
+/// the un-shadowed `ServerRequestMySpawnPoints`/`ServerRequestDinoOrderGroups`
+/// reach `LiveDispatchers` over the real router/UDP packet path, and
+/// `flush_tribes_to_dir` persists tribe + TribeSocial state to `.arktribe`.
+#[test]
+fn every_outbound_client_rpc_encodes_with_exact_stock_params() {
+    use ark_gameplay::inventory::{ContainerSpoilPreset, PrimalItem};
+    use ark_gameplay::structures_full::Bed;
+    use ark_server::rpc_inventory::InventoryClientEvent as InvE;
+    use ark_server::rpc_structures::StructureClientEvent as StructE;
+
+    let mut srv = NetworkRuntime::bind(
+        "127.0.0.1",
+        0,
+        0,
+        0,
+        false,
+        String::new(),
+        "OpenARK Stage88.58 Test".into(),
+        "TheIsland".into(),
+        "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+        None,
+        10,
+        true,
+        false,
+        &[],
+    )
+    .expect("bind NetworkRuntime");
+
+    // Real handshake in-process (Hello/Login/Netspeed/Join -> PlayerJoined).
+    let peer: SocketAddr = "127.0.0.1:59058".parse().unwrap();
+    let mut client = NetConnection::new();
+    let mut t = 1.0f64;
+    client
+        .send_bunch(
+            ControlMessage::Hello {
+                is_little_endian: 1,
+                client_info: String::new(),
+                remote_network_version: srv.udp.net.config.network_version,
+                remote_network_features: srv.udp.net.config.network_features,
+                checksum_guid: Guid::ZERO,
+                client_checksum: 0,
+            }
+            .to_bunch(true),
+        )
+        .unwrap();
+    for (_, pkt) in client.flush_net(t) {
+        t += 0.01;
+        let (replies, _) = srv.udp.net.on_udp_packet(peer, &pkt, t).unwrap();
+        for (_, r) in replies {
+            let _ = client.received_packet(&r, t).unwrap();
+        }
+    }
+    client
+        .send_bunch(
+            ControlMessage::Login {
+                client_response: "OK".into(),
+                request_url: "TheIsland?Name=EncodeTester".into(),
+                unique_id: UniqueNetIdRepl::steam(76561198000005858),
+                flags: 0,
+            }
+            .to_bunch(false),
+        )
+        .unwrap();
+    client.send_bunch(ControlMessage::Netspeed { net_speed: 60_000 }.to_bunch(false)).unwrap();
+    client.send_bunch(ControlMessage::Join { join_token: 58 }.to_bunch(false)).unwrap();
+    let mut cid = None;
+    for (_, pkt) in client.flush_net(t) {
+        t += 0.01;
+        let (replies, evs) = srv.udp.net.on_udp_packet(peer, &pkt, t).unwrap();
+        for (_, r) in replies {
+            let _ = client.received_packet(&r, t).unwrap();
+        }
+        for ev in evs {
+            if let ark_server_net::server::ServerEvent::PlayerJoined { connection_id, .. } = ev {
+                cid = Some(connection_id);
+            }
+        }
+    }
+    let cid = cid.expect("PlayerJoined");
+    let guids = srv
+        .spawn_stock_post_join_player(&PostJoinPlayerConfig {
+            connection_id: cid,
+            steam_id: 76561198000005858,
+            player_id: 58,
+            player_name: "EncodeTester".into(),
+            tribe_name: "EncodeTribe".into(),
+            targeting_team: 50_058,
+            spawn_location: ark_server_net::bitstream::Vec3::new(10.0, 20.0, 96.0),
+            spawn_rotation: ark_server_net::bitstream::Rotator::ZERO,
+            max_health: 100.0,
+            current_health: 100.0,
+            max_inventory_weight: 200.0,
+            base_character_level: 1,
+            include_unique_id: true,
+        })
+        .expect("spawn post-join player");
+    srv.player_guids.insert(cid, guids);
+    let _ = srv.udp.net.tick_replicate(0.05, t + 0.05);
+
+    // Inherited lookup + loud arity failure (no silent zero-arg degrade).
+    assert!(
+        srv.send_stock_client_rpc(cid, guids.player_controller, "ShooterPlayerController", "ClientMessage", &[
+            PropValue::Str("hi".into()),
+            PropValue::Name(ark_server_net::bitstream::NetName::Dynamic { name: "Event".into(), number: 0 }),
+            PropValue::Float(6.0),
+        ])
+        .is_ok(),
+        "inherited PlayerController::ClientMessage must encode on ShooterPlayerController"
+    );
+    let bad = srv.send_stock_client_rpc(cid, guids.player_controller, "ShooterPlayerController", "ClientMessage", &[PropValue::Str("hi".into())]);
+    assert!(bad.is_err() && bad.as_ref().unwrap_err().contains("arity mismatch"), "1-arg ClientMessage must fail loudly: {bad:?}");
+
+    // Seed live state: combatant, inventory (armor-slot item), bed, structure actor.
+    let player = u64::from(cid.max(1));
+    {
+        use ark_gameplay::status::{CharacterStatus, STAT_COUNT, StatMultipliers, StatusSpeciesDefaults};
+        let status = CharacterStatus::new(StatusSpeciesDefaults::human_player(), [0; STAT_COUNT], false, &StatMultipliers::official_defaults());
+        let combatant = ark_gameplay::combat_full::Combatant::new(player, "EncodeTester", "Player", status);
+        srv.live.combat.register_player(combatant, ark_gameplay::combat_full::WeaponDef::simple_pistol(), 24, 100.0);
+    }
+    let mut inv = FullInventory::new(120, 300.0, ContainerSpoilPreset::PlayerOrGround);
+    inv.inv.add_item(PrimalItem::resource(0, "Thatch_C", 50, 100, 0.1), 1.0);
+    let item_id = inv.inv.items[0].id;
+    inv.armor[2] = Some(item_id);
+    srv.live.inventories.insert(cid, inv);
+    srv.live.structures.beds.insert(77, Bed::new(ark_gameplay::structures_full::BedKind::SimpleBed, TRIBE_ID, player));
+    srv.live.tribes.create_tribe(TRIBE_ID, "EncodeTribe", player, ark_gameplay::structures::TribeGovernance::default());
+    srv.live.tribes.add_member(TRIBE_ID, player, true, 10);
+    let struct_oid = ObjectId { index: 4242, generation: 0 };
+    let struct_guid = srv
+        .udp
+        .net
+        .spawn_actor(
+            "PrimalStructure",
+            srv.archetype_structure,
+            "EncodeStructure_4242",
+            ark_server_net::bitstream::Vec3::new(100.0, 0.0, 100.0),
+            ark_server_net::bitstream::Rotator::ZERO,
+        )
+        .expect("spawn structure actor");
+    srv.world_to_net_guid.insert(struct_oid, struct_guid);
+    srv.net_guid_to_world.insert(struct_guid, struct_oid);
+    srv.live.structure_world_ids.insert(77, struct_oid);
+
+    // EVERY outbound category must encode (emit returns true per event).
+    let pos = ark_gameplay::Vec3::new(10.0, 0.0, 100.0);
+    let events: Vec<OutboundClientEvent> = vec![
+        OutboundClientEvent::BpNotification("plain note".into()),
+        OutboundClientEvent::BpNotification("ClientDoMultiUse: wheel".into()),
+        OutboundClientEvent::BpNotification("ClientReceiveTribeLog:tribe=1001:line-1".into()),
+        OutboundClientEvent::BpNotification("ClientStartReceivingTribeLog:tribe=1001".into()),
+        OutboundClientEvent::BpNotification("ClientEndReceivingTribeLog:tribe=1001".into()),
+        OutboundClientEvent::BpNotification("ClientReceiveMyTribeOnlineList:tribe=1001:count=1:[7]".into()),
+        OutboundClientEvent::BpNotification("ClientGetMessageOfTheDay:hello survivors".into()),
+        OutboundClientEvent::BpNotification("ClientInviteToAlliance:alliance=3:name=Alpha:from=1001:to=1002".into()),
+        OutboundClientEvent::BpNotification("SendTribeInviteData:invite-payload".into()),
+        OutboundClientEvent::BpNotification("ClientSetArkTributeLimits:limitItems=true,limitDinos=false,limitCharacters=true,maxItems=10,maxDinos=20,maxCharacters=30,allowElementTransfer=true".into()),
+        OutboundClientEvent::BpNotification("ClientUploadedDinosLoaded:count=2;a;b".into()),
+        OutboundClientEvent::BpNotification("ClientUploadedCharactersLoaded:count=1;7".into()),
+        OutboundClientEvent::BpNotification("ClientDownloadDinoRequestFinished:success=true".into()),
+        OutboundClientEvent::BpNotification("ClientNotifyPaintFinished:PaintBatch { finished: true }".into()),
+        OutboundClientEvent::BpNotification("ClientShowPaintingUI:PaintingStarted { char_id: 7 }".into()),
+        OutboundClientEvent::BpNotification("PlayEmoteAnimation:EmotePlayed { emote_index: 7 }".into()),
+        OutboundClientEvent::Inventory(InvE::ItemAdded { id: item_id, class: "Thatch_C".into(), quantity: 50 }),
+        OutboundClientEvent::Inventory(InvE::ItemQuantityUpdated { id: item_id, quantity: 49 }),
+        OutboundClientEvent::Inventory(InvE::ItemRemoved { id: item_id }),
+        OutboundClientEvent::Inventory(InvE::EquipmentChanged { item_id }),
+        OutboundClientEvent::Inventory(InvE::HotbarChanged { slot: 0, item_id: Some(item_id) }),
+        OutboundClientEvent::Inventory(InvE::CraftQueueUpdated { entries: 2 }),
+        OutboundClientEvent::Inventory(InvE::CraftCompleted { instant: true }),
+        OutboundClientEvent::Inventory(InvE::FolderChanged { name: "Tools".into() }),
+        OutboundClientEvent::Inventory(InvE::RemoteInventoryOpened),
+        OutboundClientEvent::Inventory(InvE::Transferred { item_id, quantity: 4, to_remote: true }),
+        OutboundClientEvent::Structure(StructE::Placed { structure_id: 77 }),
+        OutboundClientEvent::Structure(StructE::Demolished { structure_id: 77, destroyed: vec![77], returned_items: vec![] }),
+        OutboundClientEvent::Structure(StructE::BedSpawnAllowed { structure_id: 77, player_id: player }),
+        OutboundClientEvent::Structure(StructE::FastTravelCompleted { player_id: player, from: 77, to: 78, dropped_at_origin: vec![] }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::WeaponFiredMulticast { player, weapon: "Pistol", pellets: 1 }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::ProjectileSpawned { id: 9, owner: player, pos }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::Explosion { pos, damage: 10.0, radius_cm: 300.0 }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::GrappleAttached { player, anchor: pos, rope_length_cm: 500.0 }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::HitNotify { attacker: player, target: player, damage: 12.0, instant_torpor: 0.0, over_time_torpor: 0.0, armor_durability_loss: 0.0 }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::Died { player, tribe_log_entry: "EncodeTester died".into() }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::Respawned { player }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::LevelUpApplied { player, stat: ark_gameplay::status::Stat::Health, new_level: 3 }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::OrderGroupSet { dino_id: 42, group: 2 }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::UploadedDino { key: "rex#42".into() }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::UploadedDinosListing { keys: vec!["a".into(), "b".into()] }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::UploadedCharactersListing { player_ids: vec![player] }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::DownloadedDino { key: "rex#42".into(), dino_id: 42 }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::ArkTributeLimits { no_tribute_downloads: true, allow_element_transfer: false }),
+    ];
+    let sent = emit_client_events(&mut srv, cid, &events, 30.0);
+    assert_eq!(sent, events.len(), "0 encode failures: every outbound emitter must return true ({sent}/{} encoded)", events.len());
+
+    // Un-shadowed over the real router: ServerRequestMySpawnPoints sent on
+    // the PlayerState channel queues a StockServerRpc (not a counter-only
+    // handler) and LiveDispatchers answers with the hydrated bed list.
+    srv.live.outbound.clear();
+    let ps_ch_idx = srv.udp.net.clients[&cid].actor_channels[&guids.player_state].ch_index;
+    let ps_layout = ark_server_net::stock_layouts::SHOOTER_PLAYER_STATE.build_rep_layout();
+    let ps_cache = find_gen_class("ShooterPlayerState").expect("gen ShooterPlayerState").build_inherited_class_net_cache();
+    let mut cpm = PackageMapClient::new();
+    let ccache = NetGuidCache::new();
+    let ps_ch = ActorChannel::new(ps_ch_idx, guids.player_state, &ps_layout);
+    let (bunch, _) = ps_ch
+        .build_rpc_bunch(&ps_cache, guids.player_state, "ServerRequestMySpawnPoints", &[PropValue::Int32(-1), PropValue::Object(NetworkGuid::INVALID)], &mut cpm, &ccache)
+        .expect("client encodes ServerRequestMySpawnPoints");
+    client.send_bunch(bunch).unwrap();
+    srv.rpc_queue.lock().unwrap().clear();
+    for (_, pkt) in client.flush_net(t + 1.0) {
+        let _ = srv.udp.net.on_udp_packet(peer, &pkt, t + 1.01).unwrap();
+    }
+    let queued: Vec<String> = srv
+        .rpc_queue
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| match r {
+            ark_server::net_bridge::PendingRpc::StockServerRpc { rpc_name, .. } => rpc_name.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert!(queued.iter().any(|n| n == "ServerRequestMySpawnPoints"), "un-shadowed spawn-points request must queue StockServerRpc, got {queued:?}");
+
+    // Runtime leg: handle_stock_rpc collects only the owned/tribe bed and
+    // the queued emit encodes ClientReceiveSpawnPoints on PlayerState.
+    srv.live.handle_stock_rpc(cid, "ServerRequestMySpawnPoints", &[PropValue::Int32(-1), PropValue::Object(NetworkGuid::INVALID)], 31.0);
+    assert_eq!(srv.live.pending_spawn_point_lists.get(&cid).cloned(), Some(vec![77]), "hydrated bed returned");
+    let emitted = emit_queued_client_events(&mut srv, cid, 31.0);
+    assert!(emitted >= 1, "spawn-points response emitted: {emitted}");
+
+    // Un-shadowed order groups: a tracked tamed dino yields a real refresh.
+    let mut dino = ark_gameplay::dinos_breeding_cluster::DinoRecord::new(42, "Para_Character_BP_C", ark_gameplay::dinos_breeding_cluster::Sex::Female);
+    dino.tamed = true;
+    dino.tribe_id = TRIBE_ID as u64;
+    dino.owner_player_id = player;
+    dino.ordering_group = 2;
+    srv.live.dinos.dinos.push(dino);
+    let n = srv.live.handle_stock_rpc(cid, "ServerRequestDinoOrderGroups", &[], 32.0);
+    assert!(n >= 1, "order-group request answered from live dinos");
+    let emitted = emit_queued_client_events(&mut srv, cid, 32.0);
+    assert!(emitted >= 1, "ClientRefreshDinoOrderGroup emitted: {emitted}");
+
+    // TribeSocial flush: rename + governance + log persist to .arktribe.
+    srv.live.tribes.tribes.get_mut(&TRIBE_ID).expect("tribe").name = "EncodeTribePrime".into();
+    srv.live.tribe_social.governments.insert(
+        TRIBE_ID,
+        ark_server::rpc_tribe_social::TribeGovernmentState { pin_code_mode: 1, dino_ownership_mode: 2, structure_ownership_mode: 1, dino_taming_mode: 0, dino_unclaim_admin_only: 1 },
+    );
+    for i in 0..5 {
+        srv.live.tribe_social.handle(
+            ark_server::rpc_tribe_social::TribeSocialRequest::AppendLog { tribe: TRIBE_ID, line: format!("flush-line-{i}") },
+            &mut srv.live.tribes,
+        );
+    }
+    let dir = temp_dir("tribe-flush");
+    let written = flush_tribes_to_dir(&srv.live, &dir).expect("flush tribes");
+    assert_eq!(written, 1);
+    let bytes = std::fs::read(dir.join(format!("{TRIBE_ID}.arktribe"))).expect(".arktribe written");
+    let parsed = ArkTribe::read(&bytes).expect(".arktribe parses");
+    assert_eq!(parsed.tribe_name().as_deref(), Some("EncodeTribePrime"), "tribe rename persisted");
+    assert_eq!(parsed.members_player_data_ids(), vec![player as u32], "membership persisted");
+    assert_eq!(parsed.tribe_log().len(), 5, "tribe log persisted: {:?}", parsed.tribe_log());
+    assert_eq!(parsed.set_government(), Some(true), "government persisted");
+    let _ = std::fs::remove_dir_all(&dir);
+}

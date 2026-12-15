@@ -631,6 +631,11 @@ pub struct LiveDispatchers {
     /// Replaces the old silent `.unwrap_or_default()` swallow: every rejected
     /// generic RPC is `eprintln!`ed here and counted in `handled_counts`.
     pub rejection_log: VecDeque<String>,
+    /// Stage 88.58: save directory for the `.arktribe` flush
+    /// ([`crate::live_world_sync::flush_tribes_to_dir`]); set by save paths
+    /// that own a directory, flushed alongside
+    /// [`crate::live_world_sync::flush_live_mutations_to_world`] when set.
+    pub tribe_save_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for LiveDispatchers {
@@ -680,6 +685,7 @@ impl LiveDispatchers {
             last_requested_spawn_region_index: HashMap::new(),
             pending_spawn_point_lists: HashMap::new(),
             rejection_log: VecDeque::new(),
+            tribe_save_dir: None,
         }
     }
 
@@ -1115,6 +1121,49 @@ impl LiveDispatchers {
             ));
             self.events_emitted += 1;
             return 1;
+        }
+
+        // Stage 88.58: `ServerRequestDinoOrderGroups` (no wire params) now
+        // reaches the live dispatchers (un-shadowed): answer with one real
+        // `ClientRefreshDinoOrderGroup` per distinct order group among the
+        // caller's tribe tamed dinos (selected group when none are tracked).
+        if rpc_name == "ServerRequestDinoOrderGroups" {
+            let tribe = self.tribes.tribe_of(player as ark_gameplay::structures::PlayerId);
+            let mut groups: Vec<u8> = self
+                .dinos
+                .dinos
+                .iter()
+                .filter(|d| {
+                    d.tamed
+                        && (d.owner_player_id == player
+                            || tribe.is_some_and(|t| t.max(0) as u64 == d.tribe_id))
+                })
+                .map(|d| d.ordering_group)
+                .collect();
+            groups.sort_unstable();
+            groups.dedup();
+            if groups.is_empty() {
+                groups.push(self.selected_order_groups.get(&connection_id).copied().unwrap_or(0));
+            }
+            let n = groups.len() as u64;
+            for g in groups {
+                let leader = self
+                    .dinos
+                    .dinos
+                    .iter()
+                    .filter(|d| d.tamed && d.ordering_group == g)
+                    .map(|d| d.id)
+                    .min()
+                    .unwrap_or(0);
+                self.outbound.push_back((
+                    connection_id,
+                    crate::live_world_sync::OutboundClientEvent::DinoCluster(
+                        crate::rpc_dinos_cluster::DinoClusterClientEvent::OrderGroupSet { dino_id: leader, group: g },
+                    ),
+                ));
+            }
+            self.events_emitted += n;
+            return n;
         }
 
         let events = match classify_server_rpc(rpc_name) {
@@ -2279,20 +2328,40 @@ impl NetworkRuntime {
         fn_name: &str,
         args: &[PropValue],
     ) -> Result<(), String> {
-        let spec = ark_server_net::gen_layouts::find_gen_class(class_name)
+        // Stage 88.58: walk the `gen_layouts` parent chain so inherited RPCs
+        // resolve (e.g. `PlayerController::ClientMessage` on
+        // `ShooterPlayerController`, `ShooterCharacter` RPCs on pawn BPs).
+        // Own-class entries win (stock override), then each ancestor in turn.
+        let mut spec = ark_server_net::gen_layouts::find_gen_class(class_name)
             .ok_or_else(|| format!("gen_layouts: unknown class {class_name}"))?;
-        let rpc = spec
-            .rpcs
-            .iter()
-            .find(|r| r.name == fn_name)
-            .ok_or_else(|| format!("gen_layouts: {class_name} has no RPC {fn_name}"))?;
+        let mut rpc = spec.rpcs.iter().find(|r| r.name == fn_name);
+        let mut hops = 0usize;
+        while rpc.is_none() && hops <= 64 {
+            hops += 1;
+            let Some(parent) = spec.super_class.and_then(ark_server_net::gen_layouts::find_gen_class) else {
+                break;
+            };
+            spec = parent;
+            rpc = spec.rpcs.iter().find(|r| r.name == fn_name);
+        }
+        let rpc = rpc.ok_or_else(|| format!("gen_layouts: {class_name} (incl. ancestors) has no RPC {fn_name}"))?;
         if gen_rpc_direction(rpc) == RpcDirection::Server {
             return Err(format!("gen_layouts: {fn_name} is a Server RPC, not Client/Multicast"));
         }
+        // Fail loudly on arity mismatch: never degrade a mismatched call into
+        // a zero-arg/default send (the old silent-drop seam, Stage 88.57).
+        // An explicitly empty `args` still fills type-correct defaults.
         let owned_args: Vec<PropValue>;
         let args: &[PropValue] = if args.is_empty() {
             owned_args = rpc.params.iter().map(|p| ark_server_net::gen_layouts::gen_param_prop_type(p).default_value()).collect();
             &owned_args
+        } else if args.len() != rpc.params.len() {
+            return Err(format!(
+                "gen_layouts: {class_name}::{fn_name} arity mismatch: expected {} params {:?}, got {} args",
+                rpc.params.len(),
+                rpc.params.iter().map(|p| p.name).collect::<Vec<_>>(),
+                args.len()
+            ));
         } else {
             args
         };
@@ -4423,21 +4492,10 @@ fn register_core_ark_net_classes(
         );
     }
 
-    {
-        let st = Arc::clone(&client_rpc_state);
-        udp.net.rpc_router.register(
-            "ShooterPlayerState",
-            "ServerRequestDinoOrderGroups",
-            move |ctx, _args| {
-                st.lock()
-                    .unwrap()
-                    .entry(ctx.connection_id)
-                    .or_default()
-                    .request_dino_order_groups_count += 1;
-                Ok(())
-            },
-        );
-    }
+    // Stage 88.58: no dedicated `ServerRequestDinoOrderGroups` registration —
+    // the counter-only handler here shadowed `LiveDispatchers`, which now
+    // answers with real `ClientRefreshDinoOrderGroup` emits (generic gen
+    // route above queues `StockServerRpc` -> `handle_stock_rpc`).
 
     {
         let q = Arc::clone(&rpc_queue);
@@ -4684,19 +4742,10 @@ fn register_core_ark_net_classes(
         );
     }
 
-    {
-        let st = Arc::clone(&client_rpc_state);
-        udp.net.rpc_router.register(
-            "ShooterPlayerState",
-            "ServerRequestMySpawnPoints",
-            move |ctx, args| {
-                let mut guard = st.lock().unwrap();
-                let state = guard.entry(ctx.connection_id).or_default();
-                record_my_spawn_points_state(state, args);
-                Ok(())
-            },
-        );
-    }
+    // Stage 88.58: no dedicated `ServerRequestMySpawnPoints` registration —
+    // the counter-only handler here shadowed `LiveDispatchers`, which now
+    // answers with the real hydrated bed list (generic gen route above
+    // queues `StockServerRpc` -> `handle_stock_rpc`).
 
     // 5. Legacy `smoke_client.rs` / `runtime.rs` compatibility routes on `PlayerPawnTest_Male_C`
     //    and `ShooterPlayerController`.
