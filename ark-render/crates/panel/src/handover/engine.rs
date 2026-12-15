@@ -460,6 +460,9 @@ pub struct RustServerLaunchSpec {
     pub save_out: Option<PathBuf>,
     pub config_dir: Option<PathBuf>,
     pub steam_id: Option<u64>,
+    /// Panel handover state dir (`site.state_dir`): passed as `--state-dir` so `ark-server`
+    /// polls `live-reconnect.txt` / `handover-players.req` / `handover-thaw.req` there.
+    pub state_dir: Option<PathBuf>,
 }
 
 impl RustServerLaunchSpec {
@@ -503,6 +506,7 @@ impl RustServerLaunchSpec {
             save_out: Some(save_path),
             config_dir,
             steam_id: None,
+            state_dir: Some(c.map_dir(&info.map)),
         })
     }
 
@@ -560,6 +564,7 @@ impl RustServerLaunchSpec {
             save_out: Some(save_path),
             config_dir,
             steam_id: None,
+            state_dir: Some(tm.state_dir.clone()),
         }
     }
 
@@ -618,6 +623,12 @@ impl RustServerLaunchSpec {
         {
             args.push("--steam-id".into());
             args.push(sid.to_string());
+        }
+        if let Some(ref dir) = self.state_dir
+            && !dir.as_os_str().is_empty()
+        {
+            args.push("--state-dir".into());
+            args.push(dir.display().to_string());
         }
         args
     }
@@ -1249,6 +1260,7 @@ mod tests {
             save_out: Some(PathBuf::from("/srv/ark/server/ShooterGame/Saved/TestMap_rt/TheIsland.ark")),
             config_dir: Some(PathBuf::from("/srv/ark/server/ShooterGame/Saved/TestMap_rt/Config/LinuxServer")),
             steam_id: Some(90200012345678901),
+            state_dir: Some(PathBuf::from("/srv/ark/testmaps/rt")),
         };
         let argv = spec.build_args(Some(Path::new("/srv/ark/testmaps/rt/handover")));
         assert_eq!(argv[0], "TheIsland?listen");
@@ -1291,6 +1303,11 @@ mod tests {
             Some("/srv/ark/server/ShooterGame/Saved/TestMap_rt/Config/LinuxServer")
         );
         assert_eq!(flag_val("--steam-id").as_deref(), Some("90200012345678901"));
+        assert_eq!(
+            flag_val("--state-dir").as_deref(),
+            Some("/srv/ark/testmaps/rt"),
+            "ark-server must receive the panel state dir for handover polling"
+        );
     }
 
     #[test]

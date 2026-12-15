@@ -1088,3 +1088,80 @@ fn server_move_rotation_rpcs_encode_decode_bit_exact_stock_layouts() {
     assert_eq!(stock_rpc_indices::SERVER_MOVE_WITH_ROTATION, 15);
     assert_eq!(stock_rpc_indices::SERVER_MOVE_ONLY_ROTATION, 14);
 }
+
+#[test]
+fn client_travel_and_run_local_console_command_encode_decode_stock_wire() {
+    use ark_server_net::bitstream::BitReader;
+
+    // Stock v361.7 indices/flags (stock-layouts-summary.txt:410,522).
+    let cache = SHOOTER_PLAYER_CONTROLLER.build_class_net_cache();
+    assert_eq!(cache.index_of("ClientTravelInternal"), Some(82));
+    assert_eq!(cache.get_by_index(82).unwrap().flags, 0x0182_0cc0);
+    assert_eq!(cache.get_by_index(82).unwrap().name, "ClientTravelInternal");
+    assert_eq!(cache.index_of("ClientRunLocalConsoleCommand"), Some(195));
+    assert_eq!(cache.get_by_index(195).unwrap().flags, 0x0102_0cc0);
+    assert_eq!(cache.get_by_index(195).unwrap().name, "ClientRunLocalConsoleCommand");
+    assert_eq!(stock_rpc_indices::CLIENT_TRAVEL_INTERNAL, 82);
+    assert_eq!(stock_rpc_indices::CLIENT_RUN_LOCAL_CONSOLE_COMMAND, 195);
+
+    let cases: Vec<(&str, Vec<PropValue>)> = vec![
+        (
+            "ClientRunLocalConsoleCommand",
+            vec![
+                PropValue::Str("arkmods reconnect 203.0.113.7:7777|27015|joinpw".into()),
+                PropValue::Bool(false),
+            ],
+        ),
+        (
+            "ClientTravelInternal",
+            vec![
+                PropValue::Str("203.0.113.7:7777?Password=joinpw".into()),
+                PropValue::Byte(0),
+                PropValue::Bool(false),
+                PropValue::Struct(vec![
+                    PropValue::Int32(0),
+                    PropValue::Int32(0),
+                    PropValue::Int32(0),
+                    PropValue::Int32(0),
+                ]),
+            ],
+        ),
+        (
+            "ClientTravelInternal",
+            vec![
+                PropValue::Str("203.0.113.7:7777".into()),
+                PropValue::Byte(1),
+                PropValue::Bool(true),
+                PropValue::Struct(vec![
+                    PropValue::Int32(-559030611),
+                    PropValue::Int32(1111111111),
+                    PropValue::Int32(-2_000_000_000),
+                    PropValue::Int32(42),
+                ]),
+            ],
+        ),
+    ];
+
+    for (name, args) in &cases {
+        let idx = cache.index_of(name).unwrap();
+        let mut pm = PackageMapClient::new();
+        let guids = NetGuidCache::new();
+        let (_, bits) = cache.encode_rpc(name, args, &mut pm, &guids).unwrap();
+        let mut pm2 = PackageMapClient::new();
+        let mut g2 = NetGuidCache::new();
+        let mut r = BitReader::new(bits.as_bytes(), bits.num_bits()).unwrap();
+        let dec = cache.decode_rpc(&mut r, &mut pm2, &mut g2).unwrap();
+        assert_eq!(dec.function_name, *name);
+        assert_eq!(dec.field_net_index, idx);
+        assert_eq!(dec.args, *args, "{name} args must round-trip bit-exact");
+        assert!(r.at_end(), "{name}: trailing bits after decode");
+    }
+
+    // The ark-net layout dump export carries both names for cross-decoder parity.
+    let dump = export_ark_net_layout_dump();
+    assert!(dump.contains("ClientTravelInternal"), "layout dump missing ClientTravelInternal");
+    assert!(
+        dump.contains("ClientRunLocalConsoleCommand"),
+        "layout dump missing ClientRunLocalConsoleCommand"
+    );
+}

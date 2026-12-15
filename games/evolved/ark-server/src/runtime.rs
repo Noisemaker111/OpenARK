@@ -17,6 +17,7 @@ use ark_server_net::replayout::PropValue;
 use ark_server_net::server::{PostJoinPlayerConfig, ServerEvent};
 use ark_world::store::{ObjectId, ObjectKind};
 use ark_world::{TickGroup, TickHandler, TickId, TimerHandle, World};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,6 +32,61 @@ use crate::gameplay_world::{
 use crate::net_bridge::{PendingRpc, combine_item_id, split_item_id};
 use crate::physics_bridge::PhysicsWorld;
 use crate::smoke_client::{SmokeReport, run_smoke_client};
+
+#[path = "handover_hook.rs"]
+pub mod handover_hook;
+
+use handover_hook::{HandoverHook, ReconnectTarget};
+
+/// True for an inbound `arkmods ...` command (OpenARK payload client traffic).
+fn is_arkmods_command(text: &str) -> bool {
+    let t = text.trim();
+    t.len() >= 7
+        && t[..7].eq_ignore_ascii_case("arkmods")
+        && (t.len() == 7 || t.as_bytes()[7].is_ascii_whitespace())
+}
+
+/// Builds `ark_contracts::handover::PlayerSnap`s for every connected player.
+fn build_player_snaps(gameplay: &GameplayWorld, world: &World) -> Vec<ark_contracts::handover::PlayerSnap> {
+    gameplay
+        .players
+        .values()
+        .map(|p| {
+            let (riding_class, ride_items) = match p.mounted_dino {
+                Some(dino) => {
+                    let class = world
+                        .objects()
+                        .class_of(dino)
+                        .map(|c| world.names().resolve(c))
+                        .unwrap_or_default();
+                    let items = gameplay
+                        .inventories
+                        .get(&dino)
+                        .map(|inv| inv.items.len() as u32)
+                        .unwrap_or(0);
+                    (class, items)
+                }
+                None => (String::new(), 0),
+            };
+            let items: Vec<(String, i32)> = p
+                .inventory
+                .items
+                .iter()
+                .map(|it| (it.class_name.clone(), it.quantity as i32))
+                .collect();
+            handover_hook::player_snap(
+                p.steam_id,
+                &p.player_name,
+                [p.movement.location.x, p.movement.location.y, p.movement.location.z],
+                p.status.character_level(),
+                p.status.current_values[0] > 0.0,
+                &riding_class,
+                ride_items,
+                &items,
+            )
+        })
+        .collect()
+}
 
 /// Final runtime summary returned when the server shuts down cleanly.
 #[derive(Clone, Debug)]
@@ -382,6 +438,12 @@ impl BootedServer {
         let mut stop_requested = false;
         let mut tick_num = 0u64;
 
+        // Seamless-handover hook (`ark_contracts::handover`): polled every ~100 ms when a
+        // `--state-dir` (or `--standby-dir` parent) is configured.
+        let handover_state_dir = self.launch.resolved_state_dir();
+        let mut handover_hook = HandoverHook::new();
+        let mut handover_game_paused = false;
+
         while !stop_requested {
             if let Some(max) = effective_max_ticks
                 && tick_num >= max
@@ -403,6 +465,9 @@ impl BootedServer {
                 .as_mut()
                 .expect("live network bound")
                 .poll_and_tick(dt_secs, sim_now)?;
+            // While a seamless handover is paused, packets still flush outbound (the
+            // reconnect RPCs) but nothing inbound reaches the world.
+            let net_events = if handover_game_paused { Vec::new() } else { net_events };
             for ev in net_events {
                 match ev {
                     ServerEvent::PlayerJoined {
@@ -429,6 +494,7 @@ impl BootedServer {
                 .as_ref()
                 .expect("live network bound")
                 .drain_rpcs();
+            let pending_rpcs = if handover_game_paused { Vec::new() } else { pending_rpcs };
             for rpc in pending_rpcs {
                 self.dispatch_pending_rpc(rpc, sim_now)?;
             }
@@ -447,6 +513,72 @@ impl BootedServer {
                 if should_exit {
                     stop_requested = true;
                 }
+            }
+
+            // 3b. Seamless-handover hook (every ~100 ms at 30 Hz): answer panel player-snapshot
+            // requests, tell clients to reconnect on `live-reconnect.txt`, pause inbound game
+            // input one pass later, and resume on `handover-thaw.req`/timeout.
+            if tick_num.is_multiple_of(3)
+                && let Some(ref state_dir) = handover_state_dir
+            {
+                // `ServerProcessNetExecCommand` arkmods traffic is recorded per-connection
+                // by net_bridge, not queued as RPCs: harvest it into `arkmods_capable`.
+                let exec_capable: Vec<u32> = self
+                    .gameplay
+                    .players
+                    .keys()
+                    .copied()
+                    .filter(|&cid| {
+                        self.network
+                            .as_ref()
+                            .and_then(|net| net.connection_rpc_state(cid))
+                            .is_some_and(|st| st.exec_commands.iter().any(|c| is_arkmods_command(c)))
+                    })
+                    .collect();
+                for cid in exec_capable {
+                    if let Some(p) = self.gameplay.players.get_mut(&cid) {
+                        p.arkmods_capable = true;
+                    }
+                }
+
+                let snaps = build_player_snaps(&self.gameplay, &self.world);
+                let capable: HashSet<u64> = self
+                    .gameplay
+                    .players
+                    .values()
+                    .filter(|p| p.arkmods_capable)
+                    .map(|p| p.steam_id)
+                    .collect();
+                let outcome = handover_hook.poll(state_dir, &snaps, &capable, |snap, target| {
+                    let Some(cid) = self
+                        .gameplay
+                        .players
+                        .values()
+                        .find(|p| p.steam_id == snap.id)
+                        .map(|p| p.connection_id)
+                    else {
+                        return false;
+                    };
+                    let Some(ref mut net) = self.network else {
+                        return false;
+                    };
+                    let Some(guids) = net.player_guids.get(&cid).copied() else {
+                        return false;
+                    };
+                    match target {
+                        ReconnectTarget::Console { line } => net.udp.net.send_client_run_local_console_command(
+                            cid,
+                            guids.player_controller,
+                            &format!("arkmods reconnect {line}"),
+                            false,
+                        ),
+                        ReconnectTarget::Travel { url } => {
+                            net.udp.net.send_client_travel(cid, guids.player_controller, url, 0, false, [0; 4])
+                        }
+                    }
+                    .is_ok()
+                });
+                handover_game_paused = outcome.game_paused;
             }
 
             // 4. Step simulation: either Stage-105 live WorldParityProbe or standard UE 4.5 tick groups.
@@ -562,6 +694,16 @@ impl BootedServer {
             let _ = fired_bp_timers;
 
             self.sync_live_state_to_net();
+
+            // While paused for handover, hide this server from the query port (no players,
+            // no old Steam `OWNINGID` for clients to reconnect to) until the thaw/swap.
+            if handover_game_paused
+                && let Some(ref net) = self.network
+                && let Ok(mut guard) = net.a2s.state().write()
+            {
+                guard.players.clear();
+                guard.server_steam_id = 0;
+            }
 
             if self.gameplay.save_requested {
                 self.gameplay.save_requested = false;
@@ -1400,6 +1542,11 @@ impl BootedServer {
                 message,
                 send_mode,
             } => {
+                if is_arkmods_command(&message)
+                    && let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                {
+                    p.arkmods_capable = true;
+                }
                 let (sender, tribe_name, steam_id, team_id) = self
                     .gameplay
                     .players
@@ -1864,6 +2011,13 @@ impl BootedServer {
                 let mut parts = command.split_whitespace();
                 let verb = parts.next().unwrap_or("").to_ascii_lowercase();
                 match verb.as_str() {
+                    // OpenARK payload capability probe (`arkmods hello|cap|have ...`):
+                    // accept cleanly and remember the client for handover reconnects.
+                    "arkmods" => {
+                        if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                            p.arkmods_capable = true;
+                        }
+                    }
                     "saveworld" => {
                         let _ = net;
                         self.persist_world_and_profiles_to_disk();
@@ -2655,4 +2809,20 @@ fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), String>
     std::fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, path)
         .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_arkmods_command;
+
+    #[test]
+    fn arkmods_command_detection_requires_the_word() {
+        assert!(is_arkmods_command("arkmods hello"));
+        assert!(is_arkmods_command("arkmods cap 1"));
+        assert!(is_arkmods_command("ARKMODS"));
+        assert!(is_arkmods_command("  arkmods have 3  "));
+        assert!(!is_arkmods_command("arkmodsmith"));
+        assert!(!is_arkmods_command("say arkmods hello"));
+        assert!(!is_arkmods_command(""));
+    }
 }
