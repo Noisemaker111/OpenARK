@@ -210,11 +210,6 @@ pub fn parse_since(s: &str, now: u64) -> Result<u64, String> {
     Ok(now.saturating_sub(secs))
 }
 
-/// Stored lines received at or after `since`, newest first.
-pub fn read(dir: &Path, since: u64, crash_only: bool, limit: usize) -> Vec<Value> {
-    read_filtered(dir, since, crash_only, None, limit)
-}
-
 /// Stored lines received at or after `since`, optionally filtered to one `install_id`, newest first.
 pub fn read_filtered(dir: &Path, since: u64, crash_only: bool, install: Option<&str>, limit: usize) -> Vec<Value> {
     let first = day_name(since);
