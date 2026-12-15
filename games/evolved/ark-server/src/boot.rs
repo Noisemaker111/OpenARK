@@ -19,18 +19,18 @@ use ark_handover::gate::{
 };
 use ark_handover::now_unix_ms;
 use ark_handover::parity_probe::{
-    DINO_FLAG_CARNIVORE, DINO_FLAG_DEATH_LOOT, DINO_FLAG_FLYER, DINO_FLAG_WATER,
-    META_DRAG_WEIGHT_PREFIX, META_FLAGS_PREFIX, META_LEVEL_STRUCTURES, META_SPEED_PREFIX,
+    DINO_FLAG_CARNIVORE, DINO_FLAG_DEATH_LOOT, DINO_FLAG_FLYER, DINO_FLAG_UNDERGROUND,
+    DINO_FLAG_WATER, META_DRAG_WEIGHT_PREFIX, META_FLAGS_PREFIX, META_LEVEL_STRUCTURES,
+    META_SPEED_PREFIX,
 };
 use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::ini::{EngramOverrideIndex, ServerConfig};
 use ark_mods_runtime::pgd::PrimalGameDataStack;
-use ark_mods_runtime::vfs::VirtualFs;
+use ark_mods_runtime::vfs::{VfsLayer, VfsSource, VirtualFs};
 use ark_native_diag::boot_diag::{PhaseStatus, SaveDiffEvent, Severity, UnhandledKind};
 use ark_native_diag::thunk_census::CensusBuilder;
 use ark_package::Package;
 use ark_package::props::{RF_CLASS_DEFAULT_OBJECT, Value as PkgValue};
-use ark_physics::channel::CollisionFilter;
 use ark_physics::geometry::{GeometryStore, ShapeId};
 use ark_physics::math::Transform as PhysTransform;
 use ark_physics::package::extract_package_collision;
@@ -146,6 +146,10 @@ impl BootedServer {
                     vfs_notes.push(format!("base_content: {e}"));
                 }
             }
+            // Official DLC maps located under `ShooterGame/Content/Mods/<MapDir>` (e.g. Ragnarok,
+            // TheCenter, Valguero, CrystalIsles, LostIsland, FjordurOfficial) are skipped by
+            // `mount_base_dir` so Workshop mods stay isolated; mount the active map's own DLC dir.
+            base_files += mount_dlc_map_dir(&mut vfs, content_dir, &launch.map_name);
             if let Some(shooter_game) = content_dir.parent() {
                 let seek_free = shooter_game.join("SeekFreeContent");
                 if seek_free.is_dir()
@@ -846,6 +850,181 @@ fn load_ini_bundle(launch: &LaunchConfig) -> ServerConfig {
     ServerConfig::from_ini_texts(&gus, &game, engine.as_deref())
 }
 
+/// Mounts an official DLC map directory under `ShooterGame/Content/Mods/<MapFolder>` (e.g.
+/// `Ragnarok`, `TheCenter`, `Valguero`, `CrystalIsles`, `LostIsland`, `FjordurOfficial`)
+/// into `vfs` as `VfsLayer::BaseContent` so its `.umap` submaps, spawners, and custom `.uasset`
+/// Blueprints resolve identically to `Content/Maps/*` DLCs.
+fn mount_dlc_map_dir(vfs: &mut VirtualFs, content_dir: &std::path::Path, map_name: &str) -> usize {
+    let mut mounted = 0usize;
+    let mut seen_dirs: HashSet<String> = HashSet::new();
+    for pfx in map_content_prefixes(map_name) {
+        let Some(rest) = pfx.strip_prefix("/Game/Mods/") else {
+            continue;
+        };
+        let folder = rest.trim_matches('/');
+        if folder.is_empty() || folder.contains('/') || !seen_dirs.insert(folder.to_ascii_lowercase())
+        {
+            continue;
+        }
+        let dlc_dir = content_dir.join("Mods").join(folder);
+        if !dlc_dir.is_dir() {
+            continue;
+        }
+        let mut stack = vec![PathBuf::new()];
+        while let Some(rel) = stack.pop() {
+            let dir = dlc_dir.join(&rel);
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for item in rd.flatten() {
+                let name = item.file_name().to_string_lossy().into_owned();
+                let next_rel = rel.join(&name);
+                let full = item.path();
+                if let Ok(meta) = item.metadata() {
+                    if meta.is_dir() {
+                        stack.push(next_rel);
+                    } else if meta.is_file() {
+                        let rel_slash = next_rel.to_string_lossy().replace('\\', "/");
+                        let vpath = format!("/Game/Mods/{folder}/{rel_slash}");
+                        vfs.insert(&vpath, VfsLayer::BaseContent, VfsSource::Disk(full), meta.len());
+                        mounted += 1;
+                    }
+                }
+            }
+        }
+    }
+    mounted
+}
+
+/// Pre-validates cooked `UBodySetup` `PhysXPC` `FFormatContainer` headers before handing `bytes`
+/// to `ark_physics::package::extract_package_collision` so a malformed/non-standard cooked
+/// `PhysXPC` bulk header (e.g. Genesis `Persistent_Ocean.umap` `num_convex = 0x2C9DCB70`) is
+/// skipped cleanly instead of aborting on a multi-gigabyte `Vec::with_capacity`.
+fn package_has_safe_physx_headers(bytes: &[u8]) -> bool {
+    let Ok(pkg) = Package::read(bytes) else {
+        return true;
+    };
+    const BULKDATA_PAYLOAD_AT_END_OF_FILE: u32 = 0x0001;
+    const BULKDATA_FORCE_INLINE_PAYLOAD: u32 = 0x0040;
+    const BULKDATA_STORE_IN_SEPARATE_FILE: u32 = 0x0100;
+    const MAX_SANE_CONVEX: i32 = 4096;
+
+    for exp in &pkg.exports {
+        if !pkg.class_of(exp).eq_ignore_ascii_case("BodySetup") {
+            continue;
+        }
+        let Ok(data) = pkg.export_data(bytes, exp) else {
+            continue;
+        };
+        let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags) else {
+            continue;
+        };
+        let mut r = ue_archive::Reader::new(body.native);
+        if r.remaining() < 20 {
+            continue;
+        }
+        if r.bytes(16).is_err() {
+            continue;
+        }
+        let Ok(b_cooked) = r.u32() else {
+            continue;
+        };
+        if b_cooked == 0 || r.remaining() < 8 {
+            continue;
+        }
+        let _ = r.u32();
+        let Ok(num_formats) = r.i32() else {
+            continue;
+        };
+        if !(0..=32).contains(&num_formats) {
+            return false;
+        }
+        for _ in 0..num_formats {
+            let Ok(fmt_ref) = r.name() else {
+                return false;
+            };
+            let fmt_name = pkg.name(fmt_ref);
+            let Ok(flags) = r.u32() else {
+                return false;
+            };
+            let Ok(elem_count) = r.i32() else {
+                return false;
+            };
+            let Ok(size_on_disk) = r.i32() else {
+                return false;
+            };
+            let Ok(offset_in_file) = (if pkg.summary.file_version_ue4 >= 0xc6 {
+                r.i64()
+            } else {
+                r.i32().map(i64::from)
+            }) else {
+                return false;
+            };
+            if elem_count <= 0 || size_on_disk <= 0 {
+                continue;
+            }
+            let size = size_on_disk as usize;
+            let bulk: &[u8] = if (flags & BULKDATA_STORE_IN_SEPARATE_FILE) != 0 {
+                &[]
+            } else if (flags & BULKDATA_PAYLOAD_AT_END_OF_FILE) != 0
+                && (flags & BULKDATA_FORCE_INLINE_PAYLOAD) == 0
+            {
+                let bulk_base = pkg.summary.bulk_data_start();
+                let abs_off = if offset_in_file < bulk_base {
+                    bulk_base.saturating_add(offset_in_file)
+                } else {
+                    offset_in_file
+                };
+                let Ok(start) = usize::try_from(abs_off) else {
+                    return false;
+                };
+                match bytes.get(start..start.saturating_add(size)) {
+                    Some(s) => s,
+                    None => return false,
+                }
+            } else {
+                match r.bytes(size) {
+                    Ok(s) => s,
+                    Err(_) => return false,
+                }
+            };
+            if fmt_name.eq_ignore_ascii_case("PhysXPC") && !bulk.is_empty() {
+                if bulk.len() < 11 {
+                    return false;
+                }
+                let le = bulk[0];
+                let num_convex = i32::from_le_bytes([bulk[1], bulk[2], bulk[3], bulk[4]]);
+                let num_convex_neg_x = i32::from_le_bytes([bulk[5], bulk[6], bulk[7], bulk[8]]);
+                let has_tri = bulk[9];
+                let has_tri_neg_x = bulk[10];
+                if le != 1
+                    || !(0..=MAX_SANE_CONVEX).contains(&num_convex)
+                    || !(0..=MAX_SANE_CONVEX).contains(&num_convex_neg_x)
+                    || has_tri > 1
+                    || has_tri_neg_x > 1
+                    || (num_convex as usize) > bulk.len()
+                    || (num_convex_neg_x as usize) > bulk.len()
+                {
+                    return false;
+                }
+                // Guard against corrupt/unrecognized PhysXPC convex/tri counts that would cause
+                // `Vec::with_capacity` OOM inside `PhysXFormatData::read`.
+                if (num_convex > 0 || num_convex_neg_x > 0)
+                    && !bulk.windows(8).any(|w| w == b"NXS\x01CVXM")
+                {
+                    return false;
+                }
+                if (has_tri != 0 || has_tri_neg_x != 0)
+                    && !bulk.windows(8).any(|w| w == b"NXS\x01MESH")
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Scans cooked `.umap` packages for `<map_name>` in `vfs`, building a compact `ark-physics`
 /// SAH BVH `StaticScene` (heightfields, body setups, static meshes, instanced meshes) and
 /// loading cooked `ARecastNavMesh` tiles into `ark-ai`'s `NavMesh` (including `<Map>SubMaps`,
@@ -882,7 +1061,9 @@ fn load_map_physics_and_navmesh(
         };
         submaps_scanned += 1;
 
-        if let Ok(col) = extract_package_collision(&bytes) {
+        if package_has_safe_physx_headers(&bytes)
+            && let Ok(col) = extract_package_collision(&bytes)
+        {
             for hf in col.heightfields {
                 let shape_id = builder.geometry_mut().add_heightfield(hf.heightfield);
                 builder.add_body(shape_id, hf.transform, hf.filter, next_user_id);
@@ -907,14 +1088,16 @@ fn load_map_physics_and_navmesh(
                 }
             }
             for ism in col.instanced_meshes {
+                // Keep cooked ISM collision profiles intact (do NOT promote `NoCollision`
+                // decorative foliage/debris ISMs to `block_all`, which falsely traps wild
+                // dinos on `GroundTrace` in Extinction Sanctuary City / Wasteland).
+                if ism.filter.enabled == ark_physics::CollisionEnabled::NoCollision {
+                    continue;
+                }
                 let shape_opt =
                     resolve_mesh_shape(vfs, &ism.mesh_path, &mut builder, &mut mesh_shape_cache);
                 if let Some(shape_id) = shape_opt {
-                    let filter = if ism.filter.enabled == ark_physics::CollisionEnabled::NoCollision {
-                        CollisionFilter::block_all()
-                    } else {
-                        ism.filter
-                    };
+                    let filter = ism.filter;
                     for inst_xf in ism.instances {
                         let world_xf = compose_transform(ism.component_transform, inst_xf);
                         if builder.add_body(shape_id, world_xf, filter, next_user_id) {
@@ -989,6 +1172,7 @@ fn resolve_mesh_shape(
     let loaded = vfs
         .read_bytes(mesh_path)
         .ok()
+        .filter(|bytes| package_has_safe_physx_headers(bytes))
         .and_then(|bytes| extract_package_collision(&bytes).ok())
         .and_then(|col| col.body_setups.into_iter().next())
         .map(|bs| builder.geometry_mut().add_body_setup(bs));
@@ -1267,6 +1451,7 @@ struct CookedClassInfo {
     is_water: Option<bool>,
     is_carnivore: Option<bool>,
     has_death_loot: Option<bool>,
+    is_underground: Option<bool>,
     drag_weight: Option<f32>,
 }
 
@@ -1480,6 +1665,9 @@ fn resolve_cooked_world_classes_and_stasis(
             if info.has_death_loot.unwrap_or(true) {
                 flags |= DINO_FLAG_DEATH_LOOT;
             }
+            if info.is_underground.unwrap_or(false) {
+                flags |= DINO_FLAG_UNDERGROUND;
+            }
             if flags != 0 {
                 gameplay
                     .stasis_range_multipliers
@@ -1490,7 +1678,7 @@ fn resolve_cooked_world_classes_and_stasis(
             } else if is_water {
                 info.max_swim_speed
                     .or(info.max_walk_speed)
-                    .map(|s| s.clamp(90.0, 420.0) * 0.94)
+                    .map(|s| s.clamp(90.0, 750.0) * 0.96)
             } else {
                 info.max_walk_speed
                     .map(|s| s.clamp(65.0, 680.0) * if is_carn { 1.15 } else { 0.98 })
@@ -1576,6 +1764,20 @@ fn resolve_cooked_class_chain(
         cache.insert(cache_key, info);
         return info;
     }
+    // Native non-dino, non-structure engine base classes (e.g. `AActor`, `AInfo`, `AGameMode`):
+    // explicitly return `ObjectKind::Object` so false-positive substring guesses from `ark-world`
+    // (like Extinction's `ElementWall_Horde_C` -> `AActor`) are downgraded cleanly.
+    if matches!(
+        stem,
+        "actor" | "info" | "gamemode" | "gamestate" | "daycyclemanager" | "hordecratemanager"
+    ) {
+        let info = CookedClassInfo {
+            kind_override: Some(ObjectKind::Object),
+            ..CookedClassInfo::default()
+        };
+        cache.insert(cache_key, info);
+        return info;
+    }
 
     let resolved_vpath = explicit_vpath
         .filter(|p| vfs.resolve(p).is_some())
@@ -1650,7 +1852,15 @@ fn resolve_cooked_class_chain(
                     };
                     if let Some(ts) = team_str {
                         let tl = ts.to_ascii_lowercase();
-                        if tl.contains("herbivore") || tl.contains("nonviolent") {
+                        // `TargetingTeamNameOverride` values like `Herbivore_Water_Large`
+                        // (`Basilosaurus`), `NonViolent`, or `Carnivore_Water_PlayerOrTamed`
+                        // (`Angler`, `Eel`, `Salmon`) do not hunt wild dinos even when
+                        // `bIsCarnivore` is true.
+                        if tl.contains("herbivore")
+                            || tl.contains("nonviolent")
+                            || tl.contains("playerortamed")
+                            || tl.contains("playeronly")
+                        {
                             suppress_wild_hunting = true;
                         }
                     }
@@ -1660,6 +1870,13 @@ fn resolve_cooked_class_chain(
                         if v.is_finite() && v > 0.0 {
                             own.drag_weight = Some(v);
                         }
+                    }
+                } else if pname.eq_ignore_ascii_case("isUnderground")
+                    || pname.eq_ignore_ascii_case("bIsUnderground")
+                    || pname.eq_ignore_ascii_case("bIsBurrowed")
+                {
+                    if let ark_package::props::Tag::Bool(b) = p.tag {
+                        own.is_underground = Some(b != 0);
                     }
                 } else if pname.eq_ignore_ascii_case("DeathInventoryTemplates") {
                     let non_empty = match &p.value {
@@ -1772,8 +1989,16 @@ fn resolve_cooked_class_chain(
         })
         .unwrap_or_default();
 
+    // If this Blueprint resolved cleanly to a native `/Script/*` C++ parent (`parent_vpath.is_none()`)
+    // that is NOT a `PrimalDinoCharacter` or `PrimalStructure`/`MissionDispatcher` (e.g. Extinction's
+    // `ElementWall_Horde_C` -> `AActor` / `ADestructibleActor`), explicitly classify it as
+    // `ObjectKind::Object` so `ark-world`'s substring guess (`"Wall"` -> `Structure`) is downgraded.
+    let resolved_kind = own.kind_override.or(parent_info.kind_override).or_else(|| {
+        (parent_stem.is_some() && parent_vpath.is_none()).then_some(ObjectKind::Object)
+    });
+
     let info = CookedClassInfo {
-        kind_override: own.kind_override.or(parent_info.kind_override),
+        kind_override: resolved_kind,
         stasis_range_mult: own.stasis_range_mult.or(parent_info.stasis_range_mult),
         max_walk_speed: own.max_walk_speed.or(parent_info.max_walk_speed),
         max_fly_speed: own.max_fly_speed.or(parent_info.max_fly_speed),
@@ -1782,6 +2007,7 @@ fn resolve_cooked_class_chain(
         is_water: own.is_water.or(parent_info.is_water),
         is_carnivore: own.is_carnivore.or(parent_info.is_carnivore),
         has_death_loot: own.has_death_loot.or(parent_info.has_death_loot),
+        is_underground: own.is_underground.or(parent_info.is_underground),
         drag_weight: own.drag_weight.or(parent_info.drag_weight),
     };
     cache.insert(cache_key, info);
@@ -1821,18 +2047,28 @@ fn extract_cooked_world_spawners(
 ) -> (Vec<SupplyCrateVolumeSpec>, Vec<CookedNpcZoneSpec>) {
     let mut candidate_umaps: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
+    let persistent_file = format!("{}.umap", map_name.to_ascii_lowercase());
 
     for prefix in map_content_prefixes(map_name) {
+        let pfx_lower = prefix.to_ascii_lowercase();
         for entry in vfs.list_prefix(&prefix) {
             let lower = entry.virtual_path.to_ascii_lowercase();
-            if !lower.ends_with(".umap") {
+            if !lower.starts_with(&pfx_lower) || !lower.ends_with(".umap") {
                 continue;
             }
-            if (lower.contains("supplydrop")
+            let file_name = lower.rsplit('/').next().unwrap_or(&lower);
+            if (file_name == persistent_file
+                || lower.contains("supplydrop")
+                || lower.contains("supplycrate")
+                || lower.contains("supply_crate")
                 || lower.contains("dinospawn")
                 || lower.contains("pgs_explorernotes")
                 || lower.contains("pgs_dinos")
-                || lower.contains("cave_")
+                || lower.contains("cave")
+                || lower.contains("cavern")
+                || lower.contains("dungeon")
+                || lower.contains("obelisk")
+                || lower.contains("crater_forest")
                 || lower.contains("_underwater"))
                 && seen.insert(lower)
             {
@@ -1843,6 +2079,7 @@ fn extract_cooked_world_spawners(
     for root in [
         format!("/Game/Maps/{map_name}.umap"),
         format!("/Game/Maps/{map_name}/{map_name}.umap"),
+        format!("/Game/Mods/{map_name}/{map_name}.umap"),
     ] {
         let lower = root.to_ascii_lowercase();
         if vfs.read_bytes(&root).is_ok() && seen.insert(lower) {
@@ -2005,10 +2242,17 @@ fn extract_cooked_world_spawners(
                 let instantaneous = is_artifact
                     || delay_first_max <= 2.5
                     || lower_name.contains("cave")
+                    || lower_name.contains("dungeon")
                     || lower_name.contains("underwater")
                     || crate_classes.iter().any(|c| {
                         let cl = c.to_ascii_lowercase();
-                        cl.contains("cave") || cl.contains("instant") || cl.contains("space")
+                        cl.contains("cave")
+                            || cl.contains("dungeon")
+                            || cl.contains("instant")
+                            || cl.contains("space")
+                            || cl.contains("chest")
+                            || cl.contains("dam")
+                            || cl.contains("ocean")
                     });
                 crate_volumes.push(SupplyCrateVolumeSpec {
                     volume_name: obj_name,
@@ -2021,6 +2265,27 @@ fn extract_cooked_world_spawners(
                     instantaneous,
                     is_artifact,
                     spawn_points,
+                });
+            } else if cls_name.contains("HordeCrateManager") {
+                // Extinction `AHordeCrateManager` (`HordeCrateManager_Extinction_C` in
+                // `Ext_SupplyCrates.umap`): periodically deploys Orbital Supply Drops (OSDs)
+                // descending from orbit (~800 km / 27,500 cm/s over ~29 s).
+                let pt = actor_locs.get(&exp_idx).copied().unwrap_or([0.0, 0.0, -30_000.0]);
+                crate_volumes.push(SupplyCrateVolumeSpec {
+                    volume_name: obj_name,
+                    crate_classes: vec![
+                        "SupplyCrate_Base_Horde_Easy_C".into(),
+                        "SupplyCrate_Base_Horde_Medium_C".into(),
+                        "SupplyCrate_Base_Horde_Hard_C".into(),
+                    ],
+                    max_num_crates: 2,
+                    delay_first_min: 115.0,
+                    delay_first_max: 145.0,
+                    interval_min: 120.0,
+                    interval_max: 165.0,
+                    instantaneous: false,
+                    is_artifact: false,
+                    spawn_points: vec![pt],
                 });
             } else if cls_name.contains("NPCZoneManager") {
                 let Ok(data) = pkg.export_data(&bytes, exp) else {
@@ -2111,14 +2376,14 @@ fn extract_cooked_world_spawners(
                 // to `-1`, meaning use `MaxNumberOfNPC` (2 on small Bee zones, >=10 on BeeRedwood).
                 let effective_desired = if min_desired > 0 {
                     if is_bee_zone && min_desired == 1 {
-                        max_num_npc.clamp(2, 16) as u32
+                        max_num_npc.clamp(2, 4) as u32
                     } else {
                         min_desired as u32
                     }
                 } else if min_desired == 0 {
                     0
                 } else if is_bee_zone {
-                    max_num_npc.clamp(2, 16) as u32
+                    max_num_npc.clamp(2, 4) as u32
                 } else {
                     max_num_npc.clamp(1, 80) as u32
                 };
@@ -2186,6 +2451,17 @@ mod tests {
                 .kind_override,
             None
         );
+
+        assert_eq!(
+            resolve_cooked_class_chain(&vfs, &stems, "actor", None, &mut cache, 0).kind_override,
+            Some(ObjectKind::Object)
+        );
+        assert_eq!(
+            resolve_cooked_class_chain(&vfs, &stems, "hordecratemanager", None, &mut cache, 0)
+                .kind_override,
+            Some(ObjectKind::Object)
+        );
+        assert!(package_has_safe_physx_headers(&[]));
 
         let mut world = World::new();
         let oil = world.spawn_actor("OilVein_Base_BP_C", [0.0; 6]);

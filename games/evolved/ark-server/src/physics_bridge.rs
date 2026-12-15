@@ -152,9 +152,14 @@ pub fn discover_map_umaps(
     let mut regular_submaps: Vec<String> = Vec::new();
 
     for pfx in &prefixes {
+        let pfx_lower = pfx.to_ascii_lowercase();
         for entry in vfs.list_prefix(pfx) {
             let lower = entry.virtual_path.to_ascii_lowercase();
-            if !lower.ends_with(".umap") || !seen.insert(lower.clone()) {
+            // Enforce directory boundary so `/Game/Maps/Genesis/` never matches `/Game/Maps/Genesis2/`.
+            if !lower.starts_with(&pfx_lower)
+                || !lower.ends_with(".umap")
+                || !seen.insert(lower.clone())
+            {
                 continue;
             }
             let file_name = lower.rsplit('/').next().unwrap_or(&lower);
@@ -444,5 +449,44 @@ impl CollisionQuery for PhysicsWorld {
         let half = AiVec3::new(250.0, 250.0, max_up.max(max_down).max(200.0));
         let nearest = query.find_nearest_poly(AiVec3::new(location.x, location.y, location.z), half, &filter)?;
         Some(MoveVec3::new(nearest.pos.x, nearest.pos.y, nearest.pos.z))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_mods_runtime::vfs::{VfsLayer, VfsSource};
+
+    #[test]
+    fn discover_map_umaps_enforces_directory_boundary_between_genesis_and_genesis2() {
+        let mut vfs = VirtualFs::new();
+        vfs.insert(
+            "/Game/Maps/Genesis/Genesis.umap",
+            VfsLayer::BaseContent,
+            VfsSource::Memory(Vec::new().into()),
+            0,
+        );
+        vfs.insert(
+            "/Game/Maps/Genesis/Landscape_Arctic.umap",
+            VfsLayer::BaseContent,
+            VfsSource::Memory(Vec::new().into()),
+            0,
+        );
+        vfs.insert(
+            "/Game/Maps/Genesis2/Gen2.umap",
+            VfsLayer::BaseContent,
+            VfsSource::Memory(Vec::new().into()),
+            0,
+        );
+        vfs.insert(
+            "/Game/Maps/Genesis2/PGS_Navigation.umap",
+            VfsLayer::BaseContent,
+            VfsSource::Memory(Vec::new().into()),
+            0,
+        );
+
+        let gen1 = discover_map_umaps(&vfs, "Genesis", None);
+        assert_eq!(gen1.len(), 2, "Genesis must not pick up Genesis2 submaps: {gen1:?}");
+        assert!(gen1.iter().all(|p| !p.contains("Genesis2")));
     }
 }
