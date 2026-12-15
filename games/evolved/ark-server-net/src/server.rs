@@ -956,7 +956,12 @@ impl DedicatedNetServer {
                 }
                 let mut out = Vec::new();
                 let mut events = Vec::new();
-                for ue_pkt in payloads {
+                // Process any 156-byte ARK preconnect packet in this SNS frame FIRST so
+                // `using_per_packet_tiny_token` is armed before sibling UE datagrams in the
+                // same frame are decoded.
+                let mut ordered_payloads = payloads;
+                ordered_payloads.sort_by_key(|p| usize::from(parse_ark_preconnect(p).is_none()));
+                for ue_pkt in ordered_payloads {
                     match self.on_ue_datagram(peer, &ue_pkt, now_secs) {
                         Ok((replies, evs)) => {
                             events.extend(evs);
@@ -1001,7 +1006,12 @@ impl DedicatedNetServer {
             let using_tiny = pre.tiny_token != 0;
             let conn_id = if let Some(&id) = self.addr_to_client.get(&peer) {
                 if let Some(c) = self.clients.get_mut(&id) {
-                    c.conn.using_per_packet_tiny_token = using_tiny;
+                    if !c.strict_ark_hello {
+                        let nonce = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ now_secs.to_bits();
+                        *c = ClientSession::new_ark_preconnect(id, peer, nonce, using_tiny);
+                    } else {
+                        c.conn.using_per_packet_tiny_token = using_tiny;
+                    }
                 }
                 id
             } else {

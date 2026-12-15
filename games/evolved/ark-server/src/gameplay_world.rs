@@ -65,11 +65,14 @@ pub struct LivePlayer {
     pub steam_id: u64,
     pub player_name: String,
     pub targeting_team: i32,
+    pub tribe_name: String,
     pub world_pawn_id: ObjectId,
     pub world_controller_id: ObjectId,
     pub world_inventory_id: ObjectId,
     pub net_pawn_guid: NetworkGuid,
     pub net_controller_guid: NetworkGuid,
+    pub mounted_dino: Option<ObjectId>,
+    pub mounted_dino_guid: Option<NetworkGuid>,
     pub movement: CharacterMovement,
     pub prediction: ServerPredictionData,
     pub status: CharacterStatus,
@@ -116,6 +119,29 @@ pub struct PlacedStructureOutcome {
     pub rotation: [f32; 3],
     pub consumed_item_id: Option<u64>,
     pub remaining_item_qty: u32,
+}
+
+/// Outcome of taming a wild dino (`tame_dino`).
+#[derive(Clone, Debug)]
+pub struct TamedDinoOutcome {
+    pub world_id: ObjectId,
+    pub class_name: String,
+    pub targeting_team: i32,
+    pub tamer_string: String,
+    pub tamed_name: String,
+    pub owner_name: String,
+    pub owner_id: i32,
+    pub location: [f32; 3],
+}
+
+/// Outcome of transferring an item between player inventory and a remote container/dino inventory.
+#[derive(Clone, Debug)]
+pub struct InventoryTransferOutcome {
+    pub moved_item: PrimalItem,
+    pub source_item_id: u64,
+    pub source_remaining_qty: u32,
+    pub dest_merged_item_id: Option<u64>,
+    pub dest_new_qty: u32,
 }
 
 /// Restored persistent player state loaded from `.ark` v9 + `.arkprofile` on rejoin.
@@ -323,6 +349,8 @@ pub struct GameplayWorld {
     pub next_live_item_id: u64,
     /// Monotonic counter for live `Structure::id` allocations.
     pub next_live_structure_id: StructureId,
+    /// Monotonic counter for newly created tribe IDs (`>= 1_000_000_001`).
+    pub next_tribe_id: i32,
     /// Tribe & alliance registry populated from `.arktribe` files.
     pub tribes: TribeRegistry,
     /// Loaded `.arkprofile` player profiles keyed by SteamID string (or filename stem).
@@ -403,6 +431,7 @@ impl GameplayWorld {
             next_spawned_dino_id: 900_000_001,
             next_live_item_id: 100_001,
             next_live_structure_id: 500_001,
+            next_tribe_id: 1_000_000_001,
             tribes: TribeRegistry::new(),
             profiles: HashMap::new(),
             tribe_files: HashMap::new(),
@@ -1127,16 +1156,26 @@ impl GameplayWorld {
             }
         }
 
+        let tribe_name = self
+            .tribes
+            .tribes
+            .get(&targeting_team)
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
+
         let player = LivePlayer {
             connection_id,
             steam_id,
             player_name,
             targeting_team,
+            tribe_name,
             world_pawn_id: pawn_id,
             world_controller_id: controller_id,
             world_inventory_id: inv_id,
             net_pawn_guid,
             net_controller_guid,
+            mounted_dino: None,
+            mounted_dino_guid: None,
             movement,
             prediction: ServerPredictionData::default(),
             status,
@@ -1333,7 +1372,650 @@ impl GameplayWorld {
                 .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), dest.display()))?;
             written += 1;
         }
+        written += self.write_tribes_to_dir(save_dir)?;
         Ok(written)
+    }
+
+    /// Writes all in-memory `.arktribe` files atomically into `save_dir`.
+    pub fn write_tribes_to_dir(&self, save_dir: &std::path::Path) -> Result<usize, String> {
+        std::fs::create_dir_all(save_dir)
+            .map_err(|e| format!("create save dir {}: {e}", save_dir.display()))?;
+        let mut written = 0usize;
+        for (&tid, tribe) in &self.tribe_files {
+            if tid <= 0 {
+                continue;
+            }
+            let dest = save_dir.join(format!("{tid}.arktribe"));
+            let tmp = save_dir.join(format!("{tid}.arktribe.{}.tmp", std::process::id()));
+            let bytes = tribe.write();
+            std::fs::write(&tmp, &bytes)
+                .map_err(|e| format!("write {}: {e}", tmp.display()))?;
+            std::fs::rename(&tmp, &dest)
+                .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), dest.display()))?;
+            written += 1;
+        }
+        Ok(written)
+    }
+
+    /// Creates a new tribe owned by `connection_id`, persists it into `self.tribe_files`
+    /// (`.arktribe`), updates the player's profile, pawn, tamed dinos & structures, and returns
+    /// `(tribe_id, tribe_name)`.
+    pub fn create_tribe(
+        &mut self,
+        world: &mut World,
+        connection_id: u32,
+        tribe_name: &str,
+        map_name: &str,
+    ) -> Option<(i32, String)> {
+        let clean_name = tribe_name.trim();
+        let final_name = if clean_name.is_empty() {
+            "OpenARK Tribe".to_string()
+        } else {
+            clean_name.to_string()
+        };
+        let (steam_id, player_name, old_team, pawn_id) = {
+            let p = self.players.get(&connection_id)?;
+            (p.steam_id, p.player_name.clone(), p.targeting_team, p.world_pawn_id)
+        };
+        let player_data_id = self
+            .profiles
+            .get(&steam_id.to_string())
+            .and_then(|pr| pr.player_data_id())
+            .filter(|&id| id != 0)
+            .unwrap_or(u64::from(connection_id.max(1))) as u32;
+
+        while self.tribes.tribes.contains_key(&self.next_tribe_id)
+            || self.tribe_files.contains_key(&self.next_tribe_id)
+        {
+            self.next_tribe_id = self.next_tribe_id.saturating_add(1);
+        }
+        let tid = self.next_tribe_id;
+        self.next_tribe_id = self.next_tribe_id.saturating_add(1);
+
+        self.tribes.create_tribe(
+            tid,
+            final_name.clone(),
+            u64::from(player_data_id),
+            TribeGovernance::default(),
+        );
+        let tribe_file = ArkTribe::new_minimal(tid, &final_name, player_data_id, &player_name, map_name);
+        self.tribe_files.insert(tid, tribe_file);
+
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            p.targeting_team = tid;
+            p.tribe_name = final_name.clone();
+        }
+        set_world_i32_prop(world, pawn_id, "TargetingTeam", tid);
+        let _ = world.set_prop_str(pawn_id, "TribeName", &final_name);
+
+        if let Some(profile) = self.profiles.get_mut(&steam_id.to_string()) {
+            let _ = profile.set_tribe_id(tid);
+        }
+
+        // Transfer player's existing personal structures & tamed dinos into the new tribe.
+        for (&sid, st) in &mut self.structures {
+            if st.targeting_team == old_team {
+                st.targeting_team = tid;
+                set_world_i32_prop(world, sid, "TargetingTeam", tid);
+            }
+        }
+        for (&did, stub) in &mut self.dino_stubs {
+            if stub.is_tamed && stub.team == TargetingTeam::Tribe(old_team as u32) {
+                stub.team = TargetingTeam::Tribe(tid as u32);
+                stub.owner_tribe = Some(tid as u32);
+                set_world_i32_prop(world, did, "TargetingTeam", tid);
+                let _ = world.set_prop_str(did, "TribeName", &final_name);
+                let _ = world.set_prop_str(did, "TamerString", &final_name);
+            }
+        }
+
+        Some((tid, final_name))
+    }
+
+    /// Adds `connection_id` to an existing tribe `tribe_id`, updating `.arktribe` membership &
+    /// tribe log, `.arkprofile`, and pawn `TargetingTeam`/`TribeName`.
+    pub fn join_tribe(
+        &mut self,
+        world: &mut World,
+        connection_id: u32,
+        tribe_id: i32,
+    ) -> Option<(i32, String)> {
+        let tribe_name = self.tribes.tribes.get(&tribe_id)?.name.clone();
+        let (steam_id, player_name, pawn_id) = {
+            let p = self.players.get(&connection_id)?;
+            (p.steam_id, p.player_name.clone(), p.world_pawn_id)
+        };
+        let player_data_id = self
+            .profiles
+            .get(&steam_id.to_string())
+            .and_then(|pr| pr.player_data_id())
+            .filter(|&id| id != 0)
+            .unwrap_or(u64::from(connection_id.max(1))) as u32;
+
+        self.tribes.add_member(tribe_id, u64::from(player_data_id), false, 0);
+        if let Some(tf) = self.tribe_files.get_mut(&tribe_id) {
+            if let Some(root) = tf.container.root_mut() {
+                let _ = root.properties.mutate_struct("TribeData", |td| {
+                    let mut names = td
+                        .find("MembersPlayerName")
+                        .and_then(|p| p.as_string_array().ok())
+                        .unwrap_or_default();
+                    let mut ids = td
+                        .find("MembersPlayerDataID")
+                        .and_then(|p| p.as_u32_array().ok())
+                        .unwrap_or_default();
+                    if !ids.contains(&player_data_id) {
+                        names.push(player_name.clone());
+                        ids.push(player_data_id);
+                        td.upsert(StrProperty::new_string_array("MembersPlayerName", &names));
+                        td.upsert(StrProperty::new_u32_array("MembersPlayerDataID", &ids));
+                    }
+                    Ok(())
+                });
+            }
+            let _ = tf.append_tribe_log(&format!("Day 1, 00:00:00: {player_name} joined the Tribe!"));
+        }
+
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            p.targeting_team = tribe_id;
+            p.tribe_name = tribe_name.clone();
+        }
+        set_world_i32_prop(world, pawn_id, "TargetingTeam", tribe_id);
+        let _ = world.set_prop_str(pawn_id, "TribeName", &tribe_name);
+        if let Some(profile) = self.profiles.get_mut(&steam_id.to_string()) {
+            let _ = profile.set_tribe_id(tribe_id);
+        }
+        Some((tribe_id, tribe_name))
+    }
+
+    /// Finds an existing tribe ID by case-insensitive tribe name or numeric ID string.
+    pub fn find_tribe_by_name(&self, query: &str) -> Option<i32> {
+        let q = query.trim();
+        if let Ok(tid) = q.parse::<i32>()
+            && self.tribes.tribes.contains_key(&tid)
+        {
+            return Some(tid);
+        }
+        self.tribes
+            .tribes
+            .iter()
+            .find(|(_, t)| t.name.eq_ignore_ascii_case(q))
+            .map(|(&tid, _)| tid)
+    }
+
+    /// Removes `connection_id` from their current tribe back to a personal targeting team.
+    pub fn leave_tribe(&mut self, world: &mut World, connection_id: u32) -> Option<i32> {
+        let (steam_id, pawn_id) = {
+            let p = self.players.get(&connection_id)?;
+            (p.steam_id, p.world_pawn_id)
+        };
+        let personal_team = 50_000 + connection_id as i32;
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            p.targeting_team = personal_team;
+            p.tribe_name.clear();
+        }
+        set_world_i32_prop(world, pawn_id, "TargetingTeam", personal_team);
+        let _ = world.set_prop_str(pawn_id, "TribeName", "");
+        if let Some(profile) = self.profiles.get_mut(&steam_id.to_string()) {
+            let _ = profile.set_tribe_id(0);
+        }
+        Some(personal_team)
+    }
+
+    /// Authoritatively tames a wild dino for `connection_id` (or spawns a grounded rideable
+    /// `Para_Character_BP_C` 420 cm in front of the player when `target_id` is `None` and no
+    /// rideable wild dino is within 3,500 cm). Updates `TargetingTeam`, `TamerString`,
+    /// `TamedName`, `OwningPlayerName`, `OwningPlayerID`, `bCheatForceTameRide`, and ensures
+    /// the dino has a live `Inventory`.
+    pub fn tame_dino(
+        &mut self,
+        world: &mut World,
+        physics: &PhysicsWorld,
+        connection_id: u32,
+        target_id: Option<ObjectId>,
+        custom_name: Option<&str>,
+    ) -> Option<TamedDinoOutcome> {
+        let (player_loc, player_yaw, player_name, tribe_name, team, steam_id) = {
+            let p = self.players.get(&connection_id)?;
+            (
+                [p.movement.location.x, p.movement.location.y, p.movement.location.z],
+                p.movement.rotation.yaw,
+                p.player_name.clone(),
+                p.tribe_name.clone(),
+                p.targeting_team,
+                p.steam_id,
+            )
+        };
+        let owner_id = self
+            .profiles
+            .get(&steam_id.to_string())
+            .and_then(|pr| pr.player_data_id())
+            .filter(|&id| id != 0)
+            .unwrap_or(u64::from(connection_id.max(1))) as i32;
+
+        let is_rideable_class = |cls: &str| -> bool {
+            let l = cls.to_ascii_lowercase();
+            l.contains("para_")
+                || l.contains("trike_")
+                || l.contains("raptor_")
+                || l.contains("stego_")
+                || l.contains("phiomia_")
+                || l.contains("turtle_")
+                || l.contains("ptero_")
+                || l.contains("carno_")
+                || l.contains("rex_")
+                || l.contains("ankylo_")
+        };
+
+        let chosen_id = if let Some(tid) = target_id
+            && world.objects().is_active(tid)
+            && self.dino_stubs.contains_key(&tid)
+        {
+            tid
+        } else {
+            let mut best: Option<(bool, f32, ObjectId)> = None;
+            for (&did, stub) in &self.dino_stubs {
+                if stub.is_tamed || !stub.is_land_walker || !world.objects().is_active(did) {
+                    continue;
+                }
+                let Some(dloc) = world.objects().location_of(did) else {
+                    continue;
+                };
+                let dx = dloc[0] - player_loc[0];
+                let dy = dloc[1] - player_loc[1];
+                let dz = dloc[2] - player_loc[2];
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if d2 > 3_500.0 * 3_500.0 {
+                    continue;
+                }
+                let cls = world
+                    .objects()
+                    .class_of(did)
+                    .map(|r| world.names().resolve(r))
+                    .unwrap_or_default();
+                let rideable = is_rideable_class(&cls);
+                let better = match best {
+                    None => true,
+                    Some((b_ride, b_d2, _)) => (rideable && !b_ride) || (rideable == b_ride && d2 < b_d2),
+                };
+                if better {
+                    best = Some((rideable, d2, did));
+                }
+            }
+            if let Some((true, _, did)) = best {
+                did
+            } else {
+                let rad = player_yaw.to_radians();
+                let sx = player_loc[0] + rad.cos() * 420.0;
+                let sy = player_loc[1] + rad.sin() * 420.0;
+                let mut sz = player_loc[2];
+                if physics.scene.body_count() > 0
+                    && let Some(hit) = physics.line_trace(
+                        MoveVec3::new(sx, sy, sz + 1_000.0),
+                        MoveVec3::new(sx, sy, sz - 2_000.0),
+                    )
+                    && !hit.start_penetrating
+                {
+                    sz = hit.impact_point.z + 110.0;
+                }
+                let dino_yaw = (player_yaw + 180.0) % 360.0;
+                let did = world.spawn_actor(
+                    "Para_Character_BP_C",
+                    [sx, sy, sz, 0.0, dino_yaw, 0.0],
+                );
+                let dino_id1 = self.next_spawned_dino_id;
+                self.next_spawned_dino_id = self.next_spawned_dino_id.wrapping_add(1);
+                set_world_u32_prop(world, did, "DinoID1", dino_id1);
+                set_world_u32_prop(world, did, "DinoID2", 1);
+                set_world_f32_prop(world, did, "WildRandomScale", 1.0);
+                let st = CharacterStatus::new(
+                    StatusSpeciesDefaults::human_player(),
+                    [0u8; STAT_COUNT],
+                    false,
+                    &self.rules.stat_multipliers,
+                );
+                self.statuses.insert(did, st);
+                self.dino_stubs.insert(
+                    did,
+                    StasisedDino {
+                        pos: [sx, sy, sz],
+                        team: TargetingTeam::Wild(1),
+                        is_tamed: false,
+                        owner_tribe: None,
+                        is_herbivore_flee: true,
+                        is_land_walker: true,
+                        bad_floor_penetrations: 0,
+                        ground_clearance_z: Some(110.0),
+                        stasis_mult: 1.0,
+                        tick_id: None,
+                    },
+                );
+                did
+            }
+        };
+
+        let cls_name = world
+            .objects()
+            .class_of(chosen_id)
+            .map(|r| world.names().resolve(r))
+            .unwrap_or_else(|| "Para_Character_BP_C".into());
+        let loc = world
+            .objects()
+            .location_of(chosen_id)
+            .map(|l| [l[0], l[1], l[2]])
+            .unwrap_or(player_loc);
+
+        let tamer_string = if tribe_name.is_empty() {
+            player_name.clone()
+        } else {
+            tribe_name.clone()
+        };
+        let tamed_name = custom_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| "OpenARK Steed".to_string());
+
+        set_world_i32_prop(world, chosen_id, "TargetingTeam", team);
+        set_world_i32_prop(world, chosen_id, "OwningPlayerID", owner_id);
+        set_world_bool_prop(world, chosen_id, "bCheatForceTameRide", true);
+        set_world_bool_prop(world, chosen_id, "bIsSleeping", false);
+        let _ = world.set_prop_str(chosen_id, "TamerString", &tamer_string);
+        let _ = world.set_prop_str(chosen_id, "TamedName", &tamed_name);
+        let _ = world.set_prop_str(chosen_id, "OwningPlayerName", &player_name);
+        if !tribe_name.is_empty() {
+            let _ = world.set_prop_str(chosen_id, "TribeName", &tribe_name);
+        }
+
+        if let Some(stub) = self.dino_stubs.get_mut(&chosen_id) {
+            stub.is_tamed = true;
+            stub.team = TargetingTeam::Tribe(team as u32);
+            stub.owner_tribe = Some(team as u32);
+        }
+        if let Some(ai) = self.active_dinos.get_mut(&chosen_id) {
+            ai.is_tamed = true;
+            ai.team = TargetingTeam::Tribe(team as u32);
+        }
+        self.inventories
+            .entry(chosen_id)
+            .or_insert_with(|| Inventory::new(300, 400.0, ContainerSpoilPreset::TamedDino));
+
+        Some(TamedDinoOutcome {
+            world_id: chosen_id,
+            class_name: cls_name,
+            targeting_team: team,
+            tamer_string,
+            tamed_name,
+            owner_name: player_name,
+            owner_id,
+            location: loc,
+        })
+    }
+
+    /// Ensures a remote container or dino `world_id` has a live `Inventory` entry.
+    pub fn ensure_remote_inventory(&mut self, world_id: ObjectId, is_dino: bool) -> &mut Inventory {
+        let preset = if is_dino {
+            ContainerSpoilPreset::TamedDino
+        } else {
+            ContainerSpoilPreset::PlayerOrGround
+        };
+        self.inventories
+            .entry(world_id)
+            .or_insert_with(|| Inventory::new(60, 400.0, preset))
+    }
+
+    /// Transfers `requested_qty` (or full stack when `<= 0`) of `item_id` from `connection_id`'s
+    /// player inventory into `remote_world_id`'s inventory (campfire/container/tamed dino).
+    pub fn transfer_to_remote_inventory(
+        &mut self,
+        connection_id: u32,
+        remote_world_id: ObjectId,
+        item_id: u64,
+        requested_qty: i32,
+    ) -> Option<InventoryTransferOutcome> {
+        let is_dino = self.dino_stubs.contains_key(&remote_world_id);
+        let global_spoil = self.rules.global_spoiling_time_multiplier;
+        let (moved_cls, move_qty, source_remaining_qty, base_item) = {
+            let p = self.players.get_mut(&connection_id)?;
+            let pos = p.inventory.items.iter().position(|it| it.id == item_id)?;
+            let cur_qty = p.inventory.items[pos].quantity;
+            let qty = if requested_qty <= 0 || requested_qty as u32 >= cur_qty {
+                cur_qty
+            } else {
+                requested_qty as u32
+            };
+            let base = p.inventory.items[pos].clone();
+            let rem = cur_qty.saturating_sub(qty);
+            if rem == 0 {
+                p.inventory.items.remove(pos);
+                p.hotbar_slots.remove(&item_id);
+                if p.equipped_item_id == Some(item_id) {
+                    p.equipped_item_id = None;
+                }
+            } else {
+                p.inventory.items[pos].quantity = rem;
+            }
+            (base.class_name.clone(), qty, rem, base)
+        };
+
+        let new_id = if source_remaining_qty == 0 {
+            item_id
+        } else {
+            self.alloc_item_id()
+        };
+        let mut moved = base_item;
+        moved.id = new_id;
+        moved.quantity = move_qty;
+
+        let remote_inv = self.ensure_remote_inventory(remote_world_id, is_dino);
+        if let Some(existing) = remote_inv
+            .items
+            .iter_mut()
+            .find(|it| it.class_name == moved_cls && !it.uses_durability)
+        {
+            existing.quantity = existing.quantity.saturating_add(move_qty);
+            let merged_id = existing.id;
+            let new_qty = existing.quantity;
+            return Some(InventoryTransferOutcome {
+                moved_item: moved,
+                source_item_id: item_id,
+                source_remaining_qty,
+                dest_merged_item_id: Some(merged_id),
+                dest_new_qty: new_qty,
+            });
+        }
+        let _ = remote_inv.add_item(moved.clone(), global_spoil);
+        if let Some(stored) = remote_inv.items.last() {
+            moved.id = stored.id;
+        }
+        Some(InventoryTransferOutcome {
+            moved_item: moved,
+            source_item_id: item_id,
+            source_remaining_qty,
+            dest_merged_item_id: None,
+            dest_new_qty: move_qty,
+        })
+    }
+
+    /// Transfers `requested_qty` (or full stack when `<= 0`) of `item_id` from `remote_world_id`'s
+    /// inventory into `connection_id`'s player inventory.
+    pub fn transfer_from_remote_inventory(
+        &mut self,
+        connection_id: u32,
+        remote_world_id: ObjectId,
+        item_id: u64,
+        requested_qty: i32,
+    ) -> Option<InventoryTransferOutcome> {
+        if !self.players.contains_key(&connection_id) {
+            return None;
+        }
+        let global_spoil = self.rules.global_spoiling_time_multiplier;
+        let (moved_cls, move_qty, source_remaining_qty, base_item) = {
+            let remote_inv = self.inventories.get_mut(&remote_world_id)?;
+            let pos = remote_inv.items.iter().position(|it| it.id == item_id)?;
+            let cur_qty = remote_inv.items[pos].quantity;
+            let qty = if requested_qty <= 0 || requested_qty as u32 >= cur_qty {
+                cur_qty
+            } else {
+                requested_qty as u32
+            };
+            let base = remote_inv.items[pos].clone();
+            let rem = cur_qty.saturating_sub(qty);
+            if rem == 0 {
+                remote_inv.items.remove(pos);
+            } else {
+                remote_inv.items[pos].quantity = rem;
+            }
+            (base.class_name.clone(), qty, rem, base)
+        };
+
+        let new_id = if source_remaining_qty == 0 {
+            item_id
+        } else {
+            self.alloc_item_id()
+        };
+        let mut moved = base_item;
+        moved.id = new_id;
+        moved.quantity = move_qty;
+
+        let p = self.players.get_mut(&connection_id)?;
+        if let Some(existing) = p
+            .inventory
+            .items
+            .iter_mut()
+            .find(|it| it.class_name == moved_cls && !it.uses_durability)
+        {
+            existing.quantity = existing.quantity.saturating_add(move_qty);
+            let merged_id = existing.id;
+            let new_qty = existing.quantity;
+            return Some(InventoryTransferOutcome {
+                moved_item: moved,
+                source_item_id: item_id,
+                source_remaining_qty,
+                dest_merged_item_id: Some(merged_id),
+                dest_new_qty: new_qty,
+            });
+        }
+        let _ = p.inventory.add_item(moved.clone(), global_spoil);
+        if let Some(stored) = p.inventory.items.last() {
+            moved.id = stored.id;
+        }
+        Some(InventoryTransferOutcome {
+            moved_item: moved,
+            source_item_id: item_id,
+            source_remaining_qty,
+            dest_merged_item_id: None,
+            dest_new_qty: move_qty,
+        })
+    }
+
+    /// Mounts `connection_id` onto a tamed dino `dino_id` belonging to their team.
+    pub fn mount_dino(
+        &mut self,
+        world: &mut World,
+        connection_id: u32,
+        dino_id: ObjectId,
+        dino_guid: NetworkGuid,
+    ) -> bool {
+        let Some(stub) = self.dino_stubs.get(&dino_id) else {
+            return false;
+        };
+        let Some(p) = self.players.get_mut(&connection_id) else {
+            return false;
+        };
+        if !stub.is_tamed || stub.team != TargetingTeam::Tribe(p.targeting_team as u32) {
+            return false;
+        }
+        p.mounted_dino = Some(dino_id);
+        p.mounted_dino_guid = Some(dino_guid);
+        if let Some(dloc) = world.objects().location_of(dino_id) {
+            p.movement.location = MoveVec3::new(dloc[0], dloc[1], dloc[2] + 90.0);
+            let _ = world
+                .objects_mut()
+                .set_location(p.world_pawn_id, [dloc[0], dloc[1], dloc[2] + 90.0, dloc[3], dloc[4], dloc[5]]);
+        }
+        true
+    }
+
+    /// Dismounts `connection_id` from their currently mounted dino onto grounded terrain beside it.
+    pub fn dismount_dino(
+        &mut self,
+        world: &mut World,
+        physics: &PhysicsWorld,
+        connection_id: u32,
+    ) -> Option<(ObjectId, NetworkGuid, [f32; 3])> {
+        let p = self.players.get_mut(&connection_id)?;
+        let dino_id = p.mounted_dino.take()?;
+        let dino_guid = p.mounted_dino_guid.take().unwrap_or(NetworkGuid::INVALID);
+        let base = world
+            .objects()
+            .location_of(dino_id)
+            .map(|l| [l[0], l[1], l[2]])
+            .unwrap_or([p.movement.location.x, p.movement.location.y, p.movement.location.z]);
+        let mut dismount_pos = [base[0] + 180.0, base[1], base[2] + 20.0];
+        if physics.scene.body_count() > 0
+            && let Some(hit) = physics.line_trace(
+                MoveVec3::new(dismount_pos[0], dismount_pos[1], dismount_pos[2] + 500.0),
+                MoveVec3::new(dismount_pos[0], dismount_pos[1], dismount_pos[2] - 1_000.0),
+            )
+            && !hit.start_penetrating
+        {
+            dismount_pos[2] = hit.impact_point.z + 98.0;
+        }
+        p.movement.location = MoveVec3::new(dismount_pos[0], dismount_pos[1], dismount_pos[2]);
+        p.movement.velocity = MoveVec3::ZERO;
+        let rot = p.movement.rotation;
+        let _ = world.objects_mut().set_location(
+            p.world_pawn_id,
+            [dismount_pos[0], dismount_pos[1], dismount_pos[2], rot.pitch, rot.yaw, rot.roll],
+        );
+        Some((dino_id, dino_guid, dismount_pos))
+    }
+
+    /// Moves a player's currently mounted dino forward by `forward_cm` along its yaw on grounded
+    /// terrain (used by authoritative ride-step actions in addition to live `ServerMove`).
+    pub fn ride_step(
+        &mut self,
+        world: &mut World,
+        physics: &PhysicsWorld,
+        connection_id: u32,
+        forward_cm: f32,
+    ) -> Option<(ObjectId, [f32; 3], [f32; 3])> {
+        let (dino_id, pawn_id) = {
+            let p = self.players.get(&connection_id)?;
+            (p.mounted_dino?, p.world_pawn_id)
+        };
+        let dloc = world.objects().location_of(dino_id)?;
+        let yaw_rad = dloc[4].to_radians();
+        let nx = dloc[0] + yaw_rad.cos() * forward_cm;
+        let ny = dloc[1] + yaw_rad.sin() * forward_cm;
+        let mut nz = dloc[2];
+        if physics.scene.body_count() > 0
+            && let Some(hit) = physics.line_trace(
+                MoveVec3::new(nx, ny, nz + 600.0),
+                MoveVec3::new(nx, ny, nz - 1_200.0),
+            )
+            && !hit.start_penetrating
+        {
+            nz = hit.impact_point.z + 110.0;
+        }
+        let rot = [dloc[3], dloc[4], dloc[5]];
+        let _ = world
+            .objects_mut()
+            .set_location(dino_id, [nx, ny, nz, rot[0], rot[1], rot[2]]);
+        if let Some(stub) = self.dino_stubs.get_mut(&dino_id) {
+            stub.pos = [nx, ny, nz];
+        }
+        if let Some(ai) = self.active_dinos.get_mut(&dino_id) {
+            ai.pos = AiVec3::new(nx, ny, nz);
+        }
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            p.movement.location = MoveVec3::new(nx, ny, nz + 90.0);
+        }
+        let _ = world
+            .objects_mut()
+            .set_location(pawn_id, [nx, ny, nz + 90.0, rot[0], rot[1], rot[2]]);
+        Some((dino_id, [nx, ny, nz], rot))
     }
 
     /// Unlocks an engram class for `connection_id`, deducting engram points when available.
@@ -1641,6 +2323,18 @@ impl GameplayWorld {
         st.rotation = GpRotator::new(rotation[0], rotation[1], rotation[2]);
         st.was_placement_snapped = snapped;
         self.structures.insert(world_id, st);
+        if lower.contains("campfire")
+            || lower.contains("storage")
+            || lower.contains("mortar")
+            || lower.contains("forge")
+            || lower.contains("smithy")
+            || lower.contains("fabricator")
+        {
+            self.inventories.insert(
+                world_id,
+                Inventory::new(30, 300.0, ContainerSpoilPreset::PlayerOrGround),
+            );
+        }
 
         Some(PlacedStructureOutcome {
             world_id,
@@ -1687,9 +2381,21 @@ impl GameplayWorld {
         }
         let loc = player.movement.location;
         let rot = player.movement.rotation;
+        let mounted_dino = player.mounted_dino;
         let _ = world
             .objects_mut()
             .set_location(player.world_pawn_id, [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll]);
+        if let Some(dino_id) = mounted_dino {
+            let _ = world
+                .objects_mut()
+                .set_location(dino_id, [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll]);
+            if let Some(stub) = self.dino_stubs.get_mut(&dino_id) {
+                stub.pos = [loc.x, loc.y, loc.z];
+            }
+            if let Some(ai) = self.active_dinos.get_mut(&dino_id) {
+                ai.pos = AiVec3::new(loc.x, loc.y, loc.z);
+            }
+        }
         Some(outcome)
     }
 

@@ -1033,6 +1033,35 @@ impl BootedServer {
                     roll: r.rotation[2],
                 },
             )
+        } else if let Some(other) = self.gameplay.players.values().next() {
+            // Spawn subsequent survivors ~250 cm in front of the first connected survivor on
+            // grounded terrain, facing each other so both players are immediately visible!
+            use ark_movement::collision::CollisionQuery;
+            use ark_movement::math::Vec3 as MoveVec3;
+            let o_loc = other.movement.location;
+            let o_yaw = other.movement.rotation.yaw;
+            let rad = o_yaw.to_radians();
+            let sx = o_loc.x + rad.cos() * 250.0;
+            let sy = o_loc.y + rad.sin() * 250.0;
+            let mut sz = o_loc.z;
+            if self.physics.scene.body_count() > 0
+                && let Some(hit) = self.physics.line_trace(
+                    MoveVec3::new(sx, sy, sz + 600.0),
+                    MoveVec3::new(sx, sy, sz - 1_200.0),
+                )
+                && !hit.start_penetrating
+            {
+                sz = hit.impact_point.z + 98.0;
+            }
+            let face_yaw = (o_yaw + 180.0).rem_euclid(360.0);
+            (
+                [sx, sy, sz],
+                NetRotator {
+                    pitch: 0.0,
+                    yaw: face_yaw,
+                    roll: 0.0,
+                },
+            )
         } else {
             let (pos, yaw) = self.resolve_grounded_spawn_with_yaw();
             (
@@ -1117,8 +1146,24 @@ impl BootedServer {
             g.inventory_component
         };
         let world_time = self.world.clock().world_time_seconds();
+        let remote_world_id = if target_inv != g.inventory_component {
+            net.resolve_remote_inventory_world_id(target_inv)
+        } else {
+            None
+        };
         let net_items: Vec<ark_server_net::replayout::ItemNetInfo> = if equipped_only {
             Vec::new()
+        } else if let Some(rw_id) = remote_world_id {
+            self.gameplay
+                .inventories
+                .get(&rw_id)
+                .map(|inv| {
+                    inv.items
+                        .iter()
+                        .filter_map(|it| net.build_item_net_info(it, None, world_time))
+                        .collect()
+                })
+                .unwrap_or_default()
         } else if let Some(p) = self.gameplay.players.get(&connection_id) {
             p.inventory
                 .items
@@ -1198,6 +1243,21 @@ impl BootedServer {
                     sim_now,
                 ) {
                     let stock_guids = net.player_guids.get(&connection_id).copied();
+                    let move_target = self
+                        .gameplay
+                        .players
+                        .get(&connection_id)
+                        .and_then(|p| {
+                            let did = p.mounted_dino?;
+                            let dguid = p.mounted_dino_guid?;
+                            if actor_guid == dguid {
+                                let mguid = net.world_to_move_guid.get(&did).copied()?;
+                                Some((dguid, mguid))
+                            } else {
+                                None
+                            }
+                        })
+                        .or_else(|| stock_guids.map(|g| (g.character, g.movement_component)));
                     match outcome {
                         ReconcileOutcome::Accepted {
                             adjustment: ClientAdjustment::AckGoodMove { timestamp },
@@ -1211,11 +1271,11 @@ impl BootedServer {
                             adjustment: Some(ClientAdjustment::AckGoodMove { timestamp }),
                             ..
                         } => {
-                            if let Some(g) = stock_guids {
+                            if let Some((target_actor, target_move)) = move_target {
                                 let _ = net.udp.net.send_subobject_client_rpc(
                                     connection_id,
-                                    g.character,
-                                    g.movement_component,
+                                    target_actor,
+                                    target_move,
                                     "ClientAckGoodMove",
                                     &[PropValue::Float(timestamp)],
                                 );
@@ -1248,11 +1308,11 @@ impl BootedServer {
                                 }),
                             ..
                         } => {
-                            if let Some(g) = stock_guids {
+                            if let Some((target_actor, target_move)) = move_target {
                                 let _ = net.udp.net.send_subobject_client_rpc(
                                     connection_id,
-                                    g.character,
-                                    g.movement_component,
+                                    target_actor,
+                                    target_move,
                                     "ClientVeryShortAdjustPosition",
                                     &[
                                         PropValue::Float(timestamp),
@@ -1300,11 +1360,11 @@ impl BootedServer {
                                 }),
                             ..
                         } => {
-                            if let Some(g) = stock_guids {
+                            if let Some((target_actor, target_move)) = move_target {
                                 let _ = net.udp.net.send_subobject_client_rpc(
                                     connection_id,
-                                    g.character,
-                                    g.movement_component,
+                                    target_actor,
+                                    target_move,
                                     "ClientAdjustPosition",
                                     &[
                                         PropValue::Float(timestamp),
@@ -1340,12 +1400,19 @@ impl BootedServer {
                 message,
                 send_mode,
             } => {
-                let (sender, steam_id, team_id) = self
+                let (sender, tribe_name, steam_id, team_id) = self
                     .gameplay
                     .players
                     .get(&connection_id)
-                    .map(|p| (p.player_name.clone(), p.steam_id, 50_000 + p.connection_id as i32))
-                    .unwrap_or_else(|| (format!("Conn_{connection_id}"), 0, 50_000));
+                    .map(|p| {
+                        (
+                            p.player_name.clone(),
+                            p.tribe_name.clone(),
+                            p.steam_id,
+                            p.targeting_team,
+                        )
+                    })
+                    .unwrap_or_else(|| (format!("Conn_{connection_id}"), String::new(), 0, 50_000));
                 net.udp.net.chat_log.push(format!("{sender}: {message}"));
                 let now_world = self.world.clock().world_time_seconds();
                 let targets: Vec<(u32, ark_server_net::netguid::NetworkGuid)> = net
@@ -1359,7 +1426,7 @@ impl BootedServer {
                         pc_guid,
                         &sender,
                         &sender,
-                        "",
+                        &tribe_name,
                         connection_id,
                         &message,
                         team_id,
@@ -1604,8 +1671,86 @@ impl BootedServer {
                     }
                 }
             }
-            PendingRpc::ServerStartWeaponFire { connection_id, .. }
-            | PendingRpc::ServerMultiUse { connection_id, .. } => {
+            PendingRpc::ServerMultiUse {
+                connection_id,
+                target_guid,
+                ..
+            } => {
+                // If targeting a tamed dino owned by this player's team, mount/dismount it!
+                if let Some(world_id) = net.net_guid_to_world.get(&target_guid).copied() {
+                    if self
+                        .gameplay
+                        .dino_stubs
+                        .get(&world_id)
+                        .is_some_and(|d| d.is_tamed)
+                    {
+                        if self
+                            .gameplay
+                            .mount_dino(&mut self.world, connection_id, world_id, target_guid)
+                        {
+                            net.apply_dino_mount(connection_id, target_guid);
+                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                            return Ok(());
+                        }
+                    } else if let Some(&inv_guid) = net.world_to_inv_guid.get(&world_id) {
+                        let _ = net;
+                        self.send_full_inventory_snapshot(connection_id, inv_guid, false);
+                        return Ok(());
+                    }
+                }
+                let outcome = self
+                    .gameplay
+                    .perform_melee_or_harvest(&mut self.world, connection_id);
+                let world_time = self.world.clock().world_time_seconds();
+                if let Some(p) = self.gameplay.players.get(&connection_id) {
+                    net.sync_player_status(connection_id, &p.status);
+                }
+                if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                    match outcome {
+                        MeleeHarvestOutcome::HitDino { loot_added, .. } => {
+                            for item in loot_added {
+                                if let Some(info) =
+                                    net.build_item_net_info(&item, None, world_time)
+                                {
+                                    let _ = net.udp.net.send_client_add_actor_item(
+                                        connection_id,
+                                        g.player_controller,
+                                        g.inventory_component,
+                                        info,
+                                        false,
+                                        true,
+                                    );
+                                }
+                            }
+                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                        }
+                        MeleeHarvestOutcome::Harvested { items_added } => {
+                            let _ = net.udp.net.send_client_rpc(
+                                connection_id,
+                                g.character,
+                                "ClientPlayHarvestAnim",
+                                &[],
+                            );
+                            for item in items_added {
+                                if let Some(info) =
+                                    net.build_item_net_info(&item, None, world_time)
+                                {
+                                    let _ = net.udp.net.send_client_add_actor_item(
+                                        connection_id,
+                                        g.player_controller,
+                                        g.inventory_component,
+                                        info,
+                                        false,
+                                        true,
+                                    );
+                                }
+                            }
+                        }
+                        MeleeHarvestOutcome::NoEffect => {}
+                    }
+                }
+            }
+            PendingRpc::ServerStartWeaponFire { connection_id, .. } => {
                 let outcome = self
                     .gameplay
                     .perform_melee_or_harvest(&mut self.world, connection_id);
@@ -1844,10 +1989,545 @@ impl BootedServer {
                                     net.sync_nearby_world_actors(&self.world, &self.gameplay);
                                 }
                             }
+                            "tribe" => {
+                                let sub2 = arg.to_ascii_lowercase();
+                                let rest: String = parts.collect::<Vec<_>>().join(" ");
+                                match sub2.as_str() {
+                                    "create" => {
+                                        let tname = if rest.is_empty() { "OpenARK" } else { rest.as_str() };
+                                        if let Some((tid, final_name)) = self.gameplay.create_tribe(
+                                            &mut self.world,
+                                            connection_id,
+                                            tname,
+                                            &self.launch.map_name,
+                                        ) {
+                                            net.sync_player_tribe(connection_id, tid, &final_name, connection_id);
+                                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                                        }
+                                    }
+                                    "join" => {
+                                        let tid_opt = if rest.is_empty() {
+                                            self.gameplay.tribes.tribes.keys().next().copied()
+                                        } else {
+                                            self.gameplay.find_tribe_by_name(&rest)
+                                        };
+                                        if let Some(tid) = tid_opt
+                                            && let Some((tid, final_name)) =
+                                                self.gameplay.join_tribe(&mut self.world, connection_id, tid)
+                                        {
+                                            let owner_id = self
+                                                .gameplay
+                                                .tribe_files
+                                                .get(&tid)
+                                                .and_then(|tf| tf.owner_player_data_id())
+                                                .unwrap_or(1);
+                                            net.sync_player_tribe(connection_id, tid, &final_name, owner_id);
+                                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                                        }
+                                    }
+                                    "leave" => {
+                                        if let Some(team) = self.gameplay.leave_tribe(&mut self.world, connection_id) {
+                                            net.sync_player_tribe(connection_id, team, "", 0);
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            "tame" => {
+                                let name_opt = (!arg.is_empty()).then_some(arg);
+                                if self
+                                    .gameplay
+                                    .tame_dino(&mut self.world, &self.physics, connection_id, None, name_opt)
+                                    .is_some()
+                                {
+                                    net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                                }
+                            }
+                            "ride" => {
+                                let team = self
+                                    .gameplay
+                                    .players
+                                    .get(&connection_id)
+                                    .map(|p| p.targeting_team)
+                                    .unwrap_or(0);
+                                let tamed_id = self
+                                    .gameplay
+                                    .dino_stubs
+                                    .iter()
+                                    .find(|(_, d)| {
+                                        d.is_tamed
+                                            && d.team
+                                                == ark_ai::perception::TargetingTeam::Tribe(
+                                                    team as u32,
+                                                )
+                                    })
+                                    .map(|(&id, _)| id);
+                                if let Some(did) = tamed_id {
+                                    net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                                    if let Some(&dguid) = net.world_to_net_guid.get(&did)
+                                        && self.gameplay.mount_dino(&mut self.world, connection_id, did, dguid)
+                                    {
+                                        net.apply_dino_mount(connection_id, dguid);
+                                    }
+                                }
+                            }
+                            "ridestep" => {
+                                let dist = arg.parse::<f32>().unwrap_or(250.0);
+                                if let Some((did, loc, rot)) =
+                                    self.gameplay.ride_step(&mut self.world, &self.physics, connection_id, dist)
+                                    && let Some(&dguid) = net.world_to_net_guid.get(&did)
+                                {
+                                    net.sync_actor_transform(dguid, loc, [0.0; 3], rot);
+                                }
+                            }
+                            "dismount" => {
+                                if let Some((_, dguid, dismount_pos)) =
+                                    self.gameplay.dismount_dino(&mut self.world, &self.physics, connection_id)
+                                {
+                                    net.apply_dino_dismount(connection_id, dguid);
+                                    if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                                        let _ = net.udp.net.send_subobject_client_rpc(
+                                            connection_id,
+                                            g.character,
+                                            g.movement_component,
+                                            "ClientAdjustPosition",
+                                            &[
+                                                PropValue::Float(sim_now as f32),
+                                                PropValue::Vector(NetVec3::new(
+                                                    dismount_pos[0],
+                                                    dismount_pos[1],
+                                                    dismount_pos[2],
+                                                )),
+                                                PropValue::Vector(NetVec3::ZERO),
+                                                PropValue::Object(NetworkGuid::INVALID),
+                                                PropValue::Name(NetName::Hardcoded(0)),
+                                                PropValue::Bool(false),
+                                                PropValue::Bool(false),
+                                                PropValue::Byte(1),
+                                            ],
+                                        );
+                                    }
+                                }
+                            }
+                            "transfer_to" | "transfer_from" => {
+                                let target_kind = arg.to_ascii_lowercase();
+                                let world_id_opt = if target_kind == "dino" {
+                                    let team = self
+                                        .gameplay
+                                        .players
+                                        .get(&connection_id)
+                                        .map(|p| p.targeting_team)
+                                        .unwrap_or(0);
+                                    self.gameplay
+                                        .dino_stubs
+                                        .iter()
+                                        .find(|(_, d)| {
+                                            d.is_tamed
+                                                && d.team
+                                                    == ark_ai::perception::TargetingTeam::Tribe(
+                                                        team as u32,
+                                                    )
+                                        })
+                                        .map(|(&id, _)| id)
+                                } else {
+                                    self.gameplay.structures.keys().next().copied()
+                                };
+                                if let Some(rw_id) = world_id_opt {
+                                    net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                                    let remote_inv_guid = net
+                                        .world_to_inv_guid
+                                        .get(&rw_id)
+                                        .copied()
+                                        .unwrap_or(NetworkGuid::INVALID);
+                                    let world_time = self.world.clock().world_time_seconds();
+                                    if sub == "transfer_to" {
+                                        let item_id_opt = self
+                                            .gameplay
+                                            .players
+                                            .get(&connection_id)
+                                            .and_then(|p| {
+                                                p.inventory
+                                                    .items
+                                                    .iter()
+                                                    .find(|it| !p.hotbar_slots.contains_key(&it.id))
+                                                    .or_else(|| p.inventory.items.first())
+                                                    .map(|it| it.id)
+                                            });
+                                        if let Some(iid) = item_id_opt
+                                            && let Some(out) = self
+                                                .gameplay
+                                                .transfer_to_remote_inventory(connection_id, rw_id, iid, 2)
+                                            && let Some(g) = net.player_guids.get(&connection_id).copied()
+                                        {
+                                            let (s1, s2) = split_item_id(out.source_item_id);
+                                            if out.source_remaining_qty > 0 {
+                                                let _ = net.udp.net.send_client_update_item_quantity(
+                                                    connection_id,
+                                                    g.player_controller,
+                                                    g.inventory_component,
+                                                    s1,
+                                                    s2,
+                                                    out.source_remaining_qty as i32,
+                                                );
+                                            } else {
+                                                let _ = net.udp.net.send_client_remove_actor_item(
+                                                    connection_id,
+                                                    g.player_controller,
+                                                    g.inventory_component,
+                                                    s1,
+                                                    s2,
+                                                    false,
+                                                );
+                                            }
+                                            if remote_inv_guid.is_valid()
+                                                && let Some(info) = net.build_item_net_info(&out.moved_item, None, world_time)
+                                            {
+                                                let _ = net.udp.net.send_client_add_actor_item(
+                                                    connection_id,
+                                                    g.player_controller,
+                                                    remote_inv_guid,
+                                                    info,
+                                                    false,
+                                                    false,
+                                                );
+                                            }
+                                        }
+                                    } else {
+                                        let item_id_opt = self
+                                            .gameplay
+                                            .inventories
+                                            .get(&rw_id)
+                                            .and_then(|inv| inv.items.first().map(|it| it.id));
+                                        if let Some(iid) = item_id_opt
+                                            && let Some(out) = self
+                                                .gameplay
+                                                .transfer_from_remote_inventory(connection_id, rw_id, iid, 1)
+                                            && let Some(g) = net.player_guids.get(&connection_id).copied()
+                                        {
+                                            if remote_inv_guid.is_valid() {
+                                                let (s1, s2) = split_item_id(out.source_item_id);
+                                                if out.source_remaining_qty > 0 {
+                                                    let _ = net.udp.net.send_client_update_item_quantity(
+                                                        connection_id,
+                                                        g.player_controller,
+                                                        remote_inv_guid,
+                                                        s1,
+                                                        s2,
+                                                        out.source_remaining_qty as i32,
+                                                    );
+                                                } else {
+                                                    let _ = net.udp.net.send_client_remove_actor_item(
+                                                        connection_id,
+                                                        g.player_controller,
+                                                        remote_inv_guid,
+                                                        s1,
+                                                        s2,
+                                                        false,
+                                                    );
+                                                }
+                                            }
+                                            if let Some(mid) = out.dest_merged_item_id {
+                                                let (m1, m2) = split_item_id(mid);
+                                                let _ = net.udp.net.send_client_update_item_quantity(
+                                                    connection_id,
+                                                    g.player_controller,
+                                                    g.inventory_component,
+                                                    m1,
+                                                    m2,
+                                                    out.dest_new_qty as i32,
+                                                );
+                                            } else if let Some(info) = net.build_item_net_info(&out.moved_item, None, world_time) {
+                                                let _ = net.udp.net.send_client_add_actor_item(
+                                                    connection_id,
+                                                    g.player_controller,
+                                                    g.inventory_component,
+                                                    info,
+                                                    false,
+                                                    true,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            "say" => {
+                                let mut words = Vec::new();
+                                if !arg.is_empty() {
+                                    words.push(arg);
+                                }
+                                words.extend(parts);
+                                let message = words.join(" ");
+                                if !message.is_empty() {
+                                    let (sender, tribe_name, steam_id, team_id) = self
+                                        .gameplay
+                                        .players
+                                        .get(&connection_id)
+                                        .map(|p| {
+                                            (
+                                                p.player_name.clone(),
+                                                p.tribe_name.clone(),
+                                                p.steam_id,
+                                                p.targeting_team,
+                                            )
+                                        })
+                                        .unwrap_or_else(|| {
+                                            (format!("Conn_{connection_id}"), String::new(), 0, 50_000)
+                                        });
+                                    net.udp.net.chat_log.push(format!("{sender}: {message}"));
+                                    let now_world = self.world.clock().world_time_seconds();
+                                    let targets: Vec<(u32, ark_server_net::netguid::NetworkGuid)> =
+                                        net.player_guids
+                                            .iter()
+                                            .map(|(&cid, g)| (cid, g.player_controller))
+                                            .collect();
+                                    for (cid, pc_guid) in targets {
+                                        let _ = net.udp.net.send_client_chat_message(
+                                            cid,
+                                            pc_guid,
+                                            &sender,
+                                            &sender,
+                                            &tribe_name,
+                                            connection_id,
+                                            &message,
+                                            team_id,
+                                            now_world,
+                                            0,
+                                            &steam_id.to_string(),
+                                        );
+                                    }
+                                }
+                            }
                             _ => {}
                         }
                     }
+                    "forcetame" | "dotame"
+                        if self
+                            .gameplay
+                            .tame_dino(&mut self.world, &self.physics, connection_id, None, None)
+                            .is_some() =>
+                    {
+                        net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                    }
                     _ => {}
+                }
+            }
+            PendingRpc::ServerCreateNewTribe {
+                connection_id,
+                tribe_name,
+            } => {
+                if let Some((tid, final_name)) = self.gameplay.create_tribe(
+                    &mut self.world,
+                    connection_id,
+                    &tribe_name,
+                    &self.launch.map_name,
+                ) {
+                    net.sync_player_tribe(connection_id, tid, &final_name, connection_id);
+                    net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                }
+            }
+            PendingRpc::ServerLeaveTribe { connection_id } => {
+                if let Some(team) = self.gameplay.leave_tribe(&mut self.world, connection_id) {
+                    net.sync_player_tribe(connection_id, team, "", 0);
+                }
+            }
+            PendingRpc::ServerTransferToRemoteInventory {
+                connection_id,
+                inventory_guid,
+                item_id1,
+                item_id2,
+                requested_quantity,
+                ..
+            } => {
+                let item_id = combine_item_id(item_id1, item_id2);
+                if let Some(rw_id) = net.resolve_remote_inventory_world_id(inventory_guid)
+                    && let Some(out) = self.gameplay.transfer_to_remote_inventory(
+                        connection_id,
+                        rw_id,
+                        item_id,
+                        requested_quantity,
+                    )
+                    && let Some(g) = net.player_guids.get(&connection_id).copied()
+                {
+                    let world_time = self.world.clock().world_time_seconds();
+                    let (s1, s2) = split_item_id(out.source_item_id);
+                    if out.source_remaining_qty > 0 {
+                        let _ = net.udp.net.send_client_update_item_quantity(
+                            connection_id,
+                            g.player_controller,
+                            g.inventory_component,
+                            s1,
+                            s2,
+                            out.source_remaining_qty as i32,
+                        );
+                    } else {
+                        let _ = net.udp.net.send_client_remove_actor_item(
+                            connection_id,
+                            g.player_controller,
+                            g.inventory_component,
+                            s1,
+                            s2,
+                            false,
+                        );
+                    }
+                    if let Some(mid) = out.dest_merged_item_id {
+                        let (m1, m2) = split_item_id(mid);
+                        let _ = net.udp.net.send_client_update_item_quantity(
+                            connection_id,
+                            g.player_controller,
+                            inventory_guid,
+                            m1,
+                            m2,
+                            out.dest_new_qty as i32,
+                        );
+                    } else if let Some(info) = net.build_item_net_info(&out.moved_item, None, world_time) {
+                        let _ = net.udp.net.send_client_add_actor_item(
+                            connection_id,
+                            g.player_controller,
+                            inventory_guid,
+                            info,
+                            false,
+                            false,
+                        );
+                    }
+                }
+            }
+            PendingRpc::ServerTransferFromRemoteInventory {
+                connection_id,
+                inventory_guid,
+                item_id1,
+                item_id2,
+                requested_quantity,
+                ..
+            } => {
+                let item_id = combine_item_id(item_id1, item_id2);
+                if let Some(rw_id) = net.resolve_remote_inventory_world_id(inventory_guid)
+                    && let Some(out) = self.gameplay.transfer_from_remote_inventory(
+                        connection_id,
+                        rw_id,
+                        item_id,
+                        requested_quantity,
+                    )
+                    && let Some(g) = net.player_guids.get(&connection_id).copied()
+                {
+                    let world_time = self.world.clock().world_time_seconds();
+                    let (s1, s2) = split_item_id(out.source_item_id);
+                    if out.source_remaining_qty > 0 {
+                        let _ = net.udp.net.send_client_update_item_quantity(
+                            connection_id,
+                            g.player_controller,
+                            inventory_guid,
+                            s1,
+                            s2,
+                            out.source_remaining_qty as i32,
+                        );
+                    } else {
+                        let _ = net.udp.net.send_client_remove_actor_item(
+                            connection_id,
+                            g.player_controller,
+                            inventory_guid,
+                            s1,
+                            s2,
+                            false,
+                        );
+                    }
+                    if let Some(mid) = out.dest_merged_item_id {
+                        let (m1, m2) = split_item_id(mid);
+                        let _ = net.udp.net.send_client_update_item_quantity(
+                            connection_id,
+                            g.player_controller,
+                            g.inventory_component,
+                            m1,
+                            m2,
+                            out.dest_new_qty as i32,
+                        );
+                    } else if let Some(info) = net.build_item_net_info(&out.moved_item, None, world_time) {
+                        let _ = net.udp.net.send_client_add_actor_item(
+                            connection_id,
+                            g.player_controller,
+                            g.inventory_component,
+                            info,
+                            false,
+                            true,
+                        );
+                    }
+                }
+            }
+            PendingRpc::ServerTransferAllToRemoteInventory {
+                connection_id,
+                inventory_guid,
+            } => {
+                if let Some(rw_id) = net.resolve_remote_inventory_world_id(inventory_guid) {
+                    let ids: Vec<u64> = self
+                        .gameplay
+                        .players
+                        .get(&connection_id)
+                        .map(|p| {
+                            p.inventory
+                                .items
+                                .iter()
+                                .filter(|it| !p.hotbar_slots.contains_key(&it.id))
+                                .map(|it| it.id)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    for iid in ids {
+                        let _ = self
+                            .gameplay
+                            .transfer_to_remote_inventory(connection_id, rw_id, iid, -1);
+                    }
+                    let _ = net;
+                    self.send_full_inventory_snapshot(connection_id, NetworkGuid::INVALID, false);
+                    self.send_full_inventory_snapshot(connection_id, inventory_guid, false);
+                }
+            }
+            PendingRpc::ServerTransferAllFromRemoteInventory {
+                connection_id,
+                inventory_guid,
+            } => {
+                if let Some(rw_id) = net.resolve_remote_inventory_world_id(inventory_guid) {
+                    let ids: Vec<u64> = self
+                        .gameplay
+                        .inventories
+                        .get(&rw_id)
+                        .map(|inv| inv.items.iter().map(|it| it.id).collect())
+                        .unwrap_or_default();
+                    for iid in ids {
+                        let _ = self
+                            .gameplay
+                            .transfer_from_remote_inventory(connection_id, rw_id, iid, -1);
+                    }
+                    let _ = net;
+                    self.send_full_inventory_snapshot(connection_id, NetworkGuid::INVALID, false);
+                    self.send_full_inventory_snapshot(connection_id, inventory_guid, false);
+                }
+            }
+            PendingRpc::ServerClearRider { connection_id, .. } => {
+                if let Some((_, dguid, dismount_pos)) =
+                    self.gameplay.dismount_dino(&mut self.world, &self.physics, connection_id)
+                {
+                    net.apply_dino_dismount(connection_id, dguid);
+                    if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                        let _ = net.udp.net.send_subobject_client_rpc(
+                            connection_id,
+                            g.character,
+                            g.movement_component,
+                            "ClientAdjustPosition",
+                            &[
+                                PropValue::Float(sim_now as f32),
+                                PropValue::Vector(NetVec3::new(
+                                    dismount_pos[0],
+                                    dismount_pos[1],
+                                    dismount_pos[2],
+                                )),
+                                PropValue::Vector(NetVec3::ZERO),
+                                PropValue::Object(NetworkGuid::INVALID),
+                                PropValue::Name(NetName::Hardcoded(0)),
+                                PropValue::Bool(false),
+                                PropValue::Bool(false),
+                                PropValue::Byte(1),
+                            ],
+                        );
+                    }
                 }
             }
         }
@@ -1880,15 +2560,37 @@ impl BootedServer {
             "doexit" => ("Exiting...".into(), true),
             "serverstatus" => {
                 let mem = sample_os_memory();
+                let tamed_count = self
+                    .gameplay
+                    .dino_stubs
+                    .values()
+                    .filter(|d| d.is_tamed)
+                    .count();
+                let mounted_count = self
+                    .gameplay
+                    .players
+                    .values()
+                    .filter(|p| p.mounted_dino.is_some())
+                    .count();
+                let remote_items_count: usize = self
+                    .gameplay
+                    .inventories
+                    .values()
+                    .map(|inv| inv.items.len())
+                    .sum();
                 let s = format!(
-                    "map={} steam_id={} players={} objects={} dinos={} awake_dinos={} structs={} bp_boot_ok={} nav_tiles={} rss={:.1}MiB",
+                    "map={} steam_id={} players={} objects={} dinos={} awake_dinos={} tamed={} mounted={} structs={} tribes={} remote_items={} bp_boot_ok={} nav_tiles={} rss={:.1}MiB",
                     self.launch.map_name,
                     self.steam_id,
                     self.gameplay.players.len(),
                     self.world.objects().len(),
                     self.gameplay.dino_stubs.len(),
                     self.gameplay.active_dinos.len(),
+                    tamed_count,
+                    mounted_count,
                     self.gameplay.structures.len(),
+                    self.gameplay.tribe_files.len(),
+                    remote_items_count,
                     self.gameplay.bp_boot_calls_ok,
                     self.physics.navmesh_tiles_loaded,
                     mem.rss_mib,
