@@ -34,6 +34,7 @@ pub mod save_bridge;
 pub mod spawners;
 pub mod status;
 pub mod structures;
+pub mod structures_full;
 
 /// Deterministic PRNG (SplitMix64) used by spawners, loot tables, and property tests.
 /// Zero allocation, reproducible across platforms.

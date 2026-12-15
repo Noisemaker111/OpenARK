@@ -14,6 +14,7 @@ pub mod net_bridge;
 pub mod physics_bridge;
 pub mod rpc_combat;
 pub mod rpc_dinos_cluster;
+pub mod rpc_structures;
 pub mod runtime;
 pub mod smoke_client;
 
