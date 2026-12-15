@@ -34,3 +34,4 @@ pub mod rcon;
 pub mod relevancy;
 pub mod replayout;
 pub mod server;
+pub mod stock_layouts;

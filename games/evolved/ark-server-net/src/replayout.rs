@@ -18,7 +18,7 @@
 //!     + `params_bits`.
 
 use crate::bitstream::{
-    BitReader, BitWriter, NetName, RepMovement, Rotator, Vec3, VectorQuantize,
+    BitReader, BitWriter, NetName, RepMovement, Rotator, UniqueNetIdRepl, Vec3, VectorQuantize,
 };
 use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
 use ark_package::fields::{self, Field, Layout, PropertyExtra};
@@ -78,6 +78,44 @@ pub enum LifetimeCondition {
 }
 
 impl LifetimeCondition {
+    /// Converts a UE 4.5 `ELifetimeCondition` integer from `FRepParentCmd::Condition`.
+    pub const fn from_ue4(v: i32) -> Self {
+        match v {
+            1 => Self::InitialOnly,
+            2 => Self::OwnerOnly,
+            3 => Self::SkipOwner,
+            4 => Self::SimulatedOnly,
+            5 => Self::AutonomousOnly,
+            6 => Self::SimulatedOrPhysics,
+            7 => Self::InitialOrOwner,
+            8 => Self::Custom,
+            9 => Self::ReplayOrOwner,
+            10 => Self::ReplayOnly,
+            11 => Self::SimulatedOnlyNoReplay,
+            12 => Self::SimulatedOrPhysicsNoReplay,
+            _ => Self::None,
+        }
+    }
+
+    /// Encodes back to the UE 4.5 `ELifetimeCondition` integer.
+    pub const fn to_ue4(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::InitialOnly => 1,
+            Self::OwnerOnly => 2,
+            Self::SkipOwner => 3,
+            Self::SimulatedOnly => 4,
+            Self::AutonomousOnly => 5,
+            Self::SimulatedOrPhysics => 6,
+            Self::InitialOrOwner => 7,
+            Self::Custom => 8,
+            Self::ReplayOrOwner => 9,
+            Self::ReplayOnly => 10,
+            Self::SimulatedOnlyNoReplay => 11,
+            Self::SimulatedOrPhysicsNoReplay => 12,
+        }
+    }
+
     /// Evaluates whether a property with this condition is active for `flags`.
     pub fn matches(self, flags: ReplicationFlags) -> bool {
         match self {
@@ -126,11 +164,24 @@ pub enum PropType {
     Str,
     Object,
     Vector,
+    Vector2D,
     QuantizeVector(VectorQuantize),
+    NormalVector,
     Rotator { short_precision: bool },
     RepMovement,
+    UniqueNetId,
+    NetworkGuid,
     Struct { name: String, fields: Vec<(String, PropType)> },
     DynamicArray(Box<PropType>),
+}
+
+/// UE 4.5 `UByteProperty::NetSerializeItem` (`0x1fb8c40`): `FMath::CeilLogTwo(Enum->Names.Num() - 1)`.
+pub const fn enum_bits(names: u32) -> usize {
+    let x = names.saturating_sub(1);
+    if x <= 1 {
+        return 0;
+    }
+    (32 - (x - 1).leading_zeros()) as usize
 }
 
 impl PropType {
@@ -153,9 +204,12 @@ impl PropType {
             Self::Name => PropValue::Name(NetName::Hardcoded(0)),
             Self::Str => PropValue::Str(String::new()),
             Self::Object => PropValue::Object(NetworkGuid::INVALID),
-            Self::Vector | Self::QuantizeVector(_) => PropValue::Vector(Vec3::ZERO),
+            Self::Vector | Self::QuantizeVector(_) | Self::NormalVector => PropValue::Vector(Vec3::ZERO),
+            Self::Vector2D => PropValue::Vector2D(0.0, 0.0),
             Self::Rotator { .. } => PropValue::Rotator(Rotator::ZERO),
             Self::RepMovement => PropValue::RepMovement(RepMovement::default()),
+            Self::UniqueNetId => PropValue::UniqueNetId(UniqueNetIdRepl(None)),
+            Self::NetworkGuid => PropValue::NetworkGuid(NetworkGuid::INVALID),
             Self::Struct { fields, .. } => {
                 PropValue::Struct(fields.iter().map(|(_, ty)| ty.default_value()).collect())
             }
@@ -186,8 +240,11 @@ pub enum PropValue {
     Str(String),
     Object(NetworkGuid),
     Vector(Vec3),
+    Vector2D(f32, f32),
     Rotator(Rotator),
     RepMovement(RepMovement),
+    UniqueNetId(UniqueNetIdRepl),
+    NetworkGuid(NetworkGuid),
     Struct(Vec<PropValue>),
     Array(Vec<PropValue>),
 }
@@ -215,11 +272,16 @@ impl PropValue {
                     && a.y.to_bits() == b.y.to_bits()
                     && a.z.to_bits() == b.z.to_bits()
             }
+            (Self::Vector2D(ax, ay), Self::Vector2D(bx, by)) => {
+                ax.to_bits() == bx.to_bits() && ay.to_bits() == by.to_bits()
+            }
             (Self::Rotator(a), Self::Rotator(b)) => {
                 a.pitch.to_bits() == b.pitch.to_bits()
                     && a.yaw.to_bits() == b.yaw.to_bits()
                     && a.roll.to_bits() == b.roll.to_bits()
             }
+            (Self::UniqueNetId(a), Self::UniqueNetId(b)) => a == b,
+            (Self::NetworkGuid(a), Self::NetworkGuid(b)) => a == b,
             (Self::RepMovement(a), Self::RepMovement(b)) => {
                 a.simulated_physic_sleep == b.simulated_physic_sleep
                     && a.rep_physics == b.rep_physics
@@ -252,7 +314,10 @@ pub fn write_prop_value(
         (PropType::Byte, PropValue::Byte(b)) => w.write_u8(*b),
         (PropType::Enum { max_value }, PropValue::Byte(b)) => {
             if *max_value > 1 && *max_value <= 256 {
-                w.write_int_wrapped(u32::from(*b), *max_value);
+                let bits = enum_bits(*max_value);
+                if bits > 0 {
+                    w.write_u64_bits(u64::from(*b), bits);
+                }
             } else {
                 w.write_u8(*b);
             }
@@ -268,13 +333,20 @@ pub fn write_prop_value(
         (PropType::Double, PropValue::Double(v)) => w.write_f64(*v),
         (PropType::Name, PropValue::Name(n)) => w.write_net_name(n),
         (PropType::Str, PropValue::Str(s)) => w.write_fstring(s),
-        (PropType::Object, PropValue::Object(g)) => pm.write_object(w, *g, cache),
+        (PropType::Object, PropValue::Object(g)) => pm.write_object_ref(w, *g, cache),
         (PropType::Vector, PropValue::Vector(v)) => w.write_vec3(*v),
+        (PropType::Vector2D, PropValue::Vector2D(x, y)) => {
+            w.write_f32(*x);
+            w.write_f32(*y);
+        }
         (PropType::QuantizeVector(q), PropValue::Vector(v)) => w.write_packed_vec3(*v, *q),
+        (PropType::NormalVector, PropValue::Vector(v)) => w.write_normal_vec3(*v),
         (PropType::Rotator { short_precision }, PropValue::Rotator(r)) => {
             w.write_rotator_net(*r, *short_precision)
         }
         (PropType::RepMovement, PropValue::RepMovement(m)) => w.write_rep_movement(m),
+        (PropType::UniqueNetId, PropValue::UniqueNetId(id)) => w.write_unique_net_id(id),
+        (PropType::NetworkGuid, PropValue::NetworkGuid(g)) => w.write_u32(g.0),
         (PropType::Struct { fields, .. }, PropValue::Struct(vals)) => {
             if fields.len() != vals.len() {
                 return Err(format!("struct field count mismatch: {} vs {}", fields.len(), vals.len()));
@@ -284,8 +356,10 @@ pub fn write_prop_value(
             }
         }
         (PropType::DynamicArray(inner), PropValue::Array(items)) => {
-            // Full serialization (used in RPC params): packed count + elements.
-            w.write_int_packed(items.len() as u32);
+            // Full serialization (used in RPC params, `SerializeProperties_DynamicArray_r` 0x26662d0):
+            // `u16` count + elements.
+            let n = u16::try_from(items.len()).map_err(|_| "RPC array exceeds u16::MAX")?;
+            w.write_u16(n);
             for item in items {
                 write_prop_value(w, inner, item, pm, cache)?;
             }
@@ -300,14 +374,19 @@ pub fn read_prop_value(
     r: &mut BitReader<'_>,
     ty: &PropType,
     pm: &mut PackageMapClient,
-    cache: &mut NetGuidCache,
+    _cache: &mut NetGuidCache,
 ) -> Result<PropValue, String> {
     Ok(match ty {
         PropType::Bool => PropValue::Bool(r.read_bit()?),
         PropType::Byte => PropValue::Byte(r.read_u8()?),
         PropType::Enum { max_value } => {
             if *max_value > 1 && *max_value <= 256 {
-                PropValue::Byte(r.read_int_wrapped(*max_value)? as u8)
+                let bits = enum_bits(*max_value);
+                if bits > 0 {
+                    PropValue::Byte(r.read_u64_bits(bits)? as u8)
+                } else {
+                    PropValue::Byte(0)
+                }
             } else {
                 PropValue::Byte(r.read_u8()?)
             }
@@ -323,26 +402,30 @@ pub fn read_prop_value(
         PropType::Double => PropValue::Double(r.read_f64()?),
         PropType::Name => PropValue::Name(r.read_net_name()?),
         PropType::Str => PropValue::Str(r.read_fstring()?),
-        PropType::Object => PropValue::Object(pm.read_object(r, cache)?),
+        PropType::Object => PropValue::Object(pm.read_object_ref(r)?),
         PropType::Vector => PropValue::Vector(r.read_vec3()?),
+        PropType::Vector2D => PropValue::Vector2D(r.read_f32()?, r.read_f32()?),
         PropType::QuantizeVector(q) => PropValue::Vector(r.read_packed_vec3(*q)?),
+        PropType::NormalVector => PropValue::Vector(r.read_normal_vec3()?),
         PropType::Rotator { short_precision } => PropValue::Rotator(r.read_rotator_net(*short_precision)?),
         PropType::RepMovement => PropValue::RepMovement(r.read_rep_movement()?),
+        PropType::UniqueNetId => PropValue::UniqueNetId(r.read_unique_net_id()?),
+        PropType::NetworkGuid => PropValue::NetworkGuid(NetworkGuid(r.read_u32()?)),
         PropType::Struct { fields, .. } => {
             let mut vals = Vec::with_capacity(fields.len());
             for (_, fty) in fields {
-                vals.push(read_prop_value(r, fty, pm, cache)?);
+                vals.push(read_prop_value(r, fty, pm, _cache)?);
             }
             PropValue::Struct(vals)
         }
         PropType::DynamicArray(inner) => {
-            let count = r.read_int_packed()? as usize;
+            let count = usize::from(r.read_u16()?);
             if count > 4096 {
                 return Err(format!("RPC array length {count} exceeds cap"));
             }
             let mut items = Vec::with_capacity(count);
             for _ in 0..count {
-                items.push(read_prop_value(r, inner, pm, cache)?);
+                items.push(read_prop_value(r, inner, pm, _cache)?);
             }
             PropValue::Array(items)
         }
@@ -367,6 +450,7 @@ pub struct RepLayout {
     pub class_name: String,
     pub properties: Vec<RepProperty>,
     by_name: HashMap<String, usize>,
+    by_handle: HashMap<u16, usize>,
     /// Indices of `Role` and `RemoteRole` (swapped during remote replication per `0x02665a5c`).
     pub role_index: Option<usize>,
     pub remote_role_index: Option<usize>,
@@ -467,17 +551,37 @@ impl RepLayout {
     }
 
     pub fn property_by_handle(&self, handle: u16) -> Option<(usize, &RepProperty)> {
-        let idx = usize::from(handle.checked_sub(1)?);
+        if handle == 0 {
+            return None;
+        }
+        let &idx = self.by_handle.get(&handle)?;
         self.properties.get(idx).map(|p| (idx, p))
+    }
+
+    /// Sets one property value in `values` by name, returning `true` if found.
+    pub fn set_by_name(&self, values: &mut [PropValue], name: &str, val: PropValue) -> bool {
+        if let Some(idx) = self.property_index(name)
+            && idx < values.len()
+        {
+            values[idx] = val;
+            return true;
+        }
+        false
+    }
+
+    /// Reads one property value from `values` by name.
+    pub fn get_by_name<'a>(&self, values: &'a [PropValue], name: &str) -> Option<&'a PropValue> {
+        let idx = self.property_index(name)?;
+        values.get(idx)
     }
 
     pub fn default_values(&self) -> Vec<PropValue> {
         self.properties.iter().map(|p| p.ty.default_value()).collect()
     }
 
-    /// Compares `current` property values against `shadow`, writes changed handles in UE 4.5
-    /// `FRepLayout::SendProperties` format, updates `shadow` for sent properties, and returns the
-    /// number of changed properties written.
+    /// Compares `current` property values against `shadow`, writes changed handles in ascending
+    /// UE 4.5 `FRepLayout::SendProperties` wire order, updates `shadow` for sent properties, and
+    /// returns the number of changed properties written.
     pub fn send_properties(
         &self,
         w: &mut BitWriter,
@@ -498,8 +602,12 @@ impl RepLayout {
         shadow.ensure_initialized(self);
 
         // Compute changed indices first so we know whether anything actually changed.
-        let mut changed = Vec::new();
+        let mut changed: Vec<(u16, usize, usize)> = Vec::new();
         for (idx, prop) in self.properties.iter().enumerate() {
+            // Handle 0 marks a local-only shadow slot (not transmitted on the wire).
+            if prop.handle == 0 {
+                continue;
+            }
             if !prop.condition.matches(flags) {
                 continue;
             }
@@ -512,7 +620,7 @@ impl RepLayout {
                     shadow.values[idx] = live_val.clone();
                     continue;
                 }
-                changed.push((idx, src_idx));
+                changed.push((prop.handle, idx, src_idx));
             }
         }
 
@@ -520,10 +628,14 @@ impl RepLayout {
             return Ok(0);
         }
 
+        // UE 4.5 `FRepLayout::ReceiveProperties_r` (`0x2663910`) walks Cmds strictly sequentially,
+        // so wire handles MUST be emitted in strictly ascending `RelativeHandle` order.
+        changed.sort_unstable_by_key(|&(h, _, _)| h);
+
         // `FRepLayout::SendProperties` (`0x02662c1d`): bDoChecksum bit.
         w.write_bit(self.do_checksum);
 
-        for &(idx, src_idx) in &changed {
+        for &(_handle, idx, src_idx) in &changed {
             let prop = &self.properties[idx];
             let live_val = &current[src_idx];
             w.write_int_packed(u32::from(prop.handle));
@@ -744,6 +856,20 @@ impl RepLayoutBuilder {
         rep_notify: Option<String>,
     ) -> &mut Self {
         let handle = (self.properties.len() + 1) as u16;
+        self.add_with_handle(handle, name, array_index, ty, condition, rep_notify)
+    }
+
+    /// Adds a replicated property with an explicit stock UE 4.5 `FRepLayout` 1-based wire handle
+    /// (`handle = 0` marks a local-only metadata slot never transmitted on the wire).
+    pub fn add_with_handle(
+        &mut self,
+        handle: u16,
+        name: impl Into<String>,
+        array_index: u32,
+        ty: PropType,
+        condition: LifetimeCondition,
+        rep_notify: Option<String>,
+    ) -> &mut Self {
         self.properties.push(RepProperty {
             handle,
             name: name.into(),
@@ -757,10 +883,14 @@ impl RepLayoutBuilder {
 
     pub fn build(self) -> RepLayout {
         let mut by_name = HashMap::with_capacity(self.properties.len());
+        let mut by_handle = HashMap::with_capacity(self.properties.len());
         let mut role_index = None;
         let mut remote_role_index = None;
         for (i, p) in self.properties.iter().enumerate() {
             by_name.insert(p.name.clone(), i);
+            if p.handle != 0 {
+                by_handle.insert(p.handle, i);
+            }
             if p.name.eq_ignore_ascii_case("Role") {
                 role_index = Some(i);
             } else if p.name.eq_ignore_ascii_case("RemoteRole") {
@@ -771,6 +901,7 @@ impl RepLayoutBuilder {
             class_name: self.class_name,
             properties: self.properties,
             by_name,
+            by_handle,
             role_index,
             remote_role_index,
             do_checksum: self.do_checksum,
@@ -819,22 +950,125 @@ impl RpcFunctionDef {
 pub struct ClassNetCache {
     pub class_name: String,
     pub fields_base: u32,
+    /// Stock `FClassNetCache::GetMaxIndex()` (`FieldsBase + Fields.Num()`).
+    pub max_field_index: u32,
+    /// Deterministic UE 4.5 `FClassNetCache::GetChecksum()` fingerprint.
+    pub checksum: u32,
     pub functions: Vec<RpcFunctionDef>,
     by_name: HashMap<String, u32>,
+    by_index: HashMap<u32, usize>,
+}
+
+/// Computes a deterministic CRC32-style checksum over a class's `FClassNetCache` field table.
+pub fn compute_class_net_cache_checksum(
+    class_name: &str,
+    fields_base: u32,
+    max_field_index: u32,
+    entries: &[(u32, &str, u32)],
+) -> u32 {
+    fn mix_u32(h: &mut u32, v: u32) {
+        for b in v.to_le_bytes() {
+            *h ^= u32::from(b);
+            *h = h.wrapping_mul(0x0100_0193);
+        }
+    }
+    let mut h: u32 = 0x811C_9DC5;
+    for &b in class_name.as_bytes() {
+        h ^= u32::from(b.to_ascii_lowercase());
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    mix_u32(&mut h, fields_base);
+    mix_u32(&mut h, max_field_index);
+    for &(idx, name, flags) in entries {
+        mix_u32(&mut h, idx);
+        for &b in name.as_bytes() {
+            h ^= u32::from(b.to_ascii_lowercase());
+            h = h.wrapping_mul(0x0100_0193);
+        }
+        mix_u32(&mut h, flags);
+    }
+    h
 }
 
 impl ClassNetCache {
     pub fn new(class_name: impl Into<String>, fields_base: u32, functions: Vec<RpcFunctionDef>) -> Self {
+        let class_name = class_name.into();
+        let max_field_index = fields_base + functions.len() as u32;
         let mut by_name = HashMap::with_capacity(functions.len());
+        let mut by_index = HashMap::with_capacity(functions.len());
+        let mut fp_entries = Vec::with_capacity(functions.len());
         for (i, f) in functions.iter().enumerate() {
-            by_name.insert(f.name.clone(), fields_base + i as u32);
+            let idx = fields_base + i as u32;
+            by_name.insert(f.name.clone(), idx);
+            by_index.insert(idx, i);
+            fp_entries.push((idx, f.name.as_str(), f.flags));
         }
-        Self { class_name: class_name.into(), fields_base, functions, by_name }
+        let checksum =
+            compute_class_net_cache_checksum(&class_name, fields_base, max_field_index, &fp_entries);
+        Self {
+            class_name,
+            fields_base,
+            max_field_index,
+            checksum,
+            functions,
+            by_name,
+            by_index,
+        }
     }
 
-    /// Upper bound passed to `WriteIntWrapped(field_net_index, max_index)` (`0x025f9cdd`).
+    /// Constructs a [`ClassNetCache`] using exact stock UE 4.5 `FClassNetCache` `FieldNetIndex`
+    /// numbers (including inherited superclass RPC indices) and `GetMaxIndex()`.
+    pub fn with_stock_indices(
+        class_name: impl Into<String>,
+        fields_base: u32,
+        max_field_index: u32,
+        entries: Vec<(u32, RpcFunctionDef)>,
+    ) -> Self {
+        let class_name = class_name.into();
+        let mut functions = Vec::with_capacity(entries.len());
+        let mut by_name = HashMap::with_capacity(entries.len());
+        let mut by_index = HashMap::with_capacity(entries.len());
+        let mut fp_entries = Vec::with_capacity(entries.len());
+        for (field_idx, def) in entries {
+            let slot = functions.len();
+            by_name.insert(def.name.clone(), field_idx);
+            by_index.insert(field_idx, slot);
+            functions.push(def);
+        }
+        for (slot, def) in functions.iter().enumerate() {
+            if let Some(&idx) = by_name.get(&def.name) {
+                fp_entries.push((idx, def.name.as_str(), def.flags));
+            }
+            let _ = slot;
+        }
+        fp_entries.sort_unstable_by_key(|&(idx, _, _)| idx);
+        let checksum =
+            compute_class_net_cache_checksum(&class_name, fields_base, max_field_index, &fp_entries);
+        Self {
+            class_name,
+            fields_base,
+            max_field_index,
+            checksum,
+            functions,
+            by_name,
+            by_index,
+        }
+    }
+
+    /// Upper bound passed to `WriteIntWrapped(field_net_index, max_index)` (`0x025f9cdd`),
+    /// equal to stock `FClassNetCache::GetMaxIndex() + 1`.
     pub fn max_index(&self) -> u32 {
-        self.fields_base + self.functions.len() as u32 + 1
+        self.max_field_index + 1
+    }
+
+    /// Stock `FClassNetCache::GetMaxIndex()` (`FieldsBase + FieldCount`).
+    pub fn max_field_index(&self) -> u32 {
+        self.max_field_index
+    }
+
+    /// Deterministic checksum (`FClassNetCache::GetChecksum()`).
+    pub fn checksum(&self) -> u32 {
+        self.checksum
     }
 
     pub fn index_of(&self, name: &str) -> Option<u32> {
@@ -842,8 +1076,26 @@ impl ClassNetCache {
     }
 
     pub fn get_by_index(&self, field_net_index: u32) -> Option<&RpcFunctionDef> {
-        let local = field_net_index.checked_sub(self.fields_base)? as usize;
-        self.functions.get(local)
+        let &slot = self.by_index.get(&field_net_index)?;
+        self.functions.get(slot)
+    }
+
+    /// Registers an additional RPC name alias pointing to an existing `field_net_index`
+    /// (or appends a new index if not already present).
+    pub fn add_alias_or_rpc(&mut self, alias_name: impl Into<String>, target_idx: u32, def: RpcFunctionDef) {
+        let alias = alias_name.into();
+        if let Some(&slot) = self.by_index.get(&target_idx) {
+            self.by_name.insert(alias, target_idx);
+            let _ = slot;
+        } else {
+            let slot = self.functions.len();
+            self.by_name.insert(alias, target_idx);
+            self.by_index.insert(target_idx, slot);
+            self.functions.push(def);
+            if target_idx >= self.max_field_index {
+                self.max_field_index = target_idx + 1;
+            }
+        }
     }
 
     /// Encodes an RPC invocation block matching `InternalProcessRemoteFunction` (`0x025f9cd2`) +

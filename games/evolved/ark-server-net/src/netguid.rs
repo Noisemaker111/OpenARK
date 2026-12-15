@@ -127,6 +127,25 @@ impl NetGuidCache {
         cur
     }
 
+    /// Registers a static UE 4.5 package, class, and class-default archetype (`Default__<Class>`)
+    /// outer chain, returning `(package_guid, class_guid, archetype_guid)`.
+    ///
+    /// Example: `("/Script/ShooterGame", "ShooterGameState", pkg_guid)` registers:
+    /// - package: `/Script/ShooterGame` (outer = 0, with 16-byte `package_guid`)
+    /// - class:   `/Script/ShooterGame.ShooterGameState` (outer = package)
+    /// - CDO:     `/Script/ShooterGame.Default__ShooterGameState` (outer = package)
+    pub fn register_class_and_archetype(
+        &mut self,
+        package_path: &str,
+        class_name: &str,
+        package_guid: Guid,
+    ) -> (NetworkGuid, NetworkGuid, NetworkGuid) {
+        let pkg = self.get_or_assign_static(NetworkGuid::INVALID, package_path, Some(package_guid));
+        let cls = self.get_or_assign_static(pkg, class_name, None);
+        let cdo = self.get_or_assign_static(pkg, format!("Default__{class_name}"), None);
+        (pkg, cls, cdo)
+    }
+
     /// Allocates a new dynamic NetGUID for a server-spawned actor or subobject.
     pub fn assign_dynamic(&mut self, outer: NetworkGuid, name: impl Into<String>) -> NetworkGuid {
         let guid = NetworkGuid(self.next_dynamic);
@@ -181,6 +200,14 @@ impl Default for NetGuidCache {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Structural slice summary of a leading UE 4.5 `ReceiveNetGUIDBunch` export block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InspectedExportBlock {
+    pub generation: i32,
+    pub entry_ranges: Vec<(usize, usize)>,
+    pub body_start: usize,
 }
 
 /// Per-connection NetGUID export & ACK state (`UPackageMapClient`).
@@ -238,8 +265,157 @@ impl PackageMapClient {
         self.in_flight.remove(&packet_id);
     }
 
-    /// Serializes an object reference (`UPackageMapClient::InternalWriteObject`, `0x02615a30`).
-    /// Recursively exports the `outer` chain and `path_name` if `guid` is not yet ACKed.
+    /// Records `guid` (if present in `cache` and not yet ACKed) to be exported in the current
+    /// bunch's `ReceiveNetGUIDBunch` export header.
+    pub fn queue_export(&mut self, guid: NetworkGuid, cache: &NetGuidCache) {
+        if !guid.is_valid() || guid.is_default() || self.acked_guids.contains(&guid) {
+            return;
+        }
+        if cache.get(guid).is_some() && !self.pending_bunch_exports.contains(&guid) {
+            self.pending_bunch_exports.push(guid);
+        }
+    }
+
+    /// Writes a bare 32-bit `FNetworkGUID` object reference (`UPackageMapClient::SerializeObject` /
+    /// `InternalWriteObject` in non-exporting mode, `0x02615a30`) and queues `guid` for export in
+    /// the bunch's leading `ReceiveNetGUIDBunch` block if not yet ACKed.
+    pub fn write_object_ref(&mut self, w: &mut BitWriter, guid: NetworkGuid, cache: &NetGuidCache) {
+        w.write_u32(guid.0);
+        self.queue_export(guid, cache);
+    }
+
+    /// Reads a bare 32-bit `FNetworkGUID` object reference (`UPackageMapClient::InternalLoadObject`
+    /// in non-exporting mode, `0x02615e20`).
+    pub fn read_object_ref(&self, r: &mut BitReader<'_>) -> Result<NetworkGuid, String> {
+        Ok(NetworkGuid(r.read_u32()?))
+    }
+
+    /// Writes UE 4.5 / ARK's leading `ReceiveNetGUIDBunch` (`0x02616ae0`) export block for `guids`:
+    /// `i32 NumGUIDsInBunch`, ARK's `i32 Generation`, followed by each entry encoded via
+    /// `InternalWriteObject(..., exporting = true)` (recursively exporting unacked `Outer` chains).
+    /// Returns all GUIDs (including outers) exported in this block for ACK/NAK tracking.
+    pub fn write_export_block(
+        &mut self,
+        w: &mut BitWriter,
+        guids: &[NetworkGuid],
+        cache: &NetGuidCache,
+        generation: i32,
+    ) -> Vec<NetworkGuid> {
+        let mut all_exported = Vec::new();
+        w.write_i32(guids.len() as i32);
+        w.write_i32(generation);
+        for &guid in guids {
+            self.write_export_entry(w, guid, cache, &mut all_exported);
+        }
+        all_exported
+    }
+
+    fn write_export_entry(
+        &self,
+        w: &mut BitWriter,
+        guid: NetworkGuid,
+        cache: &NetGuidCache,
+        exported: &mut Vec<NetworkGuid>,
+    ) {
+        w.write_u32(guid.0);
+        if !guid.is_valid() || guid.is_default() {
+            return;
+        }
+        let entry = cache.get(guid);
+        let should_export = !self.acked_guids.contains(&guid) && entry.is_some();
+        let no_load = entry.is_some_and(|e| e.no_load) || guid.is_dynamic();
+        let mut flags = 0u8;
+        if should_export {
+            flags |= FLAG_HAS_PATH;
+        }
+        if no_load {
+            flags |= FLAG_NO_LOAD;
+        }
+        w.write_u8(flags);
+
+        if should_export {
+            let entry = entry.unwrap();
+            self.write_export_entry(w, entry.outer, cache, exported);
+            w.write_fstring(&entry.path_name);
+            if guid.is_static() && !entry.outer.is_valid() {
+                w.write_guid(entry.package_guid.unwrap_or(Guid::ZERO));
+            }
+            if !exported.contains(&guid) {
+                exported.push(guid);
+            }
+        }
+    }
+
+    /// Reads UE 4.5 / ARK's leading `ReceiveNetGUIDBunch` (`0x02616ae0`) export block, importing
+    /// every exported NetGUID and outer chain into `cache`.
+    pub fn read_export_block(
+        &mut self,
+        r: &mut BitReader<'_>,
+        cache: &mut NetGuidCache,
+    ) -> Result<Vec<NetworkGuid>, String> {
+        let count = r.read_i32()?;
+        let _generation = r.read_i32()?;
+        if !(0..=0x800).contains(&count) {
+            return Err(format!("NetGUID export block count {count} out of range"));
+        }
+        let mut out = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            out.push(self.read_object(r, cache)?);
+        }
+        Ok(out)
+    }
+
+    /// Walks a leading `ReceiveNetGUIDBunch` export block without allocating cache entries,
+    /// returning an [`InspectedExportBlock`] so `NetConnection` can split oversized export blocks
+    /// across UE 4.5 partial bunches without cutting an entry mid-stream.
+    pub fn inspect_export_block(
+        data: &[u8],
+        num_bits: usize,
+    ) -> Result<InspectedExportBlock, String> {
+        fn walk_entry(r: &mut BitReader<'_>, depth: u32) -> Result<NetworkGuid, String> {
+            if depth > 16 {
+                return Err("NetGUID export nesting exceeded 16".into());
+            }
+            let guid = NetworkGuid(r.read_u32()?);
+            if !guid.is_valid() {
+                return Ok(guid);
+            }
+            let has_path = if guid.is_default() {
+                true
+            } else {
+                (r.read_u8()? & FLAG_HAS_PATH) != 0
+            };
+            if has_path {
+                let outer = walk_entry(r, depth + 1)?;
+                let _ = r.read_fstring()?;
+                if guid.is_static() && !outer.is_valid() {
+                    let _ = r.read_guid()?;
+                }
+            }
+            Ok(guid)
+        }
+        let mut r = BitReader::new(data, num_bits)?;
+        let count = r.read_i32()?;
+        let generation = r.read_i32()?;
+        if !(0..=0x800).contains(&count) {
+            return Err(format!("NetGUID export block count {count} out of range"));
+        }
+        let mut entry_ranges = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            let start = r.pos();
+            let _ = walk_entry(&mut r, 0)?;
+            let end = r.pos();
+            entry_ranges.push((start, end));
+        }
+        Ok(InspectedExportBlock {
+            generation,
+            entry_ranges,
+            body_start: r.pos(),
+        })
+    }
+
+    /// Serializes an object reference in exporting mode (`UPackageMapClient::InternalWriteObject`,
+    /// `0x02615a30`): recursively exports the `outer` chain and `path_name` if `guid` is not yet ACKed.
     pub fn write_object(&mut self, w: &mut BitWriter, guid: NetworkGuid, cache: &NetGuidCache) {
         w.write_u32(guid.0);
         if !guid.is_valid() {
