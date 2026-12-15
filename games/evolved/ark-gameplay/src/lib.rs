@@ -30,6 +30,7 @@ pub mod combat;
 pub mod combat_full;
 pub mod dinos_breeding_cluster;
 pub mod inventory;
+pub mod inventory_ops;
 pub mod save_bridge;
 pub mod spawners;
 pub mod status;
