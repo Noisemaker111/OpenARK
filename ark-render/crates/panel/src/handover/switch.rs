@@ -993,6 +993,7 @@ mod tests {
             while !stop.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut sock, _)) => {
+                        let _ = sock.set_nonblocking(false);
                         let _ = sock.set_read_timeout(Some(Duration::from_secs(2)));
                         let mut len_buf = [0u8; 4];
                         while sock.read_exact(&mut len_buf).is_ok() {
