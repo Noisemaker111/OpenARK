@@ -343,11 +343,17 @@ pub mod stock_rpc_indices {
     pub const CLIENT_RETRY_CLIENT_RESTART: u32 = 67;
     pub const CLIENT_SET_VIEW_TARGET: u32 = 75;
     pub const SERVER_ACKNOWLEDGE_POSSESSION: u32 = 89;
+    pub const SERVER_CHECK_CLIENT_POSSESSION: u32 = 92;
     pub const SERVER_NOTIFY_LOADED_WORLD: u32 = 94;
     pub const SERVER_PAUSE: u32 = 95;
     pub const SERVER_PROCESS_NET_EXEC_COMMAND: u32 = 96;
+    pub const SERVER_RECEIVED_PLAYER_CONTROLLER_ACK: u32 = 98;
+    pub const SERVER_RESTART_PLAYER: u32 = 99;
+    pub const SERVER_SET_SPECTATOR_LOCATION: u32 = 100;
     pub const SERVER_SHORT_TIMEOUT: u32 = 101;
     pub const SERVER_UPDATE_CAMERA: u32 = 104;
+    pub const SERVER_UPDATE_LEVEL_VISIBILITY: u32 = 105;
+    pub const SERVER_VERIFY_VIEW_TARGET: u32 = 106;
     pub const SERVER_CHEAT: u32 = 116;
     /// ARK's single-string exec/cheat RPC (`ABasePlayerController::ServerCheat`, `idx = 116`).
     pub const SERVER_EXEC: u32 = SERVER_CHEAT;
@@ -403,6 +409,7 @@ const RPC_PARAMS_CLIENTSETVIEWTARGET: &[StockRpcParam] = &[
 const RPC_PARAMS_SERVERACKNOWLEDGEPOSSESSION: &[StockRpcParam] = &[
     StockRpcParam { name: "P", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
 ];
+const RPC_PARAMS_SERVERCHECKCLIENTPOSSESSION: &[StockRpcParam] = &[];
 const RPC_PARAMS_SERVERNOTIFYLOADEDWORLD: &[StockRpcParam] = &[
     StockRpcParam { name: "WorldPackageName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
 ];
@@ -413,12 +420,22 @@ const RPC_PARAMS_SERVERPROCESSNETEXECCOMMAND: &[StockRpcParam] = &[
     StockRpcParam { name: "CommandName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
     StockRpcParam { name: "ExecParams", prop_class: "StructProperty", detail: "ExecParams", elem_size: 0, struct_fields: NET_EXEC_PARAMS_FIELDS },
 ];
+const RPC_PARAMS_SERVERRECEIVEDPLAYERCONTROLLERACK: &[StockRpcParam] = &[];
+const RPC_PARAMS_SERVERRESTARTPLAYER: &[StockRpcParam] = &[];
+const RPC_PARAMS_SERVERSETSPECTATORLOCATION: &[StockRpcParam] = &[
+    StockRpcParam { name: "NewLoc", prop_class: "StructProperty", detail: "Vector", elem_size: 12, struct_fields: &[] },
+];
 const RPC_PARAMS_SERVERSHORTTIMEOUT: &[StockRpcParam] = &[
 ];
 const RPC_PARAMS_SERVERUPDATECAMERA: &[StockRpcParam] = &[
     StockRpcParam { name: "CamLoc", prop_class: "StructProperty", detail: "Vector_NetQuantize", elem_size: 12, struct_fields: &[] },
     StockRpcParam { name: "CamPitchAndYaw", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
 ];
+const RPC_PARAMS_SERVERUPDATELEVELVISIBILITY: &[StockRpcParam] = &[
+    StockRpcParam { name: "PackageName", prop_class: "NameProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "bIsVisible", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const RPC_PARAMS_SERVERVERIFYVIEWTARGET: &[StockRpcParam] = &[];
 const RPC_PARAMS_SERVERCHEAT: &[StockRpcParam] = &[
     StockRpcParam { name: "Msg", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
 ];
@@ -790,11 +807,17 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 67, name: "ClientRetryClientRestart", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTRETRYCLIENTRESTART },
     StockRpcSpec { field_net_index: 75, name: "ClientSetViewTarget", owner_class: "/Script/Engine.PlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTSETVIEWTARGET },
     StockRpcSpec { field_net_index: 89, name: "ServerAcknowledgePossession", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERACKNOWLEDGEPOSSESSION },
+    StockRpcSpec { field_net_index: 92, name: "ServerCheckClientPossession", owner_class: "/Script/Engine.PlayerController", flags: 0x80220c40, params: RPC_PARAMS_SERVERCHECKCLIENTPOSSESSION },
     StockRpcSpec { field_net_index: 94, name: "ServerNotifyLoadedWorld", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc1, params: RPC_PARAMS_SERVERNOTIFYLOADEDWORLD },
     StockRpcSpec { field_net_index: 95, name: "ServerPause", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERPAUSE },
     StockRpcSpec { field_net_index: 96, name: "ServerProcessNetExecCommand", owner_class: "/Script/Engine.PlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERPROCESSNETEXECCOMMAND },
+    StockRpcSpec { field_net_index: 98, name: "ServerReceivedPlayerControllerAck", owner_class: "/Script/Engine.PlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERRECEIVEDPLAYERCONTROLLERACK },
+    StockRpcSpec { field_net_index: 99, name: "ServerRestartPlayer", owner_class: "/Script/Engine.PlayerController", flags: 0x84220cc0, params: RPC_PARAMS_SERVERRESTARTPLAYER },
+    StockRpcSpec { field_net_index: 100, name: "ServerSetSpectatorLocation", owner_class: "/Script/Engine.PlayerController", flags: 0x80a20c40, params: RPC_PARAMS_SERVERSETSPECTATORLOCATION },
     StockRpcSpec { field_net_index: 101, name: "ServerShortTimeout", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERSHORTTIMEOUT },
     StockRpcSpec { field_net_index: 104, name: "ServerUpdateCamera", owner_class: "/Script/Engine.PlayerController", flags: 0x80220c40, params: RPC_PARAMS_SERVERUPDATECAMERA },
+    StockRpcSpec { field_net_index: 105, name: "ServerUpdateLevelVisibility", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc1, params: RPC_PARAMS_SERVERUPDATELEVELVISIBILITY },
+    StockRpcSpec { field_net_index: 106, name: "ServerVerifyViewTarget", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERVERIFYVIEWTARGET },
     StockRpcSpec { field_net_index: 116, name: "ServerCheat", owner_class: "/Script/ShooterGame.BasePlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERCHEAT },
     StockRpcSpec { field_net_index: 321, name: "ServerRequestRespawnAtPoint", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERREQUESTRESPAWNATPOINT },
     StockRpcSpec { field_net_index: 333, name: "ServerSendChatMessage", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x00220cc0, params: RPC_PARAMS_SERVERSENDCHATMESSAGE },
@@ -1532,8 +1555,8 @@ impl StockNetGuidRegistry {
     /// Registers deterministic static package -> class -> `Default__<Class>` archetype outer
     /// chains in `cache` for all 10 core classes plus `UCharacterMovementComponent`.
     pub fn register_all(cache: &mut NetGuidCache) -> Self {
-        let engine_guid = Guid([0x454E_4749, 0x4E45_0001, 0x0000_0361, 0x0000_0001]);
-        let shooter_guid = Guid([0x5348_4F4F, 0x5445_5201, 0x0000_0361, 0x0000_0002]);
+        let engine_guid = Guid::ZERO;
+        let shooter_guid = Guid::ZERO;
 
         let (script_engine_pkg, world_settings_class, world_settings_archetype) =
             cache.register_class_and_archetype("/Script/Engine", "WorldSettings", engine_guid);

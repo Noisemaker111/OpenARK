@@ -25,9 +25,12 @@ use crate::relevancy::{NetActorMeta, RelevancyScheduler, Viewer};
 use crate::replayout::{
     ClassNetCache, PropValue, RepLayout, RepState, ReplicationFlags, RpcContext, RpcRouter,
 };
+use crate::sns::{SnsInbound, SnsTransport};
 use crate::stock_layouts::{ALL_CORE_STOCK_CLASSES, StockNetGuidRegistry};
+use crate::trace::{NetTraceRecord, NetTraceWriter, TraceDir, sniff_non_ue_datagram};
 use std::collections::HashMap;
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::Arc;
 
 /// Replicated subobject component attached to a [`ReplicatedActor`] (e.g.
 /// `UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`, `UCharacterMovementComponent`).
@@ -110,6 +113,8 @@ pub struct ClientSession {
     /// True when this peer initiated with ARK's 156-byte raw-UDP pre-connection packet
     /// (`UIpNetDriver::TickDispatch`), enabling strict stock BuildId/ProjectID validation.
     pub strict_ark_hello: bool,
+    /// NetGUIDs exported in bunches queued on `conn` awaiting the next `flush_net` packet ID.
+    pending_packet_exports: Vec<NetworkGuid>,
 }
 
 impl ClientSession {
@@ -132,6 +137,7 @@ impl ClientSession {
             acknowledged_pawn_guid: None,
             loaded_world_package: None,
             strict_ark_hello: false,
+            pending_packet_exports: Vec::new(),
         }
     }
 
@@ -156,6 +162,7 @@ impl ClientSession {
             acknowledged_pawn_guid: None,
             loaded_world_package: None,
             strict_ark_hello: true,
+            pending_packet_exports: Vec::new(),
         }
     }
 
@@ -205,6 +212,10 @@ pub struct DedicatedNetServer {
     next_client_id: u32,
     pub chat_log: Vec<String>,
     pub sim_time: f64,
+    /// Optional structured JSONL wire tracer (`--net-trace <jsonl>`).
+    pub trace: Option<Arc<NetTraceWriter>>,
+    /// Valve GameNetworkingSockets v5 (`STEAMOPENSOURCE`) UDP transport multiplexer.
+    pub sns: SnsTransport,
 }
 
 impl DedicatedNetServer {
@@ -222,6 +233,19 @@ impl DedicatedNetServer {
             next_client_id: 1,
             chat_log: Vec::new(),
             sim_time: 0.0,
+            trace: None,
+            sns: SnsTransport::new(90100000000000001),
+        }
+    }
+
+    pub fn set_trace(&mut self, writer: Option<Arc<NetTraceWriter>>) {
+        self.trace = writer;
+    }
+
+    #[inline]
+    fn emit_trace(&self, rec: &NetTraceRecord) {
+        if let Some(ref tr) = self.trace {
+            tr.record(rec);
         }
     }
 
@@ -286,7 +310,12 @@ impl DedicatedNetServer {
             .get(class_name)
             .ok_or_else(|| format!("subobject class {class_name} not registered"))?;
         let properties = layout.default_values();
-        let sub_guid = self.guid_cache.assign_dynamic(actor_guid, component_name);
+        let sub_guid = if stably_named {
+            self.guid_cache
+                .get_or_assign_static(actor_guid, component_name, None)
+        } else {
+            self.guid_cache.assign_dynamic(actor_guid, component_name)
+        };
         let actor = self
             .actors
             .get_mut(&actor_guid)
@@ -394,6 +423,11 @@ impl DedicatedNetServer {
         }
         self.set_actor_property(game_state, "Role", PropValue::Byte(3));
         self.set_actor_property(game_state, "RemoteRole", PropValue::Byte(1));
+        self.set_actor_property(
+            game_state,
+            "MatchState",
+            PropValue::Name(NetName::Dynamic { name: "InProgress".into(), number: 0 }),
+        );
         self.set_actor_property(game_state, "DayNumber", PropValue::Int32(day_number));
         self.set_actor_property(game_state, "DayTime", PropValue::Float(day_time));
         self.set_actor_property(game_state, "NetworkTime", PropValue::Double(network_time));
@@ -448,26 +482,33 @@ impl DedicatedNetServer {
             cfg.spawn_rotation,
         )?;
 
+        // All 3 components exist on `PlayerPawnTest_Male_C` as stably-named subobjects
+        // (`PlayerCharacterStatus`, `PrimalInventory1`, `CharMoveComp` — verified from cooked
+        // `PlayerPawnTest.uasset` / `PlayerPawnTest_Male.uasset`); using `stably_named = true`
+        // resolves them via `StaticFindObject(Actor, Name)` instead of calling `NewObject`
+        // (whose `UPrimalInventoryComponent::OnRegister` at `0x1407541f0` would overwrite
+        // `PlayerPawn->MyInventoryComponent` with a bare 0-slot C++ instance and assert
+        // `ItemSlots[0]` out-of-bounds in `AShooterCharacter::Tick`).
         let status_component = self.attach_subobject(
             character,
             "PrimalCharacterStatusComponent",
             reg.status_component_class,
-            "MyCharacterStatusComponent",
-            false,
+            "PlayerCharacterStatus",
+            true,
         )?;
         let inventory_component = self.attach_subobject(
             character,
             "PrimalInventoryComponent",
             reg.inventory_component_class,
-            "MyInventoryComponent",
-            false,
+            "PrimalInventory1",
+            true,
         )?;
         let movement_component = self.attach_subobject(
             character,
             "CharacterMovementComponent",
             reg.movement_component_class,
             "CharMoveComp",
-            false,
+            true,
         )?;
 
         // Configure relevancy & priorities matching UE 4.5 initial replication order:
@@ -649,12 +690,18 @@ impl DedicatedNetServer {
         let Some(layout) = self.layouts.get(&actor.class_name) else {
             return Ok(Vec::new());
         };
-        let spawn = ActorSpawnHeader::dynamic(
+        let mut spawn = ActorSpawnHeader::dynamic(
             actor.guid,
             actor.archetype_guid,
             actor.meta.location,
             actor.rotation,
         );
+        if actor.class_name.contains("PlayerController") {
+            // `APlayerController::OnSerializeNewActor` (`0x14262ac70`) writes `NetPlayerIndex` (`u8`)
+            // right after `SerializeNewActor` so `OnActorChannelOpen` (`0x14262ab90`) binds the
+            // local player controller (`NetPlayerIndex = 0`).
+            spawn.net_player_index = Some(0);
+        }
         let flags = ReplicationFlags {
             net_initial: false,
             net_owner: actor.meta.owner_connection == Some(cid),
@@ -715,8 +762,64 @@ impl DedicatedNetServer {
         }
 
         if let Some((bunch, exports)) = rep_res {
+            let was_open = bunch.open;
+            let ch_index = bunch.ch_index;
+            let reliable = bunch.reliable;
+            let num_bits = bunch.num_bits;
+            let peer = c.addr;
             c.conn.send_bunch(bunch)?;
+            c.pending_packet_exports.extend(exports.iter().copied());
             self.scheduler.record_replicated(cid, actor.guid, now_secs);
+            if let Some(ref tr) = self.trace {
+                if !exports.is_empty() {
+                    let sample_paths: Vec<String> = exports
+                        .iter()
+                        .take(6)
+                        .map(|g| {
+                            format!(
+                                "{}={}",
+                                g.0,
+                                self.guid_cache
+                                    .full_path(*g)
+                                    .unwrap_or_else(|| "?".into())
+                            )
+                        })
+                        .collect();
+                    tr.record(
+                        &NetTraceRecord::new(now_secs, TraceDir::Out, "netguid_export")
+                            .with_peer(peer)
+                            .with_conn(cid)
+                            .with_channel(ch_index, "Actor", None)
+                            .with_name(actor.class_name.clone())
+                            .with_detail(format!(
+                                "count={} guids=[{}]",
+                                exports.len(),
+                                sample_paths.join(", ")
+                            )),
+                    );
+                }
+                let kind = if was_open { "actor_open" } else { "rep_props" };
+                let path = self
+                    .guid_cache
+                    .full_path(actor.guid)
+                    .unwrap_or_else(|| format!("guid:{}", actor.guid.0));
+                tr.record(
+                    &NetTraceRecord::new(now_secs, TraceDir::Out, kind)
+                        .with_peer(peer)
+                        .with_conn(cid)
+                        .with_channel(ch_index, "Actor", None)
+                        .with_flags(reliable, was_open, false, false)
+                        .with_name(actor.class_name.clone())
+                        .with_bits(num_bits)
+                        .with_detail(format!(
+                            "guid={} arch={} path={} subs={}",
+                            actor.guid.0,
+                            actor.archetype_guid.0,
+                            path,
+                            actor.subobjects.len()
+                        )),
+                );
+            }
             Ok(exports)
         } else {
             Ok(Vec::new())
@@ -730,10 +833,90 @@ impl DedicatedNetServer {
             .count()
     }
 
-    /// Feeds one incoming UDP datagram from `peer`, processes control messages / RPCs / ACKs,
-    /// and returns `(outgoing_packets, server_events)`.
+    /// Feeds one incoming UDP datagram from `peer` (either Valve GameNetworkingSockets v5 or raw
+    /// UE 4.5 UDP), processes control messages / RPCs / ACKs, and returns `(outgoing_packets, server_events)`.
     #[allow(clippy::type_complexity)]
     pub fn on_udp_packet(
+        &mut self,
+        peer: SocketAddr,
+        raw: &[u8],
+        now_secs: f64,
+    ) -> Result<(Vec<(SocketAddr, Vec<u8>)>, Vec<ServerEvent>), String> {
+        self.sim_time = now_secs;
+
+        match self.sns.handle_inbound(peer, raw, now_secs) {
+            SnsInbound::PassThroughRaw => self.on_ue_datagram(peer, raw, now_secs),
+            SnsInbound::Control { kind, reply, detail, closed } => {
+                self.emit_trace(
+                    &NetTraceRecord::new(now_secs, TraceDir::In, kind)
+                        .with_peer(peer)
+                        .with_bytes(raw.len())
+                        .with_detail(detail),
+                );
+                let mut events = Vec::new();
+                if closed && let Some(cid) = self.addr_to_client.remove(&peer) {
+                    self.clients.remove(&cid);
+                    self.scheduler.remove_connection(cid);
+                    events.push(ServerEvent::PlayerDisconnected {
+                        connection_id: cid,
+                        reason: kind.to_string(),
+                    });
+                }
+                let mut out = Vec::new();
+                if let Some(pkt) = reply {
+                    self.emit_trace(
+                        &NetTraceRecord::new(now_secs, TraceDir::Out, kind)
+                            .with_peer(peer)
+                            .with_bytes(pkt.len()),
+                    );
+                    out.push((peer, pkt));
+                }
+                Ok((out, events))
+            }
+            SnsInbound::Data { wire_seq, payloads, immediate_ack, warning } => {
+                if let Some(w) = warning {
+                    self.emit_trace(
+                        &NetTraceRecord::new(now_secs, TraceDir::In, "warn")
+                            .with_peer(peer)
+                            .with_bytes(raw.len())
+                            .with_hex_prefix(raw, 48)
+                            .with_detail(format!("sns_seq={wire_seq}"))
+                            .with_error(w),
+                    );
+                }
+                let mut out = Vec::new();
+                let mut events = Vec::new();
+                for ue_pkt in payloads {
+                    match self.on_ue_datagram(peer, &ue_pkt, now_secs) {
+                        Ok((replies, evs)) => {
+                            events.extend(evs);
+                            for (to, pkt) in replies {
+                                let wrapped = self.sns.wrap_outbound(to, pkt, now_secs);
+                                out.push((to, wrapped));
+                            }
+                        }
+                        Err(e) => {
+                            self.emit_trace(
+                                &NetTraceRecord::new(now_secs, TraceDir::In, "error")
+                                    .with_peer(peer)
+                                    .with_bytes(ue_pkt.len())
+                                    .with_hex_prefix(&ue_pkt, 64)
+                                    .with_detail(format!("sns_seq={wire_seq}"))
+                                    .with_error(format!("on_ue_datagram: {e}")),
+                            );
+                        }
+                    }
+                }
+                if out.is_empty() && let Some(ack_pkt) = immediate_ack {
+                    out.push((peer, ack_pkt));
+                }
+                Ok((out, events))
+            }
+        }
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn on_ue_datagram(
         &mut self,
         peer: SocketAddr,
         raw: &[u8],
@@ -746,10 +929,11 @@ impl DedicatedNetServer {
         // server `UNetConnection` expecting client ACK ping-hashes and strict BuildId/ProjectID.
         if let Some(pre) = parse_ark_preconnect(raw) {
             let using_tiny = pre.tiny_token != 0;
-            if let Some(&id) = self.addr_to_client.get(&peer) {
+            let conn_id = if let Some(&id) = self.addr_to_client.get(&peer) {
                 if let Some(c) = self.clients.get_mut(&id) {
                     c.conn.using_per_packet_tiny_token = using_tiny;
                 }
+                id
             } else {
                 let id = self.next_client_id;
                 self.next_client_id += 1;
@@ -757,8 +941,30 @@ impl DedicatedNetServer {
                 self.addr_to_client.insert(peer, id);
                 self.clients
                     .insert(id, ClientSession::new_ark_preconnect(id, peer, nonce, using_tiny));
-            }
+                id
+            };
+            self.emit_trace(
+                &NetTraceRecord::new(now_secs, TraceDir::In, "preconnect")
+                    .with_peer(peer)
+                    .with_conn(conn_id)
+                    .with_bytes(raw.len())
+                    .with_detail(format!(
+                        "build_id={} has_hmac={} tiny_token=0x{:08x}",
+                        pre.build_id, pre.has_hmac, pre.tiny_token
+                    )),
+            );
             return Ok((Vec::new(), Vec::new()));
+        }
+
+        if let Some(sniff) = sniff_non_ue_datagram(raw) {
+            self.emit_trace(
+                &NetTraceRecord::new(now_secs, TraceDir::In, "warn")
+                    .with_peer(peer)
+                    .with_name(sniff)
+                    .with_bytes(raw.len())
+                    .with_hex_prefix(raw, 48)
+                    .with_detail("non-UE4 datagram arrived on game UDP port"),
+            );
         }
 
         let client_id = if let Some(&id) = self.addr_to_client.get(&peer) {
@@ -775,8 +981,38 @@ impl DedicatedNetServer {
         let joined_count = self.joined_player_count();
         let recv_res = {
             let client = self.clients.get_mut(&client_id).unwrap();
-            client.conn.received_packet_without_ack(raw, now_secs)?
+            match client.conn.received_packet_without_ack(raw, now_secs) {
+                Ok(r) => r,
+                Err(e) => {
+                    self.emit_trace(
+                        &NetTraceRecord::new(now_secs, TraceDir::In, "error")
+                            .with_peer(peer)
+                            .with_conn(client_id)
+                            .with_bytes(raw.len())
+                            .with_hex_prefix(raw, 64)
+                            .with_error(e.clone()),
+                    );
+                    return Err(e);
+                }
+            }
         };
+
+        if self.trace.is_some() {
+            self.emit_trace(
+                &NetTraceRecord::new(now_secs, TraceDir::In, "udp")
+                    .with_peer(peer)
+                    .with_conn(client_id)
+                    .with_packet_id(recv_res.packet_id)
+                    .with_bytes(raw.len())
+                    .with_detail(format!(
+                        "acks={:?} naks={:?} bunches={} closed={:?}",
+                        recv_res.acked_packets,
+                        recv_res.naked_packets,
+                        recv_res.delivered_bunches.len(),
+                        recv_res.closed_channels
+                    )),
+            );
+        }
 
         // Propagate packet ACKs / NAKs to PackageMapClient so NetGUID exports are confirmed or re-sent.
         {
@@ -792,11 +1028,40 @@ impl DedicatedNetServer {
         let mut events = Vec::new();
         let mut disconnect_reason: Option<String> = None;
         let mut had_control_reply = false;
+        let had_bunches = !recv_res.delivered_bunches.is_empty();
 
         for bunch in recv_res.delivered_bunches {
             if bunch.ch_index == CONTROL_CHANNEL_INDEX && bunch.ch_type == ChannelType::Control {
-                let msgs = ControlMessage::decode_bunch(&bunch)?;
+                let msgs = match ControlMessage::decode_bunch(&bunch) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        self.emit_trace(
+                            &NetTraceRecord::new(now_secs, TraceDir::In, "error")
+                                .with_peer(peer)
+                                .with_conn(client_id)
+                                .with_packet_id(recv_res.packet_id)
+                                .with_channel(bunch.ch_index, "Control", Some(bunch.ch_sequence))
+                                .with_bits(bunch.num_bits)
+                                .with_hex_prefix(&bunch.data, 64)
+                                .with_error(e.clone()),
+                        );
+                        return Err(e);
+                    }
+                };
                 for msg in msgs {
+                    if self.trace.is_some() {
+                        self.emit_trace(
+                            &NetTraceRecord::new(now_secs, TraceDir::In, "control")
+                                .with_peer(peer)
+                                .with_conn(client_id)
+                                .with_packet_id(recv_res.packet_id)
+                                .with_channel(bunch.ch_index, "Control", Some(bunch.ch_sequence))
+                                .with_flags(bunch.reliable, bunch.open, bunch.close, bunch.partial)
+                                .with_name(msg.name())
+                                .with_bits(bunch.num_bits)
+                                .with_detail(msg.trace_detail()),
+                        );
+                    }
                     let hs_events = {
                         let client = self.clients.get_mut(&client_id).unwrap();
                         if client.strict_ark_hello {
@@ -816,8 +1081,21 @@ impl DedicatedNetServer {
                         match ev {
                             HandshakeEvent::SendControl(reply) => {
                                 had_control_reply = true;
+                                let out_bunch = reply.to_bunch(false);
+                                if self.trace.is_some() {
+                                    self.emit_trace(
+                                        &NetTraceRecord::new(now_secs, TraceDir::Out, "control")
+                                            .with_peer(peer)
+                                            .with_conn(client_id)
+                                            .with_channel(0, "Control", None)
+                                            .with_flags(true, false, false, false)
+                                            .with_name(reply.name())
+                                            .with_bits(out_bunch.num_bits)
+                                            .with_detail(reply.trace_detail()),
+                                    );
+                                }
                                 let client = self.clients.get_mut(&client_id).unwrap();
-                                client.conn.send_bunch(reply.to_bunch(false))?;
+                                client.conn.send_bunch(out_bunch)?;
                             }
                             HandshakeEvent::UpdateNetSpeed(speed) => {
                                 let client = self.clients.get_mut(&client_id).unwrap();
@@ -845,7 +1123,28 @@ impl DedicatedNetServer {
                     }
                 }
             } else if bunch.ch_type == ChannelType::Actor {
-                self.handle_incoming_actor_bunch(client_id, &bunch, &mut events)?;
+                if let Err(e) = self.handle_incoming_actor_bunch(client_id, &bunch, &mut events) {
+                    self.emit_trace(
+                        &NetTraceRecord::new(now_secs, TraceDir::In, "warn")
+                            .with_peer(peer)
+                            .with_conn(client_id)
+                            .with_packet_id(recv_res.packet_id)
+                            .with_channel(bunch.ch_index, "Actor", Some(bunch.ch_sequence))
+                            .with_bits(bunch.num_bits)
+                            .with_hex_prefix(&bunch.data, 64)
+                            .with_error(e),
+                    );
+                }
+            } else if self.trace.is_some() {
+                self.emit_trace(
+                    &NetTraceRecord::new(now_secs, TraceDir::In, "warn")
+                        .with_peer(peer)
+                        .with_conn(client_id)
+                        .with_packet_id(recv_res.packet_id)
+                        .with_channel(bunch.ch_index, "Other", Some(bunch.ch_sequence))
+                        .with_bits(bunch.num_bits)
+                        .with_detail(format!("ch_type={:?}", bunch.ch_type)),
+                );
             }
         }
 
@@ -856,15 +1155,44 @@ impl DedicatedNetServer {
         //    as a second packet (`bClose=1, bReliable=1, num_bits=0`).
         let mut out_packets = Vec::new();
         if let Some(reason) = disconnect_reason {
-            {
+            self.emit_trace(
+                &NetTraceRecord::new(now_secs, TraceDir::Event, "disconnect")
+                    .with_peer(peer)
+                    .with_conn(client_id)
+                    .with_detail(reason.clone()),
+            );
+            let (flushed_1, flushed_2) = {
                 let client = self.clients.get_mut(&client_id).unwrap();
-                for (_pid, pkt) in client.conn.flush_net(now_secs) {
-                    out_packets.push((peer, pkt));
-                }
+                let f1 = client.conn.flush_net(now_secs);
                 let _ = client.conn.close_channel(CONTROL_CHANNEL_INDEX, false);
-                for (_pid, pkt) in client.conn.flush_net(now_secs) {
-                    out_packets.push((peer, pkt));
+                let f2 = client.conn.flush_net(now_secs);
+                (f1, f2)
+            };
+            for (pid, pkt) in flushed_1 {
+                if self.trace.is_some() {
+                    self.emit_trace(
+                        &NetTraceRecord::new(now_secs, TraceDir::Out, "udp")
+                            .with_peer(peer)
+                            .with_conn(client_id)
+                            .with_packet_id(pid)
+                            .with_bytes(pkt.len())
+                            .with_detail("disconnect_flush"),
+                    );
                 }
+                out_packets.push((peer, pkt));
+            }
+            for (pid, pkt) in flushed_2 {
+                if self.trace.is_some() {
+                    self.emit_trace(
+                        &NetTraceRecord::new(now_secs, TraceDir::Out, "udp")
+                            .with_peer(peer)
+                            .with_conn(client_id)
+                            .with_packet_id(pid)
+                            .with_bytes(pkt.len())
+                            .with_detail("control_close"),
+                    );
+                }
+                out_packets.push((peer, pkt));
             }
             self.clients.remove(&client_id);
             self.addr_to_client.remove(&peer);
@@ -872,15 +1200,48 @@ impl DedicatedNetServer {
             events.push(ServerEvent::PlayerDisconnected { connection_id: client_id, reason });
         } else if had_control_reply {
             let client = self.clients.get_mut(&client_id).unwrap();
-            for (_pid, pkt) in client.conn.flush_net(now_secs) {
+            let flushed = client.conn.flush_net(now_secs);
+            client.conn.queue_ack(recv_res.packet_id);
+            for (pid, pkt) in flushed {
+                if self.trace.is_some() {
+                    self.emit_trace(
+                        &NetTraceRecord::new(now_secs, TraceDir::Out, "udp")
+                            .with_peer(peer)
+                            .with_conn(client_id)
+                            .with_packet_id(pid)
+                            .with_bytes(pkt.len())
+                            .with_detail("control_reply"),
+                    );
+                }
                 out_packets.push((peer, pkt));
             }
-            client.conn.queue_ack(recv_res.packet_id);
         } else {
             let client = self.clients.get_mut(&client_id).unwrap();
             client.conn.queue_ack(recv_res.packet_id);
-            for (_pid, pkt) in client.conn.flush_net(now_secs) {
-                out_packets.push((peer, pkt));
+            // Match `UNetConnection::ReceivedPacket` + `SendAck`: never ping-pong an immediate
+            // ACK-only packet in response to a peer's ACK-only packet (0 bunches, 0 pending data).
+            // However, if a client skipped `packet_id = 0` during handshake (e.g. SNS delivered
+            // `packet_id = 1 / ch_seq = 2` before `ch_seq = 1 / NMT_Hello`), flush the ACK at once
+            // so the client detects the implicit NAK and retransmits `NMT_Hello` immediately.
+            let handshake_missing_seq1 = recv_res.packet_id > 0
+                && client.handshake.state == HandshakeState::AwaitingHello
+                && client.conn.channel(CONTROL_CHANNEL_INDEX).is_some_and(|ch| ch.in_reliable == 0);
+            let should_flush =
+                had_bunches || client.conn.has_pending_data() || handshake_missing_seq1;
+            if should_flush {
+                let flushed = client.conn.flush_net(now_secs);
+                for (pid, pkt) in flushed {
+                    if self.trace.is_some() {
+                        self.emit_trace(
+                            &NetTraceRecord::new(now_secs, TraceDir::Out, "udp")
+                                .with_peer(peer)
+                                .with_conn(client_id)
+                                .with_packet_id(pid)
+                                .with_bytes(pkt.len()),
+                        );
+                    }
+                    out_packets.push((peer, pkt));
+                }
             }
         }
 
@@ -924,8 +1285,11 @@ impl DedicatedNetServer {
 
         // Parse leading exports + content blocks, resolving subobject RPCs/properties against
         // their own component `RepLayout` / `ClassNetCache` (e.g. `CharacterMovementComponent`).
+        let peer = self.clients[&client_id].addr;
+        let sim_now = self.sim_time;
         let mut r = bunch.reader()?;
         let mut decoded_blocks: Vec<(String, ActorBunchBlock)> = Vec::new();
+        let mut block_warnings: Vec<(String, usize, String)> = Vec::new();
         {
             let client = self.clients.get_mut(&client_id).unwrap();
             if bunch.has_guids {
@@ -946,7 +1310,7 @@ impl DedicatedNetServer {
             }
             let mut scratch_props = self.actors.get(&actor_guid).unwrap().properties.clone();
             while r.bits_left() >= 2 {
-                let hdr = crate::actor_channel::ContentBlockHeader::read_from(
+                let hdr = crate::actor_channel::ContentBlockHeader::read_from_client(
                     &mut r,
                     actor_guid,
                     &mut client.package_map,
@@ -973,49 +1337,122 @@ impl DedicatedNetServer {
                     } else {
                         target_layout.default_values()
                     };
-                    let res = target_layout.receive_properties(
+                    match target_layout.receive_properties(
                         &mut pr,
                         &mut target_props,
                         &mut client.package_map,
                         &mut self.guid_cache,
-                    )?;
-                    if hdr.is_actor {
-                        scratch_props = target_props;
+                    ) {
+                        Ok(res) => {
+                            if hdr.is_actor {
+                                scratch_props = target_props;
+                            }
+                            decoded_blocks.push((
+                                target_class,
+                                ActorBunchBlock::Properties {
+                                    target_guid: hdr.target_guid,
+                                    result: res,
+                                },
+                            ));
+                        }
+                        Err(e) => {
+                            block_warnings.push((target_class, payload_bits, format!("rep_props: {e}")));
+                        }
                     }
-                    decoded_blocks.push((
-                        target_class,
-                        ActorBunchBlock::Properties {
-                            target_guid: hdr.target_guid,
-                            result: res,
-                        },
-                    ));
                 } else {
                     let target_cache = self.net_caches.get(&target_class).unwrap_or(&net_cache);
-                    let rpc = target_cache.decode_rpc(
+                    match target_cache.decode_rpc(
                         &mut pr,
                         &mut client.package_map,
                         &mut self.guid_cache,
-                    )?;
-                    decoded_blocks.push((
-                        target_class,
-                        ActorBunchBlock::Rpc {
-                            target_guid: hdr.target_guid,
-                            rpc,
-                        },
-                    ));
+                    ) {
+                        Ok(rpc) => {
+                            decoded_blocks.push((
+                                target_class,
+                                ActorBunchBlock::Rpc {
+                                    target_guid: hdr.target_guid,
+                                    rpc,
+                                },
+                            ));
+                        }
+                        Err(e) => {
+                            block_warnings.push((
+                                target_class,
+                                payload_bits,
+                                format!("rpc(target={}): {e}", hdr.target_guid.0),
+                            ));
+                        }
+                    }
                 }
             }
         }
 
+        for (target_class, bits, warn) in block_warnings {
+            self.emit_trace(
+                &NetTraceRecord::new(sim_now, TraceDir::In, "warn")
+                    .with_peer(peer)
+                    .with_conn(client_id)
+                    .with_channel(bunch.ch_index, "Actor", Some(bunch.ch_sequence))
+                    .with_name(target_class)
+                    .with_bits(bits)
+                    .with_error(warn),
+            );
+        }
+
         for (target_class, block) in decoded_blocks {
-            if let ActorBunchBlock::Rpc { target_guid, rpc } = block {
-                let ctx = RpcContext { connection_id: client_id, actor_guid, target_guid };
-                self.rpc_router.dispatch(&target_class, &ctx, &rpc)?;
-                events.push(ServerEvent::RpcReceived {
-                    connection_id: client_id,
-                    actor_guid,
-                    function_name: rpc.function_name,
-                });
+            match block {
+                ActorBunchBlock::Rpc { target_guid, rpc } => {
+                    if self.trace.is_some() {
+                        self.emit_trace(
+                            &NetTraceRecord::new(sim_now, TraceDir::In, "rpc")
+                                .with_peer(peer)
+                                .with_conn(client_id)
+                                .with_channel(bunch.ch_index, "Actor", Some(bunch.ch_sequence))
+                                .with_name(format!("{target_class}::{}", rpc.function_name))
+                                .with_bits(bunch.num_bits)
+                                .with_detail(format!(
+                                    "idx={} actor={} target={} args={}",
+                                    rpc.field_net_index,
+                                    actor_guid.0,
+                                    target_guid.0,
+                                    rpc.args.len()
+                                )),
+                        );
+                    }
+                    let ctx = RpcContext { connection_id: client_id, actor_guid, target_guid };
+                    if let Err(e) = self.rpc_router.dispatch(&target_class, &ctx, &rpc) {
+                        self.emit_trace(
+                            &NetTraceRecord::new(sim_now, TraceDir::In, "warn")
+                                .with_peer(peer)
+                                .with_conn(client_id)
+                                .with_channel(bunch.ch_index, "Actor", Some(bunch.ch_sequence))
+                                .with_name(format!("{target_class}::{}", rpc.function_name))
+                                .with_error(e),
+                        );
+                    }
+                    events.push(ServerEvent::RpcReceived {
+                        connection_id: client_id,
+                        actor_guid,
+                        function_name: rpc.function_name,
+                    });
+                }
+                ActorBunchBlock::Properties { target_guid, result } => {
+                    if self.trace.is_some() {
+                        self.emit_trace(
+                            &NetTraceRecord::new(sim_now, TraceDir::In, "rep_props")
+                                .with_peer(peer)
+                                .with_conn(client_id)
+                                .with_channel(bunch.ch_index, "Actor", Some(bunch.ch_sequence))
+                                .with_name(target_class)
+                                .with_bits(bunch.num_bits)
+                                .with_detail(format!(
+                                    "target={} changed={}",
+                                    target_guid.0,
+                                    result.changed_properties.len()
+                                )),
+                        );
+                    }
+                }
             }
         }
         Ok(())
@@ -1044,14 +1481,38 @@ impl DedicatedNetServer {
             .ok_or_else(|| format!("missing ClassNetCache {}", actor.class_name))?
             .clone();
 
+        let actor_class = actor.class_name.clone();
         let client = self
             .clients
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
+        let peer = client.addr;
         let ch = client.alloc_actor_channel(actor_guid, &layout).clone();
-        let (bunch, _exports) =
+        let (bunch, exports) =
             ch.build_rpc_bunch(&net_cache, actor_guid, func_name, args, &mut client.package_map, &self.guid_cache)?;
-        client.conn.send_bunch(bunch)
+        let num_bits = bunch.num_bits;
+        let reliable = bunch.reliable;
+        let ch_index = bunch.ch_index;
+        client.conn.send_bunch(bunch)?;
+        client.pending_packet_exports.extend(exports.iter().copied());
+        if self.trace.is_some() {
+            self.emit_trace(
+                &NetTraceRecord::new(self.sim_time, TraceDir::Out, "rpc")
+                    .with_peer(peer)
+                    .with_conn(connection_id)
+                    .with_channel(ch_index, "Actor", None)
+                    .with_flags(reliable, false, false, false)
+                    .with_name(format!("{actor_class}::{func_name}"))
+                    .with_bits(num_bits)
+                    .with_detail(format!(
+                        "actor={} args={} exports={}",
+                        actor_guid.0,
+                        args.len(),
+                        exports.len()
+                    )),
+            );
+        }
+        Ok(())
     }
 
     /// Sends a Server -> Client RPC targeting an attached subobject (such as
@@ -1086,12 +1547,14 @@ impl DedicatedNetServer {
             .ok_or_else(|| format!("missing ClassNetCache {}", sub.class_name))?
             .clone();
 
+        let sub_class_name = sub.class_name.clone();
         let client = self
             .clients
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
+        let peer = client.addr;
         let ch = client.alloc_actor_channel(actor_guid, &actor_layout).clone();
-        let (bunch, _exports) = ch.build_subobject_rpc_bunch(
+        let (bunch, exports) = ch.build_subobject_rpc_bunch(
             &sub_net_cache,
             subobject_guid,
             sub_class_guid,
@@ -1101,7 +1564,30 @@ impl DedicatedNetServer {
             &mut client.package_map,
             &self.guid_cache,
         )?;
-        client.conn.send_bunch(bunch)
+        let num_bits = bunch.num_bits;
+        let reliable = bunch.reliable;
+        let ch_index = bunch.ch_index;
+        client.conn.send_bunch(bunch)?;
+        client.pending_packet_exports.extend(exports.iter().copied());
+        if self.trace.is_some() {
+            self.emit_trace(
+                &NetTraceRecord::new(self.sim_time, TraceDir::Out, "rpc")
+                    .with_peer(peer)
+                    .with_conn(connection_id)
+                    .with_channel(ch_index, "Actor", None)
+                    .with_flags(reliable, false, false, false)
+                    .with_name(format!("{sub_class_name}::{func_name}"))
+                    .with_bits(num_bits)
+                    .with_detail(format!(
+                        "actor={} sub={} args={} exports={}",
+                        actor_guid.0,
+                        subobject_guid.0,
+                        args.len(),
+                        exports.len()
+                    )),
+            );
+        }
+        Ok(())
     }
 
     /// Runs one server replication tick (`UNetDriver::ServerReplicateActors`) for every joined
@@ -1134,10 +1620,25 @@ impl DedicatedNetServer {
 
                 // Close channels that became irrelevant.
                 for irr_guid in plan.become_irrelevant {
-                    let c = self.clients.get_mut(&cid).unwrap();
-                    if let Some(ch) = c.actor_channels.remove(&irr_guid) {
-                        c.channel_to_actor.remove(&ch.ch_index);
-                        let _ = c.conn.close_channel(ch.ch_index, false);
+                    let closed_ch = {
+                        let c = self.clients.get_mut(&cid).unwrap();
+                        if let Some(ch) = c.actor_channels.remove(&irr_guid) {
+                            c.channel_to_actor.remove(&ch.ch_index);
+                            let _ = c.conn.close_channel(ch.ch_index, false);
+                            Some(ch.ch_index)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(ch_idx) = closed_ch {
+                        self.emit_trace(
+                            &NetTraceRecord::new(now_secs, TraceDir::Out, "actor_close")
+                                .with_peer(peer)
+                                .with_conn(cid)
+                                .with_channel(ch_idx, "Actor", None)
+                                .with_flags(true, false, true, false)
+                                .with_detail(format!("guid={} reason=irrelevant", irr_guid.0)),
+                        );
                     }
                 }
 
@@ -1148,30 +1649,74 @@ impl DedicatedNetServer {
                     pending_exports.extend(exports);
                 }
 
-                let c = self.clients.get_mut(&cid).unwrap();
-                let flushed = c.conn.flush_net(now_secs);
-                if let Some(&(first_pid, _)) = flushed.first()
-                    && !pending_exports.is_empty()
-                {
-                    c.package_map.record_packet_exports(first_pid, pending_exports);
-                }
-                for (_pid, pkt) in flushed {
+                let flushed = {
+                    let c = self.clients.get_mut(&cid).unwrap();
+                    let flushed = if c.conn.has_pending_data()
+                        || (now_secs - c.conn.stats.last_send_time) >= 0.2
+                    {
+                        c.conn.flush_net(now_secs)
+                    } else {
+                        Vec::new()
+                    };
+                    let mut all_exports = std::mem::take(&mut c.pending_packet_exports);
+                    all_exports.extend(pending_exports);
+                    if let Some(&(first_pid, _)) = flushed.first()
+                        && !all_exports.is_empty()
+                    {
+                        c.package_map.record_packet_exports(first_pid, all_exports);
+                    }
+                    flushed
+                };
+                for (pid, pkt) in flushed {
+                    if self.trace.is_some() {
+                        self.emit_trace(
+                            &NetTraceRecord::new(now_secs, TraceDir::Out, "udp")
+                                .with_peer(peer)
+                                .with_conn(cid)
+                                .with_packet_id(pid)
+                                .with_bytes(pkt.len())
+                                .with_detail("replicate"),
+                        );
+                    }
                     outgoing.push((peer, pkt));
                 }
             } else {
                 // Only flush handshaking clients when they have queued data/resends or after the
                 // stock keepalive interval (~0.5s), so passive ACKs piggyback on the next control
                 // reply (matching stock `UNetConnection::Tick` where `ACK(0)` rides on `RECV[1]`).
-                let c = self.clients.get_mut(&cid).unwrap();
-                if c.conn.has_pending_data() || (now_secs - c.conn.stats.last_send_time) >= 0.5 {
-                    for (_pid, pkt) in c.conn.flush_net(now_secs) {
-                        outgoing.push((peer, pkt));
+                let flushed = {
+                    let c = self.clients.get_mut(&cid).unwrap();
+                    if c.conn.has_pending_data() || (now_secs - c.conn.stats.last_send_time) >= 0.2 {
+                        c.conn.flush_net(now_secs)
+                    } else {
+                        Vec::new()
                     }
+                };
+                for (pid, pkt) in flushed {
+                    if self.trace.is_some() {
+                        self.emit_trace(
+                            &NetTraceRecord::new(now_secs, TraceDir::Out, "udp")
+                                .with_peer(peer)
+                                .with_conn(cid)
+                                .with_packet_id(pid)
+                                .with_bytes(pkt.len())
+                                .with_detail("handshake_flush"),
+                        );
+                    }
+                    outgoing.push((peer, pkt));
                 }
             }
         }
 
-        Ok(outgoing)
+        // Wrap outgoing UE4 packets for any GameNetworkingSockets v5 peers and emit SNS keepalives.
+        let mut wrapped_out = Vec::with_capacity(outgoing.len());
+        for (peer, pkt) in outgoing {
+            let wire = self.sns.wrap_outbound(peer, pkt, now_secs);
+            wrapped_out.push((peer, wire));
+        }
+        wrapped_out.extend(self.sns.tick_keepalives(now_secs));
+
+        Ok(wrapped_out)
     }
 
     /// Synchronizes current joined players and active mods into an [`A2sState`] snapshot.
@@ -1264,13 +1809,25 @@ impl UdpGameServer {
         let mut events = Vec::new();
         loop {
             match self.socket.recv_from(&mut buf) {
-                Ok((n, peer)) => {
-                    let (replies, evs) = self.net.on_udp_packet(peer, &buf[..n], now_secs)?;
-                    events.extend(evs);
-                    for (to, pkt) in replies {
-                        let _ = self.socket.send_to(&pkt, to);
+                Ok((n, peer)) => match self.net.on_udp_packet(peer, &buf[..n], now_secs) {
+                    Ok((replies, evs)) => {
+                        events.extend(evs);
+                        for (to, pkt) in replies {
+                            let _ = self.socket.send_to(&pkt, to);
+                        }
                     }
-                }
+                    Err(e) => {
+                        // Never kill the live dedicated server loop on one malformed or unexpected
+                        // peer datagram; record it to `--net-trace` and continue serving.
+                        self.net.emit_trace(
+                            &NetTraceRecord::new(now_secs, TraceDir::In, "error")
+                                .with_peer(peer)
+                                .with_bytes(n)
+                                .with_hex_prefix(&buf[..n], 64)
+                                .with_error(format!("on_udp_packet: {e}")),
+                        );
+                    }
+                },
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 // Windows Winsock returns WSAECONNRESET (10054) on unconnected UDP sockets
                 // when an earlier send_to hit a peer port that has since closed (ICMP unreachable).

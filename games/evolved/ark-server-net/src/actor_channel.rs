@@ -36,6 +36,10 @@ pub struct ActorSpawnHeader {
     pub rotation: Option<Rotator>,
     pub scale: Option<Vec3>,
     pub velocity: Option<Vec3>,
+    /// Trailing `APlayerController::NetPlayerIndex` (`u8`) written by
+    /// `APlayerController::OnSerializeNewActor` (`0x14262ac70`) and consumed by
+    /// `APlayerController::OnActorChannelOpen` (`0x14262ab90`) right after `SerializeNewActor`.
+    pub net_player_index: Option<u8>,
 }
 
 impl ActorSpawnHeader {
@@ -47,6 +51,7 @@ impl ActorSpawnHeader {
             rotation: Some(rotation),
             scale: None,
             velocity: Some(Vec3::ZERO),
+            net_player_index: None,
         }
     }
 
@@ -58,12 +63,12 @@ impl ActorSpawnHeader {
             rotation: None,
             scale: None,
             velocity: None,
+            net_player_index: None,
         }
     }
 
-    /// Serializes matching UE 4.5 / ARK `UPackageMapClient::SerializeNewActor` (`0x02615530`):
-    /// actor NetGUID ref, and if dynamic: archetype NetGUID ref, `WritePackedVector<10, 24>(Location)`,
-    /// `FRotator::SerializeCompressedShort(Rotation)`, `WritePackedVector<10, 24>(Velocity)`.
+    /// Serializes matching UE 4.5 / ARK `UPackageMapClient::SerializeNewActor` (`0x02615530`)
+    /// plus `AActor::OnSerializeNewActor` (e.g. `APlayerController::NetPlayerIndex` `u8`).
     pub fn write_to(&self, w: &mut BitWriter, pm: &mut PackageMapClient, cache: &NetGuidCache) {
         pm.write_object_ref(w, self.actor_guid, cache);
         if self.actor_guid.is_dynamic() {
@@ -72,12 +77,15 @@ impl ActorSpawnHeader {
             w.write_rotator_net(self.rotation.unwrap_or(Rotator::ZERO), true);
             w.write_packed_vec3(self.velocity.unwrap_or(Vec3::ZERO), VectorQuantize::Tenth);
         }
+        if let Some(player_idx) = self.net_player_index {
+            w.write_u8(player_idx);
+        }
     }
 
     pub fn read_from(
         r: &mut BitReader<'_>,
         pm: &mut PackageMapClient,
-        _cache: &mut NetGuidCache,
+        cache: &mut NetGuidCache,
     ) -> Result<Self, String> {
         let actor_guid = pm.read_object_ref(r)?;
         if !actor_guid.is_dynamic() {
@@ -87,7 +95,23 @@ impl ActorSpawnHeader {
         let location = Some(r.read_packed_vec3(VectorQuantize::Tenth)?);
         let rotation = Some(r.read_rotator_net(true)?);
         let velocity = Some(r.read_packed_vec3(VectorQuantize::Tenth)?);
-        Ok(Self { actor_guid, archetype_guid, location, rotation, scale: None, velocity })
+        let is_player_controller = cache
+            .full_path(archetype_guid)
+            .is_some_and(|p| p.contains("PlayerController"));
+        let net_player_index = if is_player_controller {
+            Some(r.read_u8()?)
+        } else {
+            None
+        };
+        Ok(Self {
+            actor_guid,
+            archetype_guid,
+            location,
+            rotation,
+            scale: None,
+            velocity,
+            net_player_index,
+        })
     }
 }
 
@@ -165,6 +189,33 @@ impl ContentBlockHeader {
                 pm.write_object_ref(w, self.subobject_class_guid, cache);
             }
         }
+    }
+
+    /// Writes Client -> Server content block header (`UActorChannel::WriteContentBlockHeader`
+    /// `0x1424fd870` with `IsServer() == false`): omits `bStablyNamed` and `subobject_class_guid`.
+    pub fn write_to_server(&self, w: &mut BitWriter, pm: &mut PackageMapClient, cache: &NetGuidCache) {
+        w.write_bit(self.has_rep_layout);
+        w.write_bit(self.is_actor);
+        if !self.is_actor {
+            pm.write_object_ref(w, self.target_guid, cache);
+        }
+    }
+
+    /// Reads Client -> Server content block header (`UActorChannel::ReadContentBlockHeader`
+    /// `0x1424fde30` with `IsServer() == true`): subobject headers carry only `target_guid`.
+    pub fn read_from_client(
+        r: &mut BitReader<'_>,
+        actor_guid: NetworkGuid,
+        pm: &mut PackageMapClient,
+        _cache: &mut NetGuidCache,
+    ) -> Result<Self, String> {
+        let has_rep_layout = r.read_bit()?;
+        let is_actor = r.read_bit()?;
+        if is_actor {
+            return Ok(Self::actor(has_rep_layout, actor_guid));
+        }
+        let target_guid = pm.read_object_ref(r)?;
+        Ok(Self::stable_subobject(has_rep_layout, target_guid, false))
     }
 
     pub fn read_from(
@@ -461,6 +512,27 @@ impl ActorChannel {
             ContentBlockHeader::dynamic_subobject(false, subobject_guid, subobject_class_guid)
         };
         self.build_rpc_bunch_with_header(net_cache, hdr, func_name, args, pm, cache)
+    }
+
+    /// Builds a Client -> Server actor channel bunch carrying one RPC invocation targeting an
+    /// attached subobject (`UActorChannel::WriteContentBlockHeader` with `IsServer() == false`,
+    /// omitting `bStablyNamed` and `subobject_class_guid`).
+    pub fn build_client_subobject_rpc_bunch(
+        &self,
+        net_cache: &ClassNetCache,
+        subobject_guid: NetworkGuid,
+        func_name: &str,
+        args: &[PropValue],
+        pm: &mut PackageMapClient,
+        cache: &NetGuidCache,
+    ) -> Result<(Bunch, Vec<NetworkGuid>), String> {
+        let hdr = ContentBlockHeader::stable_subobject(false, subobject_guid, false);
+        let (reliable, rpc_bits) = net_cache.encode_rpc(func_name, args, pm, cache)?;
+        let mut bunch_bits = BitWriter::new();
+        hdr.write_to_server(&mut bunch_bits, pm, cache);
+        bunch_bits.write_int_packed(rpc_bits.num_bits() as u32);
+        bunch_bits.write_bitwriter(&rpc_bits);
+        Ok(finalize_actor_bunch(self.ch_index, reliable, false, bunch_bits, pm, cache))
     }
 
     fn build_rpc_bunch_with_header(
