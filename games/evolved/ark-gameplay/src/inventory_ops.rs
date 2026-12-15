@@ -643,6 +643,7 @@ impl FullInventory {
         for (class, cost) in &costs {
             self.inv.remove_item_quantity(class, *cost);
         }
+        self.prune_refs();
         if let Some(item) = self
             .inv
             .items
@@ -711,7 +712,13 @@ impl FullInventory {
             // Validate + consume atomically via the same two-way helper on a staging queue push:
             // reuse queue_craft_two_way, then immediately complete it.
             let queued = match partner_inv {
-                Some(p) => self.inv.queue_craft_two_way(Some(&mut p.inv), recipe.clone(), count),
+                Some(p) => {
+                    let q = self.inv.queue_craft_two_way(Some(&mut p.inv), recipe.clone(), count);
+                    if q {
+                        p.prune_refs();
+                    }
+                    q
+                }
                 None => self.inv.queue_craft_two_way(None, recipe.clone(), count),
             };
             if !queued {
@@ -719,6 +726,7 @@ impl FullInventory {
                     recipe.requirements.first().map(|r| r.item_class.clone()).unwrap_or_default(),
                 ));
             }
+            self.prune_refs();
             // Drain the just-queued entry instantly, producing outputs.
             if let Some(entry) = self.inv.craft_queue.pop() {
                 for _ in 0..entry.remaining_count {
@@ -737,9 +745,18 @@ impl FullInventory {
             return Ok(CraftOutcome::Instant);
         }
         let queued = match partner {
-            Some(p) => self.inv.queue_craft_two_way(Some(&mut p.inv), recipe.clone(), count),
+            Some(p) => {
+                let q = self.inv.queue_craft_two_way(Some(&mut p.inv), recipe.clone(), count);
+                if q {
+                    p.prune_refs();
+                }
+                q
+            }
             None => self.inv.queue_craft_two_way(None, recipe.clone(), count),
         };
+        if queued {
+            self.prune_refs();
+        }
         if !queued {
             return Err(InvOpError::InsufficientResources(
                 recipe.requirements.first().map(|r| r.item_class.clone()).unwrap_or_default(),
@@ -769,6 +786,7 @@ impl FullInventory {
     /// `ClearCraftQueue` / `ServerInventoryClearCraftQueue`: drops every queued entry and
     /// refunds the full requirements of each remaining craft. Returns total refunded units.
     pub fn cancel_all_crafts(&mut self) -> u32 {
+        self.prune_refs();
         let entries = std::mem::take(&mut self.inv.craft_queue);
         let mut refunded = 0u32;
         for entry in entries {
@@ -788,7 +806,9 @@ impl FullInventory {
 
     /// Advances the timed craft queue + fuel burn; returns `(crafts_completed, xp)`.
     pub fn tick_crafting(&mut self, dt: f32, crafting_speed_display: f32) -> (u32, f32) {
-        self.inv.tick_crafting_and_fuel(dt, crafting_speed_display, 1.0)
+        let result = self.inv.tick_crafting_and_fuel(dt, crafting_speed_display, 1.0);
+        self.prune_refs();
+        result
     }
 
     // --- drop / spoil -------------------------------------------------------------------
@@ -852,7 +872,9 @@ impl FullInventory {
     /// `Inventory::item_class_spoil_multipliers`). Returns individual items spoiled; spoiled
     /// meat spawns via each item's `spoils_into` class.
     pub fn tick_spoilage(&mut self, dt: f32, global_spoil_mult: f32) -> u32 {
-        self.inv.tick_spoilage(dt, global_spoil_mult)
+        let spoiled = self.inv.tick_spoilage(dt, global_spoil_mult);
+        self.prune_refs();
+        spoiled
     }
 
     // --- remote transfer ----------------------------------------------------------------
