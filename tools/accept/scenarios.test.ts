@@ -31,6 +31,7 @@ describe("boot log checks", () => {
   });
   test("facts: version, sha, hooks, fixes, mod panel, chat", () => {
     expect(bootFacts(NEW)).toEqual({ mode: "both", perfHooks: true, version: "v1014", sha12: "a9fd1a2443bc", hooks: 101, loadfix: 4, modPanel: true, chat: true });
+    expect(bootFacts(NEW.replace("mod_panel: hooked", "join/native_hide: hooked")).modPanel).toBe(true);
     const old = bootFacts(OLD);
     expect([old.perfHooks, old.modPanel, old.chat, old.version]).toEqual([false, false, false, null]);
   });
