@@ -11,9 +11,10 @@ use ark_movement::server_move::{ClientAdjustment, ReconcileOutcome};
 use ark_native_diag::boot_diag::{
     PhaseStatus, SaveDiffEvent, Severity, TickSummaryEvent, UnhandledKind, VerdictStatus,
 };
-use ark_server_net::bitstream::{Rotator as NetRotator, Vec3 as NetVec3};
+use ark_server_net::bitstream::{NetName, Rotator as NetRotator, Vec3 as NetVec3};
+use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::replayout::PropValue;
-use ark_server_net::server::ServerEvent;
+use ark_server_net::server::{PostJoinPlayerConfig, ServerEvent};
 use ark_world::store::{ObjectId, ObjectKind};
 use ark_world::{TickGroup, TickHandler, TickId, TimerHandle, World};
 use std::path::PathBuf;
@@ -291,6 +292,14 @@ impl BootedServer {
                 navmesh_tiles_indexed: self.physics.navmesh_tiles_indexed,
                 verdict: VerdictStatus::Pass,
             });
+        }
+
+        // Attach `--net-trace` and `--no-steam-auth` before the first UDP poll.
+        if let Some(ref mut net) = self.network {
+            net.set_no_steam_auth(self.launch.no_steam_auth || self.launch.no_battleye);
+            if let Some(ref trace_path) = self.launch.net_trace {
+                net.attach_net_trace(trace_path)?;
+            }
         }
 
         // Synchronize world clock & cooked spawners up to `--parity-start-world` before emitting
@@ -825,49 +834,46 @@ impl BootedServer {
             return Ok(());
         };
         let spawn_pos = [0.0f32, 0.0f32, 96.0f32];
-        let pc_guid = net.udp.net.spawn_actor(
-            "ShooterPlayerController",
-            net.archetype_player_controller,
-            format!("ShooterPlayerController_{connection_id}"),
-            NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
-            NetRotator::ZERO,
-        )?;
-        let pawn_guid = net.udp.net.spawn_actor(
-            "PlayerPawnTest_Male_C",
-            net.archetype_player_pawn,
-            format!("PlayerPawn_{connection_id}"),
-            NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
-            NetRotator::ZERO,
-        )?;
+        let profile = self.gameplay.profiles.get(&steam_id.to_string());
+        let player_id = profile
+            .and_then(|p| p.player_data_id())
+            .map(|id| id as i32)
+            .filter(|&id| id != 0)
+            .unwrap_or(connection_id as i32);
+        let targeting_team = profile
+            .and_then(|p| p.tribe_id())
+            .filter(|&t| t != 0)
+            .unwrap_or_else(|| 50_000 + connection_id as i32);
+        let tribe_name = profile
+            .and_then(|p| p.tribe_id())
+            .and_then(|tid| self.gameplay.tribes.tribes.get(&tid))
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
 
-        if let Some(pc) = net.udp.net.actors.get_mut(&pc_guid) {
-            pc.meta.owner_connection = Some(connection_id);
-            pc.meta.only_relevant_to_owner = true;
-            pc.properties[0] = PropValue::Byte(3); // ROLE_Authority
-            pc.properties[1] = PropValue::Byte(2); // ROLE_AutonomousProxy
-            pc.properties[2] = PropValue::Object(pawn_guid);
-            pc.properties[3] = PropValue::Str(player_name.clone());
-        }
-        if let Some(pawn) = net.udp.net.actors.get_mut(&pawn_guid) {
-            pawn.meta.owner_connection = Some(connection_id);
-            pawn.meta.always_relevant = true;
-            pawn.properties[0] = PropValue::Byte(3);
-            pawn.properties[1] = PropValue::Byte(2);
-            pawn.properties[3] = PropValue::Float(100.0);
-            pawn.properties[4] = PropValue::Str(player_name.clone());
-        }
-        if let Some(client) = net.udp.net.clients.get_mut(&connection_id) {
-            client.player_controller_guid = Some(pc_guid);
-            client.viewer.location = NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]);
-        }
+        let guids = net.spawn_stock_post_join_player(&PostJoinPlayerConfig {
+            connection_id,
+            steam_id,
+            player_id,
+            player_name: player_name.clone(),
+            tribe_name,
+            targeting_team,
+            spawn_location: NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
+            spawn_rotation: NetRotator::ZERO,
+            max_health: 100.0,
+            current_health: 100.0,
+            max_inventory_weight: 200.0,
+            base_character_level: 1,
+            include_unique_id: true,
+        })?;
+        net.player_guids.insert(connection_id, guids);
 
         self.gameplay.spawn_player_for_connection(
             &mut self.world,
             connection_id,
             steam_id,
             player_name,
-            pc_guid,
-            pawn_guid,
+            guids.player_controller,
+            guids.character,
             spawn_pos,
         );
         net.sync_a2s(self.world.clock().world_time_seconds());
@@ -876,7 +882,11 @@ impl BootedServer {
 
     fn on_player_disconnected(&mut self, connection_id: u32) {
         if let Some(ref mut net) = self.network {
-            if let Some(player) = self.gameplay.players.get(&connection_id) {
+            if let Some(guids) = net.player_guids.remove(&connection_id) {
+                net.udp.net.actors.remove(&guids.character);
+                net.udp.net.actors.remove(&guids.player_state);
+                net.udp.net.actors.remove(&guids.player_controller);
+            } else if let Some(player) = self.gameplay.players.get(&connection_id) {
                 net.udp.net.actors.remove(&player.net_pawn_guid);
                 net.udp.net.actors.remove(&player.net_controller_guid);
             }
@@ -903,24 +913,29 @@ impl BootedServer {
                     input,
                     sim_now,
                 ) {
+                    let stock_guids = net.player_guids.get(&connection_id).copied();
                     match outcome {
                         ReconcileOutcome::Accepted {
                             adjustment: ClientAdjustment::AckGoodMove { timestamp },
                             ..
-                        } => {
-                            let _ = net.udp.net.send_client_rpc(
-                                connection_id,
-                                actor_guid,
-                                "ClientAckGoodMove",
-                                &[PropValue::Float(timestamp)],
-                            );
                         }
-                        ReconcileOutcome::Corrected { adjustment, .. }
-                        | ReconcileOutcome::Rejected {
-                            adjustment: Some(adjustment),
+                        | ReconcileOutcome::Corrected {
+                            adjustment: ClientAdjustment::AckGoodMove { timestamp },
                             ..
-                        } => match adjustment {
-                            ClientAdjustment::AckGoodMove { timestamp } => {
+                        }
+                        | ReconcileOutcome::Rejected {
+                            adjustment: Some(ClientAdjustment::AckGoodMove { timestamp }),
+                            ..
+                        } => {
+                            if let Some(g) = stock_guids {
+                                let _ = net.udp.net.send_subobject_client_rpc(
+                                    connection_id,
+                                    g.character,
+                                    g.movement_component,
+                                    "ClientAckGoodMove",
+                                    &[PropValue::Float(timestamp)],
+                                );
+                            } else {
                                 let _ = net.udp.net.send_client_rpc(
                                     connection_id,
                                     actor_guid,
@@ -928,12 +943,44 @@ impl BootedServer {
                                     &[PropValue::Float(timestamp)],
                                 );
                             }
-                            ClientAdjustment::VeryShortAdjustPosition {
-                                timestamp,
-                                new_loc,
-                                server_movement_mode,
-                                ..
-                            } => {
+                        }
+                        ReconcileOutcome::Corrected {
+                            adjustment:
+                                ClientAdjustment::VeryShortAdjustPosition {
+                                    timestamp,
+                                    new_loc,
+                                    server_movement_mode,
+                                    ..
+                                },
+                            ..
+                        }
+                        | ReconcileOutcome::Rejected {
+                            adjustment:
+                                Some(ClientAdjustment::VeryShortAdjustPosition {
+                                    timestamp,
+                                    new_loc,
+                                    server_movement_mode,
+                                    ..
+                                }),
+                            ..
+                        } => {
+                            if let Some(g) = stock_guids {
+                                let _ = net.udp.net.send_subobject_client_rpc(
+                                    connection_id,
+                                    g.character,
+                                    g.movement_component,
+                                    "ClientVeryShortAdjustPosition",
+                                    &[
+                                        PropValue::Float(timestamp),
+                                        PropValue::Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
+                                        PropValue::Object(NetworkGuid::INVALID),
+                                        PropValue::Name(NetName::Hardcoded(0)),
+                                        PropValue::Bool(false),
+                                        PropValue::Bool(false),
+                                        PropValue::Byte(server_movement_mode),
+                                    ],
+                                );
+                            } else {
                                 let _ = net.udp.net.send_client_rpc(
                                     connection_id,
                                     actor_guid,
@@ -946,13 +993,47 @@ impl BootedServer {
                                     ],
                                 );
                             }
-                            ClientAdjustment::AdjustPosition {
-                                timestamp,
-                                new_loc,
-                                new_vel,
-                                server_movement_mode,
-                                ..
-                            } => {
+                        }
+                        ReconcileOutcome::Corrected {
+                            adjustment:
+                                ClientAdjustment::AdjustPosition {
+                                    timestamp,
+                                    new_loc,
+                                    new_vel,
+                                    server_movement_mode,
+                                    ..
+                                },
+                            ..
+                        }
+                        | ReconcileOutcome::Rejected {
+                            adjustment:
+                                Some(ClientAdjustment::AdjustPosition {
+                                    timestamp,
+                                    new_loc,
+                                    new_vel,
+                                    server_movement_mode,
+                                    ..
+                                }),
+                            ..
+                        } => {
+                            if let Some(g) = stock_guids {
+                                let _ = net.udp.net.send_subobject_client_rpc(
+                                    connection_id,
+                                    g.character,
+                                    g.movement_component,
+                                    "ClientAdjustPosition",
+                                    &[
+                                        PropValue::Float(timestamp),
+                                        PropValue::Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
+                                        PropValue::Vector(NetVec3::new(new_vel.x, new_vel.y, new_vel.z)),
+                                        PropValue::Object(NetworkGuid::INVALID),
+                                        PropValue::Name(NetName::Hardcoded(0)),
+                                        PropValue::Bool(false),
+                                        PropValue::Bool(false),
+                                        PropValue::Byte(server_movement_mode),
+                                    ],
+                                );
+                            } else {
                                 let _ = net.udp.net.send_client_rpc(
                                     connection_id,
                                     actor_guid,
@@ -965,7 +1046,7 @@ impl BootedServer {
                                     ],
                                 );
                             }
-                        },
+                        }
                         _ => {}
                     }
                 }
@@ -1047,14 +1128,22 @@ impl BootedServer {
             let loc = p.movement.location;
             let vel = p.movement.velocity;
             let rot = p.movement.rotation;
+            let net_loc = NetVec3::new(loc.x, loc.y, loc.z);
             net.sync_actor_transform(
                 p.net_pawn_guid,
                 [loc.x, loc.y, loc.z],
                 [vel.x, vel.y, vel.z],
                 [rot.pitch, rot.yaw, rot.roll],
             );
+            if let Some(guids) = net.player_guids.get(&p.connection_id).copied() {
+                net.udp.net.set_actor_property(
+                    guids.player_controller,
+                    "CurrentPlayerCharacterLocation",
+                    PropValue::Vector(net_loc),
+                );
+            }
             if let Some(c) = net.udp.net.clients.get_mut(&p.connection_id) {
-                c.viewer.location = NetVec3::new(loc.x, loc.y, loc.z);
+                c.viewer.location = net_loc;
             }
         }
         net.sync_a2s(world_time);

@@ -52,6 +52,10 @@ pub struct LaunchConfig {
     pub config_dir: Option<PathBuf>,
     /// Output path for `ark-server-diag/v1` JSONL stream.
     pub diag_out: Option<PathBuf>,
+    /// Output path for structured packet/RPC/replication wire trace JSONL (`--net-trace <jsonl>`).
+    pub net_trace: Option<PathBuf>,
+    /// Skip Steam backend auth checks (Goldberg / rig / `-NoBattlEye` mode; default `true`).
+    pub no_steam_auth: bool,
     /// Stop cleanly after running this many server ticks (`None` = run until shutdown signal / RCON `DoExit`).
     pub max_ticks: Option<u64>,
     /// Target simulation tick rate in Hz (default `30.0`).
@@ -115,6 +119,8 @@ impl Default for LaunchConfig {
             save_file: None,
             config_dir: None,
             diag_out: None,
+            net_trace: None,
+            no_steam_auth: true,
             max_ticks: None,
             tick_hz: 30.0,
             save_out: None,
@@ -172,6 +178,7 @@ impl LaunchConfig {
                     "smoke-client" => cfg.smoke_client = true,
                     "no-sleep" => cfg.no_sleep = true,
                     "no-battleye" => cfg.no_battleye = true,
+                    "no-steam-auth" => cfg.no_steam_auth = true,
                     "freeze-wild" => cfg.freeze_wild = true,
                     "standby-dir" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
@@ -249,6 +256,10 @@ impl LaunchConfig {
                         let v = take_value(key, inline_val, &items, &mut i)?;
                         cfg.diag_out = Some(PathBuf::from(v));
                     }
+                    "net-trace" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.net_trace = Some(PathBuf::from(v));
+                    }
                     "save-out" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
                         cfg.save_out = Some(PathBuf::from(v));
@@ -294,6 +305,7 @@ impl LaunchConfig {
                     match ue_flag.to_ascii_lowercase().as_str() {
                         "nobattleye" => cfg.no_battleye = true,
                         "usebattleye" => cfg.no_battleye = false,
+                        "nosteamauth" => cfg.no_steam_auth = true,
                         "server" | "log" | "nosteamclient" | "crossplay" | "automanagedmods"
                         | "forceallowcaveflyers" | "usecache" | "forcerespawndinos" => {
                             // Accepted standard ARK dedicated server switches.
@@ -429,6 +441,8 @@ impl LaunchConfig {
            --save-file <path>           Path to .ark v9 world save file\n\
            --config-dir <path>          Directory with GameUserSettings.ini / Game.ini / Engine.ini\n\
            --diag-out <jsonl>           Write ark-server-diag/v1 JSONL telemetry\n\
+           --net-trace <jsonl>          Write packet/control/replication/RPC JSONL wire trace\n\
+           --no-steam-auth              Accept Goldberg/rig logins without Steam backend auth\n\
            --max-ticks <N>              Run N server ticks then gracefully save & exit\n\
            --tick-hz <Hz>               Target server tick rate (default 30)\n\
            --save-out <file>            Export .ark v9 save on shutdown / SaveWorld\n\

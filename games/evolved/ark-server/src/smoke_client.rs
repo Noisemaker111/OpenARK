@@ -12,18 +12,17 @@
 //! 5. Executes real TCP Source RCON commands (`ListPlayers`, `SaveWorld`, `ServerChat`, `GetChat`).
 
 use ark_server_net::a2s::{SINGLE_HEADER, SPLIT_HEADER, parse_a2s_info};
-use ark_server_net::actor_channel::{ActorBunchBlock, ActorChannel};
-use ark_server_net::bitstream::{Guid, UniqueNetIdRepl, Vec3 as NetVec3};
+use ark_server_net::actor_channel::{ActorChannel, ActorSpawnHeader, ContentBlockHeader};
+use ark_server_net::bitstream::{BitReader, Guid, NetName, UniqueNetIdRepl, Vec3 as NetVec3};
 use ark_server_net::control::{ControlMessage, HandshakeConfig};
 use ark_server_net::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
 use ark_server_net::packet::{CONTROL_CHANNEL_INDEX, ChannelType, NetConnection};
 use ark_server_net::rcon::rcon_client_command;
 use ark_server_net::replayout::PropValue;
+use ark_server_net::stock_layouts::{CHARACTER_MOVEMENT_COMPONENT, SHOOTER_CHARACTER};
 use std::collections::BTreeMap;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
-
-use crate::net_bridge::build_player_pawn_net_class;
 
 /// Detailed results returned by [`run_smoke_client`].
 #[derive(Clone, Debug)]
@@ -61,7 +60,8 @@ pub fn run_smoke_client(
     let mut conn = NetConnection::new();
     let mut pm = PackageMapClient::new();
     let mut guid_cache = NetGuidCache::new();
-    let (pawn_layout, pawn_cache) = build_player_pawn_net_class();
+    let char_layout = SHOOTER_CHARACTER.build_rep_layout();
+    let move_cache = CHARACTER_MOVEMENT_COMPONENT.build_class_net_cache();
     let default_cfg = HandshakeConfig::default();
     let started = Instant::now();
     let deadline = started + Duration::from_secs(10);
@@ -98,6 +98,8 @@ pub fn run_smoke_client(
     let mut replicated_actor_bunches = 0usize;
     let mut pawn_channel_idx: Option<u32> = None;
     let mut pawn_guid: Option<NetworkGuid> = None;
+    let mut move_comp_guid: Option<NetworkGuid> = None;
+    let mut move_comp_class_guid: Option<NetworkGuid> = None;
     let mut sent_server_move = false;
     let mut server_move_ack_received = false;
 
@@ -155,44 +157,74 @@ pub fn run_smoke_client(
                         }
                     } else if bunch.ch_type == ChannelType::Actor {
                         replicated_actor_bunches += 1;
-                        if bunch.open && pawn_guid.is_none() {
-                            // Inspect initial spawn header to locate our `PlayerPawn_*` channel.
-                            let mut probe_props = pawn_layout.default_values();
-                            if let Ok(decoded) = ActorChannel::process_bunch(
-                                &bunch,
-                                NetworkGuid::INVALID,
-                                &pawn_layout,
-                                &pawn_cache,
-                                &mut probe_props,
-                                &mut pm,
-                                &mut guid_cache,
-                            ) && let Some(spawn) = decoded.spawn
+                        if let Ok(mut r) = bunch.reader() {
+                            if bunch.has_guids {
+                                let _ = pm.read_export_block(&mut r, &mut guid_cache);
+                            }
+                            if bunch.has_must_be_mapped_guids
+                                && let Ok(cnt) = r.read_u16()
                             {
+                                for _ in 0..cnt {
+                                    let _ = r.read_u32();
+                                }
+                            }
+                            let mut cur_actor = pawn_guid.unwrap_or(NetworkGuid::INVALID);
+                            if bunch.open
+                                && let Ok(spawn) =
+                                    ActorSpawnHeader::read_from(&mut r, &mut pm, &mut guid_cache)
+                            {
+                                cur_actor = spawn.actor_guid;
                                 let path = guid_cache.full_path(spawn.actor_guid);
-                                if path.as_deref().is_some_and(|p| p.contains("PlayerPawn_")) {
+                                if pawn_guid.is_none()
+                                    && path.as_deref().is_some_and(|p| {
+                                        p.contains("ShooterCharacter_") || p.contains("PlayerPawn_")
+                                    })
+                                {
                                     pawn_guid = Some(spawn.actor_guid);
                                     pawn_channel_idx = Some(bunch.ch_index);
                                 }
                             }
-                        } else if let (Some(ch_idx), Some(pg)) = (pawn_channel_idx, pawn_guid)
-                            && bunch.ch_index == ch_idx
-                        {
-                            let mut scratch = pawn_layout.default_values();
-                            if let Ok(decoded) = ActorChannel::process_bunch(
-                                &bunch,
-                                pg,
-                                &pawn_layout,
-                                &pawn_cache,
-                                &mut scratch,
-                                &mut pm,
-                                &mut guid_cache,
-                            ) {
-                                for block in decoded.blocks {
-                                    if let ActorBunchBlock::Rpc { rpc, .. } = block
-                                        && (rpc.function_name == "ClientAckGoodMove"
-                                            || rpc.function_name == "ClientAdjustPosition")
-                                    {
-                                        server_move_ack_received = true;
+                            if pawn_channel_idx == Some(bunch.ch_index) {
+                                while r.bits_left() >= 2 {
+                                    let Ok(hdr) = ContentBlockHeader::read_from(
+                                        &mut r,
+                                        cur_actor,
+                                        &mut pm,
+                                        &mut guid_cache,
+                                    ) else {
+                                        break;
+                                    };
+                                    if hdr.is_deleted_subobject() {
+                                        continue;
+                                    }
+                                    let Ok(payload_bits) = r.read_int_packed() else {
+                                        break;
+                                    };
+                                    let Ok(payload_bytes) = r.read_bits(payload_bits as usize) else {
+                                        break;
+                                    };
+                                    if !hdr.is_actor {
+                                        let sub_path = guid_cache.full_path(hdr.target_guid);
+                                        if move_comp_guid.is_none()
+                                            && sub_path
+                                                .as_deref()
+                                                .is_some_and(|p| p.contains("CharMoveComp"))
+                                        {
+                                            move_comp_guid = Some(hdr.target_guid);
+                                            move_comp_class_guid = Some(hdr.subobject_class_guid);
+                                        }
+                                        if !hdr.has_rep_layout
+                                            && let Ok(mut pr) =
+                                                BitReader::new(&payload_bytes, payload_bits as usize)
+                                            && let Ok(rpc) =
+                                                move_cache.decode_rpc(&mut pr, &mut pm, &mut guid_cache)
+                                            && (rpc.function_name == "ClientAckGoodMove"
+                                                || rpc.function_name == "ClientAdjustPosition"
+                                                || rpc.function_name
+                                                    == "ClientVeryShortAdjustPosition")
+                                        {
+                                            server_move_ack_received = true;
+                                        }
                                     }
                                 }
                             }
@@ -208,12 +240,14 @@ pub fn run_smoke_client(
             Err(e) => return Err(format!("client UDP recv: {e}")),
         }
 
-        // Once we received our replicated PlayerPawn channel, send a real `ServerMove` RPC!
+        // Once we received our replicated ShooterCharacter + CharMoveComp subobject, send a real
+        // 9-arg stock `UCharacterMovementComponent::ServerMove` subobject RPC!
         if !sent_server_move
-            && let (Some(ch_idx), Some(pg)) = (pawn_channel_idx, pawn_guid)
+            && let (Some(ch_idx), Some(pg), Some(mg), Some(mcls)) =
+                (pawn_channel_idx, pawn_guid, move_comp_guid, move_comp_class_guid)
         {
             sent_server_move = true;
-            let ch = ActorChannel::new(ch_idx, pg, &pawn_layout);
+            let ch = ActorChannel::new(ch_idx, pg, &char_layout);
             let args = vec![
                 PropValue::Float(0.0333),
                 PropValue::Vector(NetVec3::new(100.0, 0.0, 0.0)),
@@ -221,10 +255,20 @@ pub fn run_smoke_client(
                 PropValue::Byte(0),
                 PropValue::Byte(0),
                 PropValue::UInt32(0),
+                PropValue::Object(NetworkGuid::INVALID),
+                PropValue::Name(NetName::Hardcoded(0)),
                 PropValue::Byte(1),
             ];
-            let (bunch, _) =
-                ch.build_rpc_bunch(&pawn_cache, pg, "ServerMove", &args, &mut pm, &guid_cache)?;
+            let (bunch, _) = ch.build_subobject_rpc_bunch(
+                &move_cache,
+                mg,
+                mcls,
+                false,
+                "ServerMove",
+                &args,
+                &mut pm,
+                &guid_cache,
+            )?;
             conn.send_bunch(bunch)?;
             flush_to_socket(&sock, &mut conn, started)?;
         }
