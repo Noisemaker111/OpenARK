@@ -71,8 +71,7 @@ fn inspect_nav(path: &str, max_tiles: usize) -> Result<(), String> {
     let t1 = Instant::now();
     let mut mesh = NavMesh::new(index.navmesh_version, index.params);
     let mut roundtrip_ok = 0usize;
-    for i in 0..index.entries.len().min(max_tiles) {
-        let e = index.entries[i];
+    for (i, &e) in index.entries.iter().enumerate().take(max_tiles) {
         let tile = index.load_tile(body.native, i)?;
         let mut w = ue_archive::Writer::default();
         tile.write_body(&mut w);

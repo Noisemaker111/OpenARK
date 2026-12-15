@@ -1163,9 +1163,9 @@ fn find_nearest_ground_poly_in_tile(tile: &NavTile, pt: [f32; 3], max_rad: f32) 
         let mut cy = 0.0_f32;
         let mut cz = 0.0_f32;
         let mut verts = [[0.0_f32; 3]; DT_VERTS_PER_POLYGON];
-        for k in 0..nv {
-            let v = tile.verts[poly.verts[k] as usize];
-            verts[k] = v;
+        for (slot, &vi) in verts.iter_mut().zip(&poly.verts[..nv]) {
+            let v = tile.verts[vi as usize];
+            *slot = v;
             cx += v[0];
             cy += v[1];
             cz += v[2];
@@ -1358,7 +1358,7 @@ pub fn build_grid_navmesh(
                     poly.neis[2] = if cx + 1 < cells_per_tile {
                         cell_poly[cz * cells_per_tile + (cx + 1)]
                     } else if tx + 1 < tiles_x {
-                        DT_EXT_LINK | 0
+                        DT_EXT_LINK
                     } else {
                         0
                     };

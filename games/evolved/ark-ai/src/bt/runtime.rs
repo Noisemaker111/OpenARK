@@ -160,10 +160,15 @@ pub fn eval_blackboard_condition(
 
 #[derive(Clone, Debug, Default)]
 struct ChildRuntimeState {
-    /// Timestamp when this child's cooldown was last armed (`f64::NEG_INFINITY` = ready).
-    cooldown_end_time: HashMap<usize, f64>,
+    /// Timestamp when this child last exited (`f64::NEG_INFINITY` = never run / ready),
+    /// matching `UBTDecorator_Cooldown::OnNodeDeactivation` (`0x1422738b0`).
+    cooldown_last_deactivation: HashMap<usize, f64>,
+    /// Whether each cooldown decorator already fired its expiry request (`UBTDecorator_Cooldown::TickNode` `0x142273900`).
+    cooldown_requested_restart: HashMap<usize, bool>,
     /// Elapsed active time for `TimeLimit` decorators on this child.
     time_limit_elapsed: f32,
+    /// Captured `TimeLimit` duration latched on child activation (`UBTDecorator_TimeLimit::OnBecomeRelevant` `0x142275760`).
+    time_limit_captured: Option<f32>,
     /// Completed iterations for `Loop` decorator on this child.
     loop_count: i32,
     /// Last seen Blackboard revision per observer decorator `(dec_idx -> (bb_rev, last_result))`.
@@ -212,6 +217,11 @@ pub struct BehaviorTreeRunner {
     elapsed_time: f64,
     composites: HashMap<BtNodeId, CompositeState>,
     tasks: HashMap<BtNodeId, TaskState>,
+    /// Whether logic execution is paused (`UBehaviorTreeComponent::PauseLogic` `0x14225fac0`).
+    paused: bool,
+    /// Optional delta-time multiplier (`UBehaviorTreeComponent::GetCurrentTickDeltaTimeMultiplier` `0x142261830`).
+    /// Values `> 1.0` scale `dt`; `0.0` skips ticking.
+    pub tick_dt_multiplier: f32,
     /// Total ticks executed (useful for diagnostics and determinism checks).
     pub tick_count: u64,
     /// Total observer aborts triggered since start.
@@ -230,6 +240,8 @@ impl BehaviorTreeRunner {
             elapsed_time: 0.0,
             composites: HashMap::new(),
             tasks: HashMap::new(),
+            paused: false,
+            tick_dt_multiplier: 1.0,
             tick_count: 0,
             abort_count: 0,
         }
@@ -239,12 +251,41 @@ impl BehaviorTreeRunner {
         self.elapsed_time
     }
 
+    pub fn pause_logic(&mut self) {
+        self.paused = true;
+    }
+
+    pub fn resume_logic(&mut self) {
+        self.paused = false;
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// Full cleanup matching `UBehaviorTreeComponent::Cleanup` (`0x14225ff40`), used by
+    /// `APrimalDinoAIController::Unstasis` (`0x1405a5df0`) and `RebootBrainComponent` (`0x1405cc000`).
+    pub fn cleanup<C: BtContext>(&mut self, tree: &BehaviorTreeAsset, bb: &mut Blackboard, ctx: &mut C) {
+        self.abort_subtree(tree, tree.root, bb, ctx);
+        self.composites.clear();
+        self.tasks.clear();
+        self.paused = false;
+    }
+
+    /// Clears runtime composite/task state so the next tick restarts cleanly from the root
+    /// (`APrimalDinoCharacter::ProcessOrderAttackTarget` BT reboot without an active `BtContext`).
+    pub fn reset(&mut self) {
+        self.composites.clear();
+        self.tasks.clear();
+        self.paused = false;
+    }
+
     /// Resets active execution state while preserving cooldown timers.
     pub fn abort_all<C: BtContext>(&mut self, tree: &BehaviorTreeAsset, bb: &mut Blackboard, ctx: &mut C) {
         self.abort_subtree(tree, tree.root, bb, ctx);
     }
 
-    /// Advances the Behavior Tree by `dt` seconds.
+    /// Advances the Behavior Tree by `dt` seconds (`UBehaviorTreeComponent::TickComponent` `0x142261590`).
     pub fn tick<C: BtContext>(
         &mut self,
         tree: &BehaviorTreeAsset,
@@ -253,7 +294,15 @@ impl BehaviorTreeRunner {
         rng: &mut DetRng,
         dt: f32,
     ) -> BtStatus {
-        self.elapsed_time += dt as f64;
+        if self.paused || self.tick_dt_multiplier == 0.0 {
+            return BtStatus::InProgress;
+        }
+        let eff_dt = if self.tick_dt_multiplier > 1.0 {
+            dt * self.tick_dt_multiplier
+        } else {
+            dt
+        };
+        self.elapsed_time += eff_dt as f64;
         self.tick_count += 1;
 
         if !tree.root_decorators.is_empty() {
@@ -270,7 +319,7 @@ impl BehaviorTreeRunner {
             }
         }
 
-        self.tick_node(tree, tree.root, bb, ctx, rng, dt)
+        self.tick_node(tree, tree.root, bb, ctx, rng, eff_dt)
     }
 
     fn tick_node<C: BtContext>(
@@ -288,6 +337,7 @@ impl BehaviorTreeRunner {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn tick_composite<C: BtContext>(
         &mut self,
         tree: &BehaviorTreeAsset,
@@ -316,6 +366,7 @@ impl BehaviorTreeRunner {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn tick_selector_or_sequence<C: BtContext>(
         &mut self,
         tree: &BehaviorTreeAsset,
@@ -430,10 +481,13 @@ impl BehaviorTreeRunner {
                         return BtStatus::Failed;
                     }
                 }
-                // Fresh entry: reset per-activation timers/loops.
+                // Fresh entry: latch TimeLimit (`UBTDecorator_TimeLimit::OnBecomeRelevant` @ 0x142275760)
+                // and reset per-activation timers/loops.
+                let captured_limit = capture_time_limit(child_spec, bb);
                 if let Some(st) = self.composites.get_mut(&node_id) {
                     let cs = st.children_state.entry(idx).or_default();
                     cs.time_limit_elapsed = 0.0;
+                    cs.time_limit_captured = captured_limit;
                     cs.loop_count = 0;
                     st.active_child = Some(idx);
                 }
@@ -501,6 +555,7 @@ impl BehaviorTreeRunner {
         if is_selector { BtStatus::Failed } else { BtStatus::Succeeded }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn tick_simple_parallel<C: BtContext>(
         &mut self,
         tree: &BehaviorTreeAsset,
@@ -808,9 +863,17 @@ impl BehaviorTreeRunner {
                 string_value,
                 ..
             } => eval_blackboard_condition(bb, key, *op, *int_value, *float_value, string_value),
-            DecoratorKind::Cooldown { .. } => {
-                let ready_at = cstate.cooldown_end_time.get(&dec_idx).copied().unwrap_or(f64::NEG_INFINITY);
-                self.elapsed_time >= ready_at
+            DecoratorKind::Cooldown { cooldown_s, cooldown_key } => {
+                // Matches `UBTDecorator_Cooldown::CalculateRawConditionValue` (@ 0x142273740):
+                // read `CoolDownTimeKey` from Blackboard only when `cooldown_s == 0.0`, and check
+                // `cooldown <= (now - last_deactivation_time)`.
+                let cd = resolve_cooldown_duration(*cooldown_s, cooldown_key.as_deref(), bb);
+                let last_deact = cstate
+                    .cooldown_last_deactivation
+                    .get(&dec_idx)
+                    .copied()
+                    .unwrap_or(f64::NEG_INFINITY);
+                (self.elapsed_time - last_deact) >= cd as f64
             }
             DecoratorKind::TimeLimit { .. }
             | DecoratorKind::ForceSuccess
@@ -902,33 +965,54 @@ impl BehaviorTreeRunner {
 
         let mut observer_fired = false;
         let mut updates = Vec::new();
+        let mut cd_restarted = Vec::new();
         for (di, dec) in child_spec.decorators.iter().enumerate() {
             if !dec.flow_abort_mode.aborts_lower_priority() {
                 continue;
             }
-            if let DecoratorKind::Blackboard { key, notify_observer, .. } = &dec.kind {
-                let rev = bb.key_revision(key);
-                let now_res = self.eval_single_decorator(dec, di, &cstate, bb, ctx);
-                let (prev_rev, prev_res) = cstate.observer_state.get(&di).copied().unwrap_or((0, false));
-                if rev != prev_rev {
-                    updates.push((di, rev, now_res));
-                    match notify_observer {
-                        BlackboardNotifyObserver::ResultChange => {
-                            if now_res && !prev_res {
-                                observer_fired = true;
+            match &dec.kind {
+                DecoratorKind::Blackboard { key, notify_observer, .. } => {
+                    let rev = bb.key_revision(key);
+                    let now_res = self.eval_single_decorator(dec, di, &cstate, bb, ctx);
+                    let (prev_rev, prev_res) = cstate.observer_state.get(&di).copied().unwrap_or((0, false));
+                    if rev != prev_rev {
+                        updates.push((di, rev, now_res));
+                        match notify_observer {
+                            BlackboardNotifyObserver::ResultChange => {
+                                if now_res && !prev_res {
+                                    observer_fired = true;
+                                }
                             }
-                        }
-                        BlackboardNotifyObserver::ValueChange => {
-                            if now_res {
-                                observer_fired = true;
+                            BlackboardNotifyObserver::ValueChange => {
+                                if now_res {
+                                    observer_fired = true;
+                                }
                             }
                         }
                     }
                 }
-            } else {
-                // Custom decorator with LowerPriority: evaluate dynamically.
-                if self.eval_single_decorator(dec, di, &cstate, bb, ctx) {
-                    observer_fired = true;
+                DecoratorKind::Cooldown { cooldown_s, cooldown_key } => {
+                    // Matches `UBTDecorator_Cooldown::TickNode` (@ 0x142273900): when a
+                    // LowerPriority/Both cooldown expires, request execution once.
+                    let already = cstate.cooldown_requested_restart.get(&di).copied().unwrap_or(false);
+                    if !already {
+                        let cd = resolve_cooldown_duration(*cooldown_s, cooldown_key.as_deref(), bb);
+                        let last_deact = cstate
+                            .cooldown_last_deactivation
+                            .get(&di)
+                            .copied()
+                            .unwrap_or(f64::NEG_INFINITY);
+                        if (self.elapsed_time - last_deact) >= cd as f64 {
+                            cd_restarted.push(di);
+                            observer_fired = true;
+                        }
+                    }
+                }
+                _ => {
+                    // Custom decorator with LowerPriority: evaluate dynamically.
+                    if self.eval_single_decorator(dec, di, &cstate, bb, ctx) {
+                        observer_fired = true;
+                    }
                 }
             }
         }
@@ -936,6 +1020,9 @@ impl BehaviorTreeRunner {
             let cs = st.children_state.entry(child_idx).or_default();
             for (di, rev, res) in updates {
                 cs.observer_state.insert(di, (rev, res));
+            }
+            for di in cd_restarted {
+                cs.cooldown_requested_restart.insert(di, true);
             }
         }
         if !observer_fired {
@@ -967,7 +1054,8 @@ impl BehaviorTreeRunner {
             .cloned()
             .unwrap_or_default();
 
-        let mut should_abort = false;
+        let mut value_change_abort = false;
+        let mut result_change_abort = false;
         let mut updates = Vec::new();
         for (di, dec) in child_spec.decorators.iter().enumerate() {
             if !dec.flow_abort_mode.aborts_self() {
@@ -982,18 +1070,18 @@ impl BehaviorTreeRunner {
                     match notify_observer {
                         BlackboardNotifyObserver::ResultChange => {
                             if !now_res && prev_res {
-                                should_abort = true;
+                                result_change_abort = true;
                             }
                         }
                         BlackboardNotifyObserver::ValueChange => {
-                            should_abort = true;
+                            value_change_abort = true;
                         }
                     }
                 } else if !now_res {
-                    should_abort = true;
+                    result_change_abort = true;
                 }
             } else if !self.eval_single_decorator(dec, di, &cstate, bb, ctx) {
-                should_abort = true;
+                result_change_abort = true;
             }
         }
         if let Some(st) = self.composites.get_mut(&node_id) {
@@ -1002,7 +1090,18 @@ impl BehaviorTreeRunner {
                 cs.observer_state.insert(di, (rev, res));
             }
         }
-        should_abort
+        if value_change_abort {
+            return true;
+        }
+        if result_change_abort {
+            // If compound DecoratorOps (e.g. OR/NOT) are present, only abort when the combined
+            // condition actually evaluates to false (`UBTDecorator_Blackboard::OnBlackboardChange`).
+            if child_spec.decorator_ops.is_empty() {
+                return true;
+            }
+            return !self.eval_decorators(&child_spec.decorators, &child_spec.decorator_ops, &cstate, bb, ctx);
+        }
+        false
     }
 
     fn advance_time_limit(
@@ -1013,23 +1112,20 @@ impl BehaviorTreeRunner {
         bb: &Blackboard,
         dt: f32,
     ) -> bool {
-        let mut min_limit = f32::INFINITY;
-        for dec in &child_spec.decorators {
-            if let DecoratorKind::TimeLimit { time_limit_s, time_limit_key } = &dec.kind {
-                let lim = time_limit_key
-                    .as_deref()
-                    .and_then(|k| bb.get_float(k))
-                    .unwrap_or(*time_limit_s);
-                min_limit = min_limit.min(lim);
-            }
-        }
-        if !min_limit.is_finite() {
-            return false;
-        }
         if let Some(st) = self.composites.get_mut(&node_id) {
             let cs = st.children_state.entry(child_idx).or_default();
+            let limit = match cs.time_limit_captured {
+                Some(v) => v,
+                None => match capture_time_limit(child_spec, bb) {
+                    Some(v) => {
+                        cs.time_limit_captured = Some(v);
+                        v
+                    }
+                    None => return false,
+                },
+            };
             cs.time_limit_elapsed += dt;
-            return cs.time_limit_elapsed >= min_limit;
+            return cs.time_limit_elapsed >= limit;
         }
         false
     }
@@ -1039,24 +1135,49 @@ impl BehaviorTreeRunner {
         node_id: BtNodeId,
         child_idx: usize,
         child_spec: &CompositeChild,
-        bb: &Blackboard,
+        _bb: &Blackboard,
     ) {
         let now = self.elapsed_time;
         if let Some(st) = self.composites.get_mut(&node_id) {
             let cs = st.children_state.entry(child_idx).or_default();
             cs.time_limit_elapsed = 0.0;
+            cs.time_limit_captured = None;
             cs.loop_count = 0;
             for (di, dec) in child_spec.decorators.iter().enumerate() {
-                if let DecoratorKind::Cooldown { cooldown_s, cooldown_key } = &dec.kind {
-                    let cd = cooldown_key
-                        .as_deref()
-                        .and_then(|k| bb.get_float(k))
-                        .unwrap_or(*cooldown_s);
-                    cs.cooldown_end_time.insert(di, now + cd as f64);
+                if matches!(dec.kind, DecoratorKind::Cooldown { .. }) {
+                    // Matches `UBTDecorator_Cooldown::OnNodeDeactivation` (@ 0x1422738b0):
+                    // record deactivation timestamp and clear `bRequestedRestart`.
+                    cs.cooldown_last_deactivation.insert(di, now);
+                    cs.cooldown_requested_restart.insert(di, false);
                 }
             }
         }
     }
+}
+
+/// Resolves `UBTDecorator_Cooldown` duration (`0x142273740`): uses `CoolDownTimeKey` only when
+/// static `cooldown_s == 0.0`.
+fn resolve_cooldown_duration(cooldown_s: f32, cooldown_key: Option<&str>, bb: &Blackboard) -> f32 {
+    if cooldown_s == 0.0 {
+        cooldown_key.and_then(|k| bb.get_float(k)).unwrap_or(0.0)
+    } else {
+        cooldown_s
+    }
+}
+
+/// Latches `UBTDecorator_TimeLimit` duration on child entry (`0x142275760`).
+fn capture_time_limit(child_spec: &CompositeChild, bb: &Blackboard) -> Option<f32> {
+    let mut min_limit = f32::INFINITY;
+    for dec in &child_spec.decorators {
+        if let DecoratorKind::TimeLimit { time_limit_s, time_limit_key } = &dec.kind {
+            let lim = time_limit_key
+                .as_deref()
+                .and_then(|k| bb.get_float(k))
+                .unwrap_or(*time_limit_s);
+            min_limit = min_limit.min(lim);
+        }
+    }
+    min_limit.is_finite().then_some(min_limit)
 }
 
 fn has_force_success(child: &CompositeChild) -> bool {
