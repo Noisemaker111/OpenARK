@@ -103,29 +103,29 @@ function fromProject(target: Target, query: string, dir: string): number | undef
 /** Prints a function's pseudo-C (or the list of matches); exit code 0 when something matched. */
 export function printSource(target: Target, query: string, engine = engineRepo()): number {
   const dir = join(engine, "decompile", target);
-  const live = fromProject(target, query, dir);
-  if (live !== undefined) return live;
   const index = join(dir, "index.tsv");
-  if (!existsSync(index)) {
-    console.error(`no ${target} decompile at ${dir}: openark decompile gen ${target}`);
-    return 1;
-  }
-  const hits = find(parseIndex(readFileSync(index, "utf8")), query);
-  if (!hits.length) {
-    console.error(`no function matches ${JSON.stringify(query)} (openark pdb ${target} search ${query} lists symbols)`);
-    return 1;
-  }
-  if (hits.length > 3 && !hits.every((h) => h.name === hits[0]!.name)) {
-    for (const h of hits.slice(0, 50)) console.log(`${h.address}  ${h.name}  ${h.signature}`);
-    if (hits.length > 50) console.log(`... ${hits.length - 50} more; give more of the name`);
+  if (existsSync(index)) {
+    const hits = find(parseIndex(readFileSync(index, "utf8")), query);
+    if (!hits.length) {
+      console.error(`no function matches ${JSON.stringify(query)} (openark pdb ${target} search ${query} lists symbols)`);
+      return 1;
+    }
+    if (hits.length > 3 && !hits.every((h) => h.name === hits[0]!.name)) {
+      for (const h of hits.slice(0, 50)) console.log(`${h.address}  ${h.name}  ${h.signature}`);
+      if (hits.length > 50) console.log(`... ${hits.length - 50} more; give more of the name`);
+      return 0;
+    }
+    for (const h of hits) {
+      const lines = readFileSync(join(dir, h.file), "utf8").split("\n");
+      console.log(`// ${join(dir, h.file)}:${h.line}`);
+      console.log(lines.slice(h.line - 1, h.line - 1 + h.lines).join("\n"));
+    }
     return 0;
   }
-  for (const h of hits) {
-    const lines = readFileSync(join(dir, h.file), "utf8").split("\n");
-    console.log(`// ${join(dir, h.file)}:${h.line}`);
-    console.log(lines.slice(h.line - 1, h.line - 1 + h.lines).join("\n"));
-  }
-  return 0;
+  const live = fromProject(target, query, dir);
+  if (live !== undefined) return live;
+  console.error(`no ${target} decompile at ${dir}: openark decompile gen ${target}`);
+  return 1;
 }
 
 async function gen(which: string): Promise<number> {
