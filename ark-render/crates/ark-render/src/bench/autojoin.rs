@@ -389,10 +389,74 @@ pub(crate) fn on_deactivate() {
 
 pub(super) static JOIN_PAYLOAD_EPOCH: AtomicU64 = AtomicU64::new(0);
 
+/// How long a binding payload update may run before the join is blocked loudly (Stage 131).
+const PAYLOAD_GATE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Verdict of the binding `ARKPAYLOAD_i` gate for one (wanted, current, update-state) triple.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum PayloadGate {
+    /// `cur >= wanted` (or no version advertised): joining is allowed.
+    Proceed,
+    /// An update check/download/hot-swap is still in flight: wait, do not join yet.
+    Wait,
+    /// The server wants a newer payload and no update landed: refuse to join mismatched.
+    Blocked,
+}
+
+/// Pure binding gate (Stage 131): when the server advertises `wanted > cur`, only a landed
+/// update may proceed — a failed/timed-out check, or a stale `UPDATE_READY` the version
+/// numbers contradict, blocks instead of silently joining on the stale payload.
+pub(super) fn payload_gate(wanted: u64, cur: u64, update_state: i32, busy_timed_out: bool) -> PayloadGate {
+    if wanted == 0 || cur >= wanted {
+        return PayloadGate::Proceed;
+    }
+    match update_state {
+        crate::host::UPDATE_CHECKING | crate::host::UPDATE_SWAPPING => {
+            if busy_timed_out { PayloadGate::Blocked } else { PayloadGate::Wait }
+        }
+        // Ready/Failed/Idle while `cur < wanted`: the update did not land a satisfying
+        // payload (offline loaders now answer UPDATE_FAILED instead of faking READY).
+        _ => PayloadGate::Blocked,
+    }
+}
+
+/// The loud, persistent HUD wording for a blocked binding mismatch (Stage 131).
+pub(super) fn payload_mismatch_message(wanted: u64, cur: u64) -> String {
+    format!("Server requires OpenARK payload v{wanted} (you have v{cur}) — update in OpenARK app before joining")
+}
+
+fn block_join_on_payload_mismatch(wanted: u64, cur: u64) {
+    let msg = payload_mismatch_message(wanted, cur);
+    crate::log(&format!("[ERROR] arkjoin: {msg}"));
+    crate::diag::event(
+        "payload_mismatch_blocked",
+        &msg,
+        &format!("\"wanted\":{wanted},\"current\":{cur}"),
+    );
+    crate::hud::activity::push_local(
+        crate::hud::activity::ActivityKind::Payload,
+        crate::hud::activity::ActivityState::Warn,
+        60_000,
+        &msg,
+    );
+    crate::join::on_join_failed(
+        ark_contracts::join::FailureKind::OutdatedClient,
+        &msg,
+        "Update OpenARK in the app, then join again",
+    );
+}
+
 /// Checks if the server we are about to join wants a newer signed payload (either via
 /// A2S_RULES `ARKPAYLOAD_i` or because it is our cluster host `147.135.6.166`).
-/// Returns `false` while an update check/download/hot-swap is still in flight (bounded
-/// at 10 s so offline/failure never blocks joining).
+///
+/// Binding case (`wanted > cur`, Stage 131): requests the update via the host ABI (and the
+/// payload-side self-updater), waits while it is in flight (bounded at
+/// [`PAYLOAD_GATE_TIMEOUT`]), and if it fails or times out while still behind, blocks the
+/// join loudly instead of proceeding on the stale payload. Returns `false` while waiting
+/// or blocked (the drive loop retries next tick; a landed live swap bumps `cur` past
+/// `wanted` and the same pending join then proceeds). For our own cluster with no
+/// advertised version (`wanted == 0`) the pre-join latest check stays best-effort: bounded
+/// wait while busy, then proceed — there is no version to be behind.
 pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
     static CHECK: Mutex<Option<(String, Instant)>> = Mutex::new(None);
     let our_host = s.game.ip().octets() == crate::ue::win::DEFAULT_CLUSTER_OCTETS;
@@ -401,36 +465,82 @@ pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
     if wanted == 0 && !our_host {
         return true;
     }
-    if !our_host && wanted > 0 && cur >= wanted {
+    if wanted > 0 && cur >= wanted {
         return true;
     }
-    // For our own cluster, always check latest (wanted=0) even if A2S_RULES was cached at `cur`,
-    // so a payload published while ARK stayed open hot-swaps right before `open`.
-    let req_ver = if wanted > cur { wanted } else { 0 };
     let epoch = JOIN_PAYLOAD_EPOCH.load(Acquire);
-    let key = format!("{}|v{req_ver}|cur{cur}|e{epoch}", s.game);
-    let mut g = CHECK.lock().unwrap_or_else(|e| e.into_inner());
-    match g.as_ref() {
-        Some((k, t0)) if *k == key => {
-            let st = crate::host::poll_update();
-            if (st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING) && t0.elapsed() < Duration::from_secs(10) {
-                crate::join::on_updating_payload();
-                return false;
+
+    if wanted > cur {
+        // Binding gate: the server named a newer payload than the one running.
+        let key = format!("{}|bind-v{wanted}|cur{cur}|e{epoch}", s.game);
+        let mut g = CHECK.lock().unwrap_or_else(|e| e.into_inner());
+        match g.as_ref() {
+            Some((k, t0)) if *k == key => {
+                let st = crate::host::poll_update();
+                match payload_gate(wanted, cur, st, t0.elapsed() >= PAYLOAD_GATE_TIMEOUT) {
+                    PayloadGate::Wait => {
+                        crate::join::on_updating_payload();
+                        false
+                    }
+                    PayloadGate::Blocked => {
+                        block_join_on_payload_mismatch(wanted, cur);
+                        false
+                    }
+                    PayloadGate::Proceed => true,
+                }
             }
-            true
+            _ => {
+                crate::log(&format!(
+                    "loader: checking signed payload before joining {} (running v{cur}, server wants v{wanted})",
+                    s.game
+                ));
+                crate::self_update::on_server_wants(wanted, cur);
+                let st = crate::host::request_update(wanted);
+                *g = Some((key, Instant::now()));
+                // Re-read `cur`: an inline completed swap may already satisfy the gate.
+                let now = crate::host::payload_version();
+                match payload_gate(wanted, now, st, false) {
+                    PayloadGate::Wait => {
+                        crate::join::on_updating_payload();
+                        false
+                    }
+                    PayloadGate::Blocked => {
+                        block_join_on_payload_mismatch(wanted, now);
+                        false
+                    }
+                    PayloadGate::Proceed => true,
+                }
+            }
         }
-        _ => {
-            crate::log(&format!(
-                "loader: checking signed payload before joining {} (running v{cur}, server wants v{req_ver})",
-                s.game
-            ));
-            let st = crate::host::request_update(req_ver);
-            *g = Some((key, Instant::now()));
-            let busy = st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING;
-            if busy {
-                crate::join::on_updating_payload();
+    } else {
+        // Our own cluster, no advertised version: always check latest (wanted=0) even if
+        // A2S_RULES was cached at `cur`, so a payload published while ARK stayed open
+        // hot-swaps right before `open`. Best-effort: never blocks past the bound.
+        let key = format!("{}|v0|cur{cur}|e{epoch}", s.game);
+        let mut g = CHECK.lock().unwrap_or_else(|e| e.into_inner());
+        match g.as_ref() {
+            Some((k, t0)) if *k == key => {
+                let st = crate::host::poll_update();
+                let busy = st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING;
+                if busy && t0.elapsed() < PAYLOAD_GATE_TIMEOUT {
+                    crate::join::on_updating_payload();
+                    return false;
+                }
+                true
             }
-            !busy
+            _ => {
+                crate::log(&format!(
+                    "loader: checking signed payload before joining {} (running v{cur}, server wants latest)",
+                    s.game
+                ));
+                let st = crate::host::request_update(0);
+                *g = Some((key, Instant::now()));
+                let busy = st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING;
+                if busy {
+                    crate::join::on_updating_payload();
+                }
+                !busy
+            }
         }
     }
 }
@@ -693,6 +803,28 @@ pub(super) static LAST_CTX_SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binding_payload_gate_blocks_a_mismatch_instead_of_joining_stale() {
+        // No advertised version, or already at/ahead of it: proceed.
+        assert_eq!(payload_gate(0, 0, ark_loader_abi::UPDATE_FAILED, true), PayloadGate::Proceed);
+        assert_eq!(payload_gate(1018, 1018, ark_loader_abi::UPDATE_FAILED, false), PayloadGate::Proceed);
+        assert_eq!(payload_gate(1018, 1019, crate::host::UPDATE_IDLE, false), PayloadGate::Proceed);
+        // Behind, update in flight: wait (until the bound, then blocked).
+        assert_eq!(payload_gate(1018, 1015, crate::host::UPDATE_CHECKING, false), PayloadGate::Wait);
+        assert_eq!(payload_gate(1018, 1015, crate::host::UPDATE_SWAPPING, false), PayloadGate::Wait);
+        assert_eq!(payload_gate(1018, 1015, crate::host::UPDATE_CHECKING, true), PayloadGate::Blocked);
+        // Behind and the update failed/timed out/idle: blocked — never a silent stale join.
+        assert_eq!(payload_gate(1018, 1015, ark_loader_abi::UPDATE_FAILED, false), PayloadGate::Blocked);
+        assert_eq!(payload_gate(1018, 1015, crate::host::UPDATE_IDLE, false), PayloadGate::Blocked);
+        // A READY the version numbers contradict (the old fake-READY lie) blocks too.
+        assert_eq!(payload_gate(1018, 1015, crate::host::UPDATE_READY, false), PayloadGate::Blocked);
+
+        assert_eq!(
+            payload_mismatch_message(1018, 1015),
+            "Server requires OpenARK payload v1018 (you have v1015) — update in OpenARK app before joining"
+        );
+    }
 
     #[test]
     fn parse_ipc_join_line_preserves_password_spaces_and_pipes() {

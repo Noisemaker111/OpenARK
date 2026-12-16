@@ -7,8 +7,9 @@
 //! `payload v<N>`, livemods `sync.rs`) and this is older, the loader is asked first
 //! (`host::request_update`; OpenARK's `d3d11.dll` only fetches with `-arkupdates`, which no
 //! launcher passes) and the live updater checks GitHub at once (it brings the release's own
-//! `ark_symbols.bin`, so Tiny, which has no ShooterGame.pdb, updates too). Where ShooterGame.pdb
-//! exists the server's signed payload is also fetched from the panel feed
+//! `ark_symbols.bin`, so Tiny, which has no ShooterGame.pdb, updates too; Stage 131 removed
+//! the old Tiny refusal in `on_server_wants`). The server's signed payload is also fetched
+//! from the panel feed
 //! (`/api/client/payload/v/<N>/{manifest,dll}`, `panel/src/client_feed.rs`), which also covers dev
 //! payloads `vps ship` published that are not on GitHub. Either way the files land in
 //! `Win64/ark-payload/` with `swap-now.txt` last, and the loader's local-swap watcher
@@ -89,11 +90,10 @@ pub fn on_server_wants(wanted: u64, have: u64) {
     if st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING || FETCHING.fetch_max(wanted, Ordering::AcqRel) >= wanted {
         return;
     }
-    // Without ShooterGame.pdb (Tiny) the payload needs its own `ark_symbols.bin`, which the panel
-    // feed does not carry: the live updater's GitHub check (woken above) brings both.
-    if !crate::pdb_path().is_some_and(|p| p.is_file()) {
-        return;
-    }
+    // Stage 131: no Tiny refusal. The loader's local-swap watcher verifies the owner's
+    // Ed25519 signature and the DLL bytes before swapping, on Tiny and Full installs alike,
+    // and the GitHub live check woken above brings Tiny its own `ark_symbols.bin`. Refusing
+    // here left Tiny players stranded on a stale payload the server had already moved past.
     crate::hud::activity::push_local(
         crate::hud::activity::ActivityKind::Payload,
         crate::hud::activity::ActivityState::Active,

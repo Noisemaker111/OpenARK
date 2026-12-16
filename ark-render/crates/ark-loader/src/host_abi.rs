@@ -51,6 +51,8 @@ pub(crate) struct UpdateCoordinator {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum UpdateDecision {
     Ready,
+    /// Updates are disabled (`-arkoffline` / no `-arkupdates`): never fake `UPDATE_READY`.
+    Disabled,
     Swapping,
     AlreadyInFlight(i32),
     StartFetch,
@@ -65,7 +67,12 @@ impl UpdateCoordinator {
         current_state: i32,
         wanted_version: u64,
     ) -> UpdateDecision {
-        if offline || (wanted_version > 0 && active_version >= wanted_version) {
+        // Updates disabled must never read as "up to date": autojoin would proceed onto a
+        // server running a newer payload believing the local one satisfied it (Stage 131).
+        if offline {
+            return UpdateDecision::Disabled;
+        }
+        if wanted_version > 0 && active_version >= wanted_version {
             return UpdateDecision::Ready;
         }
         if has_pending_swap {
@@ -304,6 +311,11 @@ pub(crate) unsafe extern "C" fn host_request_update(wanted_version: u64) -> i32 
         )
     };
     match decision {
+        UpdateDecision::Disabled => {
+            log("loader: update requested while updates disabled; refusing fake UPDATE_READY");
+            UPDATE_STATE.store(UPDATE_FAILED, Ordering::Release);
+            return UPDATE_FAILED;
+        }
         UpdateDecision::Ready => {
             UPDATE_STATE.store(UPDATE_READY, Ordering::Release);
             return UPDATE_READY;
@@ -342,7 +354,13 @@ unsafe extern "C" fn host_poll_update() -> i32 {
     if HAS_PENDING_SWAP.load(Ordering::Acquire) {
         return UPDATE_SWAPPING;
     }
-    UPDATE_STATE.load(Ordering::Acquire)
+    let st = UPDATE_STATE.load(Ordering::Acquire);
+    // `UPDATE_READY` may only ever mean a real check/swap completed while updates were
+    // enabled; never report it in a process where updates are disabled (Stage 131).
+    if st == UPDATE_READY && !crate::updater::updates_enabled() {
+        return UPDATE_FAILED;
+    }
+    st
 }
 
 unsafe extern "C" fn host_report_player_name(name_utf8: *const u8, name_len: usize) {
@@ -447,7 +465,11 @@ mod tests {
         let mut c = UpdateCoordinator::default();
         assert_eq!(c.request(false, 7, false, UPDATE_IDLE, 7), UpdateDecision::Ready);
         assert_eq!(c.request(false, 7, false, UPDATE_IDLE, 6), UpdateDecision::Ready);
-        assert_eq!(c.request(true, 7, false, UPDATE_IDLE, 9), UpdateDecision::Ready);
+        // Stage 131: offline/disabled must never fake Ready — not for a newer wanted
+        // version, and not even when the active version already satisfies the request.
+        assert_eq!(c.request(true, 7, false, UPDATE_IDLE, 9), UpdateDecision::Disabled);
+        assert_eq!(c.request(true, 7, false, UPDATE_IDLE, 7), UpdateDecision::Disabled);
+        assert_eq!(c.request(true, 0, false, UPDATE_IDLE, 0), UpdateDecision::Disabled);
 
         // Pending swap queues newer requests and preserves max version.
         assert_eq!(c.request(false, 7, true, UPDATE_SWAPPING, 8), UpdateDecision::Swapping);
