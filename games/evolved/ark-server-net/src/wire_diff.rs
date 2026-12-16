@@ -24,11 +24,24 @@ use std::path::Path;
 pub struct WireDiffOptions {
     /// Absolute float epsilon for property/RPC-arg comparison (default `1e-2`).
     pub float_eps: f64,
+    /// Keep only core player/world-protocol divergences (Stage 150-C): the local
+    /// player pawn + controller + player/game state, weapons, inventory and
+    /// status subobjects, day-cycle/world settings, and ONE canonical
+    /// dino-status-attachment check. Wild-dino / `MatineeActor` / `SupplyCrate` /
+    /// `UnknownActor` world-population placement noise (two separate fresh maps
+    /// spawn wild creatures at different random positions) is filtered out, as
+    /// are high-frequency movement-stream RPCs (`ServerMove*` /
+    /// `ClientAckGoodMove` / `ClientAdjustPosition`) whose args encode live
+    /// per-session input streams rather than protocol-schema divergences.
+    pub core_only: bool,
 }
 
 impl Default for WireDiffOptions {
     fn default() -> Self {
-        Self { float_eps: 1e-2 }
+        Self {
+            float_eps: 1e-2,
+            core_only: false,
+        }
     }
 }
 
@@ -87,6 +100,11 @@ pub struct WireDiffReport {
     pub rust_spawns: usize,
     pub stock_subobjects: usize,
     pub rust_subobjects: usize,
+    /// True when [`WireDiffOptions::core_only`] filtered `divergences`.
+    pub core_only: bool,
+    /// Divergence count before `--core-only` filtering (equals
+    /// `divergences.len()` in unfiltered mode).
+    pub unfiltered_divergences: usize,
 }
 
 impl WireDiffReport {
@@ -97,17 +115,32 @@ impl WireDiffReport {
     /// Concise grouped human-readable report.
     pub fn to_text(&self) -> String {
         let mut s = String::new();
-        let _ = writeln!(
-            s,
-            "wire-diff: {} divergence(s) (stock events={}, rust events={}, spawns stock={} rust={}, subobjects stock={} rust={})",
-            self.divergences.len(),
-            self.stock_events,
-            self.rust_events,
-            self.stock_spawns,
-            self.rust_spawns,
-            self.stock_subobjects,
-            self.rust_subobjects
-        );
+        if self.core_only {
+            let _ = writeln!(
+                s,
+                "wire-diff: core_divergences={} (unfiltered {} divergence(s); stock events={}, rust events={}, spawns stock={} rust={}, subobjects stock={} rust={})",
+                self.divergences.len(),
+                self.unfiltered_divergences,
+                self.stock_events,
+                self.rust_events,
+                self.stock_spawns,
+                self.rust_spawns,
+                self.stock_subobjects,
+                self.rust_subobjects
+            );
+        } else {
+            let _ = writeln!(
+                s,
+                "wire-diff: {} divergence(s) (stock events={}, rust events={}, spawns stock={} rust={}, subobjects stock={} rust={})",
+                self.divergences.len(),
+                self.stock_events,
+                self.rust_events,
+                self.stock_spawns,
+                self.rust_spawns,
+                self.stock_subobjects,
+                self.rust_subobjects
+            );
+        }
         if self.divergences.is_empty() {
             s.push_str("  identical: no semantic divergences\n");
             return s;
@@ -141,14 +174,24 @@ impl WireDiffReport {
         s.push_str(if self.is_identical() { "true" } else { "false" });
         let _ = write!(
             s,
-            ",\"stock_events\":{},\"rust_events\":{},\"stock_spawns\":{},\"rust_spawns\":{},\"stock_subobjects\":{},\"rust_subobjects\":{},\"divergences\":[",
+            ",\"stock_events\":{},\"rust_events\":{},\"stock_spawns\":{},\"rust_spawns\":{},\"stock_subobjects\":{},\"rust_subobjects\":{},\"core_only\":{}",
             self.stock_events,
             self.rust_events,
             self.stock_spawns,
             self.rust_spawns,
             self.stock_subobjects,
-            self.rust_subobjects
+            self.rust_subobjects,
+            self.core_only
         );
+        if self.core_only {
+            let _ = write!(
+                s,
+                ",\"core_divergences\":{},\"unfiltered_divergences\":{}",
+                self.divergences.len(),
+                self.unfiltered_divergences
+            );
+        }
+        s.push_str(",\"divergences\":[");
         for (i, d) in self.divergences.iter().enumerate() {
             if i > 0 {
                 s.push(',');
@@ -345,6 +388,8 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
         rust_spawns: rust.spawns.len(),
         stock_subobjects: stock.subobjects.len(),
         rust_subobjects: rust.subobjects.len(),
+        core_only: false,
+        unfiltered_divergences: 0,
         divergences: Vec::new(),
     };
     let mut divs: Vec<Divergence> = Vec::new();
@@ -520,8 +565,83 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
     divs.sort_by(|a, b| {
         (a.kind, &a.identity, &a.name, &a.detail).cmp(&(b.kind, &b.identity, &b.name, &b.detail))
     });
+    report.unfiltered_divergences = divs.len();
+    if opts.core_only {
+        report.core_only = true;
+        divs.retain_core_only();
+    }
     report.divergences = divs;
     Ok(report)
+}
+
+/// Root actor class of a canonical identity (`ShooterCharacter#0/Sub` -> `ShooterCharacter`).
+fn core_root_class(identity: &str) -> &str {
+    let root = identity.split('/').next().unwrap_or(identity);
+    root.split('#').next().unwrap_or(root)
+}
+
+/// Core player/world-protocol actor classes kept by `--core-only`: the local
+/// player pawn, its controller and player state, game state, day-cycle and
+/// world settings, and weapons. Everything rooted at these classes (including
+/// their status/inventory/movement subobjects) is core signal.
+fn is_core_root_class(class: &str) -> bool {
+    class.contains("PlayerController")
+        || class.contains("PlayerState")
+        || class.contains("PlayerPawnTest")
+        || class.contains("GameState")
+        || class.contains("DayCycleManager")
+        || class.contains("WorldSettings")
+        || class.starts_with("Weap")
+        || class.contains("Weapon")
+}
+
+/// High-frequency movement-stream RPCs encode live per-session input/position
+/// streams, so in a two-separate-fresh-maps comparison they can never match
+/// even when the protocol schema is identical. Excluded from `--core-only`.
+fn is_movement_stream_rpc(name: &str) -> bool {
+    name.starts_with("ServerMove") || name.starts_with("ClientAckGoodMove") || name.starts_with("ClientAdjustPosition")
+}
+
+fn is_rpc_kind(kind: DivergenceKind) -> bool {
+    matches!(
+        kind,
+        DivergenceKind::MissingRpc
+            | DivergenceKind::ExtraRpc
+            | DivergenceKind::DivergentRpc
+            | DivergenceKind::MissingC2sRpc
+            | DivergenceKind::ExtraC2sRpc
+    )
+}
+
+trait CoreOnlyFilter {
+    fn retain_core_only(&mut self);
+}
+
+impl CoreOnlyFilter for Vec<Divergence> {
+    /// `--core-only` retention (Stage 150-C): core-root divergences survive;
+    /// wild-population noise is dropped; dino-status subobject attachment
+    /// divergences on non-core roots collapse to ONE canonical check (the
+    /// first after the deterministic sort); movement-stream RPCs are dropped.
+    fn retain_core_only(&mut self) {
+        let mut dino_status_canonical_kept = false;
+        self.retain(|d| {
+            if is_rpc_kind(d.kind) && is_movement_stream_rpc(&d.name) {
+                return false;
+            }
+            let root = core_root_class(&d.identity);
+            let core_root = is_core_root_class(root);
+            let dino_status_attach = matches!(d.kind, DivergenceKind::MissingSubobject | DivergenceKind::ExtraSubobject)
+                && (d.identity.contains("DinoCharacterStatus") || d.identity.contains("DinoStatus"));
+            if dino_status_attach && !core_root {
+                if dino_status_canonical_kept {
+                    return false;
+                }
+                dino_status_canonical_kept = true;
+                return true;
+            }
+            core_root
+        });
+    }
 }
 
 fn args_divergence(
@@ -915,5 +1035,83 @@ mod tests {
         let b = line("S2C", "props", ",\"target\":\"ShooterCharacter\",\"props\":{\"X\":27.4001}");
         let report = diff_traces(&a, &b, &WireDiffOptions::default()).unwrap();
         assert!(report.is_identical(), "{}", report.to_text());
+    }
+
+    /// Stage 150-C `--core-only`: wild-population noise (extra wild dino spawns,
+    /// supply crates, matinee actors, unknown actors) is filtered out, while
+    /// player-controller / player-state / pawn / weapon divergences survive;
+    /// dino-status subobject attaches on wild dinos collapse to ONE canonical
+    /// check; movement-stream RPCs are dropped even on the core pawn.
+    #[test]
+    fn core_only_filters_population_noise_but_keeps_player_protocol() {
+        let stock = format!(
+            "{s1}\n{s2}\n{s3}\n{s4}\n{s5}\n{s6}\n{s7}\n{s8}\n{s9}\n{s10}\n",
+            s1 = line("S2C", "spawn", ",\"guid\":10,\"actor_guid\":10,\"actor\":\"PlayerPawnTest_Male_C\",\"class\":\"PlayerPawnTest_Male_C\""),
+            s2 = line("S2C", "spawn", ",\"guid\":20,\"actor_guid\":20,\"actor\":\"ShooterPlayerState\",\"class\":\"ShooterPlayerState\""),
+            s3 = line("S2C", "spawn", ",\"guid\":30,\"actor_guid\":30,\"actor\":\"Coel_Character_BP_Ocean_C\",\"class\":\"Coel_Character_BP_Ocean_C\""),
+            s4 = line("S2C", "spawn", ",\"guid\":31,\"actor_guid\":31,\"actor\":\"Coel_Character_BP_Ocean_C\",\"class\":\"Coel_Character_BP_Ocean_C\""),
+            s5 = line("S2C", "spawn", ",\"guid\":40,\"actor_guid\":40,\"actor\":\"SupplyCrate_Level25_C\",\"class\":\"SupplyCrate_Level25_C\""),
+            s6 = line("S2C", "subobject", ",\"guid\":32,\"actor_guid\":30,\"actor\":\"Coel_Character_BP_Ocean_C\",\"target\":\"Coel_Character_BP_Ocean_C/DinoCharacterStatus_BP_C1\",\"class\":\"PrimalDinoStatusComponent\",\"name\":\"DinoCharacterStatus_BP_C1\""),
+            s7 = line("S2C", "subobject", ",\"guid\":33,\"actor_guid\":31,\"actor\":\"Coel_Character_BP_Ocean_C\",\"target\":\"Coel_Character_BP_Ocean_C/DinoCharacterStatus_BP_C1\",\"class\":\"PrimalDinoStatusComponent\",\"name\":\"DinoCharacterStatus_BP_C1\""),
+            s8 = line("S2C", "props", ",\"guid\":20,\"actor_guid\":20,\"target\":\"ShooterPlayerState\",\"props\":{\"PlayerName\":\"Stock\"}"),
+            s9 = line("C2S", "rpc", ",\"guid\":10,\"actor_guid\":10,\"target\":\"PlayerPawnTest_Male_C/CharMoveComp\",\"name\":\"ServerMoveDual\",\"args\":{\"X\":1.0}"),
+            s10 = line("S2C", "rpc", ",\"guid\":10,\"actor_guid\":10,\"target\":\"PlayerPawnTest_Male_C\",\"name\":\"ClientPlayHarvestAnim\",\"args\":{}"),
+        );
+        let rust = format!(
+            "{r1}\n{r2}\n{r3}\n",
+            r1 = line("S2C", "spawn", ",\"guid\":70,\"actor_guid\":70,\"actor\":\"PlayerPawnTest_Male_C\",\"class\":\"PlayerPawnTest_Male_C\""),
+            r2 = line("S2C", "spawn", ",\"guid\":80,\"actor_guid\":80,\"actor\":\"ShooterPlayerState\",\"class\":\"ShooterPlayerState\""),
+            r3 = line("S2C", "props", ",\"guid\":80,\"actor_guid\":80,\"target\":\"ShooterPlayerState\",\"props\":{\"PlayerName\":\"Rust\"}"),
+        );
+
+        let full = diff_traces(&stock, &rust, &WireDiffOptions::default()).unwrap();
+        assert!(!full.core_only);
+        assert!(full.unfiltered_divergences > 5, "{}", full.to_text());
+        assert_eq!(full.unfiltered_divergences, full.divergences.len());
+
+        let opts = WireDiffOptions {
+            core_only: true,
+            ..WireDiffOptions::default()
+        };
+        let core = diff_traces(&stock, &rust, &opts).unwrap();
+        assert!(core.core_only);
+        // PlayerName divergent property (ShooterPlayerState) + missing
+        // ClientPlayHarvestAnim (pawn) + ONE canonical dino-status attach.
+        assert_eq!(core.divergences.len(), 3, "{}", core.to_text());
+        assert_eq!(core.unfiltered_divergences, full.divergences.len());
+        assert!(core.to_text().contains("core_divergences=3"), "{}", core.to_text());
+        let json = core.to_json();
+        assert!(json.contains("\"core_only\":true"), "{json}");
+        assert!(json.contains("\"core_divergences\":3"), "{json}");
+        assert!(
+            core.divergences.iter().filter(|d| d.kind == DivergenceKind::MissingSubobject).count() == 1,
+            "{}",
+            core.to_text()
+        );
+        assert!(
+            core.divergences.iter().all(|d| !d.name.starts_with("ServerMove")),
+            "{}",
+            core.to_text()
+        );
+        assert!(
+            core.divergences.iter().all(|d| !d.identity.contains("Coel") || d.identity.contains("DinoCharacterStatus")),
+            "{}",
+            core.to_text()
+        );
+    }
+
+    #[test]
+    fn core_only_identical_when_only_population_noise_diverges() {
+        let stock = line("S2C", "spawn", ",\"guid\":30,\"actor_guid\":30,\"actor\":\"Dodo_Character_BP_C\",\"class\":\"Dodo_Character_BP_C\"");
+        let rust = String::new();
+        let opts = WireDiffOptions {
+            core_only: true,
+            ..WireDiffOptions::default()
+        };
+        let core = diff_traces(&stock, &rust, &opts).unwrap();
+        assert!(core.is_identical(), "{}", core.to_text());
+        assert_eq!(core.unfiltered_divergences, 1);
+        let full = diff_traces(&stock, &rust, &WireDiffOptions::default()).unwrap();
+        assert!(!full.is_identical(), "{}", full.to_text());
     }
 }

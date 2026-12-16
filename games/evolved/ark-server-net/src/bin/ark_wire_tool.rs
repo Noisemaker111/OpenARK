@@ -4,7 +4,7 @@
 //! ark-wire-tool record --listen 0.0.0.0:7777 --upstream 127.0.0.1:27015 --out stock.wire.jsonl
 //!                          [--a2s-listen 0.0.0.0:27016 --a2s-upstream 127.0.0.1:27017]
 //!                          [--duration-secs 120]
-//! ark-wire-tool diff   --stock stock.wire.jsonl --rust rust.wire.jsonl [--json] [--eps 0.01]
+//! ark-wire-tool diff   --stock stock.wire.jsonl --rust rust.wire.jsonl [--json] [--eps 0.01] [--core-only]
 //! ark-wire-tool replay --trace stock.wire.jsonl --server 127.0.0.1:27015 --out replay.wire.jsonl
 //! ark-wire-tool redecode --in stock.wire.jsonl --out decoded.wire.jsonl
 //! ```
@@ -23,7 +23,7 @@ fn usage() -> ! {
     eprintln!(
         "usage:\n  \
          ark-wire-tool record --listen <addr> --upstream <addr> --out <file> [--a2s-listen <addr> --a2s-upstream <addr>] [--duration-secs <n>]\n  \
-         ark-wire-tool diff --stock <file> --rust <file> [--json] [--eps <f>]\n  \
+         ark-wire-tool diff --stock <file> --rust <file> [--json] [--eps <f>] [--core-only]\n  \
          ark-wire-tool replay --trace <file> --server <addr> --out <file>\n  \
          ark-wire-tool redecode --in <trace> --out <decoded>"
     );
@@ -133,7 +133,10 @@ fn diff(args: &[String]) {
     let stock = PathBuf::from(require_arg(args, "--stock"));
     let rust = PathBuf::from(require_arg(args, "--rust"));
     let eps: f64 = get_arg(args, "--eps").and_then(|v| v.parse().ok()).unwrap_or(1e-2);
-    let opts = WireDiffOptions { float_eps: eps };
+    let opts = WireDiffOptions {
+        float_eps: eps,
+        core_only: has_flag(args, "--core-only"),
+    };
     match diff_files(&stock, &rust, &opts) {
         Ok(report) => {
             if has_flag(args, "--json") {

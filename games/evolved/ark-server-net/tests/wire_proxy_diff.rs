@@ -378,3 +378,39 @@ fn wire_proxy_loopback_relay_decode_and_semantic_diff() {
     proxy.stop();
     a2s.stop();
 }
+
+/// Stage 150-C: `--core-only` semantic diff over synthetic traces — wild-dino
+/// spawn noise collapses away while the pawn/controller divergences remain,
+/// and the report banner carries the monotonic `core_divergences` count.
+#[test]
+fn core_only_diff_keeps_player_protocol_and_drops_population_noise() {
+    fn ev(dir: &str, kind: &str, extra: &str) -> String {
+        format!("{{\"t_ms\":1,\"dir\":\"{dir}\",\"kind\":\"{kind}\"{extra}}}\n")
+    }
+    let stock = format!(
+        "{}{}{}{}",
+        ev("S2C", "spawn", ",\"guid\":10,\"actor_guid\":10,\"actor\":\"ShooterPlayerController\",\"class\":\"ShooterPlayerController\""),
+        ev("S2C", "spawn", ",\"guid\":20,\"actor_guid\":20,\"actor\":\"Coel_Character_BP_Ocean_C\",\"class\":\"Coel_Character_BP_Ocean_C\""),
+        ev("S2C", "spawn", ",\"guid\":21,\"actor_guid\":21,\"actor\":\"Coel_Character_BP_Ocean_C\",\"class\":\"Coel_Character_BP_Ocean_C\""),
+        ev("S2C", "props", ",\"guid\":10,\"actor_guid\":10,\"target\":\"ShooterPlayerController\",\"props\":{\"TargetViewRotation\":1.0}")
+    );
+    let rust = format!(
+        "{}{}",
+        ev("S2C", "spawn", ",\"guid\":90,\"actor_guid\":90,\"actor\":\"ShooterPlayerController\",\"class\":\"ShooterPlayerController\""),
+        ev("S2C", "props", ",\"guid\":90,\"actor_guid\":90,\"target\":\"ShooterPlayerController\",\"props\":{\"TargetViewRotation\":2.0}")
+    );
+    let full = diff_traces(&stock, &rust, &WireDiffOptions::default()).unwrap();
+    assert_eq!(full.divergences.len(), 3, "{}", full.to_text());
+
+    let opts = WireDiffOptions {
+        core_only: true,
+        ..WireDiffOptions::default()
+    };
+    let core = diff_traces(&stock, &rust, &opts).unwrap();
+    assert!(core.core_only);
+    assert_eq!(core.unfiltered_divergences, 3);
+    assert_eq!(core.divergences.len(), 1, "{}", core.to_text());
+    assert_eq!(core.divergences[0].kind, DivergenceKind::DivergentProperty);
+    assert!(core.to_text().contains("core_divergences=1"), "{}", core.to_text());
+    assert!(core.to_json().contains("\"core_divergences\":1"));
+}
