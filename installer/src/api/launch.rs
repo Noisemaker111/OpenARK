@@ -83,9 +83,6 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
             st.integrity_warnings.join("; ")
         ));
     }
-    if crate::steam::process_running(ctx.game.exe_name()) {
-        return Err("ARK is already running. Run `OpenARK.exe stop` first.".into());
-    }
     let (root, origin) = match install {
         Install::Full => {
             if !st.perf_installed || !st.game_dir_valid {
@@ -105,6 +102,10 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         }
     };
     let root = root.ok_or("Game folder not found.")?;
+    // Only this install's ARK blocks a start: the accept rig runs its own copy next to the player's.
+    if !process::pids_in(&ctx.game.win64_dir(&root), ctx.game.exe_name()).is_empty() {
+        return Err("ARK is already running from this install. Run `OpenARK.exe stop` first.".into());
+    }
     if !st.steam_running {
         let steam = st.steam_root.as_ref().map(|r| r.join("steam.exe")).filter(|p| p.is_file());
         return match steam {
@@ -267,6 +268,7 @@ impl Command for Launch {
 pub struct StopArgs {
     pub force: bool,
     pub timeout: Option<u64>,
+    pub pid: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -281,13 +283,24 @@ impl Command for Stop {
     type Args = StopArgs;
     type Output = Stopped;
     const NAME: &'static str = "stop";
-    const SUMMARY: &'static str = "Close ShooterGame.exe (window close, then --force terminates)";
+    const SUMMARY: &'static str = "Close ShooterGame.exe (window close, then --force terminates; --pid closes one)";
     const ARGS: &'static [Arg] = &[
         Arg::flag("force", "Terminate if it has not closed after the timeout"),
         Arg::number("timeout", "Seconds to wait for a clean close (default 20)"),
+        Arg::number("pid", "Close only this ShooterGame.exe (the accept rig never touches the player's game)"),
     ];
     fn run(ctx: &Ctx, a: StopArgs) -> Result<Stopped, String> {
-        let pids = process::pids_named(ctx.game.exe_name());
+        let pids = match a.pid {
+            Some(p) => {
+                let p = u32::try_from(p).map_err(|_| format!("--pid {p} is out of range."))?;
+                let named = process::exe_of(p).is_some_and(|e| e.file_name().is_some_and(|n| n.eq_ignore_ascii_case(ctx.game.exe_name())));
+                if process::is_alive(p) && !named {
+                    return Err(format!("pid {p} is not {}.", ctx.game.exe_name()));
+                }
+                if named { vec![p] } else { Vec::new() }
+            }
+            None => process::pids_named(ctx.game.exe_name()),
+        };
         if pids.is_empty() {
             return Ok(Stopped { pids, closed: true, forced: false });
         }
