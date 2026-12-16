@@ -605,6 +605,10 @@ async fn run_locked(
         ready.active_mods.len(),
         ready.boot_ms,
     ));
+    if let Err(msg) = verify_standby_engine(target_engine, ready.engine) {
+        cancel(site, outgoing_engine);
+        return Err(format!("{label}: {msg}; handover cancelled before anything changed"));
+    }
 
     let before_ids = match site.player_ids().await {
         Ok(ids) => ids,
@@ -1250,5 +1254,34 @@ mod tests {
         let _ = rcon_h.join();
         let _ = a2s_h.join();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn verify_standby_engine_refuses_wrong_or_stale_supervisor_receipt() {
+        assert!(verify_standby_engine(EngineKind::Rust, Some(EngineKind::Rust)).is_ok());
+        assert!(verify_standby_engine(EngineKind::Cpp, Some(EngineKind::Cpp)).is_ok());
+        assert!(verify_standby_engine(EngineKind::Cpp, None).is_ok());
+        let err = verify_standby_engine(EngineKind::Rust, None).unwrap_err();
+        assert!(err.contains("older"), "got: {err}");
+        let err2 = verify_standby_engine(EngineKind::Rust, Some(EngineKind::Cpp)).unwrap_err();
+        assert!(err2.contains("rust"), "got: {err2}");
+        assert!(verify_standby_engine(EngineKind::Cpp, Some(EngineKind::Rust)).is_err());
+    }
+}
+
+/// Ensures the standby actually booted the requested engine before swapping.
+/// Catches a stale `ark supervise` process (running an older pre-Rust binary)
+/// that silently ignores `engine=rust` and boots C++ with `engine=None`.
+fn verify_standby_engine(target: EngineKind, reported: Option<EngineKind>) -> Result<(), String> {
+    match (target, reported) {
+        (EngineKind::Rust, Some(EngineKind::Rust)) => Ok(()),
+        (EngineKind::Rust, other) => Err(format!(
+            "requested rust standby, but supervisor reported engine={other:?} \
+             (the running map supervisor may be an older 'ark' binary and needs a restart)"
+        )),
+        (EngineKind::Cpp, Some(EngineKind::Rust)) => {
+            Err("requested cpp standby, but supervisor reported engine=Some(Rust)".into())
+        }
+        (EngineKind::Cpp, _) => Ok(()),
     }
 }
