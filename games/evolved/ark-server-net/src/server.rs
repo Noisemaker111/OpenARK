@@ -437,6 +437,10 @@ impl DedicatedNetServer {
         }
         self.set_actor_property(game_state, "Role", PropValue::Byte(3));
         self.set_actor_property(game_state, "RemoteRole", PropValue::Byte(1));
+        // `MatchState` / `bIsDediServer` are owned by `AShooterGameState`
+        // (`AWorldSettings` carries neither); set them cleanly here so every
+        // later force re-replication (`reassert_world_singletons_and_hud`)
+        // re-sends them intact in the final map `UWorld`.
         self.set_actor_property(
             game_state,
             "MatchState",
@@ -448,6 +452,10 @@ impl DedicatedNetServer {
         self.set_actor_property(game_state, "NumPlayerConnected", PropValue::Int32(0));
         self.set_actor_property(game_state, "bIsDediServer", PropValue::Bool(true));
         self.set_actor_property(game_state, "bServerPVE", PropValue::Bool(is_pve));
+        self.set_actor_property(game_state, "bAllowThirdPersonPlayer", PropValue::Bool(true));
+        self.set_actor_property(game_state, "bServerCrosshair", PropValue::Bool(true));
+        self.set_actor_property(game_state, "bServerForceNoHUD", PropValue::Bool(false));
+        self.set_actor_property(game_state, "bMapPlayerLocation", PropValue::Bool(true));
         self.set_actor_property(
             game_state,
             "ServerSessionName",
@@ -584,6 +592,44 @@ impl DedicatedNetServer {
             "MyPlayerDataStruct.TribeId",
             PropValue::Int32(cfg.targeting_team),
         );
+        if cfg.targeting_team >= 50_000 || !cfg.tribe_name.is_empty() {
+            let pid_u32 = cfg.player_id.max(1) as u32;
+            self.set_actor_property(
+                ps,
+                "MyTribeData.TribeName",
+                PropValue::Str(cfg.tribe_name.clone()),
+            );
+            self.set_actor_property(
+                ps,
+                "MyTribeData.TribeId",
+                PropValue::Int32(cfg.targeting_team),
+            );
+            self.set_actor_property(
+                ps,
+                "MyTribeData.OwnerPlayerDataID",
+                PropValue::UInt32(pid_u32),
+            );
+            self.set_actor_property(
+                ps,
+                "MyTribeData.bSetGovernment",
+                PropValue::Bool(true),
+            );
+            self.set_actor_property(
+                ps,
+                "MyTribeData",
+                PropValue::Array(vec![PropValue::Str(cfg.player_name.clone())]),
+            );
+            self.set_actor_property(
+                ps,
+                "MyTribeData_1",
+                PropValue::Array(vec![PropValue::UInt32(pid_u32)]),
+            );
+            self.set_actor_property(
+                ps,
+                "MyTribeData_4",
+                PropValue::Array(vec![PropValue::UInt32(pid_u32)]),
+            );
+        }
         if cfg.include_unique_id {
             self.set_actor_property(
                 ps,
@@ -713,15 +759,12 @@ impl DedicatedNetServer {
         let _ = self.replicate_actor_for_client(cid, ps, self.sim_time);
         let _ = self.replicate_actor_for_client(cid, character, self.sim_time);
 
-        // Queue core UE 4.5 / ARK HUD, possession, camera & state transition RPCs on
-        // `AShooterPlayerController` (matching `AShooterGameMode::PostLogin` -> `ClientSetHUDAndInitUIScenes`
-        // + `ClientSetViewTarget` + `ClientRestart` + `ClientSetCameraMode("FirstPerson")` + `ClientGotoState`).
-        let _ = self.send_client_rpc(
-            cid,
-            pc,
-            "ClientSetHUDAndInitUIScenes",
-            &[PropValue::Object(reg.shooter_hud_class)],
-        );
+        // Queue core UE 4.5 / ARK possession, camera & state transition RPCs on
+        // `AShooterPlayerController`. Do NOT send `ClientSetHUDAndInitUIScenes` here:
+        // the client is still transitioning into the map and hasn't laid out its
+        // viewport yet; calling `InitUIScenes(false)` pre-load latches
+        // `bInitializedUIScenes = true` on an uninitialized HUD and makes later calls
+        // no-ops. `reassert_world_singletons_and_hud` sends it once after world load.
         let default_transition = PropValue::Struct(vec![
             PropValue::Float(0.0),
             PropValue::Byte(0),
@@ -734,7 +777,9 @@ impl DedicatedNetServer {
             "ClientSetViewTarget",
             &[PropValue::Object(character), default_transition],
         );
-        let _ = self.send_client_rpc(cid, pc, "ClientRestart", &[PropValue::Object(character)]);
+        if let Err(e) = self.send_client_rpc(cid, pc, "ClientRestart", &[PropValue::Object(character)]) {
+            eprintln!("[openark-net] ClientRestart failed for cid={cid}: {e}");
+        }
         let _ = self.send_client_rpc(
             cid,
             pc,
@@ -747,6 +792,14 @@ impl DedicatedNetServer {
             "ClientGotoState",
             &[PropValue::Name(NetName::Dynamic { name: "Playing".into(), number: 0 })],
         );
+        // Stock `AShooterGameMode::PostLogin` sends `ClientGameStarted` + `ClientStartOnlineGame`:
+        // `ClientGameStarted` sets `ABasePlayerController::bAllowGameActions = true` (required by
+        // `IsGameInputAllowed`, `OnUsePress`, `TryAccessInventory`) and calls
+        // `SetCinematicMode(false, false, true, true, true)`.
+        if let Err(e) = self.send_client_rpc(cid, pc, "ClientGameStarted", &[]) {
+            eprintln!("[openark-net] ClientGameStarted failed for cid={cid}: {e}");
+        }
+        let _ = self.send_client_rpc(cid, pc, "ClientStartOnlineGame", &[]);
         let _ = self.send_client_rpc(cid, pc, "ClientEnableNetworkVoice", &[PropValue::Bool(true)]);
 
         Ok(PostJoinPlayerGuids {
@@ -757,6 +810,118 @@ impl DedicatedNetServer {
             inventory_component,
             movement_component,
         })
+    }
+
+    /// Marks an already-open actor channel dirty for `cid` by resetting its
+    /// per-connection shadow state to class defaults, so the next
+    /// [`Self::replicate_actor_for_client`] re-sends every non-default
+    /// replicated property instead of diffing to a no-op. No-op when the
+    /// channel does not exist yet (replication will open it) or is not
+    /// opened yet (the open bunch already carries net-initial state).
+    fn mark_replication_dirty(&mut self, cid: u32, actor_guid: NetworkGuid) {
+        let Some(class_name) = self.actors.get(&actor_guid).map(|a| a.class_name.clone()) else {
+            return;
+        };
+        let Some(client) = self.clients.get_mut(&cid) else {
+            return;
+        };
+        let Some(channel) = client.actor_channels.get_mut(&actor_guid) else {
+            return;
+        };
+        if channel.opened
+            && let Some(layout) = self.layouts.get(&class_name)
+        {
+            channel.rep_state = RepState::new(layout);
+        }
+    }
+
+    /// Post-`ServerNotifyLoadedWorld` re-assertion of the world singletons
+    /// and HUD init for one joined client.
+    ///
+    /// A client can receive its initial singleton replication, possess its
+    /// pawn, and run `ClientSetHUDAndInitUIScenes` against a pre-load
+    /// `UWorld` whose `GameState` is not yet populated in the final map
+    /// `UWorld` — `UPlayerHUDUI::Tick_Implementation` then starves. This
+    /// force-replicates `world_settings`, `day_cycle_manager`, and
+    /// `game_state` to `cid` (opening the channel when it is not open yet,
+    /// or resetting its shadow dirty when it already is, so
+    /// `MatchState`/`DayNumber`/`DayTime`/`bIsDediServer`/`bServerPVE`
+    /// re-send), re-points the controller at the possessed pawn, and
+    /// re-sends `ClientRestart` + `ClientSetHUDAndInitUIScenes(hud_class)`
+    /// so `AShooterHUD::InitUIScenes` runs with a live `GameState` and
+    /// possessed pawn in the final map `UWorld`. Errors are returned loud
+    /// (never swallowed) so callers can log/retry with context.
+    pub fn reassert_world_singletons_and_hud(
+        &mut self,
+        cid: u32,
+        pc: NetworkGuid,
+        character: NetworkGuid,
+        hud_class: NetworkGuid,
+        world: &WorldSingletonGuids,
+    ) -> Result<(), String> {
+        if !self.clients.contains_key(&cid) {
+            return Err(format!("client {cid} not found"));
+        }
+
+        // Re-assert the live GameState values (owned by `AShooterGameState`)
+        // so the shadow reset below re-sends them intact; fall back to the
+        // stock defaults for any property the layout snapshot lacks.
+        let game_state_snapshot: Vec<(&str, PropValue)> = {
+            let Some(actor) = self.actors.get(&world.game_state) else {
+                return Err(format!("game_state actor {:?} not found", world.game_state));
+            };
+            let Some(layout) = self.layouts.get(&actor.class_name) else {
+                return Err(format!("missing RepLayout {}", actor.class_name));
+            };
+            [
+                "MatchState",
+                "DayNumber",
+                "DayTime",
+                "NetworkTime",
+                "bIsDediServer",
+                "bServerPVE",
+                "bServerCrosshair",
+                "bAllowThirdPersonPlayer",
+                "bMapPlayerLocation",
+                "bServerForceNoHUD",
+            ]
+                .into_iter()
+                .filter_map(|name| layout.get_by_name(&actor.properties, name).map(|v| (name, v.clone())))
+                .collect()
+        };
+        let has_prop = |name: &str| game_state_snapshot.iter().any(|(n, _)| *n == name);
+        for (name, value) in &game_state_snapshot {
+            self.set_actor_property(world.game_state, name, value.clone());
+        }
+        if !has_prop("MatchState") {
+            self.set_actor_property(
+                world.game_state,
+                "MatchState",
+                PropValue::Name(NetName::Dynamic { name: "InProgress".into(), number: 0 }),
+            );
+        }
+        if !has_prop("bIsDediServer") {
+            self.set_actor_property(world.game_state, "bIsDediServer", PropValue::Bool(true));
+        }
+
+        // Force-replicate the singletons in stock priority order: open the
+        // channel when `cid` has none yet, otherwise mark it dirty first so
+        // the shadow diff cannot suppress the re-send.
+        for guid in [world.world_settings, world.day_cycle_manager, world.game_state] {
+            self.mark_replication_dirty(cid, guid);
+            self.replicate_actor_for_client(cid, guid, self.sim_time)
+                .map_err(|e| format!("reassert singleton {guid:?} for cid={cid} failed: {e}"))?;
+        }
+
+        // Re-point controller/pawn both ways, then re-run possession + HUD
+        // init against the now-populated final-map GameState.
+        self.set_actor_property(pc, "Pawn", PropValue::Object(character));
+        self.set_actor_property(character, "Controller", PropValue::Object(pc));
+        self.send_client_rpc(cid, pc, "ClientRestart", &[PropValue::Object(character)])
+            .map_err(|e| format!("ClientRestart re-assert failed for cid={cid}: {e}"))?;
+        self.send_client_rpc(cid, pc, "ClientSetHUDAndInitUIScenes", &[PropValue::Object(hud_class)])
+            .map_err(|e| format!("ClientSetHUDAndInitUIScenes re-assert failed for cid={cid}: {e}"))?;
+        Ok(())
     }
 
     /// Replicates one actor (plus any attached subobjects) to `cid` immediately, queuing its
@@ -2556,5 +2721,154 @@ mod tests {
         assert!(!server.addr_to_client.contains_key(&first_addr));
         assert!(server.sns.session(&first_addr).is_none(), "stale SNS session must be removed");
         assert!(server.clients.contains_key(&new_cid));
+    }
+
+    /// Drains the client's queued bunches into wire packets and returns
+    /// their total byte size (packet framing included).
+    fn drain_wire_bytes(server: &mut DedicatedNetServer, cid: u32, t: f64) -> usize {
+        server
+            .clients
+            .get_mut(&cid)
+            .expect("client present")
+            .conn
+            .flush_net(t)
+            .iter()
+            .map(|(_, pkt)| pkt.len())
+            .sum()
+    }
+
+    /// Stage 147-B: post-load singleton + HUD re-assertion opens missing
+    /// singleton channels, re-sends state on already-open ones (shadow reset
+    /// beats the diff no-op), keeps the live GameState values intact, and
+    /// queues a fresh `ClientSetHUDAndInitUIScenes`.
+    #[test]
+    fn reassert_world_singletons_and_hud_opens_and_resends_singletons_and_hud() {
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        let reg = server.register_stock_ark_classes();
+        let cid = add_client(
+            &mut server,
+            peer(41020),
+            HandshakeState::Joined,
+            Some(76561198000014720),
+            10.0,
+            10.0,
+            1,
+        );
+        let world = server
+            .spawn_world_singletons(&reg, "ReassertSession", 3, 45_000.0, 999.0, false)
+            .expect("spawn world singletons");
+        // No world singletons replicated yet (`world: None`): their channels
+        // must be opened by the re-assert, not assumed present.
+        let guids = server
+            .spawn_post_join_player(
+                &reg,
+                None,
+                &PostJoinPlayerConfig {
+                    connection_id: cid,
+                    steam_id: 76561198000014720,
+                    player_id: 14720,
+                    player_name: "ReassertTester".into(),
+                    tribe_name: String::new(),
+                    targeting_team: 50_000,
+                    spawn_location: Vec3::new(10.0, 20.0, 96.0),
+                    spawn_rotation: Rotator::ZERO,
+                    max_health: 100.0,
+                    current_health: 100.0,
+                    max_inventory_weight: 200.0,
+                    base_character_level: 1,
+                    include_unique_id: true,
+                },
+            )
+            .expect("spawn post-join player");
+        assert!(
+            !server.clients[&cid].actor_channels.contains_key(&world.game_state),
+            "precondition: no GameState channel before re-assert"
+        );
+        drain_wire_bytes(&mut server, cid, 11.0);
+        assert!(!server.clients[&cid].conn.has_pending_data(), "precondition: wire drained");
+
+        // Path 1: channels not yet open on this client -> open + replicate.
+        server
+            .reassert_world_singletons_and_hud(
+                cid,
+                guids.player_controller,
+                guids.character,
+                reg.shooter_hud_class,
+                &world,
+            )
+            .expect("reassert with unopened singleton channels");
+        for guid in [world.world_settings, world.day_cycle_manager, world.game_state] {
+            let channel = server.clients[&cid]
+                .actor_channels
+                .get(&guid)
+                .unwrap_or_else(|| panic!("singleton {guid:?} channel must be opened by re-assert"));
+            assert!(channel.opened, "singleton {guid:?} channel must be opened");
+        }
+        assert!(
+            server.clients[&cid].conn.has_pending_data(),
+            "re-assert must queue the HUD re-send (and singleton bunches)"
+        );
+        // Live GameState values survive the re-assert untouched.
+        let gs = &server.actors[&world.game_state];
+        let gs_layout = &server.layouts[&gs.class_name];
+        assert_eq!(
+            gs_layout.get_by_name(&gs.properties, "MatchState"),
+            Some(&PropValue::Name(NetName::Dynamic { name: "InProgress".into(), number: 0 }))
+        );
+        assert_eq!(gs_layout.get_by_name(&gs.properties, "bIsDediServer"), Some(&PropValue::Bool(true)));
+        assert_eq!(gs_layout.get_by_name(&gs.properties, "DayNumber"), Some(&PropValue::Int32(3)));
+        drain_wire_bytes(&mut server, cid, 12.0);
+
+        // Control: a bare replicate of the already-open, unchanged GameState
+        // diffs to a no-op and queues nothing.
+        server.replicate_actor_for_client(cid, world.game_state, 12.0).expect("bare replicate");
+        assert!(
+            !server.clients[&cid].conn.has_pending_data(),
+            "unchanged GameState must diff to a no-op without the dirty reset"
+        );
+
+        // Path 2: channels already open -> dirty reset forces a real re-send.
+        // Measure against a HUD-only control (same RPCs re-assert sends, no
+        // singleton state): re-assert must move strictly more wire bytes.
+        server
+            .send_client_rpc(cid, guids.player_controller, "ClientRestart", &[PropValue::Object(guids.character)])
+            .expect("control ClientRestart");
+        server
+            .send_client_rpc(
+                cid,
+                guids.player_controller,
+                "ClientSetHUDAndInitUIScenes",
+                &[PropValue::Object(reg.shooter_hud_class)],
+            )
+            .expect("control HUD RPC");
+        let control_bytes = drain_wire_bytes(&mut server, cid, 13.0);
+
+        server
+            .reassert_world_singletons_and_hud(
+                cid,
+                guids.player_controller,
+                guids.character,
+                reg.shooter_hud_class,
+                &world,
+            )
+            .expect("reassert with already-open singleton channels");
+        let reassert_bytes = drain_wire_bytes(&mut server, cid, 14.0);
+        assert!(
+            reassert_bytes > control_bytes,
+            "open-channel re-assert must re-send singleton state beyond the HUD/restart RPCs \
+             (reassert={reassert_bytes}B vs control={control_bytes}B)"
+        );
+        for guid in [world.world_settings, world.day_cycle_manager, world.game_state] {
+            assert!(
+                server.clients[&cid].actor_channels[&guid].opened,
+                "singleton {guid:?} channel stays opened after re-assert"
+            );
+        }
+
+        // Unknown client fails loud instead of silently queuing nothing.
+        let err = server
+            .reassert_world_singletons_and_hud(999_999, guids.player_controller, guids.character, reg.shooter_hud_class, &world)
+            .expect_err("unknown cid must error");
+        assert!(err.contains("999999"), "error names the client: {err}");
     }
 }

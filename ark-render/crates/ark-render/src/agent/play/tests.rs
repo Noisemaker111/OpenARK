@@ -107,9 +107,74 @@ fn action_parsing() {
     assert_eq!(parse_action("emote:3"), ParsedAction::Emote(3));
     assert_eq!(parse_action("eat"), ParsedAction::Eat);
     assert_eq!(parse_action("suicide"), ParsedAction::Suicide);
-    assert_eq!(parse_action("use"), ParsedAction::Unsupported("use".into()));
+    assert_eq!(parse_action("use"), ParsedAction::Use);
+    assert_eq!(parse_action("pickup"), ParsedAction::Use);
+    assert_eq!(parse_action(" jump "), ParsedAction::Jump);
+    assert_eq!(parse_action("access-inventory"), ParsedAction::AccessInventory);
+    assert_eq!(parse_action("access_inventory"), ParsedAction::AccessInventory);
     assert_eq!(parse_action("Inventory"), ParsedAction::Inventory);
     assert_eq!(parse_action("dance"), ParsedAction::Unknown);
+}
+
+fn visible_diag() -> HudDiag {
+    HudDiag {
+        myhud: true,
+        player_hud: true,
+        player_hud_visible: true,
+        slot_list_present: true,
+        slot_list_visible: true,
+        root_visible: true,
+        slot_panel_visible: true,
+        primary_bars_visible: true,
+        show_hud: true,
+        allow_game_actions: true,
+        b_hud_hidden: false,
+        b_force_hidden: false,
+        b_extra_hide: false,
+        b_extra_console_hide: false,
+        initialized_ui_scenes: true,
+        hub_visible: true,
+    }
+}
+
+#[test]
+fn hud_visible_needs_every_layer_and_no_hide_flag() {
+    assert!(compute_hud_visible(&visible_diag()));
+    // Any missing layer blinds the HUD.
+    for clear in [
+        |d: &mut HudDiag| d.myhud = false,
+        |d: &mut HudDiag| d.show_hud = false,
+        |d: &mut HudDiag| d.player_hud = false,
+        |d: &mut HudDiag| d.player_hud_visible = false,
+        |d: &mut HudDiag| d.root_visible = false,
+        |d: &mut HudDiag| d.slot_panel_visible = false,
+        |d: &mut HudDiag| d.slot_list_present = false,
+        |d: &mut HudDiag| d.slot_list_visible = false,
+    ] {
+        let mut d = visible_diag();
+        clear(&mut d);
+        assert!(!compute_hud_visible(&d), "{d:?}");
+    }
+    // Any hide flag blinds it even with every layer up.
+    for set in [
+        |d: &mut HudDiag| d.b_hud_hidden = true,
+        |d: &mut HudDiag| d.b_force_hidden = true,
+        |d: &mut HudDiag| d.b_extra_hide = true,
+        |d: &mut HudDiag| d.b_extra_console_hide = true,
+    ] {
+        let mut d = visible_diag();
+        set(&mut d);
+        assert!(!compute_hud_visible(&d), "{d:?}");
+    }
+    assert!(!compute_hud_visible(&HudDiag::default()));
+}
+
+#[test]
+fn sane_inventory_counts_reject_garbage() {
+    assert_eq!(sane_count(0), Some(0));
+    assert_eq!(sane_count(2048), Some(2048));
+    assert_eq!(sane_count(2049), None);
+    assert_eq!(sane_count(-1), None);
 }
 
 #[test]

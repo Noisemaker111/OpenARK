@@ -1620,9 +1620,9 @@ impl BootedServer {
         } else {
             None
         };
-        let net_items: Vec<ark_server_net::replayout::ItemNetInfo> = if equipped_only {
-            Vec::new()
-        } else if let Some(rw_id) = remote_world_id {
+        let net_items: Vec<ark_server_net::replayout::ItemNetInfo> = if let Some(rw_id) =
+            remote_world_id
+        {
             // Stage 145: read remote container/dino items from `net.live.container_inventories`
             // first (where real `.ark` `OwnerInventory` items are hydrated), resolving either
             // the inventory component `ObjectId` directly or via the owning actor's
@@ -1630,17 +1630,25 @@ impl BootedServer {
             let inv_obj_id = if net.live.container_inventories.contains_key(&rw_id) {
                 Some(rw_id)
             } else {
-                crate::net_bridge::find_actor_inventory_subobject(&self.world, rw_id).map(|(oid, _)| oid)
+                crate::net_bridge::find_actor_inventory_subobject(&self.world, rw_id).map(|(oid, _, _)| oid)
             };
             let live_items = inv_obj_id
                 .and_then(|oid| net.live.container_inventories.get(&oid))
-                .map(|full| full.inv.items.clone())
+                .map(|full| {
+                    if equipped_only {
+                        full.inv.equipped.clone()
+                    } else {
+                        full.inv.items.clone()
+                    }
+                })
                 .filter(|v| !v.is_empty());
             if let Some(items) = live_items {
                 items
                     .iter()
                     .filter_map(|it| net.build_item_net_info(it, None, world_time))
                     .collect()
+            } else if equipped_only {
+                Vec::new()
             } else {
                 self.gameplay
                     .inventories
@@ -1655,13 +1663,21 @@ impl BootedServer {
                     .unwrap_or_default()
             }
         } else if let Some(p) = self.gameplay.players.get(&connection_id) {
-            p.inventory
-                .items
-                .iter()
-                .filter_map(|it| {
-                    net.build_item_net_info(it, p.hotbar_slots.get(&it.id).copied(), world_time)
-                })
-                .collect()
+            if equipped_only {
+                p.inventory
+                    .equipped
+                    .iter()
+                    .filter_map(|it| net.build_item_net_info(it, None, world_time))
+                    .collect()
+            } else {
+                p.inventory
+                    .items
+                    .iter()
+                    .filter_map(|it| {
+                        net.build_item_net_info(it, p.hotbar_slots.get(&it.id).copied(), world_time)
+                    })
+                    .collect()
+            }
         } else {
             Vec::new()
         };
@@ -1676,21 +1692,42 @@ impl BootedServer {
     }
 
     /// Exports `.ark` v9 bytes compatible with stock C++ `UWorld::LoadFromFile`:
-    /// - excludes transient `ShooterPlayerController` actors (stock C++ never saves controllers)
+    /// - excludes transient actors that stock C++ never persists (`ShooterPlayerController`,
+    ///   wild `BeeHive_C`, `Bee_Queen_Character_BP_C`, and `SupplyCrate_*`/`ArtifactCrate_*`)
     /// - ensures every object has at least the 4-byte `[0, 0, 0, 0]` trailing `extra` data
     ///   expected after `None` by `UObject::Serialize` so `LoadFromFile` never hits EOF.
     fn export_stock_compatible_save_bytes(&self) -> Vec<u8> {
         let mut save = ark_world::SaveLoader::export_save(&self.world);
-        save.objects.retain(|o| {
+        let orig_len = save.objects.len();
+        let mut keep_map: std::collections::HashMap<i32, i32> = std::collections::HashMap::with_capacity(orig_len);
+        let mut kept = Vec::with_capacity(orig_len);
+        for (old_idx, o) in save.objects.into_iter().enumerate() {
             let idx = o.class.index;
-            if idx > 0
+            let keep = if idx > 0
                 && let Some(n) = save.names.get((idx - 1) as usize)
             {
-                !n.is_ascii("ShooterPlayerController")
+                if n.is_ascii("ShooterPlayerController")
+                    || n.is_ascii("BeeHive_C")
+                    || n.is_ascii("Bee_Queen_Character_BP_C")
+                {
+                    false
+                } else {
+                    let s = n.to_string_lossy();
+                    !ark_world::ObjectKind::is_supply_crate_class(&s)
+                }
             } else {
                 true
+            };
+            if keep {
+                let new_idx = kept.len() as i32;
+                keep_map.insert(old_idx as i32, new_idx);
+                kept.push(o);
             }
-        });
+        }
+        save.objects = kept;
+        if save.objects.len() != orig_len {
+            ark_world::SaveLoader::remap_object_refs(&mut save, &keep_map);
+        }
         for o in &mut save.objects {
             if o.extra.is_empty() {
                 o.extra = vec![0, 0, 0, 0];
@@ -1736,6 +1773,9 @@ impl BootedServer {
             let _ = self.gameplay.write_profiles_to_dir(&dir);
         }
         if let Some(ref mut net) = self.network {
+            net.unequip_player_weapon(connection_id);
+            net.hud_initialized.remove(&connection_id);
+            net.last_inv_close_time.remove(&connection_id);
             if let Some(guids) = net.player_guids.remove(&connection_id) {
                 net.udp.net.actors.remove(&guids.character);
                 net.udp.net.actors.remove(&guids.player_state);
@@ -1766,6 +1806,18 @@ impl BootedServer {
                 actor_guid,
                 input,
             } => {
+                // Ignore stale in-flight survivor `ServerMove` packets while riding a dino
+                // (prevents an immediate mount-transition `VeryShortAdjustPosition` snap).
+                if let Some(p) = self.gameplay.players.get(&connection_id)
+                    && let Some(dguid) = p.mounted_dino_guid
+                    && actor_guid != dguid
+                    && net
+                        .player_guids
+                        .get(&connection_id)
+                        .is_some_and(|g| actor_guid == g.character)
+                {
+                    return Ok(());
+                }
                 if let Some(outcome) = self.gameplay.handle_server_move(
                     &mut self.world,
                     &self.physics,
@@ -2109,6 +2161,11 @@ impl BootedServer {
                             false
                         }
                     });
+                let item_clone = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id).cloned());
                 // Stage 88.54: echo the equip back to the client (stock
                 // `NetAddItemToSlot` equipment confirmation, slot 0 like
                 // `live_world_sync`'s `EquipmentChanged` emission).
@@ -2124,6 +2181,12 @@ impl BootedServer {
                         0,
                         true,
                     );
+                }
+                // Stage 147C: weapons also spawn the real `AShooterWeapon` actor and
+                // set `CurrentWeapon` (handle 90) on the pawn.
+                if equipped && let Some(item) = item_clone {
+                    let world_time = self.world.clock().world_time_seconds();
+                    let _ = net.equip_player_weapon(connection_id, &item, world_time);
                 }
             }
             PendingRpc::ServerAddItemToSlot {
@@ -2271,36 +2334,66 @@ impl BootedServer {
                 ..
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
-                if let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                // Stage 147C: hotbar slot presses arrive as `ServerRequestInventoryUseItem`
+                // (not `ServerEquipPawnItem`). A weapon item toggles equip: pressing the
+                // slot of the already-equipped weapon unequips it (clearing `CurrentWeapon`
+                // handle 90); otherwise the real `AShooterWeapon` actor is spawned.
+                // Only non-weapons fall through to the consumable eat/drink path below.
+                let item_clone = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id).cloned());
+                let is_weapon = item_clone
+                    .as_ref()
+                    .is_some_and(|it| net.resolve_weapon_template(&it.class_name).is_some());
+                if is_weapon && let Some(item) = item_clone {
+                    let world_time = self.world.clock().world_time_seconds();
+                    let currently_equipped = self
+                        .gameplay
+                        .players
+                        .get(&connection_id)
+                        .is_some_and(|p| p.equipped_item_id == Some(item_id));
+                    let recently_closed_inv = net
+                        .last_inv_close_time
+                        .get(&connection_id)
+                        .is_some_and(|&t| (sim_now - t) < 2.0);
+                    if currently_equipped && recently_closed_inv {
+                        // Closing the inventory UI automatically re-sends
+                        // `ServerRequestInventoryUseItem` to restore the active weapon;
+                        // keep it equipped instead of treating it as a manual toggle-off.
+                    } else if currently_equipped {
+                        if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                            p.equipped_item_id = None;
+                        }
+                        net.unequip_player_weapon(connection_id);
+                    } else {
+                        if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                            p.equipped_item_id = Some(item_id);
+                        }
+                        let _ = net.equip_player_weapon(connection_id, &item, world_time);
+                    }
+                } else if let Some(p) = self.gameplay.players.get_mut(&connection_id)
                     && let Some(pos) = p.inventory.items.iter().position(|it| it.id == item_id)
                 {
                     // Stage 88.54: real per-class consumable effects (narcotic
                     // torpor, medical brew health, water jar water, meat/berry
                     // food) instead of a flat +15 Food for every "consumable".
-                    let effect =
-                        consumable_effect_for_class(&p.inventory.items[pos].class_name);
+                    let effect = consumable_effect_for_class(&p.inventory.items[pos].class_name);
                     if let Some(effect) = effect {
                         let now = self.world.clock().world_time_seconds();
-                        let _ = p.status.modify_stat(
-                            ark_gameplay::status::Stat::Torpidity,
-                            effect.torpor_delta,
-                            now,
-                        );
-                        let _ = p.status.modify_stat(
-                            ark_gameplay::status::Stat::Health,
-                            effect.health_delta,
-                            now,
-                        );
-                        let _ = p.status.modify_stat(
-                            ark_gameplay::status::Stat::Water,
-                            effect.water_delta,
-                            now,
-                        );
-                        let _ = p.status.modify_stat(
-                            ark_gameplay::status::Stat::Food,
-                            effect.food_delta,
-                            now,
-                        );
+                        let _ = p
+                            .status
+                            .modify_stat(ark_gameplay::status::Stat::Torpidity, effect.torpor_delta, now);
+                        let _ = p
+                            .status
+                            .modify_stat(ark_gameplay::status::Stat::Health, effect.health_delta, now);
+                        let _ = p
+                            .status
+                            .modify_stat(ark_gameplay::status::Stat::Water, effect.water_delta, now);
+                        let _ = p
+                            .status
+                            .modify_stat(ark_gameplay::status::Stat::Food, effect.food_delta, now);
                         let rem = if p.inventory.items[pos].quantity > 1 {
                             p.inventory.items[pos].quantity -= 1;
                             p.inventory.items[pos].quantity
@@ -2359,11 +2452,44 @@ impl BootedServer {
                 target_guid,
                 use_index,
             } => {
+                // Stage 147: Pressing `F` (`TryAccessInventory`) on a container or tamed dino
+                // sends `ServerMultiUse(ForObject = UPrimalInventoryComponent*, UseIndex = 0)`.
+                // Handle inventory subobject targets directly: reply `ClientDoMultiUse(inv_guid, use_index)`
+                // (which calls `UPrimalInventoryComponent::ClientMultiUse -> AShooterHUD::ShowInventory`)
+                // and stream the hydrated remote inventory snapshot.
+                if let Some(&inv_owner_world) = net.inv_guid_to_world.get(&target_guid) {
+                    eprintln!(
+                        "net: ServerMultiUse cid={connection_id} inv_guid={target_guid:?} owner_oid={} use_index={use_index} -> OpenRemoteInventory",
+                        inv_owner_world.index
+                    );
+                    let inv_oid = crate::net_bridge::find_actor_inventory_subobject(
+                        &self.world,
+                        inv_owner_world,
+                    )
+                    .map(|(oid, _, _)| oid)
+                    .unwrap_or(inv_owner_world);
+                    net.live.open_remote_inventories.insert(connection_id, inv_oid);
+                    if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                        let _ = net.send_stock_client_rpc(
+                            connection_id,
+                            g.player_controller,
+                            "ShooterPlayerController",
+                            "ClientDoMultiUse",
+                            &[PropValue::Object(target_guid), PropValue::Int32(use_index)],
+                        );
+                    }
+                    self.send_full_inventory_snapshot(connection_id, target_guid, false);
+                    self.send_full_inventory_snapshot(connection_id, target_guid, true);
+                    return Ok(());
+                }
                 // Stage 88.54: honor the exact `use_index`. Blueprint/mod targets
                 // run `BPTryMultiUse` first through `BpRpcBridge`; native actions
                 // (open inventory, ride, toggle, pickup) execute on the outcome.
                 // Unknown/disabled indexes are dropped — never a melee swing.
                 let Some(target_world) = net.net_guid_to_world.get(&target_guid).copied() else {
+                    eprintln!(
+                        "net: ServerMultiUse cid={connection_id} unresolved guid={target_guid:?} use_index={use_index}",
+                    );
                     return Ok(());
                 };
                 let Some(player_world) = self
@@ -2381,6 +2507,11 @@ impl BootedServer {
                     target_world,
                     use_index,
                 );
+                eprintln!(
+                    "net: ServerMultiUse cid={connection_id} actor_guid={target_guid:?} oid={} use_index={use_index} -> {:?}",
+                    target_world.index,
+                    result.outcome
+                );
                 for note in &result.notifications {
                     net.live.outbound.push_back((
                         connection_id,
@@ -2396,6 +2527,13 @@ impl BootedServer {
                                 // Deferred: the snapshot helper reborrows
                                 // `self.network`, so it runs after `net` is done.
                                 deferred_open_inv = net.world_to_inv_guid.get(&target_world).copied();
+                                let inv_oid = crate::net_bridge::find_actor_inventory_subobject(
+                                    &self.world,
+                                    target_world,
+                                )
+                                .map(|(oid, _, _)| oid)
+                                .unwrap_or(target_world);
+                                net.live.open_remote_inventories.insert(connection_id, inv_oid);
                             }
                             "RideDino" => {
                                 if self
@@ -2467,7 +2605,22 @@ impl BootedServer {
                 }
                 crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
                 if let Some(inv_guid) = deferred_open_inv {
+                    if let Some(g) = self
+                        .network
+                        .as_ref()
+                        .and_then(|n| n.player_guids.get(&connection_id).copied())
+                        && let Some(ref mut net) = self.network
+                    {
+                        let _ = net.send_stock_client_rpc(
+                            connection_id,
+                            g.player_controller,
+                            "ShooterPlayerController",
+                            "ClientDoMultiUse",
+                            &[PropValue::Object(inv_guid), PropValue::Int32(0)],
+                        );
+                    }
                     self.send_full_inventory_snapshot(connection_id, inv_guid, false);
+                    self.send_full_inventory_snapshot(connection_id, inv_guid, true);
                 }
             }
             PendingRpc::ServerStartWeaponFire {
@@ -3438,6 +3591,9 @@ impl BootedServer {
                 if let Some((_, dguid, dismount_pos)) =
                     self.gameplay.dismount_dino(&mut self.world, &self.physics, connection_id)
                 {
+                    eprintln!(
+                        "net: ServerClearRider cid={connection_id} dino_guid={dguid:?} dismount_pos={dismount_pos:?}"
+                    );
                     net.apply_dino_dismount(connection_id, dguid);
                     if let Some(g) = net.player_guids.get(&connection_id).copied() {
                         let _ = net.udp.net.send_subobject_client_rpc(
@@ -3461,6 +3617,49 @@ impl BootedServer {
                             ],
                         );
                     }
+                }
+            }
+            PendingRpc::ServerNotifyLoadedWorld {
+                connection_id,
+                world_package: _,
+            } => {
+                // Stage 147B+C: the client finished loading the final map `UWorld`.
+                // Fire `reassert_world_singletons_and_hud` ONCE per connection so
+                // `ClientSetHUDAndInitUIScenes` runs after map load + viewport layout.
+                if !net.hud_initialized.insert(connection_id) {
+                    return Ok(());
+                }
+                let ws = net.world_singletons;
+                if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                    let hud_class = net.class_shooter_hud;
+                    eprintln!("net: post-load HUD+singleton assert cid={connection_id}");
+                    if let Err(e) = net.udp.net.reassert_world_singletons_and_hud(
+                        connection_id,
+                        g.player_controller,
+                        g.character,
+                        hud_class,
+                        &ws,
+                    ) {
+                        eprintln!("net: reassert_world_singletons_and_hud cid={connection_id} failed: {e}");
+                    }
+                    let _ = net
+                        .udp
+                        .net
+                        .replicate_actor_for_client(connection_id, g.character, sim_now);
+                } else {
+                    net.hud_initialized.remove(&connection_id);
+                    let _ = net
+                        .udp
+                        .net
+                        .replicate_actor_for_client(connection_id, ws.world_settings, sim_now);
+                    let _ = net
+                        .udp
+                        .net
+                        .replicate_actor_for_client(connection_id, ws.day_cycle_manager, sim_now);
+                    let _ = net
+                        .udp
+                        .net
+                        .replicate_actor_for_client(connection_id, ws.game_state, sim_now);
                 }
             }
             PendingRpc::StockServerRpc {
@@ -3554,6 +3753,22 @@ impl BootedServer {
                         }
                     }
                     _ => {
+                        if rpc_name == "ServerSetViewingInventory" {
+                            let viewing = matches!(args.first(), Some(PropValue::Bool(true)));
+                            if !viewing {
+                                net.last_inv_close_time.insert(connection_id, sim_now);
+                            }
+                            if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                                net.udp.net.set_actor_property(
+                                    g.character,
+                                    "bIsViewingInventory",
+                                    PropValue::Bool(viewing),
+                                );
+                            }
+                        } else if rpc_name == "ServerGiveDefaultWeapon" {
+                            // Sent when opening/closing inventory UI; keep currently equipped weapon.
+                            return Ok(());
+                        }
                         net.live.sync_net_guid_map(&net.net_guid_to_world);
                         for (&ig, &oid) in &net.inv_guid_to_world {
                             net.live.net_guid_to_world.insert(ig, oid);

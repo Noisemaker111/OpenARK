@@ -224,6 +224,7 @@ fn build_state(fps: f32) -> GameState {
     let (location, rotation) = agent_hooks::agent_place();
     let pc = pc_ptr(agent_hooks::agent_controller());
     let player = if has_pawn { play::player_stats(pc) } else { None };
+    let facts = if has_pawn { play::live_facts(pc) } else { play::LiveFacts::default() };
     let join = Some(crate::join::snapshot());
     GameState {
         phase: phase_of(&map, mode, loading, has_pawn, has_controller).into(),
@@ -234,6 +235,15 @@ fn build_state(fps: f32) -> GameState {
         player,
         fps,
         join,
+        hud_visible: facts.hud_visible,
+        hud: facts.hud,
+        equipped_weapon: facts.equipped_weapon,
+        mounted_dino: facts.mounted_dino,
+        is_riding: facts.is_riding,
+        own_inventory_items: facts.own_inventory_items,
+        remote_inventory: facts.remote_inventory,
+        is_falling: facts.is_falling,
+        movement_mode: facts.movement_mode,
     }
 }
 

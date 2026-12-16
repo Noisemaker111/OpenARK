@@ -12,29 +12,28 @@
 //! MagnifyingGlass, Paintbrush, EmptyCryopod, US-variant traps/nets/jars), the S+ Omni/Multi
 //! tools, and `Platform_Saddle_Raft` alike — each such item shifts the bunch bitstream.
 
-use ark_package::props::{Tag, Value as PkgValue, RF_CLASS_DEFAULT_OBJECT};
 use ark_package::Package;
+use ark_package::props::{RF_CLASS_DEFAULT_OBJECT, Tag, Value as PkgValue};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// What one cooked package says about its class: its own CDO `bUseItemStats` (when the CDO
-/// export sets it) and its Blueprint parent (stem + exact package path when resolvable).
+/// export sets it), its own CDO `WeaponTemplate` (`TSubclassOf<AShooterWeapon>` Blueprint
+/// class, resolved to `(package_path, class_name)`), and its Blueprint parent (stem + exact
+/// package path when resolvable).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PackageFacts {
     pub own_use_item_stats: Option<bool>,
+    pub weapon_template: Option<(String, String)>,
     pub parent_stem: Option<String>,
     pub parent_vpath: Option<String>,
 }
 
 fn pkg_obj_name(pkg: &Package, idx: i32) -> Option<String> {
     if idx > 0 {
-        pkg.exports
-            .get((idx - 1) as usize)
-            .map(|e| pkg.name(e.object_name))
+        pkg.exports.get((idx - 1) as usize).map(|e| pkg.name(e.object_name))
     } else if idx < 0 {
-        pkg.imports
-            .get((-idx - 1) as usize)
-            .map(|i| pkg.name(i.object_name))
+        pkg.imports.get((-idx - 1) as usize).map(|i| pkg.name(i.object_name))
     } else {
         None
     }
@@ -42,13 +41,55 @@ fn pkg_obj_name(pkg: &Package, idx: i32) -> Option<String> {
 
 fn normalize_bp_vpath(raw: &str) -> String {
     let without_obj = raw.split('.').next().unwrap_or(raw);
-    if without_obj.to_ascii_lowercase().ends_with(".uasset")
-        || without_obj.to_ascii_lowercase().ends_with(".umap")
-    {
+    if without_obj.to_ascii_lowercase().ends_with(".uasset") || without_obj.to_ascii_lowercase().ends_with(".umap") {
         without_obj.to_string()
     } else {
         format!("{without_obj}.uasset")
     }
+}
+
+/// Resolves an object package index (an import or export) to `(package_path, class_name)`
+/// by walking its outer chain to the `/Game/...` package import, stripping `.uasset`/`.umap`
+/// (e.g. `("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStonePick", "WeapStonePick_C")`).
+fn resolve_object_ref_template(pkg: &Package, idx: i32) -> Option<(String, String)> {
+    let leaf = pkg_obj_name(pkg, idx)?;
+    if leaf.is_empty() {
+        return None;
+    }
+    let class_name = if leaf.ends_with("_C") {
+        leaf
+    } else {
+        format!("{leaf}_C")
+    };
+    let outer_of = |i: i32| -> Option<i32> {
+        if i > 0 {
+            pkg.exports.get((i - 1) as usize).map(|e| e.outer)
+        } else if i < 0 {
+            pkg.imports.get((-i - 1) as usize).map(|imp| imp.outer)
+        } else {
+            None
+        }
+    };
+    let mut cur = outer_of(idx)?;
+    let mut pkg_path: Option<String> = None;
+    let mut hops = 0usize;
+    while cur != 0 && hops < 8 {
+        hops += 1;
+        let name = pkg_obj_name(pkg, cur)?;
+        if name.starts_with("/Game/") {
+            pkg_path = Some(name);
+            break;
+        }
+        cur = outer_of(cur)?;
+    }
+    let raw_path = pkg_path?;
+    let without_obj = raw_path.split('.').next().unwrap_or(&raw_path);
+    let cleaned = without_obj
+        .strip_suffix(".uasset")
+        .or_else(|| without_obj.strip_suffix(".umap"))
+        .unwrap_or(without_obj)
+        .to_string();
+    Some((cleaned, class_name))
 }
 
 /// Extracts [`PackageFacts`] from cooked `.uasset` bytes: the class-default object's
@@ -70,12 +111,16 @@ pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
                         _ => {}
                     }
                 }
+                if pkg.name(p.name).eq_ignore_ascii_case("WeaponTemplate")
+                    && let PkgValue::Object(pkg_idx) = p.value
+                    && pkg_idx != 0
+                {
+                    facts.weapon_template = resolve_object_ref_template(&pkg, pkg_idx);
+                }
             }
         }
         let exp_cls = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
-        if exp.super_index < 0
-            && facts.parent_stem.is_none()
-            && exp_cls.eq_ignore_ascii_case("BlueprintGeneratedClass")
+        if exp.super_index < 0 && facts.parent_stem.is_none() && exp_cls.eq_ignore_ascii_case("BlueprintGeneratedClass")
         {
             let imp_idx = (-exp.super_index - 1) as usize;
             if let Some(imp) = pkg.imports.get(imp_idx) {
@@ -148,6 +193,41 @@ where
     resolve_inner(&parent, facts.parent_vpath.as_deref(), read, depth + 1)
 }
 
+/// Walks the cooked inheritance chain for `class_name`, returning the first CDO-set
+/// `WeaponTemplate` (`(package_path, weapon_class_name)`) — first-set-wins, depth 16 —
+/// or `None` when no ancestor sets one (consumables, armor, native `UPrimalItem`).
+pub fn resolve_weapon_template_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    read: &mut F,
+) -> Option<(String, String)>
+where
+    F: FnMut(&str, Option<&str>) -> Option<PackageFacts>,
+{
+    resolve_weapon_inner(&class_stem(class_name), initial_vpath, read, 0)
+}
+
+fn resolve_weapon_inner<F>(stem: &str, vpath: Option<&str>, read: &mut F, depth: usize) -> Option<(String, String)>
+where
+    F: FnMut(&str, Option<&str>) -> Option<PackageFacts>,
+{
+    if depth >= 16 {
+        return None;
+    }
+    if stem == "primalitem" {
+        return None;
+    }
+    let facts = read(stem, vpath)?;
+    if let Some(template) = &facts.weapon_template {
+        return Some(template.clone());
+    }
+    let parent = facts.parent_stem?;
+    if parent == stem {
+        return None;
+    }
+    resolve_weapon_inner(&parent, facts.parent_vpath.as_deref(), read, depth + 1)
+}
+
 /// Disk-backed CDO cache: maps Blueprint classes to cooked `.uasset` files under the mounted
 /// content/mod roots and memoizes each class's resolved `bUseItemStats`.
 #[derive(Clone, Debug, Default)]
@@ -159,6 +239,8 @@ pub struct ItemCdoCache {
     /// Stem -> UE package path index (shared shape with `NetworkRuntime::class_vpaths`).
     pub stem_to_vpath: HashMap<String, String>,
     resolved: HashMap<String, bool>,
+    /// Memoized cooked `WeaponTemplate` per item class (`None` = known non-weapon).
+    weapon_templates: HashMap<String, Option<(String, String)>>,
 }
 
 impl ItemCdoCache {
@@ -176,11 +258,13 @@ impl ItemCdoCache {
     pub fn set_stem_to_vpath(&mut self, stem_to_vpath: HashMap<String, String>) {
         self.stem_to_vpath = stem_to_vpath;
         self.resolved.clear();
+        self.weapon_templates.clear();
     }
 
     /// Drops memoized resolutions (roots/index changed).
     pub fn resolved_clear(&mut self) {
         self.resolved.clear();
+        self.weapon_templates.clear();
     }
 
     /// Candidate on-disk paths for a UE package path (`/Game/...`), trying the base content
@@ -243,6 +327,21 @@ impl ItemCdoCache {
         }
         resolved
     }
+
+    /// Exact cooked `WeaponTemplate` for `class_name` (`(package_path, weapon_class)`),
+    /// walking the item class inheritance chain first-set-wins; `None` for non-weapons
+    /// and for classes whose cooked package is unreachable from the configured roots.
+    pub fn weapon_template(&mut self, class_name: &str) -> Option<(String, String)> {
+        if let Some(cached) = self.weapon_templates.get(class_name) {
+            return cached.clone();
+        }
+        let stem = class_stem(class_name);
+        let initial = self.stem_to_vpath.get(&stem).cloned();
+        let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+        let resolved = resolve_weapon_template_with(class_name, initial.as_deref(), &mut reader);
+        self.weapon_templates.insert(class_name.to_string(), resolved.clone());
+        resolved
+    }
 }
 
 #[cfg(test)]
@@ -252,8 +351,20 @@ mod tests {
     fn facts(own: Option<bool>, parent: Option<&str>) -> PackageFacts {
         PackageFacts {
             own_use_item_stats: own,
+            weapon_template: None,
             parent_stem: parent.map(str::to_string),
             parent_vpath: None,
+        }
+    }
+
+    fn facts_with_weapon_template(
+        own: Option<bool>,
+        parent: Option<&str>,
+        weapon_template: Option<(&str, &str)>,
+    ) -> PackageFacts {
+        PackageFacts {
+            weapon_template: weapon_template.map(|(p, c)| (p.to_string(), c.to_string())),
+            ..facts(own, parent)
         }
     }
 
@@ -283,26 +394,38 @@ mod tests {
                 "primalitemweapongenericammoless",
                 facts(None, Some("primalitemweapongeneric")),
             ),
-            (
-                "primalitemweapongeneric",
-                facts(Some(true), Some("primalitem_base")),
-            ),
+            ("primalitemweapongeneric", facts(Some(true), Some("primalitem_base"))),
             (
                 "primalitem_weaponstonepick",
                 facts(None, Some("primalitem_weaponbasepick")),
             ),
             (
                 "primalitem_weaponbasepick",
-                facts(None, Some("primalitemweapongenericammoless")),
+                facts_with_weapon_template(
+                    None,
+                    Some("primalitemweapongenericammoless"),
+                    Some((
+                        "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStonePick",
+                        "WeapStonePick_C",
+                    )),
+                ),
+            ),
+            (
+                "primalitem_weaponmetalpick",
+                facts_with_weapon_template(
+                    None,
+                    Some("primalitem_weaponbasepick"),
+                    Some((
+                        "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMetalPick",
+                        "WeapMetalPick_C",
+                    )),
+                ),
             ),
             (
                 "primalitemarmor_clothshirt",
                 facts(None, Some("primalitemarmor_baseshirt")),
             ),
-            (
-                "primalitemarmor_baseshirt",
-                facts(Some(true), Some("primalitem_base")),
-            ),
+            ("primalitemarmor_baseshirt", facts(Some(true), Some("primalitem_base"))),
             (
                 "primalitemconsumable_waterskincraftable",
                 facts(None, Some("primalitemconsumableeatable_watercontainer")),
@@ -382,6 +505,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn weapon_template_inherited_from_parent() {
+        let mut read = synthetic_reader();
+        assert_eq!(
+            resolve_weapon_template_with("PrimalItem_WeaponStonePick_C", None, &mut read),
+            Some((
+                "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStonePick".to_string(),
+                "WeapStonePick_C".to_string(),
+            ))
+        );
+    }
+
+    #[test]
+    fn weapon_template_child_override_wins_over_parent() {
+        let mut read = synthetic_reader();
+        assert_eq!(
+            resolve_weapon_template_with("PrimalItem_WeaponMetalPick_C", None, &mut read),
+            Some((
+                "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMetalPick".to_string(),
+                "WeapMetalPick_C".to_string(),
+            ))
+        );
+    }
+
+    #[test]
+    fn non_weapon_classes_have_no_weapon_template() {
+        let mut read = synthetic_reader();
+        assert_eq!(
+            resolve_weapon_template_with("PrimalItemArmor_ClothShirt_C", None, &mut read),
+            None
+        );
+        let mut read = synthetic_reader();
+        assert_eq!(
+            resolve_weapon_template_with("PrimalItemConsumable_WaterskinCraftable_C", None, &mut read),
+            None
+        );
+        let mut read = synthetic_reader();
+        assert_eq!(
+            resolve_weapon_template_with("PrimalItem_DoesNotExist_C", None, &mut read),
+            None
+        );
+    }
+
     /// Real cooked-asset proof (skipped when no content tree is provided, like the
     /// `ark-package` stock-sample test): `OPENARK_CONTENT_DIR` points at `ShooterGame/Content`.
     #[test]
@@ -413,22 +579,15 @@ mod tests {
                 "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_WaterskinCraftable",
             ),
         ] {
-            cache
-                .stem_to_vpath
-                .insert(stem.to_string(), vpath.to_string());
+            cache.stem_to_vpath.insert(stem.to_string(), vpath.to_string());
         }
-        assert_eq!(
-            cache.use_item_stats("PrimalItem_WeaponSpyglass_C"),
-            Some(false)
-        );
-        assert_eq!(
-            cache.use_item_stats("PrimalItem_WeaponStonePick_C"),
-            Some(true)
-        );
-        assert_eq!(
-            cache.use_item_stats("PrimalItemArmor_ClothShirt_C"),
-            Some(true)
-        );
+        assert_eq!(cache.use_item_stats("PrimalItem_WeaponSpyglass_C"), Some(false));
+        assert_eq!(cache.use_item_stats("PrimalItem_WeaponStonePick_C"), Some(true));
+        let pick_template = cache
+            .weapon_template("PrimalItem_WeaponStonePick_C")
+            .expect("cooked WeaponTemplate for StonePick");
+        assert_eq!(pick_template.1, "WeapStonePick_C");
+        assert_eq!(cache.use_item_stats("PrimalItemArmor_ClothShirt_C"), Some(true));
         assert_eq!(
             cache.use_item_stats("PrimalItemConsumable_WaterskinCraftable_C"),
             Some(false)
