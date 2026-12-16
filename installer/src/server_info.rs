@@ -22,6 +22,9 @@ pub struct Info {
     pub locked: bool,
     /// Stream origin advertised via A2S_RULES `ARKSTREAM_s`, when the server sends one.
     pub origin: Option<ark_contracts::stream_origin::StreamOriginAdvertisement>,
+    /// Workshop mods advertised via A2S_RULES `MOD<n>_s` in the same reply
+    /// (seeded from the on-disk cache so repeat views paint at once).
+    pub mods: Vec<steam_content::modcache::AdvertisedMod>,
 }
 
 fn take_string<'a>(data: &mut &'a [u8]) -> Option<&'a str> {
@@ -56,22 +59,45 @@ fn parse(packet: &[u8], ping: u128) -> Option<Info> {
         locked: fixed[7] != 0,
         ping,
         origin: None,
+        mods: Vec::new(),
     })
 }
 /// Extracts the validated `ARKSTREAM_s` advertisement from a single A2S_RULES reply:
 /// `\xff\xff\xff\xffE`, a little-endian rule count, then that many null-terminated
 /// key/value string pairs. Truncated replies simply yield `None`.
-fn parse_rules_origin(packet: &[u8]) -> Option<StreamOriginAdvertisement> {
-    let mut data = packet.strip_prefix(b"\xff\xff\xff\xffE")?.get(2..)?;
-    loop {
-        let key = take_string(&mut data)?;
-        let value = take_string(&mut data)?;
-        if key.eq_ignore_ascii_case(STEAM_A2S_STREAM_ORIGIN_KEY) {
-            if let Some(origin) = StreamOriginAdvertisement::decode_payload(value) {
-                return Some(origin);
+/// Single pass over one A2S_RULES reply extracting BOTH the stream origin
+/// (`ARKSTREAM_s`) and the advertised workshop mods (`MOD<n>_s`), so the
+/// Servers tab never throws away the mod list it already downloaded.
+/// Truncation yields whatever was fully parsed before it.
+pub(crate) fn parse_rules(
+    packet: &[u8],
+) -> (Option<StreamOriginAdvertisement>, Vec<steam_content::modcache::AdvertisedMod>) {
+    use steam_content::modcache::AdvertisedMod;
+    let Some(mut data) = packet.strip_prefix(b"\xff\xff\xff\xffE").and_then(|d| d.get(2..)) else {
+        return (None, Vec::new());
+    };
+    let mut origin = None;
+    let mut mods: Vec<AdvertisedMod> = Vec::new();
+    while let (Some(key), Some(value)) = (take_string(&mut data), take_string(&mut data)) {
+        if origin.is_none() && key.eq_ignore_ascii_case(STEAM_A2S_STREAM_ORIGIN_KEY) {
+            origin = StreamOriginAdvertisement::decode_payload(value);
+            continue;
+        }
+        let k = key.to_ascii_uppercase();
+        if k.starts_with("MOD") && k.ends_with("_S") && k[3..k.len() - 2].chars().all(|c| c.is_ascii_digit()) {
+            let (id_s, hash) = value.split_once(':').unwrap_or((value, ""));
+            if let Some(id) = id_s.parse::<u64>().ok().filter(|&id| id > 0) {
+                if !mods.iter().any(|m| m.id == id) {
+                    mods.push(AdvertisedMod::new(id, hash));
+                }
             }
         }
     }
+    (origin, mods)
+}
+
+fn parse_rules_origin(packet: &[u8]) -> Option<StreamOriginAdvertisement> {
+    parse_rules(packet).0
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -141,6 +167,21 @@ fn query_origin(sock: &UdpSocket, timeout: Duration) -> Option<StreamOriginAdver
     parse_rules_origin(&query_rules(sock, timeout)?)
 }
 
+/// One A2S_RULES round trip returning both origin and mods; the mods half is
+/// `None` when no reply arrived at all (so callers keep any cached seed).
+fn query_rules_both(
+    sock: &UdpSocket,
+    timeout: Duration,
+) -> (Option<StreamOriginAdvertisement>, Option<Vec<steam_content::modcache::AdvertisedMod>>) {
+    match query_rules(sock, timeout) {
+        Some(packet) => {
+            let (origin, mods) = parse_rules(&packet);
+            (origin, Some(mods))
+        }
+        None => (None, None),
+    }
+}
+
 /// Workshop mod ids an ASE server requires, from its `MOD<n>_s` rules (`"<id>:<hash>"`).
 /// Empty when the server has no mods or does not answer.
 pub fn query_server_mods(server: &Server) -> Vec<u64> {
@@ -163,23 +204,7 @@ fn parse_rules_mods(packet: &[u8]) -> Vec<u64> {
 }
 
 fn parse_rules_advertised(packet: &[u8]) -> Vec<steam_content::modcache::AdvertisedMod> {
-    use steam_content::modcache::AdvertisedMod;
-    let Some(mut data) = packet.strip_prefix(b"\xff\xff\xff\xffE").and_then(|d| d.get(2..)) else {
-        return Vec::new();
-    };
-    let mut mods = Vec::new();
-    while let (Some(key), Some(value)) = (take_string(&mut data), take_string(&mut data)) {
-        let k = key.to_ascii_uppercase();
-        if k.starts_with("MOD") && k.ends_with("_S") && k[3..k.len() - 2].chars().all(|c| c.is_ascii_digit()) {
-            let (id_s, hash) = value.split_once(':').unwrap_or((value, ""));
-            if let Some(id) = id_s.parse::<u64>().ok().filter(|&id| id > 0) {
-                if !mods.iter().any(|m: &AdvertisedMod| m.id == id) {
-                    mods.push(AdvertisedMod::new(id, hash));
-                }
-            }
-        }
-    }
-    mods
+    parse_rules(packet).1
 }
 
 /// `%LOCALAPPDATA%\OpenARK\server-mods-cache.json`: the last advertised mod
@@ -218,7 +243,7 @@ pub fn cached_server_mods(server: &Server) -> Vec<steam_content::modcache::Adver
     read_server_mods_cache().get(&server.key()).cloned().unwrap_or_default()
 }
 
-fn remember_server_mods(server: &Server, mods: &[steam_content::modcache::AdvertisedMod]) {
+pub fn remember_server_mods(server: &Server, mods: &[steam_content::modcache::AdvertisedMod]) {
     if mods.is_empty() {
         return;
     }
@@ -332,7 +357,9 @@ fn info_on(sock: &UdpSocket) -> Option<Info> {
 
 /// A2S_INFO only (see `info_on`); `origin` is always `None` in the result.
 pub fn query_info(server: &Server) -> Option<Info> {
-    info_on(&connect(server)?)
+    let mut info = info_on(&connect(server)?)?;
+    seed_cached_mods(server, &mut info);
+    Some(info)
 }
 
 /// A2S_RULES on its own socket, for running beside `query_info` in parallel
@@ -341,12 +368,37 @@ pub fn query_stream_origin(server: &Server) -> Option<StreamOriginAdvertisement>
     query_origin(&connect(server)?, RULES_TIMEOUT)
 }
 
+/// A2S_RULES on its own socket returning BOTH the advertised origin and the
+/// advertised mods from that single reply. The mods half is `None` when the
+/// server never answered A2S_RULES (keep any cached seed then).
+pub fn query_origin_and_mods(
+    server: &Server,
+) -> (Option<StreamOriginAdvertisement>, Option<Vec<steam_content::modcache::AdvertisedMod>>) {
+    let Some(sock) = connect(server) else {
+        return (None, None);
+    };
+    query_rules_both(&sock, RULES_TIMEOUT)
+}
+
+/// Seed `info.mods` from the on-disk cache when nothing fresher is known, so
+/// repeat views paint the mod-count badge instantly.
+pub fn seed_cached_mods(server: &Server, info: &mut Info) {
+    if info.mods.is_empty() {
+        info.mods = cached_server_mods(server);
+    }
+}
+
 pub fn query(server: &Server) -> Option<Info> {
     let sock = connect(server)?;
     let mut info = info_on(&sock)?;
-    // Best-effort origin discovery: a rules timeout or missing advertisement
-    // leaves the successful info untouched.
-    info.origin = query_origin(&sock, RULES_TIMEOUT);
+    seed_cached_mods(server, &mut info);
+    // Best-effort origin+mods discovery from a single A2S_RULES reply: a
+    // rules timeout leaves the successful info (and its cached seed) intact.
+    let (origin, mods) = query_rules_both(&sock, RULES_TIMEOUT);
+    info.origin = origin;
+    if let Some(mods) = mods {
+        info.mods = mods;
+    }
     Some(info)
 }
 pub fn age(when: u64) -> String {
@@ -577,6 +629,40 @@ mod tests {
                 steam_content::modcache::AdvertisedMod::new(1967741708, "F29891664D0537B7ADDA19BEC378A1BC"),
             ]
         );
+    }
+
+    #[test]
+    fn single_pass_rules_parse_returns_both_origin_and_mods() {
+        // One reply carrying origin + two mods + decoys: both halves survive.
+        let origin = sample_origin();
+        let mut pairs = vec![
+            ("HASACTIVEMODS_i".to_string(), "1".to_string()),
+            ("MOD0_s".to_string(), "1404697612:AAAA1111".to_string()),
+            (STEAM_A2S_STREAM_ORIGIN_KEY.to_string(), origin.encode_payload()),
+            ("MOD1_s".to_string(), "1967741708:BBBB2222".to_string()),
+            ("MOD2_s".to_string(), "1404697612:DUP".to_string()),
+        ];
+        let mut packet = b"\xff\xff\xff\xffE".to_vec();
+        packet.extend_from_slice(&(pairs.len() as u16).to_le_bytes());
+        for (k, v) in pairs.drain(..) {
+            packet.extend_from_slice(k.as_bytes());
+            packet.push(0);
+            packet.extend_from_slice(v.as_bytes());
+            packet.push(0);
+        }
+        let (found_origin, mods) = parse_rules(&packet);
+        assert_eq!(found_origin, Some(origin));
+        assert_eq!(
+            mods,
+            vec![
+                steam_content::modcache::AdvertisedMod::new(1404697612, "AAAA1111"),
+                steam_content::modcache::AdvertisedMod::new(1967741708, "BBBB2222"),
+            ]
+        );
+        // The wrappers agree with the single pass, and junk yields nothing.
+        assert_eq!(parse_rules_origin(&packet), Some(sample_origin()));
+        assert_eq!(parse_rules_advertised(&packet), mods);
+        assert_eq!(parse_rules(b"junk"), (None, Vec::new()));
     }
 
     #[test]

@@ -147,13 +147,6 @@ pub(super) fn scrollbar_x(view_w: i32) -> i32 {
 pub(super) fn should_honor_close(_busy: bool, _installing: bool) -> bool {
     true
 }
-/// Proportional column boundary when the window widens/narrows.
-pub(super) fn scale_col(boundary: i32, view_w: i32) -> i32 {
-    if view_w <= 0 || BASE_W <= 0 {
-        return boundary;
-    }
-    boundary * view_w / BASE_W
-}
 /// Posted by job threads as soon as they finish, so results paint at once
 /// instead of waiting for the next 250 ms WM_TIMER poll (kept as a backstop).
 pub(super) const WM_JOB_DONE: u32 = 0x0400 + 42;
@@ -361,15 +354,112 @@ impl AppState {
             // capture in paint waits for jobs to drain -> servers/mods hung
             // forever while home exited in 1s. Seed deterministic state instead.
             state.lib.tab = if args.screenshot_tab == 4 { 1 } else { args.screenshot_tab.min(2) };
+            if state.lib.tab == 1 {
+                // Realistic online cluster rows: Tiny origin, 8 advertised
+                // mods, one locked — the rich ServerCard at a glance.
+                let origin = ark_contracts::stream_origin::StreamOriginAdvertisement::new(
+                    "https://play.ark.noisemakerjon.com",
+                    0x0123_4567_89ab_cdef,
+                    &["texwire", "zstd"],
+                    true,
+                );
+                let mods: Vec<steam_content::modcache::AdvertisedMod> = (0..8u64)
+                    .map(|i| steam_content::modcache::AdvertisedMod::new(1404697612 + i * 7919, "ABCD1234"))
+                    .collect();
+                for server in launcher::cluster() {
+                    state.lib.queried.insert(server.key());
+                    state.lib.info.insert(
+                        server.key(),
+                        crate::server_info::Info {
+                            map: server.map.clone(),
+                            players: 0,
+                            max: 10,
+                            ping: 24,
+                            locked: true,
+                            origin: origin.clone(),
+                            mods: mods.clone(),
+                        },
+                    );
+                }
+                state.lib.selected_server = Some(launcher::cluster()[0].key());
+                state.lib.pending = 0;
+            }
             if args.screenshot_tab == 2 || args.screenshot_tab == 3 {
                 if state.lib.mods.is_empty() {
-                    state.lib.mods = (0..12u64)
-                        .map(|id| crate::workshop::Mod {
-                            id: 1000 + id,
-                            name: format!("Sample mod {id}"),
+                    let mut seeded = vec![
+                        crate::workshop::Mod {
+                            id: 731_604_497,
+                            name: "Structures Plus".into(),
+                            bytes: 142_000_000,
+                            download_bytes: 142_000_000,
+                            installed: true,
+                            downloaded: true,
+                            updated: 1_709_251_200,
+                            published: 1_577_836_800,
+                            subscribers: 1_240_000,
+                            favorites: 45_000,
+                            categories: "Building · Structures".into(),
+                            summary: "Fences, foundations and ceilings that snap and stack the way they should.".into(),
                             ..Default::default()
-                        })
-                        .collect();
+                        },
+                        crate::workshop::Mod {
+                            id: 1_761_673_897,
+                            name: "Dino Storage v2".into(),
+                            bytes: 68_000_000,
+                            download_bytes: 68_000_000,
+                            installed: true,
+                            downloaded: true,
+                            outdated: true,
+                            updated: 1_609_459_200,
+                            published: 1_536_355_200,
+                            subscribers: 892_000,
+                            favorites: 31_000,
+                            categories: "Storage · QoL".into(),
+                            summary: "Store, search and retrieve your dinos from a single terminal.".into(),
+                            ..Default::default()
+                        },
+                        crate::workshop::Mod {
+                            id: 1_320_930_664,
+                            name: "Awesome SpyGlass".into(),
+                            bytes: 0,
+                            download_bytes: 12_000_000,
+                            downloaded: true,
+                            updated: 1_704_067_200,
+                            published: 1_503_494_400,
+                            subscribers: 2_100_000,
+                            favorites: 88_000,
+                            categories: "UI · QoL".into(),
+                            summary: "See a creature's stats, harvest yields and aggression at a glance.".into(),
+                            ..Default::default()
+                        },
+                    ];
+                    let extra: [(&str, u64, u64, u64, bool, bool); 9] = [
+                        ("Classic Flyers", 33_000_000, 33_000_000, 980_000, true, true),
+                        ("Stackable Items", 8_500_000, 8_500_000, 1_540_000, true, true),
+                        ("Pugnacia Dinos", 210_000_000, 210_000_000, 640_000, false, false),
+                        ("Super SpyGlass", 21_000_000, 21_000_000, 720_000, true, false),
+                        ("Utilities Plus", 45_000_000, 45_000_000, 310_000, false, false),
+                        ("No Tame Level Cap", 1_200_000, 1_200_000, 260_000, true, true),
+                        ("Arkoteque", 96_000_000, 96_000_000, 180_000, false, false),
+                        ("Editableini", 3_400_000, 3_400_000, 95_000, true, false),
+                        ("Mega Structures", 305_000_000, 305_000_000, 54_000, false, false),
+                    ];
+                    for (i, (name, bytes, download, subs, installed, downloaded)) in extra.iter().enumerate() {
+                        seeded.push(crate::workshop::Mod {
+                            id: 2_000_000_000 + i as u64 * 104_729,
+                            name: (*name).into(),
+                            bytes: if *downloaded { *bytes } else { 0 },
+                            download_bytes: *download,
+                            installed: *installed,
+                            downloaded: *downloaded,
+                            updated: 1_704_067_200 - i as u64 * 2_592_000,
+                            published: 1_503_494_400 + i as u64 * 5_184_000,
+                            subscribers: *subs,
+                            categories: "QoL".into(),
+                            ..Default::default()
+                        });
+                    }
+                    state.lib.mods = seeded;
                     state.lib.mod_total = Some(12);
                 }
             }
@@ -1357,8 +1447,6 @@ mod tests {
         assert_eq!(list_bottom(900), 814);
         assert_eq!(list_view_height(900), 580);
         assert_eq!(scrollbar_x(800), 786);
-        assert_eq!(scale_col(542, 800), 774);
-        assert_eq!(scale_col(542, BASE_W), 542);
         // Tiny window clamps to a usable minimum, never negative.
         assert!(list_view_height(200) >= ROW_H);
         assert!(scrollbar_x(120) > 0);

@@ -694,8 +694,19 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                                     s.pending_confirm = None;
                                 }
                                 ControlId::SyncGameFiles => s.start_sync_job(),
-                                // Stage 137 compat ids: wired in Servers/Mods overhaul.
-                                ControlId::ServerFilter(_) | ControlId::ModFilter(_) | ControlId::ModSort => {}
+                                ControlId::ServerFilter(n) => {
+                                    s.lib.server_filter = n.min(2);
+                                    s.lib.tiny_only = n == 1;
+                                    s.lib.scroll_px = 0;
+                                }
+                                ControlId::ModFilter(n) => {
+                                    s.lib.mod_filter = n.min(2);
+                                    s.lib.scroll_px = 0;
+                                }
+                                ControlId::ModSort => {
+                                    s.lib.mod_sort = (s.lib.mod_sort + 1) % 3;
+                                    s.lib.scroll_px = 0;
+                                }
                                 ControlId::Details(i) => {
                                     s.lib.detail = Some(i);
                                     s.queue_mod_extras();
@@ -734,6 +745,7 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                                         s.load_browser();
                                     } else {
                                         s.lib.tiny_only = !s.lib.tiny_only;
+                                        s.lib.server_filter = if s.lib.tiny_only { 1 } else { 0 };
                                     }
                                 }
                                 ControlId::Sort => {

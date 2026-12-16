@@ -21,6 +21,12 @@ pub(super) struct Library {
     pub typing: bool,
     pub local_only: bool,
     pub server_sort: u8,
+    /// Servers segmented filter: 0 All | 1 Tiny | 2 OpenARK (mirrors tiny_only).
+    pub server_filter: u8,
+    /// Mods segmented filter: 0 All | 1 Installed | 2 Updates.
+    pub mod_filter: u8,
+    /// Mod sort cycle: 0 Popular | 1 Name | 2 Updated.
+    pub mod_sort: u8,
     pub tiny_only: bool,
     pub loading: bool,
     /// A follow-up Steam batch is being fetched and appended.
@@ -81,6 +87,9 @@ impl Default for Library {
             typing: false,
             local_only: false,
             server_sort: 0,
+            server_filter: 0,
+            mod_filter: 0,
+            mod_sort: 0,
             tiny_only: false,
             loading: false,
             loading_more: false,
@@ -168,7 +177,12 @@ pub(super) enum Event {
     Server(u64, String, Option<Info>, Option<JoinHandle<Event>>),
     /// Tiny origin discovered on its own slower A2S_RULES round trip, after
     /// the row already filled in from A2S_INFO.
-    Origin(u64, String, Option<ark_contracts::stream_origin::StreamOriginAdvertisement>),
+    Origin(
+        u64,
+        String,
+        Option<ark_contracts::stream_origin::StreamOriginAdvertisement>,
+        Option<Vec<steam_content::modcache::AdvertisedMod>>,
+    ),
     /// Thumbnail paths fetched in the background for the visible rows,
     /// plus every id that was requested (so failures also clear pending).
     Thumbnails(Vec<u64>, Vec<(u64, std::path::PathBuf)>),
@@ -223,7 +237,10 @@ impl AppState {
                     let origin_server = server.clone();
                     let key2 = key.clone();
                     let origin_job = std::thread::spawn(move || {
-                        let origin = crate::server_info::query_stream_origin(&origin_server);
+                        let (origin, mods) = crate::server_info::query_origin_and_mods(&origin_server);
+                        if let Some(fresh) = &mods {
+                            crate::server_info::remember_server_mods(&origin_server, fresh);
+                        }
                         if wake_hwnd != 0 {
                             unsafe {
                                 windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
@@ -234,7 +251,7 @@ impl AppState {
                                 );
                             }
                         }
-                        Event::Origin(generation, key2, origin)
+                        Event::Origin(generation, key2, origin, mods)
                     });
                     Event::Server(
                         generation,
@@ -603,9 +620,12 @@ impl AppState {
                         }
                     }
                 }
-                Ok(Event::Origin(g, k, origin)) if g == self.lib.generation => {
+                Ok(Event::Origin(g, k, origin, mods)) if g == self.lib.generation => {
                     if let Some(v) = self.lib.info.get_mut(&k) {
                         v.origin = origin;
+                        if let Some(mods) = mods {
+                            v.mods = mods;
+                        }
                     }
                 }
                 Ok(Event::Thumbnails(requested, paths)) => {

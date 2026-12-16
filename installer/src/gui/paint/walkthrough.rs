@@ -1,6 +1,27 @@
 // Tiny Install walkthrough panel: one step at a time, with its action and Cancel.
 use super::super::tiny_walkthrough::{AppPresence, OWNERSHIP_HINT_AFTER, Step, Walkthrough};
+use super::super::ui::{ButtonStyle, Rect, UiCtx};
 use super::*;
+
+/// Bottom-anchored action row: buttons sit just above the footer at any
+/// window height (the old fixed `vh - 200` stranded them mid-window on
+/// tall/resized windows). Returns (main, alt, cancel) rects.
+pub(super) fn walkthrough_actions(vw: i32, vh: i32, free_space: bool, has_action: bool) -> (Option<Rect>, Option<Rect>, Rect) {
+    let by = vh - 104;
+    let cancel = Rect::new(vw - 144, by, 120, 46);
+    if !has_action {
+        return (None, None, Rect::new(24, by, 120, 46));
+    }
+    if free_space {
+        (
+            Some(Rect::new(24, by, 200, 46)),
+            Some(Rect::new(236, by, 150, 46)),
+            cancel,
+        )
+    } else {
+        (Some(Rect::new(24, by, 250, 46)), None, cancel)
+    }
+}
 use std::sync::atomic::Ordering;
 
 /// Title, body and main button label for a step (`None` = no main button).
@@ -84,20 +105,9 @@ fn status(walk: &Walkthrough) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn paint(
-    g: *mut GpGraphics,
-    hdc: HDC,
-    dpi: u32,
-    walk: &Walkthrough,
-    section: HFONT,
-    bold: HFONT,
-    body: HFONT,
-    small: HFONT,
-    view_w: i32,
-    view_h: i32,
-    button: &mut impl FnMut(ControlId, i32, i32, i32, i32, &str, bool, bool),
-) {
+pub(super) fn paint(g: *mut GpGraphics, hdc: HDC, dpi: u32, walk: &Walkthrough, ui: &mut UiCtx, view_w: i32, view_h: i32) {
+    let theme = *ui.theme;
+    let fonts = *ui.fonts;
     let vw = view_w.max(320);
     let vh = view_h.max(360);
     let s = |n| sc(n, dpi);
@@ -110,26 +120,26 @@ pub(super) fn paint(
         Some((n, of)) => format!("TINY INSTALL  ·  STEP {n} OF {of}"),
         None => "TINY INSTALL".into(),
     };
-    text(small, MUTED, 24, 164, (vw - 160).max(120), 22, &header);
+    text(fonts.small, theme.muted, 24, 164, (vw - 160).max(120), 22, &header);
     // Step pills.
     if let Some((n, of)) = walk.step.number(walk.from_full) {
         for i in 1..=of as i32 {
-            let color = if i <= n as i32 { CYAN } else { 0xff334d58 };
+            let color = if i <= n as i32 { theme.accent } else { 0xff334d58 };
             unsafe { fill_round_rect(g, s(vw - 24 - of as i32 * 24 + (i - 1) * 24), s(172), s(18), s(6), s(3) as f32, color) };
         }
     }
-    text(section, if failed { GOLD } else { INK }, 24, 190, vw - 48, 34, title);
+    text(fonts.section, if failed { theme.warning } else { theme.ink }, 24, 190, vw - 48, 34, title);
     let note = match &walk.step {
         Step::Install { note: Some(n), .. } => Some(*n),
         _ => None,
     };
     let mut y = 232;
     if let Some(n) = note {
-        text(bold, CYAN, 24, y, vw - 48, 24, n);
+        text(fonts.bold, theme.accent, 24, y, vw - 48, 24, n);
         y += 30;
     }
     unsafe {
-        draw_text_wrapped(hdc, body, if failed { GOLD } else { INK }, &body_text, s(24), s(y), s(vw - 48), s(84));
+        draw_text_wrapped(hdc, fonts.body, if failed { theme.warning } else { theme.ink }, &body_text, s(24), s(y), s(vw - 48), s(84));
     }
     y += 92;
     let line = status(walk);
@@ -140,30 +150,60 @@ pub(super) fn paint(
         unsafe {
             fill_round_rect(g, s(24), s(y), s(vw - 48), s(10), s(5) as f32, 0xff1b3540);
             if frac > 0.0 {
-                fill_round_rect(g, s(24), s(y), s(((vw - 48) as f64 * frac) as i32).max(s(10)), s(10), s(5) as f32, CYAN);
+                fill_round_rect(g, s(24), s(y), s(((vw - 48) as f64 * frac) as i32).max(s(10)), s(10), s(5) as f32, theme.accent);
             }
         }
         y += 18;
     }
     if !line.is_empty() {
-        text(small, MUTED, 24, y, vw - 48, 24, &line);
+        text(fonts.small, theme.muted, 24, y, vw - 48, 24, &line);
     }
-    let by = vh - 200;
-    match (action, &walk.step) {
-        (Some(label), Step::FreeSpace { .. }) => {
-            button(ControlId::TinyWalkGo, 24, by, 200, 46, label, false, true);
-            button(ControlId::TinyWalkAlt, 236, by, 150, 46, "Keep both", true, true);
+    let free_space = matches!(walk.step, Step::FreeSpace { .. });
+    let (go_rect, alt_rect, cancel_rect) = walkthrough_actions(vw, vh, free_space, action.is_some());
+    match (action, go_rect, alt_rect) {
+        (Some(label), Some(go), Some(alt)) => {
+            ui.button(ControlId::TinyWalkGo, ButtonStyle::Secondary, go, label, true);
+            ui.button(ControlId::TinyWalkAlt, ButtonStyle::Primary, alt, "Keep both", true);
         }
-        (Some(label), _) => button(ControlId::TinyWalkGo, 24, by, 250, 46, label, true, true),
-        (None, _) => {}
+        (Some(label), Some(go), None) => {
+            ui.button(ControlId::TinyWalkGo, ButtonStyle::Primary, go, label, true);
+        }
+        _ => {}
     }
     // Path A's free-space step closes through "Keep both"; Tiny is already installed there.
     match walk.step {
         Step::FreeSpace { .. } => {}
-        Step::Ready { .. } => button(ControlId::TinyWalkCancel, vw - 144, by, 120, 46, "Close", false, true),
-        _ => {
-            let x = if action.is_some() { vw - 144 } else { 24 };
-            button(ControlId::TinyWalkCancel, x, by, 120, 46, "Cancel", false, true)
+        Step::Ready { .. } => {
+            ui.button(ControlId::TinyWalkCancel, ButtonStyle::Ghost, cancel_rect, "Close", true);
         }
+        _ => {
+            ui.button(ControlId::TinyWalkCancel, ButtonStyle::Ghost, cancel_rect, "Cancel", true);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn walkthrough_actions_anchor_to_bottom_at_any_height() {
+        for vh in [630, 760, 1000] {
+            let (go, alt, cancel) = walkthrough_actions(560, vh, false, true);
+            let go = go.expect("main action");
+            assert_eq!(go.bottom(), vh - 104 + 46, "buttons must hug the footer, not vh-200");
+            assert_eq!(go.y, vh - 104);
+            assert!(alt.is_none());
+            assert_eq!(cancel.bottom(), go.bottom());
+            assert!(cancel.x > go.right(), "cancel overlaps main action");
+            let (go2, alt2, _) = walkthrough_actions(560, vh, true, true);
+            assert!(alt2.is_some_and(|a| a.x >= go2.unwrap().right()));
+            let (none, _, cancel3) = walkthrough_actions(560, vh, false, false);
+            assert!(none.is_none());
+            assert_eq!(cancel3.x, 24);
+        }
+        // Wider window: same bottom anchor, no overlap.
+        let (go, _, cancel) = walkthrough_actions(900, 760, false, true);
+        assert!(cancel.x > go.unwrap().right());
     }
 }
