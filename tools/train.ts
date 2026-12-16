@@ -168,8 +168,9 @@ export async function withTimeout<T>(p: Promise<T>, ms: number, label: string): 
  */
 export function trainChildEnv(root: string): Record<string, string> {
   const env: Record<string, string> = { ARK_LIVE_MAIN_WS: "1" };
-  const ct = join(root, "target");
-  if (!/^[a-zA-Z]:[\\/]/.test(ct) && !ct.includes("\\")) env.CARGO_TARGET_DIR = ct;
+  if (!/^[a-zA-Z]:[\\/]/.test(root) && !root.includes("\\")) {
+    env.CARGO_TARGET_DIR = `${root.replace(/\/+$/, "")}/target`;
+  }
   return env;
 }
 
