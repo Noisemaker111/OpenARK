@@ -69,7 +69,31 @@ pub enum DinoClusterClientEvent {
     UploadedDinosListing { keys: Vec<String> },
     UploadedCharactersListing { player_ids: Vec<u64> },
     ArkTributeLimits { no_tribute_downloads: bool, allow_element_transfer: bool },
+    /// Stage 150-B: mating completed this tick and laid a fertilized egg.
+    EggLaid { species: String },
+    /// Stage 150-B: an egg finished incubating and hatched into `dino_id`.
+    EggHatched { dino_id: u64, species: String },
+    /// Stage 150-B: live-bearing mating completed; gestation started.
+    GestationStarted { species: String, duration_secs: f32 },
+    /// Stage 150-B: gestation completed and a baby was born.
+    BabyBorn { dino_id: u64, species: String },
+    /// Stage 150-B: a baby reached adulthood (`BabyAge >= 1.0`).
+    BabyGrown { dino_id: u64 },
     Rejected { reason: String },
+}
+
+/// Incubation period all eggs tick against in [`DinoClusterRpcDispatcher::tick_breeding`].
+pub const EGG_INCUBATION_SECS: f32 = 3_600.0;
+/// Gestation period for live-bearing species in `tick_breeding`.
+pub const GESTATION_SECS: f32 = 3_600.0;
+/// Default incubator temperature (inside every stock egg's comfort band).
+pub const DEFAULT_INCUBATION_TEMP_C: f32 = 25.0;
+
+fn is_live_bearing(species_lower: &str) -> bool {
+    // Live-born mammals ride the gestation path; everything else lays eggs.
+    ["equus", "ovis", "megaloceros", "direbear", "dinopithecus", "thylacoleo"]
+        .iter()
+        .any(|m| species_lower.contains(m))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -80,6 +104,14 @@ pub struct DinoClusterRpcDispatcher {
     pub cluster: ClusterTransferService,
     pub arena: BossArena,
     pub imprint_params: ImprintParams,
+    /// Stage 150-B: fertilized eggs laid by mating, ticked every breeding step.
+    pub eggs: Vec<FertilizedEgg>,
+    /// Stage 150-B: in-progress gestations `(female_id, male_id, gestation)`.
+    pub gestations: Vec<(u64, u64, Gestation)>,
+    /// Seconds accumulated toward the next 1 Hz breeding step.
+    pub breeding_accum_secs: f32,
+    /// Incubator temperature for egg ticks; `<= 0` means the default band.
+    pub incubation_temp_c: f32,
 }
 
 fn reject(reason: DinoClusterError) -> Vec<DinoClusterClientEvent> {
@@ -97,12 +129,139 @@ impl DinoClusterRequest {
 
 impl DinoClusterRpcDispatcher {
     pub fn new(cluster: ClusterTransferService) -> Self {
-        Self { dinos: Vec::new(), pods: HashMap::new(), cryo_sickness_until: HashMap::new(), cluster, arena: BossArena::default(), imprint_params: ImprintParams::default() }
+        Self { dinos: Vec::new(), pods: HashMap::new(), cryo_sickness_until: HashMap::new(), cluster, arena: BossArena::default(), imprint_params: ImprintParams::default(), eggs: Vec::new(), gestations: Vec::new(), breeding_accum_secs: 0.0, incubation_temp_c: DEFAULT_INCUBATION_TEMP_C }
     }
     pub fn add_dino(&mut self, d: DinoRecord) { self.dinos.push(d); }
     pub fn add_pod(&mut self, p: Cryopod) { self.pods.insert(p.id, p); }
     pub fn dino(&self, id: u64) -> Option<&DinoRecord> { self.dinos.iter().find(|d| d.id == id) }
     pub fn dino_mut(&mut self, id: u64) -> Option<&mut DinoRecord> { self.dinos.iter_mut().find(|d| d.id == id) }
+
+    fn next_baby_id(&self) -> u64 {
+        self.dinos.iter().map(|d| d.id).max().unwrap_or(0).saturating_add(1).max(1)
+    }
+
+    /// Stage 150-B: one 1 Hz breeding step — mating progress for enabled pairs,
+    /// egg incubation/gestation, baby maturation, cryopod charge decay, and
+    /// cryo-sickness expiry. Accumulates `dt` internally and returns early
+    /// (no events) until a full second has accumulated.
+    pub fn tick_breeding(&mut self, dt: f32, now: f64) -> Vec<DinoClusterClientEvent> {
+        if dt <= 0.0 {
+            return Vec::new();
+        }
+        self.breeding_accum_secs += dt;
+        if self.breeding_accum_secs < 1.0 {
+            return Vec::new();
+        }
+        let step = self.breeding_accum_secs;
+        self.breeding_accum_secs = 0.0;
+        let mut events = Vec::new();
+        let mut rng = ark_gameplay::DeterministicRng::new(now.to_bits() ^ (self.dinos.len() as u64).wrapping_mul(0x9E37_79B9));
+        let cfg = MatingConfig::default();
+
+        // --- Mating: enabled females advance with an enabled same-species male.
+        let female_idxs: Vec<usize> = self
+            .dinos
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.sex == Sex::Female && d.enable_mating && !d.neutered && !d.is_baby && d.tamed)
+            .map(|(i, _)| i)
+            .collect();
+        for fi in female_idxs {
+            let species = self.dinos[fi].species.clone();
+            let male_idx = self.dinos.iter().position(|d| {
+                d.sex == Sex::Male && d.species == species && d.enable_mating && !d.neutered && !d.is_baby && d.tamed
+            });
+            let Some(mi) = male_idx else { continue };
+            if mi == fi {
+                continue;
+            }
+            let (f_id, m_id) = (self.dinos[fi].id, self.dinos[mi].id);
+            let oviparous = !is_live_bearing(&species.to_ascii_lowercase());
+            let (a, b) = if fi < mi {
+                let (l, r) = self.dinos.split_at_mut(mi);
+                (&mut l[fi], &r[0])
+            } else {
+                let (l, r) = self.dinos.split_at_mut(fi);
+                (&mut r[0], &l[mi])
+            };
+            let (female, male_ref) = (a, b);
+            let male: &DinoRecord = male_ref;
+            match tick_mating(female, male, step, now, &cfg, oviparous, GESTATION_SECS, &mut rng) {
+                Ok(MatingOutcome::EggReady(egg)) => {
+                    events.push(DinoClusterClientEvent::EggLaid { species: egg.species.clone() });
+                    self.eggs.push(egg);
+                }
+                Ok(MatingOutcome::GestationStarted { duration_secs }) => {
+                    events.push(DinoClusterClientEvent::GestationStarted { species, duration_secs });
+                    self.gestations.push((f_id, m_id, Gestation::new(duration_secs)));
+                }
+                Ok(MatingOutcome::InProgress { .. }) | Err(_) => {}
+            }
+        }
+
+        // --- Incubation: in-band eggs progress; out-of-band eggs decay/spoil.
+        let temp = if self.incubation_temp_c > 0.0 { self.incubation_temp_c } else { DEFAULT_INCUBATION_TEMP_C };
+        let mut i = 0;
+        while i < self.eggs.len() {
+            let hatched = self.eggs[i].tick_incubation(step, temp, EGG_INCUBATION_SECS, 1.0, 0.01);
+            if self.eggs[i].spoiled {
+                self.eggs.remove(i);
+                continue;
+            }
+            if hatched {
+                let egg = self.eggs.remove(i);
+                let baby_id = self.next_baby_id();
+                let mut baby = egg.hatch(baby_id, &mut rng);
+                // Hatch at the mother's transform when she is still tracked.
+                if let Some(mother) = self.dinos.iter().find(|d| d.species == egg.species && d.sex == Sex::Female && d.owner_player_id == egg.owner_player_id) {
+                    baby.location = mother.location;
+                    baby.rotation = mother.rotation;
+                }
+                events.push(DinoClusterClientEvent::EggHatched { dino_id: baby_id, species: baby.species.clone() });
+                self.dinos.push(baby);
+                continue;
+            }
+            i += 1;
+        }
+
+        // --- Gestation → BabyBorn.
+        let mut g = 0;
+        while g < self.gestations.len() {
+            let (f_id, m_id, gest) = &mut self.gestations[g];
+            if gest.tick(step, 1.0) {
+                let (fid, mid) = (*f_id, *m_id);
+                self.gestations.remove(g);
+                if let (Some(mother), Some(father)) = (self.dino(fid).cloned(), self.dino(mid).cloned()) {
+                    let baby_id = self.next_baby_id();
+                    let mut baby = DinoRecord::baby(baby_id, mother.species.clone(), Sex::Female, &mother, &father, &mut rng);
+                    baby.location = mother.location;
+                    baby.rotation = mother.rotation;
+                    events.push(DinoClusterClientEvent::BabyBorn { dino_id: baby_id, species: baby.species.clone() });
+                    self.dinos.push(baby);
+                }
+                continue;
+            }
+            g += 1;
+        }
+
+        // --- Baby maturation.
+        let mature_secs = self.imprint_params.total_maturation_time.max(1.0);
+        for dino in &mut self.dinos {
+            if dino.is_baby && tick_baby_age(dino, step, mature_secs, 1.0) {
+                events.push(DinoClusterClientEvent::BabyGrown { dino_id: dino.id });
+            }
+        }
+
+        // --- Cryopods: charge decays outside a cryofridge.
+        for pod in self.pods.values_mut() {
+            pod.tick_charge(f64::from(step), false);
+        }
+
+        // --- Cryo sickness lapses.
+        self.cryo_sickness_until.retain(|_, until| *until > now);
+
+        events
+    }
 
     pub fn handle(&mut self, req: DinoClusterRequest) -> Vec<DinoClusterClientEvent> {
         match req {
@@ -295,6 +454,45 @@ mod tests {
         svc.handle(DinoClusterRequest::SetArkTributeLimits { no_tribute_downloads: false, allow_element_transfer: true });
         let ev = svc.handle(DinoClusterRequest::DownloadDino { key: "k".into(), now: 1.0 });
         assert_eq!(ev, vec![DinoClusterClientEvent::DownloadedDino { key: "k".to_string(), dino_id: 1 }]);
+    }
+
+    #[test]
+    fn tick_breeding_hatches_ages_and_drains_cryopod() {
+        let mut svc = DinoClusterRpcDispatcher::new(ClusterTransferService::default());
+        // Near-hatch egg incubates to a baby on the 1 Hz breeding step.
+        svc.eggs.push(FertilizedEgg {
+            species: "Rex_C".into(),
+            sex: Sex::Female,
+            incubation_progress: 0.9999,
+            health: 1.0,
+            temp_min: 20.0,
+            temp_max: 30.0,
+            mother_wild_points: [0; 12],
+            father_wild_points: [0; 12],
+            mother_colors: [0; 6],
+            father_colors: [0; 6],
+            owner_player_id: 7,
+            tribe_id: 3,
+            spoiled: false,
+        });
+        // Baby matures; cryopod charge drains outside a cryofridge.
+        let mut baby = rex(9);
+        baby.is_baby = true;
+        baby.baby_age = 0.999;
+        baby.sex = Sex::Male;
+        svc.add_dino(baby);
+        svc.imprint_params.total_maturation_time = 10.0;
+        svc.add_pod(Cryopod::new(5, 7));
+        let charge0 = svc.pods[&5].charge_remaining_secs;
+        let ev = svc.tick_breeding(1.0, 10.0);
+        assert!(ev.iter().any(|e| matches!(e, DinoClusterClientEvent::EggHatched { species, .. } if species == "Rex_C")), "{ev:?}");
+        assert!(svc.dinos.iter().any(|d| d.species == "Rex_C" && d.is_baby), "hatched rex baby tracked");
+        assert!(ev.iter().any(|e| matches!(e, DinoClusterClientEvent::BabyGrown { dino_id: 9 })), "baby reached adulthood: {ev:?}");
+        assert!(!svc.dino(9).unwrap().is_baby);
+        assert!(svc.pods[&5].charge_remaining_secs < charge0, "cryopod charge decayed");
+        // Sub-second ticks accumulate instead of stepping every call.
+        let ev = svc.tick_breeding(0.25, 11.0);
+        assert!(ev.is_empty(), "no breeding step below 1 Hz: {ev:?}");
     }
 
     #[test]

@@ -38,7 +38,10 @@ use ark_gameplay::inventory::PrimalItem;
 use ark_gameplay::inventory_ops::FullInventory;
 use ark_gameplay::status::{CharacterStatus, STAT_COUNT, StatMultipliers, StatusSpeciesDefaults};
 use ark_gameplay::structures::{Structure, StructureId, StructureMaterial, TribeGovernance, TribeRegistry};
-use ark_gameplay::structures_full::{Bed, BedKind, Turret, TurretKind};
+use ark_gameplay::structures_full::{
+    Bed, BedKind, FireDecision, GeneratorKind, PowerNetwork, PowerNode, PowerNodeKind, Turret,
+    TurretKind, TurretTarget, WaterNetwork, WaterNode, WaterNodeKind,
+};
 use ark_mods_runtime::profiles::{ArkProfile, ArkTribe, StrProperty, StrProps};
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::replayout::PropValue;
@@ -1135,6 +1138,7 @@ pub fn tick_event_target_connections(net: &NetworkRuntime, ev: &OutboundClientEv
             // Stage 88.58: weapon/projectile/explosion/grapple feedback is
             // multicast to every joined (nearby) client, not just the actor.
             CombatClientEvent::WeaponFiredMulticast { .. }
+            | CombatClientEvent::TurretFired { .. }
             | CombatClientEvent::ProjectileSpawned { .. }
             | CombatClientEvent::Explosion { .. }
             | CombatClientEvent::C4Detonated { .. }
@@ -1156,6 +1160,8 @@ pub fn tick_event_target_connections(net: &NetworkRuntime, ev: &OutboundClientEv
             | CombatClientEvent::Respawned { player }
             | CombatClientEvent::LevelUpApplied { player, .. }
             | CombatClientEvent::ReloadStarted { player, .. }
+            | CombatClientEvent::AmmoUpdated { player, .. }
+            | CombatClientEvent::BuffExpired { target: player, .. }
             | CombatClientEvent::ReloadCompleted { player, .. }
             | CombatClientEvent::DeathBagSpawned { owner: player, .. }
             | CombatClientEvent::CorpseSpawned { owner: player }
@@ -1529,6 +1535,9 @@ fn emit_structure(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid,
         StructureClientEvent::PinSet { structure_id } => notify_text(net, connection_id, pc, &format!("pin set on structure {structure_id}")),
         StructureClientEvent::LockToggled { structure_id, locked } => notify_text(net, connection_id, pc, &format!("structure {structure_id} locked={locked}")),
         StructureClientEvent::TurretConfigUpdated { structure_id } => notify_text(net, connection_id, pc, &format!("turret {structure_id} config updated")),
+        StructureClientEvent::TurretWarning { structure_id, target_id, remaining_secs } => {
+            notify_text(net, connection_id, pc, &format!("turret {structure_id} warning target={target_id:?} {remaining_secs:.1}s"))
+        }
         StructureClientEvent::Renamed { structure_id, name } => notify_text(net, connection_id, pc, &format!("structure {structure_id} renamed to {name}")),
         StructureClientEvent::PinUnlocked { structure_id, player_id } => notify_text(net, connection_id, pc, &format!("structure {structure_id} unlocked by {player_id}")),
         StructureClientEvent::ActivationToggled { structure_id, active } => notify_text(net, connection_id, pc, &format!("structure {structure_id} activated={active}")),
@@ -1586,6 +1595,14 @@ fn emit_combat(net: &mut NetworkRuntime, connection_id: u32, guids: ark_server_n
             // Stock: ClientNotifyLevelUp(forChar Object, NewLevel Int).
             net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyLevelUp", &[PropValue::Object(char_guid), PropValue::Int32(*new_level)]).is_ok()
         }
+        CombatClientEvent::TurretFired { structure_id, target, damage, ammo_spent } => {
+            let loc = at(net, *target);
+            floating_text(net, connection_id, pc, loc, &format!("turret {structure_id} fired x{ammo_spent} at {target} for {damage:.0}"))
+        }
+        CombatClientEvent::AmmoUpdated { player, loaded_ammo, reserve_ammo } => {
+            notify_text(net, connection_id, pc, &format!("ammo {player}: clip={loaded_ammo} reserve={reserve_ammo}"))
+        }
+        CombatClientEvent::BuffExpired { target, class } => notify_text(net, connection_id, pc, &format!("buff expired on {target}: {class}")),
         CombatClientEvent::KnockedOut { target, .. } => notify_text(net, connection_id, pc, &format!("knocked out {target}")),
         CombatClientEvent::WokeUp { target } => notify_text(net, connection_id, pc, &format!("woke up {target}")),
         CombatClientEvent::ReloadCompleted { player, loaded_ammo } => notify_text(net, connection_id, pc, &format!("reload complete {player} ammo={loaded_ammo}")),
@@ -1688,8 +1705,532 @@ fn emit_dino_cluster(net: &mut NetworkRuntime, connection_id: u32, guids: ark_se
         DinoClusterClientEvent::DownloadedSurvivor { player_id, bytes } => notify_text(net, connection_id, pc, &format!("survivor {player_id} downloaded ({bytes} bytes)")),
         DinoClusterClientEvent::DownloadedItems { player_id, count } => notify_text(net, connection_id, pc, &format!("{count} items downloaded for {player_id}")),
         DinoClusterClientEvent::TransferredPlayerDownloaded { player_id } => notify_text(net, connection_id, pc, &format!("transferred player {player_id} downloaded")),
+        DinoClusterClientEvent::EggLaid { species } => notify_text(net, connection_id, pc, &format!("egg laid: {species}")),
+        DinoClusterClientEvent::EggHatched { dino_id, species } => notify_text(net, connection_id, pc, &format!("egg hatched: {species} #{dino_id}")),
+        DinoClusterClientEvent::GestationStarted { species, duration_secs } => {
+            notify_text(net, connection_id, pc, &format!("gestation started: {species} ({duration_secs:.0}s)"))
+        }
+        DinoClusterClientEvent::BabyBorn { dino_id, species } => notify_text(net, connection_id, pc, &format!("baby born: {species} #{dino_id}")),
+        DinoClusterClientEvent::BabyGrown { dino_id } => notify_text(net, connection_id, pc, &format!("dino #{dino_id} grown")),
         DinoClusterClientEvent::Rejected { .. } => false,
     }
+}
+
+/// Stage 150-B unified tick constants.
+///
+/// Damage resolved per unit of turret ammo through the audited
+/// [`ark_gameplay::combat_full::Combatant::apply_hit`] pipeline (armor, bone,
+/// torpor all apply); Heavy turrets spend 4 ammo/shot so they hit 4x harder.
+pub const TURRET_DAMAGE_PER_AMMO: f32 = 15.0;
+/// 1 Hz cadence for grid solves, spoilage, breeding, and decay.
+pub const SLOW_TICK_SECS: f32 = 1.0;
+/// Base crop growth period the water network advances against.
+pub const CROP_GROWTH_SECS: f32 = 3_600.0;
+const WATER_LINK_RADIUS_CM: f32 = 700.0;
+const GREENHOUSE_RADIUS_CM: f32 = 1_500.0;
+
+fn push_tick_event(out: &mut Vec<OutboundClientEvent>, live: &mut LiveDispatchers, tag: u32, ev: OutboundClientEvent) {
+    live.outbound.push_back((tag, ev.clone()));
+    out.push(ev);
+}
+
+fn inv_snapshot(inv: &FullInventory) -> HashMap<u64, (String, u32)> {
+    inv.inv
+        .items
+        .iter()
+        .chain(inv.inv.equipped.iter())
+        .map(|i| (i.id, (i.class_name.clone(), i.quantity)))
+        .collect()
+}
+
+/// Typed deltas between a pre-tick snapshot and the post-tick inventory:
+/// appeared stacks -> `ItemAdded`, vanished stacks -> `ItemRemoved`,
+/// quantity changes (spoilage decrements, merges) -> `ItemQuantityUpdated`.
+fn inv_diff_events(before: &HashMap<u64, (String, u32)>, inv: &FullInventory) -> Vec<InventoryClientEvent> {
+    let after = inv_snapshot(inv);
+    let mut ids: Vec<u64> = before.keys().chain(after.keys()).copied().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut evs = Vec::new();
+    for id in ids {
+        match (before.get(&id), after.get(&id)) {
+            (None, Some((class, qty))) => evs.push(InventoryClientEvent::ItemAdded {
+                id,
+                class: class.clone(),
+                quantity: *qty,
+            }),
+            (Some(_), None) => evs.push(InventoryClientEvent::ItemRemoved { id }),
+            (Some((_, q0)), Some((_, q1))) if q0 != q1 => {
+                evs.push(InventoryClientEvent::ItemQuantityUpdated { id, quantity: *q1 })
+            }
+            _ => {}
+        }
+    }
+    evs
+}
+
+impl LiveDispatchers {
+    /// Stage 150-B: the single unified live-subsystem tick. Steps, every call:
+    /// turret acquisition/fire against `live_targets` (real targeting/range/
+    /// warning/ammo rules in [`Turret::tick`]), combat reloads/projectiles/
+    /// combatant status-torper-buff ticks, breeding/incubation/baby/cryo
+    /// (self-cadenced inside `tick_breeding`), and crafting queues. At a 1 Hz
+    /// cadence (or immediately when `structures.grid_dirty`): electrical +
+    /// water BFS re-solve (generator fuel drain, powered consumers incl.
+    /// turrets/fridges, irrigation + greenhouse bonus) and container spoilage
+    /// (fridge 100x time when powered, bin 10x, dino 4x, player 1x — via the
+    /// inventory presets, gated on `container_active` for fridges).
+    ///
+    /// Every generated event is both queued on `self.outbound` (tag 0, or the
+    /// owning connection for player-inventory deltas) for
+    /// [`emit_queued_client_events`] and returned for callers/tests — callers
+    /// must emit through exactly one of those two paths, never both.
+    pub fn tick_all_subsystems(
+        &mut self,
+        world: &mut World,
+        dt_secs: f32,
+        world_time_secs: f64,
+        live_targets: &[TurretTarget],
+    ) -> Vec<OutboundClientEvent> {
+        let dt = if dt_secs.is_finite() && dt_secs > 0.0 { dt_secs } else { 0.0 };
+        let now = world_time_secs;
+        let mut out: Vec<OutboundClientEvent> = Vec::new();
+
+        // --- 1 Hz slow cadence (power/water solve + spoilage + decay). ---
+        self.structures.power_accum_secs += dt;
+        self.inventory.spoilage_accum_secs += dt;
+        let slow = self.structures.grid_dirty || self.structures.power_accum_secs >= SLOW_TICK_SECS;
+        let slow_dt = if slow {
+            let s = self.structures.power_accum_secs.max(dt).max(SLOW_TICK_SECS);
+            self.structures.power_accum_secs = 0.0;
+            self.inventory.spoilage_accum_secs = 0.0;
+            s
+        } else {
+            0.0
+        };
+        if slow {
+            self.solve_power_water_grids(world, slow_dt);
+            let _ = self.combat.tick_decay(now);
+        }
+
+        // --- Crafting queues (every call) + spoilage (1 Hz), per inventory. ---
+        let crafting_speed = self.inventory.crafting_speed_display;
+        let player_conns: Vec<u32> = self.inventories.keys().copied().collect();
+        for conn in player_conns {
+            let evs = {
+                let Some(inv) = self.inventories.get_mut(&conn) else { continue };
+                let before = inv_snapshot(inv);
+                if slow {
+                    inv.tick_spoilage(slow_dt, 1.0);
+                }
+                let (completed, _xp) = inv.tick_crafting(dt, crafting_speed);
+                let mut evs = inv_diff_events(&before, inv);
+                if completed > 0 {
+                    evs.push(InventoryClientEvent::CraftQueueUpdated {
+                        entries: inv.inv.craft_queue.len(),
+                    });
+                    evs.push(InventoryClientEvent::CraftCompleted { instant: false });
+                }
+                evs
+            };
+            for e in evs {
+                push_tick_event(&mut out, self, conn, OutboundClientEvent::Inventory(e));
+            }
+        }
+        let container_keys: Vec<ObjectId> = self.container_inventories.keys().copied().collect();
+        for key in container_keys {
+            let evs = {
+                let Some(inv) = self.container_inventories.get_mut(&key) else { continue };
+                let before = inv_snapshot(inv);
+                if slow {
+                    inv.tick_spoilage(slow_dt, 1.0);
+                }
+                let (completed, _xp) = inv.tick_crafting(dt, crafting_speed);
+                let mut evs = inv_diff_events(&before, inv);
+                if completed > 0 {
+                    evs.push(InventoryClientEvent::CraftQueueUpdated {
+                        entries: inv.inv.craft_queue.len(),
+                    });
+                    evs.push(InventoryClientEvent::CraftCompleted { instant: false });
+                }
+                evs
+            };
+            for e in evs {
+                push_tick_event(&mut out, self, 0, OutboundClientEvent::Inventory(e));
+            }
+        }
+
+        // --- Turrets (every call): fire decisions first, side effects after. ---
+        struct Shot {
+            structure_id: StructureId,
+            target: Option<u64>,
+            ammo_spent: i32,
+        }
+        let mut shots: Vec<Shot> = Vec::new();
+        let mut warnings: Vec<(StructureId, Option<u64>, f32)> = Vec::new();
+        for (sid, turret) in self.structures.turrets.iter_mut() {
+            let was_warning = turret.warning_remaining > 0.0;
+            match turret.tick(dt, live_targets) {
+                FireDecision::Fired { ammo_spent } => shots.push(Shot {
+                    structure_id: *sid,
+                    target: turret.current_target,
+                    ammo_spent,
+                }),
+                FireDecision::Warning { remaining_secs } if !was_warning => {
+                    warnings.push((*sid, turret.current_target, remaining_secs));
+                }
+                _ => {}
+            }
+        }
+        for (sid, target_id, remaining) in warnings {
+            let ev = crate::rpc_structures::StructureClientEvent::TurretWarning {
+                structure_id: sid,
+                target_id,
+                remaining_secs: remaining,
+            };
+            push_tick_event(&mut out, self, 0, OutboundClientEvent::Structure(ev));
+        }
+        for shot in shots {
+            let sid_u64 = u64::from(shot.structure_id);
+            let damage = TURRET_DAMAGE_PER_AMMO * shot.ammo_spent.max(1) as f32;
+            let target = shot.target.unwrap_or(0);
+            // Mirror the spent ammo out of a linked turret container inventory
+            // when one was hydrated (bullets for auto/heavy, element for tek).
+            let ammo_evs = self.drain_turret_container_ammo(world, shot.structure_id, shot.ammo_spent);
+            for e in ammo_evs {
+                push_tick_event(&mut out, self, 0, OutboundClientEvent::Inventory(e));
+            }
+            let evs = self.combat.apply_turret_hit(sid_u64, target, damage, shot.ammo_spent, now);
+            for e in evs {
+                push_tick_event(&mut out, self, 0, OutboundClientEvent::Combat(e));
+            }
+        }
+
+        // --- Breeding / incubation / babies / cryopods (self-cadenced 1 Hz). ---
+        for e in self.dinos.tick_breeding(dt, now) {
+            push_tick_event(&mut out, self, 0, OutboundClientEvent::DinoCluster(e));
+        }
+
+        // --- Combat: reloads, projectiles, torpor/buff/status ticks. ---
+        for e in self.combat.tick_reloads(now) {
+            push_tick_event(&mut out, self, 0, OutboundClientEvent::Combat(e));
+        }
+        for e in self.combat.tick_projectiles(dt, now) {
+            push_tick_event(&mut out, self, 0, OutboundClientEvent::Combat(e));
+        }
+        for e in self.combat.tick_combatants(dt, now) {
+            push_tick_event(&mut out, self, 0, OutboundClientEvent::Combat(e));
+        }
+
+        self.events_emitted += out.len() as u64;
+        out
+    }
+
+    /// Drains `ammo_spent` rounds from the container inventory linked to a
+    /// turret structure (outer == turret object, or the container keyed by the
+    /// turret object itself); a no-op when no linked container was hydrated
+    /// (the turret's own `ammo` count, already decremented by `Turret::tick`,
+    /// is then the authoritative round count).
+    fn drain_turret_container_ammo(&mut self, world: &World, turret_sid: StructureId, ammo_spent: i32) -> Vec<InventoryClientEvent> {
+        if ammo_spent <= 0 {
+            return Vec::new();
+        }
+        let Some(turret_oid) = self.structure_world_ids.get(&turret_sid).copied() else {
+            return Vec::new();
+        };
+        let is_tek = self
+            .structures
+            .turrets
+            .get(&turret_sid)
+            .is_some_and(|t| t.kind == TurretKind::Tek);
+        let key = self
+            .container_inventories
+            .keys()
+            .copied()
+            .find(|k| *k == turret_oid || world.objects().outer_of(*k) == Some(turret_oid));
+        let Some(key) = key else { return Vec::new() };
+        let Some(inv) = self.container_inventories.get_mut(&key) else {
+            return Vec::new();
+        };
+        let needle = if is_tek { "element" } else { "bullet" };
+        let before = inv_snapshot(inv);
+        let classes: Vec<String> = inv
+            .inv
+            .items
+            .iter()
+            .filter(|i| i.class_name.to_ascii_lowercase().contains(needle))
+            .map(|i| i.class_name.clone())
+            .collect();
+        for cls in classes {
+            inv.inv.remove_item_quantity(&cls, ammo_spent as u32);
+        }
+        inv_diff_events(&before, inv)
+    }
+
+    /// Rebuilds the electrical + water graphs from the live `StructureWorld`,
+    /// drains generator fuel for `slow_dt`, re-solves both BFS propagates, and
+    /// writes the results back (turret `powered`, fridge `container_active`,
+    /// station `power_active`, crop growth). Linkage is distance-based
+    /// (2500 cm electrical snap radius, 700 cm water snap) plus explicit
+    /// `linked_structures` for water.
+    fn solve_power_water_grids(&mut self, world: &World, slow_dt: f32) {
+        // ---- Electrical ----
+        let turret_ids: HashSet<StructureId> = self.structures.turrets.keys().copied().collect();
+        let mut net = PowerNetwork::default();
+        let mut gen_ids: HashSet<StructureId> = HashSet::new();
+        // Snapshot structure facts first (borrows end before mutation writes).
+        let facts: Vec<(StructureId, String, ark_gameplay::Vec3, Vec<StructureId>)> = self
+            .structure_world
+            .structures
+            .iter()
+            .map(|(id, s)| (*id, s.class_name.to_ascii_lowercase(), s.location, s.linked_structures.clone()))
+            .collect();
+        for (sid, lower, loc, _) in &facts {
+            let kind = if lower.contains("generator") || lower.contains("windturbine") {
+                let gk = if lower.contains("wind") {
+                    GeneratorKind::Wind
+                } else if lower.contains("tek") {
+                    GeneratorKind::Tek
+                } else {
+                    GeneratorKind::Gasoline
+                };
+                gen_ids.insert(*sid);
+                PowerNodeKind::Generator(gk)
+            } else if lower.contains("cable") {
+                PowerNodeKind::Cable
+            } else if lower.contains("outlet") {
+                PowerNodeKind::Outlet
+            } else if turret_ids.contains(sid)
+                || ["refrigerator", "fridge", "fabricator", "transmitter", "tekshield"]
+                    .iter()
+                    .any(|n| lower.contains(n))
+            {
+                PowerNodeKind::Consumer
+            } else {
+                continue;
+            };
+            let mut node = PowerNode::new(kind, *loc);
+            node.active = self.structures.activated.get(sid).copied().unwrap_or(false);
+            if let PowerNodeKind::Generator(gk) = kind {
+                let old = self.structures.power_network.nodes.get(sid);
+                let (fuel, has_fuel_stack) = self.gasoline_in_linked_container(world, *sid);
+                node.gasoline = match gk {
+                    GeneratorKind::Gasoline => {
+                        if let Some(old) = old.filter(|o| matches!(o.kind, PowerNodeKind::Generator(GeneratorKind::Gasoline))) {
+                            old.gasoline
+                        } else if has_fuel_stack {
+                            fuel
+                        } else {
+                            // No fuel component hydrated (placed/hydrated live
+                            // generators carry one tank unit until a container
+                            // inventory says otherwise); the outlet solve in
+                            // hydration made the same live-generator assumption.
+                            1.0
+                        }
+                    }
+                    GeneratorKind::Tek => old.map_or_else(|| self.element_in_linked_container(world, *sid), |o| o.tek_elements) as f32,
+                    GeneratorKind::Wind => 0.0,
+                };
+                if gk == GeneratorKind::Tek {
+                    node.tek_elements = node.gasoline as u32;
+                    node.gasoline = 0.0;
+                }
+            }
+            net.nodes.insert(*sid, node);
+        }
+        let link_r2 = ark_gameplay::structures_full::OUTLET_RADIUS_CM.powi(2);
+        let conductor_ids: Vec<StructureId> = net
+            .nodes
+            .iter()
+            .filter(|(_, n)| matches!(n.kind, PowerNodeKind::Generator(_) | PowerNodeKind::Cable | PowerNodeKind::Outlet))
+            .map(|(id, _)| *id)
+            .collect();
+        for a in &conductor_ids {
+            for b in &conductor_ids {
+                if a < b {
+                    let (la, lb) = (net.nodes[a].location, net.nodes[b].location);
+                    if la.dist_sq(lb) <= link_r2 {
+                        net.link(*a, *b);
+                    }
+                }
+            }
+        }
+        net.tick_fuel(slow_dt);
+        let powered = net.refresh_power();
+        self.structures.powered_structures = powered.clone();
+        self.structures.power_network = net;
+        self.inventory.power_active = powered.iter().any(|id| gen_ids.contains(id));
+        for (sid, turret) in self.structures.turrets.iter_mut() {
+            if matches!(turret.kind, TurretKind::Auto | TurretKind::Heavy) {
+                turret.powered = powered.contains(sid);
+            }
+        }
+
+        // Fridge containers preserve only while their structure is powered.
+        let sid_by_oid: HashMap<ObjectId, StructureId> = self.structure_world_ids.iter().map(|(s, o)| (*o, *s)).collect();
+        let fridge_keys: Vec<ObjectId> = self
+            .container_inventories
+            .keys()
+            .copied()
+            .filter(|k| {
+                let soid = world.objects().outer_of(*k).unwrap_or(*k);
+                sid_by_oid
+                    .get(&soid)
+                    .and_then(|sid| self.structure_world.structures.get(sid))
+                    .is_some_and(|s| {
+                        let l = s.class_name.to_ascii_lowercase();
+                        l.contains("refrigerator") || l.contains("fridge")
+                    })
+            })
+            .collect();
+        for key in fridge_keys {
+            let soid = world.objects().outer_of(key).unwrap_or(key);
+            if let (Some(sid), Some(inv)) = (sid_by_oid.get(&soid).copied(), self.container_inventories.get_mut(&key)) {
+                inv.inv.container_active = powered.contains(&sid);
+            }
+        }
+
+        // ---- Water ----
+        let greenhouse_locs: Vec<ark_gameplay::Vec3> = facts
+            .iter()
+            .filter(|(_, l, _, _)| l.contains("greenhouse"))
+            .map(|(_, _, loc, _)| *loc)
+            .collect();
+        let mut wnet = WaterNetwork::default();
+        for (sid, lower, loc, links) in &facts {
+            let kind = if lower.contains("reservoir") || lower.contains("watertank") {
+                WaterNodeKind::Reservoir
+            } else if lower.contains("intake") {
+                WaterNodeKind::Intake
+            } else if lower.contains("crop") || lower.contains("cropt") {
+                WaterNodeKind::CropPlot
+            } else if lower.contains("tap") || lower.contains("sprinkler") {
+                WaterNodeKind::Tap
+            } else if lower.contains("waterpipe") || lower.contains("pipe") {
+                WaterNodeKind::Pipe
+            } else {
+                continue;
+            };
+            let mut node = WaterNode::new(kind, *loc);
+            if let Some(old) = self.structures.water_network.nodes.get(sid) {
+                node.stored_water = old.stored_water;
+                node.growth = old.growth;
+                node.fertilizer_secs = old.fertilizer_secs;
+            } else if kind == WaterNodeKind::Reservoir {
+                node.stored_water = 100.0;
+            }
+            node.inside_greenhouse = lower.contains("greenhouse")
+                || greenhouse_locs.iter().any(|g| g.dist_sq(*loc) <= GREENHOUSE_RADIUS_CM.powi(2));
+            let _ = links;
+            wnet.nodes.insert(*sid, node);
+        }
+        let wids: Vec<StructureId> = wnet.nodes.keys().copied().collect();
+        let wr2 = WATER_LINK_RADIUS_CM.powi(2);
+        let explicit: Vec<(StructureId, StructureId)> = facts
+            .iter()
+            .flat_map(|(id, _, _, links)| links.iter().filter(|l| wnet.nodes.contains_key(*l)).map(move |l| (*id, *l)))
+            .collect();
+        for a in &wids {
+            for b in &wids {
+                if a < b && wnet.nodes[a].location.dist_sq(wnet.nodes[b].location) <= wr2 {
+                    wnet.link(*a, *b);
+                }
+            }
+        }
+        for (a, b) in explicit {
+            wnet.link(a, b);
+        }
+        wnet.refresh_water();
+        wnet.tick_crops(slow_dt, CROP_GROWTH_SECS);
+        self.structures.watered_structures = wnet
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.irrigated)
+            .map(|(id, _)| *id)
+            .collect();
+        self.structures.water_network = wnet;
+        self.structures.grid_dirty = false;
+    }
+
+    /// `(gasoline units, container found)` in the inventory linked to a
+    /// generator structure object.
+    fn gasoline_in_linked_container(&self, world: &World, sid: StructureId) -> (f32, bool) {
+        self.linked_container_qty(world, sid, "gasoline")
+    }
+
+    fn element_in_linked_container(&self, world: &World, sid: StructureId) -> u32 {
+        self.linked_container_qty(world, sid, "element").0 as u32
+    }
+
+    fn linked_container_qty(&self, world: &World, sid: StructureId, needle: &str) -> (f32, bool) {
+        let Some(soid) = self.structure_world_ids.get(&sid).copied() else {
+            return (0.0, false);
+        };
+        let Some((_, inv)) = self
+            .container_inventories
+            .iter()
+            .find(|(k, _)| **k == soid || world.objects().outer_of(**k) == Some(soid))
+        else {
+            return (0.0, false);
+        };
+        let qty: u32 = inv
+            .inv
+            .items
+            .iter()
+            .filter(|i| i.class_name.to_ascii_lowercase().contains(needle))
+            .map(|i| i.quantity)
+            .sum();
+        (qty as f32, true)
+    }
+}
+
+/// Stage 150-B one-line runtime entry: builds real live turret targets from
+/// the combat registry + tracked dinos (dead and origin-unknown excluded,
+/// same-team/range/targeting filtering stays inside `Turret::tick`) and runs
+/// [`LiveDispatchers::tick_all_subsystems`]. The legacy
+/// `LiveDispatchers::tick_live_subsystems` in `net_bridge.rs` remains the
+/// runtime's current call site until Stage 150-A swaps it for this entry.
+pub fn tick_live_subsystems(
+    live: &mut LiveDispatchers,
+    world: &mut World,
+    dt_secs: f32,
+    world_time_secs: f64,
+) -> Vec<OutboundClientEvent> {
+    let mut targets: Vec<TurretTarget> = Vec::new();
+    for (id, state) in live.combat.players.iter() {
+        if state.combatant.dead {
+            continue;
+        }
+        let team = live.tribes.tribe_of(*id).unwrap_or(0);
+        targets.push(TurretTarget::new(
+            *id,
+            ark_gameplay::structures_full::TargetCategory::PlayerOnFoot,
+            team,
+            state.combatant.position,
+            true,
+        ));
+    }
+    for dino in live.dinos.dinos.iter() {
+        if dino.location == [0.0; 3] {
+            continue;
+        }
+        let (category, team) = if dino.tamed {
+            (
+                ark_gameplay::structures_full::TargetCategory::TamedDino,
+                i32::try_from(dino.tribe_id).unwrap_or(0),
+            )
+        } else {
+            (ark_gameplay::structures_full::TargetCategory::WildDino, 0)
+        };
+        targets.push(TurretTarget::new(
+            DINO_COMBATANT_ID_OFFSET + dino.id,
+            category,
+            team,
+            ark_gameplay::Vec3::new(dino.location[0], dino.location[1], dino.location[2]),
+            true,
+        ));
+    }
+    live.tick_all_subsystems(world, dt_secs, world_time_secs, &targets)
 }
 
 fn set_bool(world: &mut World, id: ObjectId, name: &str, value: bool) -> bool {

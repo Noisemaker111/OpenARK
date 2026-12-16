@@ -12,8 +12,8 @@ use ark_gameplay::Vec3;
 use ark_gameplay::buffs::BuffTargetKind;
 use ark_gameplay::combat::ArmorConfig;
 use ark_gameplay::combat_full::{
-    BuffKind, Combatant, Consumable, DeathBag, ExplosiveDef, GrappleState, HitBone,
-    ProjectileState, WeaponDef, WeaponInstance, apply_consumable, buff_def,
+    BuffKind, CombatTickEnv, Combatant, Consumable, Corpse, DeathBag, ExplosiveDef, GrappleState,
+    HitBone, ProjectileState, WeaponDef, WeaponInstance, apply_consumable, buff_def,
     explosive_damage_at,
 };
 use ark_gameplay::status::{Stat, StatMultipliers, XpRamp};
@@ -103,6 +103,16 @@ pub enum CombatClientEvent {
     DeathBagSpawned { owner: u64, bag: DeathBag },
     CorpseSpawned { owner: u64 },
     Respawned { player: u64 },
+    /// Stage 150-B: authoritative clip/reserve snapshot after fire, reload
+    /// start/completion, so clients replicate `CurrentAmmo`-style state
+    /// instead of guessing from the multicast alone.
+    AmmoUpdated { player: u64, loaded_ammo: u32, reserve_ammo: u32 },
+    /// A buff lapsed during [`CombatRpcDispatcher::tick_combatants`].
+    BuffExpired { target: u64, class: String },
+    /// A structure turret fired (`ClientsFireProjectile` analogue) and the
+    /// shot's resolved damage against `target` (0 when the shot missed the
+    /// combat registry).
+    TurretFired { structure_id: u64, target: u64, damage: f32, ammo_spent: i32 },
     LevelUpApplied { player: u64, stat: Stat, new_level: i32 },
     LevelUpRejected { player: u64, stat: Stat },
 }
@@ -135,8 +145,16 @@ pub struct CombatRpcDispatcher {
     pub armor_cfg: ArmorConfig,
     pub stat_multipliers: StatMultipliers,
     pub xp_ramp: XpRamp,
+    /// Stage 150-B: live corpses/death bags awaiting decay expiry (the world
+    /// flush spawns the bag actor from the `DeathBagSpawned` event; this list
+    /// owns the lifetime so `tick_decay` can retire them).
+    pub corpses: Vec<Corpse>,
+    pub death_bags: Vec<DeathBag>,
     next_projectile_id: u64,
 }
+
+/// Corpse harvest lifetime (matches the 30 min death-bag lifetime).
+pub const CORPSE_LIFETIME_SECS: f64 = ark_gameplay::combat_full::DEATH_BAG_LIFETIME_SECS;
 
 impl Default for CombatRpcDispatcher {
     fn default() -> Self {
@@ -147,6 +165,8 @@ impl Default for CombatRpcDispatcher {
             armor_cfg: ArmorConfig::default(),
             stat_multipliers: StatMultipliers::official_defaults(),
             xp_ramp: XpRamp::stock_player(50),
+            corpses: Vec::new(),
+            death_bags: Vec::new(),
             next_projectile_id: 1,
         }
     }
@@ -195,6 +215,7 @@ impl CombatRpcDispatcher {
         let Some(outcome) = state.combatant.die(killer, now, killer.is_empty()) else {
             return Vec::new();
         };
+        self.corpses.push(outcome.corpse.clone());
         let mut events = vec![
             CombatClientEvent::CorpseSpawned { owner: player },
             CombatClientEvent::Died {
@@ -203,9 +224,23 @@ impl CombatRpcDispatcher {
             },
         ];
         if let Some(bag) = outcome.death_bag {
+            self.death_bags.push(bag.clone());
             events.push(CombatClientEvent::DeathBagSpawned { owner: player, bag });
         }
         events
+    }
+
+    fn ammo_event(&self, player: u64) -> CombatClientEvent {
+        let state = &self.players[&player];
+        Self::ammo_event_for(player, state)
+    }
+
+    fn ammo_event_for(player: u64, state: &PlayerCombatState) -> CombatClientEvent {
+        CombatClientEvent::AmmoUpdated {
+            player,
+            loaded_ammo: state.weapon.loaded_ammo,
+            reserve_ammo: state.reserve_ammo,
+        }
     }
 
     /// Completes any reloads whose time has come; call each tick.
@@ -217,8 +252,111 @@ impl CombatRpcDispatcher {
                     player: *id,
                     loaded_ammo: state.weapon.loaded_ammo,
                 });
+                events.push(CombatClientEvent::AmmoUpdated {
+                    player: *id,
+                    loaded_ammo: state.weapon.loaded_ammo,
+                    reserve_ammo: state.reserve_ammo,
+                });
             }
         }
+        events
+    }
+
+    /// Stage 150-B: steps every registered combatant through
+    /// [`Combatant::tick_combat`] (buff expiry, status drain, torpor-over-time,
+    /// exhaustion, KO/wake, death) and translates transitions into typed
+    /// events. Dead combatants are skipped by `tick_combat` itself.
+    pub fn tick_combatants(&mut self, dt: f32, now: f64) -> Vec<CombatClientEvent> {
+        if dt <= 0.0 {
+            return Vec::new();
+        }
+        let mut events = Vec::new();
+        let ids: Vec<u64> = self.players.keys().copied().collect();
+        for id in ids {
+            let out = {
+                let state = self.players.get_mut(&id).unwrap();
+                let env = CombatTickEnv {
+                    now,
+                    dt,
+                    inventory_weight: state.combatant.status.current_values[ark_gameplay::status::Stat::Weight.index()],
+                    ..Default::default()
+                };
+                state.combatant.tick_combat(&env)
+            };
+            if out.xp_granted > 0.0 {
+                let ramp = self.xp_ramp.clone();
+                self.players.get_mut(&id).unwrap().combatant.status.add_experience(out.xp_granted, &ramp);
+            }
+            for class in &out.expired_buffs {
+                events.push(CombatClientEvent::BuffExpired { target: id, class: class.clone() });
+            }
+            if out.fell_unconscious {
+                let torpor = self.players[&id].combatant.status.current_values[Stat::Torpidity.index()];
+                events.push(CombatClientEvent::KnockedOut { target: id, torpor });
+            }
+            if out.woke_up {
+                events.push(CombatClientEvent::WokeUp { target: id });
+            }
+            if out.died {
+                events.extend(self.death_events(id, "", now));
+            } else if out.torpor_dot_applied != 0.0 || out.exhausted_torpor_applied != 0.0 {
+                events.push(self.status_event(id));
+            }
+        }
+        events
+    }
+
+    /// Retires corpses/death bags past their lifetimes. Returns the owner ids
+    /// whose corpse or bag decayed this tick (world actors are removed by the
+    /// flush/sync layer when the corresponding spawned markers clear).
+    pub fn tick_decay(&mut self, now: f64) -> Vec<u64> {
+        let mut decayed = Vec::new();
+        let before = self.corpses.len();
+        self.corpses.retain(|c| {
+            let live = now - c.created_at < CORPSE_LIFETIME_SECS;
+            if !live {
+                decayed.push(c.owner_id);
+            }
+            live
+        });
+        let _ = before;
+        self.death_bags.retain(|b| {
+            let live = !b.is_expired(now);
+            if !live {
+                decayed.push(b.owner_id);
+            }
+            live
+        });
+        decayed.sort_unstable();
+        decayed.dedup();
+        decayed
+    }
+
+    /// Stage 150-B: applies one turret shot to the registered combatant
+    /// (`target_id`, or the dino combatant at `DINO_COMBATANT_ID_OFFSET` +
+    /// `target_id` when the caller passed a dino record id). Emits the
+    /// multicast `TurretFired` plus the usual hit/KO/death events.
+    pub fn apply_turret_hit(&mut self, structure_id: u64, target_id: u64, damage: f32, ammo_spent: i32, now: f64) -> Vec<CombatClientEvent> {
+        let resolved = if self.players.contains_key(&target_id) {
+            Some(target_id)
+        } else if self.players.contains_key(&(crate::live_world_sync::DINO_COMBATANT_ID_OFFSET + target_id)) {
+            Some(crate::live_world_sync::DINO_COMBATANT_ID_OFFSET + target_id)
+        } else {
+            None
+        };
+        let mut damage_dealt = 0.0f32;
+        let mut events = Vec::new();
+        if let Some(target) = resolved {
+            let dt_cfg = ark_gameplay::combat::DamageTypeConfig::default();
+            events = self.apply_hit_to(target, damage, dt_cfg, HitBone::Body, 1.0, false, 0.0, now);
+            if let Some(CombatClientEvent::HitNotify { damage: d, .. }) = events.first() {
+                damage_dealt = *d;
+            }
+        }
+        events.insert(
+            0,
+            CombatClientEvent::TurretFired { structure_id, target: target_id, damage: damage_dealt, ammo_spent },
+        );
         events
     }
 
@@ -455,11 +593,14 @@ impl CombatRpcDispatcher {
         match state.weapon.try_fire(now) {
             Ok(outcome) => {
                 state.firing = true;
-                vec![CombatClientEvent::WeaponFiredMulticast {
-                    player,
-                    weapon: state.weapon.def.name,
-                    pellets: outcome.pellets,
-                }]
+                vec![
+                    CombatClientEvent::WeaponFiredMulticast {
+                        player,
+                        weapon: state.weapon.def.name,
+                        pellets: outcome.pellets,
+                    },
+                    self.ammo_event(player),
+                ]
             }
             Err(reject) => vec![CombatClientEvent::FireRejected {
                 player,
@@ -496,11 +637,14 @@ impl CombatRpcDispatcher {
                 }];
             }
         };
-        let mut events = vec![CombatClientEvent::WeaponFiredMulticast {
-            player: attacker,
-            weapon: state.weapon.def.name,
-            pellets: shot.pellets,
-        }];
+        let mut events = vec![
+            CombatClientEvent::WeaponFiredMulticast {
+                player: attacker,
+                weapon: state.weapon.def.name,
+                pellets: shot.pellets,
+            },
+            Self::ammo_event_for(attacker, state),
+        ];
         let damage_type = state.weapon.def.damage_type;
         let melee_display =
             state.combatant.status.display_max(Stat::MeleeDamageMultiplier);
@@ -587,6 +731,7 @@ impl CombatRpcDispatcher {
                 pellets: shot.pellets,
             },
             CombatClientEvent::ProjectileSpawned { id, owner: player, pos: origin },
+            self.ammo_event(player),
         ]
     }
 
@@ -694,7 +839,10 @@ impl CombatRpcDispatcher {
         // Caller-supplied reserve overrides the tracked pool for this call.
         state.reserve_ammo = reserve_ammo;
         match state.weapon.start_reload(now, reserve_ammo) {
-            Ok(ready_at) => vec![CombatClientEvent::ReloadStarted { player, ready_at }],
+            Ok(ready_at) => vec![
+                CombatClientEvent::ReloadStarted { player, ready_at },
+                self.ammo_event(player),
+            ],
             Err(reject) => vec![CombatClientEvent::ReloadRejected {
                 player,
                 reason: format!("{reject:?}"),
@@ -928,6 +1076,8 @@ mod tests {
             0.0,
         );
         assert!(ev.iter().any(|e| matches!(e, CombatClientEvent::ProjectileSpawned { .. })));
+        // Stage 150-B: fire reports the authoritative clip snapshot.
+        assert!(ev.iter().any(|e| matches!(e, CombatClientEvent::AmmoUpdated { player: 1, .. })), "fire emits AmmoUpdated: {ev:?}");
         assert_eq!(d.projectiles.len(), 1);
 
         // Grapple: attach to (1000,0,0), reel 0.5s at 1000cm/s from Bob? Alice at 0.
@@ -956,5 +1106,36 @@ mod tests {
         d.players.get_mut(&1).unwrap().combatant.status.add_experience(100.0, &XpRamp::stock_player(50));
         let ev = d.dispatch(CombatServerRpc::LevelUpStat { player: 1, stat: Stat::Health }, 3.0);
         assert!(ev.iter().any(|e| matches!(e, CombatClientEvent::LevelUpApplied { stat: Stat::Health, .. })));
+    }
+
+    #[test]
+    fn tick_combatants_torpor_dot_knocks_out_and_turret_hit_applies() {
+        let mut d = setup();
+        // Stage 150-B: a torpor-over-time pool ticks through tick_combatants
+        // into a KO transition with a typed event.
+        d.players.get_mut(&2).unwrap().combatant.torpor_dot.add(400.0, 4.0);
+        let mut saw_ko = false;
+        for step in 0..16 {
+            let evs = d.tick_combatants(0.5, f64::from(step) * 0.5);
+            saw_ko |= evs.iter().any(|e| matches!(e, CombatClientEvent::KnockedOut { target: 2, .. }));
+        }
+        assert!(saw_ko, "torpor DoT knocked Bob out via tick_combatants");
+        assert!(d.players[&2].combatant.status.flags.unconscious);
+
+        // Turret hit resolves through the same pipeline (armor 100 halves it).
+        d.players.get_mut(&2).unwrap().combatant.status.flags.unconscious = false;
+        let hp0 = d.players[&2].combatant.status.current_values[Stat::Health.index()];
+        let evs = d.apply_turret_hit(77, 2, 20.0, 1, 100.0);
+        assert!(matches!(evs[0], CombatClientEvent::TurretFired { structure_id: 77, target: 2, ammo_spent: 1, .. }));
+        let hp1 = d.players[&2].combatant.status.current_values[Stat::Health.index()];
+        assert!(hp1 < hp0, "turret hit damaged Bob: {hp0} -> {hp1}");
+
+        // Death stores corpse + bag for decay; tick_decay retires both.
+        let _ = d.dispatch(CombatServerRpc::Suicide { player: 1 }, 200.0);
+        assert_eq!(d.corpses.len(), 1);
+        assert_eq!(d.death_bags.len(), 1);
+        let decayed = d.tick_decay(200.0 + CORPSE_LIFETIME_SECS + 1.0);
+        assert!(decayed.contains(&1), "expired corpse/bag decayed: {decayed:?}");
+        assert!(d.corpses.is_empty() && d.death_bags.is_empty());
     }
 }

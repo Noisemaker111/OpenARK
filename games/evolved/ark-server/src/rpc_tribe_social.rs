@@ -556,8 +556,11 @@ impl TribeSocialRpcDispatcher {
                 }
             }
             TribeSocialRequest::AppendLog { tribe, line } => {
-                self.append_log_line(tribe, line.clone());
-                vec![TribeSocialClientEvent::TribeLogLine { tribe_id: tribe, line }]
+                // Stage 150-B: the emitted line is the stored (300-char
+                // truncated) line, never the unbounded caller string.
+                self.append_log_line(tribe, line);
+                let stored = self.logs.get(&tribe).and_then(|q| q.back().cloned()).unwrap_or_default();
+                vec![TribeSocialClientEvent::TribeLogLine { tribe_id: tribe, line: stored }]
             }
             TribeSocialRequest::RequestTribeLog { player, now } => {
                 self.note_online(player);
