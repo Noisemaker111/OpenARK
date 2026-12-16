@@ -17,6 +17,68 @@ pub(super) static SEARCH_HAS_TEXT: AtomicBool = AtomicBool::new(false);
 /// Our servers' rules queries still in the task's PendingSearchResults.
 pub(super) static PIN_PENDING: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
+/// Servers already handed to `ParseSearchResult` for one search task, keyed by
+/// `(ip, query_port)` from `gameserveritem_t.m_NetAdr` (`GSI_IP`/`GSI_QUERY_PORT`).
+///
+/// Stage 138 crash: stock `RequestInternetServerList` and our `PIN_QUERY` run
+/// concurrently for the same task and both used to parse the same server, inserting
+/// two `FPendingSearchResultSteam` with one `ServerId`. UE4 `RemoveSelf` frees the
+/// first match by `ServerId` without `CancelServerQuery` on the other, so Steam's
+/// later `RulesResponded` dereferenced freed memory (`steamclient64.dll+0x18a3d9`).
+/// Claiming each endpoint exactly once per task keeps one pending object (and one
+/// live rules query) per server.
+#[derive(Default)]
+pub(super) struct SeenServers {
+    pub(super) task: usize,
+    pub(super) endpoints: HashSet<(u32, u16)>,
+    pub(super) deduped: u64,
+}
+pub(super) static SEEN_SERVERS: std::sync::LazyLock<Mutex<SeenServers>> =
+    std::sync::LazyLock::new(|| Mutex::new(SeenServers::default()));
+
+/// Pure dedup claim: `true` only the first time `(ip, query_port)` is seen for
+/// `task`; `false` for any duplicate. A new task resets the set (callbacks for an
+/// old task cannot poison the new search, and refresh starts clean). Task 0 is
+/// untracked: always allow, never record.
+pub(crate) fn claim_server_for_task(seen: &mut SeenServers, task: usize, ip: u32, query_port: u16) -> bool {
+    if task == 0 {
+        return true;
+    }
+    if seen.task != task {
+        seen.task = task;
+        seen.endpoints.clear();
+        seen.deduped = 0;
+    }
+    if seen.endpoints.insert((ip, query_port)) {
+        true
+    } else {
+        seen.deduped = seen.deduped.saturating_add(1);
+        false
+    }
+}
+
+/// Claims via the global set; returns `(claimed, deduped_count_for_this_task)`.
+pub(super) fn claim_seen_server(task: usize, ip: u32, query_port: u16) -> (bool, u64) {
+    let mut seen = SEEN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+    let claimed = claim_server_for_task(&mut seen, task, ip, query_port);
+    (claimed, seen.deduped)
+}
+
+/// Starts dedup tracking for a new search task (called from `CreateQuery`).
+pub(super) fn reset_seen_servers(task: usize) {
+    let mut seen = SEEN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+    seen.task = task;
+    seen.endpoints.clear();
+    seen.deduped = 0;
+}
+
+/// Stops dedup tracking (session reset / non-internet query): nothing is tracked,
+/// so stock callbacks for untracked tasks always fall through to the original.
+pub(super) fn clear_seen_servers() {
+    let mut seen = SEEN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+    *seen = SeenServers::default();
+}
+
 /// Maximum concurrent `RefreshServer` probes in flight at any moment (prevents router NAT/UDP flood).
 pub(crate) const MAX_IN_FLIGHT: usize = 48;
 /// Maximum `RefreshServer` probes queued in a single `Tick` wave.
@@ -90,6 +152,24 @@ pub(super) unsafe fn mms_fn(mms: usize, slot: usize) -> usize {
     unsafe { *((*(mms as *const usize)) as *const usize).byte_add(slot) }
 }
 
+/// `ISteamMatchmakingServers::GetServerDetails` (shared by pinned + stock dedup;
+/// one transmute serves both callers so the file's transmute budget does not grow).
+pub(super) unsafe fn server_details_item(mms: usize, req: usize, server: i32) -> *const u8 {
+    let details: unsafe extern "system" fn(usize, usize, i32) -> *const u8 =
+        unsafe { std::mem::transmute(mms_fn(mms, MMS_VT_DETAILS)) };
+    unsafe { details(mms, req, server) }
+}
+
+/// `(ip, query_port)` of a `gameserveritem_t` (`m_NetAdr` at its head).
+pub(super) unsafe fn server_endpoint(item: *const u8) -> (u32, u16) {
+    unsafe { (*item.add(GSI_IP).cast::<u32>(), *item.add(GSI_QUERY_PORT).cast::<u16>()) }
+}
+
+/// The task's `ISteamMatchmakingServers` (`task + FS_MM_SERVERS`).
+pub(super) unsafe fn task_mms(task: usize) -> usize {
+    unsafe { *((task + FS_MM_SERVERS) as *const usize) }
+}
+
 pub(super) unsafe extern "system" fn pin_server_responded(_this: *const c_void, req: *mut c_void, server: i32) {
     let Some(q) = *PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()) else {
         return;
@@ -98,14 +178,24 @@ pub(super) unsafe extern "system" fn pin_server_responded(_this: *const c_void, 
     if q.req != req as usize || q.done || parse == 0 || unsafe { *((q.task + FS_IS_COMPLETE) as *const u8) } != 0 {
         return;
     }
-    let details: unsafe extern "system" fn(usize, *mut c_void, i32) -> *const u8 =
-        unsafe { std::mem::transmute(mms_fn(q.mms, MMS_VT_DETAILS)) };
-    let item = unsafe { details(q.mms, req, server) };
+    let item = unsafe { server_details_item(q.mms, req.expose_provenance(), server) };
     // The same checks the stock ServerResponded makes before parsing.
     if item.is_null()
         || unsafe { *item.add(GSI_DO_NOT_REFRESH) } != 0
         || unsafe { *(item.add(GSI_APP_ID) as *const u32) } != q.app_id
     {
+        return;
+    }
+    // Dedup against the stock query (Stage 138): if stock already parsed this
+    // server for this task, parsing again would insert a second
+    // `FPendingSearchResultSteam` with the same ServerId and orphan its rules
+    // query (freed without CancelServerQuery -> use-after-free in Steam).
+    let (ip, query_port) = unsafe { server_endpoint(item) };
+    let (claimed, deduped) = claim_seen_server(q.task, ip, query_port);
+    if !claimed {
+        if deduped == 1 {
+            log_step("server_deduped", 0, &format!("task={:#x} pinned duplicate skipped", q.task));
+        }
         return;
     }
     let parse: unsafe extern "system" fn(usize, *const u8) = unsafe { std::mem::transmute(parse) };
@@ -205,8 +295,12 @@ pub(super) unsafe extern "system" fn hook_fs_create_query(task: usize, out_filte
         unsafe { std::mem::transmute(FS_CREATE_QUERY_ORIG.load(Ordering::Acquire)) };
     unsafe { orig(task, out_filters, out_num) };
     PIN_PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    // Every new search starts with an empty dedup set for its task (Stage 138).
+    reset_seen_servers(task);
     // Only the internet list; history, favorites, friends, LAN and direct-join queries stay stock.
     if !ENABLED.load(Ordering::Relaxed) || unsafe { *((task + FS_QUERY_FLAGS) as *const [u8; 5]) } != [0; 5] {
+        // Untracked query type: stock callbacks must not dedup against a stale set.
+        clear_seen_servers();
         *FEED.lock().unwrap_or_else(|e| e.into_inner()) = None;
         QUERY_NAME_FILTER.lock().unwrap_or_else(|e| e.into_inner()).clear();
         if let Some(old) = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -259,7 +353,7 @@ pub(super) unsafe extern "system" fn hook_fs_create_query(task: usize, out_filte
         QUERY_NAME_FILTER.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
-    let mms = unsafe { *((task + FS_MM_SERVERS) as *const usize) };
+    let mms = unsafe { task_mms(task) };
     let oss = unsafe { *((task + FS_SUBSYSTEM) as *const usize) };
     let app_id = if oss != 0 {
         unsafe { *((oss + OSS_STEAM_APP_ID) as *const u32) }
@@ -512,7 +606,34 @@ pub(super) fn note_answer(iface: usize, req: usize, server: i32) {
 }
 
 pub(super) unsafe extern "system" fn hook_fs_responded(iface: usize, req: usize, server: i32) {
+    // Accounting first, always, so feed pacing stays exact even for a deduped answer.
     note_answer(iface, req, server);
+    // Dedup against our pinned query (Stage 138). Only for the internet task
+    // tracked by `hook_fs_create_query` (`SEEN_SERVERS.task`): other query types
+    // and untracked tasks fall through untouched. Any null (task/mms/item/skipped
+    // details) fails safe to the original stock callback.
+    let task = iface.wrapping_sub(FS_RESPONSE);
+    let tracked = task != 0
+        && SEEN_SERVERS.lock().unwrap_or_else(|e| e.into_inner()).task == task;
+    if tracked {
+        let mms = unsafe { task_mms(task) };
+        if mms != 0 {
+            let item = unsafe { server_details_item(mms, req, server) };
+            if !item.is_null() {
+                let (ip, query_port) = unsafe { server_endpoint(item) };
+                let (claimed, deduped) = claim_seen_server(task, ip, query_port);
+                if !claimed {
+                    if deduped == 1 {
+                        log_step("server_deduped", 0, &format!("task={task:#x} stock duplicate skipped"));
+                    }
+                    // Do NOT call orig: it would ParseSearchResult a second time,
+                    // inserting a duplicate FPendingSearchResultSteam whose rules
+                    // query Steam then answers into freed memory.
+                    return;
+                }
+            }
+        }
+    }
     let orig: unsafe extern "system" fn(usize, usize, i32) = unsafe { std::mem::transmute(FS_RESPONDED_ORIG.load(Ordering::Acquire)) };
     unsafe { orig(iface, req, server) };
 }
@@ -594,6 +715,14 @@ pub(super) unsafe extern "system" fn hook_fs_tick(task: usize) {
         .unwrap_or_else(|e| e.into_inner())
         .is_some_and(|q| q.task == task && !q.done);
 
+    // Stage 138 audit: nothing here frees an `FPendingSearchResultSteam` directly.
+    // The only free path is stock Tick below: on completion/close it calls
+    // `CancelServerQuery` on every remaining pending item (`0x3a82951` -> `0x3a82a65`)
+    // before `RemoveSelf`. `FeedStep::Pause` only `CancelQuery`s the server-list
+    // request (list kept for RefreshServer; pending rules queries stay owned by the
+    // task), and `release_pin_query` only cancels/releases our Steam list request
+    // handle. With dedup above there is exactly one pending object per endpoint,
+    // so RemoveSelf-by-ServerId can no longer free the wrong one.
     if let Some(f) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|f| f.task == task && f.paused) {
         unsafe {
             if ui_closed {
@@ -1007,6 +1136,84 @@ mod tests {
             FeedAction::Exhausted
         );
         assert!(feed.exhausted);
+    }
+
+    /// 147.135.6.166 as the raw `m_unIP` word (byte order is irrelevant: both
+    /// callbacks read the same words, so equality is what dedup keys on).
+    const CLUSTER_IP: u32 = (147 << 24) | (135 << 16) | (6 << 8) | 166;
+
+    #[test]
+    fn claim_allows_first_arrival_and_rejects_duplicate_from_the_other_query() {
+        // Pinned first, stock second: stock must be rejected.
+        let mut seen = SeenServers::default();
+        assert!(claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP, 27015));
+        assert!(!claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP, 27015));
+
+        // Stock first, pinned second: pinned must be rejected.
+        let mut seen = SeenServers::default();
+        assert!(claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP, 27015));
+        assert!(!claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP, 27015));
+        assert_eq!(seen.deduped, 1);
+    }
+
+    #[test]
+    fn claim_treats_each_cluster_map_port_as_distinct() {
+        let mut seen = SeenServers::default();
+        // All 6 cluster maps share one IP; query port distinguishes them.
+        for port in 27015u16..=27020 {
+            assert!(
+                claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP, port),
+                "first claim for port {port} must be allowed"
+            );
+        }
+        // ...and every one of them rejects its duplicate from the other query.
+        for port in 27015u16..=27020 {
+            assert!(
+                !claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP, port),
+                "duplicate for port {port} must be rejected"
+            );
+        }
+        assert_eq!(seen.endpoints.len(), 6);
+        // Same port on a different IP is a different server.
+        assert!(claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP ^ 1, 27015));
+    }
+
+    #[test]
+    fn claim_new_task_resets_seen_set_so_refresh_is_clean() {
+        let mut seen = SeenServers::default();
+        assert!(claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP, 27015));
+        assert!(!claim_server_for_task(&mut seen, 0x1000, CLUSTER_IP, 27015));
+        // A new search (new task pointer) starts fresh: same endpoint allowed again.
+        assert!(claim_server_for_task(&mut seen, 0x2000, CLUSTER_IP, 27015));
+        assert_eq!(seen.task, 0x2000);
+        assert_eq!(seen.endpoints.len(), 1);
+        assert_eq!(seen.deduped, 0);
+        // Untracked task 0 never records and never rejects.
+        assert!(claim_server_for_task(&mut seen, 0, CLUSTER_IP, 27015));
+        assert!(claim_server_for_task(&mut seen, 0, CLUSTER_IP, 27015));
+    }
+
+    #[test]
+    fn reset_seen_and_session_reset_clear_the_global_set() {
+        // The only test touching the global set, so parallel tests cannot race it.
+        reset_seen_servers(0x3000);
+        assert!(claim_seen_server(0x3000, CLUSTER_IP, 27018).0);
+        assert!(!claim_seen_server(0x3000, CLUSTER_IP, 27018).0);
+
+        // Starting a new search resets via the global helper too.
+        reset_seen_servers(0x4000);
+        assert!(claim_seen_server(0x4000, CLUSTER_IP, 27018).0);
+
+        // Session reset (close / hot-swap teardown) clears tracking entirely.
+        reset_browser_session_state();
+        let seen = SEEN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(seen.task, 0);
+        assert!(seen.endpoints.is_empty());
+        assert_eq!(seen.deduped, 0);
+        drop(seen);
+        // After the clear, the same endpoint is claimable again for a fresh task.
+        assert!(claim_seen_server(0x5000, CLUSTER_IP, 27018).0);
+        clear_seen_servers();
     }
 }
 

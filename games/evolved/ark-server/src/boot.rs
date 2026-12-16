@@ -41,6 +41,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use ark_server_net::a2s::{ARK_A2S_BUILD_VERSION, A2sState};
+use ark_server_net::bitstream::Guid;
+use ark_server_net::steam_master::{SteamMasterHandle, ensure_loader_path_reexec, find_libsteam_api};
+
 use crate::cli::LaunchConfig;
 use crate::diag::{DiagRecorder, sample_os_memory};
 use crate::gameplay_world::{
@@ -89,6 +93,17 @@ impl BootedServer {
     pub fn boot(mut launch: LaunchConfig) -> Result<Self, String> {
         let boot_started = Instant::now();
         let build_sha = option_env!("OPENARK_BUILD_SHA").unwrap_or("dev");
+
+        // Stage 139B: `libsteam_api.so` internally dlopens bare `steamclient.so`, which glibc
+        // resolves from the startup-cached `LD_LIBRARY_PATH` (runtime `setenv` has no effect —
+        // measured on dev-box) or a transitive `DT_RPATH` (stock `ShooterGameServer`'s
+        // `${ORIGIN}` trick, which our binary lacks). Re-exec once, before anything is opened
+        // (and long before the standby gate), with the library dir prepended. No-op unless
+        // Steam master registration is wanted (see `steam_master_wanted`).
+        if steam_master_wanted(&launch)
+            && let Some(lib) = find_libsteam_api(launch.content_dir.as_deref()) {
+                let _ = ensure_loader_path_reexec(&lib);
+            }
 
         // When `--standby-dir` is set, read optional `standby.req`/`request` overrides before Phase 1.
         let standby_req = if let Some(ref hdir) = launch.standby_dir {
@@ -685,12 +700,24 @@ impl BootedServer {
         } else {
             Duration::from_millis(0)
         };
+        // Stage 139B: start Valve Steam Master registration ONLY now — after the standby
+        // gate (if any) has released — so a standby server never steals the query port from
+        // the active server. `None` (library missing / Init failed / Steam auth off) keeps
+        // the pure-Rust `A2sUdpServer` responder on the query port, unchanged.
+        let steam_master: Option<SteamMasterHandle> = if steam_master_wanted(&launch) {
+            let initial =
+                initial_steam_master_state(&launch, &mod_runtime, effective_server_password.as_deref());
+            SteamMasterHandle::start(&initial, launch.query_port, launch.content_dir.as_deref())
+        } else {
+            None
+        };
         let mut network = match bind_network_with_retry(
             &launch,
             &mod_runtime,
             &effective_rcon_password,
             effective_server_password.as_deref(),
             bind_timeout,
+            steam_master.clone(),
         ) {
             Ok(n) => n,
             Err(e) => {
@@ -748,7 +775,7 @@ impl BootedServer {
         }
 
         let net_detail = format!(
-            "udp={} a2s={} rcon={} steam_id={} net_actors={} mods_advertised={}",
+            "udp={} a2s={} rcon={} steam_id={} net_actors={} mods_advertised={} steam_master={}",
             network.bound.game_udp,
             network.bound.query_udp,
             network
@@ -758,6 +785,11 @@ impl BootedServer {
             steam_id,
             network.udp.net.actors.len(),
             mod_runtime.vfs.mounted_mods().len(),
+            network
+                .steam_master
+                .as_ref()
+                .map(|h| h.steam_id().to_string())
+                .unwrap_or_else(|| "off (a2s responder)".to_string()),
         );
         diag.record_phase(
             "bind_network",
@@ -805,16 +837,64 @@ fn generate_unique_steam_id() -> u64 {
         .max(90_200_000_000_000_001)
 }
 
+/// Whether Valve Steam Master registration should be attempted: a real query port is
+/// required, `OPENARK_NO_STEAM_MASTER` always vetoes, `OPENARK_STEAM_MASTER` forces it on
+/// (ops escape hatch — `LaunchConfig.no_steam_auth` defaults to `true` with no CLI opt-out),
+/// otherwise stock-auth mode (`!no_steam_auth`) enables it. The library's presence is checked
+/// separately by `SteamMasterHandle::start` (missing library = clean A2S-responder fallback).
+fn steam_master_wanted(launch: &LaunchConfig) -> bool {
+    fn env_truthy(name: &str) -> bool {
+        std::env::var(name).is_ok_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+    }
+    launch.query_port != 0
+        && !env_truthy("OPENARK_NO_STEAM_MASTER")
+        && (env_truthy("OPENARK_STEAM_MASTER") || !launch.no_steam_auth || launch.state_dir.is_some())
+}
+
+/// Initial A2S snapshot for Steam master registration, mirroring the state
+/// `NetworkRuntime::bind` publishes (session name, map, ports, mods, password/PvE/BattlEye).
+fn initial_steam_master_state(
+    launch: &LaunchConfig,
+    mod_runtime: &ModRuntime,
+    server_password: Option<&str>,
+) -> A2sState {
+    let mods: Vec<(u64, Guid)> = mod_runtime
+        .vfs
+        .mounted_mods()
+        .iter()
+        .map(|m| (m.mod_id, m.identity.map(|id| Guid(id.guid)).unwrap_or(Guid::ZERO)))
+        .collect();
+    A2sState {
+        server_name: mod_runtime.config.user_settings.session_name.clone(),
+        ark_version: Some(ARK_A2S_BUILD_VERSION.into()),
+        map_name: launch.map_name.clone(),
+        game_port: launch.game_port,
+        max_players: mod_runtime.config.user_settings.max_players.min(255) as u8,
+        password_protected: server_password.is_some_and(|p| !p.is_empty()),
+        is_pve: mod_runtime.config.user_settings.server_pve,
+        battleye: !launch.no_battleye,
+        raw_sockets: true,
+        mods,
+        ..A2sState::default()
+    }
+}
+
 fn bind_network_with_retry(
     launch: &LaunchConfig,
     mod_runtime: &ModRuntime,
     rcon_password: &str,
     server_password: Option<&str>,
     retry_window: Duration,
+    steam_master: Option<SteamMasterHandle>,
 ) -> Result<NetworkRuntime, String> {
     let deadline = Instant::now() + retry_window;
     loop {
-        match NetworkRuntime::bind(
+        match NetworkRuntime::bind_with_steam_master(
             &launch.bind_ip,
             launch.game_port,
             launch.query_port,
@@ -829,6 +909,7 @@ fn bind_network_with_retry(
             mod_runtime.config.user_settings.server_pve,
             !launch.no_battleye,
             mod_runtime.vfs.mounted_mods(),
+            steam_master.clone(),
         ) {
             Ok(net) => return Ok(net),
             Err(e) if !retry_window.is_zero() && Instant::now() < deadline => {

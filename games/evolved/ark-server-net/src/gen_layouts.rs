@@ -106,21 +106,21 @@ const P_ACTOR_MULTICASTDRAWDEBUGARROW: &[GenParam] = &[
     GenParam { name: "LineStart", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "LineEnd", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "ArrowSize", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "LineColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "LineColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_ACTOR_MULTICASTDRAWDEBUGBOX: &[GenParam] = &[
     GenParam { name: "Center", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "Extent", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
-    GenParam { name: "LineColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "LineColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Rotation", prop_class: "StructProperty", detail: "Rotator", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_ACTOR_MULTICASTDRAWDEBUGCAMERA: &[GenParam] = &[
     GenParam { name: "CameraActor", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "CameraColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "CameraColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
@@ -129,7 +129,7 @@ const P_ACTOR_MULTICASTDRAWDEBUGCAPSULE: &[GenParam] = &[
     GenParam { name: "HalfHeight", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "Radius", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "Rotation", prop_class: "StructProperty", detail: "Rotator", sub_fields: &[] },
-    GenParam { name: "LineColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "LineColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
@@ -137,7 +137,7 @@ const P_ACTOR_MULTICASTDRAWDEBUGCAPSULEWITHEXTENTS: &[GenParam] = &[
     GenParam { name: "Top", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "Bottom", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "Radius", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "LineColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "LineColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "bPersistent", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
@@ -155,28 +155,28 @@ const P_ACTOR_MULTICASTDRAWDEBUGCYLINDER: &[GenParam] = &[
     GenParam { name: "End", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "Radius", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "Segments", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "LineColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "LineColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_ACTOR_MULTICASTDRAWDEBUGLINE: &[GenParam] = &[
     GenParam { name: "LineStart", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "LineEnd", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
-    GenParam { name: "LineColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "LineColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "Thickness", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_ACTOR_MULTICASTDRAWDEBUGLINETRACEHITRESULT: &[GenParam] = &[
-    GenParam { name: "Hit", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "Hit", prop_class: "StructProperty", detail: "HitResult", sub_fields: &[] },
     GenParam { name: "TraceStart", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "TraceEnd", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
-    GenParam { name: "StartColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "HitColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "StartColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
+    GenParam { name: "HitColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "LineThickness", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "HitSize", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "bDrawHitNormal", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "HitNormalColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "HitNormalColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "HitNormalLength", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
@@ -185,14 +185,14 @@ const P_ACTOR_MULTICASTDRAWDEBUGPLANE: &[GenParam] = &[
     GenParam { name: "PlaneCoordinates", prop_class: "StructProperty", detail: "Plane", sub_fields: &[] },
     GenParam { name: "Location", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "Size", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "PlaneColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "PlaneColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_ACTOR_MULTICASTDRAWDEBUGPOINT: &[GenParam] = &[
     GenParam { name: "Position", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "Size", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "PointColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "PointColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
@@ -200,7 +200,7 @@ const P_ACTOR_MULTICASTDRAWDEBUGSPHERE: &[GenParam] = &[
     GenParam { name: "Center", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "Radius", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "Segments", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "LineColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "LineColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
@@ -208,7 +208,7 @@ const P_ACTOR_MULTICASTDRAWDEBUGSTRING: &[GenParam] = &[
     GenParam { name: "TextLocation", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "Text", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "TestBaseActor", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "TextColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "TextColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "Duration", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "enableInShipping", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
@@ -375,12 +375,12 @@ const P_PLAYERCONTROLLER_CLIENTPROCESSNETEXECCOMMANDBP: &[GenParam] = &[
 const P_PLAYERCONTROLLER_CLIENTPROCESSNETEXECCOMMANDUNRELIABLE: &[GenParam] = &[
     GenParam { name: "forActor", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CommandName", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ExecParams", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ExecParams", prop_class: "StructProperty", detail: "NetExecParams", sub_fields: &[] },
 ];
 const P_PLAYERCONTROLLER_CLIENTPROCESSNETEXECCOMMANDUNRELIABLEBP: &[GenParam] = &[
     GenParam { name: "forActor", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CommandName", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ExecParams", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ExecParams", prop_class: "StructProperty", detail: "BPNetExecParams", sub_fields: &[] },
 ];
 const P_PLAYERCONTROLLER_CLIENTPROCESSSIMPLENETEXECCOMMANDBP: &[GenParam] = &[
     GenParam { name: "forActor", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -411,7 +411,7 @@ const P_PLAYERCONTROLLER_CLIENTRETURNTOMAINMENU: &[GenParam] = &[
 ];
 const P_PLAYERCONTROLLER_CLIENTSETCAMERAFADE: &[GenParam] = &[
     GenParam { name: "bEnableFading", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "FadeColor", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "FadeColor", prop_class: "StructProperty", detail: "Color", sub_fields: &[] },
     GenParam { name: "FadeAlpha", prop_class: "StructProperty", detail: "Vector2D", sub_fields: &[] },
     GenParam { name: "FadeTime", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "bFadeAudio", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
@@ -435,7 +435,7 @@ const P_PLAYERCONTROLLER_CLIENTSETHUD: &[GenParam] = &[
 ];
 const P_PLAYERCONTROLLER_CLIENTSETVIEWTARGET: &[GenParam] = &[
     GenParam { name: "A", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "TransitionParams", prop_class: "StructProperty", detail: "TransitionParams", sub_fields: S_P_PLAYERCONTROLLER_CLIENTSETVIEWTARGET_TRANSITIONPARAMS },
+    GenParam { name: "TransitionParams", prop_class: "StructProperty", detail: "ViewTargetTransitionParams", sub_fields: S_P_PLAYERCONTROLLER_CLIENTSETVIEWTARGET_TRANSITIONPARAMS },
 ];
 const S_P_PLAYERCONTROLLER_CLIENTSETVIEWTARGET_TRANSITIONPARAMS: &[GenSubField] = &[
     GenSubField { name: "BlendTime", prop_class: "FloatProperty", detail: "-" },
@@ -541,7 +541,7 @@ const S_P_PLAYERCONTROLLER_SERVERPROCESSNETEXECCOMMAND_EXECPARAMS: &[GenSubField
 const P_PLAYERCONTROLLER_SERVERPROCESSNETEXECCOMMANDUNRELIABLE: &[GenParam] = &[
     GenParam { name: "forActor", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CommandName", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ExecParams", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ExecParams", prop_class: "StructProperty", detail: "BPNetExecParams", sub_fields: &[] },
 ];
 const P_PLAYERCONTROLLER_SERVERRECEIVEDPLAYERCONTROLLERACK: &[GenParam] = &[
     GenParam { name: "NewLoc", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
@@ -564,7 +564,7 @@ const P_PLAYERCONTROLLER_SERVERVERIFYVIEWTARGET: &[GenParam] = &[
     GenParam { name: "Msg", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
 ];
 const P_PLAYERCONTROLLER_SERVERVIEWSELF: &[GenParam] = &[
-    GenParam { name: "TransitionParams", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "TransitionParams", prop_class: "StructProperty", detail: "ViewTargetTransitionParams", sub_fields: &[] },
 ];
 const RPCS_PLAYERCONTROLLER: &[GenRpc] = &[
     GenRpc { field_net_index: 33, name: "ClientAddTextureStreamingLoc", flags: 0x01820cc1, params: P_PLAYERCONTROLLER_CLIENTADDTEXTURESTREAMINGLOC },
@@ -654,7 +654,7 @@ const FIELDS_ACTORCOMPONENT: &[GenField] = &[
     GenField { handle: 0, name: "bReplicates", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
 ];
 const P_PRIMALINVENTORYCOMPONENT_CLIENTITEMMESSAGENOTIFICATION: &[GenParam] = &[
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "ItemMessageType", prop_class: "ByteProperty", detail: "4:EPrimalItemMessage", sub_fields: &[] },
 ];
 const P_PRIMALINVENTORYCOMPONENT_CLIENTUPDATEFREECRAFTINGMODE: &[GenParam] = &[
@@ -678,12 +678,12 @@ const S_P_PRIMALINVENTORYCOMPONENT_SERVERADDITEMTOSLOT_ITEMID: &[GenSubField] = 
     GenSubField { name: "ItemID2", prop_class: "UInt32Property", detail: "-" },
 ];
 const P_PRIMALINVENTORYCOMPONENT_SERVERFORCEMERGEITEMSTACK: &[GenParam] = &[
-    GenParam { name: "Item1ID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
-    GenParam { name: "Item2ID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "Item1ID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
+    GenParam { name: "Item2ID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_PRIMALINVENTORYCOMPONENT_SERVERMAKERECIPEITEM: &[GenParam] = &[
     GenParam { name: "Container", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "NoteToConsume", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "NoteToConsume", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "RecipeItemTemplate", prop_class: "ClassProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CustomName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CustomDescription", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -691,7 +691,7 @@ const P_PRIMALINVENTORYCOMPONENT_SERVERMAKERECIPEITEM: &[GenParam] = &[
     GenParam { name: "CustomRequirements", prop_class: "ArrayProperty", detail: "StructProperty(CraftingResourceRequirement)", sub_fields: &[] },
 ];
 const P_PRIMALINVENTORYCOMPONENT_SERVERMERGEITEMSTACK: &[GenParam] = &[
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_PRIMALINVENTORYCOMPONENT_SERVERREMOVEITEMFROMSLOT: &[GenParam] = &[
     GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: S_P_PRIMALINVENTORYCOMPONENT_SERVERREMOVEITEMFROMSLOT_ITEMID },
@@ -701,14 +701,14 @@ const S_P_PRIMALINVENTORYCOMPONENT_SERVERREMOVEITEMFROMSLOT_ITEMID: &[GenSubFiel
     GenSubField { name: "ItemID2", prop_class: "UInt32Property", detail: "-" },
 ];
 const P_PRIMALINVENTORYCOMPONENT_SERVERSPLITITEMSTACK: &[GenParam] = &[
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "AmountToSplit", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
 const P_PRIMALINVENTORYCOMPONENT_SETNEXTITEMCONSUMPTIONID: &[GenParam] = &[
-    GenParam { name: "NextItemID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "NextItemID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_PRIMALINVENTORYCOMPONENT_SETNEXTITEMSPOILINGID: &[GenParam] = &[
-    GenParam { name: "NextItemID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "NextItemID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_PRIMALINVENTORYCOMPONENT_UPDATETRIBEGROUPINVENTORYRANK: &[GenParam] = &[
     GenParam { name: "NewRank", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
@@ -770,14 +770,14 @@ const P_SHOOTERPLAYERSTATE_CLIENTGETPLAYERWHITELISTEDDATA: &[GenParam] = &[
     GenParam { name: "list", prop_class: "ArrayProperty", detail: "StructProperty(AdminPlayerDataInfo)", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_CLIENTGETSERVEROPTIONS: &[GenParam] = &[
-    GenParam { name: "Info", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "Info", prop_class: "StructProperty", detail: "ServerOptions", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_CLIENTRECEIVESPAWNPOINTS: &[GenParam] = &[
     GenParam { name: "SpawnPointsInfos", prop_class: "ArrayProperty", detail: "StructProperty(SpawnPointInfo)", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_CLIENTREFRESHDINOORDERGROUP: &[GenParam] = &[
     GenParam { name: "groupIndex", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "groupData", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "groupData", prop_class: "StructProperty", detail: "DinoOrderGroup", sub_fields: &[] },
     GenParam { name: "UseCurrentlySelectedGroup", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_NOTIFYPLAYERJOINED: &[GenParam] = &[
@@ -807,7 +807,7 @@ const P_SHOOTERPLAYERSTATE_NOTIFYUNIQUEDINODOWNLOADED: &[GenParam] = &[
     GenParam { name: "TheDinoName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_SENDTRIBEINVITEDATA: &[GenParam] = &[
-    GenParam { name: "TribeInviteData", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "TribeInviteData", prop_class: "StructProperty", detail: "TribeData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_SERVERACCEPTTRIBEWAR: &[GenParam] = &[
     GenParam { name: "EnemyTeamID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
@@ -846,7 +846,7 @@ const P_SHOOTERPLAYERSTATE_SERVERREQUESTAPPLYENGRAMPOINTS: &[GenParam] = &[
     GenParam { name: "forItemEntry", prop_class: "ClassProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_SERVERREQUESTCREATENEWPLAYER: &[GenParam] = &[
-    GenParam { name: "PlayerCharacterConfig", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "PlayerCharacterConfig", prop_class: "StructProperty", detail: "PrimalPlayerCharacterConfigStructReplicated", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_SERVERREQUESTCREATENEWTRIBE: &[GenParam] = &[
     GenParam { name: "TribeName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -901,7 +901,7 @@ const P_SHOOTERPLAYERSTATE_SERVERREQUESTRENAMETRIBE: &[GenParam] = &[
     GenParam { name: "ServerRequestRenameTribe", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_SERVERREQUESTSETTRIBEGOVERNMENT: &[GenParam] = &[
-    GenParam { name: "TribeGovernment", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "TribeGovernment", prop_class: "StructProperty", detail: "TribeGovernment", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_SERVERREQUESTSETTRIBEMEMBERGROUPRANK: &[GenParam] = &[
     GenParam { name: "PlayerIndexInTribe", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
@@ -931,7 +931,7 @@ const P_SHOOTERPLAYERSTATE_SERVERTRIBEREQUESTADDRANKGROUP: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERSTATE_SERVERTRIBEREQUESTAPPLYRANKGROUPSETTINGS: &[GenParam] = &[
     GenParam { name: "RankGroupIndex", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "newGroupSettings", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "newGroupSettings", prop_class: "StructProperty", detail: "TribeRankGroup", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERSTATE_SERVERTRIBEREQUESTNEWALLIANCE: &[GenParam] = &[
     GenParam { name: "AllianceName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -1109,10 +1109,10 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENT_RECEIVEBUFFFROMDAYCYCLE: &[GenParam] = &[
     GenParam { name: "FromDayCycle", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENT_RECEIVEPING: &[GenParam] = &[
-    GenParam { name: "ReceivedPingData", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ReceivedPingData", prop_class: "StructProperty", detail: "ReplicatePingData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENT_RECEIVEPINGRESPONSE: &[GenParam] = &[
-    GenParam { name: "ResponseData", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ResponseData", prop_class: "StructProperty", detail: "ReplicatePingData", sub_fields: &[] },
     GenParam { name: "RespondingPlayer", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTADDACTORITEM: &[GenParam] = &[
@@ -1136,7 +1136,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTADDFLOATINGDAMAGETEXT: &[GenParam] = &[
 const P_SHOOTERPLAYERCONTROLLER_CLIENTADDFLOATINGTEXT: &[GenParam] = &[
     GenParam { name: "AtLocation", prop_class: "StructProperty", detail: "Vector_NetQuantize", sub_fields: &[] },
     GenParam { name: "FloatingTextString", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "FloatingTextColor", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "FloatingTextColor", prop_class: "StructProperty", detail: "Color", sub_fields: &[] },
     GenParam { name: "ScaleX", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "ScaleY", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "TextLifeSpan", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
@@ -1225,7 +1225,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTHUDNOTIFICATIONTYPEPARAMS: &[GenParam] = &
 const P_SHOOTERPLAYERCONTROLLER_CLIENTINSERTACTORITEM: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "ItemInfo", prop_class: "StructProperty", detail: "ItemNetInfo", sub_fields: &[] },
-    GenParam { name: "InsertAfterItemID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "InsertAfterItemID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTJOINVIVOXCHANNEL: &[GenParam] = &[
     GenParam { name: "ChannelName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -1318,7 +1318,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTONENDDOWNLOADTRANSFERREDPLAYERCHARACTER: &
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTPLAYERISVALIDTODOWNLOAD: &[GenParam] = &[
     GenParam { name: "bIsValid", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "PlayerData", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "PlayerData", prop_class: "StructProperty", detail: "ArkTributePlayerData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTPLAYLOCALSOUND: &[GenParam] = &[
     GenParam { name: "aSound", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1333,10 +1333,10 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTPROCESSITEMNETEXECCOMMANDBP: &[GenParam] =
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTPROCESSITEMNETEXECCOMMANDUNRELIABLEBP: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ForItemID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ForItemID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "bIsEquippedItem", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CommandName", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ExecParams", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ExecParams", prop_class: "StructProperty", detail: "BPNetExecParams", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTRECEIVEACTIVEMISSIONTAGS: &[GenParam] = &[
     GenParam { name: "MissionTags", prop_class: "ArrayProperty", detail: "NameProperty", sub_fields: &[] },
@@ -1357,7 +1357,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTRECEIVEMYTRIBEONLINELIST: &[GenParam] = &[
     GenParam { name: "OnlinePlayerIDs", prop_class: "ArrayProperty", detail: "UInt32Property", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTRECEIVEORIGINALHAIRCOLOR: &[GenParam] = &[
-    GenParam { name: "HairColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "HairColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTRECEIVESTRUCTURESPLACEDONFLOOR: &[GenParam] = &[
     GenParam { name: "Structures", prop_class: "ArrayProperty", detail: "StructProperty(StructuresOnFloor)", sub_fields: &[] },
@@ -1382,7 +1382,7 @@ const S_P_SHOOTERPLAYERCONTROLLER_CLIENTREMOVEACTORITEM_ITEMID: &[GenSubField] =
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTREMOVEITEMFROMARK: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "RemovedItemID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "RemovedItemID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTREMOVEITEMFROMSTEAMINVENTORY: &[GenParam] = &[
     GenParam { name: "ItemSteamUserID", prop_class: "ArrayProperty", detail: "UInt64Property", sub_fields: &[] },
@@ -1393,12 +1393,12 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTRUNLOCALCONSOLECOMMAND: &[GenParam] = &[
     GenParam { name: "bWriteToLog", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSENDARKDATAPAYLOAD: &[GenParam] = &[
-    GenParam { name: "ID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ID", prop_class: "StructProperty", detail: "Guid", sub_fields: &[] },
     GenParam { name: "ArkDataType", prop_class: "ByteProperty", detail: "5:EPrimalARKTributeDataType", sub_fields: &[] },
     GenParam { name: "DataBytes", prop_class: "ArrayProperty", detail: "ByteProperty", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSENDARKDATAPAYLOADBEGIN: &[GenParam] = &[
-    GenParam { name: "ID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ID", prop_class: "StructProperty", detail: "Guid", sub_fields: &[] },
     GenParam { name: "ArkDataType", prop_class: "ByteProperty", detail: "5:EPrimalARKTributeDataType", sub_fields: &[] },
     GenParam { name: "DataClass", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "TagName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -1408,7 +1408,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTSENDARKDATAPAYLOADBEGIN: &[GenParam] = &[
     GenParam { name: "ID2", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSENDARKDATAPAYLOADEND: &[GenParam] = &[
-    GenParam { name: "ID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ID", prop_class: "StructProperty", detail: "Guid", sub_fields: &[] },
     GenParam { name: "ArkDataType", prop_class: "ByteProperty", detail: "5:EPrimalARKTributeDataType", sub_fields: &[] },
     GenParam { name: "PlayerDataID", prop_class: "UInt64Property", detail: "-", sub_fields: &[] },
 ];
@@ -1418,17 +1418,17 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTSENDFOLDERDATA: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERCHATDIRECTMESSAGE: &[GenParam] = &[
     GenParam { name: "MessageText", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "MessageColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "MessageColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "bIsBold", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERCHATMESSAGE: &[GenParam] = &[
     GenParam { name: "MessageText", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "MessageColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "MessageColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "bIsBold", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERNOTIFICATION: &[GenParam] = &[
     GenParam { name: "MessageText", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "MessageColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "MessageColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "DisplayScale", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DisplayTime", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "MessageIcon", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1436,7 +1436,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERNOTIFICATION: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERNOTIFICATIONSINGLE: &[GenParam] = &[
     GenParam { name: "MessageText", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "MessageColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "MessageColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "DisplayScale", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DisplayTime", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "MessageIcon", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1446,7 +1446,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERNOTIFICATIONSINGLE: &[GenParam] = &[
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERSOTFNOTIFICATION: &[GenParam] = &[
     GenParam { name: "NotificationType", prop_class: "ByteProperty", detail: "6:ESTOFNotificationType", sub_fields: &[] },
     GenParam { name: "MessageText", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "MessageColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "MessageColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "DisplayScale", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DisplayTime", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "MessageIcon", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1459,7 +1459,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERSOTFNOTIFICATION: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSERVERSOTFNOTIFICATIONCUSTOM: &[GenParam] = &[
     GenParam { name: "MessageText", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "MessageColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "MessageColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
     GenParam { name: "DisplayScale", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DisplayTime", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "MessageIcon", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1493,7 +1493,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTSHOWLEADERBOARD: &[GenParam] = &[
     GenParam { name: "MissionTag", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "LeaderboardRows", prop_class: "ArrayProperty", detail: "StructProperty(LeaderboardRow)", sub_fields: &[] },
     GenParam { name: "bPlayerHasValidLatestScore", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "LatestPlayerScore", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "LatestPlayerScore", prop_class: "StructProperty", detail: "LeaderboardRow", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSHOWPAINTINGUI: &[GenParam] = &[
     GenParam { name: "ObjectToPaint", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1521,8 +1521,8 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTSTOPLOCALSOUND: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTSWAPACTORITEMS: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemID1", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemID2", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemID1", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
+    GenParam { name: "ItemID2", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTTELEPORTSPECTATOR: &[GenParam] = &[
     GenParam { name: "Location", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
@@ -1541,12 +1541,12 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTUPDATEINVENTORYCRAFTQUEUE: &[GenParam] = &
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTUPDATEITEMCUSTOMDATA: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
-    GenParam { name: "InData", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
+    GenParam { name: "InData", prop_class: "StructProperty", detail: "CustomItemData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTUPDATEITEMDURABILITY: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "ItemDurability", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTUPDATEITEMQUANTITY: &[GenParam] = &[
@@ -1560,7 +1560,7 @@ const S_P_SHOOTERPLAYERCONTROLLER_CLIENTUPDATEITEMQUANTITY_ITEMID: &[GenSubField
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTUPDATEITEMWEAPONCLIPAMMO: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "ammo", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTUPLOADDINO: &[GenParam] = &[
@@ -1575,7 +1575,7 @@ const P_SHOOTERPLAYERCONTROLLER_CLIENTUPLOADEDDINOSLOADED: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_CLIENTUSEDACTORITEM: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_INITCHARACTERPAINTING: &[GenParam] = &[
     GenParam { name: "Char", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1586,13 +1586,13 @@ const P_SHOOTERPLAYERCONTROLLER_NOTIFYTRIBEWARSTATUS: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_PLAYHITMARKERCHARACTER: &[GenParam] = &[
     GenParam { name: "bHitFriendlyTarget", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "HitMarkerSettings", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "HitMarkerSettings", prop_class: "StructProperty", detail: "HitMarkerSettings", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVER_PING: &[GenParam] = &[
-    GenParam { name: "WithPingData", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "WithPingData", prop_class: "StructProperty", detail: "ReplicatePingData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVER_RESPONDTOPING: &[GenParam] = &[
-    GenParam { name: "RespondToPingData", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "RespondToPingData", prop_class: "StructProperty", detail: "ReplicatePingData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERACTORCLOSEREMOTEINVENTORY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1606,19 +1606,19 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERADDACHIEVEMENTID: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERADDITEMFROMARKINVENTORY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "RequestedQuantity", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERADDITEMTOARKINVENTORY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "RequestedQuantity", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERADDITEMTOCUSTOMFOLDER: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CFolderName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "InventoryCompType", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERALLOWPLAYERTOJOINNOCHECK: &[GenParam] = &[
     GenParam { name: "PlayerId", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -1640,14 +1640,14 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERCHARACTERUPLOADWITHITEMS_FINISHANDCREATECH
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERCHARACTERUPLOADWITHITEMS_START: &[GenParam] = &[
     GenParam { name: "PlayerDataID", prop_class: "UInt64Property", detail: "-", sub_fields: &[] },
-    GenParam { name: "PlayerData", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "PlayerData", prop_class: "StructProperty", detail: "ArkTributePlayerData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERCHARACTERUPLOADWITHITEMS_UPLOADITEM: &[GenParam] = &[
     GenParam { name: "PlayerDataID", prop_class: "UInt64Property", detail: "-", sub_fields: &[] },
     GenParam { name: "InvItem", prop_class: "StructProperty", detail: "ItemNetInfo", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERCHECKISVALIDPLAYERTODOWNLOAD: &[GenParam] = &[
-    GenParam { name: "PlayerData", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "PlayerData", prop_class: "StructProperty", detail: "ArkTributePlayerData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERCRAFTITEM: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1672,7 +1672,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERDELETEITEMFROMCUSTOMFOLDER: &[GenParam] = 
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CFolderName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "InventoryCompType", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERDISALLOWPLAYERTOJOINNOCHECK: &[GenParam] = &[
     GenParam { name: "PlayerId", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -1683,7 +1683,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERDOWNLOADTRANSFERREDPLAYER: &[GenParam] = &
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERDROPFROMREMOTEINVENTORY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVEREQUIPPAWNITEM: &[GenParam] = &[
     GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: S_P_SHOOTERPLAYERCONTROLLER_SERVEREQUIPPAWNITEM_ITEMID },
@@ -1694,14 +1694,14 @@ const S_P_SHOOTERPLAYERCONTROLLER_SERVEREQUIPPAWNITEM_ITEMID: &[GenSubField] = &
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVEREQUIPTOREMOTEINVENTORY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERGLOBALCOMMAND: &[GenParam] = &[
     GenParam { name: "Msg", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERGRINDITEMINREMOTEINVENTORY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "grindStack", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERINVENTORYCLEARCRAFTQUEUE: &[GenParam] = &[
@@ -1745,10 +1745,10 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERPROCESSITEMNETEXECCOMMANDBP: &[GenParam] =
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERPROCESSITEMNETEXECCOMMANDUNRELIABLEBP: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ForItemID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ForItemID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "bIsEquippedItem", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "CommandName", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ExecParams", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ExecParams", prop_class: "StructProperty", detail: "BPNetExecParams", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREADMESSAGEOFTHEDAY: &[GenParam] = &[
     GenParam { name: "forInventory", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1760,7 +1760,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERRECIEVESPECTATORLOCATIONANDROTATION: &[Gen
     GenParam { name: "spectatorRotation", prop_class: "StructProperty", detail: "Rotator", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREMOVEPAWNITEM: &[GenParam] = &[
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "bSecondryAction", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREMOVESTEAMITEM: &[GenParam] = &[
@@ -1768,7 +1768,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERREMOVESTEAMITEM: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREPAIRITEM: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREPEATMULTIUSE: &[GenParam] = &[
     GenParam { name: "ForObject", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1786,10 +1786,10 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTDINOCHARSTATS: &[GenParam] = &[
     GenParam { name: "theDinoChar", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTDOWNLOADDINO: &[GenParam] = &[
-    GenParam { name: "DownloadedDino", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DownloadedDino", prop_class: "StructProperty", detail: "ARKTributeDino", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTDOWNLOADPLAYERCHARACTER: &[GenParam] = &[
-    GenParam { name: "DownloadedCharacter", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DownloadedCharacter", prop_class: "StructProperty", detail: "ArkTributePlayerData", sub_fields: &[] },
     GenParam { name: "SpawnPointID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "spawnRegionIndex", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
@@ -1803,8 +1803,8 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTFASTTRAVELTOPOINT: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTINVENTORYSWAPITEMS: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemID1", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemID2", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemID1", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
+    GenParam { name: "ItemID2", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTINVENTORYUSEITEM: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1817,19 +1817,19 @@ const S_P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTINVENTORYUSEITEM_ITEMID: &[GenSub
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTINVENTORYUSEITEMWITHACTOR: &[GenParam] = &[
     GenParam { name: "anActor", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemID1", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemID1", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "AdditionalData", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTINVENTORYUSEITEMWITHITEM: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemID1", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemID2", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemID1", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
+    GenParam { name: "ItemID2", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "AdditionalData", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTINVENTORYUSEITEMWITHTRANSFORM: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
-    GenParam { name: "SpawnTransform", prop_class: "StructProperty", detail: "Quat", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
+    GenParam { name: "SpawnTransform", prop_class: "StructProperty", detail: "Transform", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTLEVELUP: &[GenParam] = &[
     GenParam { name: "forStatusComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
@@ -1865,19 +1865,19 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTREMOVEDINOFROMTAMINGLISTBYID: &[Gen
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTREMOVEITEMSKIN: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTREMOVEITEMSKINONLY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTREMOVEWEAPONACCESSORYONLY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTREMOVEWEAPONCLIPAMMO: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTRESPAWNATPOINT: &[GenParam] = &[
     GenParam { name: "SpawnPointID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
@@ -1898,7 +1898,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERREQUESTSTRUCTURESPLACEDONFLOOR: &[GenParam
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERSELECTEDCUSTOMITEMACTION: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "SelectedOption", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERSENDARKDATAPAYLOAD: &[GenParam] = &[
@@ -1907,7 +1907,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERSENDARKDATAPAYLOAD: &[GenParam] = &[
     GenParam { name: "DataBytes", prop_class: "ArrayProperty", detail: "ByteProperty", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERSENDARKDATAPAYLOADBEGIN: &[GenParam] = &[
-    GenParam { name: "ID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ID", prop_class: "StructProperty", detail: "Guid", sub_fields: &[] },
     GenParam { name: "ArkDataType", prop_class: "ByteProperty", detail: "5:EPrimalARKTributeDataType", sub_fields: &[] },
     GenParam { name: "DataClass", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "TagName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -1917,7 +1917,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERSENDARKDATAPAYLOADBEGIN: &[GenParam] = &[
     GenParam { name: "ID2", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERSENDARKDATAPAYLOADEND: &[GenParam] = &[
-    GenParam { name: "ID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ID", prop_class: "StructProperty", detail: "Guid", sub_fields: &[] },
     GenParam { name: "ArkDataType", prop_class: "ByteProperty", detail: "5:EPrimalARKTributeDataType", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERSENDCHATMESSAGE: &[GenParam] = &[
@@ -1930,7 +1930,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERSENDDIRECTMESSAGE: &[GenParam] = &[
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERSETITEMBALLOONLOCATION: &[GenParam] = &[
     GenParam { name: "ItemBalloon", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "MapMarker", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "MapMarker", prop_class: "StructProperty", detail: "PrimalMapMarkerEntryData", sub_fields: &[] },
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERSETMESSAGEOFTHEDAY: &[GenParam] = &[
     GenParam { name: "Message", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
@@ -1970,7 +1970,7 @@ const P_SHOOTERPLAYERCONTROLLER_SERVERTRANSFERALLTOREMOTEINVENTORY: &[GenParam] 
 ];
 const P_SHOOTERPLAYERCONTROLLER_SERVERTRANSFERFROMREMOTEINVENTORY: &[GenParam] = &[
     GenParam { name: "InventoryComp", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "ItemId", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "ItemId", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
     GenParam { name: "RequestedQuantity", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "ToSlotIndex", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "bEquipItem", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
@@ -2438,13 +2438,13 @@ const P_PRIMALTARGETABLEACTOR_PLAYDYINGGENERIC: &[GenParam] = &[
 ];
 const P_PRIMALTARGETABLEACTOR_PLAYDYINGPOINT: &[GenParam] = &[
     GenParam { name: "KillingDamage", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "DamageEvent", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DamageEvent", prop_class: "StructProperty", detail: "PointDamageEvent", sub_fields: &[] },
     GenParam { name: "InstigatingPawn", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DamageCauser", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
 const P_PRIMALTARGETABLEACTOR_PLAYDYINGRADIAL: &[GenParam] = &[
     GenParam { name: "KillingDamage", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "DamageEvent", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DamageEvent", prop_class: "StructProperty", detail: "RadialDamageEvent", sub_fields: &[] },
     GenParam { name: "InstigatingPawn", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DamageCauser", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
@@ -2456,13 +2456,13 @@ const P_PRIMALTARGETABLEACTOR_PLAYHITEFFECTGENERIC: &[GenParam] = &[
 ];
 const P_PRIMALTARGETABLEACTOR_PLAYHITEFFECTPOINT: &[GenParam] = &[
     GenParam { name: "DamageTaken", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "DamageEvent", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DamageEvent", prop_class: "StructProperty", detail: "PointDamageEvent", sub_fields: &[] },
     GenParam { name: "PawnInstigator", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DamageCauser", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
 const P_PRIMALTARGETABLEACTOR_PLAYHITEFFECTRADIAL: &[GenParam] = &[
     GenParam { name: "DamageTaken", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "DamageEvent", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DamageEvent", prop_class: "StructProperty", detail: "RadialDamageEvent", sub_fields: &[] },
     GenParam { name: "PawnInstigator", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DamageCauser", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
@@ -2542,7 +2542,7 @@ const P_PRIMALCHARACTER_DIDTELEPORT: &[GenParam] = &[
     GenParam { name: "NewLoc", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
     GenParam { name: "newRot", prop_class: "StructProperty", detail: "Rotator", sub_fields: &[] },
     GenParam { name: "bDoCameraFade", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "CameraFadeColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "CameraFadeColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
 ];
 const P_PRIMALCHARACTER_NETADDCHARACTERMOVEMENTIMPULSE: &[GenParam] = &[
     GenParam { name: "Impulse", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
@@ -2588,13 +2588,13 @@ const P_PRIMALCHARACTER_PLAYDYINGGENERIC: &[GenParam] = &[
 ];
 const P_PRIMALCHARACTER_PLAYDYINGPOINT: &[GenParam] = &[
     GenParam { name: "KillingDamage", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "DamageEvent", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DamageEvent", prop_class: "StructProperty", detail: "PointDamageEvent", sub_fields: &[] },
     GenParam { name: "InstigatingPawn", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DamageCauser", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
 const P_PRIMALCHARACTER_PLAYDYINGRADIAL: &[GenParam] = &[
     GenParam { name: "KillingDamage", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "DamageEvent", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DamageEvent", prop_class: "StructProperty", detail: "RadialDamageEvent", sub_fields: &[] },
     GenParam { name: "InstigatingPawn", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DamageCauser", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
@@ -2606,13 +2606,13 @@ const P_PRIMALCHARACTER_PLAYHITEFFECTGENERIC: &[GenParam] = &[
 ];
 const P_PRIMALCHARACTER_PLAYHITEFFECTPOINT: &[GenParam] = &[
     GenParam { name: "DamageTaken", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "DamageEvent", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DamageEvent", prop_class: "StructProperty", detail: "PointDamageEvent", sub_fields: &[] },
     GenParam { name: "PawnInstigator", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DamageCauser", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
 const P_PRIMALCHARACTER_PLAYHITEFFECTRADIAL: &[GenParam] = &[
     GenParam { name: "DamageTaken", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "DamageEvent", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "DamageEvent", prop_class: "StructProperty", detail: "RadialDamageEvent", sub_fields: &[] },
     GenParam { name: "PawnInstigator", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "DamageCauser", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
 ];
@@ -3062,7 +3062,7 @@ const P_SHOOTERCHARACTER_CLIENTPLAYHARVESTANIM: &[GenParam] = &[
     GenParam { name: "bClientRequestNextWeaponID", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERCHARACTER_CLIENTRECEIVENEXTWEAPONID: &[GenParam] = &[
-    GenParam { name: "theItemID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
+    GenParam { name: "theItemID", prop_class: "StructProperty", detail: "ItemNetID", sub_fields: &[] },
 ];
 const P_SHOOTERCHARACTER_CLIENTSETEXPECTEDBASE: &[GenParam] = &[
     GenParam { name: "BaseID", prop_class: "UInt32Property", detail: "-", sub_fields: &[] },
@@ -3091,10 +3091,10 @@ const P_SHOOTERCHARACTER_NETSETHEADHAIRPERCENT: &[GenParam] = &[
     GenParam { name: "newHeadHairIndex", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERCHARACTER_NETSETOVERRIDEFACIALHAIRCOLOR: &[GenParam] = &[
-    GenParam { name: "HairColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "HairColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
 ];
 const P_SHOOTERCHARACTER_NETSETOVERRIDEHEADHAIRCOLOR: &[GenParam] = &[
-    GenParam { name: "HairColor", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "HairColor", prop_class: "StructProperty", detail: "LinearColor", sub_fields: &[] },
 ];
 const P_SHOOTERCHARACTER_NETSIMULATEDFORCEUPDATEAIMEDACTORS: &[GenParam] = &[
     GenParam { name: "OverrideMaxDistance", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
@@ -3123,7 +3123,7 @@ const P_SHOOTERCHARACTER_SERVERNETENDCLIMBINGLADDER: &[GenParam] = &[
     GenParam { name: "RightDir", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERCHARACTER_SERVERNOTIFYBALLISTASHOT: &[GenParam] = &[
-    GenParam { name: "Impact", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "Impact", prop_class: "StructProperty", detail: "HitResult", sub_fields: &[] },
     GenParam { name: "ShootDir", prop_class: "StructProperty", detail: "Vector_NetQuantizeNormal", sub_fields: &[] },
 ];
 const P_SHOOTERCHARACTER_SERVERPREPAREMOUNTEDDINOFORLAUNCH: &[GenParam] = &[
@@ -3623,13 +3623,29 @@ const P_CHARACTERMOVEMENTCOMPONENT_SERVERMOVEWITHROTATION: &[GenParam] = &[
     GenParam { name: "ClientMovementMode", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
     GenParam { name: "ClientRotation", prop_class: "StructProperty", detail: "Rotator", sub_fields: &[] },
 ];
+const P_CHARACTERMOVEMENTCOMPONENT_CLIENTADJUSTROOTMOTIONPOSITION: &[GenParam] = &[
+    GenParam { name: "TimeStamp", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ServerMontageTrackPosition", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ServerLoc", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "ServerRotation", prop_class: "StructProperty", detail: "Vector_NetQuantizeNormal", sub_fields: &[] },
+    GenParam { name: "ServerVelZ", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ServerBase", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ServerBoneName", prop_class: "NameProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "bHasBase", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "bBaseRelativePosition", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ServerMovementMode", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+];
+const P_CHARACTERMOVEMENTCOMPONENT_SERVERJUMPOUTOFWATER: &[GenParam] = &[
+    GenParam { name: "InLocation", prop_class: "StructProperty", detail: "Vector_NetQuantize100", sub_fields: &[] },
+    GenParam { name: "InMovementMode", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+];
 const RPCS_CHARACTERMOVEMENTCOMPONENT: &[GenRpc] = &[
     GenRpc { field_net_index: 2, name: "ClientAckGoodMove", flags: 0x01020c40, params: P_CHARACTERMOVEMENTCOMPONENT_CLIENTACKGOODMOVE },
     GenRpc { field_net_index: 3, name: "ClientAdjustPosition", flags: 0x01820c40, params: P_CHARACTERMOVEMENTCOMPONENT_CLIENTADJUSTPOSITION },
-    GenRpc { field_net_index: 4, name: "ClientAdjustRootMotionPosition", flags: 0x01820c40, params: &[] },
+    GenRpc { field_net_index: 4, name: "ClientAdjustRootMotionPosition", flags: 0x01820c40, params: P_CHARACTERMOVEMENTCOMPONENT_CLIENTADJUSTROOTMOTIONPOSITION },
     GenRpc { field_net_index: 5, name: "ClientDrawDebugSphere", flags: 0x01820cc0, params: &[] },
     GenRpc { field_net_index: 6, name: "ClientVeryShortAdjustPosition", flags: 0x01820c40, params: P_CHARACTERMOVEMENTCOMPONENT_CLIENTVERYSHORTADJUSTPOSITION },
-    GenRpc { field_net_index: 7, name: "ServerJumpOutOfWater", flags: 0x00220c40, params: &[] },
+    GenRpc { field_net_index: 7, name: "ServerJumpOutOfWater", flags: 0x00220c40, params: P_CHARACTERMOVEMENTCOMPONENT_SERVERJUMPOUTOFWATER },
     GenRpc { field_net_index: 8, name: "ServerMove", flags: 0x80220c40, params: P_CHARACTERMOVEMENTCOMPONENT_SERVERMOVE },
     GenRpc { field_net_index: 9, name: "ServerMoveDual", flags: 0x80220c40, params: P_CHARACTERMOVEMENTCOMPONENT_SERVERMOVEDUAL },
     GenRpc { field_net_index: 10, name: "ServerMoveDualOnlyRotation", flags: 0x80220c40, params: P_CHARACTERMOVEMENTCOMPONENT_SERVERMOVEDUALONLYROTATION },
@@ -4431,6 +4447,670 @@ pub fn client_multicast_rpc_name_count() -> usize {
 }
 
 
+/// PDB-verified wire schema for one stock `UScriptStruct` (Stage 142).
+///
+/// Every struct that reaches an RPC parameter must resolve here (or be a
+/// `write_prop_value`-special-cased native struct such as `Vector`).
+/// Returning `None` keeps the legacy empty-field struct, which the
+/// `replayout` hard guard now rejects loudly at encode time instead of
+/// silently writing 0 bits (the `ClientReceiveSpawnPoints` EOF disconnect).
+/// Sizes in comments are the measured in-memory PDB struct sizes.
+pub fn resolve_struct_type(name: &str) -> Option<PropType> {
+    fn st<T: Into<String>>(name: &str, fields: Vec<(T, PropType)>) -> PropType {
+        PropType::Struct {
+            name: name.to_string(),
+            fields: fields.into_iter().map(|(n, t)| (n.into(), t)).collect(),
+        }
+    }
+    fn f(n: &str) -> (&str, PropType) {
+        (n, PropType::Float)
+    }
+    fn item_net_id() -> PropType {
+        st("ItemNetID", vec![("ItemID1", PropType::UInt32), ("ItemID2", PropType::UInt32)])
+    }
+    fn color() -> PropType {
+        st(
+            "Color",
+            vec![("B", PropType::Byte), ("G", PropType::Byte), ("R", PropType::Byte), ("A", PropType::Byte)],
+        )
+    }
+    fn linear_color() -> PropType {
+        st("LinearColor", vec![f("R"), f("G"), f("B"), f("A")])
+    }
+    /// `DataSet` is self-referential (`ListChildDataSets`); `PropType` is a
+    /// finite tree, so expand to a bounded depth: level 2 keeps the child
+    /// list, level 3 is a leaf without it (1-level `DataSetLeaf`).
+    fn data_set_fields(depth: u32) -> Vec<(&'static str, PropType)> {
+        let mut fields: Vec<(&'static str, PropType)> = vec![
+            ("DataSetName", PropType::Name),
+            ("ListNames", PropType::DynamicArray(Box::new(PropType::Name))),
+            ("ListStrings", PropType::DynamicArray(Box::new(PropType::Str))),
+            ("ListInts", PropType::DynamicArray(Box::new(PropType::Int32))),
+            ("ListFloats", PropType::DynamicArray(Box::new(PropType::Float))),
+            ("ListObjects", PropType::DynamicArray(Box::new(PropType::Object))),
+            ("ListActors", PropType::DynamicArray(Box::new(PropType::Object))),
+        ];
+        if depth < 2 {
+            fields.push((
+                "ListChildDataSets",
+                PropType::DynamicArray(Box::new(st("DataSet", data_set_fields(depth + 1)))),
+            ));
+        }
+        fields
+    }
+    Some(match name {
+        // 16B
+        "Plane" => st("Plane", vec![f("X"), f("Y"), f("Z"), f("W")]),
+        // 16B
+        "Quat" => st("Quat", vec![f("X"), f("Y"), f("Z"), f("W")]),
+        // 4B
+        "Color" => color(),
+        "LinearColor" => linear_color(),
+        "ItemNetID" => item_net_id(),
+        // 72B: standard UE4 struct, sequential fields, no custom NetSerialize.
+        "SpawnPointInfo" => st(
+            "SpawnPointInfo",
+            vec![
+                ("SpawnPointID", PropType::Int32),
+                ("BedName", PropType::Str),
+                ("SpawnPointVolume", PropType::Object),
+                ("SpawnPointActorClass", PropType::Object),
+                ("AtLocation", PropType::Vector),
+                ("NextAllowedUseTime", PropType::Double),
+                ("bAllowedUse", PropType::Bool),
+            ],
+        ),
+        // 24B
+        "ItemCraftQueueEntry" => st(
+            "ItemCraftQueueEntry",
+            vec![
+                ("ItemID", item_net_id()),
+                ("Quantity", PropType::Int32),
+                ("bIsRepair", PropType::Bool),
+                ("bIgnoreInventoryRequirement", PropType::Bool),
+                ("RepairPercentage", PropType::Float),
+                ("RepairSpeedMultiplier", PropType::Float),
+            ],
+        ),
+        // 40B
+        "ServerCustomFolder" => st(
+            "ServerCustomFolder",
+            vec![
+                ("InventoryCompType", PropType::Int32),
+                ("FolderName", PropType::Str),
+                ("CustomFolderItemIds", PropType::DynamicArray(Box::new(item_net_id()))),
+            ],
+        ),
+        // 272B: 12 fixed FStrings (192B / 16B) expanded as named fields.
+        "ArkTributePlayerDataListing" => {
+            let mut fields: Vec<(String, PropType)> = vec![("PlayerDataID".to_string(), PropType::UInt64), ("PlayerName".to_string(), PropType::Str)];
+            for i in 0..12 {
+                fields.push((format!("PlayerStats[{i}]"), PropType::Str));
+            }
+            fields.extend([
+                ("bWasAllowDPCUpload".to_string(), PropType::Bool),
+                ("UploadingServerMapName".to_string(), PropType::Str),
+                ("UploadingServerName".to_string(), PropType::Str),
+                ("bWithItems".to_string(), PropType::Bool),
+                ("ItemCount".to_string(), PropType::UInt32),
+                ("Version".to_string(), PropType::Float),
+                ("ExpirationTimeUTC".to_string(), PropType::UInt32),
+            ]);
+            st("ArkTributePlayerDataListing", fields)
+        }
+        // 256B: 12 fixed FStrings expanded as named fields.
+        "ARKTributeDinoListing" => {
+            let mut fields: Vec<(String, PropType)> = vec![("DinoName".to_string(), PropType::Str)];
+            for i in 0..12 {
+                fields.push((format!("DinoStats[{i}]"), PropType::Str));
+            }
+            fields.extend([
+                ("DinoExperiencePoints".to_string(), PropType::Float),
+                ("DinoClass".to_string(), PropType::Object),
+                ("DinoClassName".to_string(), PropType::Str),
+                ("DinoID1".to_string(), PropType::UInt32),
+                ("DinoID2".to_string(), PropType::UInt32),
+                ("ExpirationTimeUTC".to_string(), PropType::UInt32),
+            ]);
+            st("ARKTributeDinoListing", fields)
+        }
+        // 24B
+        "CraftingResourceRequirement" => st(
+            "CraftingResourceRequirement",
+            vec![
+                ("BaseResourceRequirement", PropType::Float),
+                ("ResourceItemType", PropType::Object),
+                ("bCraftingRequireExactResourceType", PropType::Bool),
+            ],
+        ),
+        // 64B
+        "AdminPlayerDataInfo" => st(
+            "AdminPlayerDataInfo",
+            vec![
+                ("PlayerName", PropType::Str),
+                ("PlayerSteamName", PropType::Str),
+                ("SteamID", PropType::Str),
+                ("LinkedPlayerID", PropType::Int64),
+                ("IsHost", PropType::Bool),
+            ],
+        ),
+        // 120B, recursive (see data_set_fields).
+        "DataSet" => st("DataSet", data_set_fields(0)),
+        // 48B
+        "DinoAncestorsEntry" => st(
+            "DinoAncestorsEntry",
+            vec![
+                ("MaleName", PropType::Str),
+                ("MaleDinoID1", PropType::UInt32),
+                ("MaleDinoID2", PropType::UInt32),
+                ("FemaleName", PropType::Str),
+                ("FemaleDinoID1", PropType::UInt32),
+                ("FemaleDinoID2", PropType::UInt32),
+            ],
+        ),
+        // 64B
+        "AlivePlayerDataInfo" => st(
+            "AlivePlayerDataInfo",
+            vec![
+                ("PlayerName", PropType::Str),
+                ("PlayerSteamName", PropType::Str),
+                ("PlayerID", PropType::UInt64),
+                ("TribeName", PropType::Str),
+                ("TargetingTeamID", PropType::UInt64),
+            ],
+        ),
+        // 64B
+        "AliveNameAndLocation" => st(
+            "AliveNameAndLocation",
+            vec![
+                ("PlayerName", PropType::Str),
+                ("TribeName", PropType::Str),
+                ("TargetingTeam", PropType::UInt32),
+                ("PlayerID", PropType::UInt64),
+                ("Location", PropType::Vector),
+            ],
+        ),
+        // 24B
+        "StructuresOnFloor" => st(
+            "StructuresOnFloor",
+            vec![
+                ("FloorStructure", PropType::Object),
+                ("StructuresOnFloor", PropType::DynamicArray(Box::new(PropType::Object))),
+            ],
+        ),
+        // 88B
+        "TamingDinoInfo" => st(
+            "TamingDinoInfo",
+            vec![
+                ("Name", PropType::Str),
+                f("TameAffinityPercent"),
+                f("HealthPercent"),
+                f("HealthCurrent"),
+                f("HealthMax"),
+                f("HungerPercent"),
+                f("HungerCurrent"),
+                f("HungerMax"),
+                f("TorpidityPercent"),
+                f("TameEffectivenessPercent"),
+                ("TameEffectivenessLvlModifier", PropType::Int32),
+                ("Location", PropType::Vector),
+                ("bIsConcious", PropType::Bool),
+                ("bUseGender", PropType::Bool),
+                ("bIsFemale", PropType::Bool),
+                ("bIsTamed", PropType::Bool),
+                ("DataID1", PropType::UInt32),
+                ("DataID2", PropType::UInt32),
+                ("DinoEntry", PropType::Object),
+            ],
+        ),
+        // 184B: 4 fixed LinearColors + 22 fixed floats expanded as named fields.
+        "PrimalPlayerCharacterConfigStructReplicated" => {
+            let mut fields: Vec<(String, PropType)> = vec![("bIsFemale".to_string(), PropType::Bool)];
+            for i in 0..4 {
+                fields.push((format!("BodyColors[{i}]"), linear_color()));
+            }
+            fields.push(("PlayerCharacterName".to_string(), PropType::Str));
+            for i in 0..22 {
+                fields.push((format!("RawBoneModifiers[{i}]"), PropType::Float));
+            }
+            fields.extend([
+                ("PlayerSpawnRegionIndex".to_string(), PropType::Int32),
+                ("MerpersonAttribute".to_string(), PropType::Float),
+            ]);
+            st("PrimalPlayerCharacterConfigStructReplicated", fields)
+        }
+        // 72B
+        "LeaderboardRow" => st(
+            "LeaderboardRow",
+            vec![
+                ("MissionTag", PropType::Name),
+                ("PlayerNetId", PropType::Str),
+                ("TribeId", PropType::Int32),
+                ("TimestampUtc", PropType::Double),
+                ("FloatValue", PropType::Float),
+                ("IntValue", PropType::Int32),
+                ("NameValue", PropType::Name),
+                ("StringValue", PropType::Str),
+            ],
+        ),
+        // 32B
+        "PaintItem" => st(
+            "PaintItem",
+            vec![
+                ("InventoryComp", PropType::Object),
+                ("ItemId", item_net_id()),
+                ("ColorCode", PropType::Byte),
+                f("X"),
+                f("Y"),
+            ],
+        ),
+        // 40B
+        "TransponderInfo" => st(
+            "TransponderInfo",
+            vec![
+                ("TransName", PropType::Str),
+                ("TransLocation", PropType::Vector),
+                ("Frequency", PropType::Float),
+                ("DrawingColor", color()),
+            ],
+        ),
+        // Stage 143: PDB-verified schemas for every struct revealed by `wire-pdb-lint.ts`.
+        // 16B (`FGuid`)
+        "Guid" => st(
+            "Guid",
+            vec![("A", PropType::UInt32), ("B", PropType::UInt32), ("C", PropType::UInt32), ("D", PropType::UInt32)],
+        ),
+        // 48B (`FTransform`: Rotation Quat, Translation Vector, Scale3D Vector)
+        "Transform" => st(
+            "Transform",
+            vec![
+                ("Rotation", st("Quat", vec![f("X"), f("Y"), f("Z"), f("W")])),
+                ("Translation", PropType::Vector),
+                ("Scale3D", PropType::Vector),
+            ],
+        ),
+        // 16B (`FViewTargetTransitionParams`)
+        "ViewTargetTransitionParams" => st(
+            "ViewTargetTransitionParams",
+            vec![
+                f("BlendTime"),
+                ("BlendFunction", PropType::Byte),
+                f("BlendExp"),
+                ("bLockOutgoing", PropType::Bool),
+            ],
+        ),
+        // 24B (`FDinoOrderID`)
+        "DinoOrderID" => st(
+            "DinoOrderID",
+            vec![("DinoID1", PropType::Int32), ("DinoID2", PropType::Int32), ("DinoName", PropType::Str)],
+        ),
+        // 48B (`FDinoOrderGroup`)
+        "DinoOrderGroup" => st(
+            "DinoOrderGroup",
+            vec![
+                ("DinoOrderGroupName", PropType::Str),
+                ("DinoOrderClasses", PropType::DynamicArray(Box::new(PropType::Object))),
+                (
+                    "DinoOrderIDs",
+                    PropType::DynamicArray(Box::new(st(
+                        "DinoOrderID",
+                        vec![("DinoID1", PropType::Int32), ("DinoID2", PropType::Int32), ("DinoName", PropType::Str)],
+                    ))),
+                ),
+            ],
+        ),
+        // 20B (`FTribeGovernment`)
+        "TribeGovernment" => st(
+            "TribeGovernment",
+            vec![
+                ("TribeGovern_PINCode", PropType::Int32),
+                ("TribeGovern_DinoOwnership", PropType::Int32),
+                ("TribeGovern_StructureOwnership", PropType::Int32),
+                ("TribeGovern_DinoTaming", PropType::Int32),
+                ("TribeGovern_DinoUnclaimAdminOnly", PropType::Int32),
+            ],
+        ),
+        // 40B (`FTribeRankGroup`)
+        "TribeRankGroup" => st(
+            "TribeRankGroup",
+            vec![
+                ("RankGroupName", PropType::Str),
+                ("RankGroupRank", PropType::Byte),
+                ("InventoryRank", PropType::Byte),
+                ("StructureActivationRank", PropType::Byte),
+                ("NewStructureActivationRank", PropType::Byte),
+                ("NewStructureInventoryRank", PropType::Byte),
+                ("PetOrderRank", PropType::Byte),
+                ("PetRidingRank", PropType::Byte),
+                ("InviteToGroupRank", PropType::Byte),
+                ("MaxPromotionGroupRank", PropType::Byte),
+                ("MaxDemotionGroupRank", PropType::Byte),
+                ("MaxBanishmentGroupRank", PropType::Byte),
+                ("NumInvitesRemaining", PropType::Byte),
+                ("bPreventStructureDemolish", PropType::Bool),
+                ("bPreventStructureAttachment", PropType::Bool),
+                ("bPreventStructureBuildInRange", PropType::Bool),
+                ("bPreventUnclaiming", PropType::Bool),
+                ("bAllowInvites", PropType::Bool),
+                ("bLimitInvites", PropType::Bool),
+                ("bAllowDemotions", PropType::Bool),
+                ("bAllowPromotions", PropType::Bool),
+                ("bAllowBanishments", PropType::Bool),
+                ("TeleportMembersRank", PropType::Byte),
+                ("TeleportDinosRank", PropType::Byte),
+                ("bDefaultRank", PropType::Bool),
+            ],
+        ),
+        // 72B (`FTribeAlliance`)
+        "TribeAlliance" => st(
+            "TribeAlliance",
+            vec![
+                ("AllianceName", PropType::Str),
+                ("AllianceID", PropType::UInt32),
+                ("MembersTribeName", PropType::DynamicArray(Box::new(PropType::Str))),
+                ("MembersTribeID", PropType::DynamicArray(Box::new(PropType::UInt32))),
+                ("AdminsTribeID", PropType::DynamicArray(Box::new(PropType::UInt32))),
+            ],
+        ),
+        // 48B (`FTribeWar`)
+        "TribeWar" => st(
+            "TribeWar",
+            vec![
+                ("EnemyTribeID", PropType::Int32),
+                ("StartDayNumber", PropType::Int32),
+                ("EndDayNumber", PropType::Int32),
+                f("StartDayTime"),
+                f("EndDayTime"),
+                ("bIsApproved", PropType::Bool),
+                ("InitiatingTribeID", PropType::Int32),
+                ("EnemyTribeName", PropType::Str),
+            ],
+        ),
+        // 216B (`FPrimalPlayerCharacterConfigStruct`)
+        "PrimalPlayerCharacterConfigStruct" => {
+            let mut fields: Vec<(String, PropType)> = vec![("bIsFemale".to_string(), PropType::Bool)];
+            for i in 0..4 {
+                fields.push((format!("BodyColors[{i}]"), linear_color()));
+            }
+            fields.extend([
+                ("OverrideHeadHairColor".to_string(), linear_color()),
+                ("OverrideFacialHairColor".to_string(), linear_color()),
+                ("FacialHairIndex".to_string(), PropType::Byte),
+                ("HeadHairIndex".to_string(), PropType::Byte),
+                ("PlayerCharacterName".to_string(), PropType::Str),
+            ]);
+            for i in 0..22 {
+                fields.push((format!("RawBoneModifiers[{i}]"), PropType::Float));
+            }
+            fields.extend([
+                ("MerpersonAttribute".to_string(), PropType::Float),
+                ("PlayerSpawnRegionIndex".to_string(), PropType::Int32),
+            ]);
+            st("PrimalPlayerCharacterConfigStruct", fields)
+        }
+        // 320B (`FTribeData`, matches stock `FIELDS_SHOOTERPLAYERSTATE` handles 74..93;
+        // `MembersPlayerDataIDSet_Server` is non-UPROPERTY server-only).
+        "TribeData" => {
+            let gov = resolve_struct_type("TribeGovernment").unwrap();
+            let alliance = resolve_struct_type("TribeAlliance").unwrap();
+            let war = resolve_struct_type("TribeWar").unwrap();
+            let rank = resolve_struct_type("TribeRankGroup").unwrap();
+            st(
+                "TribeData",
+                vec![
+                    ("TribeName", PropType::Str),
+                    ("LastNameChangeTime", PropType::Double),
+                    ("OwnerPlayerDataID", PropType::UInt32),
+                    ("TribeID", PropType::Int32),
+                    ("MembersPlayerName", PropType::DynamicArray(Box::new(PropType::Str))),
+                    ("MembersPlayerDataID", PropType::DynamicArray(Box::new(PropType::UInt32))),
+                    ("MembersRankGroups", PropType::DynamicArray(Box::new(PropType::Byte))),
+                    ("SlotFreedTime", PropType::DynamicArray(Box::new(PropType::Double))),
+                    ("TribeAdmins", PropType::DynamicArray(Box::new(PropType::UInt32))),
+                    ("TribeAlliances", PropType::DynamicArray(Box::new(alliance))),
+                    ("bSetGovernment", PropType::Bool),
+                    ("TribeGovernment", gov),
+                    ("TribeWars", PropType::DynamicArray(Box::new(war))),
+                    ("TribeRankGroups", PropType::DynamicArray(Box::new(rank))),
+                    ("NumTribeDinos", PropType::Int32),
+                    ("LastMergedTime", PropType::Double),
+                ],
+            )
+        }
+        // 672B (`FServerOptions`: 42 FString fields)
+        "ServerOptions" => st(
+            "ServerOptions",
+            [
+                "MaxStructuresInRange", "DifficultyOffset", "GlobalVoiceChat", "ProximityChat",
+                "NoTributeDownloads", "AllowThirdPersonPlayer", "AlwaysNotifyPlayerLeft",
+                "DontAlwaysNotifyPlayerJoined", "ServerHardcore", "ServerPVE", "ServerCrosshair",
+                "ServerForceNoHUD", "ShowMapPlayerLocation", "ServerPassword", "ServerAdminPassword",
+                "SpectatorPassword", "DayCycleSpeedScale", "DayTimeSpeedScale", "NightTimeSpeedScale",
+                "DinoDamageMultiplier", "PlayerDamageMultiplier", "StructureDamageMultiplier",
+                "PlayerResistanceMultiplier", "DinoResistanceMultiplier", "StructureResistanceMultiplier",
+                "XPMultiplier", "TamingSpeedMultiplier", "HarvestAmountMultiplier",
+                "PlayerCharacterWaterDrainMultiplier", "PlayerCharacterFoodDrainMultiplier",
+                "DinoCharacterFoodDrainMultiplier", "PlayerCharacterStaminaDrainMultiplier",
+                "DinoCharacterStaminaDrainMultiplier", "PlayerCharacterHealthRecoveryMultiplier",
+                "DinoCharacterHealthRecoveryMultiplier", "DinoCountMultiplier", "HarvestHealthMultiplier",
+                "PvEStructureDecayPeriodMultiplier", "ResourcesRespawnPeriodMultiplier",
+                "EnablePvPGamma", "DisableStructureDecayPvE", "AllowFlyerCarryPvE",
+            ]
+            .into_iter()
+            .map(|n| (n, PropType::Str))
+            .collect(),
+        ),
+        // 24B (`FNetExecParams`)
+        "NetExecParams" | "ExecParams" => st(
+            "NetExecParams",
+            vec![
+                ("IntParam1", PropType::Int32),
+                ("IntParam2", PropType::Int32),
+                f("FloatParam1"),
+                ("ObjParam1", PropType::Object),
+            ],
+        ),
+        // 64B (`FBPNetExecParams`)
+        "BPNetExecParams" => st(
+            "BPNetExecParams",
+            vec![
+                ("IntParam1", PropType::Int32),
+                ("IntParam2", PropType::Int32),
+                ("IntParam3", PropType::Int32),
+                f("FloatParam1"),
+                f("FloatParam2"),
+                f("FloatParam3"),
+                ("ObjParam1", PropType::Object),
+                ("ObjParam2", PropType::Object),
+                ("ObjParam3", PropType::Object),
+                ("StringParam1", PropType::Str),
+            ],
+        ),
+        // 120B (`FCustomItemData`)
+        "CustomItemData" => st(
+            "CustomItemData",
+            vec![
+                ("CustomDataName", PropType::Name),
+                ("CustomDataStrings", PropType::DynamicArray(Box::new(PropType::Str))),
+                ("CustomDataFloats", PropType::DynamicArray(Box::new(PropType::Float))),
+                ("CustomDataObjects", PropType::DynamicArray(Box::new(PropType::Object))),
+                ("CustomDataClasses", PropType::DynamicArray(Box::new(PropType::Object))),
+                ("CustomDataNames", PropType::DynamicArray(Box::new(PropType::Name))),
+                (
+                    "CustomDataBytes",
+                    st(
+                        "CustomItemByteArrays",
+                        vec![(
+                            "ByteArrays",
+                            PropType::DynamicArray(Box::new(st(
+                                "CustomItemByteArray",
+                                vec![("Bytes", PropType::DynamicArray(Box::new(PropType::Byte)))],
+                            ))),
+                        )],
+                    ),
+                ),
+                (
+                    "CustomDataDoubles",
+                    st(
+                        "CustomItemDoubles",
+                        vec![("Doubles", PropType::DynamicArray(Box::new(PropType::Double)))],
+                    ),
+                ),
+            ],
+        ),
+        // 40B (`FReplicatePingData`)
+        "ReplicatePingData" => st(
+            "ReplicatePingData",
+            vec![
+                ("Rep_PingID", PropType::Byte),
+                ("Rep_PingedLocation", PropType::Vector),
+                ("Rep_PingedComponent", PropType::Object),
+                ("Rep_PingedByPlayerID", PropType::UInt32),
+                ("Rep_PingedByPlayerChar", PropType::Object),
+            ],
+        ),
+        // 40B (`FHitMarkerSettings`)
+        "HitMarkerSettings" => st(
+            "HitMarkerSettings",
+            vec![
+                ("bIsVisible", PropType::Bool),
+                ("bPlayHitSound", PropType::Bool),
+                ("Color", linear_color()),
+                f("DrawDuration"),
+                ("Scale", PropType::Vector2D),
+                ("HitSound", PropType::Object),
+            ],
+        ),
+        // 136B (`FHitResult`, excluding non-UPROPERTY `BodyInstance*`)
+        "HitResult" => st(
+            "HitResult",
+            vec![
+                ("bBlockingHit", PropType::Bool),
+                ("bStartPenetrating", PropType::Bool),
+                ("bVolatileCollision", PropType::Bool),
+                f("Time"),
+                ("Location", PropType::QuantizeVector(VectorQuantize::Whole)),
+                ("Normal", PropType::NormalVector),
+                ("ImpactPoint", PropType::QuantizeVector(VectorQuantize::Whole)),
+                ("ImpactNormal", PropType::NormalVector),
+                ("TraceStart", PropType::QuantizeVector(VectorQuantize::Whole)),
+                ("TraceEnd", PropType::QuantizeVector(VectorQuantize::Whole)),
+                f("PenetrationDepth"),
+                ("Item", PropType::Int32),
+                ("PhysMaterial", PropType::Object),
+                ("Actor", PropType::Object),
+                ("Component", PropType::Object),
+                ("BoneName", PropType::Name),
+                ("FaceIndex", PropType::Int32),
+            ],
+        ),
+        // 184B (`FPointDamageEvent`: base `FDamageEvent` + `ShotDirection` + `HitInfo`)
+        "PointDamageEvent" => st(
+            "PointDamageEvent",
+            vec![
+                f("Impulse"),
+                f("OriginalDamage"),
+                ("InstanceBodyIndex", PropType::Int32),
+                ("DamageTypeClass", PropType::Object),
+                ("ShotDirection", PropType::NormalVector),
+                ("HitInfo", resolve_struct_type("HitResult").unwrap()),
+            ],
+        ),
+        // 80B (`FRadialDamageEvent`: base `FDamageEvent` + `Params` + `Origin` + `ComponentHits`)
+        "RadialDamageEvent" => st(
+            "RadialDamageEvent",
+            vec![
+                f("Impulse"),
+                f("OriginalDamage"),
+                ("InstanceBodyIndex", PropType::Int32),
+                ("DamageTypeClass", PropType::Object),
+                (
+                    "Params",
+                    st(
+                        "RadialDamageParams",
+                        vec![f("MinimumDamage"), f("InnerRadius"), f("OuterRadius"), f("DamageFalloff")],
+                    ),
+                ),
+                ("Origin", PropType::Vector),
+                ("ComponentHits", PropType::DynamicArray(Box::new(resolve_struct_type("HitResult").unwrap()))),
+            ],
+        ),
+        // 40B (`FPrimalMapMarkerEntryData`)
+        "PrimalMapMarkerEntryData" => st(
+            "PrimalMapMarkerEntryData",
+            vec![
+                ("coord1", PropType::Int32),
+                ("coord2", PropType::Int32),
+                ("name", PropType::Str),
+                ("bOverrideMarkerTextColor", PropType::Bool),
+                ("OverrideMarkerTextColor", color()),
+                f("coord1f"),
+                f("coord2f"),
+            ],
+        ),
+        // 288B (`FARKTributeDino`: base `FArkTributeEntity` + 12 fixed FStrings)
+        "ARKTributeDino" => {
+            let mut fields: Vec<(String, PropType)> = vec![
+                ("UploadTime".to_string(), PropType::Int32),
+                ("DinoClassName".to_string(), PropType::Str),
+                ("DinoClass".to_string(), PropType::Object),
+                ("DinoData".to_string(), PropType::DynamicArray(Box::new(PropType::Byte))),
+                ("DinoName".to_string(), PropType::Str),
+                ("DinoNameInMap".to_string(), PropType::Str),
+            ];
+            for i in 0..12 {
+                fields.push((format!("DinoStats[{i}]"), PropType::Str));
+            }
+            fields.extend([
+                ("DinoExperiencePoints".to_string(), PropType::Float),
+                ("Version".to_string(), PropType::Float),
+                ("DinoID1".to_string(), PropType::UInt32),
+                ("DinoID2".to_string(), PropType::UInt32),
+            ]);
+            st("ARKTributeDino", fields)
+        }
+        // 288B (`FArkTributePlayerData`: base `FArkTributeEntity` + 12 fixed FStrings)
+        "ArkTributePlayerData" => {
+            let mut fields: Vec<(String, PropType)> = vec![
+                ("UploadTime".to_string(), PropType::Int32),
+                ("PlayerDataID".to_string(), PropType::UInt64),
+                ("PlayerDataBytes".to_string(), PropType::DynamicArray(Box::new(PropType::Byte))),
+                ("PlayerName".to_string(), PropType::Str),
+            ];
+            for i in 0..12 {
+                fields.push((format!("PlayerStats[{i}]"), PropType::Str));
+            }
+            fields.extend([
+                ("UploadingServerMapName".to_string(), PropType::Str),
+                ("UploadingServerName".to_string(), PropType::Str),
+                ("bWasAllowDPCUpload".to_string(), PropType::Bool),
+                ("bWithItems".to_string(), PropType::Bool),
+                ("ItemCount".to_string(), PropType::UInt32),
+                ("bForServerTransfer".to_string(), PropType::Bool),
+                ("Version".to_string(), PropType::Float),
+            ]);
+            st("ArkTributePlayerData", fields)
+        }
+        // `FChatMessage` (inline in stock_layouts; mirrored here so `resolve_struct_type` never misses it).
+        "ChatMessage" => st(
+            "ChatMessage",
+            vec![
+                ("SenderName", PropType::Str),
+                ("SenderSteamName", PropType::Str),
+                ("SenderTribeName", PropType::Str),
+                ("SenderId", PropType::Int32),
+                ("Message", PropType::Str),
+                ("SenderIcon", PropType::Object),
+                ("SendMode", PropType::Byte),
+                ("ChatIcon", PropType::Byte),
+                ("UserId", PropType::Str),
+                ("bRichText", PropType::Bool),
+            ],
+        ),
+        _ => return None,
+    })
+}
+
 /// Maps a generated `(prop_class, detail)` pair to a wire [`PropType`], covering every
 /// UE4 property class in the dump (Bool/Byte/Int/UInt32/Int64/Float/Double/Str/Text/
 /// Name/Object/Class/Struct/Array + interface/weak/lazy variants).
@@ -4481,7 +5161,10 @@ pub fn prop_type_from_gen(prop_class: &str, detail: &str) -> PropType {
             "UniqueNetIdRepl" => PropType::UniqueNetId,
             "NetworkGUID" => PropType::NetworkGuid,
             "ItemNetInfo" => PropType::ItemNetInfo,
-            other => PropType::Struct { name: other.to_string(), fields: Vec::new() },
+            // Stage 142: PDB-verified schemas for every remaining stock struct;
+            // unknown names keep an empty-field struct, which the replayout
+            // hard guard rejects at encode instead of silently writing 0 bits.
+            other => resolve_struct_type(other).unwrap_or(PropType::Struct { name: other.to_string(), fields: Vec::new() }),
         },
         "ArrayProperty" => PropType::DynamicArray(Box::new(prop_type_from_inner(detail))),
         _ => PropType::Byte,
@@ -4605,4 +5288,94 @@ pub fn build_blueprint_net_cache(
         next_idx += 1;
     }
     ClassNetCache::with_stock_indices(class_name, parent_cache.fields_base, next_idx, entries)
+}
+
+#[cfg(test)]
+mod stage142_tests {
+    use super::*;
+
+    fn empty_structs(ty: &PropType, out: &mut Vec<String>) {
+        match ty {
+            PropType::Struct { name, fields } => {
+                if fields.is_empty() {
+                    out.push(name.clone());
+                }
+                for (_, fty) in fields {
+                    empty_structs(fty, out);
+                }
+            }
+            PropType::DynamicArray(inner) => empty_structs(inner, out),
+            _ => {}
+        }
+    }
+
+    const STAGE142_STRUCTS: &[&str] = &[
+        "Plane",
+        "Quat",
+        "Color",
+        "SpawnPointInfo",
+        "ItemCraftQueueEntry",
+        "ServerCustomFolder",
+        "ArkTributePlayerDataListing",
+        "ARKTributeDinoListing",
+        "CraftingResourceRequirement",
+        "AdminPlayerDataInfo",
+        "DataSet",
+        "DinoAncestorsEntry",
+        "AlivePlayerDataInfo",
+        "AliveNameAndLocation",
+        "StructuresOnFloor",
+        "TamingDinoInfo",
+        "PrimalPlayerCharacterConfigStructReplicated",
+        "LeaderboardRow",
+        "PaintItem",
+        "TransponderInfo",
+    ];
+
+    #[test]
+    fn all_20_stage142_struct_schemas_resolve_non_empty() {
+        assert_eq!(STAGE142_STRUCTS.len(), 20);
+        for name in STAGE142_STRUCTS {
+            let ty = resolve_struct_type(name).unwrap_or_else(|| panic!("{name} must resolve to a schema"));
+            let mut bad = Vec::new();
+            empty_structs(&ty, &mut bad);
+            assert!(bad.is_empty(), "{name} schema contains empty structs: {bad:?}");
+            assert!(ty.empty_struct_name().is_none(), "{name} must not trip the encode guard");
+        }
+        // Field-count spot checks against the PDB layouts.
+        let count = |name: &str| match resolve_struct_type(name).unwrap() {
+            PropType::Struct { fields, .. } => fields.len(),
+            other => panic!("{name} resolved to non-struct {other:?}"),
+        };
+        assert_eq!(count("SpawnPointInfo"), 7);
+        assert_eq!(count("ArkTributePlayerDataListing"), 21);
+        assert_eq!(count("ARKTributeDinoListing"), 19);
+        assert_eq!(count("PrimalPlayerCharacterConfigStructReplicated"), 30); // 1 + 4 colors + name + 22 bones + region + merperson
+        assert_eq!(count("TamingDinoInfo"), 19);
+        assert_eq!(count("Color"), 4);
+        assert_eq!(count("Plane"), 4);
+    }
+
+    /// Whole-surface lint: 0 of the 591 stock RPCs may carry an empty-field
+    /// struct anywhere in their parameter types (direct or array element).
+    #[test]
+    fn lint_zero_empty_rpc_struct_schemas() {
+        let mut rpc_total = 0usize;
+        let mut offenders: Vec<String> = Vec::new();
+        for class in ALL_GEN_CLASSES {
+            for rpc in class.rpcs {
+                rpc_total += 1;
+                for p in rpc.params {
+                    let ty = gen_param_prop_type(p);
+                    let mut bad = Vec::new();
+                    empty_structs(&ty, &mut bad);
+                    for name in bad {
+                        offenders.push(format!("{}.{} param {}: empty struct {name}", class.short_name, rpc.name, p.name));
+                    }
+                }
+            }
+        }
+        assert_eq!(rpc_total, 591, "stock RPC surface changed size; update the Stage 142 lint expectation deliberately");
+        assert!(offenders.is_empty(), "0-bit struct schemas remain:\n{}", offenders.join("\n"));
+    }
 }

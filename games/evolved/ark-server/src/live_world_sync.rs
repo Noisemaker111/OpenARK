@@ -52,12 +52,86 @@ use crate::rpc_dinos_cluster::DinoClusterClientEvent;
 use crate::rpc_inventory::InventoryClientEvent;
 use crate::rpc_structures::StructureClientEvent;
 
-/// Stage 88.58: `Array<Struct>` RPC params whose `gen_layouts` element struct
-/// carries no hand-verified sub-fields (craft-queue entries, folder data,
-/// spawn-point infos, tribute listings): `count` empty structs, which the
-/// stock encoder writes as the exact element count.
-fn struct_array(count: usize) -> PropValue {
-    PropValue::Array(vec![PropValue::Struct(Vec::new()); count])
+/// Stage 142: real PDB-schema struct values for `Array<Struct>` RPC params.
+/// The Stage 88.58 empty-struct placeholder encoded `count` EMPTY
+/// structs — i.e. 0 bits per element, which EOF-disconnects the stock client.
+/// Every value below is built from `gen_layouts::resolve_struct_type`, and the
+/// `replayout` hard guard rejects any empty-field struct at encode time.
+fn stock_struct_default(name: &str) -> PropValue {
+    ark_server_net::gen_layouts::resolve_struct_type(name)
+        .unwrap_or_else(|| panic!("Stage 142: no wire schema for stock struct {name}"))
+        .default_value()
+}
+
+fn set_struct_field(value: &mut PropValue, index: usize, field_value: PropValue) {
+    if let PropValue::Struct(fields) = value {
+        fields[index] = field_value;
+    }
+}
+
+/// One real `FSpawnPointInfo` (72B) for a live bed: id, name, volume object,
+/// null actor class, bed location, next-allowed-use time, allowed flag.
+fn spawn_point_info_value(net: &NetworkRuntime, sid: StructureId) -> PropValue {
+    let bed = net.live.structures.beds.get(&sid);
+    let structure = net.live.structure_world.structures.get(&sid);
+    let volume_guid = net
+        .live
+        .structure_world_ids
+        .get(&sid)
+        .and_then(|oid| net.world_to_net_guid.get(oid).copied())
+        .unwrap_or(NetworkGuid::INVALID);
+    let bed_name = bed
+        .map(|b| b.name.clone())
+        .filter(|n| !n.is_empty())
+        .or_else(|| structure.map(|s| s.class_name.clone()))
+        .unwrap_or_default();
+    let mut value = stock_struct_default("SpawnPointInfo");
+    set_struct_field(&mut value, 0, PropValue::Int32(i32::try_from(sid).unwrap_or(0)));
+    set_struct_field(&mut value, 1, PropValue::Str(bed_name));
+    set_struct_field(&mut value, 2, PropValue::Object(volume_guid));
+    set_struct_field(&mut value, 3, PropValue::Object(NetworkGuid::INVALID));
+    set_struct_field(
+        &mut value,
+        4,
+        structure.map_or(PropValue::Vector(ark_server_net::bitstream::Vec3::ZERO), |s| pv_vec(s.location)),
+    );
+    set_struct_field(&mut value, 5, PropValue::Double(bed.and_then(|b| b.last_used_at).unwrap_or(0.0)));
+    set_struct_field(&mut value, 6, PropValue::Bool(bed.is_none_or(|b| !b.obstructed && !b.consumed)));
+    value
+}
+
+/// `count` real `FItemCraftQueueEntry` rows queued (quantity 1 each).
+fn craft_queue_array(count: usize) -> PropValue {
+    PropValue::Array(
+        (0..count)
+            .map(|_| {
+                let mut entry = stock_struct_default("ItemCraftQueueEntry");
+                set_struct_field(&mut entry, 1, PropValue::Int32(1));
+                entry
+            })
+            .collect(),
+    )
+}
+
+/// One real `FServerCustomFolder` for a renamed custom folder.
+fn custom_folder_value(name: &str) -> PropValue {
+    let mut folder = stock_struct_default("ServerCustomFolder");
+    set_struct_field(&mut folder, 1, PropValue::Str(name.to_string()));
+    folder
+}
+
+/// One real `FARKTributeDinoListing` row (name patched, stats empty strings).
+fn tribute_dino_listing_value(name: &str) -> PropValue {
+    let mut listing = stock_struct_default("ARKTributeDinoListing");
+    set_struct_field(&mut listing, 0, PropValue::Str(name.to_string()));
+    listing
+}
+
+/// One real `FArkTributePlayerDataListing` row (player id patched).
+fn tribute_character_listing_value(player_id: u64) -> PropValue {
+    let mut listing = stock_struct_default("ArkTributePlayerDataListing");
+    set_struct_field(&mut listing, 0, PropValue::UInt64(player_id));
+    listing
 }
 
 fn pv_vec(v: ark_gameplay::Vec3) -> PropValue {
@@ -1091,11 +1165,12 @@ fn notify_text(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, te
 }
 
 /// Real stock floating-text feedback (`ClientAddFloatingText`: AtLocation
-/// Vector_NetQuantize, FloatingTextString Str, FloatingTextColor Byte,
+/// Vector_NetQuantize, FloatingTextString Str, FloatingTextColor FColor,
 /// ScaleX/ScaleY/TextLifeSpan Float, TextVelocity Vector, MinScale/
 /// FadeInTime/FadeOutTime Float) used for weapon/projectile/explosion/
 /// grapple multicast feedback instead of a chat-only drop.
 fn floating_text(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, loc: ark_gameplay::Vec3, text: &str) -> bool {
+    let white = PropValue::Struct(vec![PropValue::Byte(255), PropValue::Byte(255), PropValue::Byte(255), PropValue::Byte(255)]);
     net.send_stock_client_rpc(
         connection_id,
         pc,
@@ -1104,7 +1179,7 @@ fn floating_text(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, 
         &[
             pv_vec(loc),
             PropValue::Str(text.to_string()),
-            PropValue::Byte(0),
+            white,
             PropValue::Float(1.0),
             PropValue::Float(1.0),
             PropValue::Float(2.0),
@@ -1134,8 +1209,13 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
     let count_of = |body: &str| -> usize { kv(body.split(';').next().unwrap_or(body), "count").and_then(|v| v.parse().ok()).unwrap_or(0) };
     if let Some(rest) = text.strip_prefix("ClientReceiveSpawnPoints:") {
         let _ = rest;
-        let n = net.live.pending_spawn_point_lists.get(&connection_id).map_or(0, Vec::len);
-        return net.send_stock_client_rpc(connection_id, guids.player_state, "ShooterPlayerState", "ClientReceiveSpawnPoints", &[struct_array(n)]).is_ok();
+        // Stage 142: real FSpawnPointInfo per pending bed (was: count empty
+        // structs = 0 bits/element, which EOF-disconnected the stock client).
+        let beds: Vec<StructureId> = net.live.pending_spawn_point_lists.get(&connection_id).cloned().unwrap_or_default();
+        let infos: Vec<PropValue> = beds.iter().map(|sid| spawn_point_info_value(net, *sid)).collect();
+        return net
+            .send_stock_client_rpc(connection_id, guids.player_state, "ShooterPlayerState", "ClientReceiveSpawnPoints", &[PropValue::Array(infos)])
+            .is_ok();
     }
     if let Some(rest) = text.strip_prefix("ClientReceiveTribeLog:tribe=") {
         let line = rest.split_once(':').map_or(rest, |(_, l)| l);
@@ -1178,7 +1258,34 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
             || notify_text(net, connection_id, pc, text);
     }
     if let Some(rest) = text.strip_prefix("SendTribeInviteData:") {
-        return net.send_stock_client_rpc(connection_id, guids.player_state, "ShooterPlayerState", "SendTribeInviteData", &[PropValue::Str(rest.to_string())]).is_ok();
+        let gov = PropValue::Struct(vec![
+            PropValue::Int32(0),
+            PropValue::Int32(0),
+            PropValue::Int32(0),
+            PropValue::Int32(0),
+            PropValue::Int32(0),
+        ]);
+        let tribe_data = PropValue::Struct(vec![
+            PropValue::Str(rest.to_string()), // TribeName
+            PropValue::Double(0.0),           // LastNameChangeTime
+            PropValue::UInt32(0),             // OwnerPlayerDataID
+            PropValue::Int32(0),              // TribeID
+            PropValue::Array(Vec::new()),     // MembersPlayerName
+            PropValue::Array(Vec::new()),     // MembersPlayerDataID
+            PropValue::Array(Vec::new()),     // MembersRankGroups
+            PropValue::Array(Vec::new()),     // SlotFreedTime
+            PropValue::Array(Vec::new()),     // TribeAdmins
+            PropValue::Array(Vec::new()),     // TribeAlliances
+            PropValue::Bool(false),           // bSetGovernment
+            gov,                              // TribeGovernment
+            PropValue::Array(Vec::new()),     // TribeWars
+            PropValue::Array(Vec::new()),     // TribeRankGroups
+            PropValue::Int32(0),              // NumTribeDinos
+            PropValue::Double(0.0),           // LastMergedTime
+        ]);
+        return net
+            .send_stock_client_rpc(connection_id, guids.player_state, "ShooterPlayerState", "SendTribeInviteData", &[tribe_data])
+            .is_ok();
     }
     if let Some(rest) = text.strip_prefix("ClientSetArkTributeLimits:") {
         return net
@@ -1199,10 +1306,12 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
             .is_ok();
     }
     if let Some(rest) = text.strip_prefix("ClientUploadedDinosLoaded:") {
-        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedDinosLoaded", &[struct_array(count_of(rest))]).is_ok();
+        let listings: Vec<PropValue> = (0..count_of(rest)).map(|_| tribute_dino_listing_value("")).collect();
+        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedDinosLoaded", &[PropValue::Array(listings)]).is_ok();
     }
     if let Some(rest) = text.strip_prefix("ClientUploadedCharactersLoaded:") {
-        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedCharactersLoaded", &[PropValue::Bool(true), struct_array(count_of(rest))]).is_ok();
+        let listings: Vec<PropValue> = (0..count_of(rest)).map(|_| tribute_character_listing_value(0)).collect();
+        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedCharactersLoaded", &[PropValue::Bool(true), PropValue::Array(listings)]).is_ok();
     }
     if text.starts_with("ClientDownloadDinoRequestFinished:") {
         return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDownloadDinoRequestFinished", &[PropValue::Bool(text.contains("success=true"))]).is_ok();
@@ -1291,18 +1400,18 @@ fn emit_inventory(
         },
         InventoryClientEvent::CraftQueueUpdated { entries } => {
             // Stock: ClientUpdateInventoryCraftQueue(forInventory Object, CraftQueueEntries Array).
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateInventoryCraftQueue", &[PropValue::Object(inv_guid), struct_array(*entries)])
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateInventoryCraftQueue", &[PropValue::Object(inv_guid), craft_queue_array(*entries)])
                 .is_ok()
         }
         InventoryClientEvent::CraftCompleted { instant } => {
             let _ = instant;
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateInventoryCraftQueue", &[PropValue::Object(inv_guid), struct_array(0)])
+            // Cleared queue: valid empty array (count 0, no elements to encode).
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUpdateInventoryCraftQueue", &[PropValue::Object(inv_guid), PropValue::Array(Vec::new())])
                 .is_ok()
         }
         InventoryClientEvent::FolderChanged { name } => {
-            let _ = name;
             // Stock: ClientSendFolderData(forInventory Object, ServerCustomFolder Array).
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientSendFolderData", &[PropValue::Object(inv_guid), struct_array(1)])
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientSendFolderData", &[PropValue::Object(inv_guid), PropValue::Array(vec![custom_folder_value(name)])])
                 .is_ok()
         }
         InventoryClientEvent::DroppedBagSpawned { item_count, .. } => notify_text(net, connection_id, pc, &format!("death bag: {item_count} items")),
@@ -1442,14 +1551,23 @@ fn emit_dino_cluster(net: &mut NetworkRuntime, connection_id: u32, guids: ark_se
         DinoClusterClientEvent::Whistled { dino_id, kind } => notify_text(net, connection_id, pc, &format!("whistle {kind} dino {dino_id}")),
         DinoClusterClientEvent::OrderGroupSet { dino_id, group } => {
             // Stock on ShooterPlayerState: ClientRefreshDinoOrderGroup
-            // (groupIndex Int, groupData Str, UseCurrentlySelectedGroup Int).
-            let _ = dino_id;
+            // (groupIndex Int32, groupData FDinoOrderGroup, UseCurrentlySelectedGroup Int32).
+            let dino_entry = PropValue::Struct(vec![
+                PropValue::Int32(*dino_id as i32),
+                PropValue::Int32(0),
+                PropValue::Str(format!("Dino {dino_id}")),
+            ]);
+            let group_data = PropValue::Struct(vec![
+                PropValue::Str(format!("Group {group}")), // DinoOrderGroupName
+                PropValue::Array(Vec::new()),             // DinoOrderClasses
+                PropValue::Array(vec![dino_entry]),       // DinoOrderIDs
+            ]);
             net.send_stock_client_rpc(
                 connection_id,
                 guids.player_state,
                 "ShooterPlayerState",
                 "ClientRefreshDinoOrderGroup",
-                &[PropValue::Int32(i32::from(*group)), PropValue::Str(format!("dino {dino_id} group {group}")), PropValue::Int32(0)],
+                &[PropValue::Int32(i32::from(*group)), group_data, PropValue::Int32(0)],
             )
             .is_ok()
         }
@@ -1468,11 +1586,13 @@ fn emit_dino_cluster(net: &mut NetworkRuntime, connection_id: u32, guids: ark_se
         }
         DinoClusterClientEvent::UploadedDinosListing { keys } => {
             // Stock: ClientUploadedDinosLoaded(UploadedDinosDataListings Array).
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedDinosLoaded", &[struct_array(keys.len())]).is_ok()
+            let listings: Vec<PropValue> = keys.iter().map(|k| tribute_dino_listing_value(k)).collect();
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedDinosLoaded", &[PropValue::Array(listings)]).is_ok()
         }
         DinoClusterClientEvent::UploadedCharactersListing { player_ids } => {
             // Stock: ClientUploadedCharactersLoaded(Success Bool, Listings Array).
-            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedCharactersLoaded", &[PropValue::Bool(true), struct_array(player_ids.len())]).is_ok()
+            let listings: Vec<PropValue> = player_ids.iter().map(|id| tribute_character_listing_value(*id)).collect();
+            net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedCharactersLoaded", &[PropValue::Bool(true), PropValue::Array(listings)]).is_ok()
         }
         DinoClusterClientEvent::DownloadedDino { key, .. } => {
             let _ = key;

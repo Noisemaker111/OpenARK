@@ -11,6 +11,7 @@ pub mod bp_rpc_bridge;
 pub mod cli;
 pub mod diag;
 pub mod gameplay_world;
+pub mod item_cdo;
 pub mod live_world_sync;
 pub mod net_bridge;
 pub mod physics_bridge;

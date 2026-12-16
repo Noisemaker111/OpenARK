@@ -345,7 +345,8 @@ export async function buildArkServerOffBox(profile: ArkServerProfile = "release"
 /** Bash uploading stdin as `remotePath` on the host and printing its SHA-256. */
 export function arkServerUploadScript(remotePath: string): string {
   const dir = dirname(remotePath);
-  return `mkdir -p ${shQuote(dir)} && cat > ${shQuote(remotePath)} && chmod 755 ${shQuote(remotePath)} && sha256sum ${shQuote(remotePath)}`;
+  const tmp = `${remotePath}.tmp.$$`;
+  return `mkdir -p ${shQuote(dir)} && cat > ${shQuote(tmp)} && chmod 755 ${shQuote(tmp)} && mv -f ${shQuote(tmp)} ${shQuote(remotePath)} && sha256sum ${shQuote(remotePath)}`;
 }
 
 /** Uploads a locally built `ark-server` to `remotePath` on the game host, verifying its SHA-256. */

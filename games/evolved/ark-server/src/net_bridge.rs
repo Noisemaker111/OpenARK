@@ -7,6 +7,7 @@ use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::ServerMoveInput;
 use ark_movement::types::CompressedFlags;
 use ark_server_net::a2s::{ARK_A2S_BUILD_VERSION, A2sState, A2sUdpServer};
+use ark_server_net::steam_master::SteamMasterHandle;
 use ark_server_net::bitstream::{
     Guid, NetName, RepMovement, Rotator as NetRotator, Vec3 as NetVec3, VectorQuantize,
 };
@@ -31,7 +32,7 @@ use ark_world::World;
 use ark_world::store::{ObjectId, ObjectKind};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -2010,6 +2011,11 @@ pub struct BoundAddresses {
 pub struct NetworkRuntime {
     pub udp: UdpGameServer,
     pub a2s: A2sUdpServer,
+    /// Valve Steam Master registration (`SteamGameServer012`), when started. When present it
+    /// owns the query port and `a2s` is an inert state holder on an ephemeral loopback port;
+    /// `sync_a2s` forwards every snapshot into it. `None` = pure-Rust A2S responder owns the
+    /// query port (offline/rig/CI default).
+    pub steam_master: Option<SteamMasterHandle>,
     pub rcon: Option<RconServer>,
     pub bound: BoundAddresses,
     pub rcon_rx: mpsc::Receiver<RconRequest>,
@@ -2033,6 +2039,12 @@ pub struct NetworkRuntime {
     pub blueprint_archetypes: HashMap<String, NetworkGuid>,
     /// Cached real cooked Blueprint `UClass` NetGUIDs keyed by short class name (`PrimalItemResource_Stone_C`).
     pub blueprint_classes: HashMap<String, NetworkGuid>,
+    /// Numeric mod id -> cooked folder name (`761535755` -> `UltraStacks`): the package path the
+    /// client recognizes is `/Game/Mods/<folder>/...`, never the numeric workshop id directory.
+    pub mod_folder_by_id: HashMap<String, String>,
+    /// Cooked-CDO `bUseItemStats` cache for `FItemNetInfo` (Stage 140): exact per-class values
+    /// from the `.uasset` inheritance chain, replacing the name-substring heuristic.
+    pub item_cdos: crate::item_cdo::ItemCdoCache,
     /// Live `ark-world` `ObjectId` -> replicated `DedicatedNetServer` `NetworkGuid` for nearby
     /// wild/tamed dinos and structures.
     pub world_to_net_guid: HashMap<ObjectId, NetworkGuid>,
@@ -2073,6 +2085,47 @@ impl NetworkRuntime {
         battleye: bool,
         mounted_mods: &[MountedMod],
     ) -> Result<Self, String> {
+        Self::bind_with_steam_master(
+            bind_ip,
+            game_port,
+            query_port,
+            rcon_port,
+            rcon_enabled,
+            rcon_password,
+            server_name,
+            map_name,
+            ue_map_path,
+            server_password,
+            max_players,
+            is_pve,
+            battleye,
+            mounted_mods,
+            None,
+        )
+    }
+
+    /// Like [`Self::bind`], but when `steam_master` is `Some` and owns the query port, the
+    /// pure-Rust A2S responder is *not* bound to `query_port` (it would collide with the
+    /// Steam-owned socket); `a2s` becomes an inert state holder on an ephemeral loopback
+    /// port and every `sync_a2s` snapshot is forwarded into the Steam master instead.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bind_with_steam_master(
+        bind_ip: &str,
+        game_port: u16,
+        query_port: u16,
+        rcon_port: u16,
+        rcon_enabled: bool,
+        rcon_password: String,
+        server_name: String,
+        map_name: String,
+        ue_map_path: String,
+        server_password: Option<String>,
+        max_players: u32,
+        is_pve: bool,
+        battleye: bool,
+        mounted_mods: &[MountedMod],
+        steam_master: Option<SteamMasterHandle>,
+    ) -> Result<Self, String> {
         let active_mods: Vec<(u64, Guid)> = mounted_mods
             .iter()
             .map(|m| {
@@ -2080,6 +2133,35 @@ impl NetworkRuntime {
                 (m.mod_id, g)
             })
             .collect();
+
+        // Stage 140: disk roots for cooked-CDO `bUseItemStats` resolution + numeric-id ->
+        // folder-name package paths. A mounted mod root is `<Content>/Mods/<id>`, so its
+        // grandparent is the base `Content` root holding stock `/Game/...` packages.
+        let mut mod_folder_by_id: HashMap<String, String> = HashMap::new();
+        let mut cdo_mod_roots: Vec<PathBuf> = Vec::new();
+        let mut cdo_content_roots: Vec<PathBuf> = Vec::new();
+        for m in mounted_mods {
+            if let Some(folder) = &m.folder_name
+                && !folder.is_empty()
+            {
+                mod_folder_by_id.insert(m.mod_id.to_string(), folder.clone());
+            }
+            if let Some(root) = &m.root_dir {
+                if let Some(content) = root.parent().and_then(|mods| mods.parent()) {
+                    let content = content.to_path_buf();
+                    if !cdo_content_roots.contains(&content) {
+                        cdo_content_roots.push(content);
+                    }
+                }
+                cdo_mod_roots.push(root.clone());
+            }
+        }
+        if let Ok(content) = std::env::var("OPENARK_CONTENT_DIR") {
+            let content = PathBuf::from(content);
+            if !cdo_content_roots.contains(&content) {
+                cdo_content_roots.push(content);
+            }
+        }
 
         let mod_names: BTreeMap<u64, String> = mounted_mods
             .iter()
@@ -2129,10 +2211,23 @@ impl NetworkRuntime {
         };
         udp.net.sync_a2s_state(&mut a2s_state);
 
-        let query_bind = format!("{bind_ip}:{query_port}");
-        let a2s = A2sUdpServer::bind(&query_bind, a2s_state)
-            .map_err(|e| format!("bind A2S UDP port {query_bind}: {e}"))?;
-        let query_addr = a2s.local_addr();
+        let (a2s, query_addr) = if steam_master.as_ref().is_some_and(|h| h.owns_query_port()) {
+            // Steam master owns `query_port`: keep `a2s` as an inert state holder (ephemeral
+            // loopback) so `state()`/`sync_a2s` keep working for existing callers, and report
+            // the intended query address in `bound`.
+            let inert = A2sUdpServer::bind("127.0.0.1:0", a2s_state)
+                .map_err(|e| format!("bind inert A2S state holder: {e}"))?;
+            let ip: std::net::IpAddr = bind_ip
+                .parse()
+                .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+            (inert, std::net::SocketAddr::new(ip, query_port))
+        } else {
+            let query_bind = format!("{bind_ip}:{query_port}");
+            let a2s = A2sUdpServer::bind(&query_bind, a2s_state)
+                .map_err(|e| format!("bind A2S UDP port {query_bind}: {e}"))?;
+            let query_addr = a2s.local_addr();
+            (a2s, query_addr)
+        };
 
         let (rcon_tx, rcon_rx) = mpsc::channel::<RconRequest>();
         let rcon = if rcon_enabled {
@@ -2209,6 +2304,7 @@ impl NetworkRuntime {
         Ok(Self {
             udp,
             a2s,
+            steam_master,
             rcon,
             bound: BoundAddresses {
                 game_udp: game_addr,
@@ -2230,6 +2326,12 @@ impl NetworkRuntime {
             class_vpaths: HashMap::new(),
             blueprint_archetypes: HashMap::new(),
             blueprint_classes: HashMap::new(),
+            mod_folder_by_id,
+            item_cdos: {
+                let mut c = crate::item_cdo::ItemCdoCache::new();
+                c.set_roots(cdo_content_roots, cdo_mod_roots);
+                c
+            },
             world_to_net_guid: HashMap::new(),
             net_guid_to_world: HashMap::new(),
             world_to_inv_guid: HashMap::new(),
@@ -2375,6 +2477,8 @@ impl NetworkRuntime {
     }
 
     /// Synchronizes live player roster, world day counter, and active mods into `A2sUdpServer`.
+    /// When a Steam master handle is attached, the same snapshot is forwarded into it so the
+    /// Valve master listing (player count, rules) stays live.
     pub fn sync_a2s(&self, world_time_secs: f64) {
         if let Ok(mut guard) = self.a2s.state().write() {
             self.udp.net.sync_a2s_state(&mut guard);
@@ -2382,6 +2486,10 @@ impl NetworkRuntime {
             let day_num = (world_time_secs.max(0.0) / 2880.0).floor() as u64;
             guard.day_time = day_num.to_string();
         }
+        if let Some(handle) = &self.steam_master
+            && let Ok(guard) = self.a2s.state().read() {
+                handle.update(&guard);
+            }
     }
 
     /// Updates replicated `AShooterGameState` stock handles (`NetworkTime`, `DayTime`,
@@ -2450,6 +2558,18 @@ impl NetworkRuntime {
                 .unwrap_or(&vpath);
             self.class_vpaths.insert(stem, trimmed.to_string());
         }
+        // Stage 140: share the stem index with the cooked-CDO `bUseItemStats` resolver.
+        self.item_cdos
+            .set_stem_to_vpath(self.class_vpaths.clone());
+    }
+
+    /// Registers the base `ShooterGame/Content` root for cooked-CDO `bUseItemStats` lookups
+    /// (mod roots are derived from the mounted mods passed to `bind`).
+    pub fn set_item_cdo_content_dir(&mut self, content_dir: PathBuf) {
+        if !self.item_cdos.content_roots.contains(&content_dir) {
+            self.item_cdos.content_roots.push(content_dir);
+        }
+        self.item_cdos.resolved_clear();
     }
 
     /// Resolves a real cooked Blueprint archetype NetGUID for `class_name` (e.g.,
@@ -2481,6 +2601,24 @@ impl NetworkRuntime {
         Some(cls_guid)
     }
 
+    /// Rewrites `/Game/Mods/<numeric-id>/...` to `/Game/Mods/<folder>/...` when the mounted
+    /// mod's folder name is known; leaves every other path untouched.
+    fn rewrite_numeric_mod_path(&self, pkg_path: &str) -> String {
+        let Some(rest) = pkg_path.strip_prefix("/Game/Mods/") else {
+            return pkg_path.to_string();
+        };
+        let Some((head, tail)) = rest.split_once('/') else {
+            return pkg_path.to_string();
+        };
+        if head.chars().all(|c| c.is_ascii_digit())
+            && let Some(folder) = self.mod_folder_by_id.get(head)
+            && !folder.eq_ignore_ascii_case(head)
+        {
+            return format!("/Game/Mods/{folder}/{tail}");
+        }
+        pkg_path.to_string()
+    }
+
     fn register_blueprint_pair(
         &mut self,
         class_name: &str,
@@ -2497,6 +2635,10 @@ impl NetworkRuntime {
             .get(&stem_lower)
             .cloned()
             .or_else(|| canonical_blueprint_package_path(&stem_lower).map(str::to_string))?;
+        // Stage 140: the VFS index may carry the numeric workshop-id directory
+        // (`/Game/Mods/761535755/...`); the client only recognizes the mod's folder-name path
+        // (`/Game/Mods/UltraStacks/...`), so rewrite numeric segments to the mounted folder.
+        let pkg_path = self.rewrite_numeric_mod_path(&pkg_path);
         Some(
             self.udp
                 .net
@@ -2515,12 +2657,14 @@ impl NetworkRuntime {
     ) -> Option<ItemNetInfo> {
         let cls_guid = self.resolve_blueprint_class_guid(&item.class_name)?;
         let (id1, id2) = split_item_id(item.id);
-        let lower = item.class_name.to_ascii_lowercase();
-        let use_item_stats = item.uses_durability
-            || lower.contains("weapon")
-            || lower.contains("armor")
-            || lower.contains("saddle")
-            || lower.contains("tool");
+        // Stage 140: exact cooked-CDO `bUseItemStats` (the client gates the eight
+        // `ItemStatValues` on it with NO presence bit, so a guess shifts the bunch). The
+        // name-substring heuristic survives only as the fallback for classes whose cooked
+        // package is unreachable from the mounted roots.
+        let use_item_stats = self
+            .item_cdos
+            .use_item_stats(&item.class_name)
+            .unwrap_or_else(|| heuristic_use_item_stats(item));
         Some(ItemNetInfo {
             item_archetype: cls_guid,
             item_id1: id1,
@@ -3122,6 +3266,9 @@ impl NetworkRuntime {
 
     /// Cleanly shuts down background A2S & RCON listener threads.
     pub fn shutdown(&mut self) {
+        // Dropping the last handle clone runs the Steam shutdown sequence on its pump
+        // thread (heartbeats off, LogOff, `SteamGameServer_Shutdown`).
+        self.steam_master = None;
         self.a2s.stop();
         if let Some(mut r) = self.rcon.take() {
             r.stop();
@@ -4819,6 +4966,18 @@ fn register_core_ark_net_classes(
     }
 
     stock_guids
+}
+
+/// Last-resort `bUseItemStats` guess for classes whose cooked package is unreachable from the
+/// mounted roots (Stage 140: proven wrong against live CDOs for `*NoStats` weapons, S+ tools,
+/// and saddle-named structures — used only when [`crate::item_cdo`] cannot resolve the class).
+fn heuristic_use_item_stats(item: &ark_gameplay::inventory::PrimalItem) -> bool {
+    let lower = item.class_name.to_ascii_lowercase();
+    item.uses_durability
+        || lower.contains("weapon")
+        || lower.contains("armor")
+        || lower.contains("saddle")
+        || lower.contains("tool")
 }
 
 /// Fallback table of canonical ASE Blueprint package paths for common TheIsland beach dinos
