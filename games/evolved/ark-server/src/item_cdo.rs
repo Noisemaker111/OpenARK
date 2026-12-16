@@ -13,7 +13,7 @@
 //! tools, and `Platform_Saddle_Raft` alike — each such item shifts the bunch bitstream.
 
 use ark_package::Package;
-use ark_package::props::{RF_CLASS_DEFAULT_OBJECT, Tag, Value as PkgValue};
+use ark_package::props::{Prop, Props, RF_CLASS_DEFAULT_OBJECT, Tag, Value as PkgValue};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -25,11 +25,33 @@ use std::path::{Path, PathBuf};
 pub struct PackageFacts {
     pub own_use_item_stats: Option<bool>,
     pub weapon_template: Option<(String, String)>,
+    /// `BaseItemWeight` FloatProperty on this package's own CDO.
+    pub own_base_item_weight: Option<f32>,
+    /// `MaxItemQuantity` IntProperty on this package's own CDO.
+    pub own_max_item_quantity: Option<i32>,
+    /// `MyItemType` ByteProperty (raw byte, or `EPrimalItemType` enum tagged by name).
+    pub own_item_type: Option<u8>,
+    /// `bIsBlueprint` BoolProperty on this package's own CDO.
+    pub own_b_is_blueprint: Option<bool>,
+    /// `BaseCraftingResourceRequirements` on this package's own CDO (`Some` = the CDO sets
+    /// the array, even when empty; `None` = unset, inherit from the parent).
+    pub own_crafting_requirements: Option<Vec<CraftingIngredientCdo>>,
     pub parent_stem: Option<String>,
     pub parent_vpath: Option<String>,
 }
 
-fn pkg_obj_name(pkg: &Package, idx: i32) -> Option<String> {
+/// One `BaseCraftingResourceRequirements` element (`FPrimalCraftingRequirement`-shaped
+/// struct) exactly as cooked: the resource class `(package_path, class_name)`, the amount,
+/// and the exact-type flag. Fields the CDO leaves at their C++ defaults decode as
+/// `None`/`0.0`/`false`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CraftingIngredientCdo {
+    pub resource_item_type: Option<(String, String)>,
+    pub base_resource_requirement: f32,
+    pub b_crafting_require_exact_resource_type: bool,
+}
+
+pub(crate) fn pkg_obj_name(pkg: &Package, idx: i32) -> Option<String> {
     if idx > 0 {
         pkg.exports.get((idx - 1) as usize).map(|e| pkg.name(e.object_name))
     } else if idx < 0 {
@@ -51,7 +73,7 @@ fn normalize_bp_vpath(raw: &str) -> String {
 /// Resolves an object package index (an import or export) to `(package_path, class_name)`
 /// by walking its outer chain to the `/Game/...` package import, stripping `.uasset`/`.umap`
 /// (e.g. `("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStonePick", "WeapStonePick_C")`).
-fn resolve_object_ref_template(pkg: &Package, idx: i32) -> Option<(String, String)> {
+pub(crate) fn resolve_object_ref_template(pkg: &Package, idx: i32) -> Option<(String, String)> {
     let leaf = pkg_obj_name(pkg, idx)?;
     if leaf.is_empty() {
         return None;
@@ -92,6 +114,237 @@ fn resolve_object_ref_template(pkg: &Package, idx: i32) -> Option<(String, Strin
     Some((cleaned, class_name))
 }
 
+/// Case-insensitive property-name comparison (cooked tags preserve the editor's spelling,
+/// which varies by property: `BluePrintEntry` vs `BlueprintEntry`).
+pub(crate) fn prop_name_is(pkg: &Package, p: &Prop, name: &str) -> bool {
+    pkg.name(p.name).eq_ignore_ascii_case(name)
+}
+
+/// Decoded `FloatProperty` value (`Value::F32` bits; a 4-byte `Raw` never matches the
+/// decoder's size check, but accept it so one bad element cannot drop the whole array).
+pub(crate) fn prop_f32(p: &Prop) -> Option<f32> {
+    match &p.value {
+        PkgValue::F32(bits) => Some(f32::from_bits(*bits)),
+        PkgValue::Raw(b) if b.len() == 4 => Some(f32::from_le_bytes(b[..4].try_into().ok()?)),
+        _ => None,
+    }
+}
+
+/// Decoded `IntProperty` value (`Value::I32`, or a same-shaped smaller int).
+pub(crate) fn prop_i32(p: &Prop) -> Option<i32> {
+    match &p.value {
+        PkgValue::I32(v) => Some(*v),
+        PkgValue::I16(v) => Some(i32::from(*v)),
+        PkgValue::I8(v) => Some(i32::from(*v)),
+        PkgValue::U32(v) => i32::try_from(*v).ok(),
+        PkgValue::Raw(b) if b.len() == 4 => Some(i32::from_le_bytes(b[..4].try_into().ok()?)),
+        _ => None,
+    }
+}
+
+/// Decoded `BoolProperty` value: the tag byte at top level, `Value::Bool` elsewhere.
+pub(crate) fn prop_bool(p: &Prop) -> Option<bool> {
+    match &p.tag {
+        Tag::Bool(b) => Some(*b != 0),
+        _ if p.value == PkgValue::Bool => Some(true),
+        _ => None,
+    }
+}
+
+/// Decodes a `ByteProperty` to `u8`: the raw byte when the tag carries no enum, or the
+/// `EPrimalItemType::Type` discriminant when the tag names the enumerator (discriminants
+/// verified against `ShooterGameServer.pdb`, same table as the client item-remap code).
+pub(crate) fn prop_item_type_u8(pkg: &Package, p: &Prop) -> Option<u8> {
+    match &p.value {
+        PkgValue::Byte(b) => Some(*b),
+        PkgValue::Enum(n) => {
+            let text = pkg.name(*n);
+            let leaf = text.rsplit("::").next().unwrap_or(&text).to_ascii_lowercase();
+            let leaf = leaf.replace('_', "");
+            match leaf.as_str() {
+                "miscconsumable" => Some(0),
+                "equipment" => Some(1),
+                "weapon" => Some(2),
+                "ammo" => Some(3),
+                "structure" => Some(4),
+                "resource" => Some(5),
+                "skin" => Some(6),
+                "weaponattachment" => Some(7),
+                "artifact" => Some(8),
+                _ => None,
+            }
+        }
+        PkgValue::Raw(b) if b.len() == 1 => Some(b[0]),
+        _ => None,
+    }
+}
+
+/// Object/class property resolved to `(package_path, class_name)`.
+pub(crate) fn prop_object_ref(pkg: &Package, p: &Prop) -> Option<(String, String)> {
+    match &p.value {
+        PkgValue::Object(idx) if *idx != 0 => resolve_object_ref_template(pkg, *idx),
+        _ => None,
+    }
+}
+
+/// Object name of an object property (leaf only, no package walk).
+pub(crate) fn prop_object_leaf(pkg: &Package, p: &Prop) -> Option<String> {
+    match &p.value {
+        PkgValue::Object(idx) if *idx != 0 => pkg_obj_name(pkg, *idx),
+        _ => None,
+    }
+}
+
+/// String/name/text property as text (`Value::Str`, or a `NameProperty` leaf).
+pub(crate) fn prop_text(pkg: &Package, p: &Prop) -> Option<String> {
+    match &p.value {
+        PkgValue::Str(s) => Some(s.to_string_lossy()),
+        PkgValue::Name(n) => Some(pkg.name(*n)),
+        PkgValue::Asset(s) => Some(s.to_string_lossy()),
+        _ => None,
+    }
+}
+
+/// Struct-array elements as tagged-property sets. Decoded `Struct` elements clone through;
+/// `Raw` elements (struct arrays whose elements the package reader keeps raw because they
+/// do not divide evenly) are re-read as tagged streams and kept only when the stream
+/// consumes the element exactly.
+pub(crate) fn struct_array_props(pkg: &Package, value: &PkgValue) -> Vec<Props> {
+    let PkgValue::Array(items) = value else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            PkgValue::Struct(s) => out.push(s.clone()),
+            PkgValue::Raw(b) => {
+                let mut r = ue_archive::Reader::new(b);
+                if let Ok(props) = pkg.read_props(&mut r)
+                    && r.remaining() == 0
+                {
+                    out.push(props);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// First property in `props` with `name` (case-insensitive).
+pub(crate) fn find_prop<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Prop> {
+    props.props.iter().find(|p| prop_name_is(pkg, p, name))
+}
+
+/// Fixed-size `float[12]` slots (`MaxStatusValues` and friends): cooked CDOs serialize a
+/// static array as one tagged property per overridden slot (tag `index` = slot), a single
+/// scalar at index 0 when only slot 0 is overridden, or a plain `ArrayProperty` when the
+/// whole array is set. All three shapes overlay into `out` by slot.
+pub(crate) fn overlay_fixed_f32_slots(pkg: &Package, props: &Props, name: &str, out: &mut [Option<f32>; 12]) {
+    for p in &props.props {
+        if !prop_name_is(pkg, p, name) {
+            continue;
+        }
+        match &p.value {
+            PkgValue::Array(items) => {
+                for (i, item) in items.iter().take(out.len()).enumerate() {
+                    if let PkgValue::F32(bits) = item {
+                        out[i] = Some(f32::from_bits(*bits));
+                    }
+                }
+            }
+            _ => {
+                if (0..out.len() as i32).contains(&p.index)
+                    && let Some(v) = prop_f32(p)
+                {
+                    out[p.index as usize] = Some(v);
+                }
+            }
+        }
+    }
+}
+
+/// `BlueprintGeneratedClass` super of this package: `(parent_stem, parent_vpath)`, stem
+/// lowercased without the `_C` suffix, vpath normalized to a `.uasset` `/Game/...` path.
+pub(crate) fn parent_stem_and_vpath(pkg: &Package) -> (Option<String>, Option<String>) {
+    let mut stem = None;
+    let mut vpath = None;
+    for exp in &pkg.exports {
+        let exp_cls = pkg_obj_name(pkg, exp.class).unwrap_or_default();
+        if exp.super_index < 0 && stem.is_none() && exp_cls.eq_ignore_ascii_case("BlueprintGeneratedClass") {
+            let imp_idx = (-exp.super_index - 1) as usize;
+            if let Some(imp) = pkg.imports.get(imp_idx) {
+                let raw = pkg.name(imp.object_name).to_ascii_lowercase();
+                stem = Some(raw.strip_suffix("_c").unwrap_or(&raw).to_string());
+                let mut cur = imp.outer;
+                let mut hops = 0usize;
+                while cur < 0 && hops < 8 {
+                    hops += 1;
+                    let Some(pimp) = pkg.imports.get((-cur - 1) as usize) else {
+                        break;
+                    };
+                    if pimp.outer == 0 {
+                        let pp = pkg.name(pimp.object_name);
+                        if pp.starts_with("/Game/") {
+                            vpath = Some(normalize_bp_vpath(&pp));
+                        }
+                        break;
+                    }
+                    cur = pimp.outer;
+                }
+            }
+        }
+    }
+    (stem, vpath)
+}
+
+/// Parses one `BaseCraftingResourceRequirements` struct element. The resource may be an
+/// object property (`ResourceItemType`, cooked) or a class-name string (the ini form);
+/// the string form resolves to `("", class_name)` because no package path is known.
+pub(crate) fn parse_crafting_ingredient(pkg: &Package, s: &Props) -> CraftingIngredientCdo {
+    let resource_item_type = find_prop(pkg, s, "ResourceItemType")
+        .and_then(|p| prop_object_ref(pkg, p))
+        .or_else(|| {
+            find_prop(pkg, s, "ResourceItemTypeString").and_then(|p| prop_text(pkg, p)).map(|text| {
+                let leaf = text.rsplit(['/', '.']).next().unwrap_or(&text);
+                let class = if leaf.ends_with("_C") { leaf.to_string() } else { format!("{leaf}_C") };
+                (String::new(), class)
+            })
+        });
+    CraftingIngredientCdo {
+        resource_item_type,
+        base_resource_requirement: find_prop(pkg, s, "BaseResourceRequirement").and_then(prop_f32).unwrap_or(0.0),
+        b_crafting_require_exact_resource_type: find_prop(pkg, s, "bCraftingRequireExactResourceType")
+            .and_then(prop_bool)
+            .unwrap_or(false),
+    }
+}
+
+/// On-disk candidate paths for a UE package path under the given roots (base content
+/// first, then the numeric-id mod directory tails under each mounted mod root).
+pub(crate) fn package_disk_candidates(content_roots: &[PathBuf], mod_roots: &[PathBuf], vpath: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let rel = vpath.strip_prefix("/Game/").unwrap_or(vpath);
+    let rel_path = Path::new(rel);
+    let with_ext = if rel_path.extension().is_some() {
+        rel_path.to_path_buf()
+    } else {
+        rel_path.with_extension("uasset")
+    };
+    for root in content_roots {
+        out.push(root.join(&with_ext));
+    }
+    if let Some(tail) = rel.strip_prefix("Mods/") {
+        let mut parts = tail.splitn(2, '/');
+        if let Some(rest) = parts.nth(1) {
+            for root in mod_roots {
+                out.push(root.join(rest));
+            }
+        }
+    }
+    out
+}
+
 /// Extracts [`PackageFacts`] from cooked `.uasset` bytes: the class-default object's
 /// `bUseItemStats` bool property and the `BlueprintGeneratedClass` super chain head.
 pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
@@ -117,35 +370,34 @@ pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
                 {
                     facts.weapon_template = resolve_object_ref_template(&pkg, pkg_idx);
                 }
-            }
-        }
-        let exp_cls = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
-        if exp.super_index < 0 && facts.parent_stem.is_none() && exp_cls.eq_ignore_ascii_case("BlueprintGeneratedClass")
-        {
-            let imp_idx = (-exp.super_index - 1) as usize;
-            if let Some(imp) = pkg.imports.get(imp_idx) {
-                let raw = pkg.name(imp.object_name).to_ascii_lowercase();
-                let cleaned = raw.strip_suffix("_c").unwrap_or(&raw).to_string();
-                let mut cur = imp.outer;
-                let mut hops = 0usize;
-                while cur < 0 && hops < 8 {
-                    hops += 1;
-                    let Some(pimp) = pkg.imports.get((-cur - 1) as usize) else {
-                        break;
-                    };
-                    if pimp.outer == 0 {
-                        let pp = pkg.name(pimp.object_name);
-                        if pp.starts_with("/Game/") {
-                            facts.parent_vpath = Some(normalize_bp_vpath(&pp));
-                        }
-                        break;
-                    }
-                    cur = pimp.outer;
+                if prop_name_is(&pkg, p, "BaseItemWeight") {
+                    facts.own_base_item_weight = prop_f32(p);
                 }
-                facts.parent_stem = Some(cleaned);
+                if prop_name_is(&pkg, p, "MaxItemQuantity") {
+                    facts.own_max_item_quantity = prop_i32(p);
+                }
+                if prop_name_is(&pkg, p, "MyItemType") {
+                    facts.own_item_type = prop_item_type_u8(&pkg, p);
+                }
+                if prop_name_is(&pkg, p, "bIsBlueprint") {
+                    facts.own_b_is_blueprint = prop_bool(p);
+                }
+                if prop_name_is(&pkg, p, "BaseCraftingResourceRequirements")
+                    && let PkgValue::Array(_) = p.value
+                {
+                    facts.own_crafting_requirements = Some(
+                        struct_array_props(&pkg, &p.value)
+                            .iter()
+                            .map(|s| parse_crafting_ingredient(&pkg, s))
+                            .collect(),
+                    );
+                }
             }
         }
     }
+    let (parent_stem, parent_vpath) = parent_stem_and_vpath(&pkg);
+    facts.parent_stem = parent_stem;
+    facts.parent_vpath = parent_vpath;
     Some(facts)
 }
 
@@ -228,6 +480,82 @@ where
     resolve_weapon_inner(&parent, facts.parent_vpath.as_deref(), read, depth + 1)
 }
 
+/// Fully resolved cooked item facts for one class: every field first-set-wins down the
+/// `Default__<Class>` inheritance chain, with the native `UPrimalItem` C++ defaults at the
+/// chain head (`BaseItemWeight=0.0`, `MaxItemQuantity=1`, `bIsBlueprint=false`,
+/// `bUseItemStats=false`, no crafting requirements). This replaces the fabricated
+/// constants the pure-Rust server used to invent (weight `0.0` for everything, flat
+/// crafting costs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemCdoFacts {
+    /// Class name as requested (e.g. `PrimalItem_WeaponStonePick_C`).
+    pub class_name: String,
+    pub use_item_stats: bool,
+    pub base_item_weight: f32,
+    pub max_item_quantity: i32,
+    pub item_type: Option<u8>,
+    pub b_is_blueprint: bool,
+    pub crafting_requirements: Vec<CraftingIngredientCdo>,
+    pub weapon_template: Option<(String, String)>,
+}
+
+/// Walks the cooked chain for `class_name` collecting own-package facts child-first
+/// (depth 16, cycle-guarded), stopping at the native `UPrimalItem` head. Returns `None`
+/// only when the starting class itself is unresolvable; a chain that breaks mid-way
+/// resolves the fields set so far and defaults the rest at the break.
+pub(crate) fn collect_item_chain_with<F>(class_name: &str, initial_vpath: Option<&str>, read: &mut F) -> Option<Vec<PackageFacts>>
+where
+    F: FnMut(&str, Option<&str>) -> Option<PackageFacts>,
+{
+    let mut chain = Vec::new();
+    let mut stem = class_stem(class_name);
+    let mut vpath = initial_vpath.map(str::to_string);
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..16 {
+        if stem == "primalitem" || seen.contains(&stem) {
+            break;
+        }
+        seen.push(stem.clone());
+        let Some(facts) = read(&stem, vpath.as_deref()) else {
+            break;
+        };
+        let parent = facts.parent_stem.clone();
+        let parent_vpath = facts.parent_vpath.clone();
+        let Some(parent) = parent.filter(|p| p != &stem) else {
+            chain.push(facts);
+            break;
+        };
+        chain.push(facts);
+        stem = parent;
+        vpath = parent_vpath;
+    }
+    (!chain.is_empty()).then_some(chain)
+}
+
+/// Resolves [`ItemCdoFacts`] for `class_name` via a facts reader (see
+/// [`resolve_use_item_stats_with`] for the reader contract). `None` when the class's own
+/// cooked package is not reachable.
+pub fn resolve_item_cdo_with<F>(class_name: &str, initial_vpath: Option<&str>, read: &mut F) -> Option<ItemCdoFacts>
+where
+    F: FnMut(&str, Option<&str>) -> Option<PackageFacts>,
+{
+    let chain = collect_item_chain_with(class_name, initial_vpath, read)?;
+    let crafting = chain
+        .iter()
+        .find_map(|f| f.own_crafting_requirements.clone())
+        .unwrap_or_default();
+    Some(ItemCdoFacts {
+        class_name: class_name.to_string(),
+        use_item_stats: chain.iter().find_map(|f| f.own_use_item_stats).unwrap_or(false),
+        base_item_weight: chain.iter().find_map(|f| f.own_base_item_weight).unwrap_or(0.0),
+        max_item_quantity: chain.iter().find_map(|f| f.own_max_item_quantity).unwrap_or(1),
+        item_type: chain.iter().find_map(|f| f.own_item_type),
+        b_is_blueprint: chain.iter().find_map(|f| f.own_b_is_blueprint).unwrap_or(false),
+        crafting_requirements: crafting,
+        weapon_template: chain.iter().find_map(|f| f.weapon_template.clone()),
+    })
+}
+
 /// Disk-backed CDO cache: maps Blueprint classes to cooked `.uasset` files under the mounted
 /// content/mod roots and memoizes each class's resolved `bUseItemStats`.
 #[derive(Clone, Debug, Default)]
@@ -241,6 +569,8 @@ pub struct ItemCdoCache {
     resolved: HashMap<String, bool>,
     /// Memoized cooked `WeaponTemplate` per item class (`None` = known non-weapon).
     weapon_templates: HashMap<String, Option<(String, String)>>,
+    /// Memoized fully resolved item facts per class.
+    item_facts: HashMap<String, Option<ItemCdoFacts>>,
 }
 
 impl ItemCdoCache {
@@ -259,12 +589,14 @@ impl ItemCdoCache {
         self.stem_to_vpath = stem_to_vpath;
         self.resolved.clear();
         self.weapon_templates.clear();
+        self.item_facts.clear();
     }
 
     /// Drops memoized resolutions (roots/index changed).
     pub fn resolved_clear(&mut self) {
         self.resolved.clear();
         self.weapon_templates.clear();
+        self.item_facts.clear();
     }
 
     /// Candidate on-disk paths for a UE package path (`/Game/...`), trying the base content
@@ -342,6 +674,21 @@ impl ItemCdoCache {
         self.weapon_templates.insert(class_name.to_string(), resolved.clone());
         resolved
     }
+
+    /// Fully resolved cooked item facts for `class_name` (weight, stack cap, item type,
+    /// blueprint flag, crafting requirements, weapon template), memoized per class.
+    /// `None` when no cooked package is reachable from the configured roots.
+    pub fn item_cdo_facts(&mut self, class_name: &str) -> Option<ItemCdoFacts> {
+        if let Some(cached) = self.item_facts.get(class_name) {
+            return cached.clone();
+        }
+        let stem = class_stem(class_name);
+        let initial = self.stem_to_vpath.get(&stem).cloned();
+        let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+        let resolved = resolve_item_cdo_with(class_name, initial.as_deref(), &mut reader);
+        self.item_facts.insert(class_name.to_string(), resolved.clone());
+        resolved
+    }
 }
 
 #[cfg(test)]
@@ -351,9 +698,8 @@ mod tests {
     fn facts(own: Option<bool>, parent: Option<&str>) -> PackageFacts {
         PackageFacts {
             own_use_item_stats: own,
-            weapon_template: None,
             parent_stem: parent.map(str::to_string),
-            parent_vpath: None,
+            ..PackageFacts::default()
         }
     }
 
@@ -546,6 +892,71 @@ mod tests {
             resolve_weapon_template_with("PrimalItem_DoesNotExist_C", None, &mut read),
             None
         );
+    }
+
+    #[test]
+    fn item_facts_inherit_weight_stack_type_and_crafting() {
+        // Child sets weight + one ingredient; generic parent sets the rest.
+        let table: HashMap<&str, PackageFacts> = [
+            (
+                "primalitem_weaponstonepick",
+                PackageFacts {
+                    own_base_item_weight: Some(2.5),
+                    own_crafting_requirements: Some(vec![CraftingIngredientCdo {
+                        resource_item_type: Some(("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Stone".to_string(), "PrimalItemResource_Stone_C".to_string())),
+                        base_resource_requirement: 3.0,
+                        b_crafting_require_exact_resource_type: true,
+                    }]),
+                    parent_stem: Some("primalitemweapongeneric".to_string()),
+                    ..PackageFacts::default()
+                },
+            ),
+            (
+                "primalitemweapongeneric",
+                PackageFacts {
+                    own_use_item_stats: Some(true),
+                    own_max_item_quantity: Some(1),
+                    own_item_type: Some(2),
+                    parent_stem: Some("primalitem".to_string()),
+                    ..PackageFacts::default()
+                },
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let facts = resolve_item_cdo_with("PrimalItem_WeaponStonePick_C", None, &mut read).expect("resolvable");
+        assert_eq!(facts.base_item_weight, 2.5);
+        assert_eq!(facts.max_item_quantity, 1);
+        assert_eq!(facts.item_type, Some(2));
+        assert!(facts.use_item_stats);
+        assert!(!facts.b_is_blueprint);
+        assert_eq!(facts.crafting_requirements.len(), 1);
+        assert_eq!(facts.crafting_requirements[0].base_resource_requirement, 3.0);
+        assert!(facts.crafting_requirements[0].b_crafting_require_exact_resource_type);
+        // Unresolvable class: no cooked package at all.
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        assert_eq!(resolve_item_cdo_with("PrimalItem_DoesNotExist_C", None, &mut read), None);
+    }
+
+    #[test]
+    fn item_facts_default_at_native_head() {
+        let table: HashMap<&str, PackageFacts> = [(
+            "primalitemconsumable_water",
+            PackageFacts {
+                parent_stem: Some("primalitem".to_string()),
+                ..PackageFacts::default()
+            },
+        )]
+        .into_iter()
+        .collect();
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let facts = resolve_item_cdo_with("PrimalItemConsumable_Water_C", None, &mut read).expect("resolvable");
+        assert_eq!(facts.base_item_weight, 0.0);
+        assert_eq!(facts.max_item_quantity, 1);
+        assert_eq!(facts.item_type, None);
+        assert!(!facts.use_item_stats);
+        assert!(facts.crafting_requirements.is_empty());
     }
 
     /// Real cooked-asset proof (skipped when no content tree is provided, like the

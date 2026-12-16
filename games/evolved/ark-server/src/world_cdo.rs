@@ -1,0 +1,816 @@
+//! Cooked-Blueprint CDO ground truth for engrams, dino species/status, and harvest
+//! tables — the values the pure-Rust server used to fabricate (flat `cost = 3` engrams,
+//! hardcoded species base stats, `rng % 4` harvest yields).
+//!
+//! Every resolver walks the same `Default__<Class>` inheritance chain as
+//! [`crate::item_cdo`]: child package first, first-set-wins per scalar field, native C++
+//! defaults at the chain head. Fixed-size status arrays (`MaxStatusValues[12]` and the
+//! per-level gains) are the one exception: cooked CDOs serialize them as sparse indexed
+//! slots, so they overlay parent-first per slot (the same merge the TS `resolveCdoChain`
+//! in `tools/sim/uasset-props.ts` performs), with any per-Blueprint status-subobject
+//! override applied last.
+//!
+//! Species note: a dino Blueprint's status values live either in a separate status
+//! component package (`DinoCharacterStatusComponent_BP_<Species>`, referenced by the
+//! component subobject export inside the dino package) or directly on that subobject.
+//! [`resolve_species_with`] handles both: it resolves the status component's own CDO
+//! chain for the base slots, then overlays the dino package's subobject slots.
+
+use crate::item_cdo::{
+    class_stem, find_prop, overlay_fixed_f32_slots, package_disk_candidates, parent_stem_and_vpath, pkg_obj_name,
+    prop_bool, prop_f32, prop_i32, prop_name_is, prop_object_leaf, prop_object_ref, prop_text, resolve_object_ref_template,
+    struct_array_props,
+};
+use ark_package::Package;
+use ark_package::props::{Props, RF_CLASS_DEFAULT_OBJECT};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+/// What one cooked package says about engram/species/status/harvest classes: the fields
+/// its own CDO (and its CDO-owned status/harvest subobjects) set, plus its Blueprint
+/// parent. `None`/`[None; 12]` means "not set on this package" — inheritance fills it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WorldPackageFacts {
+    pub parent_stem: Option<String>,
+    pub parent_vpath: Option<String>,
+    // EngramEntry fields.
+    pub blueprint_entry: Option<(String, String)>,
+    pub required_character_level: Option<i32>,
+    pub required_engram_points: Option<i32>,
+    pub engram_pre_reqs: Option<Vec<String>>,
+    // Species fields (on the dino character CDO).
+    pub b_is_water_dino: Option<bool>,
+    pub b_is_flyer_dino: Option<bool>,
+    pub b_is_amphibious: Option<bool>,
+    pub b_can_swim: Option<bool>,
+    pub b_flee_when_damaged: Option<bool>,
+    pub b_aggro_on_sight: Option<bool>,
+    pub targeting_team: Option<i32>,
+    pub ai_controller_class_leaf: Option<String>,
+    pub dino_name_tag: Option<String>,
+    // Status component (class reference + sparse fixed-array slots + tamed multiplier),
+    // from this package's CDO when it *is* a status component, or from the status
+    // subobject export when it is a dino Blueprint (then these are the overrides).
+    pub status_component_class: Option<(String, String)>,
+    pub status_object_name: Option<String>,
+    pub max_status_slots: [Option<f32>; 12],
+    pub wild_per_level_slots: [Option<f32>; 12],
+    pub tamed_per_level_slots: [Option<f32>; 12],
+    pub tamed_base_health_mult: Option<f32>,
+    // Harvest component entries (own CDO, or owned harvest subobject).
+    pub harvest_component_class: Option<(String, String)>,
+    pub harvest_entries: Option<Vec<HarvestResourceEntryCdo>>,
+    /// Internal parse priority: a CDO-owned subobject export supplied the status /
+    /// harvest class above, so a later plain class property must not overwrite it.
+    pub status_from_subobject: bool,
+    pub harvest_from_subobject: bool,
+}
+
+/// Resolved engram facts for one `EngramEntry_*` class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngramCdoFacts {
+    pub engram_class: String,
+    /// `BluePrintEntry` item class `(package_path, class_name)`.
+    pub item_class: Option<(String, String)>,
+    pub required_character_level: i32,
+    pub required_engram_points: i32,
+    /// Prerequisite engram class/object leaf names (`EngramGroup` / pre-req arrays).
+    pub required_engram_pre_reqs: Vec<String>,
+}
+
+impl EngramCdoFacts {
+    /// Native defaults when no cooked package is reachable (level 1, 0 points).
+    pub fn default_for(engram_class: &str) -> Self {
+        Self {
+            engram_class: engram_class.to_string(),
+            item_class: None,
+            required_character_level: 1,
+            required_engram_points: 0,
+            required_engram_pre_reqs: Vec::new(),
+        }
+    }
+}
+
+/// Resolved species facts for one dino Blueprint class, with its status component's
+/// arrays fully overlaid.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpeciesCdoFacts {
+    pub species_class: String,
+    pub is_water_dino: bool,
+    pub is_flyer_dino: bool,
+    pub is_amphibious: bool,
+    pub aggro_on_sight: bool,
+    pub flee_when_damaged: bool,
+    /// Exact `DinoCharacterStatus_BP_*_C` component class `(package_path, class_name)`
+    /// (from this package's status subobject export or a class property), so replication
+    /// can attach the exact Stock subobject.
+    pub status_component_class: Option<(String, String)>,
+    /// Exact status subobject name in the dino package (e.g. `MyCharacterStatusComponent`).
+    pub status_object_name: Option<String>,
+    pub max_status_values: [f32; 12],
+    pub wild_per_level: [f32; 12],
+    pub tamed_per_level: [f32; 12],
+    pub tamed_base_health_mult: f32,
+}
+
+impl SpeciesCdoFacts {
+    /// Defaults when no cooked package is reachable (all flags false, arrays zero,
+    /// `tamed_base_health_mult = 1.0`).
+    pub fn default_for(species_class: &str) -> Self {
+        Self {
+            species_class: species_class.to_string(),
+            is_water_dino: false,
+            is_flyer_dino: false,
+            is_amphibious: false,
+            aggro_on_sight: false,
+            flee_when_damaged: false,
+            status_component_class: None,
+            status_object_name: None,
+            max_status_values: [0.0; 12],
+            wild_per_level: [0.0; 12],
+            tamed_per_level: [0.0; 12],
+            tamed_base_health_mult: 1.0,
+        }
+    }
+}
+
+/// One `HarvestResourceEntries` element (`FHarvestResourceEntry`-shaped struct).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HarvestResourceEntryCdo {
+    /// `ResourceItem` item class `(package_path, class_name)`.
+    pub resource_item: Option<(String, String)>,
+    pub resource_quantity_multiplier: f32,
+    pub resource_weight: f32,
+    pub b_give_to_inventory: bool,
+}
+
+/// Resolved harvest table for one harvest component class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HarvestCdoFacts {
+    pub component_class: String,
+    pub entries: Vec<HarvestResourceEntryCdo>,
+}
+
+impl HarvestCdoFacts {
+    /// Empty table when no cooked package is reachable.
+    pub fn default_for(component_class: &str) -> Self {
+        Self {
+            component_class: component_class.to_string(),
+            entries: Vec::new(),
+        }
+    }
+}
+
+/// Applies one CDO property stream's engram/species/status/harvest fields to `facts`.
+fn apply_world_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFacts) {
+    for p in &props.props {
+        if prop_name_is(pkg, p, "BluePrintEntry") || prop_name_is(pkg, p, "BlueprintEntry") {
+            facts.blueprint_entry = prop_object_ref(pkg, p);
+        } else if prop_name_is(pkg, p, "RequiredCharacterLevel") {
+            facts.required_character_level = prop_i32(p);
+        } else if prop_name_is(pkg, p, "RequiredEngramPoints") {
+            facts.required_engram_points = prop_i32(p);
+        } else if prop_name_is(pkg, p, "EngramGroup") {
+            if facts.engram_pre_reqs.is_none()
+                && let Some(leaf) = prop_object_leaf(pkg, p)
+            {
+                facts.engram_pre_reqs = Some(vec![leaf]);
+            }
+        } else if prop_name_is(pkg, p, "RequiredEngramPreReqs")
+            || prop_name_is(pkg, p, "EngramPreReqs")
+            || prop_name_is(pkg, p, "PrerequisiteEngrams")
+            || prop_name_is(pkg, p, "RequiredPreReqEngrams")
+        {
+            if facts.engram_pre_reqs.is_none()
+                && let ark_package::props::Value::Array(items) = &p.value
+            {
+                facts.engram_pre_reqs = Some(
+                    items
+                        .iter()
+                        .filter_map(|item| match item {
+                            ark_package::props::Value::Object(idx) if *idx != 0 => pkg_obj_name(pkg, *idx),
+                            ark_package::props::Value::Name(n) => Some(pkg.name(*n)),
+                            ark_package::props::Value::Str(s) => Some(s.to_string_lossy()),
+                            _ => None,
+                        })
+                        .collect(),
+                );
+            }
+        } else if prop_name_is(pkg, p, "bIsWaterDino") || prop_name_is(pkg, p, "bIsWaterCreature") {
+            facts.b_is_water_dino = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bIsFlyerDino") || prop_name_is(pkg, p, "bIsFlyer") {
+            facts.b_is_flyer_dino = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bIsAmphibious") {
+            facts.b_is_amphibious = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bCanSwim") {
+            facts.b_can_swim = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bFleeWhenDamaged") {
+            facts.b_flee_when_damaged = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bAggroOnSight") || prop_name_is(pkg, p, "bAggroOnSightWhenSeen") {
+            facts.b_aggro_on_sight = prop_bool(p);
+        } else if prop_name_is(pkg, p, "TargetingTeam") {
+            facts.targeting_team = prop_i32(p);
+        } else if prop_name_is(pkg, p, "AIControllerClass") || prop_name_is(pkg, p, "DinoAIControllerClass") {
+            facts.ai_controller_class_leaf = prop_object_leaf(pkg, p);
+        } else if prop_name_is(pkg, p, "DinoNameTag") {
+            facts.dino_name_tag = prop_text(pkg, p);
+        } else if prop_name_is(pkg, p, "CharacterStatusComponentClass") || prop_name_is(pkg, p, "StatusComponentClass") {
+            if !facts.status_from_subobject {
+                facts.status_component_class = prop_object_ref(pkg, p);
+            }
+        } else if prop_name_is(pkg, p, "TamedBaseHealthMultiplier") {
+            facts.tamed_base_health_mult = prop_f32(p);
+        }
+    }
+    apply_status_props(pkg, props, facts);
+    apply_harvest_props(pkg, props, facts);
+}
+
+/// Sparse fixed-array status slots + tamed multiplier from a property stream.
+fn apply_status_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFacts) {
+    overlay_fixed_f32_slots(pkg, props, "MaxStatusValues", &mut facts.max_status_slots);
+    overlay_fixed_f32_slots(pkg, props, "AmountMaxGainedPerLevelUpValue", &mut facts.wild_per_level_slots);
+    overlay_fixed_f32_slots(pkg, props, "AmountMaxGainedPerLevelUpValueTamed", &mut facts.tamed_per_level_slots);
+    if find_prop(pkg, props, "TamedBaseHealthMultiplier").is_some() {
+        facts.tamed_base_health_mult = find_prop(pkg, props, "TamedBaseHealthMultiplier").and_then(prop_f32);
+    }
+}
+
+/// `HarvestResourceEntries` (preferred) or `BaseHarvestResourceEntries` from a stream.
+fn apply_harvest_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFacts) {
+    if facts.harvest_entries.is_some() {
+        return;
+    }
+    let Some(p) = find_prop(pkg, props, "HarvestResourceEntries").or_else(|| find_prop(pkg, props, "BaseHarvestResourceEntries")) else {
+        return;
+    };
+    facts.harvest_entries = Some(
+        struct_array_props(pkg, &p.value)
+            .iter()
+            .map(|s| parse_harvest_entry(pkg, s))
+            .collect(),
+    );
+}
+
+/// Parses one harvest struct element. Absent fields take the multiplicative/neutral
+/// values (`ResourceQuantityMultiplier` absent = `1.0`, weight `0.0`); `bGiveToInventory`
+/// absent defaults to `true` (the stock struct default: harvested resources go to the
+/// inventory unless the entry says otherwise).
+fn parse_harvest_entry(pkg: &Package, s: &Props) -> HarvestResourceEntryCdo {
+    let resource_item = find_prop(pkg, s, "ResourceItem")
+        .or_else(|| find_prop(pkg, s, "ResourceItemType"))
+        .and_then(|p| prop_object_ref(pkg, p));
+    HarvestResourceEntryCdo {
+        resource_item,
+        resource_quantity_multiplier: find_prop(pkg, s, "ResourceQuantityMultiplier").and_then(prop_f32).unwrap_or(1.0),
+        resource_weight: find_prop(pkg, s, "ResourceWeight").and_then(prop_f32).unwrap_or(0.0),
+        b_give_to_inventory: find_prop(pkg, s, "bGiveToInventory").and_then(prop_bool).unwrap_or(true),
+    }
+}
+
+/// Extracts [`WorldPackageFacts`] from cooked `.uasset` bytes: the CDO export's own
+/// properties, the CDO-owned status/harvest subobject exports' properties, and the
+/// `BlueprintGeneratedClass` super chain head.
+pub fn parse_world_package_facts(bytes: &[u8]) -> Option<WorldPackageFacts> {
+    let pkg = Package::read(bytes).ok()?;
+    let mut facts = WorldPackageFacts::default();
+    let (parent_stem, parent_vpath) = parent_stem_and_vpath(&pkg);
+    facts.parent_stem = parent_stem;
+    facts.parent_vpath = parent_vpath;
+    let cdo_idx = pkg
+        .exports
+        .iter()
+        .position(|e| e.object_flags & RF_CLASS_DEFAULT_OBJECT != 0)
+        .map(|i| i as i32 + 1);
+    for exp in &pkg.exports {
+        let is_cdo = exp.object_flags & RF_CLASS_DEFAULT_OBJECT != 0;
+        let is_subobject = cdo_idx.is_some_and(|c| exp.outer == c);
+        if !is_cdo && !is_subobject {
+            continue;
+        }
+        let Ok(data) = pkg.export_data(bytes, exp) else {
+            continue;
+        };
+        let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags) else {
+            continue;
+        };
+        let Some(props) = body.props else {
+            continue;
+        };
+        if is_cdo {
+            apply_world_props(&pkg, &props, &mut facts);
+        } else {
+            let obj_name = pkg.name(exp.object_name);
+            let class_leaf = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
+            let hay = format!("{obj_name} {class_leaf}").to_ascii_lowercase();
+            if hay.contains("statuscomponent") || hay.contains("characterstatus") {
+                if !facts.status_from_subobject {
+                    facts.status_component_class = resolve_object_ref_template(&pkg, exp.class);
+                }
+                facts.status_from_subobject = true;
+                facts.status_object_name = Some(obj_name.clone());
+                apply_status_props(&pkg, &props, &mut facts);
+            }
+            if hay.contains("harvest") {
+                if !facts.harvest_from_subobject {
+                    facts.harvest_component_class = resolve_object_ref_template(&pkg, exp.class);
+                }
+                facts.harvest_from_subobject = true;
+                apply_harvest_props(&pkg, &props, &mut facts);
+            }
+        }
+    }
+    Some(facts)
+}
+
+/// Walks a cooked chain child-first collecting `(stem, facts)` pairs (depth 16,
+/// cycle-guarded), stopping before any native head stem in `native_heads`. Returns
+/// `None` only when the starting class is neither resolvable nor a native head (an
+/// empty vec means "native class, all defaults"); a mid-chain break keeps the fields
+/// resolved so far.
+fn collect_world_chain_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    native_heads: &[&str],
+    read: &mut F,
+) -> Option<Vec<(String, WorldPackageFacts)>>
+where
+    F: FnMut(&str, Option<&str>) -> Option<WorldPackageFacts>,
+{
+    let mut chain = Vec::new();
+    let mut stem = class_stem(class_name);
+    let mut vpath = initial_vpath.map(str::to_string);
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..16 {
+        if native_heads.contains(&stem.as_str()) {
+            break;
+        }
+        if seen.contains(&stem) {
+            break;
+        }
+        seen.push(stem.clone());
+        let Some(facts) = read(&stem, vpath.as_deref()) else {
+            break;
+        };
+        let parent = facts.parent_stem.clone();
+        let parent_vpath = facts.parent_vpath.clone();
+        let cur_stem = stem.clone();
+        chain.push((cur_stem, facts));
+        let Some(parent) = parent.filter(|p| p != &stem) else {
+            break;
+        };
+        stem = parent;
+        vpath = parent_vpath;
+    }
+    if chain.is_empty() && !native_heads.contains(&class_stem(class_name).as_str()) {
+        return None;
+    }
+    Some(chain)
+}
+
+/// Resolves [`EngramCdoFacts`] for `class_name` via a facts reader. `None` when the
+/// engram's own cooked package is not reachable.
+pub fn resolve_engram_with<F>(class_name: &str, initial_vpath: Option<&str>, read: &mut F) -> Option<EngramCdoFacts>
+where
+    F: FnMut(&str, Option<&str>) -> Option<WorldPackageFacts>,
+{
+    let chain = collect_world_chain_with(class_name, initial_vpath, &["primalengramentry"], read)?;
+    let pick = |f: &dyn Fn(&WorldPackageFacts) -> Option<&Vec<String>>| {
+        chain.iter().find_map(|(_, facts)| f(facts).cloned())
+    };
+    Some(EngramCdoFacts {
+        engram_class: class_name.to_string(),
+        item_class: chain.iter().find_map(|(_, f)| f.blueprint_entry.clone()),
+        required_character_level: chain.iter().find_map(|(_, f)| f.required_character_level).unwrap_or(1),
+        required_engram_points: chain.iter().find_map(|(_, f)| f.required_engram_points).unwrap_or(0),
+        required_engram_pre_reqs: pick(&|f| f.engram_pre_reqs.as_ref()).unwrap_or_default(),
+    })
+}
+
+fn overlay_slots(dst: &mut [Option<f32>; 12], src: &[Option<f32>; 12]) {
+    for (d, s) in dst.iter_mut().zip(src.iter()) {
+        if s.is_some() {
+            *d = *s;
+        }
+    }
+}
+
+fn slots_to_array(slots: [Option<f32>; 12]) -> [f32; 12] {
+    slots.map(|v| v.unwrap_or(0.0))
+}
+
+/// Resolves [`SpeciesCdoFacts`] for `class_name` via a facts reader.
+///
+/// Flag derivation (first-set-wins down the dino chain, documented fallbacks only where
+/// the cooked CDO carries no explicit bool):
+/// - water: `bIsWaterDino`/`bIsWaterCreature`, or any ancestor stem containing `water`
+///   (e.g. `Dino_Character_BP_Water`);
+/// - flyer: `bIsFlyerDino`/`bIsFlyer`;
+/// - amphibious: `bIsAmphibious`, else `bCanSwim && !is_water_dino`;
+/// - flee: `bFleeWhenDamaged`;
+/// - aggro-on-sight: `bAggroOnSight`, else an AI-controller class leaf naming aggression,
+///   else a non-zero cooked `TargetingTeam` while not fleeing.
+///
+/// Status arrays resolve from the referenced status component package's own CDO chain
+/// (parent-first per-slot overlay), then this dino chain's status-subobject overrides
+/// (parent-first). `None` when the species' own cooked package is not reachable.
+pub fn resolve_species_with<F>(class_name: &str, initial_vpath: Option<&str>, read: &mut F) -> Option<SpeciesCdoFacts>
+where
+    F: FnMut(&str, Option<&str>) -> Option<WorldPackageFacts>,
+{
+    let chain = collect_world_chain_with(class_name, initial_vpath, &["primaldinocharacter"], read)?;
+    let first_bool = |pick: &dyn Fn(&WorldPackageFacts) -> Option<bool>| {
+        chain.iter().find_map(|(_, f)| pick(f))
+    };
+    let is_water_dino = first_bool(&|f| f.b_is_water_dino).unwrap_or(false)
+        || chain.iter().any(|(stem, _)| stem.contains("water"));
+    let b_can_swim = first_bool(&|f| f.b_can_swim).unwrap_or(false);
+    let flee_when_damaged = first_bool(&|f| f.b_flee_when_damaged).unwrap_or(false);
+    let aggro_on_sight = match first_bool(&|f| f.b_aggro_on_sight) {
+        Some(v) => v,
+        None => {
+            let ai_leaf = chain
+                .iter()
+                .find_map(|(_, f)| f.ai_controller_class_leaf.clone())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let targeting_team = chain.iter().find_map(|(_, f)| f.targeting_team);
+            !flee_when_damaged
+                && (ai_leaf.contains("aggro") || ai_leaf.contains("aggressive") || targeting_team.is_some_and(|t| t != 0))
+        }
+    };
+    let status_component_class = chain.iter().find_map(|(_, f)| f.status_component_class.clone());
+    let status_object_name = chain.iter().find_map(|(_, f)| f.status_object_name.clone());
+
+    let mut max_slots = [None; 12];
+    let mut wild_slots = [None; 12];
+    let mut tamed_slots = [None; 12];
+    let mut tamed_base_health_mult: Option<f32> = None;
+    // Base values from the referenced status component package's own chain.
+    if let Some((pkg_path, status_class)) = &status_component_class
+        && !pkg_path.is_empty()
+        && !chain.iter().any(|(stem, _)| stem == &class_stem(status_class))
+    {
+        let status_vpath = format!("{pkg_path}.uasset");
+        if let Some(status_chain) = collect_world_chain_with(
+            status_class,
+            Some(&status_vpath),
+            &["dinocharacterstatuscomponent", "primalcharacterstatuscomponent"],
+            read,
+        ) {
+            for (_, f) in status_chain.iter().rev() {
+                overlay_slots(&mut max_slots, &f.max_status_slots);
+                overlay_slots(&mut wild_slots, &f.wild_per_level_slots);
+                overlay_slots(&mut tamed_slots, &f.tamed_per_level_slots);
+            }
+            tamed_base_health_mult = status_chain.iter().find_map(|(_, f)| f.tamed_base_health_mult);
+        }
+    }
+    // Per-Blueprint status-subobject overrides from the dino chain win over the base.
+    for (_, f) in chain.iter().rev() {
+        overlay_slots(&mut max_slots, &f.max_status_slots);
+        overlay_slots(&mut wild_slots, &f.wild_per_level_slots);
+        overlay_slots(&mut tamed_slots, &f.tamed_per_level_slots);
+    }
+    if let Some(v) = chain.iter().find_map(|(_, f)| f.tamed_base_health_mult) {
+        tamed_base_health_mult = Some(v);
+    }
+
+    Some(SpeciesCdoFacts {
+        species_class: class_name.to_string(),
+        is_water_dino,
+        is_flyer_dino: first_bool(&|f| f.b_is_flyer_dino).unwrap_or(false),
+        is_amphibious: first_bool(&|f| f.b_is_amphibious).unwrap_or(b_can_swim && !is_water_dino),
+        aggro_on_sight,
+        flee_when_damaged,
+        status_component_class,
+        status_object_name,
+        max_status_values: slots_to_array(max_slots),
+        wild_per_level: slots_to_array(wild_slots),
+        tamed_per_level: slots_to_array(tamed_slots),
+        tamed_base_health_mult: tamed_base_health_mult.unwrap_or(1.0),
+    })
+}
+
+/// Resolves [`HarvestCdoFacts`] for a harvest component `class_name` via a facts reader.
+/// `None` when the component's own cooked package is not reachable.
+pub fn resolve_harvest_with<F>(class_name: &str, initial_vpath: Option<&str>, read: &mut F) -> Option<HarvestCdoFacts>
+where
+    F: FnMut(&str, Option<&str>) -> Option<WorldPackageFacts>,
+{
+    let chain = collect_world_chain_with(
+        class_name,
+        initial_vpath,
+        &["primalharvestingcomponent", "seedharvestcomponent", "harvestingcomponent"],
+        read,
+    )?;
+    Some(HarvestCdoFacts {
+        component_class: class_name.to_string(),
+        entries: chain.iter().find_map(|(_, f)| f.harvest_entries.clone()).unwrap_or_default(),
+    })
+}
+
+/// Disk-backed lazy CDO cache for engram/species/harvest classes: resolves on demand by
+/// class name or `/Game/...` vpath under the configured content roots (never walks the
+/// content tree at construction; missing content simply yields `None` so callers can
+/// substitute the `default_for` facts).
+#[derive(Clone, Debug, Default)]
+pub struct WorldCdoCache {
+    pub content_roots: Vec<PathBuf>,
+    pub mod_roots: Vec<PathBuf>,
+    pub stem_to_vpath: HashMap<String, String>,
+    engrams: HashMap<String, Option<EngramCdoFacts>>,
+    species: HashMap<String, Option<SpeciesCdoFacts>>,
+    harvests: HashMap<String, Option<HarvestCdoFacts>>,
+}
+
+impl WorldCdoCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers the content/mod roots used to locate cooked packages on disk.
+    pub fn set_roots(&mut self, content_roots: Vec<PathBuf>, mod_roots: Vec<PathBuf>) {
+        self.content_roots = content_roots;
+        self.mod_roots = mod_roots;
+    }
+
+    /// Replaces the stem -> package-path index (and drops memoized resolutions).
+    pub fn set_stem_to_vpath(&mut self, stem_to_vpath: HashMap<String, String>) {
+        self.stem_to_vpath = stem_to_vpath;
+        self.resolved_clear();
+    }
+
+    /// Drops memoized resolutions (roots/index changed).
+    pub fn resolved_clear(&mut self) {
+        self.engrams.clear();
+        self.species.clear();
+        self.harvests.clear();
+    }
+
+    fn facts_for(&self, stem: &str, vpath: Option<&str>) -> Option<WorldPackageFacts> {
+        let hint = vpath
+            .map(str::to_string)
+            .or_else(|| self.stem_to_vpath.get(stem).cloned());
+        let candidates = hint
+            .as_deref()
+            .map(|v| package_disk_candidates(&self.content_roots, &self.mod_roots, v))
+            .unwrap_or_default();
+        for cand in candidates {
+            if let Ok(bytes) = std::fs::read(&cand)
+                && let Some(facts) = parse_world_package_facts(&bytes)
+            {
+                return Some(facts);
+            }
+        }
+        None
+    }
+
+    /// Splits a class name or `/Game/...` vpath (object part allowed) into
+    /// `(class_name, initial_vpath)`.
+    fn class_and_vpath(&self, class_or_vpath: &str) -> (String, Option<String>) {
+        if class_or_vpath.starts_with("/Game/") {
+            let without_obj = class_or_vpath.split('.').next().unwrap_or(class_or_vpath);
+            let leaf = without_obj.rsplit('/').next().unwrap_or(without_obj);
+            let stem_leaf = leaf.strip_suffix(".uasset").unwrap_or(leaf);
+            let class_name = if stem_leaf.ends_with("_C") {
+                stem_leaf.to_string()
+            } else {
+                format!("{stem_leaf}_C")
+            };
+            return (class_name, Some(without_obj.to_string()));
+        }
+        let stem = class_stem(class_or_vpath);
+        (class_or_vpath.to_string(), self.stem_to_vpath.get(&stem).cloned())
+    }
+
+    /// Engram facts for an `EngramEntry_*` class name or vpath; `None` when no cooked
+    /// package is reachable (use [`EngramCdoFacts::default_for`] as the fallback).
+    pub fn engram_entry(&mut self, class_or_vpath: &str) -> Option<EngramCdoFacts> {
+        if let Some(cached) = self.engrams.get(class_or_vpath) {
+            return cached.clone();
+        }
+        let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
+        let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+        let resolved = resolve_engram_with(&class_name, vpath.as_deref(), &mut reader);
+        self.engrams.insert(class_or_vpath.to_string(), resolved.clone());
+        resolved
+    }
+
+    /// Species/status facts for a `*_Character_BP_C` class name or vpath; `None` when no
+    /// cooked package is reachable (use [`SpeciesCdoFacts::default_for`] as fallback).
+    pub fn species(&mut self, class_or_vpath: &str) -> Option<SpeciesCdoFacts> {
+        if let Some(cached) = self.species.get(class_or_vpath) {
+            return cached.clone();
+        }
+        let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
+        let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+        let resolved = resolve_species_with(&class_name, vpath.as_deref(), &mut reader);
+        self.species.insert(class_or_vpath.to_string(), resolved.clone());
+        resolved
+    }
+
+    /// Harvest table for a harvest component class name or vpath; `None` when no cooked
+    /// package is reachable (use [`HarvestCdoFacts::default_for`] as fallback).
+    pub fn harvest_entries(&mut self, class_or_vpath: &str) -> Option<HarvestCdoFacts> {
+        if let Some(cached) = self.harvests.get(class_or_vpath) {
+            return cached.clone();
+        }
+        let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
+        let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+        let resolved = resolve_harvest_with(&class_name, vpath.as_deref(), &mut reader);
+        self.harvests.insert(class_or_vpath.to_string(), resolved.clone());
+        resolved
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slots(pairs: &[(usize, f32)]) -> [Option<f32>; 12] {
+        let mut out = [None; 12];
+        for &(i, v) in pairs {
+            out[i] = Some(v);
+        }
+        out
+    }
+
+    #[test]
+    fn engram_child_overrides_level_and_points_parent_gives_prereqs_and_blueprint() {
+        let table: HashMap<&str, WorldPackageFacts> = [
+            (
+                "engramentry_stonepick",
+                WorldPackageFacts {
+                    required_character_level: Some(55),
+                    required_engram_points: Some(12),
+                    parent_stem: Some("engramentry_base".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+            (
+                "engramentry_base",
+                WorldPackageFacts {
+                    required_character_level: Some(1),
+                    blueprint_entry: Some((
+                        "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick".to_string(),
+                        "PrimalItem_WeaponStonePick_C".to_string(),
+                    )),
+                    engram_pre_reqs: Some(vec!["EngramEntry_Pick_C".to_string()]),
+                    parent_stem: Some("primalengramentry".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let facts = resolve_engram_with("EngramEntry_StonePick_C", None, &mut read).expect("resolvable");
+        assert_eq!(facts.required_character_level, 55);
+        assert_eq!(facts.required_engram_points, 12);
+        assert_eq!(facts.item_class.as_ref().map(|(_, c)| c.as_str()), Some("PrimalItem_WeaponStonePick_C"));
+        assert_eq!(facts.required_engram_pre_reqs, vec!["EngramEntry_Pick_C".to_string()]);
+    }
+
+    #[test]
+    fn species_status_arrays_overlay_status_chain_then_dino_subobject() {
+        let table: HashMap<&str, WorldPackageFacts> = [
+            (
+                "rex_character_bp",
+                WorldPackageFacts {
+                    b_flee_when_damaged: Some(false),
+                    status_component_class: Some((
+                        "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Rex".to_string(),
+                        "DinoCharacterStatusComponent_BP_Rex_C".to_string(),
+                    )),
+                    status_object_name: Some("MyCharacterStatusComponent".to_string()),
+                    // Per-BP subobject override: only Health slot set on the dino package.
+                    max_status_slots: slots(&[(0, 1575.0)]),
+                    parent_stem: Some("dino_character_bp_water".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+            (
+                "dino_character_bp_water",
+                WorldPackageFacts {
+                    b_can_swim: Some(true),
+                    parent_stem: Some("primaldinocharacter".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+            (
+                "dinocharacterstatuscomponent_bp_rex",
+                WorldPackageFacts {
+                    // Sparse child slots over the generic status parent below.
+                    max_status_slots: slots(&[(2, 725.0)]),
+                    wild_per_level_slots: slots(&[(0, 0.06)]),
+                    tamed_base_health_mult: Some(0.9),
+                    parent_stem: Some("dinocharacterstatuscomponent_bp".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+            (
+                "dinocharacterstatuscomponent_bp",
+                WorldPackageFacts {
+                    max_status_slots: slots(&[(0, 1000.0), (2, 150.0), (4, 3000.0)]),
+                    wild_per_level_slots: slots(&[(0, 0.1), (2, 0.05)]),
+                    tamed_per_level_slots: slots(&[(0, 0.2)]),
+                    parent_stem: Some("dinocharacterstatuscomponent".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let facts = resolve_species_with("Rex_Character_BP_C", None, &mut read).expect("resolvable");
+        assert!(facts.is_water_dino, "water ancestor stem");
+        assert!(!facts.is_amphibious, "strictly water, not amphibious");
+        assert!(!facts.flee_when_damaged);
+        assert_eq!(facts.max_status_values[0], 1575.0, "dino subobject override wins");
+        assert_eq!(facts.max_status_values[2], 725.0, "status child wins over its parent");
+        assert_eq!(facts.max_status_values[4], 3000.0, "status parent slot survives");
+        assert_eq!(facts.wild_per_level[0], 0.06);
+        assert_eq!(facts.wild_per_level[2], 0.05);
+        assert_eq!(facts.tamed_per_level[0], 0.2);
+        assert_eq!(facts.tamed_base_health_mult, 0.9);
+        assert_eq!(facts.status_object_name.as_deref(), Some("MyCharacterStatusComponent"));
+    }
+
+    #[test]
+    fn species_flyer_and_amphibious_flags() {
+        let table: HashMap<&str, WorldPackageFacts> = [(
+            "argentavis_character_bp",
+            WorldPackageFacts {
+                b_is_flyer_dino: Some(true),
+                b_can_swim: Some(true),
+                parent_stem: Some("primaldinocharacter".to_string()),
+                ..WorldPackageFacts::default()
+            },
+        )]
+        .into_iter()
+        .collect();
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let facts = resolve_species_with("Argentavis_Character_BP_C", None, &mut read).expect("resolvable");
+        assert!(facts.is_flyer_dino);
+        assert!(facts.is_amphibious, "can swim but not strictly water");
+        assert!(!facts.is_water_dino);
+        assert_eq!(facts.tamed_base_health_mult, 1.0);
+        assert_eq!(facts.max_status_values, [0.0; 12]);
+    }
+
+    #[test]
+    fn harvest_entries_inherit_from_parent_component() {
+        let table: HashMap<&str, WorldPackageFacts> = [
+            (
+                "myharvestcomponent",
+                WorldPackageFacts {
+                    parent_stem: Some("primalharvestingcomponent_generic".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+            (
+                "primalharvestingcomponent_generic",
+                WorldPackageFacts {
+                    harvest_entries: Some(vec![
+                        HarvestResourceEntryCdo {
+                            resource_item: Some(("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Metal".to_string(), "PrimalItemResource_Metal_C".to_string())),
+                            resource_quantity_multiplier: 2.0,
+                            resource_weight: 0.5,
+                            b_give_to_inventory: true,
+                        },
+                        HarvestResourceEntryCdo {
+                            resource_item: None,
+                            resource_quantity_multiplier: 1.0,
+                            resource_weight: 0.0,
+                            b_give_to_inventory: false,
+                        },
+                    ]),
+                    parent_stem: Some("primalharvestingcomponent".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let facts = resolve_harvest_with("MyHarvestComponent_C", None, &mut read).expect("resolvable");
+        assert_eq!(facts.entries.len(), 2);
+        assert_eq!(facts.entries[0].resource_quantity_multiplier, 2.0);
+        assert!(!facts.entries[1].b_give_to_inventory);
+    }
+
+    #[test]
+    fn cache_without_roots_returns_none_and_defaults_are_native() {
+        let mut cache = WorldCdoCache::new();
+        assert_eq!(cache.engram_entry("EngramEntry_StonePick_C"), None);
+        assert_eq!(cache.species("Rex_Character_BP_C"), None);
+        assert_eq!(cache.harvest_entries("PrimalHarvestingComponent_MetalRock_C"), None);
+        // The native component class itself resolves to the empty default table.
+        let native = cache.harvest_entries("PrimalHarvestingComponent_C").expect("native head defaults");
+        assert!(native.entries.is_empty());
+        let engram = EngramCdoFacts::default_for("EngramEntry_StonePick_C");
+        assert_eq!((engram.required_character_level, engram.required_engram_points), (1, 0));
+        assert_eq!(SpeciesCdoFacts::default_for("Rex_Character_BP_C").tamed_base_health_mult, 1.0);
+    }
+}

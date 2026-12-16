@@ -22,6 +22,7 @@ pub mod rpc_structures;
 pub mod rpc_tribe_social;
 pub mod runtime;
 pub mod smoke_client;
+pub mod world_cdo;
 
 #[cfg(test)]
 mod tests;
