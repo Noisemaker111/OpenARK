@@ -233,8 +233,8 @@ jobs:
             exit 1
           fi
           echo "All 7 assets verified on draft $DRAFT_ID; publishing $NEXT_TAG..."
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" -f draft=false --jq '{tag: .tag_name, draft: .draft, html_url: .html_url}'
-          gh release view "$NEXT_TAG" --json tagName,isDraft,url --jq .
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" -F draft=false -f make_latest=true --jq '{tag: .tag_name, draft: .draft, html_url: .html_url}'
+          gh release view "$NEXT_TAG" --json tagName,isDraft,isLatest,url --jq .
           echo "Published $NEXT_TAG cleanly (tag created by the publish)."
       - name: Clean up failed draft release
         if: failure() && steps.plan.outputs.mode == 'publish'
