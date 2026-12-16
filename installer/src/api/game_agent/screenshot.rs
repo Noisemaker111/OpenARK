@@ -132,25 +132,41 @@ mod win {
         1
     }
 
+    /// An open desktop handle; a window on another desktop is only usable while it stays open.
+    struct Desk(windows_sys::Win32::System::StationsAndDesktops::HDESK);
+    impl Drop for Desk {
+        fn drop(&mut self) {
+            unsafe { CloseDesktop(self.0) };
+        }
+    }
+
     /// The pid's largest visible top-level window (the game surface, not a helper window): on
-    /// this desktop, else on any other desktop of the window station.
-    fn main_window(pid: u32) -> Option<HWND> {
-        WINDOW_SEARCH.with(|cell| *cell.borrow_mut() = Some(WindowSearch { pid, best: None }));
-        unsafe { EnumWindows(Some(each_window), 0) };
-        let here = WINDOW_SEARCH.with(|cell| cell.borrow().as_ref().and_then(|s| s.best.map(|(hwnd, _)| hwnd)));
-        if here.is_none() {
-            DESKTOP_NAMES.with(|d| d.borrow_mut().clear());
-            unsafe { EnumDesktopsW(GetProcessWindowStation(), Some(each_desktop), 0) };
-            for name in DESKTOP_NAMES.with(|d| std::mem::take(&mut *d.borrow_mut())) {
-                let desk = unsafe { OpenDesktopW(name.as_ptr(), 0, 0, DESKTOP_READ_ENUM) };
-                if desk.is_null() {
-                    continue;
-                }
-                unsafe { EnumDesktopWindows(desk, Some(each_window), 0) };
-                unsafe { CloseDesktop(desk) };
+    /// this desktop, else on another desktop of the window station (kept open in the guard).
+    fn main_window(pid: u32) -> Option<(HWND, Option<Desk>)> {
+        let search = |desk: Option<&Desk>| {
+            WINDOW_SEARCH.with(|cell| *cell.borrow_mut() = Some(WindowSearch { pid, best: None }));
+            match desk {
+                None => unsafe { EnumWindows(Some(each_window), 0) },
+                Some(d) => unsafe { EnumDesktopWindows(d.0, Some(each_window), 0) },
+            };
+            WINDOW_SEARCH.with(|cell| cell.borrow_mut().take()).and_then(|s| s.best.map(|(hwnd, _)| hwnd))
+        };
+        if let Some(hwnd) = search(None) {
+            return Some((hwnd, None));
+        }
+        DESKTOP_NAMES.with(|d| d.borrow_mut().clear());
+        unsafe { EnumDesktopsW(GetProcessWindowStation(), Some(each_desktop), 0) };
+        for name in DESKTOP_NAMES.with(|d| std::mem::take(&mut *d.borrow_mut())) {
+            let h = unsafe { OpenDesktopW(name.as_ptr(), 0, 0, DESKTOP_READ_ENUM) };
+            if h.is_null() {
+                continue;
+            }
+            let desk = Desk(h);
+            if let Some(hwnd) = search(Some(&desk)) {
+                return Some((hwnd, Some(desk)));
             }
         }
-        WINDOW_SEARCH.with(|cell| cell.borrow_mut().take()).and_then(|s| s.best.map(|(hwnd, _)| hwnd))
+        None
     }
 
     fn window_dims(hwnd: HWND) -> Result<(i32, i32, RECT), String> {
@@ -221,7 +237,7 @@ mod win {
     }
 
     pub(super) fn capture(pid: u32, dest: &Path) -> Result<String, String> {
-        let hwnd = main_window(pid).ok_or_else(|| {
+        let (hwnd, _desk) = main_window(pid).ok_or_else(|| {
             format!("Found no visible game window for pid {pid}. Is ARK running and not minimized?")
         })?;
         let (width, height, rect) = window_dims(hwnd)?;
