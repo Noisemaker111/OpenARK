@@ -1,0 +1,25 @@
+[workspace]
+
+[package]
+name = "ark-ai"
+version = "0.1.0"
+edition = "2024"
+description = "ASE native Rust server module 9: cooked Recast navmesh tile loader, Detour polygon pathfinding + funnel string-pulling, UE 4.5 Behavior Tree + Blackboard VM, AI Perception, and wild/tamed DinoAIController + stasis rules"
+
+[dependencies]
+ark-package = { path = "../ark-package" }
+ue-archive = { path = "../ue-archive" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
+
+[lints.rust]
+warnings = "deny"
