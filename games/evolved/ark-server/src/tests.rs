@@ -879,10 +879,12 @@ fn stage_88_32_interactive_gameplay_combat_craft_build_and_full_persistence_rejo
         NetworkGuid(201),
         [0.0, 0.0, 98.0],
     );
-    // Starter inventory must be populated with hotbar tools + resources + structures.
+    // Stage 149-D: fresh spawns now get only the Specimen Implant (stock parity);
+    // this fixture explicitly seeds the dev starter kit it exercises below.
+    gp.seed_starter_inventory(1);
     assert!(
         gp.players[&1].inventory.items.len() >= 8,
-        "fresh survivor must receive starter survival inventory"
+        "explicitly seeded starter survival inventory"
     );
 
     // 2. Unlock an engram and craft a Stone Hatchet (consuming Flint/Wood/Thatch).
@@ -1067,6 +1069,10 @@ fn multiplayer_tribe_taming_remote_inventory_and_riding_round_trip() {
     assert_eq!(parsed_tribe.tribe_id(), Some(tid));
     assert_eq!(parsed_tribe.tribe_name().as_deref(), Some("OpenARK Pioneers"));
     assert_eq!(parsed_tribe.members_player_names().len(), 2);
+
+    // Stage 149-D: fresh spawns carry only the Specimen Implant; seed the dev kit
+    // this fixture's campfire/wood transfer steps need.
+    gp.seed_starter_inventory(1);
 
     // 2. Campfire placement + remote inventory transfer (to & from).
     let placed = gp

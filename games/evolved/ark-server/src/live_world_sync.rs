@@ -572,6 +572,17 @@ pub fn hydrate_live_dispatchers_from_world(
             status_by_outer.insert(outer, id);
         }
     }
+    // Stage 149-D: stock saves may reference the status component only via the
+    // dino's `MyCharacterStatusComponent` object-ref (no Outer); resolve those
+    // too so level/XP/stat hydration never falls back to species defaults.
+    for &id in &ids {
+        if !world.objects().is_active(id) || status_by_outer.contains_key(&id) {
+            continue;
+        }
+        if let Some((status_id, _, _)) = crate::net_bridge::find_actor_status_subobject(world, id) {
+            status_by_outer.insert(id, status_id);
+        }
+    }
 
     let mut structure_locs: Vec<(StructureId, [f32; 3], bool, bool)> = Vec::new(); // (id, loc, is_generator, is_outlet_or_cable)
     let mut loose_items: Vec<(ObjectId, PrimalItem, Option<ObjectId>)> = Vec::new();
@@ -1941,6 +1952,9 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                     write_dino_props(world, oid, &d);
                     report.dinos_updated += 1;
                 }
+                // Existing saved dinos keep their exact saved object set on an idle
+                // flush (byte-identical audits); only flush-spawned dinos below get a
+                // fresh status subobject.
             }
             None => {
                 // Stage 88.48: spawn at the dino's exact record transform —
@@ -1956,6 +1970,12 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                 let preserved = PRESERVED_TAMED_STAMPS.with(|m| m.borrow_mut().remove(&did));
                 if let Some(stamp) = preserved {
                     set_f32(world, oid, "TamedTimeStamp", stamp);
+                }
+                // Stage 149-D: runtime-spawned (cryo-released) dinos get the same
+                // `MyCharacterStatusComponent` subobject stock saves carry, so the
+                // wire attach + next hydration both find it.
+                if crate::net_bridge::find_actor_status_subobject(world, oid).is_none() {
+                    let _ = world.spawn_component(oid, "PrimalCharacterStatusComponent", "MyCharacterStatusComponent");
                 }
                 live.dino_world_ids.insert(did, oid);
                 report.dinos_spawned += 1;
@@ -1990,6 +2010,8 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                     set_indexed_f32(world, comp, "CurrentStatusValues", idx as i32, *v);
                 }
                 set_i32(world, comp, "BaseCharacterLevel", state.combatant.status.base_character_level);
+                set_i32(world, comp, "ExtraCharacterLevel", i32::from(state.combatant.status.extra_character_level));
+                set_f32(world, comp, "ExperiencePoints", state.combatant.status.experience_points);
                 report.player_status_updated += 1;
             }
         }
@@ -2216,6 +2238,15 @@ fn write_dino_props(world: &mut World, oid: ObjectId, d: &DinoRecord) {
     set_u32(world, oid, "TamerPlayerID", d.owner_player_id as u32);
     if world.objects().get_f32(oid, world.names(), "TamedTimeStamp").is_none_or(|v| v <= 0.0) {
         set_f32(world, oid, "TamedTimeStamp", world.clock().world_time_seconds() as f32);
+    }
+    // Stage 149-D: persist level/XP onto the dino's `MyCharacterStatusComponent`
+    // subobject when the saved dino carries one (runtime-spawned dinos get a
+    // fresh one in the flush loop) so cold reload reads the real values, not
+    // species defaults. Existing saved dinos keep their exact saved object set.
+    if let Some((status_id, _, _)) = crate::net_bridge::find_actor_status_subobject(world, oid) {
+        set_i32(world, status_id, "BaseCharacterLevel", d.level.max(1) as i32);
+        set_f32(world, status_id, "ExperiencePoints", d.xp);
+        set_f32(world, status_id, "DinoImprintingQuality", d.imprint_quality);
     }
     // Stage 88.48: keep the World object transform in lockstep with the
     // record so SaveWorld / cold reload preserves exact coordinates.

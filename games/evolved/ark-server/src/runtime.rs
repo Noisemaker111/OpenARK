@@ -27,7 +27,8 @@ use crate::boot::BootedServer;
 use crate::cli::LaunchConfig;
 use crate::diag::{sample_os_memory, summarize_ticks};
 use crate::gameplay_world::{
-    GameplayWorld, MeleeHarvestOutcome, structure_class_for_item, tick_tags, timer_ids,
+    GameplayWorld, MeleeHarvestOutcome, solo_targeting_team, structure_class_for_item, tick_tags,
+    timer_ids,
 };
 use crate::bp_rpc_bridge::BpNetExecParams;
 use crate::net_bridge::{PendingRpc, ServerRpcCategory, classify_server_rpc, combine_item_id, split_item_id};
@@ -45,6 +46,68 @@ fn is_arkmods_command(text: &str) -> bool {
     t.len() >= 7
         && t[..7].eq_ignore_ascii_case("arkmods")
         && (t.len() == 7 || t.as_bytes()[7].is_ascii_whitespace())
+}
+
+/// Replicates one player's live `AShooterPlayerState` fields (engrams, engram-point
+/// totals, dynamic `MyPlayerDataStruct`) from authoritative gameplay state (Stage 149-D).
+fn sync_player_state_to_net(
+    net: &mut crate::net_bridge::NetworkRuntime,
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+    world_time: f64,
+) {
+    let Some(p) = gameplay.players.get(&connection_id) else {
+        return;
+    };
+    let player_data_id = gameplay
+        .profiles
+        .get(&p.steam_id.to_string())
+        .and_then(|pr| pr.player_data_id())
+        .filter(|&id| id != 0)
+        .unwrap_or(p.steam_id);
+    let purchased: i32 = p
+        .unlocked_engrams
+        .iter()
+        .map(|c| crate::gameplay_world::engram_points_cost(c))
+        .sum();
+    let free = p.engram_points_remaining.max(0);
+    let spawn_day_number = ((world_time.max(0.0) / 2880.0).floor() as i32) + 1;
+    let spawn_day_time = (43_200.0 + (world_time.max(0.0) * 30.0) % 14_400.0) as f32;
+    net.sync_player_state(
+        connection_id,
+        player_data_id,
+        &p.player_name.clone(),
+        p.steam_id,
+        p.status.extra_character_level,
+        p.status.experience_points,
+        free + purchased,
+        free,
+        &p.unlocked_engrams.clone(),
+        spawn_day_number,
+        spawn_day_time,
+        p.targeting_team,
+    );
+}
+
+/// Best-effort extraction of the chosen survivor name from a
+/// `ServerRequestCreateNewPlayer` (`PrimalPlayerCharacterConfigStructReplicated`)
+/// argument tree: the first plausible display-name string leaf.
+fn find_character_config_name(v: &PropValue) -> Option<String> {
+    match v {
+        PropValue::Str(s) => {
+            let t = s.trim();
+            let plausible = (2..=32).contains(&t.len())
+                && t.chars().any(|c| c.is_alphabetic())
+                && !t.contains('/')
+                && !t.contains('\\')
+                && !t.contains(".uasset");
+            plausible.then(|| t.to_string())
+        }
+        PropValue::Struct(fields) | PropValue::Array(fields) => {
+            fields.iter().find_map(find_character_config_name)
+        }
+        _ => None,
+    }
 }
 
 /// Decoded `ServerProcessNetExecCommand(forActor, CommandName, FBPNetExecParams)`
@@ -1535,10 +1598,18 @@ impl BootedServer {
             .map(|id| id as i32)
             .filter(|&id| id != 0)
             .unwrap_or(connection_id as i32);
+        // Stock solo team: `TargetingTeam == LinkedPlayerDataID` (Stage 149-D).
         let targeting_team = profile
             .and_then(|p| p.tribe_id())
             .filter(|&t| t != 0)
-            .unwrap_or_else(|| 50_000 + connection_id as i32);
+            .unwrap_or_else(|| {
+                solo_targeting_team(
+                    profile
+                        .and_then(|p| p.player_data_id())
+                        .filter(|&id| id != 0)
+                        .unwrap_or(steam_id),
+                )
+            });
         let tribe_name = profile
             .and_then(|p| p.tribe_id())
             .and_then(|tid| self.gameplay.tribes.tribes.get(&tid))
@@ -1583,7 +1654,31 @@ impl BootedServer {
         // stats (`MaxStatusValues`, `MaxInventoryWeight`, `ExtraCharacterLevel`, etc.) immediately
         // so high-level players never spawn over-encumbered at Level-1 stats.
         if let Some(p) = self.gameplay.players.get(&connection_id) {
-            net.sync_player_status(connection_id, &p.status);
+            let carried = p.inventory.total_weight();
+            net.sync_player_status(connection_id, &p.status, carried);
+        }
+        // Stage 149-D: replicate live PlayerState (EngramItemBlueprints + dynamic
+        // MyPlayerDataStruct) for every join, restored or fresh.
+        sync_player_state_to_net(net, &self.gameplay, connection_id, self.world.clock().world_time_seconds());
+        if restored.is_none() {
+            // Fresh survivor: stock keeps them in Character Creation
+            // (`ClientShowCharacterCreationUI(bShowDownloadCharacter=false)`) until
+            // `ServerRequestCreateNewPlayer` finalizes the spawn (handled in the
+            // StockServerRpc dispatch below). The pawn+controller already replicated
+            // above so headless clients that never create a character still get a
+            // usable pawn; a real `ShooterGame.exe` opens the creation UI on this RPC
+            // and the finalize path re-sends the stock respawn/cap/folder sequence.
+            net.pending_character_creation.insert(connection_id);
+            let _ = net.send_stock_client_rpc(
+                connection_id,
+                guids.player_controller,
+                "ShooterPlayerController",
+                "ClientShowCharacterCreationUI",
+                &[PropValue::Bool(false)],
+            );
+            // Bare fists equipped (stock fresh spawn has no weapon item).
+            let world_time = self.world.clock().world_time_seconds();
+            net.equip_player_fists(connection_id, world_time);
         }
         // Stage 88.47: seed this player's live FullInventory + combatant from their
         // restored `.ark` pawn + `.arkprofile` (saved items, hotbar, level/XP/points).
@@ -2109,7 +2204,7 @@ impl BootedServer {
                         ark_movement::math::Vec3::new(respawn_pos[0], respawn_pos[1], respawn_pos[2]);
                     p.movement.velocity = ark_movement::math::Vec3::ZERO;
                     p.status.set_all_stats_to_max();
-                    net.sync_player_status(connection_id, &p.status);
+                    net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
                     if let Some(g) = net.player_guids.get(&connection_id).copied() {
                         let _ = net.udp.net.send_subobject_client_rpc(
                             connection_id,
@@ -2316,7 +2411,10 @@ impl BootedServer {
                 else {
                     return Ok(());
                 };
-                if self.gameplay.unlock_engram(connection_id, &class_name)
+                // The wire arg is an `EngramEntry_*` class; store+replicate the item
+                // Blueprint class it unlocks (`EngramItemBlueprints` is a PrimalItem array).
+                let item_class = crate::gameplay_world::engram_entry_to_item_class(&class_name);
+                if self.gameplay.unlock_engram(connection_id, &item_class)
                     && let Some(g) = net.player_guids.get(&connection_id).copied()
                 {
                     let _ = net.udp.net.send_client_notify_unlocked_engram(
@@ -2324,6 +2422,14 @@ impl BootedServer {
                         g.player_controller,
                         engram_class_guid,
                         false,
+                    );
+                    // Stage 149-D: immediately replicate updated EngramItemBlueprints +
+                    // engram-point totals; persisted to `.arkprofile` on save/disconnect.
+                    sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                    let _ = net.udp.net.replicate_actor_for_client(
+                        connection_id,
+                        g.player_state,
+                        sim_now,
                     );
                 }
             }
@@ -2366,7 +2472,9 @@ impl BootedServer {
                         if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
                             p.equipped_item_id = None;
                         }
-                        net.unequip_player_weapon(connection_id);
+                        // Manual toggle-off returns to bare fists (stock `WeapFists_C`),
+                        // never an invalid `CurrentWeapon`.
+                        net.equip_player_fists(connection_id, world_time);
                     } else {
                         if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
                             p.equipped_item_id = Some(item_id);
@@ -2401,7 +2509,7 @@ impl BootedServer {
                             p.inventory.items.remove(pos);
                             0
                         };
-                        net.sync_player_status(connection_id, &p.status);
+                        net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
                         if let Some(g) = net.player_guids.get(&connection_id).copied() {
                             if rem > 0 {
                                 let _ = net.udp.net.send_client_update_item_quantity(
@@ -2443,7 +2551,7 @@ impl BootedServer {
                     if p.status
                         .apply_level_up(stat, &ramp, &self.gameplay.rules.stat_multipliers)
                     {
-                        net.sync_player_status(connection_id, &p.status);
+                        net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
                     }
                 }
             }
@@ -2671,7 +2779,7 @@ impl BootedServer {
                         .perform_melee_or_harvest(&mut self.world, connection_id);
                     let world_time = self.world.clock().world_time_seconds();
                     if let Some(p) = self.gameplay.players.get(&connection_id) {
-                        net.sync_player_status(connection_id, &p.status);
+                        net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
                     }
                     if let Some(g) = net.player_guids.get(&connection_id).copied() {
                         match outcome {
@@ -3006,6 +3114,12 @@ impl BootedServer {
                                         g.player_controller,
                                         cls_guid,
                                         false,
+                                    );
+                                    sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                                    let _ = net.udp.net.replicate_actor_for_client(
+                                        connection_id,
+                                        g.player_state,
+                                        sim_now,
                                     );
                                 }
                             }
@@ -3668,6 +3782,113 @@ impl BootedServer {
                 rpc_name,
                 args,
             } => {
+                // Stage 149-D: Character Creation finalize. A fresh join was shown
+                // `ClientShowCharacterCreationUI` and tracked in
+                // `pending_character_creation`; the real client answers with
+                // `ServerRequestCreateNewPlayer` (chosen name/colors/spawn region in
+                // the config struct). Apply the chosen name, guarantee the Specimen
+                // Implant, then send the stock first-spawn sequence.
+                if rpc_name == "ServerRequestCreateNewPlayer" {
+                    if net.pending_character_creation.remove(&connection_id) {
+                        let chosen_name = args.iter().find_map(find_character_config_name);
+                        if let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                            && let Some(name) = chosen_name
+                        {
+                            p.player_name = name;
+                        }
+                        if let Some(pawn_id) = self
+                            .gameplay
+                            .players
+                            .get(&connection_id)
+                            .map(|p| (p.world_pawn_id, p.player_name.clone()))
+                        {
+                            let _ = self.world.set_prop_str(pawn_id.0, "PlayerName", &pawn_id.1);
+                        }
+                        let has_implant = self.gameplay.players.get(&connection_id).is_some_and(|p| {
+                            p.inventory
+                                .items
+                                .iter()
+                                .any(|i| i.class_name.eq_ignore_ascii_case(crate::gameplay_world::FRESH_SURVIVOR_ITEM_CLASS))
+                        });
+                        if !has_implant {
+                            self.gameplay.seed_fresh_survivor_inventory(connection_id);
+                        }
+                        if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                            let _ = net.send_stock_client_rpc(
+                                connection_id,
+                                g.player_controller,
+                                "ShooterPlayerController",
+                                "ClientNotifyRespawned",
+                                &[PropValue::Object(g.character), PropValue::Bool(true)],
+                            );
+                            let _ = net.send_stock_client_rpc(
+                                connection_id,
+                                g.player_controller,
+                                "ShooterPlayerController",
+                                "ClientCapBandwidth",
+                                &[PropValue::Int32(1_000_000)],
+                            );
+                            let _ = net.send_stock_client_rpc(
+                                connection_id,
+                                g.player_controller,
+                                "ShooterPlayerController",
+                                "ClientSendFolderData",
+                                &[PropValue::Object(g.inventory_component), PropValue::Array(vec![])],
+                            );
+                            let group_data = PropValue::Struct(vec![
+                                PropValue::Str(String::new()),
+                                PropValue::Array(Vec::new()),
+                                PropValue::Array(Vec::new()),
+                            ]);
+                            let _ = net.send_stock_client_rpc(
+                                connection_id,
+                                g.player_state,
+                                "ShooterPlayerState",
+                                "ClientRefreshDinoOrderGroup",
+                                &[PropValue::Int32(0), group_data, PropValue::Int32(0)],
+                            );
+                            net.udp
+                                .net
+                                .set_actor_property(g.character, "bPlaySpawnAnim", PropValue::Bool(true));
+                            let _ = net
+                                .udp
+                                .net
+                                .replicate_actor_for_client(connection_id, g.character, sim_now);
+                            // Stream the fresh inventory (Specimen Implant) snapshot.
+                            let world_time = self.world.clock().world_time_seconds();
+                            let items: Vec<ark_server_net::replayout::ItemNetInfo> = self
+                                .gameplay
+                                .players
+                                .get(&connection_id)
+                                .map(|p| {
+                                    p.inventory
+                                        .items
+                                        .iter()
+                                        .filter_map(|it| {
+                                            net.build_item_net_info(
+                                                it,
+                                                p.hotbar_slots.get(&it.id).copied(),
+                                                world_time,
+                                            )
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            if !items.is_empty() {
+                                let _ = net.udp.net.send_client_inventory_snapshot(
+                                    connection_id,
+                                    g.player_controller,
+                                    g.character,
+                                    g.inventory_component,
+                                    &items,
+                                    false,
+                                );
+                            }
+                        }
+                        sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                    }
+                    return Ok(());
+                }
                 // Stage 88.46 full wiring: every remaining stock `Server*` RPC lands
                 // here (dedicated typed routes above keep their hot paths). Bp names
                 // go through `BpRpcBridge` with live world/bp_host; the rest through
@@ -3864,8 +4085,17 @@ impl BootedServer {
             return;
         };
         let world_time = self.world.clock().world_time_seconds();
-        net.update_game_state(world_time);
+        // Stage 149-D: dynamic GameState counts/framerate/UTC + live rain flag.
+        net.update_game_state(
+            world_time,
+            self.gameplay.dino_stubs.len() as i32,
+            self.gameplay.active_dinos.len() as i32,
+            self.launch.tick_hz as f32,
+        );
+        net.sync_day_cycle_rain(self.gameplay.is_raining);
+        let mut player_cids = Vec::with_capacity(self.gameplay.players.len());
         for p in self.gameplay.players.values() {
+            player_cids.push(p.connection_id);
             let loc = p.movement.location;
             let vel = p.movement.velocity;
             let rot = p.movement.rotation;
@@ -3886,7 +4116,11 @@ impl BootedServer {
             if let Some(c) = net.udp.net.clients.get_mut(&p.connection_id) {
                 c.viewer.location = net_loc;
             }
-            net.sync_player_status(p.connection_id, &p.status);
+            net.sync_player_status(p.connection_id, &p.status, p.inventory.total_weight());
+        }
+        // PlayerState (engrams + dynamic PlayerDataStruct) follows the same tick sync.
+        for cid in player_cids {
+            sync_player_state_to_net(net, &self.gameplay, cid, world_time);
         }
         net.sync_nearby_world_actors(&self.world, &self.gameplay);
         net.sync_a2s(world_time);
