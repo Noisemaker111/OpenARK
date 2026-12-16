@@ -991,12 +991,13 @@ fn query(addr: &str, qport: u16) -> Lookup {
     let owning_id = info.owning_id;
     if let Some(wanted) = wanted_payload {
         let cur = crate::host::payload_version();
-        if cur > 0 && wanted > cur {
+        if wanted > cur {
+            crate::log(&format!("modsync: payload mismatch for {game} — have v{cur}, server wants v{wanted}"));
             crate::hud::activity::push_local(
                 crate::hud::activity::ActivityKind::Payload,
                 crate::hud::activity::ActivityState::Active,
                 15_000,
-                &format!("Updating client patch to v{wanted}..."),
+                &format!("Payload mismatch: have v{cur}, server wants v{wanted} — updating OpenARK to v{wanted}..."),
             );
         }
     }

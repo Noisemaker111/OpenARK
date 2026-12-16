@@ -13,15 +13,19 @@
 //   accept     `accept gate`: every accept.json scenario + parity record passed on these exact files
 //   preflight  clean tree == origin/main (works on branch main OR train's detached worktree), next tag, mode
 //   payload    builds/signs (or re-signs unchanged previous release DLL at the new version code) and uploads
-//              `payload-vX.Y.Z` prerelease (draft in --rehearse)
+//              `payload-vX.Y.Z` (draft in --rehearse). Payload-only ships as stable `latest`, not a
+//              prerelease, with canonical `ark-payload.*` assets — prereleases never advance the
+//              `releases/latest` feed the loader and panel client_feed follow (Stage 131).
 //   tag        payload-only: pushes vX.Y.Z (skipped in --rehearse)
+//   site-feed  payload-only: merges payload metadata into the live site version.json + payload.json
+//              and redeploys the staged site (skipped in --rehearse / --no-site)
 //   release    full: dispatches `.github/workflows/release.yml` on GitHub Actions (builds, proves `--version` +
 //              `prove-standalone.ts`, tags + publishes in live mode; uploads artifact in --rehearse).
 //              Never compiles `OpenARK.exe` locally on Jon's PC.
 //   verify     checks OpenARK.exe + .sha256 (or manifest for payload-only), verifies SHA-256 and `--version` == tag
 //   site       full: stages site/ from that exact verified GitHub-built exe, deploys with wrangler
 //              (--dry-run in --rehearse), verifies Cloudflare deployment ID + version view + edge
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { versionCode, versionLabel } from "./release-version.ts";
@@ -35,6 +39,64 @@ export const REPO = "Noisemaker111/OpenARK";
 const SITE = "https://openark.noisemakerjon.com";
 /** Release-notes markers the app reads (installer/src/payload_release.rs CHANNEL_LINE, `min_app:`). */
 const CHANNEL_LINE = "channel: payload-only";
+
+// ---------- payload-only stable-feed contracts (Stage 131, tested in tools/app-release.test.ts) ----------
+
+/** Canonical asset names the stable feed (`releases/latest/download/...`) serves. */
+export const PAYLOAD_FEED_DLL = "ark-payload.dll";
+export const PAYLOAD_FEED_MANIFEST = "ark-payload.manifest.json";
+
+/**
+ * A payload-only release must become GitHub's `latest` (non-prerelease): the loader
+ * (`ark-loader/src/updater.rs`) and the server panel feed (`panel/src/client_feed.rs`) both
+ * follow `releases/latest/download/ark-payload.*`, which never points at a prerelease — the
+ * old prerelease payload-only releases froze both feeds on the previous full release.
+ * The installer is unaffected: exe candidates require a `v*` tag, payload candidates are
+ * matched by tag shape + `channel: payload-only` notes regardless of the prerelease flag.
+ */
+export function payloadOnlyReleaseIsStableLatest(mode: "payload-only" | "full", rehearse: boolean): boolean {
+  return mode === "payload-only" && !rehearse;
+}
+
+export interface PayloadFeedMetadata {
+  payload_tag: string;
+  payload_code: number;
+  payload_dll_sha256: string;
+  payload_manifest_sha256: string;
+}
+
+/** The payload fields a payload-only release writes into the site feed (`version.json`/`payload.json`). */
+export function payloadFeedMetadata(tag: string, code: number, dllSha256: string, manifestSha256: string): PayloadFeedMetadata {
+  if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error(`payload feed tag '${tag}' is not vX.Y.Z`);
+  if (!/^[0-9a-f]{64}$/i.test(dllSha256) || !/^[0-9a-f]{64}$/i.test(manifestSha256)) {
+    throw new Error("payload feed shas must be 64 hex chars");
+  }
+  return {
+    payload_tag: `payload-${tag}`,
+    payload_code: code,
+    payload_dll_sha256: dllSha256.toLowerCase(),
+    payload_manifest_sha256: manifestSha256.toLowerCase(),
+  };
+}
+
+/**
+ * Merges payload metadata into the live site `version.json`, preserving every exe field
+ * (`tag`/`asset`/`sha256`/`size`) untouched — a payload-only release ships no new exe.
+ */
+export function mergePayloadFeed(current: unknown, meta: PayloadFeedMetadata): Record<string, unknown> {
+  const cur = current as Record<string, unknown> | null;
+  if (!cur || typeof cur.tag !== "string" || typeof cur.sha256 !== "string") {
+    throw new Error("live site version.json has no exe tag/sha256 to preserve");
+  }
+  return { ...cur, ...meta };
+}
+
+/** True when the staged site on this PC is byte-identical in identity to the live site. */
+export function stagedSiteMatchesLive(staged: unknown, live: unknown): boolean {
+  const s = staged as Record<string, unknown> | null;
+  const l = live as Record<string, unknown> | null;
+  return Boolean(s && l && s.tag === l.tag && s.sha256 === l.sha256);
+}
 
 // ---------- pure / shared contracts (tested in tools/train.test.ts) ----------
 
@@ -366,7 +428,9 @@ async function runCli(args: string[]): Promise<number> {
       let minApp = latest ?? "";
       if (mode === "payload-only") {
         try {
-          minApp = sh(["gh", "release", "list", "-R", REPO, "--exclude-pre-releases", "--limit", "1", "--json", "tagName", "--jq", ".[0].tagName"]);
+          // `v*` tags only: a payload-only release is now stable `latest` under its
+          // `payload-v*` tag (Stage 131) and must never read as the minimum app version.
+          minApp = sh(["gh", "release", "list", "-R", REPO, "--exclude-pre-releases", "--limit", "10", "--json", "tagName", "--jq", "[.[] | select(.tagName | startswith(\"v\"))][0].tagName"]);
         } catch (e) {
           if (!relaxRef) throw e;
         }
@@ -461,10 +525,17 @@ async function runCli(args: string[]): Promise<number> {
         `inputs: ${payloadInputs}`,
         `sha256: ${zipSha256}`,
       ].join("\n");
-      const plain = ["ark_symbols.bin", `payload-v${code}.dll`, `payload-v${code}.manifest.json`].map((f) => join(bundleDir, f));
+      const stableLatest = payloadOnlyReleaseIsStableLatest(mode, rehearse);
+      if (stableLatest) {
+        // Canonical feed names beside the versioned ones, so `releases/latest/download/`
+        // (loader updater + panel client_feed) serves this payload (Stage 131).
+        copyFileSync(join(bundleDir, `payload-v${code}.dll`), join(bundleDir, PAYLOAD_FEED_DLL));
+        copyFileSync(join(bundleDir, `payload-v${code}.manifest.json`), join(bundleDir, PAYLOAD_FEED_MANIFEST));
+      }
+      const plain = ["ark_symbols.bin", `payload-v${code}.dll`, `payload-v${code}.manifest.json`, ...(stableLatest ? [PAYLOAD_FEED_DLL, PAYLOAD_FEED_MANIFEST] : [])].map((f) => join(bundleDir, f));
       const ghArgs = [
         "gh", "release", "create", bundleTag, zip, ...plain, "-R", REPO,
-        ...(rehearse ? ["--draft"] : ["--target", headSha, "--prerelease"]),
+        ...(rehearse ? ["--draft"] : ["--target", headSha, ...(stableLatest ? [] : ["--prerelease"])]),
         "--title", rehearse ? `Rehearsal payload ${nextTag} (${rehearseId})` : `Signed ASE payload ${nextTag}${mode === "payload-only" ? " (payload-only update)" : " (release input)"}`,
         "--notes", notes,
       ];
@@ -507,6 +578,14 @@ async function runCli(args: string[]): Promise<number> {
         if (!rehearse && !rel.body.split("\n").some((l) => l.trim() === CHANNEL_LINE)) {
           throw new Error(`${bundleTag} notes lack '${CHANNEL_LINE}'`);
         }
+        if (!rehearse) {
+          // The stable feed must actually serve this payload at the canonical names.
+          for (const asset of [PAYLOAD_FEED_DLL, PAYLOAD_FEED_MANIFEST]) {
+            if (!rel.assets.some((a) => a.name === asset)) {
+              throw new Error(`${bundleTag} lacks stable-feed asset ${asset}; releases/latest would not advance`);
+            }
+          }
+        }
         const dlDir = join(root, "target", `verify-${bundleTag}`);
         rmSync(dlDir, { recursive: true, force: true });
         mkdirSync(dlDir, { recursive: true });
@@ -516,11 +595,51 @@ async function runCli(args: string[]): Promise<number> {
         if (version !== code) throw new Error(`published manifest version ${version} != ${code}`);
         say(`   ${bundleTag}: manifest v${code} verified`);
       });
+      if (!rehearse && !has("--no-site")) {
+        // Advance the site payload feed too (Stage 131): merge the payload metadata into
+        // the live `version.json` (exe fields preserved) and redeploy the staged site —
+        // failing loud, before any deploy, unless the staged site is exactly the live one.
+        await stage("site-feed", async () => {
+          const meta = payloadFeedMetadata(
+            nextTag,
+            code,
+            payloadInfo.bundleFiles[`payload-v${code}.dll`]!,
+            payloadInfo.bundleFiles[`payload-v${code}.manifest.json`]!,
+          );
+          const liveRes = await fetch(`${SITE}/version.json`, { cache: "no-store" });
+          if (!liveRes.ok) throw new Error(`live ${SITE}/version.json returned HTTP ${liveRes.status}`);
+          const live = (await liveRes.json()) as Record<string, unknown>;
+          const publicDir = join(root, "site", "target", "public");
+          const stagedPath = join(publicDir, "version.json");
+          if (!existsSync(stagedPath) || !existsSync(join(publicDir, "index.html")) || !existsSync(join(publicDir, "OpenARK.exe"))) {
+            throw new Error("no complete staged site in site/target/public; run a full release first to stage it");
+          }
+          const staged = JSON.parse(readFileSync(stagedPath, "utf8")) as Record<string, unknown>;
+          if (!stagedSiteMatchesLive(staged, live)) {
+            throw new Error(`staged site (${String(staged.tag)}) does not match live site (${String(live.tag)}); refusing to redeploy a stale exe — run a full release first`);
+          }
+          const merged = mergePayloadFeed(live, meta);
+          writeFileSync(stagedPath, JSON.stringify(merged, null, 2) + "\n");
+          writeFileSync(join(publicDir, "payload.json"), JSON.stringify(meta, null, 2) + "\n");
+          const wrangler = resolveWranglerCmd(root);
+          await step("wrangler deploy (payload feed)", () =>
+            stream([...wrangler, "deploy", "--config", "site/wrangler.jsonc", "--tag", String(live.tag), "--message", `sha256=${String(live.sha256)}`], root, /Uploaded|Deployed|Current Version ID|error/i),
+          );
+          const edge = await fetch(`${SITE}/version.json?payload=${code}`, { cache: "no-store" });
+          if (edge.ok) {
+            const edgeJson = (await edge.json()) as Record<string, unknown>;
+            if (edgeJson.payload_code != null && edgeJson.payload_code !== code) {
+              throw new Error(`site serves payload_code ${String(edgeJson.payload_code)}, expected ${code}`);
+            }
+            say(edgeJson.payload_code === code ? `   ${SITE} payload feed live (payload_code ${code})` : `   ${SITE} payload feed deploying (edge still at ${String(edgeJson.payload_code ?? "none")})`);
+          }
+        });
+      }
       if (rehearse) {
         await stage("cleanup", () => cleanupDrafts());
         draftsToDelete.length = 0;
       }
-      say(`done: ${nextTag} payload-only ${rehearse ? "rehearsed" : "published"} (no exe, no site). Stage timings: ${ledger}`);
+      say(`done: ${nextTag} payload-only ${rehearse ? "rehearsed" : "published (stable latest + site payload feed advanced; no new exe)"}. Stage timings: ${ledger}`);
       return 0;
     }
 

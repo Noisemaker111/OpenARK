@@ -55,16 +55,33 @@ impl LoaderState {
     }
 
     pub fn save(&self, dir: &Path) {
-        let _ = std::fs::create_dir_all(dir);
+        if let Err(why) = self.save_with_retry(dir, 2) {
+            crate::log(&format!("[ERROR] loader: failed to save state.json in {} after retry: {why}", dir.display()));
+        }
+    }
+
+    /// Atomic tmp+rename save; retries the whole write+rename once (the rename can lose a
+    /// transient AV/indexer race on Windows). `Err` is the last failure, never swallowed.
+    pub(crate) fn save_with_retry(&self, dir: &Path, attempts: usize) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let failed = self.failed_versions.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
         let body = format!(
             "{{\"highest_version\":{},\"active_version\":{},\"prev_version\":{},\"pending_probe\":{},\"failed_versions\":[{}],\"probe_crash\":{},\"probe_strikes\":{}}}\n",
             self.highest_version, self.active_version, self.prev_version, self.pending_probe, failed, self.probe_crash, self.probe_strikes,
         );
         let tmp = dir.join(format!("state.json.tmp.{}", std::process::id()));
-        if std::fs::write(&tmp, body).is_ok() {
-            let _ = std::fs::rename(&tmp, dir.join("state.json"));
+        let dest = dir.join("state.json");
+        let mut last_err = "no attempt made".to_string();
+        for _ in 0..attempts.max(1) {
+            match std::fs::write(&tmp, &body).and_then(|()| std::fs::rename(&tmp, &dest)) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    last_err = format!("write+rename {}: {e}", dest.display());
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            }
         }
+        Err(last_err)
     }
 
     pub fn is_failed(&self, version: u64) -> bool {
@@ -538,6 +555,22 @@ mod tests {
         std::fs::write(payload_dll_path(&dir, 5), &bad).unwrap();
         assert!(load_local_verified(&dir, 5, &pk, 1, 1).is_err());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn state_save_retries_once_and_reports_failure_instead_of_swallowing_it() {
+        let dir = std::env::temp_dir().join(format!("ark-loader-state-retry-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = LoaderState { highest_version: 9, active_version: 9, ..Default::default() };
+        assert!(st.save_with_retry(&dir, 2).is_ok());
+        assert_eq!(LoaderState::load(&dir).highest_version, 9);
+
+        // `state.json` as a directory: rename fails on every attempt and must surface.
+        std::fs::remove_file(dir.join("state.json")).unwrap();
+        std::fs::create_dir(dir.join("state.json")).unwrap();
+        assert!(st.save_with_retry(&dir, 2).is_err(), "both attempts fail and the error is returned, not swallowed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,6 +1,6 @@
 //! Boot candidate selection, DLL load/self-check/cleanup, between-frame hot-swap, VEH crash probe, and rollback.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -104,6 +104,31 @@ pub(crate) enum ProbeVerdict {
     Rollback,
     /// The game closed inside the probe with no crash seen: keep it and probe it again this launch.
     ProbeAgain,
+}
+
+/// Machine-readable reason the loader fell back to stock ARK, for `OpenARK.exe` to surface
+/// instead of a silent unpatched launch (Stage 131). Written to `<ark-payload>/last-error.json`.
+pub(crate) fn last_error_json(reason: &str, state: &LoaderState) -> String {
+    let failed = state.failed_versions.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"reason\":\"{}\",\"highest\":{},\"active\":{},\"prev\":{},\"failed\":[{}]}}\n",
+        json_escape(reason),
+        state.highest_version,
+        state.active_version,
+        state.prev_version,
+        failed
+    )
+}
+
+pub(crate) fn write_last_error(dir: &Path, reason: &str, state: &LoaderState) {
+    let _ = std::fs::create_dir_all(dir);
+    if let Err(e) = std::fs::write(dir.join("last-error.json"), last_error_json(reason, state)) {
+        log(&format!("[ERROR] loader: failed to write last-error.json in {}: {e}", dir.display()));
+    }
+}
+
+pub(crate) fn clear_last_error(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join("last-error.json"));
 }
 
 pub(crate) fn probe_verdict(state: &LoaderState) -> ProbeVerdict {
@@ -333,6 +358,7 @@ pub(crate) fn perform_hotswap_between_frames() {
                 "hotswap",
                 format!("v{old_ver} -> v{new_ver} ({tag}) in {swap_ms:.1} ms"),
             );
+            clear_last_error(&pdir);
             UPDATE_STATE.store(UPDATE_READY, Ordering::Release);
             let next = UPDATE_COORD.lock().unwrap().take_queued_after_swap(new_ver);
             if let Some(queued) = next {
@@ -406,15 +432,19 @@ pub(crate) fn init_loader_once() {
     let _ = std::fs::create_dir_all(&pdir);
     updater::cleanup_stale_runtime_copies(&pdir);
 
+    let mut state = LoaderState::load(&pdir);
+    let mut failure_reasons: Vec<String> = Vec::new();
+
     let pubkey = match verify::baked_pubkey() {
         Ok(k) => k,
         Err(e) => {
-            log(&format!("loader: invalid baked public key ({e}); starting stock game"));
+            let reason = format!("invalid baked public key: {e}");
+            write_last_error(&pdir, &reason, &state);
+            log(&format!("[ERROR] loader: {reason}; starting stock game (see ark-payload/last-error.json)"));
+            diag_event("payload_none", &reason, "");
             return;
         }
     };
-
-    let mut state = LoaderState::load(&pdir);
     log(&format!(
         "loader: v{LOADER_VERSION} attached ({:?}, highest=v{}, active=v{}, prev=v{}, pending_probe=v{})",
         exe(),
@@ -447,6 +477,9 @@ pub(crate) fn init_loader_once() {
         state.probe_crash = 0;
         state.probe_strikes = 0;
         state.active_version = fallback;
+        if fallback == 0 {
+            failure_reasons.push(format!("probe rollback of v{bad} to stock: no previous payload"));
+        }
         state.save(&pdir);
         updater::report_status_async(
             dir.clone(),
@@ -496,6 +529,7 @@ pub(crate) fn init_loader_once() {
                 diag_event("payload_offline", &why, &format!("\"active_version\":{}", state.active_version));
             }
             FetchOutcome::Refused(why) => {
+                failure_reasons.push(format!("remote payload refused: {why}"));
                 log(&format!("loader: REFUSED remote payload: {why}; falling back to last good local payload"));
                 diag_event("payload_refused", &why, &format!("\"active_version\":{}", state.active_version));
                 updater::report_status_async(
@@ -522,6 +556,7 @@ pub(crate) fn init_loader_once() {
         match updater::load_local_verified(&pdir, v, &pubkey, LOADER_VERSION, LOADER_ABI_V1) {
             Ok(local) => candidates.push(local),
             Err(why) => {
+                failure_reasons.push(format!("local v{v} refused: {why}"));
                 log(&format!("loader: REFUSED local cached payload v{v}: {why}"));
                 diag_event("payload_refused", &format!("local v{v}: {why}"), &format!("\"version\":{v}"));
             }
@@ -596,10 +631,12 @@ pub(crate) fn init_loader_once() {
                     "boot",
                     tag,
                 );
+                clear_last_error(&pdir);
                 activated_any = true;
                 break;
             }
             Err(why) => {
+                failure_reasons.push(format!("v{ver} failed activation/self-check: {why}"));
                 log(&format!("loader: payload v{ver} failed activation/self-check ({why}); trying fallback"));
                 diag_event("payload_rollback", &why, &format!("\"failed_version\":{ver}"));
                 state.mark_failed(ver);
@@ -621,8 +658,15 @@ pub(crate) fn init_loader_once() {
     if !activated_any {
         state.pending_probe = 0;
         state.save(&pdir);
-        log("loader: no verified payload available; starting stock ARK cleanly");
-        diag_event("payload_none", "starting stock ARK without payload", "");
+        let mut reason = if failure_reasons.is_empty() {
+            "no verified payload available".to_string()
+        } else {
+            failure_reasons.join("; ")
+        };
+        reason.truncate(512);
+        write_last_error(&pdir, &reason, &state);
+        log(&format!("[ERROR] loader: {reason}; starting stock ARK cleanly (see ark-payload/last-error.json)"));
+        diag_event("payload_none", &reason, "");
     }
 
     // `openark dev` live swaps: the client only (servers update through their own deploy).
@@ -660,6 +704,31 @@ mod tests {
         assert!(candidate >= floor, "code 1001 must clear the legacy v17 floor");
         assert!(candidate > state.active_version, "1001 must read as an upgrade over active v17");
         assert!(!state.is_failed(candidate));
+    }
+
+    #[test]
+    fn last_error_json_records_reason_and_versions_and_clears_on_activation() {
+        let state = LoaderState {
+            highest_version: 1018,
+            active_version: 1015,
+            prev_version: 1014,
+            failed_versions: vec![1016, 1018],
+            ..Default::default()
+        };
+        let json = last_error_json("local v1018 refused: bad sig \"x\"", &state);
+        assert!(json.contains("\"reason\":\"local v1018 refused: bad sig \\\"x\\\"\""), "reason is JSON-escaped: {json}");
+        assert!(json.contains("\"highest\":1018"), "{json}");
+        assert!(json.contains("\"active\":1015"), "{json}");
+        assert!(json.contains("\"prev\":1014"), "{json}");
+        assert!(json.contains("\"failed\":[1016,1018]"), "{json}");
+
+        let dir = std::env::temp_dir().join(format!("ark-loader-lasterr-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_last_error(&dir, "no verified payload available", &state);
+        assert!(dir.join("last-error.json").is_file());
+        clear_last_error(&dir);
+        assert!(!dir.join("last-error.json").exists(), "successful activation removes the stale error file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A player closing ARK inside a fresh payload's probe is not a crash (the accept rig and
