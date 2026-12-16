@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "ark-server-net"
+version = "0.1.0"
+edition = "2024"
+description = "Native Rust ASE dedicated server networking (Modules 3b & 10): UE 4.5 bitstream, reliable UDP packet/bunch framing, control handshake, NetGUIDs, FRepLayout replication, RPCs, relevancy, A2S query responder, and Source RCON server"
+
+[dependencies]
+ue-archive = { path = "../ue-archive" }
+ark-package = { path = "../ark-package" }
+
+[lints.rust]
+warnings = "deny"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
