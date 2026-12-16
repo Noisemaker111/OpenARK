@@ -85,6 +85,8 @@ pub const RCON_EXEC_REQ: &str = "rcon-exec.req";
 pub const RCON_EXEC_RES: &str = "rcon-exec.res";
 pub const MODTEST_REQ: &str = "modtest.req";
 pub const MODTEST_RES: &str = "modtest.res";
+pub const TAMEPROBE_REQ: &str = "tameprobe.req";
+pub const TAMEPROBE_RES: &str = "tameprobe.res";
 
 pub const HANDOVER_READY: &str = "ready";
 pub const HANDOVER_GO: &str = "go";

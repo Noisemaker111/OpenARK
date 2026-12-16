@@ -5,9 +5,7 @@ use ark_contracts::paths::{MODTEST_REQ, MODTEST_RES};
 use ark_server_abi::offsets::{CLASS_CDO, DESTROY_ACTOR, RESET_LOADERS, SPAWN_ACTOR, UOBJECT_RENAME};
 use ark_server_abi::reflect;
 use ark_server_abi::ue::{FActorSpawnParameters, FRotator, FVector, to_wide};
-use ark_server_abi::world::{
-    active_mod_ids, active_primal_game_data, find_object, game_world, load_class, mount_mods,
-};
+use ark_server_abi::world::{active_mod_ids, active_primal_game_data, find_object, game_world, load_class, mount_mods};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
@@ -25,14 +23,11 @@ fn unload_package_if_loaded(pkg_path: &str, seq: u64) -> bool {
     rename(pkg, new_name.as_ptr(), 0, 0x1c)
 }
 
-pub fn handle_modtest(
-    dir: &Path,
-    reload_seq: &mut u64,
-    cls_cache: &mut HashMap<usize, CachedClass>,
-    game_mode: usize,
-) {
+pub fn handle_modtest(dir: &Path, reload_seq: &mut u64, cls_cache: &mut HashMap<usize, CachedClass>, game_mode: usize) {
     let req_path = dir.join(MODTEST_REQ);
-    let Ok(raw) = std::fs::read_to_string(&req_path) else { return };
+    let Ok(raw) = std::fs::read_to_string(&req_path) else {
+        return;
+    };
     let _ = std::fs::remove_file(&req_path);
 
     let total_t0 = Instant::now();
@@ -98,7 +93,14 @@ pub fn handle_modtest(
                     ];
                     let mut kv = vec![
                         format!("class={}", reflect::class_name(gd)),
-                        format!("active_mods=[{}]", active_mod_ids().iter().map(u64::to_string).collect::<Vec<_>>().join(",")),
+                        format!(
+                            "active_mods=[{}]",
+                            active_mod_ids()
+                                .iter()
+                                .map(u64::to_string)
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        ),
                     ];
                     for f in fields {
                         if let Some(v) = reflect::read_prop_string(gd, f) {
@@ -114,7 +116,10 @@ pub fn handle_modtest(
                 let props: Vec<&str> = parts.collect();
                 load_class(path).map(|cls| {
                     let cdo = unsafe { *((cls + CLASS_CDO) as *const usize) };
-                    let mut kv = vec![format!("class={}", reflect::obj_name(cls)), format!("cdo={}", reflect::obj_name(cdo))];
+                    let mut kv = vec![
+                        format!("class={}", reflect::obj_name(cls)),
+                        format!("cdo={}", reflect::obj_name(cdo)),
+                    ];
                     for p in props {
                         let v = reflect::read_prop_string(cdo, p).unwrap_or_else(|| "<missing>".into());
                         kv.push(format!("{p}={v}"));
@@ -131,7 +136,11 @@ pub fn handle_modtest(
                     Err("no UWorld".into())
                 } else {
                     load_class(path).and_then(|cls| {
-                        let loc = FVector { x: 0.0, y: 0.0, z: 25000.0 };
+                        let loc = FVector {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 25000.0,
+                        };
                         let rot = FRotator::default();
                         let params = FActorSpawnParameters::no_fail(0x40);
                         let spawn_fn: extern "C" fn(
@@ -145,10 +154,16 @@ pub fn handle_modtest(
                         if actor == 0 {
                             return Err(format!("SpawnActor returned null for '{path}'"));
                         }
-                        let mut kv = vec![format!("actor={}", reflect::obj_name(actor)), format!("class={}", reflect::class_name(actor))];
+                        let mut kv = vec![
+                            format!("actor={}", reflect::obj_name(actor)),
+                            format!("class={}", reflect::class_name(actor)),
+                        ];
                         for p in &props {
                             let val = reflect::read_prop_string(actor, p)
-                                .or_else(|| get_ptr(actor, "MyCharacterStatusComponent").and_then(|sc| reflect::read_prop_string(sc, p)))
+                                .or_else(|| {
+                                    get_ptr(actor, "MyCharacterStatusComponent")
+                                        .and_then(|sc| reflect::read_prop_string(sc, p))
+                                })
                                 .unwrap_or_else(|| "<missing>".into());
                             kv.push(format!("{p}={val}"));
                         }

@@ -289,6 +289,15 @@ pub const UOBJECT_RENAME: usize = 0x1d0e920;
 
 pub const SPAWN_ACTOR: usize = 0x26f4d40;
 pub const DESTROY_ACTOR: usize = 0x26f5310;
+/// `AShooterPlayerController::TickStasisForCharacter(UWorld*, APrimalCharacter*, FVector)`
+/// (static; Linux map of Win 0x00e44760, pdbscan score 119): unstasises actors near a point.
+pub const TICK_STASIS_FOR_CHARACTER: usize = 0xf4e8c0;
+/// `UPrimalItem::AddNewItem(TSubclassOf, UPrimalInventoryComponent*, bool, bool, float, ...)`
+/// (static; Linux map of Win 0x007b2790, pdbscan MAP EXACT 146.7).
+pub const ADD_NEW_ITEM: usize = 0xb790d0;
+/// `APrimalDinoCharacter::SetCharacterStatusTameable(bool,bool,bool)` (Win 0x00663170;
+/// creates the inventory component). Linux candidate via vtable anchor 61, score 82.6.
+pub const SET_STATUS_TAMEABLE: usize = 0xac8790;
 pub const ACTOR_DESTROY: usize = 0x2521550;
 pub const ACTOR_DESTROY_SLOT: usize = 163;
 pub const TELEPORT_TO: usize = 0x25172a0;

@@ -1,5 +1,5 @@
 //! In-process RCON command emulator and UE4 `StaticExec` output capture device (`rcon-exec.req`).
-use ark_server_abi::offsets::{BOOL_BYTE_OFFSET, BOOL_BYTE_MASK, CLASS_CDO, OBJ_CLASS, STATIC_EXEC, WILD_TEAM_MAX};
+use ark_server_abi::offsets::{BOOL_BYTE_MASK, BOOL_BYTE_OFFSET, CLASS_CDO, OBJ_CLASS, STATIC_EXEC, WILD_TEAM_MAX};
 use ark_server_abi::reflect;
 use ark_server_abi::ue::to_wide;
 use ark_server_abi::world::{for_each_actor, game_world, load_class};
@@ -108,7 +108,11 @@ fn classify(cache: &mut HashMap<usize, CachedClass>, actor: usize) -> &CachedCla
             is_dead: if is_dino { bool_of("bIsDead") } else { None },
             stasised: if is_dino { bool_of("bStasised") } else { None },
             team_off: if is_dino { off_of("TargetingTeam") } else { None },
-            status_off: if is_dino { off_of("MyCharacterStatusComponent") } else { None },
+            status_off: if is_dino {
+                off_of("MyCharacterStatusComponent")
+            } else {
+                None
+            },
             zone_enabled: if is_zone { bool_of("bEnabled") } else { None },
             zone_desired_off: if is_zone { off_of("MinDesiredNumberOfNPC") } else { None },
             zone_spawned_off: if is_zone { off_of("NumNPCSpawned") } else { None },
@@ -250,9 +254,9 @@ pub fn exec_command(cls_cache: &mut HashMap<usize, CachedClass>, cmd: &str, game
                         .filter(|&sc| sc != 0)
                         .and_then(|sc| {
                             let scls = unsafe { *((sc + OBJ_CLASS) as *const usize) };
-                            let loff = *status_lvl_off
-                                .entry(scls)
-                                .or_insert_with(|| reflect::find_prop_ci(sc, "BaseCharacterLevel").map(|(_, _, o, _)| o));
+                            let loff = *status_lvl_off.entry(scls).or_insert_with(|| {
+                                reflect::find_prop_ci(sc, "BaseCharacterLevel").map(|(_, _, o, _)| o)
+                            });
                             loff.map(|o| unsafe { *((sc + o) as *const i32) })
                         })
                         .unwrap_or(1);
@@ -260,8 +264,14 @@ pub fn exec_command(cls_cache: &mut HashMap<usize, CachedClass>, cmd: &str, game
                     extra = format!(" team={team} lvl={lvl} stasised={st}");
                 } else if meta.is_zone {
                     let en = meta.zone_enabled.map_or(true, |s| read_bool_spec(a, Some(s)));
-                    let des = meta.zone_desired_off.map(|o| unsafe { *((a + o) as *const i32) }).unwrap_or(0);
-                    let sp = meta.zone_spawned_off.map(|o| unsafe { *((a + o) as *const i32) }).unwrap_or(0);
+                    let des = meta
+                        .zone_desired_off
+                        .map(|o| unsafe { *((a + o) as *const i32) })
+                        .unwrap_or(0);
+                    let sp = meta
+                        .zone_spawned_off
+                        .map(|o| unsafe { *((a + o) as *const i32) })
+                        .unwrap_or(0);
                     extra = format!(" enabled={en} desired={des} spawned={sp}");
                 }
                 lines.push(format!("{} {nm}{extra}", meta.class_name));
