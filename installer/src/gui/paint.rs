@@ -1,8 +1,45 @@
 // paint.rs — GDI/GDI+ painting: fonts, text/shape helpers, button rendering, and full-window paint.
 
 use super::*;
+pub(super) mod banner;
 mod browser;
 mod walkthrough;
+
+/// Pure Home layout (logical px): launch row, PC&Sync card, settings grid,
+/// message strip, footer. Settings never reach the footer at any window size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct HomeLayout {
+    pub launch: Rect,
+    pub card: Rect,
+    pub settings_label: Rect,
+    pub settings: Rect,
+    pub msg: Rect,
+    pub footer: Rect,
+}
+
+pub(super) fn home_layout(vw: i32, vh: i32, banner_reserve: i32) -> HomeLayout {
+    let footer_y = vh - 46;
+    let footer = Rect::new(16, footer_y, (vw - 32).max(120), 38);
+    let banner_r = banner::banner_rect(vw, footer_y);
+    let msg = if banner_reserve > 0 {
+        Rect::new(banner_r.right() + 12, footer_y - 24, (vw - 24 - (banner_r.right() + 12)).max(80), 20)
+    } else {
+        Rect::new(24, footer_y - 24, (vw - 48).max(80), 20)
+    };
+    let launch = Rect::new(24, 152, (vw - 48).max(120), 44);
+    let card_y = launch.bottom() + 32;
+    let card = Rect::new(24, card_y, (vw - 48).max(120), 86);
+    let settings_label = Rect::new(24, card.bottom() + 10, (vw - 48).max(120), 22);
+    let settings_top = settings_label.bottom() + 4;
+    let content_bottom = (footer_y - 8 - banner_reserve).min(if banner_reserve > 0 { footer_y } else { msg.y - 6 });
+    let settings = Rect::new(
+        24,
+        settings_top,
+        (vw - 48).max(120),
+        (content_bottom - settings_top).max(0),
+    );
+    HomeLayout { launch, card, settings_label, settings, msg, footer }
+}
 pub(super) use browser::scrollbar_thumb;
 use std::os::windows::ffi::OsStrExt;
 
@@ -30,7 +67,7 @@ fn create_font_px(dpi: u32, logical_px: i32, semibold: bool) -> HFONT {
     }
 }
 
-unsafe fn draw_text_line(
+pub(super) unsafe fn draw_text_line(
     hdc: HDC,
     font: HFONT,
     color_argb: u32,
@@ -65,7 +102,7 @@ unsafe fn draw_text_line(
     SelectObject(hdc, old);
 }
 
-unsafe fn draw_text_wrapped(hdc: HDC, font: HFONT, color_argb: u32, text: &str, x: i32, y: i32, w: i32, h: i32) {
+pub(super) unsafe fn draw_text_wrapped(hdc: HDC, font: HFONT, color_argb: u32, text: &str, x: i32, y: i32, w: i32, h: i32) {
     let old = SelectObject(hdc, font as HGDIOBJ);
     SetBkMode(hdc, TRANSPARENT as i32);
     SetTextColor(hdc, argb_to_colorref(color_argb));
@@ -110,7 +147,7 @@ unsafe fn make_round_rect_path(x: f32, y: f32, w: f32, h: f32, radius: f32) -> *
     path
 }
 
-unsafe fn fill_round_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, r: f32, fill: u32) {
+pub(super) unsafe fn fill_round_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, r: f32, fill: u32) {
     let path = make_round_rect_path(x as f32, y as f32, w as f32, h as f32, r);
     let mut brush: *mut GpBrush = std::ptr::null_mut();
     GdipCreateSolidFill(fill, &mut brush as *mut _ as *mut _);
@@ -119,7 +156,7 @@ unsafe fn fill_round_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, r:
     GdipDeletePath(path);
 }
 
-unsafe fn stroke_round_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, r: f32, stroke: u32, width: f32) {
+pub(super) unsafe fn stroke_round_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, r: f32, stroke: u32, width: f32) {
     let inset = width * 0.5;
     let path = make_round_rect_path(
         x as f32 + inset,
@@ -265,7 +302,7 @@ pub(super) fn render_window_into_dib(
         paint_ui(mem_dc, width, height, dpi, state, cached, bits.cast::<u8>(), header_len);
         BitBlt(hdc_target, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);
 
-        let captured = if state.screenshot_path.is_some() && !state.screenshot_saved && state.lib.jobs.is_empty() {
+        let captured = if state.screenshot_path.is_some() && !state.screenshot_saved {
             let total_pixels = (width as usize) * (height as usize);
             let bgra = std::slice::from_raw_parts(bits as *const u8, total_pixels * 4);
             let mut rgba = vec![0u8; total_pixels * 4];
@@ -334,6 +371,7 @@ fn tail_fit(hdc: HDC, font: HFONT, text: &str, max_width: i32) -> String {
 
 /// Home Tiny-row button label: Install opens the Steam walkthrough while nothing
 /// runnable exists, then Start launches the installed Tiny folder.
+#[allow(dead_code)]
 fn tiny_button_label(ready: bool, installing: bool, hot: bool) -> &'static str {
     if installing && !ready {
         "Installing…"
@@ -359,8 +397,9 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     // window size instead of the fixed BASE_W x BASE_H constants.
     let vw = state.view_w.max(320);
     let vh = state.view_h.max(360);
+    let banner_res = banner::banner_reserve(state);
     let lb = list_bottom(vh);
-    let footer_y = vh - 48;
+    let footer_y = vh - 46;
     let mut g = std::ptr::null_mut();
     unsafe {
         GdipCreateFromHDC(hdc, &mut g);
@@ -408,8 +447,14 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             && state.status.integrity_warnings.is_empty());
     let recent_selected_key = state.lib.selected_server.clone();
     let row_keys: Vec<String> = rows.iter().map(|r| r.key()).collect();
-    let tiny_ready = state.tiny_ready();
-    let tiny_hot = state.hovered == Some(ControlId::TinyAction);
+    let tiny_busy_pre = tiny_busy;
+    let _ = tiny_busy_pre;
+    // Precomputed before the button closure captures `state` mutably.
+    let sync_pre = state.sync_state();
+    let installed_v_pre = state.installed_payload_version();
+    let bundled_v_pre = state.bundled_payload_version();
+    let repair_reason_pre = state.sync_repair_reason();
+    let mut deferred_hits: Vec<HitRect> = Vec::new();
     let mut button = |id, x, y, width, height, text: &str, primary, enabled| {
         let enabled = enabled && !busy;
         let hot = state.hovered == Some(id);
@@ -772,73 +817,113 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         button(ControlId::Cancel, 192, 390, 120, 44, "Cancel", false, true);
         label(small, MUTED, 24, 446, vw - 48, 24, hint);
     } else if tab == 0 {
-        let action = ControlId::Play;
-        let secondary = if tiny && st.stream_installed {
-            Some((ControlId::StreamAction, "Uninstall Tiny", true))
-        } else if !st.game_dir_valid && !tiny {
-            Some((ControlId::BrowseFolder, "Locate ARK", true))
-        } else if installed && !tiny {
-            Some((ControlId::PerfAction, "Uninstall", true))
-        } else if !tiny {
-            Some((ControlId::PerfAction, "Install OpenARK", st.payloads.perf_ready))
-        } else {
-            None
-        };
-        button(
-            action,
-            24,
-            167,
-            if secondary.is_some() { vw - 228 } else { vw - 48 },
-            51,
-            if tiny && !st.stream_installed {
-                "Install Tiny"
+        // ---- Home: Launch + "Your PC & Sync Status" + clipped settings grid ----
+        let theme = UiTheme::default();
+        let fonts = UiFonts { large, section, bold, body, small };
+        let mut tmp_hits: Vec<HitRect> = Vec::new();
+        let layout = home_layout(vw, vh, banner_res);
+        let sync = sync_pre;
+        let needs_sync = matches!(sync, SyncState::Behind | SyncState::NeedsRepair);
+        let tiny = state.prefs.tiny_install;
+        let launch_label = if tiny && !st.stream_installed { "Install Tiny ARK" } else { "Launch ARK" };
+        {
+            let mut ui = UiCtx::new(g, hdc, dpi, &theme, &fonts, state.hovered, state.pressed, busy, &mut tmp_hits);
+            // 1. Primary action row (+ Sync/Repair beside Launch only when needed).
+            if needs_sync {
+                let (launch_r, sync_r) = layout.launch.take_right(132, 10);
+                // take_right returns (rest, right slice); Launch takes the rest.
+                ui.button(ControlId::Play, ButtonStyle::Primary, launch_r, launch_label, tiny || verified);
+                let lbl = if sync == SyncState::NeedsRepair { "Repair" } else { "Sync files" };
+                ui.button(ControlId::SyncGameFiles, ButtonStyle::Secondary, sync_r, lbl, true);
             } else {
-                "Launch ARK"
-            },
-            true,
-            tiny || verified,
-        );
-        if let Some((id, name, enable)) = secondary {
-            button(id, vw - 192, 167, 168, 51, name, false, enable);
+                ui.button(ControlId::Play, ButtonStyle::Primary, layout.launch, launch_label, tiny || verified);
+            }
+            // 2. "Your PC & Sync Status" card.
+            ui.text_line(section, INK, Rect::new(24, layout.card.y - 24, vw - 48, 22), "Your PC & Sync Status", false);
+            ui.card(layout.card);
+            let row1 = Rect::new(layout.card.x + 14, layout.card.y + 6, layout.card.w - 28, 36);
+            let mode_label = if tiny { "Tiny Install" } else { "Steam Install" };
+            let mode_tone = if tiny { BadgeTone::Accent } else { BadgeTone::Muted };
+            let bw = ui.badge_auto(row1.x, row1.y + 3, 28, mode_label, mode_tone);
+            let folder_name = {
+                let dir = if tiny { st.stream_dir.as_deref() } else { st.game_dir.as_deref() };
+                dir.and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .unwrap_or_else(|| if tiny { "ARK (Stream)".into() } else { "ARK".into() })
+            };
+            ui.text_line(body, MUTED, Rect::new(row1.x + bw + 10, row1.y, 180, 34), &folder_name, false);
+            // Inline mode switch.
+            ui.button(ControlId::Tiny, ButtonStyle::Switch { on: tiny }, Rect::new(row1.x + bw + 196, row1.y + 4, 40, 26), "", true);
+            // Right-side ghost links: Folder… and Remove (confirm card).
+            let right_x = layout.card.right() - 14;
+            let remove_id = if tiny { ControlId::StreamAction } else { ControlId::PerfAction };
+            let can_remove = if tiny { st.stream_installed } else { st.perf_installed };
+            if can_remove && !tiny_busy {
+                ui.button(remove_id, ButtonStyle::Ghost, Rect::new(right_x - 62, row1.y + 2, 62, 30), "Remove", true);
+            }
+            ui.button(ControlId::BrowseFolder, ButtonStyle::Ghost, Rect::new(right_x - 132, row1.y + 2, 66, 30), "Folder…", true);
+            // Row 2: sync pill + explanation (+ compact Sync button when behind/repair).
+            let row2 = Rect::new(layout.card.x + 14, layout.card.y + 44, layout.card.w - 28, 36);
+            let installed_v = installed_v_pre;
+            let bundled_v = bundled_v_pre;
+            let fmt_v = |v: Option<u64>| v.map(|c| format!("v{c}")).unwrap_or_else(|| "not installed".into());
+            let (pill, tone, expl): (String, BadgeTone, String) = match sync {
+                SyncState::Synced => (
+                    format!("Synced · {}", fmt_v(installed_v)),
+                    BadgeTone::Success,
+                    "App and game files match on your PC".into(),
+                ),
+                SyncState::Behind => (
+                    format!("Patch behind · {} → {}", fmt_v(installed_v), fmt_v(bundled_v)),
+                    BadgeTone::Warning,
+                    "Click Sync or Launch to update game files".into(),
+                ),
+                SyncState::NeedsRepair => (
+                    "Needs repair".into(),
+                    BadgeTone::Danger,
+                    repair_reason_pre.clone().unwrap_or_else(|| "Game files need repair".into()),
+                ),
+                SyncState::NotInstalled => (
+                    "Not installed".into(),
+                    BadgeTone::Muted,
+                    "Install Tiny or choose your ARK folder to start".into(),
+                ),
+            };
+            let pw = ui.badge_auto(row2.x, row2.y + 3, 28, &pill, tone);
+            ui.text_line(small, MUTED, Rect::new(row2.x + pw + 10, row2.y, (row2.w - pw - 110).max(80), 34), &expl, false);
+            if needs_sync {
+                let lbl = if sync == SyncState::NeedsRepair { "Repair" } else { "Sync" };
+                ui.button(
+                    ControlId::SyncGameFiles,
+                    ButtonStyle::Primary,
+                    Rect::new(layout.card.right() - 14 - 84, row2.y + 2, 84, 30),
+                    lbl,
+                    true,
+                );
+            }
+            // 3. Game settings: clipped 2-column grid strictly inside settings rect.
+            ui.text_line(section, INK, layout.settings_label, "Game settings", false);
+            let total = ark_contracts::client_options::OPTIONS.len() + 1; // + Send diagnostics
+            let rows_needed = ((total + 1) / 2) as i32;
+            let row_h = (layout.settings.h / rows_needed.max(1)).clamp(28, 36);
+            let col_w = (layout.settings.w / 2).max(120);
+            for i in 0..total {
+                let x = layout.settings.x + (i % 2) as i32 * col_w;
+                let y = layout.settings.y + (i / 2) as i32 * row_h;
+                if y + row_h > layout.settings.bottom() {
+                    break; // clipped: never overlaps footer/banner
+                }
+                let cell = Rect::new(x, y, col_w, row_h);
+                let (is_diag, name, on, id) = if i < ark_contracts::client_options::OPTIONS.len() {
+                    (false, ark_contracts::client_options::OPTIONS[i].0, lib.options.0[i], ControlId::Option(i))
+                } else {
+                    (true, "Send diagnostics", lib.diagnostics, ControlId::Diagnostics)
+                };
+                let _ = is_diag;
+                ui.text_line(body, INK, Rect::new(cell.x + 2, cell.y, cell.w - 52, cell.h), name, false);
+                ui.button(id, ButtonStyle::Switch { on }, Rect::new(cell.x + cell.w - 48, cell.y + (cell.h - 24) / 2, 44, 24), "", true);
+            }
         }
-        label(section, INK, 24, 238, vw - 190, 28, "Game settings");
-        unsafe {
-            fill_round_rect(g, s(24), s(277), s(vw - 48), s(48), s(9) as f32, 0xff112b35);
-        }
-        label(bold, INK, 38, 277, 260, 48, "Tiny Install");
-        button(ControlId::Tiny, vw - 98, 277, 60, 48, "", tiny, true);
-        button(
-            ControlId::TinyAction,
-            vw - 228,
-            283,
-            118,
-            36,
-            tiny_button_label(tiny_ready, tiny_busy, tiny_hot),
-            true,
-            true,
-        );
-        let col_step = ((vw - 52) / 2 + 14).max(180);
-        for (i, (name, _)) in ark_contracts::client_options::OPTIONS.iter().enumerate() {
-            let x = 26 + (i % 2) as i32 * col_step;
-            let y = 339 + (i / 2) as i32 * 47;
-            label(body, INK, x, y, col_step - 79, 38, name);
-            button(ControlId::Option(i), x, y, col_step - 29, 38, "", lib.options.0[i], true);
-        }
-        // Next free grid cell after the options (9 options -> row 5, right column).
-        let n = ark_contracts::client_options::OPTIONS.len();
-        let (dx, dy) = (26 + (n % 2) as i32 * col_step, 339 + (n / 2) as i32 * 47);
-        label(body, INK, dx, dy, col_step - 79, 38, "Send diagnostics");
-        button(ControlId::Diagnostics, dx, dy, col_step - 29, 38, "", lib.diagnostics, true);
-        unsafe {
-            fill_rect(g, s(24), s(lb + 32), s(vw - 48), s(1), 0xff223b46);
-        }
-        let version = crate::releases::display_version(crate::releases::VERSION);
-        unsafe {
-            draw_text_line(
-                hdc, small, MUTED, &format!("OpenARK  {version}"),
-                s(200), s(footer_y), s(160), s(38), true,
-            );
-        }
+        deferred_hits.append(&mut tmp_hits);
     } else {
         let hovered = state.hovered;
         let selected_server = selected_server_pre.clone();
@@ -848,7 +933,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             dpi,
             lib,
             vw,
-            vh,
+            vh - banner_res,
             &rows,
             verified || tiny,
             bold,
@@ -859,11 +944,13 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             &mut button,
         );
     }
-    // No auto-update: one button, "Update vX.Y.Z" when a release is out, else "Check for updates".
+    // No auto-update: when the bottom-left Update card is already open, keep the footer
+    // button quiet so two bright cyan Update buttons aren't stacked on top of each other.
+    let card_shows_update = banner_res > 0 && state.pending_confirm.is_none() && (state.available_update.is_some() || state.lib.updating);
     let update_label = match state.available_update.as_ref() {
-        Some(cand) => format!("Update {}", cand.tag),
-        None if state.lib.checking => "Checking…".to_string(),
-        None => "Check for updates".to_string(),
+        Some(cand) if !card_shows_update => format!("Update {}", cand.tag),
+        _ if state.lib.checking => "Checking…".to_string(),
+        _ => "Check for updates".to_string(),
     };
     button(
         ControlId::AppUpdate,
@@ -872,9 +959,10 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         168,
         38,
         &update_label,
-        state.available_update.is_some(),
+        state.available_update.is_some() && !card_shows_update,
         !state.lib.updating && !state.lib.checking,
     );
+    state.hit_rects.append(&mut deferred_hits);
     let has_update_btn = true;
     let can_join_footer = state.prefs.tiny_install
         || (state.status.perf_installed
@@ -893,13 +981,11 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         footer_hint,
         state.needs_steam_restart,
     );
-    let (msg_x, msg_y, msg_w) = if tab == 0 && state.prompt.is_none() {
-        (24, lb - 15, vw - 43)
-    } else if has_update_btn {
-        (204, vh - 45, (vw - 224).max(80))
-    } else {
-        (24, vh - 45, vw - 43)
-    };
+    let _ = has_update_btn;
+    // Single status strip right above the footer on every tab (never jumps).
+    // When the banner shows it sits right of the card instead of behind it.
+    let home_msg = home_layout(vw, vh, banner_res).msg;
+    let (msg_x, msg_y, msg_w) = (home_msg.x, home_msg.y, home_msg.w);
     unsafe {
         draw_text_wrapped(
             hdc,
@@ -909,9 +995,32 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             s(msg_x),
             s(msg_y),
             s(msg_w),
-            s(39),
+            s(20),
         );
     }
+    // Version text cleanly right-aligned in the footer bar (never under toggles).
+    {
+        let version = crate::releases::display_version(crate::releases::VERSION);
+        unsafe {
+            draw_text_line(
+                hdc, small, MUTED, &format!("OpenARK {version}"),
+                s(vw - 190), s(footer_y), s(166), s(38), true,
+            );
+        }
+    }
+    // Bottom-left in-app update/confirm card (above footer, below nothing else).
+    {
+        let theme = UiTheme::default();
+        let fonts = UiFonts { large, section, bold, body, small };
+        let mut tmp_hits: Vec<HitRect> = Vec::new();
+        {
+            // busy=false: the card itself disables its button only while installing.
+            let mut ui = UiCtx::new(g, hdc, dpi, &theme, &fonts, state.hovered, state.pressed, false, &mut tmp_hits);
+            banner::paint(&mut ui, &theme, state, vw, vh);
+        }
+        state.hit_rects.extend(tmp_hits);
+    }
+    let _ = lb;
     unsafe {
         GdipDeleteGraphics(g);
         for f in [large, section, bold, body, small] {
@@ -952,6 +1061,25 @@ pub fn status_footer_line(
 #[cfg(test)]
 mod tests {
     use super::tiny_button_label;
+    use super::{banner, home_layout};
+
+    #[test]
+    fn home_layout_never_overlaps_footer_at_any_size() {
+        for (vw, vh) in [(560, 630), (900, 760), (560, 800)] {
+            for reserve in [0, banner::CARD_H + banner::CARD_GAP] {
+                let l = home_layout(vw, vh, reserve);
+                assert!(l.settings.bottom() <= l.footer.y - 8, "settings overlap footer at {vw}x{vh} reserve {reserve}");
+                assert!(l.settings.bottom() <= l.msg.y - 6 || reserve > 0, "settings overlap msg strip");
+                assert!(l.card.bottom() < l.settings_label.y);
+                assert!(l.launch.bottom() <= l.card.y);
+                assert_eq!(l.footer.y, vh - 46);
+                assert!(l.msg.bottom() <= l.footer.y + 2);
+                if reserve > 0 {
+                    assert!(l.settings.bottom() <= banner::banner_rect(vw, l.footer.y).y, "settings hide behind banner");
+                }
+            }
+        }
+    }
 
     #[test]
     fn tiny_button_label_follows_install_state() {
