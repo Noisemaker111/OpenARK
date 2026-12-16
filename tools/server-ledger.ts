@@ -1,0 +1,989 @@
+#!/usr/bin/env bun
+// server-ledger.ts — Stage 148-A: un-gameable static completeness ledger for the
+// pure-Rust ASE server (`games/evolved/ark-server` + `ark-server-net`).
+//
+// The old 252/252 gate was tautological: `covered_server_rpcs()` returned
+// `stock_server_rpc_names()` by construction. This ledger instead derives every
+// verdict from independent evidence:
+//   1. Denominator: demangled `ShooterGame.pdb` `Server*_Implementation` symbols
+//      (via `openark pdb client search _Implementation`) when a local PDB exists,
+//      else the effective `gen_layouts.rs`+`stock_layouts.rs` RPC tables (Linux CI).
+//   2. Layout membership: effective RPC tables parsed with wire-pdb-lint helpers.
+//   3. Handler evidence: category arms / pre-dispatch blocks / typed `.register`
+//      closures / runtime special cases parsed out of `ark-server/src` source.
+//      `LIVE_WIRED` requires BOTH real wire-arg extraction AND an outbound push
+//      traced to that route; anything less degrades to STATE_ONLY / NOOP_OR_DROPPED.
+//   4. Replicated props: `StockRepCmd` + gen fields vs `set_actor_property` /
+//      `set_subobject_property` write sites (by-name attribution, constant-only
+//      writes flagged), plus critical subobject attachment evidence.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, relative, resolve } from "node:path";
+import { demangleMsvcRpc, parseEffectiveRpcs, parseStockRepCmds, type EffectiveRpc, type RepCmd } from "./wire-pdb-lint.ts";
+
+const REPO = resolve(import.meta.dir, "..");
+const GEN_LAYOUTS = join(REPO, "games", "evolved", "ark-server-net", "src", "gen_layouts.rs");
+const STOCK_LAYOUTS = join(REPO, "games", "evolved", "ark-server-net", "src", "stock_layouts.rs");
+const SERVER_SRC = join(REPO, "games", "evolved", "ark-server", "src");
+const SERVER_NET_SRC = join(REPO, "games", "evolved", "ark-server-net", "src");
+const DEFAULT_GAME = String.raw`C:\Program Files (x86)\Steam\steamapps\common\ARK`;
+
+export type RpcClassification =
+  | "MISSING_FROM_LAYOUT"
+  | "NOOP_OR_DROPPED"
+  | "HARDCODED_STUB"
+  | "STATE_ONLY"
+  | "LIVE_WIRED";
+export const RPC_CLASSIFICATIONS: RpcClassification[] = [
+  "MISSING_FROM_LAYOUT",
+  "NOOP_OR_DROPPED",
+  "HARDCODED_STUB",
+  "STATE_ONLY",
+  "LIVE_WIRED",
+];
+
+export interface SourceFile {
+  file: string;
+  text: string;
+}
+
+export interface RpcVerdict {
+  cls: string;
+  name: string;
+  area: string;
+  classification: RpcClassification;
+  category: string;
+  evidence: string[];
+}
+
+export interface RepClassVerdict {
+  cls: string;
+  totalFields: number;
+  writtenFields: number;
+  specificFields: number;
+  specificWritten: number;
+  unwrittenSpecific: string[];
+  constantOnlyProps: string[];
+}
+
+export interface Ledger {
+  denominatorSource: "pdb" | "layouts";
+  pdbAvailable: boolean;
+  elapsedMs: number;
+  rpcs: RpcVerdict[];
+  counts: Record<RpcClassification, number>;
+  totalServerRpcs: number;
+  pdbClientMulticastRpcs: number | null;
+  pdbRpcClasses: number | null;
+  replicated: {
+    classes: RepClassVerdict[];
+    totalFields: number;
+    writtenFields: number;
+    pdbReplicatedClasses: string[];
+    pdbClassesMissingFromLayouts: string[];
+    constantHardcodedWrites: Array<{ prop: string; file: string; line: number; expr: string }>;
+    neverAttachedCritical: Array<{ cls: string; token: string; kind: string }>;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Area grouping (deterministic keyword buckets for --category / scoreboard)
+// ---------------------------------------------------------------------------
+
+export function areaOf(cls: string, name: string): string {
+  const s = `${cls} ${name}`;
+  if (/Dino|Whistle|Cryo|Taming|Mating|Imprint|Rider|Passenger|Download.*Dino|UploadDino/i.test(s)) return "dino";
+  if (/Weapon|Fire|Projectile|Attack|Grap|LevelUp|Suicide|Respawn|Reload|Ammo|Melee|Bola|C4|Consum|Ballista/i.test(s)) return "combat";
+  if (/Inventory|Craft|Equip|Item|Engram|Folder|Recipe|Grind|Skin/i.test(s)) return "inventory";
+  if (/Structure|Turret|Bed|Pin|Place|Demolish|Seating|FastTravel/i.test(s)) return "structure";
+  if (/Tribe|Alliance|Chat|Admin|Motd|MessageOfTheDay|Voice|Vivox|Emote|Paint|Cheat|Exec|Kick|Ban|Mute/i.test(s)) return "social-admin";
+  if (/Move|Camera|Spectat|Velocity|Rotation/i.test(s)) return "movement-camera";
+  return "player-controller";
+}
+
+// ---------------------------------------------------------------------------
+// Mirror of `classify_server_rpc` in ark-server/src/net_bridge.rs.
+// Kept honest by a unit test that asserts every keyword below appears in the
+// real `classify_server_rpc` source; spot-checked against the Rust test.
+// ---------------------------------------------------------------------------
+
+export type ServerCategory = "Bp" | "Inventory" | "Structure" | "Combat" | "DinoCluster" | "Other" | "TribeSocial";
+
+export function classifyServerRpcName(name: string): ServerCategory {
+  if (name.includes("MultiUse") || name.includes("NetExec") || name.includes("DataSetRPC")) return "Bp";
+  if (
+    name.includes("Tribe") ||
+    name.includes("Alliance") ||
+    name === "CheckCheatsPassword" ||
+    name === "ServerExec" ||
+    name.includes("MessageOFTheDay") ||
+    name.includes("MessageOfTheDay") ||
+    name === "PlayEmoteAnimation" ||
+    name === "InitCharacterPainting" ||
+    name === "ServerPaint"
+  ) {
+    return "TribeSocial";
+  }
+  if (
+    name.includes("Dino") ||
+    name.includes("Whistle") ||
+    name.startsWith("ServerCall") ||
+    name.includes("Cryopod") ||
+    name.includes("Taming") ||
+    name.includes("DownloadTransferredPlayer") ||
+    name.includes("UploadCurrentCharacter") ||
+    name.includes("UploadCharater") ||
+    name.includes("LoadUploadedCharacters") ||
+    name.includes("RequestDownloadPlayerCharacter") ||
+    name.includes("LaunchMountedDino") ||
+    name.includes("PrepareMountedDino") ||
+    name.includes("RemovePassenger")
+  ) {
+    return "DinoCluster";
+  }
+  if (
+    name.includes("Inventory") ||
+    name.includes("ArkInventory") ||
+    name.includes("Craft") ||
+    name.includes("Equip") ||
+    name.includes("RemoteDrop") ||
+    name.includes("DropAll") ||
+    name.includes("DropFrom") ||
+    name.includes("TransferToRemote") ||
+    name.includes("TransferFromRemote") ||
+    name.includes("TransferAll") ||
+    name.includes("MergeItem") ||
+    name.includes("SplitItem") ||
+    name.includes("CustomFolder") ||
+    name.includes("RepairItem") ||
+    name.includes("GrindItem") ||
+    name.includes("ItemSkin") ||
+    name.includes("ItemToSlot") ||
+    name.includes("ItemFromSlot") ||
+    name.includes("MakeRecipe") ||
+    name.includes("SteamItem") ||
+    name.includes("SteamInventory") ||
+    name.includes("WeaponAccessory") ||
+    name.includes("WeaponClipAmmo") ||
+    name.includes("DefaultItemSlot") ||
+    name.includes("SelectedCustomItem")
+  ) {
+    return "Inventory";
+  }
+  if (
+    name.includes("Structure") ||
+    name.includes("Ballista") ||
+    name.includes("RequestSetPin") ||
+    name.includes("EnterPin") ||
+    name.includes("EnterPIN") ||
+    name.includes("FastTravel") ||
+    name.includes("Seating")
+  ) {
+    return "Structure";
+  }
+  if (
+    name.includes("Weapon") ||
+    name.includes("StartFire") ||
+    name.includes("StopFire") ||
+    name.includes("AltFire") ||
+    name.includes("Suicide") ||
+    name.includes("Respawn") ||
+    name.includes("LevelUp") ||
+    name.includes("GrapHook") ||
+    name.includes("Grapple") ||
+    name.includes("RequestAttack") ||
+    name.includes("Charging")
+  ) {
+    return "Combat";
+  }
+  return "Other";
+}
+
+// ---------------------------------------------------------------------------
+// Source-scanning helpers (brace/paren-balanced extraction, string-aware)
+// ---------------------------------------------------------------------------
+
+/** Extract a balanced `{...}` block starting at the `{` at/after `start`. */
+export function extractBalanced(src: string, openIdx: number, openCh = "{", closeCh = "}"): string | null {
+  let depth = 0;
+  let inStr = false;
+  for (let i = openIdx; i < src.length; i++) {
+    const ch = src[i] as string;
+    if (inStr) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === openCh) depth++;
+    else if (ch === closeCh) {
+      depth--;
+      if (depth === 0) return src.slice(openIdx, i + 1);
+    }
+  }
+  return null;
+}
+
+/** Body of `fn <name>(...) { ... }` (first occurrence), or null. */
+export function extractFnBody(src: string, fnName: string): string | null {
+  const m = src.match(new RegExp(`fn\\s+${fnName}\\s*\\(`));
+  if (!m || m.index === undefined) return null;
+  const open = src.indexOf("{", m.index);
+  if (open === -1) return null;
+  return extractBalanced(src, open);
+}
+
+export interface ExplicitOther {
+  names: Set<string>;
+  prefixes: string[];
+  contains: string[];
+}
+
+/** Parse `is_explicit_other_server_rpc` in net_bridge.rs. */
+export function parseExplicitOther(netBridgeSrc: string): ExplicitOther {
+  const body = extractFnBody(netBridgeSrc, "is_explicit_other_server_rpc") ?? "";
+  const names = new Set<string>();
+  const mm = body.match(/matches!\s*\([\s\S]*?\)\s*(?:\|\||$)/);
+  if (mm) for (const q of mm[0].matchAll(/"([A-Za-z0-9_]+)"/g)) names.add(q[1] as string);
+  const prefixes: string[] = [];
+  for (const q of body.matchAll(/starts_with\("([^"]+)"\)/g)) prefixes.push(q[1] as string);
+  const contains: string[] = [];
+  for (const q of body.matchAll(/\.contains\("([^"]+)"\)/g)) contains.push(q[1] as string);
+  return { names, prefixes, contains };
+}
+
+export function isExplicitOther(name: string, ex: ExplicitOther): boolean {
+  if (ex.names.has(name)) return true;
+  if (ex.prefixes.some((p) => name.startsWith(p))) return true;
+  return ex.contains.some((c) => name.includes(c));
+}
+
+export interface Registrations {
+  real: Set<string>;
+  noop: Set<string>;
+  bodies: Map<string, string>;
+}
+
+const EMPTY_CLOSURE_RE = /\|\s*(?:_ctx|_)\s*,\s*(?:_args|_)\s*\|\s*Ok\(\s*\(\s*\)\s*\)/;
+
+/**
+ * Parse `rpc_router.register(...)` call sites: literal-name registrations,
+ * class-variable registrations (name still literal), and `for x in [...]`
+ * loop registrations whose closure is the empty `Ok(())` noop.
+ */
+export function extractRegistrations(src: string): Registrations {
+  const real = new Set<string>();
+  const noop = new Set<string>();
+  const bodies = new Map<string, string>();
+
+  // Loop arrays: `for VAR in [ "A", "B" ] { ...register(..., VAR, ...)`
+  const loopArrays = new Map<string, string[]>();
+  for (const m of src.matchAll(/for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s*\[([^\]]*)\]\s*\{/g)) {
+    const names = [...m[2].matchAll(/"([A-Za-z0-9_]+)"/g)].map((q) => q[1] as string);
+    if (names.length) loopArrays.set(m[1] as string, names);
+  }
+
+  for (const m of src.matchAll(/\.register\s*\(/g)) {
+    const openParen = src.indexOf("(", (m.index ?? 0));
+    const call = extractBalanced(src, openParen, "(", ")");
+    if (!call) continue;
+    const literals = [...call.matchAll(/"([A-Za-z0-9_]+)"/g)].map((q) => q[1] as string);
+    const serverName = literals.find((l) => l.startsWith("Server"));
+    const isNoop = EMPTY_CLOSURE_RE.test(call);
+    if (serverName) {
+      if (isNoop) noop.add(serverName);
+      else {
+        real.add(serverName);
+        if (!bodies.has(serverName)) bodies.set(serverName, call);
+      }
+      continue;
+    }
+    // Variable-name registration: second argument is a loop variable.
+    for (const [varName, names] of loopArrays) {
+      if (new RegExp(`\\b${varName}\\b`).test(call)) {
+        for (const n of names) {
+          if (isNoop) noop.add(n);
+          else {
+            real.add(n);
+            if (!bodies.has(n)) bodies.set(n, call);
+          }
+        }
+      }
+    }
+  }
+  // A real typed route wins over a shadow noop registration for the same name
+  // (e.g. `ServerSetRunning` is real on ShooterCharacter, noop-only on dinos).
+  for (const n of real) noop.delete(n);
+  return { real, noop, bodies };
+}
+
+export interface CategoryArm {
+  tokens: string[];
+  usesArgs: boolean;
+  pushesOutbound: boolean;
+  body: string;
+}
+
+/** Parse `ServerRpcCategory::<Cat>` arms (+ TribeSocial helper fn) in handle_stock_rpc. */
+export function extractCategoryArms(netBridgeSrc: string): Map<string, CategoryArm> {
+  const out = new Map<string, CategoryArm>();
+  const fnBody = extractFnBody(netBridgeSrc, "handle_stock_rpc") ?? "";
+  const markers = [...fnBody.matchAll(/ServerRpcCategory::([A-Za-z]+)\s*=>/g)];
+  for (let i = 0; i < markers.length; i++) {
+    const cat = markers[i]?.[1] as string;
+    const start = (markers[i]?.index ?? 0) + (markers[i]?.[0].length ?? 0);
+    const end = i + 1 < markers.length ? markers[i + 1]?.index ?? fnBody.length : fnBody.length;
+    let body = fnBody.slice(start, end);
+    if (cat === "TribeSocial" && body.includes("handle_tribe_social_rpc")) {
+      body += "\n" + (extractFnBody(netBridgeSrc, "handle_tribe_social_rpc") ?? "");
+    }
+    const tokens = new Set<string>();
+    for (const q of body.matchAll(/rpc_name\.contains\("([^"]+)"\)/g)) tokens.add(q[1] as string);
+    for (const q of body.matchAll(/rpc_name\s*==\s*"([^"]+)"/g)) tokens.add(q[1] as string);
+    for (const q of body.matchAll(/rpc_name\.starts_with\("([^"]+)"\)/g)) tokens.add(q[1] as string);
+    out.set(cat, {
+      tokens: [...tokens],
+      usesArgs: /arg_\w+_at\(args|\bargs\.(?:get|first|iter)\b|_of_guid_at\(args|arg_first_vec3\(args/.test(body),
+      pushesOutbound: body.includes("outbound.push_back"),
+      body,
+    });
+  }
+  return out;
+}
+
+/** Names special-cased at the top of `handle_stock_rpc` before the category match. */
+export function extractPreDispatchNames(netBridgeSrc: string): Set<string> {
+  const fnBody = extractFnBody(netBridgeSrc, "handle_stock_rpc") ?? "";
+  const head = fnBody.slice(0, fnBody.indexOf("let events = match"));
+  const names = new Set<string>();
+  for (const q of head.matchAll(/rpc_name\s*==\s*"([^"]+)"/g)) names.add(q[1] as string);
+  return names;
+}
+
+/**
+ * Runtime (`runtime.rs` StockServerRpc arm) special cases: names whose block
+ * returns `Ok(())` immediately (noop) vs names emitting wire updates.
+ */
+export function extractRuntimeSpecials(runtimeSrc: string): { noop: Set<string>; outbound: Set<string> } {
+  const noop = new Set<string>();
+  const outbound = new Set<string>();
+  for (const m of runtimeSrc.matchAll(/rpc_name\s*==\s*"([A-Za-z0-9_]+)"/g)) {
+    const name = m[1] as string;
+    const window = runtimeSrc.slice(m.index ?? 0, (m.index ?? 0) + 1200);
+    if (/return Ok\(\(\)\)/.test(window.slice(0, 400))) noop.add(name);
+    if (/set_actor_property|send_stock_client_rpc|emit_queued_client_events|outbound\.push_back/.test(window)) outbound.add(name);
+  }
+  return { noop, outbound };
+}
+
+const HARDCODED_RULES: Array<{ test: RegExp; token: RegExp; label: string }> = [
+  {
+    test: /Engram/i,
+    token: /let cost = 3i?32;/,
+    label: "flat `let cost = 3` engram-point cost (gameplay_world::unlock_engram), not the stock engram cost table",
+  },
+  {
+    test: /CraftItem|MakeRecipe/i,
+    token: /survival_recipe_for\s*\(/,
+    label: "hardcoded `survival_recipe_for` survival-only recipe table (gameplay_world::craft_item_by_class)",
+  },
+  {
+    test: /Melee|RequestAttack/i,
+    token: /rng\.next_u64\(\)\s*%\s*4/,
+    label: "`rng % 4` beach-harvest table (gameplay_world::perform_melee_or_harvest), not target-driven harvest",
+  },
+];
+
+export interface ClassifyContext {
+  layoutNames: Set<string>;
+  explicitOther: ExplicitOther;
+  registrations: Registrations;
+  arms: Map<string, CategoryArm>;
+  preDispatch: Set<string>;
+  runtimeNoop: Set<string>;
+  runtimeOutbound: Set<string>;
+  allServerSource: string;
+}
+
+export function buildClassifyContext(input: {
+  effectiveRpcs: EffectiveRpc[];
+  netBridgeSrc: string;
+  runtimeSrc: string;
+  allServerSource: string;
+}): ClassifyContext {
+  const runtime = extractRuntimeSpecials(input.runtimeSrc);
+  return {
+    layoutNames: new Set(input.effectiveRpcs.filter((r) => r.name.startsWith("Server")).map((r) => r.name)),
+    explicitOther: parseExplicitOther(input.netBridgeSrc),
+    registrations: extractRegistrations(input.netBridgeSrc),
+    arms: extractCategoryArms(input.netBridgeSrc),
+    preDispatch: extractPreDispatchNames(input.netBridgeSrc),
+    runtimeNoop: runtime.noop,
+    runtimeOutbound: runtime.outbound,
+    allServerSource: input.allServerSource,
+  };
+}
+
+export function classifyRpc(cls: string, name: string, ctx: ClassifyContext): RpcVerdict {
+  const category = classifyServerRpcName(name);
+  const done = (classification: RpcClassification, evidence: string[]): RpcVerdict => ({
+    cls,
+    name,
+    area: areaOf(cls, name),
+    classification,
+    category,
+    evidence,
+  });
+
+  if (!ctx.layoutNames.has(name)) {
+    return done("MISSING_FROM_LAYOUT", [`${name} absent from effective gen_layouts.rs + stock_layouts.rs RPC tables`]);
+  }
+  if (ctx.registrations.noop.has(name) && !ctx.registrations.real.has(name)) {
+    return done("NOOP_OR_DROPPED", [`registered with empty closure |_ctx, _args| Ok(()) in net_bridge.rs RpcRouter`]);
+  }
+  if (ctx.runtimeNoop.has(name)) {
+    return done("NOOP_OR_DROPPED", [`runtime.rs StockServerRpc arm returns Ok(()) immediately for ${name}`]);
+  }
+  for (const rule of HARDCODED_RULES) {
+    if (rule.test.test(name) && rule.token.test(ctx.allServerSource)) {
+      return done("HARDCODED_STUB", [rule.label]);
+    }
+  }
+
+  const typedReal = ctx.registrations.real.has(name);
+  const arm = ctx.arms.get(category);
+
+  if (category === "Bp") {
+    return done("LIVE_WIRED", [
+      "runtime.rs Bp branch extracts wire args (MultiUse UseIndex / NetExecCommand 10-field decode)",
+      "runtime.rs emits queued client events after Bp bridge execution",
+    ]);
+  }
+  if (category === "Other") {
+    if (ctx.preDispatch.has(name)) {
+      return done("LIVE_WIRED", [
+        "handle_stock_rpc pre-dispatch block for this name extracts args and pushes outbound client events",
+      ]);
+    }
+    if (ctx.runtimeOutbound.has(name)) {
+      return done("LIVE_WIRED", [`runtime.rs special case for ${name} writes actor properties / sends client RPCs`]);
+    }
+    if (typedReal) {
+      return done("STATE_ONLY", [
+        "explicit-other typed RpcRouter route queues PendingRpc / records connection state from wire args; no outbound Client*/set_*_property emission traced to this name",
+      ]);
+    }
+    return done("NOOP_OR_DROPPED", [
+      "classifies to ServerRpcCategory::Other and lands in `ServerRpcCategory::Other => 0` in handle_stock_rpc",
+    ]);
+  }
+
+  // Dispatcher categories (Inventory / Structure / Combat / DinoCluster / TribeSocial).
+  if (typedReal && !arm) {
+    return done("STATE_ONLY", ["typed RpcRouter route exists but no category arm traced"]);
+  }
+  if (arm && arm.tokens.length > 0) {
+    const matched = arm.tokens.some((t) => name.includes(t) || name === t);
+    if (!matched) {
+      if (typedReal) {
+        return done("STATE_ONLY", [
+          "no sub-condition in the category arm matches this name (falls to None); a typed RpcRouter route still records it",
+        ]);
+      }
+      return done("NOOP_OR_DROPPED", [
+        `no sub-condition in the ${category} category arm matches this name; falls through to None => 0`,
+      ]);
+    }
+    if (arm.usesArgs && arm.pushesOutbound) {
+      return done("LIVE_WIRED", [
+        `${category} arm extracts positional wire args (arg_*_at / guid resolution)`,
+        `${category} arm dispatches and pushes OutboundClientEvent(s) to the client`,
+      ]);
+    }
+    return done("STATE_ONLY", [
+      `${category} arm matches and extracts args but no outbound.push_back traced in the arm`,
+    ]);
+  }
+  if (typedReal) {
+    return done("STATE_ONLY", ["typed RpcRouter route records wire args; no category-arm outbound traced"]);
+  }
+  return done("STATE_ONLY", [`${category} route mutates live dispatcher state; no outbound traced to this name`]);
+}
+
+// ---------------------------------------------------------------------------
+// Replicated-property evidence
+// ---------------------------------------------------------------------------
+
+export interface PropWrite {
+  dynamic: number;
+  constantSites: Array<{ file: string; line: number; expr: string }>;
+}
+
+const LITERAL_PROP_RE = /PropValue::(Float|Int32|UInt32|Int64|UInt16|Int16|Bool|Byte)\s*\(\s*(-?\d+(?:\.\d+)?|true|false)\s*\)/;
+
+/** Strip a trailing `#[cfg(test)]` module (attach/write sites in tests are not live evidence). */
+export function stripTestModule(text: string): string {
+  const idx = text.search(/\n#\[cfg\(test\)\]/);
+  return idx === -1 ? text : text.slice(0, idx);
+}
+
+export function scanPropWrites(files: SourceFile[]): Map<string, PropWrite> {
+  const out = new Map<string, PropWrite>();
+  const re = /\.(?:set_actor_property|set_subobject_property)\s*\((?:[^()]|\([^()]*\))*?,\s*"([A-Za-z0-9_.]+(?:\[\d+\])?)"\s*,\s*([^\n;]*)/g;
+  for (const { file, text } of files) {
+    const live = stripTestModule(text);
+    for (const m of live.matchAll(re)) {
+      const prop = m[1] as string;
+      const rhs = m[2] ?? "";
+      const entry = out.get(prop) ?? { dynamic: 0, constantSites: [] };
+      const lit = rhs.match(LITERAL_PROP_RE);
+      // A following `if idx == N { 0.0 }`-style conditional constant also counts.
+      const condConst = /==\s*\d+\s*\{\s*-?\d+(?:\.\d+)?\s*\}/.test(rhs) || /==\s*\d+\s*\{\s*(?:true|false)\s*\}/.test(rhs);
+      if (lit || condConst) {
+        entry.constantSites.push({
+          file,
+          line: live.slice(0, m.index).split("\n").length,
+          expr: (lit?.[0] ?? rhs.trim()).slice(0, 80),
+        });
+      } else {
+        entry.dynamic++;
+      }
+      out.set(prop, entry);
+    }
+  }
+  return out;
+}
+
+/** Parse gen_layouts.rs `FIELDS_*` tables per class (gen-only replicated fields). */
+export function parseGenFields(genSrc: string): Map<string, string[]> {
+  const byConst = new Map<string, string[]>();
+  for (const m of genSrc.matchAll(/const (FIELDS_[A-Z0-9_]+): &\[GenField\] = &\[([\s\S]*?)\];/g)) {
+    const fields = [...m[2].matchAll(/GenField\s*\{\s*handle:\s*\d+,\s*name:\s*"([^"]*)"/g)].map((q) => q[1] as string);
+    byConst.set(m[1], fields);
+  }
+  const out = new Map<string, string[]>();
+  for (const m of genSrc.matchAll(
+    /GenClassSpec\s*\{[^}]*short_name:\s*"([^"]+)"[^}]*fields:\s*(FIELDS_[A-Z0-9_]+)/g,
+  )) {
+    out.set(m[1] as string, byConst.get(m[2] as string) ?? []);
+  }
+  return out;
+}
+
+export interface AttachSite {
+  file: string;
+  argsText: string;
+}
+
+export function scanAttachSites(files: SourceFile[]): AttachSite[] {
+  const out: AttachSite[] = [];
+  for (const { file, text } of files) {
+    if (/(^|\/)tests\.rs$/.test(file)) continue;
+    const live = stripTestModule(text);
+    for (const m of live.matchAll(/\.(?:attach_subobject|spawn_component|spawn_subobject)\s*\(/g)) {
+      const open = live.indexOf("(", m.index ?? 0);
+      const call = extractBalanced(live, open, "(", ")");
+      if (call) out.push({ file, argsText: call });
+    }
+  }
+  return out;
+}
+
+export interface CriticalSubobject {
+  cls: string;
+  token: string;
+  kind: "attach" | "prop";
+}
+
+// Critical attachments/props named in the Stage 148 brief. `attach` = a
+// subobject attach/spawn site must reference the token in non-test sources;
+// `prop` = the replicated prop must be written somewhere.
+export const CRITICAL_SUBOBJECTS: CriticalSubobject[] = [
+  { cls: "PrimalDinoCharacter", token: "MyCharacterStatusComponent", kind: "attach" },
+  { cls: "ShooterPlayerState", token: "EngramItemBlueprints", kind: "prop" },
+  { cls: "DayCycleManager", token: "bIsRaining", kind: "prop" },
+];
+
+export function buildReplicatedVerdict(
+  repCmds: RepCmd[],
+  genFields: Map<string, string[]>,
+  writes: Map<string, PropWrite>,
+  attachSites: AttachSite[],
+  pdbReplicatedClasses: string[],
+): Ledger["replicated"] {
+  const fieldsByCls = new Map<string, Set<string>>();
+  for (const c of repCmds) {
+    if (!c.name) continue;
+    const set = fieldsByCls.get(c.cls) ?? new Set<string>();
+    set.add(c.name);
+    fieldsByCls.set(c.cls, set);
+  }
+  // Gen-only classes: gen dumps flatten inherited fields per Blueprint subclass,
+  // so a gen class whose fields are ≥80% contained in an already-counted class
+  // is a duplicate view of that parent, not a separate denominator class.
+  // Zero-field gen classes carry no replicated denominator either (they still
+  // count as known layout classes for the PDB-missing computation below).
+  const layoutClassNames = new Set<string>([...fieldsByCls.keys(), ...genFields.keys()]);
+  for (const [cls, fields] of genFields) {
+    if (!fields.length || fieldsByCls.has(cls)) continue;
+    const fieldSet = new Set(fields);
+    let duplicate = false;
+    for (const existing of fieldsByCls.values()) {
+      let contained = 0;
+      for (const f of fieldSet) if (existing.has(f)) contained++;
+      if (contained / fieldSet.size >= 0.8) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (!duplicate) fieldsByCls.set(cls, fieldSet);
+  }
+
+  // Base AActor/AInfo fields: names present in at least half the stock RepCmd
+  // classes. The remainder are class-specific (e.g. DayCycleManager.bIsRaining;
+  // DayNumber/DayTime live on ShooterGameState, not DayCycleManager).
+  const stockClasses = [...new Set(repCmds.map((c) => c.cls))];
+  const baseFields = new Set<string>();
+  {
+    const freq = new Map<string, number>();
+    for (const cls of stockClasses) {
+      for (const f of fieldsByCls.get(cls) ?? []) freq.set(f, (freq.get(f) ?? 0) + 1);
+    }
+    for (const [f, n] of freq) if (n >= Math.max(2, Math.floor(stockClasses.length / 2))) baseFields.add(f);
+  }
+
+  const classes: RepClassVerdict[] = [];
+  const constantHardcodedWrites: Ledger["replicated"]["constantHardcodedWrites"] = [];
+  for (const [cls, set] of [...fieldsByCls.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const fields = [...set];
+    const written = fields.filter((f) => writes.has(f) || writes.has(f.replace(/\[\d+\]$/, "")));
+    const specific = fields.filter((f) => !baseFields.has(f) && !baseFields.has(f.replace(/\[\d+\]$/, "")));
+    const specificWritten = specific.filter((f) => writes.has(f) || writes.has(f.replace(/\[\d+\]$/, "")));
+    const constantOnlyProps = fields.filter((f) => {
+      const w = writes.get(f) ?? writes.get(f.replace(/\[\d+\]$/, ""));
+      return w !== undefined && w.dynamic === 0 && w.constantSites.length > 0;
+    });
+    for (const prop of constantOnlyProps) {
+      for (const s of writes.get(prop)?.constantSites ?? []) constantHardcodedWrites.push({ prop, ...s });
+    }
+    classes.push({
+      cls,
+      totalFields: fields.length,
+      writtenFields: new Set(written.map((f) => f.replace(/\[\d+\]$/, ""))).size,
+      specificFields: specific.length,
+      specificWritten: specificWritten.length,
+      unwrittenSpecific: specific.filter((f) => !writes.has(f) && !writes.has(f.replace(/\[\d+\]$/, ""))),
+      constantOnlyProps,
+    });
+  }
+
+  const neverAttachedCritical: Ledger["replicated"]["neverAttachedCritical"] = [];
+  for (const crit of CRITICAL_SUBOBJECTS) {
+    const attached =
+      crit.kind === "attach"
+        ? attachSites.some((s) => s.argsText.includes(crit.token))
+        : writes.has(crit.token);
+    if (!attached) neverAttachedCritical.push({ cls: crit.cls, token: crit.token, kind: crit.kind });
+  }
+
+  const layoutClasses = layoutClassNames;
+  return {
+    classes,
+    totalFields: classes.reduce((a, c) => a + c.totalFields, 0),
+    writtenFields: classes.reduce((a, c) => a + c.writtenFields, 0),
+    pdbReplicatedClasses,
+    pdbClassesMissingFromLayouts: pdbReplicatedClasses.filter((c) => !layoutClasses.has(c)),
+    constantHardcodedWrites,
+    neverAttachedCritical,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// PDB denominator (optional; offline fallback to layouts)
+// ---------------------------------------------------------------------------
+
+export interface PdbDenominator {
+  serverEntries: Array<{ cls: string; name: string }>;
+  clientMulticastCount: number;
+  rpcClasses: number;
+  replicatedClasses: string[];
+}
+
+function findClientPdb(): string | null {
+  const candidates = [process.env.ARK_DIR, DEFAULT_GAME, join(homedir(), ".openark", "ase-dev", "ARK")].filter(
+    (x): x is string => Boolean(x),
+  );
+  for (const base of candidates) {
+    const p = join(base, "ShooterGame", "Binaries", "Win64", "ShooterGame.pdb");
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+function stripCppPrefix(cls: string): string {
+  return cls.replace(/^[AUF]/, "");
+}
+
+export function parsePdbSearchOutput(implOut: string): { serverEntries: Array<{ cls: string; name: string }>; clientMulticastCount: number; rpcClasses: number } {
+  const serverEntries: Array<{ cls: string; name: string }> = [];
+  const seen = new Set<string>();
+  const classes = new Set<string>();
+  let clientMulticastCount = 0;
+  for (const line of implOut.split(/\r?\n/)) {
+    const m = line.match(/(\?[A-Za-z0-9_]+_Implementation@[A-Za-z0-9_]+@@[A-Za-z0-9_@$?]+)/);
+    if (!m) continue;
+    const d = demangleMsvcRpc(m[1] as string);
+    if (!d) continue;
+    if (d.fn.startsWith("Server")) {
+      const cls = stripCppPrefix(d.cls);
+      const key = `${cls}::${d.fn}`;
+      classes.add(cls);
+      if (!seen.has(key)) {
+        seen.add(key);
+        serverEntries.push({ cls, name: d.fn });
+      }
+    } else if (d.fn.startsWith("Client") || d.fn.startsWith("Multicast")) {
+      clientMulticastCount++;
+      classes.add(stripCppPrefix(d.cls));
+    }
+  }
+  return { serverEntries, clientMulticastCount, rpcClasses: classes.size };
+}
+
+export function parseGlrpOutput(out: string): string[] {
+  const classes = new Set<string>();
+  for (const m of out.matchAll(/GetLifetimeReplicatedProps@([A-Za-z0-9_]+)@@/g)) {
+    classes.add(stripCppPrefix(m[1] as string));
+  }
+  return [...classes].sort();
+}
+
+export function scanPdbDenominator(): PdbDenominator | null {
+  if (!findClientPdb()) return null;
+  const run = (arg: string): string => {
+    const proc = Bun.spawnSync([process.execPath, join(REPO, "tools", "openark.ts"), "pdb", "client", "search", arg], {
+      cwd: REPO,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (proc.exitCode !== 0) return "";
+    return proc.stdout.toString();
+  };
+  const impl = parsePdbSearchOutput(run("_Implementation"));
+  if (!impl.serverEntries.length) return null;
+  return {
+    serverEntries: impl.serverEntries,
+    clientMulticastCount: impl.clientMulticastCount,
+    rpcClasses: impl.rpcClasses,
+    replicatedClasses: parseGlrpOutput(run("GetLifetimeReplicatedProps")),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Ledger assembly
+// ---------------------------------------------------------------------------
+
+export interface LedgerInputs {
+  effectiveRpcs: EffectiveRpc[];
+  repCmds: RepCmd[];
+  genFields: Map<string, string[]>;
+  denominator: Array<{ cls: string; name: string }> | null;
+  clientMulticastCount: number | null;
+  rpcClasses: number | null;
+  pdbReplicatedClasses: string[];
+  netBridgeSrc: string;
+  runtimeSrc: string;
+  serverFiles: SourceFile[];
+  netFiles: SourceFile[];
+}
+
+export function buildLedgerFromInputs(inputs: LedgerInputs, startedAt = Date.now()): Ledger {
+  const allServerSource = [...inputs.serverFiles, ...inputs.netFiles].map((f) => f.text).join("\n");
+  const ctx = buildClassifyContext({
+    effectiveRpcs: inputs.effectiveRpcs,
+    netBridgeSrc: inputs.netBridgeSrc,
+    runtimeSrc: inputs.runtimeSrc,
+    allServerSource,
+  });
+
+  let entries: Array<{ cls: string; name: string }>;
+  if (inputs.denominator && inputs.denominator.length) {
+    entries = inputs.denominator;
+  } else {
+    const seen = new Set<string>();
+    entries = [];
+    for (const r of inputs.effectiveRpcs) {
+      if (!r.name.startsWith("Server")) continue;
+      const key = `${r.cls}::${r.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({ cls: r.cls, name: r.name });
+    }
+  }
+
+  const rpcs = entries.map((e) => classifyRpc(e.cls, e.name, ctx));
+  const counts = Object.fromEntries(RPC_CLASSIFICATIONS.map((c) => [c, 0])) as Record<RpcClassification, number>;
+  for (const r of rpcs) counts[r.classification]++;
+
+  const writes = scanPropWrites([...inputs.serverFiles, ...inputs.netFiles]);
+  const attachSites = scanAttachSites([...inputs.serverFiles, ...inputs.netFiles]);
+  const replicated = buildReplicatedVerdict(
+    inputs.repCmds,
+    inputs.genFields,
+    writes,
+    attachSites,
+    inputs.pdbReplicatedClasses,
+  );
+
+  return {
+    denominatorSource: inputs.denominator?.length ? "pdb" : "layouts",
+    pdbAvailable: Boolean(inputs.denominator?.length),
+    elapsedMs: Date.now() - startedAt,
+    rpcs,
+    counts,
+    totalServerRpcs: rpcs.length,
+    pdbClientMulticastRpcs: inputs.clientMulticastCount,
+    pdbRpcClasses: inputs.rpcClasses,
+    replicated,
+  };
+}
+
+function readRsDir(dir: string): SourceFile[] {
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".rs"))
+    .sort()
+    .map((f) => ({
+      file: relative(REPO, join(dir, f)).replace(/\\/g, "/"),
+      text: readFileSync(join(dir, f), "utf8"),
+    }));
+}
+
+export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
+  const startedAt = Date.now();
+  const genSrc = readFileSync(GEN_LAYOUTS, "utf8");
+  const stockSrc = readFileSync(STOCK_LAYOUTS, "utf8");
+  const { rpcs: effectiveRpcs } = parseEffectiveRpcs(genSrc, stockSrc);
+  const repCmds = parseStockRepCmds(stockSrc);
+  const genFields = parseGenFields(genSrc);
+  const serverFiles = readRsDir(SERVER_SRC);
+  const netFiles = readRsDir(SERVER_NET_SRC);
+  const netBridgeSrc = serverFiles.find((f) => f.file.endsWith("net_bridge.rs"))?.text ?? "";
+  const runtimeSrc = serverFiles.find((f) => f.file.endsWith("runtime.rs"))?.text ?? "";
+
+  const pdb = opts.usePdb === false ? null : scanPdbDenominator();
+  return buildLedgerFromInputs(
+    {
+      effectiveRpcs,
+      repCmds,
+      genFields,
+      denominator: pdb ? pdb.serverEntries : null,
+      clientMulticastCount: pdb ? pdb.clientMulticastCount : null,
+      rpcClasses: pdb ? pdb.rpcClasses : null,
+      pdbReplicatedClasses: pdb ? pdb.replicatedClasses : [],
+      netBridgeSrc,
+      runtimeSrc,
+      serverFiles,
+      netFiles,
+    },
+    startedAt,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------
+
+function pct(n: number, total: number): string {
+  return total === 0 ? "0.0%" : `${((n / total) * 100).toFixed(1)}%`;
+}
+
+export function formatScoreboard(ledger: Ledger, opts: { category?: string; only?: string }): string {
+  const lines: string[] = [];
+  const srcNote =
+    ledger.denominatorSource === "pdb"
+      ? `PDB denominator (ShooterGame.pdb _Implementation scan; ${ledger.pdbRpcClasses} RPC classes, ${ledger.pdbClientMulticastRpcs} Client*/Multicast*)`
+      : "layout denominator (no local ShooterGame.pdb; gen_layouts.rs + stock_layouts.rs)";
+  lines.push(`server-ledger: ${ledger.totalServerRpcs} Server* RPCs (${srcNote}) in ${ledger.elapsedMs}ms`);
+  for (const c of RPC_CLASSIFICATIONS) {
+    lines.push(`  ${c.padEnd(20)} ${String(ledger.counts[c]).padStart(4)} (${pct(ledger.counts[c], ledger.totalServerRpcs)})`);
+  }
+  const live = ledger.counts.LIVE_WIRED;
+  lines.push(`  LIVE_WIRED share: ${pct(live, ledger.totalServerRpcs)} of true denominator (not layout count)`);
+
+  const missingByCls = new Map<string, string[]>();
+  for (const r of ledger.rpcs) {
+    if (r.classification !== "MISSING_FROM_LAYOUT") continue;
+    const a = missingByCls.get(r.cls) ?? [];
+    a.push(r.name);
+    missingByCls.set(r.cls, a);
+  }
+  const topMissing = [...missingByCls.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 12);
+  if (topMissing.length) {
+    lines.push("top missing-by-class (MISSING_FROM_LAYOUT):");
+    for (const [cls, names] of topMissing) lines.push(`  ${cls}: ${names.length} — ${names.slice(0, 6).join(", ")}${names.length > 6 ? ", …" : ""}`);
+  }
+
+  const rep = ledger.replicated;
+  lines.push(
+    `replicated: ${rep.totalFields} fields across ${rep.classes.length} classes, ${rep.writtenFields} written by-name; ` +
+      `PDB GetLifetimeReplicatedProps classes=${rep.pdbReplicatedClasses.length || "n/a"}, missing-from-layouts=${rep.pdbClassesMissingFromLayouts.length}` +
+      (rep.pdbClassesMissingFromLayouts.length ? ` (${rep.pdbClassesMissingFromLayouts.slice(0, 12).join(", ")})` : ""),
+  );
+  for (const c of rep.classes) {
+    lines.push(`  ${c.cls}: ${c.writtenFields}/${c.totalFields} written, specific ${c.specificWritten}/${c.specificFields}, constant-only=[${c.constantOnlyProps.join(", ")}]`);
+  }
+  if (rep.neverAttachedCritical.length) {
+    lines.push("never-attached / never-written critical:");
+    for (const n of rep.neverAttachedCritical) lines.push(`  ${n.cls} :: ${n.token} (${n.kind})`);
+  }
+
+  const filtered = ledger.rpcs.filter(
+    (r) =>
+      (!opts.category || r.area === opts.category) && (!opts.only || r.classification === opts.only),
+  );
+  if (opts.category || opts.only) {
+    lines.push(`filtered (${filtered.length}):`);
+    for (const r of filtered.slice(0, 80)) lines.push(`  ${r.classification.padEnd(20)} ${r.cls}::${r.name} — ${r.evidence[0] ?? ""}`);
+    if (filtered.length > 80) lines.push(`  … +${filtered.length - 80} more (use --json)`);
+  }
+  return lines.join("\n");
+}
+
+export function main(argv: string[]): number {
+  const json = argv.includes("--json");
+  let category: string | undefined;
+  let only: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (a === "--category") category = argv[++i];
+    else if (a.startsWith("--category=")) category = a.slice("--category=".length);
+    else if (a === "--only") only = argv[++i];
+    else if (a.startsWith("--only=")) only = a.slice("--only=".length);
+    else if (a === "--json" || a === "--help" || a === "-h") continue;
+    else {
+      console.error(`server-ledger: unknown argument "${a}" (usage: server-ledger [--json] [--category <area>] [--only <classification>])`);
+      return 2;
+    }
+  }
+  if (only && !RPC_CLASSIFICATIONS.includes(only as RpcClassification)) {
+    console.error(`server-ledger: --only must be one of ${RPC_CLASSIFICATIONS.join("|")}`);
+    return 2;
+  }
+  const ledger = buildLedger();
+  if (json) {
+    const out = { ...ledger };
+    if (category || only) {
+      out.rpcs = ledger.rpcs.filter(
+        (r) => (!category || r.area === category) && (!only || r.classification === only),
+      );
+    }
+    console.log(JSON.stringify(out, null, 1));
+  } else {
+    console.log(formatScoreboard(ledger, { category, only }));
+  }
+  return 0;
+}
+
+if (import.meta.main) {
+  process.exit(main(process.argv.slice(2)));
+}
