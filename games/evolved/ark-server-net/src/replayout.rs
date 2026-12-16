@@ -168,6 +168,11 @@ pub enum PropType {
     QuantizeVector(VectorQuantize),
     NormalVector,
     Rotator { short_precision: bool },
+    /// ARK `Rotator_NetQuantizeSmartPitch` (`LastMovementDesiredRotation`): signed yaw byte,
+    /// pitch-present flag bit, optional signed pitch byte; roll is not serialized (9 or 17 bits).
+    /// Proven bit-exact on the real Stock C++ v361.7 trace (movement blocks desynced by exactly
+    /// 2 bits under the plain `FRotator` flagged-byte reading).
+    RotatorSmartPitch,
     RepMovement,
     UniqueNetId,
     NetworkGuid,
@@ -544,7 +549,7 @@ impl PropType {
             Self::Object => PropValue::Object(NetworkGuid::INVALID),
             Self::Vector | Self::QuantizeVector(_) | Self::NormalVector => PropValue::Vector(Vec3::ZERO),
             Self::Vector2D => PropValue::Vector2D(0.0, 0.0),
-            Self::Rotator { .. } => PropValue::Rotator(Rotator::ZERO),
+            Self::Rotator { .. } | Self::RotatorSmartPitch => PropValue::Rotator(Rotator::ZERO),
             Self::RepMovement => PropValue::RepMovement(RepMovement::default()),
             Self::UniqueNetId => PropValue::UniqueNetId(UniqueNetIdRepl(None)),
             Self::NetworkGuid => PropValue::NetworkGuid(NetworkGuid::INVALID),
@@ -702,6 +707,14 @@ pub fn write_prop_value(
         (PropType::Rotator { short_precision }, PropValue::Rotator(r)) => {
             w.write_rotator_net(*r, *short_precision)
         }
+        (PropType::RotatorSmartPitch, PropValue::Rotator(r)) => {
+            w.write_i8(crate::bitstream::compress_signed_angle_byte(r.yaw));
+            let pitch_b = crate::bitstream::compress_signed_angle_byte(r.pitch);
+            w.write_bit(pitch_b != 0);
+            if pitch_b != 0 {
+                w.write_i8(pitch_b);
+            }
+        }
         (PropType::RepMovement, PropValue::RepMovement(m)) => w.write_rep_movement(m),
         (PropType::UniqueNetId, PropValue::UniqueNetId(id)) => w.write_unique_net_id(id),
         (PropType::NetworkGuid, PropValue::NetworkGuid(g)) => w.write_u32(g.0),
@@ -777,7 +790,18 @@ pub fn read_prop_value(
         PropType::Vector2D => PropValue::Vector2D(r.read_f32()?, r.read_f32()?),
         PropType::QuantizeVector(q) => PropValue::Vector(r.read_packed_vec3(*q)?),
         PropType::NormalVector => PropValue::Vector(r.read_normal_vec3()?),
-        PropType::Rotator { short_precision } => PropValue::Rotator(r.read_rotator_net(*short_precision)?),
+        PropType::Rotator { short_precision } => {
+            PropValue::Rotator(r.read_rotator_net(*short_precision)?)
+        }
+        PropType::RotatorSmartPitch => {
+            let yaw = crate::bitstream::decompress_signed_angle_byte(r.read_i8()?);
+            let pitch = if r.read_bit()? {
+                crate::bitstream::decompress_signed_angle_byte(r.read_i8()?)
+            } else {
+                0.0
+            };
+            PropValue::Rotator(Rotator::new(pitch, yaw, 0.0))
+        }
         PropType::RepMovement => PropValue::RepMovement(r.read_rep_movement()?),
         PropType::UniqueNetId => PropValue::UniqueNetId(r.read_unique_net_id()?),
         PropType::NetworkGuid => PropValue::NetworkGuid(NetworkGuid(r.read_u32()?)),
@@ -1107,9 +1131,11 @@ impl RepLayout {
                         v
                     }
                 };
-                read_dynamic_array_delta(r, inner_ty, items, has_checksum, pm, cache)?;
+                read_dynamic_array_delta(r, inner_ty, items, has_checksum, pm, cache)
+                    .map_err(|e| format!("handle {handle} prop {:?}: {e}", prop.name))?;
             } else {
-                target[dst_idx] = read_prop_value(r, &prop.ty, pm, cache)?;
+                target[dst_idx] = read_prop_value(r, &prop.ty, pm, cache)
+                    .map_err(|e| format!("handle {handle} prop {:?}: {e}", prop.name))?;
             }
             res.changed_properties.push(prop.name.clone());
             if let Some(notify) = &prop.rep_notify {
