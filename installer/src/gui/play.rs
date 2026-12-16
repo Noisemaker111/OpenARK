@@ -535,8 +535,18 @@ pub(super) fn launch_ctx_run(
     if tiny && !ctx.tiny_ready {
         return Err("Tiny installation incomplete.".into());
     }
-    if !ctx.status.integrity_warnings.is_empty() {
-        return Err("Patch files changed. Check the installation before playing.".into());
+    let preflight = crate::api::preflight::ensure_launch_ready(&crate::api::preflight::PreflightOptions {
+        game_dir: ctx.status.game_dir.clone(),
+        stream_dir: ctx.status.stream_dir.clone(),
+        tiny,
+        check_remote: true,
+        allow_stale: false,
+        server_wanted_payload: None,
+    });
+    if !preflight.ok {
+        return Err(preflight
+            .blocked_reason
+            .unwrap_or_else(|| "OpenARK preflight check failed before launch.".into()));
     }
     let root = if tiny {
         ctx.status.stream_dir.as_ref()
@@ -544,7 +554,7 @@ pub(super) fn launch_ctx_run(
         ctx.status.game_dir.as_ref()
     }
     .ok_or("Select your ARK folder.")?;
-    let dir = ctx.game.win64_dir(root);
+    let dir = preflight.win64_dir.unwrap_or_else(|| ctx.game.win64_dir(root));
 
     let now_ms = crate::join_observer::now_unix_ms();
     let (join_id, started_unix_ms) = match ctx.handoff.as_ref() {
@@ -595,6 +605,9 @@ pub(super) fn launch_ctx_run(
     cmd.current_dir(&dir);
     if let Some(url) = origin {
         cmd.arg(format!("-arkstream={url}"));
+    }
+    if preflight.offline {
+        cmd.arg("-arkoffline");
     }
     let ticket = match server {
         Some(s) => {
