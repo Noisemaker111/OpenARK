@@ -47,6 +47,61 @@ mod library;
 use library::Library;
 mod events;
 mod paint;
+pub(crate) mod ui;
+pub use ui::{BadgeTone, ButtonStyle, Rect, UiCtx, UiFonts, UiTheme};
+
+/// Data-driven main tabs (Stage 137 adds panels without touching paint).
+#[derive(Clone, Copy, Debug)]
+pub struct TabSpec {
+    pub id: u8,
+    pub label: &'static str,
+}
+pub const TABS: &[TabSpec] = &[
+    TabSpec { id: 0, label: "Home" },
+    TabSpec { id: 1, label: "Servers" },
+    TabSpec { id: 2, label: "Mods" },
+];
+
+/// Destructive action awaiting the in-app bottom-left Confirm card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConfirmAction {
+    UninstallPerf,
+    UninstallTiny,
+}
+
+impl ConfirmAction {
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            ConfirmAction::UninstallTiny => "Remove Tiny Install?",
+            ConfirmAction::UninstallPerf => "Remove OpenARK patch?",
+        }
+    }
+}
+
+/// PC game-file sync classification for the Home "Your PC & Sync Status" card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SyncState {
+    Synced,
+    Behind,
+    NeedsRepair,
+    NotInstalled,
+}
+
+pub(super) fn classify_sync(installed_any: bool, installed: Option<u64>, bundled: Option<u64>, needs_repair: bool) -> SyncState {
+    if needs_repair {
+        SyncState::NeedsRepair
+    } else if !installed_any || installed.is_none() {
+        SyncState::NotInstalled
+    } else if let (Some(i), Some(b)) = (installed, bundled) {
+        if i < b {
+            SyncState::Behind
+        } else {
+            SyncState::Synced
+        }
+    } else {
+        SyncState::Synced
+    }
+}
 pub(crate) mod passwords;
 mod scroll;
 mod tiny_walkthrough;
@@ -104,7 +159,8 @@ pub(super) fn scale_col(boundary: i32, view_w: i32) -> i32 {
 pub(super) const WM_JOB_DONE: u32 = 0x0400 + 42;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ControlId {
+#[allow(dead_code)] // Stage 137 ids (ServerFilter/ModFilter/ModSort) unused in 136.
+pub enum ControlId {
     Tab(u8),
     Option(usize),
     Refresh,
@@ -133,6 +189,14 @@ enum ControlId {
     PerfAction,
     StreamAction,
     AppUpdate,
+    UpdateInstall,
+    UpdateDismiss,
+    ConfirmOk,
+    ConfirmCancel,
+    SyncGameFiles,
+    ServerFilter(u8),
+    ModFilter(u8),
+    ModSort,
     /// Home: "Send diagnostics" switch (`crate::diagnostics`, default off).
     Diagnostics,
 
@@ -143,13 +207,13 @@ enum ControlId {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct HitRect {
-    id: ControlId,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    enabled: bool,
+pub struct HitRect {
+    pub id: ControlId,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub enabled: bool,
 }
 
 impl HitRect {
@@ -193,8 +257,12 @@ struct AppState {
     screenshot_path: Option<PathBuf>,
     screenshot_saved: bool,
     available_update: Option<crate::releases::ReleaseCandidate>,
-    pending_update_prompt: Option<crate::releases::ReleaseCandidate>,
     prompted_update_tag: Option<String>,
+    /// Tag the player dismissed on the bottom-left update card ("Later"/×).
+    /// A newer tag reopens the card automatically.
+    pub(super) dismissed_update_tag: Option<String>,
+    /// Destructive action awaiting the in-app Confirm card (replaces OS message dialog).
+    pub(super) pending_confirm: Option<ConfirmAction>,
     /// Tag just installed; the relaunched copy is told via `OPENARK_UPDATED_TO`.
     pending_relaunch: Option<String>,
     /// A tag whose install did not change the running version; never auto-installed again this session.
@@ -254,8 +322,9 @@ impl AppState {
             screenshot_path: args.screenshot_path,
             screenshot_saved: false,
             available_update: None,
-            pending_update_prompt: None,
             prompted_update_tag: None,
+            dismissed_update_tag: None,
+            pending_confirm: None,
             pending_relaunch: None,
             blocked_update_tag: None,
             relaunch_exe: std::env::current_exe().ok(),
@@ -287,7 +356,23 @@ impl AppState {
         state.lib.options = ark_contracts::client_options::Options::load();
         state.lib.diagnostics = crate::diagnostics::enabled();
         if state.screenshot_path.is_some() && args.screenshot_tab != 0 {
-            state.select_tab(if args.screenshot_tab == 4 { 1 } else { args.screenshot_tab.min(2) });
+            // Never call select_tab/load_browser here: those spawn A2S/Steam
+            // network jobs before WM_CREATE sets lib.hwnd, and the screenshot
+            // capture in paint waits for jobs to drain -> servers/mods hung
+            // forever while home exited in 1s. Seed deterministic state instead.
+            state.lib.tab = if args.screenshot_tab == 4 { 1 } else { args.screenshot_tab.min(2) };
+            if args.screenshot_tab == 2 || args.screenshot_tab == 3 {
+                if state.lib.mods.is_empty() {
+                    state.lib.mods = (0..12u64)
+                        .map(|id| crate::workshop::Mod {
+                            id: 1000 + id,
+                            name: format!("Sample mod {id}"),
+                            ..Default::default()
+                        })
+                        .collect();
+                    state.lib.mod_total = Some(12);
+                }
+            }
             if args.screenshot_tab == 3 {
                 state.lib.detail = Some(0);
             }
@@ -299,6 +384,46 @@ impl AppState {
             // Proof screenshots can start scrolled down the long list.
             if let Ok(px) = std::env::var("OPENARK_GUI_SCROLL_PX").ok().unwrap_or_default().parse::<i32>() {
                 state.lib.scroll_px = px;
+            }
+        }
+        // Proof hooks: OPENARK_GUI_SIZE=WxH and OPENARK_GUI_UPDATE=available|payload|installing.
+        if state.screenshot_path.is_some() {
+            if let Some(sz) = std::env::var("OPENARK_GUI_SIZE").ok().filter(|s| !s.is_empty()) {
+                if let Some((w, h)) = sz.split_once('x') {
+                    if let (Ok(w), Ok(h)) = (w.parse::<i32>(), h.parse::<i32>()) {
+                        if w >= 320 && h >= 360 {
+                            state.view_w = w;
+                            state.view_h = h;
+                        }
+                    }
+                }
+            }
+            match std::env::var("OPENARK_GUI_UPDATE").ok().as_deref() {
+                Some("available") | Some("payload") | Some("installing") => {
+                    let payload_only = std::env::var("OPENARK_GUI_UPDATE").as_deref() == Ok("payload");
+                    let asset = |name: &str| crate::payload_release::PayloadAsset {
+                        name: name.into(),
+                        url: String::new(),
+                        size: 0,
+                        sha256: String::new(),
+                    };
+                    let cand = crate::releases::ReleaseCandidate {
+                        tag: "v0.1.19".into(),
+                        url: String::new(),
+                        size: 42 * 1024 * 1024,
+                        sha256: String::new(),
+                        payload: payload_only.then(|| crate::payload_release::PayloadRelease {
+                            code: 1019,
+                            min_app: "v0.1.18".into(),
+                            dll: asset("ark_payload.dll"),
+                            manifest: asset("payload.manifest.json"),
+                            symbols: asset("ark_payload.pdb"),
+                        }),
+                    };
+                    state.lib.updating = std::env::var("OPENARK_GUI_UPDATE").as_deref() == Ok("installing");
+                    state.available_update = Some(cand);
+                }
+                _ => {}
             }
         }
         // Proof screenshots of one Tiny walkthrough step (pair with --steam-root <fake>).
@@ -318,6 +443,39 @@ impl AppState {
 
     pub(super) fn tiny_ready(&self) -> bool {
         self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready)
+    }
+
+    /// Unified blocked-update check (session + persisted previous-session refusal).
+    pub(super) fn update_blocked(&self, tag: &str) -> bool {
+        self.blocked_update_tag.as_deref() == Some(tag) || crate::releases::is_blocked_update_tag(tag)
+    }
+
+    /// Installed game payload version (v1018-style code) for the active folder.
+    pub(super) fn installed_payload_version(&self) -> Option<u64> {
+        let tiny_first = self.prefs.tiny_install;
+        let tiny = crate::api::paths::tiny_win64(&self.status)
+            .and_then(|w| crate::api::paths::active_payload_version(&w));
+        let full = crate::api::paths::full_win64(&self.status)
+            .and_then(|w| crate::api::paths::active_payload_version(&w));
+        if tiny_first {
+            tiny.or(full)
+        } else {
+            full.or(tiny)
+        }
+    }
+
+    pub(super) fn bundled_payload_version(&self) -> Option<u64> {
+        crate::payloads::bundled_payload_version(self.payload_dir_override.as_deref())
+    }
+
+    pub(super) fn sync_state(&self) -> SyncState {
+        let needs_repair = !self.status.integrity_warnings.is_empty();
+        let installed_any = self.status.stream_installed || self.status.perf_installed;
+        classify_sync(installed_any, self.installed_payload_version(), self.bundled_payload_version(), needs_repair)
+    }
+
+    pub(super) fn sync_repair_reason(&self) -> Option<String> {
+        self.status.integrity_warnings.first().cloned()
     }
 
     fn current_config(&self) -> PatcherConfig {
@@ -722,8 +880,9 @@ mod tests {
             screenshot_path: None,
             screenshot_saved: false,
             available_update: None,
-            pending_update_prompt: None,
             prompted_update_tag: None,
+            dismissed_update_tag: None,
+            pending_confirm: None,
             pending_relaunch: None,
             blocked_update_tag: None,
             relaunch_exe: None,
@@ -1251,6 +1410,45 @@ mod tests {
         assert!(saw_error, "panic must surface as an error, never wedge");
         assert!(state.lib.jobs.is_empty());
         assert!(!state.lib.loading);
+    }
+
+    fn fake_candidate(tag: &str) -> crate::releases::ReleaseCandidate {
+        crate::releases::ReleaseCandidate {
+            tag: tag.into(),
+            url: String::new(),
+            size: 1024,
+            sha256: String::new(),
+            payload: None,
+        }
+    }
+
+    #[test]
+    fn banner_visibility_dismiss_reopen_blocked_confirm_wins() {
+        let mut state = test_state();
+        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::None);
+        state.available_update = Some(fake_candidate("v0.1.19"));
+        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::Update);
+        state.dismissed_update_tag = Some("v0.1.19".into());
+        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::None, "dismissed same tag hides");
+        state.available_update = Some(fake_candidate("v0.1.20"));
+        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::Update, "newer tag reopens");
+        state.blocked_update_tag = Some("v0.1.20".into());
+        assert!(state.update_blocked("v0.1.20"));
+        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::None, "blocked tag hides");
+        state.pending_confirm = Some(ConfirmAction::UninstallTiny);
+        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::Confirm, "confirm wins");
+        assert_eq!(paint::banner::banner_reserve(&state), paint::banner::CARD_H + paint::banner::CARD_GAP);
+    }
+
+    #[test]
+    fn sync_classification_synced_behind_repair_not_installed() {
+        assert_eq!(classify_sync(true, Some(1018), Some(1018), false), SyncState::Synced);
+        assert_eq!(classify_sync(true, Some(1019), Some(1018), false), SyncState::Synced);
+        assert_eq!(classify_sync(true, Some(1017), Some(1018), false), SyncState::Behind);
+        assert_eq!(classify_sync(true, Some(1017), Some(1018), true), SyncState::NeedsRepair);
+        assert_eq!(classify_sync(false, None, Some(1018), false), SyncState::NotInstalled);
+        assert_eq!(classify_sync(true, None, Some(1018), false), SyncState::NotInstalled);
+        assert_eq!(classify_sync(true, Some(1018), None, false), SyncState::Synced);
     }
 
     #[test]

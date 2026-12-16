@@ -126,6 +126,7 @@ pub(super) enum JobKind {
     ModSearch,
     ModExtras,
     TinyInstall,
+    SyncGameFiles,
 }
 
 impl JobKind {
@@ -144,6 +145,7 @@ impl JobKind {
             JobKind::ModSearch => "Workshop search",
             JobKind::ModExtras => "mod details",
             JobKind::TinyInstall => "Tiny Install",
+            JobKind::SyncGameFiles => "game file sync",
         }
     }
 }
@@ -177,6 +179,7 @@ pub(super) enum Event {
     AppUpdated(Result<String, String>, Option<String>),
     Mods(u64, ModPageKey, Result<(Vec<Mod>, Option<u64>), String>),
     TinyInstalled(Result<String, String>),
+    Synced(Result<crate::api::preflight::PreflightReport, String>),
 }
 use super::scroll::{mods_more, visible_range_vh, ModPageKey};
 /// No timer polling. Updates are checked at launch, on the user's click, and
@@ -190,6 +193,10 @@ const UPDATE_PERIODIC: std::time::Duration = std::time::Duration::from_secs(300)
 
 impl AppState {
     pub(super) fn load_browser(&mut self) {
+        // Screenshot proof: never spawn network jobs (capture waits on jobs).
+        if self.screenshot_path.is_some() {
+            return;
+        }
         self.lib.detail = None;
         self.lib.typing = false;
         self.lib.generation += 1;
@@ -322,6 +329,9 @@ impl AppState {
     /// previews for rows the user has never scrolled to). Runs once per row
     /// per session; results merge into the rows by id when they arrive.
     pub(super) fn queue_mod_extras(&mut self) {
+        if self.screenshot_path.is_some() {
+            return;
+        }
         if self.lib.tab == 2 && self.lib.detail.is_none() {
             let indices = self.lib.filtered_mods();
             let (start, end) = visible_range_vh(self.lib.scroll_px, indices.len(), self.list_view_h());
@@ -378,6 +388,46 @@ impl AppState {
             });
         }
     }
+    /// Install the available update (bottom-left card + footer button share this).
+    /// Blocked tags clear + explain; a >120 s stale check refreshes instead.
+    pub(super) fn install_available_update(&mut self) {
+        let Some(cand) = self.available_update.clone() else { return };
+        if self.update_blocked(&cand.tag) {
+            self.available_update = None;
+            self.notice = Some(format!(
+                "Update {} was refused earlier (it did not match its release), so it is blocked. OpenARK will not offer it again automatically.",
+                cand.tag
+            ));
+            return;
+        }
+        if self.last_update_check.elapsed() > std::time::Duration::from_secs(120) && !self.lib.checking {
+            self.check_updates(true);
+            return;
+        }
+        self.dismissed_update_tag = None;
+        self.start_app_update(cand);
+    }
+
+    /// Home "Sync now"/"Repair now": background `ensure_launch_ready` + refresh.
+    pub(super) fn start_sync_job(&mut self) {
+        if self.busy_message.is_some() || self.lib.refreshing {
+            return;
+        }
+        let opts = crate::api::preflight::PreflightOptions {
+            game_dir: self.status.game_dir.clone().or_else(|| self.game_dir_override.clone()),
+            stream_dir: self.status.stream_dir.clone().or_else(|| self.stream_dir_override.clone()),
+            tiny: self.prefs.tiny_install,
+            check_remote: false,
+            allow_stale: true,
+            server_wanted_payload: None,
+        };
+        self.busy_message = Some("Syncing game files…".into());
+        self.error_message = None;
+        self.push_job(JobKind::SyncGameFiles, move || {
+            Event::Synced(Ok(crate::api::preflight::ensure_launch_ready(&opts)))
+        });
+    }
+
     pub(super) fn start_app_update(&mut self, candidate: crate::releases::ReleaseCandidate) {
         if self.lib.updating {
             return;
@@ -421,6 +471,7 @@ impl AppState {
                 self.lib.thumb_pending.clear();
                 self.lib.enriching.clear();
             }
+            JobKind::SyncGameFiles => self.busy_message = None,
             JobKind::TinyInstall => {
                 self.busy_message = None;
                 if let Some(walk) = self.tiny_walk.as_mut() {
@@ -659,17 +710,13 @@ impl AppState {
                     self.lib.checking = false;
                     match res {
                         Ok(Some(cand)) => {
-                            self.available_update = Some(cand.clone());
-                            let blocked = self.blocked_update_tag.as_deref() == Some(cand.tag.as_str());
-                            if blocked && !user_initiated {
+                            if self.update_blocked(&cand.tag) {
+                                self.available_update = None;
                             } else {
-                                if self.prompt.is_none()
-                                    && (self.prompted_update_tag.as_deref() != Some(cand.tag.as_str())
-                                        || user_initiated)
-                                {
-                                    self.prompted_update_tag = Some(cand.tag.clone());
-                                    self.pending_update_prompt = Some(cand.clone());
-                                }
+                                self.available_update = Some(cand.clone());
+                                self.prompted_update_tag = Some(cand.tag.clone());
+                                // Bottom-left card visibility is derived in
+                                // paint/banner.rs (dismissed tag != this tag).
                                 self.notice = Some(if cand.payload.is_some() {
                                     format!("Game fixes {} are available (no restart needed).", cand.tag)
                                 } else {
@@ -708,6 +755,22 @@ impl AppState {
                             self.error_message = Some(e);
                         }
                     }
+                }
+                Ok(Event::Synced(result)) => {
+                    self.busy_message = None;
+                    match result {
+                        Ok(report) if report.ok => {
+                            self.notice = Some("Game files synced with this app.".into());
+                        }
+                        Ok(report) => {
+                            self.error_message = Some(
+                                report.blocked_reason.or(report.loader_last_error)
+                                    .unwrap_or_else(|| "Game files need repair — try Sync again.".into()),
+                            );
+                        }
+                        Err(e) => self.error_message = Some(e),
+                    }
+                    self.refresh_status_job(false);
                 }
                 Ok(Event::TinyInstalled(result)) => self.tiny_install_finished(result),
                 Ok(_) => {}

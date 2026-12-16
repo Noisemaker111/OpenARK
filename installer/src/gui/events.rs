@@ -197,68 +197,6 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
             if changed {
                 InvalidateRect(hwnd, std::ptr::null(), 0);
             }
-            let pending_prompt = STATE.with(|c| {
-                c.try_borrow_mut()
-                    .ok()
-                    .and_then(|mut b| b.as_mut().and_then(|s| s.pending_update_prompt.take()))
-            });
-            if let Some(cand) = pending_prompt {
-                // Never prompt for a tag a previous session refused (persisted in
-                // update-state.json) or this session already blocked (Stage 134).
-                let blocked = crate::releases::is_blocked_update_tag(&cand.tag)
-                    || STATE.with(|c| {
-                        c.try_borrow().ok().is_some_and(|b| {
-                            b.as_ref().is_some_and(|s| s.blocked_update_tag.as_deref() == Some(cand.tag.as_str()))
-                        })
-                    });
-                if blocked {
-                    STATE.with(|c| {
-                        if let Ok(mut b) = c.try_borrow_mut() {
-                            if let Some(st) = b.as_mut() {
-                                if st.available_update.as_ref().is_some_and(|u| u.tag == cand.tag) {
-                                    st.available_update = None;
-                                }
-                            }
-                        }
-                    });
-                } else {
-                use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_YESNO};
-                let text = if cand.payload.is_some() {
-                    format!(
-                        "Game fixes {} are available (no new OpenARK, no game restart).\n\nInstall them now?",
-                        cand.tag
-                    )
-                } else {
-                    format!(
-                        "OpenARK {} is available (you have {}).\n\nDownload and install the update now?",
-                        cand.tag,
-                        crate::releases::VERSION
-                    )
-                };
-                if MessageBoxW(
-                    hwnd,
-                    wide(&text).as_ptr(),
-                    wide("OpenARK Update").as_ptr(),
-                    MB_YESNO | MB_ICONINFORMATION,
-                ) == IDYES
-                {
-                    STATE.with(|c| {
-                        if let Ok(mut b) = c.try_borrow_mut() {
-                            if let Some(st) = b.as_mut() {
-                                // Stale check (>120 s old): refresh instead of
-                                // installing a possibly-superseded candidate (Stage 134).
-                                if st.last_update_check.elapsed() > std::time::Duration::from_secs(120) {
-                                    st.check_updates(true);
-                                } else {
-                                    st.start_app_update(cand);
-                                }
-                            }
-                        }
-                    });
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                }
-                }
-            }
             let relaunch_exe = STATE.with(|c| {
                 c.try_borrow_mut().ok().and_then(|mut b| {
                     b.as_mut().and_then(|s| {
@@ -640,23 +578,18 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                         }))
                     });
                     if removing {
-                        use windows_sys::Win32::UI::WindowsAndMessaging::{
-                            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_YESNO,
-                        };
-                        let question = if id == ControlId::StreamAction {
-                            "Uninstall Tiny? This removes the Tiny copy of ARK from this PC. Your ARK key stays in Steam, so you can install it again any time."
-                        } else {
-                            "Uninstall OpenARK from this installation and restore the original files?"
-                        };
-                        if MessageBoxW(
-                            hwnd,
-                            wide(question).as_ptr(),
-                            wide("OpenARK").as_ptr(),
-                            MB_YESNO | MB_DEFBUTTON2,
-                        ) != IDYES
-                        {
-                            return 0;
-                        }
+                        // In-app bottom-left Confirm card (never a modal OS dialog).
+                        STATE.with(|c| {
+                            if let Some(st) = c.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
+                                st.pending_confirm = Some(if id == ControlId::StreamAction {
+                                    ConfirmAction::UninstallTiny
+                                } else {
+                                    ConfirmAction::UninstallPerf
+                                });
+                            }
+                        });
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                        return 0;
                     }
                 }
                 STATE.with(|c| {
@@ -689,6 +622,14 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                     | ControlId::ForgetPassword
                     | ControlId::Join
                     | ControlId::AppUpdate
+                    | ControlId::UpdateInstall
+                    | ControlId::UpdateDismiss
+                    | ControlId::ConfirmOk
+                    | ControlId::ConfirmCancel
+                    | ControlId::SyncGameFiles
+                    | ControlId::ServerFilter(_)
+                    | ControlId::ModFilter(_)
+                    | ControlId::ModSort
                     | ControlId::TinyWalkGo
                     | ControlId::TinyWalkAlt
                     | ControlId::TinyWalkCancel
@@ -721,29 +662,40 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                                     });
                                 }
                                 ControlId::AppUpdate => {
-                                    if let Some(cand) = s.available_update.clone() {
-                                        // Honor the persisted blocked tag (Stage 134): a
-                                        // mislabeled exe refused in a prior session must
-                                        // not re-prompt/reinstall forever.
-                                        let blocked = s.blocked_update_tag.as_deref() == Some(cand.tag.as_str())
-                                            || crate::releases::is_blocked_update_tag(&cand.tag);
-                                        if blocked {
-                                            s.available_update = None;
-                                            s.notice = Some(format!(
-                                                "Update {} was refused earlier (it did not match its release), so it is blocked. OpenARK will not offer it again automatically.",
-                                                cand.tag
-                                            ));
-                                        } else if s.last_update_check.elapsed() > std::time::Duration::from_secs(120) {
-                                            // Stale cached check (>120 s): refresh first
-                                            // instead of blindly installing an old candidate.
-                                            s.check_updates(true);
-                                        } else {
-                                            s.start_app_update(cand);
-                                        }
+                                    if s.available_update.is_some() {
+                                        s.install_available_update();
                                     } else {
                                         s.check_updates(true);
                                     }
                                 }
+                                ControlId::UpdateInstall => s.install_available_update(),
+                                ControlId::UpdateDismiss => {
+                                    if let Some(cand) = s.available_update.clone() {
+                                        s.dismissed_update_tag = Some(cand.tag);
+                                    }
+                                }
+                                ControlId::ConfirmOk => {
+                                    if let Some(action) = s.pending_confirm.take() {
+                                        match action {
+                                            ConfirmAction::UninstallTiny => {
+                                                if s.status.stream_installed {
+                                                    s.toggle_module(PatchModule::Stream);
+                                                }
+                                            }
+                                            ConfirmAction::UninstallPerf => {
+                                                if s.status.perf_installed {
+                                                    s.toggle_module(PatchModule::Perf);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                ControlId::ConfirmCancel => {
+                                    s.pending_confirm = None;
+                                }
+                                ControlId::SyncGameFiles => s.start_sync_job(),
+                                // Stage 137 compat ids: wired in Servers/Mods overhaul.
+                                ControlId::ServerFilter(_) | ControlId::ModFilter(_) | ControlId::ModSort => {}
                                 ControlId::Details(i) => {
                                     s.lib.detail = Some(i);
                                     s.queue_mod_extras();
@@ -1114,11 +1066,22 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
         }
 
         let style = WINDOW_STYLE;
+        let (init_w, init_h) = if is_screenshot {
+            std::env::var("OPENARK_GUI_SIZE").ok().and_then(|sz| {
+                let (w, h) = sz.split_once('x')?;
+                match (w.parse::<i32>(), h.parse::<i32>()) {
+                    (Ok(w), Ok(h)) if w >= 320 && h >= 360 => Some((w, h)),
+                    _ => None,
+                }
+            }).unwrap_or((BASE_W, BASE_H))
+        } else {
+            (BASE_W, BASE_H)
+        };
         let mut rect = RECT {
             left: 0,
             top: 0,
-            right: BASE_W,
-            bottom: BASE_H,
+            right: init_w,
+            bottom: init_h,
         };
         AdjustWindowRectExForDpi(&mut rect, style, 0, 0, 96);
 
@@ -1155,8 +1118,8 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
             let mut dpi_rect = RECT {
                 left: 0,
                 top: 0,
-                right: sc(BASE_W, actual_dpi),
-                bottom: sc(BASE_H, actual_dpi),
+                right: sc(init_w, actual_dpi),
+                bottom: sc(init_h, actual_dpi),
             };
             AdjustWindowRectExForDpi(&mut dpi_rect, style, 0, 0, actual_dpi);
             SetWindowPos(
