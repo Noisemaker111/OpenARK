@@ -7,7 +7,10 @@
 //! every replicated dino carries a `MyCharacterStatusComponent` subobject, and
 //! non-carnivore species never wake as carnivores.
 
-use ark_ai::dino_ai::{DinoHabitat, DinoTemperament, UnstasisCaster};
+use ark_ai::dino_ai::{
+    DEFAULT_FLYER_MAX_ALT_CM, DEFAULT_FLYER_MIN_ALT_CM, DinoHabitat, DinoTemperament,
+    UnstasisCaster,
+};
 use ark_ai::perception::ActorId as AiActorId;
 use ark_gameplay::ServerRules;
 use ark_server::gameplay_world::{
@@ -127,7 +130,14 @@ fn wild_dino_classification_never_defaults_to_carnivore() {
         ("Rex_Character_BP_C", DinoTemperament::Carnivore, DinoHabitat::Land),
         ("Megalodon_Character_BP_C", DinoTemperament::Carnivore, DinoHabitat::Aquatic),
         ("Spino_Character_BP_C", DinoTemperament::Carnivore, DinoHabitat::Amphibious),
-        ("Ptero_Character_BP_C", DinoTemperament::Passive, DinoHabitat::Flyer),
+        (
+            "Ptero_Character_BP_C",
+            DinoTemperament::Passive,
+            DinoHabitat::Flyer {
+                min_alt_cm: DEFAULT_FLYER_MIN_ALT_CM,
+                max_alt_cm: DEFAULT_FLYER_MAX_ALT_CM,
+            },
+        ),
         ("SomeModDino_Character_BP_C", DinoTemperament::Passive, DinoHabitat::Land),
     ];
     for (cls, temperament, habitat) in cases {

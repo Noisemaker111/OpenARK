@@ -282,25 +282,25 @@ describe("server-ledger real-repo smoke", () => {
     expect(ledger.counts.LIVE_WIRED).toBeGreaterThan(0);
     expect(ledger.counts.LIVE_WIRED).toBeLessThan(ledger.totalServerRpcs);
 
-    // Replicated: DayCycleManager's only class-specific field is unwritten.
+    // Replicated: DayCycleManager's class-specific field (bIsRaining) is wired since Stage 149-D.
     const dcm = ledger.replicated.classes.find((c) => c.cls === "DayCycleManager");
     expect(dcm).toBeDefined();
     expect(dcm!.specificFields).toBeGreaterThanOrEqual(1);
-    expect(dcm!.specificWritten).toBe(0);
-    expect(dcm!.unwrittenSpecific).toContain("bIsRaining");
+    expect(dcm!.specificWritten).toBeGreaterThanOrEqual(1);
+    expect(dcm!.unwrittenSpecific).not.toContain("bIsRaining");
 
-    // Critical gaps.
+    // Critical gaps closed in Stage 149-D stay closed (no regressions).
     const crit = ledger.replicated.neverAttachedCritical.map((c) => `${c.cls}::${c.token}`);
-    expect(crit).toContain("PrimalDinoCharacter::MyCharacterStatusComponent");
-    expect(crit).toContain("ShooterPlayerState::EngramItemBlueprints");
-    expect(crit).toContain("DayCycleManager::bIsRaining");
+    expect(crit).not.toContain("PrimalDinoCharacter::MyCharacterStatusComponent");
+    expect(crit).not.toContain("ShooterPlayerState::EngramItemBlueprints");
+    expect(crit).not.toContain("DayCycleManager::bIsRaining");
 
     const board = formatScoreboard(ledger, {});
     expect(board).toContain("MISSING_FROM_LAYOUT");
     expect(board).toContain("LIVE_WIRED");
   });
 
-  test("PDB denominator when available catches ServerStartFire missing from layouts", () => {
+  test("PDB denominator when available tracks real PDB classes and ShooterWeapon::ServerStartFire in layouts", () => {
     const withPdb = buildLedger({ usePdb: true });
     if (withPdb.denominatorSource !== "pdb") {
       // Linux CI without ShooterGame.pdb: layouts fallback already asserted above.
@@ -308,9 +308,10 @@ describe("server-ledger real-repo smoke", () => {
       return;
     }
     expect(withPdb.totalServerRpcs).toBeGreaterThan(300);
+    // Stage 149-C added ShooterWeapon RPCs into layouts so ServerStartFire is no longer MISSING_FROM_LAYOUT.
     const startFire = withPdb.rpcs.find((r) => r.name === "ServerStartFire" && r.cls === "ShooterWeapon");
     expect(startFire).toBeDefined();
-    expect(startFire!.classification).toBe("MISSING_FROM_LAYOUT");
+    expect(startFire!.classification).not.toBe("MISSING_FROM_LAYOUT");
     expect(withPdb.pdbClientMulticastRpcs).toBeGreaterThan(200);
     expect(withPdb.replicated.pdbReplicatedClasses.length).toBeGreaterThan(50);
   }, 30000);
