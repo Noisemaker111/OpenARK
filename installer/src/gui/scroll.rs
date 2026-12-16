@@ -50,7 +50,11 @@ pub(super) fn filtered_servers(lib: &Library, rows: &[Server]) -> Vec<usize> {
             let supports = v
                 .and_then(|s| s.origin.as_ref())
                 .is_some_and(|a| a.url.starts_with("https://"));
-            if lib.tiny_only && !supports {
+            let tiny_wanted = lib.tiny_only || lib.server_filter == 1;
+            if tiny_wanted && !supports {
+                return None;
+            }
+            if lib.server_filter == 2 && !r.is_cluster() {
                 return None;
             }
             if q.is_empty() {
@@ -81,21 +85,47 @@ pub(super) fn filtered_servers(lib: &Library, rows: &[Server]) -> Vec<usize> {
 }
 
 impl Library {
-    /// Mod row indices shown: instant name filter for My mods, every loaded
-    /// row for Workshop (its search runs on Steam, debounced).
+    /// Mod row indices shown: segmented filter (All/Installed/Updates),
+    /// instant name filter for My mods (Workshop search runs on Steam,
+    /// debounced), then the sort cycle (Popular keeps load order).
     pub(super) fn filtered_mods(&self) -> Vec<usize> {
-        if !self.local_only {
-            return (0..self.mods.len()).collect();
-        }
-        let q = self.search.trim().to_lowercase();
-        if q.is_empty() {
-            return (0..self.mods.len()).collect();
-        }
-        self.mods
+        let q = if self.local_only {
+            self.search.trim().to_lowercase()
+        } else {
+            String::new()
+        };
+        let mut indices: Vec<usize> = self
+            .mods
             .iter()
             .enumerate()
-            .filter_map(|(i, m)| m.name.to_lowercase().contains(&q).then_some(i))
-            .collect()
+            .filter_map(|(i, m)| {
+                let filtered = match self.mod_filter {
+                    1 => m.installed || m.downloaded,
+                    2 => m.outdated,
+                    _ => true,
+                };
+                let named = q.is_empty() || m.name.to_lowercase().contains(&q);
+                (filtered && named).then_some(i)
+            })
+            .collect();
+        match self.mod_sort {
+            1 => indices.sort_by(|&a, &b| {
+                self.mods[a]
+                    .name
+                    .to_lowercase()
+                    .cmp(&self.mods[b].name.to_lowercase())
+                    .then_with(|| a.cmp(&b))
+            }),
+            2 => indices.sort_by(|&a, &b| {
+                self.mods[b]
+                    .updated
+                    .cmp(&self.mods[a].updated)
+                    .then_with(|| self.mods[a].name.to_lowercase().cmp(&self.mods[b].name.to_lowercase()))
+                    .then_with(|| a.cmp(&b))
+            }),
+            _ => {}
+        }
+        indices
     }
 
     /// Total list rows including the trailing "Loading more…" row.
@@ -276,5 +306,110 @@ impl AppState {
             Event::Mods(generation, key, crate::workshop::browse_steam(local, &query, next as u32))
         });
         true
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mod_row(id: u64, name: &str, subs: u64, updated: u64, installed: bool, downloaded: bool, outdated: bool) -> Mod {
+        Mod {
+            id,
+            name: name.into(),
+            subscribers: subs,
+            updated,
+            installed,
+            downloaded,
+            outdated,
+            ..Default::default()
+        }
+    }
+
+    fn sample_lib() -> Library {
+        let mut lib = Library::default();
+        lib.tab = 2;
+        lib.local_only = true;
+        lib.mods = vec![
+            mod_row(1, "Zeta Towers", 900, 100, true, true, false),
+            mod_row(2, "alpha tools", 50, 300, false, true, true),
+            mod_row(3, "Mid Pack", 500, 200, false, false, false),
+            mod_row(4, "Beta Build", 10, 50, true, false, true),
+        ];
+        lib
+    }
+
+    #[test]
+    fn mod_filter_all_installed_updates() {
+        let mut lib = sample_lib();
+        lib.mod_filter = 0;
+        assert_eq!(lib.filtered_mods(), vec![0, 1, 2, 3]);
+        lib.mod_filter = 1; // Installed = installed || downloaded
+        assert_eq!(lib.filtered_mods(), vec![0, 1, 3]);
+        lib.mod_filter = 2; // Updates = outdated
+        assert_eq!(lib.filtered_mods(), vec![1, 3]);
+        // Filters compose with the instant My-mods search…
+        lib.mod_filter = 0;
+        lib.search = "beta".into();
+        assert_eq!(lib.filtered_mods(), vec![3]);
+        // …and with Workshop mode (pills still filter loaded rows).
+        lib.local_only = false;
+        lib.search.clear();
+        lib.mod_filter = 2;
+        assert_eq!(lib.filtered_mods(), vec![1, 3]);
+    }
+
+    #[test]
+    fn mod_sort_popular_name_updated() {
+        let mut lib = sample_lib();
+        lib.mod_sort = 0; // Popular keeps load order (Steam/local already popular-ordered)
+        assert_eq!(lib.filtered_mods(), vec![0, 1, 2, 3]);
+        lib.mod_sort = 1; // Name ↑
+        assert_eq!(lib.filtered_mods(), vec![1, 3, 2, 0]);
+        lib.mod_sort = 2; // Updated ↓
+        assert_eq!(lib.filtered_mods(), vec![1, 2, 0, 3]);
+    }
+
+    fn info(origin: bool) -> crate::server_info::Info {
+        crate::server_info::Info {
+            map: String::new(),
+            players: 1,
+            max: 10,
+            ping: 42,
+            locked: false,
+            origin: origin.then(|| {
+                ark_contracts::stream_origin::StreamOriginAdvertisement::new(
+                    "https://origin.example.test",
+                    7,
+                    &["zstd"],
+                    true,
+                )
+                .unwrap()
+            }),
+            mods: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn server_filter_all_tiny_openark() {
+        let rows = launcher::cluster();
+        let mut lib = Library::default();
+        // Row 0: Tiny only. Row 1: OpenARK cluster. (cluster()[0..2] are cluster servers;
+        // give only row 0 a Tiny origin so the filters differ.)
+        lib.info.insert(rows[0].key(), info(true));
+        lib.info.insert(rows[1].key(), info(false));
+        lib.server_filter = 0;
+        assert!(filtered_servers(&lib, &rows).contains(&1));
+        lib.server_filter = 1; // Tiny
+        assert_eq!(filtered_servers(&lib, &rows), vec![0]);
+        lib.server_filter = 2; // OpenARK = cluster servers
+        let openark = filtered_servers(&lib, &rows);
+        assert!(openark.contains(&0) && openark.contains(&1));
+        assert!(rows.iter().enumerate().all(|(i, r)| !openark.contains(&i) || r.is_cluster()));
+        // Legacy tiny_only toggle still maps onto the Tiny pill.
+        lib.server_filter = 0;
+        lib.tiny_only = true;
+        assert_eq!(filtered_servers(&lib, &rows), vec![0]);
     }
 }

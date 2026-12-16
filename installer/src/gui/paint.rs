@@ -694,7 +694,14 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
 
     if let Some(walk) = &state.tiny_walk {
         // The Tiny walkthrough replaces the page (and any open join prompt) until it ends.
-        walkthrough::paint(g, hdc, dpi, walk, section, bold, body, small, vw, vh, &mut button);
+        let theme = UiTheme::default();
+        let fonts = UiFonts { large, section, bold, body, small };
+        let mut tmp_hits: Vec<HitRect> = Vec::new();
+        {
+            let mut ui = UiCtx::new(g, hdc, dpi, &theme, &fonts, state.hovered, state.pressed, busy, &mut tmp_hits);
+            walkthrough::paint(g, hdc, dpi, walk, &mut ui, vw, vh);
+        }
+        deferred_hits.append(&mut tmp_hits);
     } else if let Some(server) = &state.prompt {
         // Clone the rows we need so we can borrow state freely below.
         let server = server.clone();
@@ -925,24 +932,15 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         }
         deferred_hits.append(&mut tmp_hits);
     } else {
-        let hovered = state.hovered;
         let selected_server = selected_server_pre.clone();
-        browser::paint(
-            g,
-            hdc,
-            dpi,
-            lib,
-            vw,
-            vh - banner_res,
-            &rows,
-            verified || tiny,
-            bold,
-            body,
-            small,
-            hovered,
-            selected_server.as_deref(),
-            &mut button,
-        );
+        let theme = UiTheme::default();
+        let fonts = UiFonts { large, section, bold, body, small };
+        let mut tmp_hits: Vec<HitRect> = Vec::new();
+        {
+            let mut ui = UiCtx::new(g, hdc, dpi, &theme, &fonts, state.hovered, state.pressed, busy, &mut tmp_hits);
+            browser::paint(g, hdc, dpi, lib, vw, vh - banner_res, &rows, &mut ui, selected_server.as_deref());
+        }
+        deferred_hits.append(&mut tmp_hits);
     }
     // No auto-update: when the bottom-left Update card is already open, keep the footer
     // button quiet so two bright cyan Update buttons aren't stacked on top of each other.
