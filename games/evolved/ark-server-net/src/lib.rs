@@ -39,3 +39,5 @@ pub mod sns;
 pub mod steam_master;
 pub mod stock_layouts;
 pub mod trace;
+pub mod wire_diff;
+pub mod wire_proxy;
