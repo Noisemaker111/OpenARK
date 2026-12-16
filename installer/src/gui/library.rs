@@ -58,9 +58,14 @@ pub(super) struct Library {
     /// Mod ids with a thumbnail fetch already queued (visible rows only).
     pub thumb_pending: std::collections::HashSet<u64>,
     pub selected_server: Option<String>,
-    pub jobs: Vec<JoinHandle<Event>>,
+    pub jobs: Vec<(JobKind, JoinHandle<Event>)>,
     pub checking: bool,
     pub updating: bool,
+    /// A StatusRefresh/StartupSync job is in flight.
+    pub refreshing: bool,
+    /// Bounded LRU of decoded GDI+ images (pointer as usize), freed on destroy.
+    pub image_cache: HashMap<std::path::PathBuf, usize>,
+    pub image_cache_order: Vec<std::path::PathBuf>,
 }
 impl Default for Library {
     fn default() -> Self {
@@ -99,10 +104,63 @@ impl Default for Library {
             jobs: Vec::new(),
             checking: false,
             updating: false,
+            refreshing: false,
+            image_cache: HashMap::new(),
+            image_cache_order: Vec::new(),
         }
     }
 }
+/// Every background job kind. `poll()` uses this to clean up exactly the
+/// flags a failed/panicked/stale job owned, so state can never wedge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum JobKind {
+    StatusRefresh,
+    StartupSync,
+    Launch,
+    ModuleToggle,
+    DiagnosticsToggle,
+    UpdateCheck,
+    UpdateInstall,
+    ServerInfo,
+    ServerOrigin,
+    ModSearch,
+    ModExtras,
+    TinyInstall,
+}
+
+impl JobKind {
+    /// Short label for error messages.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            JobKind::StatusRefresh => "refresh",
+            JobKind::StartupSync => "startup sync",
+            JobKind::Launch => "launch",
+            JobKind::ModuleToggle => "install change",
+            JobKind::DiagnosticsToggle => "diagnostics switch",
+            JobKind::UpdateCheck => "update check",
+            JobKind::UpdateInstall => "update install",
+            JobKind::ServerInfo => "server query",
+            JobKind::ServerOrigin => "server query",
+            JobKind::ModSearch => "Workshop search",
+            JobKind::ModExtras => "mod details",
+            JobKind::TinyInstall => "Tiny Install",
+        }
+    }
+}
+
 pub(super) enum Event {
+    /// A worker panicked; `push_job` caught it and still posted WM_JOB_DONE.
+    JobPanicked { kind: JobKind, message: String },
+    /// Background inspect_status + recent + artwork.
+    StatusRefreshed((crate::patcher::GameStatus, Vec<Server>, Option<std::path::PathBuf>, bool)),
+    /// Startup payload sync + refresh finished off-thread.
+    StartupSynced((crate::patcher::GameStatus, Vec<Server>, Option<std::path::PathBuf>, Option<String>, Option<String>)),
+    /// Background launch/join finished (pipe send included).
+    LaunchedJob(Result<super::play::Launched, String>, Option<Server>),
+    /// Background module install/uninstall; bool = steam-running warning.
+    ModuleToggled(Result<bool, String>),
+    /// Background diagnostics toggle.
+    DiagnosticsToggled(Result<(bool, &'static str), String>),
     /// A2S_INFO for one server, returned as soon as it lands; its origin
     /// probe runs beside it and reports through `Origin`.
     Server(u64, String, Option<Info>, Option<JoinHandle<Event>>),
@@ -120,12 +178,15 @@ pub(super) enum Event {
     Mods(u64, ModPageKey, Result<(Vec<Mod>, Option<u64>), String>),
     TinyInstalled(Result<String, String>),
 }
-use super::scroll::{mods_more, visible_range, ModPageKey};
+use super::scroll::{mods_more, visible_range_vh, ModPageKey};
 /// No timer polling. Updates are checked at launch, on the user's click, and
 /// when the window comes back to the front at most this often. GitHub's
 /// anonymous API allows 60 requests/hour per IP, so this also stays well clear.
 // Switching back to the window re-checks (cached ETag / tiny version.json), at most once a minute.
 const UPDATE_RECHECK_ON_FOCUS: std::time::Duration = std::time::Duration::from_secs(60);
+/// Mid-session update notice: re-check this often while idle (GitHub anonymous
+/// limit is 60/h per IP; one call per 5 min stays well clear).
+const UPDATE_PERIODIC: std::time::Duration = std::time::Duration::from_secs(300);
 
 impl AppState {
     pub(super) fn load_browser(&mut self) {
@@ -149,7 +210,7 @@ impl AppState {
                 self.lib.queried.insert(key.clone());
                 self.lib.pending += 1;
                 let wake_hwnd = self.lib.hwnd;
-                self.push_job(move || {
+                self.push_job(JobKind::ServerInfo, move || {
                     // INFO and RULES run beside each other, not one after
                     // the other: the row draws on INFO alone.
                     let origin_server = server.clone();
@@ -201,7 +262,7 @@ impl AppState {
                 self.lib.mod_total = None;
                 self.lib.mod_steam_page = 0;
                 self.lib.mod_query = String::new();
-                self.push_job(move || {
+                self.push_job(JobKind::ModSearch, move || {
                     let mut local = crate::workshop::inventory(game.as_deref(), steam.as_deref());
                     local.sort_by(|a, b| {
                         b.subscribers
@@ -244,7 +305,7 @@ impl AppState {
                 self.lib.mod_total = None;
                 self.lib.mod_steam_page = 0;
                 self.lib.mod_query = query.clone();
-                self.push_job(move || {
+                self.push_job(JobKind::ModSearch, move || {
                     let local = crate::workshop::inventory(game.as_deref(), steam.as_deref());
                     Event::Mods(
                         generation,
@@ -263,7 +324,7 @@ impl AppState {
     pub(super) fn queue_mod_extras(&mut self) {
         if self.lib.tab == 2 && self.lib.detail.is_none() {
             let indices = self.lib.filtered_mods();
-            let (start, end) = visible_range(self.lib.scroll_px, indices.len());
+            let (start, end) = visible_range_vh(self.lib.scroll_px, indices.len(), self.list_view_h());
             let missing: Vec<Mod> = indices[start..end]
                 .iter()
                 .filter_map(|&i| self.lib.mods.get(i))
@@ -277,7 +338,7 @@ impl AppState {
             if !missing.is_empty() {
                 let requested: Vec<u64> = missing.iter().map(|m| m.id).collect();
                 self.lib.thumb_pending.extend(requested.iter().copied());
-                self.push_job(move || {
+                self.push_job(JobKind::ModExtras, move || {
                     Event::Thumbnails(requested, crate::workshop::fetch_thumbnails(&missing))
                 });
             }
@@ -285,7 +346,7 @@ impl AppState {
         let detail = self.lib.detail.and_then(|i| self.lib.mods.get(i).cloned());
         let targets: Vec<Mod> = if self.lib.local_only {
             let indices = self.lib.filtered_mods();
-            let (start, end) = visible_range(self.lib.scroll_px, indices.len());
+            let (start, end) = visible_range_vh(self.lib.scroll_px, indices.len(), self.list_view_h());
             let mut v: Vec<Mod> = indices[start..end]
                 .iter()
                 .filter_map(|&i| self.lib.mods.get(i))
@@ -303,7 +364,7 @@ impl AppState {
         };
         for item in targets {
             if self.lib.enriching.insert(item.id) {
-                self.push_job(move || Event::Enriched(crate::workshop::enrich_one(&item)));
+                self.push_job(JobKind::ModExtras, move || Event::Enriched(crate::workshop::enrich_one(&item)));
             }
         }
     }
@@ -312,7 +373,7 @@ impl AppState {
         if !self.lib.checking && !self.lib.updating {
             self.lib.checking = true;
             let floor = crate::payload_release::installed_floor(&self.status, self.payload_dir_override.as_deref());
-            self.push_job(move || {
+            self.push_job(JobKind::UpdateCheck, move || {
                 Event::UpdateAvailable(crate::releases::check_available(floor), user_initiated)
             });
         }
@@ -328,25 +389,161 @@ impl AppState {
         if candidate.payload.is_some() {
             // Payload-only: no new exe, no relaunch; a running ARK swaps it in live.
             let targets = crate::payload_release::install_targets(&self.status);
-            self.push_job(move || match crate::payload_release::install(&candidate, &targets) {
+            self.push_job(JobKind::UpdateInstall, move || match crate::payload_release::install(&candidate, &targets) {
                 Ok(msg) => Event::AppUpdated(Ok(candidate.tag.clone()), Some(msg)),
                 Err(e) => Event::AppUpdated(Err(e), None),
             });
             return;
         }
-        self.push_job(move || Event::AppUpdated(crate::releases::install_update(&candidate), None));
+        self.push_job(JobKind::UpdateInstall, move || Event::AppUpdated(crate::releases::install_update(&candidate), None));
     }
+    /// Clean up every flag owned by `kind` after a panic/join failure.
+    pub(super) fn cleanup_panicked(&mut self, kind: JobKind) {
+        match kind {
+            JobKind::StatusRefresh | JobKind::StartupSync => self.lib.refreshing = false,
+            JobKind::Launch | JobKind::ModuleToggle => self.busy_message = None,
+            JobKind::DiagnosticsToggle => {}
+            JobKind::UpdateCheck => self.lib.checking = false,
+            JobKind::UpdateInstall => {
+                self.lib.updating = false;
+                self.busy_message = None;
+            }
+            JobKind::ServerInfo => self.lib.pending = self.lib.pending.saturating_sub(1),
+            JobKind::ServerOrigin => {}
+            JobKind::ModSearch => {
+                if !self.has_pending_kind(JobKind::ModSearch) {
+                    self.lib.loading = false;
+                    self.lib.loading_more = false;
+                    self.lib.workshop_pending = false;
+                }
+            }
+            JobKind::ModExtras => {
+                self.lib.thumb_pending.clear();
+                self.lib.enriching.clear();
+            }
+            JobKind::TinyInstall => {
+                self.busy_message = None;
+                if let Some(walk) = self.tiny_walk.as_mut() {
+                    walk.step = tiny_walkthrough::Step::Failed("Tiny Install was interrupted. Try again.".into());
+                }
+            }
+        }
+    }
+
+    /// Background `inspect_status` + recent + artwork; never blocks WndProc.
+    pub(super) fn refresh_status_job(&mut self, reload_browser: bool) {
+        if self.lib.refreshing {
+            return;
+        }
+        self.lib.refreshing = true;
+        let cfg = self.current_config();
+        let game = self.game;
+        self.push_job(JobKind::StatusRefresh, move || {
+            let status = inspect_status(&cfg, game);
+            let recent = launcher::recent(status.game_dir.as_deref(), status.steam_root.as_deref());
+            let artwork = status.steam_root.as_deref().and_then(super::play::artwork_path);
+            Event::StatusRefreshed((status, recent, artwork, reload_browser))
+        });
+    }
+
+    /// Background startup payload sync + refresh (window paints immediately).
+    pub(super) fn start_startup_sync_job(&mut self) {
+        if self.lib.refreshing {
+            return;
+        }
+        self.lib.refreshing = true;
+        let cfg = self.current_config();
+        let game = self.game;
+        let status = self.status.clone();
+        let payload_override = self.payload_dir_override.clone();
+        self.push_job(JobKind::StartupSync, move || {
+            Event::StartupSynced(super::startup_sync_background(cfg, game, status, payload_override))
+        });
+    }
+
+    /// Periodic (5 min) background update check while idle.
+    pub(super) fn maybe_periodic_update_check(&mut self) -> bool {
+        if self.screenshot_path.is_none()
+            && !self.lib.checking
+            && !self.lib.updating
+            && self.busy_message.is_none()
+            && self.last_update_check.elapsed() >= UPDATE_PERIODIC
+        {
+            self.check_updates(false);
+            true
+        } else {
+            false
+        }
+    }
+
     pub(super) fn poll(&mut self) -> bool {
         let mut changed = false;
         for i in (0..self.lib.jobs.len()).rev() {
-            if !self.lib.jobs[i].is_finished() {
+            if !self.lib.jobs[i].1.is_finished() {
                 continue;
             }
             changed = true;
-            match self.lib.jobs.swap_remove(i).join() {
+            let (kind, handle) = self.lib.jobs.swap_remove(i);
+            match handle.join() {
+                Ok(Event::JobPanicked { kind, message }) => {
+                    self.cleanup_panicked(kind);
+                    self.error_message = Some(format!("{} failed: {message}", kind.label()));
+                    if kind == JobKind::TinyInstall {
+                        self.publish_tiny_walk_snapshot(true);
+                    }
+                }
+                Ok(Event::StatusRefreshed((status, recent, artwork, reload_browser))) => {
+                    self.lib.refreshing = false;
+                    self.status = status;
+                    self.recent = recent;
+                    self.artwork = artwork;
+                    if reload_browser && self.lib.tab != 0 && self.tiny_walk.is_none() && self.prompt.is_none() {
+                        self.load_browser();
+                    }
+                }
+                Ok(Event::StartupSynced((status, recent, artwork, notice, error))) => {
+                    self.lib.refreshing = false;
+                    self.status = status;
+                    self.recent = recent;
+                    self.artwork = artwork;
+                    if let Some(n) = notice {
+                        self.notice = Some(n);
+                    }
+                    if let Some(e) = error {
+                        self.error_message = Some(e);
+                    }
+                }
+                Ok(Event::LaunchedJob(result, server)) => match result {
+                    Ok(l) => self.launched_with(server.as_ref(), l),
+                    Err(e) => {
+                        self.busy_message = None;
+                        self.error_message = Some(e);
+                    }
+                },
+                Ok(Event::ModuleToggled(result)) => {
+                    self.busy_message = None;
+                    match result {
+                        Ok(warn) => {
+                            self.error_message = None;
+                            self.needs_steam_restart = warn;
+                        }
+                        Err(e) => self.error_message = Some(humanize_error(&e)),
+                    }
+                    self.refresh_status_job(false);
+                }
+                Ok(Event::DiagnosticsToggled(result)) => {
+                    self.busy_message = None;
+                    match result {
+                    Ok((on, line)) => {
+                        self.lib.diagnostics = on;
+                        self.notice = Some(line.into());
+                    }
+                    Err(e) => self.error_message = Some(e),
+                    }
+                }
                 Ok(Event::Server(g, k, v, origin_job)) => {
                     if let Some(job) = origin_job {
-                        self.lib.jobs.push(job);
+                        self.lib.jobs.push((JobKind::ServerOrigin, job));
                     }
                     if g == self.lib.generation {
                         self.lib.pending = self.lib.pending.saturating_sub(1);
@@ -394,7 +591,23 @@ impl AppState {
                         }
                     }
                 }
-                Ok(Event::Mods(g, key, result)) if g == self.lib.generation => {
+                Ok(Event::Mods(g, key, result)) => {
+                    if g != self.lib.generation {
+                        // Stale generation: never wedge loading flags, but do
+                        // not clear a newer search still in flight.
+                        if !self.has_pending_kind(JobKind::ModSearch) {
+                            self.lib.loading = false;
+                            self.lib.loading_more = false;
+                            if self.lib.workshop_pending {
+                                self.lib.workshop_pending = false;
+                                if self.lib.tab == 2 && !self.lib.local_only {
+                                    self.lib.scroll_px = 0;
+                                    self.load_browser();
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     let was_more = self.lib.loading_more;
                     self.lib.loading = false;
                     self.lib.loading_more = false;
@@ -412,7 +625,6 @@ impl AppState {
                             );
                             self.lib.mod_cache.insert(key.clone(), (batch.clone(), total));
                             if key.2 > 1 {
-                                // Append-only: scroll position is untouched.
                                 self.append_mods(batch);
                                 self.lib.mod_steam_page = key.2;
                             } else {
@@ -432,9 +644,6 @@ impl AppState {
                             self.error_message = Some(e);
                         }
                     }
-                    // A debounced search queued behind this request now runs
-                    // (newest query wins); stale replies were dropped above
-                    // by the generation check.
                     if self.lib.workshop_pending {
                         self.lib.workshop_pending = false;
                         if self.lib.tab == 2
@@ -453,7 +662,6 @@ impl AppState {
                             self.available_update = Some(cand.clone());
                             let blocked = self.blocked_update_tag.as_deref() == Some(cand.tag.as_str());
                             if blocked && !user_initiated {
-                                // Installing it again would restart into the same version: loop.
                             } else {
                                 if self.prompt.is_none()
                                     && (self.prompted_update_tag.as_deref() != Some(cand.tag.as_str())
@@ -488,10 +696,8 @@ impl AppState {
                     match res {
                         Ok(_) if payload_msg.is_some() => {
                             self.available_update = None;
-                            // ARK closed: reinstall every patched copy from the new payload now
-                            // (receipts stay exact). ARK open: the live drop already went in.
-                            self.sync_installed_payload();
                             self.notice = payload_msg;
+                            self.start_startup_sync_job();
                         }
                         Ok(tag) => {
                             self.available_update = None;
@@ -504,13 +710,11 @@ impl AppState {
                     }
                 }
                 Ok(Event::TinyInstalled(result)) => self.tiny_install_finished(result),
+                Ok(_) => {}
                 Err(_) => {
-                    self.lib.loading = false;
-                    self.lib.loading_more = false;
-                    self.busy_message = None;
-                    self.error_message = Some("Background task failed.".into())
+                    self.cleanup_panicked(kind);
+                    self.error_message = Some(format!("{} failed.", kind.label()));
                 }
-                _ => {}
             }
         }
         changed
@@ -553,7 +757,6 @@ impl AppState {
     /// (A ready row reads "Installed" and its click is routed to Uninstall in events.rs.)
     /// Installing never auto-launches; the walkthrough ends on a Launch button.
     pub(super) fn tiny_home_action(&mut self) {
-        self.refresh();
         if !self.tiny_ready() {
             self.begin_tiny_walkthrough(None);
         }

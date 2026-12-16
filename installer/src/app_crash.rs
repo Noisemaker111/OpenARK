@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const TRAIL_MAX: usize = 40;
@@ -22,6 +23,50 @@ static WATCHDOG_SPAWNED: AtomicBool = AtomicBool::new(false);
 static UI_ACTIVE: AtomicBool = AtomicBool::new(false);
 static UI_PAUSED: AtomicBool = AtomicBool::new(false);
 static UI_BEAT_MS: AtomicU64 = AtomicU64::new(0);
+/// Dedicated background writer for `app.log`: `note()` only enqueues on this
+/// channel (unbounded send never waits on disk), so WndProc and the freeze
+/// watchdog never block on file I/O.
+static LOG_TX: OnceLock<mpsc::Sender<String>> = OnceLock::new();
+/// Thread that owns the window (set from `start_ui_watchdog`, called on the
+/// UI thread). Only that thread may pop a blocking crash dialog.
+static UI_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
+
+fn append_log_line(line: &str) {
+    if let Some(p) = log_path() {
+        let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
+        let truncate = std::fs::metadata(&p).is_ok_and(|m| m.len() > LOG_MAX_BYTES);
+        let f = std::fs::OpenOptions::new().create(true).append(!truncate).write(true).truncate(truncate).open(&p);
+        if let Ok(mut f) = f {
+            let _ = writeln!(f, "{line}");
+            let _ = f.flush();
+        }
+    }
+}
+
+fn log_tx() -> &'static mpsc::Sender<String> {
+    LOG_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<String>();
+        let _ = std::thread::Builder::new().name("openark-app-log".into()).spawn(move || {
+            while let Ok(line) = rx.recv() {
+                append_log_line(&line);
+            }
+        });
+        tx
+    })
+}
+
+pub(crate) fn on_ui_thread() -> bool {
+    match UI_THREAD.get() {
+        Some(id) => std::thread::current().id() == *id,
+        // Watchdog not started yet (early startup): treat as UI thread.
+        None => true,
+    }
+}
+
+/// Pure predicate for the panic-hook dialog guard (unit-tested).
+pub(crate) fn may_show_crash_dialog(is_ui: bool) -> bool {
+    is_ui
+}
 
 fn dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK"))
@@ -45,23 +90,18 @@ fn unix_now() -> u64 {
 }
 
 /// One line of what the player did (`click TinyAction on Unlock`). Kept in memory for a crash
-/// report and appended to `app.log` (restarted past 2 MB).
+/// report and handed to the background log writer (restarted past 2 MB there).
+/// Never touches disk on the caller thread, so it cannot freeze WndProc.
 pub fn note(line: impl Into<String>) {
     let line = format!("{} {}", unix_now(), line.into());
-    if let Ok(mut t) = TRAIL.lock() {
+    if let Ok(mut t) = TRAIL.try_lock() {
         if t.len() == TRAIL_MAX {
             t.pop_front();
         }
         t.push_back(line.clone());
     }
-    if let Some(p) = log_path() {
-        let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
-        let truncate = std::fs::metadata(&p).is_ok_and(|m| m.len() > LOG_MAX_BYTES);
-        let f = std::fs::OpenOptions::new().create(true).append(!truncate).write(true).truncate(truncate).open(&p);
-        if let Ok(mut f) = f {
-            let _ = writeln!(f, "{line}");
-        }
-    }
+    // Unbounded channel: send only enqueues in memory, never waits on disk.
+    let _ = log_tx().send(line);
 }
 
 /// Record an app error shown to the player or returned by a task, and wake diagnostics to send at once.
@@ -171,6 +211,7 @@ pub fn pause_ui_watchdog(paused: bool) {
 
 /// Spawn the UI freeze watchdog thread once (GUI mode only, not `--screenshot`).
 pub fn start_ui_watchdog() {
+    let _ = UI_THREAD.set(std::thread::current().id());
     ui_heartbeat();
     UI_ACTIVE.store(true, Relaxed);
     if WATCHDOG_SPAWNED.swap(true, Relaxed) {
@@ -256,6 +297,11 @@ pub fn show_error(body: &str) {
 pub fn show_error(_: &str) {}
 
 fn tell_player(msg: &str) {
+    // A blocking MessageBoxW from a worker/panic thread can deadlock the UI
+    // thread behind it. Off the UI thread we only keep the crash file.
+    if !may_show_crash_dialog(on_ui_thread()) {
+        return;
+    }
     let body = format!(
         "OpenARK hit a bug and has to close.\n\n{msg}\n\nOpen OpenARK again to carry on. {}",
         if crate::diagnostics::enabled() {
@@ -323,6 +369,7 @@ mod native {
             trail: trail(),
         };
         save(&c);
+        // tell_player itself refuses to pop a dialog off the UI thread.
         tell_player(&c.message);
         0 // EXCEPTION_CONTINUE_SEARCH: Windows Error Reporting still records it
     }
@@ -340,6 +387,19 @@ mod tests {
     fn frames_keep_our_code_and_drop_std() {
         let bt = "   0: std::backtrace::Backtrace::force_capture\n   1: ark_patcher::gui::tiny_walkthrough::advance\n             at src\\gui\\tiny_walkthrough.rs:12\n   2: core::ops::function::FnOnce::call_once\n";
         assert_eq!(frames_from(bt), vec!["ark_patcher::gui::tiny_walkthrough::advance".to_string()]);
+    }
+
+    #[test]
+    fn note_never_blocks_and_dialog_only_on_ui_thread() {
+        // Enqueue must return at once (writer thread owns all disk I/O).
+        let t0 = Instant::now();
+        for i in 0..200 {
+            note(format!("probe {i}"));
+        }
+        assert!(t0.elapsed() < Duration::from_secs(2), "note() blocked for {:?}", t0.elapsed());
+        assert!(LOG_TX.get().is_some(), "background writer channel must be live");
+        assert!(may_show_crash_dialog(true));
+        assert!(!may_show_crash_dialog(false));
     }
 
     #[test]

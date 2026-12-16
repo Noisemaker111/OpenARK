@@ -1,5 +1,6 @@
 // events.rs — Window procedure, hit-testing, folder picker, screenshot export, and GUI entrypoint.
 
+use super::library::{Event, JobKind};
 use super::paint::render_window_into_dib;
 use super::*;
 
@@ -80,6 +81,9 @@ fn read_clipboard_text(_hwnd: HWND) -> Option<String> {
 }
 
 const WM_KEYDOWN: u32 = 0x0100;
+const WM_SIZE: u32 = 0x0005;
+const WM_GETMINMAXINFO: u32 = 0x0024;
+const WM_CLOSE: u32 = 0x0010;
 const WM_MOUSEWHEEL: u32 = 0x020A;
 const VK_UP: usize = 0x26;
 const VK_DOWN: usize = 0x28;
@@ -123,7 +127,7 @@ fn observe_ui_state(st: &AppState) {
         static LAST_BUSY: RefCell<Option<String>> = const { RefCell::new(None) };
     }
     LAST_ERR.with(|last| {
-        let mut last = last.borrow_mut();
+        let Ok(mut last) = last.try_borrow_mut() else { return; };
         if *last != st.error_message {
             if let Some(err) = st.error_message.as_deref() {
                 crate::app_crash::note_error("ui", err);
@@ -132,7 +136,7 @@ fn observe_ui_state(st: &AppState) {
         }
     });
     LAST_BUSY.with(|last| {
-        let mut last = last.borrow_mut();
+        let Ok(mut last) = last.try_borrow_mut() else { return; };
         if *last != st.busy_message {
             if let Some(busy) = st.busy_message.as_deref() {
                 crate::app_crash::note(format!("busy {busy}"));
@@ -143,6 +147,21 @@ fn observe_ui_state(st: &AppState) {
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // A panic in any handler must never kill the message loop (or trap the
+    // window open); WM_PAINT additionally guarantees EndPaint below.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wnd_proc_inner(hwnd, msg, wparam, lparam))) {
+        Ok(r) => r,
+        Err(_) => {
+            crate::app_crash::note("wnd_proc panic caught");
+            if msg == WM_CLOSE {
+                DestroyWindow(hwnd);
+            }
+            0
+        }
+    }
+}
+
+unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_JOB_DONE => {
             crate::app_crash::ui_heartbeat();
@@ -169,7 +188,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let changed = STATE.with(|c| {
                 c.try_borrow_mut().ok().is_some_and(|mut b| {
                     b.as_mut().is_some_and(|s| {
-                        let ch = s.poll() | s.tick_game_watch() | s.tick_tiny_walkthrough() || s.check_search_debounce() || s.maybe_load_more();
+                        let ch = s.poll() | s.tick_game_watch() | s.tick_tiny_walkthrough() || s.check_search_debounce() || s.maybe_load_more() || s.maybe_periodic_update_check();
                         observe_ui_state(s);
                         ch
                     })
@@ -233,21 +252,59 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         filtered.push(arg);
                     }
                 }
-                let _ = std::process::Command::new(exe)
+                match std::process::Command::new(exe)
                     .args(filtered)
-                    .env("OPENARK_UPDATED_TO", updated_to)
-                    .spawn();
-                DestroyWindow(hwnd);
+                    .env("OPENARK_UPDATED_TO", updated_to.clone())
+                    .spawn()
+                {
+                    Ok(_) => { DestroyWindow(hwnd); }
+                    Err(e) => {
+                        // Never silently close on a failed relaunch: keep the
+                        // window open and tell the player.
+                        STATE.with(|c| {
+                            if let Ok(mut b) = c.try_borrow_mut() {
+                                if let Some(st) = b.as_mut() {
+                                    st.pending_relaunch = Some(updated_to.clone());
+                                    st.error_message = Some(format!(
+                                        "Update installed, but OpenARK could not restart ({e}). Please reopen OpenARK."
+                                    ));
+                                }
+                            }
+                        });
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                    }
+                }
             }
             0
         }
-        windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE
-            if STATE.with(|c| {
-                c.borrow().as_ref().is_some_and(|s| {
-                    s.busy_message.is_some() || s.tiny_walk.as_ref().is_some_and(|w| w.installing())
-                })
-            }) =>
-        {
+        WM_CLOSE => {
+            // ALWAYS honoured (Alt+F4, X, Taskbar Close): trip every cancel
+            // flag and destroy the window instead of trapping the user
+            // behind a busy/installing state.
+            let (busy, installing) = STATE.with(|c| {
+                c.try_borrow().ok().and_then(|b| {
+                    b.as_ref().map(|s| {
+                        (
+                            s.busy_message.is_some(),
+                            s.tiny_walk.as_ref().is_some_and(|w| w.installing()),
+                        )
+                    })
+                }).unwrap_or((false, false))
+            });
+            if should_honor_close(busy, installing) {
+                STATE.with(|c| {
+                    if let Ok(mut b) = c.try_borrow_mut() {
+                        if let Some(s) = b.as_mut() {
+                            s.closing = true;
+                            s.update_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                            if let Some(w) = s.tiny_walk.as_mut() {
+                                w.progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
+                        }
+                    }
+                });
+                DestroyWindow(hwnd);
+            }
             0
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_ACTIVATEAPP if wparam != 0 => {
@@ -262,7 +319,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         }
         WM_CREATE => {
             let is_shot = STATE.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut() {
+                if let Some(s) = c.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
                     s.lib.hwnd = hwnd as usize;
                     s.screenshot_path.is_some()
                 } else {
@@ -273,6 +330,16 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 crate::app_crash::start_ui_watchdog();
             }
             windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(hwnd, 1, 250, None);
+            if !is_shot {
+                STATE.with(|c| {
+                    if let Ok(mut b) = c.try_borrow_mut() {
+                        if let Some(st) = b.as_mut() {
+                            st.start_startup_sync_job();
+                            st.check_updates(false);
+                        }
+                    }
+                });
+            }
             // Use the native window caption instead of another navigation bar.
             let dark_mode: i32 = 1;
             let _ = DwmSetWindowAttribute(
@@ -297,17 +364,49 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             );
             0
         }
+        WM_SIZE => {
+            let (w_phys, h_phys) = lparam_xy(lparam);
+            let dpi = GetDpiForWindow(hwnd);
+            let dpi = if dpi == 0 { 96 } else { dpi };
+            if w_phys > 0 && h_phys > 0 {
+                STATE.with(|c| {
+                    if let Ok(mut b) = c.try_borrow_mut() {
+                        if let Some(st) = b.as_mut() {
+                            st.view_w = (w_phys as i64 * 96 / dpi as i64) as i32;
+                            st.view_h = (h_phys as i64 * 96 / dpi as i64) as i32;
+                        }
+                    }
+                });
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        WM_GETMINMAXINFO => {
+            let mmi = std::ptr::with_exposed_provenance_mut::<windows_sys::Win32::UI::WindowsAndMessaging::MINMAXINFO>(lparam as usize);
+            if !mmi.is_null() {
+                let dpi = GetDpiForWindow(hwnd);
+                let dpi = if dpi == 0 { 96 } else { dpi };
+                unsafe {
+                    (*mmi).ptMinTrackSize.x = sc(BASE_W, dpi);
+                    (*mmi).ptMinTrackSize.y = sc(BASE_H, dpi);
+                }
+            }
+            0
+        }
         WM_ERASEBKGND => 1,
         WM_DPICHANGED => {
             let new_dpi = (wparam & 0xFFFF) as u32;
             let suggested = lparam as *const RECT;
             if !suggested.is_null() && new_dpi > 0 {
-                let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+                let style = WINDOW_STYLE;
+                let (vw, vh) = STATE.with(|c| {
+                    c.try_borrow().ok().and_then(|b| b.as_ref().map(|st| (st.view_w, st.view_h))).unwrap_or((BASE_W, BASE_H))
+                });
                 let mut r = RECT {
                     left: 0,
                     top: 0,
-                    right: sc(BASE_W, new_dpi),
-                    bottom: sc(BASE_H, new_dpi),
+                    right: sc(vw.max(BASE_W), new_dpi),
+                    bottom: sc(vh.max(BASE_H), new_dpi),
                 };
                 AdjustWindowRectExForDpi(&mut r, style, 0, 0, new_dpi);
                 SetWindowPos(
@@ -324,7 +423,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_SETCURSOR => {
-            let hovered = STATE.with(|cell| cell.borrow().as_ref().and_then(|s| s.hovered));
+            let hovered = STATE.with(|cell| cell.try_borrow().ok().and_then(|b| b.as_ref().and_then(|s| s.hovered)));
             if (lparam & 0xFFFF) == 1 {
                 let cursor = match hovered {
                     Some(ControlId::PasswordInput) | Some(ControlId::Search) => IDC_IBEAM,
@@ -340,20 +439,20 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let (x, y) = lparam_xy(lparam);
             // Scrollbar drag continues even off the thumb.
             let dragging = STATE.with(|cell| {
-                let mut b = cell.borrow_mut();
+                let Ok(mut b) = cell.try_borrow_mut() else { return false };
                 let Some(st) = b.as_mut() else { return false };
                 let Some((_, grab)) = st.lib.scroll_drag else { return false };
                 let total = st.list_total();
-                let Some((thumb_top, thumb_h)) = super::paint::scrollbar_thumb(st.lib.scroll_px, total)
+                let Some((thumb_top, thumb_h)) = super::paint::scrollbar_thumb(st.lib.scroll_px, total, st.list_view_h())
                 else {
                     st.lib.scroll_drag = None;
                     return false;
                 };
                 let _ = thumb_top;
                 let top_logical = logical_y(hwnd, y - grab);
-                let range = (VIEW_H - thumb_h).max(1);
+                let range = (st.list_view_h() - thumb_h).max(1);
                 let frac = ((top_logical - LIST_TOP) as i64 * 1000 / range as i64).clamp(0, 1000);
-                let max_scroll = st.lib.max_scroll(total) as i64;
+                let max_scroll = st.lib.max_scroll(total, st.list_view_h()) as i64;
                 let target = (frac * max_scroll / 1000) as i32;
                 st.scroll_to(target)
             });
@@ -363,7 +462,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             }
             let mut need_track = false;
             let changed = STATE.with(|cell| {
-                let mut b = cell.borrow_mut();
+                let Ok(mut b) = cell.try_borrow_mut() else { return false };
                 let Some(st) = b.as_mut() else { return false };
                 if !st.tracking_mouse_leave {
                     st.tracking_mouse_leave = true;
@@ -393,7 +492,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         }
         WM_MOUSELEAVE => {
             let changed = STATE.with(|cell| {
-                let mut b = cell.borrow_mut();
+                let Ok(mut b) = cell.try_borrow_mut() else { return false };
                 let Some(st) = b.as_mut() else { return false };
                 st.tracking_mouse_leave = false;
                 let had = st.hovered.take().is_some() || st.pressed.take().is_some();
@@ -407,10 +506,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_LBUTTONDOWN => {
             let (x, y) = lparam_xy(lparam);
             STATE.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut() {
+                if let Some(st) = cell.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
                     if hit_test(st, x, y) == Some(ControlId::Scrollbar) {
                         let total = st.list_total();
-                        if let Some((thumb_top, thumb_h)) = super::paint::scrollbar_thumb(st.lib.scroll_px, total) {
+                        if let Some((thumb_top, thumb_h)) = super::paint::scrollbar_thumb(st.lib.scroll_px, total, st.list_view_h()) {
                             let dpi = GetDpiForWindow(hwnd).max(1) as i32;
                             let top_phys = thumb_top * dpi / 96;
                             // Clicking the track centers the thumb there;
@@ -435,7 +534,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             // WM_LBUTTONDBLCLK: double-clicking a server row joins that server.
             let (x, y) = lparam_xy(lparam);
             STATE.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut() {
+                if let Some(st) = cell.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
                     if st.busy_message.is_none() {
                         if let Some(ControlId::SelectServer(i)) = hit_test(st, x, y) {
                             if let Some(server) = st.choices().get(i).cloned() {
@@ -451,7 +550,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_LBUTTONUP => {
             let (x, y) = lparam_xy(lparam);
             let clicked = STATE.with(|cell| {
-                let mut b = cell.borrow_mut();
+                let Ok(mut b) = cell.try_borrow_mut() else { return None };
                 let Some(st) = b.as_mut() else { return None };
                 if st.lib.scroll_drag.take().is_some() {
                     return None;
@@ -488,7 +587,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             });
             // A ready Tiny row reads "Installed" ("Uninstall" on hover): clicking it uninstalls Tiny.
             let clicked = clicked.map(|id| {
-                let tiny_ready = STATE.with(|c| c.borrow().as_ref().is_some_and(|s| s.tiny_ready()));
+                let tiny_ready = STATE.with(|c| c.try_borrow().ok().is_some_and(|b| b.as_ref().is_some_and(|s| s.tiny_ready())));
                 if id == ControlId::TinyAction && tiny_ready {
                     ControlId::StreamAction
                 } else {
@@ -496,11 +595,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 }
             });
             if let Some(id) = clicked {
-                crate::app_crash::note(format!("click {id:?}{}", STATE.with(|c| c.borrow().as_ref().and_then(|s| s.tiny_walk.as_ref().map(|w| format!(" on {:?}", w.step))).unwrap_or_default())));
+                crate::app_crash::note(format!("click {id:?}{}", STATE.with(|c| c.try_borrow().ok().and_then(|b| b.as_ref().and_then(|s| s.tiny_walk.as_ref().map(|w| format!(" on {:?}", w.step)))).unwrap_or_default())));
                 if matches!(id, ControlId::PerfAction | ControlId::StreamAction) {
                     if crate::steam::process_running("ShooterGame.exe") {
                         STATE.with(|c| {
-                            if let Some(s) = c.borrow_mut().as_mut() {
+                            if let Some(s) = c.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
                                 s.error_message = Some("Close ARK before changing the installation.".into());
                             }
                         });
@@ -508,11 +607,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         return 0;
                     }
                     let removing = STATE.with(|c| {
-                        c.borrow().as_ref().is_some_and(|s| match id {
+                        c.try_borrow().ok().is_some_and(|b| b.as_ref().is_some_and(|s| match id {
                             ControlId::PerfAction => s.status.perf_installed,
                             ControlId::StreamAction => s.status.stream_installed,
                             _ => true,
-                        })
+                        }))
                     });
                     if removing {
                         use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -535,7 +634,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     }
                 }
                 STATE.with(|c| {
-                    if let Some(s) = c.borrow_mut().as_mut() {
+                    if let Some(s) = c.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
                         s.notice = None;
                         s.error_message = None;
                     }
@@ -568,7 +667,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     | ControlId::TinyWalkAlt
                     | ControlId::TinyWalkCancel
                     | ControlId::Cancel => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut() {
+                        if let Some(s) = c.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
                             match id {
                                 ControlId::Play => s.start(None),
                                 ControlId::Tab(i) => s.select_tab(i),
@@ -579,8 +678,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 ControlId::TinyAction => s.tiny_home_action(),
                                 ControlId::Refresh => {
                                     s.lib.scroll_px = 0;
-                                    s.refresh();
-                                    s.load_browser()
+                                    s.refresh_status_job(true)
                                 }
                                 ControlId::Scrollbar => {}
                                 ControlId::Option(i) => {
@@ -588,10 +686,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                         s.error_message = Some("Could not save settings.".into())
                                     }
                                 }
-                                ControlId::Diagnostics => match crate::diagnostics::toggle(&s.current_config(), s.game) {
-                                    Ok((on, line)) => (s.lib.diagnostics, s.notice) = (on, Some(line.into())),
-                                    Err(e) => s.error_message = Some(e),
-                                },
+                                ControlId::Diagnostics => {
+                                    let cfg = s.current_config();
+                                    let game = s.game;
+                                    s.busy_message = Some("Switching diagnostics…".into());
+                                    s.push_job(JobKind::DiagnosticsToggle, move || {
+                                        Event::DiagnosticsToggled(crate::diagnostics::toggle(&cfg, game))
+                                    });
+                                }
                                 ControlId::AppUpdate => {
                                     if let Some(cand) = s.available_update.clone() {
                                         s.start_app_update(cand);
@@ -679,9 +781,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     }),
                     ControlId::BrowseFolder => {
                         let title = STATE.with(|c| {
-                            c.borrow()
-                                .as_ref()
-                                .map(|s| format!("Select {} install folder", s.game.display_name()))
+                            c.try_borrow().ok().and_then(|b| b.as_ref().map(|s| format!("Select {} install folder", s.game.display_name())))
                                 .unwrap_or_else(|| "Select ARK install folder".into())
                         });
                         crate::app_crash::pause_ui_watchdog(true);
@@ -689,25 +789,21 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         crate::app_crash::pause_ui_watchdog(false);
                         if let Some(chosen) = picked {
                             STATE.with(|c| {
-                                if let Some(s) = c.borrow_mut().as_mut() {
+                                if let Some(s) = c.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
                                     s.game_dir_override = Some(chosen);
-                                    s.refresh();
-                                    if s.status.game_dir_valid {
-                                        s.error_message = None;
-                                    } else if let Some(err) = s.status.game_dir_error.clone() {
-                                        s.error_message = Some(humanize_error(&err));
-                                    }
+                                    s.error_message = None;
+                                    s.refresh_status_job(false);
                                 }
                             });
                         }
                     }
                     ControlId::PerfAction => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut() {
+                        if let Some(s) = c.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()) {
                             s.toggle_module(PatchModule::Perf);
                         }
                     }),
                     ControlId::StreamAction => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut().filter(|s| s.status.stream_installed) {
+                        if let Some(s) = c.try_borrow_mut().ok().as_mut().and_then(|b| b.as_mut()).filter(|s| s.status.stream_installed) {
                             s.toggle_module(PatchModule::Stream);
                         }
                     }),
@@ -729,8 +825,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             };
             if step != 0 {
                 let moved = STATE.with(|c| {
-                    c.borrow_mut()
+                    c.try_borrow_mut()
+                        .ok()
                         .as_mut()
+                        .and_then(|b| b.as_mut())
                         .is_some_and(|s| s.prompt.is_none() && s.lib.tab != 0 && s.scroll_by(-step))
                 });
                 if moved {
@@ -744,7 +842,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             // row, PageUp/PageDown one viewport, Home/End the extremes;
             // Enter opens the first visible mod; Tab/'/' focus search.
             let handled = STATE.with(|c| {
-                let mut b = c.borrow_mut();
+                let Ok(mut b) = c.try_borrow_mut() else { return false };
                 let Some(st) = b.as_mut() else { return false };
                 if st.prompt.is_some() || st.lib.tab == 0 {
                     return false;
@@ -794,7 +892,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 None
             };
             STATE.with(|c| {
-                let mut c = c.borrow_mut();
+                let Ok(mut c) = c.try_borrow_mut() else { return; };
                 if let Some(st) = c
                     .as_mut()
                     .filter(|s| s.lib.typing && s.prompt.is_none() && s.busy_message.is_none())
@@ -884,8 +982,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             };
 
             let mut finish_screenshot = false;
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             STATE.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut() {
+                if let Ok(mut b) = cell.try_borrow_mut() {
+                    if let Some(st) = b.as_mut() {
+                    if dpi >= 96 { st.view_w = (w as i64 * 96 / dpi as i64) as i32; st.view_h = (h as i64 * 96 / dpi as i64) as i32; }
                     observe_ui_state(st);
                     if let Some(rgba) = render_window_into_dib(hdc, w, h, dpi, st) {
                         if let Some(path) = st.screenshot_path.clone() {
@@ -894,8 +995,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                             finish_screenshot = true;
                         }
                     }
+                    }
                 }
             });
+            }));
 
             EndPaint(hwnd, &ps);
             if finish_screenshot {
@@ -904,6 +1007,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_DESTROY => {
+            STATE.with(|c| {
+                if let Ok(mut b) = c.try_borrow_mut() {
+                    if let Some(st) = b.as_mut() {
+                        st.lib.hwnd = 0;
+                        super::paint::dispose_image_cache(&mut st.lib);
+                    }
+                }
+            });
             crate::app_crash::stop_ui_watchdog();
             PostQuitMessage(0);
             0
@@ -935,7 +1046,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
             if !is_screenshot {
                 crate::diagnostics::spawn_background(state.current_config(), state.game); // idle until Home switch is on
             }
-            *cell.borrow_mut() = Some(state);
+            if let Ok(mut b) = cell.try_borrow_mut() { *b = Some(state); }
         });
 
         let hinst = GetModuleHandleW(std::ptr::null());
@@ -959,7 +1070,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
             return Err("RegisterClassExW failed".into());
         }
 
-        let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        let style = WINDOW_STYLE;
         let mut rect = RECT {
             left: 0,
             top: 0,

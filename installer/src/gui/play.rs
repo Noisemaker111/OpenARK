@@ -1,5 +1,6 @@
 //! Launch a verified patch directly, or dispatch a join to a running ARK over the agent pipe.
 //! Passwords never enter process arguments, logs, or snapshots (Stage 115.4).
+use super::library::Event;
 use super::*;
 use ark_contracts::agent::{AgentRequest, AgentResponse};
 use ark_contracts::join::{InstallMode, JoinSource, JoinStage, StageTiming, JOIN_REQUEST_FILE};
@@ -133,55 +134,60 @@ impl AppState {
     /// Resolve Tiny's recorded stream origin URL synchronously (local receipt read only —
     /// no pre-launch mod sync or `"Joining with Tiny…"` dead screen; `SyncMods` runs once
     /// inside the game with live progress in both app and overlay).
-    pub(super) fn tiny_origin_url(&self) -> Result<String, String> {
-        let root = self
-            .status
-            .stream_dir
-            .as_ref()
-            .filter(|_| self.status.stream_dir_valid)
-            .ok_or_else(|| "Tiny installation unavailable.".to_string())?;
-        let receipt = crate::manifest::StreamInstallReceipt::load(self.game, root)?;
-        let url = receipt.ok_or("Tiny installation unavailable.")?.stream_origin_url;
-        if !url.starts_with("https://") && crate::patcher::parse_steam_origin(&url).is_none() {
-            return Err("Run Tiny Install again to update it.".into());
+    /// Dispatch Play/Join to a background Launch job: the UI thread only
+    /// sets the busy label, so the window stays responsive and closable
+    /// while inspect/find-running/pipe-send (up to 70 s) run off-thread.
+    pub(super) fn dispatch_launch(
+        &mut self,
+        server: Option<Server>,
+        tiny: bool,
+        origin_override: Option<String>,
+        force_tiny_ready: bool,
+    ) {
+        if self.busy_message.is_some() {
+            return;
         }
-        Ok(url)
+        self.busy_message = Some(if server.is_some() { "Joining…".into() } else { "Launching…".into() });
+        self.error_message = None;
+        let ctx = LaunchCtx {
+            status: self.status.clone(),
+            game: self.game,
+            prefs: self.prefs,
+            tiny_ready: force_tiny_ready || self.tiny_ready(),
+            handoff: self.pending_join_handoff.clone(),
+        };
+        let pw = self.password.clone();
+        let server_ev = server.clone();
+        self.push_job(super::library::JobKind::Launch, move || {
+            let origin = match origin_override {
+                Some(u) => Some(u),
+                None if tiny => match tiny_origin_url_ctx(&ctx) {
+                    Ok(u) => Some(u),
+                    Err(e) => return Event::LaunchedJob(Err(e), server_ev),
+                },
+                None => None,
+            };
+            let result = launch_ctx_run(&ctx, server.as_ref(), &pw, origin.as_deref());
+            Event::LaunchedJob(result, server_ev)
+        });
     }
 
-    /// Launch (or pipe-join) using the ready Tiny folder directly, with zero pre-launch
-    /// mod-download stall.
     pub(super) fn start_tiny(&mut self, server: Option<Server>) {
-        let url = match self.tiny_origin_url() {
-            Ok(u) => u,
-            Err(e) => {
-                self.error_message = Some(e);
-                return;
-            }
-        };
-        self.remember_tiny_folder();
-        let mut pw = self.password.clone();
-        let result = self.launch(server.as_ref(), &pw, Some(&url));
-        super::passwords::wipe(&mut pw);
-        match result {
-            Ok(l) => self.launched_with(server.as_ref(), l),
-            Err(e) => self.error_message = Some(e),
-        }
+        self.dispatch_launch(server, true, None, false);
     }
 
     pub(super) fn start(&mut self, server: Option<Server>) {
-        self.refresh();
         self.prefs.skip_intro = ark_contracts::client_options::Options::load().0[ark_contracts::client_options::SPLASH];
         self.notice = None;
         self.error_message = None;
         // Keep prompt/password alive until a launch actually succeeds, so a
         // failure (not installed, Steam closed, ...) leaves the typed password
-        // untouched for an immediate retry.
+        // untouched for an immediate retry. Decisions here use the current
+        // in-memory status only; all heavy pre-work runs in the Launch job.
         let full_ready = self.status.perf_installed
             && self.status.game_dir_valid
             && self.status.integrity_warnings.is_empty();
         if self.prefs.tiny_install || (server.is_some() && !full_ready) {
-            // Tiny: launch immediately when runnable, otherwise walk through Tiny Install
-            // first (a Join continues straight into the server with the same `join_id`).
             if self.tiny_ready() {
                 self.start_tiny(server);
             } else {
@@ -189,13 +195,7 @@ impl AppState {
             }
             return;
         }
-        let mut pw = self.password.clone();
-        let result = self.launch(server.as_ref(), &pw, None);
-        super::passwords::wipe(&mut pw);
-        match result {
-            Ok(l) => self.launched_with(server.as_ref(), l),
-            Err(e) => self.error_message = Some(e),
-        }
+        self.dispatch_launch(server, false, None, false);
     }
 
     /// The saved password for `server`, if remembering is available and one is saved.
@@ -397,7 +397,7 @@ impl AppState {
         }
         let Some(observer) = self.join_observer.as_mut() else { return false };
         let running = crate::steam::process_running("ShooterGame.exe");
-        let exit = self.game_exit.as_ref().and_then(|a| a.lock().ok()).and_then(|g| *g);
+        let exit = self.game_exit.as_ref().and_then(|a| { let g = a.lock().unwrap_or_else(|p| p.into_inner()); *g });
         let snap = observer.poll(crate::game_watch::Poll { running, exit_code: exit }, std::time::Instant::now());
         let was_urgent = self.game_status.as_ref().is_some_and(|prev| {
             prev.snapshot.stuck.is_some() || matches!(prev.snapshot.stage, JoinStage::Failed | JoinStage::Crashed)
@@ -461,175 +461,189 @@ impl AppState {
         self.game_status = Some(snap);
     }
 
-    /// Finds an already-running `ShooterGame.exe` belonging to `preferred_win64` (or the other
-    /// configured OpenARK install). Never probes unrelated installs in unit tests.
-    fn find_running_ark(&self, preferred_win64: &Path) -> Option<(u32, PathBuf)> {
-        let exe = self.game.exe_name();
-        if let Some(&pid) = crate::api::process::pids_in(preferred_win64, exe).first() {
-            return Some((pid, preferred_win64.to_path_buf()));
-        }
-        for other in [
-            crate::api::paths::tiny_win64(&self.status),
-            crate::api::paths::full_win64(&self.status),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if other != preferred_win64 {
-                if let Some(&pid) = crate::api::process::pids_in(&other, exe).first() {
-                    return Some((pid, other));
-                }
+}
+
+/// Everything `launch_ctx_run` needs, owned so it can run on a job thread.
+pub(super) struct LaunchCtx {
+    status: GameStatus,
+    game: Game,
+    prefs: Preferences,
+    tiny_ready: bool,
+    handoff: Option<PendingJoinHandoff>,
+}
+
+pub(super) fn tiny_origin_url_ctx(ctx: &LaunchCtx) -> Result<String, String> {
+    let root = ctx
+        .status
+        .stream_dir
+        .as_ref()
+        .filter(|_| ctx.status.stream_dir_valid)
+        .ok_or_else(|| "Tiny installation unavailable.".to_string())?;
+    let receipt = crate::manifest::StreamInstallReceipt::load(ctx.game, root)?;
+    let url = receipt.ok_or("Tiny installation unavailable.")?.stream_origin_url;
+    if !url.starts_with("https://") && crate::patcher::parse_steam_origin(&url).is_none() {
+        return Err("Run Tiny Install again to update it.".into());
+    }
+    Ok(url)
+}
+
+pub(super) fn find_running_ark_bg(status: &GameStatus, game: Game, preferred_win64: &Path) -> Option<(u32, PathBuf)> {
+    let exe = game.exe_name();
+    if let Some(&pid) = crate::api::process::pids_in(preferred_win64, exe).first() {
+        return Some((pid, preferred_win64.to_path_buf()));
+    }
+    for other in [
+        crate::api::paths::tiny_win64(status),
+        crate::api::paths::full_win64(status),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if other != preferred_win64 {
+            if let Some(&pid) = crate::api::process::pids_in(&other, exe).first() {
+                return Some((pid, other));
             }
         }
-        #[cfg(not(test))]
-        {
-            let pids = crate::api::process::pids_named(exe);
-            if let [pid] = pids.as_slice() {
-                let win64 = crate::api::process::exe_of(*pid)
-                    .and_then(|e| e.parent().map(PathBuf::from))
-                    .unwrap_or_else(|| preferred_win64.to_path_buf());
-                return Some((*pid, win64));
-            }
+    }
+    #[cfg(not(test))]
+    {
+        let pids = crate::api::process::pids_named(exe);
+        if let [pid] = pids.as_slice() {
+            let win64 = crate::api::process::exe_of(*pid)
+                .and_then(|e| e.parent().map(PathBuf::from))
+                .unwrap_or_else(|| preferred_win64.to_path_buf());
+            return Some((*pid, win64));
         }
-        None
+    }
+    None
+}
+
+pub(super) fn launch_ctx_run(
+    ctx: &LaunchCtx,
+    server: Option<&Server>,
+    password: &str,
+    origin: Option<&str>,
+) -> Result<Launched, String> {
+    let tiny = origin.is_some();
+    #[cfg(test)]
+    if ctx.status.perf_installed || ctx.status.stream_installed || ctx.status.steam_running {
+        panic!("test reached a real launch: test state sees an installed game or running Steam");
+    }
+    if !tiny && (!ctx.status.perf_installed || !ctx.status.game_dir_valid) {
+        return Err("Install OpenARK or turn on Tiny Install on Home first.".into());
+    }
+    if tiny && !ctx.tiny_ready {
+        return Err("Tiny installation incomplete.".into());
+    }
+    if !ctx.status.integrity_warnings.is_empty() {
+        return Err("Patch files changed. Check the installation before playing.".into());
+    }
+    let root = if tiny {
+        ctx.status.stream_dir.as_ref()
+    } else {
+        ctx.status.game_dir.as_ref()
+    }
+    .ok_or("Select your ARK folder.")?;
+    let dir = ctx.game.win64_dir(root);
+
+    let now_ms = crate::join_observer::now_unix_ms();
+    let (join_id, started_unix_ms) = match ctx.handoff.as_ref() {
+        Some(h) => (h.join_id.clone(), h.started_unix_ms),
+        None => (crate::join_observer::new_join_id(), now_ms),
+    };
+
+    if let Some((running_pid, running_win64)) = find_running_ark_bg(&ctx.status, ctx.game, &dir) {
+        return match server {
+            Some(s) => join_running_ark_with(
+                running_pid,
+                running_win64,
+                s,
+                password,
+                join_id,
+                started_unix_ms,
+                |pid, req| crate::api::game_agent::send_request(pid, req, 10),
+            ),
+            None => Err("ARK is already running. Close it before launching again.".into()),
+        };
+    }
+    if server.is_none() && crate::steam::process_running("ShooterGame.exe") {
+        return Err("ARK is already running. Close it before launching again.".into());
+    }
+    if !ctx.status.steam_running {
+        if let Some(steam) = ctx
+            .status
+            .steam_root
+            .as_ref()
+            .map(|r| r.join("steam.exe"))
+            .filter(|p| p.is_file())
+        {
+            Command::new(steam).spawn().map_err(|_| "Could not open Steam.")?;
+            return Ok(Launched {
+                note: "Opening Steam. Once signed in, press Launch or Join again.".into(),
+                pid: 0,
+                win64: PathBuf::new(),
+                exit: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                join_id: None,
+                started_unix_ms: None,
+                via_pipe: false,
+            });
+        }
+        return Err("Open Steam and sign in first.".into());
     }
 
-    pub(super) fn launch(
-        &self,
-        server: Option<&Server>,
-        password: &str,
-        origin: Option<&str>,
-    ) -> Result<Launched, String> {
-        let tiny = origin.is_some();
-        // Unit tests must never start Steam or ShooterGame.exe on the dev PC.
-        #[cfg(test)]
-        if self.status.perf_installed || self.status.stream_installed || self.status.steam_running {
-            panic!("test reached a real launch: test state sees an installed game or running Steam");
-        }
-        if !tiny && (!self.status.perf_installed || !self.status.game_dir_valid) {
-            return Err("Install OpenARK or turn on Tiny Install on Home first.".into());
-        }
-        if tiny && !self.tiny_ready() {
-            return Err("Tiny installation incomplete.".into());
-        }
-        if !self.status.integrity_warnings.is_empty() {
-            return Err("Patch files changed. Check the installation before playing.".into());
-        }
-        let root = if tiny {
-            self.status.stream_dir.as_ref()
-        } else {
-            self.status.game_dir.as_ref()
-        }
-        .ok_or("Select your ARK folder.")?;
-        let dir = self.game.win64_dir(root);
-
-        let now_ms = crate::join_observer::now_unix_ms();
-        let (join_id, started_unix_ms) = match self.pending_join_handoff.as_ref() {
-            Some(h) => (h.join_id.clone(), h.started_unix_ms),
-            None => (crate::join_observer::new_join_id(), now_ms),
-        };
-
-        // If ARK is already open: a Join dispatches `AgentRequest::Join` (with `join_id`) over
-        // the agent pipe instead of failing with "ARK is already running".
-        if let Some((running_pid, running_win64)) = self.find_running_ark(&dir) {
-            return match server {
-                Some(s) => join_running_ark_with(
-                    running_pid,
-                    running_win64,
-                    s,
-                    password,
-                    join_id,
-                    started_unix_ms,
-                    |pid, req| crate::api::game_agent::send_request(pid, req, 10),
-                ),
-                None => Err("ARK is already running. Close it before launching again.".into()),
-            };
-        }
-        if server.is_none() && crate::steam::process_running("ShooterGame.exe") {
-            return Err("ARK is already running. Close it before launching again.".into());
-        }
-        if !self.status.steam_running {
-            if let Some(steam) = self
-                .status
-                .steam_root
-                .as_ref()
-                .map(|r| r.join("steam.exe"))
-                .filter(|p| p.is_file())
-            {
-                Command::new(steam).spawn().map_err(|_| "Could not open Steam.")?;
-                return Ok(Launched {
-                    note: "Opening Steam. Once signed in, press Launch or Join again.".into(),
-                    pid: 0,
-                    win64: PathBuf::new(),
-                    exit: std::sync::Arc::new(std::sync::Mutex::new(None)),
-                    join_id: None,
-                    started_unix_ms: None,
-                    via_pipe: false,
-                });
-            }
-            return Err("Open Steam and sign in first.".into());
-        }
-
-        let mut cmd = Command::new(self.game.exe_path(root));
-        cmd.current_dir(&dir);
-        // No auto-update anywhere: the payload updates only when OpenARK itself is updated.
-        cmd.arg("-arkoffline");
-        if let Some(url) = origin {
-            cmd.arg(format!("-arkstream={url}"));
-        }
-        let ticket = match server {
-            Some(s) => {
-                let mut req = crate::api::launch::build_join_request(
-                    join_id.clone(),
-                    JoinSource::AppButton,
-                    s,
-                    password,
-                    started_unix_ms,
-                );
-                let res = crate::api::launch::write_join_request_file(&dir, &req);
-                req.scrub_password();
-                res?
-            }
-            None => None,
-        };
-        // Both passworded and blank-password joins travel in `openark-join-request.json` carrying `join_id`.
-        cmd.args(launcher::launch_args(self.prefs, None));
-        let mut child = cmd.spawn().map_err(|e| format!("ARK could not start. {e}"))?;
-        let pid = child.id();
-        let exit = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let exit_tx = exit.clone();
-        let req_path = dir.join(JOIN_REQUEST_FILE);
-        std::thread::spawn(move || {
-            if let Some(file) = ticket {
-                use std::os::windows::io::AsRawHandle;
-                // Release DELETE_ON_CLOSE as soon as the payload consumes/unlinks the file,
-                // the child exits, or 120 s elapses.
-                let mut waited = 0u32;
-                while waited < 120_000 && req_path.exists() {
-                    let r = unsafe {
-                        windows_sys::Win32::System::Threading::WaitForSingleObject(child.as_raw_handle(), 250)
-                    };
-                    if r == 0 {
-                        break;
-                    }
-                    waited += 250;
-                }
-                drop(file);
-            }
-            if let Ok(status) = child.wait() {
-                if let Ok(mut g) = exit_tx.lock() {
-                    *g = status.code().map(i64::from);
-                }
-            }
-        });
-        Ok(Launched {
-            note: if server.is_some() { JOINING } else { LAUNCHING }.into(),
-            pid,
-            win64: dir,
-            exit,
-            join_id: Some(join_id),
-            started_unix_ms: Some(started_unix_ms),
-            via_pipe: false,
-        })
+    let mut cmd = Command::new(ctx.game.exe_path(root));
+    cmd.current_dir(&dir);
+    if let Some(url) = origin {
+        cmd.arg(format!("-arkstream={url}"));
     }
+    let ticket = match server {
+        Some(s) => {
+            let mut req = crate::api::launch::build_join_request(
+                join_id.clone(),
+                JoinSource::AppButton,
+                s,
+                password,
+                started_unix_ms,
+            );
+            let res = crate::api::launch::write_join_request_file(&dir, &req);
+            req.scrub_password();
+            res?
+        }
+        None => None,
+    };
+    cmd.args(launcher::launch_args(ctx.prefs, None));
+    let mut child = cmd.spawn().map_err(|e| format!("ARK could not start. {e}"))?;
+    let pid = child.id();
+    let exit = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let exit_tx = exit.clone();
+    let req_path = dir.join(JOIN_REQUEST_FILE);
+    std::thread::spawn(move || {
+        if let Some(file) = ticket {
+            use std::os::windows::io::AsRawHandle;
+            let mut waited = 0u32;
+            while waited < 120_000 && req_path.exists() {
+                let r = unsafe {
+                    windows_sys::Win32::System::Threading::WaitForSingleObject(child.as_raw_handle(), 250)
+                };
+                if r == 0 {
+                    break;
+                }
+                waited += 250;
+            }
+            drop(file);
+        }
+        if let Ok(status) = child.wait() {
+            let mut g = exit_tx.lock().unwrap_or_else(|p| p.into_inner());
+            *g = status.code().map(i64::from);
+        }
+    });
+    Ok(Launched {
+        note: if server.is_some() { JOINING } else { LAUNCHING }.into(),
+        pid,
+        win64: dir,
+        exit,
+        join_id: Some(join_id),
+        started_unix_ms: Some(started_unix_ms),
+        via_pipe: false,
+    })
 }

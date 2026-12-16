@@ -13,12 +13,15 @@ pub(super) type ModPageKey = (bool, String, usize);
 /// Rows intersecting the viewport for a pixel scroll offset, widened by one
 /// row above and below. Painting and hit-testing use only this range, so a
 /// 10,000-row list paints the same ~8 rows as a 5-row one.
-pub(super) fn visible_range(scroll_px: i32, total: usize) -> (usize, usize) {
+/// Viewport-aware variant: `view_h` is the logical list height for the
+/// current window size, so taller windows paint more rows.
+pub(super) fn visible_range_vh(scroll_px: i32, total: usize, view_h: i32) -> (usize, usize) {
     if total == 0 {
         return (0, 0);
     }
+    let vh = view_h.max(ROW_H);
     let first = (scroll_px.max(0) / ROW_H) as usize;
-    let last = ((scroll_px.max(0) + VIEW_H - 1) / ROW_H) as usize;
+    let last = ((scroll_px.max(0) + vh - 1) / ROW_H) as usize;
     (first.saturating_sub(1).min(total), (last + 2).min(total))
 }
 
@@ -105,18 +108,18 @@ impl Library {
         n + usize::from(self.tab == 2 && self.loading_more)
     }
 
-    pub(super) fn max_scroll(&self, total: usize) -> i32 {
-        (total as i32 * ROW_H - VIEW_H).max(0)
+    pub(super) fn max_scroll(&self, total: usize, view_h: i32) -> i32 {
+        (total as i32 * ROW_H - view_h.max(0)).max(0)
     }
 
-    pub(super) fn clamp_scroll(&mut self, total: usize) {
+    pub(super) fn clamp_scroll(&mut self, total: usize, view_h: i32) {
         // An empty list mid-load must not wipe a queued scroll offset
         // (e.g. the screenshot proof starts scrolled before rows arrive);
         // the next non-empty paint clamps again.
         if total == 0 {
             return;
         }
-        self.scroll_px = self.scroll_px.clamp(0, self.max_scroll(total));
+        self.scroll_px = self.scroll_px.clamp(0, self.max_scroll(total, view_h));
     }
 }
 
@@ -124,17 +127,34 @@ impl AppState {
     /// Spawn a background job that posts WM_JOB_DONE to the window the
     /// moment it finishes, so the UI thread polls it at once instead of on
     /// the next 250 ms timer tick (the timer stays as a backstop).
-    pub(super) fn push_job(&mut self, fill: impl FnOnce() -> Event + Send + 'static) {
+    pub(super) fn push_job(&mut self, kind: super::library::JobKind, fill: impl FnOnce() -> Event + Send + 'static) {
         let hwnd = self.lib.hwnd;
-        self.lib.jobs.push(std::thread::spawn(move || {
-            let event = fill();
+        self.lib.jobs.push((kind, std::thread::spawn(move || {
+            // A panicking worker must never wedge the UI: convert the panic
+            // into an event and always wake the window.
+            let event = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(fill)) {
+                Ok(ev) => ev,
+                Err(payload) => {
+                    let message = payload
+                        .downcast_ref::<&str>()
+                        .map(|s| s.to_string())
+                        .or_else(|| payload.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "panic".into());
+                    Event::JobPanicked { kind, message }
+                }
+            };
             if hwnd != 0 {
                 unsafe {
                     windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(hwnd as HWND, WM_JOB_DONE, 0, 0);
                 }
             }
             event
-        }));
+        })));
+    }
+
+    /// True when another job of `kind` is still queued/running.
+    pub(super) fn has_pending_kind(&self, kind: super::library::JobKind) -> bool {
+        self.lib.jobs.iter().any(|(k, _)| *k == kind)
     }
 
     /// Total rows in the current long list (for clamping a scroll request).
@@ -148,7 +168,12 @@ impl AppState {
 
     /// One viewport of rows, for PageUp/PageDown.
     pub(super) fn page_step(&self) -> i32 {
-        (VIEW_H / ROW_H) * ROW_H
+        (self.list_view_h() / ROW_H) * ROW_H
+    }
+
+    /// Logical list height for the current window size.
+    pub(super) fn list_view_h(&self) -> i32 {
+        super::list_view_height(self.view_h)
     }
 
     /// Set the pixel scroll offset, clamped to the list, then load more
@@ -156,7 +181,8 @@ impl AppState {
     /// Returns true when the offset actually moved.
     pub(super) fn scroll_to(&mut self, target: i32) -> bool {
         let total = self.list_total();
-        let clamped = target.clamp(0, self.lib.max_scroll(total));
+        let vh = self.list_view_h();
+        let clamped = target.clamp(0, self.lib.max_scroll(total, vh));
         if clamped == self.lib.scroll_px && self.lib.tab != 2 {
             return false;
         }
@@ -224,7 +250,7 @@ impl AppState {
         {
             return false;
         }
-        let last_visible = ((self.lib.scroll_px.max(0) + VIEW_H) / ROW_H) as usize;
+        let last_visible = ((self.lib.scroll_px.max(0) + self.list_view_h()) / ROW_H) as usize;
         if last_visible + 8 < self.lib.mods.len() {
             return false;
         }
@@ -245,7 +271,7 @@ impl AppState {
         let steam = self.status.steam_root.clone();
         let generation = self.lib.generation;
         self.lib.loading_more = true;
-        self.push_job(move || {
+        self.push_job(super::library::JobKind::ModSearch, move || {
             let local = crate::workshop::inventory(game.as_deref(), steam.as_deref());
             Event::Mods(generation, key, crate::workshop::browse_steam(local, &query, next as u32))
         });
