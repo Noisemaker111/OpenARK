@@ -1,0 +1,32 @@
+[workspace]
+
+[package]
+name = "ark-gameplay"
+version = "0.1.0"
+edition = "2024"
+description = "Core native ASE (UE 4.5) C++ gameplay systems verified against ShooterGameServer.pdb: character/dino status & stats, combat/armor/torpor/taming, inventory/items/crafting/engrams, structures/tribes/decay, buffs, and NPC spawners/supply crates"
+
+[dependencies]
+ark-package = { path = "../ark-package" }
+ark-save = { path = "../ark-save" }
+ue-archive = { path = "../ue-archive" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
+
+[lints.rust]
+warnings = "deny"
