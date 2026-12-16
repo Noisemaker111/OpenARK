@@ -500,7 +500,19 @@ pub fn short_class_name(path: &str) -> String {
 fn component_class_for_instance(instance_name: &str) -> Option<&'static str> {
     if instance_name.contains("CharacterStatus") {
         Some("PrimalCharacterStatusComponent")
-    } else if instance_name.contains("InventoryComponent") {
+    } else if instance_name.contains("HierarchicalInstancedStaticMeshComponent") {
+        Some("HierarchicalInstancedStaticMeshComponent")
+    } else if instance_name.contains("InstancedStaticMeshComponent") {
+        Some("InstancedStaticMeshComponent")
+    } else if instance_name.contains("InventoryComponent") || instance_name.contains("PrimalInventory") {
+        Some("PrimalInventoryComponent")
+    } else if instance_name == "Digestion_Inventory"
+        || instance_name == "BaseInventory"
+        || instance_name.ends_with("_Inventory")
+    {
+        // Real Stock instance names on the v361.7 trace (`Digestion_Inventory`,
+        // `BaseInventory`): PrimalInventoryComponent subobjects whose wire
+        // header carries only the instance name.
         Some("PrimalInventoryComponent")
     } else if instance_name.contains("MovementComponent") || instance_name.contains("CharMoveComp") {
         Some("CharacterMovementComponent")
@@ -514,6 +526,10 @@ struct ChannelInfo {
     actor_guid: NetworkGuid,
     /// Canonical root-actor class short name (empty until the spawn bunch is decoded).
     actor_class: String,
+    /// Spawn archetype NetGUID, kept so a class whose path was not yet exported
+    /// at spawn time (empty `actor_class`) can be re-resolved once a later
+    /// export block lands in the cache (Stage 149-C).
+    archetype_guid: NetworkGuid,
 }
 
 /// Native stock parent for a Blueprint class absent from the generated table, by name pattern:
@@ -524,6 +540,21 @@ fn fallback_parent_class(class_name: &str) -> Option<&'static str> {
         Some("ShooterPlayerController")
     } else if class_name.contains("PlayerPawn") {
         Some("ShooterCharacter")
+    } else if class_name.starts_with("SupplyCrate") {
+        Some("PrimalStructureItemContainer_SupplyCrate")
+    } else if class_name.starts_with("MatineeActor") {
+        Some("MatineeActor")
+    } else if class_name.starts_with("DroppedItem") {
+        Some("DroppedItem")
+    } else if class_name.starts_with("Wall_")
+        || class_name.starts_with("Floor_")
+        || class_name.starts_with("Ceiling_")
+        || class_name.starts_with("SimpleBed_")
+        || class_name.starts_with("StandingTorch_")
+    {
+        // Structure Blueprint classes (`Wall_Stone_C`, `Floor_Stone_C`, ...)
+        // inherit the native `APrimalStructure` layout (Stage 149-C).
+        Some("PrimalStructure")
     } else if class_name.starts_with("Weap") {
         Some("ShooterWeapon")
     } else if class_name.contains("Character") && class_name.ends_with("_C") {
@@ -995,6 +1026,7 @@ impl PassiveDecoder {
                         ChannelInfo {
                             actor_guid,
                             actor_class: actor_class.clone(),
+                            archetype_guid: spawn.archetype_guid,
                         },
                     );
                     let mut ev = WireEvent::new(t_ms, dir, "spawn");
@@ -1027,10 +1059,20 @@ impl PassiveDecoder {
             }
         }
 
-        let actor_class = channels
+        let mut actor_class = channels
             .get(&bunch.ch_index)
             .map(|c| c.actor_class.clone())
             .unwrap_or_default();
+        if actor_class.is_empty()
+            && let Some(info) = channels.get(&bunch.ch_index)
+            && info.archetype_guid.is_valid()
+            && let Some(path) = cache.full_path(info.archetype_guid)
+        {
+            actor_class = short_class_name(&path);
+            if let Some(info) = channels.get_mut(&bunch.ch_index) {
+                info.actor_class.clone_from(&actor_class);
+            }
+        }
 
         while r.bits_left() >= 2 {
             let hdr = match dir {
@@ -1998,6 +2040,40 @@ mod tests {
         let c = WireValue::Float(0.0);
         assert!(a.approx_eq(&b, 1e-2), "27.4001 must be within epsilon of 27.4");
         assert!(!a.approx_eq(&c, 1e-2), "0.0 must diverge from 27.4");
+    }
+
+    #[test]
+    fn stage149c_class_resolution_patterns() {
+        // Component instance-name mapping (real Stock v361.7 trace names).
+        assert_eq!(
+            component_class_for_instance("HierarchicalInstancedStaticMeshComponent_1"),
+            Some("HierarchicalInstancedStaticMeshComponent")
+        );
+        assert_eq!(
+            component_class_for_instance("InstancedStaticMeshComponent_0"),
+            Some("InstancedStaticMeshComponent")
+        );
+        assert_eq!(component_class_for_instance("Digestion_Inventory"), Some("PrimalInventoryComponent"));
+        assert_eq!(component_class_for_instance("BaseInventory"), Some("PrimalInventoryComponent"));
+        assert_eq!(
+            component_class_for_instance("PrimalInventoryBP_StandingTorch_C0"),
+            Some("PrimalInventoryComponent")
+        );
+        // Blueprint actor fallback parents.
+        assert_eq!(fallback_parent_class("MatineeActor1_Blueprint_C"), Some("MatineeActor"));
+        assert_eq!(
+            fallback_parent_class("SupplyCrate_Level15_C"),
+            Some("PrimalStructureItemContainer_SupplyCrate")
+        );
+        assert_eq!(fallback_parent_class("Wall_Stone_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("Ceiling_Stone_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("Floor_Stone_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("SimpleBed_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("StandingTorch_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("DroppedItemTorch_C"), Some("DroppedItem"));
+        // Pre-existing patterns unchanged.
+        assert_eq!(fallback_parent_class("WeapMetalPick_C"), Some("ShooterWeapon"));
+        assert_eq!(fallback_parent_class("Dodo_Character_BP_C"), Some("PrimalDinoCharacter"));
     }
 
     #[test]
