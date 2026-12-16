@@ -196,6 +196,28 @@ pub fn owner_pubkey() -> [u8; 32] {
     hex_bytes::<32>(ark_contracts::release::DEFAULT_SIGNING_PUBKEY_HEX).expect("owner key constant is 32 hex bytes")
 }
 
+#[cfg(not(feature = "standalone"))]
+static TEST_PUBKEY_OVERRIDE: std::sync::RwLock<Option<[u8; 32]>> = std::sync::RwLock::new(None);
+
+/// Test-only hook (compiled out of shipping `--features standalone` builds) so offline
+/// integration tests can sign synthetic payload fixtures with a real Ed25519 keypair and
+/// exercise full cryptographic signature verification end-to-end without the private owner key.
+#[cfg(not(feature = "standalone"))]
+#[doc(hidden)]
+pub fn set_test_pubkey_override(pubkey: Option<[u8; 32]>) {
+    *TEST_PUBKEY_OVERRIDE.write().unwrap_or_else(|p| p.into_inner()) = pubkey;
+}
+
+/// Active Ed25519 verifying key: always the baked owner key in shipping (`standalone`) builds,
+/// or the test key registered by offline integration tests.
+pub fn active_pubkey() -> [u8; 32] {
+    #[cfg(not(feature = "standalone"))]
+    if let Some(k) = *TEST_PUBKEY_OVERRIDE.read().unwrap_or_else(|p| p.into_inner()) {
+        return k;
+    }
+    owner_pubkey()
+}
+
 /// Per-user cache of the newest downloaded payload (`<root>/ark-payload/payload-v<N>.*`,
 /// `<root>/ark_symbols.bin`). `OPENARK_PAYLOAD_CACHE` overrides; only the shipped exe
 /// (`standalone`) uses `%LOCALAPPDATA%`, so dev builds and tests never pick up a real cache.

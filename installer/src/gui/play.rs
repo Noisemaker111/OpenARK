@@ -88,9 +88,7 @@ fn pref_path() -> Option<PathBuf> {
 }
 
 pub(super) fn saved_tiny_folder() -> Option<PathBuf> {
-    let path = pref_path()?.with_file_name("tiny-folder.json");
-    let dir: PathBuf = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    dir.is_absolute().then_some(dir)
+    crate::api::paths::saved_tiny_folder()
 }
 impl AppState {
     pub(super) fn remember_tiny_folder(&mut self) {

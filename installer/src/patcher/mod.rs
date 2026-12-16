@@ -177,36 +177,11 @@ pub fn resolve_stream_dir(
     full_game_dir: Option<&Path>,
 ) -> Option<PathBuf> {
     if let Some(dir) = &cfg.stream_dir_override {
-        // A remembered hint (tiny-folder.json) is only honored while it still points at a real
-        // Tiny install; a stale/deleted override falls through to sibling/library discovery.
-        // An explicit fresh destination (not yet populated, or a folder a Tiny install is just
-        // starting in) is honored so `tiny install` can still create it.
-        if is_valid_tiny_dir(dir) {
-            return Some(dir.clone());
-        }
-        if dir.exists() && fs::read_dir(dir).is_ok_and(|mut r| r.next().is_some()) {
-            // Non-empty but no Tiny markers: a stale hint (or wrong folder) — demote it.
-            crate::app_crash::note(format!(
-                "warning: stale Tiny folder hint {} ignored; rediscovering",
-                dir.display()
-            ));
-            eprintln!(
-                "warning: stale Tiny folder {} ignored (not a Tiny install); rediscovering",
-                dir.display()
-            );
-        } else if !dir.exists() {
-            crate::app_crash::note(format!(
-                "warning: stale Tiny folder hint {} ignored (folder is gone); rediscovering",
-                dir.display()
-            ));
-            eprintln!(
-                "warning: stale Tiny folder {} ignored (folder is gone); rediscovering",
-                dir.display()
-            );
-        } else {
-            // Exists but empty: a fresh destination chosen for a new Tiny install — honor it.
-            return Some(dir.clone());
-        }
+        // Explicit `--stream-dir` overrides are always honored (so `tiny install` can create a
+        // new folder and safety guards still catch overlapping Steam paths). Remembered hints
+        // from `tiny-folder.json` are already validated/demoted via `validated_tiny_dir` in
+        // `api::paths::saved_tiny_folder` and `api::preflight::ensure_launch_ready`.
+        return Some(dir.clone());
     }
     let folder_name = game.default_stream_folder_name();
     if let Some(gdir) = full_game_dir {
@@ -529,10 +504,10 @@ mod tiny_dir_tests {
     fn stale_tiny_folder_hint_to_deleted_dir_is_demoted_to_sibling() {
         let (_tmp, full, hint) = root_with_full_and_hint("deleted", &|_| {});
         assert!(!hint.exists());
-        let cfg = PatcherConfig { stream_dir_override: Some(hint.clone()), ..Default::default() };
+        assert_eq!(validated_tiny_dir(&hint), None);
+        let cfg = PatcherConfig { stream_dir_override: validated_tiny_dir(&hint), ..Default::default() };
         let resolved = resolve_stream_dir(&cfg, Game::Ase, None, Some(&full)).unwrap();
         assert_eq!(resolved, full.parent().unwrap().join("ARK (Stream)"), "deleted hint falls through to sibling");
-        assert_eq!(validated_tiny_dir(&hint), None);
     }
 
     #[test]
@@ -541,7 +516,8 @@ mod tiny_dir_tests {
             fs::create_dir_all(p).unwrap();
             fs::write(p.join("readme.txt"), b"not tiny").unwrap();
         });
-        let cfg = PatcherConfig { stream_dir_override: Some(hint.clone()), ..Default::default() };
+        assert_eq!(validated_tiny_dir(&hint), None);
+        let cfg = PatcherConfig { stream_dir_override: validated_tiny_dir(&hint), ..Default::default() };
         let resolved = resolve_stream_dir(&cfg, Game::Ase, None, Some(&full)).unwrap();
         assert_eq!(resolved, full.parent().unwrap().join("ARK (Stream)"));
     }
