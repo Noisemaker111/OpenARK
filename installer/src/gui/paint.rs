@@ -168,6 +168,50 @@ fn draw_button(
     }
 }
 
+
+/// Bounded LRU of decoded GDI+ images keyed by path, so WM_PAINT never
+/// re-reads/decodes a file from disk on every frame. Pointers are stored
+/// as usize and disposed only on eviction or window destroy.
+const IMAGE_CACHE_MAX: usize = 32;
+
+pub(super) fn cached_image(lib: &mut Library, path: &Path) -> usize {
+    if let Some(ptr) = lib.image_cache.get(path) {
+        return *ptr;
+    }
+    use windows_sys::Win32::Graphics::GdiPlus::{GdipLoadImageFromFile, GpImage};
+    let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut img: *mut GpImage = std::ptr::null_mut();
+    let ptr = unsafe {
+        if GdipLoadImageFromFile(wide_path.as_ptr(), &mut img) != 0 || img.is_null() {
+            return 0;
+        }
+        img as usize
+    };
+    if lib.image_cache.len() >= IMAGE_CACHE_MAX {
+        if let Some(old) = lib.image_cache_order.first().cloned() {
+            lib.image_cache_order.remove(0);
+            if let Some(old_ptr) = lib.image_cache.remove(&old) {
+                unsafe {
+                    windows_sys::Win32::Graphics::GdiPlus::GdipDisposeImage(std::ptr::with_exposed_provenance_mut(old_ptr));
+                }
+            }
+        }
+    }
+    lib.image_cache.insert(path.to_path_buf(), ptr);
+    lib.image_cache_order.push(path.to_path_buf());
+    ptr
+}
+
+pub(super) fn dispose_image_cache(lib: &mut Library) {
+    use windows_sys::Win32::Graphics::GdiPlus::GdipDisposeImage;
+    for (_, ptr) in lib.image_cache.drain() {
+        if ptr != 0 {
+            unsafe { GdipDisposeImage(std::ptr::with_exposed_provenance_mut(ptr)) };
+        }
+    }
+    lib.image_cache_order.clear();
+}
+
 pub(super) fn render_window_into_dib(
     hdc_target: HDC,
     width: i32,
@@ -303,7 +347,7 @@ fn tiny_button_label(ready: bool, installing: bool, hot: bool) -> &'static str {
 }
 
 fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bool, bits: *mut u8, header_len: usize) {
-    use windows_sys::Win32::Graphics::GdiPlus::{GdipDisposeImage, GdipDrawImageRectI, GdipLoadImageFromFile};
+    use windows_sys::Win32::Graphics::GdiPlus::GdipDrawImageRectI;
     let s = |v| sc(v, dpi);
     let large = create_font_px(dpi, 37, false);
     let section = create_font_px(dpi, 18, true);
@@ -311,6 +355,12 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     let body = create_font_px(dpi, 14, false);
     let small = create_font_px(dpi, 13, false);
     state.hit_rects.clear();
+    // Responsive layout: everything below derives from the live logical
+    // window size instead of the fixed BASE_W x BASE_H constants.
+    let vw = state.view_w.max(320);
+    let vh = state.view_h.max(360);
+    let lb = list_bottom(vh);
+    let footer_y = vh - 48;
     let mut g = std::ptr::null_mut();
     unsafe {
         GdipCreateFromHDC(hdc, &mut g);
@@ -319,15 +369,13 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         fill_rect(g, 0, 0, w, h, BG);
         if !cached {
             fill_rect(g, 0, 0, w, s(BANNER), 0xff194554);
-            if let Some(file) = state.artwork.as_ref() {
-                let mut img = std::ptr::null_mut();
-                let path: Vec<_> = file.as_os_str().encode_wide().chain(Some(0)).collect();
-                if GdipLoadImageFromFile(path.as_ptr(), &mut img) == 0 {
-                    GdipDrawImageRectI(g, img, 0, 0, w, s(BANNER));
-                    GdipDisposeImage(img);
+            if let Some(file) = state.artwork.clone() {
+                let img = cached_image(&mut state.lib, &file);
+                if img != 0 {
+                    GdipDrawImageRectI(g, std::ptr::with_exposed_provenance_mut(img), 0, 0, w, s(BANNER));
                 }
             }
-            for x in 0..BASE_W {
+            for x in 0..vw {
                 let alpha = (250 - x * 3 / 4).max(12) as u32;
                 fill_rect(g, s(x), 0, s(x + 1) - s(x), s(BANNER), (alpha << 24) | 0x061821);
             }
@@ -350,7 +398,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     let tiny_busy = state.tiny_walk.as_ref().is_some_and(|w| w.installing());
     let rows = state.choices();
     let list_total = state.list_total();
-    state.lib.clamp_scroll(list_total);
+    state.lib.clamp_scroll(list_total, list_view_height(vh));
     let tab = state.lib.tab;
     let busy = state.busy_message.is_some();
     // Precomputed for the button closure so it never captures all of `state`.
@@ -560,17 +608,10 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     if !cached {
         label(large, INK, 22, 25, 112, 48, "OPEN");
         unsafe {
-            let mut img = std::ptr::null_mut();
-            if let Some(p) = state
-                .artwork
-                .as_ref()
-                .and_then(|p| p.parent())
-                .map(|p| p.join("logo.png"))
-                .filter(|p| GdipLoadImageFromFile(wide(&p.to_string_lossy()).as_ptr(), &mut img) == 0)
-            {
-                let _ = p;
-                GdipDrawImageRectI(g, img, s(125), s(4), s(118), s(92));
-                GdipDisposeImage(img);
+            let logo = state.artwork.as_ref().and_then(|p| p.parent()).map(|p| p.join("logo.png"));
+            let img = logo.as_ref().map(|p| cached_image(&mut state.lib, p)).unwrap_or(0);
+            if img != 0 {
+                GdipDrawImageRectI(g, std::ptr::with_exposed_provenance_mut(img), s(125), s(4), s(118), s(92));
             } else {
                 label(large, CYAN, 130, 25, 120, 48, "ARK")
             }
@@ -587,13 +628,15 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             state.lib.header.extend_from_slice(pixels)
         }
     }
-    let lib = &state.lib;
+    let selected_server_pre = state.lib.selected_server.clone();
+    let lib = &mut state.lib;
+    let tab_w = ((vw - 32) / 3).max(80);
     for (i, t) in ["Home", "Servers", "Mods"].iter().enumerate() {
         button(
             ControlId::Tab(i as u8),
-            16 + i as i32 * 176,
+            16 + i as i32 * tab_w,
             108,
-            176,
+            tab_w,
             39,
             t,
             false,
@@ -606,7 +649,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
 
     if let Some(walk) = &state.tiny_walk {
         // The Tiny walkthrough replaces the page (and any open join prompt) until it ends.
-        walkthrough::paint(g, hdc, dpi, walk, section, bold, body, small, &mut button);
+        walkthrough::paint(g, hdc, dpi, walk, section, bold, body, small, vw, vh, &mut button);
     } else if let Some(server) = &state.prompt {
         // Clone the rows we need so we can borrow state freely below.
         let server = server.clone();
@@ -628,16 +671,16 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         } else {
             "Enter to join  ·  Ctrl+V to paste  ·  Leave blank if none"
         };
-        label(section, INK, 24, 194, 315, 34, &server.name);
-        label(body, CYAN, 354, 194, 182, 34, &map);
-        label(small, MUTED, 24, 228, 512, 22, &subtitle);
-        label(body, INK, 24, 264, 510, 24, "Server password");
+        label(section, INK, 24, 194, vw - 218, 34, &server.name);
+        label(body, CYAN, vw - 206, 194, 182, 34, &map);
+        label(small, MUTED, 24, 228, vw - 48, 22, &subtitle);
+        label(body, INK, 24, 264, vw - 50, 24, "Server password");
         // Password input box: real border, fill, hover/focus states, caret, tail-fit.
         let input_rect = HitRect {
             id: ControlId::PasswordInput,
             x: s(24),
             y: s(294),
-            w: s(422),
+            w: s(vw - 138),
             h: s(44),
             enabled: !busy,
         };
@@ -666,14 +709,14 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                     id: ControlId::PasswordInput,
                     x: s(34),
                     y: s(302),
-                    w: s(402),
+                    w: s(vw - 158),
                     h: s(28),
                     enabled: true,
                 };
                 fill_round_rect(g, sel.x, sel.y, sel.w, sel.h, s(4) as f32, 0xff235666);
             }
         }
-        button(ControlId::PasswordInput, 24, 294, 422, 44, "", false, true);
+        button(ControlId::PasswordInput, 24, 294, vw - 138, 44, "", false, true);
         if state.password.is_empty() {
             if state.password_focused {
                 label(body, CYAN, 34, 294, 6, 44, "│");
@@ -683,7 +726,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                 0xff6f8f99,
                 if state.password_focused { 40 } else { 36 },
                 294,
-                398,
+                vw - 162,
                 44,
                 "Enter server password",
             );
@@ -693,17 +736,17 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             } else {
                 "•".repeat(state.password.chars().count())
             };
-            let shown = tail_fit(hdc, body, &raw, s(390));
+            let shown = tail_fit(hdc, body, &raw, s(vw - 170));
             let shown = if state.password_focused {
                 format!("{shown}│")
             } else {
                 shown
             };
-            label(body, if state.password_visible { INK } else { CYAN }, 36, 294, 398, 44, &shown);
+            label(body, if state.password_visible { INK } else { CYAN }, 36, 294, vw - 162, 44, &shown);
         }
         button(
             ControlId::TogglePassword,
-            454,
+            vw - 106,
             294,
             82,
             44,
@@ -722,12 +765,12 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             true,
         );
         if state.password_saved {
-            button(ControlId::ForgetPassword, 470, 348, 66, 30, "Forget", false, true);
+            button(ControlId::ForgetPassword, vw - 90, 348, 66, 30, "Forget", false, true);
         }
         // Join is ALWAYS enabled, even with an empty password (blank = no password).
         button(ControlId::Join, 24, 390, 156, 44, "Join", true, true);
         button(ControlId::Cancel, 192, 390, 120, 44, "Cancel", false, true);
-        label(small, MUTED, 24, 446, 512, 24, hint);
+        label(small, MUTED, 24, 446, vw - 48, 24, hint);
     } else if tab == 0 {
         let action = ControlId::Play;
         let secondary = if tiny && st.stream_installed {
@@ -745,7 +788,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             action,
             24,
             167,
-            if secondary.is_some() { 332 } else { 512 },
+            if secondary.is_some() { vw - 228 } else { vw - 48 },
             51,
             if tiny && !st.stream_installed {
                 "Install Tiny"
@@ -756,17 +799,17 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             tiny || verified,
         );
         if let Some((id, name, enable)) = secondary {
-            button(id, 368, 167, 168, 51, name, false, enable);
+            button(id, vw - 192, 167, 168, 51, name, false, enable);
         }
-        label(section, INK, 24, 238, 370, 28, "Game settings");
+        label(section, INK, 24, 238, vw - 190, 28, "Game settings");
         unsafe {
-            fill_round_rect(g, s(24), s(277), s(512), s(48), s(9) as f32, 0xff112b35);
+            fill_round_rect(g, s(24), s(277), s(vw - 48), s(48), s(9) as f32, 0xff112b35);
         }
         label(bold, INK, 38, 277, 260, 48, "Tiny Install");
-        button(ControlId::Tiny, 462, 277, 60, 48, "", tiny, true);
+        button(ControlId::Tiny, vw - 98, 277, 60, 48, "", tiny, true);
         button(
             ControlId::TinyAction,
-            332,
+            vw - 228,
             283,
             118,
             36,
@@ -774,35 +817,38 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             true,
             true,
         );
+        let col_step = ((vw - 52) / 2 + 14).max(180);
         for (i, (name, _)) in ark_contracts::client_options::OPTIONS.iter().enumerate() {
-            let x = 26 + (i % 2) as i32 * 268;
+            let x = 26 + (i % 2) as i32 * col_step;
             let y = 339 + (i / 2) as i32 * 47;
-            label(body, INK, x, y, 189, 38, name);
-            button(ControlId::Option(i), x, y, 239, 38, "", lib.options.0[i], true);
+            label(body, INK, x, y, col_step - 79, 38, name);
+            button(ControlId::Option(i), x, y, col_step - 29, 38, "", lib.options.0[i], true);
         }
         // Next free grid cell after the options (9 options -> row 5, right column).
         let n = ark_contracts::client_options::OPTIONS.len();
-        let (dx, dy) = (26 + (n % 2) as i32 * 268, 339 + (n / 2) as i32 * 47);
-        label(body, INK, dx, dy, 189, 38, "Send diagnostics");
-        button(ControlId::Diagnostics, dx, dy, 239, 38, "", lib.diagnostics, true);
+        let (dx, dy) = (26 + (n % 2) as i32 * col_step, 339 + (n / 2) as i32 * 47);
+        label(body, INK, dx, dy, col_step - 79, 38, "Send diagnostics");
+        button(ControlId::Diagnostics, dx, dy, col_step - 29, 38, "", lib.diagnostics, true);
         unsafe {
-            fill_rect(g, s(24), s(576), s(512), s(1), 0xff223b46);
+            fill_rect(g, s(24), s(lb + 32), s(vw - 48), s(1), 0xff223b46);
         }
         let version = crate::releases::display_version(crate::releases::VERSION);
         unsafe {
             draw_text_line(
                 hdc, small, MUTED, &format!("OpenARK  {version}"),
-                s(200), s(582), s(160), s(38), true,
+                s(200), s(footer_y), s(160), s(38), true,
             );
         }
     } else {
         let hovered = state.hovered;
-        let selected_server = state.lib.selected_server.clone();
+        let selected_server = selected_server_pre.clone();
         browser::paint(
             g,
             hdc,
             dpi,
             lib,
+            vw,
+            vh,
             &rows,
             verified || tiny,
             bold,
@@ -822,7 +868,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
     button(
         ControlId::AppUpdate,
         24,
-        582,
+        footer_y,
         168,
         38,
         &update_label,
@@ -848,11 +894,11 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
         state.needs_steam_restart,
     );
     let (msg_x, msg_y, msg_w) = if tab == 0 && state.prompt.is_none() {
-        (24, 529, 517)
+        (24, lb - 15, vw - 43)
     } else if has_update_btn {
-        (204, 585, 336)
+        (204, vh - 45, (vw - 224).max(80))
     } else {
-        (24, 585, 517)
+        (24, vh - 45, vw - 43)
     };
     unsafe {
         draw_text_wrapped(

@@ -262,6 +262,8 @@ pub(super) struct Walkthrough {
     key_cache: Option<(Option<(SystemTime, u64)>, bool)>,
     /// Last progress painted, so the timer repaints only on change.
     painted: (u64, u64, bool),
+    /// Waste: Steam observe/copy throttled (250ms timer is only a backstop).
+    last_steam_poll: Instant,
 }
 
 impl Walkthrough {
@@ -289,6 +291,7 @@ impl Walkthrough {
             last: None,
             key_cache: None,
             painted: (0, 0, false),
+            last_steam_poll: now - Duration::from_secs(2),
         }
     }
 
@@ -704,9 +707,16 @@ fn open_steam(url: &str) {
 impl AppState {
     /// Home Tiny Install, or Join while Tiny is off/not ready: start the walkthrough.
     pub(super) fn begin_tiny_walkthrough(&mut self, join: Option<Server>) {
-        self.refresh();
+        // No blocking refresh: current in-memory status (kept fresh by the
+        // background StatusRefresh job) decides, so the click never stalls.
         self.notice = None;
         self.error_message = None;
+        // Cheap synchronous guard (no refresh): Tiny must live in its own
+        // folder, never the plain game folder the user just picked.
+        if self.stream_dir_override.is_some() && self.stream_dir_override == self.game_dir_override {
+            self.error_message = Some("Can't create a separate Tiny folder. Check your Steam library.".into());
+            return;
+        }
         let Some(tiny) = self.status.stream_dir.clone().filter(|_| self.status.stream_dir_valid) else {
             self.error_message = Some("Can't create a separate Tiny folder. Check your Steam library.".into());
             return;
@@ -772,7 +782,7 @@ impl AppState {
         };
         cfg.stream_dir_override = Some(walk.tiny.clone());
         let (steam, tiny, progress) = (walk.steam.clone(), walk.tiny.clone(), walk.progress.clone());
-        self.push_job(move || {
+        self.push_job(super::library::JobKind::TinyInstall, move || {
             Event::TinyInstalled(install_job(cfg, game, steam, tiny, gid, from_local, progress))
         });
     }
@@ -782,6 +792,12 @@ impl AppState {
         let Some(walk) = self.tiny_walk.as_mut() else { return false };
         match walk.step {
             Step::Unlock | Step::StopDownload => {
+                // Throttled: manifest copy + observe are disk walks; at the
+                // 250 ms timer cadence they must not stall every paint.
+                if walk.last_steam_poll.elapsed() < Duration::from_secs(1) {
+                    return false;
+                }
+                walk.last_steam_poll = Instant::now();
                 // Copy manifests the moment Steam writes them: step 2 deletes Steam's copies.
                 if let Err(e) = copy_manifests(&walk.steam, &walk.tiny) {
                     crate::app_crash::note(format!("tiny step failed: {e}"));
@@ -824,6 +840,10 @@ impl AppState {
                 changed
             }
             Step::FreeSpace { .. } => {
+                if walk.last_steam_poll.elapsed() < Duration::from_secs(1) {
+                    return false;
+                }
+                walk.last_steam_poll = Instant::now();
                 // Path A: say so when the player's optional Steam uninstall is done.
                 let snap = walk.observe();
                 let Some(next) = advance(&walk.step, &snap) else { return false };
@@ -906,7 +926,7 @@ impl AppState {
     /// Step 3 finished (job result).
     pub(super) fn tiny_install_finished(&mut self, result: Result<String, String>) {
         self.busy_message = None;
-        self.refresh();
+        self.refresh_status_job(false);
         if self.tiny_walk.is_none() {
             // Cancelled while the job was running.
             if result.is_ok() {
@@ -942,16 +962,9 @@ impl AppState {
                             }],
                         });
                         self.tiny_walk = None;
-                        let mut password = self.password.clone();
-                        let res = self.launch(Some(&server), &password, Some(&url));
-                        super::passwords::wipe(&mut password);
-                        match res {
-                            Ok(l) => self.launched_with(Some(&server), l),
-                            Err(e) => {
-                                self.pending_join_handoff = None;
-                                self.error_message = Some(e);
-                            }
-                        }
+                        // Background Launch job (pipe send included); on
+                        // failure the prompt/password stay for a retry.
+                        self.dispatch_launch(Some(server), true, Some(url), true);
                     }
                     None => {
                         let from_local = matches!(walk.step, Step::Install { from_local: true, .. });

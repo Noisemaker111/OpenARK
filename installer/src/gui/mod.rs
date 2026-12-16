@@ -39,8 +39,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, LoadCursorW,
     PostQuitMessage, RegisterClassExW, SetCursor, SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW,
     IDC_HAND, IDC_IBEAM, MSG, SW_SHOW, SW_SHOWNOACTIVATE, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX,
-    WS_SYSMENU,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 
 mod library;
@@ -70,6 +70,35 @@ pub(super) const LIST_BOTTOM: i32 = 544;
 pub(super) const VIEW_H: i32 = LIST_BOTTOM - LIST_TOP;
 pub(super) const SCROLLBAR_X: i32 = 546;
 pub(super) const SCROLLBAR_W: i32 = 8;
+/// Resizable window style used at creation and on DPI change.
+pub(super) const WINDOW_STYLE: u32 =
+    WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME | WS_MAXIMIZEBOX;
+/// Logical px below the list where the footer starts (630 - 544 = 86).
+pub(super) const FOOTER_RESERVE: i32 = 86;
+/// Logical list bottom for a window `view_h` tall.
+pub(super) fn list_bottom(view_h: i32) -> i32 {
+    (view_h - FOOTER_RESERVE).max(LIST_TOP + ROW_H)
+}
+/// Logical list viewport height for a window `view_h` tall.
+pub(super) fn list_view_height(view_h: i32) -> i32 {
+    (list_bottom(view_h) - LIST_TOP).max(ROW_H)
+}
+/// Scrollbar track x (logical) for a window `view_w` wide.
+pub(super) fn scrollbar_x(view_w: i32) -> i32 {
+    (view_w - 14).max(SCROLLBAR_X - 200)
+}
+/// WM_CLOSE is ALWAYS honoured (Alt+F4 / X / Taskbar Close), even while
+/// busy or installing: cancel flags are tripped instead of trapping the user.
+pub(super) fn should_honor_close(_busy: bool, _installing: bool) -> bool {
+    true
+}
+/// Proportional column boundary when the window widens/narrows.
+pub(super) fn scale_col(boundary: i32, view_w: i32) -> i32 {
+    if view_w <= 0 || BASE_W <= 0 {
+        return boundary;
+    }
+    boundary * view_w / BASE_W
+}
 /// Posted by job threads as soon as they finish, so results paint at once
 /// instead of waiting for the next 250 ms WM_TIMER poll (kept as a backstop).
 pub(super) const WM_JOB_DONE: u32 = 0x0400 + 42;
@@ -182,6 +211,13 @@ struct AppState {
     game_status: Option<crate::join_observer::ObservedStatus>,
     /// Carried from `SetupTiny` into `LaunchGame` so both stages share one `join_id`.
     pending_join_handoff: Option<play::PendingJoinHandoff>,
+    /// Current logical (96-DPI) client size; updated on WM_SIZE.
+    view_w: i32,
+    view_h: i32,
+    /// Set on WM_CLOSE: the window is going away no matter what is running.
+    closing: bool,
+    /// Tripped on WM_CLOSE so cooperative background work can stop.
+    update_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -229,6 +265,10 @@ impl AppState {
             game_exit: None,
             game_status: None,
             pending_join_handoff: None,
+            view_w: BASE_W,
+            view_h: BASE_H,
+            closing: false,
+            update_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         state.refresh();
         state.prefs = state.read_preferences();
@@ -271,101 +311,13 @@ impl AppState {
                 state.screenshot_game_status(&which);
             }
         }
-        if state.screenshot_path.is_none() {
-            state.sync_installed_payload();
-            state.check_updates(false);
-        }
+        // Startup payload sync + update check run in a background job from
+        // WM_CREATE (events.rs) so the window paints immediately.
         state
     }
 
     pub(super) fn tiny_ready(&self) -> bool {
         self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready)
-    }
-
-    /// After the player presses Update, the new OpenARK.exe (or a payload-only download, see
-    /// `payload_release`) brings a newer payload: bring every installed copy (full and Tiny) up
-    /// to it, only while ARK is closed. "Installed" is the older of the loader's active payload
-    /// and the one the receipt owns, so a payload dropped live into a running game gets a clean
-    /// reinstall (receipt, `ark_symbols.bin`) on the next start. With ARK running, the new exe
-    /// sends its payload to the game instead (live swap, `payload_release::live_drop`), so the
-    /// Update button reaches a player mid-session without a restart.
-    fn sync_installed_payload(&mut self) {
-        if crate::steam::process_running("ShooterGame.exe") {
-            if let Ok((src, code, sha)) = crate::payload_release::bundled_for_live(self.payload_dir_override.as_deref()) {
-                let targets = crate::payload_release::install_targets(&self.status);
-                let sent = crate::payload_release::live_drop(&src, code, &sha, &targets);
-                if sent.iter().any(|d| d.sent) {
-                    let label = ark_contracts::release::version_label(code);
-                    self.notice = Some(format!("Game fixes {label} sent to the running ARK; they apply within seconds."));
-                }
-            }
-            return;
-        }
-        self.sync_tiny_payload();
-        if self.status.perf_installed
-            && self.status.game_dir_valid
-            && self.status.payloads.perf_ready
-            && !crate::steam::process_running("ShooterGame.exe")
-        {
-            let bundled = crate::payloads::bundled_payload_version(self.payload_dir_override.as_deref());
-            let installed = self.status.game_dir.as_ref().and_then(|d| {
-                let active =
-                    crate::payloads::validate_installed_loader_state(&self.game.win64_dir(d).join("ark-payload")).ok()?;
-                let owned = crate::manifest::PatcherReceipt::load(self.game, d)
-                    .ok()
-                    .flatten()
-                    .and_then(|r| crate::payloads::receipt_payload_version(r.files.keys()));
-                Some(owned.map_or(active, |o| o.min(active)))
-            });
-            if let (Some(bundled), Some(installed)) = (bundled, installed) {
-                if bundled > installed {
-                    let _ = install_modules(&self.current_config(), self.game, &[PatchModule::Perf]);
-                    self.refresh();
-                }
-            }
-        }
-    }
-
-    /// Also replaces a same-version payload with other bytes: `openark dev` signs local builds
-    /// as the next release's code, so the real release N must still replace dev build N.
-    fn sync_tiny_payload(&mut self) {
-        if !self.status.stream_installed || crate::steam::process_running("ShooterGame.exe") {
-            return;
-        }
-        let manifest_sha = |path: &Path| {
-            let raw = std::fs::read(path).ok()?;
-            let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
-            v["sha256"].as_str().map(|s| s.trim().to_ascii_lowercase())
-        };
-        let roots = crate::payloads::payload_search_roots(self.payload_dir_override.as_deref());
-        let bundled = crate::payloads::find_signed_ase_payload_bundle(&roots)
-            .ok()
-            .flatten()
-            .map(|b| (b.version, manifest_sha(&b.manifest_source)));
-        let installed = crate::api::paths::tiny_win64(&self.status).and_then(|w| {
-            let v = crate::api::paths::active_payload_version(&w)?;
-            let sha = manifest_sha(&w.join("ark-payload").join(format!("payload-v{v}.manifest.json")));
-            let owned = self.status.stream_dir.as_deref().and_then(|d| {
-                let r = crate::manifest::StreamInstallReceipt::load(self.game, d).ok().flatten()?;
-                crate::payloads::receipt_payload_version(r.files.keys())
-            });
-            // Receipt behind the live-dropped payload: report the receipt's version so it reinstalls.
-            Some(match owned {
-                Some(o) if o < v => (o, None),
-                _ => (v, sha),
-            })
-        });
-        if let (Some(bundled), Some(installed)) = (bundled, installed) {
-            if tiny_payload_behind(&bundled, &installed) {
-                let mut cfg = self.current_config();
-                cfg.stream_dir_override = self.status.stream_dir.clone();
-                cfg.stream_origin_url = crate::api::paths::tiny_origin(&self.status);
-                if let Err(e) = install_modules(&cfg, self.game, &[PatchModule::Stream]) {
-                    self.error_message = Some(humanize_error(&e));
-                }
-                self.refresh();
-            }
-        }
     }
 
     fn current_config(&self) -> PatcherConfig {
@@ -499,29 +451,118 @@ impl AppState {
     }
 
     pub(super) fn toggle_module(&mut self, module: PatchModule) {
+        if self.busy_message.is_some() {
+            return;
+        }
         let installed = match module {
             PatchModule::Perf => self.status.perf_installed,
             PatchModule::Stream => self.status.stream_installed,
         };
+        self.busy_message = Some(if installed { "Removing…".into() } else { "Installing…".into() });
+        self.error_message = None;
         let cfg = self.current_config();
-        let res = if installed {
-            uninstall_modules(&cfg, self.game, &[module])
-        } else {
-            install_modules(&cfg, self.game, &[module])
-        };
-        match res {
-            Ok(rep) => {
-                self.error_message = None;
-                self.needs_steam_restart = rep.steam_running_warning;
-                self.refresh();
+        let game = self.game;
+        self.push_job(library::JobKind::ModuleToggle, move || {
+            let res = if installed {
+                uninstall_modules(&cfg, game, &[module])
+            } else {
+                install_modules(&cfg, game, &[module])
+            };
+            library::Event::ModuleToggled(res.map(|rep| rep.steam_running_warning).map_err(|e| e))
+        });
+    }
+}
+
+/// Startup payload sync on a background thread: live-drop when ARK runs,
+/// otherwise bring Tiny/Perf payloads up to the bundled one, then refresh.
+/// Returns (status, recent, artwork, notice, error).
+pub(super) fn startup_sync_background(
+    cfg: PatcherConfig,
+    game: Game,
+    status: GameStatus,
+    payload_dir_override: Option<PathBuf>,
+) -> (GameStatus, Vec<Server>, Option<PathBuf>, Option<String>, Option<String>) {
+    let mut notice: Option<String> = None;
+    let mut error: Option<String> = None;
+    let fresh = |cfg: &PatcherConfig| {
+        let st = inspect_status(cfg, game);
+        let recent = launcher::recent(st.game_dir.as_deref(), st.steam_root.as_deref());
+        let artwork = st.steam_root.as_deref().and_then(play::artwork_path);
+        (st, recent, artwork)
+    };
+    if crate::steam::process_running("ShooterGame.exe") {
+        if let Ok((src, code, sha)) = crate::payload_release::bundled_for_live(payload_dir_override.as_deref()) {
+            let targets = crate::payload_release::install_targets(&status);
+            let sent = crate::payload_release::live_drop(&src, code, &sha, &targets);
+            if sent.iter().any(|d| d.sent) {
+                let label = ark_contracts::release::version_label(code);
+                notice = Some(format!("Game fixes {label} sent to the running ARK; they apply within seconds."));
             }
-            Err(e) => {
-                self.error_message = Some(humanize_error(&e));
-                self.refresh();
+        }
+        let (st, recent, artwork) = fresh(&cfg);
+        return (st, recent, artwork, notice, error);
+    }
+    // Tiny payload sync (same-version dev bytes must still be replaced).
+    if status.stream_installed {
+        let manifest_sha = |path: &Path| {
+            let raw = std::fs::read(path).ok()?;
+            let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+            v["sha256"].as_str().map(|s| s.trim().to_ascii_lowercase())
+        };
+        let roots = crate::payloads::payload_search_roots(payload_dir_override.as_deref());
+        let bundled = crate::payloads::find_signed_ase_payload_bundle(&roots)
+            .ok()
+            .flatten()
+            .map(|b| (b.version, manifest_sha(&b.manifest_source)));
+        let installed = crate::api::paths::tiny_win64(&status).and_then(|w| {
+            let v = crate::api::paths::active_payload_version(&w)?;
+            let sha = manifest_sha(&w.join("ark-payload").join(format!("payload-v{v}.manifest.json")));
+            let owned = status.stream_dir.as_deref().and_then(|d| {
+                let r = crate::manifest::StreamInstallReceipt::load(game, d).ok().flatten()?;
+                crate::payloads::receipt_payload_version(r.files.keys())
+            });
+            Some(match owned {
+                Some(o) if o < v => (o, None),
+                _ => (v, sha),
+            })
+        });
+        if let (Some(bundled), Some(installed)) = (bundled, installed) {
+            if tiny_payload_behind(&bundled, &installed) {
+                let mut tcfg = cfg.clone();
+                tcfg.stream_dir_override = status.stream_dir.clone();
+                tcfg.stream_origin_url = crate::api::paths::tiny_origin(&status);
+                if let Err(e) = install_modules(&tcfg, game, &[PatchModule::Stream]) {
+                    error = Some(humanize_error(&e));
+                }
             }
         }
     }
+    // Perf payload sync.
+    if status.perf_installed
+        && status.game_dir_valid
+        && status.payloads.perf_ready
+        && !crate::steam::process_running("ShooterGame.exe")
+    {
+        let bundled = crate::payloads::bundled_payload_version(payload_dir_override.as_deref());
+        let installed = status.game_dir.as_ref().and_then(|d| {
+            let active =
+                crate::payloads::validate_installed_loader_state(&game.win64_dir(d).join("ark-payload")).ok()?;
+            let owned = crate::manifest::PatcherReceipt::load(game, d)
+                .ok()
+                .flatten()
+                .and_then(|r| crate::payloads::receipt_payload_version(r.files.keys()));
+            Some(owned.map_or(active, |o| o.min(active)))
+        });
+        if let (Some(bundled), Some(installed)) = (bundled, installed) {
+            if bundled > installed {
+                let _ = install_modules(&cfg, game, &[PatchModule::Perf]);
+            }
+        }
+    }
+    let (st, recent, artwork) = fresh(&cfg);
+    (st, recent, artwork, notice, error)
 }
+
 
 mod play;
 use play::artwork_path;
@@ -692,6 +733,10 @@ mod tests {
             game_exit: None,
             game_status: None,
             pending_join_handoff: None,
+            view_w: BASE_W,
+            view_h: BASE_H,
+            closing: false,
+            update_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         state.refresh();
         assert!(!state.status.game_dir_valid && !state.status.perf_installed, "test state must not see a real install");
@@ -780,7 +825,7 @@ mod tests {
             ..Default::default()
         });
         assert!(state.scroll_to(999_999));
-        assert_eq!(state.lib.scroll_px, state.lib.max_scroll(state.list_total()));
+        assert_eq!(state.lib.scroll_px, state.lib.max_scroll(state.list_total(), list_view_height(state.view_h)));
         assert!(state.scroll_by(-ROW_H));
         let before = state.lib.scroll_px;
         // Instant My-mods filter as you type, scroll back to the top.
@@ -1142,4 +1187,79 @@ mod tests {
         assert_eq!(on_disk.stage, ark_contracts::join::JoinStage::QueryServer);
         assert!(state.busy_message.is_none(), "zero 'Joining with Tiny...' dead screen");
     }
+
+    #[test]
+    fn responsive_layout_math_at_arbitrary_sizes() {
+        // Default size reproduces the original fixed layout exactly.
+        assert_eq!(list_bottom(BASE_H), LIST_BOTTOM);
+        assert_eq!(list_view_height(BASE_H), VIEW_H);
+        assert_eq!(scrollbar_x(BASE_W), SCROLLBAR_X);
+        // Taller/wider window: list and scrollbar grow with it.
+        assert_eq!(list_bottom(900), 814);
+        assert_eq!(list_view_height(900), 580);
+        assert_eq!(scrollbar_x(800), 786);
+        assert_eq!(scale_col(542, 800), 774);
+        assert_eq!(scale_col(542, BASE_W), 542);
+        // Tiny window clamps to a usable minimum, never negative.
+        assert!(list_view_height(200) >= ROW_H);
+        assert!(scrollbar_x(120) > 0);
+        // max_scroll uses the supplied viewport height.
+        let lib = Library::default();
+        assert_eq!(lib.max_scroll(10, 310), 620 - 310);
+        assert_eq!(lib.max_scroll(10, 580), 40);
+        assert_eq!(lib.max_scroll(2, 580), 0);
+    }
+
+    #[test]
+    fn job_kind_cleanup_clears_owned_flags() {
+        let mut state = test_state();
+        state.lib.checking = true;
+        state.cleanup_panicked(library::JobKind::UpdateCheck);
+        assert!(!state.lib.checking);
+        state.lib.loading = true;
+        state.lib.loading_more = true;
+        state.cleanup_panicked(library::JobKind::ModSearch);
+        assert!(!state.lib.loading && !state.lib.loading_more);
+        state.busy_message = Some("Installing…".into());
+        state.cleanup_panicked(library::JobKind::ModuleToggle);
+        assert!(state.busy_message.is_none());
+        state.lib.updating = true;
+        state.busy_message = Some("Updating…".into());
+        state.cleanup_panicked(library::JobKind::UpdateInstall);
+        assert!(!state.lib.updating && state.busy_message.is_none());
+        state.lib.refreshing = true;
+        state.cleanup_panicked(library::JobKind::StartupSync);
+        assert!(!state.lib.refreshing);
+    }
+
+    #[test]
+    fn panicking_job_becomes_job_panicked_event() {
+        let mut state = test_state();
+        state.lib.hwnd = 0;
+        state.push_job(library::JobKind::ModSearch, || panic!("boom"));
+        // Poll until the worker lands (bounded spin; test-only).
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut saw_error = false;
+        while std::time::Instant::now() < deadline {
+            state.poll();
+            if state.error_message.as_deref().is_some_and(|e| e.contains("failed")) {
+                saw_error = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(saw_error, "panic must surface as an error, never wedge");
+        assert!(state.lib.jobs.is_empty());
+        assert!(!state.lib.loading);
+    }
+
+    #[test]
+    fn close_is_never_swallowed_while_busy() {
+        // Decision extracted from the WM_CLOSE arm: always honoured.
+        assert!(should_honor_close(true, true));
+        assert!(should_honor_close(true, false));
+        assert!(should_honor_close(false, true));
+        assert!(should_honor_close(false, false));
+    }
+
 }

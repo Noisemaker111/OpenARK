@@ -94,8 +94,12 @@ pub(super) fn paint(
     bold: HFONT,
     body: HFONT,
     small: HFONT,
+    view_w: i32,
+    view_h: i32,
     button: &mut impl FnMut(ControlId, i32, i32, i32, i32, &str, bool, bool),
 ) {
+    let vw = view_w.max(320);
+    let vh = view_h.max(360);
     let s = |n| sc(n, dpi);
     let text = |font, color, x, y, w, h, v: &str| unsafe {
         draw_text_line(hdc, font, color, v, s(x), s(y), s(w), s(h), false)
@@ -106,26 +110,26 @@ pub(super) fn paint(
         Some((n, of)) => format!("TINY INSTALL  ·  STEP {n} OF {of}"),
         None => "TINY INSTALL".into(),
     };
-    text(small, MUTED, 24, 164, 400, 22, &header);
+    text(small, MUTED, 24, 164, (vw - 160).max(120), 22, &header);
     // Step pills.
     if let Some((n, of)) = walk.step.number(walk.from_full) {
         for i in 1..=of as i32 {
             let color = if i <= n as i32 { CYAN } else { 0xff334d58 };
-            unsafe { fill_round_rect(g, s(440 + (i - 1) * 24), s(172), s(18), s(6), s(3) as f32, color) };
+            unsafe { fill_round_rect(g, s(vw - 24 - of as i32 * 24 + (i - 1) * 24), s(172), s(18), s(6), s(3) as f32, color) };
         }
     }
-    text(section, if failed { GOLD } else { INK }, 24, 190, 512, 34, title);
+    text(section, if failed { GOLD } else { INK }, 24, 190, vw - 48, 34, title);
     let note = match &walk.step {
         Step::Install { note: Some(n), .. } => Some(*n),
         _ => None,
     };
     let mut y = 232;
     if let Some(n) = note {
-        text(bold, CYAN, 24, y, 512, 24, n);
+        text(bold, CYAN, 24, y, vw - 48, 24, n);
         y += 30;
     }
     unsafe {
-        draw_text_wrapped(hdc, body, if failed { GOLD } else { INK }, &body_text, s(24), s(y), s(512), s(84));
+        draw_text_wrapped(hdc, body, if failed { GOLD } else { INK }, &body_text, s(24), s(y), s(vw - 48), s(84));
     }
     y += 92;
     let line = status(walk);
@@ -134,17 +138,17 @@ pub(super) fn paint(
         let (done, total) = (p.done.load(Ordering::Relaxed), p.total.load(Ordering::Relaxed));
         let frac = if total == 0 { 0.0 } else { (done as f64 / total as f64).min(1.0) };
         unsafe {
-            fill_round_rect(g, s(24), s(y), s(512), s(10), s(5) as f32, 0xff1b3540);
+            fill_round_rect(g, s(24), s(y), s(vw - 48), s(10), s(5) as f32, 0xff1b3540);
             if frac > 0.0 {
-                fill_round_rect(g, s(24), s(y), s((512.0 * frac) as i32).max(s(10)), s(10), s(5) as f32, CYAN);
+                fill_round_rect(g, s(24), s(y), s(((vw - 48) as f64 * frac) as i32).max(s(10)), s(10), s(5) as f32, CYAN);
             }
         }
         y += 18;
     }
     if !line.is_empty() {
-        text(small, MUTED, 24, y, 512, 24, &line);
+        text(small, MUTED, 24, y, vw - 48, 24, &line);
     }
-    let by = 430;
+    let by = vh - 200;
     match (action, &walk.step) {
         (Some(label), Step::FreeSpace { .. }) => {
             button(ControlId::TinyWalkGo, 24, by, 200, 46, label, false, true);
@@ -156,9 +160,9 @@ pub(super) fn paint(
     // Path A's free-space step closes through "Keep both"; Tiny is already installed there.
     match walk.step {
         Step::FreeSpace { .. } => {}
-        Step::Ready { .. } => button(ControlId::TinyWalkCancel, 416, by, 120, 46, "Close", false, true),
+        Step::Ready { .. } => button(ControlId::TinyWalkCancel, vw - 144, by, 120, 46, "Close", false, true),
         _ => {
-            let x = if action.is_some() { 416 } else { 24 };
+            let x = if action.is_some() { vw - 144 } else { 24 };
             button(ControlId::TinyWalkCancel, x, by, 120, 46, "Cancel", false, true)
         }
     }
