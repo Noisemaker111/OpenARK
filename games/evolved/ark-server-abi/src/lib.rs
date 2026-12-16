@@ -1,5 +1,6 @@
 //! Single source of truth for Linux ShooterGameServer addresses, UE4 reflection, world helpers, inotify watching, and cross-DSO C-ABI.
 pub mod abi;
+pub mod buff_name;
 pub mod cadence;
 pub mod coverage;
 pub mod defaults;
@@ -23,6 +24,7 @@ pub mod steam;
 pub mod structures;
 pub mod core_ticker;
 pub mod symbols;
+pub mod timer_index;
 pub mod ue;
 pub mod watch;
 

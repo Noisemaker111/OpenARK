@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 
 mod bootprof;
+mod buff_name;
 mod census;
 mod class_defaults;
 mod cpu_matinee;
@@ -35,6 +36,7 @@ mod taps;
 mod tick_diag;
 mod tick_exec;
 mod tick_lists;
+mod timer_index;
 mod unstasis;
 
 use ark_server_abi::abi::{ArkfixHostV1, HOST_ABI_V1};
@@ -52,7 +54,7 @@ pub static arkfix_mask: AtomicU64 = AtomicU64::new(u64::MAX & !BEHAVIOR_SHORTCUT
 
 /// Same-work speedups under measurement: off by default until their parity case against the
 /// defaults passes with a CPU number (tools/parity/cases.ts `<bit>-vs-defaults`), then moved out.
-pub(crate) const MEASURING: u64 = BIT_PHYSX_BITMAPS;
+pub(crate) const MEASURING: u64 = BIT_PHYSX_BITMAPS | BIT_TIMER_INDEX | BIT_BUFF_NAME_FAST;
 
 /// Fixes that skip, park or slow game behavior instead of doing the same work faster (Jon 12/13:
 /// "even supply drops are frozen"). Off from now on; their code is being deleted (Stage 42.1).
@@ -165,6 +167,12 @@ pub(crate) const BIT_STOCK_CADENCE: u64 = 1 << 52;
 /// PhysX's AABB manager reads its handle bitmaps 64 bytes at a time (physx_bitmaps.rs): the same
 /// words, the same answer. Stage 107; in MEASURING.
 pub(crate) const BIT_PHYSX_BITMAPS: u64 = 1 << 53;
+/// `FTimerManager` O(log N) sorted-list side index and O(1) `ActiveTimerDelegateMap` removal
+/// (timer_index.rs): same list, same tie order, zero behavior change. Stage 107.1; in MEASURING.
+pub(crate) const BIT_TIMER_INDEX: u64 = 1 << 54;
+/// Zero-allocation `FNameEntry` substring check for `APrimalBuff::Tick` / `AShooterCharacter::Tick`
+/// (buff_name.rs): same index as `GetName().Find`. Stage 107.1; in MEASURING.
+pub(crate) const BIT_BUFF_NAME_FAST: u64 = 1 << 55;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -800,6 +808,8 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
     hooks_ok += ram::activate();
     hooks_ok += netfast::install();
     hooks_ok += physx_bitmaps::install();
+    hooks_ok += timer_index::install();
+    hooks_ok += buff_name::install();
     match unsafe { platform::install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),
@@ -828,6 +838,7 @@ pub unsafe extern "C" fn arkfix_deactivate_v1() {
     netfast::deactivate();
     bootprof::deactivate_runtime();
     stasis_timers::flush_parked_timers();
+    timer_index::deactivate();
     save::deactivate();
     loadfix::deactivate();
     ram::deactivate();
