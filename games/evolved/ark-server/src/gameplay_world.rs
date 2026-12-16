@@ -2,8 +2,8 @@
 //! synchronized with `ark-world`'s compact `ObjectStore`.
 
 use ark_ai::dino_ai::{
-    DinoAIController, DinoAiConfig, DinoAttackEvent, DinoHabitat, DinoTemperament, StasisManager,
-    UnstasisCaster,
+    DEFAULT_FLYER_MAX_ALT_CM, DEFAULT_FLYER_MIN_ALT_CM, DinoAIController, DinoAiConfig,
+    DinoAttackEvent, DinoHabitat, DinoTemperament, StasisManager, UnstasisCaster,
 };
 use ark_ai::math::Vec3 as AiVec3;
 use ark_ai::perception::{ActorId as AiActorId, PerceivableActor, TargetingTeam};
@@ -296,16 +296,20 @@ pub fn classify_wild_dino(class_name: &str) -> DinoClassification {
     }
 
     // --- Flyers ---
+    let flyer_habitat = DinoHabitat::Flyer {
+        min_alt_cm: DEFAULT_FLYER_MIN_ALT_CM,
+        max_alt_cm: DEFAULT_FLYER_MAX_ALT_CM,
+    };
     if has(&["wyvern", "griffin", "phoenix"]) {
         return DinoClassification {
             temperament: DinoTemperament::Carnivore,
-            habitat: DinoHabitat::Flyer,
+            habitat: flyer_habitat,
         };
     }
     if has(&["argentavis", "dimorphodon"]) {
         return DinoClassification {
             temperament: DinoTemperament::HerbivoreDefensive,
-            habitat: DinoHabitat::Flyer,
+            habitat: flyer_habitat,
         };
     }
     if has(&[
@@ -314,7 +318,7 @@ pub fn classify_wild_dino(class_name: &str) -> DinoClassification {
     ]) {
         return DinoClassification {
             temperament: DinoTemperament::Passive,
-            habitat: DinoHabitat::Flyer,
+            habitat: flyer_habitat,
         };
     }
 
@@ -378,31 +382,31 @@ pub fn wild_dino_ai_config(class_name: &str, is_tamed: bool) -> DinoAiConfig {
     if is_tamed {
         let mut cfg = DinoAiConfig::carnivore_default();
         cfg.habitat = cls.habitat;
-        cfg.die_if_left_water = cls.habitat == DinoHabitat::Aquatic;
+        cfg.die_if_left_water = cls.habitat.is_water();
         return cfg;
     }
     match cls.temperament {
         DinoTemperament::Carnivore => {
             let mut cfg = DinoAiConfig::carnivore_default();
             cfg.habitat = cls.habitat;
-            cfg.die_if_left_water = cls.habitat == DinoHabitat::Aquatic;
+            cfg.die_if_left_water = cls.habitat.is_water();
             cfg
         }
-        DinoTemperament::HerbivoreDefensive => {
+        DinoTemperament::HerbivoreDefensive | DinoTemperament::Neutral => {
             let mut cfg = DinoAiConfig::herbivore_flee_default();
-            cfg.temperament = DinoTemperament::HerbivoreDefensive;
+            cfg.temperament = cls.temperament;
             cfg.habitat = cls.habitat;
-            cfg.die_if_left_water = cls.habitat == DinoHabitat::Aquatic;
-            // Defensive: desire flips positive only with aggro; never force-flee at full HP.
+            cfg.die_if_left_water = cls.habitat.is_water();
+            // Defensive/neutral: desire flips positive only with aggro; never force-flee at full HP.
             cfg.force_flee_health_pct = 0.0;
             cfg.attack_damage = 25.0;
             cfg
         }
-        DinoTemperament::HerbivoreFlee | DinoTemperament::Passive => {
+        DinoTemperament::HerbivoreFlee | DinoTemperament::Flee | DinoTemperament::Passive => {
             let mut cfg = DinoAiConfig::herbivore_flee_default();
             cfg.temperament = cls.temperament;
             cfg.habitat = cls.habitat;
-            cfg.die_if_left_water = cls.habitat == DinoHabitat::Aquatic;
+            cfg.die_if_left_water = cls.habitat.is_water();
             cfg
         }
     }
