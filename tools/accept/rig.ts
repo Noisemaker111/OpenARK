@@ -283,15 +283,20 @@ export function openarkJson<T>(args: string[], slotOrLease: RigSlotName | RigLea
 /** What `install` put into the rig: the matched payload + loader pair and build stamp. */
 export type Built = { version: string; sha12: string; loaderSha12?: string; buildId?: string };
 
-/** Build this checkout into the leased rig slot: OpenARK.exe, then matched payload + loader + symbols through `openark dev --loader`. */
-export function install(lease: RigLease): Built {
+/**
+ * Build this checkout into the leased rig slot: OpenARK.exe, then matched payload + loader + symbols through
+ * `openark dev --loader`. `from` stages the payload + loader of another checkout (e.g. an older commit for a
+ * before/after proof); OpenARK.exe always comes from this one.
+ */
+export function install(lease: RigLease, from: string = root): Built {
   lease.assertValid();
   if (rigPid(lease.slot)) down(lease);
   say(`[${lease.slot}] build OpenARK.exe (installer, fast)`);
   sh(["cargo.exe", "build", "-q", "--profile", "fast", "--bin", "ark-patcher"], { cwd: join(root, "installer") });
-  say(`[${lease.slot}] build + sign + stage matched payload + loader + ark_symbols.bin (openark dev --loader)`);
+  say(`[${lease.slot}] build + sign + stage matched payload + loader + ark_symbols.bin (openark dev --loader${from === root ? "" : ` from ${from}`})`);
   lease.assertValid();
   const out = sh(["bun", "tools/openark.ts", "dev", "--tiny", lease.paths.dir, "--loader", "--settle", "0"], {
+    cwd: from,
     ok: [0, 1],
     env: { [LEASE_ENV_VAR]: leaseEnvToken(lease), OPENARK_ACCEPT_RIG: dirname(lease.paths.home) },
   });

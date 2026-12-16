@@ -40,6 +40,21 @@ fn valid_map(map: &str) -> Result<&str, String> {
     ok.then_some(map).ok_or_else(|| format!("Bad map name '{map}' (example: TheIsland)."))
 }
 
+/// Extra payload switches for `launch --switches` (proof harnesses such as `-arkdinocoltest`): only
+/// `-ark<letters/digits>` with an optional `=<letters/digits/.,_->` value, so nothing else reaches the game.
+fn valid_switches(text: &str) -> Result<Vec<String>, String> {
+    let ok = |w: &str| {
+        let Some(rest) = w.strip_prefix("-ark") else { return false };
+        let (name, value) = rest.split_once('=').map_or((rest, None), |(n, v)| (n, Some(v)));
+        !name.is_empty()
+            && name.chars().all(|c| c.is_ascii_alphanumeric())
+            && value.is_none_or(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || ".,_-".contains(c)))
+    };
+    text.split_whitespace()
+        .map(|w| if ok(w) { Ok(w.to_string()) } else { Err(format!("Bad switch '{w}' (only -ark... switches, e.g. -arkdinocoltest).")) })
+        .collect()
+}
+
 /// Which install to start: explicit flags first, then the GUI's Tiny setting, then whatever is ready.
 fn pick_install(st: &GameStatus, tiny: bool, full: bool) -> Result<Install, String> {
     let tiny_ready = st.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);
@@ -81,7 +96,15 @@ fn valid_desktop(name: &str) -> Result<&str, String> {
     ok.then_some(name).ok_or_else(|| format!("Bad desktop name '{name}' (example: openark-accept)."))
 }
 
-fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>) -> Result<Started, String> {
+fn start(
+    ctx: &Ctx,
+    install: Install,
+    map: Option<&str>,
+    server: Option<&Server>,
+    password: &str,
+    desktop: Option<&str>,
+    switches: &[String],
+) -> Result<Started, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
     if !st.integrity_issues.is_empty() {
         return Err(format!(
@@ -131,7 +154,8 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         Some(s) => Some(write_ticket(&dir, s, password)?),
         None => None,
     };
-    let args = game_args(prefs, origin.as_deref(), map, server.filter(|_| ticket.is_none()));
+    let mut args = game_args(prefs, origin.as_deref(), map, server.filter(|_| ticket.is_none()));
+    args.extend_from_slice(switches);
     let spawned = process::spawn_detached_on(&exe, &args, &dir, desktop)?;
     if let Some(file) = ticket {
         hold_ticket(file, &dir, spawned.pid);
@@ -222,7 +246,7 @@ impl Command for Join {
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
         let mut password = if a.password_stdin { read_password_line(ctx)? } else { saved_password(&server) };
         let st = inspect_status(&ctx.cfg, ctx.game);
-        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop);
+        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop, &[]);
         crate::gui::passwords::wipe(&mut password);
         started
     }
@@ -253,6 +277,7 @@ pub struct LaunchArgs {
     pub full: bool,
     pub map: Option<String>,
     pub desktop: Option<String>,
+    pub switches: Option<String>,
 }
 
 pub struct Launch;
@@ -266,12 +291,14 @@ impl Command for Launch {
         Arg::flag("full", "Use the full Steam install"),
         Arg::text("map", "Start a local game on this map (TheIsland, Ragnarok, ...)"),
         Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
+        Arg::text("switches", "Extra payload switches, space separated, -ark... only (e.g. \"-arkdinocoltest\")"),
     ];
     fn run(ctx: &Ctx, a: LaunchArgs) -> Result<Started, String> {
         let map = a.map.as_deref().map(valid_map).transpose()?;
+        let switches = valid_switches(a.switches.as_deref().unwrap_or(""))?;
         let st = inspect_status(&ctx.cfg, ctx.game);
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
-        start(ctx, pick_install(&st, a.tiny, a.full)?, map, None, "", desktop)
+        start(ctx, pick_install(&st, a.tiny, a.full)?, map, None, "", desktop, &switches)
     }
 }
 
@@ -356,6 +383,11 @@ mod tests {
             ]
         );
         assert_eq!(game_args(prefs, None, Some("TheIsland"), None), ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]);
+        assert_eq!(valid_switches("-arkdinocoltest  -arknetlag=150,30").unwrap(), ["-arkdinocoltest", "-arknetlag=150,30"]);
+        assert_eq!(valid_switches("").unwrap(), Vec::<String>::new());
+        for bad in ["-log", "-ark", "-arkx=", "-arkx=a;b", "TheIsland?listen", "-ark-x"] {
+            assert!(valid_switches(bad).is_err(), "{bad}");
+        }
         assert!(valid_map("TheIsland").is_ok());
         assert!(valid_map("The Island?x").is_err());
     }
