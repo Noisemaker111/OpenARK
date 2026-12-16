@@ -304,7 +304,17 @@ pub mod stock_handles {
     pub const PS_START_TIME: u16 = 26;
     pub const PS_UNIQUE_ID: u16 = 27;
 
+    // `AShooterWeapon` (AActor base handles 1..16, then its own 7 replicated fields).
+    pub const WEAPON_ASSOCIATED_MISSION: u16 = 17;
+    pub const WEAPON_ASSOCIATED_ITEM_NET_INFO: u16 = 18;
+    pub const WEAPON_MY_PAWN: u16 = 19;
+    pub const WEAPON_CURRENT_AMMO: u16 = 20;
+    pub const WEAPON_CURRENT_AMMO_IN_CLIP: u16 = 21;
+    pub const WEAPON_B_IS_ACCESSORY_ACTIVE: u16 = 22;
+    pub const WEAPON_B_NET_LOOPED_SIMULATING_WEAPON_FIRE: u16 = 23;
+
     // `AShooterCharacter` / `APrimalDinoCharacter`
+    pub const SHOOTER_CHAR_CURRENT_WEAPON: u16 = 90;
     pub const CHAR_PLAYER_STATE: u16 = 17;
     pub const CHAR_REMOTE_VIEW_PITCH: u16 = 18;
     pub const CHAR_CONTROLLER: u16 = 19;
@@ -1083,6 +1093,48 @@ pub const DAY_CYCLE_MANAGER: StockClassSpec = StockClassSpec {
     rpcs: DAY_CYCLE_MANAGER_RPCS,
 };
 
+/// `AShooterWeapon` RepLayout: the exact `AActor` prefix (handles 1..16, identical to
+/// `WORLD_SETTINGS_CMDS[0..16]` / `SHOOTER_GAME_STATE_CMDS[0..16]`) followed by the 7 own
+/// replicated properties (handles 17..23), verified from `AShooterWeapon::GetLifetimeReplicatedProps`
+/// and the `Z_Construct_UClass_AShooterWeapon` declaration order (member offsets `+0x630..+0xadc`).
+const SHOOTER_WEAPON_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 3, kind: 3, elem_size: 1, name: "bReplicateMovement", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x2, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 4, kind: 6, elem_size: 1, name: "RemoteRole", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 5, kind: 8, elem_size: 8, name: "Owner", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 6, kind: 15, elem_size: 52, name: "ReplicatedMovement", prop_class: "StructProperty", detail: "RepMovement", array_index: 0, condition: 6, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 7, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachParent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 8, kind: 13, elem_size: 12, name: "AttachmentReplication.LocationOffset", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 9, kind: 13, elem_size: 12, name: "AttachmentReplication.RelativeScale3D", prop_class: "StructProperty", detail: "Vector_NetQuantize100", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 10, kind: 11, elem_size: 12, name: "AttachmentReplication.RotationOffset", prop_class: "StructProperty", detail: "Rotator", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 11, kind: 7, elem_size: 8, name: "AttachmentReplication.AttachSocket", prop_class: "NameProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 12, kind: 8, elem_size: 8, name: "AttachmentReplication.AttachComponent", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 13, kind: 6, elem_size: 1, name: "Role", prop_class: "ByteProperty", detail: "5:ENetRole", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 14, kind: 3, elem_size: 1, name: "bCanBeDamaged", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 15, kind: 5, elem_size: 4, name: "TargetingTeam", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 16, kind: 8, elem_size: 8, name: "Instigator", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 17, kind: 8, elem_size: 8, name: "AssociatedMission", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 18, kind: 14, elem_size: 432, name: "AssociatedItemNetInfo", prop_class: "StructProperty", detail: "ItemNetInfo", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 19, kind: 8, elem_size: 8, name: "MyPawn", prop_class: "ObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 20, kind: 5, elem_size: 4, name: "CurrentAmmo", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 21, kind: 5, elem_size: 4, name: "CurrentAmmoInClip", prop_class: "IntProperty", detail: "-", array_index: 0, condition: 2, flags: 0x3, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 22, kind: 3, elem_size: 1, name: "bIsAccessoryActive", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 23, kind: 3, elem_size: 1, name: "bNetLoopedSimulatingWeaponFire", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+const SHOOTER_WEAPON_RPCS: &[StockRpcSpec] = &[
+];
+pub const SHOOTER_WEAPON: StockClassSpec = StockClassSpec {
+    short_name: "ShooterWeapon",
+    class_path: "/Script/ShooterGame.ShooterWeapon",
+    super_class: Some("/Script/Engine.Actor"),
+    fields_base: 29,
+    field_count: 7,
+    max_field_index: 36,
+    cmds: SHOOTER_WEAPON_CMDS,
+    rpcs: SHOOTER_WEAPON_RPCS,
+};
+
 const SHOOTER_PLAYER_CONTROLLER_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bHidden", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bTearOff", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
@@ -1126,6 +1178,8 @@ const SHOOTER_PLAYER_CONTROLLER_RPCS: &[StockRpcSpec] = &[
     StockRpcSpec { field_net_index: 104, name: "ServerUpdateCamera", owner_class: "/Script/Engine.PlayerController", flags: 0x80220c40, params: RPC_PARAMS_SERVERUPDATECAMERA },
     StockRpcSpec { field_net_index: 105, name: "ServerUpdateLevelVisibility", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc1, params: RPC_PARAMS_SERVERUPDATELEVELVISIBILITY },
     StockRpcSpec { field_net_index: 106, name: "ServerVerifyViewTarget", owner_class: "/Script/Engine.PlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERVERIFYVIEWTARGET },
+    StockRpcSpec { field_net_index: 112, name: "ClientGameStarted", owner_class: "/Script/ShooterGame.BasePlayerController", flags: 0x01020cc0, params: &[] },
+    StockRpcSpec { field_net_index: 115, name: "ClientStartOnlineGame", owner_class: "/Script/ShooterGame.BasePlayerController", flags: 0x01020cc0, params: &[] },
     StockRpcSpec { field_net_index: 116, name: "ServerCheat", owner_class: "/Script/ShooterGame.BasePlayerController", flags: 0x80220cc0, params: RPC_PARAMS_SERVERCHEAT },
     StockRpcSpec { field_net_index: 122, name: "ClientAddActorItem", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTADDACTORITEM },
     StockRpcSpec { field_net_index: 128, name: "ClientChatMessage", owner_class: "/Script/ShooterGame.ShooterPlayerController", flags: 0x01020cc0, params: RPC_PARAMS_CLIENTCHATMESSAGE },
@@ -1864,6 +1918,7 @@ pub const ALL_CORE_STOCK_CLASSES: &[&StockClassSpec] = &[
     &PRIMAL_CHARACTER_STATUS_COMPONENT,
     &PRIMAL_INVENTORY_COMPONENT,
     &CHARACTER_MOVEMENT_COMPONENT,
+    &SHOOTER_WEAPON,
 ];
 
 /// Builds full inherited `FClassNetCache`s for every generated stock class (all 38 dumped
@@ -1907,6 +1962,8 @@ pub struct StockNetGuidRegistry {
     pub movement_component_class: NetworkGuid,
     pub movement_component_archetype: NetworkGuid,
     pub shooter_hud_class: NetworkGuid,
+    pub shooter_weapon_class: NetworkGuid,
+    pub shooter_weapon_archetype: NetworkGuid,
 }
 
 impl StockNetGuidRegistry {
@@ -1965,6 +2022,8 @@ impl StockNetGuidRegistry {
             );
         let (_, shooter_hud_class, _) = cache
             .register_class_and_archetype("/Script/ShooterGame", "ShooterHUD", shooter_guid);
+        let (_, shooter_weapon_class, shooter_weapon_archetype) = cache
+            .register_class_and_archetype("/Script/ShooterGame", "ShooterWeapon", shooter_guid);
 
         Self {
             script_engine_pkg,
@@ -1992,6 +2051,8 @@ impl StockNetGuidRegistry {
             movement_component_class,
             movement_component_archetype,
             shooter_hud_class,
+            shooter_weapon_class,
+            shooter_weapon_archetype,
         }
     }
 }
@@ -2157,7 +2218,7 @@ mod tests {
 
     #[test]
     fn all_ten_core_stock_classes_and_movement_build_cleanly_with_exact_handles() {
-        assert_eq!(ALL_CORE_STOCK_CLASSES.len(), 11);
+        assert_eq!(ALL_CORE_STOCK_CLASSES.len(), 12);
         for spec in ALL_CORE_STOCK_CLASSES {
             let layout: RepLayout = spec.build_rep_layout();
             let cache = spec.build_class_net_cache();
@@ -2187,6 +2248,12 @@ mod tests {
         let ch = SHOOTER_CHARACTER.build_rep_layout();
         assert_eq!(ch.property_by_handle(stock_handles::CHAR_REPLICATED_CURRENT_HEALTH).unwrap().1.name, "ReplicatedCurrentHealth");
         assert_eq!(ch.property_by_handle(stock_handles::SHOOTER_CHAR_PLAYER_NAME).unwrap().1.name, "PlayerName");
+        assert_eq!(ch.property_by_handle(stock_handles::SHOOTER_CHAR_CURRENT_WEAPON).unwrap().1.name, "CurrentWeapon");
+
+        let weapon = SHOOTER_WEAPON.build_rep_layout();
+        assert_eq!(weapon.property_by_handle(stock_handles::WEAPON_ASSOCIATED_ITEM_NET_INFO).unwrap().1.name, "AssociatedItemNetInfo");
+        assert_eq!(weapon.property_by_handle(stock_handles::WEAPON_MY_PAWN).unwrap().1.name, "MyPawn");
+        assert_eq!(weapon.property_by_handle(stock_handles::WEAPON_CURRENT_AMMO_IN_CLIP).unwrap().1.name, "CurrentAmmoInClip");
 
         let st = PRIMAL_CHARACTER_STATUS_COMPONENT.build_rep_layout();
         assert_eq!(st.property_by_handle(stock_handles::STATUS_MAX_HEALTH).unwrap().1.name, "MaxStatusValues");

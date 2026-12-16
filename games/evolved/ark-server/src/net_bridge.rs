@@ -6,26 +6,23 @@ use ark_mods_runtime::vfs::MountedMod;
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::ServerMoveInput;
 use ark_movement::types::CompressedFlags;
-use ark_server_net::a2s::{ARK_A2S_BUILD_VERSION, A2sState, A2sUdpServer};
-use ark_server_net::steam_master::SteamMasterHandle;
-use ark_server_net::bitstream::{
-    Guid, NetName, RepMovement, Rotator as NetRotator, Vec3 as NetVec3, VectorQuantize,
-};
+use ark_server_net::a2s::{A2sState, A2sUdpServer, ARK_A2S_BUILD_VERSION};
+use ark_server_net::bitstream::{Guid, NetName, RepMovement, Rotator as NetRotator, Vec3 as NetVec3, VectorQuantize};
 use ark_server_net::control::HandshakeConfig;
+use ark_server_net::gen_layouts::{ALL_GEN_CLASSES, gen_rpc_direction};
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::rcon::RconServer;
-use ark_server_net::gen_layouts::{ALL_GEN_CLASSES, gen_rpc_direction};
 use ark_server_net::replayout::{
-    ClassNetCache, ItemNetInfo, LifetimeCondition, PropType, PropValue, RepLayout, RpcDirection,
-    RpcFunctionDef, func_flags,
+    ClassNetCache, ItemNetInfo, LifetimeCondition, PropType, PropValue, RepLayout, RpcDirection, RpcFunctionDef,
+    func_flags,
 };
 use ark_server_net::server::{
     PostJoinPlayerConfig, PostJoinPlayerGuids, ServerEvent, UdpGameServer, WorldSingletonGuids,
 };
+use ark_server_net::steam_master::SteamMasterHandle;
 use ark_server_net::stock_layouts::{
-    PRIMAL_DINO_CHARACTER, PRIMAL_STRUCTURE, SHOOTER_CHARACTER, SHOOTER_GAME_STATE,
-    SHOOTER_PLAYER_CONTROLLER, StockClassSpec, StockNetGuidRegistry, stock_handles,
-    stock_rpc_indices,
+    PRIMAL_DINO_CHARACTER, PRIMAL_STRUCTURE, SHOOTER_CHARACTER, SHOOTER_GAME_STATE, SHOOTER_PLAYER_CONTROLLER,
+    SHOOTER_WEAPON, StockClassSpec, StockNetGuidRegistry, stock_handles, stock_rpc_indices,
 };
 use ark_server_net::trace::NetTraceWriter;
 use ark_world::World;
@@ -158,6 +155,13 @@ pub enum PendingRpc {
         connection_id: u32,
         dino_guid: NetworkGuid,
         override_unboard_dir: i32,
+    },
+    /// `ServerNotifyLoadedWorld` (`APlayerController`, idx 94): the client finished
+    /// loading the final map `UWorld`; `runtime.rs` re-replicates world singletons +
+    /// the pawn and re-sends `ClientSetHUDAndInitUIScenes` + `ClientRestart`.
+    ServerNotifyLoadedWorld {
+        connection_id: u32,
+        world_package: String,
     },
     /// Any other stock `Server*` RPC decoded via the generated `gen_layouts` caches
     /// (Stage 88.46): routed by `classify_server_rpc` into the BP bridge / inventory /
@@ -2034,6 +2038,14 @@ pub struct NetworkRuntime {
     /// Per-connection stock post-join NetGUIDs (`AShooterPlayerController`, `AShooterPlayerState`,
     /// `AShooterCharacter`, and attached Status/Inventory/Movement subobjects).
     pub player_guids: HashMap<u32, PostJoinPlayerGuids>,
+    /// Per-connection live `AShooterWeapon` actor spawned by
+    /// [`Self::equip_player_weapon`] (cleared by [`Self::unequip_player_weapon`]).
+    pub player_weapon_guids: HashMap<u32, NetworkGuid>,
+    /// Connections whose post-load `ClientSetHUDAndInitUIScenes` has already fired.
+    pub hud_initialized: HashSet<u32>,
+    /// Sim-time timestamp of the client's most recent `ServerSetViewingInventory(false)`.
+    /// Used to distinguish automatic post-inventory-close weapon restore from manual toggle-off.
+    pub last_inv_close_time: HashMap<u32, f64>,
     pub stock_guids: StockNetGuidRegistry,
     pub world_singletons: WorldSingletonGuids,
     pub archetype_player_pawn: NetworkGuid,
@@ -2339,6 +2351,9 @@ impl NetworkRuntime {
             rpc_queue,
             client_rpc_state,
             player_guids: HashMap::new(),
+            player_weapon_guids: HashMap::new(),
+            hud_initialized: HashSet::new(),
+            last_inv_close_time: HashMap::new(),
             stock_guids,
             world_singletons,
             archetype_player_pawn,
@@ -2717,6 +2732,130 @@ impl NetworkRuntime {
         })
     }
 
+    /// Resolves the cooked `WeaponTemplate` (`(package_path, weapon_class)`) for an item
+    /// class: exact CDO inheritance walk first, then the canonical core starter
+    /// tools/weapons fallback table (offline/unit-test runs with no content roots).
+    pub fn resolve_weapon_template(&mut self, class_name: &str) -> Option<(String, String)> {
+        self.item_cdos
+            .weapon_template(class_name)
+            .or_else(|| canonical_weapon_template(class_name))
+    }
+
+    /// Tears down `connection_id`'s live weapon actor (if any): removes it from
+    /// `player_weapon_guids` and the replicated actor set, and clears
+    /// `AShooterCharacter::CurrentWeapon` (handle 90) to invalid on the pawn.
+    pub fn unequip_player_weapon(&mut self, connection_id: u32) {
+        if let Some(weapon_guid) = self.player_weapon_guids.remove(&connection_id) {
+            self.udp.net.actors.remove(&weapon_guid);
+        }
+        if let Some(g) = self.player_guids.get(&connection_id).copied() {
+            self.udp
+                .net
+                .set_actor_property(g.character, "CurrentWeapon", PropValue::Object(NetworkGuid::INVALID));
+            let now = self.udp.net.sim_time;
+            let _ = self.udp.net.replicate_actor_for_client(connection_id, g.character, now);
+        }
+    }
+
+    /// Spawns the real `AShooterWeapon` actor for `item` in `connection_id`'s hands
+    /// (matching stock `GivePrimalItemWeapon` + `SetOwningPawn`): registers the weapon
+    /// Blueprint archetype, spawns a `"ShooterWeapon"` actor owned by the pawn with
+    /// `MyPawn`/`Owner`/`Instigator` = the character and `AssociatedItemNetInfo` set,
+    /// replicates it to the owner first, then sets `CurrentWeapon` (handle 90) on the
+    /// pawn and replicates the pawn. Non-weapon items return `None` without touching
+    /// any currently equipped weapon.
+    pub fn equip_player_weapon(
+        &mut self,
+        connection_id: u32,
+        item: &ark_gameplay::inventory::PrimalItem,
+        world_time: f64,
+    ) -> Option<NetworkGuid> {
+        let g = self.player_guids.get(&connection_id).copied()?;
+        let (pkg_path, weap_cls) = self.resolve_weapon_template(&item.class_name)?;
+        // Tear down any prior weapon actor before spawning the new one.
+        self.unequip_player_weapon(connection_id);
+        let pkg_path = self.rewrite_numeric_mod_path(&pkg_path);
+        let weap_arch = self
+            .udp
+            .net
+            .guid_cache
+            .register_class_and_archetype(&pkg_path, &weap_cls, Guid::ZERO)
+            .2;
+        let (char_loc, char_rot) = self
+            .udp
+            .net
+            .actors
+            .get(&g.character)
+            .map(|a| (a.meta.location, a.rotation))
+            .unwrap_or((NetVec3::ZERO, NetRotator::ZERO));
+        let weapon_guid = self
+            .udp
+            .net
+            .spawn_actor(
+                "ShooterWeapon",
+                weap_arch,
+                format!("{weap_cls}_{connection_id}_{}", item.id),
+                char_loc,
+                char_rot,
+            )
+            .ok()?;
+        if let Some(a) = self.udp.net.actors.get_mut(&weapon_guid) {
+            a.meta.owner_connection = Some(connection_id);
+            a.meta.always_relevant = true;
+            a.meta.net_priority = 7.2;
+        }
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "bHidden", PropValue::Bool(false));
+        self.udp.net.set_actor_property(weapon_guid, "Role", PropValue::Byte(3));
+        // Owner sees AutonomousProxy (2); `replayout` downgrades it to SimulatedProxy (1) for others.
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "RemoteRole", PropValue::Byte(2));
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "Owner", PropValue::Object(g.character));
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "Instigator", PropValue::Object(g.character));
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "MyPawn", PropValue::Object(g.character));
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "bIsAccessoryActive", PropValue::Bool(false));
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "bNetLoopedSimulatingWeaponFire", PropValue::Bool(false));
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "CurrentAmmo", PropValue::Int32(0));
+        self.udp
+            .net
+            .set_actor_property(weapon_guid, "CurrentAmmoInClip", PropValue::Int32(1));
+        if let Some(info) = self.build_item_net_info(item, None, world_time) {
+            self.udp.net.set_actor_property(
+                weapon_guid,
+                "AssociatedItemNetInfo",
+                PropValue::ItemNetInfo(Box::new(info)),
+            );
+        }
+        // Weapon actor first, then the pawn's `CurrentWeapon` handle pointing at it.
+        let _ = self
+            .udp
+            .net
+            .replicate_actor_for_client(connection_id, weapon_guid, world_time);
+        self.udp
+            .net
+            .set_actor_property(g.character, "CurrentWeapon", PropValue::Object(weapon_guid));
+        let _ = self
+            .udp
+            .net
+            .replicate_actor_for_client(connection_id, g.character, world_time);
+        self.player_weapon_guids.insert(connection_id, weapon_guid);
+        Some(weapon_guid)
+    }
+
     /// Synchronizes nearby live wild/tamed dinos and structures within net relevancy distance
     /// (`15,000 cm` = 150 m) of any connected player into `DedicatedNetServer` using their real
     /// cooked Blueprint archetypes and live `ReplicatedMovement` transforms.
@@ -2808,11 +2947,21 @@ impl NetworkRuntime {
                         ark_ai::perception::TargetingTeam::Tribe(t) => t as i32,
                         ark_ai::perception::TargetingTeam::Wild(t) => t as i32,
                     };
-                    self.udp.net.set_actor_property(
-                        guid,
-                        "TargetingTeam",
-                        PropValue::Int32(raw_team),
-                    );
+                    // Tamed dinos always replicate a tribe band team (>= 50_000) even
+                    // when the saved `TargetingTeam` was below the band, so the
+                    // client's F (ride) / E (inventory) gates see a tame.
+                    let replicated_team = if stub.is_tamed {
+                        if raw_team >= 50_000 {
+                            raw_team
+                        } else {
+                            50_000 + raw_team.max(0)
+                        }
+                    } else {
+                        raw_team
+                    };
+                    self.udp
+                        .net
+                        .set_actor_property(guid, "TargetingTeam", PropValue::Int32(replicated_team));
                     if stub.is_tamed {
                         if let Some(ts) = world.objects().get_str(id, world.names(), "TamerString") {
                             self.udp.net.set_actor_property(guid, "TamerString", PropValue::Str(ts));
@@ -2870,18 +3019,20 @@ impl NetworkRuntime {
                         )
                     })
                     .unwrap_or((120.0, 120.0, 0.0, 150.0));
-                let team = world
-                    .objects()
-                    .get_i32(id, world.names(), "TargetingTeam")
-                    .unwrap_or(1);
+                let saved_team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(1);
+                // Tamed dinos (per the live stub) always replicate a tribe-band team
+                // (>= 50_000) even when the saved `TargetingTeam` was below the band.
+                let is_tamed_stub = gameplay.dino_stubs.get(&id).is_some_and(|d| d.is_tamed);
+                let team = if is_tamed_stub && saved_team < 50_000 {
+                    50_000 + saved_team.max(0)
+                } else {
+                    saved_team
+                };
                 let dino_id1 = world
                     .objects()
                     .get_u32(id, world.names(), "DinoID1")
                     .unwrap_or(id.index.wrapping_add(10_000));
-                let dino_id2 = world
-                    .objects()
-                    .get_u32(id, world.names(), "DinoID2")
-                    .unwrap_or(1);
+                let dino_id2 = world.objects().get_u32(id, world.names(), "DinoID2").unwrap_or(1);
                 let wild_scale = world
                     .objects()
                     .get_f32(id, world.names(), "WildRandomScale")
@@ -2929,7 +3080,7 @@ impl NetworkRuntime {
                 self.udp
                     .net
                     .set_actor_property(guid, "DinoID2", PropValue::UInt32(dino_id2));
-                if team >= 50_000 {
+                if team >= 50_000 || is_tamed_stub {
                     if let Some(ts) = world.objects().get_str(id, world.names(), "TamerString") {
                         self.udp.net.set_actor_property(guid, "TamerString", PropValue::Str(ts));
                     }
@@ -2959,20 +3110,36 @@ impl NetworkRuntime {
                     "CharMoveComp",
                     true,
                 ) {
+                    self.udp
+                        .net
+                        .set_subobject_property(guid, move_guid, "bIsActive", PropValue::Bool(true));
+                    self.udp
+                        .net
+                        .set_subobject_property(guid, move_guid, "bReplicates", PropValue::Bool(true));
                     self.world_to_move_guid.insert(id, move_guid);
                 }
-                if let Some((inv_obj_id, subobj_name)) = find_actor_inventory_subobject(world, id)
-                    && let Ok(inv_guid) = self.udp.net.attach_subobject(
+                if let Some((inv_obj_id, subobj_name, inv_class_name)) = find_actor_inventory_subobject(world, id) {
+                    let inv_class_guid = self
+                        .resolve_blueprint_class_guid(&inv_class_name)
+                        .unwrap_or(self.stock_guids.inventory_component_class);
+                    let stably_named = is_stably_named_inventory_subobject(&subobj_name);
+                    if let Ok(inv_guid) = self.udp.net.attach_subobject(
                         guid,
                         "PrimalInventoryComponent",
-                        self.stock_guids.inventory_component_class,
+                        inv_class_guid,
                         &subobj_name,
-                        true,
-                    )
-                {
-                    self.world_to_inv_guid.insert(id, inv_guid);
-                    self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
-                    self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
+                        stably_named,
+                    ) {
+                        self.udp
+                            .net
+                            .set_subobject_property(guid, inv_guid, "bIsActive", PropValue::Bool(true));
+                        self.udp
+                            .net
+                            .set_subobject_property(guid, inv_guid, "bReplicates", PropValue::Bool(true));
+                        self.world_to_inv_guid.insert(id, inv_guid);
+                        self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
+                        self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
+                    }
                 }
                 self.world_to_net_guid.insert(id, guid);
                 self.net_guid_to_world.insert(guid, id);
@@ -3046,32 +3213,38 @@ impl NetworkRuntime {
                     .net
                     .set_actor_property(guid, "StructureID", PropValue::UInt32(struct_id));
                 if !owner_name.is_empty() {
-                    self.udp.net.set_actor_property(
-                        guid,
-                        "OwnerName",
-                        PropValue::Str(owner_name.clone()),
-                    );
-                    self.udp.net.set_actor_property(
-                        guid,
-                        "OwningPlayerName",
-                        PropValue::Str(owner_name),
-                    );
+                    self.udp
+                        .net
+                        .set_actor_property(guid, "OwnerName", PropValue::Str(owner_name.clone()));
+                    self.udp
+                        .net
+                        .set_actor_property(guid, "OwningPlayerName", PropValue::Str(owner_name));
                 }
                 // Stage 145: attach the container structure's stably-named `PrimalInventoryComponent`
                 // subobject (`PrimalInventoryBP_AnvilBench_C1`, `PrimalInventoryBP_Forge_C1`, etc.)
                 // so `ServerRequestActorItems(inv_guid)` resolves and streams all hydrated chest items.
-                if let Some((inv_obj_id, subobj_name)) = find_actor_inventory_subobject(world, id)
-                    && let Ok(inv_guid) = self.udp.net.attach_subobject(
+                if let Some((inv_obj_id, subobj_name, inv_class_name)) = find_actor_inventory_subobject(world, id) {
+                    let inv_class_guid = self
+                        .resolve_blueprint_class_guid(&inv_class_name)
+                        .unwrap_or(self.stock_guids.inventory_component_class);
+                    let stably_named = is_stably_named_inventory_subobject(&subobj_name);
+                    if let Ok(inv_guid) = self.udp.net.attach_subobject(
                         guid,
                         "PrimalInventoryComponent",
-                        self.stock_guids.inventory_component_class,
+                        inv_class_guid,
                         &subobj_name,
-                        true,
-                    )
-                {
-                    self.world_to_inv_guid.insert(id, inv_guid);
-                    self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
-                    self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
+                        stably_named,
+                    ) {
+                        self.udp
+                            .net
+                            .set_subobject_property(guid, inv_guid, "bIsActive", PropValue::Bool(true));
+                        self.udp
+                            .net
+                            .set_subobject_property(guid, inv_guid, "bReplicates", PropValue::Bool(true));
+                        self.world_to_inv_guid.insert(id, inv_guid);
+                        self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
+                        self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
+                    }
                 }
                 self.world_to_net_guid.insert(id, guid);
                 self.net_guid_to_world.insert(guid, id);
@@ -3287,6 +3460,41 @@ impl NetworkRuntime {
             "AttachmentReplication.AttachParent",
             PropValue::Object(NetworkGuid::INVALID),
         );
+        // Restore possession & first-person camera onto the survivor pawn so the client
+        // does not stay locked viewing the dismounted dino.
+        self.udp
+            .net
+            .set_actor_property(g.player_controller, "Pawn", PropValue::Object(g.character));
+        self.udp
+            .net
+            .set_actor_property(g.character, "Controller", PropValue::Object(g.player_controller));
+        let default_transition = PropValue::Struct(vec![
+            PropValue::Float(0.0),
+            PropValue::Byte(0),
+            PropValue::Float(0.0),
+            PropValue::Bool(false),
+        ]);
+        let _ = self.udp.net.send_client_rpc(
+            connection_id,
+            g.player_controller,
+            "ClientSetViewTarget",
+            &[PropValue::Object(g.character), default_transition],
+        );
+        let _ = self.udp.net.send_client_rpc(
+            connection_id,
+            g.player_controller,
+            "ClientRestart",
+            &[PropValue::Object(g.character)],
+        );
+        let _ = self.udp.net.send_client_rpc(
+            connection_id,
+            g.player_controller,
+            "ClientSetCameraMode",
+            &[PropValue::Name(NetName::Dynamic {
+                name: "FirstPerson".into(),
+                number: 0,
+            })],
+        );
     }
 
     /// Synchronizes a player's live `UPrimalCharacterStatusComponent` values (all 12 stats,
@@ -3468,18 +3676,22 @@ impl NetworkRuntime {
 /// Helper: appends every verified stock `FRepLayout` handle from `spec` that is not already in
 /// `reserved_handles`, preserving exact ascending wire handles while keeping `runtime.rs`
 /// positional slots (`properties[0..N]`) intact.
-/// Resolves an actor's backing `UPrimalInventoryComponent` `(ObjectId, leaf_subobject_name)`
-/// from `World`, checking the actor's `MyInventoryComponent` object-ref first (real `.ark`
-/// saves) and falling back to its owned `children_of` hierarchy (synthetic / delta-omitted saves).
+/// Resolves an actor's backing `UPrimalInventoryComponent`
+/// `(ObjectId, leaf_subobject_name, inventory_class_name)` from `World`, checking the
+/// actor's `MyInventoryComponent` object-ref first (real `.ark` saves) and falling back
+/// to its owned `children_of` hierarchy (synthetic / delta-omitted saves).
 ///
 /// The returned `leaf_subobject_name` (`names_of(inv_id)[0]`, e.g. `"PrimalInventory1"`,
 /// `"PrimalInventoryBP_AnvilBench_C1"`, `"PrimalInventoryBP_Forge_C1"`) matches the exact
 /// stably-named Blueprint default subobject on the client so `attach_subobject(..., true)`
 /// resolves via `StaticFindObject(Actor, Name)` instead of allocating a bare 0-slot component.
+/// The class name (e.g. `"PrimalInventoryBP_Forge_C"`) lets callers register the real
+/// cooked Blueprint class GUID instead of the bare C++ component class, so the client's
+/// `F`/`E` radial gates (`StaticFindObject` on the exact subobject) open.
 pub fn find_actor_inventory_subobject(
     world: &World,
     actor_id: ObjectId,
-) -> Option<(ObjectId, String)> {
+) -> Option<(ObjectId, String, String)> {
     let leaf_name = |oid: ObjectId| -> Option<String> {
         let leaf = world
             .objects()
@@ -3489,11 +3701,18 @@ pub fn find_actor_inventory_subobject(
             .filter(|s| !s.is_empty())?;
         Some(leaf)
     };
-
-    if let Some(SavedObjRef::Index(idx)) =
+    let inv_class_name = |oid: ObjectId| -> String {
         world
             .objects()
-            .get_obj_ref(actor_id, world.names(), "MyInventoryComponent")
+            .class_of(oid)
+            .map(|r| world.names().resolve(r))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "PrimalInventoryComponent".to_string())
+    };
+
+    if let Some(SavedObjRef::Index(idx)) = world
+        .objects()
+        .get_obj_ref(actor_id, world.names(), "MyInventoryComponent")
         && idx >= 0
     {
         let resolved = world
@@ -3501,12 +3720,16 @@ pub fn find_actor_inventory_subobject(
             .resolve_save_index(idx)
             .filter(|&oid| world.objects().is_active(oid))
             .or_else(|| {
-                let direct = ObjectId { index: idx as u32, generation: 0 };
+                let direct = ObjectId {
+                    index: idx as u32,
+                    generation: 0,
+                };
                 world.objects().is_active(direct).then_some(direct)
             });
         if let Some(inv_id) = resolved {
             let name = leaf_name(inv_id).unwrap_or_else(|| "PrimalInventory1".to_string());
-            return Some((inv_id, name));
+            let cls = inv_class_name(inv_id);
+            return Some((inv_id, name, cls));
         }
     }
 
@@ -3526,10 +3749,31 @@ pub fn find_actor_inventory_subobject(
             .unwrap_or(false);
         if cls_matches || name_matches {
             let name = name_opt.unwrap_or_else(|| "PrimalInventory1".to_string());
-            return Some((child, name));
+            let cls = inv_class_name(child);
+            return Some((child, name, cls));
         }
     }
     None
+}
+
+/// Returns `true` iff `leaf_name` is a Blueprint CDO default subobject that already exists on a
+/// freshly-spawned client actor (resolved via `StaticFindObject(Actor, Name)` in
+/// `UActorChannel::ReadContentBlockHeader`), and `false` for dynamically spawned runtime
+/// subobjects (such as tamed dino `DinoTamedInventoryComponent_*_C_0` created by `NewObject` at
+/// tame time, which MUST replicate with `bStablyNamed = false` + their cooked `UClass` GUID so
+/// the client constructs and attaches them via `OnSubobjectCreatedFromReplication` instead of
+/// failing `StaticFindObject` and closing the `UNetConnection`).
+pub fn is_stably_named_inventory_subobject(leaf_name: &str) -> bool {
+    if leaf_name.starts_with("DinoTamedInventoryComponent") {
+        return false;
+    }
+    if let Some((_, suffix)) = leaf_name.rsplit_once("_C_")
+        && !suffix.is_empty()
+        && suffix.bytes().all(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    true
 }
 
 fn append_remaining_stock_handles(
@@ -3832,6 +4076,16 @@ pub fn build_structure_net_class() -> (RepLayout, ClassNetCache) {
     (layout, cache)
 }
 
+/// Builds `AShooterWeapon` backed by all 23 verified stock handles (the `AActor` prefix
+/// 1..16 plus its own 7 replicated fields 17..23: `AssociatedItemNetInfo = 18`,
+/// `MyPawn = 19`, `CurrentAmmo = 20`, `CurrentAmmoInClip = 21` (OwnerOnly), etc.).
+pub fn build_shooter_weapon_net_class() -> (RepLayout, ClassNetCache) {
+    (
+        SHOOTER_WEAPON.build_rep_layout(),
+        SHOOTER_WEAPON.build_class_net_cache(),
+    )
+}
+
 /// Builds `AShooterGameState` backed by all 194 verified stock v361.7 handles (`NumPlayerConnected = 27`,
 /// `DayNumber = 37`, `DayTime = 38`, `NetworkTime = 39`, etc.).
 pub fn build_game_state_net_class() -> (RepLayout, ClassNetCache) {
@@ -3869,12 +4123,14 @@ fn register_core_ark_net_classes(
     let (dino_layout, dino_cache) = build_dino_net_class();
     let (struct_layout, struct_cache) = build_structure_net_class();
     let (gs_layout, gs_cache) = build_game_state_net_class();
+    let (weapon_layout, weapon_cache) = build_shooter_weapon_net_class();
 
     udp.net.register_class(pawn_layout, pawn_cache);
     udp.net.register_class(pc_layout, pc_cache);
     udp.net.register_class(dino_layout, dino_cache);
     udp.net.register_class(struct_layout, struct_cache);
     udp.net.register_class(gs_layout, gs_cache);
+    udp.net.register_class(weapon_layout, weapon_cache);
 
     // 2b. Stage 88.46: mount every generated stock layout (38 classes, 591 RPCs).
     //     Existing manual caches keep precedence (exact-index conflicts skipped);
@@ -4291,6 +4547,7 @@ fn register_core_ark_net_classes(
     //    `ServerRequestRespawnAtPoint (321)`.
     {
         let st = Arc::clone(&client_rpc_state);
+        let q = Arc::clone(&rpc_queue);
         udp.net.rpc_router.register(
             "ShooterPlayerController",
             "ServerAcknowledgePossession",
@@ -4304,6 +4561,10 @@ fn register_core_ark_net_classes(
                     .entry(ctx.connection_id)
                     .or_default()
                     .acknowledged_pawn = Some(pawn);
+                q.lock().unwrap().push_back(PendingRpc::ServerNotifyLoadedWorld {
+                    connection_id: ctx.connection_id,
+                    world_package: String::new(),
+                });
                 Ok(())
             },
         );
@@ -4334,6 +4595,7 @@ fn register_core_ark_net_classes(
 
     {
         let st = Arc::clone(&client_rpc_state);
+        let q = Arc::clone(&rpc_queue);
         udp.net.rpc_router.register(
             "ShooterPlayerController",
             "ServerNotifyLoadedWorld",
@@ -4346,7 +4608,11 @@ fn register_core_ark_net_classes(
                     .unwrap()
                     .entry(ctx.connection_id)
                     .or_default()
-                    .loaded_world_package = Some(world_name);
+                    .loaded_world_package = Some(world_name.clone());
+                q.lock().unwrap().push_back(PendingRpc::ServerNotifyLoadedWorld {
+                    connection_id: ctx.connection_id,
+                    world_package: world_name,
+                });
                 Ok(())
             },
         );
@@ -4368,8 +4634,22 @@ fn register_core_ark_net_classes(
         );
     }
 
+    {
+        let q = Arc::clone(&rpc_queue);
+        udp.net.rpc_router.register(
+            "ShooterPlayerController",
+            "ServerReceivedPlayerControllerAck",
+            move |ctx, _args| {
+                q.lock().unwrap().push_back(PendingRpc::ServerNotifyLoadedWorld {
+                    connection_id: ctx.connection_id,
+                    world_package: String::new(),
+                });
+                Ok(())
+            },
+        );
+    }
+
     for pc_noop_rpc in [
-        "ServerReceivedPlayerControllerAck",
         "ServerUpdateLevelVisibility",
         "ServerCheckClientPossession",
         "ServerRestartPlayer",
@@ -5243,6 +5523,27 @@ fn heuristic_use_item_stats(item: &ark_gameplay::inventory::PrimalItem) -> bool 
         || lower.contains("tool")
 }
 
+/// Canonical core starter tools/weapons `WeaponTemplate` fallback table
+/// (`(package_path, weapon_class)`), used when no cooked CDO chain is reachable
+/// (offline runs, unit tests) so equip still resolves cleanly.
+fn canonical_weapon_template(class_name: &str) -> Option<(String, String)> {
+    let weapons_dir = "/Game/PrimalEarth/CoreBlueprints/Weapons";
+    let template = match class_name {
+        "PrimalItem_WeaponStonePick_C" => "WeapStonePick_C",
+        "PrimalItem_WeaponStoneHatchet_C" => "WeapStoneHatchet_C",
+        "PrimalItem_WeaponMetalPick_C" => "WeapMetalPick_C",
+        "PrimalItem_WeaponMetalHatchet_C" => "WeapMetalHatchet_C",
+        "PrimalItem_WeaponTorch_C" => "WeapTorch_C",
+        "PrimalItem_WeaponSpear_C" => "WeapSpear_C",
+        "PrimalItem_WeaponCrossbow_C" => "WeapCrossbow_C",
+        "PrimalItem_WeaponGun_C" => "WeapGun_C",
+        "PrimalItem_WeaponOneShotRifle_C" => "WeapOneShotRifle_C",
+        _ => return None,
+    };
+    let stem = template.strip_suffix("_C").unwrap_or(template);
+    Some((format!("{weapons_dir}/{stem}"), template.to_string()))
+}
+
 /// Fallback table of canonical ASE Blueprint package paths for common TheIsland beach dinos
 /// and structures when running against a sparse Tiny `Content/` directory where not every
 /// species `.uasset` is present locally on disk.
@@ -5771,11 +6072,19 @@ mod tests {
 
         assert_eq!(
             find_actor_inventory_subobject(&world, dodo_id),
-            Some((dodo_inv, "PrimalInventory1".to_string()))
+            Some((
+                dodo_inv,
+                "PrimalInventory1".to_string(),
+                "PrimalInventoryComponent".to_string()
+            ))
         );
         assert_eq!(
             find_actor_inventory_subobject(&world, forge_id),
-            Some((forge_inv, "PrimalInventoryBP_Forge_C1".to_string()))
+            Some((
+                forge_inv,
+                "PrimalInventoryBP_Forge_C1".to_string(),
+                "PrimalInventoryBP_Forge_C".to_string()
+            ))
         );
 
         let mut gp = crate::gameplay_world::GameplayWorld::new(ark_gameplay::ServerRules::default());
@@ -5808,6 +6117,246 @@ mod tests {
         let meat = ark_gameplay::inventory::PrimalItem::resource(2, "PrimalItemResource_Stone_C", 42, 100, 0.5);
         let net_meat = srv.build_item_net_info(&meat, Some(5), 10.0).expect("stone net info");
         assert_eq!(net_meat.item_quantity, 41, "quantity 42 must encode as 41 on the wire");
+
+        srv.a2s.stop();
+    }
+
+    #[test]
+    fn stage_147c_equip_player_weapon_spawns_shooter_weapon_and_sets_current_weapon() {
+        let mut srv = NetworkRuntime::bind(
+            "127.0.0.1",
+            0,
+            0,
+            0,
+            false,
+            String::new(),
+            "OpenARK 147C Equip Test".into(),
+            "TheIsland".into(),
+            "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+            None,
+            10,
+            true,
+            false,
+            &[],
+        )
+        .expect("bind NetworkRuntime");
+        let guids = srv
+            .spawn_stock_post_join_player(&PostJoinPlayerConfig {
+                connection_id: 1,
+                steam_id: 76561198000000888,
+                player_id: 7,
+                player_name: "Picker".into(),
+                tribe_name: String::new(),
+                targeting_team: 50_007,
+                spawn_location: Vec3::new(10.0, 20.0, 96.0),
+                spawn_rotation: Rotator::ZERO,
+                max_health: 100.0,
+                current_health: 100.0,
+                max_inventory_weight: 200.0,
+                base_character_level: 1,
+                include_unique_id: true,
+            })
+            .expect("spawn_stock_post_join_player");
+        srv.player_guids.insert(1, guids);
+
+        let pick = ark_gameplay::inventory::PrimalItem::resource(1, "PrimalItem_WeaponStonePick_C", 1, 1, 2.0);
+        let weapon_guid = srv
+            .equip_player_weapon(1, &pick, 10.0)
+            .expect("stone pick equips a ShooterWeapon actor");
+        assert_eq!(srv.player_weapon_guids.get(&1), Some(&weapon_guid));
+
+        let weapon = srv.udp.net.actors.get(&weapon_guid).expect("weapon actor spawned");
+        assert_eq!(weapon.class_name, "ShooterWeapon");
+        assert_eq!(weapon.meta.owner_connection, Some(1));
+        assert!(weapon.meta.always_relevant);
+        assert_eq!(weapon.meta.net_priority, 7.2);
+        let weapon_layout = srv.udp.net.layouts.get("ShooterWeapon").unwrap();
+        let wp = |name: &str| weapon_layout.get_by_name(&weapon.properties, name).cloned();
+        assert_eq!(wp("MyPawn"), Some(PropValue::Object(guids.character)));
+        assert_eq!(wp("Owner"), Some(PropValue::Object(guids.character)));
+        assert_eq!(wp("Instigator"), Some(PropValue::Object(guids.character)));
+        assert!(matches!(wp("AssociatedItemNetInfo"), Some(PropValue::ItemNetInfo(_))));
+        assert_eq!(wp("CurrentAmmo"), Some(PropValue::Int32(0)));
+        assert_eq!(wp("CurrentAmmoInClip"), Some(PropValue::Int32(1)));
+        assert_eq!(wp("Role"), Some(PropValue::Byte(3)));
+        assert_eq!(wp("RemoteRole"), Some(PropValue::Byte(2)));
+
+        // Pawn `CurrentWeapon` (handle 90) now points at the weapon actor.
+        let char_actor = srv.udp.net.actors.get(&guids.character).unwrap();
+        let char_layout = srv.udp.net.layouts.get(&char_actor.class_name).cloned().unwrap();
+        assert_eq!(
+            char_layout
+                .property_by_handle(stock_handles::SHOOTER_CHAR_CURRENT_WEAPON)
+                .map(|(_, p)| p.name.as_str()),
+            Some("CurrentWeapon")
+        );
+        assert_eq!(
+            char_layout.get_by_name(&char_actor.properties, "CurrentWeapon"),
+            Some(&PropValue::Object(weapon_guid))
+        );
+
+        // A non-weapon item does not unequip the held weapon.
+        let meat = ark_gameplay::inventory::PrimalItem::resource(2, "PrimalItemConsumable_RawMeat_C", 1, 1, 0.5);
+        assert_eq!(srv.equip_player_weapon(1, &meat, 11.0), None);
+        assert_eq!(srv.player_weapon_guids.get(&1), Some(&weapon_guid));
+
+        // Unequip clears the handle, the map entry, and the actor itself.
+        srv.unequip_player_weapon(1);
+        assert!(!srv.player_weapon_guids.contains_key(&1));
+        assert!(!srv.udp.net.actors.contains_key(&weapon_guid));
+        let char_actor = srv.udp.net.actors.get(&guids.character).unwrap();
+        assert_eq!(
+            char_layout.get_by_name(&char_actor.properties, "CurrentWeapon"),
+            Some(&PropValue::Object(NetworkGuid::INVALID))
+        );
+
+        srv.a2s.stop();
+    }
+
+    #[test]
+    fn stage_147c_dino_container_subobject_parity_and_tamed_team_normalization() {
+        let mut srv = NetworkRuntime::bind(
+            "127.0.0.1",
+            0,
+            0,
+            0,
+            false,
+            String::new(),
+            "OpenARK 147C FE Test".into(),
+            "TheIsland".into(),
+            "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+            None,
+            10,
+            true,
+            false,
+            &[],
+        )
+        .expect("bind NetworkRuntime");
+        let mut vpaths = HashMap::new();
+        vpaths.insert("forge".into(), "/Game/PrimalEarth/Structures/Forge.uasset".into());
+        srv.set_class_vpaths(vpaths);
+
+        let mut world = World::new();
+        let dodo_id = world.spawn_actor("Dodo_Character_BP_C", [100.0, 200.0, 98.0, 0.0, 45.0, 0.0]);
+        let _dodo_inv = world
+            .spawn_component(dodo_id, "PrimalInventoryComponent", "PrimalInventory1")
+            .expect("dodo inventory component");
+        let forge_id = world.spawn_actor("Forge_C", [300.0, 200.0, 98.0, 0.0, 0.0, 0.0]);
+        let _forge_inv = world
+            .spawn_component(forge_id, "PrimalInventoryBP_Forge_C", "PrimalInventoryBP_Forge_C1")
+            .expect("forge inventory component");
+        // Saved team below the tribe band (7) on a tamed dino: the replicated team
+        // must still normalize into the >= 50_000 band so F/E gates open.
+        {
+            let n = world.names_mut().intern("TargetingTeam");
+            let ty = world.names_mut().intern("IntProperty");
+            world.objects_mut().set_property(
+                dodo_id,
+                ue_archive::tagged::Property {
+                    name: n,
+                    ty,
+                    size: 4,
+                    index: 0,
+                    tag: ue_archive::tagged::Tag::None,
+                    value: 7i32.to_le_bytes().to_vec(),
+                },
+            );
+        }
+        assert_eq!(
+            find_actor_inventory_subobject(&world, dodo_id),
+            Some((
+                _dodo_inv,
+                "PrimalInventory1".to_string(),
+                "PrimalInventoryComponent".to_string()
+            ))
+        );
+
+        let mut gp = crate::gameplay_world::GameplayWorld::new(ark_gameplay::ServerRules::default());
+        gp.spawn_player_for_connection(
+            &mut world,
+            1,
+            76561198000000999,
+            "Tamer".into(),
+            NetworkGuid(100),
+            NetworkGuid(101),
+            [0.0, 0.0, 98.0],
+        );
+        gp.dino_stubs.insert(
+            dodo_id,
+            crate::gameplay_world::StasisedDino {
+                pos: [100.0, 200.0, 98.0],
+                team: ark_ai::perception::TargetingTeam::Tribe(7),
+                is_tamed: true,
+                owner_tribe: Some(7),
+                is_herbivore_flee: false,
+                is_land_walker: false,
+                bad_floor_penetrations: 0,
+                ground_clearance_z: None,
+                stasis_mult: 1.0,
+                tick_id: None,
+            },
+        );
+
+        let replicated_count = srv.sync_nearby_world_actors(&world, &gp);
+        assert_eq!(replicated_count, 2);
+
+        let sub_prop = |srv: &NetworkRuntime, actor_guid: NetworkGuid, sub_class: &str, prop: &str| {
+            let actor = srv.udp.net.actors.get(&actor_guid).expect("actor");
+            let sub = actor
+                .subobjects
+                .iter()
+                .find(|s| s.class_name == sub_class)
+                .expect("subobject attached");
+            let layout = srv.udp.net.layouts.get(sub_class).expect("layout");
+            layout.get_by_name(&sub.properties, prop).cloned()
+        };
+
+        let dodo_guid = *srv.world_to_net_guid.get(&dodo_id).expect("dodo guid");
+        let dodo_layout = srv.udp.net.layouts.get("Dino_Character_BP_C").unwrap().clone();
+        {
+            let actor = srv.udp.net.actors.get(&dodo_guid).unwrap();
+            assert_eq!(
+                dodo_layout.get_by_name(&actor.properties, "TargetingTeam"),
+                Some(&PropValue::Int32(50_007))
+            );
+            assert_eq!(
+                dodo_layout.get_by_name(&actor.properties, "bCheatForceTameRide"),
+                Some(&PropValue::Bool(true))
+            );
+        }
+        for sub_class in ["PrimalInventoryComponent", "CharacterMovementComponent"] {
+            assert_eq!(
+                sub_prop(&srv, dodo_guid, sub_class, "bIsActive"),
+                Some(PropValue::Bool(true)),
+                "{sub_class} bIsActive"
+            );
+            assert_eq!(
+                sub_prop(&srv, dodo_guid, sub_class, "bReplicates"),
+                Some(PropValue::Bool(true)),
+                "{sub_class} bReplicates"
+            );
+        }
+
+        let forge_guid = *srv.world_to_net_guid.get(&forge_id).expect("forge guid");
+        assert_eq!(
+            sub_prop(&srv, forge_guid, "PrimalInventoryComponent", "bIsActive"),
+            Some(PropValue::Bool(true))
+        );
+        assert_eq!(
+            sub_prop(&srv, forge_guid, "PrimalInventoryComponent", "bReplicates"),
+            Some(PropValue::Bool(true))
+        );
+
+        // Update path: a later stub team below the band re-normalizes too.
+        if let Some(stub) = gp.dino_stubs.get_mut(&dodo_id) {
+            stub.team = ark_ai::perception::TargetingTeam::Tribe(9);
+        }
+        let _ = srv.sync_nearby_world_actors(&world, &gp);
+        let actor = srv.udp.net.actors.get(&dodo_guid).unwrap();
+        assert_eq!(
+            dodo_layout.get_by_name(&actor.properties, "TargetingTeam"),
+            Some(&PropValue::Int32(50_009))
+        );
 
         srv.a2s.stop();
     }

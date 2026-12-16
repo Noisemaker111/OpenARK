@@ -2672,7 +2672,12 @@ impl GameplayWorld {
         }
         if matches!(
             outcome,
-            ReconcileOutcome::Corrected { .. } | ReconcileOutcome::Rejected { .. }
+            ReconcileOutcome::Corrected { .. }
+                | ReconcileOutcome::Rejected {
+                    reason: ark_movement::server_move::RejectReason::SpeedHackOrRewind
+                        | ark_movement::server_move::RejectReason::InvalidInput,
+                    ..
+                }
         ) && player.move_diag_logged < 5
         {
             player.move_diag_logged += 1;
@@ -2749,8 +2754,10 @@ impl GameplayWorld {
     }
 
     /// Initializes cooked `ASupplyCrateSpawningVolume` and `ANPCZoneManager` schedules from
-    /// the current `world` state (counting pre-existing artifact crates and wild dinos so
-    /// already-satisfied volumes do not double-spawn).
+    /// the current `world` state, adopting every already-saved supply/artifact
+    /// crate into its nearest matching volume (Stage 147-B) so volumes never
+    /// double-spawn a fresh set on each boot/handover — saved `SupplyCrate_*`
+    /// actors used to be left unmanaged while every volume spawned anew.
     pub fn init_cooked_world_spawners(
         &mut self,
         world: &World,
@@ -2759,8 +2766,10 @@ impl GameplayWorld {
     ) {
         let now = world.clock().world_time_seconds();
 
-        // Collect existing ArtifactCrate / SupplyCrate IDs already saved in `world`.
-        let mut existing_artifacts: Vec<(ObjectId, [f32; 3])> = Vec::new();
+        // Collect existing supply/artifact crate actors already saved in
+        // `world`, with the family (artifact vs supply) each volume matches.
+        // `(id, location, class_name, is_artifact_class)`
+        let mut existing_crates: Vec<(ObjectId, [f32; 3], String, bool)> = Vec::new();
         let mut existing_bees = 0u32;
         self.day_time_s = 25_200.0;
         for id in world.objects().iter_ids() {
@@ -2778,10 +2787,10 @@ impl GameplayWorld {
                 && ct >= 0.0
             {
                 self.day_time_s = f64::from(ct) % 86_400.0;
-            } else if lower.contains("artifactcrate")
+            } else if (lower.contains("supplycrate") || lower.contains("artifactcrate"))
                 && let Some(loc) = world.objects().location_of(id)
             {
-                existing_artifacts.push((id, [loc[0], loc[1], loc[2]]));
+                existing_crates.push((id, [loc[0], loc[1], loc[2]], cls, lower.contains("artifactcrate")));
             } else if lower.contains("bee_queen") {
                 existing_bees += 1;
             }
@@ -2789,33 +2798,64 @@ impl GameplayWorld {
 
         self.crate_volumes.clear();
         self.active_crates.clear();
-        let mut assigned_artifacts: HashSet<ObjectId> = HashSet::new();
-        for spec in crate_volumes {
+        let mut assigned_crates: HashSet<ObjectId> = HashSet::new();
+        let mut adopted_crates: Vec<ActiveSupplyCrate> = Vec::new();
+        for (vol_idx, spec) in crate_volumes.into_iter().enumerate() {
             let mut active_ids = Vec::new();
-            if spec.is_artifact {
-                // Match an existing saved ArtifactCrate nearest to this volume's spawn point.
-                let mut best: Option<(ObjectId, f64)> = None;
-                for &(aid, aloc) in &existing_artifacts {
-                    if assigned_artifacts.contains(&aid) {
+            // Adopt saved crates of this volume's family (artifact volumes
+            // take artifact crates, supply volumes take supply crates),
+            // preferring exact cooked-class matches, nearest first, up to
+            // the volume cap — so satisfied volumes spawn nothing new.
+            if spec.max_num_crates > 0 {
+                let mut candidates: Vec<(bool, f64, ObjectId, [f32; 3])> = Vec::new();
+                for &(cid, cloc, ref ccls, is_artifact_cls) in &existing_crates {
+                    if assigned_crates.contains(&cid) || is_artifact_cls != spec.is_artifact {
                         continue;
                     }
                     let d2 = spec
                         .spawn_points
                         .iter()
                         .map(|p| {
-                            let dx = f64::from(p[0] - aloc[0]);
-                            let dy = f64::from(p[1] - aloc[1]);
-                            let dz = f64::from(p[2] - aloc[2]);
+                            let dx = f64::from(p[0] - cloc[0]);
+                            let dy = f64::from(p[1] - cloc[1]);
+                            let dz = f64::from(p[2] - cloc[2]);
                             dx * dx + dy * dy + dz * dz
                         })
                         .fold(f64::INFINITY, f64::min);
-                    if best.is_none_or(|(_, bd)| d2 < bd) {
-                        best = Some((aid, d2));
-                    }
+                    let class_match = spec.crate_classes.iter().any(|c| c.eq_ignore_ascii_case(ccls));
+                    candidates.push((class_match, d2, cid, cloc));
                 }
-                if let Some((aid, _)) = best {
-                    assigned_artifacts.insert(aid);
-                    active_ids.push(aid);
+                candidates.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)));
+                let is_orbital_drop = spec.is_orbital_drop();
+                for &(_, _, cid, cloc) in candidates.iter().take(spec.max_num_crates as usize) {
+                    assigned_crates.insert(cid);
+                    active_ids.push(cid);
+                    // Register in `active_crates` with its remaining ground
+                    // lifetime (descent already past for saved crates, so
+                    // ticking never teleports a landed crate back skyward)
+                    // so expired crates clean up through the normal path.
+                    let lifetime_s = if spec.instantaneous || is_orbital_drop {
+                        spec.interval_min.max(1_800.0)
+                    } else {
+                        CRATE_MATINEE_DURATION_SECS + CRATE_DESPAWN_AFTER_LAND_SECS
+                    };
+                    let elapsed_s = if is_orbital_drop && !spec.instantaneous {
+                        ORBITAL_DROP_FALL_SECS + 1.0
+                    } else if !spec.instantaneous {
+                        CRATE_MATINEE_DURATION_SECS
+                    } else {
+                        0.0
+                    };
+                    adopted_crates.push(ActiveSupplyCrate {
+                        id: cid,
+                        volume_idx: vol_idx,
+                        ground_xy: [cloc[0], cloc[1]],
+                        ground_z: cloc[2],
+                        instantaneous: spec.instantaneous,
+                        is_orbital_drop,
+                        elapsed_s,
+                        lifetime_s,
+                    });
                 }
             }
             let d_min = spec.delay_first_min.max(0.5);
@@ -2835,6 +2875,7 @@ impl GameplayWorld {
                 active_crate_ids: active_ids,
             });
         }
+        self.active_crates.extend(adopted_crates);
 
         self.cooked_npc_zones.clear();
         self.next_non_bee_refill_world_time = now + 82.0;
@@ -4366,6 +4407,101 @@ mod tests {
             night_spawns += gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0).spawned_crates.len();
         }
         assert_eq!(night_spawns, 1, "Aberration surface drop must spawn at night");
+    }
+
+    /// Stage 147-B: boot adoption takes ALL saved supply + artifact crates
+    /// into their volumes (previously only artifact crates were counted,
+    /// so every volume spawned a brand-new set on each boot/handover).
+    /// Ticking satisfied volumes spawns zero duplicates, the world crate
+    /// census is strictly conserved, and adopted crates still expire
+    /// through the normal cleanup path.
+    #[test]
+    fn saved_supply_and_artifact_crates_adopted_at_boot_without_duplicate_spawns() {
+        let mut world = World::new();
+        let crate_a = world.spawn_actor("SupplyCrate_Level03_C", [1_000.0, 1_000.0, 100.0, 0.0, 0.0, 0.0]);
+        let crate_b = world.spawn_actor("SupplyCrate_Level03_C", [1_100.0, 1_000.0, 100.0, 0.0, 0.0, 0.0]);
+        let artifact = world.spawn_actor("ArtifactCrate_1_C", [5_000.0, 5_000.0, 100.0, 0.0, 0.0, 0.0]);
+        let active_crate_census = |world: &World| {
+            world
+                .objects()
+                .iter_ids()
+                .filter(|&id| {
+                    world.objects().is_active(id)
+                        && world
+                            .objects()
+                            .class_of(id)
+                            .is_some_and(|c| {
+                                let l = world.names().resolve(c).to_ascii_lowercase();
+                                l.contains("supplycrate") || l.contains("artifactcrate")
+                            })
+                })
+                .count()
+        };
+        assert_eq!(active_crate_census(&world), 3);
+
+        let supply_vol = SupplyCrateVolumeSpec {
+            volume_name: "CrateSpawningVolume_TheIsland".into(),
+            crate_classes: vec!["SupplyCrate_Level03_C".into()],
+            max_num_crates: 2,
+            delay_first_min: 0.5,
+            delay_first_max: 0.5,
+            interval_min: 300.0,
+            interval_max: 300.0,
+            instantaneous: true,
+            is_artifact: false,
+            spawn_points: vec![[1_000.0, 1_000.0, 100.0]],
+        };
+        let artifact_vol = SupplyCrateVolumeSpec {
+            volume_name: "ArtifactCrateSpawningVolume_TheIsland".into(),
+            crate_classes: vec!["ArtifactCrate_1_C".into()],
+            max_num_crates: 1,
+            delay_first_min: 0.5,
+            delay_first_max: 0.5,
+            interval_min: 300.0,
+            interval_max: 300.0,
+            instantaneous: true,
+            is_artifact: true,
+            spawn_points: vec![[5_000.0, 5_000.0, 100.0]],
+        };
+
+        let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+        let mut gp = GameplayWorld::new(ServerRules::default());
+        gp.init_cooked_world_spawners(&world, vec![supply_vol, artifact_vol], Vec::new());
+
+        // All three saved crates adopted: supply pair into the supply
+        // volume, artifact into the artifact volume, each registered live.
+        assert_eq!(gp.crate_volumes.len(), 2);
+        assert!(gp.crate_volumes[0].active_crate_ids.contains(&crate_a));
+        assert!(gp.crate_volumes[0].active_crate_ids.contains(&crate_b));
+        assert_eq!(gp.crate_volumes[1].active_crate_ids, vec![artifact]);
+        assert_eq!(gp.active_crates.len(), 3, "every adopted crate is registered in active_crates");
+        assert!(gp.active_crates.iter().any(|c| c.id == crate_a && c.volume_idx == 0));
+        assert!(gp.active_crates.iter().any(|c| c.id == artifact && c.volume_idx == 1));
+
+        // Tick well past both volumes' first-spawn delays: both volumes are
+        // at their caps with adopted crates, so zero duplicates may spawn.
+        let mut spawned = 0usize;
+        for _ in 0..120 {
+            let _ = world.tick(1.0);
+            spawned += gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0).spawned_crates.len();
+        }
+        assert_eq!(spawned, 0, "adopted crates must suppress duplicate volume spawns");
+        assert_eq!(active_crate_census(&world), 3, "crate census strictly conserved");
+
+        // Adopted crates carry a real remaining lifetime (instantaneous
+        // floor is 1800 s): past it they expire through the normal despawn
+        // path and leave `active_crates` (respawns, if any, are new ids).
+        for _ in 0..1_900 {
+            let _ = world.tick(1.0);
+            let _ = gp.tick_world_spawners_and_crates(&mut world, &physics, 1.0);
+        }
+        assert!(!world.objects().is_active(crate_a), "adopted supply crate expires after its lifetime");
+        assert!(!world.objects().is_active(crate_b), "adopted supply crate expires after its lifetime");
+        assert!(!world.objects().is_active(artifact), "adopted artifact crate expires after its lifetime");
+        assert!(
+            gp.active_crates.iter().all(|c| c.id != crate_a && c.id != crate_b && c.id != artifact),
+            "expired adopted crates leave active_crates"
+        );
     }
 
     #[test]

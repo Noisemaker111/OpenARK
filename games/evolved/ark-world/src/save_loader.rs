@@ -9,7 +9,8 @@ use crate::clock::WorldClock;
 use crate::names::NameTable;
 use crate::store::{ObjectDesc, ObjectFlags, ObjectStore};
 use crate::world::World;
-use ark_save::{Embedded, Object, ObjectMapEntry, Save, VERSION};
+use ark_save::{Embedded, Object, ObjectMapEntry, Save, Tag, VERSION};
+use std::collections::HashMap;
 use std::mem::size_of;
 use std::path::Path;
 use ue_archive::ArkStr;
@@ -148,13 +149,36 @@ impl SaveLoader {
         (world, stats)
     }
 
-    /// Exports the live state of `world` to an `ark_save::Save`.
+    /// Exports the live state of `world` to an `ark_save::Save`, remapping any
+    /// `ObjectProperty` / `ArrayProperty<ObjectProperty>` save indices whenever
+    /// despawned objects shifted later indices (while staying byte-identical when
+    /// no object shifted).
     pub fn export_save(world: &World) -> Save {
         let env = world.envelope();
         let order = world.objects().export_order();
         let mut objects = Vec::with_capacity(order.len());
-        for id in order {
+        let mut old_to_new: HashMap<i32, i32> = HashMap::with_capacity(order.len());
+        let mut any_shifted = false;
+        let mut max_saved_idx: Option<u32> = None;
+        let mut saved_count: usize = 0;
+
+        for (new_idx, id) in order.into_iter().enumerate() {
             let Some(slot) = world.objects().slot(id) else { continue };
+            let new_i32 = i32::try_from(new_idx).expect("exported object index fits in i32");
+            if slot.save_index != u32::MAX {
+                let old_i32 = i32::try_from(slot.save_index).expect("save_index fits in i32");
+                if old_i32 != new_i32 {
+                    any_shifted = true;
+                }
+                old_to_new.insert(old_i32, new_i32);
+                max_saved_idx = Some(max_saved_idx.map_or(slot.save_index, |m| m.max(slot.save_index)));
+                saved_count += 1;
+            } else if let Ok(slot_i32) = i32::try_from(id.index) {
+                if slot_i32 != new_i32 {
+                    any_shifted = true;
+                }
+                old_to_new.entry(slot_i32).or_insert(new_i32);
+            }
             let names_chain = world.objects().names_of(id).unwrap_or(&[]).to_vec();
             let properties = world.objects().materialize_properties(id).unwrap_or_default();
             let extra = world.objects().extra_of(id).unwrap_or(&[]).to_vec();
@@ -173,7 +197,12 @@ impl SaveLoader {
                 extra,
             });
         }
-        Save {
+        if let Some(max_si) = max_saved_idx
+            && (max_si as usize + 1) != saved_count
+        {
+            any_shifted = true;
+        }
+        let mut save = Save {
             version: env.version,
             header_zero: env.header_zero,
             game_time: world.clock().export_game_time_f32(),
@@ -184,6 +213,88 @@ impl SaveLoader {
             objects,
             hibernation: env.hibernation.clone(),
             names: world.names().entries().to_vec(),
+        };
+        if any_shifted {
+            Self::remap_object_refs(&mut save, &old_to_new);
+        }
+        save
+    }
+
+    /// Rewrites `ObjectProperty` and `ArrayProperty<ObjectProperty>` index references
+    /// inside `save.objects` according to `old_to_new`, replacing deleted indices with `-1`.
+    pub fn remap_object_refs(save: &mut Save, old_to_new: &HashMap<i32, i32>) {
+        let mut obj_ty_ids: Vec<i32> = Vec::new();
+        let mut arr_ty_ids: Vec<i32> = Vec::new();
+        for (i, n) in save.names.iter().enumerate() {
+            let idx = (i + 1) as i32;
+            if n.is_ascii("ObjectProperty") {
+                obj_ty_ids.push(idx);
+            } else if n.is_ascii("ArrayProperty") {
+                arr_ty_ids.push(idx);
+            }
+        }
+        if obj_ty_ids.is_empty() {
+            return;
+        }
+        for obj in &mut save.objects {
+            for p in &mut obj.properties {
+                if obj_ty_ids.contains(&p.ty.index) {
+                    let v = &mut p.value;
+                    if v.len() == 4 {
+                        let old = i32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+                        if old >= 0 {
+                            let mapped = old_to_new.get(&old).copied().unwrap_or(-1);
+                            v[0..4].copy_from_slice(&mapped.to_le_bytes());
+                        }
+                    } else if v.len() == 8 {
+                        let kind = i32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+                        if kind == 0 {
+                            let old = i32::from_le_bytes([v[4], v[5], v[6], v[7]]);
+                            if old >= 0 {
+                                let mapped = old_to_new.get(&old).copied().unwrap_or(-1);
+                                v[4..8].copy_from_slice(&mapped.to_le_bytes());
+                            }
+                        }
+                    }
+                } else if arr_ty_ids.contains(&p.ty.index)
+                    && let Tag::Array(elem_ty) = p.tag
+                    && obj_ty_ids.contains(&elem_ty.index)
+                {
+                    let v = &mut p.value;
+                    if v.len() < 4 {
+                        continue;
+                    }
+                    let count = i32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+                    if count <= 0 {
+                        continue;
+                    }
+                    let mut pos = 4usize;
+                    for _ in 0..count {
+                        if pos + 4 > v.len() {
+                            break;
+                        }
+                        let kind = i32::from_le_bytes([v[pos], v[pos + 1], v[pos + 2], v[pos + 3]]);
+                        if kind == 0 {
+                            if pos + 8 > v.len() {
+                                break;
+                            }
+                            let old = i32::from_le_bytes([v[pos + 4], v[pos + 5], v[pos + 6], v[pos + 7]]);
+                            if old >= 0 {
+                                let mapped = old_to_new.get(&old).copied().unwrap_or(-1);
+                                v[pos + 4..pos + 8].copy_from_slice(&mapped.to_le_bytes());
+                            }
+                            pos += 8;
+                        } else if kind == 1 {
+                            // Path reference: kind (4) + FName (8)
+                            pos += 12;
+                        } else if kind == -1 {
+                            pos += 4;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -191,5 +302,65 @@ impl SaveLoader {
     /// Byte-for-byte identical to the source `.ark` when no state mutated.
     pub fn export_bytes(world: &World) -> Vec<u8> {
         ark_save::write(&Self::export_save(world))
+    }
+}
+
+#[cfg(test)]
+mod remap_tests {
+    use super::*;
+    use ark_save::{NameRef, Property};
+
+    #[test]
+    fn remap_object_refs_preserves_owner_inventory_when_earlier_object_despawns() {
+        let names = vec![
+            ArkStr::new("None"),
+            ArkStr::new("Dodo_Character_BP_C"),
+            ArkStr::new("PrimalInventoryBP_StorageBox_C"),
+            ArkStr::new("PrimalItemResource_Stone_C"),
+            ArkStr::new("OwnerInventory"),
+            ArkStr::new("ObjectProperty"),
+            ArkStr::new("InventoryItems"),
+            ArkStr::new("ArrayProperty"),
+        ];
+        let n = |i: i32| NameRef { index: i, instance: 0 };
+        let dodo = Object {
+            guid: [1; 16], class: n(2), is_item: 0, names: vec![n(2)],
+            from_data_file: 0, data_file_index: 0, location: Some([0.0; 6]),
+            properties_offset: 0, trailing: 0, properties: vec![], extra: vec![0, 0, 0, 0],
+        };
+        let inv = Object {
+            guid: [2; 16], class: n(3), is_item: 0, names: vec![n(3)],
+            from_data_file: 0, data_file_index: 0, location: None,
+            properties_offset: 0, trailing: 0,
+            properties: vec![Property {
+                name: n(7), ty: n(8), size: 12, index: 0, tag: Tag::Array(n(6)),
+                value: [1i32, 0, 2].iter().flat_map(|i| i.to_le_bytes()).collect(),
+            }],
+            extra: vec![0, 0, 0, 0],
+        };
+        let item = Object {
+            guid: [3; 16], class: n(4), is_item: 1, names: vec![n(4)],
+            from_data_file: 0, data_file_index: 0, location: None,
+            properties_offset: 0, trailing: 0,
+            properties: vec![Property {
+                name: n(5), ty: n(6), size: 8, index: 0, tag: Tag::None,
+                value: [0i32, 1].iter().flat_map(|i| i.to_le_bytes()).collect(),
+            }],
+            extra: vec![0, 0, 0, 0],
+        };
+        let save = Save {
+            version: VERSION, header_zero: 0, game_time: 10.0, save_count: 1,
+            data_files: vec![], embedded: vec![], object_map: vec![],
+            objects: vec![dodo, inv, item], hibernation: vec![], names,
+        };
+        let (mut world, _) = SaveLoader::load_save(save);
+        let dodo_id = world.objects().export_order()[0];
+        assert!(world.objects_mut().mark_pending_kill(dodo_id));
+
+        let exported = SaveLoader::export_save(&world);
+        assert_eq!(exported.objects.len(), 2);
+        // inv moved 1 -> 0, item moved 2 -> 1
+        assert_eq!(exported.objects[0].properties[0].value, [1i32, 0, 1].iter().flat_map(|i| i.to_le_bytes()).collect::<Vec<u8>>());
+        assert_eq!(exported.objects[1].properties[0].value, [0i32, 0].iter().flat_map(|i| i.to_le_bytes()).collect::<Vec<u8>>());
     }
 }

@@ -274,10 +274,37 @@ pub fn native_multi_use_entries(class_name: &str) -> Vec<MultiUseEntry> {
     };
     if lower.contains("droppeditem") {
         vec![entry(0, "Pickup Item", 5)]
-    } else if lower.contains("dino") || lower.contains("primalcharacter") {
-        vec![entry(0, "Ride", 10), entry(1, "Access Inventory", 5)]
-    } else if lower.contains("structure") {
-        vec![entry(0, "Access Inventory", 5), entry(1, "Toggle Activate", 0)]
+    } else if lower.contains("dino")
+        || lower.contains("primalcharacter")
+        || lower.contains("_character_bp")
+    {
+        // Stock `APrimalDinoCharacter::GetMultiUseEntries` uses 100 (0x64) for Ride;
+        // keep 0/1 alongside for synthetic/unit callers.
+        vec![
+            entry(100, "Ride", 100),
+            entry(0, "Ride", 10),
+            entry(1, "Access Inventory", 5),
+            entry(200, "Access Inventory", 5),
+        ]
+    } else if lower.contains("structure")
+        || lower.contains("storage")
+        || lower.contains("box")
+        || lower.contains("spoiler")
+        || lower.contains("fridge")
+        || lower.contains("vault")
+        || lower.contains("smithy")
+        || lower.contains("fabricator")
+        || lower.contains("forge")
+        || lower.contains("mortar")
+        || lower.contains("campfire")
+        || lower.contains("bed")
+        || lower.contains("chest")
+    {
+        vec![
+            entry(0, "Access Inventory", 5),
+            entry(1, "Toggle Activate", 0),
+            entry(600, "Toggle Activate", 0),
+        ]
     } else {
         Vec::new()
     }

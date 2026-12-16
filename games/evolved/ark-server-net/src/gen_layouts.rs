@@ -5457,7 +5457,7 @@ mod stage142_tests {
                 for p in rpc.params {
                     let ty = gen_param_prop_type(p);
                     let val = sample_non_empty(&ty, 0);
-                    write_prop_value(&mut w, &ty, &val, &mut pm_w, &mut cache).unwrap_or_else(|e| {
+                    write_prop_value(&mut w, &ty, &val, &mut pm_w, &cache).unwrap_or_else(|e| {
                         panic!("encode failed for {}.{} param {}: {e}", class.short_name, rpc.name, p.name)
                     });
                     sent.push((ty, val));

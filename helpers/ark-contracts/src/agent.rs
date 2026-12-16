@@ -113,8 +113,9 @@ pub enum AgentRequest {
     Engrams { learnable_only: bool },
     /// Learn an engram by display name or blueprint path.
     LearnEngram { name: String },
-    /// Named player action: "use", "reload", "fire", "inventory", "pickup", "eat", "drink",
-    /// "suicide", "emote:<n>", "hotbar:<0-9>" ... Unknown names answer an error listing known ones.
+    /// Named player action: "jump", "use", "access-inventory", "reload", "fire", "inventory",
+    /// "pickup", "eat", "drink", "suicide", "emote:<n>", "hotbar:<0-9>" ... Unknown names
+    /// answer an error listing known ones.
     Action { name: String },
     /// Wait until a condition: "world", "menu", "pawn", "loading_done".
     WaitFor { what: String, timeout_ms: Option<u32> },
@@ -144,6 +145,52 @@ pub struct PlayerStats {
     pub stats: Vec<(String, f32, f32)>,
 }
 
+/// HUD visibility diagnostics behind [`GameState::hud_visible`]: every fact the
+/// playability gate needs to say *why* the HUD reads blind instead of guessing.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
+pub struct HudDiag {
+    /// `APlayerController::MyHUD` (or `GetShooterHUD`) resolved to a live HUD.
+    pub myhud: bool,
+    /// `AShooterHUD::MyPlayerHUD` resolved to a live player-HUD widget.
+    pub player_hud: bool,
+    /// The player-HUD widget's own `Visiblity` reads shown.
+    pub player_hud_visible: bool,
+    /// `UPlayerHUDUI::SlotItemsDataList` resolved to a live widget.
+    pub slot_list_present: bool,
+    /// The slot-items list widget's own `Visiblity` reads shown.
+    pub slot_list_visible: bool,
+    /// `UPlayerHUDUI::WidgetTree->RootWidget` is present and shown (`UPlayerHUDUI::Tick` hides this on null pawn/GameState).
+    pub root_visible: bool,
+    /// `UPlayerHUDUI::SlotItemPanel` (the bottom hotbar container) is present and shown.
+    pub slot_panel_visible: bool,
+    /// `UPlayerHUDUI::PrimaryStatusBarsWidget` (right-side vitals) is present and shown.
+    pub primary_bars_visible: bool,
+    /// `AHUD::bShowHUD` bitfield is true.
+    pub show_hud: bool,
+    /// `ABasePlayerController::bAllowGameActions` (set by `ClientGameStarted`).
+    pub allow_game_actions: bool,
+    pub b_hud_hidden: bool,
+    pub b_force_hidden: bool,
+    pub b_extra_hide: bool,
+    pub b_extra_console_hide: bool,
+    pub initialized_ui_scenes: bool,
+    pub hub_visible: bool,
+}
+
+/// The remote container/dino/station whose inventory is currently open beside the
+/// player's own, as read from the live inventory UI.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(feature = "serde", test), serde(default))]
+pub struct RemoteInventory {
+    /// Owner class name (the container/dino behind the open inventory component).
+    pub name: String,
+    /// Replicated item count of the remote inventory.
+    pub item_count: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(any(feature = "serde", test), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(feature = "serde", test), serde(default))]
@@ -158,6 +205,34 @@ pub struct GameState {
     pub fps: f32,
     #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
     pub join: Option<crate::join::JoinSnapshot>,
+    /// The in-world HUD (hotbar/quickbar) is actually on screen. Computed in the
+    /// payload from [`HudDiag`]; `false` outside the world or when HUD is hidden.
+    #[cfg_attr(any(feature = "serde", test), serde(default))]
+    pub hud_visible: bool,
+    /// Why `hud_visible` reads as it does; `None` for older payloads / out of world.
+    #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
+    pub hud: Option<HudDiag>,
+    /// Class name of the weapon in hand (`WeapStonePick_C`...), `None` when bare-handed.
+    #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
+    pub equipped_weapon: Option<String>,
+    /// Class name of the dino being ridden, `None` on foot.
+    #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
+    pub mounted_dino: Option<String>,
+    /// The survivor is riding a dino (possessed pawn is the dino, not the survivor).
+    #[cfg_attr(any(feature = "serde", test), serde(default))]
+    pub is_riding: bool,
+    /// Replicated item count of the survivor's own inventory; `None` when unreadable.
+    #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
+    pub own_inventory_items: Option<u32>,
+    /// The remote inventory currently open beside the player's own, if any.
+    #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
+    pub remote_inventory: Option<RemoteInventory>,
+    /// The possessed pawn's movement mode is falling (`MOVE_Falling` = 2).
+    #[cfg_attr(any(feature = "serde", test), serde(default))]
+    pub is_falling: bool,
+    /// Raw `EMovementMode` byte of the possessed pawn (`MOVE_Falling` = 2).
+    #[cfg_attr(any(feature = "serde", test), serde(default, skip_serializing_if = "Option::is_none"))]
+    pub movement_mode: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -303,12 +378,39 @@ mod tests {
             player: None,
             fps: 42.0,
             join: Some(snap.clone()),
+            ..Default::default()
         };
         let line = serde_json::to_string(&state).unwrap();
         assert!(!line.contains('\n'));
         let decoded: GameState = serde_json::from_str(&line).unwrap();
         assert_eq!(decoded, state);
         assert_eq!(decoded.join, Some(snap));
+    }
+
+    #[test]
+    fn game_state_playability_fields_default_for_older_payloads() {
+        // A pre-gate payload sends none of the playability fields: they default
+        // (blind / not riding / unreadable), never a false "playing fine".
+        let old: GameState = serde_json::from_str(r#"{"phase":"in_world","map":"TheIsland","fps":60.0}"#).unwrap();
+        assert!(!old.hud_visible && old.hud.is_none() && old.equipped_weapon.is_none());
+        assert!(!old.is_riding && old.mounted_dino.is_none() && old.own_inventory_items.is_none());
+        assert!(old.remote_inventory.is_none() && !old.is_falling && old.movement_mode.is_none());
+
+        let state = GameState {
+            phase: "in_world".into(),
+            map: "TheIsland".into(),
+            hud_visible: true,
+            hud: Some(HudDiag { myhud: true, player_hud: true, player_hud_visible: true, slot_list_present: true, slot_list_visible: true, ..Default::default() }),
+            equipped_weapon: Some("WeapStonePick_C".into()),
+            own_inventory_items: Some(7),
+            remote_inventory: Some(RemoteInventory { name: "StorageBox_C".into(), item_count: 3 }),
+            movement_mode: Some(2),
+            is_falling: true,
+            ..Default::default()
+        };
+        let line = serde_json::to_string(&state).unwrap();
+        let decoded: GameState = serde_json::from_str(&line).unwrap();
+        assert_eq!(decoded, state);
     }
 
     #[test]

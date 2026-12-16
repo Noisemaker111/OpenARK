@@ -250,6 +250,13 @@ fn is_structure_class(lower: &str) -> bool {
     if lower.contains("primalitem") || lower.contains("engramentry") {
         return false;
     }
+    // Transient loot crates (sky/cave/orbital supply drops and artifact
+    // crates) are managed by `GameplayWorld`'s supply-crate system, never
+    // hydrated as permanent player structures — otherwise every handover
+    // flush resurrects them as fresh duplicates (+~30 structures/boot).
+    if lower.contains("supplycrate") || lower.contains("artifactcrate") || lower.contains("orbitalcrate") {
+        return false;
+    }
     lower.contains("structure")
         || lower.contains("generator")
         || lower.contains("outlet")
@@ -275,7 +282,6 @@ fn is_structure_class(lower: &str) -> bool {
         || lower.contains("trough")
         || lower.contains("teleporter")
         || lower.contains("transmitter")
-        || lower.contains("supplycrate")
         || lower.contains("cropt")
         || lower.contains("greenhouse")
         || lower.contains("tekshield")
@@ -581,6 +587,18 @@ pub fn hydrate_live_dispatchers_from_world(
         let loc6 = world.objects().location_of(id).unwrap_or([0.0; 6]);
         let loc = [loc6[0], loc6[1], loc6[2]];
 
+        // Transient supply/artifact/orbital crates and wild bee hives classify as
+        // `ObjectKind::Structure` yet must never hydrate as permanent structures
+        // (stock C++ never saves wild `BeeHive_C`/`Bee_Queen_Character_BP_C`/crates).
+        if lower.contains("supplycrate")
+            || lower.contains("artifactcrate")
+            || lower.contains("orbitalcrate")
+            || lower.contains("beehive_c")
+            || lower.contains("bee_queen")
+        {
+            continue;
+        }
+
         if kind == ObjectKind::Structure || is_structure_class(&lower) {
             let sid = id.index.saturating_add(1).max(1);
             let team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(0);
@@ -772,8 +790,12 @@ pub fn hydrate_live_dispatchers_from_world(
         if let Some(outer_id) = owner
             && let Some(inv) = live.container_inventories.get_mut(&outer_id)
         {
-            // Preserve the saved item id (add_item would realloc it) so flush round-trips.
-            if inv.inv.items.len() < inv.inv.max_slots {
+            // Preserve equipped items (e.g., dino saddles with `bEquippedItem = true`)
+            // in `inv.equipped` so `equipped_only` snapshots populate the SADDLE slot.
+            let is_equipped = world.objects().get_bool(*oid, world.names(), "bEquippedItem") == Some(true);
+            if is_equipped {
+                inv.inv.equipped.push(item.clone());
+            } else if inv.inv.items.len() < inv.inv.max_slots {
                 inv.inv.items.push(item.clone());
             } else {
                 let _ = inv.inv.add_item(item.clone(), 1.0);
@@ -1339,7 +1361,41 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
     }
     if text.contains("MultiUse") {
         // Stock `ClientDoMultiUse(ForObject Object, UseIndex Int)`.
-        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDoMultiUse", &[PropValue::Object(pc), PropValue::Int32(0)]).is_ok() || notify_text(net, connection_id, pc, text);
+        // Parse `ClientDoMultiUse:target=<world_idx>:use_index=<n>` so the client receives
+        // the real target actor/component GUID and UseIndex instead of `(pc, 0)`.
+        let target_idx: Option<u32> = text
+            .split("target=")
+            .nth(1)
+            .and_then(|s| s.split(':').next())
+            .and_then(|s| s.parse().ok());
+        let use_index: i32 = text
+            .split("use_index=")
+            .nth(1)
+            .and_then(|s| s.split(':').next())
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let target_guid = target_idx
+            .and_then(|idx| {
+                net.world_to_net_guid
+                    .iter()
+                    .find_map(|(wid, &g)| (wid.index == idx).then_some(g))
+                    .or_else(|| {
+                        net.inv_guid_to_world
+                            .iter()
+                            .find_map(|(&g, oid)| (oid.index == idx).then_some(g))
+                    })
+            })
+            .unwrap_or(pc);
+        return net
+            .send_stock_client_rpc(
+                connection_id,
+                pc,
+                "ShooterPlayerController",
+                "ClientDoMultiUse",
+                &[PropValue::Object(target_guid), PropValue::Int32(use_index)],
+            )
+            .is_ok()
+            || notify_text(net, connection_id, pc, text);
     }
     notify_text(net, connection_id, pc, text)
 }
@@ -1779,12 +1835,27 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
             || base.is_some_and(|b| structure_changed(b, &s))
             || live.baseline_locked.get(&sid).copied() != Some(locked)
             || live.baseline_activated.get(&sid).copied().unwrap_or(false) != activated;
-        match live.structure_world_ids.get(&sid).copied().filter(|oid| world.objects().is_active(*oid)) {
-            Some(oid) => {
+        // NEVER resurrect an inactive mapped ObjectId: `Some(oid)` with the
+        // world object no longer active means the structure was destroyed /
+        // demolished / expired outside the live dispatcher — drop the sid
+        // everywhere (mapping + live structure + turret/bed/lock state) so
+        // neither this flush nor any later one respawns it as a duplicate.
+        // Only a truly unmapped sid (`None`, newly placed this session)
+        // spawns a fresh world actor.
+        match live.structure_world_ids.get(&sid).copied() {
+            Some(oid) if world.objects().is_active(oid) => {
                 if changed {
                     write_structure_props(world, oid, &s, locked, activated);
                     report.structures_updated += 1;
                 }
+            }
+            Some(_) => {
+                live.structure_world_ids.remove(&sid);
+                live.structure_world.structures.remove(&sid);
+                live.structures.turrets.remove(&sid);
+                live.structures.beds.remove(&sid);
+                live.structures.activated.remove(&sid);
+                live.structure_locked.remove(&sid);
             }
             None => {
                 let loc = s.location;
@@ -2210,6 +2281,110 @@ pub fn queue_combat_events(live: &mut LiveDispatchers, events: Vec<CombatClientE
 pub fn queue_inventory_events(live: &mut LiveDispatchers, events: Vec<InventoryClientEvent>) {
     for e in events {
         live.outbound.push_back((0, OutboundClientEvent::Inventory(e)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn active_actor_count(world: &World) -> usize {
+        world.objects().iter_ids().filter(|&id| world.objects().is_active(id)).count()
+    }
+
+    /// Stage 147-B: transient crates never hydrate as permanent structures,
+    /// and a destroyed mapped structure is dropped by flush — never
+    /// resurrected — across repeated hydrate/flush cycles (the
+    /// `970 -> 1091 -> ... -> 1299` handover creep). A truly newly placed
+    /// (unmapped) structure still spawns exactly once.
+    #[test]
+    fn crates_never_hydrate_and_destroyed_structures_never_resurrect_on_flush() {
+        // Classifier-level guard.
+        assert!(!is_structure_class("supplycrate_level03_c"));
+        assert!(!is_structure_class("artifactcrate_1_c"));
+        assert!(!is_structure_class("orbitalcrate_c"));
+        assert!(is_structure_class("floor_wood_c"), "real structures still classify");
+
+        let mut world = World::new();
+        let foundation = world.spawn_actor("Floor_Wood_C", [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let supply = world.spawn_actor("SupplyCrate_Level03_C", [1_000.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let artifact = world.spawn_actor("ArtifactCrate_1_C", [2_000.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        // Crates classify as Structure kind in the store; hydration must
+        // still skip them (managed by GameplayWorld's crate volumes).
+        assert_eq!(world.objects().kind_of(supply), Some(ObjectKind::Structure));
+        assert_eq!(world.objects().kind_of(artifact), Some(ObjectKind::Structure));
+
+        let empty_profiles: HashMap<String, ArkProfile> = HashMap::new();
+        let empty_tribes: HashMap<i32, ArkTribe> = HashMap::new();
+        let mut live = LiveDispatchers::new();
+        let report = hydrate_live_dispatchers_from_world(
+            &world,
+            &empty_profiles,
+            &empty_tribes,
+            &TribeRegistry::new(),
+            &mut live,
+        );
+        assert_eq!(report.structures, 1, "only the foundation hydrates as a permanent structure");
+        assert_eq!(live.structure_world.structures.len(), 1);
+        let foundation_sid = *live
+            .structure_world_ids
+            .iter()
+            .find(|(_, oid)| **oid == foundation)
+            .expect("foundation mapped")
+            .0;
+        assert!(
+            !live
+                .structure_world
+                .structures
+                .values()
+                .any(|s| s.class_name.contains("SupplyCrate") || s.class_name.contains("ArtifactCrate")),
+            "no crate may enter the permanent structure set"
+        );
+
+        // Destroy the mapped foundation outside the dispatcher (demolished /
+        // decayed in-world), then flush twice: zero resurrection, the sid is
+        // dropped from every live map, and the active world-object census is
+        // strictly conserved (the two crates remain unmanaged world actors).
+        assert!(world.destroy(foundation));
+        world.flush_pending_kill();
+        assert!(!world.objects().is_active(foundation));
+        let census_after_destroy = active_actor_count(&world);
+
+        let first = flush_live_mutations_to_world(&mut world, &mut live);
+        assert_eq!(first.structures_spawned, 0, "inactive mapped oid must never respawn");
+        assert!(!live.structure_world_ids.contains_key(&foundation_sid), "dropped mapping");
+        assert!(!live.structure_world.structures.contains_key(&foundation_sid), "dropped live structure");
+        assert_eq!(active_actor_count(&world), census_after_destroy, "flush 1 conserves the census");
+
+        let second = flush_live_mutations_to_world(&mut world, &mut live);
+        assert_eq!(second.structures_spawned, 0, "second flush must not resurrect the dropped sid either");
+        assert_eq!(active_actor_count(&world), census_after_destroy, "flush 2 conserves the census");
+        assert!(world.objects().is_active(supply) && world.objects().is_active(artifact));
+
+        // A truly newly placed structure (no world mapping) still spawns
+        // exactly once and is then mapped/tracked.
+        let new_sid = 999_001u32;
+        live.structure_world.structures.insert(
+            new_sid,
+            Structure::new(
+                new_sid,
+                "Campfire_C".to_string(),
+                StructureMaterial::Thatch,
+                ark_gameplay::Vec3::new(500.0, 500.0, 100.0),
+                7,
+                0,
+                100.0,
+                false,
+                0.0,
+            ),
+        );
+        let third = flush_live_mutations_to_world(&mut world, &mut live);
+        assert_eq!(third.structures_spawned, 1, "unmapped newly placed structure spawns once");
+        let campfire_oid = live.structure_world_ids[&new_sid];
+        assert!(world.objects().is_active(campfire_oid));
+        let fourth = flush_live_mutations_to_world(&mut world, &mut live);
+        assert_eq!(fourth.structures_spawned, 0, "mapped active structure never double-spawns");
+        assert_eq!(live.structure_world_ids[&new_sid], campfire_oid);
     }
 }
 

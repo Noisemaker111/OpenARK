@@ -14,7 +14,7 @@
 //! learning via `AShooterPlayerState::ServerRequestApplyEngramPoints`. All symbol names and
 //! field offsets are resolved from `ShooterGame.pdb` (see `games/evolved/arkpdb`); the
 //! engram/stat field constants are generated into `game::field` from the PDB at build time.
-use ark_contracts::agent::{AgentRequest, AgentResponse, EngramRow, MoveInput, PlayerStats};
+use ark_contracts::agent::{AgentRequest, AgentResponse, EngramRow, HudDiag, MoveInput, PlayerStats, RemoteInventory};
 use core::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 
@@ -34,6 +34,9 @@ type UseItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
 type PlayEmote = unsafe extern "system" fn(*mut c_void, u8);
 type FNameToString = unsafe extern "system" fn(*const c_void, *mut FString);
 type FreeFn = unsafe extern "system" fn(*mut c_void);
+type TryAccessInventory = unsafe extern "system" fn(*mut c_void) -> bool;
+type GetShooterHud = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
+type WeakGet = unsafe extern "system" fn(*const c_void) -> *mut c_void;
 type ConsoleCommand = unsafe extern "system" fn(*mut c_void, *mut FString, *const FString, bool) -> *mut FString;
 type VFn0 = unsafe extern "system" fn(*mut c_void);
 type VFnBool = unsafe extern "system" fn(*mut c_void, bool);
@@ -48,6 +51,11 @@ const SYM_STOP_FIRE: &str = "?OnStopFire@AShooterPlayerController@@QEAAXXZ";
 const SYM_ON_RELOAD: &str = "?OnReload@AShooterCharacter@@QEAAXXZ";
 /// What the inventory key runs: opens the hub on the inventory tab (`game click engrams` next).
 const SYM_SHOW_INVENTORY: &str = "?ShowMyInventory@AShooterPlayerController@@QEAAXXZ";
+const SYM_USE_PRESS: &str = "?OnKeyboardUsePress@AShooterPlayerController@@QEAAXXZ";
+const SYM_USE_RELEASE: &str = "?OnKeyboardUseRelease@AShooterPlayerController@@QEAAXXZ";
+const SYM_TRY_ACCESS_INVENTORY: &str = "?TryAccessInventory@AShooterCharacter@@UEAA_NXZ";
+const SYM_GET_SHOOTER_HUD: &str = "?GetShooterHUD@AShooterPlayerController@@QEBAPEAVAShooterHUD@@XZ";
+const SYM_WEAK_GET: &str = "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ";
 const SYM_PLAY_EMOTE: &str = "?PlayEmoteAnimation@AShooterCharacter@@QEAAXE@Z";
 const SYM_SERVER_LEVEL_UP: &str = "?ServerRequestLevelUp@AShooterPlayerController@@QEAAXPEAVUPrimalCharacterStatusComponent@@W4Type@EPrimalCharacterStatusValue@@@Z";
 const SYM_GET_NUM_LEVEL_UPS: &str = "?GetNumLevelUpsAvailable@UPrimalCharacterStatusComponent@@QEAAHXZ";
@@ -74,6 +82,21 @@ pub(crate) const SYMS_USE_SLOT: [&str; 10] = [
     "??$OnUseItemSlot@$08@AShooterPlayerController@@QEAAXXZ",
 ];
 
+/// `AShooterPlayerController::OnReleaseItemSlot<0..9>`: weapons/tools only dispatch
+/// `LocalUseItemSlot` -> `ServerRequestInventoryUseItem` on key release (consumables fire on press).
+pub(crate) const SYMS_RELEASE_SLOT: [&str; 10] = [
+    "??$OnReleaseItemSlot@$0A@@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$00@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$01@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$02@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$03@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$04@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$05@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$06@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$07@AShooterPlayerController@@QEAAXXZ",
+    "??$OnReleaseItemSlot@$08@AShooterPlayerController@@QEAAXXZ",
+];
+
 struct Fns {
     set_running: Option<SetRunningFn>,
     move_forward: Option<AxisFn>,
@@ -82,6 +105,11 @@ struct Fns {
     stop_fire: Option<PlayerInput>,
     on_reload: Option<PlayerInput>,
     show_inventory: Option<PlayerInput>,
+    use_press: Option<PlayerInput>,
+    use_release: Option<PlayerInput>,
+    try_access_inventory: Option<TryAccessInventory>,
+    get_shooter_hud: Option<GetShooterHud>,
+    weak_get: Option<WeakGet>,
     play_emote: Option<PlayEmote>,
     server_level_up: Option<ServerLevelUp>,
     get_num_level_ups: Option<GetNumLevelUps>,
@@ -90,6 +118,7 @@ struct Fns {
     fname_to_string: Option<FNameToString>,
     free: Option<FreeFn>,
     hotbar: [Option<PlayerInput>; 10],
+    hotbar_release: [Option<PlayerInput>; 10],
 }
 
 fn fns() -> Option<&'static Fns> {
@@ -104,6 +133,11 @@ fn fns() -> Option<&'static Fns> {
             stop_fire: at(SYM_STOP_FIRE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             on_reload: at(SYM_ON_RELOAD).and_then(GameFn::from_addr).map(GameFn::as_fn),
             show_inventory: at(SYM_SHOW_INVENTORY).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            use_press: at(SYM_USE_PRESS).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            use_release: at(SYM_USE_RELEASE).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            try_access_inventory: at(SYM_TRY_ACCESS_INVENTORY).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            get_shooter_hud: at(SYM_GET_SHOOTER_HUD).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            weak_get: at(SYM_WEAK_GET).and_then(GameFn::from_addr).map(GameFn::as_fn),
             play_emote: at(SYM_PLAY_EMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             server_level_up: at(SYM_SERVER_LEVEL_UP).and_then(GameFn::from_addr).map(GameFn::as_fn),
             get_num_level_ups: at(SYM_GET_NUM_LEVEL_UPS).and_then(GameFn::from_addr).map(GameFn::as_fn),
@@ -112,6 +146,7 @@ fn fns() -> Option<&'static Fns> {
             fname_to_string: at(SYM_FNAME_TO_STRING).and_then(GameFn::from_addr).map(GameFn::as_fn),
             free: at(SYM_FREE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             hotbar: SYMS_USE_SLOT.map(|name| at(name).and_then(GameFn::from_addr).map(GameFn::as_fn)),
+            hotbar_release: SYMS_RELEASE_SLOT.map(|name| at(name).and_then(GameFn::from_addr).map(GameFn::as_fn)),
         })
     })
     .as_ref()
@@ -382,8 +417,9 @@ enum ParsedAction {
     Suicide,
     Wheel(String),
     Inventory,
-    /// Named in the contract but needs a trace/target we do not have: answer honestly.
-    Unsupported(String),
+    Jump,
+    Use,
+    AccessInventory,
     Unknown,
 }
 
@@ -396,7 +432,9 @@ fn parse_action(raw: &str) -> ParsedAction {
         "drink" => ParsedAction::Drink,
         "suicide" => ParsedAction::Suicide,
         "inventory" => ParsedAction::Inventory,
-        "use" | "pickup" => ParsedAction::Unsupported(name),
+        "jump" => ParsedAction::Jump,
+        "use" | "pickup" => ParsedAction::Use,
+        "access-inventory" | "access_inventory" => ParsedAction::AccessInventory,
         _ => {
             if let Some(n) = name.strip_prefix("hotbar:") {
                 return n.parse::<u8>().ok().filter(|v| *v <= 9).map_or(ParsedAction::Unknown, ParsedAction::Hotbar);
@@ -412,7 +450,7 @@ fn parse_action(raw: &str) -> ParsedAction {
     }
 }
 
-const KNOWN_ACTIONS: &str = "fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>]";
+const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>]";
 
 fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
@@ -870,6 +908,9 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
                 return AgentResponse::err(format!("hotbar slot {n} handler not in this build's symbols"));
             };
             unsafe { call(pc) };
+            if let Some(release) = f.hotbar_release[n as usize] {
+                unsafe { release(pc) };
+            }
             let mut r = AgentResponse::ok();
             r.text = Some(format!("hotbar slot {n} used (0 = first slot)"));
             r
@@ -900,9 +941,45 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
             }
             None => AgentResponse::err("ShowMyInventory not in this build's symbols"),
         },
-        ParsedAction::Unsupported(what) => AgentResponse::err(format!(
-            "action {what:?} needs a trace target/UI and is not wired yet; known actions: {KNOWN_ACTIONS}"
-        )),
+        ParsedAction::Jump => {
+            if !valid(p.cast_const()) {
+                return no_pawn();
+            }
+            match unsafe { vcall::<VFn0>(p, slot::ACharacter_Jump) } {
+                Some(jump) => {
+                    unsafe { jump(p) };
+                    let mut r = AgentResponse::ok();
+                    r.text = Some("jump pressed (ACharacter::Jump)".into());
+                    r
+                }
+                None => AgentResponse::err("ACharacter Jump vtable slot unavailable in this build"),
+            }
+        }
+        ParsedAction::Use => {
+            let (Some(press), Some(release)) = (f.use_press, f.use_release) else {
+                return AgentResponse::err("OnKeyboardUsePress/OnKeyboardUseRelease not in this build's symbols");
+            };
+            unsafe { press(pc) };
+            unsafe { release(pc) };
+            let mut r = AgentResponse::ok();
+            r.text = Some("use pressed (OnKeyboardUsePress/OnKeyboardUseRelease)".into());
+            r
+        }
+        ParsedAction::AccessInventory => {
+            let Some(call) = f.try_access_inventory else {
+                return AgentResponse::err("TryAccessInventory not in this build's symbols");
+            };
+            let Some(survivor) = crate::ue::player_character(pc) else {
+                return no_pawn();
+            };
+            if unsafe { call(survivor.ptr()) } {
+                let mut r = AgentResponse::ok();
+                r.text = Some("access-inventory opened (TryAccessInventory returned true)".into());
+                r
+            } else {
+                AgentResponse::err("TryAccessInventory returned false")
+            }
+        }
         ParsedAction::Unknown => AgentResponse::err(format!("unknown action {name:?}; known actions: {KNOWN_ACTIONS}")),
     }
 }
@@ -946,6 +1023,173 @@ pub fn player_stats(pc: *mut c_void) -> Option<PlayerStats> {
         engram_points,
         stats: build_stats(&current, &max),
     })
+}
+
+/// Live playability facts for [`crate::agent`] state: the HUD, weapon/dino/inventory,
+/// and movement facts the Playability Gate reads instead of guessing. All defaults
+/// (blind / bare-handed / not riding / unreadable) when a pointer or symbol is missing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LiveFacts {
+    pub hud_visible: bool,
+    pub hud: Option<HudDiag>,
+    pub equipped_weapon: Option<String>,
+    pub mounted_dino: Option<String>,
+    pub is_riding: bool,
+    pub own_inventory_items: Option<u32>,
+    pub remote_inventory: Option<RemoteInventory>,
+    pub is_falling: bool,
+    pub movement_mode: Option<u8>,
+}
+
+/// The HUD is playing only when every layer is actually up and nothing hides it:
+/// a live `MyHUD` + player HUD (shown), no hidden/force/extra hide flags, and the
+/// hotbar slot list present and shown. Pure, so the gate's rule is unit-tested.
+pub fn compute_hud_visible(d: &HudDiag) -> bool {
+    d.myhud
+        && d.show_hud
+        && d.player_hud
+        && d.player_hud_visible
+        && d.root_visible
+        && d.slot_panel_visible
+        && d.slot_list_present
+        && d.slot_list_visible
+        && !d.b_hud_hidden
+        && !d.b_force_hidden
+        && !d.b_extra_hide
+        && !d.b_extra_console_hide
+}
+
+fn bool8(p: *const c_void, off: usize) -> bool {
+    at::<u8>(p, off).unwrap_or(0) != 0
+}
+
+/// A replicated array count worth trusting (a garbage pointer reads as a huge or
+/// negative `num` instead of a plausible item count).
+fn sane_count(num: i32) -> Option<u32> {
+    (0..=2048).contains(&num).then_some(num as u32)
+}
+
+/// `TWeakObjectPtr::Get` at `base + off`: these fields are packed index+serial
+/// pairs, never raw pointers, so they resolve only through the game's own getter.
+fn weak_obj(f: &Fns, base: *const c_void, off: usize) -> *mut c_void {
+    let (Some(get), Some(ptr)) = (f.weak_get, field_ptr::<c_void>(base, off)) else {
+        return std::ptr::null_mut();
+    };
+    unsafe { get(ptr) }
+}
+
+fn shooter_hud(f: &Fns, pc: *mut c_void) -> *mut c_void {
+    f.get_shooter_hud.map(|g| unsafe { g(pc) }).filter(|p| valid(p.cast_const())).unwrap_or(std::ptr::null_mut())
+}
+
+fn hud_diag(f: &Fns, pc: *mut c_void) -> HudDiag {
+    let mut myhud_ptr: *const c_void = read_or(pc.cast_const(), APlayerController_MyHUD);
+    if !valid(myhud_ptr) {
+        myhud_ptr = shooter_hud(f, pc).cast_const();
+    }
+    let myhud = valid(myhud_ptr);
+    let player_hud_ptr: *const c_void = if myhud { read_or(myhud_ptr, AShooterHUD_MyPlayerHUD) } else { std::ptr::null() };
+    let player_hud = valid(player_hud_ptr);
+    let slot_ptr: *const c_void = if player_hud { read_or(player_hud_ptr, UPlayerHUDUI_SlotItemsDataList) } else { std::ptr::null() };
+    let slot_list_present = valid(slot_ptr);
+    let widget_tree: *const c_void = if player_hud { read_or(player_hud_ptr, UUserWidget_WidgetTree) } else { std::ptr::null() };
+    let root_ptr: *const c_void = if valid(widget_tree) { read_or(widget_tree, UWidgetTree_RootWidget) } else { std::ptr::null() };
+    let slot_panel_ptr: *const c_void = if player_hud { read_or(player_hud_ptr, UPlayerHUDUI_SlotItemPanel) } else { std::ptr::null() };
+    let primary_bars_ptr: *const c_void = if player_hud { read_or(player_hud_ptr, UPlayerHUDUI_PrimaryStatusBarsWidget) } else { std::ptr::null() };
+    let show_hud = myhud && (read_or::<u32>(myhud_ptr, AHUD_bShowHUD) & AHUD_bShowHUD_MASK) != 0;
+    let allow_game_actions = (read_or::<u8>(pc.cast_const(), ABasePlayerController_bAllowGameActions) & (ABasePlayerController_bAllowGameActions_MASK as u8)) != 0;
+    HudDiag {
+        myhud,
+        player_hud,
+        player_hud_visible: player_hud && crate::agent::ui::shown(read_or::<u8>(player_hud_ptr, UWidget_Visiblity)),
+        slot_list_present,
+        slot_list_visible: slot_list_present && crate::agent::ui::shown(read_or::<u8>(slot_ptr, UWidget_Visiblity)),
+        root_visible: valid(root_ptr) && crate::agent::ui::shown(read_or::<u8>(root_ptr, UWidget_Visiblity)),
+        slot_panel_visible: valid(slot_panel_ptr) && crate::agent::ui::shown(read_or::<u8>(slot_panel_ptr, UWidget_Visiblity)),
+        primary_bars_visible: valid(primary_bars_ptr) && crate::agent::ui::shown(read_or::<u8>(primary_bars_ptr, UWidget_Visiblity)),
+        show_hud,
+        allow_game_actions,
+        b_hud_hidden: myhud && bool8(myhud_ptr, AShooterHUD_bHudHidden),
+        b_force_hidden: myhud && bool8(myhud_ptr, AShooterHUD_bForceHUDHidden),
+        b_extra_hide: myhud && bool8(myhud_ptr, AShooterHUD_bExtraHideHUD),
+        b_extra_console_hide: myhud && bool8(myhud_ptr, AShooterHUD_bExtraConsoleHideHUD),
+        initialized_ui_scenes: myhud && bool8(myhud_ptr, AShooterHUD_bInitializedUIScenes),
+        hub_visible: player_hud && bool8(player_hud_ptr, UPlayerHUDUI_bHubVisible),
+    }
+}
+
+fn remote_inventory(f: &Fns, pc: *mut c_void) -> Option<RemoteInventory> {
+    let hud = shooter_hud(f, pc);
+    if !valid(hud.cast_const()) {
+        return None;
+    }
+    let ui_inv: *const c_void = read_or(hud.cast_const(), AShooterHUD_CurrentOpenedInventory);
+    if !valid(ui_inv) || read_or::<u8>(ui_inv, UUI_Inventory_bHasRemoteInventory) == 0 {
+        return None;
+    }
+    let comp = weak_obj(f, ui_inv, UUI_Inventory_ViewingInventoryComp);
+    if !valid(comp.cast_const()) {
+        return None;
+    }
+    let item_count = sane_count(arr_at(comp.cast_const(), UPrimalInventoryComponent_InventoryItems).num)?;
+    let outer: *const c_void = read_or(comp.cast_const(), UObjectBase_Outer);
+    let mut name = if valid(outer) { crate::agent::ui::class_name(outer.addr()) } else { String::new() };
+    if name.is_empty() {
+        name = crate::agent::ui::class_name(comp.addr());
+    }
+    Some(RemoteInventory { name, item_count })
+}
+
+/// Probe the live game for the playability facts. Survivor fields always read
+/// through `crate::ue::player_character(pc)` (riding possesses the dino, so the
+/// pawn is the mount, never the survivor); movement reads the possessed pawn.
+pub fn live_facts(pc: *mut c_void) -> LiveFacts {
+    let mut facts = LiveFacts::default();
+    if !valid(pc.cast_const()) {
+        return facts;
+    }
+    let Some(f) = fns() else { return facts };
+
+    let p = pawn(pc);
+    if valid(p.cast_const()) {
+        let movement: *const c_void = read_or(p.cast_const(), ACharacter_CharacterMovement);
+        if valid(movement) {
+            if let Some(mode) = at::<u8>(movement, UCharacterMovementComponent_MovementMode) {
+                facts.movement_mode = Some(mode);
+                facts.is_falling = mode == 2;
+            }
+        }
+    }
+
+    if let Some(survivor) = crate::ue::player_character(pc) {
+        let s = survivor.ptr().cast_const();
+        let weapon: *const c_void = read_or(s, AShooterCharacter_CurrentWeapon);
+        if valid(weapon) {
+            let name = crate::agent::ui::class_name(weapon.addr());
+            if !name.is_empty() {
+                facts.equipped_weapon = Some(name);
+            }
+        }
+        let riding_flags: u32 = read_or(s, AShooterCharacter_bIsRiding);
+        facts.is_riding = riding_flags & AShooterCharacter_bIsRiding_MASK != 0;
+        let dino = weak_obj(f, s, AShooterCharacter_RidingDino);
+        if valid(dino.cast_const()) {
+            let name = crate::agent::ui::class_name(dino.addr());
+            if !name.is_empty() {
+                facts.mounted_dino = Some(name);
+            }
+        }
+        let inv: *const c_void = read_or(s, AShooterCharacter_MyInventoryComponent);
+        if valid(inv) {
+            facts.own_inventory_items = sane_count(arr_at(inv, UPrimalInventoryComponent_InventoryItems).num);
+        }
+    }
+
+    facts.remote_inventory = remote_inventory(f, pc);
+    let diag = hud_diag(f, pc);
+    facts.hud_visible = compute_hud_visible(&diag);
+    facts.hud = Some(diag);
+    facts
 }
 
 mod consume;
