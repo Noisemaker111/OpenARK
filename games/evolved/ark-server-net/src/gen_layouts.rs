@@ -4390,6 +4390,357 @@ pub const ALL_GEN_CLASSES: &[GenClassSpec] = &[
     GenClassSpec { class_path: "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Female.PlayerPawnTest_Female_C", short_name: "PlayerPawnTest_Female_C", super_class: Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Child.PlayerPawnTest_Child_C"), fields_base: 222, field_count: 0, max_field_index: 222, rpcs: RPCS_PLAYERPAWNTEST_FEMALE_C, fields: FIELDS_PLAYERPAWNTEST_FEMALE_C },
 ];
 
+/// Stage 149-C: PDB-derived net classes absent from the Stage 88.41 live dump
+/// (38 classes / 591 RPCs above, whose counts stay dump-exact). Every RPC below is
+/// verified against `ShooterGame.pdb` (`*_Implementation` signatures via
+/// `wire-pdb-lint`, `UFunction` flags from `Z_Construct_UFunction_*` bodies) and
+/// every replicated property against `GetLifetimeReplicatedProps` disassembly.
+/// `FieldNetIndex` derivation (no live dump exists for these classes): own
+/// replicated properties first in member-offset (declaration) order — the rule
+/// validated against the dumped `PrimalStructure`/`ShooterWeapon` handle tables —
+/// then own net RPCs in `Z_Construct_UClass_*` declaration order, continuing the
+/// parent's index space. Indices are therefore self-consistent and chain-exact
+/// but not live-dump-verified; params and flags are exact.
+pub const EXTRA_GEN_CLASSES: &[GenClassSpec] = &[
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon", short_name: "ShooterWeapon", super_class: Some("/Script/Engine.Actor"), fields_base: 29, field_count: 25, max_field_index: 54, rpcs: RPCS_SHOOTERWEAPON, fields: FIELDS_SHOOTERWEAPON },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_Melee", short_name: "ShooterWeapon_Melee", super_class: Some("/Script/ShooterGame.ShooterWeapon"), fields_base: 54, field_count: 0, max_field_index: 54, rpcs: RPCS_SHOOTERWEAPON_MELEE, fields: FIELDS_SHOOTERWEAPON_MELEE },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_Climb", short_name: "ShooterWeapon_Climb", super_class: Some("/Script/ShooterGame.ShooterWeapon_Melee"), fields_base: 54, field_count: 10, max_field_index: 64, rpcs: RPCS_SHOOTERWEAPON_CLIMB, fields: FIELDS_SHOOTERWEAPON_CLIMB },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_FlameThrower", short_name: "ShooterWeapon_FlameThrower", super_class: Some("/Script/ShooterGame.ShooterWeapon"), fields_base: 54, field_count: 7, max_field_index: 61, rpcs: RPCS_SHOOTERWEAPON_FLAMETHROWER, fields: FIELDS_SHOOTERWEAPON_FLAMETHROWER },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_Activated", short_name: "ShooterWeapon_Activated", super_class: Some("/Script/ShooterGame.ShooterWeapon_FlameThrower"), fields_base: 61, field_count: 5, max_field_index: 66, rpcs: RPCS_SHOOTERWEAPON_ACTIVATED, fields: FIELDS_SHOOTERWEAPON_ACTIVATED },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_ChainSaw", short_name: "ShooterWeapon_ChainSaw", super_class: Some("/Script/ShooterGame.ShooterWeapon"), fields_base: 54, field_count: 4, max_field_index: 58, rpcs: RPCS_SHOOTERWEAPON_CHAINSAW, fields: FIELDS_SHOOTERWEAPON_CHAINSAW },
+    GenClassSpec { class_path: "/Script/ShooterGame.PrimalWeaponGPS", short_name: "PrimalWeaponGPS", super_class: Some("/Script/ShooterGame.ShooterWeapon_Melee"), fields_base: 54, field_count: 7, max_field_index: 61, rpcs: RPCS_PRIMALWEAPONGPS, fields: FIELDS_PRIMALWEAPONGPS },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_Instant", short_name: "ShooterWeapon_Instant", super_class: Some("/Script/ShooterGame.ShooterWeapon"), fields_base: 54, field_count: 4, max_field_index: 58, rpcs: RPCS_SHOOTERWEAPON_INSTANT, fields: FIELDS_SHOOTERWEAPON_INSTANT },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_Projectile", short_name: "ShooterWeapon_Projectile", super_class: Some("/Script/ShooterGame.ShooterWeapon"), fields_base: 54, field_count: 5, max_field_index: 59, rpcs: RPCS_SHOOTERWEAPON_PROJECTILE, fields: FIELDS_SHOOTERWEAPON_PROJECTILE },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_Placer", short_name: "ShooterWeapon_Placer", super_class: Some("/Script/ShooterGame.ShooterWeapon"), fields_base: 54, field_count: 1, max_field_index: 55, rpcs: RPCS_SHOOTERWEAPON_PLACER, fields: FIELDS_SHOOTERWEAPON_PLACER },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_PlacerTransGPS", short_name: "ShooterWeapon_PlacerTransGPS", super_class: Some("/Script/ShooterGame.ShooterWeapon_Placer"), fields_base: 55, field_count: 3, max_field_index: 58, rpcs: RPCS_SHOOTERWEAPON_PLACERTRANSGPS, fields: FIELDS_SHOOTERWEAPON_PLACERTRANSGPS },
+    GenClassSpec { class_path: "/Script/ShooterGame.ShooterWeapon_InstantCharging", short_name: "ShooterWeapon_InstantCharging", super_class: Some("/Script/ShooterGame.ShooterWeapon_Instant"), fields_base: 58, field_count: 2, max_field_index: 60, rpcs: RPCS_SHOOTERWEAPON_INSTANTCHARGING, fields: FIELDS_SHOOTERWEAPON_INSTANTCHARGING },
+    GenClassSpec { class_path: "/Script/ShooterGame.PrimalWeaponBow", short_name: "PrimalWeaponBow", super_class: Some("/Script/ShooterGame.ShooterWeapon_Projectile"), fields_base: 59, field_count: 2, max_field_index: 61, rpcs: RPCS_PRIMALWEAPONBOW, fields: FIELDS_PRIMALWEAPONBOW },
+    GenClassSpec { class_path: "/Script/ShooterGame.PrimalWeaponElectronicBinoculars", short_name: "PrimalWeaponElectronicBinoculars", super_class: Some("/Script/ShooterGame.ShooterWeapon_Melee"), fields_base: 54, field_count: 2, max_field_index: 56, rpcs: RPCS_PRIMALWEAPONELECTRONICBINOCULARS, fields: FIELDS_PRIMALWEAPONELECTRONICBINOCULARS },
+    GenClassSpec { class_path: "/Script/ShooterGame.PrimalStructureItemContainer", short_name: "PrimalStructureItemContainer", super_class: Some("/Script/ShooterGame.PrimalStructure"), fields_base: 73, field_count: 28, max_field_index: 101, rpcs: RPCS_PRIMALSTRUCTUREITEMCONTAINER, fields: FIELDS_PRIMALSTRUCTUREITEMCONTAINER },
+    GenClassSpec { class_path: "/Script/ShooterGame.PrimalStructureItemContainer_SupplyCrate", short_name: "PrimalStructureItemContainer_SupplyCrate", super_class: Some("/Script/ShooterGame.PrimalStructureItemContainer"), fields_base: 101, field_count: 4, max_field_index: 105, rpcs: RPCS_PRIMALSTRUCTUREITEMCONTAINER_SUPPLYCRATE, fields: FIELDS_PRIMALSTRUCTUREITEMCONTAINER_SUPPLYCRATE },
+    GenClassSpec { class_path: "/Script/ShooterGame.DroppedItem", short_name: "DroppedItem", super_class: Some("/Script/Engine.Actor"), fields_base: 29, field_count: 9, max_field_index: 38, rpcs: RPCS_DROPPEDITEM, fields: FIELDS_DROPPEDITEM },
+    GenClassSpec { class_path: "/Script/ShooterGame.DroppedItemEgg", short_name: "DroppedItemEgg", super_class: Some("/Script/ShooterGame.DroppedItem"), fields_base: 38, field_count: 2, max_field_index: 40, rpcs: RPCS_DROPPEDITEMEGG, fields: FIELDS_DROPPEDITEMEGG },
+    GenClassSpec { class_path: "/Script/ShooterGame.DroppedItemTorch", short_name: "DroppedItemTorch", super_class: Some("/Script/ShooterGame.DroppedItem"), fields_base: 38, field_count: 1, max_field_index: 39, rpcs: RPCS_DROPPEDITEMTORCH, fields: FIELDS_DROPPEDITEMTORCH },
+    GenClassSpec { class_path: "/Script/ShooterGame.DroppedItemMission", short_name: "DroppedItemMission", super_class: Some("/Script/ShooterGame.DroppedItem"), fields_base: 38, field_count: 1, max_field_index: 39, rpcs: RPCS_DROPPEDITEMMISSION, fields: FIELDS_DROPPEDITEMMISSION },
+    GenClassSpec { class_path: "/Script/Engine.MatineeActor", short_name: "MatineeActor", super_class: Some("/Script/Engine.Actor"), fields_base: 29, field_count: 8, max_field_index: 37, rpcs: RPCS_MATINEEACTOR, fields: FIELDS_MATINEEACTOR },
+];
+
+const P_SHOOTERWEAPON_CLIENTSETCLIPAMMO: &[GenParam] = &[
+    GenParam { name: "Ammo", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "bIsClip", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_CLIENTSPAWNMELEEEFFECTS: &[GenParam] = &[
+    GenParam { name: "HitStart", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "HitEnd", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_SERVERSETCOLORIZEREGION: &[GenParam] = &[
+    GenParam { name: "RegionIndex", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "bEnabled", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_SHOOTERWEAPON: &[GenRpc] = &[
+    GenRpc { field_net_index: 36, name: "ClientPlayShieldHitAnim", flags: 0x00024c40, params: &[] },
+    GenRpc { field_net_index: 37, name: "ClientSetClipAmmo", flags: 0x01020cc0, params: P_SHOOTERWEAPON_CLIENTSETCLIPAMMO },
+    GenRpc { field_net_index: 38, name: "ClientSimulateWeaponFire", flags: 0x00024c40, params: &[] },
+    GenRpc { field_net_index: 39, name: "ClientSpawnMeleeEffects", flags: 0x04824cc0, params: P_SHOOTERWEAPON_CLIENTSPAWNMELEEEFFECTS },
+    GenRpc { field_net_index: 40, name: "ClientStartMuzzleFX", flags: 0x00024cc0, params: &[] },
+    GenRpc { field_net_index: 41, name: "ClientStartReload", flags: 0x01020cc0, params: &[] },
+    GenRpc { field_net_index: 42, name: "ClientStopSimulatingWeaponFire", flags: 0x00024cc0, params: &[] },
+    GenRpc { field_net_index: 43, name: "PlayUseHarvestAnimation", flags: 0x00024cc0, params: &[] },
+    GenRpc { field_net_index: 44, name: "PlayWeaponBreakAnimation", flags: 0x00024cc0, params: &[] },
+    GenRpc { field_net_index: 45, name: "ServerSetColorizeRegion", flags: 0x00220cc0, params: P_SHOOTERWEAPON_SERVERSETCOLORIZEREGION },
+    GenRpc { field_net_index: 46, name: "ServerStartAltFire", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 47, name: "ServerStartFire", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 48, name: "ServerStartReload", flags: 0x04220cc0, params: &[] },
+    GenRpc { field_net_index: 49, name: "ServerStartSecondaryAction", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 50, name: "ServerStopAltFire", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 51, name: "ServerStopFire", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 52, name: "ServerStopSecondaryAction", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 53, name: "ServerToggleAccessory", flags: 0x00220cc0, params: &[] },
+];
+const FIELDS_SHOOTERWEAPON: &[GenField] = &[
+    GenField { handle: 0, name: "AssociatedMission", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "AssociatedItemNetInfo", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "MyPawn", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "CurrentAmmo", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "CurrentAmmoInClip", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bIsAccessoryActive", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bNetLoopedSimulatingWeaponFire", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const RPCS_SHOOTERWEAPON_MELEE: &[GenRpc] = &[];
+const FIELDS_SHOOTERWEAPON_MELEE: &[GenField] = &[];
+const P_SHOOTERWEAPON_CLIMB_SERVERPERFORMTURN: &[GenParam] = &[
+    GenParam { name: "bTurnLeft", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_CLIMB_SERVERRELEASECLIMBINGANCHOR: &[GenParam] = &[
+    GenParam { name: "bIsClimbing", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "AnchorNormal", prop_class: "StructProperty", detail: "Vector_NetQuantizeNormal", sub_fields: &[] },
+    GenParam { name: "bImmediate", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_CLIMB_SERVERREQUESTCLIMBMOVE: &[GenParam] = &[
+    GenParam { name: "ClimbingMode", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "MoveLocation", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "bImmediate", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_CLIMB_SERVERSETCLIMBINGLEFTARM: &[GenParam] = &[
+    GenParam { name: "bLeftArm", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_CLIMB_SETCLIMBINGANCHORPOINT: &[GenParam] = &[
+    GenParam { name: "ClimbingMode", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ClimbingType", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "AnchorPosition", prop_class: "StructProperty", detail: "Vector_NetQuantize100", sub_fields: &[] },
+    GenParam { name: "SecondAnchorPosition", prop_class: "StructProperty", detail: "Vector_NetQuantize100", sub_fields: &[] },
+    GenParam { name: "AnchorNormal", prop_class: "StructProperty", detail: "Vector_NetQuantizeNormal", sub_fields: &[] },
+];
+const RPCS_SHOOTERWEAPON_CLIMB: &[GenRpc] = &[
+    GenRpc { field_net_index: 58, name: "ClientNotifyNoClimbSurface", flags: 0x01020cc0, params: &[] },
+    GenRpc { field_net_index: 59, name: "ServerPerformTurn", flags: 0x00220cc0, params: P_SHOOTERWEAPON_CLIMB_SERVERPERFORMTURN },
+    GenRpc { field_net_index: 60, name: "ServerReleaseClimbingAnchor", flags: 0x00220cc0, params: P_SHOOTERWEAPON_CLIMB_SERVERRELEASECLIMBINGANCHOR },
+    GenRpc { field_net_index: 61, name: "ServerRequestClimbMove", flags: 0x00a20cc0, params: P_SHOOTERWEAPON_CLIMB_SERVERREQUESTCLIMBMOVE },
+    GenRpc { field_net_index: 62, name: "ServerSetClimbingLeftArm", flags: 0x00220cc0, params: P_SHOOTERWEAPON_CLIMB_SERVERSETCLIMBINGLEFTARM },
+    GenRpc { field_net_index: 63, name: "SetClimbingAnchorPoint", flags: 0x00024cc0, params: P_SHOOTERWEAPON_CLIMB_SETCLIMBINGANCHORPOINT },
+];
+const FIELDS_SHOOTERWEAPON_CLIMB: &[GenField] = &[
+    GenField { handle: 0, name: "ClimbingMode", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "ClimbingType", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "ClimbingAnchorPosition", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "ClimbingAnchorNormal", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const P_SHOOTERWEAPON_FLAMETHROWER_CLIENTSPAWNHARVESTFX: &[GenParam] = &[
+    GenParam { name: "HitLocations", prop_class: "ArrayProperty", detail: "StructProperty(Vector)", sub_fields: &[] },
+];
+const RPCS_SHOOTERWEAPON_FLAMETHROWER: &[GenRpc] = &[
+    GenRpc { field_net_index: 54, name: "BeginShootFX", flags: 0x00084cc0, params: &[] },
+    GenRpc { field_net_index: 55, name: "ClientSpawnHarvestFX", flags: 0x00084cc0, params: P_SHOOTERWEAPON_FLAMETHROWER_CLIENTSPAWNHARVESTFX },
+    GenRpc { field_net_index: 56, name: "ServerBeginShootFX", flags: 0x00280cc0, params: &[] },
+    GenRpc { field_net_index: 57, name: "ServerStopShootFX", flags: 0x00280cc0, params: &[] },
+    GenRpc { field_net_index: 58, name: "ServerTickShootFX", flags: 0x00280cc0, params: &[] },
+    GenRpc { field_net_index: 59, name: "StopShootFX", flags: 0x00084cc0, params: &[] },
+    GenRpc { field_net_index: 60, name: "TickShootFX", flags: 0x00084cc0, params: &[] },
+];
+const FIELDS_SHOOTERWEAPON_FLAMETHROWER: &[GenField] = &[];
+const P_SHOOTERWEAPON_ACTIVATED_CLIENTACTIVATEWEAPON: &[GenParam] = &[
+    GenParam { name: "bActivate", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_ACTIVATED_CLIENTHANDLEACTIVATION: &[GenParam] = &[
+    GenParam { name: "bActivated", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_ACTIVATED_SERVERACTIVATEWEAPON: &[GenParam] = &[
+    GenParam { name: "bActivate", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ActivationID", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_ACTIVATED_SERVERPREFIRE: &[GenParam] = &[
+    GenParam { name: "StartLocation", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "EndLocation", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+];
+const RPCS_SHOOTERWEAPON_ACTIVATED: &[GenRpc] = &[
+    GenRpc { field_net_index: 61, name: "ClientActivateWeapon", flags: 0x00024cc0, params: P_SHOOTERWEAPON_ACTIVATED_CLIENTACTIVATEWEAPON },
+    GenRpc { field_net_index: 62, name: "ClientHandleActivation", flags: 0x00024cc0, params: P_SHOOTERWEAPON_ACTIVATED_CLIENTHANDLEACTIVATION },
+    GenRpc { field_net_index: 63, name: "ServerActivateWeapon", flags: 0x00220cc0, params: P_SHOOTERWEAPON_ACTIVATED_SERVERACTIVATEWEAPON },
+    GenRpc { field_net_index: 64, name: "ServerCancelActivation", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 65, name: "ServerPreFire", flags: 0x00a20cc0, params: P_SHOOTERWEAPON_ACTIVATED_SERVERPREFIRE },
+];
+const FIELDS_SHOOTERWEAPON_ACTIVATED: &[GenField] = &[];
+const RPCS_SHOOTERWEAPON_CHAINSAW: &[GenRpc] = &[
+    GenRpc { field_net_index: 54, name: "ClientSimulateChangeFireAnim", flags: 0x00024c40, params: &[] },
+    GenRpc { field_net_index: 55, name: "ServerHit", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 56, name: "ServerReloadWeapon", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 57, name: "ServerStopFireAnim", flags: 0x00220cc0, params: &[] },
+];
+const FIELDS_SHOOTERWEAPON_CHAINSAW: &[GenField] = &[];
+const P_PRIMALWEAPONGPS_SERVERSETUSECOMPASSINSTEADOFGPS: &[GenParam] = &[
+    GenParam { name: "bUseCompass", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_PRIMALWEAPONGPS: &[GenRpc] = &[
+    GenRpc { field_net_index: 56, name: "ServerSetUseCompassInsteadOfGPS", flags: 0x00220cc0, params: P_PRIMALWEAPONGPS_SERVERSETUSECOMPASSINSTEADOFGPS },
+    GenRpc { field_net_index: 57, name: "ServerShowBoth", flags: 0x00220c40, params: &[] },
+    GenRpc { field_net_index: 58, name: "ServerShowGPSOnly", flags: 0x00220c40, params: &[] },
+    GenRpc { field_net_index: 59, name: "ServerShowMapOnly", flags: 0x00220c40, params: &[] },
+    GenRpc { field_net_index: 60, name: "ServerShowNone", flags: 0x00220c40, params: &[] },
+];
+const FIELDS_PRIMALWEAPONGPS: &[GenField] = &[
+    GenField { handle: 0, name: "ItemBalloonLocation", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bUseCompassInsteadOfGPS", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const P_SHOOTERWEAPON_INSTANT_NETSIMULATEFORCESHOT: &[GenParam] = &[
+    GenParam { name: "ShotOrigin", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "ShootDir", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_INSTANT_SERVERNOTIFYSHOT: &[GenParam] = &[
+    GenParam { name: "Impacts", prop_class: "ArrayProperty", detail: "StructProperty(HitResult)", sub_fields: &[] },
+    GenParam { name: "ShootDirs", prop_class: "ArrayProperty", detail: "StructProperty(Vector_NetQuantizeNormal)", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_INSTANT_SERVERNOTIFYSHOTORIGIN: &[GenParam] = &[
+    GenParam { name: "Origin", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "Impacts", prop_class: "ArrayProperty", detail: "StructProperty(HitResult)", sub_fields: &[] },
+    GenParam { name: "ShootDirs", prop_class: "ArrayProperty", detail: "StructProperty(Vector_NetQuantizeNormal)", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_INSTANT_SIMULATEINSTANTHIT: &[GenParam] = &[
+    GenParam { name: "Origin", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "ShootDir", prop_class: "StructProperty", detail: "Vector_NetQuantizeNormal", sub_fields: &[] },
+    GenParam { name: "bForceOnLocal", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "ShotIndex", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_SHOOTERWEAPON_INSTANT: &[GenRpc] = &[
+    GenRpc { field_net_index: 54, name: "NetSimulateForceShot", flags: 0x04824cc0, params: P_SHOOTERWEAPON_INSTANT_NETSIMULATEFORCESHOT },
+    GenRpc { field_net_index: 55, name: "ServerNotifyShot", flags: 0x00280cc0, params: P_SHOOTERWEAPON_INSTANT_SERVERNOTIFYSHOT },
+    GenRpc { field_net_index: 56, name: "ServerNotifyShotOrigin", flags: 0x00a80cc0, params: P_SHOOTERWEAPON_INSTANT_SERVERNOTIFYSHOTORIGIN },
+    GenRpc { field_net_index: 57, name: "SimulateInstantHit", flags: 0x04824c40, params: P_SHOOTERWEAPON_INSTANT_SIMULATEINSTANTHIT },
+];
+const FIELDS_SHOOTERWEAPON_INSTANT: &[GenField] = &[];
+const P_SHOOTERWEAPON_PROJECTILE_CLIENTSFIREPROJECTILE: &[GenParam] = &[
+    GenParam { name: "Origin", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "ShootDir", prop_class: "StructProperty", detail: "Vector_NetQuantizeNormal", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_PROJECTILE_CLIENTSFIREPROJECTILEEX: &[GenParam] = &[
+    GenParam { name: "Origin", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+    GenParam { name: "ShootDir", prop_class: "StructProperty", detail: "Vector_NetQuantizeNormal", sub_fields: &[] },
+    GenParam { name: "Speed", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "RandomSeed", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_PROJECTILE_SETLOCKEDTARGET: &[GenParam] = &[
+    GenParam { name: "Actor", prop_class: "ObjectProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "bIsLocked", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_SHOOTERWEAPON_PROJECTILE: &[GenRpc] = &[
+    GenRpc { field_net_index: 54, name: "ClientsFireProjectile", flags: 0x00884cc0, params: P_SHOOTERWEAPON_PROJECTILE_CLIENTSFIREPROJECTILE },
+    GenRpc { field_net_index: 55, name: "ClientsFireProjectileEx", flags: 0x00884cc0, params: P_SHOOTERWEAPON_PROJECTILE_CLIENTSFIREPROJECTILEEX },
+    GenRpc { field_net_index: 56, name: "ServerFireProjectile", flags: 0x00a80cc0, params: P_SHOOTERWEAPON_PROJECTILE_CLIENTSFIREPROJECTILE },
+    GenRpc { field_net_index: 57, name: "ServerFireProjectileEx", flags: 0x00a80cc0, params: P_SHOOTERWEAPON_PROJECTILE_CLIENTSFIREPROJECTILEEX },
+    GenRpc { field_net_index: 58, name: "SetLockedTarget", flags: 0x00280cc0, params: P_SHOOTERWEAPON_PROJECTILE_SETLOCKEDTARGET },
+];
+const FIELDS_SHOOTERWEAPON_PROJECTILE: &[GenField] = &[];
+const RPCS_SHOOTERWEAPON_PLACER: &[GenRpc] = &[
+    GenRpc { field_net_index: 54, name: "ServerDetonateExplosives", flags: 0x00280cc0, params: &[] },
+];
+const FIELDS_SHOOTERWEAPON_PLACER: &[GenField] = &[];
+const P_SHOOTERWEAPON_PLACERTRANSGPS_CLIENTSHOWTRANSPONDERS: &[GenParam] = &[
+    GenParam { name: "bValue", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const P_SHOOTERWEAPON_PLACERTRANSGPS_SERVERSETFREQUENCY: &[GenParam] = &[
+    GenParam { name: "Freq", prop_class: "FloatProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_SHOOTERWEAPON_PLACERTRANSGPS: &[GenRpc] = &[
+    GenRpc { field_net_index: 55, name: "ClientShowTransponders", flags: 0x01080cc0, params: P_SHOOTERWEAPON_PLACERTRANSGPS_CLIENTSHOWTRANSPONDERS },
+    GenRpc { field_net_index: 56, name: "ServerAttachToSelf", flags: 0x00220cc0, params: &[] },
+    GenRpc { field_net_index: 57, name: "ServerSetFrequency", flags: 0x00220cc0, params: P_SHOOTERWEAPON_PLACERTRANSGPS_SERVERSETFREQUENCY },
+];
+const FIELDS_SHOOTERWEAPON_PLACERTRANSGPS: &[GenField] = &[];
+const P_SHOOTERWEAPON_INSTANTCHARGING_SERVERSETCHARGING: &[GenParam] = &[
+    GenParam { name: "StartTime", prop_class: "DoubleProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_SHOOTERWEAPON_INSTANTCHARGING: &[GenRpc] = &[
+    GenRpc { field_net_index: 59, name: "ServerSetCharging", flags: 0x00220cc0, params: P_SHOOTERWEAPON_INSTANTCHARGING_SERVERSETCHARGING },
+];
+const FIELDS_SHOOTERWEAPON_INSTANTCHARGING: &[GenField] = &[
+    GenField { handle: 0, name: "ChargeStartTime", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const P_PRIMALWEAPONBOW_SERVERSETPULLSTRING: &[GenParam] = &[
+    GenParam { name: "bIsPulling", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_PRIMALWEAPONBOW: &[GenRpc] = &[
+    GenRpc { field_net_index: 60, name: "ServerSetPullString", flags: 0x00280cc0, params: P_PRIMALWEAPONBOW_SERVERSETPULLSTRING },
+];
+const FIELDS_PRIMALWEAPONBOW: &[GenField] = &[
+    GenField { handle: 0, name: "bIsPullingString", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const P_PRIMALWEAPONELECTRONICBINOCULARS_CLIENTSETACTIVATENIGHTVISION: &[GenParam] = &[
+    GenParam { name: "bActive", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_PRIMALWEAPONELECTRONICBINOCULARS: &[GenRpc] = &[
+    GenRpc { field_net_index: 54, name: "ClientSetActivateNightVision", flags: 0x01020cc0, params: P_PRIMALWEAPONELECTRONICBINOCULARS_CLIENTSETACTIVATENIGHTVISION },
+    GenRpc { field_net_index: 55, name: "ServerSetActivateNightVision", flags: 0x00220cc0, params: P_PRIMALWEAPONELECTRONICBINOCULARS_CLIENTSETACTIVATENIGHTVISION },
+];
+const FIELDS_PRIMALWEAPONELECTRONICBINOCULARS: &[GenField] = &[];
+const P_PRIMALSTRUCTUREITEMCONTAINER_NETSETCONTAINERACTIVE: &[GenParam] = &[
+    GenParam { name: "bActive", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "FuelItemClass", prop_class: "ClassProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "FuelColorIndex", prop_class: "Int16Property", detail: "-", sub_fields: &[] },
+];
+const P_PRIMALSTRUCTUREITEMCONTAINER_NETUPDATEBOXNAME: &[GenParam] = &[
+    GenParam { name: "NewBoxName", prop_class: "StrProperty", detail: "-", sub_fields: &[] },
+];
+const P_PRIMALSTRUCTUREITEMCONTAINER_NETUPDATELOCATION: &[GenParam] = &[
+    GenParam { name: "NewLocation", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
+];
+const P_PRIMALSTRUCTUREITEMCONTAINER_UPDATETRIBEGROUPINVENTORYRANK: &[GenParam] = &[
+    GenParam { name: "NewRank", prop_class: "ByteProperty", detail: "-", sub_fields: &[] },
+];
+const RPCS_PRIMALSTRUCTUREITEMCONTAINER: &[GenRpc] = &[
+    GenRpc { field_net_index: 96, name: "NetSetContainerActive", flags: 0x00024cc0, params: P_PRIMALSTRUCTUREITEMCONTAINER_NETSETCONTAINERACTIVE },
+    GenRpc { field_net_index: 97, name: "NetSetFuelEmitter", flags: 0x00024cc0, params: &[] },
+    GenRpc { field_net_index: 98, name: "NetUpdateBoxName", flags: 0x00024cc0, params: P_PRIMALSTRUCTUREITEMCONTAINER_NETUPDATEBOXNAME },
+    GenRpc { field_net_index: 99, name: "NetUpdateLocation", flags: 0x04824cc0, params: P_PRIMALSTRUCTUREITEMCONTAINER_NETUPDATELOCATION },
+    GenRpc { field_net_index: 100, name: "UpdateTribeGroupInventoryRank", flags: 0x00024cc0, params: P_PRIMALSTRUCTUREITEMCONTAINER_UPDATETRIBEGROUPINVENTORYRANK },
+];
+const FIELDS_PRIMALSTRUCTUREITEMCONTAINER: &[GenField] = &[
+    GenField { handle: 0, name: "bContainerActivated", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bPoweredUsingBattery", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bPoweredHasBattery", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bPoweredUsingSolar", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bIsLocked", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bIsPinLocked", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bHasFuel", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "BoxName", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bIsPowered", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bAutoActivateWhenNoPower", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "NetDestructionTime", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "LinkedPowerJunctionStructureID", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "CurrentItemCount", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "MaxItemCount", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "MapMarkerLocationInfo", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "DeathCacheCreationTime", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "ReplicatedFuelItemClass", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "ReplicatedFuelItemColorIndex", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "TribeGroupInventoryRank", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "LastDeactivatedTime", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "LastActivatedTime", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "DeathCacheCharacterID", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bIsUsingAlternateFuel", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const RPCS_PRIMALSTRUCTUREITEMCONTAINER_SUPPLYCRATE: &[GenRpc] = &[];
+const FIELDS_PRIMALSTRUCTUREITEMCONTAINER_SUPPLYCRATE: &[GenField] = &[
+    GenField { handle: 0, name: "bAppliedBuff", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "LastMatineeUpdatedActorLocation", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "SpawnInInDamageCollisionBoxExtent", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bIsUnderWaterCrate", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const RPCS_DROPPEDITEM: &[GenRpc] = &[];
+const FIELDS_DROPPEDITEM: &[GenField] = &[
+    GenField { handle: 0, name: "MyItemInfo", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bAssignedToTribePickupOnly", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "AssignedToTribeID", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "DroppedByName", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "DroppedItemDestructionTime", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "NetDroppedMeshOverride", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "NetDroppedMeshMaterialOverride", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "NetDroppedMeshOverrideScale3D", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "SpawnDropSoundTime", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const RPCS_DROPPEDITEMEGG: &[GenRpc] = &[];
+const FIELDS_DROPPEDITEMEGG: &[GenField] = &[
+    GenField { handle: 0, name: "bIsEggTooHot", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bIsEggTooCold", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const RPCS_DROPPEDITEMTORCH: &[GenRpc] = &[];
+const FIELDS_DROPPEDITEMTORCH: &[GenField] = &[
+    GenField { handle: 0, name: "FireIsOn", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const RPCS_DROPPEDITEMMISSION: &[GenRpc] = &[];
+const FIELDS_DROPPEDITEMMISSION: &[GenField] = &[
+    GenField { handle: 0, name: "OwnerMission", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+const RPCS_MATINEEACTOR: &[GenRpc] = &[];
+const FIELDS_MATINEEACTOR: &[GenField] = &[
+    GenField { handle: 0, name: "PlayRate", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bLooping", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "InterpPosition", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "GroupActorInfos", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bIsPlaying", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bReversePlayback", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "bPaused", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+    GenField { handle: 0, name: "ReplicationForceIsPlaying", prop_class: "-", detail: "-", array_index: 0, condition: 0, flags: 0x0 },
+];
+
 /// The 24 generated classes with own net fields (`field_count > 0`).
 pub fn nonempty_gen_classes() -> impl Iterator<Item = &'static GenClassSpec> {
     ALL_GEN_CLASSES.iter().filter(|c| c.field_count > 0)
@@ -4399,6 +4750,7 @@ pub fn nonempty_gen_classes() -> impl Iterator<Item = &'static GenClassSpec> {
 pub fn find_gen_class(name_or_path: &str) -> Option<&'static GenClassSpec> {
     ALL_GEN_CLASSES
         .iter()
+        .chain(EXTRA_GEN_CLASSES.iter())
         .find(|c| c.short_name == name_or_path || c.class_path == name_or_path)
 }
 
@@ -4507,6 +4859,15 @@ pub fn resolve_struct_type(name: &str) -> Option<PropType> {
         "Color" => color(),
         "LinearColor" => linear_color(),
         "ItemNetID" => item_net_id(),
+        // 32B (PDB FInterpGroupActorInfo): two FNames + TArray<AActor*>.
+        "InterpGroupActorInfo" => st(
+            "InterpGroupActorInfo",
+            vec![
+                ("GroupName_DEPRECATED", PropType::Name),
+                ("ObjectName", PropType::Name),
+                ("Actors", PropType::DynamicArray(Box::new(PropType::Object))),
+            ],
+        ),
         // 72B: standard UE4 struct, sequential fields, no custom NetSerialize.
         "SpawnPointInfo" => st(
             "SpawnPointInfo",
