@@ -5154,9 +5154,8 @@ pub fn prop_type_from_gen(prop_class: &str, detail: &str) -> PropType {
             "Vector_NetQuantize100" => PropType::QuantizeVector(VectorQuantize::Hundredth),
             "Vector_NetQuantizeLow" => PropType::QuantizeVector(VectorQuantize::Low),
             "Vector_NetQuantizeNormal" => PropType::NormalVector,
-            "Rotator" | "Rotator_NetQuantize" | "Rotator_NetQuantizeSmartPitch" => {
-                PropType::Rotator { short_precision: true }
-            }
+            "Rotator" | "Rotator_NetQuantize" => PropType::Rotator { short_precision: false },
+            "Rotator_NetQuantizeSmartPitch" => PropType::RotatorSmartPitch,
             "RepMovement" => PropType::RepMovement,
             "UniqueNetIdRepl" => PropType::UniqueNetId,
             "NetworkGUID" => PropType::NetworkGuid,
@@ -5409,7 +5408,9 @@ mod stage142_tests {
                 PropType::Vector2D => PropValue::Vector2D(1.0, 2.0),
                 PropType::QuantizeVector(_) => PropValue::Vector(Vec3::new(10.0, -20.0, 30.0)),
                 PropType::NormalVector => PropValue::Vector(Vec3::new(0.0, 0.0, 1.0)),
-                PropType::Rotator { .. } => PropValue::Rotator(Rotator::new(0.0, 90.0, 0.0)),
+                PropType::Rotator { .. } | PropType::RotatorSmartPitch => {
+                    PropValue::Rotator(Rotator::new(0.0, 90.0, 0.0))
+                }
                 PropType::RepMovement => PropValue::RepMovement(RepMovement {
                     location: Vec3::new(1.0, 2.0, 3.0),
                     rotation: Rotator::new(0.0, 45.0, 0.0),

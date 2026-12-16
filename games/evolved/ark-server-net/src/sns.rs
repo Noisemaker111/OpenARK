@@ -33,6 +33,30 @@ pub mod msg_id {
     pub const NO_CONNECTION: u8 = 0x25;
 }
 
+/// Parses a `0x21` (`CMsgSteamSockets_UDP_ChallengeReply`): `(conn_id, challenge)`.
+pub fn parse_challenge_reply(raw: &[u8]) -> Option<(u32, u64)> {
+    if raw.first() != Some(&msg_id::CHALLENGE_REPLY) || raw.len() < 2 {
+        return None;
+    }
+    let fields = pb_parse(&raw[1..]).ok()?;
+    if pb_get_varint(&fields, 4) != Some(u64::from(SNS_PROTOCOL_VERSION)) {
+        return None;
+    }
+    Some((pb_get_fixed32(&fields, 1)?, pb_get_fixed64(&fields, 2)?))
+}
+
+/// Parses a `0x23` (`CMsgSteamSockets_UDP_ConnectOK`): `(client_conn_id, server_conn_id)`.
+pub fn parse_connect_ok(raw: &[u8]) -> Option<(u32, u32)> {
+    if raw.first() != Some(&msg_id::CONNECT_OK) || raw.len() < 2 {
+        return None;
+    }
+    let fields = pb_parse(&raw[1..]).ok()?;
+    if pb_get_varint(&fields, 9) != Some(u64::from(SNS_PROTOCOL_VERSION)) {
+        return None;
+    }
+    Some((pb_get_fixed32(&fields, 1)?, pb_get_fixed32(&fields, 5)?))
+}
+
 /// Flag bit in `UDPDataMsgHdr::m_unMsgFlags` indicating an inline `CMsgSteamSockets_UDP_Stats` blob.
 const DATA_FLAG_PROTOBUF_BLOB: u8 = 0x01;
 /// Data packet lead byte marker (`m_unMsgFlags & 0x80 != 0`).

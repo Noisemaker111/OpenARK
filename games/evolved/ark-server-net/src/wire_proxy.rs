@@ -31,7 +31,7 @@ use crate::gen_layouts::find_gen_class;
 use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
 use crate::packet::{Bunch, ChannelType, NetConnection, parse_ark_preconnect};
 use crate::replayout::{ClassNetCache, PropValue, RepLayout};
-use crate::sns::{SnsInbound, SnsTransport};
+use crate::sns::{SnsInbound, SnsTransport, parse_challenge_reply, parse_connect_ok};
 use crate::stock_layouts::find_stock_class;
 use crate::trace::hex_prefix;
 use std::collections::{HashMap, HashSet};
@@ -498,7 +498,7 @@ pub fn short_class_name(path: &str) -> String {
 /// Heuristic component-class resolution for stably-named subobjects, whose wire header carries
 /// only the component *instance* name (`MyCharacterStatusComponent`, `CharMoveComp`, ...).
 fn component_class_for_instance(instance_name: &str) -> Option<&'static str> {
-    if instance_name.contains("CharacterStatusComponent") {
+    if instance_name.contains("CharacterStatus") {
         Some("PrimalCharacterStatusComponent")
     } else if instance_name.contains("InventoryComponent") {
         Some("PrimalInventoryComponent")
@@ -514,6 +514,31 @@ struct ChannelInfo {
     actor_guid: NetworkGuid,
     /// Canonical root-actor class short name (empty until the spawn bunch is decoded).
     actor_class: String,
+}
+
+/// Native stock parent for a Blueprint class absent from the generated table, by name pattern:
+/// dino character BPs -> `PrimalDinoCharacter`, the player-controller BP ->
+/// `ShooterPlayerController`, player pawns -> `ShooterCharacter`, weapons -> `ShooterWeapon`.
+fn fallback_parent_class(class_name: &str) -> Option<&'static str> {
+    if class_name.contains("PlayerController") {
+        Some("ShooterPlayerController")
+    } else if class_name.contains("PlayerPawn") {
+        Some("ShooterCharacter")
+    } else if class_name.starts_with("Weap") {
+        Some("ShooterWeapon")
+    } else if class_name.contains("Character") && class_name.ends_with("_C") {
+        Some("PrimalDinoCharacter")
+    } else {
+        None
+    }
+}
+
+/// Generated inherited `ClassNetCache` for a class (or its fallback native parent), when the
+/// generated table knows it — used as a retry when the stock cache lacks an RPC index.
+fn gen_net_cache_for(class_name: &str) -> Option<crate::replayout::ClassNetCache> {
+    let spec = find_gen_class(class_name)
+        .or_else(|| fallback_parent_class(class_name).and_then(find_gen_class));
+    spec.map(|s| s.build_inherited_class_net_cache())
 }
 
 /// Resolved `(RepLayout, ClassNetCache)` pair for one class short name.
@@ -538,6 +563,10 @@ fn resolve_class(class_cache: &mut HashMap<String, ResolvedClass>, class_name: &
     if let Some(spec) = find_stock_class(class_name) {
         layout = Some(spec.build_rep_layout());
         net_cache = Some(spec.build_class_net_cache());
+        // Note: do NOT prefer the generated cache here even when it has more RPCs — its
+        // per-index param lists diverge from the stock spec (proven by the loopback wire
+        // test), silently mis-decoding stock-indexed RPCs. The generated cache is only a
+        // retry when the stock cache lacks the index entirely (see the RPC branch).
     } else if let Some(gen_spec) = find_gen_class(class_name) {
         net_cache = Some(gen_spec.build_inherited_class_net_cache());
         // Walk the superclass chain to the nearest stock class for the RepLayout.
@@ -554,6 +583,20 @@ fn resolve_class(class_cache: &mut HashMap<String, ResolvedClass>, class_name: &
                 break;
             }
             cur = find_gen_class(&parent_short).and_then(|g| g.super_class);
+        }
+    }
+    // Real Stock C++ Blueprint classes missing from the generated table (most dino BPs, the
+    // player-controller BP, ...): fall back to the known native parent layout/RPC table by
+    // name pattern. `Dodo_Character_BP_C` (in the table) proves dino BPs inherit
+    // `PrimalDinoCharacter`; a wrong guess would fail per-property decode rather than
+    // silently mis-decode, and stays visible in the `raw_undecoded` histogram.
+    if layout.is_none() && net_cache.is_none() {
+        let parent = fallback_parent_class(class_name);
+        if let Some(parent) = parent
+            && let Some(spec) = find_stock_class(parent)
+        {
+            layout = Some(spec.build_rep_layout());
+            net_cache = Some(spec.build_class_net_cache());
         }
     }
     let resolved: ResolvedClass = Arc::new((layout, net_cache));
@@ -583,7 +626,12 @@ pub struct PassiveDecoder {
     conn_s2c: NetConnection,
     sns_c2s: SnsTransport,
     sns_s2c: SnsTransport,
-    sns_s2c_primed_for: Option<SocketAddr>,
+    /// Masked 31-bit `PerPacketTinyToken` learned from the C2S ARK preconnect packet.
+    c2s_tiny_token: Option<u32>,
+    /// True once a C2S SNS Challenge/Connect handshake was observed on this session; gates
+    /// S2C `0x20..=0x25` classification so raw (non-SNS) UE packets whose first byte happens
+    /// to fall in that range are never swallowed as SNS controls.
+    sns_handshake_seen: bool,
     pub record_datagrams: bool,
 }
 
@@ -600,7 +648,8 @@ impl PassiveDecoder {
             conn_s2c: NetConnection::new_ark_client(),
             sns_c2s: SnsTransport::new(0),
             sns_s2c: SnsTransport::new(0),
-            sns_s2c_primed_for: None,
+            c2s_tiny_token: None,
+            sns_handshake_seen: false,
             record_datagrams: true,
         }
     }
@@ -625,7 +674,11 @@ impl PassiveDecoder {
             ev.hex = Some(hex_prefix(raw, raw.len()));
             events.push(ev);
         }
-        if parse_ark_preconnect(raw).is_some() {
+        if let Some(pre) = parse_ark_preconnect(raw) {
+            if dir == WireDir::C2S && pre.tiny_token != 0 {
+                self.c2s_tiny_token = Some(pre.tiny_token & 0x7FFF_FFFF);
+                self.conn_c2s.using_per_packet_tiny_token = true;
+            }
             let mut ev = WireEvent::new(t_ms, dir, "preconnect");
             ev.bytes = raw.len();
             ev.hex = Some(hex_prefix(raw, 32));
@@ -639,14 +692,52 @@ impl PassiveDecoder {
             events.push(ev);
             return;
         }
-        // SNS unwrap. The C2S direction is client-initiated, so the server-side transport
-        // builds its session from the client's own ConnectRequest. The S2C direction is
-        // server-initiated (no session would ever be created by `handle_inbound`), so we prime
-        // a mirror transport with a synthetic ConnectRequest and patch the *sniffed copy's*
-        // `to_conn_id` to the mirror session's id; the forwarded bytes are never touched.
+        // SNS control packets (`0x20..=0x25`) are NEVER fed to the UE4 packet decoder: a stray
+        // control byte parsed as a UE packet would poison `in_packet_id` and silently drop every
+        // subsequent real bunch. C2S `0x20`/`0x22` still go through `handle_inbound` below so the
+        // mirror session is built from the client's own handshake.
+        if !raw.is_empty() && (0x20..=0x25).contains(&raw[0]) {
+            // Strong SNS evidence: a seen C2S handshake on this session, or a control packet
+            // that fully parses as ChallengeReply/ConnectOK (protocol_version == 5). Raw UE
+            // packets can start with bytes in this range and must fall through untouched.
+            let strong_parse = match raw[0] {
+                0x21 => parse_challenge_reply(raw).is_some(),
+                0x23 => parse_connect_ok(raw).is_some(),
+                _ => false,
+            };
+            let is_sns_control = self.sns_handshake_seen || strong_parse;
+            let handled = match dir {
+                WireDir::S2C if is_sns_control => {
+                    self.sns_handshake_seen = true;
+                    let (kind, detail) = sns_control_detail(raw);
+                    let mut ev = WireEvent::new(t_ms, dir, "sns");
+                    ev.name = Some(kind.to_string());
+                    ev.detail = Some(detail);
+                    ev.bytes = raw.len();
+                    events.push(ev);
+                    true
+                }
+                WireDir::C2S if matches!(raw[0], 0x21 | 0x23) && strong_parse => {
+                    let (kind, detail) = sns_control_detail(raw);
+                    let mut ev = WireEvent::new(t_ms, dir, "sns");
+                    ev.name = Some(kind.to_string());
+                    ev.detail = Some(detail);
+                    ev.bytes = raw.len();
+                    events.push(ev);
+                    true
+                }
+                _ => false,
+            };
+            if handled {
+                return;
+            }
+        }
+        // SNS unwrap for data frames in BOTH directions via a primed mirror transport: the real
+        // peer's `to_conn_id` (server-assigned on C2S, client-assigned on S2C) is patched on the
+        // *sniffed copy only* to the mirror session id; forwarded bytes are never touched.
         let inbound = match dir {
-            WireDir::C2S => self.sns_c2s.handle_inbound(sns_peer, raw, now_secs),
-            WireDir::S2C => self.sniff_s2c_sns(sns_peer, raw, now_secs),
+            WireDir::C2S => self.sniff_sns_data(WireDir::C2S, sns_peer, raw, now_secs),
+            WireDir::S2C => self.sniff_sns_data(WireDir::S2C, sns_peer, raw, now_secs),
         };
         match inbound {
             SnsInbound::PassThroughRaw => {
@@ -654,6 +745,11 @@ impl PassiveDecoder {
                 self.feed_ue(dir, raw, t_ms, stats, events);
             }
             SnsInbound::Control { kind, detail, .. } => {
+                if dir == WireDir::C2S
+                    && matches!(kind, "sns_challenge_request" | "sns_connect_request")
+                {
+                    self.sns_handshake_seen = true;
+                }
                 let mut ev = WireEvent::new(t_ms, dir, "sns");
                 ev.name = Some(kind.to_string());
                 ev.detail = Some(detail);
@@ -675,18 +771,27 @@ impl PassiveDecoder {
         }
     }
 
-    /// S2C SNS sniffing via the primed mirror transport (see [`Self::observe`]).
-    fn sniff_s2c_sns(&mut self, upstream_peer: SocketAddr, raw: &[u8], now_secs: f64) -> SnsInbound {
-        if raw.is_empty() || (raw[0] & 0x80) == 0 {
+    /// SNS sniffing via a primed mirror transport for one direction (see [`Self::observe`]).
+    /// C2S `0x20`/`0x22` handshake packets are handed to the mirror so it builds the session from
+    /// the client's own bytes; data frames get their `to_conn_id` patched on the sniffed copy.
+    fn sniff_sns_data(&mut self, dir: WireDir, peer: SocketAddr, raw: &[u8], now_secs: f64) -> SnsInbound {
+        if raw.is_empty() {
             return SnsInbound::PassThroughRaw;
         }
-        if self.sns_s2c_primed_for != Some(upstream_peer) {
-            let _ = self
-                .sns_s2c
-                .handle_inbound(upstream_peer, &synthetic_connect_request(), now_secs);
-            self.sns_s2c_primed_for = Some(upstream_peer);
+        let transport = match dir {
+            WireDir::C2S => &mut self.sns_c2s,
+            WireDir::S2C => &mut self.sns_s2c,
+        };
+        if (0x20..=0x25).contains(&raw[0]) {
+            return transport.handle_inbound(peer, raw, now_secs);
         }
-        let Some(sess) = self.sns_s2c.session(&upstream_peer) else {
+        if (raw[0] & 0x80) == 0 {
+            return SnsInbound::PassThroughRaw;
+        }
+        if transport.session(&peer).is_none() {
+            let _ = transport.handle_inbound(peer, &synthetic_connect_request(), now_secs);
+        }
+        let Some(sess) = transport.session(&peer) else {
             return SnsInbound::PassThroughRaw;
         };
         let want_conn = sess.server_conn_id;
@@ -694,7 +799,7 @@ impl PassiveDecoder {
         if patched.len() >= 5 {
             patched[1..5].copy_from_slice(&want_conn.to_le_bytes());
         }
-        self.sns_s2c.handle_inbound(upstream_peer, &patched, now_secs)
+        transport.handle_inbound(peer, &patched, now_secs)
     }
 
     fn feed_ue(
@@ -706,6 +811,42 @@ impl PassiveDecoder {
         events: &mut Vec<WireEvent>,
     ) {
         let now_secs = t_ms as f64 / 1000.0;
+        // Stock C2S UE packets carry a 4-byte `PerPacketTinyToken` prefix, armed by the
+        // 156-byte ARK preconnect packet (often SNS-wrapped, so check the unwrapped payload):
+        // magic at `0x40`, token at `0x84` (high-bit copy at offset 0). Never guess-arm from a
+        // bare payload prefix — that would mis-strip raw loopback packets.
+        if dir == WireDir::C2S {
+            if let Some(pre) = parse_ark_preconnect(payload) {
+                let token = if pre.tiny_token != 0 {
+                    pre.tiny_token & 0x7FFF_FFFF
+                } else if payload.len() >= 4 {
+                    u32::from_le_bytes(payload[0..4].try_into().unwrap()) & 0x7FFF_FFFF
+                } else {
+                    0
+                };
+                if token != 0 {
+                    self.c2s_tiny_token = Some(token);
+                    self.conn_c2s.using_per_packet_tiny_token = true;
+                }
+                let mut ev = WireEvent::new(t_ms, dir, "preconnect");
+                ev.bytes = payload.len();
+                ev.hex = Some(hex_prefix(payload, 32));
+                events.push(ev);
+                return;
+            }
+            if let Some(token) = self.c2s_tiny_token
+                && payload.len() >= 4
+                && (u32::from_le_bytes(payload[0..4].try_into().unwrap()) & 0x7FFF_FFFF) == token
+            {
+                self.conn_c2s.using_per_packet_tiny_token = true;
+            }
+        }
+        // A failed parse must never poison `in_packet_id` (later packets would be dropped as
+        // duplicates); restore it so one bad native datagram cannot stall the whole session.
+        let saved_in_packet_id = match dir {
+            WireDir::C2S => self.conn_c2s.in_packet_id,
+            WireDir::S2C => self.conn_s2c.in_packet_id,
+        };
         let result = match dir {
             WireDir::C2S => self.conn_c2s.received_packet(payload, now_secs),
             WireDir::S2C => self.conn_s2c.received_packet(payload, now_secs),
@@ -724,6 +865,10 @@ impl PassiveDecoder {
                 }
             }
             Err(e) => {
+                match dir {
+                    WireDir::C2S => self.conn_c2s.in_packet_id = saved_in_packet_id,
+                    WireDir::S2C => self.conn_s2c.in_packet_id = saved_in_packet_id,
+                }
                 stats.total_bunches += 1;
                 stats.undecoded_bunches += 1;
                 let mut ev = WireEvent::new(t_ms, dir, "raw_undecoded");
@@ -1068,8 +1213,24 @@ impl PassiveDecoder {
                     events.push(ev);
                     continue;
                 };
-                let net_cache = (*net_cache).clone();
-                match net_cache.decode_rpc(&mut pr, pm, cache) {
+                let mut net_cache = (*net_cache).clone();
+                let mut rpc_result = net_cache.decode_rpc(&mut pr, pm, cache);
+                // The hand-verified stock cache is sparse: real Stock C++ invokes superclass
+                // and Blueprint RPCs (e.g. `PlayerControllerBlueprint_C` indexes 35/85/211)
+                // that only the generated inherited cache knows. Retry once with that cache.
+                if let Err(ref e) = rpc_result
+                    && e.contains("unknown RPC field_net_index")
+                    && let Ok(mut pr2) = BitReader::new(&payload, payload_bits)
+                    && let Some(gen_cache) = gen_net_cache_for(
+                        if hdr.is_actor { &actor_class } else { &target_class },
+                    )
+                    && gen_cache.max_field_index == net_cache.max_field_index
+                    && let Ok(rpc) = gen_cache.decode_rpc(&mut pr2, pm, cache)
+                {
+                    net_cache = gen_cache;
+                    rpc_result = Ok(rpc);
+                }
+                match rpc_result {
                     Ok(rpc) => {
                         let param_names: Vec<String> = net_cache
                             .get_by_index(rpc.field_net_index)
@@ -1183,6 +1344,31 @@ fn subobject_identity(
         format!("{actor_class}/{sub_name}")
     };
     (identity, target_class)
+}
+
+/// `(kind, detail)` for an SNS control datagram (`0x20..=0x25`), for recorded `sns` events.
+fn sns_control_detail(raw: &[u8]) -> (&'static str, String) {
+    match raw.first() {
+        Some(0x20) => ("sns_challenge_request", format!("bytes={}", raw.len())),
+        Some(0x21) => match parse_challenge_reply(raw) {
+            Some((conn, challenge)) => (
+                "sns_challenge_reply",
+                format!("client_conn=0x{conn:08x} challenge=0x{challenge:016x}"),
+            ),
+            None => ("sns_challenge_reply", format!("bytes={}", raw.len())),
+        },
+        Some(0x22) => ("sns_connect_request", format!("bytes={}", raw.len())),
+        Some(0x23) => match parse_connect_ok(raw) {
+            Some((client, server)) => (
+                "sns_connect_ok",
+                format!("client_conn=0x{client:08x} server_conn=0x{server:08x}"),
+            ),
+            None => ("sns_connect_ok", format!("bytes={}", raw.len())),
+        },
+        Some(0x24) => ("sns_connection_closed", format!("bytes={}", raw.len())),
+        Some(0x25) => ("sns_no_connection", format!("bytes={}", raw.len())),
+        _ => ("sns_control", format!("bytes={}", raw.len())),
+    }
 }
 
 /// Minimal `CMsgSteamSockets_UDP_ConnectRequest` protobuf used only to prime the S2C mirror
@@ -1474,6 +1660,49 @@ fn a2s_relay_loop(listen_sock: UdpSocket, ctx: ProxyCtx) {
     }
 }
 
+/// Offline re-decode of a recorded `.wire.jsonl` trace: every `"kind":"datagram"` line is fed
+/// (in file order) through a fresh [`PassiveDecoder`] and the decoded events are returned.
+/// Datagram echo events are suppressed so the output is a clean decoded stream.
+pub fn redecode_trace(trace_text: &str) -> Result<(DecodeStats, Vec<WireEvent>), String> {
+    let mut decoder = PassiveDecoder::new();
+    decoder.record_datagrams = false;
+    let mut stats = DecodeStats::default();
+    let mut events = Vec::new();
+    let mut parsed = 0usize;
+    for line in trace_text.lines() {
+        let line = line.trim();
+        if line.is_empty() || !line.contains("\"kind\":\"datagram\"") {
+            continue;
+        }
+        let dir_tag = extract_json_string_field(line, "dir").ok_or("datagram line missing dir")?;
+        let dir = WireDir::from_str_tag(&dir_tag)
+            .ok_or_else(|| format!("unknown datagram dir {dir_tag:?}"))?;
+        let hex = extract_json_string_field(line, "hex").ok_or("datagram line missing hex")?;
+        let bytes = decode_hex(&hex).ok_or("corrupt datagram hex in trace")?;
+        let t_ms = parse_json_u64(line, "t_ms").unwrap_or(0);
+        let peer = extract_json_string_field(line, "peer")
+            .and_then(|p| p.parse::<SocketAddr>().ok())
+            .unwrap_or(match dir {
+                WireDir::C2S => "127.0.0.1:64298".parse().expect("static addr"),
+                WireDir::S2C => "127.0.0.1:7777".parse().expect("static addr"),
+            });
+        decoder.observe(dir, &bytes, peer, t_ms, &mut stats, &mut events);
+        parsed += 1;
+    }
+    if parsed == 0 {
+        return Err("trace contains no recorded datagrams to redecode".to_string());
+    }
+    Ok((stats, events))
+}
+
+/// Extracts a top-level unsigned integer field `"key":123` from one JSONL line.
+fn parse_json_u64(line: &str, key: &str) -> Option<u64> {
+    let needle = format!("\"{key}\":");
+    let start = line.find(&needle)? + needle.len();
+    let digits: String = line[start..].chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
 /// Replays the recorded C2S datagram stream of a `.wire.jsonl` trace against a server over
 /// loopback UDP (headless, no `ShooterGame.exe` boot), decoding the server's S2C reaction into
 /// `out` events. Sends every recorded C2S datagram verbatim in order; the send is paced at ~1 ms
@@ -1623,6 +1852,134 @@ mod tests {
         dec.observe(WireDir::C2S, &[0xFF, 0xFF, 0xFF, 0xFF, b'T'], peer, 1002, &mut stats, &mut events);
         assert!(events.iter().any(|e| e.kind == "a2s"));
         assert!(stats.total_datagrams >= 3);
+    }
+
+    /// Regression for the three real Stock C++ v361.7 handshake bugs that decoded 0% of a real
+    /// 1,941-datagram trace: S2C `0x21`/`0x23` controls must never reach the UE4 decoder (they
+    /// poisoned `in_packet_id`), C2S data frames carry the server-assigned `to_conn_id` the
+    /// mirror session must patch around, and C2S UE payloads carry a `PerPacketTinyToken`
+    /// armed by the SNS-wrapped ARK preconnect packet.
+    #[test]
+    fn real_stock_sns_handshake_controls_conn_id_and_tiny_token() {
+        fn sns_data(to_conn: u32, seq: u16, msg_num: u32, payload: &[u8]) -> Vec<u8> {
+            let mut pkt = vec![0x80u8];
+            pkt.extend_from_slice(&to_conn.to_le_bytes());
+            pkt.extend_from_slice(&seq.to_le_bytes());
+            pkt.extend_from_slice(&[0x80, 0x00, 0x37]);
+            pkt.extend_from_slice(&msg_num.to_le_bytes());
+            pkt.extend_from_slice(payload);
+            pkt
+        }
+        fn hex(s: &str) -> Vec<u8> {
+            decode_hex(s).expect("fixture hex")
+        }
+
+        let c2s_peer: SocketAddr = "127.0.0.1:64298".parse().unwrap();
+        let s2c_peer: SocketAddr = "127.0.0.1:7778".parse().unwrap();
+        let mut dec = PassiveDecoder::new();
+        let mut stats = DecodeStats::default();
+        let mut events = Vec::new();
+
+        // S2C ChallengeReply + ConnectOK (sanitized real handshake bytes).
+        dec.observe(
+            WireDir::S2C,
+            &hex("210d5aff7bdb11bfb82dbe366f0338192167657f5b0200002005"),
+            s2c_peer,
+            1797455014685,
+            &mut stats,
+            &mut events,
+        );
+        dec.observe(
+            WireDir::S2C,
+            &hex("230d5aff7bdb1100000000000000001976db657f5b02000020a94b2d19c682563a0042004805"),
+            s2c_peer,
+            1797455014723,
+            &mut stats,
+            &mut events,
+        );
+        assert_eq!(dec.conn_s2c.in_packet_id, -1, "SNS controls must not poison in_packet_id");
+        assert!(
+            events.iter().any(|e| e.name.as_deref() == Some("sns_connect_ok")
+                && e.detail.as_deref().is_some_and(|d| d.contains("server_conn=0x5682c619"))),
+            "ConnectOK server_conn_id must be parsed: {events:?}"
+        );
+
+        // C2S ConnectRequest builds the mirror session (with its own fake server_conn_id).
+        dec.observe(
+            WireDir::C2S,
+            &hex("220d5aff7bdb11bfb82dbe366f033819000000000000000022002976db657f5b020000301e3a004005"),
+            c2s_peer,
+            1797455014687,
+            &mut stats,
+            &mut events,
+        );
+
+        // C2S data frame addressed to the REAL server_conn_id 0x5682c619 (not the mirror's):
+        // payload is the 156-byte ARK preconnect carrying the tiny token at 0x84 (and a
+        // high-bit copy at offset 0).
+        let token: u32 = 0x726b4799;
+        let mut pre = crate::packet::build_ark_preconnect(0x169);
+        pre[0x54] = 1; // has_hmac path -> tiny_token field is read
+        pre[0x84..0x88].copy_from_slice(&token.to_le_bytes());
+        pre[0..4].copy_from_slice(&(token | 0x8000_0000).to_le_bytes());
+        dec.observe(
+            WireDir::C2S,
+            &sns_data(0x5682c619, 1, 1, &pre),
+            c2s_peer,
+            1797455014725,
+            &mut stats,
+            &mut events,
+        );
+        assert_eq!(dec.c2s_tiny_token, Some(token));
+        assert!(dec.conn_c2s.using_per_packet_tiny_token);
+        assert!(
+            events.iter().any(|e| e.kind == "preconnect"),
+            "unwrapped preconnect must be recorded: {events:?}"
+        );
+
+        // Next C2S UE packet: tiny-token prefix + a real UE packet (keepalive from a client
+        // connection). Must decode instead of failing on the token bytes.
+        let mut sender = NetConnection::new_ark_client();
+        let (_, ue_pkt) = sender.send_keepalive(1.0);
+        let mut payload = token.to_le_bytes().to_vec();
+        payload.extend_from_slice(&ue_pkt);
+        let before = events.len();
+        dec.observe(
+            WireDir::C2S,
+            &sns_data(0x5682c619, 2, 2, &payload),
+            c2s_peer,
+            1797455014861,
+            &mut stats,
+            &mut events,
+        );
+        assert_eq!(dec.conn_c2s.in_packet_id, 0, "token-prefixed UE packet must be accepted");
+        assert!(
+            !events[before..].iter().any(|e| e.kind == "raw_undecoded"),
+            "no undecoded C2S events after tiny-token arming: {:?}",
+            &events[before..]
+        );
+
+        // S2C data after the controls still decodes (packet_id 0, not dropped as a duplicate
+        // of the poisoned 3361 the old code recorded from the `0x21` byte).
+        let mut s2c_sender = NetConnection::new_ark_server();
+        let (_, s2c_pkt) = s2c_sender.send_keepalive(1.0);
+        dec.observe(
+            WireDir::S2C,
+            &sns_data(0xdb7bff5a, 1, 1, &s2c_pkt),
+            s2c_peer,
+            1797455015020,
+            &mut stats,
+            &mut events,
+        );
+        assert_eq!(dec.conn_s2c.in_packet_id, 0);
+        assert!(
+            !events.iter().any(|e| e.name.as_deref() == Some("sns_wrong_conn_id")),
+            "mirrored conn ids must never reject real frames: {events:?}"
+        );
+        assert!(
+            !events.iter().any(|e| e.kind == "raw_undecoded"),
+            "clean handshake fixtures must fully decode: {events:?}"
+        );
     }
 
     #[test]

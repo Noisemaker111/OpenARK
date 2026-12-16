@@ -6,6 +6,7 @@
 //!                          [--duration-secs 120]
 //! ark-wire-tool diff   --stock stock.wire.jsonl --rust rust.wire.jsonl [--json] [--eps 0.01]
 //! ark-wire-tool replay --trace stock.wire.jsonl --server 127.0.0.1:27015 --out replay.wire.jsonl
+//! ark-wire-tool redecode --in stock.wire.jsonl --out decoded.wire.jsonl
 //! ```
 //!
 //! `record` forwards every datagram byte-for-byte while decoding concurrently; it prints the
@@ -23,7 +24,8 @@ fn usage() -> ! {
         "usage:\n  \
          ark-wire-tool record --listen <addr> --upstream <addr> --out <file> [--a2s-listen <addr> --a2s-upstream <addr>] [--duration-secs <n>]\n  \
          ark-wire-tool diff --stock <file> --rust <file> [--json] [--eps <f>]\n  \
-         ark-wire-tool replay --trace <file> --server <addr> --out <file>"
+         ark-wire-tool replay --trace <file> --server <addr> --out <file>\n  \
+         ark-wire-tool redecode --in <trace> --out <decoded>"
     );
     std::process::exit(2);
 }
@@ -63,6 +65,7 @@ fn main() {
         "record" => record(&args[1..]),
         "diff" => diff(&args[1..]),
         "replay" => replay(&args[1..]),
+        "redecode" => redecode(&args[1..]),
         _ => usage(),
     }
 }
@@ -147,6 +150,104 @@ fn diff(args: &[String]) {
             std::process::exit(2);
         }
     }
+}
+
+fn redecode(args: &[String]) {
+    let input = PathBuf::from(require_arg(args, "--in"));
+    let out = PathBuf::from(require_arg(args, "--out"));
+    let trace_text = match std::fs::read_to_string(&input) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("read trace {}: {e}", input.display());
+            std::process::exit(1);
+        }
+    };
+    let (stats, events) = match ark_server_net::wire_proxy::redecode_trace(&trace_text) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("redecode: {e}");
+            std::process::exit(1);
+        }
+    };
+    let file_sink = match JsonlWireSink::create(&out) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
+    use ark_server_net::wire_proxy::WireEventSink as _;
+    let mut kinds: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut actors: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut rpcs: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut props: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut errors: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for ev in &events {
+        file_sink.record(ev);
+        *kinds.entry(ev.kind.as_str()).or_default() += 1;
+        if ev.kind == "spawn"
+            && let Some(a) = &ev.actor
+        {
+            *actors.entry(a.as_str()).or_default() += 1;
+        }
+        if ev.kind == "rpc"
+            && let Some(n) = &ev.name
+        {
+            *rpcs.entry(n.as_str()).or_default() += 1;
+        }
+        for (name, _) in &ev.props {
+            *props.entry(name.as_str()).or_default() += 1;
+        }
+        if ev.kind == "raw_undecoded"
+            && let Some(e) = &ev.error
+        {
+            *errors.entry(normalize_error(e)).or_default() += 1;
+        }
+    }
+    println!(
+        "ark-wire-tool: redecode datagrams={} sns_payloads={} bunches={} decoded={} undecoded={} decode_pct={:.2}",
+        stats.total_datagrams,
+        stats.sns_payloads,
+        stats.total_bunches,
+        stats.decoded_bunches,
+        stats.undecoded_bunches,
+        stats.decode_pct()
+    );
+    println!("event kinds: {}", fmt_counts(&kinds, kinds.len()));
+    println!("top actors: {}", fmt_counts(&actors, 15));
+    println!("top rpcs: {}", fmt_counts(&rpcs, 15));
+    println!("top props: {}", fmt_counts(&props, 15));
+    let top_errors: std::collections::BTreeMap<&str, usize> =
+        errors.iter().map(|(k, &v)| (k.as_str(), v)).collect();
+    println!("raw_undecoded (top 10): {}", fmt_counts(&top_errors, 10));
+    println!("decoded trace written to {}", out.display());
+}
+
+/// Strips volatile numbers from an error string so the top-error histogram groups sensibly.
+fn normalize_error(e: &str) -> String {
+    let mut out = String::with_capacity(e.len());
+    let mut chars = e.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_ascii_digit() {
+            while chars.peek().is_some_and(|p| p.is_ascii_digit()) {
+                chars.next();
+            }
+            out.push('N');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn fmt_counts(map: &std::collections::BTreeMap<&str, usize>, limit: usize) -> String {
+    let mut rows: Vec<(&str, usize)> = map.iter().map(|(k, &v)| (*k, v)).collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    rows.truncate(limit);
+    if rows.is_empty() {
+        return "(none)".to_string();
+    }
+    rows.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
 }
 
 fn replay(args: &[String]) {
